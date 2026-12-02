@@ -1,7 +1,8 @@
 /**
  * The page's range store (#304 §3.2) for the board and Explore route chunks: created on first use
  * in the providers' slot (so the initial bundle holds none of it) and wired there (§4.5): each
- * bootstrap observed once at its original receipt time (never a render's), a dropped tenant's
+ * bootstrap observed once at its original receipt time (never a render's) and its HTTP/2 caps
+ * handed to the scheduler (#554), a dropped tenant's
  * `['data', …]` outcomes removed, and the lease ticked every second.
  */
 import type { Query, QueryClient } from '@tanstack/react-query';
@@ -13,7 +14,10 @@ import { createRangeStore, type RangeStore } from './rangeStore';
 /** The lease's expiry is noticed within this long. */
 const LEASE_TICK_MS = 1_000;
 
-/** The session's tenants into the store, at the bootstrap's receipt time. Returns the unsubscribe. */
+/**
+ * The session's tenants into the store, at the bootstrap's receipt time, and its HTTP/2 caps into
+ * the scheduler. Returns the unsubscribe.
+ */
 function observeSessions(qc: QueryClient, store: RangeStore): () => void {
   const seen = new WeakSet<object>();
   const observe = (q: Query): void => {
@@ -21,6 +25,8 @@ function observeSessions(qc: QueryClient, store: RangeStore): () => void {
     const s = q.state.data as Session | undefined;
     if (s === undefined || seen.has(s)) return;
     seen.add(s);
+    // The scheduler's caps over HTTP/2 or HTTP/3 (#554): none keeps HTTP/1.1's.
+    store.scheduler.configure(s.http2Limits);
     // Its age moved into the store's clock: a late subscription keeps the original receipt time.
     const at = store.now() - Math.max(0, Date.now() - q.state.dataUpdatedAt);
     for (const t of s.tenants) {

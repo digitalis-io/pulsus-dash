@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-12-01 |
+| **Version** | 1.21-rc · 2026-12-02 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -466,7 +466,9 @@ coarse is a separate request at width / 4 for a cold line view (skipped when equ
 step), P3 fine follows when the view has been unchanged for 120 ms (T07-011), P4 is the flank
 prefetch and the zoom-out ladder a P5-like Background pass. A view change cancels every job with no
 wanted bucket at once; there is no linger (T07-010's 150 ms is a may-keep). The scheduler holds at
-most 6 board range requests in flight (ADR-0038 decision 9).
+most 6 board range requests in flight over HTTP/1.1 or an unknown protocol, and the bootstrap's
+`http2_limits` (default 16, config `client.http2_in_flight`) over HTTP/2 or HTTP/3 (ADR-0038
+decision 9, #554).
 
 ```
  pass:   P0 cached ──► P1 local ⚡ ──► P2 coarse ☁ ──► P3 fine ✓/☁ ──► P4 flank (±1 window) ──► P5 approach
@@ -1359,3 +1361,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.18-rc | 2026-12-01 | #543 ([ADR-0070](../adr/0070-stable-top-k-in-the-bff.md)): §0 the stable top-k unwrap joins the planning rewrites and `LogicalKey` gains the request's rank; new §4.15 and T07-032 (a ranked range top-k is selected once over the window in the BFF: the spine, the statistics, groups, outer operations, declines and the capped-read fallback); §4.14 expression sources are not ranked; §10 tests; SRF-079 row |
 | 1.19-rc | 2026-12-01 | #549 (owner scope follow-up 2026-12-01): §4.15 "Who sends it" and T07-032: the reducing kinds (bar chart, pie, bullet, gauge, bar gauge, a range stat or table) send `rank` from their reducer, with `rank_finite` (finite samples only, as the reducer) |
 | 1.20-rc | 2026-12-01 | Refresh churn: T07-012 v1 note (a relative refresh refetches only the visible run's volatile buckets; flanks and the ladder keep theirs up to 2 min; an auto-refresh tick never cancels a panel's request in flight; identical non-store requests in flight share one fetch); T07-013 v1 note (`timeChange` lists follow a time-range change, not an auto-refresh tick; a reloading list keeps its values) |
+| 1.21-rc | 2026-12-02 | #554: §4.6 v1 note: the scheduler's cap is 6 over HTTP/1.1 or an unknown protocol and the bootstrap's `http2_limits` (default 16) over HTTP/2 or HTTP/3 |

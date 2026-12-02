@@ -144,11 +144,42 @@ their volume.
 | Rule | Value |
 |---|---|
 | classes | `interactive` (visible runs, `exec`) > `refine` (Part B's fine pass) > `prefetch` (flanks) > `background` (the ladder); FIFO within a class |
-| in flight | at most 6; at most 4 non-interactive |
-| reserved slot | while non-interactive work waits and none runs, interactive holds at most 5 |
-| preemption | an interactive job finding 6 running with ≥ 2 non-interactive aborts the newest of them and requeues it |
+| in flight | at most N; at most L non-interactive ([limits](#limits-by-protocol)) |
+| reserved slot | while non-interactive work waits and none runs, interactive holds at most N − 1 |
+| preemption | an interactive job finding exactly N running with ≥ 2 non-interactive aborts the newest of them and requeues it; above N (after the caps dropped) it waits for running work to fall to N |
 | fetch priority | interactive `high`, refine `auto`, the rest `low` |
 | cancellation | `retain` cancels every job with no wanted bucket in the same call (HTTP/2 RST); a newer job for the same run cancels the older; no linger |
+
+### Limits by protocol
+
+N/L depend on how the browser reaches the API (#554):
+
+| Connection | N / L |
+|---|---|
+| HTTP/1.1, or unknown | 6 / 4 (`HTTP1_LIMITS`): a browser opens about 6 connections per host |
+| HTTP/2 or HTTP/3 | the bootstrap's `http2_limits`: config `client.http2_in_flight` / `client.http2_low_in_flight` ([server configuration](../server/README.md#configuration)), default 16 / 10 (`MULTIPLEXED_LIMITS`) |
+
+- **Detection.** `connectionLimits()` (the default `LimitsSource` of `createScheduler`) keeps the
+  most recently completed Resource Timing entry of this app's own API (the page's origin, since `HttpApi`'s base URL
+  is '', and path `/api/dash/`; the bootstrap is the first) through a `PerformanceObserver`
+  (`type: 'resource'`, `buffered: true`). It observes rather than scanning `getEntriesByType`, so
+  a full resource-timing buffer (250 entries by default, which a long-lived board exceeds) cannot
+  freeze the value. "Most recently completed" is by `responseEnd` (else `startTime + duration`),
+  a running maximum across observer batches: entries arrive in start order, and an older request
+  can finish last. Entries of other origins never count. That entry's `nextHopProtocol` decides:
+  `h2` or `h3` the configured caps; `http/1.1`, an empty value (a cache hit, a response without
+  timing data) or anything else HTTP/1.1's, with no fallback to an older entry. Without
+  `PerformanceObserver` the caps stay 6 / 4.
+- **Event-driven, no latch.** `current()` reads the observer's latest value directly. An observer
+  batch that changes the protocol's class (`h2`/`h3` or not) calls the source's `onChange`, and
+  the scheduler pumps in a microtask with no other event: queued jobs start up to the new cap, or a
+  drop (for example a later response over HTTP/1.1) applies on that pump. Running jobs are not
+  aborted; the scheduler only stops filling above the lower cap.
+- **Configuration.** `useRangeStore` hands each session's `http2Limits` to `scheduler.configure`,
+  which refills freed room at once. `toSession` keeps them only within the server's bounds (N 6 to
+  64, L 1 to N − 1); absent (an older BFF, the stub) or out of bounds, the caps stay 6 / 4 over
+  any protocol.
+- The limits are read at every pump, so jobs already running are never aborted when they change.
 
 ## Zoom (Part B)
 
@@ -186,7 +217,7 @@ request.
 | segments, pinned included | `STORE_BYTES` 128 MiB; LRU over the unpinned (a segment is pinned while a retained view wants one of its buckets) |
 | stitched spans of retained views | `ASSEMBLY_BYTES` 64 MiB; flank buckets trimmed outermost first |
 | one held span | `HELD_CELLS` 2²¹ series × points (at two points per CSS px a 1 000 px line view holds about 6 000 points with its flanks: about 350 series before it bypasses) |
-| responses in flight | at most 6; once an identity's series count is known, flank and ladder runs past `HELD_CELLS` are not requested |
+| responses in flight | at most N ([limits](#limits-by-protocol)); once an identity's series count is known, flank and ladder runs past `HELD_CELLS` are not requested |
 
 A segment counts `8 × points × (series + 1) + points × series / 8` bytes. A **visible** run over
 `HELD_CELLS`, one that still does not fit after evicting every unpinned segment, or a response not

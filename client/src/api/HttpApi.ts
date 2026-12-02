@@ -93,7 +93,17 @@ function isAbort(e: unknown): boolean {
   return typeof e === 'object' && e !== null && 'name' in e && e.name === 'AbortError';
 }
 
+/** The bootstrap's HTTP/2 caps when within the config's bounds (6–64, 1 to one less). */
+function toHttp2Limits(l: Bootstrap['http2_limits']): Session['http2Limits'] {
+  if (l === undefined) return undefined;
+  const { in_flight: n, low_in_flight: low } = l;
+  const ok =
+    Number.isInteger(n) && Number.isInteger(low) && n >= 6 && n <= 64 && low >= 1 && low < n;
+  return ok ? { inFlight: n, lowInFlight: low } : undefined;
+}
+
 function toSession(b: Bootstrap): Session {
+  const http2Limits = toHttp2Limits(b.http2_limits);
   return {
     user: {
       id: b.principal.id,
@@ -113,6 +123,7 @@ function toSession(b: Bootstrap): Session {
     defaultTenant: b.default_tenant,
     server: { version: b.server.version, commit: b.server.commit },
     canSignOut: b.can_sign_out,
+    ...(http2Limits === undefined ? {} : { http2Limits }),
   };
 }
 

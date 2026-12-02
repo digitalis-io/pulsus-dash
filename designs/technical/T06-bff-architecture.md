@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-01 |
+| **Version** | 1.17-rc · 2026-12-02 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -665,8 +665,11 @@ The 1 % explain sample compares the predicted level with PulsusDB's `rollup_rout
 `postgres.app_url_ref` (serve, as `pulsus_app`), `postgres.owner_url_ref` (migrate, as
 `pulsus_owner`) and `postgres.pool_max`; the first-run seed `datasource.{url, slug, database,
 scope_org_id, credentials_ref}` and `bootstrap.{org_slug, org_name}`, which replace
-`datasources_bootstrap` above; `log.{level, format}`; `allow_inline_secrets`; and (#62) `pulsusdb.tenant_concurrency` (default
-16, 1 to 1024: PulsusDB calls in flight per tenant binding, §4.10). Each key's
+`datasources_bootstrap` above; `log.{level, format}`; `allow_inline_secrets`; (#62) `pulsusdb.tenant_concurrency` (default
+16, 1 to 1024: PulsusDB calls in flight per tenant binding, §4.10); and (#554)
+`client.http2_in_flight` (default 16, 6 to 64) and `client.http2_low_in_flight` (default 10, at
+least 1 and less than `client.http2_in_flight`): the board range scheduler's caps when the browser
+reaches the API over HTTP/2 or HTTP/3, sent in the bootstrap as `http2_limits` (T04 §5.4). Each key's
 variable is `PULSUS_DASH_` plus the key path upper-cased with `.` → `_`, for example
 `PULSUS_DASH_POSTGRES_POOL_MAX`. The other fields above arrive with the features that use them.
 `docs/server/README.md` is the reference.
@@ -1016,3 +1019,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.14-rc | 2026-11-27 | #289: T06-029 covers the variable values route (`postVariableValues`: the selector planned by T07-031, `planned.match`) and the structured `vars` of the query routes |
 | 1.15-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md)): §5.1 the bootstrap's tenants carry `scope_epoch` and `scope_seq`; the PromQL range route takes `step_ms` and `range_ms` and sends the scope headers (T04 §5.2 v1 note); `tenant_bindings.scope_seq` from one global sequence, never lowered |
 | 1.16-rc | 2026-12-01 | #543 ([ADR-0070](../adr/0070-stable-top-k-in-the-bff.md)): §4.4 the L1 result key includes the request's `rank` (T07-032); the PromQL range route takes `rank` and answers `planned.rank` |
+| 1.17-rc | 2026-12-02 | #554: §4.9 implemented keys `client.http2_in_flight` and `client.http2_low_in_flight`, sent in the bootstrap as `http2_limits` |

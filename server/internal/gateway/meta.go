@@ -25,7 +25,8 @@ func unavailable(msg string) api.GetBootstrap503JSONResponse {
 
 // GetBootstrap returns the principal, the organisation, its tenants (slug, check state and the
 // scope epoch and sequence, never a datasource URL, database, scope or credentials reference:
-// T06-024; the epoch is a hash, #304 §A.2) and the server version.
+// T06-024; the epoch is a hash, #304 §A.2), the server version and, when configured, the range
+// scheduler's HTTP/2 caps (#554).
 func (m *meta) GetBootstrap(ctx context.Context, _ api.GetBootstrapRequestObject) (api.GetBootstrapResponseObject, error) {
 	if m.deps.Bootstrap == nil {
 		return unavailable("configuration store unavailable"), nil
@@ -44,7 +45,12 @@ func (m *meta) GetBootstrap(ctx context.Context, _ api.GetBootstrapRequestObject
 		tenants = append(tenants, api.TenantInfo{Slug: b.Slug, Name: b.Slug, Datasource: api.DatasourceStatus{State: api.DatasourceStatusStateNotChecked},
 			ScopeEpoch: core.ScopeEpoch(core.LocalPrincipal.ID, b, dataScope()), ScopeSeq: b.ScopeSeq})
 	}
+	var limits *api.Http2Limits
+	if l := m.deps.HTTP2Limits; l != (HTTP2Limits{}) {
+		limits = &api.Http2Limits{InFlight: l.InFlight, LowInFlight: l.LowInFlight}
+	}
 	return api.GetBootstrap200JSONResponse{
+		Http2Limits:   limits,
 		Principal:     localPrincipal,
 		Org:           api.OrgInfo{Slug: view.Org.Slug, Name: view.Org.Name},
 		Tenants:       tenants,

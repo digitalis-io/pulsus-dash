@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.12-rc · 2026-11-27 |
+| **Version** | 1.13-rc · 2026-12-02 |
 | **Milestone** | M-UI0 (metric matrix, framing, cancel, R1 harness (A1 decode)) → M-UI1 (heatmap, IndexedDB, priorities, events) → M-UI2 (all signals) → M-UI3 (pyramids, compare, change feed) |
 | **Related ADRs** | [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T04-wire-format-and-data-plane.md (not tracked) |
@@ -659,9 +659,12 @@ every viewport.
 ### 5.4 Request ids, priorities and cancellation
 
 **v1 note (#304).** The classes are client-side: one scheduler of every board range request of a
-page, interactive > refine > prefetch > background, at most 6 in flight and 4 non-interactive, one
-slot reserved for waiting non-interactive work, preemption of the newest non-interactive job only
-when two or more run; a superseded job is aborted (HTTP/2 RST). The fetch `priority` follows the
+page, interactive > refine > prefetch > background, at most 6 in flight and 4 non-interactive
+over HTTP/1.1 or an unknown protocol, and the bootstrap's `http2_limits` (config
+`client.http2_in_flight` and `client.http2_low_in_flight`, default 16 and 10) when the Resource
+Timing `nextHopProtocol` of an API response is `h2` or `h3` (#554); at both sizes one slot reserved
+for waiting non-interactive work and preemption of the newest non-interactive job only when two or
+more run; a superseded job is aborted (HTTP/2 RST). The fetch `priority` follows the
 class (`high`, `auto`, `low`).
 
 - **`request_id`** = `<session 8 hex>-<seq 6 hex>`, unique per tab and allocated by data-0. Parts are
@@ -1039,3 +1042,4 @@ support in the BFF for one release.
 | 1.10-rc | 2026-11-27 | #68 Part D1: §5.2 the PromQL range route is the first to serve DSF (on request, by `Accept`); failures after the header in band; `data_age_ms` derived by the client from `data_end` (no schema change) |
 | 1.11-rc | 2026-11-27 | #68 Part D2 ([ADR-0034](../adr/0034-grid-part-joined-into-one-chunk.md)): T04-015 amended (a grid part's batch chunks joined into one chunk, one more exact-size copy on the pool; a single batch reused); §5.7 the join row; §5.2 the first client of DSF (the MT engine; limits, ids, busy and a lost engine retried once as JSON; invalid bodies `internal`) |
 | 1.12-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md), [ADR-0039](../adr/0039-data-crossfade-on-the-seam.md)): §6.1 the memory tier (buckets `step × 256`, keys `[tenant, scope_epoch]` with `scope_seq` order and a 5 min lease, freshness and hatching, write order, budgets and bypass, client-side ranks); §4.4, §5.2, §5.4 v1 notes (`step_ms`, `range_ms`, scope headers; the client scheduler, cap 6 with one reserved slot) |
+| 1.13-rc | 2026-12-02 | #554: §5.4 v1 note: the scheduler's caps rise from 6/4 to the bootstrap's `http2_limits` (default 16/10, config `client.http2_*`) when an API response came over `h2` or `h3`; the reserved slot and preemption hold at both sizes |

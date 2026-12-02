@@ -131,6 +131,8 @@ its default.
 | `datasource.scope_org_id` | `""` | seed only: same pattern | — |
 | `datasource.credentials_ref` | `""` | seed only: `env:NAME` or `file:/path`, stored as the reference string. When it resolves, the secret must be `user:password` with a password of at least 8 characters that is not a number ([credentials](pulsusdb.md#credentials)) | — |
 | `pulsusdb.tenant_concurrency` | `16` | 1 to 1024: PulsusDB calls in flight per tenant binding ([tenant concurrency](pulsusdb.md#tenant-concurrency)) | `serve` |
+| `client.http2_in_flight` | `16` | 6 to 64 (`must be between 6 and 64`): board range requests in flight when the browser reaches the API over HTTP/2 or HTTP/3, sent in the [bootstrap](#bootstrap) | — |
+| `client.http2_low_in_flight` | `10` | at least 1 and less than `client.http2_in_flight` (`must be at least 1 and less than client.http2_in_flight`): of them non-interactive | — |
 | `bootstrap.org_slug` | `default` | seed only: `^[a-z0-9-]{1,40}$` | — |
 | `bootstrap.org_name` | `Default organisation` | seed only: 1 to 200 characters | — |
 | `log.level` | `info` | `debug`, `info`, `warn`, `error` | — |
@@ -248,7 +250,8 @@ Every API response carries `Content-Type: application/json`, `Cache-Control: no-
  "tenants": [{"slug": "default", "name": "default", "datasource": {"state": "not_checked"}}],
  "default_tenant": "default",
  "server": {"version": "0.1.0-dev", "commit": "<sha>"},
- "can_sign_out": false}
+ "can_sign_out": false,
+ "http2_limits": {"in_flight": 16, "low_in_flight": 10}}
 ```
 
 - **Principal.** There is no authentication yet (decision D12). Every request is the fixed local
@@ -261,6 +264,9 @@ Every API response carries `Content-Type: application/json`, `Cache-Control: no-
   datasource URL, database, scope and credentials reference are never returned (T06-024). The
   data-source check is `GET /api/dash/v1/datasource/check`
   ([check](pulsusdb.md#data-source-check-t06-025)); the client calls it for the sidebar.
+- **HTTP/2 limits.** `http2_limits` carries `client.http2_in_flight` and
+  `client.http2_low_in_flight`: the board range scheduler's caps when the browser reaches the API
+  over HTTP/2 or HTTP/3 ([the scheduler](../client/range-store.md#the-scheduler), #554).
 
 ### CSP reports
 

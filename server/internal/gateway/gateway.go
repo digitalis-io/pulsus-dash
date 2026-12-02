@@ -57,6 +57,16 @@ type Deps struct {
 	Org core.OrgID
 	// AuditPartitions is the audit partition health for /readyz; nil reports unknown.
 	AuditPartitions interface{ Check() string }
+	// HTTP2Limits are the board range scheduler's caps over HTTP/2 or HTTP/3, sent in the
+	// bootstrap (config client.http2_*, #554); the zero value sends none.
+	HTTP2Limits HTTP2Limits
+}
+
+// HTTP2Limits are the client's range requests in flight over a multiplexed connection: in total,
+// and of them non-interactive.
+type HTTP2Limits struct {
+	InFlight    int32
+	LowInFlight int32
 }
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)

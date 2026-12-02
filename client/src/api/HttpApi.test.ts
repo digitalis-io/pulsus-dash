@@ -1402,4 +1402,24 @@ describe('HttpApi range store wire (#304 §A.1, §A.2)', () => {
     expect(s.tenants[0]?.scopeEpoch).toBe('aa');
     expect(s.tenants[0]?.scopeSeq).toBe(3);
   });
+
+  it('bootstrap http2 limits (#554)', async () => {
+    const session = async (body: unknown) =>
+      api(() => Promise.resolve(json(200, body))).api.getSession();
+    expect(
+      (await session({ ...BOOTSTRAP, http2_limits: { in_flight: 24, low_in_flight: 12 } }))
+        .http2Limits,
+    ).toEqual({ inFlight: 24, lowInFlight: 12 });
+    // Absent (an old BFF) or out of bounds: none, so the scheduler keeps its HTTP/1.1 caps.
+    expect((await session(BOOTSTRAP)).http2Limits).toBeUndefined();
+    for (const bad of [
+      { in_flight: 5, low_in_flight: 4 },
+      { in_flight: 65, low_in_flight: 10 },
+      { in_flight: 16, low_in_flight: 16 },
+      { in_flight: 16, low_in_flight: 0 },
+      { in_flight: 16.5, low_in_flight: 10 },
+    ]) {
+      expect((await session({ ...BOOTSTRAP, http2_limits: bad })).http2Limits).toBeUndefined();
+    }
+  });
 });

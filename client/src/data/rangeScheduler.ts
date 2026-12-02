@@ -1,20 +1,176 @@
 /**
  * The page's one scheduler of board range requests (#304 §4.6, §A.10; T04-013, T07-009, T07-010):
- * a FIFO queue per class, at most 6 in flight in total and 4 non-interactive. While non-interactive
- * work waits and none runs, interactive holds at most 5, so prefetch always gets a slot; an
- * interactive job that finds all 6 taken with ≥ 2 non-interactive running preempts the newest of
- * them (aborted, requeued at the head of its class). Cancelling a running job aborts its fetch
- * (HTTP/2 RST). A job starts in its `submit` call when a slot is free; a finished job's slot is
- * refilled in a microtask.
+ * a FIFO queue per class, at most N in flight in total and L non-interactive, where N/L is 6/4 over
+ * HTTP/1.1 or an unknown protocol and the bootstrap's caps (by default 16/10, config
+ * `client.http2_*`) when the API answers over HTTP/2 or HTTP/3 (#554). While
+ * non-interactive work waits and none runs, interactive holds at most N − 1, so prefetch always gets
+ * a slot; an interactive job that finds exactly N running with ≥ 2 non-interactive preempts the
+ * newest of them (aborted, requeued at the head of its class); above N (after the caps dropped) it
+ * waits for running work to fall to N. Cancelling a running job aborts its
+ * fetch (HTTP/2 RST). A job starts in its `submit` call when a slot is free; a finished job's slot
+ * is refilled in a microtask. The limits are read on every pump, so they rise once the protocol is
+ * known and the bootstrap has configured the HTTP/2 caps (`configure`).
  */
 export type RangeClass = 'interactive' | 'refine' | 'prefetch' | 'background';
 /** The fetch's `priority`: interactive `high`, refine `auto`, the rest `low`. */
 export type FetchPriority = 'high' | 'auto' | 'low';
 
-export const MAX_IN_FLIGHT = 6;
-export const MAX_LOW_IN_FLIGHT = 4;
-/** Interactive's share while non-interactive work waits with none running: one slot reserved. */
-const INTERACTIVE_RESERVED = MAX_IN_FLIGHT - 1;
+/** The scheduler's caps: requests in flight in total, and of them non-interactive. */
+export interface Limits {
+  readonly inFlight: number;
+  readonly lowInFlight: number;
+}
+/** HTTP/1.1 (about 6 connections per host), an unknown protocol, or no configured caps. */
+export const HTTP1_LIMITS: Limits = { inFlight: 6, lowInFlight: 4 };
+/** The BFF's default caps over HTTP/2 or HTTP/3 (config `client.http2_*`). */
+export const MULTIPLEXED_LIMITS: Limits = { inFlight: 16, lowInFlight: 10 };
+
+/** A Resource Timing entry's fields the detection reads. */
+export interface TimingEntry {
+  readonly name: string;
+  readonly nextHopProtocol?: string;
+  readonly responseEnd?: number;
+  readonly startTime?: number;
+  readonly duration?: number;
+}
+
+/** When the response completed: `responseEnd`, else `startTime + duration`; unknown is -∞. */
+const completedAt = (e: TimingEntry): number =>
+  e.responseEnd !== undefined && e.responseEnd > 0
+    ? e.responseEnd
+    : e.startTime !== undefined && e.duration !== undefined
+      ? e.startTime + e.duration
+      : -Infinity;
+
+/**
+ * `h2` and `h3` (ALPN ids) multiplex and take the bootstrap's caps; anything else (empty or
+ * unknown), or no caps from the bootstrap, keeps HTTP/1.1's.
+ */
+export const limitsFor = (protocol: string | undefined, multiplexed: Limits | undefined): Limits =>
+  (protocol === 'h2' || protocol === 'h3') && multiplexed !== undefined
+    ? multiplexed
+    : HTTP1_LIMITS;
+
+/** The BFF's API routes; the client calls them on its own origin (`HttpApi`'s base URL is ''). */
+const API_PATH = '/api/dash/';
+
+const isOwnApi = (url: string, origin: string): boolean => {
+  try {
+    const u = new URL(url);
+    return u.origin === origin && u.pathname.startsWith(API_PATH);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The most recently completed entry of this app's own API (`origin`, path `/api/dash/`) among
+ * `entries` (by `completedAt`, not list order: entries come in start order, and an older request
+ * can finish last); a tie goes to the later in the list.
+ */
+function latestApiEntry(entries: readonly TimingEntry[], origin: string): TimingEntry | undefined {
+  let best: TimingEntry | undefined;
+  for (const e of entries) {
+    if (!isOwnApi(e.name, origin)) continue;
+    if (best === undefined || completedAt(e) >= completedAt(best)) best = e;
+  }
+  return best;
+}
+
+const known = (p: string | undefined): string | undefined => (p === '' ? undefined : p);
+
+/**
+ * The `nextHopProtocol` of the most recently completed response of this app's own API (`origin`,
+ * path `/api/dash/`) among `entries` (`latestApiEntry`). Other origins never count. An empty value
+ * on that latest entry (a cache hit, a response without timing data) is unknown: undefined, with
+ * no fallback to an older entry.
+ */
+export const apiProtocol = (entries: readonly TimingEntry[], origin: string): string | undefined =>
+  known(latestApiEntry(entries, origin)?.nextHopProtocol);
+
+/** Where the scheduler reads its caps on every pump. */
+export interface LimitsSource {
+  current(): Limits;
+  /** The bootstrap's caps over HTTP/2 or HTTP/3; undefined: none (an old BFF). */
+  configure(multiplexed: Limits | undefined): void;
+  /** `cb` runs when `current()` changes on its own (a new protocol class); one listener. */
+  onChange(cb: () => void): void;
+}
+
+/** Fixed caps (tests, a single-request harness): `configure` is ignored. */
+export const fixedLimits = (l: Limits): LimitsSource => ({
+  current: () => l,
+  configure: () => undefined,
+  onChange: () => undefined,
+});
+
+/**
+ * Calls `cb` with each batch of resource entries, the buffered ones first. False: no
+ * `PerformanceObserver` (or no `resource` type), so the protocol stays unknown.
+ */
+export type ObserveResources = (cb: (entries: readonly TimingEntry[]) => void) => boolean;
+
+const observeResources: ObserveResources = (cb) => {
+  const PO = (globalThis as { PerformanceObserver?: typeof PerformanceObserver })
+    .PerformanceObserver;
+  if (PO === undefined) return false;
+  try {
+    // Observing, not scanning `getEntriesByType`: a full resource-timing buffer (250 entries by
+    // default, which a long-lived board exceeds) would otherwise freeze the latest entry.
+    new PO((list) => {
+      cb(list.getEntries());
+    }).observe({ type: 'resource', buffered: true });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const pageOrigin = (): string => {
+  const loc = (globalThis as { location?: { origin?: string } }).location;
+  return loc?.origin ?? '';
+};
+
+/**
+ * The default source, with the caps the bootstrap configures. A `PerformanceObserver` keeps the
+ * most recently completed entry of this app's own API (a running maximum of `completedAt` across
+ * batches); its `nextHopProtocol` decides the caps (`limitsFor`): `h2`
+ * or `h3` the configured ones, anything else (`http/1.1`, empty, unknown, no observer) HTTP/1.1's.
+ * Event-driven and with no latch: a batch that changes the protocol's class (multiplexed or not)
+ * calls `onChange` at once, and the scheduler pumps in a microtask. A drop takes effect on that
+ * pump (running jobs are not aborted; the scheduler stops filling above the lower cap).
+ */
+export function connectionLimits(
+  io: {
+    readonly observe?: ObserveResources;
+    readonly origin?: string;
+  } = {},
+): LimitsSource {
+  const origin = io.origin ?? pageOrigin();
+  let latest: string | undefined;
+  let latestAt = -Infinity;
+  let multiplexed: Limits | undefined;
+  let changed: () => void = () => undefined;
+  const isMultiplexed = (p: string | undefined): boolean => p === 'h2' || p === 'h3';
+  (io.observe ?? observeResources)((entries) => {
+    // A running maximum across batches: an entry that completed earlier never overrides a later one.
+    const e = latestApiEntry(entries, origin);
+    if (e === undefined || completedAt(e) < latestAt) return;
+    const was = isMultiplexed(latest);
+    latestAt = completedAt(e);
+    latest = known(e.nextHopProtocol);
+    if (isMultiplexed(latest) !== was) changed();
+  });
+  return {
+    current: () => limitsFor(latest, multiplexed),
+    configure(l) {
+      multiplexed = l;
+    },
+    onChange(cb) {
+      changed = cb;
+    },
+  };
+}
 
 const ORDER: readonly RangeClass[] = ['interactive', 'refine', 'prefetch', 'background'];
 const RANK: Readonly<Record<RangeClass, number>> = {
@@ -51,6 +207,8 @@ export interface Scheduler {
     f: (s: AbortSignal, p: 'high') => Promise<T>,
   ): Promise<T>;
   stats(): { readonly inFlight: number; readonly lowInFlight: number; readonly queued: number };
+  /** The bootstrap's caps over HTTP/2 or HTTP/3 (#554); freed room is filled at once. */
+  configure(multiplexed: Limits | undefined): void;
 }
 
 interface Running {
@@ -61,7 +219,7 @@ interface Running {
 
 const abortError = (): DOMException => new DOMException('cancelled', 'AbortError');
 
-export function createScheduler(): Scheduler {
+export function createScheduler(limits: LimitsSource = connectionLimits()): Scheduler {
   const queues: Record<RangeClass, Job[]> = {
     interactive: [],
     refine: [],
@@ -74,6 +232,10 @@ export function createScheduler(): Scheduler {
   let execSeq = 0;
   let pumpQueued = false;
   let pumping = false;
+  // A protocol change refills (or stops filling) at once, with no other scheduler event.
+  limits.onChange(() => {
+    schedule();
+  });
 
   const lowRunning = (): number => {
     let n = 0;
@@ -125,18 +287,23 @@ export function createScheduler(): Scheduler {
   };
 
   const pumpOnce = (): void => {
+    const { inFlight: maxInFlight, lowInFlight: maxLowInFlight } = limits.current();
+    // Interactive's share while non-interactive work waits with none running: one slot reserved.
+    const interactiveReserved = maxInFlight - 1;
     for (;;) {
       const inFlight = running.size;
       const low = lowRunning();
       const interactiveRunning = inFlight - low;
       if (queues.interactive.length > 0) {
-        const limit = lowQueued() > 0 && low === 0 ? INTERACTIVE_RESERVED : MAX_IN_FLIGHT;
-        if (inFlight < MAX_IN_FLIGHT && interactiveRunning < limit) {
+        const limit = lowQueued() > 0 && low === 0 ? interactiveReserved : maxInFlight;
+        if (inFlight < maxInFlight && interactiveRunning < limit) {
           const job = take('interactive');
           if (job !== undefined) start(job);
           continue;
         }
-        if (inFlight >= MAX_IN_FLIGHT && low >= 2) {
+        // Only at the cap: the abort and the start keep it there. Above it (after the caps dropped)
+        // the job waits for running work to fall to the cap like any other.
+        if (inFlight === maxInFlight && low >= 2) {
           // Preempt the newest non-interactive job.
           let newest: Running | null = null;
           for (const r of running.values()) {
@@ -153,8 +320,8 @@ export function createScheduler(): Scheduler {
         }
       }
       if (
-        inFlight < MAX_IN_FLIGHT &&
-        low < MAX_LOW_IN_FLIGHT &&
+        inFlight < maxInFlight &&
+        low < maxLowInFlight &&
         (queues.interactive.length === 0 || low === 0)
       ) {
         const cls = ORDER.find((c) => c !== 'interactive' && queues[c].length > 0);
@@ -251,6 +418,10 @@ export function createScheduler(): Scheduler {
       });
     },
     stats: () => ({ inFlight: running.size, lowInFlight: lowRunning(), queued: queued.size }),
+    configure(multiplexed) {
+      limits.configure(multiplexed);
+      schedule();
+    },
   };
   return s;
 }

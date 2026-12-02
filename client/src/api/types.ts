@@ -175,6 +175,11 @@ export interface Session {
   server: ServerInfo | null;
   /** False under the fixed local principal (D12). */
   canSignOut: boolean;
+  /**
+   * The board range scheduler's caps over HTTP/2 or HTTP/3 (config `client.http2_*`, #554);
+   * absent from an old BFF or the stub.
+   */
+  http2Limits?: { readonly inFlight: number; readonly lowInFlight: number };
 }
 
 type S = components['schemas'];

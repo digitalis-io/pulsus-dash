@@ -380,6 +380,40 @@ func TestTenantConcurrency(t *testing.T) {
 	wantErr(t, err, `config: unknown key "pulsusdb.tenant_concurency" (line 2)`)
 }
 
+// unit:config-strict (extended, T06-019; #554): client.http2_in_flight and client.http2_low_in_flight.
+func TestClientHTTP2Limits(t *testing.T) {
+	c := mustLoad(t, "")
+	if c.Client.HTTP2InFlight != 16 || c.Client.HTTP2LowInFlight != 10 {
+		t.Errorf("client http2 limits = %d/%d, want 16/10", c.Client.HTTP2InFlight, c.Client.HTTP2LowInFlight)
+	}
+	c = mustLoad(t, "client:\n  http2_in_flight: 64\n  http2_low_in_flight: 63\n")
+	if c.Client.HTTP2InFlight != 64 || c.Client.HTTP2LowInFlight != 63 {
+		t.Errorf("client http2 limits = %d/%d, want 64/63", c.Client.HTTP2InFlight, c.Client.HTTP2LowInFlight)
+	}
+	c = mustLoad(t, "", "PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT=6", "PULSUS_DASH_CLIENT_HTTP2_LOW_IN_FLIGHT=1")
+	if c.Client.HTTP2InFlight != 6 || c.Client.HTTP2LowInFlight != 1 {
+		t.Errorf("client http2 limits = %d/%d, want 6/1", c.Client.HTTP2InFlight, c.Client.HTTP2LowInFlight)
+	}
+	const total = "config: client.http2_in_flight: must be between 6 and 64"
+	const low = "config: client.http2_low_in_flight: must be at least 1 and less than client.http2_in_flight"
+	for _, tc := range []struct {
+		env  []string
+		want string
+	}{
+		{[]string{"PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT=5"}, total},
+		{[]string{"PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT=65"}, total},
+		{[]string{"PULSUS_DASH_CLIENT_HTTP2_LOW_IN_FLIGHT=0"}, low},
+		{[]string{"PULSUS_DASH_CLIENT_HTTP2_LOW_IN_FLIGHT=16"}, low},
+		{[]string{"PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT=8"}, low}, // 10 non-interactive of 8
+		{[]string{"PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT=x"}, "config: PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT: must be an integer"},
+	} {
+		_, err := load(t, "", tc.env...)
+		wantErr(t, err, tc.want)
+	}
+	_, err := load(t, "client:\n  http2_inflight: 8\n")
+	wantErr(t, err, `config: unknown key "client.http2_inflight" (line 2)`)
+}
+
 const weakMsg = "config: datasource.credentials_ref: the PulsusDB password must be at least 8 characters and must not be a number"
 
 // unit:credential-strength (config half, §4.10): SeedSettings refuses a weak password when the
