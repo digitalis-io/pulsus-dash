@@ -15,7 +15,9 @@ pager and virtualised log list `src/logs/` (issue #66 Part B) in [Log stream](lo
 are in [Build, test and CI](../development/build-and-ci.md); dependencies in
 [JavaScript supply chain](supply-chain.md). The geomap's data layer (issue #231: location
 resolution, the bundled basemap and gazetteer, their validation and loading, `src/vis/geo/`) is in
-[Geomap data](geomap.md).
+[Geomap data](geomap.md). A line's and stat's field defaults and overrides (issue #421, board spec
+v31: `src/vis/fields.ts`, `src/vis/regexVm.ts`, `src/boards/fields.ts`, `src/boards/panelFields.ts`)
+are in [Field configuration](fields.md).
 
 ## Run
 

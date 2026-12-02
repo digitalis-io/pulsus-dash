@@ -206,7 +206,12 @@ from the drawn chunk, so the 3D forms (#410) can draw the same chunk per lane wi
 
 **Value axes** (#408 on #69 Part 1's per-group axes, T27-006). `LineSpec.axes` is the one
 `AxisSpec` (`spec.rs`): the side and label of #69 Part 1 with the `scale`, soft and hard limits,
-`decimals` and `placement` of #408, each absent member at its default. `AxisSpec::scale_spec`
+`decimals` and `placement` of #408 and the `unit` of #421 (ADR-0071), each absent member at its
+default. Each axis's ticks and labels are in its own unit (`axes::unit_of`: the `AxisSpec`'s, else
+the line's; a percent stack keeps 0 to 100 %), the primary group's and the second's apart; a unit
+does not make an axis modelled (`is_plain` ignores it). The engine ignores the spec's `fieldFormat`
+(per-field formats are the DOM surfaces' and Canvas 2D's,
+[Field configuration](fields.md#formats-on-every-surface)). `AxisSpec::scale_spec`
 builds the internal `dash_axes::scale::ScaleSpec` that `resolve_axis` reads. `LineSpec.series_style`
 maps a series key to a `SeriesStyle`, which is `style::LineStyle` (its `axis` is an
 `AxisPlacement`). `build` keeps #69 Part 1's grouping: the left and right groups, the right one the
@@ -440,7 +445,14 @@ prefix, per_second }`, `Bits { prefix, per_second }` (`Prefix::Iec` or `Prefix::
 so `{"kind":"bytes"}` is still IEC bytes (`Unit::bytes()`). `format_value` and `compact_samples`
 follow the TS rules ([Charts › Numbers](charts.md#numbers-vl-012-t08-027)), and `tick_base(unit)`
 (the TS `tickBase`: 1 024 for IEC bytes and bits, else 1 000) sets the base of `dash-axes`' ticks;
-it replaced `dash-axes`' bytes-only `base_of`.
+it replaced `dash-axes`' bytes-only `base_of`. A zero time with fixed decimals (`format_tick` with
+`Some(d)`) is `0.00 s`, as TS `formatTick` (#421; `zero_time_with_fixed_digits`).
+
+`dash-fieldcfg` (#421) is the field resolver's mirror: `resolve_fields(vis, kind, fields)` and
+`format_field(v, format, missing)` equal TS `resolveFields` and `formatField` on
+`api/fixtures/field-config/` (`unit:field-format-parity`); its regex matcher is the `regex` crate
+(exact pin, no Unicode tables) on the portable subset with `\d \D \w \W` rewritten as ASCII
+classes ([Field configuration](fields.md#the-portable-regex-subset)). No other crate depends on it.
 
 The fixtures grew with them. `format.json` keeps its nine-unit block of 2 000 values byte for byte
 and appends a block of the same values in the ten `NEW_UNITS` of `scripts/engine-fixtures.ts`

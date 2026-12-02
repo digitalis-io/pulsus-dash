@@ -15,9 +15,9 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
-## Board spec v30
+## Board spec v31
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 30. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 31. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -61,7 +61,8 @@ adds a PromQL query's and ref's optional `rankBy`, the stable top-k statistic
 ([bar chart, pie, bar gauge and histogram query
 type](#bar-chart-pie-bar-gauge-and-histogram-query-type-v29)); version 30, the grouped-bars version
 (#434), adds a bar chart's options `groupBy` and `groupMode` ([bar chart
-groups](#bar-chart-groups-v30)).
+groups](#bar-chart-groups-v30)); version 31, the field-config version (#421), adds a line's and
+stat's `vis.fields` ([field configuration](#field-configuration-v31)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -435,6 +436,44 @@ A kind change (the client's `withKind`, `keepOptions`) keeps a valid value only:
 go; to a histogram `groupBy` stays and a bar `groupMode` goes; from a histogram `''` and `stack`
 go. `keepOptions` then drops a `groupBy` equal to a kept non-empty `categoryBy`, and then a
 `groupMode` left without `groupBy`.
+
+#### Field configuration (v31)
+
+A `line` or `stat` panel's `vis` may hold `fields` (#421, [T28
+§6](../../designs/technical/T28-field-configuration-and-import.md#6-data--storage)): `defaults`
+(`decimals`, `noValue`, and on a line `min` and `max`) and up to 32 `overrides`, each a `match`
+(`by` `name`, `regex`, `type` or `query` with exactly its member `name`, `pattern`, `type` or
+`ref`) and a `set` of 1 to 24 of `unit`, `decimals`, `min`, `max`, `noValue`, `displayName` and, on
+a line, `axisPlacement` (`left`, `right`, `hidden`). How the client resolves and draws them is in
+[Field configuration](../client/fields.md); a pattern must be of the portable subset (R1 to R7,
+checked here by `portableRegexIssue`: the rules, then Go's `regexp.Compile("^(?:p)$")`).
+
+```json
+{ "kind": "line", "fields": { "defaults": { "decimals": 1 },
+  "overrides": [ { "match": { "by": "regex", "pattern": "^rx.*" }, "set": { "unit": { "id": "bits" } } } ] } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `fields` on a kind other than `line` or `stat` | `…/vis/fields` | `board.json.unknownKey` |
+| more than 32 overrides | `…/vis/fields/overrides` | `board.fields.overrides.count` |
+| a `set` with no member | `…/overrides/<i>/set` | `board.fields.set.count` |
+| `by` unlisted | `…/match/by` | `board.fields.match.invalid` |
+| `by`'s member absent | `…/match` | `board.fields.match.invalid` |
+| a member other than `by`'s | `…/match/<member>` | `board.json.unknownKey` |
+| `name` empty or over 256 code points; `type` or `ref` unlisted | `…/match/<member>` | `board.fields.match.invalid` |
+| a pattern refused by R1 to R7 | `…/match/pattern` | `board.fields.regex.invalid` |
+| `decimals` not a whole number 0 to 10 | the member | `board.fields.decimals.invalid` |
+| `min` or `max` beyond ±1e15; `min ≥ max` in one object (at `max`) | the member | `board.fields.min.invalid`, `board.fields.max.invalid` |
+| `noValue` over 64 code points; `displayName` empty or over 256 | the member | `board.fields.noValue.invalid`, `board.fields.displayName.invalid` |
+| `axisPlacement` unlisted | the member | `board.fields.axisPlacement.invalid` |
+| `axisPlacement`, `defaults.min` or `defaults.max` on a stat | the member | `board.json.unknownKey` |
+| `set.unit` | `…/set/unit…` | the `vis.unit` keys |
+| a key of a later part (`colour`, `mappings`, `links`, `hideFrom`, `style`, `thresholds`) | the key | `board.json.unknownKey` |
+
+The defaults are checked first, then the override count, then each override's matcher and its
+properties in member order. A kind change in the client keeps `fields` between line and stat (on a
+stat without what it refuses) and drops it for any other kind.
 
 #### Line fill and stacking (v20)
 
@@ -948,7 +987,8 @@ series colours and `auto` in a section, `v28-rank.json` with ranked queries and 
 `v29-instant-kinds.json` with an instant bar chart, pie, bar gauge and histogram beside a range
 bar chart, and `v30-grouped-bars.json` with four bar charts on `sum by (version, region) (…)`:
 grouped by region, stacked by region with `categoryBy`, an instant percent and a `null` `groupBy`
-sorted by label), the option table `option-keys.json`, the unit ids
+sorted by label, and `v31-fields.json` with a line of regex, name and type overrides, a stat with
+defaults and a renamed scalar, and a two-query line with query overrides), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -972,25 +1012,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 30 is the current
-version; a version 1 to 29 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 30 decode unchanged; a one-query panel keeps its `query`). Every write stores version 30. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 31 is the current
+version; a version 1 to 30 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 31 decode unchanged; a one-query panel keeps its `query`). Every write stores version 31. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v29 row | Reads a v30 row | Writes |
+| Server | Reads a v1 to v30 row | Reads a v31 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 30 |
-| the previous release (v29), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 29 |
+| this release | unchanged | parsed | `schema_version` 31 |
+| the previous release (v30), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 30 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v30 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a grouped or stacked bar chart sent to the previous release (`POST`, or `PUT` over a board it
-can read) is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/groupBy` (or
-`…/groupMode`): it knows the keys only on a geomap, table and histogram, so nothing is written. The
-web client shows that refusal on a bar chart as "This server does not support grouped bars yet"
-(`groupedBarsUnsupported`; a histogram's refusal keeps its own text). The v29 → v28 upgrade behaved
+v31 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a panel's `vis.fields` sent to the previous release (`POST`, or `PUT` over a board it can read)
+is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/fields`, so nothing is written.
+The web client shows that refusal as "This server does not support field overrides yet"
+(`fieldsUnsupported`). The v30 → v29 upgrade behaved the same way for a grouped or stacked bar
+chart, at `/panels/<i>/vis/options/groupBy` (or `…/groupMode`; "This server does not support
+grouped bars yet", `groupedBarsUnsupported`; a histogram's refusal keeps its own text). The v29 → v28 upgrade behaved
 the same way for an instant bar chart, pie, bar gauge or histogram, at
 `/panels/<i>/vis/options/queryType` ("This server does not support instant bar charts, pies, bar
 gauges or histograms yet"). The v28 → v27 upgrade behaved the same way for a
@@ -1295,7 +1336,9 @@ version (T24-020, T24-021, §5.0, §5.5; VIZ-031, VIZ-065) in
 board spec v3 (`vis.options`, T22-002, §6.1; VIZ-031, VIZ-086) and board spec v15 (the
 multi-query version, §6.6; SRF-030, gate `unit:board-spec-queries`) and board spec v30 (the
 grouped-bars version, §4.9.2; gates `unit:board-spec-grouped`, `itest:board-spec-old-binary`) in
-[T22](../../designs/technical/T22-value-categorical-and-table-panels.md); the expressions over a
+[T22](../../designs/technical/T22-value-categorical-and-table-panels.md); board spec v31 (the
+field-config version, §6, T28-008; gates `unit:board-spec-fields`, `itest:board-spec-old-binary`)
+in [T28](../../designs/technical/T28-field-configuration-and-import.md); the expressions over a
 panel's queries (§4.14 v1, `itest:planner-expressions`) in
 [T07](../../designs/technical/T07-scene-query-planner.md);
 [ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md),

@@ -1,0 +1,187 @@
+# Field configuration (F-1)
+
+A line or stat panel can set properties per *field*: a field is one series of a line, or one tile
+of a stat. The panel stores defaults for every field and an ordered list of overrides; each
+override selects fields with a matcher and sets their unit, decimals, min and max, no-value text,
+display name and (on a line) axis placement. This is the first part (F-1, issue #421) of
+[T28](../../designs/technical/T28-field-configuration-and-import.md); colours, mappings, the value
+matcher, hiding, links, the editor and import are later parts.
+
+| | |
+|---|---|
+| Board spec | v31, the field-config version ([boards API](../server/boards-api.md#field-configuration-v31)) |
+| Kinds | `line`, `stat` (any other kind refuses `vis.fields`) |
+| Resolver | `client/src/vis/fields.ts` (`resolveFields`, main thread) |
+| Rules | `client/src/boards/fields.ts` (`checkFields`), `server/internal/spec/fields.go` (`fieldConfig`) |
+| Line plan | `client/src/boards/panelFields.ts` (`withFields`, `renamedInput`) |
+| Stat plan | `client/src/vis/stat.ts` (`statPlan` with `fields`) |
+| Regex matcher | `client/src/vis/regexVm.ts` (Pike VM), Go `regexp`, Rust `regex` |
+| Engine mirror | `engine/crates/dash-fieldcfg` (`resolve_fields`, `format_field`) |
+| Seam | [ADR-0071](../../designs/adr/0071-field-formats-on-the-chart-seam.md): `fieldFormat`, `AxisSpec.unit`, `tileRange` |
+
+## The stored shape
+
+```json
+{
+  "kind": "line",
+  "unit": { "id": "bytes" },
+  "legendFormat": "{{iface}}",
+  "fields": {
+    "defaults": { "decimals": 1, "noValue": "n/a" },
+    "overrides": [
+      { "match": { "by": "regex", "pattern": "^rx.*" },
+        "set": { "unit": { "id": "bits" }, "displayName": "{{iface}} in" } },
+      { "match": { "by": "name", "name": "tx0" },
+        "set": { "axisPlacement": "right", "min": 0, "max": 1000000000 } }
+    ]
+  }
+}
+```
+
+- `defaults`: `decimals`, `min`, `max` (a line's only; a stat's home is `options.min`/`max`) and
+  `noValue`.
+- `overrides`: up to 32, each `{ match, set }`. `match.by` is `name`, `regex`, `type` or `query`,
+  with exactly its member (`name`, `pattern`, `type`, `ref`). `set` holds 1 to 24 of `unit` (a
+  `PanelUnit`, the `vis.unit` rules), `decimals`, `min`, `max`, `noValue`, `displayName` and, on a
+  line, `axisPlacement` (`left`, `right` or `hidden`).
+- Absent, `{}` or no overrides: the panel draws exactly as before (the same spec and data objects).
+
+Until the panel editor's Fields section (F-6, #427) exists, set `vis.fields` in the board's JSON
+through the [boards API](../server/boards-api.md) (`POST` or `PUT`). The panel editor keeps a
+stored configuration while other fields are edited; a kind change keeps it between line and stat
+(on a stat without `axisPlacement`, `defaults.min`/`max` and any override left empty) and drops it
+for any other kind (`keepFields`).
+
+## Matchers
+
+Names are compared *normalised*: line feed, carriage return, U+2028 and U+2029 read as a space.
+
+| `by` | Selects a field when |
+|---|---|
+| `name` | its shown name (the legend name, T22-018; a stat tile's name, T22-004) or its label text (`seriesName(labels)`, `scalar` for a scalar) equals `name` |
+| `regex` | `pattern` fully matches its shown name (as `^(?:pattern)$`) |
+| `type` | its type equals `type` (`number`, `string`, `time`, `boolean`; series and tiles are `number`) |
+| `query` | the ref that produced it (`A` to `D`) equals `ref`; a one-query panel's fields are `A`, a multi-query panel's each its own part's |
+
+A display name set by an override is never matched, so overrides cannot chain.
+
+### The portable regex subset
+
+A pattern is valid when it gives the same answer in Go, the browser and Rust, and every match runs
+in linear time. The validator refuses (`board.fields.regex.invalid`):
+
+| Rule | Refused |
+|---|---|
+| R1 | an empty pattern, or one over 200 code points |
+| R2 | `(?` not followed by `:` (flags, lookahead, lookbehind) |
+| R3 | a backslash before anything but `d D w W t f v ^ $ \ . * + ? ( ) [ ] { } \| /` (in a class: no `D W`, and `-` too); so no `\b`, `\n`, `\s`, `\p{…}`, backreferences, `\x`, `\u` |
+| R4 | a raw line terminator; a class starting `[]` or `[^]`; in a class an unescaped `[`, `&&`, `--` or `~~` |
+| R5 | an unescaped `{` that does not start `{n}`, `{n,}` or `{n,m}` with n ≤ m ≤ 16 (no leading zero); an unescaped `}` or `]` outside a class |
+| R6 | a quantifier on a group that already holds one (`(a+)+`, `(a{2})*`) |
+| R7 | the pattern does not compile (Go `regexp.Compile("^(?:p)$")`; the browser's compiler refuses the same patterns) |
+
+`\d` and `\w` are ASCII (`[0-9]`, `[0-9A-Za-z_]`). A shown name over 256 code points never
+matches. A stored pattern that does not compile (an older or hand-edited spec) matches nothing.
+
+The browser never builds a `RegExp` from a pattern. `regexVm.ts` compiles the subset into a
+Thompson program (`{n,m}` unrolled, at most about 9 600 instructions for the longest valid pattern)
+and runs it as a Pike VM over code points: each instruction at most once per position, so a match
+costs at most program size × name length steps. Programs are compiled once per field
+configuration object.
+
+## Precedence
+
+Lowest first, each property replaced whole (T28-001):
+
+| Property | Built-in, panel | `defaults` | Override |
+|---|---|---|---|
+| unit | `vis.unit` (`panelUnits`), rated per the field's own ref when the planner rated it (T22-017) | — | `set.unit`, rated the same way |
+| decimals, noValue | none | yes | yes |
+| min, max | none; a stat's `options.min`/`max` | a line's only | yes |
+| displayName | the shown name | — | `set.displayName`, its `{{label}}`s rendered on the field's labels |
+| axisPlacement | `left` | — | a line's only |
+
+Every matching override applies in list order, so a later one wins per property.
+
+## Formats on every surface
+
+A field's value text is `formatField(v, format, missing)`: a missing value (no sample, `NaN`) is
+the field's `noValue`, else the surface's own text; with `decimals`, exactly that many fraction
+digits after the unit's scaling (`1234` with 2 decimals in `none` is `1.23k`, in SI bytes
+`1.23 kB`; a zero time `0.00 s`); without, the unit's three significant digits.
+
+The spec carries the formats that differ from the panel's as `fieldFormat` by key (ADR-0071), and
+every surface reads it: the tooltip rows (missing: the field's text, else "no value"; the stacked
+total stays in the panel unit) and the crosshair's text, the legend table and compact and list
+legends (missing: else `—`), the stat tiles drawn on canvas, their buttons and readout, the
+Inspector's point value and a tile's unit. Isolating a series keeps the formats. The CSV keeps raw
+values; its names are the display names.
+
+Display names rename the series of a line before its frame is planned, so the legend, tooltip,
+table view, CSV, Inspector and the 3D lane labels all read them; a store-backed line renames both
+its held span and its visible slice. A stat renames its tiles before the cap, the table rows and
+the summary.
+
+## Axes of a line
+
+| What | Rule |
+|---|---|
+| Side | `axisPlacement` set by an override wins. Otherwise, when no right axis is stored and no field is placed right, the visible left fields' unit *dimensions* in field order decide: the first stays left, the unplaced fields of the second go right (a plain right axis is added), a third or later stays left |
+| Dimension | bytes and bits (any prefix) each split by per second; time by base; `percent`; `percentunit`; `none` and `plain` together; a suffix by its text |
+| Unit | each axis's ticks are in the unit of its first visible field when it differs from the panel's (`AxisSpec.unit`); both renderers draw it |
+| Limits | the least `min` and the greatest `max` of every field on the axis's scale, where `vis.axes` stores none; none when min ≥ max. A `hidden` field is drawn on the left scale and counts there |
+| Band | with no visible field on the left, the left axis is `hidden` (no band, no reserved width), whatever its stored placement |
+| Note | when a side's visible fields mix dimensions, the header shows "Some series use other units than their axis" |
+
+## Stat
+
+A stat's fields are its tiles (`tileFieldInfos`). The tile range is the panel's `options.min`/`max`
+unless an override sets `min` or `max`: then that tile's sparkline axis is `resolveBounds` of its
+own samples (`tileRange`), and the coverage meter counts each tile's values outside its own range.
+
+## Limits and errors
+
+| Rule | Key |
+|---|---|
+| `fields` on a kind other than `line` or `stat` | `board.json.unknownKey` at `…/vis/fields` |
+| more than 32 overrides | `board.fields.overrides.count` |
+| a `set` with no member | `board.fields.set.count` |
+| `by` unlisted or its member absent; `name` empty or over 256; `type` or `ref` unlisted | `board.fields.match.invalid` |
+| a matcher member other than its `by`'s; a later part's key (`colour`, `mappings`, …) | `board.json.unknownKey` |
+| a refused pattern | `board.fields.regex.invalid` |
+| `decimals` not a whole number 0 to 10 | `board.fields.decimals.invalid` |
+| `min` or `max` beyond ±1e15; `min ≥ max` in one object (at `max`) | `board.fields.min.invalid`, `board.fields.max.invalid` |
+| `noValue` over 64; `displayName` empty or over 256 | `board.fields.noValue.invalid`, `board.fields.displayName.invalid` |
+| `axisPlacement` unlisted | `board.fields.axisPlacement.invalid` |
+| `axisPlacement`, `defaults.min` or `defaults.max` on a stat | `board.json.unknownKey` |
+| `set.unit` | the `vis.unit` keys (`board.unit.id.invalid`, `board.unit.suffix.invalid`) |
+
+A server before v31 refuses `vis.fields` with `board.json.unknownKey` at `…/vis/fields`; the client
+shows "This server does not support field overrides yet" (`fieldsUnsupported`).
+
+## Parity and tests
+
+`api/fixtures/field-config/` is the shared corpus: `resolve.json` (resolver cases), `format.json`
+(about 12 000 formatted values, written by `npm run field-config-fixtures -- --write` from
+`formatField`) and `regex.json` (refused and valid patterns with matched and missed names). The
+client (`fields.parity.test.ts`, `fields.test.ts`), the server (`TestRegexCorpus`) and the engine
+(`dash-fieldcfg/tests/parity.rs`) read it.
+
+| Gate | Where |
+|---|---|
+| `unit:field-config` | `vis/fields.test.ts`, `vis/regexVm.test.ts`, `boards/panelRun.fields.test.ts`, `boards/mergeRuns.test.ts`, `vis/stat.test.ts`, the surface tests |
+| `unit:field-format-parity` | `vis/fields.parity.test.ts`, `scripts/field-config-fixtures.test.ts`, `dash-fieldcfg` |
+| `unit:board-spec-fields` | `boards/spec.test.ts`, `server/internal/spec/fields_test.go`, the `fields-*` rows of `invalid.json` |
+| `unit:number-format` | the zero time with decimals in `i18n/format.test.ts` and `dash-units` |
+| `bench:field-resolve` | `vis/fields.bench.test.ts` (1 000 fields × 32 overrides, median ≤ 2 ms; the Vitest `perf` project) |
+| `e2e:panel-field-overrides` | `e2e/board-field-overrides.spec.ts` (Chromium) |
+
+## Design references
+
+[T28](../../designs/technical/T28-field-configuration-and-import.md) T28-001, T28-002, T28-003,
+T28-006, T28-008 and §6;
+[T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) T27-006;
+[T22](../../designs/technical/T22-value-categorical-and-table-panels.md) T22-016, T22-017, T22-018;
+[ADR-0071](../../designs/adr/0071-field-formats-on-the-chart-seam.md);
+[ADR-0043](../../designs/adr/0043-line-spec-style.md), [ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md).
+Requirements VIZ-140, VIZ-057, VL-012.
