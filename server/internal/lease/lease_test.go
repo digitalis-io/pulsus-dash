@@ -171,6 +171,12 @@ func TestLeaseStateMachine(t *testing.T) {
 			if n := h.log.count("alerting_renew_withheld"); n != 1 {
 				t.Errorf("%d alerting_renew_withheld logs, want 1", n)
 			}
+			if got := f.of("release"); !eqDur(got, secs(22)) {
+				t.Errorf("releases at %v, want one at the liveness step-down (22s)", got)
+			}
+			if got := f.of("acquire"); len(got) != 1 {
+				t.Errorf("attempts at %v, want none after the step-down for one TTL", got)
+			}
 			if r := reasons(h); len(r) < 2 || r[0] != "acquired" || r[1] != "lost" {
 				t.Errorf("leadership reasons %v, want [acquired lost ...]", r)
 			}
@@ -627,22 +633,30 @@ func TestLeaseStateMachine(t *testing.T) {
 		})
 	})
 
+	adopted := func(token int64, left time.Duration) core.AcquireResult {
+		now := time.Now()
+		return core.AcquireResult{Acquired: true, Adopted: true, Row: core.LeaseRow{Holder: testHolder, Fencing: token,
+			ExpiresAt: now.Add(left), PGNow: now, Live: true}}
+	}
+	lostReply := errors.New("store: lease commit: connection reset")
+
 	t.Run("adopt-own-lease", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			// The row is already this holder's (an earlier COMMIT whose reply was lost): adopted
-			// with its token and renewed at once.
+			// The first attempt committed but its reply was lost; the next one adopts the lease
+			// with its token and renews at once.
 			f := newFake()
-			f.acquire = func(context.Context, int, time.Time) (core.AcquireResult, error) {
-				now := time.Now()
-				return core.AcquireResult{Acquired: true, Adopted: true, Row: core.LeaseRow{Holder: testHolder, Fencing: 5,
-					ExpiresAt: now.Add(10 * time.Second), PGNow: now, Live: true}}, nil
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				if n == 1 {
+					return core.AcquireResult{}, lostReply
+				}
+				return adopted(5, 10*time.Second), nil
 			}
 			h := start(t, f, defaultParams, 0.5)
-			time.Sleep(time.Second)
-			if tm, at, _, ok := h.term(0); !ok || at != 0 || tm.Fence.Token != 5 {
-				t.Errorf("term %+v at %v (%v), want token 5 at 0", tm.Fence, at, ok)
+			time.Sleep(3 * time.Second)
+			if tm, at, _, ok := h.term(0); !ok || at != 2*time.Second || tm.Fence.Token != 5 {
+				t.Errorf("term %+v at %v (%v), want token 5 at 2s", tm.Fence, at, ok)
 			}
-			if r := f.all("renew"); len(r) == 0 || r[0].at != 0 || r[0].token != 5 {
+			if r := f.all("renew"); len(r) == 0 || r[0].at != 2*time.Second || r[0].token != 5 {
 				t.Errorf("renewals %+v, want one at once with token 5", r)
 			}
 			h.stop(t)
@@ -651,21 +665,79 @@ func TestLeaseStateMachine(t *testing.T) {
 
 	t.Run("adopt-too-late", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			// Our own lease with 2 s left (≤ the 3 s margin) is not adopted: it expires and is
-			// acquired afresh, here by the poll at 2 s (Rand 0.5), when it expires.
+			// Our own unrecorded lease with 2 s left (≤ the 3 s margin) is not adopted: it is
+			// released, and acquired afresh by the next poll.
 			f := newFake()
 			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
-				now := time.Now()
-				if n == 1 {
-					return core.AcquireResult{Acquired: true, Adopted: true, Row: core.LeaseRow{Holder: testHolder, Fencing: 5,
-						ExpiresAt: now.Add(2 * time.Second), PGNow: now, Live: true}}, nil
+				switch n {
+				case 1:
+					return core.AcquireResult{}, lostReply
+				case 2:
+					return adopted(5, 2*time.Second), nil
 				}
 				return won(6, defaultParams.TTL), nil
 			}
 			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(5 * time.Second)
+			if tm, at, _, ok := h.term(0); !ok || at != 4*time.Second || tm.Fence.Token != 6 {
+				t.Errorf("term %+v at %v (%v), want token 6 at 4s", tm.Fence, at, ok)
+			}
+			if got := f.of("release"); !eqDur(got, secs(2)) {
+				t.Errorf("releases at %v, want one at 2s", got)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("adopt-needs-uncertain-attempt", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// No attempt failed: a live lease of ours is not an unrecorded acquisition. It is not
+			// adopted; it is released.
+			f := newFake()
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				if n == 1 {
+					return adopted(5, 10*time.Second), nil
+				}
+				return held(time.Now(), time.Hour), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
 			time.Sleep(3 * time.Second)
-			if tm, at, _, ok := h.term(0); !ok || at != 2*time.Second || tm.Fence.Token != 6 {
-				t.Errorf("term %+v at %v (%v), want token 6 at 2s", tm.Fence, at, ok)
+			if n := h.nTerms(); n != 0 {
+				t.Errorf("%d terms, want 0", n)
+			}
+			if got := f.of("release"); !eqDur(got, secs(0)) {
+				t.Errorf("releases at %v, want one at 0", got)
+			}
+			h.stop(t)
+		})
+	})
+
+	t.Run("adopt-never-resumes-a-term", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Term 5 ends (its renewal finds no row); later, after a failed attempt, the row shows
+			// token 5 as ours again: a token this process already ran is never adopted.
+			f := newFake()
+			f.renew = func(context.Context, core.Fence, int) (time.Time, time.Time, bool, error) {
+				return time.Time{}, time.Time{}, false, nil
+			}
+			f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+				switch n {
+				case 1:
+					return won(5, defaultParams.TTL), nil
+				case 2:
+					return core.AcquireResult{}, lostReply
+				case 3:
+					return adopted(5, 10*time.Second), nil
+				}
+				return held(time.Now(), time.Hour), nil
+			}
+			h := start(t, f, defaultParams, 0.5)
+			time.Sleep(12 * time.Second)
+			if n := h.nTerms(); n != 1 {
+				t.Errorf("%d terms, want only the first", n)
+			}
+			if got := f.of("release"); len(got) != 1 {
+				t.Errorf("releases at %v, want one (the unadoptable lease)", got)
 			}
 			h.stop(t)
 		})

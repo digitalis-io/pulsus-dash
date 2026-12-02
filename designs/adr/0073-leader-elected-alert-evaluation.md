@@ -51,8 +51,9 @@ UPDATE job_leases SET holder = $me, fencing = fencing + 1,
  WHERE job_key = $key AND expires_at <= now()
 RETURNING fencing, expires_at, now();
 -- the same statement also reports a live lease that is already $me's as acquired, unchanged
--- (same token, same expiry): a lease this process committed but never recorded (its COMMIT's
--- reply was lost) is adopted on the next attempt, never held unknowingly until it expires
+-- (same token, same expiry). It is adopted only as the unrecorded outcome of this process's own
+-- acquire (an attempt failed since the last recorded outcome, the token is newer than any term
+-- it ran, more than the deadline margin is left); otherwise it is released by holder
 
 -- renew (holder): the token is unchanged, so writes in flight across a renewal stay valid
 UPDATE job_leases SET renewed_at = now(), expires_at = now() + $ttl
@@ -90,7 +91,8 @@ SELECT 1 FROM job_leases
   progress in the last 10 s (it dispatched or idled through its tick queue, not "every query
   finished"). A wedged leader stops renewing and a standby takes over.
 - **Local deadline.** At the local deadline without a successful renewal the leader stops starting
-  ticks and dispatches and becomes a candidate. The monotonic clock makes a wall-clock jump on the
+  ticks and dispatches, releases its lease by holder (a renewal whose reply was lost may have
+  extended it), and becomes a candidate again only after one TTL. The monotonic clock makes a wall-clock jump on the
   leader irrelevant; the guard makes the deadline a liveness measure, not a safety one.
 
 ### 3. What the leader runs, and what it does not

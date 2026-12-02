@@ -22,7 +22,7 @@ clock only, so replica clocks never decide who leads.
 | Statement | Effect |
 |---|---|
 | acquire | `UPDATE … WHERE expires_at <= now()`: new holder, `fencing + 1`, `expires_at = now() + ttl`. The token increases only here |
-| adopt (same statement) | a live lease that is already this holder's is reported as acquired, unchanged (same token and expiry): a lease this process committed but never recorded, because the reply to its `COMMIT` was lost, starts a term on the next attempt. Holder ids are unique per process, so no other holder adopts it. A lease of its own with 3 s or less left is not adopted; it is acquired afresh once it expires |
+| adopt (same statement) | a live lease that is already this holder's is reported as acquired, unchanged (same token and expiry). The lease adopts it only as the unrecorded outcome of its own acquire: an attempt failed since the last recorded outcome (for example the reply to its `COMMIT` was lost), the token is newer than any term this process has run, and more than 3 s are left. Otherwise it releases that lease. Holder ids are unique per process, so no other holder adopts it |
 | renew | `UPDATE … WHERE holder = me AND fencing = f AND expires_at > now()`: `expires_at = now() + ttl`, token unchanged, so writes in flight across a renewal stay valid |
 | release | `expires_at = '-infinity'` for this holder, then `NOTIFY dash_alerting_lease` |
 | guard | `SELECT 1 … WHERE holder = me AND fencing = f AND expires_at > now() FOR SHARE`, the first statement of every leader write |
@@ -51,7 +51,7 @@ it can never write with a newer term's token.
 | Candidate | poll timer (`poll` ±25 %), a `NOTIFY`, or the expiry timer | Try to acquire (500 ms). A `NOTIFY` that arrives during an attempt cancels it and starts a new one at once; once the acquire statement has run, its `COMMIT` is not cancelled (the attempt completes, then the next one starts). Acquired: a new term, deadline = attempt start + `ttl` − 3 s |
 | Candidate | attempt found the lease held, with `expires_at − now()` shorter than the next poll | Arm the expiry timer at the attempt start + `(expires_at − now())` + 0 to 100 ms. If an early try finds that instant already past, retry every 50 ms until the reported expiry + 200 ms (at most 40 times per burst), then poll; a later expiry can start a new burst |
 | Leader | renew timer (`renew`) | No progress from the scheduler for more than 10 s: skip, log `alerting_renew_withheld` once per term. Else renew: success moves the deadline to renew start + `ttl` − 3 s; no row steps down `lost`; an error retries in 1 s |
-| Leader | the local deadline passes | step down `lost` |
+| Leader | the local deadline passes | step down `lost`; release the lease by holder (best effort, 1 s; a renewal whose reply was lost may have extended it) and make no attempt for one TTL, not even on a `NOTIFY`, so a standby takes over |
 | Leader | a write failed its guard | step down `fenced` |
 | Any | SIGTERM (release) or process exit | no further lease statement |
 

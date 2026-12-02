@@ -260,6 +260,10 @@ type recStore struct {
 	acquireErrs   []error
 	acquired      []core.AcquireResult
 	renewTook     []time.Duration
+	// loseAcquire drops the reply of the next acquire that committed; loseRenews drops the reply
+	// of every renewal that committed (the call reports an error), while set.
+	loseAcquire, loseRenews atomic.Bool
+	renewsLost              atomic.Int32
 }
 
 func newRecStore(db *store.Db, after, before func()) *recStore {
@@ -298,6 +302,9 @@ type recConn struct {
 
 func (c *recConn) TryAcquire(ctx context.Context, k string, h uuid.UUID, ttl time.Duration) (core.AcquireResult, error) {
 	r, err := c.LeaseConn.TryAcquire(ctx, k, h, ttl)
+	if err == nil && r.Acquired && c.s.loseAcquire.CompareAndSwap(true, false) {
+		r, err = core.AcquireResult{}, errors.New("store: lease commit: reply lost (test)")
+	}
 	c.s.mu.Lock()
 	c.s.acquireErrs = append(c.s.acquireErrs, err)
 	c.s.acquired = append(c.s.acquired, r)
@@ -308,6 +315,10 @@ func (c *recConn) TryAcquire(ctx context.Context, k string, h uuid.UUID, ttl tim
 func (c *recConn) Renew(ctx context.Context, f core.Fence, ttl time.Duration) (time.Time, time.Time, bool, error) {
 	start := time.Now()
 	e, p, ok, err := c.LeaseConn.Renew(ctx, f, ttl)
+	if err == nil && ok && c.s.loseRenews.Load() {
+		c.s.renewsLost.Add(1)
+		e, p, ok, err = time.Time{}, time.Time{}, false, errors.New("store: lease commit: reply lost (test)")
+	}
 	c.s.mu.Lock()
 	c.s.renewTook = append(c.s.renewTook, time.Since(start))
 	c.s.mu.Unlock()
@@ -763,14 +774,13 @@ func TestNotifyDuringCommit(t *testing.T) {
 	}
 }
 
-// TestAdoptOwnLease (#586): a live lease this holder committed but never recorded is adopted with
-// its token unchanged; another holder never adopts it.
+// TestAdoptOwnLease (#586): an acquire that committed but whose reply was lost is adopted by the
+// next attempt with its token unchanged; another holder never adopts a live lease.
 func TestAdoptOwnLease(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := setup(t, c)
-			a := uuid.New()
-			storetest.Exec(t, e.tdb.SuperURL, "UPDATE job_leases SET holder = $2, fencing = 7, acquired_at = now(), renewed_at = now(), expires_at = now() + interval '15 seconds' WHERE job_key = $1", key, a)
+			e.holdForOther(t)
 			conn, err := e.db.OpenLeaseConn(itestCtx(t))
 			if err != nil {
 				t.Fatal(err)
@@ -779,17 +789,101 @@ func TestAdoptOwnLease(t *testing.T) {
 			if r, err := conn.TryAcquire(itestCtx(t), key, uuid.New(), 15*time.Second); err != nil || r.Acquired || r.Adopted {
 				t.Fatalf("another holder's attempt = %+v, %v; want not acquired", r, err)
 			}
-			ra := run(lease.FromDB(e.db), a, defaults)
+			e.free(t, false)
+			sa := newRecStore(e.db, nil, nil)
+			sa.loseAcquire.Store(true)
+			a := uuid.New()
+			ra := run(sa, a, defaults)
 			defer ra.stop()
-			f, took := waitLeading(t, ra.l, 2*time.Second)
-			if f.Token != 7 {
-				t.Errorf("adopted token %d, want 7", f.Token)
-			}
+			f, took := waitLeading(t, ra.l, 5*time.Second)
 			t.Logf("adopted after %v", took)
-			if _, tok, live := e.row(t); tok != 7 || !live {
-				t.Errorf("row token %d live %v, want 7 live", tok, live)
+			sa.mu.Lock()
+			first, adopt := sa.acquireErrs[0], sa.acquired[len(sa.acquired)-1]
+			sa.mu.Unlock()
+			if first == nil {
+				t.Fatal("the first attempt's reply was not dropped")
+			}
+			if !adopt.Adopted || adopt.Row.Fencing != f.Token {
+				t.Errorf("leading attempt %+v, want the adoption of token %d", adopt, f.Token)
+			}
+			if h, tok, live := e.row(t); h != a.String() || tok != f.Token || !live {
+				t.Errorf("row %s token %d live %v, want A with token %d (no second increment)", h, tok, live, f.Token)
 			}
 		})
+	}
+}
+
+// TestStepDownNotResumed (#586): renewals whose replies are lost (they committed), or a wedged
+// scheduler, end the term; the holder never adopts that term's lease again, releases it, and a
+// standby leads within the TTL.
+func TestStepDownNotResumed(t *testing.T) {
+	for _, mode := range []string{"renew-reply-lost", "wedged"} {
+		for _, c := range storetest.Clusters(t) {
+			t.Run(mode+"/"+c.Name, func(t *testing.T) {
+				e := setup(t, c)
+				sa := newRecStore(e.db, nil, nil)
+				a := uuid.New()
+				p := lease.Params{TTL: 6 * time.Second, Renew: time.Second, Poll: 2 * time.Second}
+				ra := run(sa, a, p)
+				defer ra.stop()
+				progress := make(chan struct{})
+				var stopOnce sync.Once
+				stopProgress := func() { stopOnce.Do(func() { close(progress) }) }
+				defer stopProgress()
+				go func() {
+					for {
+						select {
+						case <-progress:
+							return
+						case <-time.After(100 * time.Millisecond):
+							ra.l.Progress()
+						}
+					}
+				}()
+				f, _ := waitLeading(t, ra.l, 5*time.Second)
+				sb := newRecStore(e.db, nil, nil)
+				b := uuid.New()
+				rb := run(sb, b, standbyParams)
+				defer rb.stop()
+				waitStandby(t, e, sb)
+				stopProgress() // the scheduler wedges
+				if mode == "renew-reply-lost" {
+					sa.loseRenews.Store(true)
+				}
+				var down time.Time
+				deadline := time.Now().Add(20 * time.Second)
+				for {
+					if _, ok := ra.l.Current(); !ok {
+						down = time.Now()
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Fatal("A never stepped down")
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				if mode == "renew-reply-lost" && sa.renewsLost.Load() == 0 {
+					t.Fatal("no renewal committed with a lost reply")
+				}
+				var bAt time.Duration
+				for time.Since(down) < p.TTL+2*time.Second {
+					if cur, ok := ra.l.Current(); ok {
+						t.Fatalf("A leads again (token %d) after its step-down", cur.Token)
+					}
+					if h, _, _ := e.row(t); h == b.String() && bAt == 0 {
+						bAt = time.Since(down)
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				t.Logf("%s: B led %v after A stepped down", mode, bAt)
+				if bAt == 0 || bAt > p.TTL {
+					t.Errorf("B led after %v (0 = never), want within the TTL (%v)", bAt, p.TTL)
+				}
+				if h, tok, _ := e.row(t); h != b.String() || tok != f.Token+1 {
+					t.Errorf("row %s token %d, want B with token %d", h, tok, f.Token+1)
+				}
+			})
+		}
 	}
 }
 
