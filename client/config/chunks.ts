@@ -15,3 +15,14 @@ export const INITIAL_GROUP: Rolldown.CodeSplittingGroup = {
   tags: ['$initial'],
   test: (id: string) => !GEO_ENTRY.test(id),
 };
+
+/**
+ * #590: the list virtualiser (`@tanstack/virtual-core` and its React binding) is its own lazy
+ * chunk, `virtual-*`. The board, Explore and Logs pages all render virtual lists, so it otherwise
+ * sits in the chart chunk they share and pushes that chunk over its `lazyChunk` budget. It is
+ * second in the group list, so a module of the initial closure stays in the `shell` group.
+ */
+export const VIRTUAL_GROUP: Rolldown.CodeSplittingGroup = {
+  name: 'virtual',
+  test: /[\\/]node_modules[\\/]@tanstack[\\/](react-)?virtual(-core)?[\\/]/,
+};

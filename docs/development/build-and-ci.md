@@ -178,6 +178,15 @@ initial set. The group excludes `GEO_ENTRY` (`src/vis/geo/urls.ts`): captured, t
 entry would take `index.html`'s place as the entry chunk (`missing-artefact:index.html`). Its
 config is pinned by `unit:initial-chunk-group`.
 
+**The virtualiser chunk (#590).** A second group, `VIRTUAL_GROUP` (same file), puts
+`@tanstack/react-virtual` and `@tanstack/virtual-core` in their own lazy chunk, `virtual-*`
+(9 125 B brotli in the http build). The board, Explore and Logs pages all render virtual lists, so
+without it the virtualiser sat in the chart and route chunk those pages share (`RankByField-*` in
+the http build), which had reached 127 548 B against the 125 000 B `lazyChunk` budget; split, that
+chunk is 119 035 B and the initial JS does not move. `VIRTUAL_GROUP` comes after `INITIAL_GROUP`
+with the same (default) priority, so a module of the initial closure still stays in the `shell`
+group. `unit:initial-chunk-group` pins the order and the group's match.
+
 Two findings guard the result in every build `bundle-size.ts` measures:
 
 - `lazy-in-initial`: a `required.lazyModules` entry (for example
