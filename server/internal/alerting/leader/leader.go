@@ -1,7 +1,7 @@
 // Package leader runs the alerting leader candidate (ADR-0073 §3, §9): while this process leads it
 // runs one work pass every 500 ms whose writes are fenced by the term's token, it keeps this
-// process's members row, and it shuts down in the order of T19-008. The work is nil (idle) until
-// rule evaluation lands.
+// process's members row, and it shuts down in the order of T19-008. The work is the evaluator's
+// pass (internal/alerting/eval) when serve has a query source, else nil (idle).
 package leader
 
 import (
@@ -41,10 +41,13 @@ type WorkFunc func(ctx context.Context, w *Writer) error
 // ErrNotLeader is returned by a Writer whose term has ended.
 var ErrNotLeader = errors.New("leader: not leading")
 
-// ErrNoProgress is returned by a pass that made no progress.
+// ErrNoProgress is returned by a pass that made no progress (the evaluator's state is still
+// loading, #569): it is not an error and is not logged, and the term loop does not report
+// progress for that pass, so the liveness gate (ADR-0073 §2) ends a term that never loads.
 var ErrNoProgress = errors.New("leader: pass made no progress")
 
-// AbdicateQuerySourceWedged is the evaluator's abdication reason.
+// AbdicateQuerySourceWedged is the abdication reason of a wedged query source (#569): the members
+// row then carries {"querySourceWedged": true}.
 const AbdicateQuerySourceWedged = "query_source_wedged"
 
 // FencedDB runs fenced transactions (store.Db).
@@ -78,8 +81,11 @@ type Candidate struct {
 	members MembersDB
 	log     *slog.Logger
 
+	beat chan struct{} // wakes the heartbeat (Abdicate)
+
 	mu         sync.Mutex
 	shutting   bool
+	stats      []byte // members.stats (nil: NULL)
 	runCancel  context.CancelFunc
 	passCancel context.CancelFunc
 	passDone   chan struct{} // closed when the pass in flight returns
@@ -89,7 +95,7 @@ type Candidate struct {
 
 // New returns a candidate.
 func New(d Deps) *Candidate {
-	c := &Candidate{d: d, fenced: d.Fenced, members: d.Members, log: d.Logger}
+	c := &Candidate{d: d, fenced: d.Fenced, members: d.Members, log: d.Logger, beat: make(chan struct{}, 1)}
 	if c.fenced == nil && d.DB != nil {
 		c.fenced = d.DB
 	}
@@ -160,6 +166,7 @@ func (c *Candidate) term(t lease.Term) {
 	}()
 	w := &Writer{fence: t.Fence, ctx: passCtx, db: c.fenced, lease: c.d.Lease, org: c.d.Org}
 	for passCtx.Err() == nil {
+		progress := true
 		if c.d.Work != nil {
 			done := make(chan struct{})
 			c.mu.Lock()
@@ -176,11 +183,15 @@ func (c *Candidate) term(t lease.Term) {
 				return
 			case errors.Is(err, ErrNotLeader):
 				return
+			case errors.Is(err, ErrNoProgress):
+				progress = false
 			case err != nil && passCtx.Err() == nil:
 				c.log.Warn("alerting_pass_failed", "token", t.Fence.Token, "error", err.Error())
 			}
 		}
-		c.d.Lease.Progress()
+		if progress {
+			c.d.Lease.Progress()
+		}
 		timer := time.NewTimer(passEvery)
 		select {
 		case <-passCtx.Done():
@@ -200,8 +211,12 @@ func (c *Candidate) heartbeat(ctx context.Context) {
 	t := time.NewTicker(heartbeatEvery)
 	defer t.Stop()
 	for {
+		self := c.d.Self
+		c.mu.Lock()
+		self.Stats = c.stats
+		c.mu.Unlock()
 		hctx, cancel := context.WithTimeout(ctx, heartbeatTimeout)
-		err := c.members.Heartbeat(hctx, c.d.Self)
+		err := c.members.Heartbeat(hctx, self)
 		cancel()
 		switch {
 		case err != nil && ctx.Err() == nil && !failing:
@@ -219,12 +234,28 @@ func (c *Candidate) heartbeat(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-c.beat:
 		}
 	}
 }
 
-// Abdicate ends candidacy for the process lifetime (stub).
-func (c *Candidate) Abdicate(ctx context.Context, reason string) error { return nil }
+// Abdicate ends this process's candidacy for its lifetime (#569): Lease.Refuse ends the term and
+// releases the lease by holder under ctx, so a standby leads within the release handover, and the
+// lease never acquires again. The members row records the reason at once (for a wedged query
+// source, stats {"querySourceWedged": true}); the process keeps serving the API, and /readyz is
+// unchanged (T16-039). A restart clears it.
+func (c *Candidate) Abdicate(ctx context.Context, reason string) error {
+	if reason == AbdicateQuerySourceWedged {
+		c.mu.Lock()
+		c.stats = []byte(`{"querySourceWedged": true}`)
+		c.mu.Unlock()
+	}
+	select {
+	case c.beat <- struct{}{}:
+	default:
+	}
+	return c.d.Lease.Refuse(ctx, reason)
+}
 
 // Shutdown is the serve drain's alerting step (T19-008, ADR-0073 §9), run beside the HTTP
 // drain: cancel the pass in flight and wait up to 300 ms for it; release the lease under one
