@@ -10,7 +10,8 @@
 //   the morph's start and at a front pose): the 2D order, fills under every stroke, so the morph's
 //   2D end is the 2D picture (T27-011); tested ≤, never written.
 // - `vs_over`, after every Line item, lane by lane front to back, at s of its alpha, `FILL_PUSH`
-//   lanes behind its own lane (its stroke stays in front: no z-fighting), tested < and written:
+//   lanes behind its own lane away from the eye (its stroke stays in front from either side: no
+//   z-fighting), tested < and written, all fills' runs nearest first by their presented lanes:
 //   each pixel takes only its nearest fill (no overdraw however many lanes), over the strokes of
 //   the lanes behind it, and in the waterfall (its amount q) laid over the scene at `FILL_OCCLUDE`
 //   × q, so each lane hides the lanes behind it (T27 §4.3), softly.
@@ -25,8 +26,11 @@ struct FOut {
   @location(1) cy: f32,
   // How much of what lies behind the fill it hides (the waterfall's occlusion).
   @location(2) @interpolate(flat) occ: f32,
-  // CSS px below the series' line: the occlusion comes in past the line's stroke and halo.
+  // CSS px from the series' line into the band: the occlusion comes in past the line's stroke
+  // and halo.
   @location(3) below: f32,
+  // The series' own colour (no gradient): a colour source's input at either morph end (T30-004).
+  @location(4) @interpolate(flat) series: vec3<f32>,
 };
 
 fn fill_hidden() -> FOut {
@@ -36,56 +40,90 @@ fn fill_hidden() -> FOut {
   o.cy = 0.0;
   o.occ = 0.0;
   o.below = 0.0;
+  o.series = vec3<f32>(0.0);
   return o;
 }
 
-fn fill_vertex(p: vec2<f32>, lane: u32, c: vec4<f32>, below: f32, push: f32, weight: f32, occ: f32) -> FOut {
-  let z = view.lane_z0 + (lane_pos(lane) + push) * view.lane_dz;
-  let clip = view.view_proj * vec4<f32>(p.x, p.y, z, 1.0);
+/// The clip position of `p` in `lane`'s plane, `push` lanes away from the eye (whichever way that
+/// is from this view: the lanes may be seen from behind).
+fn fill_clip(p: vec2<f32>, lane: u32, push: f32) -> vec4<f32> {
+  let z = view.lane_z0 + lane_pos(lane) * view.lane_dz;
+  let dz = push * view.lane_dz;
+  let c0 = view.view_proj * vec4<f32>(p.x, p.y, z + dz, 1.0);
+  let c1 = view.view_proj * vec4<f32>(p.x, p.y, z - dz, 1.0);
+  if (c1.w > 1e-6 && (c0.w <= 1e-6 || c1.z / c1.w > c0.z / c0.w)) {
+    return c1;
+  }
+  return c0;
+}
+
+fn fill_vertex(p: vec2<f32>, lane: u32, c: vec4<f32>, below: f32, series: vec4<f32>, push: f32, weight: f32, occ: f32) -> FOut {
+  let clip = fill_clip(p, lane, push);
   if (clip.w <= 1e-6 || weight <= 0.0) {
     return fill_hidden();
   }
-  // The lane's style (its alpha only: the fill keeps its own colours) and the hover, which dims
-  // the other lanes' fills with their lines.
+  // The lane's style (its alpha, and the comparison lane's hue in the waterfall) and the hover,
+  // which dims the other lanes' fills with their lines; the 2D view's multiplier (a selection's
+  // dimming) at the morph's 2D end, lifted to 1 as the scene comes in.
   let styled = lane_colour(lane, vec4<f32>(c.rgb, 1.0));
   let h = hover_of(lane);
   let fade = item_alpha(lane);
+  let two_d = mix(series.a, 1.0, clamp(view.scene.x, 0.0, 1.0));
   var o: FOut;
   o.pos = clip;
-  o.colour = vec4<f32>(c.rgb, c.a * styled.a * fade * (1.0 - 0.4 * h.y) * weight);
+  o.colour = vec4<f32>(styled.rgb, c.a * styled.a * fade * (1.0 - 0.4 * h.y) * two_d * weight);
   o.cy = p.y;
   o.occ = occ * fade * weight;
   o.below = min(below, 1e6);
+  o.series = lane_colour(lane, vec4<f32>(series.rgb, 1.0)).rgb;
   return o;
 }
 
 @vertex
-fn vs_under(@location(0) p: vec2<f32>, @location(1) lane: u32, @location(2) c: vec4<f32>, @location(3) below: f32) -> FOut {
+fn vs_under(@location(0) p: vec2<f32>, @location(1) lane: u32, @location(2) c: vec4<f32>, @location(3) below: f32, @location(4) series: vec4<f32>) -> FOut {
   let s = clamp(view.scene.x, 0.0, 1.0);
-  return fill_vertex(p, lane, c, below, 0.0, 1.0 - s, 0.0);
+  return fill_vertex(p, lane, c, below, series, 0.0, 1.0 - s, 0.0);
 }
 
 @vertex
-fn vs_over(@location(0) p: vec2<f32>, @location(1) lane: u32, @location(2) c: vec4<f32>, @location(3) below: f32) -> FOut {
+fn vs_over(@location(0) p: vec2<f32>, @location(1) lane: u32, @location(2) c: vec4<f32>, @location(3) below: f32, @location(4) series: vec4<f32>) -> FOut {
   let s = clamp(view.scene.x, 0.0, 1.0);
   let q = clamp(view.style.x, 0.0, 1.0);
-  return fill_vertex(p, lane, c, below, FILL_PUSH, s, FILL_OCCLUDE * q);
+  return fill_vertex(p, lane, c, below, series, FILL_PUSH, s, FILL_OCCLUDE * q);
 }
 
-/// How far below its line, CSS px, the fill hides what lies behind it fully: past the line's
+/// How far from its line, CSS px, the fill hides what lies behind it fully: past the line's
 /// stroke (at its widest, hovered) and its halo, so the line keeps its edge and its glow.
 fn occlusion_margin() -> f32 {
   let halo = max(view.scene.w, 0.0) / max(view.dpr, 1e-3);
   return 0.75 * view.width_css + halo + 1.0;
 }
 
+/// The fill's colour at value row `y` under the views' colour sources (T30-004): a view on the
+/// series colours takes the painted fill (its gradient); a view on a colour source takes the
+/// source at the row, its base band the series' own colour (no gradient), as the 2D fill does.
+fn fill_rgb(painted: vec3<f32>, series: vec3<f32>, y: f32) -> vec3<f32> {
+  if (view.cbm.z != 1u) {
+    return painted;
+  }
+  let c3 = source_rgb(view.cbm.y, select(series, painted, view.cbm.y == 0u), y);
+  if (view.cbm.x == view.cbm.y && view.cbm.x != 0u) {
+    return c3;
+  }
+  let c2 = source_rgb(view.cbm.x, select(series, painted, view.cbm.x == 0u), y);
+  let p = clamp(view.cbp.x, 0.0, 1.0);
+  if (p <= 0.0) {
+    return c2;
+  }
+  if (p >= 1.0) {
+    return c3;
+  }
+  return to_srgb(mix(to_linear(c2), to_linear(c3), p));
+}
+
 @fragment
 fn fs(i: FOut) -> @location(0) vec4<f32> {
-  var rgb = i.colour.rgb;
-  if (view.cbm.z == 1u) {
-    // T30-004: the fill in the lanes' colour source at its value row.
-    rgb = morph_rgb(rgb, rgb, i.cy);
-  }
+  let rgb = fill_rgb(i.colour.rgb, i.series, i.cy);
   let a = i.colour.a;
   let occ = i.occ * smoothstep(0.0, occlusion_margin(), i.below);
   if (occ <= 0.0) {

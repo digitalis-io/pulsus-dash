@@ -66,8 +66,10 @@ pub(super) struct Fill3dVertex {
     pub(super) pos: [f32; 2],
     pub(super) lane: u32,
     pub(super) colour: [f32; 4],
-    /// CSS px below its series' line.
+    /// CSS px from its series' line into the band.
     pub(super) below: f32,
+    /// Its series' own colour and the 2D view's alpha multiplier (`LaneFill::series`).
+    pub(super) series: [u8; 4],
 }
 
 /// The dim layer's format (plan #68 C2c2 §3.3).
@@ -189,6 +191,7 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         immediate_size: 0,
     });
     let attributes = wgpu::vertex_attr_array![0 => Uint32, 1 => Float32, 2 => Float32, 3 => Uint32];
+    let dash_attributes = wgpu::vertex_attr_array![4 => Float32x2];
     let zfmt = depth_format(ctx.tier);
     let make_vs = |label: &str,
                    m: &wgpu::ShaderModule,
@@ -205,11 +208,20 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
                 module: m,
                 entry_point: Some(vs),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: INSTANCE_BYTES,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: INSTANCE_BYTES,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &attributes,
+                    }),
+                    // #410: each instance's screen dash phase (`dash.rs`); the instance buffer
+                    // stands in when the item has no pattern (`View.dash.x` 0).
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: super::dash::PHASE_BYTES,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &dash_attributes,
+                    }),
+                ],
             },
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: depth.map(|(write, _)| wgpu::DepthStencilState {
@@ -388,7 +400,7 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Fill3dVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Float32x4, 3 => Float32],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Float32x4, 3 => Float32, 4 => Unorm8x4],
                 })],
             },
             primitive: wgpu::PrimitiveState::default(),

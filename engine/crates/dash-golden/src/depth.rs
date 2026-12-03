@@ -263,6 +263,9 @@ fn page(id: &str) -> Result<(LineSpec, Chunk, Vec<f64>, ViewInputs), String> {
                 }
             };
             spec.style = serde_json::from_str(style).map_err(|e| e.to_string())?;
+            // As a board panel sets it (#410 r1): the area under the plain line, never under a
+            // styled fill or a step, smooth or dashed one.
+            spec.area = true;
             let base = if id == "style-stacked" { 30.0 } else { 120.0 };
             series_of(90, 4, base, base / 3.0, 0.0, 48)
         }

@@ -1,9 +1,12 @@
 //! unit:lane-forms (#410; T27 §4.3, T27-011): the line style's 3D forms per lane. Each lane draws
-//! the 2D picture's own curve: its smooth or step joins, its dashes and dots, width 0 none, as the
-//! samples of the lane's Line item, so the shapes the lane draws are the 2D marks' shapes; each
-//! lane's styled fill is the 2D fill's triangles of its series (the floor or the stack base to the
-//! line, the gradient vertical), in its lane, in the 2D order, before its strokes; the hover still
-//! reads the data.
+//! the 2D picture's own curve: its smooth or step joins, width 0 none, as the samples of the lane's
+//! Line item, so the shapes the lane draws are the 2D marks' shapes; a dash or dots ride on the
+//! Line item as its on-screen pattern (cut by the renderer, never enumerated here, however far
+//! apart the samples). Each lane's styled fill is the 2D fill's triangles of its series (the floor
+//! or the stack base to the line, the gradient vertical), in its lane, in the 2D order, before its
+//! strokes, with the 2D selection's dimming and its distance from the line either way; a single
+//! series' comparison layers get theirs. The 3D lanes take ADR-0036's area exactly when 2D does.
+//! The pick hits the drawn curve and reads the data.
 mod common;
 
 use std::sync::Arc;
@@ -11,7 +14,7 @@ use std::sync::Arc;
 use common::T0;
 use dash_marks::{MarkItem, OverlayShape};
 use dash_scene::draw_style::{Parts, StyledSeries, style_shapes};
-use dash_scene::lane_forms::{LaneFrame, butt_ends, stroke_chunk};
+use dash_scene::lane_forms::{LaneFrame, butt_ends, line_dash, stroke_chunk};
 use dash_scene::style::{LineStyle, Pt};
 use dash_scene::{
     Band, Camera, OrbitCamera, PlotCamera, PlotRect, Range64, Size64, Theme, ViewInputs, Viewport,
@@ -189,13 +192,13 @@ fn sort_dots(d: &mut [(Pt, f64)]) {
 /// The lane draws the 2D marks: each 2D run (butt-ended) as a polyline shortened by half the
 /// width at each end (its round caps reach the butt ends; a run that short: a dot), each 2D dot
 /// as a dot of the same radius, and nothing else.
-fn same_drawn(lane: Drawn, d2: Drawn, width: f64, what: &str) {
+fn same_drawn(lane: Drawn, d2: Drawn, width: f64, trim: bool, what: &str) {
     let mut want = Drawn {
         runs: Vec::new(),
         dots: d2.dots,
     };
     for r in d2.runs {
-        let t = dedup(butt_ends(&r, width / 2.0));
+        let t = dedup(if trim { butt_ends(&r, width / 2.0) } else { r });
         if t.len() == 1 {
             want.dots.push((t[0], width / 2.0));
         } else {
@@ -247,9 +250,8 @@ fn each_lane_draws_the_2d_curve_of_its_style() {
         r#"{"interpolation":"smooth"}"#,
         r#"{"interpolation":"stepBefore"}"#,
         r#"{"interpolation":"stepAfter","width":2}"#,
-        r#"{"dash":[8,4]}"#,
         r#"{"dash":[8,4],"interpolation":"smooth","width":3}"#,
-        r#"{"dash":"dot","width":2}"#,
+        r#"{"dash":"dot","width":2,"interpolation":"stepAfter"}"#,
     ] {
         let st = style(json);
         let Some(lane) = stroke_chunk(&c, 3, &st, &f, 1) else {
@@ -258,6 +260,12 @@ fn each_lane_draws_the_2d_curve_of_its_style() {
         assert_eq!(lane.series.len(), 3, "{json}");
         assert_ne!(lane.id, c.id, "{json}: its own id");
         let width = dash_scene::draw_style::width_of(&st);
+        // A pattern is cut on screen by the renderer: the lane is the solid path, untrimmed.
+        let patterned = line_dash(&st).is_some();
+        let solid = LineStyle {
+            dash: dash_scene::draw_style::Dash::Solid,
+            ..st.clone()
+        };
         for s in 0..3 {
             assert_eq!(
                 lane.series[s], c.series[s],
@@ -269,11 +277,91 @@ fn each_lane_draws_the_2d_curve_of_its_style() {
             let drawn = lane_drawn(&ts, lane.series_values(s), &f, width);
             same_drawn(
                 drawn,
-                drawn_2d(&c, s, &st, &f),
+                drawn_2d(&c, s, &solid, &f),
                 width,
+                !patterned,
                 &format!("{json} series {s}"),
             );
         }
+    }
+}
+
+#[test]
+fn a_dash_or_dots_are_the_line_items_pattern() {
+    let c = waves(2);
+    let f = frame();
+    for (json, want) in [
+        (
+            r#"{"dash":[8,4],"width":10}"#,
+            Some(dash_marks::LineDash::Dash {
+                on_css: 8.0,
+                off_css: 4.0,
+            }),
+        ),
+        (
+            r#"{"dash":"dot","width":2}"#,
+            Some(dash_marks::LineDash::Dot { period_css: 7.0 }),
+        ),
+        (r#"{"width":2}"#, None),
+        (r#"{"dash":[8,4],"draw":"bars"}"#, None),
+    ] {
+        let st = style(json);
+        assert_eq!(line_dash(&st), want, "{json}");
+        if want.is_some() {
+            // With linear joins the lane draws the data itself.
+            assert!(stroke_chunk(&c, 2, &st, &f, 1).is_none(), "{json}");
+        }
+    }
+    // The 3D build's Line item carries it.
+    let json = r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"dash":[6,3]}}"#;
+    let built = build_frame(&viewport(json, 3, true));
+    let dashes: Vec<_> = built
+        .list
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            MarkItem::Line { dash, .. } => Some(*dash),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        dashes,
+        vec![Some(dash_marks::LineDash::Dash {
+            on_css: 6.0,
+            off_css: 3.0
+        })]
+    );
+}
+
+#[test]
+fn a_narrow_window_between_far_samples_enumerates_nothing() {
+    // Two samples a day apart, a one-minute window between them: the lane's path is a handful
+    // of samples whatever the pattern (#410 r1 finding 8).
+    let mut b = ChunkBuilder::explicit(ChunkId(4108));
+    let meta = SeriesMeta {
+        key_hash: 1,
+        labels: vec![("pod".into(), "a".into())].into(),
+    };
+    let day = 86_400_000.0;
+    if let Err(e) = b.push_series(meta, Some(&[T0 - day, T0 + day]), &[0.0, 100.0]) {
+        panic!("{e}");
+    }
+    let c = b.finish();
+    let f = LaneFrame {
+        window: Range64 {
+            lo: T0,
+            hi: T0 + 60_000.0,
+        },
+        ..frame()
+    };
+    for json in [
+        r#"{"dash":[1,1],"width":10}"#,
+        r#"{"dash":"dot","width":1}"#,
+        r#"{"dash":[1,1],"interpolation":"smooth"}"#,
+        r#"{"dash":"dot","interpolation":"stepAfter"}"#,
+    ] {
+        let n = stroke_chunk(&c, 1, &style(json), &f, 1).map_or(0, |l| l.values.len());
+        assert!(n < 200, "{json}: {n} samples");
     }
 }
 
@@ -439,4 +527,233 @@ fn each_lane_fills_its_2d_band_before_its_strokes() {
             format!(r#"{{"kind":"line","title":"T","unit":{{"kind":"none"}},"style":{style}}}"#);
         assert!(fills(&viewport(&json, 3, true)).is_empty(), "{style}");
     }
+}
+
+/// The areas of a build's Line items.
+fn areas(v: &Viewport) -> Vec<Option<dash_marks::Area>> {
+    build_frame(v)
+        .list
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            MarkItem::Line { area, .. } => Some(*area),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_lanes_take_adr_0036s_area_exactly_when_2d_does() {
+    let spec = |style: &str| {
+        format!(
+            r#"{{"kind":"line","title":"T","unit":{{"kind":"none"}},"area":true,"style":{style}}}"#
+        )
+    };
+    // A production panel sets `area`: with a styled fill neither view draws the area (#410 r1
+    // finding 1: no second ribbon under the lanes' fills).
+    let filled = spec(r#"{"fill":{"opacity":35,"gradient":"opacity"}}"#);
+    assert_eq!(areas(&viewport(&filled, 3, false)), vec![None]);
+    assert_eq!(areas(&viewport(&filled, 3, true)), vec![None]);
+    // A step line has no area in 2D, so none in 3D.
+    let step = spec(r#"{"fill":"auto","interpolation":"stepAfter"}"#);
+    assert_eq!(areas(&viewport(&step, 3, true)), vec![None]);
+    // The plain line: the 2D area, in 3D too.
+    let plain = spec(r#"{"fill":"auto"}"#);
+    let d2 = areas(&viewport(&plain, 3, false));
+    assert!(d2[0].is_some());
+    assert_eq!(areas(&viewport(&plain, 3, true)), d2);
+    // A selection drops it in 2D, and in 3D.
+    let mut sel = viewport(&plain, 3, true);
+    sel.selection = Arc::new(dash_scene::SelectionIn {
+        keys: vec![0x4100],
+        from_ms: None,
+        to_ms: None,
+    });
+    assert_eq!(areas(&sel), vec![None]);
+}
+
+fn lane_fill(v: &Viewport) -> dash_marks::LaneFill {
+    match fills(v).into_iter().find_map(|f| f.1) {
+        Some(l) => l,
+        None => panic!("no lane fill"),
+    }
+}
+
+#[test]
+fn a_selection_dims_the_unmatched_fills_at_the_morphs_2d_end() {
+    let json = r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"fill":{"opacity":40,"gradient":"none"}}}"#;
+    let mut v = viewport(json, 3, true);
+    v.selection = Arc::new(dash_scene::SelectionIn {
+        keys: vec![0x4101],
+        from_ms: None,
+        to_ms: None,
+    });
+    let l = lane_fill(&v);
+    let dimmed = (dash_tokens::opacity::DIMMED * 255.0).round() as u8;
+    // The selected series moves to the front lane; each run's alpha byte is its 2D multiplier.
+    let by_run: Vec<u8> = l.series.iter().map(|c| c[3]).collect();
+    assert_eq!(
+        by_run.iter().filter(|a| **a == 255).count(),
+        1,
+        "{by_run:?}"
+    );
+    assert_eq!(
+        by_run.iter().filter(|a| **a == dimmed).count(),
+        2,
+        "{by_run:?}"
+    );
+    // The colours are the series' own (no gradient), opaque in rgb.
+    assert!(!l.follow_item);
+    // No selection: all whole.
+    let l = lane_fill(&viewport(json, 3, true));
+    assert!(l.series.iter().all(|c| c[3] == 255));
+}
+
+#[test]
+fn a_negative_stacks_band_is_measured_from_its_line_either_way() {
+    // Negative values stacked: each band runs from its line up to its base (#410 r1 finding 10).
+    let mut b = ChunkBuilder::explicit(ChunkId(4110));
+    let ts: Vec<f64> = (0..SAMPLES).map(|k| T0 + STEP_MS * k as f64).collect();
+    for s in 0..2u64 {
+        let meta = SeriesMeta {
+            key_hash: 0x4200 + s,
+            labels: vec![("pod".into(), format!("n{s}"))].into(),
+        };
+        if let Err(e) = b.push_series(meta, Some(&ts), &vec![-30.0; SAMPLES]) {
+            panic!("{e}");
+        }
+    }
+    let json = r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"fill":{"opacity":40,"gradient":"none"},"stack":{"mode":"normal","group":"A"}}}"#;
+    let mut v = viewport(json, 2, false);
+    v.data = Some(Arc::new(b.finish()));
+    let Some(stage) = build_frame(&v).stage else {
+        panic!("no stage")
+    };
+    let a = stage.plot.width / stage.plot.height;
+    let VisSpec::Line(_) = &v.spec else {
+        panic!("line")
+    };
+    let plot_cam = PlotCamera::idle(window(), &v.spec);
+    v.camera = Camera::Orbit3D(OrbitCamera::oblique_pose(plot_cam, a, stage.box_depth));
+    v.view.p = 1.0;
+    let l = lane_fill(&v);
+    let deep = l
+        .below_css
+        .iter()
+        .filter(|b| **b < f32::MAX)
+        .fold(0.0f32, |m, b| m.max(*b));
+    // The second band (−30 to −60) lies a whole band's height from its line, not 0.
+    assert!(deep > 20.0, "deepest {deep}");
+}
+
+#[test]
+fn a_single_series_comparison_layers_get_fills_and_its_own_stays_whole() {
+    let json = r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"fill":{"opacity":40,"gradient":"opacity"}}}"#;
+    let layer = |days: u32| dash_scene::Comparison {
+        offset_days: days,
+        state: dash_scene::ComparisonState::Ready,
+        data: Some(Arc::new(waves(1))),
+    };
+    let frame_at = |fade: Option<f64>, loading: bool| {
+        let mut v = viewport(json, 1, true);
+        v.view.comparison = Arc::from([
+            if loading {
+                dash_scene::Comparison {
+                    offset_days: 1,
+                    state: dash_scene::ComparisonState::Loading,
+                    data: None,
+                }
+            } else {
+                layer(1)
+            },
+            layer(7),
+        ]);
+        v.view.compare_fade = fade;
+        let built = build_frame(&v);
+        built
+            .list
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                MarkItem::Fill { lanes: Some(l), .. } => Some((l.runs[0].0, l.follow_item)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    // Loading: the main series' fill alone, keeping its own alpha.
+    assert_eq!(frame_at(None, true), vec![(0, false)]);
+    // Mid crossfade and settled: the main fill once (whole), and each layer's on its lane,
+    // fading with it.
+    let want = vec![(0, false), (1, true), (2, true)];
+    assert_eq!(frame_at(Some(0.5), false), want);
+    assert_eq!(frame_at(None, false), want);
+}
+
+#[test]
+fn the_pick_hits_the_drawn_step_and_reads_the_data() {
+    // A stepAfter lane holding 10 and rising to 90 at sample 20; the other lane far above.
+    let mut b = ChunkBuilder::explicit(ChunkId(4112));
+    let ts: Vec<f64> = (0..SAMPLES).map(|k| T0 + STEP_MS * k as f64).collect();
+    let step: Vec<f64> = (0..SAMPLES)
+        .map(|k| if k < 20 { 10.0 } else { 90.0 })
+        .collect();
+    for (s, vs) in [(0u64, step), (1, vec![240.0; SAMPLES])] {
+        let meta = SeriesMeta {
+            key_hash: 0x4300 + s,
+            labels: vec![("pod".into(), format!("s{s}"))].into(),
+        };
+        if let Err(e) = b.push_series(meta, Some(&ts), &vs) {
+            panic!("{e}");
+        }
+    }
+    let json = r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"interpolation":"stepAfter"}}"#;
+    let mut v = viewport(json, 2, false);
+    v.data = Some(Arc::new(b.finish()));
+    let Some(stage) = build_frame(&v).stage else {
+        panic!("no stage")
+    };
+    let a = stage.plot.width / stage.plot.height;
+    let cam = Camera::Orbit3D(OrbitCamera::oblique_pose(
+        PlotCamera::idle(window(), &v.spec),
+        a,
+        stage.box_depth,
+    ));
+    v.camera = cam;
+    v.view.p = 1.0;
+    let built = build_frame(&v);
+    let Some(pick) = built.pick else {
+        panic!("no pick")
+    };
+    let Some(p3) = pick.three_d.as_ref() else {
+        panic!("no 3D pick")
+    };
+    let d = p3.items[0].domain;
+    let w = window();
+    let at = |t: f64, v: f64| {
+        let world = glam::DVec3::new(
+            (t - w.lo) / (w.hi - w.lo) * a,
+            (v - d.lo) / (d.hi - d.lo),
+            0.0,
+        );
+        match dash_scene::camera::world_to_css(&cam, v_css(), &p3.plot, world) {
+            Some(p) => p,
+            None => panic!("behind the eye"),
+        }
+    };
+    let mid = T0 + STEP_MS * 19.5;
+    // The plateau as drawn: a hit on the step lane.
+    let p = at(mid, 10.0);
+    let hit = dash_scene::hover::pick_item_3d(&pick, &cam, v_css(), p.x, p.y);
+    let Some(dash_scene::hover::HoverItem::Point { key, .. }) = hit else {
+        panic!("the plateau misses: {hit:?}")
+    };
+    assert_eq!(key, format!("{:016x}", 0x4300));
+    // The straight join that is not drawn: no hit.
+    let p = at(mid, 50.0);
+    let miss = dash_scene::hover::pick_item_3d(&pick, &cam, v_css(), p.x, p.y);
+    assert!(miss.is_none(), "the undrawn diagonal hits: {miss:?}");
+}
+
+fn v_css() -> Size64 {
+    Size64 { w: 960.0, h: 480.0 }
 }

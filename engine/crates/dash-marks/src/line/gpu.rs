@@ -68,6 +68,8 @@ pub struct RendererOptions {
     /// Test hook: force batching below the device limit.
     pub max_instances: Option<u64>,
     pub sync: Sync,
+    /// Test hook: the largest 3D fill vertex buffer, bytes, below the device limit (#410).
+    pub max_fill_buffer: Option<u64>,
 }
 
 /// The state of a deferred status read-back (`Sync::Defer`).
@@ -104,6 +106,8 @@ pub struct DebugCounters {
     pub compute_pipelines: u32,
     /// Buffers created with STORAGE or INDIRECT usage (0 on T2).
     pub storage_buffers: u32,
+    /// 3D fill geometry bytes uploaded (#410): only when a fill's geometry is new.
+    pub fill_bytes: u64,
 }
 
 /// The P1–P5 uniform.
@@ -198,6 +202,8 @@ struct ViewU {
     cbp: [f32; 4],
     /// The hovered lane (< 0: none) and its emphasis 0..1 (owner decision 2026-11-30).
     hover: [f32; 4],
+    /// #410: the stroke's pattern on screen (`LineDash::code`): (mode, on or period, off, 0).
+    dash: [f32; 4],
 }
 
 /// How a Line item's strokes and area are painted (T27-003, T30): its bands and its value ramp.
@@ -207,6 +213,8 @@ pub(super) struct Paint<'a> {
     pub(super) ramp: Option<RampRows>,
     /// In 3D and over the morph (T30-004).
     pub(super) morph: Option<&'a ColourMorph>,
+    /// The stroke's pattern on screen (#410).
+    pub(super) dash: Option<crate::desc::LineDash>,
 }
 
 impl Paint<'_> {
@@ -215,6 +223,7 @@ impl Paint<'_> {
         bands: &[],
         ramp: None,
         morph: None,
+        dash: None,
     };
 }
 
@@ -438,6 +447,9 @@ pub(super) struct Frame<'a> {
     pub(super) ribbon: u32,
     /// The fill ribbon's top alpha (the item's area, ADR-0036).
     pub(super) fill_alpha: f32,
+    /// #410: the dash buffer holds the drawn instances' screen phases (a dashed item); else the
+    /// instance buffer stands in for it.
+    pub(super) dashed: bool,
 }
 
 /// The line renderer. One per device; it owns the pipelines, the per-item buffers and the
@@ -485,8 +497,12 @@ pub struct Renderer {
     /// M8 text and M2 planes (#69 Part 1).
     pub(crate) text: crate::text::TextPass,
     pub(crate) planes: crate::planes::PlanePass,
-    /// The 3D fill's vertex buffer and its capacity in vertices (#410, `fill3d.rs`).
-    pub(super) fill3d: Option<(wgpu::Buffer, u64)>,
+    /// The 3D fills' GPU geometry, by fill id (#410, `fill3d.rs`).
+    pub(super) fill3d: Vec<super::fill3d::FillGeom>,
+    /// The drawn instances' screen dash phases (#410, `dash.rs`) and its capacity in instances.
+    pub(super) dash_buf: Option<(wgpu::Buffer, u64)>,
+    /// Renders so far: when each 3D fill was drawn last (#410).
+    fill_frame: u64,
 }
 
 /// The fields of a `MarkItem::Line`.
@@ -512,6 +528,8 @@ pub(super) struct LineRef<'a> {
     pub(super) ramp: Option<RampRows>,
     /// Colour by in 3D and over the morph (T30-004).
     pub(super) colour_morph: Option<&'a ColourMorph>,
+    /// The stroke's pattern on screen (#410).
+    pub(super) dash: Option<crate::desc::LineDash>,
 }
 
 impl LineRef<'_> {
@@ -521,7 +539,15 @@ impl LineRef<'_> {
             bands: self.bands,
             ramp: self.ramp,
             morph: self.colour_morph,
+            dash: self.dash,
         }
+    }
+}
+
+impl Frame<'_> {
+    /// The target's size, device px.
+    pub(super) fn size_px(&self) -> (u32, u32) {
+        self.size
     }
 }
 
@@ -547,6 +573,7 @@ impl<'a> LineRef<'a> {
                 bands,
                 ramp,
                 colour_morph,
+                dash,
             } => Some(Self {
                 chunk,
                 series,
@@ -566,6 +593,7 @@ impl<'a> LineRef<'a> {
                 bands,
                 ramp: *ramp,
                 colour_morph: colour_morph.as_ref(),
+                dash: *dash,
             }),
             MarkItem::Guides { .. }
             | MarkItem::Overlay { .. }
@@ -651,7 +679,9 @@ impl Renderer {
             depth_target: None,
             text: crate::text::TextPass::new(ctx, format),
             planes: crate::planes::PlanePass::new(ctx, format),
-            fill3d: None,
+            fill3d: Vec::new(),
+            dash_buf: None,
+            fill_frame: 0,
             view_buf,
             compute,
             instances,
@@ -726,6 +756,7 @@ impl Renderer {
             line3d: crate::desc::LineDepth::default(),
             ribbon: 0,
             fill_alpha: 0.0,
+            dashed: false,
         };
         let complete = self.draw(ctx, &mut f, None);
         let drawn = (complete && !list.items.is_empty()).then_some(DrawnEvent {
@@ -772,6 +803,7 @@ impl Renderer {
                 line3d: crate::desc::LineDepth::default(),
                 ribbon: 0,
                 fill_alpha: 0.0,
+                dashed: false,
             };
             let _ = self.draw(ctx, &mut f, Some(instances));
         }
@@ -787,7 +819,10 @@ impl Renderer {
         // The lanes' styled fill in 3D (#410): waiting for its Line item, then that item and the
         // fill's runs for the over pass after every Line item.
         let mut fill3d: Option<(&[crate::desc::FillVertex], &crate::desc::LaneFill)> = None;
-        let mut fill3d_owner: Option<(&MarkItem, Vec<super::fill3d::LaneRange>)> = None;
+        // Each drawn fill: its Line item, its geometry and whether it follows the item's alpha.
+        let mut fill3d_owners: Vec<(&MarkItem, usize, bool)> = Vec::new();
+        self.fill_frame += 1;
+        let frame = self.fill_frame;
         for item in &list.items {
             if let MarkItem::Guides {
                 lines,
@@ -879,6 +914,7 @@ impl Renderer {
             let Some(line) = LineRef::of(item) else {
                 continue;
             };
+            f.dashed = false;
             f.line3d = line.depth;
             f.ribbon = if f.depth.is_none() {
                 0
@@ -893,18 +929,15 @@ impl Renderer {
                 0
             };
             f.fill_alpha = line.area.map_or(0.0, |a| a.alpha_top);
-            if let Some((vertices, lanes)) = fill3d.take() {
-                let ranges = self.fill3d_upload(ctx, vertices, lanes);
-                self.write_view(
-                    ctx,
-                    f,
-                    line.plot,
-                    line.axis,
-                    &Pass::all(line.width_css),
-                    line.paint(),
-                );
-                self.fill3d_pass(ctx, f, &ranges, super::fill3d::FillPass::Under);
-                fill3d_owner = Some((item, ranges));
+            if let Some((vertices, lanes)) = fill3d.take()
+                && let Some(geom) = self.fill3d_geom(ctx, vertices, lanes, frame)
+            {
+                let runs: Vec<usize> = (0..lanes.runs.len()).collect();
+                let keep = (f.line3d, f.ribbon, f.fill_alpha);
+                self.fill3d_view(ctx, f, &line, lanes.follow_item);
+                self.fill3d_pass(ctx, f, geom, &runs, super::fill3d::FillPass::Under);
+                (f.line3d, f.ribbon, f.fill_alpha) = keep;
+                fill3d_owners.push((item, geom, lanes.follow_item));
             }
             let g = std::mem::take(&mut guides);
             complete &= match replace {
@@ -935,25 +968,39 @@ impl Renderer {
             );
             complete &= self.draw_list(ctx, f, &guides);
         }
-        // The lanes' fill over the lanes behind it (#410), under its own Line item's view.
-        if let Some((item, ranges)) = fill3d_owner
-            && let Some(line) = LineRef::of(item)
-        {
-            let keep = (f.line3d, f.ribbon, f.fill_alpha);
-            f.line3d = line.depth;
-            f.ribbon = 0;
-            f.fill_alpha = line.area.map_or(0.0, |a| a.alpha_top);
-            self.write_view(
-                ctx,
-                f,
-                line.plot,
-                line.axis,
-                &Pass::all(line.width_css),
-                line.paint(),
-            );
-            self.fill3d_pass(ctx, f, &ranges, super::fill3d::FillPass::Over);
-            (f.line3d, f.ribbon, f.fill_alpha) = keep;
+        // The lanes' fills over the lanes behind them (#410): every run of every fill, nearest to
+        // the eye first, each under its own Line item's view.
+        if !fill3d_owners.is_empty() {
+            let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dashed);
+            let mut order: Vec<(f32, usize, usize)> = Vec::new();
+            for (o, (item, geom, _)) in fill3d_owners.iter().enumerate() {
+                let Some(line) = LineRef::of(item) else {
+                    continue;
+                };
+                for (r, run) in self.fill3d[*geom].runs.iter().enumerate() {
+                    let d =
+                        super::fill3d::lane_depth(f, line.plot, run.lane, line.depth.front_move);
+                    order.push((d, o, r));
+                }
+            }
+            order.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut k = 0;
+            while k < order.len() {
+                let o = order[k].1;
+                let mut runs = Vec::new();
+                while k < order.len() && order[k].1 == o {
+                    runs.push(order[k].2);
+                    k += 1;
+                }
+                let (item, geom, follow) = fill3d_owners[o];
+                if let Some(line) = LineRef::of(item) {
+                    self.fill3d_view(ctx, f, &line, follow);
+                    self.fill3d_pass(ctx, f, geom, &runs, super::fill3d::FillPass::Over);
+                }
+            }
+            (f.line3d, f.ribbon, f.fill_alpha, f.dashed) = keep;
         }
+        self.fill3d_trim(frame);
         // The overlay, text and planes over the lines, unclipped, in item order (plan #68 C2b
         // §3.2; #69 Part 1: the layer's planes and labels, then the hover's overlay last).
         for item in &f.list.items {
@@ -1002,6 +1049,31 @@ impl Renderer {
             ctx.queue.submit([enc.finish()]);
         }
         complete
+    }
+
+    /// The view of a 3D fill's pass (#410): its Line item's, the fill keeping its own alpha
+    /// unless it follows the item's (no ribbon mode, no pattern).
+    fn fill3d_view(&mut self, ctx: &GpuContext, f: &mut Frame, line: &LineRef, follow: bool) {
+        f.line3d = if follow {
+            line.depth
+        } else {
+            crate::desc::LineDepth {
+                alpha: 1.0,
+                angular: false,
+                ..line.depth
+            }
+        };
+        f.ribbon = 0;
+        f.fill_alpha = 0.0;
+        f.dashed = false;
+        self.write_view(
+            ctx,
+            f,
+            line.plot,
+            line.axis,
+            &Pass::all(line.width_css),
+            line.paint(),
+        );
     }
 
     /// The view uniform of pass `p` (its lane, guides, colour and width) over `plot` and `axis`.
@@ -1101,6 +1173,7 @@ impl Renderer {
             cbm,
             cbp,
             hover: [-1.0, 0.0, 0.0, 0.0],
+            dash: crate::desc::LineDash::code(paint.dash),
         };
         let v = if f.depth.is_some() {
             let d = &f.list.view;
@@ -1289,6 +1362,7 @@ impl Renderer {
             // #69 Part 1 (plan §3.3): the prepass, the ribbon, then the strokes against the depth.
             pass.set_bind_group(0, &view_bg, &[]);
             pass.set_vertex_buffer(0, self.instances.buf.slice(..));
+            pass.set_vertex_buffer(1, self.dash_slice(f));
             // The strokes in two passes (owner decision 2026-11-30): the cores (≥ half covered)
             // once per pixel (a nearer depth written, tested `<`), then the anti-aliased fringes
             // where no core is, so a translucent lane's overlapping segments never add up.
@@ -1326,6 +1400,7 @@ impl Renderer {
         });
         pass.set_bind_group(0, &view_bg, &[]);
         pass.set_vertex_buffer(0, self.instances.buf.slice(..));
+        pass.set_vertex_buffer(1, self.dash_slice(f));
         match draw {
             Draw::Direct(count) => pass.draw(0..6, 0..count),
             Draw::Indirect => {
@@ -1519,7 +1594,7 @@ impl Renderer {
     ) -> bool {
         let key = self.ranges_for(line, f.list.dpr);
         match self.compute.take() {
-            Some(mut c) if !line.far => {
+            Some(mut c) if !line.far && line.dash.is_none() => {
                 let ok = self.draw_line_gpu(ctx, f, line, guides, key, &mut c);
                 self.compute = Some(c);
                 ok

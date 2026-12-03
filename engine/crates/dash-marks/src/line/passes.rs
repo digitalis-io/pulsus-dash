@@ -490,6 +490,8 @@ impl Renderer {
         };
         let passes = plan(line, f.list.dpr);
         let mut first = Some(run(0..max));
+        // #410: a dashed item's screen phases, continued across its batches.
+        let mut dash = super::dash::DashState::default();
         let all = g + first.as_ref().map_or(0, |d| d.total);
         self.size_instances(ctx, all);
         let batches = self.batches(ctx, all);
@@ -520,6 +522,10 @@ impl Renderer {
                 }
                 ctx.queue
                     .write_buffer(&self.instances.buf, 0, bytemuck::cast_slice(&d.instances));
+                if lo == 0 {
+                    dash = super::dash::DashState::default();
+                }
+                self.write_phases(ctx, f, line, &d.instances, &mut dash);
                 let count = d.instances.len() as u32;
                 self.run_pass(ctx, f, line, p, Draw::Direct(count), None, |_| {});
                 if !single

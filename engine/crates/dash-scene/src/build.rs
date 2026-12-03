@@ -103,14 +103,24 @@ fn area_of(
     selection: &crate::selection::SelectionIn,
     lanes: &Option<Vec<u16>>,
 ) -> Option<Area> {
+    auto_area(spec, shown, selection).filter(|_| lanes.is_none())
+}
+
+/// ADR-0036's area as the 2D view draws it over `shown` series: asked for by the spec with the
+/// `auto` fill, under the plain line (none under bars, points only, no stroke, or a dash, dots,
+/// step or smooth joins, #406, #407), 1–4 series, no selection. The 3D lanes' fill ribbon follows
+/// it, so the morph's 2D end is the 2D picture (#410).
+pub(crate) fn auto_area(
+    spec: &crate::spec::LineSpec,
+    shown: usize,
+    selection: &crate::selection::SelectionIn,
+) -> Option<Area> {
     let selected =
         !selection.keys.is_empty() || selection.from_ms.is_some() || selection.to_ms.is_some();
-    // The area is the plain line's: none under bars, points only or no stroke (#406).
     let auto = spec.style.fill == Fill::Auto && !replaces_stroke(&spec.style);
-    (spec.area && auto && (1..=MAX_AREA_SERIES).contains(&shown) && !selected && lanes.is_none())
-        .then(|| Area {
-            alpha_top: dash_tokens::opacity::CHART_AREA / shown as f32,
-        })
+    (spec.area && auto && (1..=MAX_AREA_SERIES).contains(&shown) && !selected).then(|| Area {
+        alpha_top: dash_tokens::opacity::CHART_AREA / shown as f32,
+    })
 }
 
 fn rect(p: &PlotRect) -> [f32; 4] {
@@ -738,6 +748,13 @@ pub fn build_frame(v: &Viewport) -> Built {
                 } else {
                     None
                 },
+                // #410: the style's dash or dots on screen, on the primary axis's lanes (a second
+                // axis's keep their plain strokes, as in 2D).
+                dash: if three_d && std::ptr::eq(ax, &axis) {
+                    crate::lane_forms::line_dash(&spec.style)
+                } else {
+                    None
+                },
             }
         })
     };
@@ -758,7 +775,18 @@ pub fn build_frame(v: &Viewport) -> Built {
         } else {
             (0..left_chunk.series.len() as u32).collect()
         };
+        // #410 (T27 §4.3): the lanes draw the 2D curve of the line's style (the primary axis's
+        // series, as in 2D; a second axis's keep their plain strokes); the pick hits that curve.
+        let lane_frame = crate::lane_forms::LaneFrame {
+            window,
+            plot,
+            domain: axis.domain,
+        };
+        let styled_left =
+            crate::lane_forms::stroke_chunk(&left_chunk, n_left, &spec.style, &lane_frame, 1)
+                .map(Arc::new);
         let mut items = vec![crate::hover::Pick3dItem {
+            drawn: styled_left.clone(),
             chunk: left_chunk.clone(),
             shown: if single { 1 } else { left_n.min(n_left) },
             lanes: plan.lanes[..left_n].to_vec(),
@@ -772,6 +800,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
             let lanes = plan.lanes[left_n.min(plan.lanes.len())..].to_vec();
             items.push(crate::hover::Pick3dItem {
+                drawn: None,
                 chunk: rc.clone(),
                 shown: rc.series.len().min(lanes.len()),
                 lanes,
@@ -819,32 +848,33 @@ pub fn build_frame(v: &Viewport) -> Built {
             names: std::sync::Arc::new(spec.lane_names.clone()),
             orientation: spec.lane_labels,
         });
-        // #410 (T27 §4.3): the lanes draw the 2D curve of the line's style (the primary axis's
-        // series, as in 2D; a second axis's keep their plain strokes) and the styled fill in
-        // their planes, each lane's from its stack base or the floor.
-        let lane_frame = crate::lane_forms::LaneFrame {
-            window,
-            plot,
-            domain: axis.domain,
+        // #410 (T27 §4.3): the styled fill in the lanes' planes, each lane's from its stack base
+        // or the floor (the primary axis's series, as in 2D), a selection's dimming at the
+        // morph's 2D end; a comparison layer's fill fades with its lane.
+        let fills = crate::lane_forms::FillLanes {
+            spec,
+            frame: lane_frame,
+            theme: v.theme,
         };
-        let styled_left =
-            crate::lane_forms::stroke_chunk(&left_chunk, n_left, &spec.style, &lane_frame, 1)
-                .map(Arc::new);
+        let lane_matched = matched(&left_chunk, left_shown, &v.selection);
         let lane_fill = crate::lane_forms::fill_lanes(
-            &crate::lane_forms::FillLanes {
-                spec,
-                frame: lane_frame,
-                theme: v.theme,
-            },
+            &fills,
             &left_chunk,
             left_n,
             if split { None } else { stacked.as_deref() },
             &plan.lanes[..left_n],
+            lane_matched.as_deref(),
+            false,
         );
         let restyle = |c: &Arc<Chunk>| {
             crate::lane_forms::stroke_chunk(c, 1, &spec.style, &lane_frame, 3)
                 .map_or_else(|| c.clone(), Arc::new)
         };
+        let compare_fill = |c: &Arc<Chunk>, lane: u16| {
+            crate::lane_forms::fill_lanes(&fills, c, 1, None, &[lane], None, true)
+        };
+        // ADR-0036's area as the 2D view draws it (its series count, its selection rule).
+        let area = auto_area(spec, total.min(cap_2d), &v.selection);
         forms::push_lines_3d(
             &mut list,
             &forms::Lines3d {
@@ -861,6 +891,8 @@ pub fn build_frame(v: &Viewport) -> Built {
                 single,
                 view: &v.view,
                 restyle: &restyle,
+                compare_fill: &compare_fill,
+                area,
             },
             &line_of,
             lane_fill,

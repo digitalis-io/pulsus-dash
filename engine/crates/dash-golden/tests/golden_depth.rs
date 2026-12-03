@@ -93,10 +93,7 @@ fn golden_3d_style_forms() {
             let flat = ok(render_3d(&t1, id, theme, Pose::Flat), &name);
             let front = ok(render_3d(&t1, id, theme, Pose::FrontOrtho), &name);
             let front_mean = flip_mean(&flat, &front, &[]);
-            // A lane's dash ends lie on its drawn columns' centres (the line's decimation), so
-            // each moves by up to half a column against the 2D dash: sub-pixel, but many.
-            let max = if id == "style-dash" { 0.008 } else { 0.005 };
-            if front_mean.is_nan() || front_mean > max {
+            if front_mean.is_nan() || front_mean > 0.005 {
                 failures.push(format!("{name}: front pose vs 2D, mean FLIP {front_mean}"));
             }
             for (look, pose) in STYLE_LOOKS_3D {

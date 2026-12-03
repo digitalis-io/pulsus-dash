@@ -1,37 +1,34 @@
 //! The line style's 3D forms per lane (T27 §4.3, T27-011; #410).
 //!
 //! **Strokes.** A lane draws the same 2D curve as the 2D picture (the row "interpolation, nulls,
-//! dash, width, negative-Y"): the 2D marks' path of each series (`draw_style::series_path`, its
-//! joins bent by the interpolation, cut into dashes or dots) becomes the samples of the lane's Line
-//! item ([`stroke_chunk`]), so every lane keeps the 3D look of a line (its colour, width in screen
-//! px, halo, veil, hover, fades and pick) and its front pose is the 2D marks' shapes. A vertex at a
-//! drawn column's centre maps back to that column, so the Line item's decimation reproduces the
-//! path's joins; a dash is a run between gaps, a dot a run of one repeated sample (a dot of half
-//! the width), a lone sample a dot of the full width, as in 2D; each run is shortened by half the
-//! width at its ends, so the lane's round caps end where the 2D marks' butt ends do. Nulls and negative-Y are the data
-//! as drawn (`style::stack_chunk`) and need nothing here. The dash pattern is measured along the
-//! lane in the plot's CSS px, the 2D picture's: on screen at the front pose and in the waterfall
-//! (whose lanes are parallel to the screen), foreshortened with the lane on the perspective floor.
+//! dash, width, negative-Y"). For smooth and step joins the 2D marks' path of each series
+//! (`draw_style::series_path`, its joins bent by the interpolation) becomes the samples of the
+//! lane's Line item ([`stroke_chunk`]), so every lane keeps the 3D look of a line (its colour,
+//! width in screen px, halo, veil, hover, fades) and its front pose is the 2D marks' path; a
+//! vertex at a drawn column's centre maps back to that column, so the Line item's decimation
+//! reproduces the path's joins. A dash or dots are not cut here: the Line item carries the
+//! pattern ([`line_dash`]) and the renderer cuts it on screen along the presented path, so its
+//! period is in CSS px in every look and at any distance, with butt dash ends, and nothing is
+//! enumerated per dash. The pick hits the drawn path ([`stroke_chunk`]'s samples) and reads the
+//! data. Nulls and negative-Y are the data as drawn (`style::stack_chunk`) and need nothing here.
 //!
 //! **Fills.** A lane's styled fill (the row "fill / gradient", and a stack's layers) is the 2D
 //! fill's triangles of its series ([`series_fill`], shared with the 2D build): from the floor or
 //! its stack base to its line, the gradient vertical in the lane's plane. [`fill_lanes`] groups
 //! them by lane in the 2D fill's order; the renderer draws them with the lanes (`dash-marks`
 //! `line::fill3d`): under the strokes as in 2D at the morph's start, then, as the look comes in,
-//! over the lanes behind them, the nearest fill per pixel only, laid over the scene in the
-//! waterfall so it hides the lanes behind it.
+//! over the lanes behind them, the nearest fill per pixel only (nearest by the lanes as
+//! presented), laid over the scene in the waterfall so it hides the lanes behind it; its geometry
+//! is uploaded once ([`LaneFill::id`]).
 
 use dash_axes::PlotRect;
 use dash_marks::MarkItem;
-use dash_marks::desc::{FillVertex, LaneFill};
+use dash_marks::desc::{FillVertex, LaneFill, LineDash};
 use dash_scales::Range64;
 use dash_tokens::{Rgba8, Theme};
 use dash_wire::{Chunk, ChunkBuilder, ChunkId};
 
-use crate::draw_style::{
-    Dash, DrawStyle, Stroke, dash_runs, dot_centres, replaces_stroke, series_path, stroke_of,
-    width_of,
-};
+use crate::draw_style::{Dash, DrawStyle, Stroke, dot_period, series_path, stroke_of, width_of};
 use crate::interpolation::interpolate_pieces;
 use crate::spec::LineSpec;
 use crate::style::{
@@ -48,15 +45,35 @@ pub struct LaneFrame {
     pub domain: Range64,
 }
 
-/// Whether a Line item over the data draws `style`'s 2D stroke itself: a solid line with linear
-/// joins. Bars and points draw their own marks (their lanes keep the line for now).
+/// Whether a Line item over the data draws `style`'s 2D stroke itself: a stroke with linear
+/// joins (solid, or dashed or dotted on screen by the renderer, [`line_dash`]). Bars and points
+/// draw their own marks (their lanes keep the line for now).
 pub fn plain_stroke(style: &LineStyle) -> bool {
-    style.draw != DrawStyle::Line || !replaces_stroke(style)
+    style.draw != DrawStyle::Line
+        || (style.interpolation == crate::interpolation::Interpolation::Linear
+            && stroke_of(style) != Stroke::None)
 }
 
-/// The 2D stroke of one series as polylines in CSS px (the 2D marks' `style_shapes`): its path's
-/// pieces bent by the interpolation; a dash's runs, each dot a piece of one repeated vertex; a
-/// lone sample a piece of one vertex. In time order. Empty for no stroke (width 0).
+/// The lanes' stroke pattern on screen (T27-001, T27 §4.3): a dash's on and off, or the dots'
+/// period (`3 × width + 1`), CSS px; None for a solid line, no stroke, bars or points.
+pub fn line_dash(style: &LineStyle) -> Option<LineDash> {
+    match stroke_of(style) {
+        Stroke::Dash { on, off, .. } => Some(LineDash::Dash {
+            on_css: on as f32,
+            off_css: off as f32,
+        }),
+        Stroke::Dot { width } => Some(LineDash::Dot {
+            period_css: dot_period(width) as f32,
+        }),
+        Stroke::Solid { .. } | Stroke::None => None,
+    }
+}
+
+/// The 2D stroke's path of one series as polylines in CSS px (the 2D marks' `style_shapes`
+/// before the pattern): its path's pieces bent by the interpolation, a lone sample a piece of one
+/// vertex, in time order; a solid piece shortened by half the width at its ends (its round caps
+/// end where the 2D butt ends do). A dash or dots are cut from it on screen by the renderer
+/// ([`line_dash`]). Empty for no stroke (width 0).
 pub fn stroke_pieces(ts: &[f64], vs: &[f64], style: &LineStyle, f: &LaneFrame) -> Vec<Vec<Pt>> {
     let stroke = stroke_of(style);
     if stroke == Stroke::None {
@@ -64,26 +81,19 @@ pub fn stroke_pieces(ts: &[f64], vs: &[f64], style: &LineStyle, f: &LaneFrame) -
     }
     let path = series_path(ts, vs, f.window, &f.plot, f.domain);
     let pieces = interpolate_pieces(&path.pieces, style.interpolation);
-    let mut out = Vec::new();
-    for piece in pieces {
-        if piece.len() < 2 {
-            out.push(piece);
-            continue;
-        }
-        match stroke {
-            Stroke::Dash { on, off, width } => {
-                let runs = dash_runs(std::slice::from_ref(&piece), on, off);
-                out.extend(runs.iter().map(|r| butt_ends(r, width / 2.0)));
-            }
-            Stroke::Dot { width } => {
-                let dots = dot_centres(std::slice::from_ref(&piece), width);
-                out.extend(dots.into_iter().map(|c| vec![c, c]));
-            }
-            Stroke::Solid { width } => out.push(butt_ends(&piece, width / 2.0)),
-            Stroke::None => {}
-        }
+    match stroke {
+        Stroke::Solid { width } => pieces
+            .into_iter()
+            .map(|p| {
+                if p.len() < 2 {
+                    p
+                } else {
+                    butt_ends(&p, width / 2.0)
+                }
+            })
+            .collect(),
+        _ => pieces,
     }
-    out
 }
 
 fn dist(a: Pt, b: Pt) -> f64 {
@@ -325,13 +335,17 @@ pub fn series_fill(
 /// stack base in `stacked`, else the floor), grouped by lane in series order (the 2D fill's
 /// order: the renderer's under pass keeps it, its over pass goes front to back). None unless
 /// the spec fills with a value (bars take the fill opacity as their own; `auto` is the line's own
-/// ribbon) or nothing is filled.
+/// ribbon) or nothing is filled. A series a selection leaves unmatched (`matched`) carries the 2D
+/// view's `opacity.dimmed` to the morph's 2D end; `follow_item`: the fill fades with its Line item
+/// (a comparison layer's).
 pub fn fill_lanes(
     c: &FillLanes<'_>,
     chunk: &Chunk,
     shown: usize,
     stacked: Option<&Stacked>,
     lanes: &[u16],
+    matched: Option<&[bool]>,
+    follow_item: bool,
 ) -> Option<MarkItem> {
     let Fill::Value(fv) = c.spec.style.fill else {
         return None;
@@ -342,6 +356,7 @@ pub fn fill_lanes(
     let pal = dash_tokens::series_palette(c.theme);
     let mut per_lane: Vec<(u16, Vec<FillVertex>)> = Vec::new();
     let mut below = Vec::new();
+    let mut series = Vec::new();
     for (s, &lane) in lanes.iter().enumerate().take(shown.min(chunk.series.len())) {
         let n = (chunk.offsets[s + 1] - chunk.offsets[s]) as usize;
         let ts: Vec<f64> = (0..n).map(|k| chunk.t_ms(s, k)).collect();
@@ -377,38 +392,87 @@ pub fn fill_lanes(
             let top = interpolate_pieces(&path.pieces, c.spec.style.interpolation);
             below.extend(v.iter().map(|x| {
                 let p = [f64::from(x.pos[0]), f64::from(x.pos[1])];
-                top_at(&top, p[0]).map_or(f32::MAX, |y| (p[1] - y).max(0.0) as f32)
+                line_dist(&top, p[0], p[1]).map_or(f32::MAX, |d| d as f32)
             }));
+            let dim = matched.is_some_and(|m| !m.get(s).copied().unwrap_or(false));
+            let mul = if dim {
+                dash_tokens::opacity::DIMMED
+            } else {
+                1.0
+            };
+            let [r, g, b, _] = colour.0;
+            series.push([r, g, b, (mul * 255.0).round() as u8]);
             per_lane.push((lane, v));
         }
     }
     if per_lane.is_empty() {
         return None;
     }
-    let runs = per_lane.iter().map(|(l, v)| (*l, v.len() as u32)).collect();
-    let vertices = per_lane.into_iter().flat_map(|(_, v)| v).collect();
+    let runs: Vec<(u16, u32)> = per_lane.iter().map(|(l, v)| (*l, v.len() as u32)).collect();
+    let vertices: Vec<FillVertex> = per_lane.into_iter().flat_map(|(_, v)| v).collect();
+    let id = fill_id(&runs, &vertices, &below, &series, follow_item);
     Some(MarkItem::Fill {
         vertices,
         reveal_x_css: None,
         ramp: None,
         lanes: Some(LaneFill {
+            id,
             runs,
+            series,
+            follow_item,
             below_css: below,
         }),
     })
 }
 
-/// The line's row at `x` (the top-most where it runs vertically there) of `pieces` (x
-/// non-decreasing each, in x order); None outside every piece.
-fn top_at(pieces: &[Vec<Pt>], x: f64) -> Option<f64> {
-    let piece = pieces.iter().find(|p| {
-        p.first()
-            .zip(p.last())
-            .is_some_and(|(a, b)| a[0] <= x && x <= b[0])
-    })?;
+/// A hash of a lane fill's geometry and baked paint: its GPU copy's key.
+fn fill_id(
+    runs: &[(u16, u32)],
+    vertices: &[FillVertex],
+    below: &[f32],
+    series: &[[u8; 4]],
+    follow: bool,
+) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |w: u32| {
+        for byte in w.to_le_bytes() {
+            h ^= u64::from(byte);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    eat(u32::from(follow));
+    for (l, n) in runs {
+        eat(u32::from(*l));
+        eat(*n);
+    }
+    for c in series {
+        eat(u32::from_le_bytes(*c));
+    }
+    for v in vertices {
+        for x in v.pos.iter().chain(&v.colour) {
+            eat(x.to_bits());
+        }
+    }
+    for b in below {
+        eat(b.to_bits());
+    }
+    h
+}
+
+/// How far, CSS px, row `y` at `x` lies from the line `pieces` (x non-decreasing each, in x
+/// order), either way (a negative stack's band lies above its line); where the line runs
+/// vertically at `x`, from its nearest row there. None outside every piece.
+fn line_dist(pieces: &[Vec<Pt>], x: f64, y: f64) -> Option<f64> {
+    let i = pieces.partition_point(|p| p.last().is_none_or(|l| l[0] < x));
+    let piece = pieces
+        .get(i)
+        .filter(|p| p.first().is_some_and(|a| a[0] <= x))?;
     let k = piece.partition_point(|p| p[0] < x);
     let mut best: Option<f64> = None;
-    let mut take = |y: f64| best = Some(best.map_or(y, |b: f64| b.min(y)));
+    let mut take = |row: f64| {
+        let d = (y - row).abs();
+        best = Some(best.map_or(d, |b: f64| b.min(d)));
+    };
     // Every vertex at x, and the segment crossing x.
     for p in piece[k..].iter().take_while(|p| p[0] == x) {
         take(p[1]);

@@ -135,6 +135,7 @@ fn draw(tier: Tier, l: &DrawList) -> Vec<u8> {
         &ctx,
         wgpu::TextureFormat::Rgba8Unorm,
         RendererOptions {
+            max_fill_buffer: None,
             max_instances: None,
             sync: Sync::Block,
         },

@@ -71,6 +71,7 @@ pub fn line_list(
         let m = axis_map(&enc, axis, plot[3]);
         let s = chunk.series.len() as u32;
         items.push(MarkItem::Line {
+            dash: None,
             far: is_far(&enc, chunk.finite),
             area: None,
             reveal: None,

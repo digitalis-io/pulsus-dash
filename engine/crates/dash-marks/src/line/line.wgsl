@@ -27,6 +27,9 @@ struct Out {
   @location(8) @interpolate(flat) raw: vec3<f32>,
   @location(9) @interpolate(flat) yv: vec2<f32>,
   @location(10) @interpolate(flat) lane: u32,
+  // #410: the stroke's pattern: the path's screen length, CSS px, at `a`, and the way the capsule
+  // runs along the path (±1; 0: no pattern).
+  @location(11) @interpolate(flat) dash: vec2<f32>,
 };
 
 /// The capsule parameters [t0, t1] along a→b that `clip_rows` keeps (its cut ends).
@@ -73,14 +76,16 @@ fn clip_rows(a: vec2<f32>, b: vec2<f32>, m: f32) -> array<vec2<f32>, 2> {
 }
 
 @vertex
-fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32) -> Out {
-  return stroke(vi, col, va, vb, flags, 0.0);
+fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32, @location(4) ph: vec2<f32>) -> Out {
+  return stroke(vi, col, va, vb, flags, 0.0, ph);
 }
 
-/// An instance's quad, its extrusion reaching `halo` device px past the stroke (the halo pass).
-fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32) -> Out {
+/// An instance's quad, its extrusion reaching `halo` device px past the stroke (the halo pass);
+/// `ph` its pattern phase (`dash.rs`).
+fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32, ph: vec2<f32>) -> Out {
   var o: Out;
   o.halo = halo;
+  o.dash = vec2<f32>(0.0);
   let kind = (flags >> 4u) & 3u;
   let slot = flags & 15u;
   let lane = flags >> 16u;
@@ -183,6 +188,10 @@ fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32) -> Out {
   }
   let a = ends[0];
   let b = ends[1];
+  if (view.dash.x > 0.5 && kind <= 1u && ph.y != 0.0) {
+    // The phase at the kept `a` end (a row clip may have cut the capsule's start).
+    o.dash = vec2<f32>(ph.x + ph.y * kept.x * length(db0 - da0) / max(view.dpr, 1e-3), ph.y);
+  }
   let ab = b - a;
   let len = length(ab);
   var d = vec2<f32>(1.0, 0.0);
@@ -196,6 +205,72 @@ fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32) -> Out {
   o.r = r;
   o.pos = to_clip_z(p, o.depth);
   return o;
+}
+
+/// #410: the path's screen length, CSS px, at device px `p` on the capsule.
+fn dash_s(i: Out, p: vec2<f32>) -> f32 {
+  let ab = i.b - i.a;
+  let len = length(ab);
+  var along = 0.0;
+  if (len > 1e-6) {
+    along = dot(p - i.a, ab / len);
+  }
+  return i.dash.x + i.dash.y * along / max(view.dpr, 1e-3);
+}
+
+/// #410: dots: the distance, device px, from `p` to the nearest dot centre this capsule holds
+/// (1e9: none); < 0 when the item has no dots.
+fn dot_dist(i: Out, p: vec2<f32>) -> f32 {
+  if (view.dash.x < 1.5 || i.dash.y == 0.0 || i.kind > 1u) {
+    return -1.0;
+  }
+  let ab = i.b - i.a;
+  let len = length(ab);
+  let dpr = max(view.dpr, 1e-3);
+  let period = max(view.dash.y, 1e-3);
+  let s0 = i.dash.x;
+  let s1 = i.dash.x + i.dash.y * len / dpr;
+  let lo = max(min(s0, s1), 0.0);
+  let hi = max(s0, s1);
+  let s = dash_s(i, p);
+  var best = 1e9;
+  for (var k = -1; k <= 1; k = k + 1) {
+    let c = (floor(s / period) + f32(k)) * period;
+    // Half-open, so a dot where two capsules meet is drawn once.
+    if (c >= lo && (c < hi || (len < 1e-6 && c <= hi))) {
+      var centre = i.a;
+      if (len > 1e-6) {
+        centre = i.a + (ab / len) * ((c - s0) * i.dash.y * dpr);
+      }
+      best = min(best, distance(p, centre));
+    }
+  }
+  return best;
+}
+
+/// #410: the stroke's pattern at device px `p`: a dash's coverage along the path (its butt
+/// ends anti-aliased; none before a piece's start), a dot's disc coverage; 1 without a pattern.
+fn pattern(i: Out, p: vec2<f32>) -> f32 {
+  let dd = dot_dist(i, p);
+  if (dd >= 0.0) {
+    return clamp(i.r + 0.5 - dd, 0.0, 1.0);
+  }
+  if (view.dash.x < 0.5 || i.dash.y == 0.0 || i.kind > 1u) {
+    return 1.0;
+  }
+  let dpr = max(view.dpr, 1e-3);
+  let s = dash_s(i, p);
+  if (s < 0.0) {
+    return clamp(0.5 + s * dpr, 0.0, 1.0);
+  }
+  let on = view.dash.y;
+  let period = max(on + view.dash.z, 1e-3);
+  let q = s - floor(s / period) * period;
+  var d_in = -min(q - on, period - q);
+  if (q <= on) {
+    d_in = min(q, on - q);
+  }
+  return clamp(d_in * dpr + 0.5, 0.0, 1.0);
 }
 
 /// The capsule's coverage at the fragment, with the reveal's head; < 0: not drawn.
@@ -217,7 +292,7 @@ fn coverage(i: Out) -> vec2<f32> {
   if (glow < 0.0) {
     return vec2<f32>(-1.0, 0.0);
   }
-  return vec2<f32>(clamp(i.r + 0.5 + glow * 1.5 - d, 0.0, 1.0), glow);
+  return vec2<f32>(min(clamp(i.r + 0.5 + glow * 1.5 - d, 0.0, 1.0), pattern(i, p)), glow);
 }
 
 /// #69 Part 1 (plan §3.3): the depth prepass of the depth-tested draw writes the depth of every
@@ -299,7 +374,7 @@ fn shade(i: Out, core: bool) -> vec4<f32> {
     discard;
   }
   // The head's trail: the stroke widens by up to 1.5 device px and brightens toward white.
-  let cov = clamp(i.r + 0.5 + glow * 1.5 - d, 0.0, 1.0);
+  let cov = min(clamp(i.r + 0.5 + glow * 1.5 - d, 0.0, 1.0), pattern(i, p));
   if (cov <= 0.0) {
     discard;
   }
@@ -328,7 +403,7 @@ fn shade(i: Out, core: bool) -> vec4<f32> {
 /// px past it, in its styled hue at the back lanes' halo alpha (fewer as the lanes crowd: none
 /// past 320 lanes) or the selected lane's stronger one, by the scene's strength.
 @vertex
-fn vs_glow(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32) -> Out {
+fn vs_glow(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32, @location(4) ph: vec2<f32>) -> Out {
   var none: Out;
   none.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
   none.kind = 3u;
@@ -347,7 +422,7 @@ fn vs_glow(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) v
   if (a < 0.01) {
     return none;
   }
-  var o = stroke(vi, col, va, vb, flags, view.scene.w);
+  var o = stroke(vi, col, va, vb, flags, view.scene.w, ph);
   o.colour = vec4<f32>(o.colour.rgb, o.colour.a * a * view.scene.x);
   return o;
 }
@@ -371,8 +446,16 @@ fn halo_weight(i: Out) -> f32 {
   } else {
     d = abs(ap.x * ab.y - ap.y * ab.x) / sqrt(len2);
   }
+  // #410: a dotted lane's halo is round each dot; a dashed lane's follows its dashes.
+  let dd = dot_dist(i, p);
+  if (dd >= 0.0) {
+    d = dd;
+  }
   let t = clamp((d - i.r) / max(i.halo, 1e-3), 0.0, 1.0);
-  let g = (1.0 - t) * (1.0 - t) * i.colour.a;
+  var g = (1.0 - t) * (1.0 - t) * i.colour.a;
+  if (dd < 0.0) {
+    g = g * pattern(i, p);
+  }
   return select(-1.0, g, g > 0.0);
 }
 

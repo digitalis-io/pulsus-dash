@@ -398,6 +398,11 @@ pub enum MarkItem {
         /// Colour by in 3D and over the morph (T30-004): both views' sources and the value-space
         /// rows the fragments read. None: the look's colouring (and the 2D build).
         colour_morph: Option<ColourMorph>,
+        /// The line style's dash or dots (T27-001) in 3D (#410, T27 §4.3): measured in CSS px on
+        /// screen along each series' presented path, continuous across its drawn columns and
+        /// restarting at each gap. None: solid. The renderer decimates such an item on the CPU and
+        /// derives the path's screen length per draw (no data upload).
+        dash: Option<LineDash>,
     },
     /// M8 text (#69 Part 1, §4.1): runs in order, over the marks before them, and the label
     /// layer's rules (time ticks, threshold label leaders, CSS px) under them. Both are drawn only
@@ -439,6 +444,27 @@ pub enum MarkItem {
 
 /// The most bands a Line item carries: one more than the thresholds a spec keeps (8).
 pub const MAX_LINE_BANDS: usize = 9;
+
+/// A Line item's stroke pattern on screen (#410; T27-001): a dash `on` CSS px drawn and `off`
+/// skipped with butt ends, or dots (discs of the stroke's width) every `period` CSS px, from each
+/// piece's start.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LineDash {
+    Dash { on_css: f32, off_css: f32 },
+    Dot { period_css: f32 },
+}
+
+impl LineDash {
+    /// The shader's code (`common.wgsl` `View.dash`): (mode, on or period, off, 0); mode 1 a dash,
+    /// 2 dots, 0 none.
+    pub fn code(dash: Option<Self>) -> [f32; 4] {
+        match dash {
+            None => [0.0; 4],
+            Some(Self::Dash { on_css, off_css }) => [1.0, on_css, off_css, 0.0],
+            Some(Self::Dot { period_css }) => [2.0, period_css, 0.0, 0.0],
+        }
+    }
+}
 
 /// One `scheme` band of a Line item's strokes (T27-003): from the band above's bottom row (the
 /// first from the top of the view) down to `y1_css`, its strokes in `colour` (None: the series
@@ -519,9 +545,20 @@ pub struct RampRows {
 /// how far each vertex lies below its series' line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LaneFill {
+    /// Identifies the geometry and its baked paint (a hash of the runs, vertices and colours):
+    /// the renderer keeps its GPU copy while the id is drawn, so a view change uploads nothing.
+    pub id: u64,
     /// (lane, vertex count) per run, in the 2D fill's order.
     pub runs: Vec<(u16, u32)>,
-    /// Per vertex: CSS px below its series' line at its x (0 on the line). Within the line's own
+    /// Per run: its series' own colour (no gradient; the colour sources' input, T30-004) and, in
+    /// the alpha byte, the 2D view's multiplier of the fill (a selection's `opacity.dimmed` on an
+    /// unmatched series), which the 3D look lifts to 1.
+    pub series: Vec<[u8; 4]>,
+    /// The fill fades with its Line item (a comparison layer's); false: it keeps its own alpha
+    /// whichever item it is drawn with (a single series' fill across the ribbon's crossfade).
+    pub follow_item: bool,
+    /// Per vertex: CSS px from its series' line at its x into the band, either way (0 on the
+    /// line; a negative stack's band lies above it). Within the line's own
     /// stroke and halo the fill hides nothing of what lies behind it ([`FILL_OCCLUSION`]), so the
     /// line keeps its edge.
     pub below_css: Vec<f32>,
@@ -532,9 +569,9 @@ pub struct LaneFill {
 /// opacity, so the lanes behind show softly through it (`fill3d.wgsl` `FILL_OCCLUDE`).
 pub const FILL_OCCLUSION: f32 = 0.65;
 
-/// How far behind its own lane a 3D fill's occluding pass lies, lanes: its own stroke always
-/// stays in front of it (no z-fighting), and every other lane is a whole lane away
-/// (`fill3d.wgsl` `FILL_PUSH`).
+/// How far behind its own lane, away from the eye, a 3D fill's occluding pass lies, lanes: its
+/// own stroke always stays in front of it from any side (no z-fighting), and every other lane is a
+/// whole lane away (`fill3d.wgsl` `FILL_PUSH`).
 pub const FILL_DEPTH_PUSH: f32 = 0.04;
 
 /// One vertex of a [`MarkItem::Fill`]: CSS px and a straight-alpha sRGB colour (not linearised,

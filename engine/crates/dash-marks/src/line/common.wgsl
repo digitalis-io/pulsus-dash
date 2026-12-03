@@ -81,6 +81,9 @@ struct View {
   cbp: vec4<f32>,
   // The hovered lane (x < 0: none) and its emphasis y 0..1 (owner decision 2026-11-30).
   hover: vec4<f32>,
+  // #410: the stroke's pattern on screen: x the mode (0 none, 1 a dash, 2 dots), y the dash's on
+  // or the dots' period, z the dash's off, CSS px.
+  dash: vec4<f32>,
 };
 
 /// The hover's emphasis of `lane`: (its own emphasis 0..1, the others' dimming 0..1).
