@@ -216,8 +216,10 @@ starts and ends on the 2D picture (T27-011):
   hidden part gives it (its plot length, modulo the period, arithmetically: `dash_start`). The
   Line item carries the pattern (`MarkItem::Line { dash: Some(LineDash) }`: a dash's on and off,
   or the dots' period, `3 × width + 1`, CSS px). The renderer keeps the item's geometry resident
-  (`dash_marks::line::dash`): once per geometry change it decimates the capsules on the CPU, puts
-  them in path order with their way along the path and where each piece starts, and uploads them
+  (`dash_marks::line::dash`): once per geometry change it builds the capsules on the CPU
+  straight from the lane chunk's samples (the 2D path's vertices: a segment between each two
+  consecutive finite samples, so a run that reverses inside a column keeps every leg and its
+  length; a lone sample a dot), puts them in path order with their way along the path and where each piece starts, and uploads them
   with the value guides as an instance buffer and two textures. A piece starts where the path
   does not continue the open piece (a run with no segment into its column, a run after a gap in a
   column, or a segment whose origin column is not the open piece's last: a sample after a gap that

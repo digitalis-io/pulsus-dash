@@ -844,3 +844,30 @@ fn a_comparison_layer_is_drawn_as_the_main_lanes_values_are() {
         }
     }
 }
+
+#[test]
+fn the_pick_resolves_to_the_nearest_finite_sample_by_time() {
+    // #410 r5 (finding 2): finite samples at 0 and 100.1 ms, a null at 100 ms, a hit at 100 ms:
+    // the sample after the gap (0.1 ms away), not the one before it.
+    let mut b = ChunkBuilder::explicit(ChunkId(4120));
+    let meta = SeriesMeta {
+        key_hash: 1,
+        labels: vec![("pod".into(), "a".into())].into(),
+    };
+    if let Err(e) = b.push_series(meta, Some(&[0.0, 100.0, 100.1]), &[5.0, f64::NAN, 7.0]) {
+        panic!("{e}");
+    }
+    let c = b.finish();
+    assert_eq!(
+        dash_scene::hover::nearest_sample(&c, 0, 100.0),
+        Some((100.1, 7.0))
+    );
+    assert_eq!(
+        dash_scene::hover::nearest_sample(&c, 0, 40.0),
+        Some((0.0, 5.0))
+    );
+    assert_eq!(
+        dash_scene::hover::nearest_sample(&c, 0, 500.0),
+        Some((100.1, 7.0))
+    );
+}

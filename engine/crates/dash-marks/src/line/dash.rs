@@ -167,6 +167,86 @@ pub fn path_order(
     (out, way, path)
 }
 
+/// A dashed item's capsules straight from its samples (its lane chunk holds the 2D path's
+/// vertices, a few per drawn column), in path order: a segment between each two consecutive finite
+/// samples (from the earlier's column, `dx` back, to the later's: within one column a vertical
+/// leg, so a run that reverses there keeps every leg in order), a dot for a lone sample; with
+/// [`path_order`]'s ways and path flags (a piece starts after a gap; the series' first piece
+/// takes its `start_css` phase; a piece's last segment holds its far dot).
+pub(super) fn path_legs(
+    line: &super::gpu::LineRef,
+    bits: &[u32],
+    lanes: &[u16],
+    start_css: &[f32],
+) -> (Vec<LineInstance>, Vec<[f32; 2]>, Vec<[f32; 4]>) {
+    use dash_scales::decimate::{INST_CAPS, INST_SLOT, KIND_DOT, KIND_SEGMENT};
+    let (lo, hi) = line.window;
+    let mut out = Vec::new();
+    let mut way: Vec<[f32; 2]> = Vec::new();
+    let mut path: Vec<[f32; 4]> = Vec::new();
+    for (k, s) in (line.series.start..line.series.end).enumerate() {
+        let s = s as usize;
+        let slot = u32::from(line.colour_slots.get(k).copied().unwrap_or(0)) & INST_SLOT;
+        let lane = u32::from(lanes.get(k).copied().unwrap_or(0)) << INST_LANE_SHIFT;
+        let meta = |kind: u32| slot | INST_CAPS | lane | (kind << INST_KIND_SHIFT);
+        let (a, b) = (
+            line.chunk.offsets[s] as usize,
+            line.chunk.offsets[s + 1] as usize,
+        );
+        let finite = |i: usize| bits[i] != dash_scales::encode::GAP_BITS;
+        let col = |i: usize| dash_scales::column_of(line.chunk.t_ms(s, i - a), lo, hi, line.n);
+        let mut first_piece = true;
+        let mut open = false;
+        for i in a..b {
+            if !finite(i) {
+                open = false;
+                continue;
+            }
+            let next = i + 1 < b && finite(i + 1);
+            let prev = i > a && finite(i - 1);
+            if !prev && !next {
+                out.push(LineInstance {
+                    col: col(i),
+                    va: f32::from_bits(bits[i]),
+                    vb: f32::from_bits(bits[i]),
+                    meta: meta(KIND_DOT),
+                });
+                way.push([0.0, 0.0]);
+                path.push([0.0, 1.0, 0.0, 1.0]);
+                first_piece = false;
+                continue;
+            }
+            if !next {
+                continue;
+            }
+            let (c0, c1) = (col(i), col(i + 1));
+            out.push(LineInstance {
+                col: c1 | (c1.saturating_sub(c0) << 16),
+                va: f32::from_bits(bits[i]),
+                vb: f32::from_bits(bits[i + 1]),
+                meta: meta(KIND_SEGMENT),
+            });
+            way.push([1.0, 0.0]);
+            let fresh = !open;
+            let phase = if fresh && first_piece {
+                start_css.get(k).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            if fresh {
+                first_piece = false;
+            }
+            path.push([1.0, f32::from(u8::from(fresh)), phase, 1.0]);
+            open = true;
+        }
+    }
+    for (i, w) in way.iter_mut().enumerate() {
+        let last = path.get(i + 1).is_none_or(|p| p[1] > 0.5);
+        w[1] = f32::from(u8::from(last && w[0] != 0.0));
+    }
+    (out, way, path)
+}
+
 /// The value the next column's segment leaves from, when that segment starts at column `col` of
 /// `lane` (the groups after `from`).
 fn next_join_from(insts: &[LineInstance], from: usize, lane: u32, col: u32) -> Option<f32> {
@@ -314,31 +394,42 @@ impl super::gpu::Renderer {
         // batches, bounded by the instance buffer's storage binding on T1, split the draws only).
         let limits = ctx.device.limits();
         let max = resident_capacity(&limits);
-        let far = line.far.then(|| dash_scales::decimate::FarClip {
-            values: &line.chunk.values,
-            clip: line.encoding.clip_box(),
-        });
-        let d = dash_scales::decimate::decimate(&dash_scales::decimate::DecimateInput {
-            values_bits: &bits,
-            offsets,
-            ranges: &ranges,
-            n: line.n,
-            guides: 0,
-            colour_slots: line.colour_slots,
-            lanes: &lanes,
-            window: 0..max,
-            far,
-        });
-        if d.total + guides.len() as u64 > max || d.total == 0 {
-            return None;
-        }
         let series_of = |lane: u32| {
             lanes
                 .iter()
                 .position(|l| u32::from(*l) == lane)
                 .unwrap_or(0)
         };
-        let (capsules, cway, cpath) = path_order(&d.instances, series_of, &start);
+        let (capsules, cway, cpath) = if line.far {
+            // A far item's ends are clipped by the decimation (A.3.3): its capsules.
+            let far = Some(dash_scales::decimate::FarClip {
+                values: &line.chunk.values,
+                clip: line.encoding.clip_box(),
+            });
+            let d = dash_scales::decimate::decimate(&dash_scales::decimate::DecimateInput {
+                values_bits: &bits,
+                offsets,
+                ranges: &ranges,
+                n: line.n,
+                guides: 0,
+                colour_slots: line.colour_slots,
+                lanes: &lanes,
+                window: 0..max,
+                far,
+            });
+            if d.total > max {
+                return None;
+            }
+            path_order(&d.instances, series_of, &start)
+        } else {
+            // The lane's own legs in order (#410 r5): its samples are the 2D path's vertices, so a
+            // run reversing inside a column keeps every leg and its length.
+            let _ = &ranges;
+            path_legs(line, &bits, &lanes, &start)
+        };
+        if capsules.is_empty() || capsules.len() as u64 + guides.len() as u64 > max {
+            return None;
+        }
         // The guides first, each a piece of its own with no pattern.
         let mut insts = guides.to_vec();
         insts.extend(capsules);

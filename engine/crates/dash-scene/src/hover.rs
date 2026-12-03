@@ -252,17 +252,36 @@ pub fn pick_item_3d(
     })
 }
 
-/// Series `s` of `c`'s finite sample nearest time `t`: (its time, its value).
-fn nearest_sample(c: &Chunk, s: usize, t: f64) -> Option<(f64, f64)> {
+/// Series `s` of `c`'s finite sample nearest time `t`: (its time, its value). The nearest finite
+/// sample on each side of `t`, then the nearer of the two by time (ties to the earlier).
+pub fn nearest_sample(c: &Chunk, s: usize, t: f64) -> Option<(f64, f64)> {
     let vs = c.series_values(s);
-    let k = nearest_index(vs.len(), |k| c.t_ms(s, k), t)?;
-    // The nearest finite one, either side.
-    (0..vs.len())
-        .flat_map(|d| [k.checked_sub(d), k.checked_add(d)])
-        .flatten()
-        .filter(|j| *j < vs.len())
-        .find(|j| vs[*j].is_finite())
-        .map(|j| (c.t_ms(s, j), vs[j]))
+    let n = vs.len();
+    // The first index with a time ≥ t.
+    let (mut lo, mut hi) = (0, n);
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if c.t_ms(s, mid) < t {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    let after = (lo..n).find(|j| vs[*j].is_finite());
+    let before = (0..lo).rev().find(|j| vs[*j].is_finite());
+    let pick = match (before, after) {
+        (Some(b), Some(a)) => {
+            if (c.t_ms(s, a) - t).abs() < (t - c.t_ms(s, b)).abs() {
+                a
+            } else {
+                b
+            }
+        }
+        (Some(b), None) => b,
+        (None, Some(a)) => a,
+        (None, None) => return None,
+    };
+    Some((c.t_ms(s, pick), vs[pick]))
 }
 
 /// Where the hover is: nowhere, at a pointer (CSS px) or at a key index (the keyboard crosshair).

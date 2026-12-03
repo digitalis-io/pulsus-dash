@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.24-rc · 2026-12-03 |
+| **Version** | 1.25-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -546,3 +546,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.22-rc | 2026-12-03 | #410 (part 1, code review r2): §4.3 the dash's phases scanned on the GPU from resident geometry (no upload on a view frame), a segment crossing an empty window drawn with its hidden part's phase; the comparison layers drawn as the main lane's values are |
 | 1.23-rc | 2026-12-03 | #410 (part 1, code review r3): §4.3 notes unchanged in substance: a dashed piece after a gap restarts its pattern, a dotted piece ends with its dot; a comparison layer's fill fades in over the established fills |
 | 1.24-rc | 2026-12-03 | #410 (part 1, code review r4): implementation fixes only (a column's run order for the dash's pieces, the dashed geometry's own limits, a fading fill's visibility); §4.3 unchanged |
+| 1.25-rc | 2026-12-03 | #410 (part 1, code review r5): implementation fixes only (a dashed lane's legs in order inside a column; the pick's nearest finite sample by time); §4.3 unchanged |

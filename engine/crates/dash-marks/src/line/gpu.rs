@@ -523,7 +523,7 @@ pub struct Renderer {
 pub(super) struct LineRef<'a> {
     pub(super) chunk: &'a std::sync::Arc<Chunk>,
     pub(super) series: &'a std::ops::Range<u32>,
-    window: (f64, f64),
+    pub(super) window: (f64, f64),
     pub(super) n: u32,
     pub(super) encoding: Encoding,
     pub(super) plot: [f32; 4],

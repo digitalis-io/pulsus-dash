@@ -872,3 +872,62 @@ fn golden_3d_a_zero_opacity_fill_fades_in_over_nothing() {
         }
     }
 }
+
+/// #410 r5 (finding 1): a run that rises 6 px and returns inside one column, then a horizontal
+/// segment: the segment out of the column carries the run's whole length (12 px), as 2D does: at
+/// +2 px and +8 px it is on or off exactly where the 2D dash is.
+#[test]
+fn golden_3d_a_reversing_run_keeps_its_length() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let n = columns_of(y);
+    let probe = ok(
+        Scene::new(
+            chunk_of(0x4121, &[samples(10, |_| 50.0)]),
+            "{}",
+            y,
+            Pose::FrontOrtho,
+        ),
+        "probe",
+    );
+    let dv = 6.0 / probe.plot.height * 100.0;
+    let t = |c: f64| c / f64::from(n) * 600.0;
+    let mut ts = vec![t(100.3), t(100.5), t(100.7)];
+    let mut vs = vec![50.0, 50.0 + dv, 50.0];
+    for c in 101..=160 {
+        ts.push(t(f64::from(c) + 0.5));
+        vs.push(50.0);
+    }
+    let chunk = chunk_of(0x4122, &[(ts, vs)]);
+    let style = r#"{"dash":[6,6],"width":2}"#;
+    let render = |pose: Pose| {
+        let scene = ok(Scene::new(chunk.clone(), style, y, pose), "reversing");
+        let mut list = scene.list();
+        // (2D draws the dash as marks: its list as built.)
+        if pose != Pose::Flat {
+            plain(&mut list, &[WHITE], 2.0, false);
+        }
+        let (img, _) = render_with(&t1, &list, RendererOptions::default());
+        (img, scene, list)
+    };
+    let (flat, _, _) = render(Pose::Flat);
+    let (front, scene, list) = render(Pose::FrontOrtho);
+    let Some(c0) = scene.at(&list, t(100.5), 50.0, 0.0) else {
+        panic!("off screen")
+    };
+    // On: well above the plot's background just above the segment.
+    let on = |img: &dash_golden::Image, d: f64| {
+        luma(img, [c0[0] + d, c0[1]]) > luma(img, [c0[0] + d, c0[1] - 12.0]) + 40.0
+    };
+    for d in [2.0, 8.0] {
+        assert_eq!(
+            on(&front, d),
+            on(&flat, d),
+            "+{d} px: 3D {:?}, 2D {:?}",
+            rgb(&front, [c0[0] + d, c0[1]]),
+            rgb(&flat, [c0[0] + d, c0[1]])
+        );
+    }
+    // 2D: the segment starts at phase 12, on at +2 and off at +8.
+    assert!(on(&flat, 2.0) && !on(&flat, 8.0), "the 2D reference");
+}
