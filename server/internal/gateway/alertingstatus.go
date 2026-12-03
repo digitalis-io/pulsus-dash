@@ -19,6 +19,10 @@ import (
 // (D12).
 const alertingStatusRoute = "/api/dash/v1/alerting/status"
 
+// statusTimeout bounds the whole snapshot, pool acquisition included: past it the route answers
+// 503 (a variable for tests).
+var statusTimeout = 5 * time.Second
+
 // statusRoutes serves the status route over Deps.AlertingStatus.
 type statusRoutes struct{ d Deps }
 
@@ -91,7 +95,8 @@ type (
 )
 
 func (a *statusRoutes) get(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx, cancel := context.WithTimeout(r.Context(), statusTimeout)
+	defer cancel()
 	if a.d.AlertingStatus == nil || a.d.Org.IsZero() {
 		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
 		return

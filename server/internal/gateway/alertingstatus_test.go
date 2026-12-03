@@ -187,3 +187,33 @@ func TestAlertingStatusPermissionDeclared(t *testing.T) {
 		t.Errorf("getAlertingStatus: x-permission %q, want alert.rule.read", op.Permission)
 	}
 }
+
+// TestAlertingStatusTimeout (#580 code review r1 #5): a snapshot that waits (an exhausted pool, a
+// lock) is cut at the route's timeout and answered 503 unavailable.
+func TestAlertingStatusTimeout(t *testing.T) {
+	old := statusTimeout
+	statusTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { statusTimeout = old })
+	d := Deps{Org: statusOrg, AlertingStatus: func(ctx context.Context, _ core.OrgID) (core.AlertingStatus, error) {
+		<-ctx.Done()
+		return core.AlertingStatus{}, ctx.Err()
+	}}
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		New(d).ServeHTTP(w, httptest.NewRequest(http.MethodGet, alertingStatusRoute, nil))
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the route did not answer within 5 s of a stalled snapshot")
+	}
+	code := w.Code
+	var b map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &b)
+	e, _ := b["error"].(map[string]any)
+	if code != http.StatusServiceUnavailable || e["code"] != "unavailable" {
+		t.Errorf("status = %d %v, want 503 unavailable", code, b)
+	}
+}
