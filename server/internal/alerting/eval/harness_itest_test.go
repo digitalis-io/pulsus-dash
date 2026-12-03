@@ -157,6 +157,7 @@ func (e *ienv) restoreBinding(t *testing.T) {
 type nodeOpts struct {
 	params       lease.Params
 	src          *evaltest.FakeSource
+	source       eval.QuerySource // replaces src (the PulsusDB source of #570)
 	workers      int
 	queryTimeout time.Duration
 	refresh      time.Duration
@@ -191,8 +192,13 @@ func (e *ienv) start(t *testing.T, o nodeOpts) *node {
 	if o.params == (lease.Params{}) {
 		o.params = itestParams
 	}
-	if o.src == nil {
+	var source eval.QuerySource = o.src
+	switch {
+	case o.source != nil:
+		source = o.source
+	case o.src == nil:
 		o.src = &evaltest.FakeSource{Fn: valueA}
+		source = o.src
 	}
 	db, err := store.Open(itestCtx(t), e.tdb.AppURL, 16)
 	if err != nil {
@@ -206,7 +212,7 @@ func (e *ienv) start(t *testing.T, o nodeOpts) *node {
 	logger := slog.New(n.log)
 	n.self = core.Member{Instance: uuid.New(), Name: "itest", Version: "test", Roles: []string{"all"}, StartedAt: time.Now()}
 	n.l = lease.New(lease.FromDB(db), core.JobAlertingLeader, n.self.Instance, o.params, lease.Options{Logger: logger})
-	n.ev = eval.New(eval.Options{DB: db, Source: o.src, Clock: e.clock.Now, Workers: o.workers, QueryTimeout: o.queryTimeout,
+	n.ev = eval.New(eval.Options{DB: db, Source: source, Clock: e.clock.Now, Workers: o.workers, QueryTimeout: o.queryTimeout,
 		Refresh: o.refresh, Logger: logger,
 		OnCommit: func(c eval.CommitInfo) {
 			n.mu.Lock()
@@ -249,8 +255,15 @@ func (n *node) stop() {
 		cancel()
 		n.cancel()
 		<-n.done
-		n.src.Release()
+		n.release()
 	})
+}
+
+// release releases the fake source's hung calls (none for another source).
+func (n *node) release() {
+	if n.src != nil {
+		n.src.Release()
+	}
 }
 
 // crash ends the node without releasing its lease.
@@ -258,7 +271,7 @@ func (n *node) crash() {
 	n.once.Do(func() {
 		n.cancel()
 		<-n.done
-		n.src.Release()
+		n.release()
 	})
 }
 

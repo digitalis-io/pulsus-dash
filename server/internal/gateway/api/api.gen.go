@@ -2745,7 +2745,12 @@ type AlertRuleSpec struct {
 	SloRef        *string               `json:"sloRef,omitempty"`
 	Tenant        *string               `json:"tenant,omitempty"`
 	Title         string                `json:"title"`
-	Vars          *map[string][]string  `json:"vars,omitempty"`
+
+	// VarAll The All markers (#570): a name of vars whose board selection was All, and the regex the board sends for it
+	VarAll *map[string]string `json:"varAll,omitempty"`
+
+	// Vars Literal values per variable ($__all is a literal); [] when the variable has a varAll marker
+	Vars *map[string][]string `json:"vars,omitempty"`
 }
 
 // AlertRuleSpecError defines model for AlertRuleSpec.Error.
@@ -3655,7 +3660,11 @@ type RuleConditionType string
 
 // RuleFanOut defines model for RuleFanOut.
 type RuleFanOut struct {
-	Label    string   `json:"label"`
+	// AllValue Present: the fan-out is over All, and this is the regex sent (T16-034)
+	AllValue *string `json:"allValue,omitempty"`
+	Label    string  `json:"label"`
+
+	// Values Literal values, 1 to 200; [] with allValue
 	Values   []string `json:"values"`
 	Variable string   `json:"variable"`
 }

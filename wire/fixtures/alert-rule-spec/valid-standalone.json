@@ -31,5 +31,11 @@
  "labels": {
   "env": "prod",
   "team": "payments"
+ },
+ "vars": {
+  "env": []
+ },
+ "varAll": {
+  "env": "prod-.+"
  }
 }

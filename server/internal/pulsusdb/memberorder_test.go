@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// slotsHeld is the number of tenant slots the test binding holds.
+// slotsHeld is the number of interactive tenant slots the test binding holds.
 func slotsHeld(c *Client) int {
-	v, ok := c.limiter.slots.Load(testBindingID)
+	v, ok := c.limiter.slots.Load(laneKey{testBindingID, classInteractive})
 	if !ok {
 		return 0
 	}

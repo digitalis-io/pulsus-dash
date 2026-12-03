@@ -202,6 +202,16 @@ export class Tracker {
     return this.fallback();
   }
 
+  /**
+   * The operator of a selector matcher whose value is the string `string()` just opened (`=`,
+   * `!=`, `=~`, `!~` inside a selector's braces), else '' (`vars.Tracker.MatcherOp`, T16-034).
+   */
+  matcherOp(): string {
+    return this.braces > 0 && this.last.kind === 'op' && eqOrRe(this.last.text) !== null
+      ? this.last.text
+      : '';
+  }
+
   endString(): void {
     this.push({ kind: 'string', text: '' });
   }

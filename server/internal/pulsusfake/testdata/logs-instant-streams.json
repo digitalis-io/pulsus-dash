@@ -1,0 +1,10 @@
+{
+  "name": "logs-instant-streams",
+  "provenance": {"synthetic": "a log (not metric) LogQL text on /api/logs/v1/query (#570): resultType streams, which a rule tick refuses"},
+  "match": {"method": "GET", "paths": ["/api/logs/v1/query"], "query": "{app=\"checkout\"} |= \"error\""},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-logs-instant-2"},
+    "body": {"status":"success","data":{"resultType":"streams","result":[{"stream":{"app":"checkout"},"values":[["1767229199000000000","error: timeout"]]}]}}
+  }
+}

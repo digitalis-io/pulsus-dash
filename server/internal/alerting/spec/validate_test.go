@@ -3,6 +3,7 @@ package spec
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -101,7 +102,9 @@ var allKeys = []string{
 	"rule.annotations.count", "rule.annotations.key.invalid", "rule.annotations.value.tooLong",
 	"rule.vars.count", "rule.vars.name.invalid", "rule.vars.values.count", "rule.vars.value.tooLong",
 	"rule.filters.count", "rule.filters.label.invalid",
+	"rule.varAll.unknown", "rule.varAll.invalid", "rule.varAll.values",
 	"rule.fanout.variable.invalid", "rule.fanout.variable.unknown", "rule.fanout.label.invalid", "rule.fanout.values.count",
+	"rule.fanout.allValue.invalid", "rule.fanout.partialUse",
 	"rule.sloRef.unsupported",
 	"rule.links.tooMany", "rule.links.board.invalid", "rule.links.panel.invalid", "rule.links.refs.count", "rule.links.refs.duplicate",
 	"rule.links.ref.unknown", "rule.links.duplicate", "rule.links.origin.multiple", "rule.links.source.queryHash.invalid",
@@ -306,4 +309,86 @@ func TestDecodeSchemaTooNew(t *testing.T) {
 	if err != nil || r.Title == "" || !strings.HasPrefix(r.Queries[0].Text, "sum(") {
 		t.Fatalf("Decode at %d = %+v, %v", SchemaVersion, r, err)
 	}
+}
+
+// namedCases checks the named cases of invalid.json: each gives exactly its fields.
+func namedCases(t *testing.T, want map[string][]fixtureField) {
+	t.Helper()
+	for _, c := range invalidCases(t) {
+		w, ok := want[c.Name]
+		if !ok {
+			continue
+		}
+		delete(want, c.Name)
+		_, err := Parse(c.bytes(t))
+		if got := fieldsOf(t, c.Name, err); !reflect.DeepEqual(got, w) {
+			t.Errorf("%s: fields %v, want %v", c.Name, got, w)
+		}
+	}
+	for name := range want {
+		t.Errorf("case %s missing from invalid.json", name)
+	}
+}
+
+// unit:rule-spec-links TestVarAllSpec (T16 §5.3): All is only its marker, lists are literal.
+func TestVarAllSpec(t *testing.T) {
+	f := func(p, k string) []fixtureField { return []fixtureField{{p, k}} }
+	namedCases(t, map[string][]fixtureField{
+		"varAll-valid":                nil,
+		"varAll-values":               f("/varAll/service", "rule.varAll.values"),
+		"varAll-unknown":              f("/varAll/env", "rule.varAll.unknown"),
+		"varAll-empty":                f("/varAll/service", "rule.varAll.invalid"),
+		"varAll-tooLong":              f("/varAll/service", "rule.varAll.invalid"),
+		"varAll-nul":                  f("/varAll/service", "rule.text.nul"),
+		"fanout-allValue-valid":       nil,
+		"fanout-allValue-empty":       f("/fanOut/allValue", "rule.fanout.allValue.invalid"),
+		"fanout-allValue-tooLong":     f("/fanOut/allValue", "rule.fanout.allValue.invalid"),
+		"fanout-allValue-with-values": f("/fanOut/values", "rule.fanout.values.count"),
+		"fanout-values-count":         f("/fanOut/values", "rule.fanout.values.count"),
+		"vars-literal-all":            nil,
+		"fanout-literal-all":          nil,
+	})
+	// The markers round-trip; a spec without either keeps its canonical JSON and content hash.
+	for _, c := range invalidCases(t) {
+		if c.Name != "varAll-valid" && c.Name != "fanout-allValue-valid" {
+			continue
+		}
+		r, err := Parse(c.bytes(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		canon, _ := Canonical(r)
+		back, err := Parse(canon)
+		if err != nil || !reflect.DeepEqual(back, r) {
+			t.Errorf("%s: Parse(Canonical) = %+v, %v; want %+v", c.Name, back, err, r)
+		}
+		if !bytes.Contains(canon, []byte(`"varAll"`)) && !bytes.Contains(canon, []byte(`"allValue"`)) {
+			t.Errorf("%s: canonical lost the marker: %s", c.Name, canon)
+		}
+	}
+	r, err := Parse(readFixture(t, "valid-linked.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	canon, _ := Canonical(r)
+	if h := ContentHash(canon); hex.EncodeToString(h[:]) != "c3845af7aedfe67b15e8c5f7bb4617aa9f418d3177ac2751894003e21a6a82e9" ||
+		bytes.Contains(canon, []byte("varAll")) || bytes.Contains(canon, []byte("allValue")) {
+		t.Errorf("valid-linked: content hash %x, canonical %s; want the hash before #570", h, canon)
+	}
+}
+
+// unit:rule-spec-links TestFanOutPartialUse (T16-034): the fan-out variable must be the whole
+// value of a positive selector matcher in every data query (Go = TS, the shared fixture).
+func TestFanOutPartialUse(t *testing.T) {
+	partial := []fixtureField{{"/queries/0/text", "rule.fanout.partialUse"}}
+	namedCases(t, map[string][]fixtureField{
+		"fanout-whole-eq":             nil,
+		"fanout-whole-re":             nil,
+		"fanout-logql-whole":          nil,
+		"fanout-partial-prefix":       partial,
+		"fanout-partial-regex-prefix": partial,
+		"fanout-partial-neq":          partial,
+		"fanout-logql-line-filter":    partial,
+		"fanout-logql-label-filter":   partial,
+	})
 }

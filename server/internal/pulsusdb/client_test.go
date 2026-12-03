@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"math/rand/v2"
@@ -594,5 +595,67 @@ func TestUnavailableBodyFailures(t *testing.T) {
 	bad := newUpstream(t, answer(503, `<html>`))
 	if _, err := c.Series(ctxWithin(t, 5*time.Second), rcFor(testBinding(bad.URL)), labelsQuery()); kindOf(err) != KindProtocol || len(bad.requests()) != 1 {
 		t.Errorf("malformed 503 body: err %v after %d attempts, want KindProtocol after 1", err, len(bad.requests()))
+	}
+}
+
+// Native-histogram bodies (#570 §4.3): two histogram-only samples; one float and one histogram.
+const (
+	histOnlyVector = `{"status":"success","data":{"resultType":"vector","result":[` +
+		`{"metric":{"job":"a"},"histogram":[1767229200,{"count":"2","sum":"3","buckets":[]}]},` +
+		`{"metric":{"job":"b"},"histogram":[1767229200,{"count":"1","sum":"1","buckets":[]}]}]}}`
+	mixedVector = `{"status":"success","data":{"resultType":"vector","result":[` +
+		`{"metric":{"job":"a"},"value":[1767229200,"4"]},` +
+		`{"metric":{"job":"b"},"histogram":[1767229200,{"count":"1","sum":"1","buckets":[]}]}]}}`
+	mixedMatrix = `{"status":"success","data":{"resultType":"matrix","result":[` +
+		`{"metric":{"job":"a"},"values":[[1767225600,"4"]]},` +
+		`{"metric":{"job":"b"},"histograms":[[1767225600,{"count":"1","sum":"1","buckets":[]}]]}]}}`
+	histWarning = "pulsus-dash: native histogram samples skipped in %d series"
+)
+
+// TestHistogramSamples (client half): Completeness.SkippedHistograms counts the series whose
+// native-histogram samples were skipped, on the instant and the range route; the warning text
+// is unchanged.
+func TestHistogramSamples(t *testing.T) {
+	for _, c := range []struct {
+		name, body string
+		rng        bool
+		skipped    int
+		series     int
+	}{
+		{"instant histogram only", histOnlyVector, false, 2, 0},
+		{"instant mixed", mixedVector, false, 1, 1},
+		{"range mixed", mixedMatrix, true, 1, 1},
+	} {
+		u := newUpstream(t, answer(200, c.body))
+		cl := New(Options{})
+		var rs *ResultStream
+		var err error
+		if c.rng {
+			rs, err = cl.QueryRange(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), counterRange("q"))
+		} else {
+			rs, err = cl.Query(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), InstantQuery{Query: "q", At: time.UnixMilli(1767229200000)})
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		n := 0
+		for {
+			_, err := rs.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+			n++
+		}
+		comp := rs.Completeness()
+		_ = rs.Close()
+		if comp.SkippedHistograms != c.skipped || n != c.series {
+			t.Errorf("%s: SkippedHistograms %d, %d series; want %d, %d", c.name, comp.SkippedHistograms, n, c.skipped, c.series)
+		}
+		if !slices.Contains(comp.Warnings, fmt.Sprintf(histWarning, c.skipped)) {
+			t.Errorf("%s: warnings %q, want the unchanged histogram warning", c.name, comp.Warnings)
+		}
 	}
 }

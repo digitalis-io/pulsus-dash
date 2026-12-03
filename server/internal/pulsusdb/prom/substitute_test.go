@@ -3,6 +3,8 @@ package prom
 import (
 	"encoding/json"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -153,4 +155,97 @@ func FuzzValueRoundTrip(f *testing.F) {
 			t.Fatalf("%s with %q: ParseExpr(%q) = %v, %v; want x", cm, v, p.Query, expr, perr)
 		}
 	})
+}
+
+// TestRegexVars: a listed variable (an alert rule's fan-out, T16-034) as the whole value of `=`
+// with several values or All is written `=~` with the regex rendering; one value keeps `=`; every
+// other use is rule.fanout.partialUse; an unlisted variable keeps today's refusal.
+func TestRegexVars(t *testing.T) {
+	vals := []string{"a.b", "c|d", "e(f"}
+	multi := vars.Value{Values: vals}
+	one := vars.Value{Values: []string{"a.b"}}
+	all := "prod-.+"
+	allV := vars.Value{All: &all}
+	group := "(?-i:(?:" + regexp.QuoteMeta("a.b") + "|" + regexp.QuoteMeta("c|d") + "|" + regexp.QuoteMeta("e(f") + "))"
+	plan := func(q string, v vars.Value, listed bool) (Planned, *PlanError) {
+		in := Inputs{Query: q, Vars: map[string]vars.Value{"v": v, "w": multi}, Kind: KindInstant, StepMs: 15_000}
+		if listed {
+			in.RegexVars = []string{"v"}
+		}
+		return Plan(in, nil)
+	}
+	for _, c := range []struct {
+		q    string
+		v    vars.Value
+		want string
+	}{
+		{`x{l="$v"}`, multi, `x{l=~"` + quoteForm(group, '"') + `"}`},
+		{`x{l="${v}"}`, multi, `x{l=~"` + quoteForm(group, '"') + `"}`},
+		{`x{l='$v'}`, multi, `x{l=~'` + quoteForm(group, '\'') + `'}`},
+		{`x{l="$v"}`, one, `x{l="a.b"}`},
+		{`x{l="$v"}`, allV, `x{l=~"prod-.+"}`},
+		{`x{l=~"$v"}`, multi, `x{l=~"` + quoteForm(group, '"') + `"}`},
+		{`x{l=~"$v"}`, allV, `x{l=~"prod-.+"}`},
+		{`x{k="a", l = "$v"}`, multi, `x{k="a", l =~ "` + quoteForm(group, '"') + `"}`},
+	} {
+		p, err := plan(c.q, c.v, true)
+		if err != nil || p.Query != c.want {
+			t.Errorf("%s %+v: %q, %v; want %q", c.q, c.v, p.Query, err, c.want)
+			continue
+		}
+		if tilde := strings.Index(p.Query, "=~"); tilde >= 0 && !strings.Contains(c.q, "=~") {
+			if raw, ok := p.ToSource(tilde + 1); ok {
+				t.Errorf("%s: the added ~ maps to raw byte %d, want none", c.q, raw)
+			}
+		}
+	}
+	// The group matches the three values only (RE2, anchored as PulsusDB anchors a matcher).
+	re := regexp.MustCompile("^(?:" + group + ")$")
+	for _, s := range []string{"a.b", "c|d", "e(f"} {
+		if !re.MatchString(s) {
+			t.Errorf("group does not match %q", s)
+		}
+	}
+	for _, s := range []string{"axb", "c", "d", "e(", "ef", "a.bc|d"} {
+		if re.MatchString(s) {
+			t.Errorf("group matches %q", s)
+		}
+	}
+	for _, q := range []string{`x{l="prod.$v"}`, `x{l=~"prod.$v"}`, `x{l="${v}-x"}`, `x{l!="$v"}`, `x{l!~"$v"}`,
+		`x{l="a"} + $v`, `label_replace(x, "d", "$v", "s", ".*")`} {
+		for _, v := range []vars.Value{one, multi} {
+			_, err := plan(q, v, true)
+			if err == nil || len(err.Fields) == 0 || err.Fields[0].MessageKey != "rule.fanout.partialUse" {
+				t.Errorf("%s %+v: %+v, want rule.fanout.partialUse", q, v, err)
+			}
+		}
+	}
+	// Unlisted: today's refusal, and panels (no RegexVars) are unchanged.
+	if _, err := plan(`x{l="$w"}`, one, true); err == nil || err.Fields[0].MessageKey != "variable.unrepresentable" {
+		t.Errorf("unlisted w in =: %+v, want variable.unrepresentable", err)
+	}
+	if _, err := plan(`x{l="$v"}`, multi, false); err == nil || err.Fields[0].MessageKey != "variable.unrepresentable" {
+		t.Errorf("panel v in =: %+v, want variable.unrepresentable", err)
+	}
+	if p, err := plan(`x{l="prod.$v"}`, one, false); err != nil || p.Query != `x{l="prod.a.b"}` {
+		t.Errorf("panel prod.$v: %q, %v", p.Query, err)
+	}
+}
+
+// TestVarUses: the uses of a variable and whether each is the whole value of a positive matcher.
+func TestVarUses(t *testing.T) {
+	for _, c := range []struct {
+		q    string
+		want []VarUse
+	}{
+		{`x{l="$v"}`, []VarUse{{Offset: 5, Whole: true}}},
+		{`x{l=~"${v}"} / y{m="$v", n!="$v"}`, []VarUse{{Offset: 6, Whole: true}, {Offset: 20, Whole: true}, {Offset: 29, Whole: false}}},
+		{`x{l="p$v"} + $v # $v`, []VarUse{{Offset: 6, Whole: false}, {Offset: 13, Whole: false}, {Offset: 18, Whole: false}}},
+		{`x{l="$vv"}`, nil},
+		{`x{l="\$v"}`, nil},
+	} {
+		if got := VarUses(c.q, "v"); !slices.Equal(got, c.want) {
+			t.Errorf("VarUses(%s) = %+v, want %+v", c.q, got, c.want)
+		}
+	}
 }

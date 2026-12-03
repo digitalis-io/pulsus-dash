@@ -27,8 +27,8 @@ func post(t *testing.T, base, path string, form url.Values) (*http.Response, str
 
 // unit:fake-transcripts (test infrastructure).
 func TestFakeTranscripts(t *testing.T) {
-	if n := len(Default()); n != 56 {
-		t.Fatalf("Default() has %d transcripts, want 56", n)
+	if n := len(Default()); n != 58 {
+		t.Fatalf("Default() has %d transcripts, want 58", n)
 	}
 	for _, tr := range Default() {
 		if tr.Provenance.Captured == "" && tr.Provenance.Synthetic == "" {

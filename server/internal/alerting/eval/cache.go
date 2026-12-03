@@ -253,23 +253,23 @@ func (e *Evaluator) ruleOf(r core.EvalRuleRef, bindings []core.TenantBinding) *R
 		return nil
 	}
 	return &Rule{Org: r.Org, ID: r.ID, UID: r.UID, Version: r.Version, Paused: r.Paused, OwnerSA: r.OwnerSA, OwnerTeam: r.OwnerTeam,
-		Spec: c.spec, Core: c.core, Interval: c.interval, Offset: c.offset, Binding: binding, Notify: c.notify}
+		Spec: c.spec, Core: c.core, Interval: c.interval, Offset: c.offset, Binding: binding.ID, Tenant: binding, Notify: c.notify}
 }
 
 // resolveBinding is the binding of slug, or the organisation's first by slug when slug is nil.
-func resolveBinding(slug *string, bindings []core.TenantBinding) (uuid.UUID, bool) {
+func resolveBinding(slug *string, bindings []core.TenantBinding) (core.TenantBinding, bool) {
 	if slug == nil {
 		if len(bindings) == 0 {
-			return uuid.UUID{}, false
+			return core.TenantBinding{}, false
 		}
-		return bindings[0].ID, true
+		return bindings[0], true
 	}
 	for _, b := range bindings {
 		if b.Slug == *slug {
-			return b.ID, true
+			return b, true
 		}
 	}
-	return uuid.UUID{}, false
+	return core.TenantBinding{}, false
 }
 
 // snapshotRule returns the published rule id.

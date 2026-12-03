@@ -71,6 +71,9 @@ func (c *Config) validate() error {
 	if n := c.Pulsusdb.TenantConcurrency; n < 1 || n > 1024 {
 		return &Error{Key: "pulsusdb.tenant_concurrency", Msg: errTenantCon}
 	}
+	if n := c.Pulsusdb.AlertingConcurrency; n < 1 || n > 1024 {
+		return &Error{Key: "pulsusdb.alerting_concurrency", Msg: errTenantCon}
+	}
 	if n := c.Client.HTTP2InFlight; n < 6 || n > 64 {
 		return &Error{Key: "client.http2_in_flight", Msg: errHTTP2Total}
 	}

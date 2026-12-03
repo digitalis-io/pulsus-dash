@@ -14,6 +14,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
 	"github.com/digitalis-io/pulsus-dash/server/internal/annotations"
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
@@ -123,7 +124,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	// The PulsusDB client (T06-005): the binding's credentials reference is resolved per request
 	// in this process's environment; inline references are never accepted in a binding.
 	pdb := pulsusdb.New(pulsusdb.Options{
-		TenantConcurrency: int(cfg.Pulsusdb.TenantConcurrency), Logger: logger, Now: time.Now,
+		TenantConcurrency: int(cfg.Pulsusdb.TenantConcurrency), AlertingConcurrency: int(cfg.Pulsusdb.AlertingConcurrency),
+		Logger: logger, Now: time.Now,
 		Secrets: func(ref string) (string, error) {
 			return config.SecretRef(ref).Resolve(config.Sources{Environ: e.Environ}, false)
 		},
@@ -159,7 +161,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		<-maintDone
 	}()
 	// 8c. The alerting leader candidate (ADR-0073, plan #568): every serve process is a candidate.
-	cand, err := startCandidate(ctx, e, cfg, db, install, roles, logger)
+	cand, err := startCandidate(ctx, e, cfg, db, install, roles, pdb, logger)
 	if err != nil {
 		_ = srv.Close()
 		return fail(e, exitRuntime, err.Error())
@@ -234,7 +236,7 @@ type candidate struct {
 // startCandidate builds the lease and the candidate and starts them on a context that the signal
 // does not cancel (Shutdown ends them after the release).
 func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store.Db,
-	install store.InstallState, roles []string, logger *slog.Logger) (*candidate, error) {
+	install store.InstallState, roles []string, pdb *pulsusdb.Client, logger *slog.Logger) (*candidate, error) {
 	lc := cfg.Alerting.Lease
 	self, err := selfMember(roles)
 	if err != nil {
@@ -250,10 +252,16 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 	work := e.LeaderWork
 	var c *leader.Candidate
 	var stopEval context.CancelFunc
-	if e.QuerySource != nil {
+	source := e.QuerySource
+	if source == nil && work == nil {
+		// The PulsusDB source (#570) on the gateway's client: one set of lanes per process, the
+		// rule ticks in its alerting lane.
+		source = pdbsource.New(pdbsource.Options{PulsusDB: pdb, Logger: logger})
+	}
+	if source != nil {
 		// The rule evaluator (#569): its cache runs for the process lifetime on every candidate;
 		// its pass is the leader's work. A wedged query source abdicates this process (§4.4).
-		ev := eval.New(eval.Options{DB: db, Source: e.QuerySource, Clock: l.Clock().Now,
+		ev := eval.New(eval.Options{DB: db, Source: source, Clock: l.Clock().Now,
 			QueryTimeout: time.Duration(cfg.Alerting.Evaluator.QueryTimeout), Logger: logger,
 			OnWedged: func(ctx context.Context) {
 				if err := c.Abdicate(ctx, leader.AbdicateQuerySourceWedged); err != nil {

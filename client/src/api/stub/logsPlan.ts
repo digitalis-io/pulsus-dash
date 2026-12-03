@@ -33,6 +33,8 @@ import {
   WHERE,
   type Ctx,
   type Refusal,
+  type TrackerLike,
+  type VarUse,
 } from './varsCore';
 
 export interface LogsPlanInputs {
@@ -280,6 +282,25 @@ interface Substitution {
   readonly segs: readonly Segment[];
 }
 
+/** A `varUses` scan: the variable, the token tracker and the uses found. */
+interface UsesScan {
+  readonly name: string;
+  readonly tracker: TrackerLike;
+  readonly out: VarUse[];
+}
+
+/**
+ * Each reference of variable `name` in `raw` by the substitution scan (the same lexical states
+ * and contexts): its UTF-8 byte offset, and whether it is the whole value of a positive stream
+ * selector matcher (`logs.VarUses`, T16-034). `tracker` is the mirror's `new Tracker(true)`: the
+ * caller holds it, so this module never loads the mirror. The rule validator reads it.
+ */
+export function varUses(raw: string, name: string, tracker: TrackerLike): VarUse[] {
+  const uses: UsesScan = { name, tracker, out: [] };
+  substitute(encoder.encode(raw), new Map(), PLACEHOLDERS, false, false, uses);
+  return uses.out;
+}
+
 /**
  * One scan of the raw bytes by the LogQL lexical rules (plan #116 §4.2) and the contexts of plan
  * #289 §3.4; `keepMacros` leaves every macro as written (the value route).
@@ -290,6 +311,7 @@ function substitute(
   m: Macros,
   build: boolean,
   keepMacros = false,
+  uses: UsesScan | null = null,
 ): Substitution {
   const parts: Uint8Array[] = [];
   const segs: Segment[] = [];
@@ -326,11 +348,13 @@ function substitute(
   };
   // The contexts matter only for a structured value: without one, no mirror is loaded.
   const mod = anyStructured(vars) ? mirror() : null;
-  const t = mod === null ? NO_TRACKER : new mod.Tracker(true);
+  const t = uses?.tracker ?? (mod === null ? NO_TRACKER : new mod.Tracker(true));
   let sctx: Ctx = { kind: 'none', where: WHERE.topLevel };
-  const strings = { rx: null as RegexString | null };
+  const strings = { rx: null as RegexString | null, open: -1, op: '' };
   const open = (st: LexState, at: number): void => {
     sctx = t.string();
+    strings.open = at;
+    strings.op = t.matcherOp();
     strings.rx =
       mod !== null && sctx.kind === 're'
         ? new mod.RegexString(st === 'dq' ? '"' : '', at + 1)
@@ -353,6 +377,15 @@ function substitute(
       }
       const ctx = st === 'none' ? t.ref() : sctx;
       const name = ref.name;
+      if (uses?.name === name && !name.startsWith('__') && name.length <= MAX_NAME_LEN) {
+        const close = st === 'dq' ? DQUOTE : st === 'bq' ? BACKTICK : -1;
+        const whole =
+          close !== -1 &&
+          strings.open === i - 1 &&
+          raw[ref.end] === close &&
+          (strings.op === '=' || strings.op === '=~');
+        uses.out.push({ offset: i, whole });
+      }
       let value: Uint8Array | null = null;
       let v: VarValue | undefined;
       if (MACROS.has(name) && keepMacros) {

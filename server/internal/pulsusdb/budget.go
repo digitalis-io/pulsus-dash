@@ -6,10 +6,43 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
+// class is the scheduling class of a call (T06 §4.10, T16-010): the alerting class (rule ticks and
+// the alert source's metric types) has its own per-binding lane and retry budget, so a tick never
+// queues behind board queries and board retries never use up its budget. Every other priority is
+// interactive (boards, Explore, metric types; backtests until their own class).
+type class uint8
+
+const (
+	classInteractive class = iota
+	classAlerting
+)
+
+// classOf is the class of a request's priority.
+func classOf(p core.Priority) class {
+	if p == core.PriorityAlerting {
+		return classAlerting
+	}
+	return classInteractive
+}
+
+// String is the class's name, also the log's class=.
+func (c class) String() string {
+	if c == classAlerting {
+		return "alerting"
+	}
+	return "interactive"
+}
+
+// budgetKey is the retry budget of one class against one cluster.
+func budgetKey(cluster string, c class) string { return cluster + "\x00" + c.String() }
+
 // retryBudget allows a retry only while retries stay within 10 % of the requests of the last
-// 10 s, per cluster (T06-009). Every attempt is a request; every retry is also a retry.
+// 10 s, per cluster and class (T06-009, T16-010). Every attempt is a request; every retry is also a
+// retry.
 type retryBudget struct {
 	mu       sync.Mutex
 	clusters map[string]*[budgetBuckets]bucket
@@ -65,20 +98,34 @@ func (b *retryBudget) allow(cluster string, now time.Time) bool {
 	return (retries+1)*10 <= requests+1
 }
 
-// slotWait is how long a call waits for a tenant slot before KindBusy.
+// slotWait is how long an interactive call waits for a tenant slot before KindBusy.
 const slotWait = 50 * time.Millisecond
 
-// tenantLimiter bounds the calls in flight per tenant binding (T06 §4.10).
-type tenantLimiter struct {
-	n     int
-	slots sync.Map // uuid.UUID → chan struct{} with capacity n
+// laneKey is one class's lane of one binding.
+type laneKey struct {
+	id uuid.UUID
+	c  class
 }
 
-// acquire takes a slot of binding id, waiting at most 50 ms; the returned func frees it once.
-func (l *tenantLimiter) acquire(ctx context.Context, id uuid.UUID) (func(), error) {
-	v, ok := l.slots.Load(id)
+// tenantLimiter bounds the calls in flight per tenant binding and class (T06 §4.10): n
+// interactive slots and alerting alerting slots, in separate channels.
+type tenantLimiter struct {
+	n, alerting int
+	slots       sync.Map // laneKey → chan struct{} with the class's capacity
+}
+
+// acquire takes a slot of binding id in class c; the returned func frees it once. An interactive
+// call waits at most 50 ms (then KindBusy); an alerting call waits until ctx ends, never shed (its
+// caller maps the ctx error: KindTimeout at the deadline).
+func (l *tenantLimiter) acquire(ctx context.Context, id uuid.UUID, c class) (func(), error) {
+	k := laneKey{id, c}
+	v, ok := l.slots.Load(k)
 	if !ok {
-		v, _ = l.slots.LoadOrStore(id, make(chan struct{}, l.n))
+		n := l.n
+		if c == classAlerting {
+			n = l.alerting
+		}
+		v, _ = l.slots.LoadOrStore(k, make(chan struct{}, n))
 	}
 	ch := v.(chan struct{})
 	release := sync.OnceFunc(func() { <-ch })
@@ -86,6 +133,14 @@ func (l *tenantLimiter) acquire(ctx context.Context, id uuid.UUID) (func(), erro
 	case ch <- struct{}{}:
 		return release, nil
 	default:
+	}
+	if c == classAlerting {
+		select {
+		case ch <- struct{}{}:
+			return release, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	t := time.NewTimer(slotWait)
 	defer t.Stop()

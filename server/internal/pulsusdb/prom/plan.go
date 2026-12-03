@@ -54,6 +54,11 @@ type Inputs struct {
 	// Rank is the statistic of a stable top-k (SRF-079, T07-032), range only; RankNone ranks per
 	// step (today's behaviour).
 	Rank RankBy
+	// RegexVars are the variables an alert rule fans out over (T16-034); panels never set it. Each
+	// must be the whole value of a positive selector matcher, `l="$v"` or `l=~"$v"`, else the plan
+	// is refused rule.fanout.partialUse; with several values or All, `l="$v"` is written
+	// `l=~"<the regex rendering>"`, so one query covers every value.
+	RegexVars []string
 }
 
 // Planned is a plan: the text sent to PulsusDB and the facts the client reads.
@@ -313,6 +318,13 @@ func namesError(kind PlanErrorKind, names []string, key, prefix, suffix string) 
 	return e
 }
 
+// partialUseError is the refusal of a fan-out variable used other than as the whole value of a
+// positive selector matcher (T16-034), one field per name.
+func partialUseError(names []string) *PlanError {
+	return namesError(ErrInput, names, "rule.fanout.partialUse", "the fan-out variable ",
+		` must be the whole value of a selector matcher (l="$v" or l=~"$v")`)
+}
+
 // processingCap is the refusal of a substituted text over MaxExpandedBytes (row 9). It carries no
 // plan: nothing was planned.
 func processingCap() *PlanError {
@@ -328,9 +340,12 @@ func Prepare(in Inputs) (*Prepared, *PlanError) {
 	if e := checkInputs(in); e != nil {
 		return nil, e
 	}
-	count := substitute(in.Query, in.Vars, placeholders(), false, scanOptions{guard: &vars.Guard{}})
+	count := substitute(in.Query, in.Vars, placeholders(), false, scanOptions{guard: &vars.Guard{}, regexVars: in.RegexVars})
 	if len(count.missing) > 0 {
 		return nil, namesError(ErrVariableMissing, count.missing, "variable.missing", "no value for variable ", "")
+	}
+	if len(count.partial) > 0 {
+		return nil, partialUseError(count.partial)
 	}
 	// Row 7b and T07-031 depend only on the raw text and the values, never on the step (plan #118
 	// §4.3, plan #289 §3.4).
@@ -346,7 +361,7 @@ func Prepare(in Inputs) (*Prepared, *PlanError) {
 	if count.size > MaxExpandedBytes {
 		return nil, processingCap()
 	}
-	text := substitute(in.Query, in.Vars, placeholders(), true, scanOptions{}).text
+	text := substitute(in.Query, in.Vars, placeholders(), true, scanOptions{regexVars: in.RegexVars}).text
 	shape := ShapeOf(text)
 	// Row 9c (#193): filters need a text the parser reads; the macros never change that.
 	if len(in.Filters) > 0 && shape.ValueType == ValueUnknown {
@@ -403,7 +418,7 @@ func isHistogram(n string, t MetricTypes) bool {
 // text. It is pure: the routes call it right after resolving the step, before tenant resolution or
 // any metadata read; Plan repeats it.
 func (p *Prepared) CheckCap(stepMs int64) *PlanError {
-	if substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), false, scanOptions{}).size > MaxExpandedBytes {
+	if substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), false, scanOptions{regexVars: p.in.RegexVars}).size > MaxExpandedBytes {
 		return processingCap()
 	}
 	return nil
@@ -419,7 +434,7 @@ func (p *Prepared) Plan(stepMs int64, types MetricTypes) (Planned, *PlanError) {
 	if pe := p.CheckCap(stepMs); pe != nil {
 		return Planned{}, pe
 	}
-	sub := substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), true, scanOptions{})
+	sub := substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), true, scanOptions{regexVars: p.in.RegexVars})
 	expanded := sub.text
 	// The label filters (#193) go on every selector before the rewrites, so a rate wraps the
 	// filtered selector; Expanded stays the substituted text.
@@ -497,3 +512,6 @@ func Plan(in Inputs, types MetricTypes) (Planned, *PlanError) {
 	}
 	return p.Plan(FloorStep(in.StepMs, p.Class().FloorMs), types)
 }
+
+// VarUse is one reference of a variable in a query text (VarUses).
+type VarUse = vars.Use

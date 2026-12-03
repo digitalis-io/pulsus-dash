@@ -8,8 +8,9 @@ asks the `QuerySource` for the rule's answer and steps every instance through th
 instance state, transitions, outbox events, the rule's last evaluated tick and its evaluation
 stats. Memory moves on only after a commit, so a new leader carries on from what is in Postgres.
 
-The PromQL and LogQL `QuerySource` is #570. Until it is wired, production `serve` has no source and
-the leader's work stays idle. The tests use `evaltest.FakeSource`.
+In production `serve`, the `QuerySource` is the [alert query source](alert-query-source.md). It
+plans each rule's PromQL or LogQL query as a panel does and sends it in PulsusDB's alerting lane.
+The tests use `evaltest.FakeSource`.
 
 Design: [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §3 to §7;
 [T16](../../designs/technical/T16-alert-evaluator.md) §4.2, §4.3, T16-006, T16-007, T16-011,
@@ -269,7 +270,7 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 | `internal/alerting/eval` | `Evaluator` (`Run`, `Work`, `Wedged`), the cache, the grid, the keys, the tick and the commit |
 | `internal/alerting/eval/evaltest` | `FakeSource`: scripted answers, delays, calls that hang with or without honouring the context, call counters |
 | `internal/store/alerteval.go`, `queries/alerteval.sql` | `RuleSpecsAt`, `RuleEvalMarks`, `Instances` (streamed), `WriteEvalBatch` |
-| `cmd/pulsus-dash` (`serve.go`) | builds the evaluator when `runEnv.QuerySource` is set (#570 sets it in production) |
+| `cmd/pulsus-dash` (`serve.go`) | builds the evaluator over the [alert query source](alert-query-source.md) on the gateway's PulsusDB client; `runEnv.QuerySource` replaces it in tests, and `runEnv.LeaderWork` replaces the evaluator |
 
 The unit tests run the evaluator over an in-memory fake inside `testing/synctest` bubbles. They
 cover the grid and the offset, the key golden values, the result mapping, retention, the query
@@ -282,6 +283,9 @@ The itests (`make itest`, PostgreSQL 15 and 16) are:
 - `itest:outbox-idempotency`: `TestOutboxDoubleCommit`, `TestOutboxAmbiguousCommit`;
 - `itest:rule-links-not-evaluated`: `TestRuleLinksNotEvaluated`;
 - the rest: snapshot re-entry, the acked-delete race, retention across takeovers, the placeholder,
-  long gaps, the wedged-source abdication and the bounded initial load.
+  long gaps, the wedged-source abdication and the bounded initial load;
+- with the production source over a strict fake PulsusDB: `itest:rule-query-exec`,
+  `itest:alerting-no-ingest` and `TestPanelRuleEqualsQueryRule`
+  ([alert query source](alert-query-source.md#code-and-tests)).
 
 `chaos:leader-kill` and `bench:leader-capacity` are #591.
