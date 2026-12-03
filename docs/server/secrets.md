@@ -5,7 +5,9 @@ nobody can read them back: not through the UI, the API, the logs, the audit log 
 message (ALR-062, [T18-019, T18-020, T18-030](../../designs/technical/T18-security.md#48-secrets-handling)).
 It is the Go package `server/internal/secrets`; its SQL lives in `internal/store`
 ([database, migration 10](database.md#schema-migration-10)). Contact points
-([#572](https://github.com/digitalis-io/pulsus-dash/issues/572)) are its first owner. The key it
+([#572](https://github.com/digitalis-io/pulsus-dash/issues/572); their API is
+[#600](https://github.com/digitalis-io/pulsus-dash/issues/600)) are its first owner, and each
+organisation's delivery group key is stored here too. The key it
 depends on is configured as in [the KEK runbook](../operations/secrets-kek.md).
 
 ## Model
@@ -103,7 +105,7 @@ caller rolls the whole transaction back.
 not appended an audit event in `tx` yet. `ApplyAll` after `AppendAudit` returns `ErrLockOrder`
 and writes nothing.
 
-The contract for an owner write (#572):
+The contract for an owner write (the contact points API, #600):
 
 1. `SELECT … FOR UPDATE` the owner row.
 2. One `ApplyAll` with every secret field of the request.

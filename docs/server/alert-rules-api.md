@@ -4,8 +4,10 @@ An alert rule is one versioned document: its own queries, a typed condition, its
 labels, and an optional list of links to the board panels it was made on or pinned to. A rule
 made on a panel and a rule written from a query are the same entity; a rule with no link is a
 standalone rule (ALR-088). This page covers the store and its REST routes under
-`/api/dash/v1/alerting/rules` (#524 Part A). Nothing evaluates a rule yet (the evaluator loop is a
-later part of the alerting breakdown), and link states are computed by #579.
+`/api/dash/v1/alerting/rules` (#524 Part A). The [alert evaluator](alert-evaluator.md) on the
+alerting leader evaluates the saved head versions; link states are computed by #579. The
+[alerting overview](alerting.md) places this page among the other alerting pages, and the
+[user guide](../user/alerting.md) explains the rule's fields for rule authors.
 
 The contract is in `api/openapi.yaml` (tag `alerting`). The seven routes have hand-written handlers
 (`server/internal/gateway/alertrules.go`) so that the raw request body reaches the strict
@@ -76,7 +78,8 @@ A linked rule adds `links` (here made on panel `p-1` of board `checkout` at its 
 | `queries` | 1 to 4 refs `A`–`D`, each `promql`, `logql` or `expression`, one data language per rule; a text of at most 16 384 bytes, not blank; an expression names at least one data ref of the rule and no expression (T07 §4.14 v1); `rate` at most 64 bytes; `planStepMs` an integer from 1 000 to 2^53 − 1 |
 | `condition` | `threshold` (`op` `above`/`below`, `value`), `range` (`inside`/`outside`, `low` < `high`), `change` (`increase`/`decrease`, `by` > 0, `byMode` `absolute`/`percent`, `over`) or `noData` (no `op`, `over`); `ref` names a query; a `threshold` rule takes the first three, an `absence` rule `noData`; `anomaly` and `sloBurn` are refused as unsupported |
 | `interval`, `for`, `keepFiringFor` | `^[1-9][0-9]{0,4}[smh]$` with `interval` at least 30 s; `for` and `keepFiringFor` may be `0` |
-| `severity` | `SEV1`–`SEV4`; `noData` and `error` are `alert`, `ignore`, `keepLast` or `ok` |
+| `severity` | `SEV1`–`SEV4`; `noData` and `error` are `alert`, `ignore`, `keepLast` or `ok` (absent: `alert`); absent `keepFiringFor` is 0 |
+| `notify`, `damping` | optional booleans, checked by the shape pass only. `notify` (absent: true) is carried on every outbox event; a rule with `false` is evaluated but must not notify (T16-029, honoured by the dispatcher, #601). `damping` (absent: false) holds a flapping instance's notifications until two consecutive evaluations agree ([records, flapping and damping](alert-core.md#records-flapping-and-damping)) |
 | `labels`, `annotations` | at most 32 / 16 keys `^[A-Za-z_][A-Za-z0-9_]*$`, values at most 1 024 / 16 384 bytes |
 | `vars`, `varAll`, `filters`, `fanOut` | the bound variables (at most 32 names, 200 values of 200 bytes), every value a literal (`$__all` included); `varAll` marks a variable whose board selection was All: a name of `vars` whose list is `[]`, with the regex the board sends (1 to 4 096 bytes); the board filters in effect (at most 20); one fan-out variable of `vars` with 1 to 200 literal values, or `[]` with `allValue` (the All regex, 1 to 4 096 bytes). The fan-out variable must be the whole value of a positive selector matcher (`l="$v"` or `l=~"$v"`) in every data query: `rule.fanout.partialUse` at `/queries/<i>/text` (T16-034; [what a tick sends](alert-query-source.md#variables-fan-out-and-all)) |
 | `sloRef` | refused (`rule.sloRef.unsupported`) |
@@ -201,9 +204,41 @@ Cancelling the request rolls back.
 ## Later parts
 
 Link states, board-save recompute, drift and re-sync, pin and detach, the `drifted` and `unlinked`
-filters (#579); variable binding and the fan-out matcher checks (#525); team, folder, kind,
-severity and state filters, export and import (#529); permission checks (#530, #393); evaluation
-(the alerting leader, #568, and the evaluator loop).
+filters (#579); the anomaly and SLO conditions and the fan-out label check against the answer
+(#525; the bound variables, All and the `rule.fanout.partialUse` check are built); team, folder,
+kind, severity and state filters, export and import (#529); permission checks (#530, #393); a route
+to pause and resume a rule (`alert_rules.paused` is honoured by the evaluator, but no route sets
+it yet). Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
+[evaluator loop](alert-evaluator.md) (#569) and the [PulsusDB query source](alert-query-source.md)
+(#570).
+
+## Contact points API (coming, #600)
+
+Contact points are stored (`contact_points`, [migration 11](database.md#schema-migration-11)) and
+the [delivery engine](alert-delivery.md) reads them, but the routes that write them are
+[#600](https://github.com/digitalis-io/pulsus-dash/issues/600). As designed (T16 §5.1, T16-028,
+ALR-060 to ALR-063):
+
+| Route (planned) | Purpose |
+|---|---|
+| `GET`, `POST /api/dash/v1/alerting/contact-points`; `GET`, `PUT`, `DELETE …/contact-points/{id}` | create, read, update and delete, with `x-permission` `alert.contact.read` and `alert.contact.write` |
+| `POST …/contact-points/{id}/integrations/{n}/test` | a real test send through the delivery engine's `test` job path |
+| `GET …/contact-points/{id}/used-by` | the routes and rules that use it (with routing, #575) |
+
+- **Secrets are write-only.** Each secret setting of an integration (for the webhook: `url`,
+  secret headers, `auth.password`, `auth.token`, `signing.secret`) is written as a
+  [`SecretInput`](secrets.md#wire-contract) (`{"value"}`, `{"keep": true}`, an echoed status, or
+  `null` to clear) and read back only as `SecretStatus` (`{set, last4, rotated_at}`). A client can
+  send back what it read and change nothing.
+- **Validation** is the integration's `Validate`: errors are `contact.<path>.invalid` at JSON
+  pointers into the settings ([webhook settings](webhook.md#settings)). Secret input errors are
+  422 `invalid` with the `secret.*` keys; a set without a KEK is 503 `unavailable`
+  (`hint.reason: secret_store_unconfigured`).
+- **Delivery settings** default to `{"retries": 5, "timeoutSeconds": 10, "sendResolved": true}`
+  (retries 0 to 10, timeout 1 to 30 s).
+- **A test send** answers only the receiver's HTTP status, the content kind of its answer (`json`,
+  `text`, `html`, `xml`, `other`, `none`), the answer's length and the result class; never the
+  answer's text or headers. It is recorded with status `test`.
 
 ## Tests
 

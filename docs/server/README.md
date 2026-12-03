@@ -11,7 +11,8 @@ The [alert evaluator core](alert-core.md) is the pure state machine that the
 [alert evaluator loop](alert-evaluator.md) runs on the [alerting leader](alerting-leader.md). The
 [alert query source](alert-query-source.md) answers each rule tick from PulsusDB. Every process
 runs the [alert delivery](alert-delivery.md) worker, which sends notifications through the
-[generic webhook](webhook.md) and the [egress client](egress.md).
+[generic webhook](webhook.md) and the [egress client](egress.md). The
+[alerting overview](alerting.md) lists these pages in reading order with the data model.
 It serves the PromQL query, completion and data-source check routes from PulsusDB through its one
 client ([the PulsusDB page](pulsusdb.md)); start-up and readiness never contact PulsusDB
 ([T06-026](../../designs/technical/T06-bff-architecture.md)). Authentication comes in a later issue.

@@ -193,7 +193,7 @@ are the state for a flag-only record.
 
 A re-run of the same tick therefore writes nothing new.
 
-**Event body v1** (the dispatcher's input, #572):
+**Event body v1** (the input of the dispatcher, #601):
 
 ```json
 {"v":1,"rule":"<uid>","ruleId":"<uuid>","version":3,"placeholder":false,"labels":{"job":"a"},

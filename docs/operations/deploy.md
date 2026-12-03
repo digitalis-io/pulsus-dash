@@ -174,14 +174,16 @@ Every replica is a candidate for the alerting leader lease, a row in Postgres
 needs configuring for one replica or many. The leader evaluates every alert rule against PulsusDB
 ([alert evaluator](../server/alert-evaluator.md), [query source](../server/alert-query-source.md)):
 it only reads, through the instant query routes, so PulsusDB needs no write access for alerting.
+Every replica also runs delivery workers. Sizing, metrics and runbooks are in
+[Operating alerting](alerting.md).
 
 - **Postgres clock.** Lease expiry uses the Postgres clock only. Run NTP on the Postgres hosts: a
   clock jumping forward expires the lease early (one extra failover), one jumping back delays a
   crash takeover by the jump.
-- **No transaction-mode pooler on the lease connections.** The lease loop, `LISTEN` and the
-  shutdown's termination of its own backend are session state. If `postgres.app_url_ref` points at
-  a transaction-mode pooler, set `alerting.lease.dsn_ref` to a URL that reaches Postgres directly or
-  through a session-mode pooler, as `pulsus_app`. A replica whose lease connections fail the
+- **No transaction-mode pooler on the lease connections.** The lease loop, the `LISTEN`s (lease,
+  rule saves, delivery jobs) and the shutdown's termination of its own backend are session state.
+  If `postgres.app_url_ref` points at a transaction-mode pooler, set `alerting.lease.dsn_ref` to a
+  URL that reaches Postgres directly or through a session-mode pooler, as `pulsus_app`. A replica whose lease connections fail the
   session check logs `alerting_lease_needs_session_connection` once and keeps serving HTTP, but is
   never the leader.
 - **Rolling updates.** On SIGTERM the leader cancels its work, releases the lease and notifies the

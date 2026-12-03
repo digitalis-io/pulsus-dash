@@ -6,6 +6,8 @@ the `delivery_jobs` table. Each job is one notification for one integration of o
 The dispatcher (#601) enqueues jobs inside its fenced transaction; the contact-point API (#600)
 writes contact points and their secrets. The first integration is the
 [generic webhook](webhook.md). Every request leaves through the [egress client](egress.md).
+Until the dispatcher (#601) lands, nothing enqueues jobs in production: the workers run and find
+none. Operating the engine is covered in [Operating alerting](../operations/alerting.md).
 
 Design: [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md) (claims,
 send marks, stored bodies and the delivery guarantee), which amends
@@ -50,7 +52,9 @@ UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1
 
 - `n` is the number of free slots, at most 32 per organisation and pass. A pass repeats at once
   while it claimed jobs and slots remain free. Otherwise the worker waits for a `NOTIFY` on
-  `dash_delivery_jobs` (sent by every enqueue), a freed slot, or the poll
+  `dash_delivery_jobs` (sent by every enqueue; the `LISTEN` holds a lease connection, so it needs a
+  direct or session-mode URL like the [lease](alerting-leader.md#lease-connections)), a freed slot,
+  or the poll
   (`alerting.delivery.poll` ±20 %).
 - A claim lasts `3 · timeout + 10 s`, where `timeout` is the contact point's `timeoutSeconds`.
 - `claim_token` fences every later write of the claim: the body, the send mark and the job's final
@@ -201,6 +205,9 @@ They are registered on `serve`'s Prometheus registry; the metrics endpoint is #5
 | `alerting_delivery_expired` | warn | `org`, `job`, `reason` |
 | `alerting_delivery_send_panic`, `alerting_delivery_panic` | error | `org`, `job`, `error`, `frames` |
 | `alerting_delivery_finalise_failed`, `…_mark_failed`, `…_load_failed`, `…_claim_failed` | error, warn | `org`, `job`, `error` (Postgres) |
+| `alerting_delivery_listen_failed` | warn | `error`; the worker still polls every `alerting.delivery.poll` |
+| `alerting_delivery_orgs_failed` | warn | `error`; the organisation list could not be read |
+| `alerting_delivery_prune_failed` | error | `error`; the maintenance run's prune of finished jobs failed (a success logs `delivery jobs pruned` with `deleted`) |
 
 URLs, header values, request and response bodies, secrets and goroutine dumps are never logged.
 
