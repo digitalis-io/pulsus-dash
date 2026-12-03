@@ -229,6 +229,8 @@ func (s *Source) record(ctx context.Context, r *eval.Rule, err error) {
 	var pe *PlanError
 	switch {
 	case err == nil:
+		// Only rules that are refused or failing keep an entry.
+		delete(s.refused, r.ID)
 		if _, ok := s.failing[r.ID]; ok {
 			delete(s.failing, r.ID)
 			s.log.InfoContext(ctx, "alerting_query_recovered", "rule", r.ID.String())
