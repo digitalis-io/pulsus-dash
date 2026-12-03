@@ -50,3 +50,37 @@ func TestAlertingPartitions(t *testing.T) {
 		})
 	}
 }
+
+// TestPartitionsMaintainDeliveries: migrate creates the class-13 delivery leaves (this month and 3
+// ahead), each under forced RLS with org_isolation; the app role cannot reach a leaf directly
+// (T11-021).
+func TestPartitionsMaintainDeliveries(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			rows := storetest.QueryRows(t, db.SuperURL, `SELECT c.relname::text, (c.relrowsecurity AND c.relforcerowsecurity)::text,
+				(SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'org_isolation')::text
+				FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = 'public.notification_deliveries_r13'::regclass ORDER BY 1`)
+			if len(rows) != 4 {
+				t.Fatalf("%d delivery leaves, want 4: %v", len(rows), rows)
+			}
+			now := time.Now().UTC()
+			for k, r := range rows {
+				m := time.Date(now.Year(), now.Month()+time.Month(k), 1, 0, 0, 0, 0, time.UTC)
+				if want := "notification_deliveries_r13_" + m.Format("2006_01"); r[0] != want {
+					t.Errorf("leaf %d %s, want %s", k, r[0], want)
+				}
+				if r[1] != "true" || r[2] != "1" {
+					t.Errorf("leaf %s: rls %s, org_isolation %s; want true and 1", r[0], r[1], r[2])
+				}
+			}
+			d := openApp(t, db)
+			if rep, err := d.MaintainAlertingPartitions(itestCtx(t)); err != nil || rep.Created != 0 {
+				t.Errorf("second maintenance = %+v, %v; want nothing created", rep, err)
+			}
+			if code := storetest.ExecCode(t, db.AppURL, "SELECT count(*) FROM public."+rows[0][0]); code != "42501" {
+				t.Errorf("app SELECT on a leaf = SQLSTATE %q, want 42501", code)
+			}
+		})
+	}
+}

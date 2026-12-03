@@ -1,0 +1,202 @@
+//go:build itest
+
+// Package notifytest seeds contact points (with their secrets in the real secret store) and
+// delivery jobs for the delivery engine's itests. It is compiled only with -tags itest.
+package notifytest
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+)
+
+func ctx(t testing.TB) context.Context {
+	c, cancel := context.WithTimeout(context.Background(), time.Minute)
+	t.Cleanup(cancel)
+	return c
+}
+
+// Hook is a test integration. URL, the secret headers, the password, the bearer token and the
+// signing secret are stored in the secret store; Headers are plain. Kind "" is webhook.
+type Hook struct {
+	Kind          string
+	URL           string
+	Method        string
+	MaxAlerts     int
+	Headers       map[string]string
+	SecretHeaders map[string]string
+	BasicUser     string
+	BasicPassword string
+	Bearer        string
+	Signing       string
+	Disabled      bool
+}
+
+// ContactPoint is a test contact point with one integration (uid "hook").
+type ContactPoint struct {
+	Name           string
+	Retries        int
+	TimeoutSeconds int
+	Hook           Hook
+}
+
+func secretInput(t testing.TB, v string) secrets.Input {
+	t.Helper()
+	b, _ := json.Marshal(map[string]string{"value": v})
+	var in secrets.Input
+	if err := json.Unmarshal(b, &in); err != nil {
+		t.Fatalf("secret input: %v", err)
+	}
+	return in
+}
+
+// SeedContactPoint writes the contact point and its secrets (ApplyAll) in one transaction of org
+// and returns its id.
+func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.OrgID, cp ContactPoint) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+	uid := "cp-" + hex.EncodeToString(b[:])
+	if cp.Name == "" {
+		cp.Name = uid
+	}
+	if cp.TimeoutSeconds == 0 {
+		cp.TimeoutSeconds = 10
+	}
+	h := cp.Hook
+	if h.Kind == "" {
+		h.Kind = "webhook"
+	}
+	inputs := map[string]secrets.Input{"hook.url": secretInput(t, h.URL)}
+	for name, v := range h.SecretHeaders {
+		inputs["hook.header."+strings.ToLower(name)] = secretInput(t, v)
+	}
+	if h.BasicPassword != "" {
+		inputs["hook.auth.password"] = secretInput(t, h.BasicPassword)
+	}
+	if h.Bearer != "" {
+		inputs["hook.auth.token"] = secretInput(t, h.Bearer)
+	}
+	if h.Signing != "" {
+		inputs["hook.signing.secret"] = secretInput(t, h.Signing)
+	}
+	err := db.Tx(ctx(t), org, func(c context.Context, tx *store.OrgTx) error {
+		refs, err := s.ApplyAll(c, tx, core.LocalActor(), secrets.OwnerRow{Table: "contact_points", ID: id}, inputs)
+		if err != nil {
+			return fmt.Errorf("apply secrets: %w", err)
+		}
+		ref := func(f string) map[string]string { return map[string]string{"ref": refs["hook."+f].String()} }
+		settings := map[string]any{"url": ref("url")}
+		if h.Method != "" {
+			settings["method"] = h.Method
+		}
+		if h.MaxAlerts != 0 {
+			settings["maxAlerts"] = h.MaxAlerts
+		}
+		var headers []map[string]any
+		for name, v := range h.Headers {
+			headers = append(headers, map[string]any{"name": name, "value": v})
+		}
+		for name := range h.SecretHeaders {
+			headers = append(headers, map[string]any{"name": name, "secretValue": ref("header." + strings.ToLower(name))})
+		}
+		if len(headers) > 0 {
+			settings["headers"] = headers
+		}
+		switch {
+		case h.BasicPassword != "":
+			settings["auth"] = map[string]any{"kind": "basic", "username": h.BasicUser, "password": ref("auth.password")}
+		case h.Bearer != "":
+			settings["auth"] = map[string]any{"kind": "bearer", "token": ref("auth.token")}
+		}
+		if h.Signing != "" {
+			settings["signing"] = map[string]any{"secret": ref("signing.secret")}
+		}
+		integ, _ := json.Marshal([]map[string]any{{"uid": "hook", "kind": h.Kind, "disabled": h.Disabled, "settings": settings}})
+		delivery, _ := json.Marshal(map[string]any{"retries": cp.Retries, "timeoutSeconds": cp.TimeoutSeconds, "sendResolved": true})
+		now := time.Now().UTC()
+		return tx.InsertContactPoint(c, store.ContactPointRow{ID: id, UID: uid, Name: cp.Name, Integrations: integ, Delivery: delivery,
+			Version: 1, CreatedAt: now, UpdatedAt: now})
+	})
+	if err != nil {
+		t.Fatalf("seed contact point: %v", err)
+	}
+	return id
+}
+
+// Job is a test job. Zero values: kind notification, 6 attempts, 10 s timeout, 24 h lifetime,
+// a random nflog key.
+type Job struct {
+	Notification notify.Notification
+	Kind         string
+	MaxAttempts  int64
+	TimeoutMs    int64
+	Lifetime     time.Duration
+	NflogKey     []byte
+}
+
+// Enqueue enqueues j for the contact point's integration 0 and returns the job id and its key.
+func Enqueue(t testing.TB, db *store.Db, org core.OrgID, cp uuid.UUID, j Job) (uuid.UUID, [32]byte) {
+	t.Helper()
+	if j.Kind == "" {
+		j.Kind = "notification"
+	}
+	if j.MaxAttempts == 0 {
+		j.MaxAttempts = 6
+	}
+	if j.TimeoutMs == 0 {
+		j.TimeoutMs = 10000
+	}
+	if j.Lifetime == 0 {
+		j.Lifetime = 24 * time.Hour
+	}
+	if j.NflogKey == nil {
+		j.NflogKey = make([]byte, 16)
+		_, _ = rand.Read(j.NflogKey)
+	}
+	payload, err := json.Marshal(j.Notification)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.New()
+	key := notify.JobKey(j.NflogKey, 0)
+	err = db.Tx(ctx(t), org, func(c context.Context, tx *store.OrgTx) error {
+		n, err := tx.EnqueueDeliveryJobs(c, []store.NewDeliveryJob{{ID: id, IdemKey: key, ContactPointID: cp, IntegrationUID: "hook",
+			IntegrationIdx: 0, Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, Lifetime: j.Lifetime, Fencing: 1, Payload: payload}})
+		if err == nil && n != 1 {
+			err = fmt.Errorf("enqueued %d jobs, want 1", n)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	return id, key
+}
+
+// Fixture is a firing notification with n alerts.
+func Fixture(n int) notify.Notification {
+	start := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	out := notify.Notification{V: 1, GroupKey: `{}:{alertname="HighLatency"}`, Status: "firing", RouteID: "root", Reason: "first",
+		RoutePath: []string{"root"}, GroupLabels: map[string]string{"alertname": "HighLatency"},
+		CommonLabels: map[string]string{"alertname": "HighLatency"}, CommonAnnotations: map[string]string{}}
+	for i := range n {
+		out.Alerts = append(out.Alerts, notify.Alert{Status: "firing", Labels: map[string]string{"alertname": "HighLatency", "instance": fmt.Sprintf("i-%d", i)},
+			Annotations: map[string]string{"summary": "p99 latency above 500 ms"}, StartsAt: start.Add(time.Duration(i) * time.Minute),
+			GeneratorURL: "https://dash.example.test/alerting/rules/high-latency", Fingerprint: fmt.Sprintf("%016x", i+1), RuleID: uuid.New()})
+	}
+	return out
+}

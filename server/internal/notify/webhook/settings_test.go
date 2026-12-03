@@ -1,0 +1,64 @@
+package webhook
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+)
+
+const testPEMBad = "-----BEGIN CERTIFICATE-----\nnot a certificate\n-----END CERTIFICATE-----\n"
+
+// TestWebhookValidate: each §3.6 violation is reported at its pointer with
+// contact.<field path>.invalid.
+func TestWebhookValidate(t *testing.T) {
+	url := `"url":{"value":"https://hook.example.test/x"}`
+	many := make([]string, 21)
+	for i := range many {
+		many[i] = fmt.Sprintf(`{"name":"X-H%d","value":"v"}`, i)
+	}
+	cases := []struct {
+		name, settings, pointer, key string
+	}{
+		{"http url", `{"url":{"value":"http://hook.example.test/x"}}`, "/url", "contact.url.invalid"},
+		{"userinfo", `{"url":{"value":"https://u:p@hook.example.test/x"}}`, "/url", "contact.url.invalid"},
+		{"host header", `{` + url + `,"headers":[{"name":"Host","value":"x"}]}`, "/headers/0/name", "contact.headers.name.invalid"},
+		{"bad name", `{` + url + `,"headers":[{"name":"X_A","value":"x"}]}`, "/headers/0/name", "contact.headers.name.invalid"},
+		{"duplicate by case", `{` + url + `,"headers":[{"name":"X-A","value":"x"},{"name":"x-a","value":"y"}]}`, "/headers/1/name", "contact.headers.name.invalid"},
+		{"authorization with auth", `{` + url + `,"auth":{"kind":"bearer","token":{"value":"t0123456789"}},"headers":[{"name":"Authorization","value":"x"}]}`, "/headers/0/name", "contact.headers.name.invalid"},
+		{"CR", `{` + url + `,"headers":[{"name":"X-A","value":"a\rb"}]}`, "/headers/0/value", "contact.headers.value.invalid"},
+		{"21 headers", `{` + url + `,"headers":[` + strings.Join(many, ",") + `]}`, "/headers", "contact.headers.invalid"},
+		{"bad PEM", `{` + url + `,"tls":{"caCertPem":` + mustJSON(testPEMBad) + `}}`, "/tls/caCertPem", "contact.tls.caCertPem.invalid"},
+		{"short secret", `{` + url + `,"signing":{"secret":{"value":"8bytes!!"}}}`, "/signing/secret", "contact.signing.secret.invalid"},
+	}
+	n := New(Options{})
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := n.Validate(json.RawMessage(tc.settings))
+			var ce *notify.ConfigError
+			if !errors.As(err, &ce) {
+				t.Fatalf("Validate = %v, want *notify.ConfigError", err)
+			}
+			found := false
+			for _, f := range ce.Fields {
+				if f.Pointer == tc.pointer && f.MessageKey == tc.key {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("fields %+v, want {%s %s}", ce.Fields, tc.pointer, tc.key)
+			}
+		})
+	}
+	if err := n.Validate(json.RawMessage(`{` + url + `,"headers":[{"name":"X-Team","value":"sre"}],"signing":{"secret":{"value":"0123456789abcdef"}}}`)); err != nil {
+		t.Errorf("valid settings: %v", err)
+	}
+}
+
+func mustJSON(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}

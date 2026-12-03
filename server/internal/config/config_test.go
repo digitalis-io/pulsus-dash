@@ -615,3 +615,57 @@ func TestKEKKeys(t *testing.T) {
 		t.Errorf("no kek: %v %v %v, want nil, nil, nil", cur, extra, err)
 	}
 }
+
+// TestEgressConfigCheck: an exception outside the private ranges, one overlapping a cluster CIDR,
+// and an organisation that is not a uuid are refused, naming the key (T18-021).
+func TestEgressConfigCheck(t *testing.T) {
+	const org = "01890000-0000-7000-8000-000000000001"
+	cases := []struct{ name, yml, want string }{
+		{"link-local", "egress:\n  exceptions: [{org: " + org + ", cidr: 169.254.0.0/16}]\n", "config: egress.exceptions[0].cidr: "},
+		{"public", "egress:\n  exceptions: [{org: " + org + ", cidr: 10.0.0.0/8}, {org: " + org + ", cidr: 8.8.8.0/24}]\n", "config: egress.exceptions[1].cidr: "},
+		{"cluster overlap", "alerting:\n  delivery:\n    egress:\n      cluster_cidrs: [10.96.0.0/12]\negress:\n  exceptions: [{org: " + org + ", cidr: 10.0.0.0/8}]\n",
+			"config: egress.exceptions[0].cidr: "},
+		{"org", "egress:\n  exceptions: [{org: acme, cidr: 10.1.0.0/16}]\n", "config: egress.exceptions[0].org: "},
+		{"cluster cidr", "alerting:\n  delivery:\n    egress:\n      cluster_cidrs: [nope]\n", "config: alerting.delivery.egress.cluster_cidrs[0]: "},
+		{"mode", "egress:\n  mode: closed\n", "config: egress.mode: "},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := load(t, tc.yml)
+			if err == nil || !strings.HasPrefix(err.Error(), tc.want) {
+				t.Errorf("Load = %v, want an error starting %q", err, tc.want)
+			}
+		})
+	}
+	c := mustLoad(t, "alerting:\n  delivery:\n    egress:\n      cluster_cidrs: [10.96.0.0/12]\negress:\n  allow_http: true\n  exceptions: [{org: "+org+", cidr: 192.168.10.0/24}, {org: "+org+", cidr: 127.0.0.0/8}]\n")
+	p, err := c.EgressPolicy()
+	if err != nil {
+		t.Fatalf("EgressPolicy: %v", err)
+	}
+	if p.Mode != "open" || !p.AllowHTTP || len(p.ClusterCIDRs) != 1 || len(p.Exceptions) != 1 {
+		t.Errorf("policy %+v", p)
+	}
+	for _, ps := range p.Exceptions {
+		if len(ps) != 2 {
+			t.Errorf("exceptions %v, want both CIDRs for the organisation", ps)
+		}
+	}
+	d := mustLoad(t, "").Alerting.Delivery
+	if d.Workers != 16 || time.Duration(d.Poll) != time.Second || time.Duration(d.KeepDone) != 24*time.Hour || time.Duration(d.JobLifetime) != 24*time.Hour {
+		t.Errorf("delivery defaults %+v", d)
+	}
+	for _, tc := range []struct{ yml, want string }{
+		{"alerting:\n  delivery:\n    workers: 0\n", "config: alerting.delivery.workers: "},
+		{"alerting:\n  delivery:\n    poll: 100ms\n", "config: alerting.delivery.poll: "},
+		{"alerting:\n  delivery:\n    keep_done: 30m\n", "config: alerting.delivery.keep_done: "},
+		{"alerting:\n  delivery:\n    job_lifetime: 200h\n", "config: alerting.delivery.job_lifetime: "},
+	} {
+		if _, err := load(t, tc.yml); err == nil || !strings.HasPrefix(err.Error(), tc.want) {
+			t.Errorf("Load(%q) = %v, want %q…", tc.yml, err, tc.want)
+		}
+	}
+	c = mustLoad(t, "", "PULSUS_DASH_EGRESS_EXCEPTIONS="+org+"=10.2.0.0/16")
+	if len(c.Egress.Exceptions) != 1 || c.Egress.Exceptions[0].CIDR != "10.2.0.0/16" {
+		t.Errorf("exceptions from env %+v", c.Egress.Exceptions)
+	}
+}

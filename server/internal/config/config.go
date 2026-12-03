@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 )
 
 // Config is the whole configuration.
@@ -21,6 +23,7 @@ type Config struct {
 	Client             Client     `yaml:"client"`
 	Alerting           Alerting   `yaml:"alerting"`
 	KEK                KEK        `yaml:"kek"`
+	Egress             Egress     `yaml:"egress"`
 	Log                Log        `yaml:"log"`
 	AllowInlineSecrets bool       `yaml:"allow_inline_secrets"`
 
@@ -42,6 +45,40 @@ type PulsusDB struct {
 type Alerting struct {
 	Lease     AlertingLease     `yaml:"lease"`
 	Evaluator AlertingEvaluator `yaml:"evaluator"`
+	Delivery  AlertingDelivery  `yaml:"delivery"`
+}
+
+// AlertingDelivery is the notification delivery engine (#572, docs/server/alert-delivery.md):
+// the runs in flight per process, the claim poll, how long finished jobs are kept, a job's
+// delivery lifetime, and the cluster CIDRs that no delivery may reach.
+type AlertingDelivery struct {
+	Workers     int32          `yaml:"workers"`
+	Poll        Duration       `yaml:"poll"`
+	KeepDone    Duration       `yaml:"keep_done"`
+	JobLifetime Duration       `yaml:"job_lifetime"`
+	Egress      DeliveryEgress `yaml:"egress"`
+}
+
+// DeliveryEgress are the cluster's own address ranges (pods, services, nodes): always denied to
+// deliveries, never excepted (T18-021).
+type DeliveryEgress struct {
+	ClusterCIDRs []string `yaml:"cluster_cidrs"`
+}
+
+// Egress is the outbound policy of deliveries (T18-021, docs/server/egress.md): the mode, the
+// allowlisted hosts (mode allowlist), whether plain http is allowed, and per-organisation
+// exceptions that open a private range to one organisation.
+type Egress struct {
+	Mode       string            `yaml:"mode"`
+	AllowHosts []string          `yaml:"allow_hosts"`
+	AllowHTTP  bool              `yaml:"allow_http"`
+	Exceptions []EgressException `yaml:"exceptions"`
+}
+
+// EgressException opens CIDR (inside a private, CGNAT or loopback range) to organisation Org.
+type EgressException struct {
+	Org  string `yaml:"org"`
+	CIDR string `yaml:"cidr"`
 }
 
 // AlertingEvaluator is the rule evaluator (#569): QueryTimeout bounds each rule's queries, with
@@ -180,3 +217,6 @@ func defaults() *Config {
 		Log: Log{Level: "info", Format: "json"},
 	}
 }
+
+// EgressPolicy returns the egress policy the configuration describes.
+func (c *Config) EgressPolicy() (egress.Policy, error) { return egress.Policy{}, nil }

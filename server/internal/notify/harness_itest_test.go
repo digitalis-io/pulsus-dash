@@ -1,0 +1,412 @@
+//go:build itest
+
+package notify_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"crypto/rand"
+	"encoding/base64"
+
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/config"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// The delivery engine's itests: real Postgres (PG 15 and 16), the real secret store with a KEK
+// file, an egress client with a loopback exception for the test organisation, httptest receivers
+// and captured logs.
+
+func itestCtx(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+// syncBuffer is a log sink shared by goroutines.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) Bytes() []byte {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return bytes.Clone(b.buf.Bytes())
+}
+
+// fakeResolver maps test host names to loopback; any other name does not resolve.
+type fakeResolver map[string][]netip.Addr
+
+func (f fakeResolver) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {
+	if a, ok := f[host]; ok {
+		return a, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+}
+
+var registerOnce sync.Once
+
+// env is one migrated database with the app pool, the bootstrap organisation, the secret store
+// and the egress client.
+type env struct {
+	tdb    *storetest.TestDB
+	db     *store.Db
+	org    core.OrgID
+	sec    *secrets.Store
+	eg     *egress.Client
+	logs   *syncBuffer
+	logger *slog.Logger
+}
+
+func newEnv(t *testing.T, c storetest.Cluster) *env {
+	t.Helper()
+	registerOnce.Do(func() { notify.Register(webhook.New(webhook.Options{AllowHTTP: true})) })
+	tdb := storetest.NewDB(t, c)
+	seed := func() (core.BootstrapSeed, error) {
+		return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+			Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+	}
+	if _, err := store.Migrate(itestCtx(t), tdb.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	db, err := store.Open(itestCtx(t), tdb.AppURL, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	org, err := uuid.Parse(storetest.QueryString(t, tdb.SuperURL, "SELECT bootstrap_org_id::text FROM install_state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The KEK comes from a file, as serve reads it.
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	kek := filepath.Join(t.TempDir(), "kek")
+	if err := os.WriteFile(kek, []byte(base64.StdEncoding.EncodeToString(key)), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(t.TempDir(), "pulsus-dash.yaml")
+	if err := os.WriteFile(cfgPath, []byte("kek:\n  provider: file\n  key_ref: file:"+kek+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(config.Sources{ConfigPath: cfgPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, extra, err := cfg.KEKKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring, err := secrets.NewKeyring(cur, extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := &syncBuffer{}
+	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	e := &env{tdb: tdb, db: db, org: core.OrgID(org), sec: secrets.New(db, ring, logger), logs: logs, logger: logger}
+	e.eg = egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true,
+		Exceptions: map[core.OrgID][]netip.Prefix{e.org: {netip.MustParsePrefix("127.0.0.0/8")}}},
+		egress.Options{Resolver: fakeResolver{"hook.example.test": {netip.MustParseAddr("127.0.0.1")}}})
+	return e
+}
+
+// newOrg inserts an organisation (without an egress exception).
+func (e *env) newOrg(t *testing.T) core.OrgID {
+	t.Helper()
+	org, _ := core.NewOrgID()
+	storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, $2, $2)", uuid.UUID(org), "o-"+org.String()[24:])
+	return org
+}
+
+// wopts are a test worker's options.
+type wopts struct {
+	workers    int
+	at         func(notify.HookPoint, *notify.HookInfo) bool
+	finalised  func(*notify.HookInfo, int64)
+	redaction  redact.Loader
+	statsEvery time.Duration
+}
+
+// running is a started worker; kill stops its claiming at once (a crash), stop shuts it down.
+type running struct {
+	w      *notify.Worker
+	reg    *prometheus.Registry
+	cancel context.CancelFunc
+	done   chan struct{}
+	once   sync.Once
+}
+
+func (r *running) kill() { r.cancel() }
+
+func (r *running) stop() {
+	r.once.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = r.w.Shutdown(ctx)
+		r.cancel()
+		<-r.done
+	})
+}
+
+func (e *env) start(t *testing.T, o wopts) *running {
+	t.Helper()
+	if o.workers == 0 {
+		o.workers = 4
+	}
+	reg := prometheus.NewRegistry()
+	opts := notify.Options{DB: e.db, Secrets: e.sec, Egress: e.eg, Redaction: o.redaction, Workers: o.workers, Poll: 200 * time.Millisecond,
+		PublicURL: "https://dash.example.test", Version: "1.0.0-test", Logger: e.logger, Registerer: reg, Rand: func() float64 { return 0 }}
+	notify.SetHooks(&opts, o.at, o.finalised)
+	if o.statsEvery > 0 {
+		notify.SetStatsEvery(&opts, o.statsEvery)
+	}
+	w, err := notify.NewWorker(opts)
+	if err != nil {
+		t.Fatalf("NewWorker: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &running{w: w, reg: reg, cancel: cancel, done: make(chan struct{})}
+	go func() {
+		defer close(r.done)
+		w.Run(ctx)
+	}()
+	t.Cleanup(r.stop)
+	return r
+}
+
+// killAt returns a hook that ends the first n runs reaching p (and kills the worker's claiming
+// when kill is set).
+func killAt(p notify.HookPoint, n int, onKill func()) func(notify.HookPoint, *notify.HookInfo) bool {
+	var mu sync.Mutex
+	left := n
+	return func(at notify.HookPoint, _ *notify.HookInfo) bool {
+		if at != p {
+			return true
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if left <= 0 {
+			return true
+		}
+		left--
+		if onKill != nil {
+			onKill()
+		}
+		return false
+	}
+}
+
+// req is one request a receiver got.
+type req struct {
+	at     time.Time
+	header http.Header
+	body   []byte
+	path   string
+}
+
+// receiver is an httptest server whose answer to the i-th request (from 0) is answer(i, w, r).
+type receiver struct {
+	*httptest.Server
+	mu   sync.Mutex
+	reqs []req
+}
+
+func newReceiver(t *testing.T, answer func(i int, w http.ResponseWriter, r *http.Request)) *receiver {
+	t.Helper()
+	rc := &receiver{}
+	rc.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		rc.mu.Lock()
+		i := len(rc.reqs)
+		rc.reqs = append(rc.reqs, req{at: time.Now(), header: r.Header.Clone(), body: b, path: r.URL.RequestURI()})
+		rc.mu.Unlock()
+		answer(i, w, r)
+	}))
+	t.Cleanup(rc.Close)
+	return rc
+}
+
+// status answers every request with code.
+func status(code int) func(int, http.ResponseWriter, *http.Request) {
+	return func(_ int, w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
+}
+
+// codes answers request i with cs[i] (the last one repeats).
+func codes(cs ...int) func(int, http.ResponseWriter, *http.Request) {
+	return func(i int, w http.ResponseWriter, _ *http.Request) {
+		if i >= len(cs) {
+			i = len(cs) - 1
+		}
+		w.WriteHeader(cs[i])
+	}
+}
+
+func (rc *receiver) count() int {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	return len(rc.reqs)
+}
+
+func (rc *receiver) all() []req {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	return append([]req(nil), rc.reqs...)
+}
+
+// keys returns the distinct Idempotency-Key values the receiver got.
+func (rc *receiver) keys() map[string]int {
+	out := map[string]int{}
+	for _, r := range rc.all() {
+		out[r.header.Get("Idempotency-Key")]++
+	}
+	return out
+}
+
+func quotedKey(k [32]byte) string { return `"` + hex.EncodeToString(k[:]) + `"` }
+
+// row is one notification_deliveries row of a job, as text.
+type row struct {
+	attempt                                                  int64
+	status, class, err, ctype, code, length, hash, at, reason string
+	fencing                                                  int64
+}
+
+func (e *env) rows(t *testing.T, job uuid.UUID) []row {
+	t.Helper()
+	rs := storetest.QueryRows(t, e.tdb.SuperURL, `SELECT attempt::text, status, coalesce(error_class, 'NULL'), coalesce(error, 'NULL'),
+		coalesce(response_content_type, 'NULL'), coalesce(response_code::text, 'NULL'), coalesce(response_length::text, 'NULL'),
+		coalesce(encode(payload_hash, 'hex'), 'NULL'), extract(epoch from at)::text, coalesce(reason, 'NULL'), fencing::text
+		FROM notification_deliveries WHERE job_id = $1 ORDER BY attempt, at`, job)
+	out := make([]row, 0, len(rs))
+	for _, r := range rs {
+		a, _ := strconv.ParseInt(r[0], 10, 64)
+		f, _ := strconv.ParseInt(r[10], 10, 64)
+		out = append(out, row{attempt: a, status: r[1], class: r[2], err: r[3], ctype: r[4], code: r[5], length: r[6], hash: r[7], at: r[8], reason: r[9], fencing: f})
+	}
+	return out
+}
+
+// jobState is a delivery_jobs row.
+type jobState struct {
+	status, lastErr string
+	attempt, lost   int64
+	token           int64
+	body            []byte
+	due, expires    float64
+	claimed         bool
+}
+
+func (e *env) job(t *testing.T, id uuid.UUID) jobState {
+	t.Helper()
+	r := storetest.QueryRows(t, e.tdb.SuperURL, `SELECT status, coalesce(last_error, 'NULL'), attempt::text, lost_resends::text, claim_token::text,
+		coalesce(encode(body, 'hex'), ''), extract(epoch from due_at)::text, extract(epoch from expires_at)::text, (claim_expires_at IS NOT NULL)::text
+		FROM delivery_jobs WHERE id = $1`, id)
+	if len(r) != 1 {
+		t.Fatalf("job %v: %d rows", id, len(r))
+	}
+	s := jobState{status: r[0][0], lastErr: r[0][1], claimed: r[0][8] == "true"}
+	s.attempt, _ = strconv.ParseInt(r[0][2], 10, 64)
+	s.lost, _ = strconv.ParseInt(r[0][3], 10, 64)
+	s.token, _ = strconv.ParseInt(r[0][4], 10, 64)
+	s.body, _ = hex.DecodeString(r[0][5])
+	s.due, _ = strconv.ParseFloat(r[0][6], 64)
+	s.expires, _ = strconv.ParseFloat(r[0][7], 64)
+	return s
+}
+
+// dump is every delivery row and job as text, and the logs: the haystacks of the secret checks.
+func (e *env) dump(t *testing.T) [][]byte {
+	t.Helper()
+	var b bytes.Buffer
+	for _, q := range []string{"SELECT d::text FROM notification_deliveries d", "SELECT j::text FROM delivery_jobs j"} {
+		for _, r := range storetest.QueryRows(t, e.tdb.SuperURL, q) {
+			b.WriteString(strings.Join(r, "|"))
+			b.WriteByte('\n')
+		}
+	}
+	return [][]byte{b.Bytes(), e.logs.Bytes()}
+}
+
+// waitFor polls cond every 50 ms until it holds or d passes.
+func waitFor(t *testing.T, d time.Duration, what string, cond func() bool) {
+	t.Helper()
+	end := time.Now().Add(d)
+	for !cond() {
+		if time.Now().After(end) {
+			t.Fatalf("timed out after %v waiting for %s", d, what)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// done reports whether the job has finished.
+func (e *env) done(t *testing.T, id uuid.UUID) func() bool {
+	return func() bool { return e.job(t, id).status != "pending" }
+}
+
+// metric sums the samples of a counter or gauge whose labels include want.
+func metric(t *testing.T, reg *prometheus.Registry, name string, want map[string]string) float64 {
+	t.Helper()
+	mfs, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sum float64
+	for _, mf := range mfs {
+		if mf.GetName() != name {
+			continue
+		}
+	next:
+		for _, m := range mf.GetMetric() {
+			labels := map[string]string{}
+			for _, l := range m.GetLabel() {
+				labels[l.GetName()] = l.GetValue()
+			}
+			for k, v := range want {
+				if labels[k] != v {
+					continue next
+				}
+			}
+			switch {
+			case m.GetCounter() != nil:
+				sum += m.GetCounter().GetValue()
+			case m.GetGauge() != nil:
+				sum += m.GetGauge().GetValue()
+			}
+		}
+	}
+	return sum
+}

@@ -1,0 +1,131 @@
+package webhook
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+)
+
+func at(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+// testKey is the fixed idempotency key of the golden bodies: bytes 0x01 … 0x20.
+func testKey() [32]byte {
+	var k [32]byte
+	for i := range k {
+		k[i] = byte(i + 1)
+	}
+	return k
+}
+
+func alert(status, instance, starts string, ends *time.Time, fp string) notify.Alert {
+	return notify.Alert{Status: status, Labels: map[string]string{"alertname": "HighLatency", "instance": instance, "team": "sre"},
+		Annotations: map[string]string{"summary": "p99 latency above 500 ms"}, StartsAt: at(starts), EndsAt: ends,
+		GeneratorURL: "https://dash.example.test/alerting/rules/high-latency", Fingerprint: fp, RuleID: uuid.MustParse("01890000-0000-7000-8000-000000000001")}
+}
+
+func fixture(status, reason string, alerts ...notify.Alert) *notify.RenderedNotification {
+	return &notify.RenderedNotification{Notification: notify.Notification{V: 1, GroupKey: `{}:{alertname="HighLatency"}`, Status: status,
+		RouteID: "root", Reason: reason, RoutePath: []string{"root"},
+		GroupLabels:       map[string]string{"alertname": "HighLatency"},
+		CommonLabels:      map[string]string{"alertname": "HighLatency", "team": "sre"},
+		CommonAnnotations: map[string]string{"summary": "p99 latency above 500 ms"}, Alerts: alerts}}
+}
+
+func renderCtx(maxAlerts int) *notify.DeliveryCtx {
+	s, _ := json.Marshal(map[string]any{"url": map[string]string{"ref": "01890000-0000-7000-8000-0000000000aa"}, "maxAlerts": maxAlerts})
+	return &notify.DeliveryCtx{IdemKey: testKey(), Receiver: "SRE pager", Settings: s, PublicURL: "https://dash.example.test", Version: "1.0.0"}
+}
+
+func schema(t *testing.T) *jsonschema.Schema {
+	t.Helper()
+	p, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "wire", "schemas", "webhook-v4.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sch, err := jsonschema.NewCompiler().Compile(p)
+	if err != nil {
+		t.Fatalf("compile schema: %v", err)
+	}
+	return sch
+}
+
+// TestWebhookBodyGolden: the rendered body equals the recorded contract and validates against
+// wire/schemas/webhook-v4.schema.json (contract:endpoints-v1, ALR-055).
+func TestWebhookBodyGolden(t *testing.T) {
+	sch := schema(t)
+	ended := at("2026-12-03T11:30:00Z")
+	cases := []struct {
+		golden string
+		max    int
+		n      *notify.RenderedNotification
+	}{
+		{"firing.json", 2, fixture("firing", "first",
+			alert("resolved", "c", "2026-12-03T11:00:00Z", &ended, "00000000000000c3"),
+			alert("firing", "b", "2026-12-03T12:05:00Z", nil, "00000000000000b2"),
+			alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))},
+		{"resolved.json", 0, fixture("resolved", "resolved", alert("resolved", "c", "2026-12-03T11:00:00Z", &ended, "00000000000000c3"))},
+	}
+	for _, tc := range cases {
+		t.Run(tc.golden, func(t *testing.T) {
+			got, err := New(Options{}).Render(tc.n, renderCtx(tc.max), redact.Default())
+			if err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			want, err := os.ReadFile(filepath.Join("testdata", tc.golden))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, bytes.TrimRight(want, "\n")) {
+				t.Errorf("body:\n got %s\nwant %s", got, want)
+			}
+			inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(got))
+			if err != nil {
+				t.Fatalf("body is not JSON: %v", err)
+			}
+			if err := sch.Validate(inst); err != nil {
+				t.Errorf("body does not validate: %v", err)
+			}
+		})
+	}
+}
+
+// TestRenderRedactsDefault: the default policy masks addresses in every value and the whole value
+// of secret-named keys (T16-019, T18-024).
+func TestRenderRedactsDefault(t *testing.T) {
+	a := alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1")
+	a.Labels = map[string]string{"owner": "ops@example.test", "token": "abc123def456"}
+	a.Annotations = map[string]string{"description": "contact ana@example.test now"}
+	n := &notify.RenderedNotification{Notification: notify.Notification{V: 1, GroupKey: "g", Status: "firing", Reason: "first", Alerts: []notify.Alert{a}}}
+	body, err := New(Options{}).Render(n, renderCtx(0), redact.Default())
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	s := string(body)
+	if c := strings.Count(s, "[redacted-email]"); c != 2 {
+		t.Errorf("[redacted-email] %d times, want 2: %s", c, s)
+	}
+	if c := strings.Count(s, "[redacted]"); c != 1 {
+		t.Errorf("[redacted] %d times, want 1: %s", c, s)
+	}
+	for _, leak := range []string{"ops@example.test", "ana@example.test", "abc123def456"} {
+		if strings.Contains(s, leak) {
+			t.Errorf("body contains %q", leak)
+		}
+	}
+}
