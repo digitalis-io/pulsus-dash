@@ -15,8 +15,8 @@ mod common;
 
 use common::*;
 use dash_golden::depth::{
-    COLOUR_PAGES_3D, LABEL_PAGES, PAGES_3D, Pose, render_3d, render_axes_page, render_labels,
-    render_occlusion, render_text_fallback,
+    COLOUR_PAGES_3D, LABEL_PAGES, PAGES_3D, Pose, STYLE_LOOKS_3D, STYLE_PAGES_3D, render_3d,
+    render_axes_page, render_fill_occlusion, render_labels, render_occlusion, render_text_fallback,
 };
 use dash_golden::{Image, flip_mean, goldens_dir, pinned_driver};
 use dash_gpu::Tier;
@@ -74,6 +74,38 @@ fn golden_3d_forms() {
                 failures.push(format!("{name}: T1 vs T2, mean FLIP {tiers}"));
             }
             baseline(&name, &a, 0.005, &mut failures);
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// `golden:3d-style-forms` (#410; T27 §4.3, T27-011): the line style's forms per lane (smooth and
+/// step joins, dashes, a gradient fill, a stack's layers), each at the front pose equal to its 2D
+/// picture (the morph's 2D end: no jump), in the waterfall and the perspective look against
+/// `3d-<page>-<look>-<theme>.png`, T1 = T2.
+#[test]
+fn golden_3d_style_forms() {
+    let (t1, t2) = (ctx(Tier::T1), ctx(Tier::T2));
+    let mut failures = Vec::new();
+    for id in STYLE_PAGES_3D {
+        for theme in [Theme::Dark, Theme::Light] {
+            let name = format!("3d-{id}-{}", theme_name(theme));
+            let flat = ok(render_3d(&t1, id, theme, Pose::Flat), &name);
+            let front = ok(render_3d(&t1, id, theme, Pose::FrontOrtho), &name);
+            let front_mean = flip_mean(&flat, &front, &[]);
+            if front_mean.is_nan() || front_mean > 0.005 {
+                failures.push(format!("{name}: front pose vs 2D, mean FLIP {front_mean}"));
+            }
+            for (look, pose) in STYLE_LOOKS_3D {
+                let name = format!("3d-{id}-{look}-{}", theme_name(theme));
+                let a = ok(render_3d(&t1, id, theme, pose), &name);
+                let b = ok(render_3d(&t2, id, theme, pose), &name);
+                let tiers = flip_mean(&a, &b, &[]);
+                if tiers.is_nan() || tiers > 0.001 {
+                    failures.push(format!("{name}: T1 vs T2, mean FLIP {tiers}"));
+                }
+                baseline(&name, &a, 0.005, &mut failures);
+            }
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
@@ -162,6 +194,27 @@ fn golden_3d_occlusion() {
         hue(&behind, at),
         "white",
         "lane 3 (white) in front from behind"
+    );
+    // #410 (T27 §4.3): in the waterfall a lane's fill hides the lanes behind it, and never its
+    // own stroke. The back (white) line behind the front lane's fill keeps at most a third of its
+    // light; the front (red) line stays red over its own fill.
+    let luma = |img: &Image, at: (u32, u32)| {
+        let [r, g, b] = rgb(img, at).map(f64::from);
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (bare, back_at, _) = ok(render_fill_occlusion(&t1, false), "no fill");
+    let (filled, back_at2, front_at) = ok(render_fill_occlusion(&t1, true), "fill");
+    assert_eq!(back_at, back_at2);
+    let (seen, hidden) = (luma(&bare, back_at), luma(&filled, back_at));
+    assert!(
+        seen > 90.0 && hidden < seen / 3.0,
+        "the back lane behind the front fill: {seen} bare, {hidden} filled"
+    );
+    let [r, g, b] = rgb(&filled, front_at);
+    assert!(
+        r > 150 && g < 90 && b < 90,
+        "the front line over its own fill: {:?}",
+        [r, g, b]
     );
 }
 

@@ -48,6 +48,20 @@ pub const PAGES_3D: [&str; 10] = [
     "line-two-axes",
 ];
 
+/// The pages of `golden:3d-style-forms` (#410; T27 §4.3, T27-011): the line style's forms per
+/// lane, each in both looks.
+pub const STYLE_PAGES_3D: [&str; 5] = [
+    "style-smooth",
+    "style-step",
+    "style-dash",
+    "style-fill-gradient",
+    "style-stacked",
+];
+
+/// The looks of `golden:3d-style-forms`: the waterfall and the perspective floor.
+pub const STYLE_LOOKS_3D: [(&str, Pose); 2] =
+    [("waterfall", Pose::Default), ("perspective", Pose::Floor)];
+
 /// The size of the 3D pages, CSS px.
 pub const CSS_3D: Size64 = Size64 { w: 960.0, h: 480.0 };
 
@@ -112,12 +126,17 @@ const KEYS: [u64; 6] = [
 
 /// `n` seeded series over the gallery window, 240 samples each, around `base` ± `amp`.
 fn series(seed: u32, n: usize, base: f64, amp: f64, shift_ms: f64) -> Chunk {
+    series_of(seed, n, base, amp, shift_ms, 240)
+}
+
+/// [`series`] with `samples` samples each.
+fn series_of(seed: u32, n: usize, base: f64, amp: f64, shift_ms: f64, samples: u32) -> Chunk {
     let (lo, hi) = GALLERY_WINDOW;
-    let step = (hi - lo) / 240.0;
+    let step = (hi - lo) / f64::from(samples);
     let id = (1u64 << 63) | (u64::from(seed) << 8) | ((shift_ms / 86_400_000.0) as u64);
     let mut b = ChunkBuilder::explicit(ChunkId(id));
     for (j, key) in KEYS.iter().enumerate().take(n) {
-        let ts: Vec<f64> = (0..240).map(|k| lo + f64::from(k) * step).collect();
+        let ts: Vec<f64> = (0..samples).map(|k| lo + f64::from(k) * step).collect();
         let vs: Vec<f64> = ts
             .iter()
             .map(|t| synth_line_value(seed, j as u32, t - shift_ms, base, amp))
@@ -229,6 +248,23 @@ fn page(id: &str) -> Result<(LineSpec, Chunk, Vec<f64>, ViewInputs), String> {
                 axis: AxisSide::Left,
             });
             series(82, 2, 120.0, 40.0, 0.0)
+        }
+        // #410: the line style's forms per lane (48 samples, so the joins show).
+        "style-smooth" | "style-step" | "style-dash" | "style-fill-gradient" | "style-stacked" => {
+            let style = match id {
+                "style-smooth" => r#"{"interpolation":"smooth","width":2}"#,
+                "style-step" => r#"{"interpolation":"stepAfter","width":1.5}"#,
+                "style-dash" => r#"{"dash":[8,4],"width":1.5}"#,
+                "style-fill-gradient" => {
+                    r#"{"fill":{"opacity":35,"gradient":"opacity"},"interpolation":"smooth"}"#
+                }
+                _ => {
+                    r#"{"fill":{"opacity":45,"gradient":"none"},"stack":{"mode":"normal","group":"A"}}"#
+                }
+            };
+            spec.style = serde_json::from_str(style).map_err(|e| e.to_string())?;
+            let base = if id == "style-stacked" { 30.0 } else { 120.0 };
+            series_of(90, 4, base, base / 3.0, 0.0, 48)
         }
         "line-thresholds" => {
             spec.thresholds = vec![
@@ -494,6 +530,87 @@ pub fn render_occlusion(ctx: &GpuContext, pose: Pose) -> Result<(Image, (u32, u3
         .ok_or("the centre is behind the eye")?;
     let img = render_with_text(ctx, &list)?;
     Ok((img, (at.x.round() as u32, at.y.round() as u32)))
+}
+
+/// `golden:3d-occlusion`'s fill check (#410; T27 §4.3): two lanes in the waterfall, the front one
+/// (red) at 0.8 filled from the floor, the back one (white) at 0.3, behind the front lane's fill.
+/// With `fill` the front lane's fill is drawn (else none). Returns the image, the pixel of the back
+/// line behind the front fill and a pixel of the front line.
+pub fn render_fill_occlusion(
+    ctx: &GpuContext,
+    fill: bool,
+) -> Result<(Image, (u32, u32), (u32, u32)), String> {
+    let mut b = ChunkBuilder::explicit(ChunkId(0xf111));
+    let ts: Vec<f64> = (0..600).map(|c| f64::from(c) + 0.5).collect();
+    for (s, v) in [(0u64, 0.8), (1, 0.3)] {
+        let meta = SeriesMeta {
+            key_hash: s,
+            labels: Vec::new().into(),
+        };
+        b.push_series(meta, Some(&ts), &[v; 600])
+            .map_err(|e| e.to_string())?;
+    }
+    let css = Size64 { w: 600.0, h: 400.0 };
+    let mut spec = LineSpec::new(Unit::None);
+    if fill {
+        spec.style = serde_json::from_str(r#"{"fill":{"opacity":30,"gradient":"none"}}"#)
+            .map_err(|e| e.to_string())?;
+    }
+    let spec = VisSpec::Line(spec);
+    let plot_cam = PlotCamera {
+        x: Range64 { lo: 0.0, hi: 600.0 },
+        y: dash_scene::YRange::Manual(Range64 { lo: 0.0, hi: 1.0 }),
+    };
+    let mut v = Viewport {
+        id: 0,
+        frame_id: None,
+        css,
+        dpr: 1.0,
+        theme: Theme::Dark,
+        camera: Camera::Plot2D(plot_cam),
+        spec,
+        data: Some(Arc::new(b.finish())),
+        band: Band::Measure,
+        events: Arc::from([]),
+        selection: Default::default(),
+        fit: None,
+        fade: None,
+        stacked: None,
+        view: ViewInputs {
+            p: 1.0,
+            ..ViewInputs::default()
+        },
+    };
+    let stage = build_frame(&v).stage.ok_or("no stage")?;
+    let a = stage.plot.width / stage.plot.height;
+    let cam = Camera::Orbit3D(OrbitCamera::oblique_pose(plot_cam, a, stage.box_depth));
+    v.camera = cam;
+    let mut list = build_frame(&v).list;
+    list.palette[0] = dash_tokens::Rgba8([255, 0, 0, 255]);
+    list.palette[1] = dash_tokens::Rgba8([255, 255, 255, 255]);
+    list.items
+        .retain(|i| matches!(i, MarkItem::Line { .. } | MarkItem::Fill { .. }));
+    for i in &mut list.items {
+        if let MarkItem::Line {
+            width_css,
+            colour_slots,
+            ..
+        } = i
+        {
+            *width_css = 6.0;
+            *colour_slots = vec![0, 1];
+        }
+    }
+    let spacing = f64::from(list.view.lane_spacing);
+    let px = |world: glam::DVec3| {
+        dash_scene::camera::world_to_css(&cam, css, &stage.plot, world)
+            .map(|p| (p.x.round() as u32, p.y.round() as u32))
+            .ok_or("behind the eye")
+    };
+    let behind = px(glam::DVec3::new(a / 2.0, 0.3, spacing))?;
+    let front = px(glam::DVec3::new(a / 2.0, 0.8, 0.0))?;
+    let img = render_with_text(ctx, &list)?;
+    Ok((img, behind, front))
 }
 
 /// The `axes-3l1r` gallery page (VIZ-013): three left-axis series and one on the right axis, with

@@ -796,6 +796,7 @@ impl Renderer {
                 vertices,
                 reveal_x_css,
                 ramp,
+                ..
             } = item
             {
                 let g = std::mem::take(&mut guides);

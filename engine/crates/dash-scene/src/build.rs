@@ -1661,6 +1661,7 @@ fn fill_item(
             Colouring::Ramp(r, _) => Some(*r),
             _ => None,
         },
+        lanes: None,
     })
 }
 
