@@ -91,8 +91,9 @@ the ETag from the answer) before your next save. Pausing a paused rule changes n
 While a rule is paused:
 
 - its query does not run; at the next tick every alert of the rule goes to **Paused**;
-- nothing is sent for it: no repeat, and no resolved notification for an alert that was firing
-  when you paused it.
+- nothing is sent for it: no repeat, no resolved notification for an alert that was firing
+  when you paused it, and a notification already queued or being retried waits (it is sent after
+  the resume, unless its delivery lifetime ends first).
 
 When you resume it, the next tick runs the query again and every alert starts again from Normal.
 With `for: 0`, an alert that was firing before the pause and is still firing goes straight back to
