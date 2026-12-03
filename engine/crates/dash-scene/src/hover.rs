@@ -265,12 +265,119 @@ pub fn pick_item_3d(
                 prev = Some((c, cz, t, v));
             }
         }
+        // #410 part 2: the draw style's boxes and sprites as presented, each reading the sample
+        // it stands for.
+        let Some(pm) = it.marks.as_deref() else {
+            continue;
+        };
+        let project = |x: f64, y: f64, z: f64| {
+            let q = vp * glam::DVec4::new(x, y, z, 1.0);
+            (q.w > 1e-12).then(|| {
+                (
+                    glam::DVec2::new(
+                        (q.x / q.w + 1.0) * 0.5 * css.w,
+                        (1.0 - q.y / q.w) * 0.5 * css.h,
+                    ),
+                    q.z / q.w,
+                )
+            })
+        };
+        let half = f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0 * p3.spacing;
+        let n = it.shown.min(it.lanes.len()).min(it.chunk.series.len());
+        for (si, marks) in pm.series.iter().enumerate().take(n) {
+            let z = p3.z_of(it.lanes[si]);
+            for mk in marks {
+                let Some((covers, rank, t)) = mark_hit(mk, z, half, at, &project) else {
+                    continue;
+                };
+                if better((covers, rank), best.map(|b| (b.0, b.1))) {
+                    let Some((bt, bv)) = nearest_sample(&it.chunk, si, t) else {
+                        continue;
+                    };
+                    let bv = dash_axes::scale::from_scale(bv, it.scale);
+                    best = Some((covers, rank, it.chunk.series[si].key_hash, bt, bv));
+                }
+            }
+        }
     }
     best.map(|(_, _, key, t_ms, value)| HoverItem::Point {
         key: format!("{key:016x}"),
         t_ms,
         value,
     })
+}
+
+/// How near, CSS px, a pointer outside a sprite still picks it (#410 part 2): a box is picked only
+/// where it is drawn.
+pub const PICK_SPRITE_PX: f64 = 4.0;
+
+/// Whether the pointer at `at` hits mark `mk` of the lane at world z `z` (`half` the box's half
+/// depth), as `project` (CSS px and world z → screen CSS px and depth) presents it: (covers, the
+/// depth where it covers else the distance, the mark's time). A box covers where one of its faces
+/// lies under the pointer, at the nearest such face's depth there; a sprite where the pointer is
+/// within its radius (and the anti-aliased pixel), else near it within [`PICK_SPRITE_PX`].
+fn mark_hit(
+    mk: &PickMark,
+    z: f64,
+    half: f64,
+    at: glam::DVec2,
+    project: &dyn Fn(f64, f64, f64) -> Option<(glam::DVec2, f64)>,
+) -> Option<(bool, f64, f64)> {
+    match *mk {
+        PickMark::Sprite { centre, r, t } => {
+            let (c, depth) = project(centre[0], centre[1], z)?;
+            let d = (at - c).length() - r;
+            if d <= 0.5 {
+                Some((true, depth, t))
+            } else if d <= PICK_SPRITE_PX {
+                Some((false, d, t))
+            } else {
+                None
+            }
+        }
+        PickMark::Box { css, t } => {
+            // The corners (bit 0: x1, bit 1: y1, bit 2: the back), as `marks3d.wgsl` builds them.
+            let mut p = [(glam::DVec2::ZERO, 0.0); 8];
+            for (i, slot) in p.iter_mut().enumerate() {
+                let x = if i & 1 != 0 { css[2] } else { css[0] };
+                let y = if i & 2 != 0 { css[3] } else { css[1] };
+                let zz = if i & 4 != 0 { z + half } else { z - half };
+                *slot = project(x, y, zz)?;
+            }
+            const FACES: [[usize; 4]; 6] = [
+                [0, 2, 3, 1],
+                [4, 5, 7, 6],
+                [0, 4, 6, 2],
+                [1, 3, 7, 5],
+                [0, 1, 5, 4],
+                [2, 6, 7, 3],
+            ];
+            let mut nearest: Option<f64> = None;
+            for f in FACES {
+                for tri in [[f[0], f[1], f[2]], [f[0], f[2], f[3]]] {
+                    if let Some(d) = in_triangle(at, tri.map(|i| p[i])) {
+                        nearest = Some(nearest.map_or(d, |n: f64| n.min(d)));
+                    }
+                }
+            }
+            nearest.map(|d| (true, d, t))
+        }
+    }
+}
+
+/// The depth at `at` when it lies in the screen triangle `v` (its corners' depths interpolated:
+/// screen-linear for a plane), else None.
+fn in_triangle(at: glam::DVec2, v: [(glam::DVec2, f64); 3]) -> Option<f64> {
+    let [(a, za), (b, zb), (c, zc)] = v;
+    let area = (b - a).perp_dot(c - a);
+    if area.abs() < 1e-12 {
+        return None;
+    }
+    let w1 = (at - a).perp_dot(c - a) / area;
+    let w2 = (b - a).perp_dot(at - a) / area;
+    let w0 = 1.0 - w1 - w2;
+    let eps = -1e-9;
+    (w0 >= eps && w1 >= eps && w2 >= eps).then(|| w0 * za + w1 * zb + w2 * zc)
 }
 
 /// Series `s` of `c`'s finite sample nearest time `t`: (its time, its value). The nearest finite

@@ -516,6 +516,12 @@ pub fn series_of(list: &DrawList) -> u32 {
     list.items
         .iter()
         .map(|i| match i {
+            // The 3D stack's group total (#410 part 2) is no series of the data.
+            MarkItem::Line { colour_slots, .. }
+                if colour_slots.iter().all(|c| *c == dash_marks::MUTED_SLOT) =>
+            {
+                0
+            }
             MarkItem::Line { series, .. } => series.end.saturating_sub(series.start),
             MarkItem::Marks { series, .. } => *series,
             MarkItem::Guides { .. }

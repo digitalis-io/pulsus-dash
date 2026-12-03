@@ -276,7 +276,7 @@ pub fn transforms(m: &AxisModel, three_d: bool) -> bool {
 }
 
 /// `v` as its group draws it: in `m`'s scale units; NaN outside a hard limit when `clip`.
-fn drawn(v: f64, m: &AxisModel, clip: bool) -> f64 {
+pub(crate) fn drawn(v: f64, m: &AxisModel, clip: bool) -> f64 {
     if clip && m.fixed && v.is_finite() && (v < m.min || v > m.max) {
         return f64::NAN;
     }

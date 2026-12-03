@@ -514,6 +514,8 @@ pub struct Renderer {
     pub(crate) planes: crate::planes::PlanePass,
     /// The 3D fills' GPU geometry, by fill id (#410, `fill3d.rs`).
     pub(super) fill3d: Vec<super::fill3d::FillGeom>,
+    /// The 3D marks' GPU geometry, by marks id (#410 part 2, `marks3d.rs`).
+    pub(super) marks3d: Vec<super::marks3d::MarksGeom>,
     /// The drawn instances' screen dash phases (#410, `dash.rs`) and its capacity in instances.
     pub(super) dash_geoms: Vec<super::dash::DashGeom>,
     /// The phase texture the line pipelines read (a dashed item's scan, else a 1 × 1 stand-in).
@@ -697,6 +699,7 @@ impl Renderer {
             text: crate::text::TextPass::new(ctx, format),
             planes: crate::planes::PlanePass::new(ctx, format),
             fill3d: Vec::new(),
+            marks3d: Vec::new(),
             dash_geoms: Vec::new(),
             phase_current: None,
             phase_none: ctx
@@ -861,6 +864,11 @@ impl Renderer {
         let mut fill3d: Option<(&[crate::desc::FillVertex], &crate::desc::LaneFill)> = None;
         // Each drawn fill: its Line item, its geometry and whether it follows the item's alpha.
         let mut fill3d_owners: Vec<(&MarkItem, usize, bool)> = Vec::new();
+        // The draw style's marks in 3D (#410 part 2): the Line item drawn last (the marks are
+        // drawn with it), and each drawn marks' Line item, geometry and whether it follows the
+        // item's alpha.
+        let mut last_line: Option<&MarkItem> = None;
+        let mut marks_owners: Vec<(&MarkItem, usize, bool)> = Vec::new();
         self.fill_frame += 1;
         let frame = self.fill_frame;
         for item in &list.items {
@@ -916,6 +924,28 @@ impl Renderer {
                 self.fill.draw(ctx, t, vertices, *reveal_x_css, *ramp);
                 continue;
             }
+            // A line's draw-style marks in 3D (#410 part 2): with the Line item before them, the
+            // 2D shapes in their lanes' planes now, their boxes and sprites after every Line item.
+            if let MarkItem::Marks {
+                shapes,
+                lanes: Some(lanes),
+                ..
+            } = item
+                && f.depth.is_some()
+            {
+                if let Some(owner) = last_line
+                    && let Some(line) = LineRef::of(owner)
+                    && let Some(geom) = self.marks3d_geom(ctx, shapes, lanes, frame)
+                {
+                    let runs: Vec<usize> = (0..lanes.runs.len()).collect();
+                    let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom);
+                    self.fill3d_view(ctx, f, &line, lanes.follow_item);
+                    self.marks3d_pass(ctx, f, geom, &runs, super::marks3d::MarksPass::Under);
+                    (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom) = keep;
+                    marks_owners.push((owner, geom, lanes.follow_item));
+                }
+                continue;
+            }
             // A line's draw-style shapes (#406): in item order, through the shape pipeline,
             // scissored to the plot.
             if let MarkItem::Marks {
@@ -954,6 +984,7 @@ impl Renderer {
             let Some(line) = LineRef::of(item) else {
                 continue;
             };
+            last_line = Some(item);
             f.dash_geom = None;
             f.line3d = line.depth;
             f.ribbon = if f.depth.is_none() {
@@ -1022,6 +1053,40 @@ impl Renderer {
             );
             complete &= self.draw_list(ctx, f, &guides);
         }
+        // The draw style's boxes and sprites (#410 part 2): every run of every marks item, the
+        // lanes farthest from the eye first, each under its own Line item's view, before the fills
+        // over them (a fill in front tints a mark behind it, as it does a stroke).
+        if !marks_owners.is_empty() {
+            let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom);
+            let mut order: Vec<(f32, usize, usize)> = Vec::new();
+            for (o, (item, geom, _)) in marks_owners.iter().enumerate() {
+                let Some(line) = LineRef::of(item) else {
+                    continue;
+                };
+                for (r, run) in self.marks3d[*geom].runs.iter().enumerate() {
+                    let d =
+                        super::fill3d::lane_depth(f, line.plot, run.lane, line.depth.front_move);
+                    order.push((d, o, r));
+                }
+            }
+            // Farthest first: a nearer mark is laid over one behind it (and hides it).
+            order.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let mut k = 0;
+            while k < order.len() {
+                let o = order[k].1;
+                let mut runs = Vec::new();
+                while k < order.len() && order[k].1 == o {
+                    runs.push(order[k].2);
+                    k += 1;
+                }
+                let (item, geom, follow) = marks_owners[o];
+                if let Some(line) = LineRef::of(item) {
+                    self.fill3d_view(ctx, f, &line, follow);
+                    self.marks3d_pass(ctx, f, geom, &runs, super::marks3d::MarksPass::Over);
+                }
+            }
+            (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom) = keep;
+        }
         // The lanes' fills over the lanes behind them (#410): every run of every fill, nearest to
         // the eye first, each under its own Line item's view.
         if !fill3d_owners.is_empty() {
@@ -1065,6 +1130,7 @@ impl Renderer {
             (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom) = keep;
         }
         self.fill3d_trim(frame);
+        self.marks3d_trim(frame);
         self.dash_trim(frame);
         // The overlay, text and planes over the lines, unclipped, in item order (plan #68 C2b
         // §3.2; #69 Part 1: the layer's planes and labels, then the hover's overlay last).

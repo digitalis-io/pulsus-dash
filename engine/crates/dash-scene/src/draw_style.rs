@@ -509,6 +509,23 @@ pub fn bar_rects(
     domain: Range64,
     bar: BarStyle,
 ) -> Vec<BarRect> {
+    bar_rects_timed(ts, vs, base, w, plot, domain, bar)
+        .into_iter()
+        .map(|(r, _)| r)
+        .collect()
+}
+
+/// [`bar_rects`] with the time each bar stands for (#410 part 2: the 3D pick reads its sample):
+/// its sample's, or a decimated column's centre.
+pub fn bar_rects_timed(
+    ts: &[f64],
+    vs: &[f64],
+    base: Option<&[f64]>,
+    w: Range64,
+    plot: &PlotRect,
+    domain: Range64,
+    bar: BarStyle,
+) -> Vec<(BarRect, f64)> {
     let mut out = Vec::new();
     let n = column_count(plot);
     let len = ts.len().min(vs.len());
@@ -541,7 +558,8 @@ pub fn bar_rects(
                 continue;
             }
             let px = plot.x + x as f64;
-            out.extend(clip_bar(px, y(h), px + 1.0, y(l), plot));
+            let t = w.lo + (x as f64 + 0.5) / n as f64 * span;
+            out.extend(clip_bar(px, y(h), px + 1.0, y(l), plot).map(|r| (r, t)));
         }
         return out;
     }
@@ -567,13 +585,9 @@ pub fn bar_rects(
             continue;
         }
         let (yv, yf) = (y(v), y(f));
-        out.extend(clip_bar(
-            lin_x(t0),
-            min2(yv, yf),
-            lin_x(t1),
-            max2(yv, yf),
-            plot,
-        ));
+        out.extend(
+            clip_bar(lin_x(t0), min2(yv, yf), lin_x(t1), max2(yv, yf), plot).map(|r| (r, t)),
+        );
     }
     out
 }

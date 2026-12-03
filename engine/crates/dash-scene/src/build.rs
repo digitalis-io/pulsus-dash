@@ -520,6 +520,8 @@ pub fn build_frame(v: &Viewport) -> Built {
         .iter()
         .flatten()
         .any(|m| axes::transforms(m, three_d));
+    // The stack in data units (#410 part 2: its group total is summed there).
+    let stacked_data = stacked.clone();
     let stacked = if scaling {
         let mut group = vec![0u8; chunk.series.len()];
         if split {
@@ -907,6 +909,118 @@ pub fn build_frame(v: &Viewport) -> Built {
         let compare_fill = |c: &Arc<Chunk>, lane: u16| {
             crate::lane_forms::fill_lanes(&fills, &prepare(c), 1, None, &[lane], None, true)
         };
+        // #410 part 2 (T27 §4.3 "bars", "points"): the 2D marks of the primary axis's series (as
+        // in 2D: a second axis's keep their plain strokes), coloured as the 2D view colours them,
+        // in their lanes; a comparison layer's on its lane, fading with it.
+        let colouring_2d = colouring_of(spec, &plot, axis.domain, auto_domain, scale, v.theme);
+        let mctx = MarksCtx {
+            spec,
+            plot: &plot,
+            window,
+            domain: axis.domain,
+            theme: v.theme,
+            colouring: &colouring_2d,
+        };
+        let marks_in = crate::lane_marks::MarksIn {
+            style: &spec.style,
+            frame: lane_frame,
+            theme: v.theme,
+        };
+        let parts = crate::lane_marks::mark_parts(&spec.style);
+        let own_stacked = if split { None } else { stacked.as_deref() };
+        let lane_marks = crate::lane_marks::lane_marks(
+            &marks_in,
+            &left_chunk,
+            left_n,
+            own_stacked,
+            &plan.lanes[..left_n],
+            lane_matched.as_deref(),
+            false,
+            &|s, out| {
+                series_marks(
+                    &mctx,
+                    &left_chunk,
+                    s,
+                    own_stacked,
+                    1.0,
+                    lane_matched.as_deref(),
+                    parts,
+                    out,
+                );
+            },
+        );
+        let (marks, pick_marks) = lane_marks.unzip();
+        if let Some(pm) = pick_marks
+            && let Some(first) = pick3d.as_mut().and_then(|p| p.items.first_mut())
+        {
+            first.marks = Some(Arc::new(pm));
+        }
+        let compare_marks = |c: &Arc<Chunk>, lane: u16| {
+            let c = prepare(c);
+            crate::lane_marks::lane_marks(&marks_in, &c, 1, None, &[lane], None, true, &|s, out| {
+                series_marks(&mctx, &c, s, None, 1.0, None, parts, out);
+            })
+            .map(|m| m.0)
+        };
+        // The stack's group total (T27 §4.3 "stack"): a `text-muted` dashed line on the front lane,
+        // shown as the view leaves the front pose; summed in data units, drawn in the axis's.
+        let group_total = stacked_data
+            .as_deref()
+            .filter(|st| st.style.is_some() && !split && !single && left_n > 1)
+            .and_then(|st| {
+                let map = |x: f64| {
+                    primary_model
+                        .as_ref()
+                        .filter(|m| axes::transforms(m, three_d))
+                        .map_or(x, |m| axes::drawn(x, m, three_d))
+                };
+                crate::lane_marks::stack_total(st, left_n, &map)
+            })
+            .and_then(|c| {
+                let style = crate::lane_marks::total_style(&spec.style);
+                let (lane, st) = crate::lane_forms::stroke_lanes(&c, 1, &style, &lane_frame, 4)?;
+                starts.borrow_mut().push((lane.id, st.into()));
+                let depth = LineDepth {
+                    fade_from: u32::MAX,
+                    fade_right: (0, 0),
+                    ribbon: false,
+                    alpha: 1.0,
+                    // None at the front pose, where the picture is the 2D one (T27-011).
+                    angular: true,
+                    front_lane: u32::MAX,
+                    selected: false,
+                    // Always the front lane, whichever series moves there.
+                    front_move: (0, 0, 1.0),
+                    compare_lane: u32::MAX,
+                };
+                let mut item = line_of(
+                    &Arc::new(lane),
+                    &axis,
+                    None,
+                    None,
+                    None,
+                    Some(vec![0]),
+                    depth,
+                )?;
+                if let MarkItem::Line {
+                    colour_slots,
+                    dash,
+                    width_css,
+                    colour_morph,
+                    bands,
+                    ramp,
+                    ..
+                } = &mut item
+                {
+                    *colour_slots = vec![dash_marks::MUTED_SLOT];
+                    *dash = crate::lane_forms::line_dash(&style);
+                    *width_css = width_of(&style) as f32;
+                    *colour_morph = None;
+                    bands.clear();
+                    *ramp = None;
+                }
+                Some(item)
+            });
         // ADR-0036's area as the 2D view draws it (its series count, its selection rule).
         let area = auto_area(spec, total.min(cap_2d), &v.selection);
         forms::push_lines_3d(
@@ -927,6 +1041,9 @@ pub fn build_frame(v: &Viewport) -> Built {
                 restyle: &restyle,
                 compare_fill: &compare_fill,
                 area,
+                marks,
+                compare_marks: &compare_marks,
+                total: group_total,
             },
             &line_of,
             lane_fill,
@@ -1796,9 +1913,84 @@ fn recolour(s: &mut dash_marks::OverlayShape, c: Rgba8) {
     *colour = Rgba8([c.0[0], c.0[1], c.0[2], colour.0[3]]);
 }
 
-/// The draw-style shapes of the shown series of `chunk` (T27-001, `draw_style::style_shapes`), each
-/// at `alpha` of its colour (× `opacity.dimmed` when a selection leaves it unmatched), as one Marks
-/// item clipped to the plot; None when nothing is drawn and the item stands for no Line.
+/// The draw-style shapes of series `s` of `chunk` (T27-001, `draw_style::style_shapes`) at
+/// `alpha` of its colour (× `opacity.dimmed` when a selection leaves it unmatched), each in its
+/// colour source's colour at its row (T30-004), appended to `out`; nothing for points over a
+/// plain line with `auto` on a dense series (decided before the times are gathered).
+#[allow(clippy::too_many_arguments)]
+fn series_marks(
+    m: &MarksCtx<'_>,
+    chunk: &Chunk,
+    s: usize,
+    stacked: Option<&Stacked>,
+    alpha: f64,
+    matched: Option<&[bool]>,
+    parts: Parts,
+    out: &mut Vec<dash_marks::OverlayShape>,
+) {
+    let n = (chunk.offsets[s + 1] - chunk.offsets[s]) as usize;
+    // Points over a plain line with `auto`: decided before the times are gathered (a dense series,
+    // the common case, draws none and allocates nothing).
+    let auto_only = !parts.strokes
+        && m.spec.style.draw == DrawStyle::Line
+        && m.spec.style.points == PointsMode::Auto;
+    if auto_only
+        && !auto_points_shown(
+            n,
+            |k| chunk.t_ms(s, k),
+            chunk.series_values(s),
+            m.window,
+            m.plot,
+            point_size_of(&m.spec.style),
+        )
+    {
+        return;
+    }
+    let ts: Vec<f64> = (0..n).map(|k| chunk.t_ms(s, k)).collect();
+    let base = stacked
+        .and_then(|st| st.bases.get(s))
+        .and_then(|b| b.as_deref());
+    let meta = &chunk.series[s];
+    let colour = series_palette(m.theme)[usize::from(dash_colour::series_colour_index(
+        meta.key_hash,
+        &meta.labels,
+    )) % 8];
+    let dim = matched.is_some_and(|mm| !mm.get(s).copied().unwrap_or(false));
+    let a = alpha
+        * if dim {
+            f64::from(dash_tokens::opacity::DIMMED)
+        } else {
+            1.0
+        };
+    let series = StyledSeries {
+        ts: &ts,
+        vs: chunk.series_values(s),
+        base,
+        colour,
+        alpha: a,
+    };
+    let from = out.len();
+    style_shapes(
+        out,
+        &series,
+        &m.spec.style,
+        m.window,
+        m.plot,
+        m.domain,
+        parts,
+    );
+    // T30-004: each mark in its band's colour or the ramp's at its row.
+    if !matches!(m.colouring, Colouring::Series) {
+        for sh in &mut out[from..] {
+            if let Some(c) = m.colouring.at(shape_y(sh)) {
+                recolour(sh, c);
+            }
+        }
+    }
+}
+
+/// The draw-style shapes of the shown series of `chunk` ([`series_marks`]) as one Marks item
+/// clipped to the plot; None when nothing is drawn and the item stands for no Line.
 #[allow(clippy::too_many_arguments)]
 fn marks_item(
     m: &MarksCtx<'_>,
@@ -1814,68 +2006,9 @@ fn marks_item(
         .series
         .len()
         .min(m.spec.max_series.min(MAX_LANES) as usize);
-    let pal = series_palette(m.theme);
     let mut shapes = Vec::new();
-    // Points over a plain line with `auto`: decided before the times are gathered (a dense series,
-    // the common case, draws none and allocates nothing).
-    let auto_only = !parts.strokes
-        && m.spec.style.draw == DrawStyle::Line
-        && m.spec.style.points == PointsMode::Auto;
     for s in 0..shown {
-        let n = (chunk.offsets[s + 1] - chunk.offsets[s]) as usize;
-        if auto_only
-            && !auto_points_shown(
-                n,
-                |k| chunk.t_ms(s, k),
-                chunk.series_values(s),
-                m.window,
-                m.plot,
-                point_size_of(&m.spec.style),
-            )
-        {
-            continue;
-        }
-        let ts: Vec<f64> = (0..n).map(|k| chunk.t_ms(s, k)).collect();
-        let base = stacked
-            .and_then(|st| st.bases.get(s))
-            .and_then(|b| b.as_deref());
-        let meta = &chunk.series[s];
-        let colour = pal[usize::from(dash_colour::series_colour_index(
-            meta.key_hash,
-            &meta.labels,
-        )) % 8];
-        let dim = matched.is_some_and(|mm| !mm.get(s).copied().unwrap_or(false));
-        let a = alpha
-            * if dim {
-                f64::from(dash_tokens::opacity::DIMMED)
-            } else {
-                1.0
-            };
-        let series = StyledSeries {
-            ts: &ts,
-            vs: chunk.series_values(s),
-            base,
-            colour,
-            alpha: a,
-        };
-        let from = shapes.len();
-        style_shapes(
-            &mut shapes,
-            &series,
-            &m.spec.style,
-            m.window,
-            m.plot,
-            m.domain,
-            parts,
-        );
-        // T30-004: each mark in its band's colour or the ramp's at its row.
-        if !matches!(m.colouring, Colouring::Series) {
-            for sh in &mut shapes[from..] {
-                if let Some(c) = m.colouring.at(shape_y(sh)) {
-                    recolour(sh, c);
-                }
-            }
-        }
+        series_marks(m, chunk, s, stacked, alpha, matched, parts, &mut shapes);
     }
     if shapes.is_empty() && !counted {
         return None;

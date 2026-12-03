@@ -13,6 +13,7 @@ pub mod hover;
 pub mod interpolation;
 pub mod lane_forms;
 pub mod lane_labels;
+pub mod lane_marks;
 pub mod layer;
 pub mod reveal;
 pub mod selection;

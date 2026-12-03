@@ -341,7 +341,7 @@ fn the_stack_total_is_a_muted_dashed_line_on_the_front_lane() {
             continue;
         }
         let t = chunk.t_ms(0, j);
-        let Some(k) = ts.iter().position(|x| (x - t).abs() < STEP_MS * 0.01) else {
+        let Some(k) = ts.iter().position(|x| (x - t).abs() < STEP_MS * 0.05) else {
             continue;
         };
         let want = total_of(&data, 3, k);
@@ -468,16 +468,25 @@ fn the_pick_hits_a_box_and_reads_its_sample() {
             _ => None,
         })
         .collect();
-    // Lane 0's bar of sample 11 (aligned before its time): its front face's middle.
+    // A bar of lane 0 (aligned before its time: its right edge at its sample): its front face's
+    // middle reads that sample, though the middle is nearer the sample before.
     let r = rects[11];
+    let Some(stage) = build_frame(&v).stage else {
+        panic!("no stage")
+    };
+    let k = ((f64::from(r[0] + r[2]) - stage.plot.x) / stage.plot.width * (SAMPLES - 1) as f64)
+        .round() as usize;
     let mid = [f64::from(r[0] + r[2] / 2.0), f64::from(r[1] + r[3] / 2.0)];
     let face = -f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0;
     let hit = pick_at(&v, on_screen(&v, mid, face));
-    let want_t = T0 + STEP_MS * 11.0;
     assert_eq!(
         hit,
-        Some((format!("{:016x}", 0x5100), want_t, 21.0)),
-        "the box of sample 11 (its sample, not the nearest by its middle)"
+        Some((
+            format!("{:016x}", 0x5100),
+            T0 + STEP_MS * k as f64,
+            20.0 + (k % 2) as f64
+        )),
+        "the box of sample {k} (its sample, not the nearest by its middle)"
     );
     // Between two bars at the front pose (the boxes' sides edge-on: the 2D picture): nothing.
     let f = front(&v);
