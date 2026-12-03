@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets/secretstest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -676,6 +677,52 @@ func TestTestSendStatusOutOfRange(t *testing.T) {
 			job := jobOf(t, r)
 			if code := storetest.QueryString(t, e.tdb.SuperURL, "SELECT coalesce(response_code::text, 'NULL') FROM notification_deliveries WHERE job_id = $1 AND attempt = 1", job); code != "NULL" {
 				t.Errorf("stored response_code %s, want NULL", code)
+			}
+		})
+	}
+}
+
+// TestTestSendMarkAckLost (#600 review r5): the worker's mark commits but its acknowledgement is
+// lost before expires_at: nothing is sent, the attempt is closed failed with no latency, and the
+// answer is exactly {failed, not_sent, reason internal} (the harness checks it against OpenAPI).
+func TestTestSendMarkAckLost(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			rc := newReceiver(t, func(int, http.ResponseWriter, *http.Request) {})
+			e.create(t, newCP("pager", 10, hookTo(t, rc, nil)))
+			// The worker runs on one connection through its own proxy. Inside the mark
+			// transaction every reply is held, so COMMIT lands but its answer does not; 300 ms
+			// later the connection is dropped, well before expires_at.
+			px := newProxy(t, e.tdb.AppURL)
+			wdb, err := store.Open(itestCtx(t), px.url, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(wdb.Close)
+			var once sync.Once
+			e.workerOn(t, wdb, 1, func(p notify.HookPoint, _ *notify.HookInfo) bool {
+				if p == notify.HookInMark {
+					once.Do(func() {
+						px.holdReplies(time.Minute)
+						time.AfterFunc(300*time.Millisecond, func() { px.drop(); px.thaw() })
+					})
+				}
+				return true
+			})
+			r := e.test(t, "pager", "a1")
+			if got := strings.Join(keys(r.body), ","); r.status != http.StatusOK || got != "class,integration,job,kind,outcome,reason" ||
+				r.body["outcome"] != "failed" || r.body["class"] != "not_sent" || r.body["reason"] != "internal" {
+				t.Fatalf("answer %d %s, want exactly {failed, not_sent, internal} with integration, kind and job", r.status, r.raw)
+			}
+			job := jobOf(t, r)
+			rows := storetest.QueryRows(t, e.tdb.SuperURL, `SELECT attempt::text, status, coalesce(latency_ms::text, 'NULL') FROM notification_deliveries
+				WHERE job_id = $1 ORDER BY attempt`, job)
+			if len(rows) != 1 || rows[0][0] != "1" || rows[0][1] != "failed" || rows[0][2] != "NULL" {
+				t.Errorf("rows %v, want the committed mark (attempt 1) closed failed with no latency", rows)
+			}
+			if rc.count() != 0 {
+				t.Errorf("%d requests, want 0", rc.count())
 			}
 		})
 	}

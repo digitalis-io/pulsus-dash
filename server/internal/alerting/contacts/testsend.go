@@ -311,6 +311,9 @@ func testOutcome(o store.TestOutcome, integration, kind string, job uuid.UUID) c
 		answered()
 	case o.Status == "failed" && a != nil && a.Status == "unknown":
 		out.Outcome, out.Class, out.Reason = "failed", ptr("unknown"), ptr("outcome_unknown")
+	case o.Status == "failed" && a != nil && a.LatencyMs == nil && a.ResponseCode == nil:
+		// An attempt closed without its send (a mark whose answer was lost): not sent.
+		out.Outcome, out.Class, out.Reason = "failed", ptr("not_sent"), ptr(notify.TestReason(o.LastError))
 	case o.Status == "failed" && a != nil:
 		out.Outcome = "failed"
 		out.Class = a.ErrorClass

@@ -194,7 +194,9 @@ payload of `notify.TestNotification`. The worker runs it like any job, with thre
 
 - After the claim, and again before `MarkSendStarted`, a test job whose `expires_at` has come
   ends `expired` (`not sent within delivery lifetime`) without a send. One absolute instant is
-  used throughout: the claim's start plus `expires_at − db_now`, on the monotonic clock.
+  used throughout: `expires_at − db_now` (the time Postgres reported left at the claim) from the
+  local monotonic instant taken inside the claim transaction when its rows arrived, so a wait for
+  a connection before the claim is never charged.
 - The mark transaction runs under the job's expiry: its context ends at that instant (the pool
   acquire included) and `lock_timeout` is set to the time left, so a lock wait cannot carry it
   past expiry. `BumpAttempt` also refuses a test job unless `expires_at > clock_timestamp()`. A
@@ -204,7 +206,9 @@ payload of `notify.TestNotification`. The worker runs it like any job, with thre
   closes this claim's `in_flight` attempt row if one committed and finishes the job, with no
   retry. Past `expires_at` both end `expired` (`not sent within delivery lifetime`, with the
   unsent decision row when no mark committed); before it, both end `failed` with `mark failed`,
-  class `internal`, so the API never reports an early expiry. No `in_flight` row outlives it. A job marked but past that
+  class `internal`, so the API never reports an early expiry. No `in_flight` row outlives it,
+  and an attempt closed without its send keeps no latency (`latency_ms` NULL): latency is kept
+  only for a started send. A job marked but past that
   instant before dispatch ends `expired`, its attempt row too, with no send.
 - The send's deadline is `min(start + timeout_ms, expires_at)`, so a send is cut at `expires_at`.
 - Its final attempt row has status `test`; an unknown outcome is never resent (`test outcome

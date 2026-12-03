@@ -818,3 +818,42 @@ func TestTestJobExpiry(t *testing.T) {
 		})
 	}
 }
+
+// TestTestJobClaimWait (#600 review r5): the wait for a connection before the claim is not charged
+// against a test job's lifetime: with the worker's only connection held 700 ms, a job with time
+// left after the claim is still sent and delivered.
+func TestTestJobClaimWait(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			db, err := store.Open(itestCtx(t), e.tdb.AppURL, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			e.start(t, wopts{workers: 1, db: db})
+			// A first job warms the organisation's keys and the worker's organisation cache.
+			warm, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1)})
+			waitFor(t, 30*time.Second, "the warm-up job", e.done(t, warm))
+			held := make(chan struct{})
+			go func() {
+				_ = db.Tx(context.Background(), e.org, func(context.Context, *store.OrgTx) error {
+					close(held)
+					time.Sleep(700 * time.Millisecond)
+					return nil
+				})
+			}()
+			<-held
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: 1300 * time.Millisecond})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			if j := e.job(t, id); j.status != "delivered" || rc.count() != 2 {
+				t.Errorf("job %s %q, %d requests; want delivered and one request besides the warm-up", j.status, j.lastErr, rc.count())
+			}
+		})
+	}
+}

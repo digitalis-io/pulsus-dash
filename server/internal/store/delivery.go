@@ -63,6 +63,9 @@ type ClaimedJob struct {
 	Lost, Marked   bool
 	Converted      bool
 	DBNow          time.Time
+	// Local is the local monotonic instant taken when the claim's rows arrived, inside the claim
+	// transaction: the anchor of every local deadline derived from expires_at − DBNow (#600).
+	Local time.Time
 }
 
 // DeliveryAttempt is a notification_deliveries row to insert: a send mark (MarkSendStarted) or a
@@ -84,8 +87,11 @@ type DeliveryAttempt struct {
 }
 
 // AttemptOutcome is the outcome FinishAttempt writes. Without Answered, response_code,
-// response_content_type and response_length stay NULL. Empty strings are NULL.
+// response_content_type and response_length stay NULL. Unsent (an attempt closed without its
+// send, #600) leaves latency_ms NULL: latency is kept only for a started send. Empty strings are
+// NULL.
 type AttemptOutcome struct {
+	Unsent         bool
 	Status         string
 	Answered       bool
 	ResponseCode   int
@@ -154,6 +160,7 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 // expired and records whether that claim had written a send mark (Marked).
 func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) ([]ClaimedJob, error) {
 	rows, err := t.q.ClaimDeliveryJobs(ctx, dbgen.ClaimDeliveryJobsParams{Worker: pgUUID(worker), OrgID: pgUUID(t.org), N: int32(min(n, 1024))}) // #nosec G115 -- bounded above
+	local := time.Now()
 	if err != nil {
 		return nil, fmt.Errorf("store: claim delivery jobs: %w", err)
 	}
@@ -163,7 +170,7 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) 
 			IntegrationIdx: r.IntegrationIdx, Kind: r.Kind, DueAt: r.DueAt.Time, Attempt: r.Attempt, MaxAttempts: r.MaxAttempts,
 			LostResends: r.LostResends, TimeoutMs: r.TimeoutMs, ExpiresAt: r.ExpiresAt.Time, Body: r.Body, BodyHash: r.BodyHash,
 			ClaimToken: r.ClaimToken, Fencing: r.Fencing, Payload: []byte(r.Payload), CreatedAt: r.CreatedAt.Time, Lost: r.Lost,
-			Marked: r.UnknownPending, DBNow: r.DbNow.Time}
+			Marked: r.UnknownPending, DBNow: r.DbNow.Time, Local: local}
 		copy(j.IdemKey[:], r.IdemKey)
 		if j.Lost {
 			if j.Converted, err = t.MarkLostUnknown(ctx, j.ID); err != nil {
@@ -286,7 +293,7 @@ func (t *OrgTx) LockDeliveryJob(ctx context.Context, id uuid.UUID) error {
 // FinishAttempt writes an attempt's outcome on its in_flight or unknown row (a late result of a
 // paused worker updates its own row).
 func (t *OrgTx) FinishAttempt(ctx context.Context, job uuid.UUID, attempt int64, o AttemptOutcome) (int64, error) {
-	p := dbgen.FinishAttemptParams{Status: o.Status, LatencyMs: pgtype.Int8{Int64: o.LatencyMs, Valid: true}, Error: optText(o.Error),
+	p := dbgen.FinishAttemptParams{Status: o.Status, LatencyMs: pgtype.Int8{Int64: o.LatencyMs, Valid: !o.Unsent}, Error: optText(o.Error),
 		ErrorClass: optText(o.ErrorClass), OrgID: pgUUID(t.org), JobID: pgUUID(job), Attempt: attempt}
 	if o.Answered {
 		p.ResponseCode = pgtype.Int8{Int64: int64(o.ResponseCode), Valid: true}

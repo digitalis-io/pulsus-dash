@@ -76,9 +76,16 @@ func (r *job) remaining() time.Duration {
 }
 
 // expiry is a test job's expires_at as one absolute instant on the local monotonic clock: the
-// claim's start plus the lifetime Postgres reported left at the claim (#600). Every check and
-// the send's deadline use this one instant.
-func (r *job) expiry() time.Time { return r.t0.Add(r.j.ExpiresAt.Sub(r.j.DBNow)) }
+// time Postgres reported left at the claim (expires_at − DBNow), from the local instant taken
+// inside the claim transaction when its rows arrived. The wait for a connection before the
+// claim is never charged (#600). Every check and the send's deadline use this one instant.
+func (r *job) expiry() time.Time {
+	at := r.j.Local
+	if at.IsZero() {
+		at = r.t0
+	}
+	return at.Add(r.j.ExpiresAt.Sub(r.j.DBNow))
+}
 
 // testExpired reports whether the job is a test job at or past its expires_at.
 func (r *job) testExpired() bool { return r.j.Kind == "test" && !time.Now().Before(r.expiry()) }
@@ -644,7 +651,7 @@ func (r *job) reconcileMark(ctx context.Context) {
 		}
 		switch {
 		case marked:
-			_, err = tx.FinishAttempt(ctx, r.j.ID, attempt, store.AttemptOutcome{Status: status, Error: lastErr, ErrorClass: class})
+			_, err = tx.FinishAttempt(ctx, r.j.ID, attempt, store.AttemptOutcome{Status: status, Error: lastErr, ErrorClass: class, Unsent: true})
 			return err
 		case expired:
 			return tx.InsertDeliveryDecision(ctx, r.decision(msgNotSent))
@@ -668,7 +675,7 @@ func (r *job) expireMarked(ctx context.Context, attempt int64) {
 		if err := tx.LockDeliveryJob(ctx, r.j.ID); err != nil {
 			return err
 		}
-		if _, err := tx.FinishAttempt(ctx, r.j.ID, attempt, store.AttemptOutcome{Status: "expired", Error: msgNotSent}); err != nil {
+		if _, err := tx.FinishAttempt(ctx, r.j.ID, attempt, store.AttemptOutcome{Status: "expired", Error: msgNotSent, Unsent: true}); err != nil {
 			return err
 		}
 		var err error

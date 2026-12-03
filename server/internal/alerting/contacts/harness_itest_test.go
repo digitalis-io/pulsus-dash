@@ -449,11 +449,19 @@ func (r *running) stop() {
 }
 
 // worker starts #572's delivery worker on the env's direct pool.
-func (e *env) worker(t *testing.T) *running {
+func (e *env) worker(t *testing.T) *running { return e.workerOn(t, e.db, 4, nil) }
+
+// workerOn starts a worker on db with n runs and the worker hook at (nil: none).
+func (e *env) workerOn(t *testing.T, db *store.Db, n int, at func(notify.HookPoint, *notify.HookInfo) bool) *running {
 	t.Helper()
-	w, err := notify.NewWorker(notify.Options{DB: e.db, Secrets: e.sec, Egress: e.eg, Workers: 4, Poll: 200 * time.Millisecond,
+	opts := notify.Options{DB: db, Secrets: secrets.New(db, e.ring, e.logger), Egress: e.eg, Workers: n, Poll: 200 * time.Millisecond,
 		PublicURL: "https://dash.example.test", Version: "1.0.0-test", Logger: e.logger, Registerer: prometheus.NewRegistry(),
-		Rand: func() float64 { return 0 }})
+		Rand: func() float64 { return 0 }}
+	if db == e.db {
+		opts.Secrets = e.sec
+	}
+	notify.SetHooks(&opts, at, nil)
+	w, err := notify.NewWorker(opts)
 	if err != nil {
 		t.Fatalf("NewWorker: %v", err)
 	}
@@ -567,6 +575,7 @@ type proxy struct {
 	frozen    bool
 	holdUntil time.Time
 	changed   chan struct{}
+	conns     sync.Map // client side → server side
 }
 
 func newProxy(t *testing.T, target string) *proxy {
@@ -577,7 +586,7 @@ func newProxy(t *testing.T, target string) *proxy {
 		t.Fatal(err)
 	}
 	p := &proxy{changed: make(chan struct{})}
-	var conns sync.Map
+	conns := &p.conns
 	go func() {
 		for {
 			down, err := ln.Accept()
@@ -657,6 +666,16 @@ func (p *proxy) set(fn func()) {
 	close(p.changed)
 	p.changed = make(chan struct{})
 	p.mu.Unlock()
+}
+
+// drop closes every connection open now (new ones are still accepted).
+func (p *proxy) drop() {
+	p.conns.Range(func(k, v any) bool {
+		_ = k.(net.Conn).Close()
+		_ = v.(net.Conn).Close()
+		p.conns.Delete(k)
+		return true
+	})
 }
 
 func (p *proxy) freeze()                     { p.set(func() { p.frozen = true }) }
