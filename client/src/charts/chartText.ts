@@ -10,6 +10,7 @@ import type {
   HoverRow,
   PlotRect,
   ThresholdState,
+  TimeHoverEvent,
   Unit,
   VisSpec,
 } from '../engine/api';
@@ -327,4 +328,13 @@ export function nearestLanes(
     .slice(0, NEAR_LANES)
     .sort((a, b) => b.value - a.value);
   return { lane, near, more: others.length - near.length };
+}
+
+/** Stub (#583): the single mode's row. */
+export function singleRow(
+  _h: TimeHoverEvent,
+  _ordered: readonly HoverRow[],
+  _selected: number,
+): HoverRow | null {
+  return null;
 }

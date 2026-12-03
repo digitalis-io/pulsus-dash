@@ -5,7 +5,14 @@
  * (`readout.ts`).
  */
 import type { Ref } from 'react';
-import type { FieldFormats, HoverEvent, PlotRect, Unit } from '../engine/api';
+import type {
+  FieldFormats,
+  HoverEvent,
+  PlotRect,
+  TooltipMode,
+  TooltipSort,
+  Unit,
+} from '../engine/api';
 import { formatDate, formatTime, formatValue, formatZoneShort } from '../i18n/format';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
@@ -48,6 +55,10 @@ export interface ChartTooltipProps {
    * where the hovered line is). Absent or null = none.
    */
   readonly emphasis?: string | null;
+  /** T27-016: the card's mode; absent = `all`. */
+  readonly mode?: TooltipMode;
+  /** T27-016: the rows' order; absent = `desc`. */
+  readonly sort?: TooltipSort;
   readonly ref?: Ref<HTMLDivElement>;
 }
 

@@ -760,6 +760,8 @@ pub fn build_frame(v: &Viewport) -> Built {
             scale: primary_model
                 .as_ref()
                 .map_or(dash_axes::scale::AxisScale::Linear, |m| m.scale),
+            raw: None,
+            index: Vec::new(),
         }];
         if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
             let lanes = plan.lanes[left_n.min(plan.lanes.len())..].to_vec();
@@ -771,6 +773,8 @@ pub fn build_frame(v: &Viewport) -> Built {
                 scale: second_model
                     .as_ref()
                     .map_or(dash_axes::scale::AxisScale::Linear, |m| m.scale),
+                raw: None,
+                index: Vec::new(),
             });
         }
         // The lane labels (owner decision 2026-11-30), placed for the camera's end pose.
@@ -1120,6 +1124,8 @@ pub fn build_frame(v: &Viewport) -> Built {
         axis,
         raw: stacked.as_ref().map(|s| s.raw.clone()),
         three_d: pick3d,
+        first_index: None,
+        second: None,
     };
     Built {
         list,

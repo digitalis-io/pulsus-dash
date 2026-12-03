@@ -1,0 +1,73 @@
+{
+  "title": "Tooltips",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Requests, the hovered series only",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (job) (rate(http_requests_total[5m]))"
+      },
+      "vis": {
+        "kind": "line",
+        "options": {
+          "tooltip": {
+            "mode": "single"
+          }
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Latency, lowest first",
+      "grid": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "histogram_quantile(0.99, sum by (le, job) (rate(http_request_duration_seconds_bucket[5m])))"
+      },
+      "vis": {
+        "kind": "line",
+        "options": {
+          "tooltip": {
+            "sort": "asc"
+          }
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Errors, no card",
+      "grid": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (job) (rate(http_requests_total{code=~\"5..\"}[5m]))"
+      },
+      "vis": {
+        "kind": "line",
+        "options": {
+          "tooltip": {
+            "mode": "hidden",
+            "sort": "none"
+          }
+        }
+      }
+    }
+  ],
+  "sections": []
+}

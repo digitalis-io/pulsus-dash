@@ -301,3 +301,11 @@ export function newStyleErrors(
   const before = new Set(styleErrors(prev).map(key));
   return styleErrors(next).filter((e) => !before.has(key(e)));
 }
+
+/** Stub (#583): the tooltip's members on `o`. */
+export function withTooltip(
+  o: VisOptions | undefined,
+  _patch: { mode?: string | undefined; sort?: string | undefined },
+): VisOptions | undefined {
+  return o;
+}

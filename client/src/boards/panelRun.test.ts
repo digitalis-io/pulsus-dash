@@ -957,3 +957,48 @@ describe('unit:panel-view-gauge', () => {
     });
   });
 });
+
+// unit:tooltip-options (#583, T27-016): the stored tooltip on the line spec, kept on isolation.
+describe('withStyle carries tooltip; isolation keeps it', () => {
+  it('sets the resolved tooltip when stored, nothing when unset', () => {
+    const line = { kind: 'line', title: 'T', unit: { kind: 'none' } } as const;
+    const set = withStyle(line, { kind: 'line', options: { tooltip: { mode: 'single' } } });
+    expect(set.kind === 'line' ? set.tooltip : null).toEqual({ mode: 'single', sort: 'desc' });
+    const unset = withStyle(line, { kind: 'line' });
+    expect(unset).not.toHaveProperty('tooltip');
+  });
+
+  it('isolation keeps the tooltip', () => {
+    const T0 = R_A.series[0]?.timestamps[0] ?? 0;
+    const lineOf = (values: readonly number[], instance: string): SeriesFrame => {
+      const labels = { __name__: 'up', instance };
+      return {
+        key: keyHash(labels),
+        labels,
+        timestamps: Float64Array.from(values.map((_, i) => T0 + i * 5_000)),
+        values: Float64Array.from(values),
+      };
+    };
+    const frameOf = (v: ReturnType<typeof panelView>) => {
+      if (v.kind !== 'frame') throw new Error(`not a frame: ${v.kind}`);
+      return v;
+    };
+    const r: RangeResult = { ...R_A, series: [lineOf([1, 2, 3], 'a'), lineOf([4, 5, 6], 'b')] };
+    const line = frameOf(
+      panelView(
+        { ...BASE, outcome: outcome(r) },
+        { kind: 'line', options: { tooltip: { mode: 'single', sort: 'asc' } } },
+        'T',
+      ),
+    );
+    expect(line.spec.kind === 'line' ? line.spec.tooltip : null).toEqual({
+      mode: 'single',
+      sort: 'asc',
+    });
+    const iso = panelFrame(line, r.series[1]?.key ?? '');
+    expect(iso.spec.kind === 'line' ? iso.spec.tooltip : null).toEqual({
+      mode: 'single',
+      sort: 'asc',
+    });
+  });
+});

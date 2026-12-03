@@ -338,6 +338,16 @@ type Options struct {
 	// Line (v27, the colour-by version, #484, T30-001): what colours the line, auto (the default),
 	// series, value or thresholds.
 	ColourBy *string `json:"colourBy,omitempty"`
+	// Line (v32, the tooltip version, #583, T27-016): the tooltip's mode and sort; at least one
+	// member.
+	Tooltip *TooltipOptions `json:"tooltip,omitempty"`
+}
+
+// TooltipOptions is a line's options.tooltip (v32, #583, T27-016): absent members are the
+// defaults, mode all and sort desc.
+type TooltipOptions struct {
+	Mode *string `json:"mode,omitempty"`
+	Sort *string `json:"sort,omitempty"`
 }
 
 // Sort is options.sort: a name (every kind but the table) or a table's 1 to 3 keys (v19). The

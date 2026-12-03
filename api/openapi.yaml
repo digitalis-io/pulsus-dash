@@ -1282,6 +1282,18 @@ components:
         # strokes and fills: auto (absent; series in 2D, thresholds or value in 3D), series, the
         # value ramp or the threshold bands. Server rules (board.options.colourBy.invalid).
         colourBy: { type: string, enum: [auto, series, value, thresholds] }
+        # Board spec v32, the tooltip version (#583, T27-016, T27 §6): a line's crosshair tooltip,
+        # its mode and row order. Server rules (board.options.tooltip.invalid).
+        tooltip: { $ref: '#/components/schemas/TooltipOptions' }
+    # A line's tooltip (#583, T27-016): absent members are the defaults, mode all and sort desc; at
+    # least one member.
+    TooltipOptions:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        mode: { type: string, enum: [single, all, hidden] }
+        sort: { type: string, enum: [none, asc, desc] }
     # A table's sort key (#414): a field id and a direction.
     TableSortKey:
       type: object

@@ -218,3 +218,12 @@ export function nearestLine(
   }
   return best === null ? null : best.key;
 }
+
+/** Stub (#583): the row nearest the pointer's y. */
+export function nearestRow(
+  _rows: readonly HoverRow[],
+  _y: (v: number) => number,
+  _py: number,
+): HoverRow | null {
+  return null;
+}

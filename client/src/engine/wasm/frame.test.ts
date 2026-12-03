@@ -473,6 +473,38 @@ describe('WasmFrame hover rows with no value (#407, T27-002)', () => {
   });
 });
 
+// unit:tooltip-options (#583, T27-016): the worker's hover reaches the listeners with its `lane`
+// and `nearest` (the H5 hover: a right-axis series first), a no-value row included.
+describe("the worker's hover keeps nearest", () => {
+  it('tMs, rows, lane and nearest come through unchanged', () => {
+    const m = memory();
+    const ring = new InputRing(m, CB, () => undefined);
+    const { f } = frame();
+    const hovers: unknown[] = [];
+    f.on('hover', (h) => hovers.push(h));
+    f.created(ring);
+    f.setOverlay({ hover: { kind: 'pointer', x: 40, y: 150 }, box: null });
+    const r = { key: '00000000000000b2', name: 'R', colourIndex: 1, value: 1 };
+    const l = { key: '00000000000000a1', name: 'L', colourIndex: 0, value: 100 };
+    const ev = {
+      source: 'pointer',
+      tMs: 1_767_225_630_000,
+      xCss: 40,
+      yCss: 150,
+      rows: [r, l],
+      lane: r.key,
+      nearest: r.key,
+    };
+    f.handle({ t: 'hover', id: 1, oseq: 1, ev } as unknown as Parameters<typeof f.handle>[0]);
+    expect(hovers).toEqual([ev]);
+    const gap = { ...ev, rows: [{ ...r, value: null, drawn: 0 }, l] };
+    f.handle({ t: 'hover', id: 1, oseq: 1, ev: gap } as unknown as Parameters<
+      typeof f.handle
+    >[0]);
+    expect(hovers[1]).toMatchObject({ tMs: ev.tMs, lane: r.key, nearest: r.key });
+  });
+});
+
 describe('WasmFrame events (plan #68 C2c1 §3.3)', () => {
   const at = (id: string, atMs: number): EventMarker => ({
     id,

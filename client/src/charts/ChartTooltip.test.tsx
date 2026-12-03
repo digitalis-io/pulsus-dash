@@ -1,0 +1,96 @@
+/**
+ * unit:tooltip-options (#583, T27-016): the card by mode and sort (plan §4.2): `all` lists every row
+ * in sort order, `single` the hovered line's row (else the nearest row), `hidden` no card; in 3D the
+ * lane row with its near lanes in sort order, or alone in single mode.
+ */
+import { render } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { HoverRow, TimeHoverEvent } from '../engine/api';
+import { formatTime } from '../i18n/format';
+import { ChartTooltip, type ChartTooltipProps } from './ChartTooltip';
+
+const T0 = Date.UTC(2026, 10, 19, 12);
+const TZ = 'Europe/London';
+const PLOT = { x: 0, y: 0, width: 400, height: 200 };
+
+const row = (key: string, value: number): HoverRow => ({ key, name: key, colourIndex: 0, value });
+/** Draw order a = 10, b = 30, c = 20, d = NaN. */
+const R: HoverRow[] = [row('a', 10), row('b', 30), row('c', 20), row('d', NaN)];
+
+const pointer = (o: Partial<TimeHoverEvent> = {}): TimeHoverEvent => ({
+  source: 'pointer',
+  tMs: T0,
+  xCss: 100,
+  yCss: 50,
+  rows: R,
+  ...o,
+});
+
+function card(p: Partial<ChartTooltipProps> & { hover: TimeHoverEvent }): HTMLElement {
+  const { container } = render(
+    <ChartTooltip selected={0} plot={PLOT} unit={{ kind: 'none' }} timeZone={TZ} {...p} />,
+  );
+  const el = container.querySelector<HTMLElement>('[data-chart-tooltip]');
+  if (el === null) throw new Error('no tooltip');
+  return el;
+}
+
+const names = (el: HTMLElement, sel = '[data-row] [data-name]'): string[] =>
+  [...el.querySelectorAll(sel)].map((e) => e.textContent);
+const laneName = (el: HTMLElement): string | null =>
+  el.querySelector('[data-lane-row] [data-name]')?.textContent ?? null;
+
+describe('unit:tooltip-options ChartTooltip', () => {
+  it('all lists rows in sort order', () => {
+    const el = card({ hover: pointer(), sort: 'asc', stacked: true });
+    expect(names(el)).toEqual(['a', 'c', 'b', 'd']);
+    expect(el.querySelector('[data-stacked-total]')).not.toBeNull();
+    expect(names(card({ hover: pointer(), mode: 'all', sort: 'none' }))).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ]);
+  });
+
+  it("single shows the hovered line's row only", () => {
+    const el = card({ hover: pointer({ lane: 'c' }), mode: 'single', stacked: true });
+    expect(names(el)).toEqual(['c']);
+    expect(el.querySelector('[data-stacked-total]')).toBeNull();
+    expect(el.querySelector('[data-range]')).toBeNull();
+    expect(el).not.toHaveAttribute('hidden');
+  });
+
+  it('single falls back to the nearest row', () => {
+    expect(names(card({ hover: pointer({ nearest: 'b' }), mode: 'single' }))).toEqual(['b']);
+  });
+
+  it('hidden renders no card', () => {
+    const el = card({ hover: pointer(), mode: 'hidden' });
+    expect(el).toHaveAttribute('hidden');
+    expect(el.querySelectorAll('[data-row]')).toHaveLength(0);
+  });
+
+  it('3D single and all', () => {
+    const single = card({ hover: pointer({ lane: 'b' }), mode: 'single', lanes3d: true });
+    expect(laneName(single)).toBe('b');
+    expect(single.querySelectorAll('[data-row]')).toHaveLength(0);
+    expect(single.querySelector('[data-more]')).toBeNull();
+    const all = card({ hover: pointer({ lane: 'b' }), mode: 'all', sort: 'asc', lanes3d: true });
+    expect(laneName(all)).toBe('b');
+    expect(names(all)).toEqual(['a', 'c']);
+    // H6–H8: a 3D-only lane (beyond the 2D cap, or on a late axis group) has its own row at the
+    // picked sample's time; S0's row is at its sample within half its step, S2 has none.
+    const t = T0 + 40_000;
+    const h8 = pointer({ tMs: t, lane: 'L', rows: [row('S0', 4), row('L', 7)] });
+    for (const mode of ['single', 'all'] as const) {
+      const el = card({ hover: h8, mode, lanes3d: true });
+      expect(laneName(el), mode).toBe('L');
+      expect(el.querySelector('[data-lane-row] [data-value]')?.textContent, mode).toBe('7');
+      expect(el.querySelector('[data-time]')?.textContent, mode).toContain(formatTime(t, TZ));
+    }
+    const allH8 = card({ hover: h8, mode: 'all', lanes3d: true });
+    expect(names(allH8)).toEqual(['S0']);
+    expect(names(allH8)).not.toContain('S2');
+  });
+});

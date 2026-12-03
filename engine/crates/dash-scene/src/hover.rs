@@ -37,6 +37,25 @@ pub struct PickSnap {
     pub raw: Option<Arc<[f64]>>,
     /// The 3D form's layout (#69 Part 1): None in 2D.
     pub three_d: Option<Pick3d>,
+    /// The first group's series in `chunk` (#583, T27-006): the left (primary) group's source
+    /// indices when the series are split between two axes; None = the first `shown` (identity).
+    pub first_index: Option<Vec<u32>>,
+    /// The second axis group as drawn in 2D (#583, T27-006): absent unless split and not late.
+    pub second: Option<PickGroup>,
+}
+
+/// The second axis group as drawn in 2D (#583, T27-006): its own chunk (in its own axis's scale
+/// units), the series of it the 2D view shows (a prefix), its axis and its own values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickGroup {
+    pub chunk: Arc<Chunk>,
+    pub shown: u32,
+    pub axis: ValueAxis,
+    /// The group's own values parallel to `chunk.values` when they differ (a stack's, a scale's);
+    /// None = `chunk`'s values are its own.
+    pub raw: Option<Arc<[f64]>>,
+    /// Each series' index in the source chunk (`right_idx`).
+    pub index: Vec<u32>,
 }
 
 /// One Line item of the 3D form as drawn (#69 Part 1): its chunk, the series it draws (a prefix),
@@ -49,6 +68,11 @@ pub struct Pick3dItem {
     pub lanes: Vec<u16>,
     pub domain: Range64,
     pub scale: dash_axes::scale::AxisScale,
+    /// Its series' own values parallel to `chunk.values` when they differ (a stack's tops, a
+    /// scale's units); None = `chunk`'s values are its own (#583).
+    pub raw: Option<Arc<[f64]>>,
+    /// Each series' index in the source chunk, for the rows' source order (#583).
+    pub index: Vec<u32>,
 }
 
 /// The 3D form's layout as the renderer draws it (#69 Part 1): its Line items, the lane spacing
@@ -245,6 +269,10 @@ pub struct HoverOut {
     /// line nearest the pointer within [`PICK_LINE_PX`] (#535); absent for the keyboard.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lane: Option<String>,
+    /// T27-016 (#583): the row nearest the pointer's y (the click's rule, [`nearest_row`]); 2D
+    /// line pointer hovers only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nearest: Option<String>,
 }
 
 /// The TS `HoverRow` of a line.
@@ -259,6 +287,9 @@ pub struct HoverRowOut {
     /// Where the value is drawn when that differs: a stacked series' top (T27-004).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drawn: Option<f64>,
+    /// The row is the second axis group's (#583): its y is that axis's. Not serialised.
+    #[serde(skip)]
+    pub on_second: bool,
 }
 
 impl HoverRowOut {
@@ -361,6 +392,7 @@ impl PickSnap {
                 colour_index: dash_colour::series_colour_index(meta.key_hash, &meta.labels),
                 value,
                 drawn,
+                on_second: false,
             });
         }
         (t_ms, rows)
@@ -409,6 +441,7 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
                 y_css: plot.y,
                 rows,
                 lane: None,
+                nearest: None,
             })
         }
         HoverAt::Pointer { x, y } => {
@@ -421,6 +454,7 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
                 y_css: y,
                 rows,
                 lane: nearest_line(s, x, y),
+                nearest: None,
             })
         }
     }
@@ -519,6 +553,17 @@ pub fn pick_item(s: &PickSnap, x: f64, y: f64) -> Option<HoverItem> {
         t_ms,
         value: r.value,
     })
+}
+
+/// T27-016 (#583; TS `nearestRow`): of the rows with a finite drawn value, the one whose y
+/// (`y_of`) is nearest `y`; on an exact tie the earlier row. None when no row qualifies.
+pub fn nearest_row<'a>(
+    rows: &'a [HoverRowOut],
+    y_of: impl Fn(&HoverRowOut) -> f64,
+    y: f64,
+) -> Option<&'a HoverRowOut> {
+    let _ = (rows, &y_of, y);
+    None
 }
 
 /// `"v"` with `\`, `"` and newlines escaped (TS `quoted`).
@@ -630,6 +675,7 @@ pub fn hover_at_3d(
                 y_css,
                 rows,
                 lane: None,
+                nearest: None,
             })
         }
         HoverAt::Pointer { x, y } => {
@@ -643,6 +689,7 @@ pub fn hover_at_3d(
                 y_css: y,
                 rows,
                 lane: Some(key),
+                nearest: None,
             })
         }
     }
