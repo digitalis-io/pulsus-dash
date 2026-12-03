@@ -31,6 +31,8 @@ struct FOut {
   @location(3) below: f32,
   // The series' own colour (no gradient): a colour source's input at either morph end (T30-004).
   @location(4) @interpolate(flat) series: vec3<f32>,
+  // A fading fill's progress (`vs_fading`; 0 otherwise).
+  @location(5) @interpolate(flat) k: f32,
 };
 
 fn fill_hidden() -> FOut {
@@ -41,6 +43,7 @@ fn fill_hidden() -> FOut {
   o.occ = 0.0;
   o.below = 0.0;
   o.series = vec3<f32>(0.0);
+  o.k = 0.0;
   return o;
 }
 
@@ -76,6 +79,7 @@ fn fill_vertex(p: vec2<f32>, lane: u32, c: vec4<f32>, below: f32, series: vec4<f
   o.occ = occ * fade * weight;
   o.below = min(below, 1e6);
   o.series = lane_colour(lane, vec4<f32>(series.rgb, 1.0)).rgb;
+  o.k = 0.0;
   return o;
 }
 
@@ -149,21 +153,28 @@ fn fs(i: FOut) -> @location(0) vec4<f32> {
 @vertex
 fn vs_fading(@location(0) p: vec2<f32>, @location(1) lane: u32, @location(2) c: vec4<f32>, @location(3) below: f32, @location(4) series: vec4<f32>) -> FOut {
   let s = clamp(view.scene.x, 0.0, 1.0);
-  var o = fill_vertex(p, lane, c, below, series, FILL_PUSH, s, 0.0);
+  let q = clamp(view.style.x, 0.0, 1.0);
+  var o = fill_vertex(p, lane, c, below, series, FILL_PUSH, s, FILL_OCCLUDE * q);
   let fade = item_alpha(lane);
-  // The fill's own alpha (without the fade), and the fade by the scene's strength.
-  o.colour = vec4<f32>(o.colour.rgb, select(o.colour.a / max(fade, 1e-6), 0.0, fade <= 0.0));
-  o.occ = fade * s;
+  // The settled fragment's alpha and occlusion (without the fade), and the fade by the scene's
+  // strength.
+  let un = select(1.0 / max(fade, 1e-6), 0.0, fade <= 0.0);
+  o.colour = vec4<f32>(o.colour.rgb, o.colour.a * un);
+  o.occ = o.occ * un;
+  o.k = fade * s;
   return o;
 }
 
 @fragment
 fn fs_fading(i: FOut) -> @location(0) vec4<f32> {
-  if (i.occ <= 1.0 / 512.0) {
-    discard;
-  }
   let rgb = fill_rgb(i.colour.rgb, i.series, i.cy);
   let a = i.colour.a;
+  let occ = i.occ * smoothstep(0.0, occlusion_margin(), i.below);
+  // The settled fragment's own visibility first (#410 r4): one that would show and hide nothing
+  // (no fill, no occlusion) lays nothing over the picture while it fades in either.
+  if (i.k <= 1.0 / 512.0 || (a <= 1.0 / 512.0 && occ <= 1.0 / 512.0)) {
+    discard;
+  }
   let settled = rgb * a + scene_bg(i.pos.xy) * (1.0 - a);
-  return vec4<f32>(settled, i.occ);
+  return vec4<f32>(settled, i.k);
 }

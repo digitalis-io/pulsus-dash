@@ -222,8 +222,11 @@ starts and ends on the 2D picture (T27-011):
   does not continue the open piece (a run with no segment into its column, a run after a gap in a
   column, or a segment whose origin column is not the open piece's last: a sample after a gap that
   drew no capsule of its own); a piece's last capsule holds the dot at its far end, as 2D's
-  `dot_centres` does. The scan's textures take rows as wide as the device's
-  `max_texture_dimension_2d` allows (`scan_layout`). Every draw then derives the
+  `dot_centres` does. A column's runs keep the decimator's order (a lone sample's dot before a
+  gap never closes the run after it), and a run starting a piece runs toward the segment out of
+  its column. The geometry fits when it fits one vertex buffer (`max_buffer_size`) and one scan
+  texture (`max_texture_dimension_2d`², rows as wide as the device allows: `dashed_layout`); the
+  instance buffer's storage binding limit only splits the draws into batches. Every draw then derives the
   phases on the GPU: `dash_len.wgsl` projects each capsule through the view exactly as the line
   shader places it, and `dash_scan.wgsl` sums the screen lengths along each piece (a segmented
   scan in `Rg32Float` targets, ⌈log₂ n⌉ passes). The line's vertex stage reads its capsule's sum
@@ -265,7 +268,7 @@ starts and ends on the 2D picture (T27-011):
   layer not faded in yet) writes no depth, so it never hides the main fill, which keeps its alpha
   through the ribbon's crossfade. While a layer fades in its fill is not written either: its
   settled look (the fill over the scene) is laid over the established fills at the fade's
-  progress, so the picture moves linearly to the settled one, where it is written again. The
+  progress (a fragment the settled fill would neither paint nor occlude lays nothing), so the picture moves linearly to the settled one, where it is written again. The
   guides drawn before the under pass come from a resident buffer (no upload on a view frame). The value guides are drawn before the under pass, so an opaque
   fill covers them as in 2D. The fill mesh is shared (`Arc`) between the cached layer and every
   presented list. Bars take the fill opacity as their own, so a bars style has no fill ribbon; `auto`

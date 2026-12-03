@@ -115,13 +115,34 @@ pub fn path_order(
             path.push([1.0, f32::from(u8::from(fresh)), s, 1.0]);
             insts[j].vb
         });
+        // The column's runs (spans, and a lone run's dot) in the decimator's order, then its own
+        // trailing dot: the last of them decides whether the piece stays open into the next
+        // column (#410 r4: an isolated dot before a gap never closes a later run's piece).
         let mut first_run = true;
-        for j in (k..end).filter(|j| kind(&insts[*j]) == 1) {
+        let mut dot = false;
+        for j in (k..end).filter(|j| kind(&insts[*j]) != 0) {
             let r = &insts[j];
+            if kind(r) == 2 {
+                out.push(*r);
+                way.push([0.0, 0.0]);
+                path.push([0.0, 1.0, 0.0, 1.0]);
+                first_piece = false;
+                first_run = false;
+                dot = true;
+                continue;
+            }
             let continues = first_run && entered.is_some();
-            let reversed = entered
-                .filter(|_| first_run)
-                .is_some_and(|u| (u - r.vb).abs() < (u - r.va).abs());
+            // The path enters a run at the end nearer the segment into its column; a run starting
+            // a piece leaves at the end nearer the segment out of its column, if one follows.
+            let reversed = match entered.filter(|_| first_run) {
+                Some(u) => (u - r.vb).abs() < (u - r.va).abs(),
+                None => {
+                    let last_run = !(j + 1..end).any(|x| kind(&insts[x]) == 1);
+                    last_run
+                        && next_join_from(insts, end, lane, col)
+                            .is_some_and(|u| (u - r.va).abs() < (u - r.vb).abs())
+                }
+            };
             let sign = if reversed { -1.0 } else { 1.0 };
             out.push(*r);
             way.push([sign, 0.0]);
@@ -132,14 +153,7 @@ pub fn path_order(
             };
             path.push([sign, f32::from(u8::from(!continues)), s, 1.0]);
             first_run = false;
-        }
-        let mut dot = false;
-        for j in (k..end).filter(|j| kind(&insts[*j]) == 2) {
-            out.push(insts[j]);
-            way.push([0.0, 0.0]);
-            path.push([0.0, 1.0, 0.0, 1.0]);
-            first_piece = false;
-            dot = true;
+            dot = false;
         }
         open = (!dot).then_some((lane, col));
         at = Some((lane, col));
@@ -151,6 +165,22 @@ pub fn path_order(
         w[1] = f32::from(u8::from(last && w[0] != 0.0));
     }
     (out, way, path)
+}
+
+/// The value the next column's segment leaves from, when that segment starts at column `col` of
+/// `lane` (the groups after `from`).
+fn next_join_from(insts: &[LineInstance], from: usize, lane: u32, col: u32) -> Option<f32> {
+    let kind = |i: &LineInstance| (i.meta >> INST_KIND_SHIFT) & 3;
+    let first = insts.get(from)?;
+    if first.meta >> INST_LANE_SHIFT != lane {
+        return None;
+    }
+    let next = first.col & 0xFFFF;
+    insts[from..]
+        .iter()
+        .take_while(|i| i.meta >> INST_LANE_SHIFT == lane && i.col & 0xFFFF == next)
+        .find(|i| kind(i) == 0 && next.saturating_sub(i.col >> 16) == col)
+        .map(|i| i.va)
 }
 
 /// A dashed item's resident geometry and its scan targets (#410).
@@ -185,6 +215,23 @@ pub(super) struct DashKey {
     far: bool,
     /// The value guides drawn first (resident with the capsules).
     guides: Vec<u32>,
+}
+
+/// The most instances a dashed item's resident geometry holds: one vertex buffer (16 bytes each,
+/// `max_buffer_size`) and one scan texture (`max_texture_dimension_2d`²). The storage binding
+/// limit plays no part: the geometry is a vertex buffer and textures.
+pub fn resident_capacity(limits: &wgpu::Limits) -> u64 {
+    let dim = u64::from(limits.max_texture_dimension_2d);
+    (limits.max_buffer_size / 16).min(dim * dim)
+}
+
+/// Whether `n` capsules take the dashed path under `limits` (the production decision): within
+/// [`resident_capacity`], with their scan layout.
+pub fn dashed_layout(n: u64, limits: &wgpu::Limits) -> Option<(u32, u32)> {
+    if n > resident_capacity(limits) {
+        return None;
+    }
+    scan_layout(n, limits.max_texture_dimension_2d)
 }
 
 /// The scan textures' row width and rows for `n` capsules under a device's
@@ -263,8 +310,10 @@ impl super::gpu::Renderer {
         let bits = self.resident_bits(i)?;
         let ranges = self.ranges_now()?;
         let offsets = &line.chunk.offsets[line.series.start as usize..=line.series.end as usize];
-        // One buffer of the device's (the test hook's smaller batches split the draws only).
-        let max = ctx.max_instances.max(1);
+        // The geometry's own limits: one vertex buffer and the scan's texture (the per-draw
+        // batches, bounded by the instance buffer's storage binding on T1, split the draws only).
+        let limits = ctx.device.limits();
+        let max = resident_capacity(&limits);
         let far = line.far.then(|| dash_scales::decimate::FarClip {
             values: &line.chunk.values,
             clip: line.encoding.clip_box(),
@@ -298,11 +347,7 @@ impl super::gpu::Renderer {
         let mut path = vec![[0.0f32, 1.0, 0.0, 1.0]; guides.len()];
         path.extend(cpath);
         let n = insts.len() as u32;
-        let limits = ctx.device.limits();
-        if u64::from(n) * 16 > limits.max_buffer_size {
-            return None;
-        }
-        let (width, rows) = scan_layout(u64::from(n), limits.max_texture_dimension_2d)?;
+        let (width, rows) = dashed_layout(u64::from(n), &limits)?;
         let dev = &ctx.device;
         let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
         let instances = super::gpu::create(
@@ -535,6 +580,23 @@ mod tests {
         assert_eq!(scan_layout(1, 8192), Some((64, 1)));
         assert_eq!(scan_layout(100, 8192), Some((128, 1)));
         assert_eq!(scan_layout(20_000, 8192), Some((8192, 3)));
+        // #410 r4: the production decision with a 256 MiB buffer and a 128 MiB storage binding
+        // (T1's batch limit, 8 388 608 instances, which only splits the draws).
+        let limits = wgpu::Limits {
+            max_buffer_size: 256 << 20,
+            max_storage_buffer_binding_size: 128 << 20,
+            max_texture_dimension_2d: 4096,
+            ..wgpu::Limits::default()
+        };
+        assert_eq!(super::dashed_layout(9_000_000, &limits), Some((4096, 2198)));
+        assert_eq!(super::resident_capacity(&limits), 4096 * 4096);
+        assert_eq!(super::dashed_layout(4096 * 4096 + 1, &limits), None);
+        let small = wgpu::Limits {
+            max_buffer_size: 1 << 20,
+            ..limits.clone()
+        };
+        assert_eq!(super::dashed_layout(65_537, &small), None);
+        assert!(super::dashed_layout(65_536, &small).is_some());
         for (n, max) in [(9_000_000u64, 4096u32), (123_457, 2048), (64, 64)] {
             let Some((w, r)) = scan_layout(n, max) else {
                 panic!("{n} on {max}")

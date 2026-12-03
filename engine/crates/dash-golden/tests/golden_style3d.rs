@@ -19,6 +19,8 @@
 //!   whatever its batches, the value guides under an opaque fill at the front pose;
 //! - #410 r3: a piece after a gap starts its own pattern; a dotted piece ends with its dot; the
 //!   comparison crossfade keeps the main fill from behind at every progress;
+//! - #410 r4: a dot before a gap keeps the next run's phase; a zero-opacity comparison fill fades
+//!   in over nothing;
 //! - `golden_3d_fill_colour_source`: under Series + thresholds in 3D a `hue` fill takes the
 //!   series' own colour below the threshold and the state colour above it, as a flat fill does
 //!   (T30-004: the gradient's hue is the series view's only).
@@ -755,5 +757,118 @@ fn golden_3d_a_dotted_piece_ends_with_its_dot() {
             rgb(&img, gap),
             rgb(&img, mid)
         );
+    }
+}
+
+/// #410 r4 (finding 1): a column holding an isolated sample, a gap and then a run that continues
+/// into the next column: the run's piece goes on along the segment out of the column, its phase
+/// there the run's screen length (the dot before the gap closes nothing after it).
+#[test]
+fn golden_3d_a_dot_before_a_gap_keeps_the_next_runs_phase() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let n = columns_of(y);
+    let probe = ok(
+        Scene::new(
+            chunk_of(0x4113, &[samples(10, |_| 50.0)]),
+            "{}",
+            y,
+            Pose::FrontOrtho,
+        ),
+        "probe",
+    );
+    // A 6 px vertical run (B to C) in column 100, after an isolated sample A and a gap.
+    let dv = 6.0 / probe.plot.height * 100.0;
+    let t = |c: f64| c / f64::from(n) * 600.0;
+    let mut ts = vec![t(100.1), t(100.3), t(100.5), t(100.7)];
+    let mut vs = vec![20.0, f64::NAN, 50.0, 50.0 + dv];
+    for c in 101..=160 {
+        ts.push(t(f64::from(c) + 0.5));
+        vs.push(50.0 + dv);
+    }
+    let chunk = chunk_of(0x4114, &[(ts, vs)]);
+    let style = r#"{"dash":[6,6],"width":2}"#;
+    let scene = ok(Scene::new(chunk, style, y, Pose::FrontOrtho), "front");
+    let mut list = scene.list();
+    plain(&mut list, &[WHITE], 2.0, false);
+    let (img, _) = render_with(&t1, &list, RendererOptions::default());
+    dash_golden::style3d::dump(&img, "dot-before-gap");
+    let Some(c0) = scene.at(&list, t(100.5), 50.0 + dv, 0.0) else {
+        panic!("off screen")
+    };
+    // Along the segment out of the column: the phase is 6 + d (off for d = 2, on for d = 8);
+    // restarted at the segment it would be the other way round.
+    let at = |d: f64| [c0[0] + d, c0[1]];
+    let (off, on) = (luma(&img, at(2.0)), luma(&img, at(8.0)));
+    assert!(
+        off < 80.0 && on > 150.0,
+        "the segment's phase: at 2 px {:?}, at 8 px {:?}",
+        rgb(&img, at(2.0)),
+        rgb(&img, at(8.0))
+    );
+}
+
+/// #410 r4 (finding 3): a zero-opacity comparison fill shows and hides nothing while it fades in:
+/// a guide behind it keeps its pixels at progress 0, 0.5, 0.99 and 1, in the perspective look,
+/// from the rear and from the floor's pose.
+#[test]
+fn golden_3d_a_zero_opacity_fill_fades_in_over_nothing() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 1.0 };
+    let main = samples(600, |_| 0.9);
+    let chunk = chunk_of(0x4115, std::slice::from_ref(&main));
+    let style = r#"{"fill":{"opacity":0,"gradient":"none"}}"#;
+    let layer = |days: u32| dash_scene::Comparison {
+        offset_days: days,
+        state: dash_scene::ComparisonState::Ready,
+        data: Some(std::sync::Arc::new(chunk_of(
+            0x4116 + u64::from(days),
+            std::slice::from_ref(&main),
+        ))),
+    };
+    // In the perspective look (no occlusion; the waterfall's soft occlusion does come in with the
+    // fade): from the rear and from the floor's pose.
+    for pose in [Pose::Yaw(180.0), Pose::Yaw(150.0), Pose::Floor] {
+        let render = |k: f64| {
+            let mut scene = ok(Scene::new(chunk.clone(), style, y, pose), "fade");
+            scene.viewport.view.comparison = std::sync::Arc::from([layer(1), layer(7)]);
+            scene.viewport.view.compare_fade = Some(k);
+            let list = scene.list();
+            let (img, _) = render_with(&t1, &list, RendererOptions::default());
+            (img, scene, list)
+        };
+        let (base, scene, list) = render(1.0);
+        let guide_rows = list.items.iter().find_map(|i| match i {
+            MarkItem::Guides { lines, .. } => Some(lines.clone()),
+            _ => None,
+        });
+        let rows = guide_rows.unwrap_or_default();
+        assert!(!rows.is_empty(), "{pose:?}: no guides");
+        for k in [0.0, 0.5, 0.99] {
+            let (img, _, _) = render(k);
+            // Every pixel inside the comparison lanes' fill bands (below their lines) matches the
+            // settled picture: the guides crossing them and the backdrop alike.
+            let mut worst = 0u8;
+            for t in (60..540).step_by(40) {
+                for v in [0.1, 0.3, 0.5, 0.7] {
+                    for lane in [1.0, 2.0] {
+                        if let Some(p) = scene.at(&list, f64::from(t), v, lane) {
+                            for d in [-1.0, 0.0, 1.0] {
+                                let q = [p[0], p[1] + d];
+                                let (a, b) = (rgb(&img, q), rgb(&base, q));
+                                worst = worst.max(
+                                    a.iter()
+                                        .zip(&b)
+                                        .map(|(x, y)| x.abs_diff(*y))
+                                        .max()
+                                        .unwrap_or(0),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(worst <= 3, "{pose:?} at {k}: the band moved by {worst}");
+        }
     }
 }
