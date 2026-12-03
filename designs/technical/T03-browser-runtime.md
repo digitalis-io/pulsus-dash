@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-11-30 |
+| **Version** | 1.22-rc · 2026-12-03 |
 | **Milestone** | Engine runtime from the engine issue ([12 §2.1](../product/12-roadmap.md#21-delivery-order-2026-11-19)); the TS keymap and URL codec ship with the M-UI1 application |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md) (CSP and the engine's worker policy), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md) (the engine is the default renderer), [ADR-0033](../adr/0033-st-render-worker-script.md) (the ST render worker script), [ADR-0042](../adr/0042-app-worker-policy.md) (application workers) |
 | **Source draft** | plans/tech/T03-browser-runtime.md (not tracked) |
@@ -928,6 +928,15 @@ frames are bound per frame by a routing engine that keeps each frame's state on 
 | The render worker traps on WebGPU before any `drawn` | one restart on WebGL2 (forced), the frames rebound there with the notice; the session is not marked |
 | An engine frame's spec changes to a kind the engine does not draw (until #69) | it moves to Canvas 2D on a fresh canvas, without a notice, and stays there |
 
+*(2026-12-03, #611, #613.)* Every restart and every session-ending failure names its reason on the
+console and in the User Timing marks `rum:engine_restart` and `rum:engine_fatal` (`{reason, mode,
+tier}`): the panic the worker posted before its trap, the trap's error, out of memory at the memory
+bound, or the device loss's reason and message. After a second device loss the render worker
+still runs: it stays as the page's DSF decoder (its frames disposed there) while the frames move
+to Canvas 2D ([T04](T04-wire-format-and-data-plane.md) §5.2). The renderers of one device share
+its pipelines (one set per target format, made on first use, dropped with the device), so a page
+of frames compiles each pipeline once.
+
 Supported browsers: current and previous Chrome/Edge (T1), Firefox stable and ESR, Safari 17+.
 WebGPU availability in Firefox and Safari differs by OS and version, so the matrix is re-verified at
 each milestone and the probe never hard-codes version numbers.
@@ -1060,6 +1069,7 @@ which forces a reload.
 | 1.13-rc | 2026-11-26 | #68 Part C2c1: §4.2 main → render message `events{id, atMs}` (the event markers' times; a layer input, not a ring record) |
 | 1.14-rc | 2026-11-26 | #256 ([ADR-0031](../adr/0031-gpu-engine-default-renderer.md)): §9.2 the Part C1 note: the engine is the default renderer, not opt-in; `?engine=canvas2d` or a `VITE_ENGINE=canvas2d` build forces Canvas 2D; the recovery table adds the boot failure that marks the session (not for a build without the engine) |
 | 1.15-rc | 2026-11-26 | #68 Part C2c2: §4.2 main → render message `selection{id, keys, fromMs, toMs}` (the page selection; a layer input, not a ring record) |
+| 1.22-rc | 2026-12-03 | #611, #613: §9.2 note: each restart and session-ending failure names its reason (console, `rum:engine_restart`, `rum:engine_fatal`); after a second device loss the worker stays as the page's DSF decoder; the renderers of one device share its pipelines |
 | 1.21-rc | 2026-11-30 | A past engine failure no longer keeps the tab on Canvas 2D: §9.2 the session mark counts consecutive failures; below three a page retries the engine in the background and a retry that boots clears the mark; the banner's Retry GPU clears it by hand |
 | 1.20-rc | 2026-11-30 | Charts reached Canvas 2D for good over a slow network: §9.3 the boot timeout runs from the render worker's new `loaded` message (§5.2), and its script has 60 s to arrive; §9.2 a failed boot tries every tier (MT, MT on WebGL2, ST) before Canvas 2D, a WebGPU trap before any `drawn` restarts on WebGL2, and the session flag keeps its reason for `data-engine-reason` |
 | 1.19-rc | 2026-11-29 | [ADR-0042](../adr/0042-app-worker-policy.md) (application workers under the Trusted Types CSP): T03-001 clarified, with no exception for workers and no imports between the adapter and `client/src/workers/`; new T03-026, under which application workers start through `spawnAppWorker` and the `pulsus-app-workers` allowlist, a worker failure is a run error and not a silent main-thread fallback, and bundles are named `app-*`; the §5.7 CSP row names the third policy |
