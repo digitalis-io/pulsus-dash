@@ -115,3 +115,15 @@ FROM delivery_jobs WHERE org_id = $1 AND done_at IS NULL;
 DELETE FROM delivery_jobs x WHERE x.org_id = sqlc.arg(org_id)::uuid AND x.id IN (
   SELECT d.id FROM delivery_jobs d WHERE d.org_id = sqlc.arg(org_id)::uuid AND d.done_at < now() - make_interval(secs => sqlc.arg(keep_s)::bigint)
   LIMIT 10000);
+
+-- RefreshDeliveryDeferral moves the job's redaction_unavailable decision row to now (#604 §4);
+-- 0 rows means it has none yet.
+-- name: RefreshDeliveryDeferral :execrows
+UPDATE notification_deliveries SET at = now(), error = sqlc.arg(error)
+WHERE org_id = sqlc.arg(org_id) AND job_id = sqlc.arg(job_id) AND attempt = 0 AND status = 'retrying'
+  AND error_class = 'redaction_unavailable';
+
+-- name: RecoverDeliveryDeferral :execrows
+UPDATE notification_deliveries SET error = sqlc.arg(error)
+WHERE org_id = sqlc.arg(org_id) AND job_id = sqlc.arg(job_id) AND attempt = 0 AND status = 'retrying'
+  AND error_class = 'redaction_unavailable';
