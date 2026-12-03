@@ -252,9 +252,23 @@ func ipSpans(add adder, v string) {
 			for e > s && (v[e-1] == '.' || (v[e-1] == ':' && (e-s < 2 || v[e-2] != ':'))) {
 				e--
 			}
-			if e > s {
-				if _, err := netip.ParseAddr(v[s:e]); err == nil {
-					add(s, e, classIP)
+			if e <= s {
+				continue
+			}
+			if _, err := netip.ParseAddr(v[s:e]); err == nil {
+				add(s, e, classIP)
+				continue
+			}
+			// A field name ending in hex letters can lead the candidate ("node:2001:db8:…",
+			// "cafe:2001:…"): try the start after each single colon, keeping the longest
+			// valid suffix.
+			for i := s; i < e-1; i++ {
+				if v[i] != ':' || v[i+1] == ':' || (i > s && v[i-1] == ':') {
+					continue
+				}
+				if _, err := netip.ParseAddr(v[i+1 : e]); err == nil {
+					add(i+1, e, classIP)
+					break
 				}
 			}
 		}

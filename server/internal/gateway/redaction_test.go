@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -212,6 +213,28 @@ func TestRedactionRoutes(t *testing.T) {
 			if fs := redactionFields(r); r.status != http.StatusBadRequest || len(fs) != 1 || fs[0] != c.want {
 				t.Errorf("%s: %d %v, want 400 [%s]", c.name, r.status, fs, c.want)
 			}
+		}
+	})
+	t.Run("deep nesting 400", func(t *testing.T) {
+		deep := func(prefix, suffix string, n int) string {
+			return prefix + strings.Repeat("[", n) + strings.Repeat("]", n) + suffix
+		}
+		start := time.Now()
+		r := doRedaction(t, &fakeRedaction{validate: true}, http.MethodPut, redactionPath, deep(`{"schemaVersion":`, `}`, 30000),
+			map[string]string{"If-Match": `"0"`})
+		if fs := redactionFields(r); r.status != http.StatusBadRequest || len(fs) != 1 || fs[0] != "/schemaVersion redaction.schema.invalid" {
+			t.Errorf("PUT: %d %v", r.status, fs)
+		}
+		r = doRedaction(t, &fakeRedaction{validate: true}, http.MethodPost, redactionPath+"/test", deep(`{"values":[{"key":`, `,"value":"x"}]}`, 400000), nil)
+		if fs := redactionFields(r); r.status != http.StatusBadRequest || len(fs) != 1 || fs[0] != "/values/0/key redaction.schema.invalid" {
+			t.Errorf("test: %d %v", r.status, fs)
+		}
+		r = doRedaction(t, &fakeRedaction{validate: true}, http.MethodPost, redactionPath+"/test", deep(`{"policy":{"rules":[{"name":`, `}]},"values":[]}`, 400000), nil)
+		if fs := redactionFields(r); r.status != http.StatusBadRequest || len(fs) != 1 || fs[0] != "/policy/rules/0/name redaction.schema.invalid" {
+			t.Errorf("draft: %d %v", r.status, fs)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("deep bodies took %v, want a fast refusal", d)
 		}
 	})
 	t.Run("test 200 no-store", func(t *testing.T) {

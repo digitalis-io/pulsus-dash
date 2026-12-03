@@ -256,3 +256,57 @@ func TestParseStoredBound(t *testing.T) {
 		t.Errorf("ParseStored: %v", err)
 	}
 }
+
+// TestIPFieldPrefix (review r3 New 1): a field name ending in hex letters before a colon does not
+// hide the address after it.
+func TestIPFieldPrefix(t *testing.T) {
+	d := DefaultDoc()
+	d.Detectors.IP = true
+	runCases(t, mustCompile(t, d), []applyCase{
+		{"", "node:2001:db8:0:0:0:0:0:1", "node:[redacted-ip]"},
+		{"", "cafe:2001:db8:0:0:0:0:0:1 up", "cafe:[redacted-ip] up"},
+		{"", "bad:beef:2001:db8:0:0:0:0:0:1", "bad:beef:[redacted-ip]"},
+	})
+}
+
+// TestLenientDocExactNames (review r3 New 2): the repair view reads exact names only and keeps
+// the stricter result of a repeated one.
+func TestLenientDocExactNames(t *testing.T) {
+	d := lenientDoc([]byte(`{"schemaVersion":1,"protectedKeys":["customer_id"],"protectedkeys":[],"PROTECTEDKEYS":["x"],` +
+		`"protectedKeys":["tenant_ref"],"detectors":{"Phone":false,"ip":true},"rules":[{"name":"a","Name":"b","match":"value","pattern":"q"}]}`))
+	if !reflect.DeepEqual(d.ProtectedKeys, []string{"customer_id", "tenant_ref"}) || !d.Detectors.Phone || !d.Detectors.IP ||
+		len(d.Rules) != 1 || d.Rules[0] != (Rule{Name: "a", Match: "value", Pattern: "q"}) || d.SchemaVersion != 1 {
+		t.Errorf("lenient view %+v", d)
+	}
+	if d := lenientDoc([]byte(`{"schemaVersion":1,"detectors":{"phone":false},"x":1}`)); d.Detectors.Phone {
+		t.Error("an explicit phone:false became true")
+	}
+}
+
+// TestExactKeysDeepNesting (review r3 New 3): deep nesting where the schema wants a scalar is
+// refused at once, reading one token, with few allocations.
+func TestExactKeysDeepNesting(t *testing.T) {
+	deep := func(prefix, suffix string, n int) []byte {
+		return []byte(prefix + strings.Repeat("[", n) + strings.Repeat("]", n) + suffix)
+	}
+	for _, c := range []struct {
+		raw  []byte
+		want string
+	}{
+		{deep(`{"schemaVersion":`, `}`, 30000), "/schemaVersion"},
+		{deep(`{"schemaVersion":1,"protectedKeys":[`, `]}`, 30000), "/protectedKeys/0"},
+		{deep(`{"schemaVersion":1,"rules":[{"name":`, `}]}`, 30000), "/rules/0/name"},
+		{deep(`{"schemaVersion":1,"detectors":{"phone":`, `}}`, 30000), "/detectors/phone"},
+	} {
+		if fe := ExactKeys(c.raw, docShape); fe == nil || fe.Pointer != c.want {
+			t.Errorf("%.40s…: %v, want %s", c.raw, fe, c.want)
+		}
+		if a := testing.AllocsPerRun(5, func() { ExactKeys(c.raw, docShape) }); a > 60 {
+			t.Errorf("%.40s…: %.0f allocations, want few", c.raw, a)
+		}
+	}
+	envelope := &Shape{Keys: map[string]*Shape{"policy": docShape, "values": {Array: true, Elem: &Shape{Keys: map[string]*Shape{"key": nil, "value": nil}}}}}
+	if fe := ExactKeys(deep(`{"policy":{"rules":[{"pattern":`, `}]}}`, 300000), envelope); fe == nil || fe.Pointer != "/policy/rules/0/pattern" {
+		t.Errorf("envelope: %v", fe)
+	}
+}

@@ -357,79 +357,114 @@ func (d Doc) canonicalized() Doc {
 	return out
 }
 
-// Shape is the property names a JSON value may have, for exactKeys: Keys lists an object's
-// names (with the shape of each value; nil: any value), AnyKeys allows any names (each once),
-// and Elem is an array's element shape.
+// Shape is the JSON a value may be, for ExactKeys. A nil *Shape is a scalar (string, number,
+// boolean or null): a container there is refused before it is read. Keys lists an object's exact
+// property names with each value's shape; AnyKeys allows any names (each once) with scalar
+// values; Elem is an array's element shape.
 type Shape struct {
 	Keys    map[string]*Shape
 	AnyKeys bool
 	Elem    *Shape
+	Array   bool // an array of Elem
 }
+
+// maxShapeDepth bounds the containers ExactKeys enters: the deepest schema (the /test envelope's
+// policy → rules → rule → field) needs 4.
+const maxShapeDepth = 5
+
+// DocShape is the document's shape (the /test envelope nests it under "policy").
+var DocShape = docShape
 
 // docShape is the document's property names.
 var docShape = &Shape{Keys: map[string]*Shape{
 	"schemaVersion": nil,
 	"detectors":     {AnyKeys: true},
-	"protectedKeys": nil,
-	"rules":         {Elem: &Shape{Keys: map[string]*Shape{"name": nil, "match": nil, "pattern": nil}}},
+	"protectedKeys": {Array: true},
+	"rules":         {Array: true, Elem: &Shape{Keys: map[string]*Shape{"name": nil, "match": nil, "pattern": nil}}},
 }}
 
-// ExactKeys reports the first property of raw whose name is not in sh exactly (case included) or
-// is repeated in its object, as a redaction.schema.invalid field. Malformed JSON is left to the
-// decoder (nil).
+// ExactKeys reports the first place raw departs from sh as a redaction.schema.invalid field: a
+// property name not in sh exactly (case included) or repeated in its object, or a container
+// where sh wants a scalar or another kind of container. It reads at most maxShapeDepth levels and
+// builds a pointer only for the error it returns. Malformed JSON is left to the decoder (nil).
 func ExactKeys(raw []byte, sh *Shape) *FieldError { return exactKeys(raw, sh) }
 
 func exactKeys(raw []byte, sh *Shape) *FieldError {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	fe, _ := walkKeys(dec, sh, "")
-	return fe
+	w := &keyWalker{dec: json.NewDecoder(bytes.NewReader(raw))}
+	w.dec.UseNumber()
+	if !w.walk(sh, 0) {
+		if w.bad {
+			return &FieldError{Pointer: w.pointer(), MessageKey: keySchemaInvalid}
+		}
+	}
+	return nil
 }
 
-// walkKeys reads one value from dec, checking object names against sh; err is a token error.
-func walkKeys(dec *json.Decoder, sh *Shape, ptr string) (*FieldError, error) {
-	tok, err := dec.Token()
+// keyWalker walks one JSON value; path holds the reference tokens to the current value (keys
+// as strings, indexes as ints) and is turned into a pointer only on failure.
+type keyWalker struct {
+	dec  *json.Decoder
+	path []any
+	bad  bool // a shape departure (otherwise a stop is a token error, left to the decoder)
+}
+
+func (w *keyWalker) pointer() string {
+	var b strings.Builder
+	for _, t := range w.path {
+		b.WriteByte('/')
+		switch x := t.(type) {
+		case string:
+			b.WriteString(escapePointer(x))
+		case int:
+			b.WriteString(strconv.Itoa(x))
+		}
+	}
+	return b.String()
+}
+
+func (w *keyWalker) fail() bool { w.bad = true; return false }
+
+// walk reads one value at depth; false stops the walk.
+func (w *keyWalker) walk(sh *Shape, depth int) bool {
+	tok, err := w.dec.Token()
 	if err != nil {
-		return nil, err
+		return false
 	}
 	d, ok := tok.(json.Delim)
 	if !ok {
-		return nil, nil
+		return true // a scalar fits any shape here; the decoder checks its type
 	}
-	switch d {
-	case '{':
-		seen := map[string]bool{}
-		for dec.More() {
-			kt, err := dec.Token()
+	if sh == nil || depth >= maxShapeDepth || (d == '[') != sh.Array {
+		return w.fail()
+	}
+	if d == '[' {
+		for i := 0; w.dec.More(); i++ {
+			w.path = append(w.path, i)
+			if !w.walk(sh.Elem, depth+1) {
+				return false
+			}
+			w.path = w.path[:len(w.path)-1]
+		}
+	} else {
+		seen := make(map[string]bool, len(sh.Keys))
+		for w.dec.More() {
+			kt, err := w.dec.Token()
 			if err != nil {
-				return nil, err
+				return false
 			}
 			k, _ := kt.(string)
-			p := ptr + "/" + escapePointer(k)
-			var child *Shape
-			if sh != nil {
-				c, known := sh.Keys[k]
-				if (!known && !sh.AnyKeys) || seen[k] {
-					return &FieldError{Pointer: p, MessageKey: keySchemaInvalid}, nil
-				}
-				child = c
+			w.path = append(w.path, k)
+			child, known := sh.Keys[k]
+			if (!known && !sh.AnyKeys) || seen[k] {
+				return w.fail()
 			}
 			seen[k] = true
-			if fe, err := walkKeys(dec, child, p); fe != nil || err != nil {
-				return fe, err
+			if !w.walk(child, depth+1) {
+				return false
 			}
-		}
-	case '[':
-		var elem *Shape
-		if sh != nil {
-			elem = sh.Elem
-		}
-		for i := 0; dec.More(); i++ {
-			if fe, err := walkKeys(dec, elem, ptr+"/"+strconv.Itoa(i)); fe != nil || err != nil {
-				return fe, err
-			}
+			w.path = w.path[:len(w.path)-1]
 		}
 	}
-	_, err = dec.Token() // the closing delimiter
-	return nil, err
+	_, err = w.dec.Token() // the closing delimiter
+	return err == nil
 }

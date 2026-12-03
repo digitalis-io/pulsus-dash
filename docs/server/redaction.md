@@ -33,7 +33,7 @@ The optional detectors are on or off per document:
 | Detector | Default | Matches | Mask |
 |---|---|---|---|
 | `phone` | on | `+`, a digit 1–9, then 7 to 14 digits with optional single separators (space, `.`, `(`, `)`, `-`) | `[redacted-phone]` |
-| `ip` | off | an IPv4 or IPv6 address (`netip.ParseAddr` accepts it once a leading period or single colon and a trailing period or colon are trimmed, so `host 10.0.0.1.` keeps its period and `host:2001:db8::1` its colon, while a leading `::` stays part of the address; brackets and commas are never part of it) | `[redacted-ip]` |
+| `ip` | off | an IPv4 or IPv6 address (`netip.ParseAddr` accepts it once a leading period or single colon and a trailing period or colon are trimmed, so `host 10.0.0.1.` keeps its period and `host:2001:db8::1` its colon, while a leading `::` stays part of the address; when a candidate does not parse, the address after each single colon is tried, so a field name ending in hex letters (`node:2001:db8:0:0:0:0:0:1`) does not hide it; brackets and commas are never part of it) | `[redacted-ip]` |
 
 ## The document
 
@@ -76,7 +76,7 @@ A save, or a draft passed to `/test`, is refused with `400` and every failing fi
 | Check | Limit | Pointer | `message_key` |
 |---|---|---|---|
 | Document size, as sent and in its canonical (stored) form, which adds the default detectors and can be longer | ≤ 65 536 bytes; the refusal is `413` on `PUT` | `` | `redaction.size.exceeded` |
-| Not one JSON object, an unknown field, a property name in another case or repeated (names are exact, at every level), a wrong type, an explicit `null` anywhere (omit the field instead), `schemaVersion` absent or not 1 | — | the field, or `` | `redaction.schema.invalid` |
+| Not one JSON object, an unknown field, a property name in another case or repeated (names are exact, at every level), an object or array where a string, number or boolean belongs (refused before it is read, so deep nesting is a fast `400`), a wrong type, an explicit `null` anywhere (omit the field instead), `schemaVersion` absent or not 1 | — | the field, or `` | `redaction.schema.invalid` |
 | Unknown detector | `phone`, `ip` | `/detectors/<name>` | `redaction.detector.unknown` |
 | Too many protected keys | ≤ 256 | `/protectedKeys` | `redaction.keys.too_many` |
 | Key shape | `^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$` | `/protectedKeys/<i>` | `redaction.key.invalid` |
@@ -179,8 +179,11 @@ never a pattern or a value. `reordered` names the kept rules whose position amon
 changed, because rule order picks the mask where two rules start at the same byte. An unchanged
 document writes nothing and answers `changed: false`; a stored document that is unusable is
 never unchanged, so a `PUT` of what `GET` shows repairs it with a new version and an event.
-`GET` of an unusable document shows it decoded leniently over the defaults, so a field it omits
-(the phone detector, for example) keeps its default through the repair.
+`GET` of an unusable document shows a lenient view built from its exact property names only,
+over the defaults: a field it omits (the phone detector, for example) keeps its default, a
+case-variant alias (`protectedkeys`) is ignored, and a repeated name keeps the stricter result
+(every protected key and rule, a detector on if any occurrence has it on). A `PUT` of the view
+never protects less than the stored document did.
 Two concurrent first saves give one `v1` and one `409`. `/test` is not audited and stores
 nothing.
 

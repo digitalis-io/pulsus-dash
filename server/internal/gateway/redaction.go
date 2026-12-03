@@ -38,8 +38,8 @@ const (
 )
 
 // testShape is the /test request's property names.
-var testShape = &redact.Shape{Keys: map[string]*redact.Shape{"policy": nil,
-	"values": {Elem: &redact.Shape{Keys: map[string]*redact.Shape{"key": nil, "value": nil}}}}}
+var testShape = &redact.Shape{Keys: map[string]*redact.Shape{"policy": redact.DocShape,
+	"values": {Array: true, Elem: &redact.Shape{Keys: map[string]*redact.Shape{"key": nil, "value": nil}}}}}
 
 // redactionIfMatch is a strong ETag of a version, 0 included (no row yet).
 var redactionIfMatch = regexp.MustCompile(`^"(0|[1-9][0-9]{0,18})"$`)

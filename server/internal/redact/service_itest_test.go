@@ -418,3 +418,36 @@ func TestRedactionRepairKeepsDefaults(t *testing.T) {
 		})
 	}
 }
+
+// TestRedactionRepairExactNames (review r3 New 2): the repair view of a row with a case-variant
+// alias reads the exact name only, so a GET → PUT keeps customer_id masked.
+func TestRedactionRepairExactNames(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			storetest.Exec(t, e.db.SuperURL, `INSERT INTO redaction_policies (org_id, version, schema_version, doc, updated_at, updated_by_kind)
+				VALUES ($1, 1, 1, '{"schemaVersion":1,"protectedKeys":["customer_id"],"protectedkeys":[]}', now(), 'local')`, uuid.UUID(e.org))
+			v, err := e.svc.Get(ctx, e.rc())
+			if err != nil || len(v.Doc.ProtectedKeys) != 1 || v.Doc.ProtectedKeys[0] != "customer_id" {
+				t.Fatalf("Get = %+v, %v; want customer_id protected", v, err)
+			}
+			shown, _ := json.Marshal(v.Doc)
+			if res, err := e.svc.Save(ctx, e.rc(), 1, shown); err != nil || !res.Changed || res.View.Version != 2 {
+				t.Fatalf("repair = %+v, %v", res, err)
+			}
+			l, err := redact.NewLoader(redact.LoaderOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := e.policyFor(t, l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out, _ := p.Apply("customer_id", "C-1"); out != "[redacted]" {
+				t.Errorf("after the repair customer_id → %q, want [redacted]", out)
+			}
+		})
+	}
+}

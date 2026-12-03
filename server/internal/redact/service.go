@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -57,10 +58,7 @@ func NewService(db *store.Db, logger *slog.Logger) *Service {
 func view(r store.RedactionPolicyRow) View {
 	d, err := ParseStored(r.Doc)
 	if err != nil {
-		// Omitted fields keep the document defaults (phone on), as a strict parse would give
-		// them, so a PUT of this view does not turn a default off.
-		d = DefaultDoc()
-		_ = json.Unmarshal(r.Doc, &d)
+		d = lenientDoc(r.Doc)
 	}
 	at, by := r.UpdatedAt.UTC(), r.UpdatedBy
 	return View{Doc: d.canonicalized(), Version: r.Version, UpdatedAt: &at, UpdatedBy: &by}
@@ -328,4 +326,93 @@ func (s *Service) Test(ctx context.Context, rc *core.RequestCtx, draft []byte, k
 		out[i] = KV{Key: x.Key, Value: v}
 	}
 	return out, nil
+}
+
+// lenientDoc is the repair view of a stored document that fails the strict parse. It reads only
+// the exact property names, at every level, starting from the document defaults (an omitted
+// field keeps its default, phone on). Where a name repeats, the view keeps the stricter result:
+// every protected key and rule of every occurrence, and a detector on if any occurrence, or the
+// default, has it on. Anything else (unknown or case-variant names, wrong types) is dropped, so
+// a PUT of the view never protects less than the stored document did.
+func lenientDoc(raw []byte) Doc {
+	d := DefaultDoc()
+	d.Detectors.Phone, d.Detectors.IP = false, false
+	phoneSet := false
+	for _, kv := range exactMembers(raw) {
+		switch kv.name {
+		case "schemaVersion":
+			_ = json.Unmarshal(kv.value, &d.SchemaVersion)
+		case "detectors":
+			for _, det := range exactMembers(kv.value) {
+				var on bool
+				if json.Unmarshal(det.value, &on) != nil {
+					continue
+				}
+				switch det.name {
+				case detectorPhone:
+					d.Detectors.Phone, phoneSet = d.Detectors.Phone || on, true
+				case detectorIP:
+					d.Detectors.IP = d.Detectors.IP || on
+				}
+			}
+		case "protectedKeys":
+			var items []json.RawMessage
+			_ = json.Unmarshal(kv.value, &items)
+			for _, it := range items {
+				var k string
+				if json.Unmarshal(it, &k) == nil {
+					d.ProtectedKeys = append(d.ProtectedKeys, k)
+				}
+			}
+		case "rules":
+			var items []json.RawMessage
+			_ = json.Unmarshal(kv.value, &items)
+			for _, it := range items {
+				var r Rule
+				for _, f := range exactMembers(it) {
+					switch f.name {
+					case "name":
+						_ = json.Unmarshal(f.value, &r.Name)
+					case "match":
+						_ = json.Unmarshal(f.value, &r.Match)
+					case "pattern":
+						_ = json.Unmarshal(f.value, &r.Pattern)
+					}
+				}
+				d.Rules = append(d.Rules, r)
+			}
+		}
+	}
+	if !phoneSet {
+		d.Detectors.Phone = true
+	}
+	return d
+}
+
+// member is one property of a JSON object, by its exact name.
+type member struct {
+	name  string
+	value json.RawMessage
+}
+
+// exactMembers lists an object's properties in order, repeats included; nil for anything else.
+func exactMembers(raw []byte) []member {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil
+	}
+	var out []member
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return out
+		}
+		name, _ := t.(string)
+		var v json.RawMessage
+		if dec.Decode(&v) != nil {
+			return out
+		}
+		out = append(out, member{name: name, value: v})
+	}
+	return out
 }
