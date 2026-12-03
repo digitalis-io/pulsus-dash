@@ -3,9 +3,12 @@
 The delivery engine sends notifications to contact points (#572). Every `serve` process runs one
 delivery worker (`server/internal/notify`). Workers on all replicas share one queue in Postgres,
 the `delivery_jobs` table. Each job is one notification for one integration of one contact point.
-The dispatcher (#601) enqueues jobs inside its fenced transaction; the contact-point API (#600)
-writes contact points and their secrets. The first integration is the
-[generic webhook](webhook.md). Every request leaves through the [egress client](egress.md).
+The [dispatcher](alert-dispatcher.md) (#601) enqueues jobs inside its fenced transaction, one per
+enabled integration of the default contact point, keyed `notify.JobKey(nflog key, integration
+index)`; the contact-point API (#600) writes contact points and their secrets. The first
+integration is the [generic webhook](webhook.md). Every request leaves through the
+[egress client](egress.md). With `alerting.delivery.enabled: false` no worker runs (#617).
+Operating the engine is covered in [Operating alerting](../operations/alerting.md).
 
 Design: [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md) (claims,
 send marks, stored bodies and the delivery guarantee), which amends
@@ -50,7 +53,9 @@ UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1
 
 - `n` is the number of free slots, at most 32 per organisation and pass. A pass repeats at once
   while it claimed jobs and slots remain free. Otherwise the worker waits for a `NOTIFY` on
-  `dash_delivery_jobs` (sent by every enqueue), a freed slot, or the poll
+  `dash_delivery_jobs` (sent by every enqueue; the `LISTEN` holds a lease connection, so it needs a
+  direct or session-mode URL like the [lease](alerting-leader.md#lease-connections)), a freed slot,
+  or the poll
   (`alerting.delivery.poll` ±20 %).
 - A claim lasts `3 · timeout + 10 s`, where `timeout` is the contact point's `timeoutSeconds`.
 - `claim_token` fences every later write of the claim: the body, the send mark and the job's final
@@ -73,7 +78,8 @@ UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1
 | Send | One `secrets.UseAll` over the integration's secrets wraps the whole request, with a deadline of `T` |
 | Finalise | One transaction (past cancellation, 5 s): lock the job row, write the attempt row's outcome, then the job's next state. The job row comes first, as in the claim, so a late finalise and a reclaim never deadlock; a transaction Postgres aborts for a deadlock or serialisation failure is retried (at most 3 runs) with the same result |
 
-`T` is the contact point's timeout. A failed load ends the job without an attempt row:
+`T` is the contact point's timeout. A failed load ends the job without a send attempt (the two
+redaction outcomes write a decision row, attempt 0):
 
 | Cause | `last_error` | Kind |
 |---|---|---|
@@ -81,7 +87,8 @@ UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1
 | Integration missing, disabled, unknown kind | `integration removed`, `integration disabled`, `integration kind not supported` | permanent |
 | Settings invalid | `invalid integration settings` | permanent |
 | Payload invalid, render failed | `invalid notification payload`, `notification could not be rendered` | permanent |
-| Redaction policy failed to load or apply | `redaction policy failed` | permanent; nothing stored or sent |
+| Redaction policy unusable (a stored document this server cannot use) or `Apply` failed | `redaction policy failed` | permanent; nothing stored or sent; one `failed` decision row, `error_class` `redaction` |
+| Redaction policy could not be read (the version read failed, or the run was cancelled) | `redaction policy unavailable` | retried; nothing stored or sent; one `retrying` decision row per job, `error_class` `redaction_unavailable` |
 | `GetForUse`: `ErrNotFound`, `ErrBinding`, `ErrDisabled`, `ErrKEKUnavailable` | `secret not usable` | permanent |
 | `GetForUse`: any other error | `secret store unavailable` | retried |
 
@@ -96,15 +103,26 @@ label and annotation keys (a key that redacts like an earlier one, in sorted ord
 external URL, the notification reason, and each alert's `generatorURL`. The fixed-format,
 service-generated values are exempt, so a tenant rule cannot break the wire format: the
 statuses (`firing`, `resolved`), the fingerprints, the times, the counts and the keys. The webhook's `groupKey` is the HMAC-SHA256 of the internal
-group key under the organisation's group key, never the key itself ([webhook](webhook.md#the-body)). Only the redacted body is stored and sent. The policy
-fails closed: any error from `PolicyFor` or `Apply` ends the job `failed` with
-`redaction policy failed`. No body is stored, no mark is written, and nothing is sent. The built-in
-default policy, the only one until the tenant policy (#604), replaces:
+group key under the organisation's group key, never the key itself ([webhook](webhook.md#the-body)). Only the redacted body is stored and sent.
 
-- every e-mail address with `[redacted-email]`;
-- the whole value of a key named `password`, `passwd`, `secret`, `token`, `api_key`, `apikey`,
-  `authorization`, `cookie`, `session`, `private_key`, `ssn`, `credit_card` or `card_number` (any
-  case) with `[redacted]`.
+The policy is the built-in floor plus the organisation's saved document, read at the version the
+render's transaction sees, so a policy saved before the render applies on every replica
+([redaction](redaction.md)). It fails closed, in two ways (#604):
+
+- An unusable policy (a stored document this server cannot parse or compile) or an `Apply`
+  failure ends the job `failed` with `redaction policy failed`, and writes one decision row
+  (attempt 0, status `failed`, `error_class` `redaction`, reason and error `redaction policy
+  failed`). The contact point's health counts it. No body is stored, no mark is written, and
+  nothing is sent.
+- A failed read of the policy (Postgres, or the run's cancellation) retries the job after the
+  backoff with `redaction policy unavailable`. The job keeps exactly one decision row (attempt 0,
+  status `retrying`, `error_class` `redaction_unavailable`) whose time each failure moves to now,
+  so health counts it while reads fail. When a later render succeeds the row's error becomes
+  `redaction policy recovered`; it is not refreshed again and leaves the one-hour window. The
+  delivery lifetime still applies: past it the job expires.
+
+Stored bodies are never re-rendered: a job whose body was stored before a policy change is sent
+as rendered (ADR-0074).
 
 ## Classification and retries
 
@@ -136,6 +154,10 @@ A test job's final row is `test`.
 - **Lifetime.** If a wait would pass `expires_at`, the job ends `expired`, with a decision row
   `retry-after beyond delivery lifetime`.
 
+**Status codes.** A receiver code outside 100–599 is not kept: the webhook fails the send
+(class `internal`, not retried) and the row has no
+`response_code`.
+
 **The response record (T16-016).** A row keeps the status code, the content type as a class
 (`json`, `text`, `html`, `xml`, `other`, `none`: `secrets.ContentKindOf`, never the header's
 text), the length drained (at most 10 MiB) and the latency. It also keeps the class and the fixed
@@ -163,6 +185,40 @@ Each secret setting is stored as `{"ref": "<uuid>"}`, owned by
 own `recover` logs `alerting_delivery_panic` with the job id, the text `internal error` and
 `secrets.Frames()`, then ends the job `failed`. Neither logs the panic value or a goroutine dump.
 `forbidigo` refuses `debug.Stack` and `runtime.Stack` in `internal/notify` and `internal/egress`.
+
+## Test jobs
+
+The [contact points API](contact-points.md#test-send) enqueues a `kind=test` job (#600): one
+attempt (`max_attempts` 1), an absolute `expires_at` (`NewDeliveryJob.ExpiresAt`, the API's
+deadline minus 50 ms, since `now()` in its transaction is the transaction's start), and the TEST
+payload of `notify.TestNotification`. The worker runs it like any job, with three differences:
+
+- After the claim, and again before `MarkSendStarted`, a test job whose `expires_at` has come
+  ends `expired` (`not sent within delivery lifetime`) without a send. One absolute instant is
+  used throughout: `expires_at − db_now` (the time Postgres reported left at the claim) from the
+  local monotonic instant taken inside the claim transaction when its rows arrived, so a wait for
+  a connection before the claim is never charged.
+- The mark transaction runs under the job's expiry: its context ends at that instant (the pool
+  acquire included) and `lock_timeout` is set to the time left, so a lock wait cannot carry it
+  past expiry. `BumpAttempt` also refuses a test job unless `expires_at > clock_timestamp()`. A
+  refused mark zeroes the job's secrets and then ends the job `expired` (fenced). A mark
+  transaction that returns an error is ambiguous (its COMMIT may have landed with the answer
+  lost): after zeroing the secrets, one transaction under the job row's lock and the claim token
+  closes this claim's `in_flight` attempt row if one committed and finishes the job, with no
+  retry. Past `expires_at` both end `expired` (`not sent within delivery lifetime`, with the
+  unsent decision row when no mark committed); before it, both end `failed` with `mark failed`,
+  class `internal`, so the API never reports an early expiry. No `in_flight` row outlives it,
+  and an attempt closed without its send keeps no latency (`latency_ms` NULL): latency is kept
+  only for a started send. A job marked but past that
+  instant before dispatch ends `expired`, its attempt row too, with no send.
+- The send's deadline is `min(start + timeout_ms, expires_at)`, so a send is cut at `expires_at`.
+- Its final attempt row has status `test`; an unknown outcome is never resent (`test outcome
+  unknown`).
+
+So a test sends at most once and never after the API answered. `notify.TestReason` maps a job's
+fixed `last_error` to the API's `reason` (`secret_unusable`, `expired`, …). Expired test jobs
+write `expired` decision rows like any job: the health badge and meta-alert (T16 §4.9 row 13,
+#577) must leave `kind=test` jobs out.
 
 ## Shutdown and failures
 
@@ -201,6 +257,9 @@ They are registered on `serve`'s Prometheus registry; the metrics endpoint is #5
 | `alerting_delivery_expired` | warn | `org`, `job`, `reason` |
 | `alerting_delivery_send_panic`, `alerting_delivery_panic` | error | `org`, `job`, `error`, `frames` |
 | `alerting_delivery_finalise_failed`, `…_mark_failed`, `…_load_failed`, `…_claim_failed` | error, warn | `org`, `job`, `error` (Postgres) |
+| `alerting_delivery_listen_failed` | warn | `error`; the worker still polls every `alerting.delivery.poll` |
+| `alerting_delivery_orgs_failed` | warn | `error`; the organisation list could not be read |
+| `alerting_delivery_prune_failed` | error | `error`; the maintenance run's prune of finished jobs failed (a success logs `delivery jobs pruned` with `deleted`) |
 
 URLs, header values, request and response bodies, secrets and goroutine dumps are never logged.
 
@@ -224,7 +283,7 @@ URLs, header values, request and response bodies, secrets and goroutine dumps ar
 | `server/internal/notify/classify.go`, `backoff.go`, `ctype.go` | classification, `Retry-After`, backoff, content type class |
 | `server/internal/notify/metrics.go` | the metrics |
 | `server/internal/notify/webhook/` | the [webhook](webhook.md) |
-| `server/internal/redact/` | the redaction hook and default policy |
+| `server/internal/redact/` | the redaction policy: floor, document, loader, service ([redaction](redaction.md)) |
 | `server/internal/store/delivery.go`, `server/queries/delivery.sql` | the statements |
 
 ## Tests

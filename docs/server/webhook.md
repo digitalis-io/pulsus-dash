@@ -15,8 +15,29 @@ contract is [`wire/schemas/webhook-v4.schema.json`](../../wire/schemas/webhook-v
 
 An integration in `contact_points.integrations` is `{"uid", "kind": "webhook", "disabled",
 "settings"}`. A secret setting is stored as `{"ref": "<uuid>"}` of a
-[secret store](secrets.md) row owned by `"<integration uid>.<key>"`. When written (#600) it is
-`{"value": "…"}`, and `Validate` checks that value too. Unknown settings are refused.
+[secret store](secrets.md) row owned by `"<integration uid>.<key>"`. Unknown settings are refused.
+
+Through the [contact points API](contact-points.md) a secret setting is written as a
+`SecretInput` (`{"value": "…"}` sets it, `null` clears it, absent, `{"keep": true}` or an echoed
+status keeps it) and read as a `SecretStatus` (`{"set", "last4", "rotated_at"}`). `Validate`
+sees a set slot as `{"value": "…"}` and checks that value too; a kept slot is `{"ref"}`.
+`SecretSlots` (`notify.SecretLayout`) names the slots from the settings' shape without reading
+them: `/url` always, `/headers/<i>/secretValue` for a header without a plain `value`,
+`/auth/password` for basic, `/auth/token` for bearer, and `/signing/secret` when `signing` is an
+object. A secret form anywhere else is refused with `secret.inactive`.
+
+`CheckShape` (`notify.ShapeChecker`), run by the API before any slot is discovered and first in
+`Validate`, checks the exact structure: a case variant (`Auth`, `URL`, `Value`) or an unknown
+member is `contact.settings.unknown` at its pointer and is not descended into; an explicit `null`
+where none is allowed (`method`, `maxAlerts`, `auth`, `headers` and every string; `signing`,
+`tls` and secret slots may be `null`) or a wrong type is `contact.<path>.invalid`; a present
+`auth` needs `kind` and a header needs `name`; `method` must be `POST` or `PUT` and `auth.kind`
+`none`, `basic` or `bearer` when present (an empty string is refused); a secret member the other
+members leave unused (`auth.password` unless `basic`, `auth.token` unless `bearer`, a header's
+`secretValue` beside a plain `value`) is `secret.inactive` even when `null`; more than 20 headers is
+`contact.headers.invalid`; a secret form where no secret belongs is `secret.inactive`. Omitted
+optional members are fine. Go's decoder matches names case-insensitively and turns `null` into a
+zero value, so without this a variant could shadow the checked member, or a `null` be stored.
 
 | Setting | Rule | Secret key |
 |---|---|---|

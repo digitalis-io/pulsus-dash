@@ -158,7 +158,8 @@ type wopts struct {
 	finalised  func(*notify.HookInfo, int64)
 	redaction  redact.Loader
 	statsEvery time.Duration
-	publicURL  string // "" = https://dash.example.test
+	publicURL  string    // "" = https://dash.example.test
+	db         *store.Db // nil = the env's pool
 }
 
 // running is a started worker; kill stops its claiming at once (a crash), stop shuts it down.
@@ -191,7 +192,11 @@ func (e *env) start(t *testing.T, o wopts) *running {
 	if o.publicURL == "" {
 		o.publicURL = "https://dash.example.test"
 	}
-	opts := notify.Options{DB: e.db, Secrets: e.sec, Egress: e.eg, Redaction: o.redaction, Workers: o.workers, Poll: 200 * time.Millisecond,
+	db := e.db
+	if o.db != nil {
+		db = o.db
+	}
+	opts := notify.Options{DB: db, Secrets: e.sec, Egress: e.eg, Redaction: o.redaction, Workers: o.workers, Poll: 200 * time.Millisecond,
 		PublicURL: o.publicURL, Version: "1.0.0-test", Logger: e.logger, Registerer: reg, Rand: func() float64 { return 0 }}
 	notify.SetHooks(&opts, o.at, o.finalised)
 	if o.statsEvery > 0 {
@@ -413,4 +418,88 @@ func metric(t *testing.T, reg *prometheus.Registry, name string, want map[string
 		}
 	}
 	return sum
+}
+
+// holdProxy forwards TCP to Postgres; hold delays every reply byte (server to client) until a
+// moment.
+type holdProxy struct {
+	url   string
+	mu    sync.Mutex
+	until time.Time
+	conns sync.Map // client side → server side
+}
+
+func newHoldProxy(t *testing.T, target string) *holdProxy {
+	t.Helper()
+	rest := target[strings.LastIndex(target, "@")+1:]
+	upstream := rest[:strings.IndexAny(rest, "/?")]
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &holdProxy{url: strings.Replace(target, upstream, ln.Addr().String(), 1)}
+	conns := &p.conns
+	go func() {
+		for {
+			down, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			up, err := net.Dial("tcp", upstream)
+			if err != nil {
+				_ = down.Close()
+				continue
+			}
+			conns.Store(down, up)
+			go p.pipe(up, down, false)
+			go p.pipe(down, up, true)
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		conns.Range(func(k, v any) bool {
+			_ = k.(net.Conn).Close()
+			_ = v.(net.Conn).Close()
+			return true
+		})
+	})
+	return p
+}
+
+// drop closes every connection open now (new ones are still accepted).
+func (p *holdProxy) drop() {
+	p.conns.Range(func(k, v any) bool {
+		_ = k.(net.Conn).Close()
+		_ = v.(net.Conn).Close()
+		p.conns.Delete(k)
+		return true
+	})
+}
+
+func (p *holdProxy) hold(until time.Time) {
+	p.mu.Lock()
+	p.until = until
+	p.mu.Unlock()
+}
+
+func (p *holdProxy) pipe(dst, src net.Conn, reply bool) {
+	defer func() { _ = dst.Close(); _ = src.Close() }()
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			if reply {
+				p.mu.Lock()
+				until := p.until
+				p.mu.Unlock()
+				time.Sleep(time.Until(until))
+			}
+			if _, werr := dst.Write(buf[:n]); werr != nil {
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
 }

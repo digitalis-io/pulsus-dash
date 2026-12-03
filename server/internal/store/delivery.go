@@ -18,7 +18,9 @@ import (
 // Db.AlertingOrgIDs (db.go) runs in an organisation-bound transaction (RLS) and names org_id
 // explicitly.
 
-// NewDeliveryJob is one job to enqueue. Lifetime sets expires_at = now() + Lifetime.
+// NewDeliveryJob is one job to enqueue. ExpiresAt, when set, is expires_at (absolute: a test
+// job's deadline, #600, since now() is the transaction's start); otherwise expires_at = now() +
+// Lifetime.
 type NewDeliveryJob struct {
 	ID             uuid.UUID
 	IdemKey        [32]byte
@@ -29,6 +31,7 @@ type NewDeliveryJob struct {
 	MaxAttempts    int64
 	TimeoutMs      int64
 	Lifetime       time.Duration
+	ExpiresAt      time.Time
 	Fencing        int64
 	Payload        []byte
 }
@@ -60,6 +63,9 @@ type ClaimedJob struct {
 	Lost, Marked   bool
 	Converted      bool
 	DBNow          time.Time
+	// Local is the local monotonic instant taken when the claim's rows arrived, inside the claim
+	// transaction: the anchor of every local deadline derived from expires_at − DBNow (#600).
+	Local time.Time
 }
 
 // DeliveryAttempt is a notification_deliveries row to insert: a send mark (MarkSendStarted) or a
@@ -81,8 +87,11 @@ type DeliveryAttempt struct {
 }
 
 // AttemptOutcome is the outcome FinishAttempt writes. Without Answered, response_code,
-// response_content_type and response_length stay NULL. Empty strings are NULL.
+// response_content_type and response_length stay NULL. Unsent (an attempt closed without its
+// send, #600) leaves latency_ms NULL: latency is kept only for a started send. Empty strings are
+// NULL.
 type AttemptOutcome struct {
+	Unsent         bool
 	Status         string
 	Answered       bool
 	ResponseCode   int
@@ -113,7 +122,7 @@ func optText(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != "
 
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
-// EnqueueDeliveryJobs inserts jobs (due now, expires_at = now() + Lifetime) ON CONFLICT (org_id,
+// EnqueueDeliveryJobs inserts jobs (due now, expires_at = ExpiresAt or now() + Lifetime) ON CONFLICT (org_id,
 // idem_key) DO NOTHING and notifies dash_delivery_jobs; it returns the number inserted.
 func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) (int64, error) {
 	if len(jobs) == 0 {
@@ -130,6 +139,7 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 		p.MaxAttempts = append(p.MaxAttempts, j.MaxAttempts)
 		p.TimeoutsMs = append(p.TimeoutsMs, j.TimeoutMs)
 		p.LifetimesMs = append(p.LifetimesMs, j.Lifetime.Milliseconds())
+		p.ExpiresAts = append(p.ExpiresAts, pgtype.Timestamptz{Time: j.ExpiresAt, Valid: !j.ExpiresAt.IsZero()})
 		p.Fencings = append(p.Fencings, j.Fencing)
 		p.Payloads = append(p.Payloads, string(j.Payload))
 	}
@@ -150,6 +160,7 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 // expired and records whether that claim had written a send mark (Marked).
 func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) ([]ClaimedJob, error) {
 	rows, err := t.q.ClaimDeliveryJobs(ctx, dbgen.ClaimDeliveryJobsParams{Worker: pgUUID(worker), OrgID: pgUUID(t.org), N: int32(min(n, 1024))}) // #nosec G115 -- bounded above
+	local := time.Now()
 	if err != nil {
 		return nil, fmt.Errorf("store: claim delivery jobs: %w", err)
 	}
@@ -159,7 +170,7 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) 
 			IntegrationIdx: r.IntegrationIdx, Kind: r.Kind, DueAt: r.DueAt.Time, Attempt: r.Attempt, MaxAttempts: r.MaxAttempts,
 			LostResends: r.LostResends, TimeoutMs: r.TimeoutMs, ExpiresAt: r.ExpiresAt.Time, Body: r.Body, BodyHash: r.BodyHash,
 			ClaimToken: r.ClaimToken, Fencing: r.Fencing, Payload: []byte(r.Payload), CreatedAt: r.CreatedAt.Time, Lost: r.Lost,
-			Marked: r.UnknownPending, DBNow: r.DbNow.Time}
+			Marked: r.UnknownPending, DBNow: r.DbNow.Time, Local: local}
 		copy(j.IdemKey[:], r.IdemKey)
 		if j.Lost {
 			if j.Converted, err = t.MarkLostUnknown(ctx, j.ID); err != nil {
@@ -229,6 +240,16 @@ func (t *OrgTx) insertDelivery(ctx context.Context, attempt int64, a DeliveryAtt
 	return nil
 }
 
+// SetLockTimeout bounds every lock wait of the rest of the transaction to d (at least 1 ms):
+// lock_timeout, transaction-local.
+func (t *OrgTx) SetLockTimeout(ctx context.Context, d time.Duration) error {
+	ms := max(d.Milliseconds(), 1)
+	if _, err := t.tx.Exec(ctx, "SELECT set_config('lock_timeout', $1, true)", fmt.Sprintf("%dms", ms)); err != nil {
+		return fmt.Errorf("store: lock timeout: %w", err)
+	}
+	return nil
+}
+
 // MarkSendStarted writes the send mark: attempt + 1 under the claim token (the job row's lock
 // serialises the numbers), then the in_flight attempt row with that number. ok is false, writing
 // nothing, when the claim is no longer token's.
@@ -247,6 +268,19 @@ func (t *OrgTx) MarkSendStarted(ctx context.Context, id uuid.UUID, token int64, 
 	return attempt, true, nil
 }
 
+// InFlightAttempt returns the attempt number of the claim's in_flight row of a job, if a send
+// mark with that claim token committed.
+func (t *OrgTx) InFlightAttempt(ctx context.Context, job uuid.UUID, token int64) (int64, bool, error) {
+	n, err := t.q.InFlightAttempt(ctx, dbgen.InFlightAttemptParams{OrgID: pgUUID(t.org), JobID: pgUUID(job), Fencing: token})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("store: in-flight attempt: %w", err)
+	}
+	return n, true, nil
+}
+
 // LockDeliveryJob locks the job row (FOR UPDATE): a finalise takes it before the attempt row, the
 // order of the claim, which locks the job and then converts its attempt row.
 func (t *OrgTx) LockDeliveryJob(ctx context.Context, id uuid.UUID) error {
@@ -259,7 +293,7 @@ func (t *OrgTx) LockDeliveryJob(ctx context.Context, id uuid.UUID) error {
 // FinishAttempt writes an attempt's outcome on its in_flight or unknown row (a late result of a
 // paused worker updates its own row).
 func (t *OrgTx) FinishAttempt(ctx context.Context, job uuid.UUID, attempt int64, o AttemptOutcome) (int64, error) {
-	p := dbgen.FinishAttemptParams{Status: o.Status, LatencyMs: pgtype.Int8{Int64: o.LatencyMs, Valid: true}, Error: optText(o.Error),
+	p := dbgen.FinishAttemptParams{Status: o.Status, LatencyMs: pgtype.Int8{Int64: o.LatencyMs, Valid: !o.Unsent}, Error: optText(o.Error),
 		ErrorClass: optText(o.ErrorClass), OrgID: pgUUID(t.org), JobID: pgUUID(job), Attempt: attempt}
 	if o.Answered {
 		p.ResponseCode = pgtype.Int8{Int64: int64(o.ResponseCode), Valid: true}
@@ -374,4 +408,31 @@ func (t *OrgTx) PruneDeliveryJobs(ctx context.Context, keep time.Duration) (int6
 		return 0, fmt.Errorf("store: prune delivery jobs: %w", err)
 	}
 	return n, nil
+}
+
+// UpsertDeliveryDeferral records that the job's redaction policy could not be read (#604 §4): it
+// moves the job's one retrying redaction_unavailable decision row (attempt 0) to now with errText,
+// or inserts it from d when the job has none. One row per job, refreshed on every failure, so the
+// health window counts it while reads fail.
+func (t *OrgTx) UpsertDeliveryDeferral(ctx context.Context, d DeliveryAttempt, errText string) error {
+	n, err := t.q.RefreshDeliveryDeferral(ctx, dbgen.RefreshDeliveryDeferralParams{Error: optText(errText), OrgID: pgUUID(t.org),
+		JobID: pgUUID(d.JobID)})
+	if err != nil {
+		return fmt.Errorf("store: refresh delivery deferral: %w", err)
+	}
+	if n > 0 {
+		return nil
+	}
+	d.Status, d.ErrorClass, d.Error = "retrying", "redaction_unavailable", errText
+	return t.insertDelivery(ctx, 0, d)
+}
+
+// RecoverDeliveryDeferral marks the job's redaction_unavailable row, if any, with errText once a
+// render succeeds; it is no longer refreshed, so it leaves the health window.
+func (t *OrgTx) RecoverDeliveryDeferral(ctx context.Context, job uuid.UUID, errText string) error {
+	if _, err := t.q.RecoverDeliveryDeferral(ctx, dbgen.RecoverDeliveryDeferralParams{Error: optText(errText), OrgID: pgUUID(t.org),
+		JobID: pgUUID(job)}); err != nil {
+		return fmt.Errorf("store: recover delivery deferral: %w", err)
+	}
+	return nil
 }

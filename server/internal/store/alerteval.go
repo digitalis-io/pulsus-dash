@@ -95,10 +95,11 @@ func (t *OrgTx) Instances(ctx context.Context, ids []uuid.UUID, fn func(core.Ins
 // WriteEvalBatch writes one chunk of rule ticks in the caller's fenced transaction (T16-007). It
 // moves the marks first and writes the other rows only for the rules whose mark moved forward, so a
 // batch committed twice writes nothing the second time; it returns the instance keys it deleted
-// (an acked instance is never deleted).
-func (t *OrgTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.InstanceKey, error) {
+// (an acked instance is never deleted) and the ids of the outbox events it inserted, which the
+// caller stamps visible last (StampEventsVisible).
+func (t *OrgTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.InstanceKey, []int64, error) {
 	if len(b.Marks) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	mp := dbgen.MarkEvaluatedParams{}
 	for _, m := range b.Marks {
@@ -108,32 +109,33 @@ func (t *OrgTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.In
 	}
 	moved, err := t.q.MarkEvaluated(ctx, mp)
 	if err != nil {
-		return nil, fmt.Errorf("store: mark evaluated: %w", err)
+		return nil, nil, fmt.Errorf("store: mark evaluated: %w", err)
 	}
 	if len(moved) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	in := make(map[uuid.UUID]bool, len(moved))
 	for _, id := range moved {
 		in[uuid.UUID(id.Bytes)] = true
 	}
 	if err := t.upsertInstances(ctx, b, in); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	deleted, err := t.deleteInstances(ctx, b, in)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := t.insertTransitions(ctx, b, in); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := t.insertEvents(ctx, b, in); err != nil {
-		return nil, err
+	events, err := t.insertEvents(ctx, b, in)
+	if err != nil {
+		return nil, nil, err
 	}
 	if err := t.upsertStats(ctx, b, in); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return deleted, nil
+	return deleted, events, nil
 }
 
 func (t *OrgTx) upsertInstances(ctx context.Context, b core.EvalBatch, in map[uuid.UUID]bool) error {
@@ -242,7 +244,7 @@ func (t *OrgTx) insertTransitions(ctx context.Context, b core.EvalBatch, in map[
 	return nil
 }
 
-func (t *OrgTx) insertEvents(ctx context.Context, b core.EvalBatch, in map[uuid.UUID]bool) error {
+func (t *OrgTx) insertEvents(ctx context.Context, b core.EvalBatch, in map[uuid.UUID]bool) ([]int64, error) {
 	p := dbgen.InsertEventsParams{Fencing: b.Fencing}
 	for _, e := range b.Events {
 		if !in[e.Rule] {
@@ -255,12 +257,13 @@ func (t *OrgTx) insertEvents(ctx context.Context, b core.EvalBatch, in map[uuid.
 		p.Bodies = append(p.Bodies, string(e.Body))
 	}
 	if len(p.RuleIds) == 0 {
-		return nil
+		return nil, nil
 	}
-	if err := t.q.InsertEvents(ctx, p); err != nil {
-		return fmt.Errorf("store: insert events: %w", err)
+	ids, err := t.q.InsertEvents(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: insert events: %w", err)
 	}
-	return nil
+	return ids, nil
 }
 
 // missedRange is one element of rule_eval_stats.missed_ranges.

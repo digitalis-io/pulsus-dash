@@ -174,6 +174,11 @@ One rule tick writes these rows in its chunk's fenced transaction (T16-006, T16-
 | `alert_transitions` | each record with `History`: kind `state` when from ≠ to, else `flag`; `from_since` is the instance's last transitions row time |
 | `alert_events` | each record with `Outbox`: kind `transition` when from ≠ to, else `flag`; `ON CONFLICT (org_id, idem_key) DO NOTHING` |
 | `rule_eval_stats` | one upsert into the row of the tick's hour |
+| `alert_events.visible_at` | the transaction's **last statement before COMMIT** stamps the events it inserted `clock_timestamp()` (`StampEventsVisible`, ADR-0076): the dispatcher's `GroupWait` runs from it |
+
+The stamp is last so that no work of the tick transaction shortens `GroupWait`; a stall between
+the stamp and COMMIT does shorten it by the stall (the [dispatcher](alert-dispatcher.md#ingest-events-into-episodes)
+states this contract).
 
 **Checkpoints.** A steady instance is written once in every `k = ⌈5 min / interval⌉` ticks, on the
 tick where `(tickIndex + labels_hash mod k) mod k = 0`, with `tickIndex = (tick − offset) /
@@ -193,7 +198,7 @@ are the state for a flag-only record.
 
 A re-run of the same tick therefore writes nothing new.
 
-**Event body v1** (the dispatcher's input, #572):
+**Event body v1** (the input of the [dispatcher](alert-dispatcher.md)):
 
 ```json
 {"v":1,"rule":"<uid>","ruleId":"<uuid>","version":3,"placeholder":false,"labels":{"job":"a"},
@@ -202,7 +207,8 @@ A re-run of the same tick therefore writes nothing new.
 ```
 
 NaN and ±Inf values are written as `null`. `notify` is the spec's `notify`, which defaults to true
-(T16-029).
+(T16-029). The dispatcher reads `labels`, `to`, `flags` and `t`; it takes `notify` from the rule's
+head when it flushes, not from the event.
 
 ## Instance retention
 
@@ -257,9 +263,9 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 ## Limits
 
 - One process evaluates every rule. Sharding is ADR-0073 §12.
-- Silences, maintenance windows, the watchdog and meta-alerts, the dispatcher and the metrics are
-  not built yet (#601, #580). The [delivery engine](alert-delivery.md) that sends the
-  dispatcher's jobs is built (#572).
+- Silences, maintenance windows, the watchdog and meta-alerts and the metrics endpoint are not
+  built yet (#577, #580). The [dispatcher](alert-dispatcher.md) runs after the evaluator in the
+  same leader pass (#601) and the [delivery engine](alert-delivery.md) sends its jobs (#572).
 - The rows of deleted rules are kept.
 - `rules_for_eval` lists every live rule of every organisation. It returns ids, versions and
   metadata, never a spec. Every other read and every write is bound to one organisation.

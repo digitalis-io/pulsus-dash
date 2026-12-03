@@ -32,6 +32,9 @@ pub struct GpuContext {
     /// max_storage_buffer_binding_size) / 16, as the compute passes bind the instance buffer; T2
     /// max_buffer_size / 16 (no storage binding).
     pub max_instances: u64,
+    /// `Rg32Float` can be rendered to (#410: the dashed lanes' screen phases are scanned on the
+    /// GPU into such a texture); true natively and on WebGPU, on WebGL2 with float colour buffers.
+    pub float_targets: bool,
     /// Test hook: waits left before `wait` fails (`u64::MAX` = never).
     wait_budget: std::sync::atomic::AtomicU64,
     /// Test hook: deferred maps left before they report failure (`u64::MAX` = never).
@@ -91,6 +94,7 @@ impl GpuContext {
             tier,
             info,
             max_instances,
+            float_targets: true,
         }
     }
 

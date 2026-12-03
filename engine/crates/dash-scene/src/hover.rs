@@ -64,6 +64,9 @@ pub struct PickGroup {
 /// #408: a pick reports the data value).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pick3dItem {
+    /// The stroke as presented when it is not the data's (#410: smooth or step joins, the
+    /// lanes' samples): the pick hits it, then reads `chunk` at the hit's time. None: `chunk`.
+    pub drawn: Option<Arc<Chunk>>,
     pub chunk: Arc<Chunk>,
     pub shown: usize,
     pub lanes: Vec<u16>,
@@ -202,12 +205,15 @@ pub fn pick_item_3d(
         if it.domain.hi.partial_cmp(&it.domain.lo) != Some(std::cmp::Ordering::Greater) {
             continue;
         }
-        for si in 0..it.shown.min(it.lanes.len()) {
+        // #410: the stroke as presented (smooth or step joins), resolved to the data's sample
+        // nearest the hit's time.
+        let geo = it.drawn.as_ref().unwrap_or(&it.chunk);
+        for si in 0..it.shown.min(it.lanes.len()).min(geo.series.len()) {
             let z = p3.z_of(it.lanes[si]);
-            let vs = it.chunk.series_values(si);
+            let vs = geo.series_values(si);
             let mut prev: Option<(glam::DVec2, f64, f64, f64)> = None;
             for (k, &v) in vs.iter().enumerate() {
-                let t = it.chunk.t_ms(si, k);
+                let t = geo.t_ms(si, k);
                 if !(t.is_finite() && v.is_finite()) {
                     prev = None;
                     continue;
@@ -229,7 +235,12 @@ pub fn pick_item_3d(
                         let covers = d <= COVER_3D_PX;
                         let rank = if covers { az + (cz - az) * u } else { d };
                         if better((covers, rank), best.map(|b| (b.0, b.1))) {
-                            let (bt, bv) = if u < 0.5 { (ta, va) } else { (t, v) };
+                            let (bt, bv) = match it.drawn {
+                                None if u < 0.5 => (ta, va),
+                                None => (t, v),
+                                Some(_) => nearest_sample(&it.chunk, si, ta + (t - ta) * u)
+                                    .unwrap_or((t, v)),
+                            };
                             let bv = dash_axes::scale::from_scale(bv, it.scale);
                             best = Some((covers, rank, it.chunk.series[si].key_hash, bt, bv));
                         }
@@ -244,6 +255,38 @@ pub fn pick_item_3d(
         t_ms,
         value,
     })
+}
+
+/// Series `s` of `c`'s finite sample nearest time `t`: (its time, its value). The nearest finite
+/// sample on each side of `t`, then the nearer of the two by time (ties to the earlier).
+pub fn nearest_sample(c: &Chunk, s: usize, t: f64) -> Option<(f64, f64)> {
+    let vs = c.series_values(s);
+    let n = vs.len();
+    // The first index with a time ≥ t.
+    let (mut lo, mut hi) = (0, n);
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if c.t_ms(s, mid) < t {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    let after = (lo..n).find(|j| vs[*j].is_finite());
+    let before = (0..lo).rev().find(|j| vs[*j].is_finite());
+    let pick = match (before, after) {
+        (Some(b), Some(a)) => {
+            if (c.t_ms(s, a) - t).abs() < (t - c.t_ms(s, b)).abs() {
+                a
+            } else {
+                b
+            }
+        }
+        (Some(b), None) => b,
+        (None, Some(a)) => a,
+        (None, None) => return None,
+    };
+    Some((c.t_ms(s, pick), vs[pick]))
 }
 
 /// Where the hover is: nowhere, at a pointer (CSS px) or at a key index (the keyboard crosshair).

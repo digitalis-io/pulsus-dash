@@ -379,7 +379,7 @@ fn a_stacked_fill_builds_before_its_strokes_with_raw_hover_values() {
         panic!("no fill")
     };
     assert!(!vertices.is_empty());
-    for x in vertices {
+    for x in vertices.iter() {
         assert!(
             (x.colour[3] - 0.5).abs() < 0.003,
             "flat alpha 0.5: {:?}",

@@ -51,6 +51,8 @@ alerting:
   evaluator:                    # docs/server/alert-evaluator.md
     query_timeout: 30s          # 1s to 30s; a rule's query deadline is min(interval, 30s, this)
   delivery:                     # docs/server/alert-delivery.md: every serve process delivers
+    enabled: true               # the delivery worker and the dispatcher; true needs kek.provider (#617),
+                                # false enqueues and sends nothing (the outbox is left unconsumed)
     workers: 16                 # sends in flight per process: 1 to 256
     poll: 1s                    # claim poll: 200ms to 10s, +/-20 % jitter, plus a wake-up on new jobs
     keep_done: 24h              # finished jobs are deleted after this: 1h to 168h (attempt rows stay 13 months)
@@ -70,8 +72,10 @@ egress:
                                 # 172.16/12, 192.168/16, 100.64/10, fc00::/7 or 127/8, overlapping no
                                 # cluster CIDR. Environment: PULSUS_DASH_EGRESS_EXCEPTIONS=<org>=<cidr>,...
 
-# The secret store's key-encryption key (docs/operations/secrets-kek.md, T19-010). Unset, serve
-# starts with the secret store disabled: writing a contact point secret answers 503.
+# The secret store's key-encryption key (docs/operations/secrets-kek.md, T19-010). Required while
+# alerting.delivery.enabled is true (#617): serve and config check --for serve exit 2 without it.
+# Unset with delivery disabled, serve starts with the secret store disabled: writing a contact
+# point secret answers 503.
 # kek:
 #   provider: file              # "" (disabled) or file
 #   key_ref: file:/var/run/secrets/kek/key   # 32 random bytes, base64; wraps new data keys

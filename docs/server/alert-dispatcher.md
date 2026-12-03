@@ -1,0 +1,305 @@
+# Alert dispatcher
+
+The dispatcher (`internal/alerting/dispatch`, #601) turns the evaluator's outbox into
+notifications. It runs on the alerting leader after the evaluator in every pass, writes only in
+fenced, organisation-bound transactions, and hands each notification to the
+[delivery engine](alert-delivery.md) as `delivery_jobs` rows in the same transaction that
+records it in `nflog`. Until routing (#575) there is one route, the organisation's **default
+contact point**, and one aggregation group per rule.
+
+This page is item 6b of the [alerting reading order](alerting.md#reading-order). The operator's
+view is [Operating alerting](../operations/alerting.md); the user's is
+[Alerting](../user/alerting.md#when-a-notification-is-sent).
+
+Design: [ADR-0076](../../designs/adr/0076-notification-episodes-and-lineages.md) (episodes,
+deadlines, lineages, triggers),
+[ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §3 to §5 (the leader, the
+outbox, the keys), [T16](../../designs/technical/T16-alert-evaluator.md) §4.8 (T16-013,
+T16-029, T16-040), [T11](../../designs/technical/T11-postgres-schema.md) §4.6 and §4.11.
+
+## The pass
+
+The leader's pass is `leader.Sequence(evaluator, dispatcher)`: the evaluator runs first, then the
+dispatcher. A fenced or ended term (`core.ErrFenced`, `leader.ErrNotLeader`) stops the sequence; a
+pass that made no progress (`leader.ErrNoProgress`, the evaluator still loading) still lets the
+dispatcher run and is reported after it.
+
+One dispatcher pass has a budget of 1.5 s:
+
+1. **Organisations.** `alerting_org_ids()`, cached 10 s. Each pass starts one organisation further
+   along the list, so no organisation is always first.
+2. **Ingest**, at most a third of the budget: per organisation one fenced transaction that folds
+   at most 1,000 outbox events (below). Each transaction is bounded by what is left of that
+   third; a batch that misses it is rolled back (`alerting_dispatch_failed stage=ingest`) and the
+   organisation's next batch is halved (down to one event), a quick one doubles it back.
+3. **Flush**, the rest of the budget and never less than two thirds of it, so a slow backlog
+   cannot starve due groups: round-robin over the organisations, at most 20 due groups per
+   organisation and round, one fenced transaction per deadline, the budget checked before each.
+   A group whose next deadline is still past after a flush is flushed again at that deadline, up
+   to 10 deadlines per group per pass, each judged at its own time. A group whose flush failed
+   (a timeout, a Postgres error) is marked stalled in memory and kept out of the healthy rounds.
+   Each organisation's flush phase starts with a leading turn: exactly one flush (one deadline,
+   no catch-up) of one stalled group, the next in turn (group-hash order from a per-organisation
+   cursor, moved only when an eligible attempt starts). With an unchanged stalled set, every
+   stalled group gets a turn within as many passes as there are stalled groups, however busy the
+   healthy groups are. The attempt runs under the normal fenced deadline when no healthy group is
+   due, and on every third consecutive leading attempt of the group (a counter cleared when a flush
+   of it commits); otherwise it is capped at half of what is left of the flush budget, so a group
+   that keeps timing out never takes more than half and healthy groups keep progressing. After its
+   turn the group sits out the pass's healthy rounds; its catch-up runs in the healthy path of
+   later passes. A group the cap cut short may take the trailing retry, which runs under the normal
+   deadline when no healthy group is left and budget remains. A stalled group keeps its deadline
+   until a flush of it commits.
+4. **Gauges**, every 15 s: the pending events, the oldest one's age and the groups.
+
+Nothing else is kept in memory: a new leader resumes from Postgres. A failed step is counted
+(`dash_alerting_dispatch_failed_total{stage}`), logged (`alerting_dispatch_failed` with `stage`
+and `org`, never labels, URLs or bodies) and retried in the next pass.
+
+## Ingest: events into episodes
+
+An **episode** (`notify_alerts`) is one active run of a fingerprint (rule id ‖ `labels_hash`) in
+one state: `firing`, `nodata` or `error`. Episodes are never overwritten, only ended, so a
+deadline that falls during an episode can always be decided later, after a takeover too.
+
+An event is **active in state s** when it moves the instance to s ∈ {`firing`, `nodata`, `error`}
+without the `silenced` or `maintenance` flag. Each event is folded into its fingerprint's
+episodes in id order (`Fold`):
+
+| The fingerprint's latest episode | The event | Result |
+|---|---|---|
+| none, or ended | inactive | unchanged; an ended episode keeps its end |
+| none, or ended | active in s | a new episode `(t, s)`; older episodes are untouched |
+| open in s | active in s | the labels are updated; start and state are kept |
+| open in s | active in s′ ≠ s | the episode ends at t; a new one `(t, s′)` starts |
+| open | inactive | the episode ends at t |
+| any | its id is not newer than the latest episode's event | ignored (a replay) |
+
+t is the event's tick. Every event read is consumed (`consumed_at`), `heartbeat` and `meta`
+events and bodies this release cannot read too.
+
+**The first deadline.** A group that gains an episode is created with `next_flush_at =
+max(visible + GroupWait, enabled_at)`, where `visible` is the event's `visible_at` (or
+`created_at` when no stamp reached it) and `enabled_at` is the time of the organisation's first
+ingest (`dispatch_state`). An existing group keeps its deadline: a new alert joins at the next
+one. Each episode keeps its opening event's visibility as `origin`.
+
+**The `GroupWait` contract.** The evaluator stamps its new events
+`visible_at = clock_timestamp()` as the last statement of the tick transaction, just before
+COMMIT. `GroupWait` runs from that stamp. Work in the transaction before the stamp never shortens
+it; a stall between the stamp and COMMIT shortens the wait by the stall. A schema-12 leader
+during a rolling upgrade writes no stamp: its events read `created_at`, the transaction's start.
+
+**First enablement.** `enabled_at` clamps only events older than it: on the very first ingest of
+an organisation, the outbox backlog of ended episodes is never paged, and what is still firing is
+paged once at `enabled_at`. Turning delivery off and on again (`alerting.delivery.enabled`) is not
+a first enablement: the backlog is replayed with its original deadlines.
+
+## Flush: one deadline
+
+A due group's deadline W is decided as of W in one fenced transaction, in this order:
+
+1. Lock the group; stop if it is gone or not due.
+2. **Cutoff.** The first try of a deadline records the rule's newest pending event id
+   (`cutoff_event_id`). While an event of the rule at or below it is unconsumed, the deadline is
+   deferred (`dash_alerting_dispatch_deferred_total`); newer events never hold it. A rule that
+   keeps adding events still flushes.
+3. Read the episodes, then the **snapshot**: the route revision, the default contact point and
+   the rule's head (`notify`, `notify_revision`, title, severity, annotations, `deleted_at`) in
+   one statement, so one snapshot. A rule switched to `notify: false` and a default switched
+   afterwards are seen together or not at all, never as "notifying, to the new default". A
+   deleted rule's open episodes end at `max(starts_at, deleted_at)`.
+4. **Retire** the lineage of the receiver recorded on the group when the receiver, the route
+   revision or the rule's `notify_revision` changed, or the rule does not notify: write a `reset`
+   row (no firing, no jobs) and close the lineage at W.
+5. Record the new receiver and revisions on the group. A rule with `notify: false` sends nothing
+   and counts nothing (T16-029). With no default contact point, a deadline at which the group has
+   something active (it would have sent) counts `skipped{no_receiver}`, once per such deadline, so
+   a rule firing across two deadlines counts twice (logged `alerting_dispatch_no_receiver` at most
+   hourly per organisation).
+6. **Decide** from the open lineage's latest row (below). A sending decision writes an `nflog`
+   row and enqueues one job per enabled integration. With every integration disabled, a firing
+   decision is `skipped{no_integration}` and writes nothing; an `all_resolved` is still recorded
+   (no jobs).
+7. **Cleanup.** Episodes that ended by W are deleted, except the identities the open lineage's
+   latest row still holds as firing. A group with nothing active at W and nothing retained closes
+   its open lineage (a `reset` row, closed at W) and is deleted; if episodes that start after W
+   remain, a new group is created for them with `next_flush_at = max(min(origin) + GroupWait,
+   enabled_at)`. Otherwise the next deadline is W + GroupInterval, never clamped to now.
+
+### The window and the decision
+
+A fingerprint's episode is active at W when `starts_at ≤ W < ends_at` (or open). A **member** is
+a sent identity `(key, state, starts_at)`: a state change or a re-fire is a new identity.
+
+| Set | Definition |
+|---|---|
+| Active | the episodes active at W |
+| New | Active minus the latest row's firing members |
+| Resolved | the episodes of the latest row's firing members that are not active at W, each with its actual end |
+
+The first matching row decides:
+
+| # | Condition | Sends | Reason | Status |
+|---|---|---|---|---|
+| 1 | no latest row, nothing active | no | | |
+| 2 | no latest row, something active | yes | `first` | firing |
+| 3 | New is not empty | yes | `new_alerts` | firing |
+| 4 | nothing active, the latest row had firing members | yes (jobs only with `sendResolved`) | `all_resolved` | resolved |
+| 5 | Resolved is not empty and `sendResolved` | yes | `some_resolved` | firing |
+| 6 | something active and W − the latest row's `sent_at` ≥ RepeatInterval | yes | `repeat` | firing |
+| 7 | otherwise | no | | |
+
+An episode born and ended between two deadlines is in neither set and is never sent. With
+`sendResolved: false` (row 4) the `all_resolved` row is written with no jobs, so the lineage still
+knows nothing is firing.
+
+### The timings
+
+`dispatch.DefaultTiming`: GroupWait 10 s, GroupInterval 5 min, RepeatInterval 4 h (T16 §4.8).
+They are constants until routing brings per-route timings (#575).
+
+## nflog and lineages
+
+A **lineage** (`nflog_lineages`) is one receiver's run of notifications for one group, with a
+**random** id. Its rows (`nflog`) are numbered 1, 2, 3 … (`seq`, from `last_seq`); at most one
+lineage per receiver and group is open. A lineage is closed (with a `reset` row) when its group
+empties, when its receiver stops being the default, when the default route or the rule's notify
+setting changes, or when the rule stops notifying. The next notification then starts a new
+lineage with a `first`.
+
+| Column | Meaning |
+|---|---|
+| `firing`, `resolved` | the sent identities, `[{"k": hex(key), "s": state, "t": start ms}]` |
+| `firing_set_hash`, `resolved_set_hash` | `SetHash` of those members |
+| `reason` | `first`, `new_alerts`, `some_resolved`, `all_resolved`, `repeat`, `reset` |
+| `jobs` | the jobs enqueued with the row (0 for `reset` and an unsent `all_resolved`) |
+| `window_start` | the deadline W the row decided |
+| `sent_at`, `fence` | the leader's clock at the flush and its fencing token |
+
+**Keys** (ADR-0076):
+
+| Key | Bytes |
+|---|---|
+| group key | `default:{rule="<uuid>"}`; `group_hash` = its SHA-256 |
+| member | key (24 bytes) ‖ state code (1 firing, 2 nodata, 3 error) ‖ u64be(start, unix ms) |
+| `SetHash` | SHA-256("s1" ‖ the members' bytes in ascending order) |
+| nflog key | SHA-256("n1" ‖ org ‖ lineage ‖ u64be(seq)), unique per organisation |
+| job key | `notify.JobKey(nflog key, integration index)`, the webhook's `Idempotency-Key` |
+
+**Exactly once across failover.** The row, its jobs, the group's new deadline and the deleted
+episodes commit together, fenced by the leader's token. A crash before COMMIT rolls everything
+back; a deposed leader's next write fails its guard (`core.ErrFenced`); a commit whose reply was
+lost is retried as a new transaction that finds the group's deadline already moved. A replayed
+`(lineage, seq)` or key inserts nothing and rolls the transaction back. Delivery itself is
+[ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md), unchanged.
+
+## Revisions and triggers
+
+Two triggers make every writer's changes visible to the dispatcher, a schema-12 replica during a
+rolling upgrade included:
+
+| Trigger | On | Effect |
+|---|---|---|
+| `alert_rules_notify_revision` (`pulsus_notify_revision`) | `UPDATE OF head_version ON alert_rules`, before | when the new head's spec `notify` (default true) differs from the old head's: `notify_revision + 1` |
+| `contact_points_route_revision` (`pulsus_route_revision`) | insert, update or delete on `contact_points`, after | for a row that is or was the live default: an insert, a delete, or a change of `is_default`, `deleted_at` or the integrations' `(uid, disabled)` list bumps `notify_route_state.revision` of its organisation |
+
+Both run as the writer (`pulsus_app`) under its organisation binding. A group records the route
+revision, the receiver and the rule's `notify_revision` of its last decision: turning `notify`
+off and on, or the default off and on, between two deadlines still starts a fresh lineage.
+
+## The payload
+
+Each job carries a `notify.Notification` v1:
+
+| Field | Value |
+|---|---|
+| `groupKey` | `default:{rule="<uuid>"}` |
+| `routeId`, `routePath` | `default`, `["default"]` |
+| `groupLabels` | `{"alertname": <rule title>}` |
+| `reason`, `status` | from the decision |
+| `alerts` | the active episodes (`firing`), then, with `sendResolved`, the resolved ones (`resolved`) |
+| alert `labels` | the episode's labels, plus `alertname` (the title), `pulsus_rule_uid`, `alertstate=firing` and `pulsus_state` (`firing`, `nodata` or `error`), which override; `severity` from the rule unless the series has one |
+| alert `annotations` | the head spec's annotations, raw (templates are #573) |
+| `startsAt`, `endsAt` | the episode's start; a resolved alert's actual end |
+| `generatorURL` | `server.public_url` + `/alerting/rules/<uid>`, empty without a public URL |
+| `fingerprint` | 16 hex of the `labels_hash` |
+| `commonLabels`, `commonAnnotations` | the pairs every alert shares |
+
+A job is `kind` `notification`, with `max_attempts` = the contact point's `retries` + 1, its
+timeout, `alerting.delivery.job_lifetime` and the leader's token as `fencing`. The webhook renders
+it as a v4-compatible body ([webhook](webhook.md)); `notificationReason` carries the reason.
+
+## Retention
+
+Every replica's 24 h maintenance run calls `Prune`, whether `alerting.delivery.enabled` is true
+or not (finished delivery jobs are pruned in the same run); it needs no lease. With
+`cut = now − (RepeatInterval + 24 h)` it deletes, per organisation:
+
+- at most 10,000 consumed events with `consumed_at` older than 7 days (unconsumed events stay,
+  for a later enablement);
+- at most 10,000 `nflog` rows, one allowance shared in this order: the rows of open lineages but
+  the latest, sent before `cut`; the rows but the latest of **dead** lineages (closed, or whose
+  latest row is `all_resolved`, once that row or the close is older than `cut`); then dead
+  lineages whose latest row is their only one, with it. A dead lineage's latest row stays until
+  the lineage goes;
+- at most 10,000 episodes of deleted groups.
+
+It logs `dispatch state pruned` with the counts of rows actually deleted, or
+`alerting_dispatch_prune_failed`.
+
+## Metrics
+
+Registered on the process registry (served once #580 lands):
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `dash_alerting_outbox_pending` | gauge | unconsumed outbox events over every organisation, every 15 s |
+| `dash_alerting_outbox_oldest_pending_seconds` | gauge | age of the oldest unconsumed event since it became visible |
+| `dash_alerting_dispatch_groups` | gauge | aggregation groups |
+| `dash_alerting_notifications_total` | counter; `reason` | nflog rows written |
+| `dash_alerting_dispatch_jobs_total` | counter | delivery jobs enqueued |
+| `dash_alerting_dispatch_skipped_total` | counter; `reason` (`no_receiver`, `no_integration`) | deadlines that would have notified but had nowhere to go |
+| `dash_alerting_dispatch_deferred_total` | counter | deadlines waiting for their rule's events up to the cutoff |
+| `dash_alerting_dispatch_failed_total` | counter; `stage` (`orgs`, `ingest`, `decode`, `due`, `flush`, `gauges`) | failed steps |
+| `dash_alerting_dispatch_flush_lag_seconds` | histogram | time from a deadline to its decision |
+
+The gauges read 0 whenever the term ends (the candidate calls `EndTerm` on every exit of a term,
+`leader.Deps.OnTermEnd`) and when `serve` shuts down.
+
+## Configuration
+
+`alerting.delivery.enabled` (default `true`, `PULSUS_DASH_ALERTING_DELIVERY_ENABLED`) runs the
+delivery worker and the dispatcher, and needs a KEK: `serve` and `config check --for serve` exit
+2 without `kek.provider` (#617, T16-040). With `false` there is no worker and the dispatcher does
+not run (its retention still does, and the integrations are still registered, so webhook
+contact points can be created, read and updated), the outbox is left unconsumed, start-up logs `alerting delivery disabled: no notification is enqueued
+or sent`, and a test send answers `409 delivery_disabled`. The dispatcher also uses
+`server.public_url` and `alerting.delivery.job_lifetime`.
+
+## Tests
+
+Unit (`go test ./internal/alerting/dispatch`): `TestKeysGolden` (the key vectors),
+`TestFoldTable`, `TestParseEvent`, `TestWindowDecideTable`, `TestBuildPayload`; `TestSequence` in
+`internal/alerting/leader`.
+
+Itests (`make itest`, PG 15 and 16): `webhook_itest_test.go` (`itest:dispatch-webhook` is
+`TestFiringThenResolvedToWebhook`; kind changes, resolved identities, repeat, send-resolved off,
+notify and route transitions through schema-12 statements, the 200-iteration route switch,
+recreated groups, disabled integrations, tenancy, metrics, no default and deleted rules) and
+`failover_itest_test.go` (`itest:outbox-idempotency` is `TestOutboxToJobOnce`,
+`itest:alert-ha-failover`'s dispatch part is `TestDispatchLeaderKilled`; takeovers, catch-up,
+cutoffs, the first enablement, the `GroupWait` contract on the real evaluator, fairness and
+retention, the shared prune allowance, a slow ingest beside a due group).
+`TestIngestShrinksToFit` and `TestIngestSingletons` cover the batch shrinking to one;
+`TestStalledGroupDoesNotStarve`, `TestStalledGroupsTakeTurns` and `TestRecoveredGroupUnderLoad`
+(healthy groups using the whole budget on every pass) a group that keeps timing out;
+`TestLoneSlowRecoveredGroup`, `TestSlowRecoveredGroupUnderLoad` (a 900 ms flush gets its job
+within three turns) and `TestLeadingTurnIsOneDeadline` the leading turn's deadline and its single
+flush; the unit test `TestStalledTurns` the turn bound. `TestNotifyOffThenNewDefault` interleaves a notify switch and a default switch inside a flush.
+`TestRouteSnapshotOneStatement` (store), `TestServeFiringReachesWebhook`,
+`TestServeRefusesDeliveryWithoutKEK`, `TestRetentionWithDeliveryDisabled`,
+`TestDisabledDeliveryManagesWebhooks` (a fresh process: webhook contact points are created,
+read and updated with delivery disabled) and
+`TestSchema13OldBinary` (`make itest-old-binary`) run the server; `TestTermEndHook` (leader) the
+term-end hook.

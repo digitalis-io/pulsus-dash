@@ -33,6 +33,21 @@ pub(super) struct Pipelines {
     pub(super) backdrop: wgpu::RenderPipeline,
     pub(super) glow_add: wgpu::RenderPipeline,
     pub(super) glow_over: wgpu::RenderPipeline,
+    /// The lanes' styled fill in 3D (#410, `fill3d.wgsl`): under the strokes (tested `≤`, never
+    /// written) and over the lanes behind them (tested `<` and written, front to back).
+    pub(super) fill_under: wgpu::RenderPipeline,
+    pub(super) fill_over: wgpu::RenderPipeline,
+    /// #410 r3: a fill fading in with its Line item (a comparison layer's crossfade): its settled
+    /// look (the fill over the scene) laid over the established fills at the fade's progress,
+    /// tested `<`, never written, so the picture moves from one to the other with the fade.
+    pub(super) fill_fading: wgpu::RenderPipeline,
+    /// #410: a dashed lane's screen phases: each capsule's screen length (`dash_len.wgsl`, group 1
+    /// its instances and path flags) and the segmented scan's passes (`dash_scan.wgsl`), into
+    /// `Rg32Float`; None where that format cannot be rendered to.
+    pub(super) dash_len: Option<wgpu::RenderPipeline>,
+    pub(super) dash_scan: Option<wgpu::RenderPipeline>,
+    pub(super) dash_len_bgl: wgpu::BindGroupLayout,
+    pub(super) dash_scan_bgl: wgpu::BindGroupLayout,
     pub(super) depth_format: wgpu::TextureFormat,
 }
 
@@ -50,6 +65,26 @@ pub const LINE_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("l
 pub const AREA_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("area.wgsl"));
 /// `ribbon.wgsl` after the shared view and mapping (`common.wgsl`).
 pub const RIBBON_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("ribbon.wgsl"));
+
+/// `dash_len.wgsl` after the shared view and mapping (`common.wgsl`).
+pub const DASH_LEN_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("dash_len.wgsl"));
+
+/// `fill3d.wgsl` after the shared view and mapping (`common.wgsl`).
+pub const FILL3D_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("fill3d.wgsl"));
+
+/// One vertex of the 3D fill (`fill3d.wgsl`): CSS px, its lane, its straight-alpha colour and how
+/// far below its line it lies.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct Fill3dVertex {
+    pub(super) pos: [f32; 2],
+    pub(super) lane: u32,
+    pub(super) colour: [f32; 4],
+    /// CSS px from its series' line into the band.
+    pub(super) below: f32,
+    /// Its series' own colour and the 2D view's alpha multiplier (`LaneFill::series`).
+    pub(super) series: [u8; 4],
+}
 
 /// The dim layer's format (plan #68 C2c2 §3.3).
 pub(super) const DIM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -92,6 +127,20 @@ fn uniform_entry(visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: false,
             min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+/// An unfilterable float 2D texture read with `textureLoad`.
+fn float_texture_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
         },
         count: None,
     }
@@ -162,6 +211,8 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
             uniform_entry(wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT),
             ramp_tex,
             ramp_smp,
+            // #410: a dashed lane's screen phases (`dash.rs`), read by the vertex stage.
+            float_texture_entry(3, wgpu::ShaderStages::VERTEX),
         ],
     });
     let render_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -170,6 +221,7 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         immediate_size: 0,
     });
     let attributes = wgpu::vertex_attr_array![0 => Uint32, 1 => Float32, 2 => Float32, 3 => Uint32];
+    let dash_attributes = wgpu::vertex_attr_array![4 => Float32x2];
     let zfmt = depth_format(ctx.tier);
     let make_vs = |label: &str,
                    m: &wgpu::ShaderModule,
@@ -186,11 +238,20 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
                 module: m,
                 entry_point: Some(vs),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: INSTANCE_BYTES,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: INSTANCE_BYTES,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &attributes,
+                    }),
+                    // #410: each instance's way along its path (`dash.rs`: its sign); the
+                    // instance buffer stands in when the item has no pattern (`View.dash.x` 0).
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: super::dash::PHASE_BYTES,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &dash_attributes,
+                    }),
+                ],
             },
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: depth.map(|(write, _)| wgpu::DepthStencilState {
@@ -357,7 +418,151 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         multiview_mask: None,
         cache: None,
     });
+    let fill3d_m = module(ctx, "fill3d.wgsl", FILL3D_WGSL);
+    let fill3d_with = |label: &str,
+                       vs: &str,
+                       fs: &str,
+                       write: bool,
+                       compare: wgpu::CompareFunction| {
+        d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&render_layout),
+            vertex: wgpu::VertexState {
+                module: &fill3d_m,
+                entry_point: Some(vs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Fill3dVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Float32x4, 3 => Float32, 4 => Unorm8x4],
+                })],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: zfmt,
+                depth_write_enabled: Some(write),
+                depth_compare: Some(compare),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &fill3d_m,
+                entry_point: Some(fs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    let fill3d = |label: &str, vs: &str, write: bool, compare: wgpu::CompareFunction| {
+        fill3d_with(label, vs, "fs", write, compare)
+    };
+    let fill_under = fill3d(
+        "fill3d under",
+        "vs_under",
+        false,
+        wgpu::CompareFunction::LessEqual,
+    );
+    let fill_over = fill3d("fill3d over", "vs_over", true, wgpu::CompareFunction::Less);
+    let fill_fading = fill3d_with(
+        "fill3d fading",
+        "vs_fading",
+        "fs_fading",
+        false,
+        wgpu::CompareFunction::Less,
+    );
+    let tex_u = wgpu::BindGroupLayoutEntry {
+        binding: 0,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Uint,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    };
+    let dash_len_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("dash len"),
+        entries: &[tex_u, float_texture_entry(1, wgpu::ShaderStages::FRAGMENT)],
+    });
+    let dash_scan_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("dash scan"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            float_texture_entry(1, wgpu::ShaderStages::FRAGMENT),
+        ],
+    });
+    let scan_target =
+        |label: &str, layout: &wgpu::PipelineLayout, m: &wgpu::ShaderModule, fs: &str| {
+            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module: m,
+                    entry_point: Some("vs_full"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: m,
+                    entry_point: Some(fs),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rg32Float,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+    let (dash_len, dash_scan) = if ctx.float_targets {
+        let len_m = module(ctx, "dash_len.wgsl", DASH_LEN_WGSL);
+        let scan_m = module(ctx, "dash_scan.wgsl", include_str!("dash_scan.wgsl"));
+        let len_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("dash len"),
+            bind_group_layouts: &[Some(&view_bgl), Some(&dash_len_bgl)],
+            immediate_size: 0,
+        });
+        let scan_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("dash scan"),
+            bind_group_layouts: &[Some(&dash_scan_bgl)],
+            immediate_size: 0,
+        });
+        (
+            Some(scan_target("dash len", &len_layout, &len_m, "fs_len")),
+            Some(scan_target("dash scan", &scan_layout, &scan_m, "fs_scan")),
+        )
+    } else {
+        (None, None)
+    };
     Pipelines {
+        fill_fading,
+        dash_len,
+        dash_scan,
+        dash_len_bgl,
+        dash_scan_bgl,
+        fill_under,
+        fill_over,
         backdrop,
         glow_add,
         glow_over,

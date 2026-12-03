@@ -75,7 +75,7 @@ connection opened under organisation A's exception is never reused for organisat
 - The delivery worker sees every error only as the [secret store's](secrets.md) fixed class:
   `DeniedError` is `internal`, and a refused or reset connection is `connect_refused` or
   `connection_reset`.
-- Denials are counted in `dash_egress_denied_total{reason}`.
+- Denials are counted in `dash_egress_denied_total{reason}`. The reason is not logged or recorded on the attempt (the worker sees class `internal`); surfacing it is [#615](https://github.com/digitalis-io/pulsus-dash/issues/615).
 
 ## Configuration
 

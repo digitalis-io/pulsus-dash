@@ -111,7 +111,9 @@ FROM ROWS FROM (
        active_at, value, has_value, threshold, has_threshold, severity, binding, labels, data_status)
 ON CONFLICT DO NOTHING;
 
--- name: InsertEvents :exec
+-- InsertEvents returns the ids it inserted (a replayed idem_key inserts nothing): the tick
+-- transaction stamps them visible last (StampEventsVisible).
+-- name: InsertEvents :many
 INSERT INTO alert_events (org_id, rule_id, labels_hash, kind, idem_key, fencing, body)
 SELECT pulsus_org(), u.rule_id, u.labels_hash, u.kind, u.idem_key, sqlc.arg(fencing)::bigint, u.body::jsonb
 FROM ROWS FROM (
@@ -120,7 +122,14 @@ FROM ROWS FROM (
     unnest(sqlc.arg(kinds)::text[]),
     unnest(sqlc.arg(idem_keys)::bytea[]),
     unnest(sqlc.arg(bodies)::text[])) AS u(rule_id, labels_hash, kind, idem_key, body)
-ON CONFLICT (org_id, idem_key) DO NOTHING;
+ON CONFLICT (org_id, idem_key) DO NOTHING
+RETURNING id;
+
+-- StampEventsVisible is the tick transaction's last statement before COMMIT (ADR-0076): the
+-- dispatcher's GroupWait runs from this stamp. clock_timestamp(), not now(): now() is the
+-- transaction's start.
+-- name: StampEventsVisible :exec
+UPDATE alert_events SET visible_at = clock_timestamp() WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- UpsertEvalStat adds one rule tick to the row of its hour (class 30): the counters and the
 -- duration sum add, the maximum is kept, and a missed range is appended (never truncated).

@@ -398,7 +398,7 @@ labelled "`<badge>`: `<title>`") shows with any frame or message of an outcome a
 
 ### Board tags (#215)
 
-Board spec v4 ([the boards API](../server/boards-api.md#board-spec-v4)) adds the optional `tags`:
+Board spec v4 ([the boards API](../server/boards-api.md#board-spec)) adds the optional `tags`:
 0 to 16 unique tags of `^[a-z0-9][a-z0-9_.:/-]{0,63}$`. The client accepts and keeps them, and
 since #216 Part 2b edits them from the Edit toolbar's **Tags** button ([below](#the-tags-field-216-part-2b)).
 
@@ -1102,7 +1102,7 @@ editor cases of `pages/board/BoardPanelsQueries.test.tsx`, `itest:planner-expres
 ## Thresholds, legends and stat tiles (#64 Part B)
 
 Board spec version 2 adds two optional members to a panel's `vis`
-([Boards API](../server/boards-api.md#board-spec-v2)):
+([Boards API](../server/boards-api.md#board-spec)):
 
 ```json
 "vis": {

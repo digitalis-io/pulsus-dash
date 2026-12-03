@@ -24,3 +24,17 @@ func (t *OrgTx) QueryIntForTest(ctx context.Context, sql string, args ...any) (i
 	err := t.tx.QueryRow(ctx, sql, args...).Scan(&n)
 	return n, err
 }
+
+// ContactPointListPayloadsForTest runs the generated list query and returns each row's
+// integrations payload as Postgres sent it, before any decoding (itests only, #600).
+func (t *OrgTx) ContactPointListPayloadsForTest(ctx context.Context) ([]string, error) {
+	rows, err := t.q.ListContactPoints(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.Integrations)
+	}
+	return out, nil
+}

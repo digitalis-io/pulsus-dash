@@ -1654,3 +1654,71 @@ fn the_keyboard_crosshairs_row_emphasises_its_lane_in_3d_as_the_pointer_does() {
     };
     assert_eq!(list.view.hover, None, "cleared with the row");
 }
+
+/// #410 r2 (finding 6): the presented lists share the cached layer's fill mesh and dashed lanes'
+/// chunk: a camera change in the look and a hover clone references, never the mesh.
+#[test]
+fn camera_and_hover_frames_share_the_layers_fill_mesh() {
+    let (chunk, json) = line50();
+    let json = json.replacen(
+        "{",
+        r#"{"style":{"fill":{"opacity":30,"gradient":"opacity"},"dash":[6,3]},"#,
+        1,
+    );
+    let mut f = Frames::new();
+    line_frame(&mut f, 1, &json);
+    f.set_chunk(1, Some(Arc::new(chunk)));
+    let view = |seq: u32, yaw: f64| Decoded {
+        seq,
+        t_ms: 0.0,
+        rec: Record::View {
+            frame: 1,
+            mode: 2,
+            projection: 3,
+            v: [1.0, 1.0, yaw, 0.3, 1.0, 1.0, 0.5, 0.0, 0.4, 1.0],
+        },
+    };
+    f.apply(&view(2, 0.2));
+    f.set_now(0.0);
+    let mesh = |f: &mut Frames| {
+        let Some((list, _, _)) = f.build(1) else {
+            panic!("no build")
+        };
+        let fill = list.items.iter().find_map(|i| match i {
+            MarkItem::Fill {
+                vertices,
+                lanes: Some(l),
+                ..
+            } => Some((vertices.clone(), l.below_css.clone())),
+            _ => None,
+        });
+        let line = list.items.iter().find_map(|i| match i {
+            MarkItem::Line { chunk, .. } => Some(chunk.clone()),
+            _ => None,
+        });
+        match (fill, line) {
+            (Some(m), Some(c)) => (m, c),
+            _ => panic!("no lane fill or line"),
+        }
+    };
+    let ((v0, b0), c0) = mesh(&mut f);
+    let builds = f.layer_builds();
+    // An orbit in the same look, then a hover on it.
+    f.apply(&view(3, 0.5));
+    let ((v1, b1), c1) = mesh(&mut f);
+    f.apply(&overlay_rec(1, 4, 1, 500.0, 120.0, 0));
+    let ((v2, b2), c2) = mesh(&mut f);
+    assert_eq!(f.layer_builds(), builds, "no layer build");
+    assert!(
+        Arc::ptr_eq(&v0, &v1) && Arc::ptr_eq(&v0, &v2),
+        "the fill's vertices"
+    );
+    assert!(
+        Arc::ptr_eq(&b0, &b1) && Arc::ptr_eq(&b0, &b2),
+        "the fill's distances"
+    );
+    assert!(
+        Arc::ptr_eq(&c0, &c1) && Arc::ptr_eq(&c0, &c2),
+        "the dashed lanes' chunk"
+    );
+}

@@ -26,6 +26,8 @@ const (
 	msgPayload        = "invalid notification payload"
 	msgRender         = "notification could not be rendered"
 	msgRedaction      = "redaction policy failed"
+	msgRedactionRead  = "redaction policy unavailable"
+	msgRedactionOK    = "redaction policy recovered"
 	msgSecret         = "secret not usable"
 	msgSecretStore    = "secret store unavailable"
 	msgTestUnknown    = "test outcome unknown"
@@ -33,6 +35,7 @@ const (
 	msgBeyondLifetime = "retry-after beyond delivery lifetime"
 	msgNotSent        = "not sent within delivery lifetime"
 	msgInternal       = "internal error"
+	msgMarkFailed     = "mark failed"
 )
 
 // maxBody is the largest stored body (delivery_jobs.body).
@@ -70,6 +73,31 @@ var errStop = errors.New("notify: run ended")
 // remaining is the job's delivery lifetime left, on the local monotonic clock from the claim.
 func (r *job) remaining() time.Duration {
 	return r.j.ExpiresAt.Sub(r.j.DBNow) - time.Since(r.t0)
+}
+
+// expiry is a test job's expires_at as one absolute instant on the local monotonic clock: the
+// time Postgres reported left at the claim (expires_at − DBNow), from the local instant taken
+// inside the claim transaction when its rows arrived. The wait for a connection before the
+// claim is never charged (#600). Every check and the send's deadline use this one instant.
+func (r *job) expiry() time.Time {
+	at := r.j.Local
+	if at.IsZero() {
+		at = r.t0
+	}
+	return at.Add(r.j.ExpiresAt.Sub(r.j.DBNow))
+}
+
+// testExpired reports whether the job is a test job at or past its expires_at.
+func (r *job) testExpired() bool { return r.j.Kind == "test" && !time.Now().Before(r.expiry()) }
+
+// sendDeadline is the send's deadline: start + the job's timeout, and for a test job no later
+// than its expires_at.
+func (r *job) sendDeadline(start time.Time) time.Time {
+	d := start.Add(r.T)
+	if r.j.Kind == "test" && r.expiry().Before(d) {
+		d = r.expiry()
+	}
+	return d
 }
 
 // run delivers one claimed job (plan #572 §4).
@@ -119,7 +147,9 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.retry(ctx, wait, msgLostUnknown)
 		return
 	}
-	if j.DBNow.After(j.ExpiresAt) {
+	// A test job is never sent at or after its expires_at (#600): the API answers its caller by
+	// then. Its clock is the claim's db_now plus the monotonic time since.
+	if j.DBNow.After(j.ExpiresAt) || r.testExpired() {
 		r.expire(ctx, msgNotSent)
 		return
 	}
@@ -138,6 +168,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.releaseClaim(ctx)
 		return
 	}
+	if r.testExpired() {
+		r.releasePlains()
+		r.expire(ctx, msgNotSent)
+		return
+	}
 	if !w.at(hookBeforeMark, r.info) {
 		r.releasePlains()
 		return
@@ -148,14 +183,42 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	mark.PayloadHash = ph[:]
 	var attempt int64
 	var ok bool
-	err := w.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+	// A test job's mark runs under its expiry (#600 review r2): the pool acquire, the lock wait and
+	// the statement all end by then (its context and lock_timeout), and the statement re-checks
+	// expires_at against the clock.
+	mctx, cancelMark := ctx, context.CancelFunc(func() {})
+	if j.Kind == "test" {
+		mctx, cancelMark = context.WithDeadline(ctx, r.expiry())
+	}
+	err := w.o.DB.Tx(mctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+		if j.Kind == "test" {
+			if err := tx.SetLockTimeout(ctx, time.Until(r.expiry())); err != nil {
+				return err
+			}
+		}
 		var err error
 		attempt, ok, err = tx.MarkSendStarted(ctx, j.ID, j.ClaimToken, mark)
+		if err == nil && ok {
+			w.at(hookInMark, r.info)
+		}
 		return err
 	})
+	cancelMark()
 	if err != nil || !ok {
-		// A failed mark sends nothing; a fenced one means another worker holds the job.
+		// A failed mark sends nothing; a fenced one means another worker holds the job. A test
+		// job whose mark was refused or cut by its expiry ends expired, unsent: its secrets are
+		// zeroed first, then the fenced outcome is written (a job another worker holds is left).
 		r.releasePlains()
+		switch {
+		case j.Kind == "test" && err == nil:
+			r.expire(ctx, msgNotSent) // the mark was refused: nothing was written
+			return
+		case j.Kind == "test":
+			// An error leaves the mark ambiguous (its COMMIT may have landed with the answer lost):
+			// reconciled under the job lock and the claim token.
+			r.reconcileMark(ctx)
+			return
+		}
 		if err != nil && ctx.Err() == nil {
 			w.logger.Warn("alerting_delivery_mark_failed", "org", org.String(), "job", j.ID.String(), "error", err.Error())
 		}
@@ -164,6 +227,13 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	r.info.Attempt = attempt
 	if !w.at(hookAfterMark, r.info) {
 		r.releasePlains()
+		return
+	}
+	if r.testExpired() {
+		// Marked, but expired before dispatch: nothing is sent; the attempt row and the job end
+		// expired.
+		r.releasePlains()
+		r.expireMarked(ctx, attempt)
 		return
 	}
 	rc, o := r.send(ctx, attempt)
@@ -179,7 +249,7 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 func (r *job) load(ctx context.Context) bool {
 	w := r.w
 	var permanent, retry string
-	var redaction bool
+	var redaction, unavailable bool
 	err := w.o.DB.Tx(ctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
 		cp, err := tx.ContactPointByID(ctx, r.j.ContactPointID)
 		if errors.Is(err, core.ErrNotFound) {
@@ -231,7 +301,19 @@ func (r *job) load(ctx context.Context) bool {
 			case err != nil:
 				return err
 			}
-			body, failed, err := r.render(ctx, gid)
+			// The organisation's policy, at the version this transaction reads (#604 §4): an
+			// unusable policy fails the job; a failed read (the transaction may be aborted)
+			// retries it from a new one.
+			policy, err := w.redaction.PolicyFor(ctx, r.org, tx)
+			switch {
+			case errors.Is(err, redact.ErrPolicy):
+				redaction = true
+				return errStop
+			case err != nil:
+				unavailable = true
+				return errStop
+			}
+			body, failed, err := r.render(policy, gid)
 			switch {
 			case failed:
 				redaction = true
@@ -247,13 +329,19 @@ func (r *job) load(ctx context.Context) bool {
 			if n == 0 {
 				return errStop // taken over
 			}
+			if err := tx.RecoverDeliveryDeferral(ctx, r.j.ID, msgRedactionOK); err != nil {
+				return err
+			}
 			r.body = body
 		}
 		return r.fetchSecrets(ctx, tx, &permanent, &retry)
 	})
 	switch {
 	case redaction:
-		r.finish(ctx, "failed", msgRedaction, "internal")
+		r.failRedaction(ctx)
+		return false
+	case unavailable:
+		r.deferRedaction(ctx)
 		return false
 	case permanent != "":
 		r.releasePlains()
@@ -277,10 +365,9 @@ func (r *job) load(ctx context.Context) bool {
 }
 
 // render builds the body under the organisation's redaction policy; failed is true when the
-// policy could not be loaded or applied (fail closed, T16-019).
-func (r *job) render(ctx context.Context, groupID string) ([]byte, bool, error) {
-	policy, err := r.w.redaction.PolicyFor(ctx, r.org)
-	if err != nil || policy == nil {
+// policy could not be applied (fail closed, T16-019).
+func (r *job) render(policy redact.Policy, groupID string) ([]byte, bool, error) {
+	if policy == nil {
 		return nil, true, nil
 	}
 	dc := r.ctx(0)
@@ -295,6 +382,53 @@ func (r *job) render(ctx context.Context, groupID string) ([]byte, bool, error) 
 		return nil, false, errors.New("notify: body too large")
 	}
 	return body, false, nil
+}
+
+// failRedaction fails the job whose redaction policy is unusable or failed (T16-019, #604 §4):
+// a failed decision row (attempt 0, class redaction) that the contact point's health counts.
+// Nothing was stored and nothing is sent.
+func (r *job) failRedaction(ctx context.Context) {
+	w := r.w
+	var rows int64
+	err := r.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		if rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "failed", msgRedaction); err != nil || rows == 0 {
+			return err
+		}
+		d := r.base
+		d.Status, d.ErrorClass, d.Error, d.Reason, d.IntegrationKind = "failed", "redaction", msgRedaction, msgRedaction, r.integ.Kind
+		return tx.InsertDeliveryDecision(ctx, d)
+	})
+	if err == nil && rows > 0 {
+		w.m.attempts.WithLabelValues(r.integ.Kind, "failed").Inc()
+		w.logger.Warn("alerting_delivery_failed", "org", r.org.String(), "contact_point", r.cp.UID, "kind", r.integ.Kind,
+			"attempt", r.j.Attempt, "class", "redaction", "error", msgRedaction)
+	}
+	r.hookFinalised(rows)
+}
+
+// deferRedaction retries the job whose redaction policy could not be read (#604 §4), fenced by
+// the claim token, and records it in the job's one retrying redaction_unavailable row, whose time
+// each failure refreshes so the health window counts it while reads fail. Nothing is sent; the
+// lifetime still ends the job (expired).
+func (r *job) deferRedaction(ctx context.Context) {
+	w := r.w
+	var rows int64
+	err := r.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		rows, err = tx.RetryDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, Backoff(max(r.j.Attempt, 1), w.rand()), msgRedactionRead)
+		if err != nil || rows == 0 {
+			return err
+		}
+		d := r.base
+		d.IntegrationKind = r.integ.Kind
+		return tx.UpsertDeliveryDeferral(ctx, d, msgRedactionRead)
+	})
+	if err == nil && rows > 0 {
+		w.logger.Warn("alerting_delivery_deferred", "org", r.org.String(), "job", r.j.ID.String(), "class", "redaction_unavailable",
+			"error", msgRedactionRead)
+	}
+	r.hookFinalised(rows)
 }
 
 // fetchSecrets decrypts every secret field of the integration in tx (T16-022).
@@ -344,10 +478,12 @@ func (r *job) ctx(attempt int64) *DeliveryCtx {
 func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome) {
 	w := r.w
 	dc := r.ctx(attempt)
-	sctx, cancel := context.WithTimeout(ctx, r.T)
+	start := time.Now()
+	dl := r.sendDeadline(start)
+	dc.Timeout = max(dl.Sub(start), 0)
+	sctx, cancel := context.WithDeadline(ctx, dl)
 	defer cancel()
 	w.m.inFlight.Inc()
-	start := time.Now()
 	var rc Receipt
 	err := secrets.UseAll(r.plain, func(bs [][]byte) error {
 		dc.Secrets = make(map[string][]byte, len(bs))
@@ -384,6 +520,9 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 	beyond := retryable && !exhausted && wait > r.remaining()
 	final := !retryable || exhausted || beyond
 	status := RowStatus(o, exhausted, r.j.Kind == "test" && final)
+	if !ValidStatus(rc.Status) {
+		rc.Status, rc.Resp = 0, ResponseMeta{} // never keep a code outside 100-599
+	}
 	out := store.AttemptOutcome{Status: status, Answered: rc.Status != 0, ResponseCode: rc.Status, ContentType: string(rc.Resp.ContentType),
 		ResponseLength: rc.Resp.Length, LatencyMs: rc.Latency.Milliseconds(), Error: o.Error, ErrorClass: string(o.Class)}
 	if out.Answered && out.ContentType == "" {
@@ -481,6 +620,71 @@ func (r *job) expire(ctx context.Context, reason string) {
 	if err == nil && rows > 0 {
 		w.m.attempts.WithLabelValues(r.integ.Kind, "expired").Inc()
 		w.logger.Warn("alerting_delivery_expired", "org", r.org.String(), "job", r.j.ID.String(), "reason", reason)
+	}
+	r.hookFinalised(rows)
+}
+
+// reconcileMark ends a test job whose mark transaction failed, nothing sent, without a retry:
+// under the job row's lock and the claim token, in one transaction, a committed in_flight mark of
+// this claim is closed and the job finished. Past the job's expiry it ends expired (not sent
+// within its lifetime, with the unsent decision row when no mark committed); before it, the
+// failure is the mark's own: failed, "mark failed", class internal, so the caller is never told
+// the job expired early (#600 review r4).
+func (r *job) reconcileMark(ctx context.Context) {
+	w := r.w
+	expired := r.testExpired()
+	status, lastErr, class := "failed", msgMarkFailed, string(secrets.ClassInternal)
+	if expired {
+		status, lastErr, class = "expired", msgNotSent, ""
+	}
+	var rows int64
+	err := r.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := tx.LockDeliveryJob(ctx, r.j.ID); err != nil {
+			return err
+		}
+		attempt, marked, err := tx.InFlightAttempt(ctx, r.j.ID, r.j.ClaimToken)
+		if err != nil {
+			return err
+		}
+		if rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, status, lastErr); err != nil || rows == 0 {
+			return err
+		}
+		switch {
+		case marked:
+			_, err = tx.FinishAttempt(ctx, r.j.ID, attempt, store.AttemptOutcome{Status: status, Error: lastErr, ErrorClass: class, Unsent: true})
+			return err
+		case expired:
+			return tx.InsertDeliveryDecision(ctx, r.decision(msgNotSent))
+		}
+		return nil
+	})
+	if err == nil && rows > 0 {
+		w.m.attempts.WithLabelValues(r.integ.Kind, status).Inc()
+		w.logger.Warn("alerting_delivery_failed", "org", r.org.String(), "contact_point", r.cp.UID, "kind", r.integ.Kind,
+			"attempt", r.j.Attempt, "class", class, "error", lastErr)
+	}
+	r.hookFinalised(rows)
+}
+
+// expireMarked ends a test job whose send was marked but not dispatched before its expires_at:
+// its attempt row and the job end expired, with no send.
+func (r *job) expireMarked(ctx context.Context, attempt int64) {
+	w := r.w
+	var rows int64
+	err := r.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := tx.LockDeliveryJob(ctx, r.j.ID); err != nil {
+			return err
+		}
+		if _, err := tx.FinishAttempt(ctx, r.j.ID, attempt, store.AttemptOutcome{Status: "expired", Error: msgNotSent, Unsent: true}); err != nil {
+			return err
+		}
+		var err error
+		rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "expired", msgNotSent)
+		return err
+	})
+	if err == nil && rows > 0 {
+		w.m.attempts.WithLabelValues(r.integ.Kind, "expired").Inc()
+		w.logger.Warn("alerting_delivery_expired", "org", r.org.String(), "job", r.j.ID.String(), "reason", msgNotSent)
 	}
 	r.hookFinalised(rows)
 }

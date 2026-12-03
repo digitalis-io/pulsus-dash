@@ -1193,6 +1193,63 @@ func (e ReadyChecksSchema) Valid() bool {
 	}
 }
 
+// Defines values for RedactionBuiltInDetectors.
+const (
+	Card   RedactionBuiltInDetectors = "card"
+	Email  RedactionBuiltInDetectors = "email"
+	Iban   RedactionBuiltInDetectors = "iban"
+	Secret RedactionBuiltInDetectors = "secret"
+)
+
+// Valid indicates whether the value is a known member of the RedactionBuiltInDetectors enum.
+func (e RedactionBuiltInDetectors) Valid() bool {
+	switch e {
+	case Card:
+		return true
+	case Email:
+		return true
+	case Iban:
+		return true
+	case Secret:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RedactionPolicyDocumentSchemaVersion.
+const (
+	N1 RedactionPolicyDocumentSchemaVersion = 1
+)
+
+// Valid indicates whether the value is a known member of the RedactionPolicyDocumentSchemaVersion enum.
+func (e RedactionPolicyDocumentSchemaVersion) Valid() bool {
+	switch e {
+	case N1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RedactionRuleMatch.
+const (
+	RedactionRuleMatchKey   RedactionRuleMatch = "key"
+	RedactionRuleMatchValue RedactionRuleMatch = "value"
+)
+
+// Valid indicates whether the value is a known member of the RedactionRuleMatch enum.
+func (e RedactionRuleMatch) Valid() bool {
+	switch e {
+	case RedactionRuleMatchKey:
+		return true
+	case RedactionRuleMatchValue:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RuleConditionByMode.
 const (
 	RuleConditionByModeAbsolute RuleConditionByMode = "absolute"
@@ -3158,6 +3215,94 @@ type Completeness struct {
 // CompletenessReadCache defines model for Completeness.ReadCache.
 type CompletenessReadCache string
 
+// ContactPoint defines model for ContactPoint.
+type ContactPoint struct {
+	CreatedAt    time.Time            `json:"createdAt"`
+	Delivery     ContactPointDelivery `json:"delivery"`
+	Etag         string               `json:"etag"`
+	Integrations []Integration        `json:"integrations"`
+	IsDefault    bool                 `json:"isDefault"`
+	Name         string               `json:"name"`
+	Uid          string               `json:"uid"`
+	UpdatedAt    time.Time            `json:"updatedAt"`
+	Version      int64                `json:"version"`
+}
+
+// ContactPointConflict A stale If-Match; current is the contact point as it is now.
+type ContactPointConflict struct {
+	Current ContactPoint `json:"current"`
+	Error   ErrorBody    `json:"error"`
+}
+
+// ContactPointCreate A contact point as created (uid absent = generated). As ContactPointWrite, with each integration's required secrets.
+type ContactPointCreate struct {
+	CreatedAt    *time.Time            `json:"createdAt,omitempty"`
+	Delivery     *ContactPointDelivery `json:"delivery,omitempty"`
+	Etag         *string               `json:"etag,omitempty"`
+	Integrations []IntegrationCreate   `json:"integrations"`
+	IsDefault    *bool                 `json:"isDefault,omitempty"`
+	Name         string                `json:"name"`
+	Uid          *string               `json:"uid,omitempty"`
+	UpdatedAt    *time.Time            `json:"updatedAt,omitempty"`
+	Version      *int64                `json:"version,omitempty"`
+}
+
+// ContactPointDelivery defines model for ContactPointDelivery.
+type ContactPointDelivery struct {
+	Retries        *int  `json:"retries,omitempty"`
+	SendResolved   *bool `json:"sendResolved,omitempty"`
+	TimeoutSeconds *int  `json:"timeoutSeconds,omitempty"`
+}
+
+// ContactPointList defines model for ContactPointList.
+type ContactPointList struct {
+	Items     []ContactPointSummary `json:"items"`
+	Truncated bool                  `json:"truncated"`
+}
+
+// ContactPointSaveResult defines model for ContactPointSaveResult.
+type ContactPointSaveResult struct {
+	Changed      bool         `json:"changed"`
+	ContactPoint ContactPoint `json:"contactPoint"`
+}
+
+// ContactPointSummary defines model for ContactPointSummary.
+type ContactPointSummary struct {
+	Integrations []IntegrationSummary `json:"integrations"`
+	IsDefault    bool                 `json:"isDefault"`
+	Name         string               `json:"name"`
+	Uid          string               `json:"uid"`
+	UpdatedAt    time.Time            `json:"updatedAt"`
+	Version      int64                `json:"version"`
+}
+
+// ContactPointTestResult The answer of a test send (T16-028); enums and numbers only, never receiver text. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent or the outcome is unknown.
+type ContactPointTestResult struct {
+	Class          *string            `json:"class,omitempty"`
+	ContentKind    *string            `json:"contentKind,omitempty"`
+	Integration    IntegrationUid     `json:"integration"`
+	Job            openapi_types.UUID `json:"job"`
+	Kind           string             `json:"kind"`
+	LatencyMs      *int64             `json:"latencyMs,omitempty"`
+	Outcome        string             `json:"outcome"`
+	Reason         *string            `json:"reason,omitempty"`
+	ResponseLength *int64             `json:"responseLength,omitempty"`
+	Status         *int               `json:"status,omitempty"`
+}
+
+// ContactPointWrite A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt and updatedAt are type-checked and ignored, so a GET body is a valid PUT body.
+type ContactPointWrite struct {
+	CreatedAt    *time.Time            `json:"createdAt,omitempty"`
+	Delivery     *ContactPointDelivery `json:"delivery,omitempty"`
+	Etag         *string               `json:"etag,omitempty"`
+	Integrations []IntegrationWrite    `json:"integrations"`
+	IsDefault    *bool                 `json:"isDefault,omitempty"`
+	Name         string                `json:"name"`
+	Uid          *string               `json:"uid,omitempty"`
+	UpdatedAt    *time.Time            `json:"updatedAt,omitempty"`
+	Version      *int64                `json:"version,omitempty"`
+}
+
 // DatasourceStatus defines model for DatasourceStatus.
 type DatasourceStatus struct {
 	CheckedAt *int64                `json:"checked_at,omitempty"`
@@ -3310,6 +3455,47 @@ type HealthStatus string
 type Http2Limits struct {
 	InFlight    int32 `json:"in_flight"`
 	LowInFlight int32 `json:"low_in_flight"`
+}
+
+// Integration settings is absent, and unsupported true, for a stored integration whose kind this server cannot show (no secret status or reference ever leaves); such an integration can only be removed.
+type Integration struct {
+	Disabled bool   `json:"disabled"`
+	Kind     string `json:"kind"`
+
+	// Settings A webhook's settings as read; every secret slot is a SecretStatus (T18-020).
+	Settings    *WebhookSettings `json:"settings,omitempty"`
+	Uid         IntegrationUid   `json:"uid"`
+	Unsupported *bool            `json:"unsupported,omitempty"`
+}
+
+// IntegrationCreate defines model for IntegrationCreate.
+type IntegrationCreate struct {
+	Disabled *bool  `json:"disabled,omitempty"`
+	Kind     string `json:"kind"`
+
+	// Settings A webhook's settings as written on create; url and, with signing, signing.secret are required.
+	Settings WebhookSettingsCreate `json:"settings"`
+	Uid      *IntegrationUid       `json:"uid,omitempty"`
+}
+
+// IntegrationSummary defines model for IntegrationSummary.
+type IntegrationSummary struct {
+	Disabled bool           `json:"disabled"`
+	Kind     string         `json:"kind"`
+	Uid      IntegrationUid `json:"uid"`
+}
+
+// IntegrationUid defines model for IntegrationUid.
+type IntegrationUid = string
+
+// IntegrationWrite defines model for IntegrationWrite.
+type IntegrationWrite struct {
+	Disabled *bool  `json:"disabled,omitempty"`
+	Kind     string `json:"kind"`
+
+	// Settings A webhook's settings as written on update (#572 §3.6); every secret slot is a SecretInput, and an omitted slot keeps its stored secret (url and signing.secret included). A secret form anywhere else is refused (secret.inactive).
+	Settings WebhookSettingsWrite `json:"settings"`
+	Uid      *IntegrationUid      `json:"uid,omitempty"`
 }
 
 // LabelFilter defines model for LabelFilter.
@@ -3688,6 +3874,88 @@ type ReadyChecksPostgres string
 
 // ReadyChecksSchema defines model for ReadyChecks.Schema.
 type ReadyChecksSchema string
+
+// RedactionBuiltIn defines model for RedactionBuiltIn.
+type RedactionBuiltIn struct {
+	Detectors     []RedactionBuiltInDetectors `json:"detectors"`
+	ProtectedKeys []string                    `json:"protectedKeys"`
+}
+
+// RedactionBuiltInDetectors defines model for RedactionBuiltIn.Detectors.
+type RedactionBuiltInDetectors string
+
+// RedactionKeyValue defines model for RedactionKeyValue.
+type RedactionKeyValue struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// RedactionPolicy defines model for RedactionPolicy.
+type RedactionPolicy struct {
+	BuiltIn RedactionBuiltIn `json:"builtIn"`
+	Etag    string           `json:"etag"`
+
+	// Policy What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions.
+	Policy    RedactionPolicyDocument `json:"policy"`
+	UpdatedAt *time.Time              `json:"updatedAt,omitempty"`
+	UpdatedBy *Author                 `json:"updatedBy,omitempty"`
+	Version   int64                   `json:"version"`
+}
+
+// RedactionPolicyConflict defines model for RedactionPolicyConflict.
+type RedactionPolicyConflict struct {
+	Current RedactionPolicy `json:"current"`
+	Error   ErrorBody       `json:"error"`
+}
+
+// RedactionPolicyDocument What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions.
+type RedactionPolicyDocument struct {
+	Detectors *struct {
+		Ip    *bool `json:"ip,omitempty"`
+		Phone *bool `json:"phone,omitempty"`
+	} `json:"detectors,omitempty"`
+
+	// ProtectedKeys Label and annotation names whose whole value is masked (case-insensitive)
+	ProtectedKeys *[]string                            `json:"protectedKeys,omitempty"`
+	Rules         *[]RedactionRule                     `json:"rules,omitempty"`
+	SchemaVersion RedactionPolicyDocumentSchemaVersion `json:"schemaVersion"`
+}
+
+// RedactionPolicyDocumentSchemaVersion defines model for RedactionPolicyDocument.SchemaVersion.
+type RedactionPolicyDocumentSchemaVersion int64
+
+// RedactionPolicySaveResult defines model for RedactionPolicySaveResult.
+type RedactionPolicySaveResult struct {
+	Changed bool            `json:"changed"`
+	Policy  RedactionPolicy `json:"policy"`
+}
+
+// RedactionRule defines model for RedactionRule.
+type RedactionRule struct {
+	// Match value masks each match in a value; key masks the whole value of a key the pattern matches (lower-cased)
+	Match RedactionRuleMatch `json:"match"`
+
+	// Name The mask is [redacted-<name>]
+	Name string `json:"name"`
+
+	// Pattern Go RE2 syntax; at most 2 000 program instructions, and it must not match the empty string
+	Pattern string `json:"pattern"`
+}
+
+// RedactionRuleMatch value masks each match in a value; key masks the whole value of a key the pattern matches (lower-cased)
+type RedactionRuleMatch string
+
+// RedactionTestRequest defines model for RedactionTestRequest.
+type RedactionTestRequest struct {
+	// Policy What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions.
+	Policy *RedactionPolicyDocument `json:"policy,omitempty"`
+	Values []RedactionKeyValue      `json:"values"`
+}
+
+// RedactionTestResult defines model for RedactionTestResult.
+type RedactionTestResult struct {
+	Values []RedactionKeyValue `json:"values"`
+}
 
 // RuleCondition defines model for RuleCondition.
 type RuleCondition struct {
@@ -4233,6 +4501,122 @@ type VisOptionsTextMode string
 
 // VisOptionsTransform defines model for VisOptions.Transform.
 type VisOptionsTransform string
+
+// WebhookAuth defines model for WebhookAuth.
+type WebhookAuth struct {
+	Kind string `json:"kind"`
+
+	// Password The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	Password *SecretStatus `json:"password,omitempty"`
+
+	// Token The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	Token    *SecretStatus `json:"token,omitempty"`
+	Username *string       `json:"username,omitempty"`
+}
+
+// WebhookAuthWrite password only with basic, token only with bearer (else secret.inactive).
+type WebhookAuthWrite struct {
+	Kind string `json:"kind"`
+
+	// Password Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Password *SecretInput `json:"password,omitempty"`
+
+	// Token Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Token    *SecretInput `json:"token,omitempty"`
+	Username *string      `json:"username,omitempty"`
+}
+
+// WebhookHeader Exactly one of value (plain) or secretValue.
+type WebhookHeader struct {
+	Name string `json:"name"`
+
+	// SecretValue The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	SecretValue *SecretStatus `json:"secretValue,omitempty"`
+	Value       *string       `json:"value,omitempty"`
+}
+
+// WebhookHeaderWrite Exactly one of value (plain) or secretValue.
+type WebhookHeaderWrite struct {
+	Name string `json:"name"`
+
+	// SecretValue Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	SecretValue *SecretInput `json:"secretValue,omitempty"`
+	Value       *string      `json:"value,omitempty"`
+}
+
+// WebhookSettings A webhook's settings as read; every secret slot is a SecretStatus (T18-020).
+type WebhookSettings struct {
+	Auth      *WebhookAuth     `json:"auth,omitempty"`
+	Headers   *[]WebhookHeader `json:"headers,omitempty"`
+	MaxAlerts *int             `json:"maxAlerts,omitempty"`
+	Method    *string          `json:"method,omitempty"`
+	Signing   *WebhookSigning  `json:"signing,omitempty"`
+	Tls       *WebhookTLS      `json:"tls,omitempty"`
+
+	// Url The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	Url *SecretStatus `json:"url,omitempty"`
+}
+
+// WebhookSettingsCreate A webhook's settings as written on create; url and, with signing, signing.secret are required.
+type WebhookSettingsCreate struct {
+	// Auth password only with basic, token only with bearer (else secret.inactive).
+	Auth      *WebhookAuthWrite     `json:"auth,omitempty"`
+	Headers   *[]WebhookHeaderWrite `json:"headers,omitempty"`
+	MaxAlerts *int                  `json:"maxAlerts,omitempty"`
+	Method    *string               `json:"method,omitempty"`
+	Signing   *WebhookSigningCreate `json:"signing,omitempty"`
+	Tls       *WebhookTLS           `json:"tls,omitempty"`
+
+	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Url *SecretInput `json:"url"`
+}
+
+// WebhookSettingsWrite A webhook's settings as written on update (#572 §3.6); every secret slot is a SecretInput, and an omitted slot keeps its stored secret (url and signing.secret included). A secret form anywhere else is refused (secret.inactive).
+type WebhookSettingsWrite struct {
+	// Auth password only with basic, token only with bearer (else secret.inactive).
+	Auth      *WebhookAuthWrite     `json:"auth,omitempty"`
+	Headers   *[]WebhookHeaderWrite `json:"headers,omitempty"`
+	MaxAlerts *int                  `json:"maxAlerts,omitempty"`
+	Method    *string               `json:"method,omitempty"`
+	Signing   *WebhookSigningWrite  `json:"signing,omitempty"`
+	Tls       *WebhookTLS           `json:"tls,omitempty"`
+
+	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Url *SecretInput `json:"url,omitempty"`
+}
+
+// WebhookSigning defines model for WebhookSigning.
+type WebhookSigning struct {
+	Header *string `json:"header,omitempty"`
+
+	// Secret The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	Secret          SecretStatus `json:"secret"`
+	TimestampHeader *string      `json:"timestampHeader,omitempty"`
+}
+
+// WebhookSigningCreate defines model for WebhookSigningCreate.
+type WebhookSigningCreate struct {
+	Header *string `json:"header,omitempty"`
+
+	// Secret Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Secret          *SecretInput `json:"secret"`
+	TimestampHeader *string      `json:"timestampHeader,omitempty"`
+}
+
+// WebhookSigningWrite On update, secret may be omitted to keep the stored one.
+type WebhookSigningWrite struct {
+	Header *string `json:"header,omitempty"`
+
+	// Secret Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Secret          *SecretInput `json:"secret,omitempty"`
+	TimestampHeader *string      `json:"timestampHeader,omitempty"`
+}
+
+// WebhookTLS defines model for WebhookTLS.
+type WebhookTLS struct {
+	CaCertPem  *string `json:"caCertPem,omitempty"`
+	ServerName *string `json:"serverName,omitempty"`
+}
 
 // From defines model for From.
 type From = int64

@@ -116,6 +116,16 @@ func SQLState(err error) string {
 	return ""
 }
 
+// UniqueConstraint returns the constraint (or unique index) a unique violation (23505) in err's
+// chain names, or "".
+func UniqueConstraint(err error) string {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		return pg.ConstraintName
+	}
+	return ""
+}
+
 func isUndefinedTable(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == sqlstateUndefinedTable

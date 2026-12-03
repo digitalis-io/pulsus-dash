@@ -55,6 +55,9 @@ type Alerting struct {
 // the runs in flight per process, the claim poll, how long finished jobs are kept, a job's
 // delivery lifetime, and the cluster CIDRs that no delivery may reach.
 type AlertingDelivery struct {
+	// Enabled runs the delivery worker and the dispatcher (#617): true needs a KEK
+	// (CheckDeliveryKEK); false enqueues and sends nothing and leaves the outbox unconsumed.
+	Enabled     bool           `yaml:"enabled"`
 	Workers     int32          `yaml:"workers"`
 	Poll        Duration       `yaml:"poll"`
 	KeepDone    Duration       `yaml:"keep_done"`
@@ -217,7 +220,7 @@ func defaults() *Config {
 		Client:     Client{HTTP2InFlight: 16, HTTP2LowInFlight: 10},
 		Alerting: Alerting{Lease: AlertingLease{TTL: Duration(15 * time.Second), Renew: Duration(5 * time.Second),
 			Poll: Duration(2 * time.Second)}, Evaluator: AlertingEvaluator{QueryTimeout: Duration(30 * time.Second)},
-			Delivery: AlertingDelivery{Workers: 16, Poll: Duration(time.Second), KeepDone: Duration(24 * time.Hour),
+			Delivery: AlertingDelivery{Enabled: true, Workers: 16, Poll: Duration(time.Second), KeepDone: Duration(24 * time.Hour),
 				JobLifetime: Duration(24 * time.Hour)}},
 		Egress: Egress{Mode: egress.ModeOpen},
 		Log:    Log{Level: "info", Format: "json"},

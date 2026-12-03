@@ -28,6 +28,8 @@ export PULSUS_DASH_DATASOURCE_URL=http://localhost:4190
 export PULSUS_DASH_DATASOURCE_SLUG=demo
 export PULSUS_DASH_SERVER_LISTEN=localhost:$port
 export PULSUS_DASH_LOG_FORMAT=text
+# No KEK here: alerting delivery off (it needs one, #617).
+export PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false
 
 # migrate is idempotent; two servers starting together serialise on its advisory lock.
 "$bin" migrate

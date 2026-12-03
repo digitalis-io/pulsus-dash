@@ -7,8 +7,11 @@ service will both call it. The TS twin (`client/src/alerts/core/`, a later issue
 same rules, and both run one committed transition corpus, so a backtest shows exactly what the
 live evaluator would have done.
 
-This release builds the core, the corpus and the reference capture. The evaluation loop, storage
-of instances and transitions, notification and the TS twin come later.
+This page covers the core, the corpus and the reference capture. The
+[evaluator loop](alert-evaluator.md) (#569) runs `Step` on the alerting leader and stores
+instances and transitions; notification is the [delivery engine](alert-delivery.md) (#572) and the
+dispatcher (#601); the TS twin and the backtest are #578. The [alerting overview](alerting.md)
+lists every alerting page.
 
 Design: T16-001 (Go half), T16-002, T16-003, T16-004 and T16-005 in
 [T16](../../designs/technical/T16-alert-evaluator.md) §4.4; ALR-006, ALR-007 (state and policy
