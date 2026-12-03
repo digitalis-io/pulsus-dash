@@ -3,11 +3,22 @@
  * overlay keys (fixtures until #408 and #409 emit them), the 2 000-lane fleet, the engine's labels,
  * the fallback label and a kind swap. A single series' comparison layers are simulated here
  * (`&compare=ok` | `7d-slow-fail` | `fail`): −1d after 300 ms, −7d after 600 ms, failing as asked.
+ * `&tooltip=single|all|hidden` sets the line pages' tooltip mode (T27-016, `e2e:panel-tooltip`);
+ * `&rightFirst=1` puts `line-multi`'s first series on a right axis with every 2nd sample dropped
+ * (the reference times are a right-axis series' own, #583 H5), and a click on a line selects its
+ * series (`data-selection-keys`). Absent: the pages as they are.
  */
 import { useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
 import { ChartFrame } from '../charts/ChartFrame';
-import type { EventMarker, FrameData, FrameSummary, View3dState, VisSpec } from '../engine/api';
+import type {
+  EventMarker,
+  FrameData,
+  FrameSummary,
+  TooltipMode,
+  View3dState,
+  VisSpec,
+} from '../engine/api';
 import type { SeriesFrame } from '../data/frames';
 import { SelectionContext } from '../inspector/host';
 import type { Selection } from '../inspector/types';
@@ -188,6 +199,53 @@ export function gallery3dEntries(w: { fromMs: number; toMs: number }): Entry3d[]
   ];
 }
 
+const TOOLTIP_MODES: readonly TooltipMode[] = ['single', 'all', 'hidden'];
+
+/**
+ * The dev options of `e2e:panel-tooltip`'s engine leg (#583): `tooltip` a mode for every line
+ * page's spec; `rightFirst` `line-multi`'s series 0 on a right axis, its every 2nd sample dropped.
+ * Null options leave the entries as they are.
+ */
+export function withTooltipOptions(
+  entries: readonly Entry3d[],
+  tooltip: string | null,
+  rightFirst: boolean,
+): Entry3d[] {
+  const mode = TOOLTIP_MODES.find((m) => m === tooltip);
+  return entries.map((e) => {
+    let next = e;
+    if (rightFirst && e.id === 'line-multi' && e.data.kind === 'series' && e.spec.kind === 'line') {
+      const [first, ...rest] = e.data.series;
+      if (first !== undefined) {
+        const keep = (_: number, i: number): boolean => i % 2 === 0;
+        next = {
+          ...next,
+          spec: {
+            ...e.spec,
+            axes: [{ side: 'left' }, { side: 'right' }],
+            seriesStyle: { [first.key]: { axis: 'right' } },
+          },
+          data: {
+            ...e.data,
+            series: [
+              {
+                ...first,
+                timestamps: first.timestamps.filter(keep),
+                values: first.values.filter(keep),
+              },
+              ...rest,
+            ],
+          },
+        };
+      }
+    }
+    if (mode !== undefined && next.spec.kind === 'line') {
+      next = { ...next, spec: { ...next.spec, tooltip: { mode, sort: 'desc' } } };
+    }
+    return next;
+  });
+}
+
 /** The simulated comparison runs (`&compare=`). */
 /** `&workspace=1`: the cards open the 3D workspace as product charts do (`e2e:workspace-3d`). */
 const WORKSPACE = new URLSearchParams(window.location.search).get('workspace') === '1';
@@ -223,9 +281,11 @@ function comparisonRun(mode: string, w: { fromMs: number; toMs: number }): RunAt
     });
 }
 
-function Chart3d({ e, compare }: { e: Entry3d; compare: string }) {
+function Chart3d({ e, compare, select }: { e: Entry3d; compare: string; select: boolean }) {
   const { fromMs, toMs } = useTimeContext().window;
   const [view, setView] = useState<View3dState | null>(null);
+  // `&rightFirst=1` (#583): a click on a line selects its series, as a board's Inspector does.
+  const [sel, setSel] = useState<Selection | null>(null);
   const [summary, setSummary] = useState<FrameSummary | null>(null);
   const series = e.data.kind === 'series' ? e.data.series.length : 0;
   const run = useMemo(() => comparisonRun(compare, { fromMs, toMs }), [compare, fromMs, toMs]);
@@ -237,20 +297,37 @@ function Chart3d({ e, compare }: { e: Entry3d; compare: string }) {
   });
   const data: FrameData =
     e.data.kind === 'series' && layers.length > 0 ? { ...e.data, comparison: layers } : e.data;
+  const chartFrame = (
+    <ChartFrame
+      view3dMode={WORKSPACE ? 'modal' : 'inline'}
+      spec={e.spec}
+      data={data}
+      onView3d={setView}
+      onSummary={setSummary}
+      {...(e.events === undefined ? {} : { events: e.events })}
+      {...(select
+        ? {
+            onInspect: (t) => {
+              if (t.type === 'point') setSel({ keys: [t.key], fromMs: null, toMs: null });
+            },
+            onEmptyClick: () => {
+              setSel(null);
+            },
+          }
+        : {})}
+    />
+  );
   return (
     <Card title={e.title}>
       <div
         data-gallery-id={e.id}
         data-summary={summary === null ? undefined : JSON.stringify(summary)}
       >
-        <ChartFrame
-          view3dMode={WORKSPACE ? 'modal' : 'inline'}
-          spec={e.spec}
-          data={data}
-          onView3d={setView}
-          onSummary={setSummary}
-          {...(e.events === undefined ? {} : { events: e.events })}
-        />
+        {select ? (
+          <SelectionContext.Provider value={sel}>{chartFrame}</SelectionContext.Provider>
+        ) : (
+          chartFrame
+        )}
       </div>
     </Card>
   );
@@ -318,13 +395,19 @@ function KindSwap({ base }: { base: Entry3d }) {
 
 export function Gallery3d() {
   const { fromMs, toMs } = useTimeContext().window;
-  const compare = new URLSearchParams(useLocation().search).get('compare') ?? 'ok';
-  const entries = useMemo(() => gallery3dEntries({ fromMs, toMs }), [fromMs, toMs]);
+  const params = new URLSearchParams(useLocation().search);
+  const compare = params.get('compare') ?? 'ok';
+  const tooltip = params.get('tooltip');
+  const rightFirst = params.get('rightFirst') === '1';
+  const entries = useMemo(
+    () => withTooltipOptions(gallery3dEntries({ fromMs, toMs }), tooltip, rightFirst),
+    [fromMs, toMs, tooltip, rightFirst],
+  );
   const swap = entries[0];
   return (
     <div className={cx(styles['charts'])}>
       {entries.map((e) => (
-        <Chart3d key={e.id} e={e} compare={compare} />
+        <Chart3d key={e.id} e={e} compare={compare} select={rightFirst} />
       ))}
       {swap !== undefined && <KindSwap base={swap} />}
     </div>

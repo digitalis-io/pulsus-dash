@@ -1,7 +1,7 @@
 /**
  * Click picking (ADR-0025, T25-005, plan #192 §4.3): the mark under a click on the plot, from the
- * last layer draw. Line: the hover row nearest the pointer's y at the snapped time (ties: earlier
- * draw order); bars: the stacked segment of the drawn (merged) bucket under the pointer, else the
+ * last layer draw. Line: the hover row nearest the pointer's y at the snapped time (`nearestRow`,
+ * T27-016: rows with a finite drawn value; ties: earlier draw order); bars: the stacked segment of the drawn (merged) bucket under the pointer, else the
  * nearest segment edge (ties: lower stack index); heatmap: the bucket under the pointer. Null when
  * there is no mark: the caller clears the selection. Runs once per click, never per frame.
  */
@@ -9,7 +9,7 @@ import { bucketEnd } from '../../data/frames';
 import type { HoverItem } from '../api';
 import type { Span } from './camera';
 import { bucketSpan, type LayerModel, type PickModel } from './draw';
-import { bucketIndex, hoverRows, nearestIndex } from './pick';
+import { bucketIndex, hoverRows, nearestIndex, nearestRow } from './pick';
 import { stateHoverAt } from './stateTimeline';
 
 interface Point {
@@ -59,12 +59,8 @@ function pickLine(
   const i = nearestIndex(pick.ref, t);
   if (i < 0) return null;
   const { tMs, rows } = hoverRows(pick, i, 'pointer', p.y);
-  let best: { key: string; value: number; d: number } | null = null;
-  for (const r of rows) {
-    const d = Math.abs(pick.y(r.drawn ?? r.value) - p.y);
-    // Rows are in draw order: a tie keeps the earlier one.
-    if (best === null || d < best.d) best = { key: r.key, value: r.value, d };
-  }
+  // T27-016 (#583): the hover's `nearest` row (a tie keeps the earlier row in draw order).
+  const best = nearestRow(rows, pick.y, p.y);
   return best === null ? null : { kind: 'point', key: best.key, tMs, value: best.value };
 }
 

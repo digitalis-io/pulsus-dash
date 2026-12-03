@@ -1,7 +1,12 @@
 /** A save's field error texts (#290 §4.4): an older server's refusal of panel units. */
 import { describe, expect, it } from 'vitest';
 import type { BoardSpec } from '../api/types';
-import { fieldMessage, saveFieldMessage, unitsUnsupported } from './fieldMessages';
+import {
+  fieldMessage,
+  saveFieldMessage,
+  styleUnsupported,
+  unitsUnsupported,
+} from './fieldMessages';
 
 const SPEC: BoardSpec = {
   title: 'B',
@@ -96,5 +101,32 @@ describe('fieldsUnsupported', () => {
       messageKey: 'board.json.unknownKey',
     };
     expect(saveFieldMessage(spec(false), f)).toBe(fieldMessage('board.json.unknownKey'));
+  });
+});
+
+// unit:tooltip-options (#583, T27-016): an older server (before v32) refuses a line's tooltip.
+describe('styleUnsupported knows tooltip', () => {
+  it('board.json.unknownKey at …/options/tooltip and its members is the style text', () => {
+    for (const pointer of [
+      '/panels/0/vis/options/tooltip',
+      '/panels/0/vis/options/tooltip/mode',
+      '/sections/1/panels/2/vis/options/tooltip/sort',
+    ]) {
+      expect(styleUnsupported({ pointer, messageKey: 'board.json.unknownKey' }), pointer).toBe(
+        true,
+      );
+    }
+    expect(
+      styleUnsupported({
+        pointer: '/panels/0/vis/options/tooltip/pin',
+        messageKey: 'board.json.unknownKey',
+      }),
+    ).toBe(false);
+    expect(
+      styleUnsupported({
+        pointer: '/panels/0/vis/options/tooltip',
+        messageKey: 'board.options.tooltip.invalid',
+      }),
+    ).toBe(false);
   });
 });

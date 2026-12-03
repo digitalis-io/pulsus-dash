@@ -3,10 +3,12 @@
  * presets, the defaults the editor never stores, the keys of each group and the rules between them
  * (a dash only with the dash line style, a gradient only with a fill opacity, a stack group only
  * with a stack), Missing data's choices (always stored, so a stored choice never follows the query),
- * the value axes (every choice stored, so Linear beats the auto log), the duration grammar and the
+ * the value axes (every choice stored, so Linear beats the auto log), the tooltip's mode and sort
+ * (#583, T27-016: non-defaults only, presets never touch it), the duration grammar and the
  * validator's new errors. Pure: no React.
  */
 import type { DataPanelSpec, PanelAxis, VisOptions } from '../api/types';
+import type { TooltipMode, TooltipSort } from '../engine/api';
 import { checkBoardSpec } from './spec';
 
 type Vis = DataPanelSpec['vis'];
@@ -63,9 +65,10 @@ export const LINE_DEFAULTS = {
   lineWidth: 1.5,
 } as const satisfies Partial<VisOptions>;
 
-export type GroupId = 'graph' | 'line' | 'fill' | 'stack' | 'points' | 'missing' | 'axes';
+export type GroupId =
+  'graph' | 'line' | 'fill' | 'stack' | 'points' | 'missing' | 'axes' | 'tooltip';
 
-/** Render order. #486 inserts 'colour' first. */
+/** Render order. #486 inserts 'colour' first; the Tooltip group (#583) is last. */
 export const STYLE_GROUPS: readonly GroupId[] = [
   'graph',
   'line',
@@ -74,6 +77,7 @@ export const STYLE_GROUPS: readonly GroupId[] = [
   'points',
   'missing',
   'axes',
+  'tooltip',
 ];
 
 export const GROUP_KEYS: Readonly<Record<Exclude<GroupId, 'axes'>, readonly OptionKey[]>> = {
@@ -83,6 +87,7 @@ export const GROUP_KEYS: Readonly<Record<Exclude<GroupId, 'axes'>, readonly Opti
   stack: ['stack', 'stackGroup'],
   points: ['showPoints', 'pointSize'],
   missing: ['nulls', 'connectBelowMs', 'gapAboveMs'],
+  tooltip: ['tooltip'],
 };
 
 const isDefault = (k: string, v: unknown): boolean =>
@@ -143,6 +148,25 @@ function projection(o: Partial<VisOptions> | undefined): string {
 export function presetOf(o: VisOptions | undefined): PresetId | null {
   const p = projection(o);
   return PRESET_IDS.find((id) => projection(PRESETS[id]) === p) ?? null;
+}
+
+/** T27-016: the tooltip's defaults, never stored. */
+const TOOLTIP_DEFAULTS = { mode: 'all', sort: 'desc' } as const;
+
+/**
+ * `o` with `patch` merged into its tooltip (undefined removes a member), then mode `all` and sort
+ * `desc` dropped and an empty tooltip removed (#583, T27-016), through `withOptions`.
+ */
+export function withTooltip(
+  o: VisOptions | undefined,
+  patch: { mode?: TooltipMode | undefined; sort?: TooltipSort | undefined },
+): VisOptions | undefined {
+  const merged = patched<Record<string, unknown>>(o?.tooltip, patch);
+  const kept = filtered(
+    merged,
+    (k, v) => !(Object.hasOwn(TOOLTIP_DEFAULTS, k) && TOOLTIP_DEFAULTS[k as 'mode' | 'sort'] === v),
+  );
+  return withOptions(o, { tooltip: Object.keys(kept).length === 0 ? undefined : kept });
 }
 
 /** `vis` with `options` (absent when undefined). */
@@ -217,7 +241,8 @@ export function removeRightAxis(vis: Vis): Vis {
 
 /**
  * Any key of the group stored (`axes`: `vis.axes` present; `missing`: nulls, connectBelowMs or
- * gapAboveMs present; others: a `GROUP_KEYS` key that is not its `LINE_DEFAULTS` value).
+ * gapAboveMs present; `tooltip`: `options.tooltip` present; others: a `GROUP_KEYS` key that is not
+ * its `LINE_DEFAULTS` value).
  */
 export function groupModified(g: GroupId, vis: Vis): boolean {
   if (g === 'axes') return vis.axes !== undefined;
@@ -226,7 +251,7 @@ export function groupModified(g: GroupId, vis: Vis): boolean {
   return GROUP_KEYS[g].some((k) => o?.[k] !== undefined && !isDefault(k, o[k]));
 }
 
-/** The group's keys removed: `axes` removes `vis.axes`; `missing` its three keys. */
+/** The group's keys removed: `axes` removes `vis.axes`; `missing` its three keys; `tooltip` it. */
 export function resetGroup(g: GroupId, vis: Vis): Vis {
   if (g === 'axes') return withAxes(vis, undefined);
   return withVisOptions(vis, without(vis.options, GROUP_KEYS[g]));

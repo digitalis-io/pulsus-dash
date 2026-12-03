@@ -267,3 +267,25 @@ describe('Style section (#411)', () => {
     expect(screen.getAllByText(refusal)).toHaveLength(1);
   });
 });
+
+// unit:tooltip-options (#583, VIZ-149, plan §4.3): the Tooltip group's Mode and Sort.
+describe('Tooltip group: Mode and Sort', () => {
+  it('shows the defaults, stores each choice, and resets', async () => {
+    const m = mountStyle({ kind: 'line', options: { stack: 'normal', fillOpacity: 60 } });
+    expect(m.radio('Shape', 'Stacked')).toBeChecked();
+    expect(m.radio('Mode', 'All')).toBeChecked();
+    expect(m.radio('Sort', 'Descending')).toBeChecked();
+    const reset = screen.getByRole('button', { name: 'Reset Tooltip' });
+    expect(reset).toBeDisabled();
+    await m.user.click(m.radio('Mode', 'Single'));
+    expect(opts(m.last())).toMatchObject({ tooltip: { mode: 'single' } });
+    for (const r of within(m.group('Shape')).getAllByRole('radio')) expect(r).not.toBeChecked();
+    await m.user.click(m.radio('Sort', 'Ascending'));
+    expect(opts(m.last())).toMatchObject({ tooltip: { mode: 'single', sort: 'asc' } });
+    expect(m.radio('Sort', 'Ascending')).toBeChecked();
+    expect(reset).toBeEnabled();
+    await m.user.click(reset);
+    expect(opts(m.last())).toEqual({ stack: 'normal', fillOpacity: 60 });
+    expect(m.radio('Mode', 'All')).toBeChecked();
+  });
+});

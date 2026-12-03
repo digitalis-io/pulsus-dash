@@ -2,19 +2,30 @@
  * The chart tooltip (DOM, not canvas; plan #58 §3.5): the time and a 20-row window of the sorted
  * rows. Hidden from assistive technology: the crosshair slider's value text reads the same data.
  * A manual popover in the top layer, placed outside the panel so it never covers the plot
- * (`readout.ts`).
+ * (`readout.ts`). A line's tooltip mode and sort (T27-016, #583): `all` lists the rows in `sort`
+ * order, `single` only the hovered line's row (else the row nearest the pointer, `singleRow`),
+ * `hidden` no card.
  */
 import type { Ref } from 'react';
-import type { FieldFormats, HoverEvent, PlotRect, Unit } from '../engine/api';
+import type {
+  FieldFormats,
+  HoverEvent,
+  PlotRect,
+  TooltipMode,
+  TooltipSort,
+  Unit,
+} from '../engine/api';
 import { formatDate, formatTime, formatValue, formatZoneShort } from '../i18n/format';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import styles from './ChartFrame.module.css';
 import {
+  hasCard,
   nearestLanes,
   pointerWindowStart,
   rowValueText,
   rowWindow,
+  singleRow,
   sortedRows,
   TOOLTIP_ROWS,
 } from './chartText';
@@ -48,6 +59,10 @@ export interface ChartTooltipProps {
    * where the hovered line is). Absent or null = none.
    */
   readonly emphasis?: string | null;
+  /** T27-016: the card's mode; absent = `all`. */
+  readonly mode?: TooltipMode;
+  /** T27-016: the rows' order; absent = `desc`. */
+  readonly sort?: TooltipSort;
   readonly ref?: Ref<HTMLDivElement>;
 }
 
@@ -67,26 +82,38 @@ export function ChartTooltip({
   scale = null,
   lanes3d = false,
   emphasis = null,
+  mode = 'all',
+  sort = 'desc',
   ref,
 }: ChartTooltipProps) {
-  const rows = hover === null ? [] : sortedRows(hover.rows);
-  const n = rows.length;
-  const keyboard = hover?.source === 'keyboard';
+  const card = hasCard(hover, mode, sort, selected, lanes3d);
+  const shown = card ? hover : null;
+  const ordered = shown === null ? [] : sortedRows(shown.rows, sort);
+  const keyboard = shown?.source === 'keyboard';
   // The 3D lane: the hovered lane's row, or the keyboard's selected row.
   const laneKey =
-    !lanes3d || hover === null || !('rows' in hover)
+    !lanes3d || shown === null || !('rows' in shown)
       ? undefined
       : keyboard
-        ? rows[selected]?.key
-        : 'lane' in hover
-          ? hover.lane
+        ? ordered[selected]?.key
+        : 'lane' in shown
+          ? shown.lane
           : undefined;
-  const nearby = laneKey === undefined ? null : nearestLanes(rows, laneKey);
+  const nearby =
+    laneKey === undefined || shown === null ? null : nearestLanes(shown.rows, laneKey, sort);
+  // `single` in 2D (T27-016): the one row, no stacked total and no row range.
+  const one =
+    mode === 'single' && shown !== null && shown.tMs !== null && !('item' in shown)
+      ? singleRow(shown, ordered, selected)
+      : null;
+  const rows = one === null ? ordered : [one];
+  const n = rows.length;
   let start: number;
   let end: number;
-  if (keyboard) [start, end] = rowWindow(n, selected);
+  if (one !== null) [start, end] = [0, 1];
+  else if (keyboard) [start, end] = rowWindow(n, selected);
   else {
-    start = plot === null || hover === null ? 0 : pointerWindowStart(n, hover.yCss, plot);
+    start = plot === null || shown === null ? 0 : pointerWindowStart(n, shown.yCss, plot, sort);
     end = Math.min(n, start + TOOLTIP_ROWS);
   }
   return (
@@ -96,12 +123,12 @@ export function ChartTooltip({
       data-chart-tooltip=""
       popover="manual"
       aria-hidden="true"
-      hidden={hover === null}
+      hidden={!card}
     >
-      {hover !== null && 'item' in hover && hover.item.kind === 'segment' && (
-        <StateLines item={hover.item} unit={unit} timeZone={timeZone} />
+      {shown !== null && 'item' in shown && shown.item.kind === 'segment' && (
+        <StateLines item={shown.item} unit={unit} timeZone={timeZone} />
       )}
-      {hover !== null && nearby !== null && (
+      {shown !== null && nearby !== null && (
         <>
           <div className={cx(styles['row'], styles['laneRow'])} data-lane-row="">
             <span
@@ -120,39 +147,40 @@ export function ChartTooltip({
             </span>
           </div>
           <div className={cx(styles['time'])} data-time="">
-            {hover.tMs === null
+            {shown.tMs === null
               ? ''
-              : `${formatDate(hover.tMs, timeZone)}, ${formatTime(hover.tMs, timeZone)} ${formatZoneShort(timeZone, hover.tMs)}`}
+              : `${formatDate(shown.tMs, timeZone)}, ${formatTime(shown.tMs, timeZone)} ${formatZoneShort(timeZone, shown.tMs)}`}
           </div>
-          {nearby.near.map((r) => (
-            <div key={r.key} className={cx(styles['row'])} data-row="">
-              <span
-                className={cx(
-                  styles['swatch'],
-                  r.colourIndex === null ? undefined : styles[`s${String(r.colourIndex + 1)}`],
-                )}
-              />
-              <span className={cx(styles['name'])} data-name="">
-                {r.name}
-              </span>
-              <span className={cx(styles['value'])} data-value="">
-                {rowValueText(r.value, unit, formats?.[r.key])}
-              </span>
-            </div>
-          ))}
-          {nearby.more > 0 && (
+          {mode !== 'single' &&
+            nearby.near.map((r) => (
+              <div key={r.key} className={cx(styles['row'])} data-row="">
+                <span
+                  className={cx(
+                    styles['swatch'],
+                    r.colourIndex === null ? undefined : styles[`s${String(r.colourIndex + 1)}`],
+                  )}
+                />
+                <span className={cx(styles['name'])} data-name="">
+                  {r.name}
+                </span>
+                <span className={cx(styles['value'])} data-value="">
+                  {rowValueText(r.value, unit, formats?.[r.key])}
+                </span>
+              </div>
+            ))}
+          {mode !== 'single' && nearby.more > 0 && (
             <div className={cx(styles['range'])} data-more="">
               {t('chart.tooltip.more', { count: nearby.more })}
             </div>
           )}
         </>
       )}
-      {hover !== null && nearby === null && !('item' in hover && hover.item.kind === 'segment') && (
+      {shown !== null && nearby === null && !('item' in shown && shown.item.kind === 'segment') && (
         <>
           <div className={cx(styles['time'])} data-time="">
-            {hover.tMs === null
+            {shown.tMs === null
               ? ''
-              : `${formatDate(hover.tMs, timeZone)}, ${formatTime(hover.tMs, timeZone)} ${formatZoneShort(timeZone, hover.tMs)}`}
+              : `${formatDate(shown.tMs, timeZone)}, ${formatTime(shown.tMs, timeZone)} ${formatZoneShort(timeZone, shown.tMs)}`}
           </div>
           {rows.slice(start, end).map((r, k) => {
             const paint = swatchPaint(scale, r.value);
@@ -161,7 +189,9 @@ export function ChartTooltip({
                 key={r.key}
                 className={cx(styles['row'])}
                 data-row=""
-                data-selected={keyboard && start + k === selected ? '' : undefined}
+                data-selected={
+                  keyboard && (one !== null || start + k === selected) ? '' : undefined
+                }
                 data-hovered={emphasis !== null && r.key === emphasis ? '' : undefined}
               >
                 <span
@@ -199,14 +229,14 @@ export function ChartTooltip({
               </div>
             );
           })}
-          {stacked && n > 0 && (
+          {stacked && one === null && n > 0 && (
             <div className={cx(styles['row'])} data-stacked-total="">
               <span className={cx(styles['swatch'])} />
               <span className={cx(styles['name'])}>{t('chart.tooltip.stackedTotal')}</span>
               <span className={cx(styles['value'])}>{formatValue(stackedTotal(rows), unit)}</span>
             </div>
           )}
-          {n > TOOLTIP_ROWS && (
+          {one === null && n > TOOLTIP_ROWS && (
             <div className={cx(styles['range'])} data-range="">
               {t('chart.tooltip.range', { from: start + 1, to: end, total: n })}
             </div>

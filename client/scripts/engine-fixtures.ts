@@ -25,6 +25,7 @@ import { styleBandRows, styleStackRows } from './engine-fixtures-style.ts';
 import { styleDrawRows } from './engine-fixtures-draw.ts';
 import { styleInterpRows } from './engine-fixtures-interp.ts';
 import { axesRows } from './engine-fixtures-axes.ts';
+import { tooltipHoverRows, type HoverModel } from './engine-fixtures-hover.ts';
 
 export const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const FIXTURE_DIR = join(CLIENT_ROOT, '..', 'engine', 'fixtures');
@@ -932,11 +933,12 @@ function lineModel(
   series: readonly Series[],
   unit: Unit,
   valueRange: { min: number; max: number } | null,
+  extra: Record<string, unknown> = {},
 ) {
   const ctx = fakeCtx(s, []);
   return s.drawLayer({
     ctx,
-    spec: { kind: 'line', title: '', unit },
+    spec: { kind: 'line', title: '', unit, ...extra },
     data: { kind: 'series', series },
     window: GALLERY_WINDOW,
     cssW: 1118,
@@ -1057,6 +1059,16 @@ function hoverRows(s: Sources, entries: readonly Entry[]): unknown[] {
       picks: ps.map((p) => ({ p, out: s.pickItem(m, view, p) })),
     };
   });
+  // #583 (T27-016): H1–H5, a tie, a stack and two axis groups (`engine-fixtures-hover.ts`).
+  rows.push(
+    ...tooltipHoverRows({
+      model: (series, extra, vr) => lineModel(s, series, none, vr, extra) as unknown as HoverModel,
+      hoverAt: s.hoverAt,
+      pickItem: s.pickItem,
+      view,
+      t0: GALLERY_WINDOW.fromMs,
+    }),
+  );
   const labels: Record<string, string>[] = [
     {},
     { __name__: 'up' },

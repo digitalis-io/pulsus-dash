@@ -688,8 +688,8 @@ func TestV28RankFixture(t *testing.T) {
 	if _, err := DecodeBoardUpTo(raw, 28, 27); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v28, 28, 27) = %v, want ErrSchemaTooNew", err)
 	}
-	if _, err := DecodeBoard(raw, 32); !errors.Is(err, ErrSchemaTooNew) {
-		t.Errorf("DecodeBoard(v28, 32) = %v, want ErrSchemaTooNew", err)
+	if _, err := DecodeBoard(raw, 33); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoard(v28, 33) = %v, want ErrSchemaTooNew", err)
 	}
 }
 
@@ -743,8 +743,8 @@ func TestV29InstantKindsFixture(t *testing.T) {
 	if _, err := DecodeBoardUpTo(raw, 29, 28); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v29, 29, 28) = %v, want ErrSchemaTooNew", err)
 	}
-	if _, err := DecodeBoard(raw, 32); !errors.Is(err, ErrSchemaTooNew) {
-		t.Errorf("DecodeBoard(v29, 32) = %v, want ErrSchemaTooNew", err)
+	if _, err := DecodeBoard(raw, 33); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoard(v29, 33) = %v, want ErrSchemaTooNew", err)
 	}
 }
 
@@ -802,8 +802,8 @@ func TestV30GroupedBarsFixture(t *testing.T) {
 	if _, err := DecodeBoard(raw, 30); err != nil {
 		t.Errorf("DecodeBoard(v30, 30) = %v, want nil", err)
 	}
-	if _, err := DecodeBoard(raw, 32); !errors.Is(err, ErrSchemaTooNew) {
-		t.Errorf("DecodeBoard(v30, 32) = %v, want ErrSchemaTooNew", err)
+	if _, err := DecodeBoard(raw, 33); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoard(v30, 33) = %v, want ErrSchemaTooNew", err)
 	}
 }
 

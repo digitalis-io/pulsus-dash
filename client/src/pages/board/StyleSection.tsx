@@ -1,7 +1,8 @@
 /**
  * The panel editor's Style section for line panels (plan #411; T27 §4.4, VIZ-149): a collapsible
  * card after Unit with the Shape presets and the Graph, Line, Fill, Stack, Points, Missing data and
- * Axes groups (`STYLE_GROUPS`; #486 adds Colour first, #409 Thresholds and Regions, #583 Tooltip).
+ * Axes groups and the Tooltip group's Mode and Sort (`STYLE_GROUPS`, #583, T27-016; #486 adds Colour
+ * first, #409 Thresholds and Regions).
  * Each control writes only its keys through `boards/styleEditor.ts`, which stores non-defaults only.
  * Every edit is checked by the board validator (`newStyleErrors`) before it is applied: an edit that
  * adds an error is not applied and its field message shows under the control. A valid edit goes to
@@ -12,6 +13,7 @@
 import { Fragment, memo, useId, useState, type JSX, type ReactNode } from 'react';
 import { ToggleButton, ToggleButtonGroup, type Key } from 'react-aria-components';
 import type { DataPanelSpec, VisOptions } from '../../api/types';
+import type { TooltipMode, TooltipSort } from '../../engine/api';
 import { fieldMessage } from '../../boards/fieldMessages';
 import {
   applyPreset,
@@ -26,6 +28,7 @@ import {
   STYLE_GROUPS,
   withNulls,
   withOptions,
+  withTooltip,
   withVisOptions,
   type GroupId,
   type NullsChoice,
@@ -87,7 +90,12 @@ const CONTROL_GROUP: Readonly<Record<string, GroupId>> = {
   nulls: 'missing',
   connectBelow: 'missing',
   gapAbove: 'missing',
+  tooltipMode: 'tooltip',
+  tooltipSort: 'tooltip',
 };
+
+const TOOLTIP_MODES: readonly TooltipMode[] = ['single', 'all', 'hidden'];
+const TOOLTIP_SORTS: readonly TooltipSort[] = ['none', 'asc', 'desc'];
 
 /** What the Dash and Gap fields read: a number, or null for a blank field. */
 export type DashFields = readonly [number | null, number | null];
@@ -197,6 +205,15 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
   const chooseNulls = (c: NullsChoice): void => {
     if (apply(withVisOptions(vis, withNulls(o, c)), 'nulls')) setChip(null);
   };
+  /** A Tooltip choice (T27-016): its member, non-defaults only (`withTooltip`). */
+  const chooseTooltip = (
+    control: 'tooltipMode' | 'tooltipSort',
+    patch: { mode?: TooltipMode; sort?: TooltipSort },
+  ): void => {
+    if (apply(withVisOptions(vis, withTooltip(o, patch)), control)) setChip(null);
+  };
+  const tooltipError = (control: string, member: 'mode' | 'sort'): string | null =>
+    errors[control] ?? saveError(`/options/tooltip/${member}`) ?? saveError('/options/tooltip');
 
   const draw = o?.drawStyle ?? LINE_DEFAULTS.drawStyle;
   const lineStyle = o?.lineStyle ?? LINE_DEFAULTS.lineStyle;
@@ -485,6 +502,34 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
         </>
       );
     },
+    tooltip: () => (
+      <>
+        <Segmented label={t('editor.style.tooltipMode')}>
+          <SegmentedControl
+            label={t('editor.style.tooltipMode')}
+            options={choices('tooltipMode', TOOLTIP_MODES)}
+            value={o?.tooltip?.mode ?? 'all'}
+            isDisabled={readOnly}
+            onChange={(v) => {
+              chooseTooltip('tooltipMode', { mode: v });
+            }}
+          />
+        </Segmented>
+        <ControlError error={tooltipError('tooltipMode', 'mode')} />
+        <Segmented label={t('editor.style.tooltipSort')}>
+          <SegmentedControl
+            label={t('editor.style.tooltipSort')}
+            options={choices('tooltipSort', TOOLTIP_SORTS)}
+            value={o?.tooltip?.sort ?? 'desc'}
+            isDisabled={readOnly}
+            onChange={(v) => {
+              chooseTooltip('tooltipSort', { sort: v });
+            }}
+          />
+        </Segmented>
+        <ControlError error={tooltipError('tooltipSort', 'sort')} />
+      </>
+    ),
     axes: () => (
       <AxesGroup
         vis={vis}

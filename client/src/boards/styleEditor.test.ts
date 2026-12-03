@@ -19,6 +19,8 @@ import {
   withAxis,
   withNulls,
   withOptions,
+  withTooltip,
+  STYLE_GROUPS,
   type PresetId,
 } from './styleEditor';
 
@@ -157,5 +159,35 @@ describe('axes (U7)', () => {
     const cleared = withAxis(right, 'right', { label: undefined });
     expect(cleared.axes).toEqual({ right: {} });
     expect(removeRightAxis(cleared)).toEqual(line());
+  });
+});
+
+// unit:tooltip-options (#583, T27-016, plan §4.3): the Tooltip group stores non-defaults only.
+describe('withTooltip stores non-defaults only', () => {
+  it('merges, drops the defaults and removes an empty tooltip', () => {
+    expect(withTooltip(undefined, { mode: 'single' })).toEqual({ tooltip: { mode: 'single' } });
+    expect(withTooltip({ tooltip: { mode: 'single' } }, { sort: 'desc' })).toEqual({
+      tooltip: { mode: 'single' },
+    });
+    expect(withTooltip({ tooltip: { mode: 'single' } }, { mode: 'all' })).toBeUndefined();
+    expect(withTooltip({ lineWidth: 2 }, { sort: 'asc' })).toEqual({
+      lineWidth: 2,
+      tooltip: { sort: 'asc' },
+    });
+    expect(withTooltip({ tooltip: { mode: 'hidden', sort: 'asc' } }, { sort: undefined })).toEqual({
+      tooltip: { mode: 'hidden' },
+    });
+  });
+
+  it('the group is last; groupModified and resetGroup', () => {
+    expect(STYLE_GROUPS.at(-1)).toBe('tooltip');
+    expect(groupModified('tooltip', line())).toBe(false);
+    const set = line({ lineWidth: 2, tooltip: { sort: 'none' } });
+    expect(groupModified('tooltip', set)).toBe(true);
+    expect(resetGroup('tooltip', set)).toEqual(line({ lineWidth: 2 }));
+    // Presets never touch it.
+    expect(applyPreset({ tooltip: { mode: 'single' } }, 'area')).toMatchObject({
+      tooltip: { mode: 'single' },
+    });
   });
 });

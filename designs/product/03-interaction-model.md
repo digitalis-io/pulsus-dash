@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.6-rc · 2026-11-27 |
+| **Version** | 1.7-rc · 2026-12-03 |
 | **Requirement area** | `INT` |
 | **Source draft** | plans/03-interaction-model.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [07](07-alerting.md), [08](08-visual-language.md), [09](09-performance-contract.md), [15](15-estate-navigation.md) |
@@ -629,7 +629,9 @@ The same pattern applies in every visualisation.
 **MUST** · M-UI1 · NOC, SRE, Platform, Engineer, Business, Support
 
 Hover MUST show a lightweight tooltip with the value, labels and delta vs baseline, in every
-visualisation.
+visualisation. An author may set a line panel's tooltip to one row or hide it
+([T27](../technical/T27-time-series-style-axes-and-overlays.md) T27-016); the crosshair's value text
+still reads the values.
 
 *Acceptance:* Hovering a point on a line chart, a heatmap cell and an Atlas node each shows value,
 labels and Δ vs baseline within one frame (PRF-003).
@@ -841,3 +843,4 @@ restores the original Context; `⌘⇧Z` re-applies each step.
 | 1.4-rc | 2026-11-25 | #184 ([T24](../technical/T24-geo-schematic-and-widget-panels.md) part E step 1b): INT-001 note (a 2D map has one zoom for both axes in one unrepeated world, ADR-0027); §4.1 note on the 2D map's wheel, drag, right drag, `Alt`+drag and double-click |
 | 1.5-rc | 2026-11-25 | #184 ([T24](../technical/T24-geo-schematic-and-widget-panels.md) part E step 2): INT-006 note (a board map's camera history is the board URL's history, one entry per distinct encoded view; `Alt+←`/`Alt+→` step it; the ninth and later unsynced maps keep none) |
 | 1.6-rc | 2026-11-27 | Owner decision: §4.1 a 2D time chart zooms only with `Ctrl`/`⌘` held (pinch included); a plain wheel scrolls the page and shows a zoom hint; `Ctrl`/`⌘`+`Shift`+wheel zooms Y; the both-axes `Ctrl`+wheel zoom is withdrawn |
+| 1.7-rc | 2026-12-03 | #583: INT-033 notes the line panel's tooltip mode (one row or hidden, T27-016); the value text still reads the values |

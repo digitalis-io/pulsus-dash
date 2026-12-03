@@ -1168,6 +1168,13 @@ export interface components {
             bands?: boolean;
             /** @enum {string} */
             colourBy?: "auto" | "series" | "value" | "thresholds";
+            tooltip?: components["schemas"]["TooltipOptions"];
+        };
+        TooltipOptions: {
+            /** @enum {string} */
+            mode?: "single" | "all" | "hidden";
+            /** @enum {string} */
+            sort?: "none" | "asc" | "desc";
         };
         TableSortKey: {
             field: string;

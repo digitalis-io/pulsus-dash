@@ -1120,6 +1120,7 @@ The groups:
 | **Points** | **Show points** (Auto, Always, Never) and **Point size** (1–40). Not shown for Bars |
 | **Missing data** | **Missing values**: **Gaps** leaves a gap, **Connect** joins across it, **Connect below** joins only gaps shorter than its duration, **Zero** draws 0. **Break above** always breaks the line across a gap longer than its duration (blank: never) |
 | **Axes** | **Scale** (Linear, Log 2, Log 10, Symlog with its **Symlog threshold**), **Soft min** and **Soft max** (widen the range only), **Min** and **Max** (fix it), **Placement** (Auto or Hidden), **Axis label** (up to 64 characters) and **Decimals** (0–10) |
+| **Tooltip** | **Mode**: **All** (the default) lists every series at the crosshair's time; **Single** shows only the series under the pointer, or the one drawn nearest it; **Hidden** shows no card. **Sort**: **Descending** (the default) puts the highest value first, **Ascending** the lowest, **None** keeps the legend's order |
 
 Each group's name shows a dot while it holds a change, and its **Reset** returns it to the
 defaults: its fields show the defaults again and lose their messages, while the other groups keep
@@ -1145,8 +1146,15 @@ Keys: the shapes and each choice row are one tab stop: the arrow keys move and S
 number field, the Up and Down arrows step it (from its placeholder when blank). On the opacity
 slider, the arrows move by 1, Page Up and Page Down by 10, Home and End to the ends.
 
-Not yet here: threshold areas, time regions and cursor sync (#409), the tooltip mode (#583), Colour
-by (#486), importing a style, and a Style section for **Bars** panels (with #69). Changing a panel
+**Tooltip.** The sort also orders the rows the keyboard steps through: on the crosshair, **↑** and
+**↓** move through the series in the order the card shows (and **Enter** inspects the selected
+one). **Hidden** hides only the card: the crosshair, the time under it, the highlighted series and
+its legend row stay, and a screen reader still reads each value as you move. The **Mode** and
+**Sort** choices are presets-proof (a **Shape** never changes them); the group's **Reset** returns
+to All and Descending. A server older than this version refuses a saved tooltip with "This server
+does not support these style options yet", and the board keeps its last saved style.
+
+Not yet here: threshold areas, time regions and cursor sync (#409), Colour by (#486), importing a style, and a Style section for **Bars** panels (with #69). Changing a panel
 to Bars drops its line style keys.
 
 ### Choosing a unit

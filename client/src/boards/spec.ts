@@ -1,5 +1,5 @@
 /**
- * Board spec v31 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v32 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
@@ -21,7 +21,8 @@
  * #484: a line's `colourBy`; v28, the rank version, by #543: a query's `rankBy`; v29, the
  * instant-kinds version, by #551: `options.queryType` on a bar chart, pie, bar gauge and
  * histogram; v30, the grouped-bars version, by #434: a bar chart's `groupBy` and `groupMode`;
- * v31, the field-config version, by #421: a line's and stat's `vis.fields`): the server's validator
+ * v31, the field-config version, by #421: a line's and stat's `vis.fields`; v32, the tooltip
+ * version, by #583: a line's `options.tooltip`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -351,6 +352,8 @@ function optionValueType(k: string): ValueType {
     location: typedShape(OPTION_OBJECT_MEMBERS.location),
     size: typedShape(OPTION_OBJECT_MEMBERS.size),
     view: typedShape(OPTION_OBJECT_MEMBERS.view),
+    // Board spec v32 (#583, T27-016): a line's tooltip, its mode and sort.
+    tooltip: typedShape(OPTION_OBJECT_MEMBERS.tooltip),
     // Board spec v12 (#298): a Logs panel's row labels, an array of label names.
     rowLabels: { kind: 'array', elem: tString },
     // Board spec v18 (#170, T21 §5): a state timeline's value mappings.
@@ -1139,6 +1142,19 @@ function checkRules(c: Collector, b: BoardSpec): void {
     }
     // What colours a line (board spec v27, the colour-by version, #484, T30-001).
     enumOf('colourBy', o.colourBy, OPTION_VALUES.colourBy);
+    // A line's tooltip (board spec v32, the tooltip version, #583, T27-016): at least one member,
+    // each of its set.
+    const tip = o.tooltip;
+    if (tip !== undefined) {
+      if (tip.mode === undefined && tip.sort === undefined) {
+        c.add(`${pointer}/tooltip`, invalid('tooltip'));
+      }
+      const tipOf = (m: 'mode' | 'sort', s: string | undefined, set: readonly string[]): void => {
+        if (s !== undefined) str(`${pointer}/tooltip/${m}`, s, oneOf(set, invalid('tooltip')));
+      };
+      tipOf('mode', tip.mode, OPTION_VALUES.tooltipMode);
+      tipOf('sort', tip.sort, OPTION_VALUES.tooltipSort);
+    }
     // The table's own keys (the table version, #414), in OPTION_ORDER.
     if (kind === 'table') tableOptions(pointer, o);
     // A bullet's target (the gauge version, #430), after the table's keys in OPTION_ORDER; bands
