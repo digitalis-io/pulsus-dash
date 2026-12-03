@@ -31,12 +31,15 @@ One dispatcher pass has a budget of 1.5 s:
 2. **Ingest**, at most a third of the budget: per organisation one fenced transaction that folds
    at most 1,000 outbox events (below). Each transaction is bounded by what is left of that
    third; a batch that misses it is rolled back (`alerting_dispatch_failed stage=ingest`) and the
-   organisation's next batch is halved (down to 10 events), a quick one doubles it back.
+   organisation's next batch is halved (down to one event), a quick one doubles it back.
 3. **Flush**, the rest of the budget and never less than two thirds of it, so a slow backlog
    cannot starve due groups: round-robin over the organisations, at most 20 due groups per
    organisation and round, one fenced transaction per deadline, the budget checked before each.
    A group whose next deadline is still past after a flush is flushed again at that deadline, up
-   to 10 deadlines per group per pass, each judged at its own time.
+   to 10 deadlines per group per pass, each judged at its own time. A group whose flush failed
+   (a timeout, a Postgres error) is marked stalled in memory: later passes visit the
+   organisation's other due groups first and retry it after them, at its unchanged deadline, until
+   a flush of it commits.
 4. **Gauges**, every 15 s: the pending events, the oldest one's age and the groups.
 
 Nothing else is kept in memory: a new leader resumes from Postgres. A failed step is counted
@@ -259,7 +262,8 @@ The gauges read 0 whenever the term ends (the candidate calls `EndTerm` on every
 `alerting.delivery.enabled` (default `true`, `PULSUS_DASH_ALERTING_DELIVERY_ENABLED`) runs the
 delivery worker and the dispatcher, and needs a KEK: `serve` and `config check --for serve` exit
 2 without `kek.provider` (#617, T16-040). With `false` there is no worker and the dispatcher does
-not run (its retention still does), the outbox is left unconsumed, start-up logs `alerting delivery disabled: no notification is enqueued
+not run (its retention still does, and the integrations are still registered, so webhook
+contact points can be created, read and updated), the outbox is left unconsumed, start-up logs `alerting delivery disabled: no notification is enqueued
 or sent`, and a test send answers `409 delivery_disabled`. The dispatcher also uses
 `server.public_url` and `alerting.delivery.job_lifetime`.
 
@@ -277,8 +281,11 @@ recreated groups, disabled integrations, tenancy, metrics, no default and delete
 `itest:alert-ha-failover`'s dispatch part is `TestDispatchLeaderKilled`; takeovers, catch-up,
 cutoffs, the first enablement, the `GroupWait` contract on the real evaluator, fairness and
 retention, the shared prune allowance, a slow ingest beside a due group).
-`TestNotifyOffThenNewDefault` interleaves a notify switch and a default switch inside a flush.
+`TestIngestShrinksToFit` and `TestStalledGroupDoesNotStarve` cover the batch shrinking to one
+and a group that keeps timing out. `TestNotifyOffThenNewDefault` interleaves a notify switch and a default switch inside a flush.
 `TestRouteSnapshotOneStatement` (store), `TestServeFiringReachesWebhook`,
-`TestServeRefusesDeliveryWithoutKEK`, `TestRetentionWithDeliveryDisabled` and
+`TestServeRefusesDeliveryWithoutKEK`, `TestRetentionWithDeliveryDisabled`,
+`TestDisabledDeliveryManagesWebhooks` (a fresh process: webhook contact points are created,
+read and updated with delivery disabled) and
 `TestSchema13OldBinary` (`make itest-old-binary`) run the server; `TestTermEndHook` (leader) the
 term-end hook.

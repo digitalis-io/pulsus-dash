@@ -103,9 +103,10 @@ embedded in the binary.
    `secret store disabled: kek.key_ref is not set` at `warn`; otherwise
    `kek primary=<id> extra=[<ids>]` at `info`. The core-dump limit is set to 0 at step 3.
    Then build the [delivery worker](alert-delivery.md) with the [egress](egress.md) policy and
-   the [dispatcher](alert-dispatcher.md); with `alerting.delivery.enabled: false` neither is
-   built and `alerting delivery disabled: no notification is enqueued or sent` is logged at
-   `warn`.
+   the [dispatcher](alert-dispatcher.md); with `alerting.delivery.enabled: false` no worker is
+   built, the dispatcher does not run (its retention does) and `alerting delivery disabled: no
+   notification is enqueued or sent` is logged at `warn`. The integrations (the webhook) are
+   registered under the egress policy on every start, so the contact-point API works either way.
 9. Listen on `server.listen`, then log `msg=listening addr=…`. If `server.public_url` is set,
    start the [public-URL self-check](#public-url-self-check).
 10. Start the [alerting leader candidate](alerting-leader.md): the lease, the term loop and the
