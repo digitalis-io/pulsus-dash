@@ -135,14 +135,19 @@ fn series_of(seed: u32, n: usize, base: f64, amp: f64, shift_ms: f64, samples: u
     let step = (hi - lo) / f64::from(samples);
     let id = (1u64 << 63) | (u64::from(seed) << 8) | ((shift_ms / 86_400_000.0) as u64);
     let mut b = ChunkBuilder::explicit(ChunkId(id));
-    for (j, key) in KEYS.iter().enumerate().take(n) {
+    // Past the six fixed keys (a fleet), one more key per series.
+    let keys = KEYS
+        .iter()
+        .copied()
+        .chain((KEYS.len() as u64..).map(|j| 0x6900_0000_0001_0000 + j));
+    for (j, key) in keys.enumerate().take(n) {
         let ts: Vec<f64> = (0..samples).map(|k| lo + f64::from(k) * step).collect();
         let vs: Vec<f64> = ts
             .iter()
             .map(|t| synth_line_value(seed, j as u32, t - shift_ms, base, amp))
             .collect();
         let meta = SeriesMeta {
-            key_hash: *key,
+            key_hash: key,
             labels: vec![("pod".to_owned(), format!("pod-{j}"))].into(),
         };
         let _ = b.push_series(meta, Some(&ts), &vs);
@@ -182,6 +187,8 @@ fn page(id: &str) -> Result<(LineSpec, Chunk, Vec<f64>, ViewInputs), String> {
     let day = 86_400_000.0;
     let chunk = match id {
         "line-multi" => series(69, 4, 120.0, 40.0, 0.0),
+        // A fleet of 300 lanes (owner bug 2026-12-03: the lane labels at every depth).
+        "line-fleet" => series(73, 300, 120.0, 40.0, 0.0),
         "line-single-ribbon" => {
             view.comparison = Arc::from([
                 Comparison {
@@ -432,23 +439,58 @@ const FLOOR_NEAR_YAW_DEG: f64 = -12.0;
 
 /// The lane-label pages of `golden:3d-lane-labels` (owner decisions 2026-11-30, 2026-12-01):
 /// `line-multi` with its labels along the lanes or facing the camera, in the waterfall and on the
-/// floor, and along the lanes on the floor seen close, where they slide back along their lanes.
-pub const LABEL_PAGES: [(&str, Pose, Orientation); 5] = [
-    ("waterfall-along", Pose::Default, Orientation::Along),
-    ("waterfall-facing", Pose::Default, Orientation::Facing),
-    ("floor-along", Pose::Floor, Orientation::Along),
-    ("floor-facing", Pose::Floor, Orientation::Facing),
-    ("floor-along-near", Pose::FloorNear, Orientation::Along),
+/// floor, and along the lanes on the floor seen close, where they slide back along their lanes;
+/// and (owner bug 2026-12-03) the 300-lane `line-fleet` along the lanes in both looks, thinned
+/// only as much as each region needs, the back lanes' labels and "+N more" drawn.
+pub const LABEL_PAGES: [(&str, &str, Pose, Orientation); 7] = [
+    (
+        "waterfall-along",
+        "line-multi",
+        Pose::Default,
+        Orientation::Along,
+    ),
+    (
+        "waterfall-facing",
+        "line-multi",
+        Pose::Default,
+        Orientation::Facing,
+    ),
+    ("floor-along", "line-multi", Pose::Floor, Orientation::Along),
+    (
+        "floor-facing",
+        "line-multi",
+        Pose::Floor,
+        Orientation::Facing,
+    ),
+    (
+        "floor-along-near",
+        "line-multi",
+        Pose::FloorNear,
+        Orientation::Along,
+    ),
+    (
+        "waterfall-along-fleet",
+        "line-fleet",
+        Pose::Default,
+        Orientation::Along,
+    ),
+    (
+        "floor-along-fleet",
+        "line-fleet",
+        Pose::Floor,
+        Orientation::Along,
+    ),
 ];
 
-/// Renders `line-multi` at `pose` with its lane labels `labels`, with text.
+/// Renders page `id` at `pose` with its lane labels `labels`, with text.
 pub fn render_labels(
     ctx: &GpuContext,
+    id: &str,
     theme: Theme,
     pose: Pose,
     labels: Orientation,
 ) -> Result<Image, String> {
-    let v = viewport_with("line-multi", theme, CSS_3D, pose, labels)?;
+    let v = viewport_with(id, theme, CSS_3D, pose, labels)?;
     render_with_text(ctx, &build_frame(&v).list)
 }
 

@@ -4,9 +4,14 @@
 //! the lane's plane along the lane ([`Orientation::Along`]: slid along its lane to stay on the
 //! canvas, never turned to face the camera, owner decision 2026-12-01; [`lane_slot`]) or facing
 //! the camera ([`Orientation::Facing`]). With many lanes as many as fit without overlap are
-//! labelled: the front (selected) lane, the comparison lane and every lane breaching a threshold
-//! always, the rest thinned evenly, and "+N more" at the end of the depth edge; the hovered lane's
-//! label is added while it is hovered ([`hover_label`]). Long names are cut in the middle with an
+//! labelled (owner bug 2026-12-03, [`place`]): the front (selected) lane, the comparison lane and
+//! every lane breaching a threshold always, then the hovered lane, then the rest greedily front to
+//! back, each region thinned only as much as it needs (a crowded far region never removes a near
+//! label), tested on the labels' quads as drawn; "+N more" at the end of the depth edge counts
+//! the lanes left unlabelled. The labels are placed again as the camera moves, the ones already
+//! shown keeping their places until they touch, and a label near the limit of legibility fades
+//! rather than pops ([`LaneSlot::alpha`]). The hovered lane's label is drawn over the others while
+//! it is hovered ([`hover_label`]). Long names are cut in the middle with an
 //! ellipsis. A lane is named by the host's display name (the 2D legend's, the spec's
 //! `laneNames`), else by its label set. A label is a pick target: hovering it shows the lane's
 //! row, clicking it selects the lane ([`pick_label`]). Labels fade in with the scene, so the
@@ -35,7 +40,8 @@ pub fn anchor_point(plot: &PlotRect) -> [f64; 2] {
     ]
 }
 
-/// The gap kept between labels lying along the lanes, CSS px (close lanes thin more).
+/// The gap kept between two labels' quads as drawn, CSS px (close lanes thin more). Two labels
+/// both shown the last time they were placed stay until they touch ([`LabelsIn::prev`]).
 pub const LANE_GAP_CSS: f64 = 4.0;
 
 /// The widest a label is drawn, CSS px (twice `size.crumb-max`): longer names are cut in the
@@ -105,6 +111,14 @@ pub struct LabelsIn<'a> {
     pub names: &'a LaneNames,
     /// How the labels lie (the workspace's "Labels" option).
     pub orientation: Orientation,
+    /// The hovered (emphasised) lane: placed after the `always` ones, so its neighbours give way.
+    pub hovered: Option<u16>,
+    /// The lanes labelled the last time (none at a build): two of them keep their places until
+    /// their quads touch, so a slow camera move does not flicker the labels.
+    pub prev: &'a [u16],
+    /// Every drawn lane's label as [`lane_texts`] gives them, when already measured; None measures
+    /// them from `items` and `names`.
+    pub texts: Option<&'a [LaneLabel]>,
 }
 
 /// The host's lane names by series key, 16 lower-case hex digits (the spec's `laneNames`).
@@ -165,13 +179,32 @@ fn project(vp: &glam::DMat4, css: Size64, p: glam::DVec3) -> Option<glam::DVec2>
     })
 }
 
-/// The least sine of the angle between a lane label's axes on screen: below it its plane is seen
-/// edge-on (or mirrored, below 0) and the label is hidden (owner decision 2026-12-01).
-pub const LANE_EDGE_ON_SIN: f64 = 0.25;
+/// The sine of the angle between a lane label's axes on screen at and below which its plane is
+/// seen edge-on (or mirrored, at 0 and below) and the label is hidden (owner decision 2026-12-01);
+/// it fades in up to [`LANE_EDGE_ON_FULL`] (owner bug 2026-12-03: no popping as the camera turns).
+pub const LANE_EDGE_ON_SIN: f64 = 0.15;
+/// The sine from which a lane label shows at full opacity.
+pub const LANE_EDGE_ON_FULL: f64 = 0.3;
 
-/// The least on-screen length of one CSS px along a lane label's text, at its scale: below it the
-/// lane runs too steeply into the screen to read along and the label is hidden.
-pub const LANE_RUN_MIN: f64 = 0.35;
+/// The on-screen length of one CSS px along a lane label's text, at its scale, at and below which
+/// the lane runs too steeply into the screen to read along and the label is hidden; it fades in
+/// up to [`LANE_RUN_FULL`].
+pub const LANE_RUN_MIN: f64 = 0.25;
+/// The run from which a lane label shows at full opacity.
+pub const LANE_RUN_FULL: f64 = 0.4;
+
+/// How far below `LANE_TEXT_MIN_PX` a lane label's em fades out, CSS px: hidden at
+/// `LANE_TEXT_MIN_PX - LANE_EM_FADE_PX`, whole from `LANE_TEXT_MIN_PX`.
+pub const LANE_EM_FADE_PX: f64 = 1.0;
+
+/// 0 at and below `lo`, 1 from `hi`, smooth between (the text pass's `fade_in`).
+fn fade_in(lo: f64, hi: f64, x: f64) -> f64 {
+    if x <= lo {
+        return 0.0;
+    }
+    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
 
 /// The positions a lane label tries along its lane, from its end to its start, and the bisection
 /// steps that then find the one nearest the end where it shows whole (the text pass's
@@ -189,9 +222,10 @@ pub const LANE_LABEL_EDGE: f64 = 2.0;
 /// text and down it, each axis turned so the text reads left to right and upright from any camera
 /// (seen from behind or below its plane, one axis flips: never mirrored) and scaled so its em reads
 /// at its size (at most `LANE_TEXT_MAX_SCALE`). None when the anchor is behind the eye, or the
-/// plane is too small on screen (its em below `LANE_TEXT_MIN_PX` at that scale, or its run below
-/// [`LANE_RUN_MIN`]) or edge-on ([`LANE_EDGE_ON_SIN`]): the label is then hidden there. It never
-/// faces the camera (owner decision 2026-12-01).
+/// plane is too small on screen (its em at or below `LANE_TEXT_MIN_PX` − [`LANE_EM_FADE_PX`] at
+/// that scale, or its run at or below [`LANE_RUN_MIN`]) or edge-on ([`LANE_EDGE_ON_SIN`]): the
+/// label is then hidden there; near those limits it fades ([`LaneSlot::alpha`]). It never faces
+/// the camera (owner decision 2026-12-01).
 pub fn lane_frame_at(
     camera: &Camera,
     css: Size64,
@@ -204,6 +238,7 @@ pub fn lane_frame_at(
     let f = camera.floor().clamp(0.0, 1.0);
     let [_, ay] = anchor_point(plot);
     frame_at(&vp, css, plot, f, glam::DVec3::new(x, ay, lane * spacing))
+        .map(|(b, ex, ey, _)| (b, ex, ey))
 }
 
 /// [`lane_frame_at`] at the lane's right-hand end (where the label sits when it shows whole).
@@ -218,13 +253,15 @@ pub fn lane_frame(
     lane_frame_at(camera, css, plot, spacing, lane, ax)
 }
 
+/// [`lane_frame_at`]'s frame and its opacity (1 well inside the limits of legibility, fading to 0
+/// at them).
 fn frame_at(
     vp: &glam::DMat4,
     css: Size64,
     plot: &PlotRect,
     f: f64,
     base: glam::DVec3,
-) -> Option<(glam::DVec3, glam::DVec3, glam::DVec3)> {
+) -> Option<(glam::DVec3, glam::DVec3, glam::DVec3, f64)> {
     let stretch = f64::from(dash_marks::desc::FLOOR_TEXT_STRETCH);
     let ex = glam::DVec3::X;
     let ey = glam::DVec3::new(0.0, 1.0 - f, -f * stretch / plot.height.max(1e-6));
@@ -238,22 +275,28 @@ fn frame_at(
     let em = sy.length() * size;
     let k = (size / em.max(1e-9)).clamp(1.0, f64::from(dash_marks::desc::LANE_TEXT_MAX_SCALE));
     let min = f64::from(dash_marks::desc::LANE_TEXT_MIN_PX);
-    // Readable in its plane: not mirrored and not edge-on, its em and its run large enough.
-    let readable = sx.perp_dot(sy) > LANE_EDGE_ON_SIN * sx.length() * sy.length()
-        && em * k >= min
-        && sx.length() * k >= LANE_RUN_MIN;
-    readable.then_some((base, ex * gx * k, ey * gy * k))
+    // Readable in its plane: not mirrored and not edge-on, its em and its run large enough; it
+    // fades near each limit.
+    let sin = sx.perp_dot(sy) / (sx.length() * sy.length()).max(1e-12);
+    let alpha = fade_in(LANE_EDGE_ON_SIN, LANE_EDGE_ON_FULL, sin)
+        .min(fade_in(min - LANE_EM_FADE_PX, min, em * k))
+        .min(fade_in(LANE_RUN_MIN, LANE_RUN_FULL, sx.length() * k));
+    (alpha > 0.0).then_some((base, ex * gx * k, ey * gy * k, alpha))
 }
 
 /// A lane label's place in its lane's plane (Along): its anchor on the lane (the right-hand end
 /// of the text as laid), the world step of one CSS px along the text and down it, and its box on
-/// screen (CSS px, its chip's padding included; it runs past the canvas when the label is clipped).
+/// screen (CSS px, its chip's padding included; it runs past the canvas when the label is clipped),
+/// and its opacity there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LaneSlot {
     pub base: glam::DVec3,
     pub ex: glam::DVec3,
     pub ey: glam::DVec3,
     pub bbox: [f64; 4],
+    /// 1 well inside the limits of legibility, fading to 0 (hidden) at them (owner bug
+    /// 2026-12-03): the text pass multiplies the label's opacity by it.
+    pub alpha: f64,
 }
 
 /// The label of `width` with its anchor at `x` on the lane at world z `z`: None where it cannot
@@ -271,7 +314,7 @@ fn slot_at(
     first: bool,
 ) -> Option<LaneSlot> {
     let [_, ay] = anchor_point(plot);
-    let (base, ex, ey) = frame_at(vp, css, plot, f, glam::DVec3::new(x, ay, z))?;
+    let (base, ex, ey, alpha) = frame_at(vp, css, plot, f, glam::DVec3::new(x, ay, z))?;
     let pad = LANE_LABEL_PAD;
     let left = (x - ex.x * (width + pad)).min(x + ex.x * pad);
     if !first && left < plot.x {
@@ -298,6 +341,7 @@ fn slot_at(
         ex,
         ey,
         bbox: b,
+        alpha,
     })
 }
 
@@ -315,11 +359,13 @@ fn on_canvas_area(b: &[f64; 4], css: Size64) -> f64 {
 }
 
 /// Where a lane label of `width` CSS px lies along its lane (Along; owner decision 2026-12-01): at
-/// the lane's right-hand end when it shows whole there, else slid along its lane toward its start
-/// to the place nearest the end where it shows whole, else (nowhere whole) the place where most of
-/// it shows, clipped by the canvas. It stays in its lane's plane and is never turned to face the
-/// camera. None (hidden) when no place on its lane shows any of it readably: behind the eye, off
-/// the canvas, edge-on or too small. The text pass runs the same search on the GPU.
+/// the lane's right-hand end when it shows whole there at full opacity, else slid along its lane
+/// toward its start to the place nearest the end where it does (owner bug 2026-12-03: a place
+/// fading near the limits of legibility counts only when none is fully legible), else the whole
+/// place where it is most legible, else (nowhere whole) the place where most of it shows, clipped
+/// by the canvas. It stays in its lane's plane and is never turned to face the camera. None
+/// (hidden) when no place on its lane shows any of it readably: behind the eye, off the canvas,
+/// edge-on or too small. The text pass runs the same search on the GPU.
 pub fn lane_slot(
     camera: &Camera,
     css: Size64,
@@ -328,20 +374,92 @@ pub fn lane_slot(
     lane: f64,
     width: f64,
 ) -> Option<LaneSlot> {
-    let vp = camera.view_proj_in(css, plot);
-    let f = camera.floor().clamp(0.0, 1.0);
+    Lens::new(camera, css, plot, spacing, Orientation::Along).slot(lane, width)
+}
+
+/// A camera's view of the lane labels, its view-projection worked out once for many labels.
+struct Lens<'a> {
+    vp: glam::DMat4,
+    f: f64,
+    css: Size64,
+    plot: &'a PlotRect,
+    spacing: f64,
+    orientation: Orientation,
+}
+
+impl<'a> Lens<'a> {
+    fn new(
+        camera: &Camera,
+        css: Size64,
+        plot: &'a PlotRect,
+        spacing: f64,
+        orientation: Orientation,
+    ) -> Self {
+        Self {
+            vp: camera.view_proj_in(css, plot),
+            f: camera.floor().clamp(0.0, 1.0),
+            css,
+            plot,
+            spacing,
+            orientation,
+        }
+    }
+
+    /// [`lane_slot`].
+    fn slot(&self, lane: f64, width: f64) -> Option<LaneSlot> {
+        slide(
+            &self.vp,
+            self.css,
+            self.plot,
+            self.f,
+            lane * self.spacing,
+            width,
+        )
+    }
+
+    /// [`quad_of`].
+    fn quad(&self, lane: f64, width: f64) -> Option<(Quad, bool)> {
+        match self.orientation {
+            Orientation::Along => {
+                let s = self.slot(lane, width)?;
+                let q = slot_quad(&self.vp, self.css, &s, width)?;
+                Some((q, whole_on(&s.bbox, self.css)))
+            }
+            Orientation::Facing => {
+                let [x, y] = anchor_point(self.plot);
+                let at = project(
+                    &self.vp,
+                    self.css,
+                    glam::DVec3::new(x, y, lane * self.spacing),
+                )?;
+                Some((box_quad(kept_in(facing_box(at, width), self.css)), true))
+            }
+        }
+    }
+}
+
+/// [`lane_slot`]'s search on the lane at world z `z`.
+fn slide(
+    vp: &glam::DMat4,
+    css: Size64,
+    plot: &PlotRect,
+    f: f64,
+    z: f64,
+    width: f64,
+) -> Option<LaneSlot> {
     let [ax, _] = anchor_point(plot);
-    let z = lane * spacing;
     let at =
-        |t: f64, first: bool| slot_at(&vp, css, plot, f, z, ax - (ax - plot.x) * t, width, first);
+        |t: f64, first: bool| slot_at(vp, css, plot, f, z, ax - (ax - plot.x) * t, width, first);
+    let good = |s: &LaneSlot| whole_on(&s.bbox, css) && s.alpha >= 1.0;
     let steps = f64::from(LANE_SLIDE_STEPS);
     let mut best: Option<(f64, LaneSlot)> = None;
+    let mut faded: Option<LaneSlot> = None;
     for i in 0..=LANE_SLIDE_STEPS {
         let t = f64::from(i) / steps;
         let Some(s) = at(t, i == 0) else {
             continue;
         };
-        if whole_on(&s.bbox, css) {
+        if good(&s) {
             if i == 0 {
                 return Some(s);
             }
@@ -350,7 +468,7 @@ pub fn lane_slot(
             for _ in 0..LANE_SLIDE_BISECT {
                 let mid = 0.5 * (lo + hi);
                 match at(mid, false) {
-                    Some(m) if whole_on(&m.bbox, css) => {
+                    Some(m) if good(&m) => {
                         lo = mid;
                         found = m;
                     }
@@ -359,12 +477,18 @@ pub fn lane_slot(
             }
             return Some(found);
         }
+        if whole_on(&s.bbox, css) {
+            if faded.is_none_or(|b| s.alpha > b.alpha) {
+                faded = Some(s);
+            }
+            continue;
+        }
         let area = on_canvas_area(&s.bbox, css);
         if area > best.map_or(0.0, |(a, _)| a) {
             best = Some((area, s));
         }
     }
-    best.map(|(_, s)| s)
+    faded.or(best.map(|(_, s)| s))
 }
 
 /// `b` moved inside the canvas, `LANE_LABEL_EDGE` from its edges (as the text pass moves a
@@ -416,17 +540,149 @@ pub fn screen_box(
     }
 }
 
-fn overlaps(a: &[f64; 4], b: &[f64; 4]) -> bool {
-    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+/// A label's quad on screen as drawn, CSS px: its chip's corners in order (top left, top right,
+/// bottom right, bottom left as laid in its plane), a convex quad.
+pub type Quad = [glam::DVec2; 4];
+
+/// The quad of `slot`'s label of `width` (None when a corner is behind the eye).
+fn slot_quad(vp: &glam::DMat4, css: Size64, s: &LaneSlot, width: f64) -> Option<Quad> {
+    let (h, pad) = (dash_axes::label_height(), LANE_LABEL_PAD);
+    let mut q = [glam::DVec2::ZERO; 4];
+    for (k, (ox, oy)) in [
+        (-width - pad, -h),
+        (pad, -h),
+        (pad, 2.0),
+        (-width - pad, 2.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        q[k] = project(vp, css, s.base + s.ex * ox + s.ey * oy)?;
+    }
+    Some(q)
 }
 
-/// Places the labels (see the module): the `always` lanes, then every k-th of the others for the
-/// smallest k whose labels overlap neither each other nor the `always` ones (those that would
-/// are dropped).
-pub fn place(l: &LabelsIn) -> LaneLabels {
-    // Every drawn lane: (lane, key, full name), front to back.
-    let mut lanes: Vec<(u16, u64, String)> = l
-        .items
+fn box_quad(b: [f64; 4]) -> Quad {
+    [
+        glam::DVec2::new(b[0], b[1]),
+        glam::DVec2::new(b[2], b[1]),
+        glam::DVec2::new(b[2], b[3]),
+        glam::DVec2::new(b[0], b[3]),
+    ]
+}
+
+/// A lane label's quad as the text pass draws it for `orientation` and whether it shows whole on
+/// the canvas: along the lanes its [`lane_slot`]'s (None: hidden); facing the camera its box kept
+/// inside the canvas (None only when its anchor is behind the eye).
+fn quad_of(
+    camera: &Camera,
+    css: Size64,
+    plot: &PlotRect,
+    spacing: f64,
+    orientation: Orientation,
+    lane: f64,
+    width: f64,
+) -> Option<(Quad, bool)> {
+    Lens::new(camera, css, plot, spacing, orientation).quad(lane, width)
+}
+
+/// A lane label's quad as drawn when it shows whole on the canvas (slid along its lane as far as
+/// it needs), readable: the place [`place`] gives it; None when no place on its lane shows it whole.
+pub fn label_quad(
+    camera: &Camera,
+    css: Size64,
+    plot: &PlotRect,
+    spacing: f64,
+    orientation: Orientation,
+    lane: f64,
+    width: f64,
+) -> Option<Quad> {
+    quad_of(camera, css, plot, spacing, orientation, lane, width)
+        .and_then(|(q, whole)| whole.then_some(q))
+}
+
+/// Whether two labels' quads come within `gap` CSS px of each other (a separating-axis test on the
+/// quads' edge normals: apart when, along one, their extents are `gap` or more apart). Slanted
+/// labels clash only where their text does, not where their axis-aligned boxes do.
+pub fn quads_clash(a: &Quad, b: &Quad, gap: f64) -> bool {
+    let span = |q: &Quad, n: glam::DVec2| {
+        q.iter()
+            .map(|p| n.dot(*p))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), d| {
+                (lo.min(d), hi.max(d))
+            })
+    };
+    for q in [a, b] {
+        for i in 0..4 {
+            let e = q[(i + 1) % 4] - q[i];
+            let n = glam::DVec2::new(-e.y, e.x).normalize_or_zero();
+            if n == glam::DVec2::ZERO {
+                continue;
+            }
+            let ((alo, ahi), (blo, bhi)) = (span(a, n), span(b, n));
+            if ahi + gap <= blo || bhi + gap <= alo {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// A quad's axis-aligned box grown by `m` (a cheap first test before [`quads_clash`]).
+fn bounds(q: &Quad, m: f64) -> [f64; 4] {
+    q.iter().fold(
+        [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |b, p| {
+            [
+                b[0].min(p.x - m),
+                b[1].min(p.y - m),
+                b[2].max(p.x + m),
+                b[3].max(p.y + m),
+            ]
+        },
+    )
+}
+
+fn boxes_meet(a: &[f64; 4], b: &[f64; 4]) -> bool {
+    a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+}
+
+/// One placed label's quad, its bounds and whether it was shown the last time.
+struct Taken {
+    quad: Quad,
+    bounds: [f64; 4],
+    prev: bool,
+}
+
+impl Taken {
+    fn new(quad: Quad, prev: bool) -> Self {
+        Self {
+            bounds: bounds(&quad, LANE_GAP_CSS),
+            quad,
+            prev,
+        }
+    }
+
+    /// Clashes with `o`: within [`LANE_GAP_CSS`], or touching when both were shown last time.
+    fn clashes(&self, o: &Taken) -> bool {
+        let gap = if self.prev && o.prev {
+            0.0
+        } else {
+            LANE_GAP_CSS
+        };
+        boxes_meet(&self.bounds, &o.bounds) && quads_clash(&self.quad, &o.quad, gap)
+    }
+}
+
+/// Every drawn lane's label, front to back (one per lane): its name cut in the middle and its
+/// width. [`place`] measures them once per build ([`Pick3d::texts`]), not at every camera move.
+pub fn lane_texts(items: &[Pick3dItem], names: &LaneNames) -> Vec<LaneLabel> {
+    let mut lanes: Vec<(u16, u64, String)> = items
         .iter()
         .flat_map(|it| {
             (0..it.shown.min(it.lanes.len())).map(move |s| {
@@ -434,120 +690,155 @@ pub fn place(l: &LabelsIn) -> LaneLabels {
                 (
                     it.lanes[s],
                     key,
-                    lane_name(l.names, key, &it.chunk.series[s].labels),
+                    lane_name(names, key, &it.chunk.series[s].labels),
                 )
             })
         })
         .collect();
     lanes.sort_by_key(|(lane, ..)| *lane);
     lanes.dedup_by_key(|(lane, ..)| *lane);
-    let deepest = lanes.last().map_or(0, |(lane, ..)| *lane);
-    let label = |(lane, key, full): &(u16, u64, String)| {
-        let text = middle_ellipsis(full, max_label_css());
-        let width = measure(&text);
-        LaneLabel {
-            key: *key,
-            lane: *lane,
-            text,
-            full: full.clone(),
-            width,
-        }
-    };
-    // A label's box, None when it would leave the canvas (it is not drawn).
-    let boxed = |lb: &LaneLabel| {
-        let b = screen_box(
-            l.camera,
-            l.css,
-            &l.plot,
-            l.spacing,
-            l.orientation,
-            f64::from(lb.lane),
-            lb.width,
-        );
-        // Along the lanes the labels keep a gap between them, so close lanes thin more.
-        b.map(|b| match l.orientation {
-            Orientation::Along => [b[0] - LANE_GAP_CSS, b[1] - LANE_GAP_CSS, b[2], b[3]],
-            Orientation::Facing => b,
+    lanes
+        .into_iter()
+        .map(|(lane, key, full)| {
+            let text = middle_ellipsis(&full, max_label_css());
+            let width = measure(&text);
+            LaneLabel {
+                key,
+                lane,
+                text,
+                full,
+                width,
+            }
         })
-        .filter(|b| b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= l.css.w && b[3] <= l.css.h)
-    };
-    let mut out: Vec<LaneLabel> = Vec::new();
-    let mut taken: Vec<[f64; 4]> = Vec::new();
-    for e in lanes.iter().filter(|(lane, ..)| l.always.contains(lane)) {
-        let lb = label(e);
-        if let Some(b) = boxed(&lb) {
-            taken.push(b);
+        .collect()
+}
+
+/// Places the labels (see the module; owner bug 2026-12-03), greedily: the `always` lanes (each
+/// labelled, shown wherever its lane shows it), then the hovered lane, then the lanes labelled the
+/// last time, then the rest, each group front to back. A lane is kept when its quad as drawn shows
+/// whole on the canvas (slid along its lane as far as it needs) and clashes with no label kept
+/// before it, so each region thins only as much as it needs: near lanes with room keep their
+/// labels however crowded the far ones are, and a crowded run keeps every lane that fits after the
+/// last kept (an even spread at its own stride). The last labels keep their places until they
+/// touch and come before new ones, so a slow camera move changes a label only where it must. "+N
+/// more" counts the lanes left without a label on screen.
+pub fn place(l: &LabelsIn) -> LaneLabels {
+    let own;
+    let lanes: &[LaneLabel] = match l.texts {
+        Some(t) => t,
+        None => {
+            own = lane_texts(l.items, l.names);
+            &own
         }
+    };
+    let deepest = lanes.last().map_or(0, |lb| lb.lane);
+    let lens = Lens::new(l.camera, l.css, &l.plot, l.spacing, l.orientation);
+    let quad = |lb: &LaneLabel| lens.quad(f64::from(lb.lane), lb.width);
+    let sorted = |v: &[u16]| {
+        let mut v = v.to_vec();
+        v.sort_unstable();
+        v
+    };
+    let (always_set, prev_set) = (sorted(l.always), sorted(l.prev));
+    let always = |lane: u16| always_set.binary_search(&lane).is_ok();
+    let was = |lane: u16| prev_set.binary_search(&lane).is_ok();
+    let mut order: Vec<usize> = (0..lanes.len()).collect();
+    order.sort_by_cached_key(|i| {
+        let lane = lanes[*i].lane;
+        let group = if always(lane) {
+            0u8
+        } else if l.hovered == Some(lane) {
+            1
+        } else if was(lane) {
+            2
+        } else {
+            3
+        };
+        (group, lane)
+    });
+    let mut out: Vec<LaneLabel> = Vec::new();
+    let mut taken: Vec<Taken> = Vec::new();
+    let mut shown = 0usize;
+    for i in order {
+        let lb = lanes[i].clone();
+        let q = quad(&lb);
+        if always(lb.lane) {
+            // Always labelled: drawn wherever its lane shows it (clipped when nowhere whole).
+            if let Some((q, _)) = q {
+                taken.push(Taken::new(q, was(lb.lane)));
+                shown += 1;
+            }
+            out.push(lb);
+            continue;
+        }
+        let Some((q, true)) = q else { continue };
+        let t = Taken::new(q, was(lb.lane));
+        if taken.iter().any(|o| o.clashes(&t)) {
+            continue;
+        }
+        taken.push(t);
+        shown += 1;
         out.push(lb);
     }
-    let rest: Vec<LaneLabel> = lanes
-        .iter()
-        .filter(|(lane, ..)| !l.always.contains(lane))
-        .map(label)
-        .collect();
-    let boxes: Vec<Option<[f64; 4]>> = rest.iter().map(boxed).collect();
-    for k in 1..=rest.len().max(1) {
-        let mut picks: Vec<usize> = Vec::new();
-        let mut last: Option<[f64; 4]> = None;
-        let mut clean = true;
-        for i in (0..rest.len()).step_by(k) {
-            let Some(b) = boxes[i] else { continue };
-            if taken.iter().any(|t| overlaps(t, &b)) {
-                continue;
-            }
-            if last.is_some_and(|p| overlaps(&p, &b)) {
-                clean = false;
-                break;
-            }
-            last = Some(b);
-            picks.push(i);
-        }
-        if clean {
-            out.extend(picks.into_iter().map(|i| rest[i].clone()));
-            break;
-        }
-    }
     out.sort_by_key(|lb| lb.lane);
-    let more = (lanes.len() - out.len()) as u32;
+    let mut more = (lanes.len() - shown) as u32;
     let more_lane = if more == 0 {
         f32::from(deepest)
     } else {
-        more_slot(l, &mut out, more, deepest)
+        let (lane, dropped) = more_slot(l, &lens, &mut out, &taken, more, deepest);
+        more += u32::from(dropped);
+        lane
     };
     LaneLabels {
-        more: (lanes.len() - out.len()) as u32,
         labels: out,
+        more,
         more_lane,
     }
 }
 
-/// The lane of the "+N more" hint: the first lane past the deepest label (up the depth edge)
-/// whose box is on the canvas and clear of every label, else the first such gap below it, else
-/// the deepest thinned label's place (that label then goes).
-fn more_slot(l: &LabelsIn, out: &mut Vec<LaneLabel>, more: u32, deepest: u16) -> f32 {
+/// The fewest lanes past the deepest one the "+N more" hint tries before a gap below, and the most
+/// lanes below the deepest label it tries then.
+const MORE_REACH: u32 = 8;
+const MORE_BELOW: u32 = 64;
+
+/// The lane of the "+N more" hint: the first lane past the deepest label (up the depth edge) where
+/// it shows whole, clear of every label, else the first such gap below it, else the deepest thinned
+/// label's place (that label then goes: true).
+fn more_slot(
+    l: &LabelsIn,
+    lens: &Lens,
+    out: &mut Vec<LaneLabel>,
+    taken: &[Taken],
+    more: u32,
+    deepest: u16,
+) -> (f32, bool) {
     let width = measure(&format!("+{} more", more + 1));
-    let at = |lane: f64, w: f64| {
-        screen_box(l.camera, l.css, &l.plot, l.spacing, l.orientation, lane, w)
-            .filter(|b| b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= l.css.w && b[3] <= l.css.h)
-    };
-    let boxes: Vec<[f64; 4]> = out
-        .iter()
-        .filter_map(|lb| at(f64::from(lb.lane), lb.width))
-        .collect();
     let free = |lane: u32| {
-        at(f64::from(lane), width).is_some_and(|b| !boxes.iter().any(|o| overlaps(o, &b)))
+        let q = lens
+            .quad(f64::from(lane), width)
+            .and_then(|(q, whole)| whole.then_some(q));
+        q.is_some_and(|q| {
+            let t = Taken::new(q, false);
+            !taken.iter().any(|o| o.clashes(&t))
+        })
     };
     let top = out.iter().map(|lb| u32::from(lb.lane)).max().unwrap_or(0);
-    let reach = u32::from(deepest) + 1 + (u32::from(deepest) - top.min(u32::from(deepest)));
+    // Up the depth edge past the deepest lane by as many lanes as the deepest label is short of
+    // it, and at least `MORE_REACH`, so the hint finds room before it takes a label's place.
+    let short = u32::from(deepest) - top.min(u32::from(deepest));
+    let reach = u32::from(deepest) + 1 + short.max(MORE_REACH);
     if let Some(lane) = (top + 1..=reach).find(|k| free(*k)) {
-        return lane as f32;
+        return (lane as f32, false);
     }
-    if let Some(lane) = (0..top).rev().find(|k| free(*k)) {
-        return lane as f32;
+    if let Some(lane) = (top.saturating_sub(MORE_BELOW)..top)
+        .rev()
+        .find(|k| free(*k))
+    {
+        return (lane as f32, false);
     }
     match out.iter().rposition(|lb| !l.always.contains(&lb.lane)) {
-        Some(i) => f32::from(out.remove(i).lane),
-        None => f32::from(deepest),
+        Some(i) => (f32::from(out.remove(i).lane), true),
+        None => (f32::from(deepest), false),
     }
 }
 
@@ -627,6 +918,57 @@ pub fn runs(
     out
 }
 
+/// The labels of `p3` placed again for `camera` (owner bug 2026-12-03): as the camera moves the
+/// labels follow it, each region thinned only as much as it needs at the new pose; the labels shown
+/// so far ([`Pick3d::labels`]) keep their places until they touch, and `hovered` is placed after
+/// the always-labelled lanes. Under a morph, place for its end pose.
+pub fn relabel(p3: &Pick3d, camera: &Camera, css: Size64, hovered: Option<u16>) -> LaneLabels {
+    let prev: Vec<u16> = p3.labels.iter().map(|lb| lb.lane).collect();
+    place(&LabelsIn {
+        items: &p3.items,
+        camera,
+        css,
+        plot: p3.plot,
+        spacing: p3.spacing,
+        always: &p3.always,
+        names: &p3.names,
+        orientation: p3.orientation,
+        hovered,
+        prev: &prev,
+        texts: Some(&p3.texts),
+    })
+}
+
+/// Whether `r` is a lane label's run (or the "+N more" hint's): it fades with the planes and the
+/// scene (the text pass's lane-label flags), which no other run does.
+pub fn is_lane_run(r: &TextRun) -> bool {
+    r.fade && r.scene
+}
+
+/// `list` with its lane label runs replaced by `labels`' (in the place of the old ones, the rest of
+/// the list as it was). False when the list has no lane label runs to replace.
+pub fn swap_runs(
+    list: &mut dash_marks::DrawList,
+    labels: &LaneLabels,
+    plot: &PlotRect,
+    theme: Theme,
+    orientation: Orientation,
+) -> bool {
+    for item in &mut list.items {
+        let dash_marks::MarkItem::Text { runs: r, .. } = item else {
+            continue;
+        };
+        let Some(at) = r.iter().position(is_lane_run) else {
+            continue;
+        };
+        r.retain(|x| !is_lane_run(x));
+        let new = runs(labels, plot, theme, orientation);
+        r.splice(at..at, new);
+        return true;
+    }
+    false
+}
+
 /// The hovered lane's label at full contrast (owner decision 2026-11-30): in `text`, over its own
 /// label when it has one, added when it has none; None when the lane is not drawn.
 pub fn hover_label(p3: &Pick3d, key: u64, theme: Theme) -> Option<TextRun> {
@@ -659,8 +1001,9 @@ pub fn pick_label(p3: &Pick3d, camera: &Camera, css: Size64, x: f64, y: f64) -> 
         return None;
     }
     let at = glam::DVec2::new(x, y);
+    // On its quad as drawn (slanted labels' boxes overlap where their text does not).
     p3.labels.iter().find_map(|lb| {
-        let b = screen_box(
+        let (q, _) = quad_of(
             camera,
             css,
             &p3.plot,
@@ -669,7 +1012,10 @@ pub fn pick_label(p3: &Pick3d, camera: &Camera, css: Size64, x: f64, y: f64) -> 
             f64::from(lb.lane),
             lb.width,
         )?;
-        (at.x >= b[0] && at.x <= b[2] && at.y >= b[1] && at.y <= b[3]).then_some((lb.key, lb.lane))
+        let side = |i: usize| (q[(i + 1) % 4] - q[i]).perp_dot(at - q[i]);
+        let s: Vec<f64> = (0..4).map(side).collect();
+        let inside = s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0);
+        inside.then_some((lb.key, lb.lane))
     })
 }
 
