@@ -1131,13 +1131,14 @@ application/json;q=0.1` (see [panels](panels.md#range-data-json-or-dsf-68-part-d
   body opens its session, posts the reads it holds, in order, then reads the rest of its body as
   usual. A new body also queues while others wait, so none overtakes them.
 - The waiting bodies' bytes are bounded together by `MAX_QUEUED_BYTES` (32 MiB, in
-  `api/rangeDecoder.ts`). The body whose next read would take the total over it holds that one
-  read and stops reading (#609). The connection's flow control then holds the rest of the body on
-  the server side. The body reads on when another waiting body leaves the queue and frees its
-  bytes, or when it gets its own slot. Either way it then decodes everything it read. The bound
-  never sends a body back as JSON, because the server has already done the work. The memory held
-  is the bound plus at most one read per paused body; a single read larger than the bound waits
-  for the slot.
+  `api/rangeDecoder.ts`). One waiting body reads at a time (#609). The body whose next read would
+  take the total over the bound holds that one read, and with it the turn to read, so no other
+  waiting body reads meanwhile. The connection's flow control holds the rest of each body on the
+  server side. The body reads on when another waiting body leaves the queue and frees its bytes,
+  or when it gets its own slot. Either way it then decodes everything it read. The bound never
+  sends a body back as JSON, because the server has already done the work. The waiting bodies hold
+  at most the bound plus one read; a single read larger than the bound waits for the slot. A read
+  over `max_chunk` while waiting is declined `limit` at once (one JSON retry).
 - An abort while a body waits (reading or paused) cancels its reader, removes it from the queue,
   frees its bytes and drops a held read.
 - A body is declined `busy` at once (unread, one JSON retry) only when the decoder has no decode
@@ -1146,7 +1147,7 @@ application/json;q=0.1` (see [panels](panels.md#range-data-json-or-dsf-68-part-d
 - When a body gets its slot, the reads it holds are posted at once; only then does main wait for
   the read still in flight, so a response that pauses after a prefix never holds a slot idle.
 - The probe's `decodes()` counts the bodies that waited (`queued`), the waiting bodies that paused
-  at the byte bound (`paused`), and the JSON retries by decline reason (`retriedBy.limit`, `.ids`,
+  at the byte bound (`paused`, each body once), and the JSON retries by decline reason (`retriedBy.limit`, `.ids`,
   `.busy`, `.gone`; `retried` is their sum).
 - Every JSON retry also leaves the User Timing mark `rum:dsf_declined` `{route, reason}`, in every
   build (dev, test and production), so a measurement can name the reason without the probe

@@ -230,10 +230,12 @@ function isBusy(e: unknown): boolean {
  *
  * #556: a body `open` declines `busy` while this decoder has decodes open waits for a slot, first
  * come first served, and is read into memory meanwhile. The waiting bodies' bytes are bounded by
- * `maxQueuedBytes` (default `MAX_QUEUED_BYTES`). #609: the body whose read would cross it holds
- * that one read and stops reading until another waiting body frees bytes or it gets its slot, then
- * decodes everything it read; the bound never sends a body back as JSON (the server's work is
- * kept). An abort leaves the queue, frees its bytes and drops a held read. A body is
+ * `maxQueuedBytes` (default `MAX_QUEUED_BYTES`). #609: one waiting body reads at a time; the body
+ * whose read would cross the bound holds that one read, and with it the read turn, until another
+ * waiting body frees bytes or it gets its slot, then decodes everything it read. So the waiting
+ * bodies hold at most the bound plus one read, and the bound never sends a body back as JSON (the
+ * server's work is kept). A read over `MAX_CHUNK` while waiting is declined `limit` at once. An
+ * abort leaves the queue, frees its bytes and drops a held read. A body is
  * declined `busy` at once only when the decoder has no decode of its own open (no slot will free
  * for it). When a decode ends the first waiting body opens its session and posts what it read.
  */
@@ -250,13 +252,22 @@ export function streamDecoder(
   let queuedBytes = 0;
   /** The waiting bodies, in arrival order. */
   const waiting: Waiter[] = [];
-  /** Waiting bodies paused at the byte bound: woken when bytes are freed or they leave the queue. */
+  /**
+   * The waiting body whose read is in flight or held at the bound (#609): one at a time, so the
+   * waiting bodies never hold more than the bound plus one read.
+   */
+  let reading: Waiter | null = null;
+  /** Waiting bodies' readers: woken when bytes are freed, the read turn is free, or a body leaves. */
   const roomWaits = new Set<() => void>();
   const roomFreed = (): void => {
     const all = [...roomWaits];
     roomWaits.clear();
     for (const w of all) w();
   };
+  const roomWait = (): Promise<void> =>
+    new Promise<void>((r) => {
+      roomWaits.add(r);
+    });
   /** The first waiting body may take a slot: wake it. */
   const pump = (): void => {
     if (active < MAX_IN_FLIGHT) waiting[0]?.notify();
@@ -272,23 +283,33 @@ export function streamDecoder(
     waiting.push(me);
     const pending: Uint8Array[] = [];
     const st = { ended: false, failed: false, error: undefined as unknown };
-    const q = { in: true, bytes: 0 };
+    const q = { in: true, bytes: 0, limit: false, paused: false };
     // A function, not the field: the body may leave the queue while a read is awaited.
     const inQueue = (): boolean => q.in;
     const onAbort = (): void => {
       me.notify();
     };
     signal?.addEventListener('abort', onAbort, { once: true });
-    /** Takes one read into `pending`: at the byte bound, waits for room or the end of the wait. */
+    /** Gives up the read turn (if this body has it) and wakes the others. */
+    const release = (): void => {
+      if (reading !== me) return;
+      reading = null;
+      roomFreed();
+    };
+    /**
+     * Takes one read into `pending`. A read over `MAX_CHUNK` is declined `limit` at once. At the
+     * byte bound the read is held, with the read turn, until there is room or the body leaves.
+     */
     const admit = async (v: Uint8Array): Promise<void> => {
-      let counted = false;
+      if (inQueue() && v.byteLength > MAX_CHUNK) {
+        q.limit = true;
+        return;
+      }
       while (inQueue() && queuedBytes + v.byteLength > maxQueued) {
-        if (!counted) decodeStats.paused++;
-        counted = true;
+        if (!q.paused) decodeStats.paused++;
+        q.paused = true;
         // Reading stops here (the connection's flow control holds the rest of the body).
-        await new Promise<void>((r) => {
-          roomWaits.add(r);
-        });
+        await roomWait();
       }
       if (inQueue()) {
         queuedBytes += v.byteLength;
@@ -297,19 +318,28 @@ export function streamDecoder(
       pending.push(v);
     };
     const fill = (async () => {
-      while (q.in && !st.ended && !st.failed) {
-        let r: ReadableStreamReadResult<Uint8Array>;
-        try {
-          r = await reader.read();
-        } catch (e) {
-          st.failed = true;
-          st.error = e;
+      try {
+        while (q.in && !st.ended && !st.failed && !q.limit) {
+          // One waiting body reads at a time (#609).
+          while (inQueue() && reading !== null && reading !== me) await roomWait();
+          if (!inQueue()) break;
+          reading = me;
+          let r: ReadableStreamReadResult<Uint8Array>;
+          try {
+            r = await reader.read();
+          } catch (e) {
+            st.failed = true;
+            st.error = e;
+            me.notify();
+            return;
+          }
+          if (r.done) st.ended = true;
+          else await admit(r.value);
+          release();
           me.notify();
-          return;
         }
-        if (r.done) st.ended = true;
-        else await admit(r.value);
-        me.notify();
+      } finally {
+        release();
       }
     })();
     const leave = (): void => {
@@ -319,6 +349,8 @@ export function streamDecoder(
       queuedBytes -= q.bytes;
       q.bytes = 0;
       signal?.removeEventListener('abort', onAbort);
+      // A read still in flight is no longer the queue's: it goes to this body's own decode.
+      if (reading === me) reading = null;
       // Its bytes are free, and a read it held at the bound goes to `pending` (or is dropped).
       roomFreed();
     };
@@ -334,6 +366,7 @@ export function streamDecoder(
         throw out(abortReason(signal));
       }
       if (st.failed && pending.length === 0) throw out(st.error);
+      if (q.limit) throw out(new EngineDeclined('limit', 'a read over max_chunk'));
       if (waiting[0] === me) {
         let s: DecodeSession | null = null;
         try {

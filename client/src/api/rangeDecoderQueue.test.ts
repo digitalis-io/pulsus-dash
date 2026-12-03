@@ -9,6 +9,7 @@ import type { paths } from './gen/schema';
 import { HttpApi } from './HttpApi';
 import {
   EngineDeclined,
+  MAX_CHUNK,
   MAX_IN_FLIGHT,
   MAX_QUEUED_BYTES,
   decodeStats,
@@ -280,6 +281,103 @@ describe('range decoder queue (#556)', () => {
     });
     e.sessions[2]?.finish(msg(2));
     expect(((await p3) as DecodedRange).chunk).toBe(3);
+  });
+
+  it('queue: several paused bodies hold at most the bound plus one read, then all decode in order (#609)', async () => {
+    const e = new FakeEngine();
+    const d = e.decoder(10 * KiB);
+    const held = [body([KiB]), body([KiB])].map((b) => d.decode(b.stream));
+    await vi.waitFor(() => {
+      expect(e.sessions).toHaveLength(2);
+    });
+    const waiting = [0, 1, 2, 3].map(() => body([6 * KiB, 6 * KiB]));
+    const out = waiting.map((b) => settled(d.decode(b.stream)));
+    await new Promise((r) => setTimeout(r, 20));
+    // Bytes read from the waiting bodies, none posted yet: the bound plus one read.
+    const retained = waiting.reduce((n, b) => n + Math.min(b.pulled(), 2) * 6 * KiB, 0);
+    expect(retained).toBeLessThanOrEqual(10 * KiB + 6 * KiB);
+    for (const b of waiting) expect(b.cancelled()).toBe(false);
+    // Slots free two at a time; every waiting body decodes, in arrival order.
+    for (const n of [2, 4, 6]) {
+      await vi.waitFor(() => {
+        expect(e.sessions).toHaveLength(n);
+        for (const s of e.sessions) expect(s.ended).toBe(true);
+      });
+      e.finishEnded((i) => msg(i));
+    }
+    await Promise.all(held);
+    const results = await Promise.all(out);
+    expect(results.map((r) => (r as DecodedRange).chunk)).toEqual([3, 4, 5, 6]);
+    for (const s of e.sessions.slice(2)) expect(s.posts).toEqual([6 * KiB, 6 * KiB]);
+  });
+
+  it('queue: a body that pauses twice is counted once (#609)', async () => {
+    const e = new FakeEngine();
+    const d = e.decoder(10 * KiB);
+    const held = [body([KiB]), body([KiB])].map((b) => d.decode(b.stream));
+    await vi.waitFor(() => {
+      expect(e.sessions).toHaveLength(2);
+    });
+    const paused = decodeStats.paused;
+    const third = body([8 * KiB]);
+    const fourth = body([6 * KiB, 6 * KiB, KiB]);
+    const p3 = settled(d.decode(third.stream));
+    const p4 = settled(d.decode(fourth.stream));
+    await vi.waitFor(() => {
+      expect(decodeStats.paused).toBe(paused + 1);
+    });
+    // One slot frees: the third body leaves (its 8 KiB free); the fourth admits 6 KiB and pauses
+    // again on its next 6 KiB.
+    await vi.waitFor(() => {
+      for (const s of e.sessions) expect(s.ended).toBe(true);
+    });
+    e.sessions[0]?.finish(msg(0));
+    await vi.waitFor(() => {
+      expect(fourth.pulled()).toBe(2);
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(decodeStats.paused).toBe(paused + 1);
+    e.sessions[1]?.finish(msg(1));
+    await Promise.all(held);
+    await vi.waitFor(() => {
+      expect(e.sessions).toHaveLength(4);
+      for (const s of e.sessions) expect(s.ended).toBe(true);
+    });
+    e.finishEnded((i) => msg(i));
+    expect(((await p3) as DecodedRange).chunk).toBe(3);
+    expect(((await p4) as DecodedRange).chunk).toBe(4);
+    expect(e.sessions[3]?.posts).toEqual([6 * KiB, 6 * KiB, KiB]);
+  });
+
+  it('queue: a read over max_chunk while waiting is declined limit at once (#609)', async () => {
+    const e = new FakeEngine();
+    const d = e.decoder();
+    const held = [body([KiB]), body([KiB])].map((b) => d.decode(b.stream));
+    await vi.waitFor(() => {
+      expect(e.sessions).toHaveLength(2);
+    });
+    // A view that claims MAX_CHUNK + 1 bytes (nothing of that size is allocated here).
+    const big = { byteLength: MAX_CHUNK + 1, byteOffset: 0, buffer: { byteLength: MAX_CHUNK + 1 } };
+    let cancelled = false;
+    const stream = new ReadableStream<unknown>({
+      pull(c) {
+        c.enqueue(big);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    }) as ReadableStream<Uint8Array>;
+    const r = await settled(d.decode(stream));
+    expect(r).toBeInstanceOf(EngineDeclined);
+    expect((r as EngineDeclined).reason).toBe('limit');
+    expect(cancelled).toBe(true);
+    // Declined while both slots are still held: it never waited for one.
+    expect(e.sessions).toHaveLength(2);
+    await vi.waitFor(() => {
+      for (const s of e.sessions) expect(s.ended).toBe(true);
+    });
+    e.finishEnded((i) => msg(i));
+    await Promise.all(held);
   });
 
   it('queue: an abort while queued leaves the queue and frees its bytes', async () => {

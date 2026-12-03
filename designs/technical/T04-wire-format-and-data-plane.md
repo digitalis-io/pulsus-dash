@@ -567,9 +567,10 @@ the queries before the first boot use JSON ([ADR-0034](../adr/0034-grid-part-joi
 
 *(2026-12-03, #556, #609.)* **A full decoder is not a JSON retry.** A DSF answer that arrives while
 both engine decodes are open waits on the main thread for a decode slot, in arrival order, read
-into memory meanwhile. The waiting answers' bytes are bounded together (32 MiB). An answer whose
-next read would cross the bound holds that read and stops reading until there is room or it gets
-its slot; the connection's flow control holds the rest. It then decodes everything it read and is
+into memory meanwhile, one answer reading at a time. The waiting answers' bytes are bounded
+together (32 MiB). An answer whose next read would cross the bound holds that read, and the turn to
+read, until there is room or it gets its slot; the connection's flow control holds the rest. So the
+waiting answers hold at most the bound plus one read. It then decodes everything it read and is
 never fetched again as JSON, because the server has already answered it. An abort while waiting
 frees its bytes. The one JSON retry stays for a B3 limit, the engine's ids used up, an engine lost
 mid-decode, and an engine full with no decode of the client's own open. Each such retry is
