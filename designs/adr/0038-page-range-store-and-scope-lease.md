@@ -29,7 +29,8 @@ the earlier scope.
 2. **Store.** One store per page holds every identity's buckets (`STORE_BYTES` 128 MiB, pinned
    included, LRU over unpinned), shared by panels, Explore, pans, zooms and refreshes. A view's
    visible buckets are fetched `interactive`; a line view also fetches one window either side
-   `prefetch`. A response is written per bucket only if it is not older (start generation, refresh
+   `prefetch` (*amended by [ADR-0075](0075-board-context-waits-for-the-foreground.md):* once no
+   panel or Explore query has fetched for 1 s). A response is written per bucket only if it is not older (start generation, refresh
    epoch, clock anchor) than what is held; an aborted request's response is never stored.
 3. **Admission and bypass.** A visible run over 2²¹ series × points, or one that cannot fit after
    evicting every unpinned segment, is not stored: the panel takes today's single request (its 500
@@ -67,7 +68,10 @@ the earlier scope.
    came over HTTP/2 or HTTP/3 (Resource Timing `nextHopProtocol` `h2` or `h3`), the caps are the
    bootstrap's `http2_limits` (default 16 in flight, 10 non-interactive, config `client.http2_*`);
    the reserved slot (N − 1 for interactive) and the preemption rule are unchanged. A view change cancels every job with no
-   wanted bucket in the same call (HTTP/2 RST, T04-013).
+   wanted bucket in the same call (HTTP/2 RST, T04-013). *Amended by
+   [ADR-0075](0075-board-context-waits-for-the-foreground.md):* at most ⌊L / 2⌋ context jobs
+   (`prefetch`, `background`) run, none while the context gate is held, and held context reserves
+   no slot; preemption takes the newest context job only, never `refine`.
 
 ## Consequences
 
