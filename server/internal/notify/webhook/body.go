@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
@@ -65,16 +66,34 @@ func (r *redactor) value(key, v string) string {
 	return out
 }
 
+// kv redacts a label or annotation map: each key passes the policy (as a value with no key name)
+// and each value passes it under its original key name. Keys are taken in sorted original order;
+// a redacted key equal to one already kept gets the first free suffix "#2", "#3", …, so two
+// keys that mask alike are both kept and a resend renders the same bytes.
 func (r *redactor) kv(m map[string]string) map[string]string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
 	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = r.value(k, v)
+	for _, k := range keys {
+		nk := r.value("", k)
+		if _, taken := out[nk]; taken {
+			for i := 2; ; i++ {
+				if _, taken := out[nk+"#"+strconv.Itoa(i)]; !taken {
+					nk += "#" + strconv.Itoa(i)
+					break
+				}
+			}
+		}
+		out[nk] = r.value(k, m[k])
 	}
 	return out
 }
 
 // Render builds the body once per job (§3.6): every string the body carries from the
-// notification, the contact point or the configuration (label and annotation values, groupKey,
+// notification, the contact point or the configuration (label and annotation keys and values, groupKey,
 // status, receiver, externalURL, notificationReason, and each alert's status, generatorURL and
 // fingerprint) passes the redaction policy first (T16-019); only the constant version, the
 // formatted times, the counts and the idempotency key (hex of the job key) do not; any policy error fails

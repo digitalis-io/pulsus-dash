@@ -132,3 +132,34 @@ func TestRenderRedactsDefault(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderRedactsKeys: label and annotation keys pass the policy too; two keys that mask alike
+// are both kept with a deterministic suffix (review r3).
+func TestRenderRedactsKeys(t *testing.T) {
+	a := alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1")
+	a.Labels = map[string]string{"b@example.test": "2", "a@example.test": "1"}
+	a.Annotations = map[string]string{"c@example.test": "note"}
+	n := &notify.RenderedNotification{Notification: notify.Notification{V: 1, GroupKey: "g", Status: "firing", Reason: "first", Alerts: []notify.Alert{a}}}
+	var first []byte
+	for i := range 2 {
+		body, err := New(Options{}).Render(n, renderCtx(0), redact.Default())
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		s := string(body)
+		for _, leak := range []string{"a@example.test", "b@example.test", "c@example.test"} {
+			if strings.Contains(s, leak) {
+				t.Errorf("body contains %q", leak)
+			}
+		}
+		if !strings.Contains(s, `"labels":{"[redacted-email]":"1","[redacted-email]#2":"2"}`) ||
+			!strings.Contains(s, `"annotations":{"[redacted-email]":"note"}`) {
+			t.Errorf("redacted keys not kept with suffixes: %s", s)
+		}
+		if i == 0 {
+			first = body
+		} else if string(first) != s {
+			t.Error("two renders differ")
+		}
+	}
+}

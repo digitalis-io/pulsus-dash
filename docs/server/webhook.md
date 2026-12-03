@@ -93,10 +93,13 @@ sorted by key:
 - `maxAlerts` keeps the first N. A body over 4 MiB drops alerts from the end until it fits. Both
   are counted in `truncatedAlerts`.
 - Every string taken from the notification, the contact point or the configuration (label and
-  annotation values, `groupKey`, `status`, `receiver`, `externalURL`, `notificationReason`, and each
+  annotation keys and values, `groupKey`, `status`, `receiver`, `externalURL`, `notificationReason`, and each
   alert's `status`, `generatorURL` and `fingerprint`) passes the
   [redaction policy](alert-delivery.md#one-job) first. Only the constant `version`, the times,
   the counts and `idempotencyKey` do not.
+- Label and annotation keys pass the policy too (fail closed like values). Keys are taken in
+  sorted original order; a redacted key equal to one already kept gets the first free suffix `#2`,
+  `#3`, …, so both are kept and the rendering is deterministic.
 
 The golden bodies are `server/internal/notify/webhook/testdata/firing.json` and `resolved.json`.
 

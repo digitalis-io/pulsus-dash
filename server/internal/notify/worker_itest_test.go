@@ -612,6 +612,16 @@ type failPolicy struct{}
 
 func (failPolicy) Apply(string, string) (string, error) { return "", errors.New("policy engine down") }
 
+// keyFailPolicy fails only on the label key "owner" (applied as a value with no key name).
+type keyFailPolicy struct{}
+
+func (keyFailPolicy) Apply(key, value string) (string, error) {
+	if key == "" && value == "owner" {
+		return "", errors.New("key detector down")
+	}
+	return redact.Default().Apply(key, value)
+}
+
 // loaderFunc adapts a function to redact.Loader.
 type loaderFunc func(context.Context, core.OrgID) (redact.Policy, error)
 
@@ -625,6 +635,8 @@ func redactionFixture() notify.Notification {
 	n.Alerts[0].Labels["token"] = "abc123def456"
 	n.Alerts[0].Annotations["description"] = "contact ana@example.test now"
 	n.Reason = "first, escalated by lee@example.test"
+	n.Alerts[0].Labels["pager-sam@example.test"] = "on"
+	n.Alerts[0].Annotations["ask-joe@example.test"] = "why"
 	return n
 }
 
@@ -643,7 +655,8 @@ func TestDeliveryRedactionApplied(t *testing.T) {
 			if rc.count() != 1 || !bytes.Equal(rc.all()[0].body, stored) {
 				t.Fatalf("the receiver got %d requests; want one with the stored body", rc.count())
 			}
-			for _, leak := range []string{"ops@example.test", "ana@example.test", "abc123def456", "lee@example.test", "kim@example.test"} {
+			for _, leak := range []string{"ops@example.test", "ana@example.test", "abc123def456", "lee@example.test", "kim@example.test",
+				"sam@example.test", "joe@example.test"} {
 				if bytes.Contains(stored, []byte(leak)) {
 					t.Errorf("the stored body contains %q", leak)
 				}
@@ -665,6 +678,7 @@ func TestDeliveryRedactionFailClosed(t *testing.T) {
 			loaders := map[string]redact.Loader{
 				"apply": loaderFunc(func(context.Context, core.OrgID) (redact.Policy, error) { return failPolicy{}, nil }),
 				"load":  loaderFunc(func(context.Context, core.OrgID) (redact.Policy, error) { return nil, errors.New("policy store down") }),
+				"key":   loaderFunc(func(context.Context, core.OrgID) (redact.Policy, error) { return keyFailPolicy{}, nil }),
 			}
 			for name, l := range loaders {
 				rc := newReceiver(t, status(200))
