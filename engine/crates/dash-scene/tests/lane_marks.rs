@@ -979,3 +979,41 @@ fn hovering_a_historical_or_clipped_bar_shows_its_own_value_on_its_lane() {
     let row = h.rows.iter().find(|r| Some(&r.key) == h.lane.as_ref());
     assert_eq!(row.map(|r| r.value), Some(120.0), "{:?}", h.rows);
 }
+
+#[test]
+fn a_split_charts_bars_stand_on_their_own_stack_bases() {
+    // Review p2 r3 finding New 1: two equal members of a percent stack on the left (50, 100) and
+    // a series on the right: the second left bar runs from 50 to 100, in 2D and in 3D.
+    let stack = r#""draw":"bars","fill":null,"stack":{"mode":"percent","group":"A"}"#;
+    let json = format!(
+        r#"{{"kind":"line","title":"T","unit":{{"kind":"none"}},"axes":[{{"side":"left"}},{{"side":"right"}}],"seriesStyle":{{"0000000000005102":{{{stack},"axis":"right"}}}},"style":{{{stack}}}}}"#
+    );
+    let data = chunk(4514, 3, |s, _| [10.0, 10.0, 7.0][s]);
+    let edge = |v: &Viewport, shapes: &[OverlayShape], first: usize| {
+        let Some(stage) = build_frame(v).stage else {
+            panic!("no stage")
+        };
+        let y50 = stage.plot.y + stage.plot.height / 2.0;
+        let Some(OverlayShape::Rect { css, .. }) = shapes.get(first + 10).copied() else {
+            panic!("no rect")
+        };
+        (f64::from(css[1] + css[3]), y50, css)
+    };
+    // 2D: the Marks item's rects, series 1's after series 0's.
+    let flat = viewport(&json, data.clone(), false);
+    let shapes = shapes_2d(&flat);
+    assert_eq!(shapes.len() % 2, 0, "{}", shapes.len());
+    let (bottom, y50, _) = edge(&flat, &shapes, shapes.len() / 2);
+    assert!((bottom - y50).abs() < 0.5, "2D: {bottom} vs {y50}");
+    // 3D: the same rects in their lanes.
+    let v = viewport(&json, data, true);
+    let marks = lane_marks(&v);
+    let first = marks[0].2.runs[0].1 as usize;
+    let (bottom, y50, css) = edge(&v, &marks[0].1, first);
+    assert!((bottom - y50).abs() < 0.5, "3D: {bottom} vs {y50}");
+    // Below the second bar's lower edge on its lane, it is not picked.
+    let face = -f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0;
+    let below = [f64::from(css[0] + css[2] / 2.0), y50 + 12.0];
+    let hit = pick_at(&v, on_screen(&v, below, 1.0 + face));
+    assert_ne!(hit.map(|h| h.0), Some(format!("{:016x}", 0x5101)));
+}

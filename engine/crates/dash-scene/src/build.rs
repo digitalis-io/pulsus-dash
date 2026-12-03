@@ -797,6 +797,17 @@ pub fn build_frame(v: &Viewport) -> Built {
                     Arc::new(c)
                 },
             );
+        // How the Line item the main marks are drawn with styles its lanes (`forms::push_lines_3d`):
+        // the lanes' item, or a single series' plain line (its ribbon while comparisons load).
+        let main_style: (u32, bool, u32) = if single {
+            if forms::comparison_mode(&v.view).0 {
+                (u32::MAX, false, u32::MAX)
+            } else {
+                (0, selected_series.is_some(), 1)
+            }
+        } else {
+            (front_lane, selected_series.is_some(), u32::MAX)
+        };
         let mut items = vec![crate::hover::Pick3dItem {
             drawn: styled_left.clone(),
             chunk: left_chunk.clone(),
@@ -814,6 +825,11 @@ pub fn build_frame(v: &Viewport) -> Built {
             fade_from: plan.fade_from,
             fade_right: plan.fade_right,
             tag: None,
+            front_lane: main_style.0,
+            selected: main_style.1,
+            compare_lane: main_style.2,
+            follow: false,
+            width: width_of(&spec.style),
         }];
         if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
             let lanes = plan.lanes[left_n.min(plan.lanes.len())..].to_vec();
@@ -834,6 +850,11 @@ pub fn build_frame(v: &Viewport) -> Built {
                 fade_from: plan.fade_from,
                 fade_right: plan.fade_right,
                 tag: None,
+                front_lane: main_style.0,
+                selected: main_style.1,
+                compare_lane: main_style.2,
+                follow: false,
+                width: width_of(&spec.style),
             });
         }
         // The lane labels (owner decision 2026-11-30), placed for the camera's end pose.
@@ -879,6 +900,8 @@ pub fn build_frame(v: &Viewport) -> Built {
             names: std::sync::Arc::new(spec.lane_names.clone()),
             orientation: spec.lane_labels,
             compare: Vec::new(),
+            back_lane: plan.lane_count.saturating_sub(1).max(1) as f32,
+            wf_alpha: f32::from(dash_marks::desc::waterfall_lanes(v.theme)[0].0[3]) / 255.0,
         });
         // #410 (T27 §4.3): the styled fill in the lanes' planes, each lane's from its stack base
         // or the floor (the primary axis's series, as in 2D), a selection's dimming at the
@@ -979,8 +1002,15 @@ pub fn build_frame(v: &Viewport) -> Built {
             (Some(u), false) => u.chunk.clone(),
             (None, _) => left_chunk.clone(),
         };
+        // A split's primary group: the stack's bases of its own series (`left_idx`), as its chunk
+        // is their subset (#410 part 2 r3).
+        let split_stack = match (&unclipped, split) {
+            (Some(u), true) => Some(subset_stack(u, &left_idx)),
+            (None, true) => stacked.as_deref().map(|st| subset_stack(st, &left_idx)),
+            (_, false) => None,
+        };
         let own_stacked = match (&unclipped, split) {
-            (_, true) => None,
+            (_, true) => split_stack.as_ref(),
             (Some(u), false) => Some(&**u),
             (None, false) => stacked.as_deref(),
         };
@@ -1070,6 +1100,11 @@ pub fn build_frame(v: &Viewport) -> Built {
                 fade_from: 0,
                 fade_right: (0, 0),
                 tag: Some(if lane == 1 { "−1d" } else { "−7d" }.to_owned()),
+                front_lane: 0,
+                selected: selected_series.is_some(),
+                compare_lane: 1,
+                follow: true,
+                width: width_of(&spec.style),
             });
             Some(item)
         };
@@ -1383,9 +1418,18 @@ pub fn build_frame(v: &Viewport) -> Built {
             _ => {
                 list.items.extend(own_fill(None));
                 let line = line_of(&left_chunk, &axis, own(), own_area, None, None, flat);
+                // The draw style's bars from their own stack bases, a split's remapped to its
+                // primary group's series (#410 part 2 r3).
+                let split_stack = split
+                    .then(|| stacked.as_deref().map(|st| subset_stack(st, &left_idx)))
+                    .flatten();
                 list.items.extend(styled(
                     &left_chunk,
-                    own_stacked,
+                    if split {
+                        split_stack.as_ref()
+                    } else {
+                        own_stacked
+                    },
                     line,
                     1.0,
                     own_matched.as_deref(),
@@ -1529,6 +1573,18 @@ pub fn build_frame(v: &Viewport) -> Built {
     }
 }
 
+/// `st` for the series `idx` of its chunk (a split group's subset, `forms::subset`): their stack
+/// bases in that order.
+fn subset_stack(st: &Stacked, idx: &[usize]) -> Stacked {
+    Stacked {
+        bases: idx
+            .iter()
+            .map(|&s| st.bases.get(s).cloned().flatten())
+            .collect(),
+        ..st.clone()
+    }
+}
+
 /// The own values of the series `idx` of `chunk` (all of them for None) when `stacked` holds them
 /// (a stack's, a scale's: T27-004, T27-006), parallel to the group's chunk (`forms::subset` keeps
 /// every sample); None when the chunk's values are the series' own (#583).
@@ -1601,7 +1657,8 @@ fn stacked_of(
     }
     let st = spec.style.stack.as_ref();
     let axes = spec.axis_groups(source);
-    if let Some(c) = cached.filter(|c| c.built_for_axes(source.id, &spec.style, &axes)) {
+    let shown = spec.stack_members(source);
+    if let Some(c) = cached.filter(|c| c.built_for_axes(source.id, &spec.style, &axes, shown)) {
         return Some(c.clone());
     }
     let bits = STACK_ID_BIT
@@ -1616,10 +1673,8 @@ fn stacked_of(
             0
         }
         | missing_id_bits(&spec.style);
-    let shown = source
-        .series
-        .len()
-        .min(spec.max_series.min(MAX_LANES) as usize);
+    // The members are part of the stack's identity (bits 10 to 19).
+    let shown_bits = ((shown as u64) & 0x3ff) << 10;
     let axes_bit = if axes.is_empty() {
         0
     } else {
@@ -1628,7 +1683,7 @@ fn stacked_of(
             .fold(0u64, |h, a| h.rotate_left(3) ^ u64::from(*a));
         AXES_ID_BIT | ((h & 0x1ff) << 30)
     };
-    let id = dash_wire::ChunkId(source.id.0 ^ bits ^ axes_bit);
+    let id = dash_wire::ChunkId(source.id.0 ^ bits ^ axes_bit ^ shown_bits);
     crate::style::stack_chunk_in(source, shown, &spec.style, id, &axes).map(Arc::new)
 }
 

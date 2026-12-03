@@ -285,12 +285,21 @@ pub struct Stacked {
     /// Each series' axis group it was stacked in (T27-004: a stack per group and axis; empty: one
     /// axis), a cache key.
     pub axes: Vec<u8>,
+    /// How many series it stacks (the first `shown`: the spec's cap), a cache key.
+    pub shown: usize,
 }
 
 impl Stacked {
-    /// Whether this was built from `source` under `style`'s value transforms (a cache hit).
-    pub fn built_for_axes(&self, source: ChunkId, style: &LineStyle, axes: &[u8]) -> bool {
-        self.built_for(source, style) && self.axes == axes
+    /// Whether this was built from `source` under `style`'s value transforms, on the axis groups
+    /// `axes` and for the first `shown` series (a cache hit: the members, their shares and bases).
+    pub fn built_for_axes(
+        &self,
+        source: ChunkId,
+        style: &LineStyle,
+        axes: &[u8],
+        shown: usize,
+    ) -> bool {
+        self.built_for(source, style) && self.axes == axes && self.shown == shown
     }
 
     /// Whether this was built from `source` under `style`'s value transforms on one axis.
@@ -402,6 +411,7 @@ pub fn stack_chunk_in(
         bases,
         raw: Arc::from(raw),
         axes: axes.to_vec(),
+        shown,
     })
 }
 

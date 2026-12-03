@@ -361,6 +361,7 @@ pub fn scale_groups(
         raw,
         percent: stacked.is_some_and(|st| st.percent),
         axes: stacked.map(|st| st.axes.clone()).unwrap_or_default(),
+        shown: stacked.map_or(0, |st| st.shown),
     })
 }
 

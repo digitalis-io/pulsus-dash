@@ -548,3 +548,156 @@ fn golden_3d_an_exposed_side_face_before_the_midpoint_is_drawn_and_picked() {
         None => panic!("the side face is not picked"),
     }
 }
+
+/// The side-face fixture of the test above at scene 0.4, its bars at `opacity` % (a style's fill
+/// opacity): (the pick at a point on the box's side face outside the 2D rect, that point).
+fn side_face_pick(opacity: f64) -> (Option<dash_scene::hover::HoverItem>, [f64; 2]) {
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let nan = f64::NAN;
+    let chunk = chunk_of(
+        0x420b,
+        &[
+            samples(30, |k| if k == 15 { 80.0 } else { nan }),
+            samples(30, |k| if k == 3 { 20.0 } else { nan }),
+        ],
+    );
+    let style = format!(
+        r#"{{"draw":"bars","fill":{{"opacity":{opacity},"gradient":"none"}},"stack":null,"bar":{{"width":0.8,"align":"centre"}}}}"#
+    );
+    let mut scene = ok(Scene::new(chunk, &style, y, Pose::Default), "side face");
+    if let dash_scene::Camera::Orbit3D(o) = scene.viewport.camera {
+        scene.viewport.camera = dash_scene::Camera::Morph(dash_scene::camera::MorphCamera {
+            from: o.plot,
+            to: o,
+            t: 0.4,
+        });
+        scene.viewport.view.p = 0.4;
+    }
+    let list = scene.list();
+    let half = f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0;
+    let (Some(face), Some(edge)) = (
+        scene.at(&list, 318.0, 40.0, half * 0.5),
+        scene.at(&list, 318.0, 40.0, 0.0),
+    ) else {
+        panic!("off screen")
+    };
+    assert!(face[0] > edge[0] + 1.0, "{face:?} {edge:?}");
+    let built = dash_scene::build_frame(&scene.viewport);
+    let hit = built.pick.and_then(|s| {
+        dash_scene::hover::pick_item_3d(
+            &s,
+            &scene.viewport.camera,
+            scene.viewport.view.p,
+            scene.viewport.css,
+            face[0],
+            face[1],
+        )
+    });
+    (hit, face)
+}
+
+/// Review p2 r3 finding R1-3: a box's face is picked only where the box pass draws it: its alpha
+/// (the bar's, its lane's style and fades, the scene's 0.4) above the shaders' 1/512. At 0.5 %
+/// opacity the face is discarded and not picked; at 2 % it is drawn and picked.
+#[test]
+fn golden_3d_a_face_below_the_alpha_cutoff_is_not_picked() {
+    let (hidden, _) = side_face_pick(0.5);
+    assert!(hidden.is_none(), "a discarded face is picked: {hidden:?}");
+    let (shown, _) = side_face_pick(2.0);
+    match shown {
+        Some(dash_scene::hover::HoverItem::Point { key, .. }) => {
+            assert_eq!(key, format!("{:016x}", 0))
+        }
+        None => panic!("the drawn face is not picked"),
+    }
+}
+
+/// Review p2 r3 finding R2 New 2: on a split chart at the front pose the right axis's line,
+/// drawn after the left axis's bars, shows over them; at every pixel the pick names the series
+/// that shows there.
+#[test]
+fn golden_3d_a_split_charts_line_over_its_bars_is_picked_as_drawn() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let chunk = chunk_of(
+        0x420c,
+        &[
+            samples(12, |_| 80.0),
+            samples(60, |k| 10.0 + 1.5 * k as f64),
+        ],
+    );
+    let style = r#"{"draw":"bars","fill":null,"stack":null,"bar":{"width":0.9,"align":"centre"}}"#;
+    let scene = ok(
+        Scene::with(chunk, style, y, Pose::FrontOrtho, |s| {
+            s.axes = vec![
+                dash_scene::AxisSpec::new(dash_scene::AxisSide::Left),
+                dash_scene::AxisSpec::new(dash_scene::AxisSide::Right),
+            ];
+            let right = dash_scene::style::LineStyle {
+                axis: Some(dash_scene::AxisPlacement::Right),
+                ..dash_scene::style::LineStyle::default()
+            };
+            s.series_style.insert(format!("{:016x}", 1), right);
+        }),
+        "split",
+    );
+    let mut list = scene.list();
+    paint_marks(&mut list, &[RED]);
+    for k in 0..8 {
+        list.palette[k] = Rgba8(GREEN);
+    }
+    list.clear = Rgba8([0, 0, 0, 255]);
+    let (img, _) = render_with(&t1, &list, RendererOptions::default());
+    dash_golden::style3d::dump(&img, "split-crossing front");
+    let snap = dash_scene::build_frame(&scene.viewport).pick;
+    let Some(snap) = snap else { panic!("no pick") };
+    let pick = |x: f64, y: f64| {
+        dash_scene::hover::pick_item_3d(
+            &snap,
+            &scene.viewport.camera,
+            scene.viewport.view.p,
+            scene.viewport.css,
+            x,
+            y,
+        )
+        .map(|dash_scene::hover::HoverItem::Point { key, .. }| key)
+    };
+    let (mut greens, mut reds, mut failures) = (0, 0, Vec::new());
+    for py in (0..img.h).step_by(3) {
+        for px in (0..img.w).step_by(3) {
+            let c = rgb(&img, [f64::from(px), f64::from(py)]);
+            // A bar's pixel away from the line's (the line's edge lies within a pixel or so of
+            // the data's path, by its columns: no claim there).
+            let green = |x: i64, y: i64| {
+                let c = rgb(&img, [x as f64, y as f64]);
+                c[1] > 100 && c[1] > c[0]
+            };
+            let by_line =
+                (-3..=3).any(|dy| (-3..=3).any(|dx| green(i64::from(px) + dx, i64::from(py) + dy)));
+            let want = if c[1] > 150 && c[0] < 90 {
+                greens += 1;
+                1u64
+            } else if c[0] > 150 && c[1] < 90 && !by_line {
+                reds += 1;
+                0
+            } else {
+                continue;
+            };
+            let got = pick(f64::from(px), f64::from(py));
+            if got != Some(format!("{want:016x}")) {
+                failures.push(format!("({px}, {py}) {c:?}: picked {got:?}"));
+            }
+        }
+    }
+    assert!(
+        greens > 20 && reds > 200,
+        "{greens} line, {reds} bar pixels"
+    );
+    assert!(
+        failures.len() <= greens / 10,
+        "{} of {}: {:#?}",
+        failures.len(),
+        greens + reds,
+        &failures[..failures.len().min(12)]
+    );
+}

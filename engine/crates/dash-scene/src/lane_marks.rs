@@ -80,6 +80,7 @@ pub fn lane_marks(
     let mut series = Vec::new();
     let mut pick = PickMarks {
         series: vec![Vec::new(); n],
+        dims: vec![1.0; n],
     };
     let f = &m.frame;
     let cols = column_count(&f.plot) as f64;
@@ -167,6 +168,7 @@ pub fn lane_marks(
         };
         let [r, g, b, _] = colour.0;
         series.push([r, g, b, (mul * 255.0).round() as u8]);
+        pick.dims[s] = mul;
         runs.push((lane, count as u32));
     }
     if runs.is_empty() {

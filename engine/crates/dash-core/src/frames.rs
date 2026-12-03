@@ -496,15 +496,15 @@ fn stack_cached(
     if !dash_scene::style::transforms_values(&spec.style) {
         return None;
     }
-    // A stack per axis group (T27-004, T27-006).
+    // A stack per axis group (T27-004, T27-006) of the spec's members (its cap).
     let axes = spec.axis_groups(data);
+    let shown = spec.stack_members(data);
     if let Some(c) = cache
         .as_ref()
-        .filter(|c| c.built_for_axes(data.id, &spec.style, &axes))
+        .filter(|c| c.built_for_axes(data.id, &spec.style, &axes, shown))
     {
         return Some(c.clone());
     }
-    let shown = data.series.len().min(spec.max_series as usize);
     let built = stack_chunk_in(data, shown, &spec.style, ids.next()?, &axes).map(Arc::new);
     cache.clone_from(&built);
     built
@@ -1572,4 +1572,52 @@ fn f1c_chunk(series: u32, points: u32) -> Option<Chunk> {
         present: None,
         finite,
     })
+}
+
+#[cfg(test)]
+mod stack_cache_tests {
+    use std::sync::Arc;
+
+    use dash_scene::VisSpec;
+    use dash_wire::{ChunkBuilder, ChunkId, IdAlloc, IdSpace, SeriesMeta};
+
+    use super::stack_cached;
+
+    /// #410 part 2 (code review r3, finding New 2): the frame's stack cache is keyed on the stack's
+    /// members, so a spec whose cap admits a second series stacks it, though the data and style
+    /// are the same: two equal members of a percent stack share 50/50.
+    #[test]
+    fn a_new_series_cap_restacks_the_frames_cached_stack() {
+        let mut b = ChunkBuilder::explicit(ChunkId(7));
+        for k in 0..2u64 {
+            let meta = SeriesMeta {
+                key_hash: k,
+                labels: vec![("pod".to_owned(), format!("p{k}"))].into(),
+            };
+            if let Err(e) = b.push_series(meta, Some(&[0.0, 1000.0]), &[5.0, 5.0]) {
+                panic!("{e}");
+            }
+        }
+        let data = Arc::new(b.finish());
+        let json = r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"fill":null,"stack":{"mode":"percent","group":"A"}}}"#;
+        let spec = |cap: u32| match VisSpec::from_json(json) {
+            Ok(VisSpec::Line(mut l)) => {
+                l.max_series = cap;
+                VisSpec::Line(l)
+            }
+            other => panic!("{other:?}"),
+        };
+        let mut cache = None;
+        let mut ids = IdAlloc::new(IdSpace::Local);
+        let one = stack_cached(&mut cache, &spec(1), Some(&data), &mut ids);
+        let tops = |st: &dash_scene::style::Stacked, s: usize| st.chunk.series_values(s).to_vec();
+        let Some(one) = one else { panic!("no stack") };
+        assert_eq!(tops(&one, 0), vec![100.0, 100.0], "one member: all of it");
+        let Some(two) = stack_cached(&mut cache, &spec(2), Some(&data), &mut ids) else {
+            panic!("no stack")
+        };
+        assert_eq!(tops(&two, 0), vec![50.0, 50.0], "two members: 50/50");
+        assert_eq!(tops(&two, 1), vec![100.0, 100.0]);
+        assert_ne!(one.chunk.id, two.chunk.id, "another stack, another chunk");
+    }
 }
