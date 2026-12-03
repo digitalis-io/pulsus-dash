@@ -18,7 +18,9 @@ import (
 // Db.AlertingOrgIDs (db.go) runs in an organisation-bound transaction (RLS) and names org_id
 // explicitly.
 
-// NewDeliveryJob is one job to enqueue. Lifetime sets expires_at = now() + Lifetime.
+// NewDeliveryJob is one job to enqueue. ExpiresAt, when set, is expires_at (absolute: a test
+// job's deadline, #600, since now() is the transaction's start); otherwise expires_at = now() +
+// Lifetime.
 type NewDeliveryJob struct {
 	ID             uuid.UUID
 	IdemKey        [32]byte
@@ -29,6 +31,7 @@ type NewDeliveryJob struct {
 	MaxAttempts    int64
 	TimeoutMs      int64
 	Lifetime       time.Duration
+	ExpiresAt      time.Time
 	Fencing        int64
 	Payload        []byte
 }
@@ -113,7 +116,7 @@ func optText(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != "
 
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
-// EnqueueDeliveryJobs inserts jobs (due now, expires_at = now() + Lifetime) ON CONFLICT (org_id,
+// EnqueueDeliveryJobs inserts jobs (due now, expires_at = ExpiresAt or now() + Lifetime) ON CONFLICT (org_id,
 // idem_key) DO NOTHING and notifies dash_delivery_jobs; it returns the number inserted.
 func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) (int64, error) {
 	if len(jobs) == 0 {
@@ -130,6 +133,7 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 		p.MaxAttempts = append(p.MaxAttempts, j.MaxAttempts)
 		p.TimeoutsMs = append(p.TimeoutsMs, j.TimeoutMs)
 		p.LifetimesMs = append(p.LifetimesMs, j.Lifetime.Milliseconds())
+		p.ExpiresAts = append(p.ExpiresAts, pgtype.Timestamptz{Time: j.ExpiresAt, Valid: !j.ExpiresAt.IsZero()})
 		p.Fencings = append(p.Fencings, j.Fencing)
 		p.Payloads = append(p.Payloads, string(j.Payload))
 	}

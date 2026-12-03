@@ -264,7 +264,7 @@ const enqueueDeliveryJobs = `-- name: EnqueueDeliveryJobs :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at,
   max_attempts, timeout_ms, expires_at, fencing, payload)
 SELECT $1::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.kind, now(), u.max_attempts, u.timeout_ms,
-  now() + make_interval(secs => u.lifetime_ms / 1000.0), u.fencing, u.payload::jsonb
+  COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)), u.fencing, u.payload::jsonb
 FROM ROWS FROM (
     unnest($2::uuid[]),
     unnest($3::bytea[]),
@@ -275,9 +275,10 @@ FROM ROWS FROM (
     unnest($8::bigint[]),
     unnest($9::bigint[]),
     unnest($10::bigint[]),
-    unnest($11::bigint[]),
-    unnest($12::text[]))
-  AS u(id, idem_key, cp, iuid, iidx, kind, max_attempts, timeout_ms, lifetime_ms, fencing, payload)
+    unnest($11::timestamptz[]),
+    unnest($12::bigint[]),
+    unnest($13::text[]))
+  AS u(id, idem_key, cp, iuid, iidx, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload)
 ON CONFLICT (org_id, idem_key) DO NOTHING
 `
 
@@ -292,10 +293,13 @@ type EnqueueDeliveryJobsParams struct {
 	MaxAttempts     []int64
 	TimeoutsMs      []int64
 	LifetimesMs     []int64
+	ExpiresAts      []pgtype.Timestamptz
 	Fencings        []int64
 	Payloads        []string
 }
 
+// EnqueueDeliveryJobs: expires_at is the absolute expires_ats element when not NULL (a test job's
+// deadline, #600), else now() + its lifetime.
 func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJobsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueDeliveryJobs,
 		arg.OrgID,
@@ -308,6 +312,7 @@ func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJo
 		arg.MaxAttempts,
 		arg.TimeoutsMs,
 		arg.LifetimesMs,
+		arg.ExpiresAts,
 		arg.Fencings,
 		arg.Payloads,
 	)

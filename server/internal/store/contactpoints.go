@@ -1,0 +1,190 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
+)
+
+// The contact-point API's statements (#600, T11 §4.6). Every method runs in an
+// organisation-bound transaction (RLS) and names org_id explicitly. Only live rows are read;
+// a deleted row keeps its uid reserved.
+
+// ContactPointListLimit is the most rows ListContactPoints returns: one more than a list shows,
+// so the caller can tell that the list is truncated.
+const ContactPointListLimit = 1001
+
+// TestOutcome is a test job's state and its last send (attempt ≥ 1). Attempt is nil when no
+// send was marked; its pointer fields are nil when NULL.
+type TestOutcome struct {
+	Status    string // pending | delivered | failed | expired
+	Done      bool
+	LastError string
+	Attempt   *TestAttempt
+}
+
+// TestAttempt is the last attempt row of a test job.
+type TestAttempt struct {
+	Status         string
+	ResponseCode   *int64
+	ContentType    *string
+	ResponseLength *int64
+	LatencyMs      *int64
+	ErrorClass     *string
+}
+
+type contactPointCols struct {
+	ID           pgtype.UUID
+	Uid          string
+	Name         string
+	Integrations string
+	Delivery     string
+	IsDefault    bool
+	IsFallback   bool
+	Version      int64
+	ManagedBy    pgtype.Text
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+func contactPointRow(r contactPointCols) ContactPointRow {
+	out := ContactPointRow{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Name: r.Name, Integrations: []byte(r.Integrations), Delivery: []byte(r.Delivery),
+		IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time}
+	if r.ManagedBy.Valid {
+		m := r.ManagedBy.String
+		out.ManagedBy = &m
+	}
+	return out
+}
+
+// ListContactPoints returns the live contact points ordered by lower(name), uid, at most
+// ContactPointListLimit.
+func (t *OrgTx) ListContactPoints(ctx context.Context) ([]ContactPointRow, error) {
+	rows, err := t.q.ListContactPoints(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: list contact points: %w", err)
+	}
+	out := make([]ContactPointRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, contactPointRow(contactPointCols(r)))
+	}
+	return out, nil
+}
+
+// LockContactPoint reads a live contact point FOR UPDATE; core.ErrNotFound when absent or deleted.
+func (t *OrgTx) LockContactPoint(ctx context.Context, uid string) (ContactPointRow, error) {
+	r, err := t.q.LockContactPoint(ctx, dbgen.LockContactPointParams{OrgID: pgUUID(t.org), Uid: uid})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ContactPointRow{}, core.ErrNotFound
+	}
+	if err != nil {
+		return ContactPointRow{}, fmt.Errorf("store: lock contact point: %w", err)
+	}
+	return contactPointRow(contactPointCols(r)), nil
+}
+
+// ContactPointByUID reads a live contact point (no lock); core.ErrNotFound when absent or deleted.
+func (t *OrgTx) ContactPointByUID(ctx context.Context, uid string) (ContactPointRow, error) {
+	r, err := t.q.ContactPointByUID(ctx, dbgen.ContactPointByUIDParams{OrgID: pgUUID(t.org), Uid: uid})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ContactPointRow{}, core.ErrNotFound
+	}
+	if err != nil {
+		return ContactPointRow{}, fmt.Errorf("store: contact point: %w", err)
+	}
+	return contactPointRow(contactPointCols(r)), nil
+}
+
+// CreateContactPoint inserts r (ID, UID, Name, Delivery, IsDefault) at version 1 with no
+// integrations; false when the uid is taken (live or deleted). A second default fails with
+// 23505 on contact_points_default (UniqueConstraint).
+func (t *OrgTx) CreateContactPoint(ctx context.Context, r ContactPointRow) (bool, error) {
+	n, err := t.q.CreateContactPoint(ctx, dbgen.CreateContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID), Uid: r.UID, Name: r.Name,
+		Delivery: r.Delivery, IsDefault: r.IsDefault})
+	if err != nil {
+		return false, fmt.Errorf("store: create contact point: %w", err)
+	}
+	return n == 1, nil
+}
+
+// SetContactPointIntegrations writes the integrations of a contact point just created.
+func (t *OrgTx) SetContactPointIntegrations(ctx context.Context, id uuid.UUID, integrations []byte) error {
+	if err := t.q.SetContactPointIntegrations(ctx, dbgen.SetContactPointIntegrationsParams{Integrations: integrations, OrgID: pgUUID(t.org),
+		ID: pgUUID(id)}); err != nil {
+		return fmt.Errorf("store: set contact point integrations: %w", err)
+	}
+	return nil
+}
+
+// UpdateContactPoint writes r's name, integrations, delivery and default flag at version + 1.
+func (t *OrgTx) UpdateContactPoint(ctx context.Context, r ContactPointRow) error {
+	if err := t.q.UpdateContactPoint(ctx, dbgen.UpdateContactPointParams{Name: r.Name, Integrations: r.Integrations, Delivery: r.Delivery,
+		IsDefault: r.IsDefault, OrgID: pgUUID(t.org), ID: pgUUID(r.ID)}); err != nil {
+		return fmt.Errorf("store: update contact point: %w", err)
+	}
+	return nil
+}
+
+// SoftDeleteContactPoint sets deleted_at, clears is_default and moves the version.
+func (t *OrgTx) SoftDeleteContactPoint(ctx context.Context, id uuid.UUID) error {
+	if err := t.q.SoftDeleteContactPoint(ctx, dbgen.SoftDeleteContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+		return fmt.Errorf("store: delete contact point: %w", err)
+	}
+	return nil
+}
+
+// PendingTestJob reports whether a test job of the integration is pending: not done, and
+// unexpired or with an in_flight attempt row.
+func (t *OrgTx) PendingTestJob(ctx context.Context, cp uuid.UUID, integration string) (bool, error) {
+	ok, err := t.q.PendingTestJob(ctx, dbgen.PendingTestJobParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: integration})
+	if err != nil {
+		return false, fmt.Errorf("store: pending test job: %w", err)
+	}
+	return ok, nil
+}
+
+func optInt(v pgtype.Int8) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	n := v.Int64
+	return &n
+}
+
+func optString(v pgtype.Text) *string {
+	if !v.Valid {
+		return nil
+	}
+	s := v.String
+	return &s
+}
+
+// DeliveryTestOutcome reads a job's status and its last attempt row; core.ErrNotFound when the
+// job does not exist (not committed, or pruned).
+func (t *OrgTx) DeliveryTestOutcome(ctx context.Context, job uuid.UUID) (TestOutcome, error) {
+	j, err := t.q.DeliveryTestJob(ctx, dbgen.DeliveryTestJobParams{OrgID: pgUUID(t.org), ID: pgUUID(job)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return TestOutcome{}, core.ErrNotFound
+	}
+	if err != nil {
+		return TestOutcome{}, fmt.Errorf("store: test job: %w", err)
+	}
+	out := TestOutcome{Status: j.Status, Done: j.Done, LastError: text(j.LastError)}
+	a, err := t.q.DeliveryTestAttempt(ctx, dbgen.DeliveryTestAttemptParams{OrgID: pgUUID(t.org), JobID: pgUUID(job)})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return out, nil
+	case err != nil:
+		return TestOutcome{}, fmt.Errorf("store: test attempt: %w", err)
+	}
+	out.Attempt = &TestAttempt{Status: a.Status, ResponseCode: optInt(a.ResponseCode), ContentType: optString(a.ResponseContentType),
+		ResponseLength: optInt(a.ResponseLength), LatencyMs: optInt(a.LatencyMs), ErrorClass: optString(a.ErrorClass)}
+	return out, nil
+}

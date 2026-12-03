@@ -5,11 +5,13 @@
 -- name: AlertingOrgIDs :many
 SELECT x::uuid AS id FROM public.alerting_org_ids() AS x;
 
+-- EnqueueDeliveryJobs: expires_at is the absolute expires_ats element when not NULL (a test job's
+-- deadline, #600), else now() + its lifetime.
 -- name: EnqueueDeliveryJobs :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at,
   max_attempts, timeout_ms, expires_at, fencing, payload)
 SELECT sqlc.arg(org_id)::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.kind, now(), u.max_attempts, u.timeout_ms,
-  now() + make_interval(secs => u.lifetime_ms / 1000.0), u.fencing, u.payload::jsonb
+  COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)), u.fencing, u.payload::jsonb
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
     unnest(sqlc.arg(idem_keys)::bytea[]),
@@ -20,9 +22,10 @@ FROM ROWS FROM (
     unnest(sqlc.arg(max_attempts)::bigint[]),
     unnest(sqlc.arg(timeouts_ms)::bigint[]),
     unnest(sqlc.arg(lifetimes_ms)::bigint[]),
+    unnest(sqlc.arg(expires_ats)::timestamptz[]),
     unnest(sqlc.arg(fencings)::bigint[]),
     unnest(sqlc.arg(payloads)::text[]))
-  AS u(id, idem_key, cp, iuid, iidx, kind, max_attempts, timeout_ms, lifetime_ms, fencing, payload)
+  AS u(id, idem_key, cp, iuid, iidx, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload)
 ON CONFLICT (org_id, idem_key) DO NOTHING;
 
 -- name: NotifyDeliveryJobs :exec
