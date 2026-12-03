@@ -26,10 +26,10 @@ const (
 	// defaultBudget bounds one pass; ingest gets at most a third of it, flush the rest.
 	defaultBudget = 1500 * time.Millisecond
 	// ingestBatch is the most events one organisation's ingest folds per pass; a batch that misses
-	// its share of the budget halves the organisation's next batch, down to minIngestBatch, and a
-	// quick one doubles it back.
+	// its share of the budget halves the organisation's next batch, down to one event, and a quick
+	// one doubles it back.
 	ingestBatch    = 1000
-	minIngestBatch = 10
+	minIngestBatch = 1
 	// dueBatch is the most due groups taken per organisation and round.
 	dueBatch = 20
 	// maxDeadlines is the most deadlines one group is flushed through per pass (catch-up).
@@ -88,9 +88,30 @@ type Dispatcher struct {
 	gaugesAt   time.Time
 	noReceiver map[core.OrgID]time.Time
 	batch      map[core.OrgID]int
+	// stalled marks the groups whose last flush attempt failed (a timeout, a Postgres error): the
+	// next passes visit the organisation's other due groups first, then retry these at their
+	// unchanged deadlines. Cleared by a flush that commits.
+	stalled    map[groupRef]bool
 	pruneBatch int // the retention allowance per organisation and table (itests lower it)
 
 	hooks hooks
+}
+
+// groupRef names a group across organisations.
+type groupRef struct {
+	org  core.OrgID
+	hash [32]byte
+}
+
+// stalledOf lists the organisation's stalled groups.
+func (d *Dispatcher) stalledOf(org core.OrgID) [][32]byte {
+	var out [][32]byte
+	for g := range d.stalled {
+		if g.org == org {
+			out = append(out, g.hash)
+		}
+	}
+	return out
 }
 
 // hookPoint is an itest hook's place in a pass.
@@ -141,7 +162,7 @@ func New(o Options) (*Dispatcher, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dispatch: metrics: %w", err)
 	}
-	return &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{},
+	return &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{}, stalled: map[groupRef]bool{},
 		pruneBatch: pruneBatch}, nil
 }
 
@@ -202,17 +223,25 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 
 	// Flush: the rest of the budget, and never less than its two thirds, round-robin over the
 	// organisations, at most dueBatch groups per organisation and round, each through at most
-	// maxDeadlines deadlines; the budget is checked before every deadline.
+	// maxDeadlines deadlines; the budget is checked before every deadline. Groups whose last
+	// attempt failed (stalled) wait until the organisation has no other due group in this pass,
+	// so a group that keeps timing out never starves the others; it keeps its deadline.
 	flushEnd := time.Now().Add(max(time.Until(start.Add(d.o.Budget)), d.o.Budget*2/3))
 	inBudget := func() bool { return time.Now().Before(flushEnd) }
 	skip := make(map[core.OrgID][][32]byte, len(order))
+	retrying := map[core.OrgID]bool{}
 	for more := true; more && inBudget(); {
 		more = false
 		for _, org := range order {
 			if !inBudget() {
 				break
 			}
-			due, err := d.due(ctx, org, skip[org])
+			excl := skip[org]
+			stalled := d.stalledOf(org)
+			if !retrying[org] && len(stalled) > 0 {
+				excl = append(append([][32]byte(nil), excl...), stalled...)
+			}
+			due, err := d.due(ctx, org, excl)
 			if err != nil {
 				if fatal(ctx, err) {
 					return d.stop(err)
@@ -220,9 +249,14 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 				d.failed("due", org, err)
 				continue
 			}
+			if len(due) == 0 && !retrying[org] && len(stalled) > 0 {
+				retrying[org], more = true, true // the next round retries the stalled groups
+				continue
+			}
 			for _, gh := range due {
 				skip[org] = append(skip[org], gh)
 				more = true
+				ref := groupRef{org, gh}
 				for range maxDeadlines {
 					if !inBudget() {
 						break
@@ -233,8 +267,10 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 							return d.stop(err)
 						}
 						d.failed("flush", org, err)
+						d.stalled[ref] = true
 						break
 					}
+					delete(d.stalled, ref)
 					if !again {
 						break
 					}
@@ -263,6 +299,7 @@ func (d *Dispatcher) EndTerm() {
 
 func (d *Dispatcher) endTermLocked() {
 	d.fence, d.cursor, d.orgs, d.orgsAt, d.gaugesAt = core.Fence{}, 0, nil, time.Time{}, time.Time{}
+	clear(d.stalled)
 	d.m.pending.Set(0)
 	d.m.oldest.Set(0)
 	d.m.groups.Set(0)

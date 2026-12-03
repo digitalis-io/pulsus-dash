@@ -986,3 +986,89 @@ func TestPruneAllowance(t *testing.T) {
 		})
 	}
 }
+
+// TestIngestShrinksToFit (code review r2 #2): the ten oldest events take longer than the ingest
+// share (60 ms each against 500 ms) but fewer fit: the batch keeps halving below ten, the oldest
+// pending id advances, and a firing behind them enqueues.
+func TestIngestShrinksToFit(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.passAt(t, d, w, t0) // the organisation's enablement, before the backlog
+			y := uuid.New()
+			for i := range 10 {
+				e.emit(t, e.org, y, byte(i+1), "normal", t0, time.Time{})
+			}
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			d.hooks.at = func(p hookPoint, n string) error {
+				if p == hookIngestBeforeCommit {
+					k, _ := strconv.Atoi(n)
+					time.Sleep(time.Duration(k) * 60 * time.Millisecond)
+				}
+				return nil
+			}
+			oldest := func() string {
+				return e.q("SELECT coalesce(min(id), 0)::text FROM alert_events WHERE consumed_at IS NULL")
+			}
+			first := oldest()
+			for pass := 0; pass < 20 && len(e.jobs(t, e.org)) == 0; pass++ {
+				e.passAt(t, d, w, t0.Add(5*time.Second))
+			}
+			if got := oldest(); got == first {
+				t.Errorf("the oldest pending event is still %s", got)
+			}
+			if js := e.jobs(t, e.org); len(js) != 1 || js[0].Payload.Reason != "first" {
+				t.Fatalf("jobs %s, want the firing behind the slow events to enqueue (batch %d)", jobReasons(js), d.batch[e.org])
+			}
+		})
+	}
+}
+
+// TestStalledGroupDoesNotStarve (code review r2 #3): the older of two due groups times out on every
+// flush (its transaction outlives the fenced budget); the next pass visits the other group first,
+// which enqueues, while the stalled group keeps its original deadline.
+func TestStalledGroupDoesNotStarve(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			ra, rb := e.rule(t, e.org, "ra", nil), e.rule(t, e.org, "rb", nil)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, ra, 1, "firing", t0, time.Time{})
+			e.emit(t, e.org, rb, 1, "firing", t0.Add(ms2(100)), time.Time{})
+			e.passAt(t, d, w, t0)
+			deadline := e.q("SELECT next_flush_at::text FROM notify_groups WHERE rule_id = $1", ra)
+			d.hooks.at = func(p hookPoint, gk string) error {
+				if p == hookFlushBeforeSnapshot && gk == GroupKey(ra) {
+					time.Sleep(2200 * time.Millisecond) // past the fenced transaction's 2 s budget
+				}
+				return nil
+			}
+			for range 3 {
+				e.passAt(t, d, w, t0.Add(time.Second))
+			}
+			var reasonsB []string
+			for _, j := range e.jobs(t, e.org) {
+				if j.Payload.Alerts[0].RuleID == rb {
+					reasonsB = append(reasonsB, j.Payload.Reason)
+				}
+			}
+			if len(reasonsB) != 1 || reasonsB[0] != "first" {
+				t.Errorf("rb jobs %v, want its first despite ra timing out", reasonsB)
+			}
+			if got := e.q("SELECT next_flush_at::text FROM notify_groups WHERE rule_id = $1", ra); got != deadline {
+				t.Errorf("ra's deadline moved from %s to %s", deadline, got)
+			}
+			if n := e.n(t, "SELECT count(*) FROM delivery_jobs WHERE payload->'alerts'->0->>'ruleId' = $1", ra.String()); n != 0 {
+				t.Errorf("ra has %d jobs, want 0 while it times out", n)
+			}
+		})
+	}
+}

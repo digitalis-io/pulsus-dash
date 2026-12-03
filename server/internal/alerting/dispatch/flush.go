@@ -174,7 +174,7 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 		}
 		eps = append(eps, e)
 	}
-	if err := d.hooks.call(hookFlushBeforeSnapshot, ""); err != nil {
+	if err := d.hooks.call(hookFlushBeforeSnapshot, g.GroupKey); err != nil {
 		return err
 	}
 	// The rule's notify settings and the default route come from one statement, one snapshot: a

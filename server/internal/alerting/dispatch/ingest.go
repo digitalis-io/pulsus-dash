@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -68,7 +69,7 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 		if err := tx.ConsumeEvents(ctx, ids, now); err != nil {
 			return err
 		}
-		if err := d.hooks.call(hookIngestBeforeCommit, ""); err != nil {
+		if err := d.hooks.call(hookIngestBeforeCommit, strconv.Itoa(len(evs))); err != nil {
 			return err
 		}
 		folded = len(evs)
