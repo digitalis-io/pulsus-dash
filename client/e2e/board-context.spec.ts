@@ -21,8 +21,15 @@ const BASE = Date.UTC(2025, 8, 1);
 const iso = (ms: number): string => new Date(ms).toISOString();
 /** The slow transcript's answer delay. */
 const SLOW_MS = 3_000;
-const CRAWL_MS = 12_000;
-/** Records are classed by the logged `open` time with this much slack (two clocks, one host). */
+/**
+ * The crawl transcript's: longer than the 25 s watched, so a request stays in flight across the
+ * refresh ticks (a tick skips a busy panel and refetches it on the next tick, not on landing).
+ */
+const CRAWL_MS = 28_000;
+/**
+ * Records are classed by the logged `open` time with this much slack: a context request can reach
+ * the fake before the observer logs `open`, and nothing is sent in the quiet second before it.
+ */
 const SLACK_MS = 50;
 
 /** Day `k` of this test: retries and repeats read only their own records. */
@@ -71,7 +78,7 @@ const waves = (): PanelInput[] =>
     line(`p-${String(i + 1)}`, `Wave ${String(i + 1)}`, `context_wave{p="${String(i + 1)}"}`, g),
   );
 
-/** A test's records lie within this much of its day (pans, flanks and the 9× ladder). */
+/** A test's records lie within this much of its window (pans, flanks and a 1 h window's ladder). */
 const NEAR_MS = 12 * HOUR;
 
 /**
@@ -82,6 +89,7 @@ async function records(
   request: APIRequestContext,
   sinceMs: number,
   from: number,
+  near = NEAR_MS,
 ): Promise<FakeRequest[]> {
   const all = await fakeRequests(request, { path: '/api/v1/query_range' });
   return all
@@ -89,8 +97,8 @@ async function records(
       (r) =>
         r.transcript.startsWith('context-') &&
         r.receivedAtMs >= sinceMs &&
-        Number(r.start) * 1000 >= from - NEAR_MS &&
-        Number(r.end) * 1000 <= from + 2 * NEAR_MS,
+        Number(r.start) * 1000 >= from - near &&
+        Number(r.end) * 1000 <= from + 2 * near,
     )
     .sort((a, b) => a.receivedAtMs - b.receivedAtMs);
 }
@@ -100,6 +108,10 @@ const ofText = (rs: readonly FakeRequest[], text: string): FakeRequest[] =>
 
 const meets = (r: FakeRequest, from: number, to: number): boolean =>
   Number(r.start) * 1000 <= to && Number(r.end) * 1000 >= from;
+
+/** A record list for failure messages. */
+const show = (rs: readonly FakeRequest[]): string =>
+  JSON.stringify(rs.map((r) => [r.query, r.start, r.end, r.step, r.state, r.receivedAtMs]));
 
 /** The finer of a text's foreground steps (coarse, then fine): the view's step. */
 const fineStep = (rs: readonly FakeRequest[]): string =>
@@ -218,13 +230,13 @@ test.describe('e2e:board-context (fake)', () => {
       expect(dups).toEqual([]);
       const open = seen.openAt ?? 0;
       const rs = await records(request, t0, from);
-      const fg = rs.filter((r) => r.receivedAtMs < open + SLACK_MS);
-      const ctx = rs.filter((r) => r.receivedAtMs >= open + SLACK_MS);
+      const fg = rs.filter((r) => r.receivedAtMs < open - SLACK_MS);
+      const ctx = rs.filter((r) => r.receivedAtMs >= open - SLACK_MS);
       for (let i = 1; i <= 4; i++) {
         const text = `context_wave{p="${String(i)}"}`;
         const mine = ofText(fg, `p="${String(i)}"`).filter((r) => r.transcript === 'context-wave');
         expect(mine.length, `${text} before open`).toBeGreaterThan(0);
-        expect(mine.length, `${text} before open`).toBeLessThanOrEqual(2);
+        expect(mine.length, `${text} before open: ${show(mine)}`).toBeLessThanOrEqual(2);
         for (const r of mine) expect(meets(r, from, from + HOUR), `${text} ${r.start}`).toBe(true);
         const step = fineStep(mine);
         const steps = new Set(mine.map((r) => r.step));
@@ -258,7 +270,7 @@ test.describe('e2e:board-context (fake)', () => {
       const open = await waitFor(page, isOpen, 30_000);
       const atOpen = (await ctxLog(page)).find((e) => e.t === open);
       expect(atOpen?.ladder).toBe('off');
-      const fg = (await records(request, t0, from)).filter((r) => r.receivedAtMs < open + SLACK_MS);
+      const fg = (await records(request, t0, from)).filter((r) => r.receivedAtMs < open - SLACK_MS);
       const steps = new Map<number, Set<string>>();
       for (let i = 1; i <= 4; i++) {
         const s = new Set(ofText(fg, `p="${String(i)}"`).map((r) => r.step));
@@ -300,7 +312,7 @@ test.describe('e2e:board-context (fake)', () => {
       await page.goto(boardUrl(uid, from, from + HOUR));
       const open = await waitFor(page, isOpen, 30_000);
       expect((await ctxLog(page)).find((e) => e.t === open)?.ladder).toBe('off');
-      const fg = (await records(request, t0, from)).filter((r) => r.receivedAtMs < open + SLACK_MS);
+      const fg = (await records(request, t0, from)).filter((r) => r.receivedAtMs < open - SLACK_MS);
       const armedAt = await waitFor(page, isArmed, 12_000);
       expect(armedAt - open).toBeGreaterThanOrEqual(4_500);
       expect(armedAt - open).toBeLessThanOrEqual(8_000);
@@ -385,7 +397,7 @@ test.describe('e2e:board-context (fake)', () => {
   });
 
   test('C5 constant refresh starves context, then recovers', async ({ page, request }, info) => {
-    test.setTimeout(150_000);
+    test.setTimeout(180_000);
     const t0 = Date.now();
     const from = day(info, 8);
     const uid = await createBoard(request, `C5 ${crypto.randomUUID()}`, [
@@ -400,9 +412,12 @@ test.describe('e2e:board-context (fake)', () => {
       await logContext(page);
       await page.goto(boardUrl(uid, from, from + HOUR, '10s'));
       await expect(panel(page, 'Wave')).toHaveAttribute('data-rank', '1', { timeout: 20_000 });
-      // 25 s of 10 s ticks over a 12 s answer: the foreground never goes quiet.
+      // 25 s of 10 s ticks while Crawl's 28 s answer is in flight: the foreground never goes quiet.
       await page.waitForTimeout(25_000);
-      expect(await firstAt(page, isOpen)).toBeNull();
+      expect(
+        await firstAt(page, isOpen),
+        `${JSON.stringify(await ctxLog(page))} ${show(await records(request, t0, from))}`,
+      ).toBeNull();
       expect((await ctxLog(page)).at(-1)?.ctx).toBe('held');
       for (const r of wave(await records(request, t0, from))) {
         expect(meets(r, from, from + HOUR), `${r.start}..${r.end} off the window`).toBe(true);
@@ -440,8 +455,10 @@ test.describe('e2e:board-context (fake)', () => {
         )
         .toBe(true);
       const last = Math.max(...crawl(await records(request, t0, from)).map((r) => r.receivedAtMs));
-      const open = await waitFor(page, isOpen, 10_000, stopAt);
+      // Held while Crawl was in flight: the first `open` after it landed.
+      const open = await waitFor(page, isOpen, 10_000, last + CRAWL_MS - SLACK_MS);
       expect(open - (last + CRAWL_MS)).toBeLessThanOrEqual(3_000);
+      expect(open).toBeGreaterThan(stopAt);
       await expect
         .poll(
           async () =>
@@ -461,10 +478,14 @@ test.describe('e2e:board-context (fake)', () => {
     const t0 = Date.now();
     const from = day(info, 10);
     const q = 'context_wave{p="11"}';
+    // 6 h: at Explore's full width a 1 h window's ladder levels both fall on its own 15 s step.
+    const W = 6 * HOUR;
+    // Its 9× ladder level spans 54 h about the window's centre.
+    const NEAR_6H = 30 * HOUR;
     const mine = (rs: readonly FakeRequest[]) =>
       ofText(rs, 'p="11"').filter((r) => r.transcript === 'context-wave');
     await logContext(page);
-    await page.goto(exploreUrl(q, from, from + HOUR));
+    await page.goto(exploreUrl(q, from, from + W));
     await expect(page.locator('[data-chart-frame][data-frame-ready="true"]')).toHaveCount(1, {
       timeout: 20_000,
     });
@@ -472,19 +493,20 @@ test.describe('e2e:board-context (fake)', () => {
     const open = await waitFor(page, isOpen, 10_000);
     expect(open - heldAt).toBeLessThanOrEqual(3_000);
     expect((await ctxLog(page)).find((e) => e.t === open)?.ladder).toBe('off');
-    const fg = mine(await records(request, t0, from)).filter(
-      (r) => r.receivedAtMs < open + SLACK_MS,
+    const fg = mine(await records(request, t0, from, NEAR_6H)).filter(
+      (r) => r.receivedAtMs < open - SLACK_MS,
     );
     expect(fg.length).toBeGreaterThan(0);
-    expect(fg.length).toBeLessThanOrEqual(2);
-    for (const r of fg) expect(meets(r, from, from + HOUR)).toBe(true);
+    expect(fg.length, show(fg)).toBeLessThanOrEqual(2);
+    for (const r of fg) expect(meets(r, from, from + W)).toBe(true);
     const step = fineStep(fg);
     const steps = new Set(fg.map((r) => r.step));
     await expect
       .poll(
         async () =>
-          mine(await records(request, t0, from)).some(
-            (r) => r.receivedAtMs >= open && r.step === step && !meets(r, from, from + HOUR),
+          mine(await records(request, t0, from, NEAR_6H)).some(
+            (r) =>
+              r.receivedAtMs >= open - SLACK_MS && r.step === step && !meets(r, from, from + W),
           ),
         { timeout: 5_000 },
       )
@@ -498,7 +520,7 @@ test.describe('e2e:board-context (fake)', () => {
     await expect
       .poll(
         async () =>
-          mine(await records(request, t0, from)).some(
+          mine(await records(request, t0, from, NEAR_6H)).some(
             (r) => r.receivedAtMs >= pressed && !steps.has(r.step),
           ),
         { timeout: 3_000 },
