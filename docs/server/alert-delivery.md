@@ -92,8 +92,10 @@ therefore always carries one body.
 **Redaction (T16-019, T18-024).** `Render` passes every string the body carries from the
 notification, the contact point or the configuration through the organisation's `redact.Policy`:
 label and annotation keys (a key that redacts like an earlier one, in sorted order, gets `#2`,
-`#3`, …) and values, group and common label and annotation values, the status, the receiver name, the external URL, the notification reason, and each alert's status,
-`generatorURL` and fingerprint. The webhook's `groupKey` is the HMAC-SHA256 of the internal
+`#3`, …) and values, group and common label and annotation values, the receiver name, the
+external URL, the notification reason, and each alert's `generatorURL`. The fixed-format,
+service-generated values are exempt, so a tenant rule cannot break the wire format: the
+statuses (`firing`, `resolved`), the fingerprints, the times, the counts and the keys. The webhook's `groupKey` is the HMAC-SHA256 of the internal
 group key under the organisation's group key, never the key itself ([webhook](webhook.md#the-body)). Only the redacted body is stored and sent. The policy
 fails closed: any error from `PolicyFor` or `Apply` ends the job `failed` with
 `redaction policy failed`. No body is stored, no mark is written, and nothing is sent. The built-in

@@ -102,10 +102,11 @@ sorted by key:
   cannot unseal it, the job fails like any secret error (`secret not usable`). It is not rotated
   yet ([#603](https://github.com/digitalis-io/pulsus-dash/issues/603)).
 - Every string taken from the notification, the contact point or the configuration (label and
-  annotation keys and values, `status`, `receiver`, `externalURL`, `notificationReason`, and each
-  alert's `status`, `generatorURL` and `fingerprint`) passes the
-  [redaction policy](alert-delivery.md#one-job) first. Only the service-generated values do not:
-  the constant `version`, the times, the counts, `idempotencyKey` and the hashed `groupKey`.
+  annotation keys and values, `receiver`, `externalURL`, `notificationReason`, and each alert's
+  `generatorURL`) passes the [redaction policy](alert-delivery.md#one-job) first. The
+  fixed-format, service-generated values are exempt, so a tenant rule cannot break the wire
+  format: the constant `version`, `status` and each alert's `status` (`firing` or `resolved`),
+  `fingerprint` (16 hex), the times, the counts, `idempotencyKey` and the keyed `groupKey`.
 - Label and annotation keys pass the policy too (fail closed like values). Keys are taken in
   sorted original order; a redacted key equal to one already kept gets the first free suffix `#2`,
   `#3`, …, so both are kept and the rendering is deterministic.

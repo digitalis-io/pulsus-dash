@@ -203,3 +203,29 @@ func TestRenderRedactsKeys(t *testing.T) {
 		}
 	}
 }
+
+// matchAllPolicy masks every value it is given: the exempt, fixed-format fields must not reach it.
+type matchAllPolicy struct{}
+
+func (matchAllPolicy) Apply(_, _ string) (string, error) { return "[masked]", nil }
+
+// TestRenderExemptFields: status, each alert's status and fingerprint are fixed-format,
+// service-generated values outside the policy, so a rule matching them cannot break the wire
+// format (#604 plan §3.5a).
+func TestRenderExemptFields(t *testing.T) {
+	n := fixture("firing", "first", alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))
+	body, err := New(Options{}).Render(n, renderCtx(0), matchAllPolicy{})
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	s := string(body)
+	for _, want := range []string{`"status":"firing","receiver"`, `"alerts":[{"status":"firing"`, `"fingerprint":"00000000000000a1"`,
+		`"groupKey":"` + n.GroupID + `"`, `"version":"4"`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("body lacks %s: %s", want, s)
+		}
+	}
+	if !strings.Contains(s, `"receiver":"[masked]"`) {
+		t.Errorf("the receiver did not pass the policy: %s", s)
+	}
+}

@@ -98,13 +98,15 @@ func (r *redactor) kv(m map[string]string) map[string]string {
 
 // Render builds the body once per job (§3.6): every string the body carries from the
 // notification, the contact point or the configuration (label and annotation keys and values,
-// status, receiver, externalURL, notificationReason, and each alert's status, generatorURL and
-// fingerprint) passes the redaction policy first (T16-019). The service-generated values do not:
-// the constant version, the formatted times, the counts, the idempotency key (hex of the job key)
-// and groupKey, which is rn.GroupID: the lowercase hex HMAC-SHA256 of the internal group key
-// under the organisation's group key (stable per group, not guessable from low-entropy label
-// values; the internal key embeds group label names and values, which a policy over the whole
-// string could not mask per key). Any policy error fails with redact.ErrPolicy, and nothing is rendered. Alerts are ordered firing first, then by
+// receiver, externalURL, notificationReason, and each alert's generatorURL) passes the redaction
+// policy first (T16-019). The fixed-format, service-generated values do not, so a tenant rule
+// cannot break the wire format: the constant version, status and each alert's status (the enum
+// firing or resolved), fingerprint (16 hex of labels_hash), the formatted times, the counts, the
+// idempotency key (hex of the job key) and groupKey, which is rn.GroupID: the lowercase hex
+// HMAC-SHA256 of the internal group key under the organisation's group key (stable per group,
+// not guessable from low-entropy label values; the internal key embeds group label names and
+// values, which a policy over the whole string could not mask per key). Any policy error fails
+// with redact.ErrPolicy, and nothing is rendered. Alerts are ordered firing first, then by
 // startsAt and fingerprint; maxAlerts keeps the first N and the 4 MiB limit drops from the end,
 // both counted in truncatedAlerts.
 func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCtx, policy redact.Policy) ([]byte, error) {
@@ -132,7 +134,7 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	if rn.GroupID == "" {
 		return nil, errNoGroupID
 	}
-	b := wireBody{Version: "4", GroupKey: rn.GroupID, Status: r.value("", rn.Status), Receiver: r.value("", dc.Receiver),
+	b := wireBody{Version: "4", GroupKey: rn.GroupID, Status: rn.Status, Receiver: r.value("", dc.Receiver),
 		GroupLabels: r.kv(rn.GroupLabels), CommonLabels: r.kv(rn.CommonLabels), CommonAnnotations: r.kv(rn.CommonAnnotations),
 		ExternalURL: r.value("", dc.PublicURL), IdempotencyKey: hex.EncodeToString(dc.IdemKey[:]), NotificationReason: r.value("", rn.Reason),
 		Alerts: make([]wireAlert, 0, len(alerts))}
@@ -141,8 +143,8 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		if a.EndsAt != nil {
 			ends = stamp(*a.EndsAt)
 		}
-		b.Alerts = append(b.Alerts, wireAlert{Status: r.value("", a.Status), Labels: r.kv(a.Labels), Annotations: r.kv(a.Annotations),
-			StartsAt: stamp(a.StartsAt), EndsAt: ends, GeneratorURL: r.value("", a.GeneratorURL), Fingerprint: r.value("", a.Fingerprint)})
+		b.Alerts = append(b.Alerts, wireAlert{Status: a.Status, Labels: r.kv(a.Labels), Annotations: r.kv(a.Annotations),
+			StartsAt: stamp(a.StartsAt), EndsAt: ends, GeneratorURL: r.value("", a.GeneratorURL), Fingerprint: a.Fingerprint})
 	}
 	if r.err {
 		return nil, redact.ErrPolicy
