@@ -1,0 +1,231 @@
+# Alert delivery
+
+The delivery engine sends notifications to contact points (#572). Every `serve` process runs one
+delivery worker (`server/internal/notify`). Workers on all replicas share one queue in Postgres,
+the `delivery_jobs` table. Each job is one notification for one integration of one contact point.
+The dispatcher (#601) enqueues jobs inside its fenced transaction; the contact-point API (#600)
+writes contact points and their secrets. The first integration is the
+[generic webhook](webhook.md). Every request leaves through the [egress client](egress.md).
+
+Design: [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md) (claims,
+send marks, stored bodies and the delivery guarantee), which amends
+[ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §4. Also ADR-0073 §9 (the
+drain) and §11 (metrics); T16-014, T16-016, T16-019, T16-022 and T16-038 in
+[T16](../../designs/technical/T16-alert-evaluator.md); T11 §4.6 and §4.13.2 in
+[T11](../../designs/technical/T11-postgres-schema.md); T18-021 and T18-024 in
+[T18](../../designs/technical/T18-security.md); ALR-055, ALR-060 and ALR-068 in
+[07](../../designs/product/07-alerting.md).
+
+## The guarantee
+
+Each notification is enqueued exactly once and sent at least once within its delivery lifetime
+(`alerting.delivery.job_lifetime`, default 24 h). A notification that cannot be sent within the
+lifetime ends `expired`. The `expired` decision row counts towards the contact point's health
+signal.
+
+- A worker that crashes before its send mark costs nothing. The next claim sends; only the
+  lifetime bounds this.
+- A worker that crashes after its send mark leaves an unknown outcome. The job is resent with the
+  same key and the same body under the normal backoff, with no cap, until it is delivered, fails
+  permanently, or its lifetime ends. An unknown outcome never ends a notification `failed`.
+- A paused worker can still send after another worker took its job over. It sends the same
+  `Idempotency-Key` and byte-identical body, so a receiver that honours the key drops the
+  duplicate. The paused worker's late result updates its own attempt row, so each HTTP attempt has
+  exactly one row.
+
+## Claims
+
+A worker lists the organisations through `public.alerting_org_ids()` (ids only, cached for at most
+10 s). It then claims per organisation, in random order, inside an organisation-bound transaction
+under RLS. There is no cross-organisation claim.
+
+```sql
+WITH c AS (SELECT id, (claim_expires_at IS NOT NULL) AS lost FROM delivery_jobs
+  WHERE org_id = $org AND done_at IS NULL AND due_at <= now()
+    AND (claim_expires_at IS NULL OR claim_expires_at <= now())
+  ORDER BY due_at LIMIT $n FOR UPDATE SKIP LOCKED)
+UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1,
+  claim_expires_at = now() + 3 · timeout + 10 s …
+```
+
+- `n` is the number of free slots, at most 32 per organisation and pass. A pass repeats at once
+  while it claimed jobs and slots remain free. Otherwise the worker waits for a `NOTIFY` on
+  `dash_delivery_jobs` (sent by every enqueue), a freed slot, or the poll
+  (`alerting.delivery.poll` ±20 %).
+- A claim lasts `3 · timeout + 10 s`, where `timeout` is the contact point's `timeoutSeconds`.
+- `claim_token` fences every later write of the claim: the body, the send mark and the job's final
+  update all carry `WHERE claim_token = $t`.
+- A job whose previous claim expired is *lost*. If that claim wrote a send mark, the new claimer
+  turns the `in_flight` row into `unknown` (class `lost`, error `claim expired; outcome unknown`)
+  and counts one `lost_resends`. This happens in the same transaction as the claim.
+
+## One job
+
+| Step | What happens |
+|---|---|
+| Lost with a mark | A `test` job ends `failed` with `test outcome unknown`. A notification is retried after `backoff(attempt)`. If that wait passes `expires_at`, it ends `expired` instead |
+| Claimed after `expires_at` | An `expired` decision row (`not sent within delivery lifetime`); the job ends `expired` |
+| Load | Read the contact point and the integration (by uid), look up its kind, and `Validate` the settings. If the job has no body yet, load the organisation's redaction policy, `Render`, and store the body with its SHA-256 (fenced, only while `body IS NULL`). Then `GetForUse` each secret field |
+| Local deadline | The claim time plus `3T + 10 s − 1 s`. If less than `3T` is left, the secrets are released and the claim is released (no row, no attempt) |
+| Send mark | One fenced transaction: `attempt = attempt + 1`, then an `in_flight` row with that attempt number. If the token no longer matches, nothing is sent |
+| Send | One `secrets.UseAll` over the integration's secrets wraps the whole request, with a deadline of `T` |
+| Finalise | One transaction (past cancellation, 5 s): the attempt row's outcome, then the job's next state |
+
+`T` is the contact point's timeout. A failed load ends the job without an attempt row:
+
+| Cause | `last_error` | Kind |
+|---|---|---|
+| Contact point deleted | `contact point deleted` | permanent |
+| Integration missing, disabled, unknown kind | `integration removed`, `integration disabled`, `integration kind not supported` | permanent |
+| Settings invalid | `invalid integration settings` | permanent |
+| Payload invalid, render failed | `invalid notification payload`, `notification could not be rendered` | permanent |
+| Redaction policy failed to load or apply | `redaction policy failed` | permanent; nothing stored or sent |
+| `GetForUse`: `ErrNotFound`, `ErrBinding`, `ErrDisabled`, `ErrKEKUnavailable` | `secret not usable` | permanent |
+| `GetForUse`: any other error | `secret store unavailable` | retried |
+
+**Stored bodies.** The body is rendered once and stored in `delivery_jobs.body` (at most 4 MiB).
+Every retry and resend sends those bytes, even if the contact point changes meanwhile. One key
+therefore always carries one body.
+
+**Redaction (T16-019, T18-024).** `Render` passes every label value, annotation value, group and
+common label and annotation value, the group key, the receiver name and each `generatorURL`
+through the organisation's `redact.Policy`. Only the redacted body is stored and sent. The policy
+fails closed: any error from `PolicyFor` or `Apply` ends the job `failed` with
+`redaction policy failed`. No body is stored, no mark is written, and nothing is sent. The built-in
+default policy, the only one until the tenant policy (#604), replaces:
+
+- every e-mail address with `[redacted-email]`;
+- the whole value of a key named `password`, `passwd`, `secret`, `token`, `api_key`, `apikey`,
+  `authorization`, `cookie`, `session`, `private_key`, `ssn`, `credit_card` or `card_number` (any
+  case) with `[redacted]`.
+
+## Classification and retries
+
+The contact point's `delivery` is `{"retries": 5, "timeoutSeconds": 10, "sendResolved": true}`
+(retries 0–10, timeout 1–30 s), so `max_attempts = retries + 1`.
+
+| Outcome | Kind | Row status |
+|---|---|---|
+| 2xx | ok | `delivered` |
+| 429 | rate limited, honours `Retry-After` | `rate_limited`, or `failed` when exhausted |
+| 408, 425, 5xx | retryable, honours `Retry-After` | `retrying`, or `failed` when exhausted |
+| 3xx (redirects are never followed), 1xx, other 4xx | permanent | `failed` |
+| class `timeout`, `dns`, `connect_refused`, `connection_reset` | retryable | `retrying` |
+| class `canceled` | retryable; at once when the drain cancelled it | `retrying` |
+| class `tls`, `body_too_large`, `internal` (panics, egress denials, all else) | permanent | `failed` |
+
+A test job's final row is `test`.
+
+- **Ordinary attempts.** An outcome is retried while `attempt − lost_resends < max_attempts`.
+  Unknown outcomes never count.
+- **Backoff.** After ordinary attempt `k` the wait is
+  `max(Retry-After, U[0, min(300 s, 1 s · 2^(k−1))])` (full jitter).
+- **`Retry-After`.** Integer seconds, or an HTTP-date minus the response's `Date` header (the local
+  clock when there is none). Negative is 0, an unparsable value is ignored, and a value is never
+  shortened.
+- **Lifetime.** If a wait would pass `expires_at`, the job ends `expired`, with a decision row
+  `retry-after beyond delivery lifetime`.
+
+**The response record (T16-016).** A row keeps the status code, the content type as a class
+(`json`, `text`, `html`, `xml`, `other`, `none`: `secrets.ContentKindOf`, never the header's
+text), the length drained (at most 10 MiB) and the latency. It also keeps the class and the fixed
+error text. No byte of the response body or of any response header is kept.
+
+## Secrets
+
+Each secret setting is stored as `{"ref": "<uuid>"}`, owned by
+`{Table: "contact_points", ID: <contact point id>, Field: "<integration uid>.<key>"}` (the
+[secret store](secrets.md)).
+
+- The worker calls `GetForUse` for each secret field in the load transaction.
+- Exactly one `secrets.UseAll` wraps the request. Inside it, `DeliveryCtx.Secrets` maps each key to
+  its plaintext, and `Send` builds the URL, the authentication, the secret headers and the
+  signature, then sends.
+- `UseAll` zeroes every value and returns `*secrets.SendError`. Its `Error()` is fixed text plus at
+  most a number.
+- Values that will not be sent are released by a no-op `UseAll`. This covers a failed deadline
+  check, a fenced mark, a failed load and a test-hook crash. A later `Use` answers `ErrUsed`.
+- Go strings built from a value inside `UseAll` (the URL, `Bearer …`) cannot be zeroed. This is
+  the secret store's documented limit.
+
+**Stacks.** A panic inside `Send` becomes class `internal`, logged as
+`alerting_delivery_send_panic` with `SendError.Stack()` (`function file:line` lines). The worker's
+own `recover` logs `alerting_delivery_panic` with the job id, the text `internal error` and
+`secrets.Frames()`, then ends the job `failed`. Neither logs the panic value or a goroutine dump.
+`forbidigo` refuses `debug.Stack` and `runtime.Stack` in `internal/notify` and `internal/egress`.
+
+## Shutdown and failures
+
+- **Drain (ADR-0073 §9 step 4).** On SIGTERM, `Worker.Shutdown` stops claiming and waits for the
+  sends in flight within `server.shutdown_grace`, beside the HTTP drain. A send the grace cuts
+  short is recorded as `canceled` and retried at once with the same key. A claim left unfinished
+  expires and is taken over.
+- **Postgres failures.** If the finalise transaction fails, the claim expires. The next claimer
+  marks the row `unknown` and resends with the same key.
+- **Health counts.** `DeliveryOutcomeCounts(cp, since)` counts a contact point's rows by status,
+  `in_flight` excluded. `expired` decision rows count with the failures; the health badge and the
+  meta-alert read them (T16 §4.9 row 13).
+- **Pruning.** `serve`'s 24 h maintenance run deletes finished jobs older than
+  `alerting.delivery.keep_done`, at most 10 000 per organisation and run. Attempt rows stay for
+  the `alert_history` retention (13 months).
+
+## Metrics
+
+They are registered on `serve`'s Prometheus registry; the metrics endpoint is #580.
+
+| Metric | Type and labels |
+|---|---|
+| `dash_alerting_delivery_attempts_total` | counter; `integration`, `outcome` = `delivered`, `retrying`, `rate_limited`, `failed`, `unknown`, `expired`, `test`. `unknown` has an empty `integration` |
+| `dash_alerting_delivery_duration_seconds` | histogram 0.05–30 s; `integration` |
+| `dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds` | gauges over every organisation, every 15 s |
+| `dash_alerting_delivery_in_flight` | gauge |
+| `dash_alerting_delivery_claims_expired_total` | counter; `marked` = `true`, `false` |
+| `dash_egress_denied_total` | counter; `reason` = `scheme`, `host`, `address`, `mode` |
+
+## Logs
+
+| Message | Level | Fields |
+|---|---|---|
+| `alerting_delivery_failed` | warn | `org`, `contact_point` (uid), `kind`, `attempt`, `code`, `class`, `error` (`SendError.Error()` or a fixed message), `content_type` (the class) |
+| `alerting_delivery_claim_expired` | warn | `org`, `job`, `marked` |
+| `alerting_delivery_expired` | warn | `org`, `job`, `reason` |
+| `alerting_delivery_send_panic`, `alerting_delivery_panic` | error | `org`, `job`, `error`, `frames` |
+| `alerting_delivery_finalise_failed`, `…_mark_failed`, `…_load_failed`, `…_claim_failed` | error, warn | `org`, `job`, `error` (Postgres) |
+
+URLs, header values, request and response bodies, secrets and goroutine dumps are never logged.
+
+## Configuration
+
+| Key | Default | Rule |
+|---|---|---|
+| `alerting.delivery.workers` | `16` | sends in flight per process, 1 to 256 |
+| `alerting.delivery.poll` | `1s` | 200 ms to 10 s, ±20 % jitter |
+| `alerting.delivery.keep_done` | `24h` | 1 h to 168 h |
+| `alerting.delivery.job_lifetime` | `24h` | 1 h to 168 h; the producer sets `expires_at = now() + job_lifetime` at enqueue |
+| `alerting.delivery.egress.cluster_cidrs` | `[]` | see [egress](egress.md) |
+
+## Code layout
+
+| Path | What |
+|---|---|
+| `server/internal/notify/notifier.go` | `Notifier`, `SecretFields`, `DeliveryCtx`, `Receipt`, the registry |
+| `server/internal/notify/notification.go`, `keys.go` | the job payload, `JobKey` |
+| `server/internal/notify/worker.go`, `run.go` | the claim loop, the drain, one job's run |
+| `server/internal/notify/classify.go`, `backoff.go`, `ctype.go` | classification, `Retry-After`, backoff, content type class |
+| `server/internal/notify/metrics.go` | the metrics |
+| `server/internal/notify/webhook/` | the [webhook](webhook.md) |
+| `server/internal/redact/` | the redaction hook and default policy |
+| `server/internal/store/delivery.go`, `server/queries/delivery.sql` | the statements |
+
+## Tests
+
+The unit tests cover backoff, `Retry-After`, the classification of every HTTP row and every secret
+store class, and the content type class. The itests (`make itest`, PostgreSQL 15 and 16) use the
+real secret store with a KEK file, `httptest` receivers and captured logs.
+
+- `itest:delivery-attempt-record` is `TestDeliveryRetriesThenDelivers`.
+- `itest:delivery-claim-expiry` is `TestDeliveryClaimExpiryResends`.
+- Others cover stale sends, fenced marks, crashes before and after the mark, expiry, frozen
+  bodies, redirects, every send error class, echoed secrets, panics, redaction and the drain.
+
+Test hooks (`export_test.go`) end a run at four points without finalising, to simulate a crash.

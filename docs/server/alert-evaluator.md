@@ -258,7 +258,8 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 
 - One process evaluates every rule. Sharding is ADR-0073 §12.
 - Silences, maintenance windows, the watchdog and meta-alerts, the dispatcher and the metrics are
-  not built yet (#572, #580).
+  not built yet (#601, #580). The [delivery engine](alert-delivery.md) that sends the
+  dispatcher's jobs is built (#572).
 - The rows of deleted rules are kept.
 - `rules_for_eval` lists every live rule of every organisation. It returns ids, versions and
   metadata, never a spec. Every other read and every write is bound to one organisation.

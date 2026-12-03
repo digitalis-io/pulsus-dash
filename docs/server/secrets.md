@@ -206,7 +206,8 @@ value or a goroutine dump. Receiver body text is never returned, logged or store
 `text`, `html`, `xml`, `other` or `none`, never the header's own text.
 
 `golangci-lint` (`forbidigo`, message `secrets-stack`) refuses `debug.Stack` and `runtime.Stack`
-in `internal/secrets`; #572 extends the rule to its send paths.
+in `internal/secrets` and in the delivery send paths, `internal/notify` and `internal/egress`
+([alert delivery](alert-delivery.md#secrets)).
 
 `secrets.Redact(text, values)` replaces each value (raw, query- and path-escaped, standard and
 URL-safe base64), then applies the [log scrub rules](#log-scrubbing). It is defence in depth only.
