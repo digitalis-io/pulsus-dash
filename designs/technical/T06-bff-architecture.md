@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.19-rc · 2026-12-03 |
+| **Version** | 1.20-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -681,7 +681,10 @@ least 1 and less than `client.http2_in_flight`): the board range scheduler's cap
 reaches the API over HTTP/2 or HTTP/3, sent in the bootstrap as `http2_limits` (T04 §5.4); and (#568)
 `server.admin_listen` (default the IPv4 loopback on port 9090, `""` disables; serves only `/metrics`,
 [T19](T19-deployment.md) T19-018) and `alerting.lease.{ttl, renew, poll}` (defaults 15 s, 5 s, 2 s; bounds of
-[ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §2). Each key's
+[ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §2); and (#571) `kek.{provider, key_ref,
+extra_key_refs}` (provider `""`, the secret store disabled, or `file`; `key_ref` a secret reference to
+the base64 of 32 bytes; at most 4 unwrap-only `extra_key_refs`; [T19](T19-deployment.md) §4.4,
+[T18](T18-security.md) T18-019), which replaces `kek.path`. Each key's
 variable is `PULSUS_DASH_` plus the key path upper-cased with `.` → `_`, for example
 `PULSUS_DASH_POSTGRES_POOL_MAX`. The other fields above arrive with the features that use them.
 `docs/server/README.md` is the reference.
@@ -1044,3 +1047,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.17-rc | 2026-12-02 | #554: §4.9 implemented keys `client.http2_in_flight` and `client.http2_low_in_flight`, sent in the bootstrap as `http2_limits` |
 | 1.18-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): §4.6 the token increments on acquisition only (the previous acquire-or-renew statement incremented it on every renewal, invalidating writes in flight); `job_leases` gains `acquired_at` and `renewed_at`; `members` gains `name`, `started_at` and `stats`; acquire, renew, release and guard are ADR-0073 §2; T06-015 revised (guard, takeover within 15 s plus a poll); alert evaluation starts as one leader lease, sharded later; §4.9 implemented keys `server.admin_listen` and `alerting.lease.{ttl, renew, poll}` (#568) |
 | 1.19-rc | 2026-12-03 | #570: §4.10 v1 note: the Alerting class is its own per-binding lane of `pulsusdb.alerting_concurrency` slots (32, was 16 in the starting limits) that waits for a slot until the deadline (no slack), with retry budgets per (cluster, class), fixed until the adaptive limiter; T06-028: the alert query source and the rule spec join the callers allowed to import a language module |
+| 1.20-rc | 2026-12-03 | #571: §4.9 implemented keys add `kek.{provider, key_ref, extra_key_refs}`, replacing `kek.path` |
