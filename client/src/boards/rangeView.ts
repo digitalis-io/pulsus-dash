@@ -149,3 +149,18 @@ export function earlierLoad(loading: RangeView | null, v: RangeView | null): boo
     (loading.epoch !== v.epoch || loading.anchorMs !== v.anchorMs)
   );
 }
+
+/**
+ * `loading` is `v`'s load: the same identity at the same refresh epoch and clock anchor. Compared by
+ * value: two runs of one query plan equal views as distinct objects (the board panel behind an open
+ * editor and the editor's preview, #596).
+ */
+export function sameLoad(loading: RangeView | null, v: RangeView | null): boolean {
+  return (
+    loading !== null &&
+    v !== null &&
+    loading.idKey === v.idKey &&
+    loading.epoch === v.epoch &&
+    loading.anchorMs === v.anchorMs
+  );
+}
