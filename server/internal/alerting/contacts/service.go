@@ -1,89 +1,359 @@
-// Package contacts is the contact-point service (#600). Stub until the implementation lands.
+// Package contacts is the contact-point service (#600, ALR-061, ALR-062, T16-028, T18-020): the
+// contact points of an organisation with write-only secrets, and the test send of one
+// integration through the delivery worker's path.
+//
+// A write follows the secret store's owner contract in one organisation-bound transaction: the
+// row is locked (or inserted), the body's secret inputs are resolved and validated in memory,
+// ApplyAll seals them, the row is written with refs only, and the contact point's audit event
+// comes last (#571 §4.1). Reads show only secret statuses.
 package contacts
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
+	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
-var errTODO = errors.New("contacts: not implemented")
+// ownerTable is the secrets owner table of contact points.
+const ownerTable = "contact_points"
+
+// listMax is the most contact points a list shows.
+const listMax = store.ContactPointListLimit - 1
+
+// contactPointUIDs is the length of a generated contact point uid.
+const contactPointUIDs = 12
+
+// defaultIndex is the unique index of the organisation's default contact point.
+const defaultIndex = "contact_points_default"
+
+// errUnchanged rolls back a save that changes nothing.
+var errUnchanged = errors.New("contacts: unchanged")
 
 // hooks are itest hooks; nil in production.
 type hooks struct {
 	afterLock, beforeCAS, afterCAS, workDone func()
 }
 
-// Service implements core.ContactPoints.
+func call(f func()) {
+	if f != nil {
+		f()
+	}
+}
+
+// Service implements core.ContactPoints over the store and the secret store.
 type Service struct {
 	db     *store.Db
 	sec    *secrets.Store
 	logger *slog.Logger
+	now    func() time.Time
 	hooks  hooks
 }
 
 var _ core.ContactPoints = (*Service)(nil)
 
-// New returns the service.
+// New returns the service over db (the pulsus_app pool) and sec, the secret store the delivery
+// worker uses too; a nil logger discards.
 func New(db *store.Db, sec *secrets.Store, logger *slog.Logger) *Service {
-	return &Service{db: db, sec: sec, logger: logger}
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	return &Service{db: db, sec: sec, logger: logger, now: time.Now}
 }
 
-func (s *Service) ListContactPoints(context.Context, *core.RequestCtx) ([]core.ContactPointSummary, bool, error) {
-	return nil, false, errTODO
+// mapErr maps the store's and the secret store's errors to the API's (§3.1): a second default
+// (23505 on contact_points_default, seen after the rollback) is a conflict; a missing KEK is
+// ErrSecretStoreUnconfigured; an unreadable secret ErrSecretUnreadable.
+func mapErr(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case store.UniqueConstraint(err) == defaultIndex:
+		return &core.ContactPointConflictError{Reason: core.ConflictDefaultTaken}
+	case errors.Is(err, secrets.ErrDisabled):
+		return core.ErrSecretStoreUnconfigured
+	case errors.Is(err, secrets.ErrKEKUnavailable), errors.Is(err, secrets.ErrBinding):
+		return core.ErrSecretUnreadable
+	}
+	return err
 }
 
-func (s *Service) GetContactPoint(context.Context, *core.RequestCtx, string) (core.ContactPoint, error) {
-	return core.ContactPoint{}, errTODO
+func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, action, uid string, diff []byte) error {
+	id, err := core.NewID()
+	if err != nil {
+		return fmt.Errorf("contacts: audit id: %w", err)
+	}
+	_, err = tx.AppendAudit(ctx, core.AuditEvent{ID: id, At: s.now(), Actor: rc.Actor, Action: action, ResourceKind: "contact_point",
+		ResourceID: uid, RequestID: rc.RequestID, Diff: diff})
+	return err
 }
 
-func (s *Service) CreateContactPoint(context.Context, *core.RequestCtx, []byte) (core.ContactPoint, error) {
-	return core.ContactPoint{}, errTODO
+// read is step 8: the live row and its secrets' statuses as the read view.
+func (s *Service) read(ctx context.Context, tx *store.OrgTx, uid string) (core.ContactPoint, error) {
+	row, err := tx.ContactPointByUID(ctx, uid)
+	if err != nil {
+		return core.ContactPoint{}, err
+	}
+	return s.view(ctx, tx, row)
 }
 
-func (s *Service) SaveContactPoint(context.Context, *core.RequestCtx, string, int64, []byte) (core.ContactPointSaveResult, error) {
-	return core.ContactPointSaveResult{}, errTODO
+func (s *Service) view(ctx context.Context, tx *store.OrgTx, row store.ContactPointRow) (core.ContactPoint, error) {
+	st, err := s.sec.Statuses(ctx, tx, ownerTable, row.ID)
+	if err != nil {
+		return core.ContactPoint{}, err
+	}
+	return readView(row, st)
 }
 
-func (s *Service) DeleteContactPoint(context.Context, *core.RequestCtx, string, int64) error {
-	return errTODO
+// stale is the conflict of a stale If-Match, with the contact point as it is under the lock.
+func (s *Service) stale(ctx context.Context, tx *store.OrgTx, row store.ContactPointRow) error {
+	cur, err := s.view(ctx, tx, row)
+	if err != nil {
+		return err
+	}
+	return &core.ContactPointConflictError{Reason: core.ConflictStale, Current: &cur}
 }
 
-func (s *Service) TestIntegration(context.Context, *core.RequestCtx, string, string) (core.ContactPointTest, error) {
-	return core.ContactPointTest{}, errTODO
+// ListContactPoints returns at most 1000 live contact points by lower(name), uid, and whether
+// there were more.
+func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([]core.ContactPointSummary, bool, error) {
+	var rows []store.ContactPointRow
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		rows, err = tx.ListContactPoints(ctx)
+		return err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	truncated := len(rows) > listMax
+	if truncated {
+		rows = rows[:listMax]
+	}
+	out := make([]core.ContactPointSummary, 0, len(rows))
+	for _, r := range rows {
+		sum, err := summaryOf(r)
+		if err != nil {
+			return nil, false, err
+		}
+		out = append(out, sum)
+	}
+	return out, truncated, nil
 }
 
-// integ is one element of contact_points.integrations; Settings is a decoded JSON tree.
-type integ struct {
-	UID      string `json:"uid"`
-	Kind     string `json:"kind"`
-	Disabled bool   `json:"disabled"`
-	Settings any    `json:"settings"`
+// GetContactPoint returns a live contact point's read view, or core.ErrNotFound.
+func (s *Service) GetContactPoint(ctx context.Context, rc *core.RequestCtx, uid string) (core.ContactPoint, error) {
+	var out core.ContactPoint
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		out, err = s.read(ctx, tx, uid)
+		return err
+	})
+	return out, mapErr(err)
 }
 
-// prepared is a body after steps 2 and 3 of a write.
-type prepared struct {
-	UID          string
-	Name         string
-	IsDefault    bool
-	Delivery     core.ContactPointDelivery
-	Integrations []integ
-	Inputs       map[string]secrets.Input
+// apply is steps 4 and 5: ApplyAll over the inputs (the #571 lock order; secret.* audit events),
+// then each set slot gets its ref and the refs are checked. It returns the canonical
+// integrations.
+func (s *Service) apply(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, owner secrets.OwnerRow, p *prepared) ([]byte, error) {
+	refs, err := s.sec.ApplyAll(ctx, tx, rc.Actor, owner, p.Inputs)
+	if err != nil {
+		return nil, err
+	}
+	if err := seal(p, refs); err != nil {
+		return nil, err
+	}
+	return canonicalIntegrations(p.Integrations)
 }
 
-// prepare decodes and resolves a body. Stub.
-func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) { return nil, errTODO }
+func deliveryJSON(d core.ContactPointDelivery) ([]byte, error) { return spec.Canonical(d) }
 
-// decodeStored decodes stored integrations JSON.
-func decodeStored(raw []byte) ([]integ, error) {
-	var out []integ
-	return out, json.Unmarshal(raw, &out)
+// CreateContactPoint creates a contact point at version 1 (#600 §4): the row is inserted with no
+// integrations, the secrets are sealed, then the integrations are written with refs only, and
+// contact_point.create is audited last.
+func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, body []byte) (core.ContactPoint, error) {
+	p, err := prepare(body, "", nil)
+	if err != nil {
+		return core.ContactPoint{}, err
+	}
+	if p.UID == "" {
+		if p.UID, err = randomID(contactPointUIDs); err != nil {
+			return core.ContactPoint{}, err
+		}
+	}
+	delivery, err := deliveryJSON(p.Delivery)
+	if err != nil {
+		return core.ContactPoint{}, err
+	}
+	var out core.ContactPoint
+	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		id, err := core.NewID()
+		if err != nil {
+			return fmt.Errorf("contacts: new id: %w", err)
+		}
+		// The insert locks the new row: ApplyAll's precondition.
+		ok, err := tx.CreateContactPoint(ctx, store.ContactPointRow{ID: id, UID: p.UID, Name: p.Name, Delivery: delivery, IsDefault: p.IsDefault})
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return &core.ContactPointConflictError{Reason: core.ConflictUIDTaken}
+		}
+		integs, err := s.apply(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: id}, p)
+		if err != nil {
+			return err
+		}
+		if err := tx.SetContactPointIntegrations(ctx, id, integs); err != nil {
+			return err
+		}
+		view, err := auditView(p.UID, p.Name, p.IsDefault, p.Delivery, p.Integrations)
+		if err != nil {
+			return err
+		}
+		diff, err := spec.Diff(nil, view)
+		if err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, rc, "contact_point.create", p.UID, diff); err != nil {
+			return err
+		}
+		out, err = s.read(ctx, tx, p.UID)
+		return err
+	})
+	if err != nil {
+		return core.ContactPoint{}, mapErr(err)
+	}
+	s.logger.InfoContext(ctx, "contact point saved", "op", "create", "contact_point", out.UID, "version", out.Version,
+		"integrations", len(out.Integrations), "request_id", rc.RequestID)
+	return out, nil
 }
 
-// pointerGet reads the node at an RFC 6901 pointer. Stub.
-func pointerGet(tree any, p string) (any, bool) { return nil, false }
+// SaveContactPoint saves body as the next version when ifMatch equals the version (T11-005). A
+// save that changes no row field and sets or clears no stored secret writes nothing (Changed
+// false).
+func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, body []byte) (core.ContactPointSaveResult, error) {
+	var res core.ContactPointSaveResult
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		row, err := tx.LockContactPoint(ctx, uid)
+		if err != nil {
+			return err
+		}
+		if row.Version != ifMatch {
+			return s.stale(ctx, tx, row)
+		}
+		stored, err := decodeStored(row.Integrations)
+		if err != nil {
+			return err
+		}
+		storedDel, err := storedDelivery(row.Delivery)
+		if err != nil {
+			return err
+		}
+		p, err := prepare(body, uid, stored)
+		if err != nil {
+			return err
+		}
+		integs, err := s.apply(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: row.ID}, p)
+		if err != nil {
+			return err
+		}
+		delivery, err := deliveryJSON(p.Delivery)
+		if err != nil {
+			return err
+		}
+		oldIntegs, err := canonicalIntegrations(stored)
+		if err != nil {
+			return err
+		}
+		oldDelivery, err := deliveryJSON(storedDel)
+		if err != nil {
+			return err
+		}
+		if p.Name == row.Name && p.IsDefault == row.IsDefault && bytes.Equal(delivery, oldDelivery) && bytes.Equal(integs, oldIntegs) &&
+			!secretsChanged(p) {
+			// Nothing to write: the transaction rolls back (no secret SQL wrote anything either).
+			if res.ContactPoint, err = s.view(ctx, tx, row); err != nil {
+				return err
+			}
+			return errUnchanged
+		}
+		if err := tx.UpdateContactPoint(ctx, store.ContactPointRow{ID: row.ID, Name: p.Name, Integrations: integs, Delivery: delivery,
+			IsDefault: p.IsDefault}); err != nil {
+			return err
+		}
+		before, err := auditView(uid, row.Name, row.IsDefault, storedDel, stored)
+		if err != nil {
+			return err
+		}
+		after, err := auditView(uid, p.Name, p.IsDefault, p.Delivery, p.Integrations)
+		if err != nil {
+			return err
+		}
+		diff, err := spec.Diff(before, after)
+		if err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, rc, "contact_point.update", uid, diff); err != nil {
+			return err
+		}
+		res.ContactPoint, err = s.read(ctx, tx, uid)
+		res.Changed = true
+		return err
+	})
+	if errors.Is(err, errUnchanged) {
+		return res, nil
+	}
+	if err != nil {
+		return core.ContactPointSaveResult{}, mapErr(err)
+	}
+	s.logger.InfoContext(ctx, "contact point saved", "op", "update", "contact_point", uid, "version", res.ContactPoint.Version,
+		"integrations", len(res.ContactPoint.Integrations), "request_id", rc.RequestID)
+	return res, nil
+}
+
+// secretsChanged reports whether the inputs set a value or clear a stored secret.
+func secretsChanged(p *prepared) bool {
+	if len(p.sets) > 0 {
+		return true
+	}
+	for f, in := range p.Inputs {
+		if _, stored := p.storedRefs[f]; stored && in.Op() == secrets.OpClear {
+			return true
+		}
+	}
+	return false
+}
+
+// DeleteContactPoint soft-deletes a contact point when ifMatch equals its version: its secrets
+// are deleted (secret.delete each), then contact_point.delete is audited. Its uid stays
+// reserved; its pending jobs fail as "contact point deleted".
+func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64) error {
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		row, err := tx.LockContactPoint(ctx, uid)
+		if err != nil {
+			return err
+		}
+		if row.Version != ifMatch {
+			return s.stale(ctx, tx, row)
+		}
+		if _, err := s.sec.DeleteOwner(ctx, tx, rc.Actor, secrets.OwnerRow{Table: ownerTable, ID: row.ID}); err != nil {
+			return err
+		}
+		if err := tx.SoftDeleteContactPoint(ctx, row.ID); err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, rc, "contact_point.delete", uid, nil)
+	})
+	if err != nil {
+		return mapErr(err)
+	}
+	s.logger.InfoContext(ctx, "contact point deleted", "op", "delete", "contact_point", uid, "request_id", rc.RequestID)
+	return nil
+}

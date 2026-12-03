@@ -3215,6 +3215,81 @@ type Completeness struct {
 // CompletenessReadCache defines model for Completeness.ReadCache.
 type CompletenessReadCache string
 
+// ContactPoint defines model for ContactPoint.
+type ContactPoint struct {
+	CreatedAt    time.Time            `json:"createdAt"`
+	Delivery     ContactPointDelivery `json:"delivery"`
+	Etag         string               `json:"etag"`
+	Integrations []Integration        `json:"integrations"`
+	IsDefault    bool                 `json:"isDefault"`
+	Name         string               `json:"name"`
+	Uid          string               `json:"uid"`
+	UpdatedAt    time.Time            `json:"updatedAt"`
+	Version      int64                `json:"version"`
+}
+
+// ContactPointConflict A stale If-Match; current is the contact point as it is now.
+type ContactPointConflict struct {
+	Current ContactPoint `json:"current"`
+	Error   ErrorBody    `json:"error"`
+}
+
+// ContactPointDelivery defines model for ContactPointDelivery.
+type ContactPointDelivery struct {
+	Retries        *int  `json:"retries,omitempty"`
+	SendResolved   *bool `json:"sendResolved,omitempty"`
+	TimeoutSeconds *int  `json:"timeoutSeconds,omitempty"`
+}
+
+// ContactPointList defines model for ContactPointList.
+type ContactPointList struct {
+	Items     []ContactPointSummary `json:"items"`
+	Truncated bool                  `json:"truncated"`
+}
+
+// ContactPointSaveResult defines model for ContactPointSaveResult.
+type ContactPointSaveResult struct {
+	Changed      bool         `json:"changed"`
+	ContactPoint ContactPoint `json:"contactPoint"`
+}
+
+// ContactPointSummary defines model for ContactPointSummary.
+type ContactPointSummary struct {
+	Integrations []IntegrationSummary `json:"integrations"`
+	IsDefault    bool                 `json:"isDefault"`
+	Name         string               `json:"name"`
+	Uid          string               `json:"uid"`
+	UpdatedAt    time.Time            `json:"updatedAt"`
+	Version      int64                `json:"version"`
+}
+
+// ContactPointTestResult The answer of a test send (T16-028); enums and numbers only, never receiver text. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent or the outcome is unknown.
+type ContactPointTestResult struct {
+	Class          *string            `json:"class,omitempty"`
+	ContentKind    *string            `json:"contentKind,omitempty"`
+	Integration    IntegrationUid     `json:"integration"`
+	Job            openapi_types.UUID `json:"job"`
+	Kind           string             `json:"kind"`
+	LatencyMs      *int64             `json:"latencyMs,omitempty"`
+	Outcome        string             `json:"outcome"`
+	Reason         *string            `json:"reason,omitempty"`
+	ResponseLength *int64             `json:"responseLength,omitempty"`
+	Status         *int               `json:"status,omitempty"`
+}
+
+// ContactPointWrite A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt and updatedAt are type-checked and ignored, so a GET body is a valid PUT body.
+type ContactPointWrite struct {
+	CreatedAt    *time.Time            `json:"createdAt,omitempty"`
+	Delivery     *ContactPointDelivery `json:"delivery,omitempty"`
+	Etag         *string               `json:"etag,omitempty"`
+	Integrations []IntegrationWrite    `json:"integrations"`
+	IsDefault    *bool                 `json:"isDefault,omitempty"`
+	Name         string                `json:"name"`
+	Uid          *string               `json:"uid,omitempty"`
+	UpdatedAt    *time.Time            `json:"updatedAt,omitempty"`
+	Version      *int64                `json:"version,omitempty"`
+}
+
 // DatasourceStatus defines model for DatasourceStatus.
 type DatasourceStatus struct {
 	CheckedAt *int64                `json:"checked_at,omitempty"`
@@ -3367,6 +3442,36 @@ type HealthStatus string
 type Http2Limits struct {
 	InFlight    int32 `json:"in_flight"`
 	LowInFlight int32 `json:"low_in_flight"`
+}
+
+// Integration defines model for Integration.
+type Integration struct {
+	Disabled bool   `json:"disabled"`
+	Kind     string `json:"kind"`
+
+	// Settings A webhook's settings as read; every secret slot is a SecretStatus (T18-020).
+	Settings WebhookSettings `json:"settings"`
+	Uid      IntegrationUid  `json:"uid"`
+}
+
+// IntegrationSummary defines model for IntegrationSummary.
+type IntegrationSummary struct {
+	Disabled bool           `json:"disabled"`
+	Kind     string         `json:"kind"`
+	Uid      IntegrationUid `json:"uid"`
+}
+
+// IntegrationUid defines model for IntegrationUid.
+type IntegrationUid = string
+
+// IntegrationWrite defines model for IntegrationWrite.
+type IntegrationWrite struct {
+	Disabled *bool  `json:"disabled,omitempty"`
+	Kind     string `json:"kind"`
+
+	// Settings A webhook's settings as written (#572 §3.6); every secret slot is a SecretInput. A secret form anywhere else is refused (secret.inactive).
+	Settings WebhookSettingsWrite `json:"settings"`
+	Uid      *IntegrationUid      `json:"uid,omitempty"`
 }
 
 // LabelFilter defines model for LabelFilter.
@@ -4372,6 +4477,99 @@ type VisOptionsTextMode string
 
 // VisOptionsTransform defines model for VisOptions.Transform.
 type VisOptionsTransform string
+
+// WebhookAuth defines model for WebhookAuth.
+type WebhookAuth struct {
+	Kind string `json:"kind"`
+
+	// Password The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	Password *SecretStatus `json:"password,omitempty"`
+
+	// Token The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	Token    *SecretStatus `json:"token,omitempty"`
+	Username *string       `json:"username,omitempty"`
+}
+
+// WebhookAuthWrite password only with basic, token only with bearer (else secret.inactive).
+type WebhookAuthWrite struct {
+	Kind string `json:"kind"`
+
+	// Password Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Password *SecretInput `json:"password,omitempty"`
+
+	// Token Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Token    *SecretInput `json:"token,omitempty"`
+	Username *string      `json:"username,omitempty"`
+}
+
+// WebhookHeader Exactly one of value (plain) or secretValue.
+type WebhookHeader struct {
+	Name string `json:"name"`
+
+	// SecretValue The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	SecretValue *SecretStatus `json:"secretValue,omitempty"`
+	Value       *string       `json:"value,omitempty"`
+}
+
+// WebhookHeaderWrite Exactly one of value (plain) or secretValue.
+type WebhookHeaderWrite struct {
+	Name string `json:"name"`
+
+	// SecretValue Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	SecretValue *SecretInput `json:"secretValue,omitempty"`
+	Value       *string      `json:"value,omitempty"`
+}
+
+// WebhookSettings A webhook's settings as read; every secret slot is a SecretStatus (T18-020).
+type WebhookSettings struct {
+	Auth      *WebhookAuth     `json:"auth,omitempty"`
+	Headers   *[]WebhookHeader `json:"headers,omitempty"`
+	MaxAlerts *int             `json:"maxAlerts,omitempty"`
+	Method    *string          `json:"method,omitempty"`
+	Signing   *WebhookSigning  `json:"signing,omitempty"`
+	Tls       *WebhookTLS      `json:"tls,omitempty"`
+
+	// Url The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	Url *SecretStatus `json:"url,omitempty"`
+}
+
+// WebhookSettingsWrite A webhook's settings as written (#572 §3.6); every secret slot is a SecretInput. A secret form anywhere else is refused (secret.inactive).
+type WebhookSettingsWrite struct {
+	// Auth password only with basic, token only with bearer (else secret.inactive).
+	Auth      *WebhookAuthWrite     `json:"auth,omitempty"`
+	Headers   *[]WebhookHeaderWrite `json:"headers,omitempty"`
+	MaxAlerts *int                  `json:"maxAlerts,omitempty"`
+	Method    *string               `json:"method,omitempty"`
+	Signing   *WebhookSigningWrite  `json:"signing,omitempty"`
+	Tls       *WebhookTLS           `json:"tls,omitempty"`
+
+	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Url *SecretInput `json:"url"`
+}
+
+// WebhookSigning defines model for WebhookSigning.
+type WebhookSigning struct {
+	Header *string `json:"header,omitempty"`
+
+	// Secret The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	Secret          SecretStatus `json:"secret"`
+	TimestampHeader *string      `json:"timestampHeader,omitempty"`
+}
+
+// WebhookSigningWrite defines model for WebhookSigningWrite.
+type WebhookSigningWrite struct {
+	Header *string `json:"header,omitempty"`
+
+	// Secret Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Secret          *SecretInput `json:"secret"`
+	TimestampHeader *string      `json:"timestampHeader,omitempty"`
+}
+
+// WebhookTLS defines model for WebhookTLS.
+type WebhookTLS struct {
+	CaCertPem  *string `json:"caCertPem,omitempty"`
+	ServerName *string `json:"serverName,omitempty"`
+}
 
 // From defines model for From.
 type From = int64

@@ -108,6 +108,7 @@ func New(d Deps) http.Handler {
 	(&annotationRoutes{d: d}).mount(r)
 	(&ruleRoutes{d: d}).mount(r)
 	(&redactionRoutes{d: d}).mount(r)
+	(&contactRoutes{d: d}).mount(r)
 	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusMethodNotAllowed, api.Invalid, "method not allowed")
 	})

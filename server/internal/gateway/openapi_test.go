@@ -229,19 +229,26 @@ func TestOpenAPIContactPointSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := spec.Components.Schemas
-	// ref follows a property path through properties and items and returns the $ref there.
+	// ref follows a property path through properties, items, a nullable oneOf and the Webhook*
+	// components, and returns the $ref there.
 	ref := func(schema string, path ...string) string {
 		node, _ := any(s[schema]).(map[string]any)
-		for _, p := range path {
-			if p == "[]" {
-				node, _ = node["items"].(map[string]any)
-				continue
+		deref := func() {
+			if alts, ok := node["oneOf"].([]any); ok && len(alts) > 0 {
+				node, _ = alts[0].(map[string]any)
 			}
-			props, _ := node["properties"].(map[string]any)
-			node, _ = props[p].(map[string]any)
 			if r, ok := node["$ref"].(string); ok && strings.HasPrefix(r, "#/components/schemas/Webhook") {
 				node, _ = any(s[strings.TrimPrefix(r, "#/components/schemas/")]).(map[string]any)
 			}
+		}
+		for _, p := range path {
+			if p == "[]" {
+				node, _ = node["items"].(map[string]any)
+			} else {
+				props, _ := node["properties"].(map[string]any)
+				node, _ = props[p].(map[string]any)
+			}
+			deref()
 		}
 		r, _ := node["$ref"].(string)
 		return strings.TrimPrefix(r, "#/components/schemas/")
