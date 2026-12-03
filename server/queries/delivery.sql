@@ -73,6 +73,13 @@ VALUES (sqlc.arg(org_id), 13, now(), sqlc.arg(id), sqlc.arg(group_key), sqlc.arg
   sqlc.narg(contact_point_id), sqlc.narg(integration_idx), sqlc.narg(integration_kind), sqlc.arg(attempt), sqlc.arg(status),
   sqlc.narg(reason), sqlc.narg(payload_hash), sqlc.narg(error), sqlc.narg(error_class), sqlc.narg(job_id), sqlc.arg(fencing));
 
+-- InFlightAttempt is the claim's in_flight attempt row of a job, if a mark committed (an
+-- ambiguous mark's reconciliation, #600).
+-- name: InFlightAttempt :one
+SELECT attempt FROM notification_deliveries
+WHERE org_id = $1 AND job_id = $2 AND fencing = $3 AND status = 'in_flight'
+ORDER BY attempt DESC LIMIT 1;
+
 -- LockDeliveryJob takes the job row's lock first, so the finalise locks in the claim's order:
 -- the job row, then its attempt row.
 -- name: LockDeliveryJob :execrows

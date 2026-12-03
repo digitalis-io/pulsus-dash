@@ -34,11 +34,12 @@ func TestWebhookValidate(t *testing.T) {
 		{"21 headers", `{` + url + `,"headers":[` + strings.Join(many, ",") + `]}`, "/headers", "contact.headers.invalid"},
 		{"bad PEM", `{` + url + `,"tls":{"caCertPem":` + mustJSON(testPEMBad) + `}}`, "/tls/caCertPem", "contact.tls.caCertPem.invalid"},
 		{"short secret", `{` + url + `,"signing":{"secret":{"value":"8bytes!!"}}}`, "/signing/secret", "contact.signing.secret.invalid"},
-		// Secret-bearing fields the auth kind does not use (#600 plan review).
-		{"inactive token, kind none", `{` + url + `,"auth":{"kind":"none","token":{"value":"t0123456789"}}}`, "/auth/token", "contact.auth.token.invalid"},
-		{"inactive token, kind basic", `{` + url + `,"auth":{"kind":"basic","username":"u","password":{"value":"pw"},"token":{"value":"t0123456789"}}}`, "/auth/token", "contact.auth.token.invalid"},
-		{"inactive password, kind none", `{` + url + `,"auth":{"kind":"none","password":{"value":"pw"}}}`, "/auth/password", "contact.auth.password.invalid"},
-		{"inactive password, kind bearer", `{` + url + `,"auth":{"kind":"bearer","token":{"value":"t0123456789"},"password":{"ref":"01890000-0000-7000-8000-0000000000a2"}}}`, "/auth/password", "contact.auth.password.invalid"},
+		// Secret-bearing fields the auth kind does not use (#600 plan review): refused by the shape
+		// check (#600 review r3), null included.
+		{"inactive token, kind none", `{` + url + `,"auth":{"kind":"none","token":{"value":"t0123456789"}}}`, "/auth/token", "secret.inactive"},
+		{"inactive token, kind basic", `{` + url + `,"auth":{"kind":"basic","username":"u","password":{"value":"pw"},"token":{"value":"t0123456789"}}}`, "/auth/token", "secret.inactive"},
+		{"inactive password, kind none", `{` + url + `,"auth":{"kind":"none","password":{"value":"pw"}}}`, "/auth/password", "secret.inactive"},
+		{"inactive password, kind bearer", `{` + url + `,"auth":{"kind":"bearer","token":{"value":"t0123456789"},"password":{"ref":"01890000-0000-7000-8000-0000000000a2"}}}`, "/auth/password", "secret.inactive"},
 		// Signing-header collisions (review r1 #6), case-insensitive.
 		{"signing headers equal", `{` + url + `,"signing":{"secret":{"value":"0123456789abcdef"},"header":"X-Sig","timestampHeader":"x-sig"}}`, "/signing/timestampHeader", "contact.signing.timestampHeader.invalid"},
 		{"signing header default timestamp", `{` + url + `,"signing":{"secret":{"value":"0123456789abcdef"},"header":"x-pulsus-timestamp"}}`, "/signing/timestampHeader", "contact.signing.timestampHeader.invalid"},
@@ -159,16 +160,22 @@ func TestWebhookExactNames(t *testing.T) {
 func TestWebhookShape(t *testing.T) {
 	url := `"url":{"value":"https://hook.example.test/x"}`
 	cases := map[string]string{
-		`{` + url + `,"method":null}`:                                        "/method contact.method.invalid",
-		`{` + url + `,"maxAlerts":null}`:                                     "/maxAlerts contact.maxAlerts.invalid",
-		`{` + url + `,"maxAlerts":"5"}`:                                      "/maxAlerts contact.maxAlerts.invalid",
-		`{` + url + `,"auth":{}}`:                                            "/auth/kind contact.auth.kind.invalid",
-		`{` + url + `,"auth":null}`:                                          "/auth contact.auth.invalid",
-		`{` + url + `,"headers":null}`:                                       "/headers contact.headers.invalid",
-		`{` + url + `,"headers":[{"secretValue":{"value":"v"}}]}`:            "/headers/0/name contact.headers.name.invalid",
-		`{` + url + `,"tls":{"caCertPem":null}}`:                             "/tls/caCertPem contact.tls.caCertPem.invalid",
-		`{` + url + `,"tls":{"x":{"y":{"value":"s"}}}}`:                      "/tls/x contact.settings.unknown",
-		`{` + url + `,"tls":{"ref":"01890000-0000-7000-8000-0000000000a1"}}`: "/tls secret.inactive",
+		`{` + url + `,"method":null}`:                                                 "/method contact.method.invalid",
+		`{` + url + `,"maxAlerts":null}`:                                              "/maxAlerts contact.maxAlerts.invalid",
+		`{` + url + `,"maxAlerts":"5"}`:                                               "/maxAlerts contact.maxAlerts.invalid",
+		`{` + url + `,"auth":{}}`:                                                     "/auth/kind contact.auth.kind.invalid",
+		`{` + url + `,"auth":null}`:                                                   "/auth contact.auth.invalid",
+		`{` + url + `,"headers":null}`:                                                "/headers contact.headers.invalid",
+		`{` + url + `,"headers":[{"secretValue":{"value":"v"}}]}`:                     "/headers/0/name contact.headers.name.invalid",
+		`{` + url + `,"method":""}`:                                                   "/method contact.method.invalid",
+		`{` + url + `,"method":"post"}`:                                               "/method contact.method.invalid",
+		`{` + url + `,"auth":{"kind":""}}`:                                            "/auth/kind contact.auth.kind.invalid",
+		`{` + url + `,"auth":{"kind":"none","token":null}}`:                           "/auth/token secret.inactive",
+		`{` + url + `,"auth":{"kind":"bearer","password":null,"token":{"set":true}}}`: "/auth/password secret.inactive",
+		`{` + url + `,"headers":[{"name":"X-A","value":"v","secretValue":null}]}`:     "/headers/0/secretValue secret.inactive",
+		`{` + url + `,"tls":{"caCertPem":null}}`:                                      "/tls/caCertPem contact.tls.caCertPem.invalid",
+		`{` + url + `,"tls":{"x":{"y":{"value":"s"}}}}`:                               "/tls/x contact.settings.unknown",
+		`{` + url + `,"tls":{"ref":"01890000-0000-7000-8000-0000000000a1"}}`:          "/tls secret.inactive",
 	}
 	many := make([]string, 25)
 	for i := range many {

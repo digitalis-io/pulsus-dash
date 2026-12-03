@@ -3,9 +3,12 @@
 package contacts_test
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -692,6 +695,29 @@ func TestContactPointListProjection(t *testing.T) {
 			if string(b) != `[{"disabled":false,"kind":"webhook","uid":"b1"},{"disabled":true,"kind":"webhook","uid":"a1"}]` {
 				t.Errorf("integrations %s", b)
 			}
+			// The generated query itself, before the store decodes it: its integration payload holds
+			// the three summary fields only.
+			var payloads []string
+			err := e.db.Tx(itestCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+				var err error
+				payloads, err = tx.ContactPointListPayloadsForTest(ctx)
+				return err
+			})
+			if err != nil || len(payloads) != 1 {
+				t.Fatalf("list payloads: %d, %v", len(payloads), err)
+			}
+			var payload []map[string]any
+			if err := json.Unmarshal([]byte(payloads[0]), &payload); err != nil {
+				t.Fatal(err)
+			}
+			for i, x := range payload {
+				if got := strings.Join(slices.Sorted(maps.Keys(x)), ","); got != "disabled,kind,uid" {
+					t.Errorf("integration %d of the query carries %s", i, got)
+				}
+			}
+			if len(payloads[0]) > 256 {
+				t.Errorf("the query's integration payload is %d bytes", len(payloads[0]))
+			}
 		})
 	}
 }
@@ -721,6 +747,58 @@ func TestContactPointExplicitNulls(t *testing.T) {
 			}
 			if e.count(t, "SELECT version FROM contact_points") != 1 {
 				t.Error("a refused update wrote")
+			}
+		})
+	}
+}
+
+// TestContactPointSchemaConformance (#600 review r3): every successful write of a varied set of
+// settings, and the GET after it, conform to the OpenAPI response schemas (the harness checks
+// every answer); empty enum values and inactive null secrets are refused before persistence.
+func TestContactPointSchemaConformance(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			url := value("https://hook.example.test/0123456789abcdef")
+			ok := []map[string]any{
+				{"url": url},
+				{"url": url, "method": "PUT", "maxAlerts": 10, "signing": nil, "tls": nil},
+				{"url": url, "auth": map[string]any{"kind": "none"}},
+				{"url": url, "auth": map[string]any{"kind": "basic", "username": "u", "password": value("pass-0123456789")}},
+				{"url": url, "auth": map[string]any{"kind": "bearer", "token": value("token-0123456789")},
+					"headers": []any{map[string]any{"name": "X-Team", "value": "sre"}, map[string]any{"name": "X-Key", "secretValue": value("k-0123")}},
+					"signing": map[string]any{"secret": value("0123456789abcdef0123"), "header": "X-Sig"}, "tls": map[string]any{"serverName": "hook.example.test"}},
+			}
+			for i, s := range ok {
+				uid := "cp" + strconv.Itoa(i)
+				e.create(t, newCP(uid, 10, s))
+				g := e.do(t, http.MethodGet, cpRoute+"/"+uid, "")
+				p := e.do(t, http.MethodPut, cpRoute+"/"+uid, string(g.raw), "If-Match", `"1"`)
+				if p.status != http.StatusOK {
+					t.Errorf("echo save %d: %d %s", i, p.status, p.raw)
+				}
+				e.do(t, http.MethodGet, cpRoute+"/"+uid, "")
+			}
+			e.do(t, http.MethodGet, cpRoute, "")
+			bad := map[string]map[string]any{
+				"/method contact.method.invalid":       {"method": ""},
+				"/auth/kind contact.auth.kind.invalid": {"auth": map[string]any{"kind": ""}},
+				"/auth/token secret.inactive":          {"auth": map[string]any{"kind": "none", "token": nil}},
+			}
+			for want, extra := range bad {
+				s := map[string]any{"url": url}
+				for k, v := range extra {
+					s[k] = v
+				}
+				if r := e.do(t, http.MethodPost, cpRoute, newCP("bad", 10, s).json(t)); r.status != http.StatusUnprocessableEntity ||
+					!contains(fields(r), "/integrations/0/settings"+want) {
+					t.Errorf("create %s: %d %v", want, r.status, fields(r))
+				}
+				s["url"] = map[string]any{"set": true}
+				if r := e.do(t, http.MethodPut, cpRoute+"/cp0", newCP("cp0", 10, s).json(t), "If-Match", `"1"`); r.status != http.StatusUnprocessableEntity ||
+					!contains(fields(r), "/integrations/0/settings"+want) {
+					t.Errorf("update %s: %d %v", want, r.status, fields(r))
+				}
 			}
 		})
 	}

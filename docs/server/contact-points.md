@@ -132,8 +132,10 @@ replacement characters. Settings members must match their names exactly: a case 
 unknown member is `contact.settings.unknown` at its pointer, so what is validated is exactly what
 is stored. That structural check ([webhook](webhook.md#settings)) runs before any slot is
 discovered: explicit `null`s where none is allowed, wrong types, missing required members
-(`auth.kind`, a header's `name`) and more than 20 headers are refused at their parent, and
-nothing below an unknown member is visited.
+(`auth.kind`, a header's `name`), empty or unknown enum values (`method`, `auth.kind`), inactive
+secret members even when `null`, and more than 20 headers are refused at their parent, and
+nothing below an unknown member is visited. The itests check every answer of these routes against
+its OpenAPI response schema.
 
 | Pointer | Rule | `message_key` |
 |---|---|---|

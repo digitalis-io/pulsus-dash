@@ -261,6 +261,19 @@ func (t *OrgTx) MarkSendStarted(ctx context.Context, id uuid.UUID, token int64, 
 	return attempt, true, nil
 }
 
+// InFlightAttempt returns the attempt number of the claim's in_flight row of a job, if a send
+// mark with that claim token committed.
+func (t *OrgTx) InFlightAttempt(ctx context.Context, job uuid.UUID, token int64) (int64, bool, error) {
+	n, err := t.q.InFlightAttempt(ctx, dbgen.InFlightAttemptParams{OrgID: pgUUID(t.org), JobID: pgUUID(job), Fencing: token})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("store: in-flight attempt: %w", err)
+	}
+	return n, true, nil
+}
+
 // LockDeliveryJob locks the job row (FOR UPDATE): a finalise takes it before the attempt row, the
 // order of the claim, which locks the job and then converts its attempt row.
 func (t *OrgTx) LockDeliveryJob(ctx context.Context, id uuid.UUID) error {

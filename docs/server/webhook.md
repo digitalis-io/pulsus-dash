@@ -31,7 +31,10 @@ object. A secret form anywhere else is refused with `secret.inactive`.
 member is `contact.settings.unknown` at its pointer and is not descended into; an explicit `null`
 where none is allowed (`method`, `maxAlerts`, `auth`, `headers` and every string; `signing`,
 `tls` and secret slots may be `null`) or a wrong type is `contact.<path>.invalid`; a present
-`auth` needs `kind` and a header needs `name`; more than 20 headers is
+`auth` needs `kind` and a header needs `name`; `method` must be `POST` or `PUT` and `auth.kind`
+`none`, `basic` or `bearer` when present (an empty string is refused); a secret member the other
+members leave unused (`auth.password` unless `basic`, `auth.token` unless `bearer`, a header's
+`secretValue` beside a plain `value`) is `secret.inactive` even when `null`; more than 20 headers is
 `contact.headers.invalid`; a secret form where no secret belongs is `secret.inactive`. Omitted
 optional members are fine. Go's decoder matches names case-insensitively and turns `null` into a
 zero value, so without this a variant could shadow the checked member, or a `null` be stored.

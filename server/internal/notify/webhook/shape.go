@@ -3,6 +3,7 @@ package webhook
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,10 +29,14 @@ const (
 type shape struct {
 	kind     valueKind
 	nullable bool
+	enum     []string // a string's allowed values (none: any)
 	fields   map[string]*shape
 	required []string
 	elem     *shape
 	max      int
+	// inactive names the secret members of an object that its other members leave unused: present
+	// at all (null included), they are refused, never stored.
+	inactive func(m map[string]any) []string
 }
 
 // secretMembers are the members a secret slot's object may have (stored {"ref"}, written
@@ -43,15 +48,39 @@ var (
 	secret = &shape{kind: kSecret}
 	// settingsShape is §3.6.
 	settingsShape = &shape{kind: kObject, fields: map[string]*shape{
-		"url": secret, "method": str, "maxAlerts": {kind: kNumber},
+		"url": secret, "method": {kind: kString, enum: []string{"POST", "PUT"}}, "maxAlerts": {kind: kNumber},
 		"headers": {kind: kArray, max: maxHeaders, elem: &shape{kind: kObject, required: []string{"name"},
-			fields: map[string]*shape{"name": str, "value": str, "secretValue": secret}}},
+			fields:   map[string]*shape{"name": str, "value": str, "secretValue": secret},
+			inactive: inactiveHeader}},
 		"auth": {kind: kObject, required: []string{"kind"},
-			fields: map[string]*shape{"kind": str, "username": str, "password": secret, "token": secret}},
+			fields:   map[string]*shape{"kind": {kind: kString, enum: []string{"none", "basic", "bearer"}}, "username": str, "password": secret, "token": secret},
+			inactive: inactiveAuth},
 		"signing": {kind: kObject, nullable: true, fields: map[string]*shape{"secret": secret, "header": str, "timestampHeader": str}},
 		"tls":     {kind: kObject, nullable: true, fields: map[string]*shape{"caCertPem": str, "serverName": str}},
 	}}
 )
+
+// inactiveAuth: password is used by basic only, token by bearer only.
+func inactiveAuth(m map[string]any) []string {
+	kind, _ := m["kind"].(string)
+	var out []string
+	if _, ok := m["password"]; ok && kind != "basic" {
+		out = append(out, "password")
+	}
+	if _, ok := m["token"]; ok && kind != "bearer" {
+		out = append(out, "token")
+	}
+	return out
+}
+
+// inactiveHeader: a header with a plain value has no secret value.
+func inactiveHeader(m map[string]any) []string {
+	_, value := m["value"]
+	if _, secret := m["secretValue"]; value && secret {
+		return []string{"secretValue"}
+	}
+	return nil
+}
 
 // maxShapeIssues bounds the failures CheckShape reports; maxShapePointer bounds a pointer's bytes.
 const (
@@ -140,7 +169,8 @@ func (c *shapeChecker) check(sh *shape, v any, path []string) {
 	}
 	switch sh.kind {
 	case kString:
-		if _, ok := v.(string); !ok {
+		s, ok := v.(string)
+		if !ok || (len(sh.enum) > 0 && !slices.Contains(sh.enum, s)) {
 			c.add(path, keyOf(path))
 		}
 	case kNumber:
@@ -182,6 +212,11 @@ func (c *shapeChecker) check(sh *shape, v any, path []string) {
 					c.check(f, x, child)
 				} else {
 					c.add(child, "contact.settings.unknown")
+				}
+			}
+			if sh.inactive != nil {
+				for _, k := range sh.inactive(m) {
+					c.add(append(path[:len(path):len(path)], k), "secret.inactive")
 				}
 			}
 			for _, r := range sh.required {

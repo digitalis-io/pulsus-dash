@@ -194,7 +194,11 @@ payload of `notify.TestNotification`. The worker runs it like any job, with thre
 - The mark transaction runs under the job's expiry: its context ends at that instant (the pool
   acquire included) and `lock_timeout` is set to the time left, so a lock wait cannot carry it
   past expiry. `BumpAttempt` also refuses a test job unless `expires_at > clock_timestamp()`. A
-  refused or cut mark zeroes the job's secrets and then ends the job `expired` (fenced). A job marked but past that
+  refused mark zeroes the job's secrets and then ends the job `expired` (fenced). A mark
+  transaction that returns an error is ambiguous (its COMMIT may have landed with the answer
+  lost): after zeroing the secrets, one transaction under the job row's lock and the claim token
+  closes this claim's `in_flight` attempt row as `expired` if one committed, or writes the
+  unsent decision row if none did, and ends the job `expired`. No `in_flight` row outlives it. A job marked but past that
   instant before dispatch ends `expired`, its attempt row too, with no send.
 - The send's deadline is `min(start + timeout_ms, expires_at)`, so a send is cut at `expires_at`.
 - Its final attempt row has status `test`; an unknown outcome is never resent (`test outcome

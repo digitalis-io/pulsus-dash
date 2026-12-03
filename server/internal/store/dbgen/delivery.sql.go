@@ -393,6 +393,27 @@ func (q *Queries) FinishDeliveryJob(ctx context.Context, arg FinishDeliveryJobPa
 	return result.RowsAffected(), nil
 }
 
+const inFlightAttempt = `-- name: InFlightAttempt :one
+SELECT attempt FROM notification_deliveries
+WHERE org_id = $1 AND job_id = $2 AND fencing = $3 AND status = 'in_flight'
+ORDER BY attempt DESC LIMIT 1
+`
+
+type InFlightAttemptParams struct {
+	OrgID   pgtype.UUID
+	JobID   pgtype.UUID
+	Fencing int64
+}
+
+// InFlightAttempt is the claim's in_flight attempt row of a job, if a mark committed (an
+// ambiguous mark's reconciliation, #600).
+func (q *Queries) InFlightAttempt(ctx context.Context, arg InFlightAttemptParams) (int64, error) {
+	row := q.db.QueryRow(ctx, inFlightAttempt, arg.OrgID, arg.JobID, arg.Fencing)
+	var attempt int64
+	err := row.Scan(&attempt)
+	return attempt, err
+}
+
 const insertContactPoint = `-- name: InsertContactPoint :exec
 INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, managed_by,
   created_at, updated_at)

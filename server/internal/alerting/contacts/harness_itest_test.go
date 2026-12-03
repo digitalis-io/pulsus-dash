@@ -24,6 +24,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
@@ -219,6 +221,7 @@ func (e *env) call(t *testing.T, srv *httptest.Server, method, path, body string
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &out.body)
 	}
+	conform(t, method, path, out)
 	e.mu.Lock()
 	e.responses = append(e.responses, raw)
 	e.mu.Unlock()
@@ -228,6 +231,91 @@ func (e *env) call(t *testing.T, srv *httptest.Server, method, path, body string
 func (e *env) do(t *testing.T, method, path, body string, kv ...string) resp {
 	t.Helper()
 	return e.call(t, e.srv, method, path, body, kv...)
+}
+
+var (
+	schemaOnce sync.Once
+	schemaC    *jsonschema.Compiler
+	schemaErr  error
+	schemaMu   sync.Mutex
+	schemas    = map[string]*jsonschema.Schema{}
+)
+
+// schemaOf compiles a component of api/openapi.yaml (OpenAPI 3.1: its components are JSON Schema
+// 2020-12).
+func schemaOf(t *testing.T, name string) *jsonschema.Schema {
+	t.Helper()
+	schemaOnce.Do(func() {
+		b, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "api", "openapi.yaml"))
+		if err != nil {
+			schemaErr = err
+			return
+		}
+		var doc any
+		if err := yaml.Unmarshal(b, &doc); err != nil {
+			schemaErr = err
+			return
+		}
+		j, err := json.Marshal(doc)
+		if err != nil {
+			schemaErr = err
+			return
+		}
+		inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(j))
+		if err != nil {
+			schemaErr = err
+			return
+		}
+		schemaC = jsonschema.NewCompiler()
+		schemaC.DefaultDraft(jsonschema.Draft2020)
+		schemaErr = schemaC.AddResource("https://dash.example.test/openapi.json", inst)
+	})
+	if schemaErr != nil {
+		t.Fatalf("openapi.yaml: %v", schemaErr)
+	}
+	schemaMu.Lock()
+	defer schemaMu.Unlock()
+	if s, ok := schemas[name]; ok {
+		return s
+	}
+	s, err := schemaC.Compile("https://dash.example.test/openapi.json#/components/schemas/" + name)
+	if err != nil {
+		t.Fatalf("schema %s: %v", name, err)
+	}
+	schemas[name] = s
+	return s
+}
+
+// conform checks every contact-point answer against its OpenAPI response schema (#600 review r3).
+func conform(t *testing.T, method, path string, r resp) {
+	t.Helper()
+	if !strings.HasPrefix(path, cpRoute) || len(r.raw) == 0 {
+		return
+	}
+	rest := strings.TrimPrefix(strings.TrimPrefix(path, cpRoute), "/")
+	var name string
+	switch {
+	case r.status == http.StatusConflict && r.body["current"] != nil:
+		name = "ContactPointConflict"
+	case r.status >= 300:
+		name = "ErrorEnvelope"
+	case strings.HasSuffix(rest, "/test"):
+		name = "ContactPointTestResult"
+	case rest == "" && method == http.MethodGet:
+		name = "ContactPointList"
+	case method == http.MethodPut:
+		name = "ContactPointSaveResult"
+	default:
+		name = "ContactPoint"
+	}
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(r.raw))
+	if err != nil {
+		t.Errorf("%s %s: answer is not JSON", method, path)
+		return
+	}
+	if err := schemaOf(t, name).Validate(inst); err != nil {
+		t.Errorf("%s %s: %d answer does not conform to %s: %v\n%s", method, path, r.status, name, err, r.raw)
+	}
 }
 
 // errorOf is the envelope's code and hint reason.

@@ -683,6 +683,39 @@ func TestTestJobExpiry(t *testing.T) {
 				t.Errorf("%d requests, job %s attempt %d, %d marks; want 0, expired, 0, 0", rc.count(), j.status, j.attempt, marks)
 			}
 		})
+		t.Run(c.Name+"/mark ack lost", func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: 2 * time.Second})
+			exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
+			// The worker's pool goes through a proxy; once the mark is written, every reply (the
+			// mark's COMMIT acknowledgement first) is held until 1 s past expires_at, so the mark
+			// commits but the worker's deadline passes first.
+			px := newHoldProxy(t, e.tdb.AppURL)
+			db, err := store.Open(itestCtx(t), px.url, 8)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			e.start(t, wopts{db: db, at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p == notify.HookInMark && info.Job == id {
+					px.hold(exp.Add(time.Second))
+				}
+				return true
+			}})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			rows := e.rows(t, id)
+			inFlight := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND status = 'in_flight'", id)
+			if j := e.job(t, id); rc.count() != 0 || j.status != "expired" || inFlight != 0 || !equal(statuses(rows), "expired") {
+				t.Errorf("%d requests, job %s, rows %v, %d in flight; want 0, expired, [expired], 0", rc.count(), j.status, statuses(rows), inFlight)
+			}
+			if len(rows) == 1 && rows[0].attempt != 1 {
+				t.Errorf("row attempt %d, want the committed mark (attempt 1) closed expired", rows[0].attempt)
+			}
+		})
 		t.Run(c.Name+"/send cut at expiry", func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, c)

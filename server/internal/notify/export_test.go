@@ -15,6 +15,7 @@ const (
 	HookAfterMark   = hookAfterMark
 	HookAfterSend   = hookAfterSend
 	HookFinalise    = hookFinalise
+	HookInMark      = hookInMark
 )
 
 // SetHooks installs the test hooks on o.

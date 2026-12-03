@@ -190,17 +190,25 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		}
 		var err error
 		attempt, ok, err = tx.MarkSendStarted(ctx, j.ID, j.ClaimToken, mark)
+		if err == nil && ok {
+			w.at(hookInMark, r.info)
+		}
 		return err
 	})
-	expired := j.Kind == "test" && (mctx.Err() != nil || r.testExpired())
 	cancelMark()
 	if err != nil || !ok {
 		// A failed mark sends nothing; a fenced one means another worker holds the job. A test
 		// job whose mark was refused or cut by its expiry ends expired, unsent: its secrets are
 		// zeroed first, then the fenced outcome is written (a job another worker holds is left).
 		r.releasePlains()
-		if j.Kind == "test" && (err == nil || expired) {
-			r.expire(ctx, msgNotSent)
+		switch {
+		case j.Kind == "test" && err == nil:
+			r.expire(ctx, msgNotSent) // the mark was refused: nothing was written
+			return
+		case j.Kind == "test":
+			// An error leaves the mark ambiguous (its COMMIT may have landed with the answer lost):
+			// reconciled under the job lock and the claim token.
+			r.reconcileMark(ctx)
 			return
 		}
 		if err != nil && ctx.Err() == nil {
@@ -601,6 +609,36 @@ func (r *job) expire(ctx context.Context, reason string) {
 	if err == nil && rows > 0 {
 		w.m.attempts.WithLabelValues(r.integ.Kind, "expired").Inc()
 		w.logger.Warn("alerting_delivery_expired", "org", r.org.String(), "job", r.j.ID.String(), "reason", reason)
+	}
+	r.hookFinalised(rows)
+}
+
+// reconcileMark ends a test job whose mark transaction failed, nothing sent: under the job row's
+// lock and the claim token, a committed in_flight mark of this claim is closed expired in the
+// transaction that finishes the job; with none, the unsent decision row is written (#600).
+func (r *job) reconcileMark(ctx context.Context) {
+	w := r.w
+	var rows int64
+	err := r.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := tx.LockDeliveryJob(ctx, r.j.ID); err != nil {
+			return err
+		}
+		attempt, marked, err := tx.InFlightAttempt(ctx, r.j.ID, r.j.ClaimToken)
+		if err != nil {
+			return err
+		}
+		if rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "expired", msgNotSent); err != nil || rows == 0 {
+			return err
+		}
+		if marked {
+			_, err = tx.FinishAttempt(ctx, r.j.ID, attempt, store.AttemptOutcome{Status: "expired", Error: msgNotSent})
+			return err
+		}
+		return tx.InsertDeliveryDecision(ctx, r.decision(msgNotSent))
+	})
+	if err == nil && rows > 0 {
+		w.m.attempts.WithLabelValues(r.integ.Kind, "expired").Inc()
+		w.logger.Warn("alerting_delivery_expired", "org", r.org.String(), "job", r.j.ID.String(), "reason", msgNotSent)
 	}
 	r.hookFinalised(rows)
 }
