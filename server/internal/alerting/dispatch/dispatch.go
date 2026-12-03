@@ -96,7 +96,10 @@ type Dispatcher struct {
 	// that commits.
 	stalled     map[groupRef]bool
 	stallCursor map[core.OrgID][32]byte
-	pruneBatch  int // the retention allowance per organisation and table (itests lower it)
+	// stallTries counts a stalled group's consecutive leading attempts; every third one runs
+	// with the normal fenced deadline instead of the cap. Cleared by a flush that commits.
+	stallTries map[groupRef]int
+	pruneBatch int // the retention allowance per organisation and table (itests lower it)
 
 	hooks hooks
 }
@@ -120,9 +123,9 @@ func (d *Dispatcher) stalledOf(org core.OrgID) [][32]byte {
 }
 
 // nextStalled is the organisation's stalled group whose turn it is: the first after the cursor
-// in group-hash order, wrapping; the cursor moves to it. The caller calls it only when it starts
-// the attempt, once per organisation and pass, so with an unchanged stalled set every stalled
-// group gets a turn within as many passes as there are stalled groups.
+// in group-hash order, wrapping. It does not move the cursor: the caller moves it (stallCursor)
+// only when an eligible attempt starts, once per organisation and pass, so with an unchanged
+// stalled set every stalled group gets a turn within as many passes as there are stalled groups.
 func (d *Dispatcher) nextStalled(org core.OrgID) ([32]byte, bool) {
 	list := d.stalledOf(org)
 	if len(list) == 0 {
@@ -138,7 +141,6 @@ func (d *Dispatcher) nextStalled(org core.OrgID) ([32]byte, bool) {
 			}
 		}
 	}
-	d.stallCursor[org] = next
 	return next, true
 }
 
@@ -191,8 +193,8 @@ func New(o Options) (*Dispatcher, error) {
 		return nil, fmt.Errorf("dispatch: metrics: %w", err)
 	}
 	return &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{}, stalled: map[groupRef]bool{},
-		stallCursor: map[core.OrgID][32]byte{},
-		pruneBatch:  pruneBatch}, nil
+		stallCursor: map[core.OrgID][32]byte{}, stallTries: map[groupRef]int{},
+		pruneBatch: pruneBatch}, nil
 }
 
 // writer is the term's fenced writer (*leader.Writer; the itests' own).
@@ -254,45 +256,62 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 	// organisations, at most dueBatch groups per organisation and round, each through at most
 	// maxDeadlines deadlines; the budget is checked before every deadline. Groups whose last
 	// attempt failed (stalled) are kept out of the healthy rounds. Each organisation's flush phase
-	// starts with exactly one stalled group, the next in turn (nextStalled), bounded by half of
-	// what is left of the flush budget, so a group that keeps timing out never takes more than
-	// half and the healthy groups keep progressing; with an unchanged stalled set every stalled
-	// group gets a turn within as many passes as there are stalled groups, however busy the
-	// healthy groups are. When no healthy group is left and budget remains, one more stalled
-	// group is retried with the rest. A stalled group keeps its deadline.
+	// starts with a leading turn: exactly one flush (one deadline, no catch-up) of one stalled
+	// group, the next in turn (nextStalled); the cursor moves when that attempt starts. With an
+	// unchanged stalled set every stalled group gets a turn within as many passes as there are
+	// stalled groups, however busy the healthy groups are. The attempt runs under the normal
+	// fenced deadline when no healthy group is due (the same due query) and on every third
+	// consecutive leading attempt of the group; otherwise it is capped at half of what is left of
+	// the flush budget, so a group that keeps timing out never takes more than half and the
+	// healthy groups keep progressing. After the turn the group sits out the healthy rounds of the
+	// pass (its catch-up runs in the healthy path of later passes), except that a group the cap cut
+	// short may take the trailing retry: when no healthy group is left and budget remains, one
+	// stalled group is retried with the normal deadline. A stalled group keeps its deadline.
 	flushEnd := time.Now().Add(max(time.Until(start.Add(d.o.Budget)), d.o.Budget*2/3))
 	inBudget := func() bool { return time.Now().Before(flushEnd) }
 	skip := make(map[core.OrgID][][32]byte, len(order))
-	started := map[core.OrgID]bool{} // the organisation's leading stalled turn was taken
-	tail := map[core.OrgID]bool{}    // the organisation's trailing stalled retry was taken
-	// run flushes one group through its due deadlines; limit > 0 bounds each attempt.
-	run := func(org core.OrgID, gh [32]byte, limit time.Duration) error {
-		skip[org] = append(skip[org], gh)
+	started := map[core.OrgID]bool{}    // the organisation's leading stalled turn was taken
+	tail := map[core.OrgID]bool{}       // the organisation's trailing stalled retry was taken
+	capped := map[core.OrgID][32]byte{} // a group the cap cut short in the leading turn
+	cappedOK := map[core.OrgID]bool{}   // capped holds one
+	// attempt flushes one deadline of gh; limit > 0 bounds it. It reports whether it committed.
+	attempt := func(org core.OrgID, gh [32]byte, limit time.Duration) (bool, bool, error) {
 		ref := groupRef{org, gh}
+		fctx, cancel := ctx, context.CancelFunc(func() {})
+		if limit > 0 {
+			fctx, cancel = context.WithTimeout(ctx, limit)
+		}
+		again, err := d.flush(fctx, w, org, gh)
+		cancel()
+		if err != nil {
+			if fatal(ctx, err) {
+				return false, false, err
+			}
+			d.failed("flush", org, err)
+			d.stalled[ref] = true
+			return false, false, nil
+		}
+		delete(d.stalled, ref)
+		delete(d.stallTries, ref)
+		return true, again, nil
+	}
+	// run flushes one group through its due deadlines (the healthy path, with catch-up).
+	run := func(org core.OrgID, gh [32]byte) error {
+		skip[org] = append(skip[org], gh)
 		for range maxDeadlines {
 			if !inBudget() {
 				return nil
 			}
-			fctx, cancel := ctx, context.CancelFunc(func() {})
-			if limit > 0 {
-				fctx, cancel = context.WithTimeout(ctx, limit)
-			}
-			again, err := d.flush(fctx, w, org, gh)
-			cancel()
-			if err != nil {
-				if fatal(ctx, err) {
-					return err
-				}
-				d.failed("flush", org, err)
-				d.stalled[ref] = true
-				return nil
-			}
-			delete(d.stalled, ref)
-			if !again {
-				return nil
+			ok, again, err := attempt(org, gh, 0)
+			if err != nil || !ok || !again {
+				return err
 			}
 		}
 		return nil
+	}
+	healthyDue := func(org core.OrgID) ([][32]byte, error) {
+		excl := append(append([][32]byte(nil), skip[org]...), d.stalledOf(org)...)
+		return d.due(ctx, org, excl)
 	}
 	for more := true; more && inBudget(); {
 		more = false
@@ -301,21 +320,42 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 				break
 			}
 			if !started[org] {
-				// The leading stalled turn: one stalled group, before any healthy one, bounded to
-				// half of what is left of the flush budget. The cursor moves as it starts.
 				started[org] = true
 				if gh, ok := d.nextStalled(org); ok {
+					healthy, err := healthyDue(org)
+					if err != nil {
+						if fatal(ctx, err) {
+							return d.stop(err)
+						}
+						d.failed("due", org, err)
+						continue
+					}
+					if !inBudget() {
+						break
+					}
+					ref := groupRef{org, gh}
+					d.stallCursor[org] = gh // the eligible attempt starts: the cursor moves
+					d.stallTries[ref]++
+					limit := time.Until(flushEnd) / 2
+					if len(healthy) == 0 || d.stallTries[ref]%3 == 0 {
+						limit = 0 // the normal fenced deadline
+					}
 					more = true
-					if err := run(org, gh, time.Until(flushEnd)/2); err != nil {
+					ok, _, err := attempt(org, gh, limit)
+					if err != nil {
 						return d.stop(err)
+					}
+					if !ok && limit > 0 {
+						capped[org], cappedOK[org] = gh, true // may take the trailing retry
+					} else {
+						skip[org] = append(skip[org], gh) // catch-up waits for the healthy path
 					}
 					if !inBudget() {
 						break
 					}
 				}
 			}
-			excl := append(append([][32]byte(nil), skip[org]...), d.stalledOf(org)...)
-			due, err := d.due(ctx, org, excl)
+			due, err := healthyDue(org)
 			if err != nil {
 				if fatal(ctx, err) {
 					return d.stop(err)
@@ -324,15 +364,20 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 				continue
 			}
 			if len(due) == 0 && !tail[org] {
-				// No healthy due group left: one more stalled group, in turn, with the rest.
+				// No healthy due group left: one stalled group, with the normal deadline: the
+				// one the cap cut short in this pass, else the next in turn not yet tried.
 				tail[org] = true
-				if gh, ok := d.nextStalled(org); ok && !slices.Contains(skip[org], gh) {
+				switch gh, ok := d.nextStalled(org); {
+				case cappedOK[org]:
+					due = [][32]byte{capped[org]}
+				case ok && !slices.Contains(skip[org], gh):
+					d.stallCursor[org] = gh
 					due = [][32]byte{gh}
 				}
 			}
 			for _, gh := range due {
 				more = true
-				if err := run(org, gh, 0); err != nil {
+				if err := run(org, gh); err != nil {
 					return d.stop(err)
 				}
 			}
@@ -361,6 +406,7 @@ func (d *Dispatcher) endTermLocked() {
 	d.fence, d.cursor, d.orgs, d.orgsAt, d.gaugesAt = core.Fence{}, 0, nil, time.Time{}, time.Time{}
 	clear(d.stalled)
 	clear(d.stallCursor)
+	clear(d.stallTries)
 	d.m.pending.Set(0)
 	d.m.oldest.Set(0)
 	d.m.groups.Set(0)

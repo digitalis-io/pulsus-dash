@@ -6,9 +6,18 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
-// TestStalledTurns (code review r4): with an unchanged stalled set, the per-organisation cursor
-// gives every stalled group a turn within as many calls (passes) as there are stalled groups, and
-// organisations keep their own cursors.
+// turn is one pass's leading turn: the next stalled group, the cursor moved as its attempt starts.
+func turn(d *Dispatcher, org core.OrgID) ([32]byte, bool) {
+	h, ok := d.nextStalled(org)
+	if ok {
+		d.stallCursor[org] = h
+	}
+	return h, ok
+}
+
+// TestStalledTurns (code review r4, r5): with an unchanged stalled set, the per-organisation
+// cursor gives every stalled group a turn within as many passes as there are stalled groups;
+// organisations keep their own cursors; a pass that starts no attempt does not move the cursor.
 func TestStalledTurns(t *testing.T) {
 	d := &Dispatcher{stalled: map[groupRef]bool{}, stallCursor: map[core.OrgID][32]byte{}}
 	other := core.OrgID{1}
@@ -20,7 +29,7 @@ func TestStalledTurns(t *testing.T) {
 	for round := range 3 {
 		seen := map[[32]byte]bool{}
 		for range len(hashes) {
-			h, ok := d.nextStalled(orgO)
+			h, ok := turn(d, orgO)
 			if !ok {
 				t.Fatal("no stalled group")
 			}
@@ -30,13 +39,17 @@ func TestStalledTurns(t *testing.T) {
 			t.Errorf("round %d: %d of %d stalled groups had a turn in %d passes", round, len(seen), len(hashes), len(hashes))
 		}
 	}
-	if h, ok := d.nextStalled(other); !ok || h != [32]byte{5} {
+	a, _ := d.nextStalled(orgO)
+	if b, _ := d.nextStalled(orgO); a != b {
+		t.Errorf("without an attempt the turn moved from %v to %v", a, b)
+	}
+	if h, ok := turn(d, other); !ok || h != [32]byte{5} {
 		t.Errorf("the other organisation's turn %v %v, want its own group", h, ok)
 	}
 	delete(d.stalled, groupRef{orgO, [32]byte{6}})
 	seen := map[[32]byte]bool{}
 	for range 3 {
-		h, _ := d.nextStalled(orgO)
+		h, _ := turn(d, orgO)
 		seen[h] = true
 	}
 	if len(seen) != 3 {

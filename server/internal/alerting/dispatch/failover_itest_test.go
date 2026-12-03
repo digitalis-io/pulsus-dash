@@ -1260,3 +1260,147 @@ func stall(ctx context.Context, d time.Duration) error {
 		return ctx.Err()
 	}
 }
+
+// TestLoneSlowRecoveredGroup (code review r5 #1): a lone stalled group that recovered but whose
+// flush takes 900 ms, more than the leading cap: with no healthy group due, its leading turn runs
+// under the normal fenced deadline, and it gets exactly one job.
+func TestLoneSlowRecoveredGroup(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0)
+			var tries atomic.Int64
+			d.hooks.at = func(ctx context.Context, p hookPoint, gk string) error {
+				if p != hookFlushBeforeSnapshot || gk != GroupKey(r) {
+					return nil
+				}
+				if tries.Add(1) == 1 {
+					return stall(ctx, 2200*time.Millisecond) // the one timeout
+				}
+				return stall(ctx, 900*time.Millisecond) // recovered, but slow
+			}
+			for k := range 4 {
+				e.passAt(t, d, w, t0.Add(ms2(200)+time.Duration(k)*ms2(100)))
+			}
+			if n := len(e.jobs(t, e.org)); n != 1 {
+				t.Errorf("%d jobs after %d attempts, want exactly one", n, tries.Load())
+			}
+		})
+	}
+}
+
+// TestSlowRecoveredGroupUnderLoad (code review r5 #1): under load (five healthy groups due on
+// every pass, 300 ms each), a recovered stalled group whose flush takes 900 ms exceeds the
+// leading cap; every third consecutive leading attempt runs under the normal deadline, so it gets
+// its job within three of its turns.
+func TestSlowRecoveredGroupUnderLoad(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			rb := e.rule(t, e.org, "rb", nil)
+			healthy := map[string]bool{}
+			var hs []uuid.UUID
+			for i := range 5 {
+				r := e.rule(t, e.org, "h"+strconv.Itoa(i), nil)
+				healthy[GroupKey(r)] = true
+				hs = append(hs, r)
+			}
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, rb, 1, "firing", t0, time.Time{})
+			for _, r := range hs {
+				e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			}
+			e.passAt(t, d, w, t0)
+			var bTries atomic.Int64
+			d.hooks.at = func(ctx context.Context, p hookPoint, gk string) error {
+				if p != hookFlushBeforeSnapshot {
+					return nil
+				}
+				if healthy[gk] {
+					return stall(ctx, 300*time.Millisecond)
+				}
+				if gk == GroupKey(rb) {
+					if bTries.Add(1) == 1 {
+						return stall(ctx, 2200*time.Millisecond) // the one timeout
+					}
+					return stall(ctx, 900*time.Millisecond)
+				}
+				return nil
+			}
+			jobsOf := func(r uuid.UUID) int {
+				return e.n(t, "SELECT count(*) FROM delivery_jobs WHERE payload->'alerts'->0->>'ruleId' = $1", r.String())
+			}
+			turnsAtJob := int64(-1)
+			for k := range 8 {
+				e.passAt(t, d, w, t0.Add(ms2(200)+time.Duration(k)*time.Second))
+				if turnsAtJob < 0 && jobsOf(rb) > 0 {
+					turnsAtJob = bTries.Load() - 1 // the attempts after the timeout
+				}
+			}
+			if n := jobsOf(rb); n != 1 {
+				t.Fatalf("rb has %d jobs, want exactly one", n)
+			}
+			if turnsAtJob < 1 || turnsAtJob > 3 {
+				t.Errorf("rb enqueued after %d turns since its timeout, want within 3", turnsAtJob)
+			}
+		})
+	}
+}
+
+// TestLeadingTurnIsOneDeadline (code review r5 #2): an overdue stalled group (five deadlines
+// behind, 550 ms per flush) beside a healthy due group: the leading turn flushes one deadline,
+// no catch-up, and the healthy group gets its attempt in the same pass.
+func TestLeadingTurnIsOneDeadline(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			rs, rh := e.rule(t, e.org, "rs", nil), e.rule(t, e.org, "rh", nil)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, rs, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0)
+			var sTries, hTries atomic.Int64
+			d.hooks.at = func(ctx context.Context, p hookPoint, gk string) error {
+				if p != hookFlushBeforeSnapshot {
+					return nil
+				}
+				switch gk {
+				case GroupKey(rs):
+					if sTries.Add(1) == 1 {
+						return stall(ctx, 2200*time.Millisecond) // the one timeout: rs is stalled
+					}
+					return stall(ctx, 550*time.Millisecond)
+				case GroupKey(rh):
+					hTries.Add(1)
+				}
+				return nil
+			}
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			if sTries.Load() != 1 {
+				t.Fatalf("rs tried %d times, want its one timeout", sTries.Load())
+			}
+			e.emit(t, e.org, rh, 1, "firing", t0.Add(5*time.Second), time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(5300)))
+			if got := sTries.Load(); got != 2 {
+				t.Errorf("rs flushed %d times in the pass, want one deadline (catch-up waits)", got-1)
+			}
+			if hTries.Load() == 0 {
+				t.Error("the healthy group got no attempt in the pass")
+			}
+			if n := e.n(t, "SELECT count(*) FROM delivery_jobs WHERE payload->'alerts'->0->>'ruleId' = $1", rh.String()); n != 1 {
+				t.Errorf("rh has %d jobs, want its first", n)
+			}
+		})
+	}
+}
