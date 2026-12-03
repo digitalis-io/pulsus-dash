@@ -284,3 +284,73 @@ func TestContactPointBodyRules(t *testing.T) {
 		}
 	})
 }
+
+// TestBodyDecoderLimits (#600 review r1): duplicates are refused, depth and size are bounded
+// before any walk, field failures are capped, and a secret whose raw bytes are not UTF-8 is
+// refused at its slot rather than sealed with replaced bytes.
+func TestBodyDecoderLimits(t *testing.T) {
+	const url = `"url":{"value":"https://hook.example.test/x"}`
+	one := func(t *testing.T, body string) core.FieldIssue {
+		t.Helper()
+		_, err := prepare([]byte(body), "", nil)
+		fs := fieldsOf(t, err)
+		if len(fs) == 0 {
+			t.Fatal("no field")
+		}
+		return fs[0]
+	}
+	t.Run("duplicate", func(t *testing.T) {
+		f := one(t, `{"name":"n","integrations":[{"uid":"a1","kind":"webhook","settings":{`+url+`,"auth":{"kind":"bearer","token":{"value":"tok-one-0123"}},"auth":{"kind":"none"}}}]}`)
+		if f.Pointer != "/integrations/0/settings/auth" || f.Key != "contact.body.duplicate" {
+			t.Errorf("field %+v", f)
+		}
+	})
+	t.Run("depth", func(t *testing.T) {
+		deep := strings.Repeat(`{"a":`, 20) + "1" + strings.Repeat("}", 20)
+		f := one(t, `{"name":"n","integrations":[{"uid":"a1","kind":"webhook","settings":{`+url+`,"tls":`+deep+`}}]}`)
+		if f.Key != "contact.body.too_complex" {
+			t.Errorf("field %+v", f)
+		}
+	})
+	t.Run("nodes", func(t *testing.T) {
+		f := one(t, `{"name":"n","integrations":[],"x":[`+strings.TrimSuffix(strings.Repeat("1,", maxNodes+1), ",")+`]}`)
+		if f.Key != "contact.body.too_complex" {
+			t.Errorf("field %+v", f)
+		}
+	})
+	t.Run("issues capped", func(t *testing.T) {
+		var b strings.Builder
+		b.WriteString(`{"name":"n","integrations":[]`)
+		for i := range 500 {
+			fmt.Fprintf(&b, `,"%s%d":1`, strings.Repeat("k", 1000), i)
+		}
+		b.WriteString("}")
+		_, err := prepare([]byte(b.String()), "", nil)
+		fs := fieldsOf(t, err)
+		if len(fs) > maxIssues {
+			t.Errorf("%d fields, want at most %d", len(fs), maxIssues)
+		}
+		for _, f := range fs {
+			if len(f.Pointer) > maxPointer {
+				t.Errorf("pointer of %d bytes", len(f.Pointer))
+			}
+		}
+	})
+	t.Run("not utf8", func(t *testing.T) {
+		body := `{"name":"n","integrations":[{"uid":"a1","kind":"webhook","settings":{` + url + `,"auth":{"kind":"bearer","token":{"value":"tok-` + "\xff\xfe" + `-0123"}}}}]}`
+		_, err := prepare([]byte(body), "", nil)
+		if fs := fieldsOf(t, err); !hasField(fs, "/integrations/0/settings/auth/token", "secret.not_utf8") {
+			t.Errorf("fields %v, want secret.not_utf8 at the token", fs)
+		}
+		_, err = prepare([]byte(`{"name":"n`+"\xff"+`","integrations":[]}`), "", nil)
+		if fs := fieldsOf(t, err); !hasField(fs, "/name", "contact.body.not_utf8") {
+			t.Errorf("fields %v, want /name contact.body.not_utf8", fs)
+		}
+	})
+	t.Run("case alias", func(t *testing.T) {
+		_, err := prepare([]byte(`{"name":"n","integrations":[{"uid":"a1","kind":"webhook","settings":{`+url+`,"Auth":{"kind":"bearer","token":{"value":"tok-0123456789"}}}}]}`), "", nil)
+		if fs := fieldsOf(t, err); !hasField(fs, "/integrations/0/settings/Auth", "contact.settings.unknown") {
+			t.Errorf("fields %v, want /Auth contact.settings.unknown", fs)
+		}
+	})
+}

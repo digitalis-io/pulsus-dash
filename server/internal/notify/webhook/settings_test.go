@@ -121,3 +121,35 @@ func TestWebhookSecretSlots(t *testing.T) {
 func sortSlots(s []notify.SecretSlot) {
 	sort.Slice(s, func(i, j int) bool { return s[i].Pointer < s[j].Pointer })
 }
+
+// TestWebhookExactNames (#600 review r1): a member name that is not exact (a case variant Go's
+// decoder would accept and let shadow the real member, or an unknown one) is refused at its
+// pointer, at any depth.
+func TestWebhookExactNames(t *testing.T) {
+	url := `"url":{"value":"https://hook.example.test/x"}`
+	cases := map[string]string{
+		`{"URL":{"value":"https://hook.example.test/x"}}`:                                                                         "/URL",
+		`{` + url + `,"Auth":{"kind":"bearer","token":{"value":"t0123456789"}},"auth":{"kind":"none"}}`:                           "/Auth",
+		`{` + url + `,"auth":{"kind":"bearer","Token":{"value":"t0123456789"},"token":{"value":"t2"}}}`:                           "/auth/Token",
+		`{"url":{"Value":"https://hook.example.test/x"}}`:                                                                         "/url/Value",
+		`{` + url + `,"headers":[{"name":"X-A","SecretValue":{"value":"v"}}]}`:                                                    "/headers/0/SecretValue",
+		`{` + url + `,"signing":{"Secret":{"value":"0123456789abcdef"},"secret":{"ref":"01890000-0000-7000-8000-0000000000a1"}}}`: "/signing/Secret",
+		`{` + url + `,"tls":{"caCertPem":"","x":{"deep":{"deeper":1}}}}`:                                                          "/tls/x",
+	}
+	n := New(Options{})
+	for settings, ptr := range cases {
+		err := n.Validate(json.RawMessage(settings))
+		var ce *notify.ConfigError
+		if !errors.As(err, &ce) {
+			t.Errorf("%s: Validate = %v, want a ConfigError", settings, err)
+			continue
+		}
+		found := false
+		for _, f := range ce.Fields {
+			found = found || (f.Pointer == ptr && f.MessageKey == "contact.settings.unknown")
+		}
+		if !found {
+			t.Errorf("%s: fields %v, want %s contact.settings.unknown", settings, ce.Fields, ptr)
+		}
+	}
+}

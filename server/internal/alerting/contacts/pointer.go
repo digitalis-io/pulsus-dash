@@ -61,10 +61,10 @@ func child(node any, tok string) (any, bool) {
 	return nil, false
 }
 
-// pointerGet reads the node at p.
-func pointerGet(tree any, p string) (any, bool) {
+// pathGet reads the node at the reference tokens path.
+func pathGet(tree any, path []string) (any, bool) {
 	node := tree
-	for _, tok := range tokens(p) {
+	for _, tok := range path {
 		var ok bool
 		if node, ok = child(node, tok); !ok {
 			return nil, false
@@ -73,34 +73,35 @@ func pointerGet(tree any, p string) (any, bool) {
 	return node, true
 }
 
-// parentOf returns the parent node of p and p's last token.
-func parentOf(tree any, p string) (any, string, bool) {
-	toks := tokens(p)
-	if len(toks) == 0 {
-		return nil, "", false
-	}
-	parent, ok := pointerGet(tree, p[:strings.LastIndex(p, "/")])
-	return parent, toks[len(toks)-1], ok
-}
+// pointerGet reads the node at p.
+func pointerGet(tree any, p string) (any, bool) { return pathGet(tree, tokens(p)) }
 
 // pointerSet sets the object member at p (its parent object must exist).
 func pointerSet(tree any, p string, v any) bool {
-	parent, tok, ok := parentOf(tree, p)
+	toks := tokens(p)
+	if len(toks) == 0 {
+		return false
+	}
+	parent, ok := pathGet(tree, toks[:len(toks)-1])
 	m, isMap := parent.(map[string]any)
 	if !ok || !isMap {
 		return false
 	}
-	m[tok] = v
+	m[toks[len(toks)-1]] = v
 	return true
 }
 
-// pointerDelete removes the node at p: an object member is deleted, an array element is set to
+// pathDelete removes the node at path: an object member is deleted, an array element is set to
 // null (the indices of its siblings stay).
-func pointerDelete(tree any, p string) {
-	parent, tok, ok := parentOf(tree, p)
+func pathDelete(tree any, path []string) {
+	if len(path) == 0 {
+		return
+	}
+	parent, ok := pathGet(tree, path[:len(path)-1])
 	if !ok {
 		return
 	}
+	tok := path[len(path)-1]
 	switch n := parent.(type) {
 	case map[string]any:
 		delete(n, tok)
@@ -111,20 +112,24 @@ func pointerDelete(tree any, p string) {
 	}
 }
 
-// walk calls fn for every node below the root of tree, parents first, with its pointer; fn
-// returning false skips the node's children.
-func walk(node any, p string, fn func(p string, node any) bool) {
+// pointerDelete removes the node at p (pathDelete).
+func pointerDelete(tree any, p string) { pathDelete(tree, tokens(p)) }
+
+// walk calls fn for every node below the root of tree, parents first, with its reference tokens
+// (a slice fn must not keep); fn returning false skips the node's children. No pointer is built:
+// the cost is the number of nodes times the depth, both bounded by the body decoder.
+func walk(node any, path []string, fn func(path []string, node any) bool) {
 	switch n := node.(type) {
 	case map[string]any:
 		for k, v := range n {
-			cp := p + "/" + escapeToken(k)
+			cp := append(path, k)
 			if fn(cp, v) {
 				walk(v, cp, fn)
 			}
 		}
 	case []any:
 		for i, v := range n {
-			cp := p + "/" + strconv.Itoa(i)
+			cp := append(path, strconv.Itoa(i))
 			if fn(cp, v) {
 				walk(v, cp, fn)
 			}

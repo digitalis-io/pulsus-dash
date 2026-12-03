@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -47,6 +48,8 @@ type integ struct {
 	Kind     string `json:"kind"`
 	Disabled bool   `json:"disabled"`
 	Settings any    `json:"settings"`
+	// Unsupported marks a view of an integration shown without settings (never stored).
+	Unsupported bool `json:"unsupported,omitempty"`
 }
 
 // setSlot is a slot whose input sets a value: integration index, pointer and owner field.
@@ -67,6 +70,22 @@ type prepared struct {
 	Inputs       map[string]secrets.Input
 	sets         []setSlot
 	storedRefs   map[string]uuid.UUID
+	// storedFields are the owner fields that hold a secret before the write: the stored refs and,
+	// from the secret store's owner metadata, any other row of the owner (clearFields).
+	storedFields map[string]bool
+	// badUTF8 are the pointers of the body's strings whose raw bytes are not UTF-8.
+	badUTF8 []string
+}
+
+// clearFields clears every given owner field the request has no input for: a secret row the
+// stored integrations do not reference (an unsupported kind's, or an orphan) is removed with them.
+func (p *prepared) clearFields(fields []string) {
+	for _, f := range fields {
+		p.storedFields[f] = true
+		if _, ok := p.Inputs[f]; !ok {
+			p.Inputs[f] = clearInput()
+		}
+	}
 }
 
 // issues collects field failures; the first one at a pointer wins.
@@ -79,7 +98,10 @@ func (is *issues) add(pointer, key string) {
 	if is.at == nil {
 		is.at = map[string]bool{}
 	}
-	if is.at[pointer] {
+	if len(pointer) > maxPointer {
+		pointer = pointer[:maxPointer]
+	}
+	if is.at[pointer] || len(is.list) >= maxIssues {
 		return
 	}
 	is.at[pointer] = true
@@ -202,13 +224,21 @@ func storedRefs(stored []integ) map[string]uuid.UUID {
 // prepare runs the body rules and steps 2 and 3 of a write over raw: pathUID is the uid of a
 // save ("" for a create) and stored the integrations it replaces.
 func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
-	t, err := decodeTree(raw)
+	t, badUTF8, err := decodeBody(raw)
+	var be *bodyError
+	if errors.As(err, &be) {
+		return nil, &core.FieldsError{Fields: []core.FieldIssue{{Pointer: be.pointer, Key: be.key}}}
+	}
 	body, ok := t.(map[string]any)
 	if err != nil || !ok {
 		return nil, &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "", Key: "contact.body.invalid"}}}
 	}
 	is := &issues{}
-	p := &prepared{UID: pathUID, Delivery: defaultDelivery, Inputs: map[string]secrets.Input{}, storedRefs: storedRefs(stored)}
+	p := &prepared{UID: pathUID, Delivery: defaultDelivery, Inputs: map[string]secrets.Input{}, storedRefs: storedRefs(stored),
+		storedFields: map[string]bool{}, badUTF8: badUTF8}
+	for f := range p.storedRefs {
+		p.storedFields[f] = true
+	}
 	var rawIntegs []any
 	haveIntegs := false
 	for k, v := range body {
@@ -276,6 +306,10 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 		if _, ok := p.Inputs[f]; !ok {
 			p.Inputs[f] = clearInput()
 		}
+	}
+	// A string that is not UTF-8 outside a secret slot (those are secret.not_utf8 at the slot).
+	for _, ptr := range p.badUTF8 {
+		is.add(ptr, "contact.body.not_utf8")
 	}
 	if err := is.err(); err != nil {
 		return nil, err
@@ -393,6 +427,17 @@ func decodeIntegrations(arr []any, is *issues) []integ {
 	return out
 }
 
+// takeBadUTF8 removes and reports the bad-UTF-8 strings at or below the slot pointer ptr.
+func (p *prepared) takeBadUTF8(ptr string) bool {
+	found := false
+	p.badUTF8 = slices.DeleteFunc(p.badUTF8, func(b string) bool {
+		under := b == ptr || strings.HasPrefix(b, ptr+"/")
+		found = found || under
+		return under
+	})
+	return found
+}
+
 // resolve runs step 2 and 3 for integration i: inactive secret forms are refused and removed,
 // each slot's input is decoded and resolved against the stored integration of the same uid and
 // kind, and the notifier validates the resolved settings.
@@ -409,29 +454,39 @@ func (p *prepared) resolve(i int, stored []integ, is *issues) {
 		is.add(base, "contact.settings.invalid")
 		return
 	}
-	isSlot := map[string]bool{}
+	slotPaths := make([][]string, 0, len(slots))
 	for _, sl := range slots {
-		isSlot[sl.Pointer] = true
+		slotPaths = append(slotPaths, tokens(sl.Pointer))
 	}
 	// A secret form outside the slots would be neither sealed nor listed: refused and removed
-	// before Validate (secret.inactive).
-	walk(settings, "", func(ptr string, node any) bool {
-		if isSlot[ptr] {
+	// before Validate (secret.inactive). Pointers are built only for what is reported.
+	var inactive [][]string
+	walk(settings, nil, func(path []string, node any) bool {
+		if slices.ContainsFunc(slotPaths, func(sp []string) bool { return slices.Equal(sp, path) }) {
 			return false
 		}
 		if secretShaped(node) {
-			is.add(base+ptr, "secret.inactive")
-			pointerDelete(settings, ptr)
+			inactive = append(inactive, slices.Clone(path))
 			return false
 		}
 		return true
 	})
+	for _, path := range inactive {
+		is.add(base+pointerOf(path), "secret.inactive")
+		pathDelete(settings, path)
+	}
 	var match map[string]uuid.UUID
 	if j := slices.IndexFunc(stored, func(s integ) bool { return s.UID == in.UID && s.Kind == in.Kind }); j >= 0 {
 		match = refsOf(stored[j])
 	}
 	for _, sl := range slots {
 		field := in.UID + "." + sl.Key
+		slotPtr := base + sl.Pointer
+		if p.takeBadUTF8(slotPtr) {
+			// The decoder would have replaced the invalid bytes: never sealed with changed bytes.
+			is.add(slotPtr, "secret.not_utf8")
+			continue
+		}
 		var input secrets.Input
 		if node, present := pointerGet(settings, sl.Pointer); present {
 			b, err := json.Marshal(node)
