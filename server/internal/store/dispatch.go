@@ -2,12 +2,28 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
 )
 
-// DispatchEvent is one pending outbox event (stub).
+// The dispatcher's statements (#601, T11 §4.6, T16 §4.8, ADR-0076). Each runs in the caller's
+// organisation-bound transaction (the leader's fenced one for writes) and names org_id.
+
+// DispatchProbe is the gauges' read of one organisation.
+type DispatchProbe struct {
+	Pending int64
+	Oldest  *time.Time // the oldest pending event's visibility; nil when none is pending
+	Groups  int64
+}
+
+// DispatchEvent is one pending outbox event. HasRule is false for heartbeat and meta events.
 type DispatchEvent struct {
 	ID         int64
 	Rule       uuid.UUID
@@ -15,10 +31,50 @@ type DispatchEvent struct {
 	LabelsHash [8]byte
 	Kind       string
 	Body       []byte
-	Visible    time.Time
+	Visible    time.Time // coalesce(visible_at, created_at)
 }
 
-// RouteSnapshot is the route revision and the default contact point (stub).
+// EpisodeRow is a notify_alerts row. Key is rule id ‖ labels_hash.
+type EpisodeRow struct {
+	GroupHash [32]byte
+	Key       [24]byte
+	Start     time.Time
+	State     string
+	Rule      uuid.UUID
+	Labels    []byte
+	End       *time.Time
+	EventID   int64
+	Origin    time.Time
+}
+
+// NotifyGroupRow is a notify_groups row. Cutoff, Receiver and the revisions are nil until set.
+type NotifyGroupRow struct {
+	Hash           [32]byte
+	RouteID        string
+	GroupKey       string
+	Rule           uuid.UUID
+	NextFlushAt    time.Time
+	Cutoff         *int64
+	Receiver       *uuid.UUID
+	NotifyRevision *int64
+	RouteRevision  *int64
+	CreatedAt      time.Time
+	Fencing        int64
+}
+
+// GroupRule is a group's rule with its head spec's fields. Found is false when the rule is gone.
+type GroupRule struct {
+	Found          bool
+	UID, Title     string
+	DeletedAt      *time.Time
+	NotifyRevision int64
+	Severity       string
+	Annotations    []byte
+	Notify         bool
+}
+
+// RouteSnapshot is the route revision and the live default contact point, read in one
+// statement. Found is false when the organisation has no default.
 type RouteSnapshot struct {
 	Revision     int64
 	Found        bool
@@ -28,13 +84,426 @@ type RouteSnapshot struct {
 	Integrations []byte
 }
 
-// PruneDispatchCounts are the rows one retention run deleted (stub).
+// Lineage is an open nflog lineage.
+type Lineage struct {
+	ID      uuid.UUID
+	LastSeq int64
+}
+
+// LastNflog is a lineage's latest row.
+type LastNflog struct {
+	Seq    int64
+	Firing []byte
+	SentAt time.Time
+	Reason string
+}
+
+// NflogRow is an nflog row to insert.
+type NflogRow struct {
+	Lineage      uuid.UUID
+	Seq          int64
+	IdemKey      [32]byte
+	RouteID      string
+	GroupKey     string
+	Firing       []byte
+	Resolved     []byte
+	FiringHash   [32]byte
+	ResolvedHash [32]byte
+	Reason       string
+	Jobs         int64
+	WindowStart  time.Time
+	SentAt       time.Time
+	Fence        int64
+}
+
+// PruneDispatchCounts are the rows one retention run deleted.
 type PruneDispatchCounts struct {
 	Events, Nflog, Lineages, Episodes int64
 }
 
-// RouteSnapshot is a stub.
-func (t *OrgTx) RouteSnapshot(context.Context) (RouteSnapshot, error) { return RouteSnapshot{}, nil }
+func optInt8(p *int64) pgtype.Int8 {
+	if p == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: *p, Valid: true}
+}
 
-// StampEventsVisible is a stub.
-func (t *OrgTx) StampEventsVisible(context.Context, []int64) error { return nil }
+func optUUID(p *uuid.UUID) pgtype.UUID {
+	if p == nil {
+		return pgtype.UUID{}
+	}
+	return pgUUID(*p)
+}
+
+func int8Ptr(v pgtype.Int8) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	x := v.Int64
+	return &x
+}
+
+func stampPtr(v pgtype.Timestamptz) *time.Time {
+	if !v.Valid {
+		return nil
+	}
+	x := v.Time
+	return &x
+}
+
+// DispatchProbe reads the organisation's pending events and groups.
+func (t *OrgTx) DispatchProbe(ctx context.Context) (DispatchProbe, error) {
+	r, err := t.q.DispatchProbe(ctx, pgUUID(t.org))
+	if err != nil {
+		return DispatchProbe{}, fmt.Errorf("store: dispatch probe: %w", err)
+	}
+	return DispatchProbe{Pending: r.Pending, Oldest: stampPtr(r.Oldest), Groups: r.Groups}, nil
+}
+
+// PendingEvents locks and returns the oldest n unconsumed events in id order.
+func (t *OrgTx) PendingEvents(ctx context.Context, n int) ([]DispatchEvent, error) {
+	rows, err := t.q.PendingEvents(ctx, dbgen.PendingEventsParams{OrgID: pgUUID(t.org), N: int32(min(max(n, 0), 1<<20))}) // #nosec G115 -- bounded
+	if err != nil {
+		return nil, fmt.Errorf("store: pending events: %w", err)
+	}
+	out := make([]DispatchEvent, 0, len(rows))
+	for _, r := range rows {
+		e := DispatchEvent{ID: r.ID, Rule: uuid.UUID(r.RuleID.Bytes), HasRule: r.RuleID.Valid, Kind: r.Kind, Body: []byte(r.Body), Visible: r.Visible.Time}
+		copy(e.LabelsHash[:], r.LabelsHash)
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+// RuleMaxPending returns the newest unconsumed event id of the rule, or nil when none is pending.
+func (t *OrgTx) RuleMaxPending(ctx context.Context, rule uuid.UUID) (*int64, error) {
+	id, err := t.q.RuleMaxPending(ctx, dbgen.RuleMaxPendingParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("store: rule max pending: %w", err)
+	}
+	return &id, nil
+}
+
+// RulePendingThrough reports whether an event of the rule with id ≤ cutoff is unconsumed.
+func (t *OrgTx) RulePendingThrough(ctx context.Context, rule uuid.UUID, cutoff int64) (bool, error) {
+	ok, err := t.q.RulePendingThrough(ctx, dbgen.RulePendingThroughParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), Cutoff: cutoff})
+	if err != nil {
+		return false, fmt.Errorf("store: rule pending through: %w", err)
+	}
+	return ok, nil
+}
+
+// ConsumeEvents marks the events consumed at at.
+func (t *OrgTx) ConsumeEvents(ctx context.Context, ids []int64, at time.Time) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := t.q.ConsumeEvents(ctx, dbgen.ConsumeEventsParams{At: stamp(at), OrgID: pgUUID(t.org), Ids: ids}); err != nil {
+		return fmt.Errorf("store: consume events: %w", err)
+	}
+	return nil
+}
+
+// DispatchState returns the organisation's enablement time, or false when it has none.
+func (t *OrgTx) DispatchState(ctx context.Context) (time.Time, bool, error) {
+	v, err := t.q.DispatchState(ctx, pgUUID(t.org))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("store: dispatch state: %w", err)
+	}
+	return v.Time, true, nil
+}
+
+// CreateDispatchState records the organisation's first enablement.
+func (t *OrgTx) CreateDispatchState(ctx context.Context, enabledAt time.Time) error {
+	if err := t.q.CreateDispatchState(ctx, dbgen.CreateDispatchStateParams{OrgID: pgUUID(t.org), EnabledAt: stamp(enabledAt)}); err != nil {
+		return fmt.Errorf("store: create dispatch state: %w", err)
+	}
+	return nil
+}
+
+func episodeOf(gh, key []byte, start pgtype.Timestamptz, state string, rule pgtype.UUID, labels string, end pgtype.Timestamptz,
+	ev int64, origin pgtype.Timestamptz) EpisodeRow {
+	e := EpisodeRow{Start: start.Time, State: state, Rule: uuid.UUID(rule.Bytes), Labels: []byte(labels), End: stampPtr(end), EventID: ev,
+		Origin: origin.Time}
+	copy(e.GroupHash[:], gh)
+	copy(e.Key[:], key)
+	return e
+}
+
+// EpisodeKey names one fingerprint in one group.
+type EpisodeKey struct {
+	GroupHash [32]byte
+	Key       [24]byte
+}
+
+// Episodes locks and returns every episode of the given fingerprints, by key and start.
+func (t *OrgTx) Episodes(ctx context.Context, keys []EpisodeKey) ([]EpisodeRow, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	p := dbgen.EpisodesByKeysParams{OrgID: pgUUID(t.org)}
+	for _, k := range keys {
+		p.GroupHashes = append(p.GroupHashes, k.GroupHash[:])
+		p.AlertKeys = append(p.AlertKeys, k.Key[:])
+	}
+	rows, err := t.q.EpisodesByKeys(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: episodes: %w", err)
+	}
+	out := make([]EpisodeRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin))
+	}
+	return out, nil
+}
+
+// GroupEpisodes locks and returns every episode of the group, by key and start.
+func (t *OrgTx) GroupEpisodes(ctx context.Context, group [32]byte) ([]EpisodeRow, error) {
+	rows, err := t.q.GroupEpisodes(ctx, dbgen.GroupEpisodesParams{OrgID: pgUUID(t.org), GroupHash: group[:]})
+	if err != nil {
+		return nil, fmt.Errorf("store: group episodes: %w", err)
+	}
+	out := make([]EpisodeRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin))
+	}
+	return out, nil
+}
+
+// UpsertEpisodes writes new episodes and the state, labels, end and event of existing ones.
+func (t *OrgTx) UpsertEpisodes(ctx context.Context, eps []EpisodeRow) error {
+	if len(eps) == 0 {
+		return nil
+	}
+	p := dbgen.UpsertEpisodesParams{OrgID: pgUUID(t.org)}
+	for i := range eps {
+		e := &eps[i]
+		p.GroupHashes = append(p.GroupHashes, e.GroupHash[:])
+		p.AlertKeys = append(p.AlertKeys, e.Key[:])
+		p.Starts = append(p.Starts, stamp(e.Start))
+		p.States = append(p.States, e.State)
+		p.RuleIds = append(p.RuleIds, pgUUID(e.Rule))
+		p.Labels = append(p.Labels, jsonOr(e.Labels))
+		p.Ends = append(p.Ends, nullStamp(e.End))
+		p.EventIds = append(p.EventIds, e.EventID)
+		p.Origins = append(p.Origins, stamp(e.Origin))
+	}
+	if err := t.q.UpsertEpisodes(ctx, p); err != nil {
+		return fmt.Errorf("store: upsert episodes: %w", err)
+	}
+	return nil
+}
+
+// DeleteEpisodes deletes the group's episodes named by (key, start).
+func (t *OrgTx) DeleteEpisodes(ctx context.Context, group [32]byte, eps []EpisodeRow) error {
+	if len(eps) == 0 {
+		return nil
+	}
+	p := dbgen.DeleteEpisodesParams{OrgID: pgUUID(t.org), GroupHash: group[:]}
+	for i := range eps {
+		p.AlertKeys = append(p.AlertKeys, eps[i].Key[:])
+		p.Starts = append(p.Starts, stamp(eps[i].Start))
+	}
+	if err := t.q.DeleteEpisodes(ctx, p); err != nil {
+		return fmt.Errorf("store: delete episodes: %w", err)
+	}
+	return nil
+}
+
+// EnsureNotifyGroup inserts the group unless it exists (an existing group keeps its deadline).
+func (t *OrgTx) EnsureNotifyGroup(ctx context.Context, g NotifyGroupRow) error {
+	err := t.q.EnsureNotifyGroup(ctx, dbgen.EnsureNotifyGroupParams{OrgID: pgUUID(t.org), GroupHash: g.Hash[:], RouteID: g.RouteID,
+		GroupKey: g.GroupKey, RuleID: pgUUID(g.Rule), NextFlushAt: stamp(g.NextFlushAt), Receiver: optUUID(g.Receiver),
+		NotifyRevision: optInt8(g.NotifyRevision), RouteRevision: optInt8(g.RouteRevision), CreatedAt: stamp(g.CreatedAt), Fencing: g.Fencing})
+	if err != nil {
+		return fmt.Errorf("store: ensure notify group: %w", err)
+	}
+	return nil
+}
+
+// DueNotifyGroups returns at most n groups due at now, earliest first, except those in skip.
+func (t *OrgTx) DueNotifyGroups(ctx context.Context, now time.Time, n int, skip [][32]byte) ([][32]byte, error) {
+	sk := make([][]byte, 0, len(skip))
+	for i := range skip {
+		sk = append(sk, skip[i][:])
+	}
+	rows, err := t.q.DueNotifyGroups(ctx, dbgen.DueNotifyGroupsParams{OrgID: pgUUID(t.org), Now: stamp(now), Skip: sk,
+		N: int32(min(max(n, 0), 1<<20))}) // #nosec G115 -- bounded
+	if err != nil {
+		return nil, fmt.Errorf("store: due notify groups: %w", err)
+	}
+	out := make([][32]byte, len(rows))
+	for i, r := range rows {
+		copy(out[i][:], r)
+	}
+	return out, nil
+}
+
+// LockNotifyGroup locks and returns the group, or false when it does not exist.
+func (t *OrgTx) LockNotifyGroup(ctx context.Context, group [32]byte) (NotifyGroupRow, bool, error) {
+	r, err := t.q.LockNotifyGroup(ctx, dbgen.LockNotifyGroupParams{OrgID: pgUUID(t.org), GroupHash: group[:]})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return NotifyGroupRow{}, false, nil
+	}
+	if err != nil {
+		return NotifyGroupRow{}, false, fmt.Errorf("store: lock notify group: %w", err)
+	}
+	g := NotifyGroupRow{RouteID: r.RouteID, GroupKey: r.GroupKey, Rule: uuid.UUID(r.RuleID.Bytes), NextFlushAt: r.NextFlushAt.Time,
+		Cutoff: int8Ptr(r.CutoffEventID), NotifyRevision: int8Ptr(r.NotifyRevision), RouteRevision: int8Ptr(r.RouteRevision),
+		CreatedAt: r.CreatedAt.Time}
+	copy(g.Hash[:], r.GroupHash)
+	if r.Receiver.Valid {
+		id := uuid.UUID(r.Receiver.Bytes)
+		g.Receiver = &id
+	}
+	return g, true, nil
+}
+
+// UpdateNotifyGroup writes the group's deadline, cutoff, receiver, revisions and fencing.
+func (t *OrgTx) UpdateNotifyGroup(ctx context.Context, g NotifyGroupRow) error {
+	err := t.q.UpdateNotifyGroup(ctx, dbgen.UpdateNotifyGroupParams{NextFlushAt: stamp(g.NextFlushAt), CutoffEventID: optInt8(g.Cutoff),
+		Receiver: optUUID(g.Receiver), NotifyRevision: optInt8(g.NotifyRevision), RouteRevision: optInt8(g.RouteRevision),
+		Fencing: g.Fencing, OrgID: pgUUID(t.org), GroupHash: g.Hash[:]})
+	if err != nil {
+		return fmt.Errorf("store: update notify group: %w", err)
+	}
+	return nil
+}
+
+// DeleteNotifyGroup deletes the group.
+func (t *OrgTx) DeleteNotifyGroup(ctx context.Context, group [32]byte) error {
+	if err := t.q.DeleteNotifyGroup(ctx, dbgen.DeleteNotifyGroupParams{OrgID: pgUUID(t.org), GroupHash: group[:]}); err != nil {
+		return fmt.Errorf("store: delete notify group: %w", err)
+	}
+	return nil
+}
+
+// GroupRule reads a group's rule and its head spec's fields.
+func (t *OrgTx) GroupRule(ctx context.Context, rule uuid.UUID) (GroupRule, error) {
+	r, err := t.q.GroupRule(ctx, dbgen.GroupRuleParams{OrgID: pgUUID(t.org), ID: pgUUID(rule)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return GroupRule{}, nil
+	}
+	if err != nil {
+		return GroupRule{}, fmt.Errorf("store: group rule: %w", err)
+	}
+	return GroupRule{Found: true, UID: r.Uid, Title: r.Title, DeletedAt: stampPtr(r.DeletedAt), NotifyRevision: r.NotifyRevision,
+		Severity: r.Severity, Annotations: []byte(r.Annotations), Notify: r.Notify}, nil
+}
+
+// RouteSnapshot reads the route revision and the default contact point in one statement.
+func (t *OrgTx) RouteSnapshot(ctx context.Context) (RouteSnapshot, error) {
+	r, err := t.q.RouteSnapshot(ctx, pgUUID(t.org))
+	if err != nil {
+		return RouteSnapshot{}, fmt.Errorf("store: route snapshot: %w", err)
+	}
+	return RouteSnapshot{Revision: r.Revision, Found: r.Found, Receiver: uuid.UUID(r.Receiver.Bytes), Name: r.Name,
+		Delivery: []byte(r.Delivery), Integrations: []byte(r.Integrations)}, nil
+}
+
+// OpenLineage locks and returns the receiver's open lineage of the group, or false.
+func (t *OrgTx) OpenLineage(ctx context.Context, receiver uuid.UUID, group [32]byte) (Lineage, bool, error) {
+	r, err := t.q.OpenLineage(ctx, dbgen.OpenLineageParams{OrgID: pgUUID(t.org), Receiver: pgUUID(receiver), GroupHash: group[:]})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Lineage{}, false, nil
+	}
+	if err != nil {
+		return Lineage{}, false, fmt.Errorf("store: open lineage: %w", err)
+	}
+	return Lineage{ID: uuid.UUID(r.ID.Bytes), LastSeq: r.LastSeq}, true, nil
+}
+
+// CreateLineage opens a lineage with id for the receiver and group.
+func (t *OrgTx) CreateLineage(ctx context.Context, id, receiver uuid.UUID, group [32]byte) error {
+	err := t.q.CreateLineage(ctx, dbgen.CreateLineageParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Receiver: pgUUID(receiver), GroupHash: group[:]})
+	if err != nil {
+		return fmt.Errorf("store: create lineage: %w", err)
+	}
+	return nil
+}
+
+// BumpLineage advances the open lineage's sequence and returns the new number.
+func (t *OrgTx) BumpLineage(ctx context.Context, id uuid.UUID) (int64, error) {
+	seq, err := t.q.BumpLineage(ctx, dbgen.BumpLineageParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})
+	if err != nil {
+		return 0, fmt.Errorf("store: bump lineage: %w", err)
+	}
+	return seq, nil
+}
+
+// CloseLineage closes the lineage at at.
+func (t *OrgTx) CloseLineage(ctx context.Context, id uuid.UUID, at time.Time) error {
+	if err := t.q.CloseLineage(ctx, dbgen.CloseLineageParams{ClosedAt: stamp(at), OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+		return fmt.Errorf("store: close lineage: %w", err)
+	}
+	return nil
+}
+
+// LastNflog returns the lineage's latest row, or false when it has none.
+func (t *OrgTx) LastNflog(ctx context.Context, lineage uuid.UUID) (LastNflog, bool, error) {
+	r, err := t.q.LastNflog(ctx, dbgen.LastNflogParams{OrgID: pgUUID(t.org), LineageID: pgUUID(lineage)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LastNflog{}, false, nil
+	}
+	if err != nil {
+		return LastNflog{}, false, fmt.Errorf("store: last nflog: %w", err)
+	}
+	return LastNflog{Seq: r.Seq, Firing: []byte(r.Firing), SentAt: r.SentAt.Time, Reason: r.Reason}, true, nil
+}
+
+// ErrNflogConflict is an nflog row whose (lineage, seq) or key already exists: a replay.
+var ErrNflogConflict = errors.New("store: nflog row exists")
+
+// InsertNflog inserts the row; a replay inserts nothing and returns ErrNflogConflict.
+func (t *OrgTx) InsertNflog(ctx context.Context, r NflogRow) error {
+	_, err := t.q.InsertNflog(ctx, dbgen.InsertNflogParams{OrgID: pgUUID(t.org), LineageID: pgUUID(r.Lineage), Seq: r.Seq, IdemKey: r.IdemKey[:],
+		RouteID: r.RouteID, GroupKey: r.GroupKey, Firing: r.Firing, Resolved: r.Resolved, FiringSetHash: r.FiringHash[:],
+		ResolvedSetHash: r.ResolvedHash[:], Reason: r.Reason, Jobs: r.Jobs, WindowStart: stamp(r.WindowStart), SentAt: stamp(r.SentAt),
+		Fence: r.Fence})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNflogConflict
+	}
+	if err != nil {
+		return fmt.Errorf("store: insert nflog: %w", err)
+	}
+	return nil
+}
+
+// PruneDispatch is one organisation's retention run (#601 §4.7): at most n rows per statement.
+// keepBefore bounds the consumed events; cut the nflog rows and lineages.
+func (t *OrgTx) PruneDispatch(ctx context.Context, keepBefore, cut time.Time, n int) (PruneDispatchCounts, error) {
+	lim := int32(min(max(n, 0), 1<<20)) // #nosec G115 -- bounded
+	var c PruneDispatchCounts
+	var err error
+	if c.Events, err = t.q.PruneConsumedEvents(ctx, dbgen.PruneConsumedEventsParams{OrgID: pgUUID(t.org), Before: stamp(keepBefore), N: lim}); err != nil {
+		return c, fmt.Errorf("store: prune events: %w", err)
+	}
+	if c.Nflog, err = t.q.PruneNflogRows(ctx, dbgen.PruneNflogRowsParams{OrgID: pgUUID(t.org), Cut: stamp(cut), N: lim}); err != nil {
+		return c, fmt.Errorf("store: prune nflog: %w", err)
+	}
+	if c.Lineages, err = t.q.PruneLineages(ctx, dbgen.PruneLineagesParams{OrgID: pgUUID(t.org), Cut: stamp(cut), N: lim}); err != nil {
+		return c, fmt.Errorf("store: prune lineages: %w", err)
+	}
+	if c.Episodes, err = t.q.PruneOrphanEpisodes(ctx, dbgen.PruneOrphanEpisodesParams{OrgID: pgUUID(t.org), N: lim}); err != nil {
+		return c, fmt.Errorf("store: prune episodes: %w", err)
+	}
+	return c, nil
+}
+
+// StampEventsVisible stamps the tick transaction's new events visible at clock_timestamp(): the
+// evaluator's last statement before COMMIT (ADR-0076).
+func (t *OrgTx) StampEventsVisible(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := t.q.StampEventsVisible(ctx, dbgen.StampEventsVisibleParams{OrgID: pgUUID(t.org), Ids: ids}); err != nil {
+		return fmt.Errorf("store: stamp events visible: %w", err)
+	}
+	return nil
+}

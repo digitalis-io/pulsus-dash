@@ -259,10 +259,11 @@ func (t *OrgTx) insertEvents(ctx context.Context, b core.EvalBatch, in map[uuid.
 	if len(p.RuleIds) == 0 {
 		return nil, nil
 	}
-	if err := t.q.InsertEvents(ctx, p); err != nil {
+	ids, err := t.q.InsertEvents(ctx, p)
+	if err != nil {
 		return nil, fmt.Errorf("store: insert events: %w", err)
 	}
-	return nil, nil
+	return ids, nil
 }
 
 // missedRange is one element of rule_eval_stats.missed_ranges.
