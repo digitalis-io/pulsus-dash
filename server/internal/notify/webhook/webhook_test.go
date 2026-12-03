@@ -125,3 +125,28 @@ func TestWebhookTruncatedBody(t *testing.T) {
 		}
 	}
 }
+
+// TestWebhookStatusOutOfRange (#600 review r4): a code outside 100-599 is a failed response with
+// no kept status, for every job; classified internal, never http_status.
+func TestWebhookStatusOutOfRange(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(600) }))
+	defer srv.Close()
+	org, _ := core.NewOrgID()
+	eg := egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true,
+		Exceptions: map[core.OrgID][]netip.Prefix{org: {netip.MustParsePrefix("127.0.0.0/8")}}}, egress.Options{})
+	dc := &notify.DeliveryCtx{Org: org, IdemKey: testKey(), Attempt: 1, Timeout: 5 * time.Second, Settings: json.RawMessage(`{"url":{"ref":"01890000-0000-7000-8000-0000000000a1"}}`),
+		Body: []byte(`{}`), Egress: eg, Version: "1", Now: time.Now}
+	dc.Secrets = map[string][]byte{"url": []byte(srv.URL + "/hook")}
+	rc, err := New(Options{AllowHTTP: true}).Send(context.Background(), &notify.RenderedNotification{}, dc)
+	var hs *secrets.HTTPStatus
+	if err == nil || errors.As(err, &hs) {
+		t.Errorf("Send = %v, want a failure that is not an HTTP status", err)
+	}
+	if rc.Status != 0 {
+		t.Errorf("receipt status %d, want none kept", rc.Status)
+	}
+	o := notify.Classify(err, false)
+	if o.Kind != notify.KindPermanent || o.Class != secrets.ClassInternal || o.Status != 0 {
+		t.Errorf("outcome %+v, want permanent internal without a status", o)
+	}
+}

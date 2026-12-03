@@ -120,9 +120,9 @@ NoData and Error (under any policy but `ok`) read as Unknown health. Every other
 ### `notify`
 
 `notify` (default `true`) says whether the rule's alerts notify at all. A rule with
-`notify: false` is evaluated and keeps its states and history, but sends nothing. The evaluator
-records the flag on every event; the dispatcher that honours it is
-[#601](https://github.com/digitalis-io/pulsus-dash/issues/601).
+`notify: false` is evaluated and keeps its states and history, but sends nothing. Switching it off
+ends the rule's current notifications without a resolve; switching it back on while alerts fire
+sends a fresh `first` notification ([when a notification is sent](#when-a-notification-is-sent)).
 
 ## Labels and annotations
 
@@ -166,7 +166,9 @@ Link states (in sync, drifted, unlinked) and re-sync are
 ## Contact points and notifications
 
 A contact point has a name, one or more integrations (all of them receive every notification), and
-delivery settings:
+delivery settings. Contact points are managed through the
+[contact points API](../server/contact-points.md) (the editor screen is coming); one of them can be
+the organisation's default.
 
 | Setting | Default | Range |
 |---|---|---|
@@ -184,6 +186,45 @@ status code, the kind of content the receiver answered (`json`, `text`, `html`, 
 Delivery is **at least once**. A receiver can see the same notification twice only when an
 attempt's outcome was lost (for example the process stopped after the request left), and then it
 gets the same `Idempotency-Key` and the same bytes, so it can drop the duplicate.
+
+### When a notification is sent
+
+Until notification policies arrive ([#575](https://github.com/digitalis-io/pulsus-dash/issues/575)),
+every notification goes to the organisation's **default contact point**, and the alerts of one
+rule form one group: one notification carries all of a rule's alerts. With no default contact
+point, nothing is sent (the operator sees `alerting_dispatch_no_receiver`).
+
+| Timing | Value | Meaning |
+|---|---|---|
+| Group wait | 10 s | the first notification of a group waits 10 s after its first alert started firing, so alerts that fire together arrive together. An alert that fires and recovers within those 10 s is never sent |
+| Group interval | 5 min | after that, the group is looked at every 5 minutes: new alerts and resolutions are sent at the next look |
+| Repeat interval | 4 h | a group whose alerts keep firing unchanged is sent again every 4 hours |
+
+These timings are fixed in this release. Each notification says why it was sent
+(`notificationReason`):
+
+| Reason | When |
+|---|---|
+| `first` | the group's first notification |
+| `new_alerts` | an alert joined the firing set (a new series, or one that changed between Firing, NoData and Error, or fired again) |
+| `some_resolved` | some alerts resolved while others still fire (only with `sendResolved`) |
+| `all_resolved` | every alert of the last notification resolved (sent only with `sendResolved`) |
+| `repeat` | nothing changed for the repeat interval |
+
+**NoData and Error notify too.** An alert in NoData or Error is sent like a firing one, with the
+label `pulsus_state` set to `firing`, `nodata` or `error`; when it changes from one to another,
+the new state arrives as `new_alerts` and the old one as resolved. Every alert also carries
+`alertname` (the rule's title), `pulsus_rule_uid`, `alertstate=firing` and the rule's `severity`
+(unless the series has its own), and the rule's annotations. A resolved alert carries the start
+and end of the alert you were sent, even when it later fired again. Silenced alerts and alerts in
+a maintenance window do not notify.
+
+**A fresh start.** Changing the default contact point (another one, its integrations switched on or
+off, or the default removed and set again), or switching a rule's `notify` off and on, ends the
+current notifications of the affected groups and starts over with a `first` while alerts fire.
+
+The operator can turn all notifications off (`alerting.delivery.enabled: false`); a test send
+then answers `409` with the reason `delivery_disabled`.
 
 ### The generic webhook
 
@@ -256,32 +297,54 @@ data or the contact point passes your organisation's redaction policy: label and
 and values, group and common labels and annotations, the receiver name, the external URL, the
 notification reason and each alert's `generatorURL`. Only the masked body is ever stored or sent.
 
-The built-in policy, the only one until the tenant policy
-([#604](https://github.com/digitalis-io/pulsus-dash/issues/604)), masks:
+The policy has two parts. The **built-in floor** always applies and cannot be turned off:
 
 | What | Becomes |
 |---|---|
-| any e-mail address inside a value (or a label name) | `[redacted-email]` |
 | the whole value of a label or annotation named `password`, `passwd`, `secret`, `token`, `api_key`, `apikey`, `authorization`, `cookie`, `session`, `private_key`, `ssn`, `credit_card` or `card_number` (any case) | `[redacted]` |
+| access keys and tokens (for example `AKIA…`, `ghp_…`, `xoxb-…`, JWTs, PEM private keys), and random-looking values assigned to `password=`, `token:` and similar | `[redacted-secret]` |
+| card numbers (with a valid check digit) | `[redacted-card]` |
+| IBANs (with a valid check) | `[redacted-iban]` |
+| any e-mail address inside a value (or a label name) | `[redacted-email]` |
+| phone numbers written with `+` and a country code (on unless your organisation turns it off) | `[redacted-phone]` |
+
+Your organisation's **redaction policy** adds to it: protected label and annotation names whose
+whole value is masked (for example `customer_id`), IP addresses (off by default), and your own
+patterns, each with its own mask such as `[redacted-customer-ref]`. An administrator edits it
+through `GET` and `PUT /api/dash/v1/redaction-policy` and can try it on sample values with
+`POST /api/dash/v1/redaction-policy/test` before saving; every change is audited. A saved policy
+applies to every notification rendered after it, on every replica; a notification already
+rendered is sent as it was. The document, its limits and the API are described in
+[Redaction policy](../server/redaction.md); a page for it in the app is coming.
 
 If two label names mask to the same text, the second is kept as `<name>#2`, then `#3`, so nothing
 is silently dropped. Values PulsusIX generates itself are never masked: `version`, the statuses,
 fingerprints, times, counts, `idempotencyKey` and `groupKey`.
 
-Redaction fails closed: if the policy cannot be applied, the notification ends **failed** with
-`redaction policy failed`, and nothing is sent.
+Redaction fails closed. If the saved policy cannot be used (for example it was edited by hand into
+something this version cannot read) or cannot be applied, the notification ends **failed** with
+`redaction policy failed`, and nothing is sent. If the policy cannot be read for a moment, the
+notification waits and is retried (`redaction policy unavailable`), still sending nothing until it
+can be redacted. Both show in the contact point's health.
 
 Secrets in contact points (the webhook URL, secret headers, passwords, tokens, the signing secret)
 are write-only: a read returns only whether one is set and, for values of 16 characters or more,
-the last four characters ([secret store](../server/secrets.md#wire-contract)).
+the last four characters ([secret store](../server/secrets.md#wire-contract)). To change one, send
+`{"value": "…"}`; to remove it, send `null`; leave it out or send back what you read to keep it.
+Saving a contact point exactly as you read it changes nothing. A secret where the settings do not
+use one (for example a token with basic authentication) is refused rather than stored.
 
 ## Test sends
 
-**Test** on an integration will send a real notification marked as a test through the same path,
-and show only the receiver's HTTP status, the kind of content it answered, the answer's length and
-the result class (for example `timeout` or `tls`), never the answer's text. The delivery engine
-already handles test jobs; the route and the button are
-[#600](https://github.com/digitalis-io/pulsus-dash/issues/600).
+A test send of an integration sends a real notification marked as a test (`alertname` `TEST`,
+`notificationReason` `test`) through the same path as every notification, and answers within the
+contact point's timeout with only the receiver's HTTP status, the kind of content it answered,
+the answer's length, the latency and the result class (for example `timeout` or `tls`), never the
+answer's text. If the receiver has not answered by the timeout, the answer is `pending` with the
+job id, and the test is never sent later than that. One test per integration runs at a time. The
+route is `POST …/contact-points/{uid}/integrations/{integration}/test`
+([contact points API](../server/contact-points.md#test-send)); the button is part of the
+contact point editor.
 
 ## Available now and coming
 
@@ -290,15 +353,14 @@ already handles test jobs; the route and the button are
 | Rule store and API: create, read, save with versions, delete, list and search, links stored | available ([alert rules API](../server/alert-rules-api.md)) |
 | Evaluation of `threshold` and `absence` rules on PromQL and LogQL, on one fenced leader with failover | available |
 | States, NoData and Error policies, `for`, keep-firing, the Resolved hold, flapping and damping | available |
-| Delivery engine and the generic webhook, with retries, idempotency keys, signing and redaction | available, but nothing enqueues notifications until the dispatcher |
-| Default redaction policy | available |
-| Contact points API (create, edit, delete, write-only secrets) and test send | coming, [#600](https://github.com/digitalis-io/pulsus-dash/issues/600) |
-| Dispatcher: firing alerts become notifications, default route | coming, [#601](https://github.com/digitalis-io/pulsus-dash/issues/601) |
-| Tenant redaction policy | coming, [#604](https://github.com/digitalis-io/pulsus-dash/issues/604) |
+| Delivery engine and the generic webhook, with retries, idempotency keys, signing and redaction | available |
+| Notifications: firing, NoData and Error alerts sent to the default contact point, one group per rule, 10 s / 5 min / 4 h, resolved notifications, no duplicate across failover | available ([when a notification is sent](#when-a-notification-is-sent)) |
+| Built-in redaction floor and the organisation's redaction policy (API; audited) | available ([redaction policy](../server/redaction.md)) |
+| Contact points API (create, edit, delete, write-only secrets) and test send | available ([contact points API](../server/contact-points.md)) |
 | Templates for titles, bodies and annotations, and preview | coming, [#573](https://github.com/digitalis-io/pulsus-dash/issues/573) |
 | Slack and email integrations | coming, [#574](https://github.com/digitalis-io/pulsus-dash/issues/574) |
 | Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
-| Notification policy tree: routing, grouping and inhibition | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
+| Notification policy tree: routing, grouping, per-route timings and inhibition | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Alert state and history API, acknowledgement | coming, [#576](https://github.com/digitalis-io/pulsus-dash/issues/576) |
 | Evaluation watchdog, heartbeat, contact-point meta-alert | coming, [#577](https://github.com/digitalis-io/pulsus-dash/issues/577) |
 | Backtest | coming, [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |

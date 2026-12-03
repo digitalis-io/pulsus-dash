@@ -42,11 +42,18 @@ type result struct {
 	stdout, stderr string
 }
 
-// runCLI runs the CLI in-process with only the given environment.
+// deliveryOff and deliveryOn set alerting.delivery.enabled (the later one in an environment
+// wins). The CLI tests run with delivery off unless they turn it on: delivery needs a KEK (#617).
+const (
+	deliveryOff = "PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false"
+	deliveryOn  = "PULSUS_DASH_ALERTING_DELIVERY_ENABLED=true"
+)
+
+// runCLI runs the CLI in-process with only the given environment (after deliveryOff).
 func runCLI(t *testing.T, ctx context.Context, env []string, args ...string) result {
 	t.Helper()
 	var out, errb lockedBuffer
-	code := run(ctx, runEnv{Args: args, Environ: env, Stdout: &out, Stderr: &errb})
+	code := run(ctx, runEnv{Args: args, Environ: append([]string{deliveryOff}, env...), Stdout: &out, Stderr: &errb})
 	return result{code, out.String(), errb.String()}
 }
 
@@ -77,8 +84,8 @@ func TestVersion(t *testing.T) {
 	if strings.Join(keys, ",") != "commit,go,schema,version" {
 		t.Errorf("keys = %v, want exactly commit, go, schema, version", keys)
 	}
-	if m["schema"] != float64(11) {
-		t.Errorf("schema = %v, want 11", m["schema"])
+	if m["schema"] != float64(13) {
+		t.Errorf("schema = %v, want 13", m["schema"])
 	}
 	if m["go"] != runtime.Version() {
 		t.Errorf("go = %v, want %s", m["go"], runtime.Version())
@@ -88,7 +95,7 @@ func TestVersion(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("version exit %d", r.code)
 	}
-	if !regexp.MustCompile(`^pulsus-dash \S+ \(commit \S+, go\S+, schema 11\)\n$`).MatchString(r.stdout) {
+	if !regexp.MustCompile(`^pulsus-dash \S+ \(commit \S+, go\S+, schema 13\)\n$`).MatchString(r.stdout) {
 		t.Errorf("version output %q", r.stdout)
 	}
 }
@@ -241,6 +248,7 @@ func serveUnit(t *testing.T, e runEnv) (result, bool) {
 	var out, errb lockedBuffer
 	ready := make(chan string, 1)
 	e.Stdout, e.Stderr, e.Ready = &out, &errb, ready
+	e.Environ = append([]string{deliveryOff}, e.Environ...)
 	code := run(context.Background(), e)
 	select {
 	case <-ready:

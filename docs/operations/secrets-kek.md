@@ -8,6 +8,15 @@ configuring and backing up the KEK. This release supports a local key file only 
 file`); KMS providers and the KEK rotation tooling come later
 ([#603](https://github.com/digitalis-io/pulsus-dash/issues/603)).
 
+**A KEK is required while alerting delivery is enabled** (`alerting.delivery.enabled`, the
+default; #617, T16-040). Every notification needs the secret store: the webhook URL is always a
+secret, and each organisation's group key is sealed in it. Without `kek.provider`, `serve` and
+`config check --for serve` exit 2 with `config: kek.provider: is required when
+alerting.delivery.enabled is true (configure a KEK, or set alerting.delivery.enabled: false)`.
+`migrate` never needs a KEK. An installation that sends no notifications sets
+`alerting.delivery.enabled: false` (`PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false`) and may run
+without one.
+
 ## Generating the key
 
 The key is 32 random bytes, written as standard base64 (one trailing newline is allowed):
@@ -41,7 +50,7 @@ kek:
 
 | Key | Variable | Rule |
 |---|---|---|
-| `kek.provider` | `PULSUS_DASH_KEK_PROVIDER` | `""` (the default: the secret store is disabled) or `file`. Anything else: `config: kek.provider: only file is supported in this release` |
+| `kek.provider` | `PULSUS_DASH_KEK_PROVIDER` | `""` (the default: the secret store is disabled; allowed only with `alerting.delivery.enabled: false`) or `file`. Anything else: `config: kek.provider: only file is supported in this release` |
 | `kek.key_ref` | `PULSUS_DASH_KEK_KEY_REF` | a secret reference (`file:/absolute/path` or `env:NAME`). Required when the provider is `file` (`is required when kek.provider is file`); set without a provider: `needs kek.provider: file` |
 | `kek.extra_key_refs` | `PULSUS_DASH_KEK_EXTRA_KEY_REFS` (comma-separated) | at most 4 references (`at most 4 references`), each checked as `kek.extra_key_refs[i]`; set without a provider: `needs kek.provider: file` |
 
@@ -57,17 +66,19 @@ base64-encoded`), and no two references may hold the same key
 (`config: kek.extra_key_refs[0]: repeats another KEK`). A missing or unreadable file is
 `config: kek.key_ref: cannot read file /var/run/secrets/kek/key`. No message contains key bytes.
 
-`pulsus-dash config check --for serve` decodes the keys the same way, without connecting to
-anything.
+`pulsus-dash config check --for serve` refuses a missing KEK while delivery is enabled and decodes
+the keys the same way, without connecting to anything.
 
 ## Start-up
 
-`serve` reads the KEK after it has checked Postgres and before it listens:
+`serve` checks that a KEK is configured while delivery is enabled right after loading the
+configuration, and reads the KEK after it has checked Postgres and before it listens:
 
 | Situation | Behaviour |
 |---|---|
+| No `kek` block, `alerting.delivery.enabled` true (the default) | exit 2, `config: kek.provider: is required when alerting.delivery.enabled is true (configure a KEK, or set alerting.delivery.enabled: false)` |
 | The key file is missing, unreadable or malformed | exit 2, the message above on stderr |
-| No `kek` block | `warn` `secret store disabled: kek.key_ref is not set`; serve runs, and writing a contact point secret answers 503 `unavailable` with `hint.reason: secret_store_unconfigured` |
+| No `kek` block, `alerting.delivery.enabled: false` | `warn` `secret store disabled: kek.key_ref is not set` and `alerting delivery disabled: no notification is enqueued or sent`; serve runs, writing a contact point secret answers 503 `unavailable` with `hint.reason: secret_store_unconfigured`, and a test send answers 409 `delivery_disabled` |
 | The keys load | `info` `kek primary=file#3f9a0c1d2e4b5a6f extra=[file#…]` |
 
 The ids are `file#` and 16 hex digits of an HMAC of the key: they identify a key (for example, to
@@ -112,4 +123,5 @@ point secret. Secrets that are never re-entered stay unreadable.
 
 T18-019, T18-020 and T18-030 in [T18](../../designs/technical/T18-security.md); T19-010 and §4.12
 in [T19](../../designs/technical/T19-deployment.md); T06 §4.9 in
-[T06](../../designs/technical/T06-bff-architecture.md).
+[T06](../../designs/technical/T06-bff-architecture.md); T16-040 in
+[T16](../../designs/technical/T16-alert-evaluator.md).

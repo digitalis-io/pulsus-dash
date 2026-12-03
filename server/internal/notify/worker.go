@@ -25,7 +25,7 @@ type Options struct {
 	DB        *store.Db
 	Secrets   *secrets.Store
 	Egress    *egress.Client
-	Redaction redact.Loader // nil = redact.DefaultLoader()
+	Redaction redact.Loader // the tenant policy cache; nil = a redact.NewLoader without metrics
 	Workers   int           // concurrent runs, 1–256
 	Poll      time.Duration // claim poll, ±20 % jitter
 	PublicURL string
@@ -50,6 +50,7 @@ const (
 	hookAfterMark                    // after the mark, before the send
 	hookAfterSend                    // after the send, before the finalise
 	hookFinalise                     // inside the finalise transaction, with the job and attempt rows locked
+	hookInMark                       // inside the mark transaction, after the mark, before COMMIT
 )
 
 // HookInfo describes the run at a hook point.
@@ -130,7 +131,9 @@ func NewWorker(o Options) (*Worker, error) {
 		w.logger = slog.New(slog.DiscardHandler)
 	}
 	if w.redaction == nil {
-		w.redaction = redact.DefaultLoader()
+		if w.redaction, err = redact.NewLoader(redact.LoaderOptions{Logger: w.logger}); err != nil {
+			return nil, fmt.Errorf("notify: redaction: %w", err)
+		}
 	}
 	if w.rand == nil {
 		w.rand = rand.Float64
@@ -356,14 +359,20 @@ func (w *Worker) statsLoop(ctx context.Context) {
 // Prune deletes, per organisation, at most 10 000 jobs finished more than keep ago (serve's
 // 24 h maintenance loop).
 func (w *Worker) Prune(ctx context.Context, keep time.Duration) (int64, error) {
-	orgs, err := w.o.DB.AlertingOrgIDs(ctx)
+	return PruneJobs(ctx, w.o.DB, keep)
+}
+
+// PruneJobs deletes every organisation's delivery jobs finished more than keep ago. It needs no
+// worker: serve runs it in the daily maintenance whether delivery is enabled or not (#601).
+func PruneJobs(ctx context.Context, db *store.Db, keep time.Duration) (int64, error) {
+	orgs, err := db.AlertingOrgIDs(ctx)
 	if err != nil {
 		return 0, err
 	}
 	var total int64
 	var errs []error
 	for _, org := range orgs {
-		err := w.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+		err := db.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 			n, err := tx.PruneDeliveryJobs(ctx, keep)
 			total += n
 			return err

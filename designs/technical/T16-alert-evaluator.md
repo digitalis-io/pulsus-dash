@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.11-rc · 2026-12-03 |
+| **Version** | 1.14-rc · 2026-12-03 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
 
 ## 0. Applicability under ADR-0015 and ADR-0014 (2026-11-19)
@@ -81,7 +81,7 @@ SCN-007).
 | [ALR-004](../product/07-alerting.md#alr-004--evaluation-independent-of-the-pulsusdb-ruler) | §4.1 SLO burn evaluated in Dash; §4.14 evaluator-agnostic UI; T16-008, T16-024 | `itest:alerting-ruler-disabled` |
 | [ALR-005](../product/07-alerting.md#alr-005--one-state-vocabulary) | §4.4 Table 3.2 names and glyphs in `internal/alertcore` and its TS twin, API and templates | `golden:alert-state-glyphs` (every state × view, greyscale) |
 | [ALR-006](../product/07-alerting.md#alr-006--lifecycle-transitions) | §4.4 T16-002 | `prop:alert-core-prometheus-parity` |
-| [ALR-007](../product/07-alerting.md#alr-007--nodata-and-error-are-first-class) | §4.4 T16-003; §4.15 Unknown health for NoData/Error | `itest:nodata-error-policies` |
+| [ALR-007](../product/07-alerting.md#alr-007--nodata-and-error-are-first-class) | §4.4 T16-003; §4.15 Unknown health for NoData/Error; §4.9 NoData and Error on the wire as `pulsus_state` ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)) | `itest:nodata-error-policies`; `itest:dispatch-webhook` |
 | [ALR-008](../product/07-alerting.md#alr-008--flapping-detection) | §4.4 T16-004; §4.16 flap counts | `prop:flapping-damping` |
 | [ALR-009](../product/07-alerting.md#alr-009--severity-maps-to-the-health-scale) | §4.4 T16-005 | `unit:severity-health-map`; `golden:alert-severity-views` |
 | [ALR-010](../product/07-alerting.md#alr-010--create-alert-from-every-inspector) | §5.1 `rules/prefill` from viewport query, entity, Context; §4.17 link kept on a board panel | `e2e:create-alert-from-inspector` |
@@ -126,13 +126,13 @@ SCN-007).
 | [ALR-057](../product/07-alerting.md#alr-057--interactive-chat-messages) | §4.13 Slack/Teams interactivity, update in place | `contract:slack-interactive`; `contract:teams-action-execute` |
 | [ALR-058](../product/07-alerting.md#alr-058--two-way-sync-with-paging-and-itsm) | §4.13 two-way sync | `contract:pagerduty-two-way` (≤ 10 s); `contract:servicenow-ticket-sync` |
 | [ALR-059](../product/07-alerting.md#alr-059--existing-contact-point-import) | §4.10 import maps types available now; T11 §4.10 report | `itest:dashboard-import-corpus` |
-| [ALR-060](../product/07-alerting.md#alr-060--contact-point-editor) | §4.9 delivery defaults, T16-014, T16-015 digest | `itest:rate-limit-digest` (45 in 1 min → 30 + one digest of 15) |
+| [ALR-060](../product/07-alerting.md#alr-060--contact-point-editor) | §4.9 delivery defaults, T16-014, T16-015 digest; §4.8 send-resolved on the default route ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)); T16-040 | `itest:rate-limit-digest` (45 in 1 min → 30 + one digest of 15); `itest:dispatch-webhook` |
 | [ALR-061](../product/07-alerting.md#alr-061--test-notification) | §4.9 T16-028 test send, response inline | `contract:test-notification` |
 | [ALR-062](../product/07-alerting.md#alr-062--secrets-are-write-only) | §8 secrets via `SecretStore` ([T18](T18-security.md) §4.8) | `itest:secret-write-only` |
 | [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree | `itest:contact-point-used-by` |
 | [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160 | `golden:gotmpl-differential` |
 | [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body | `golden:default-templates-rca` |
-| [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads` |
+| [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy` |
 | [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.9 T16-016; T11 `notification_deliveries` | `itest:delivery-attempt-record` |
 | [ALR-069](../product/07-alerting.md#alr-069--meta-alert-to-a-fallback-route) | §4.9 T16-017 | `itest:meta-alert-fallback` |
 | [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.9 T16-018 Watchdog through evaluate → route → deliver | `chaos:heartbeat-stops` (evaluator, router, Postgres each stopped → no heartbeat in 2 min) |
@@ -172,7 +172,7 @@ SCN-007).
 | [IA-018](../product/02-information-architecture.md#ia-018--context-relevant-alert-count) | §4.15 `context_firing_count` (Context entity set + dependencies) | `e2e:context-alert-count` |
 | [ENT-002](../product/11-enterprise.md#ent-002--service-accounts) | §4.13 ack by service-account token audited as the SA | `itest:sa-token-ack` |
 | [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.13, §4.15 every ack, silence and callback action audited | `itest:audit-alert-actions` |
-| [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.2 one fenced leader lease ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)), takeover ≤ 20 s, T16-006, T16-037; §4.8 idempotent outbox and nflog, T16-013, T16-038 | `chaos:leader-kill` (no missed interval, no duplicate page); `itest:alert-ha-failover`; `itest:lease-fencing`; `chaos:pg-failover` |
+| [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.2 one fenced leader lease ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)), takeover ≤ 20 s, T16-006, T16-037; §4.8 idempotent outbox and nflog, T16-013, T16-038, T16-040 ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)) | `chaos:leader-kill` (no missed interval, no duplicate page); `itest:alert-ha-failover`; `itest:dispatch-webhook`; `itest:lease-fencing`; `chaos:pg-failover` |
 | [PRF-041](../product/09-performance-contract.md#prf-041--push-handler-wall-time) | §4.10 PWA push payload pre-rendered as a binary envelope | `bench:push-handler` (with T20 (draft)) |
 | [SCN-006](../product/13-core-flow-storyboard.md#scn-006--one-incident-not-14-alerts) | §4.6 grouping before routing | `e2e:storyboard-f0` (INC-2041 with 14 alerts at 12:23:00) |
 | [SCN-007](../product/13-core-flow-storyboard.md#scn-007--the-page-answers-how-bad-where-what-changed) | §4.8 page deadline, §4.11 default template | `e2e:storyboard-f0` (page ≤ 15 s after first firing) |
@@ -237,7 +237,10 @@ pub enum RuleKind {
 #### T16-029 — Composite components do not page
 **MUST** — A rule with `notify: false` MUST be evaluated and shown in every view, and MUST NOT
 produce a notification on any route; it MAY still contribute to its composite and to incident
-grouping.
+grouping. Switching `notify` off retires the rule's open lineages (a `reset` row, no resolve);
+switched back on while firing, the rule starts with a fresh `first`. The change is observed through
+`alert_rules.notify_revision`, which a trigger bumps for every writer
+([ADR-0076](../adr/0076-notification-episodes-and-lineages.md) §6).
 
 #### T16-008 — No dependency on the PulsusDB ruler or ingest
 **MUST** — Every rule kind MUST evaluate and notify with the PulsusDB ruler disabled and with
@@ -403,7 +406,8 @@ checkpointed every 5 minutes.
 On acquisition the leader loads all instances, per org in one streaming read, restores `Pending`
 timers from `active_at` (Prometheus's `for`-state restoration semantics), and applies T16-037
 immediately. Notifications are not repeated on restore because the dispatcher's `nflog` (§4.8)
-shows what was already sent. Human ack and unack write only the ack columns of `alert_instances`
+shows what was already sent, and its groups and episodes are durable
+([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)): a new leader resumes them. Human ack and unack write only the ack columns of `alert_instances`
 and their own event row, unfenced, from any API replica; the leader's upserts never write those
 columns. After a Postgres PITR, the leader first reconciles each instance with its latest
 `alert_transitions` row (same database, same snapshot; [T11](T11-postgres-schema.md) §4.12) and then
@@ -659,21 +663,38 @@ Dash. The routing editor shows the difference.
 
 **Dispatcher on the leader** ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §3).
 Grouping crosses rules, so the dispatcher runs on the alerting leader under its token. The
-evaluator writes `alert_events` (outbox) in the transition transaction; the dispatcher consumes
-them in id order per org, woken by `LISTEN/NOTIFY` and a 1 s poll. Aggregation groups and their
-timers are derived from persisted times (first firing, last `nflog` send), not from process uptime,
-so a new leader rebuilds them from firing instances, `nflog` and the unconsumed outbox and sends a
-group whose `group_wait` already elapsed at once. If dispatch outgrows the leader, it shards on
+evaluator writes `alert_events` (outbox) in the transition transaction; the dispatcher runs after
+the evaluator in every leader pass and folds them, in id order per org, into durable **episodes**
+(one run of a fingerprint in one state, never overwritten), and decides each group's deadline W as
+of W ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)). Groups, their deadlines and
+the sent identities are rows, not process state, so a new leader resumes them and replays an
+overdue group deadline by deadline. If dispatch outgrows the leader, it shards on
 `hash(route, group_key)` under leases `alerting/dispatch/<k>` (ADR-0073 §12); `dispatch_leases` is
 not built.
 
+**The `GroupWait` contract (#601).** The evaluator stamps its new events `visible_at =
+clock_timestamp()` as the last statement of the tick transaction before COMMIT; a group's first
+deadline is `max(visible + group_wait, enabled_at)`, `visible = coalesce(visible_at, created_at)`,
+`enabled_at` the organisation's first ingest. `group_wait` runs from the stamp: work before it
+never shortens the wait, a stall between the stamp and COMMIT shortens it by the stall. Later
+deadlines are `W + group_interval`, never clamped to now. A group empty at W restarts from its
+earliest future episode's origin. A deadline is decided once the rule's events up to the cutoff
+recorded at its first try are folded.
+
+**The interim default route (#601).** Until routing (#575): one route, `default`, to the
+organisation's default contact point; one group per rule (`default:{rule="<uuid>"}`); timings
+10 s / 5 min / 4 h; NoData and Error episodes are notified as their own identities.
+
 #### T16-013 — No duplicate notification across failover
-**MUST** — The dispatcher MUST record each send in `nflog` `(receiver, group_key,
-firing_set_hash, resolved_set_hash, window_start, sent_at, fence)` before handing it to delivery,
-mirroring Alertmanager's nflog: a group is (re)sent only if its firing set changed or
-`repeat_interval` elapsed, and the unique key stops duplicates across failover. The `nflog` row,
-its `delivery_jobs` rows and the `consumed_at` of the outbox rows it covers MUST be written in one
-fenced transaction (T16-006).
+**MUST** — The dispatcher MUST record each send in `nflog` (lineage, seq, the sent firing and
+resolved identities with their set hashes, reason, jobs, `window_start`, `sent_at`, fence) before
+handing it to delivery: a group is (re)sent only when a new identity fires, a sent one resolves
+(with send-resolved), everything resolved, or `repeat_interval` elapsed. Each deadline's `nflog`
+row, its `delivery_jobs` rows, the group's next deadline and the episodes it deletes MUST be
+written in one fenced transaction (T16-006); outbox rows are consumed in the fenced transaction
+that folds them into episodes. Row keys are `SHA-256("n1" ‖ org ‖ lineage ‖ seq)` under a
+random-id lineage, so no key is reused and a replayed row inserts nothing
+([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)).
 
 #### T16-038 — Idempotent delivery
 **MUST** — Each `delivery_jobs` row MUST carry the idempotency key of ADR-0073 §4 (`nflog` key and
@@ -697,6 +718,13 @@ claim and `claim_expires_at = now() + 3 · timeout + 10 s`
   attempt, and `pulsus_app` updates only the outcome columns of attempt rows.
 - **The key.** Every send MUST carry the key where the endpoint has a field for it: the
   `Idempotency-Key` header (webhook), the dedup key (paging endpoints), `Message-ID` (email).
+
+#### T16-040 — Delivery needs a KEK
+**MUST** — With `alerting.delivery.enabled` true (the default), `serve` and `config check --for
+serve` MUST refuse to start without `kek.provider` (exit 2, naming both fixes: configure a KEK, or
+set `alerting.delivery.enabled: false`). With it false, no delivery worker and no dispatcher run,
+nothing is enqueued or sent, the outbox is left unconsumed, start-up says so, and a test send
+answers 409 `delivery_disabled`. `migrate` MUST NOT need a KEK (#617).
 
 **Simulator** (ALR-072). `POST /api/dash/v1/alerting/routing/simulate {labels | instance_ref, at}`
 walks the tree with the same code and returns matched routes, receivers, the matcher that matched
@@ -743,6 +771,11 @@ type DeliveryError struct {
   bearer auth, and an optional `X-Pulsus-Signature: sha256=HMAC(secret, ts + "." + body)` with
   `X-Pulsus-Timestamp`. Redirects are never followed: a 3xx is permanent and its `Location` is
   never read. mTLS, OAuth2 and a proxy are #602.
+- **Labels on the wire (#601).** Each alert carries its episode's labels plus `alertname` (the
+  rule title), `pulsus_rule_uid`, `alertstate=firing` and `pulsus_state` (`firing`, `nodata`,
+  `error`), which override as on `ALERTS` (§4.7), and `severity` unless the series has one; the
+  head spec's annotations; `startsAt` the episode's start and, when resolved, `endsAt` its actual
+  end; `fingerprint` 16 hex of `labels_hash`.
 - **Residual duplicates.** Delivery is at least once. A receiver can see a duplicate only when an
   attempt's outcome is unknown (worker lost, or claim expired, after the request left) and the
   endpoint ignores the key: generic webhook (receivers may dedup on `Idempotency-Key`), email
@@ -793,13 +826,23 @@ receiver's grace period SHOULD be set to 2 minutes.
   resolved).
 
 #### T16-028 — Test notifications
-**MUST** — `POST …/contact-points/{id}/integrations/{n}/test` MUST send a real notification marked
-"TEST" in title and body through the same worker path, and return within the integration timeout
-only the endpoint's HTTP status, the content kind of its response (one of `json`, `text`, `html`,
-`xml`, `other`, `none`; never the `Content-Type` text), the response length in bytes and the result
-class (success or the `secrets.SendError` class, [T18](T18-security.md) T18-030); it is recorded
-with `status='test'`. *(Revised 2026-12-03, #571: no response excerpt and no header text. Receiver
-body and header text can carry a secret in any encoding, so neither is returned, logged or stored.)*
+**MUST** — `POST …/contact-points/{uid}/integrations/{integration}/test` (the integration's uid,
+never its index) MUST send a real notification marked "TEST" in title and body through the same
+worker path (a `kind=test` delivery job; the API decrypts nothing, T16-022), and MUST answer by
+start + the contact point's timeout with only an `outcome` (`success`, `failed`, `pending`), the
+`job` id, the `latencyMs` of a started send, the endpoint's HTTP status, the content kind of its
+response (one of `json`, `text`, `html`, `xml`, `other`, `none`; never the `Content-Type` text),
+the response length in bytes, the result class (the `secrets.SendError` class,
+[T18](T18-security.md) T18-030, or `not_sent`, `unknown`) and, for a test not sent or of unknown
+outcome, a `reason` enum; it is recorded with `status='test'`. Once the job's COMMIT is issued the
+answer at the deadline is `pending` with the job; before that the deadline answers 503
+`test_timeout` and no job exists. The job's `expires_at` is absolute (the deadline minus 50 ms) and
+the worker never sends a test job at or after it, so a test sends at most once and never after its
+answer. At most one test per integration is pending (unexpired, or with a send in flight).
+*(Revised 2026-12-03, #571: no response excerpt and no header text. Receiver body and header text
+can carry a secret in any encoding, so neither is returned, logged or stored. Revised 2026-12-03,
+#600: the integration uid, `outcome`, `job`, `latencyMs`, `reason`, the deadline and expiry rules
+above.)*
 
 ### 4.10 Endpoint catalogue implementation tiers
 
@@ -872,13 +915,20 @@ and values, which a policy over the whole string could not mask per key, and an 
 could be guessed from low-entropy values. A key the secret store cannot unseal fails the job
 closed.
 
-- **Fail closed.** A policy load or apply error ends the job `failed` with
-  `redaction policy failed`; nothing is stored or sent.
-- **The default policy.** Until the tenant policy lands, every organisation gets the built-in
-  default: e-mail addresses become `[redacted-email]`, and the values of secret-named keys
-  (`password`, `token`, `authorization`, `cookie`, …) become `[redacted]`.
-- **The tenant policy** is #604 (field policies, PII and secret detectors). It MUST land before
-  #601 enables real alerts.
+- **Coverage.** Every string derived from alert, rule, label, annotation, template or
+  tenant-configured content passes the policy; only service-generated, fixed-format fields from
+  non-tenant inputs are exempt. Each integration keeps the two closed lists (applied, exempt) in a
+  test that fails on an unclassified field (`TestRenderFieldsClosed` for the webhook).
+- **The policy** is the organisation's ([T18](T18-security.md) T18-024, #604): the built-in floor
+  plus its saved document, read at the version of the render's transaction.
+- **Fail closed.** An unusable policy (a stored document this server cannot use) or an `Apply`
+  error ends the job `failed` with `redaction policy failed` and one decision row (attempt 0,
+  `failed`, `error_class` `redaction`); nothing is stored or sent. A failed read of the policy
+  retries the job under the backoff with `redaction policy unavailable` and keeps one decision row
+  per job (attempt 0, `retrying`, `error_class` `redaction_unavailable`) whose time each failure
+  refreshes, so the contact point's health counts it while reads fail; a later successful render
+  marks it `redaction policy recovered`. Nothing is sent until a render succeeds, and the
+  delivery lifetime still expires the job.
 
 #### T16-020 — Template budgets
 **MUST** — A template execution MUST be bounded (10⁵ steps, 256 KiB output by default); exceeding
@@ -1149,7 +1199,8 @@ creates all or none.
 | `POST /api/dash/v1/alerting/incidents/{id}/{ack,unack,assign,merge,split,escalate}`, bulk variants | List and mobile actions |
 | `POST /api/dash/v1/alerting/silences` (`?preview=true`), `/maintenance`, `/mute-timings`, `/escalation-chains` | |
 | `GET /api/dash/v1/alerting/maintenance/occurrences` | Expanded windows for charts |
-| `POST /api/dash/v1/alerting/contact-points/{id}/integrations/{n}/test`, `GET …/{id}/used-by` | Real test send; blast radius |
+| `GET/POST /api/dash/v1/alerting/contact-points`, `GET/PUT/DELETE …/contact-points/{uid}` | Contact point CRUD (#600): write-only secret slots (`SecretInput` in, `SecretStatus` out), `If-Match` on save and delete, soft delete with the uid kept reserved |
+| `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`, `GET …/{uid}/used-by` | Real test send (T16-028); blast radius |
 | `GET /api/dash/v1/alerting/rules/{id}/history`, `/alerting/ops-metrics`, `/alerting/noise-report` | §4.16 |
 | `/api/dash/v1/prom/api/v1/*` | Prometheus-compatible read of virtual series (ALR-086) |
 | `/hooks/slack/*`, `/hooks/teams/*`, `/hooks/pagerduty`, `/hooks/jsm`, `/hooks/incidentio`, `/hooks/servicenow`, `/hooks/jira`, `/hooks/alertmanager` | Inbound callbacks |
@@ -1375,7 +1426,7 @@ credentials.
 | PulsusDB unreachable for a whole tenant | All rules go `Error`; one meta-alert "alerting blind" through the fallback route; the Watchdog still fires (it does not query PulsusDB) |
 | PulsusDB ingest disabled or rejecting | No effect: alerting never writes to PulsusDB (T16-008) |
 | Postgres unavailable | The leader cannot renew and stops at its local deadline; uncommitted transitions are discarded and nothing is notified for them; the heartbeat stops, so the external dead-man's switch pages; on recovery a candidate acquires a new token, reloads state and applies T16-037 (newest tick late, older ticks missed) |
-| Leader crash or pause | Lease expires ≤ 15 s; a standby acquires, restores Pending timers, rebuilds groups and evaluates immediately; a resumed old leader fails its guard and steps down |
+| Leader crash or pause | Lease expires ≤ 15 s; a standby acquires, restores Pending timers, resumes the durable groups (ADR-0076) and evaluates immediately; a resumed old leader fails its guard and steps down |
 | Leader cut off from PulsusDB only | Rules go Error; the leader yields to a candidate that reaches PulsusDB (ADR-0073 §8) |
 | Delivery worker crash | The claim expires; another worker retries with the same idempotency key (T16-038) |
 | Endpoint failing | Retries, then meta-alert to fallback route; per-alert ✖ in List |
@@ -1404,7 +1455,9 @@ credentials.
   | `itest:lease-renew-keeps-token` | A leads for 60 s | Token unchanged across 12 renewals; a write started before a renewal commits after it |
   | `itest:lease-graceful-handover` | A leads, B standby; SIGTERM to A | A's pass is blocked inside a fenced transaction at SIGTERM: that transaction rolls back, A releases, and B acquires within 2 s of SIGTERM; no tick missed; A writes nothing after the release |
   | `itest:leader-catchup` | Rule every 30 s; leader killed at t; Postgres writes paused for 70 s in a second run | Kill: one late tick, no missed tick. Pause: the newest due tick evaluated at its scheduled time, 1 missed tick in `rule_eval_stats`, no transition at a missed tick (the newest due tick is evaluated at its scheduled time, which falls inside the outage, ADR-0073 §6) |
-  | `itest:outbox-idempotency` | The same tick's transaction committed twice (ambiguous commit simulated) | One `alert_events` row; one `nflog` row; one delivery job |
+  | `itest:outbox-idempotency` | The same tick's transaction committed twice (ambiguous commit simulated); every dispatcher transaction committed twice | One `alert_events` row; one `nflog` row and one delivery job per integration; one POST |
+  | `itest:dispatch-webhook` | A default contact point with a webhook; a rule fires at T and resolves at T + 5 s | Two POSTs valid against `webhook-v4.schema.json`: `first` (`startsAt` T), then `all_resolved` (`endsAt` T + 5 s), same fingerprint and `startsAt` |
+  | `itest:alert-ha-failover` (dispatch part) | Two producers, one delivery worker never killed; 4 rules × 5 series fire and resolve; the leader crashed before an ingest's COMMIT, after an ingest, after `InsertNflog`, after a `first` and after an `all_resolved` | Per group seq 1 `first`, seq 2 `all_resolved` on one lineage; the received `Idempotency-Key`s equal the job keys `JobKey(NflogKey(org, lineage, seq), 0)`; nothing unconsumed |
   | `itest:delivery-claim-expiry` | A worker claims a job, sends, and is killed before recording | The job is re-claimed with `claim_token + 1` and sent with the same `Idempotency-Key`; two attempt rows |
   | `chaos:pg-failover` | Three replicas, Postgres with a synchronous standby, primary killed | One leader afterwards; no duplicate at the fake receiver; every firing in the corpus notified once |
   | `unit:lease-clock-offset` | Fake clocks with ±5 s skew between replicas | Both compute the same tick grid and idempotency keys |
@@ -1496,7 +1549,10 @@ credentials.
 | 1.9-rc | 2026-12-03 | #570 (rule queries): §4.2 the v1 query source (instant queries at the tick, `/api/logs/v1/query`, BFF expression expansion, `Past` at t − over, `$__range` refused, reads only) and the alerting class as its own lane; T16-010 notes (`rate` values, types unavailable is an error, truncated, duplicate, non-instant and skipped native-histogram answers are errors, the lane and its budget); T16-034: the fan-out variable is the whole value of a positive selector matcher, `=` with several values or All written `=~`, `rule.fanout.partialUse` at save and at planning (was `rule.fanout.notMatcher`), All is the stored marker, the evaluator never reads the board; §5.3 `varAll` and `fanOut.allValue` (lists always literal, `fanOut.values` `minItems` 0 with `allValue`); ALR-088 and ALR-098 rows add the #570 tests |
 | 1.6-rc | 2026-12-02 | #524 Part A (rule store and spec): §5.3 `AlertRuleSpec` gains optional `tenant` (a binding slug checked at save; absent = the default binding, resolved at evaluation), the validation passes and message keys, and the v1 kinds and conditions (others `…unsupported`); `RuleLinkStatus.state` and Table 4.17a gain `unverified` (saved, not yet checked; every link until #579) |
 | 1.10-rc | 2026-12-03 | #571: T16-028 returns the status, a content kind enum (`json`, `text`, `html`, `xml`, `other`, `none`), the response length and the result class; no body excerpt and no header text |
+| 1.13-rc | 2026-12-03 | #600: T16-028 the integration uid replaces `{n}`; the answer adds `outcome`, `job`, `latencyMs` and `reason`, is given by start + timeout (`pending` with the job once COMMIT is issued, else 503 `test_timeout`), the job's `expires_at` is absolute and a test job is never sent at or after it, one pending test per integration; §5.1 the contact point CRUD routes |
 | 1.11-rc | 2026-12-03 | #572, [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md): T16-038 per-organisation claims of `3 · timeout + 10 s`, the pre-send check, the fenced send mark, `unknown` rows resent uncapped until the delivery lifetime, one row per HTTP attempt; T16-016 the content type class and length instead of a response excerpt, `in_flight`, `unknown` and `expired` rows; T16-014 "5 retries (6 attempts)" and `Retry-After` up to the lifetime; §4.9 `Notifier.Render`, secrets inside one `UseAll`, the webhook wire, no redirects; T16-019 the `redact.Policy` hook, fail closed, the default policy (tenant policy #604) |
+| 1.12-rc | 2026-12-03 | #604: T16-019 the coverage rule with closed applied and exempt lists per integration; the organisation's policy at the render's version; an unusable policy fails the job with a `redaction` decision row, a failed read retries it with one refreshed `redaction_unavailable` row |
+| 1.14-rc | 2026-12-03 | #601, #617, [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) (Proposed): §4.8 the dispatcher folds the outbox into durable episodes and decides each deadline as of its time; the `GroupWait` contract (from the evaluator's pre-COMMIT `visible_at` stamp; a stall between stamp and COMMIT shortens it); cutoffs; empty groups restart from a future episode; the interim default route; T16-013 sent identities, random-id lineages, outbox consumed at ingest, one fenced transaction per deadline; T16-029 `notify` off retires the lineage, back on sends a fresh `first`, through `notify_revision`; §4.3 and §9 a new leader resumes the durable groups (no rebuild); §4.9 the labels on the wire (`pulsus_state`); new T16-040 (delivery needs a KEK); §10 `itest:dispatch-webhook`, `itest:alert-ha-failover` (dispatch part), `itest:outbox-idempotency` per integration |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

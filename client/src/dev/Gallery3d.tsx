@@ -6,7 +6,8 @@
  * `&tooltip=single|all|hidden` sets the line pages' tooltip mode (T27-016, `e2e:panel-tooltip`);
  * `&rightFirst=1` puts `line-multi`'s first series on a right axis with every 2nd sample dropped
  * (the reference times are a right-axis series' own, #583 H5), and a click on a line selects its
- * series (`data-selection-keys`). Absent: the pages as they are.
+ * series (`data-selection-keys`). `&styles=1` shows the line style's pages instead (#410, T27
+ * §4.3: smooth and step joins, a dash, a gradient fill, a stack). Absent: the pages as they are.
  */
 import { useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
@@ -15,6 +16,7 @@ import type {
   EventMarker,
   FrameData,
   FrameSummary,
+  LineStyle,
   TooltipMode,
   View3dState,
   VisSpec,
@@ -196,6 +198,61 @@ export function gallery3dEntries(w: { fromMs: number; toMs: number }): Entry3d[]
       },
       data: lines(9, 1, 240, 120, 40),
     },
+  ];
+}
+
+/** The line style's pages (`&styles=1`, #410): each style on four sparse lanes. */
+export function galleryStyleEntries(w: { fromMs: number; toMs: number }): Entry3d[] {
+  const rps = { kind: 'suffix', suffix: 'rps' } as const;
+  const lines = (i: number, base: number, amp: number): FrameData => ({
+    kind: 'series',
+    series: synthLines({
+      seed: SEED + 40 + i,
+      series: 4,
+      points: 48,
+      ...w,
+      name: `metric_s${String(i)}`,
+      base,
+      amp,
+    }),
+  });
+  const page = (id: string, title: string, style: LineStyle, data: FrameData): Entry3d => ({
+    id,
+    title,
+    spec: { kind: 'line', title, unit: rps, style },
+    data,
+  });
+  const none = { fill: null, stack: null } as const;
+  return [
+    page(
+      'line-smooth',
+      'Smooth',
+      { ...none, interpolation: 'smooth', width: 2 },
+      lines(0, 120, 40),
+    ),
+    page(
+      'line-step',
+      'Step',
+      { ...none, interpolation: 'stepAfter', width: 1.5 },
+      lines(1, 120, 40),
+    ),
+    page('line-dash', 'Dashed', { ...none, dash: [8, 4], width: 1.5 }, lines(2, 120, 40)),
+    page(
+      'line-fill-gradient',
+      'Filled, gradient',
+      {
+        fill: { opacity: 35, gradient: 'opacity' },
+        stack: null,
+        interpolation: 'smooth',
+      },
+      lines(3, 120, 40),
+    ),
+    page(
+      'line-stacked',
+      'Stacked',
+      { fill: { opacity: 45, gradient: 'none' }, stack: { mode: 'normal', group: 'A' } },
+      lines(4, 30, 10),
+    ),
   ];
 }
 
@@ -399,9 +456,13 @@ export function Gallery3d() {
   const compare = params.get('compare') ?? 'ok';
   const tooltip = params.get('tooltip');
   const rightFirst = params.get('rightFirst') === '1';
+  const stylePages = params.get('styles') === '1';
   const entries = useMemo(
-    () => withTooltipOptions(gallery3dEntries({ fromMs, toMs }), tooltip, rightFirst),
-    [fromMs, toMs, tooltip, rightFirst],
+    () =>
+      stylePages
+        ? galleryStyleEntries({ fromMs, toMs })
+        : withTooltipOptions(gallery3dEntries({ fromMs, toMs }), tooltip, rightFirst),
+    [fromMs, toMs, tooltip, rightFirst, stylePages],
   );
   const swap = entries[0];
   return (

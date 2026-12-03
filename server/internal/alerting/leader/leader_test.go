@@ -378,3 +378,74 @@ func TestNoProgressPass(t *testing.T) {
 		<-done
 	})
 }
+
+// TestSequence (#601 §4.1): the leader's pass runs the evaluator and then the dispatcher. A pass
+// that made no progress still lets the rest run and is reported after them; a fenced or ended
+// term stops the sequence.
+func TestSequence(t *testing.T) {
+	var ran []int
+	step := func(i int, err error) WorkFunc {
+		return func(context.Context, *Writer) error {
+			ran = append(ran, i)
+			return err
+		}
+	}
+	ran = nil
+	if err := Sequence(step(1, ErrNoProgress), step(2, nil))(context.Background(), nil); err != ErrNoProgress {
+		t.Errorf("(a) err %v, want ErrNoProgress", err)
+	}
+	if len(ran) != 2 {
+		t.Errorf("(a) ran %v, want both", ran)
+	}
+	ran = nil
+	if err := Sequence(step(1, core.ErrFenced), step(2, nil))(context.Background(), nil); err != core.ErrFenced {
+		t.Errorf("(b) err %v, want ErrFenced", err)
+	}
+	if len(ran) != 1 {
+		t.Errorf("(b) ran %v, want only the first", ran)
+	}
+	ran = nil
+	if err := Sequence(step(1, ErrNotLeader), step(2, nil))(context.Background(), nil); err != ErrNotLeader || len(ran) != 1 {
+		t.Errorf("(c) err %v ran %v, want ErrNotLeader after the first", err, ran)
+	}
+}
+
+// TestTermEndHook (#601 code review r1 #7): a term that ends between passes (the lease is lost
+// at a renewal while the process keeps running) calls OnTermEnd, so the dispatcher's gauges are
+// zeroed on every exit path, not only on a fenced write.
+func TestTermEndHook(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		f.renew = func(n int) (bool, error) { return n < 2, nil }
+		log := &logs{}
+		var passes, ends int
+		var mu sync.Mutex
+		work := func(context.Context, *Writer) error {
+			mu.Lock()
+			passes++
+			mu.Unlock()
+			return nil
+		}
+		c, _ := newCandidate(f, log, work, nil)
+		c.d.OnTermEnd = func() {
+			mu.Lock()
+			ends++
+			mu.Unlock()
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); c.Run(ctx) }()
+		time.Sleep(12 * time.Second)
+		mu.Lock()
+		p, e := passes, ends
+		mu.Unlock()
+		if p == 0 || e < 1 {
+			t.Errorf("passes %d, OnTermEnd calls %d: want the lost term's end reported", p, e)
+		}
+		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = c.Shutdown(sctx)
+		scancel()
+		cancel()
+		<-done
+	})
+}

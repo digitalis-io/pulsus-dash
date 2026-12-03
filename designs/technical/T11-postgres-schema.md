@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-12-03 |
+| **Version** | 1.18-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
 
 ## 1. Context & problem
@@ -651,7 +651,8 @@ CREATE TABLE alert_events (org_id uuid, id bigint GENERATED ALWAYS AS IDENTITY, 
   fencing bigint,                              -- the leader's or watchdog's token; null for human flag rows
   body jsonb, created_at timestamptz NOT NULL DEFAULT now(),
   consumed_at timestamptz, PRIMARY KEY (org_id, id), UNIQUE (org_id, idem_key));  -- outbox, pruned after 7 d (T16 §4.8)
-CREATE INDEX ON alert_events (created_at) WHERE consumed_at IS NULL;
+CREATE INDEX alert_events_pending ON alert_events (org_id, rule_id, id) WHERE consumed_at IS NULL;  -- #601
+-- alert_events.visible_at timestamptz (#601): the evaluator's pre-COMMIT stamp (ADR-0076)
 CREATE TABLE delivery_jobs (org_id uuid, id uuid, idem_key bytea NOT NULL, due_at timestamptz NOT NULL,
   contact_point_id uuid NOT NULL, integration_uid text NOT NULL, integration_idx smallint NOT NULL,
   kind text NOT NULL,                          -- notification | test
@@ -665,9 +666,25 @@ CREATE TABLE delivery_jobs (org_id uuid, id uuid, idem_key bytea NOT NULL, due_a
   last_error text, fencing bigint NOT NULL, payload jsonb NOT NULL,
   PRIMARY KEY (org_id, id), UNIQUE (org_id, idem_key));             -- claimed FOR UPDATE SKIP LOCKED (T16-038)
 CREATE INDEX ON delivery_jobs (org_id, due_at) WHERE done_at IS NULL;
-CREATE TABLE nflog (org_id uuid, receiver uuid, group_key bytea, firing_set_hash bytea,
-  resolved_set_hash bytea, window_start timestamptz, sent_at timestamptz, fence bigint,
-  PRIMARY KEY (org_id, receiver, group_key, firing_set_hash, resolved_set_hash, window_start));
+-- the dispatcher (#601, ADR-0076): one route and one group per rule until #575
+CREATE TABLE notify_route_state (org_id uuid PRIMARY KEY, revision bigint NOT NULL);
+CREATE TABLE dispatch_state (org_id uuid PRIMARY KEY, enabled_at timestamptz NOT NULL);
+CREATE TABLE notify_groups (org_id uuid, group_hash bytea, route_id text NOT NULL, group_key text NOT NULL,
+  rule_id uuid NOT NULL, next_flush_at timestamptz NOT NULL, cutoff_event_id bigint,
+  receiver uuid, notify_revision bigint, route_revision bigint,   -- as of the last decision
+  created_at timestamptz NOT NULL, fencing bigint NOT NULL, PRIMARY KEY (org_id, group_hash));
+CREATE TABLE notify_alerts (org_id uuid, group_hash bytea, alert_key bytea, starts_at timestamptz,  -- episodes
+  state text NOT NULL,                         -- firing | nodata | error
+  rule_id uuid NOT NULL, labels jsonb NOT NULL, ends_at timestamptz, event_id bigint NOT NULL,
+  origin timestamptz NOT NULL,                 -- the opening event's coalesce(visible_at, created_at)
+  PRIMARY KEY (org_id, group_hash, alert_key, starts_at));
+CREATE TABLE nflog_lineages (org_id uuid, id uuid, receiver uuid NOT NULL, group_hash bytea NOT NULL,
+  last_seq bigint NOT NULL, closed_at timestamptz, PRIMARY KEY (org_id, id));  -- one open per (receiver, group)
+CREATE TABLE nflog (org_id uuid, lineage_id uuid, seq bigint, idem_key bytea NOT NULL,
+  route_id text NOT NULL, group_key text NOT NULL, firing jsonb NOT NULL, resolved jsonb NOT NULL,
+  firing_set_hash bytea NOT NULL, resolved_set_hash bytea NOT NULL, reason text NOT NULL,
+  jobs bigint NOT NULL, window_start timestamptz NOT NULL, sent_at timestamptz NOT NULL, fence bigint NOT NULL,
+  PRIMARY KEY (org_id, lineage_id, seq), UNIQUE (org_id, idem_key));
 ```
 
 **#572 subset** (migration 11, [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md)):
@@ -678,6 +695,35 @@ partial unique index `contact_points_default`. `alerting_org_ids()` is the deliv
 of organisations. It is a `SECURITY DEFINER` function that returns ids only, gated like
 `rules_for_eval` by `pulsus.rules_for_eval` around its one read of `orgs`. Claims and every other
 statement run in organisation-bound transactions. `nflog` comes with the dispatcher (#601).
+
+**#601 dispatcher** (migration 13, [ADR-0076](../adr/0076-notification-episodes-and-lineages.md)):
+`notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes),
+`nflog_lineages` and `nflog` as above, with the RLS template and the CHECKs of the migration
+(`group_hash` 32 bytes, `alert_key` 24 bytes, `ends_at ≥ starts_at`, `seq ≥ 1`, `idem_key` 32
+bytes, the six reasons), the index `notify_groups_due (org_id, next_flush_at)` and the partial
+unique index `nflog_lineages_open (org_id, receiver, group_hash) WHERE closed_at IS NULL`.
+`alert_rules` gains `notify_revision bigint NOT NULL DEFAULT 0` and `alert_events` gains
+`visible_at timestamptz` (stamped `clock_timestamp()` as the evaluator's last statement before
+COMMIT; NULL reads as `created_at`) and the partial index `alert_events_pending (org_id, rule_id,
+id) WHERE consumed_at IS NULL`. Two invoker triggers record every writer's changes, a schema-12
+replica's too: `alert_rules_notify_revision` (`BEFORE UPDATE OF head_version`) adds 1 to
+`notify_revision` when the new head's spec `notify` (default true) differs from the old head's;
+`contact_points_route_revision` (`AFTER INSERT OR UPDATE OR DELETE`) upserts the organisation's
+`notify_route_state.revision + 1` for a row that is or was the live default when it is inserted or
+deleted or its `is_default`, `deleted_at` or integrations' `(uid, disabled)` change. `pulsus_app`
+holds `SELECT, INSERT, UPDATE, DELETE` on `notify_groups`, `notify_alerts` and `nflog_lineages`,
+`SELECT, INSERT, UPDATE` on `notify_route_state` and `dispatch_state`, `SELECT, INSERT, DELETE` on
+`nflog`, and `DELETE` on `alert_events`.
+
+**#600 contact points API** (no migration): `contact_points.integrations` is an array of
+`{uid, kind, disabled, settings}`; `uid` matches `^[a-z0-9][a-z0-9-]{0,19}$` and is unique in the
+contact point. Each secret slot of `settings` is stored as `{"ref": "<uuid>"}` of a `secrets` row
+whose owner is `(contact_points, id, "<integration uid>.<key>")` (§4.7), never an array index.
+`delivery` is `{retries, timeoutSeconds, sendResolved}`. A create inserts the row at version 1 with
+`'[]'` integrations, seals the secrets, then writes the integrations, so no plaintext reaches the
+table or the WAL. A delete is soft (`deleted_at`, `is_default` cleared; `pulsus_app` has no
+`DELETE` on the table) and the uid stays reserved by `UNIQUE (org_id, uid)`. A test send's job
+(`kind` `test`) carries an absolute `expires_at` passed in by the API.
 
 **#524 Part A subset** (migration 8): `alert_rules`, `alert_rule_versions` and `alert_rule_links`
 as above, with `bigint` versions and ETags, `alert_rules.deleted_at` (§4.0 soft delete; versions
@@ -694,8 +740,8 @@ run after which the row is deleted); `labels_hash` is 8 bytes and `state` one of
 names. `rule_eval_stats.missed_ticks` becomes `missed_ranges jsonb` (one grid range
 `{first, last, n, reason}` per commit that skipped ticks, never truncated), the table gains `late`,
 and `dur_p50_ms` becomes `dur_sum_ms bigint` because a median cannot be merged by an upsert;
-`rclass` is `bigint` and the counters are `NOT NULL`. `alert_events` loses the `(created_at)` index,
-which the dispatcher (#572) adds back led by `org_id`. The `(shard, org_id)` index waits for
+`rclass` is `bigint` and the counters are `NOT NULL`. `alert_events` loses the `(created_at)` index;
+the dispatcher (#601, migration 13) adds `alert_events_pending`, led by `org_id`. The `(shard, org_id)` index waits for
 sharding (§12 of ADR-0073): it breaks the org-first index convention, and n = 1 scans every rule
 anyway. `alert_instances` also stores `series_labels` (the series labels alone), so a rule version
 that changes its labels relabels the known instances. `rules_for_eval` returns `uid`,
@@ -729,7 +775,15 @@ in flight and a deposed holder's late write is rejected. Renewal MUST NOT change
 CREATE TABLE user_preferences (org_id uuid, user_id uuid, prefs jsonb, PRIMARY KEY (org_id, user_id));
 CREATE TABLE notification_prefs (org_id uuid, user_id uuid, prefs jsonb, PRIMARY KEY (org_id, user_id));
 CREATE TABLE ai_settings (org_id uuid PRIMARY KEY, provider jsonb, api_key_ref uuid, policy jsonb,
-  redaction_rules jsonb, budgets jsonb);       -- policy: logs_body_visible, auto-approve list, models per task
+  budgets jsonb);       -- policy: logs_body_visible, auto-approve list, models per task
+  -- redaction_rules: superseded by redaction_policies (#604), which AI redaction reuses
+CREATE TABLE redaction_policies (org_id uuid PRIMARY KEY REFERENCES orgs (id),   -- T18-024 (#604, migration 12)
+  version bigint NOT NULL CHECK (version >= 1),                                -- the policy's ETag
+  schema_version bigint NOT NULL CHECK (schema_version >= 1),
+  doc jsonb NOT NULL CHECK (octet_length(doc::text) <= 131072),                 -- canonical ≤ 64 KiB; jsonb adds spaces
+  updated_at timestamptz NOT NULL, updated_by_kind text NOT NULL, updated_by uuid);
+  -- pulsus_app: SELECT, INSERT, UPDATE (never deleted); no row = the built-in default.
+  -- Migration 12 also grants UPDATE (at) on notification_deliveries (a job's redaction_unavailable row).
 CREATE TABLE ai_sessions (org_id uuid, id uuid, user_id uuid, principal_kind text, investigation_id uuid,
   started_at timestamptz, tokens_in bigint, tokens_out bigint, queries int, cost_micros bigint,
   PRIMARY KEY (org_id, id));
@@ -821,6 +875,11 @@ NOT VALID` → `VALIDATE` sequence, `CREATE INDEX` without `CONCURRENTLY` on a n
 in a transaction, so such migrations are marked `-- +goose NO TRANSACTION` (goose supports this per file).
 Indexes on partitioned parents are created `ON ONLY` the parent, then `CONCURRENTLY` on each
 partition and attached.
+
+*Note (#601):* migration 13 builds `alert_events_pending` without `CONCURRENTLY`, marked
+`squawk-ignore require-concurrent-index-creation`: `alert_events` is small (consumed rows are pruned
+after 7 days), the build runs under the migration's 5 s `lock_timeout`, and an evaluator commit it
+blocks fails and is retried, while the migration stays one transaction with its triggers.
 
 #### T11-014 — Backfills are jobs
 **MUST** — Data backfills MUST be idempotent, batched jobs (`backfills` table with a cursor), not
@@ -1028,7 +1087,8 @@ otherwise `ok`. Operators alert on `audit_partitions != ok`.
 |---|---|---|
 | `entities`, `entity_edges` | 30 d after `last_seen_day` (EST-046) | Daily partitions, dropped |
 | `alert_events` outbox | 7 d after consumption | Batched delete (small, unpartitioned) |
-| `delivery_jobs`, `nflog` | Until done; `nflog` until `repeat_interval` + 1 d | Batched delete |
+| `delivery_jobs`, `nflog` | Until done; `nflog`: the rows of an open lineage but the latest, and closed lineages (or ones whose latest row is `all_resolved`) with their rows, `repeat_interval` + 1 d after that row (#601) | Batched delete, at most 10,000 rows per organisation and table per daily run |
+| `notify_alerts` (episodes) | Until no deadline needs them; those of deleted groups at the daily run | Deleted by the dispatcher's flush; batched delete |
 | `sessions`, `kiosk_pairings` | Expiry + 1 d | Batched delete |
 | `*_versions` | All (or org policy) | Pruning job keeps head and tagged versions |
 | Trash (`deleted_at`) | 30 d | Hard delete |
@@ -1145,6 +1205,10 @@ Row size ≈ 0.5 KB. Same retention domain as transitions (ALR-084).
   `error_class`).
 - **Partitions.** Class 13 leaves are kept by `pulsus_alerting_partitions_maintain()`: monthly,
   3 ahead, 13 months.
+
+*#600:* a test send's attempt row has status `test` and its job's `job_id`; the API reads the
+job's last attempt (attempt ≥ 1) by `(org_id, job_id, attempt)` for its answer, and a job with an
+`in_flight` row counts as a pending test.
 
 #### 4.13.3 `anomaly_scores` and `anomaly_baselines`
 
@@ -1535,3 +1599,6 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.12-rc | 2026-12-02 | #524 Part A (migration 8): §4.6 the stored `spec` is the T16 §5.3 JSON (camelCase) at `schema_version` 1, replacing the snake_case sketch; `alert_rule_links.link_state` gains `unverified` and defaults to it, `checked_at` is nullable, four CHECKs keep the state columns consistent; the Part A subset note (`bigint`, `deleted_at`, `owner_team_id` null until teams; the `(shard, org_id)` index and `rules_for_eval()` with the evaluator loop) |
 | 1.14-rc | 2026-12-03 | #571 (migration 10): §4.7 `data_keys` with its CHECKs and the partial unique index `data_keys_active`; `secrets` with owner columns, the slot UNIQUE, CHECKs, `created_at` and the `dek_id` foreign key; per-owner and per-slot advisory locks before the audit lock |
 | 1.15-rc | 2026-12-03 | #572 (migration 11), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md): §4.6 `contact_points` as built (`is_default`, `version`, timestamps, `deleted_at`, secrets as `{"ref"}`) and `delivery_jobs` (`contact_point_id`, the integration, `kind`, `max_attempts`, `lost_resends`, `timeout_ms`, `expires_at`, the stored body, `status`, `last_error`, an org-led due index); `alerting_org_ids()`; §4.13.2 `notification_deliveries` gains `job_id`, `error_class`, `response_content_type` (a class), `response_length` and the `in_flight`, `unknown` and `expired` statuses, loses `response_excerpt`, and grants only the outcome columns to `UPDATE` |
+| 1.16-rc | 2026-12-03 | #604 (migration 12): §4.7 `redaction_policies` (one versioned document per organisation, RLS, never deleted), superseding `ai_settings.redaction_rules`; `UPDATE (at)` on `notification_deliveries` for the delivery worker's `redaction_unavailable` row |
+| 1.17-rc | 2026-12-03 | #600 (no migration): §4.6 the `integrations[]` shape, secrets owned by `"<integration uid>.<key>"`, create with `'[]'` then refs, soft delete keeps the uid reserved, a test job's absolute `expires_at`; §4.13.2 test attempt rows read by job id, an `in_flight` row keeps a test pending |
+| 1.18-rc | 2026-12-03 | #601 (migration 13), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) (Proposed): §4.6 `notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes), `nflog_lineages` and `nflog` (random-id lineages, `(lineage, seq)` keys, sent identities) replace the earlier `nflog` sketch; `alert_rules.notify_revision` and `alert_events.visible_at`; the notify and route revision triggers; `alert_events_pending`; §4.11 lineage retention; T11-013 note on the plain `alert_events_pending` build |

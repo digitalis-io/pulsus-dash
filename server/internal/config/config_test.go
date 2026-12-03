@@ -669,3 +669,25 @@ func TestEgressConfigCheck(t *testing.T) {
 		t.Errorf("exceptions from env %+v", c.Egress.Exceptions)
 	}
 }
+
+// TestDeliveryKEK (#617): delivery is enabled by default and then needs a KEK; disabled needs none.
+func TestDeliveryKEK(t *testing.T) {
+	want := "config: kek.provider: is required when alerting.delivery.enabled is true (configure a KEK, or set alerting.delivery.enabled: false)"
+	c := mustLoad(t, "")
+	if !c.Alerting.Delivery.Enabled {
+		t.Error("alerting.delivery.enabled defaults to false, want true")
+	}
+	if err := c.CheckDeliveryKEK(); err == nil || err.Error() != want {
+		t.Errorf("CheckDeliveryKEK() = %v, want %q", err, want)
+	}
+	for _, c := range []*Config{mustLoad(t, "alerting:\n  delivery:\n    enabled: false\n"),
+		mustLoad(t, "", "PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false")} {
+		if c.Alerting.Delivery.Enabled || c.CheckDeliveryKEK() != nil {
+			t.Errorf("disabled: enabled %v check %v, want false and nil", c.Alerting.Delivery.Enabled, c.CheckDeliveryKEK())
+		}
+	}
+	k := mustLoad(t, "kek:\n  provider: file\n  key_ref: env:DASH_TEST_KEK\n")
+	if err := k.CheckDeliveryKEK(); err != nil {
+		t.Errorf("with a KEK provider: %v", err)
+	}
+}
