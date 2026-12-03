@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -227,5 +228,81 @@ func TestRenderExemptFields(t *testing.T) {
 	}
 	if !strings.Contains(s, `"receiver":"[masked]"`) {
 		t.Errorf("the receiver did not pass the policy: %s", s)
+	}
+}
+
+// wrapPolicy wraps every value it is given in R(…), so the body shows which fields passed it.
+type wrapPolicy struct{}
+
+func (wrapPolicy) Apply(_, v string) (string, error) { return "R(" + v + ")", nil }
+
+// jsonTags are the JSON names of a struct type's fields.
+func jsonTags(v any) []string {
+	t := reflect.TypeOf(v)
+	out := make([]string, 0, t.NumField())
+	for i := range t.NumField() {
+		out = append(out, strings.Split(t.Field(i).Tag.Get("json"), ",")[0])
+	}
+	return out
+}
+
+// TestRenderFieldsClosed (#604 plan §3.5a, T16-019): every field of the body is on exactly one of
+// the closed lists, Applied or Exempt; each Applied value (map keys and values included) passed
+// the policy and no Exempt one did. A new field fails until it is classified.
+func TestRenderFieldsClosed(t *testing.T) {
+	applied := map[string]bool{"receiver": true, "groupLabels": true, "commonLabels": true, "commonAnnotations": true,
+		"externalURL": true, "notificationReason": true, "alerts[].labels": true, "alerts[].annotations": true, "alerts[].generatorURL": true}
+	exempt := map[string]bool{"version": true, "status": true, "alerts[].status": true, "truncatedAlerts": true, "alerts[].startsAt": true,
+		"alerts[].endsAt": true, "alerts[].fingerprint": true, "idempotencyKey": true, "groupKey": true, "alerts": true}
+	for k := range applied {
+		if exempt[k] {
+			t.Errorf("%s is both Applied and Exempt", k)
+		}
+	}
+	var fields []string
+	fields = append(fields, jsonTags(wireBody{})...)
+	for _, f := range jsonTags(wireAlert{}) {
+		fields = append(fields, "alerts[]."+f)
+	}
+	for _, f := range fields {
+		if applied[f] == exempt[f] {
+			t.Errorf("body field %s is on no closed list", f)
+		}
+	}
+	n := fixture("firing", "first", alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))
+	body, err := New(Options{}).Render(n, renderCtx(0), wrapPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b map[string]any
+	if err := json.Unmarshal(body, &b); err != nil {
+		t.Fatal(err)
+	}
+	wrapped := func(v any) bool { s, ok := v.(string); return ok && strings.HasPrefix(s, "R(") }
+	check := func(name string, v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			if applied[name] && len(x) == 0 {
+				t.Errorf("%s is empty in the fixture", name)
+			}
+			for k, mv := range x {
+				if applied[name] != (wrapped(k) && wrapped(mv)) {
+					t.Errorf("%s: %q: %v, applied %v", name, k, mv, applied[name])
+				}
+			}
+		case []any:
+		default:
+			if applied[name] != wrapped(x) {
+				t.Errorf("%s = %v, applied %v", name, x, applied[name])
+			}
+		}
+	}
+	for k, v := range b {
+		check(k, v)
+	}
+	for _, a := range b["alerts"].([]any) {
+		for k, v := range a.(map[string]any) {
+			check("alerts[]."+k, v)
+		}
 	}
 }

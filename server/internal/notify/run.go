@@ -231,7 +231,7 @@ func (r *job) load(ctx context.Context) bool {
 			case err != nil:
 				return err
 			}
-			body, failed, err := r.render(ctx, gid)
+			body, failed, err := r.render(ctx, tx, gid)
 			switch {
 			case failed:
 				redaction = true
@@ -278,8 +278,8 @@ func (r *job) load(ctx context.Context) bool {
 
 // render builds the body under the organisation's redaction policy; failed is true when the
 // policy could not be loaded or applied (fail closed, T16-019).
-func (r *job) render(ctx context.Context, groupID string) ([]byte, bool, error) {
-	policy, err := r.w.redaction.PolicyFor(ctx, r.org)
+func (r *job) render(ctx context.Context, tx *store.OrgTx, groupID string) ([]byte, bool, error) {
+	policy, err := r.w.redaction.PolicyFor(ctx, r.org, tx)
 	if err != nil || policy == nil {
 		return nil, true, nil
 	}

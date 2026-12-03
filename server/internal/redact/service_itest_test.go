@@ -1,0 +1,232 @@
+//go:build itest
+
+package redact_test
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// itest:redaction-policy-store (plan #604 §5).
+
+func itestCtx(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+type env struct {
+	db  *storetest.TestDB
+	app *store.Db
+	svc *redact.Service
+	org core.OrgID
+}
+
+func newEnv(t *testing.T, c storetest.Cluster) *env {
+	t.Helper()
+	db := storetest.NewDB(t, c)
+	seed := func() (core.BootstrapSeed, error) {
+		return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+			Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+	}
+	if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	d, err := store.Open(itestCtx(t), db.AppURL, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	st, err := d.InstallState(itestCtx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &env{db: db, app: d, svc: redact.NewService(d, nil), org: st.BootstrapOrg}
+}
+
+func (e *env) rc() *core.RequestCtx {
+	return &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), RequestID: "itest-redaction", Principal: core.LocalPrincipal, Scope: core.FullTenantScope()}
+}
+
+// auditEvent is one stored audit row of the organisation, in chain order.
+type auditEvent struct {
+	ev         core.AuditEvent
+	prev, hash []byte
+}
+
+func (e *env) audit(t *testing.T) []auditEvent {
+	t.Helper()
+	rows := storetest.QueryRows(t, e.db.SuperURL, `SELECT id::text, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+		actor_kind, coalesce(actor_id::text, 'NULL'), action, resource_kind, resource_id, coalesce(request_id, 'NULL'),
+		coalesce(diff::text, 'NULL'), coalesce(encode(prev_hash, 'hex'), 'NULL'), encode(hash, 'hex')
+		FROM audit_events WHERE org_id = $1 AND resource_kind = 'redaction_policy' ORDER BY at, id`, uuid.UUID(e.org))
+	out := make([]auditEvent, 0, len(rows))
+	for _, r := range rows {
+		at, err := time.Parse("2006-01-02T15:04:05.000000Z", r[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		ev := core.AuditEvent{ID: uuid.MustParse(r[0]), At: at, Actor: core.Actor{Kind: core.ActorKind(r[2])}, Action: r[4],
+			ResourceKind: r[5], ResourceID: r[6]}
+		if r[3] != "NULL" {
+			ev.Actor.ID = uuid.MustParse(r[3])
+		}
+		if r[7] != "NULL" {
+			ev.RequestID = r[7]
+		}
+		if r[8] != "NULL" {
+			ev.Diff = []byte(r[8])
+		}
+		a := auditEvent{ev: ev}
+		if r[9] != "NULL" {
+			a.prev, _ = hex.DecodeString(r[9])
+		}
+		a.hash, _ = hex.DecodeString(r[10])
+		out = append(out, a)
+	}
+	return out
+}
+
+const (
+	docV1 = `{"schemaVersion":1,"protectedKeys":["customer_id"],"rules":[{"name":"customer-ref","match":"value","pattern":"CUST-[0-9]{6}"}]}`
+	docV2 = `{"schemaVersion":1,"detectors":{"ip":true},"protectedKeys":["tenant_ref"],` +
+		`"rules":[{"name":"customer-ref","match":"value","pattern":"CUST-[0-9]{8}"},{"name":"internal-hdr","match":"key","pattern":"^x-internal-"}]}`
+)
+
+// TestRedactionSaveAudit (T11-017): a create and an update each append one audited event with
+// the §3.7 diff; an unchanged document writes nothing; a stale If-Match is a conflict; the chain
+// verifies.
+func TestRedactionSaveAudit(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			v, err := e.svc.Get(ctx, e.rc())
+			if err != nil || v.Version != 0 || !reflect.DeepEqual(v.Doc, redact.DefaultDoc()) || v.UpdatedAt != nil {
+				t.Fatalf("Get without a row = %+v, %v; want version 0 and the default document", v, err)
+			}
+			r1, err := e.svc.Save(ctx, e.rc(), 0, []byte(docV1))
+			if err != nil || !r1.Changed || r1.View.Version != 1 || r1.View.UpdatedBy == nil || *r1.View.UpdatedBy != core.LocalActor() {
+				t.Fatalf("save 1 = %+v, %v; want v1 by the local principal", r1, err)
+			}
+			r2, err := e.svc.Save(ctx, e.rc(), 1, []byte(docV1))
+			if err != nil || r2.Changed || r2.View.Version != 1 {
+				t.Fatalf("save 2 (same) = %+v, %v; want unchanged v1", r2, err)
+			}
+			if n := len(e.audit(t)); n != 1 {
+				t.Fatalf("%d audit events after an unchanged save, want 1", n)
+			}
+			r3, err := e.svc.Save(ctx, e.rc(), 1, []byte(docV2))
+			if err != nil || !r3.Changed || r3.View.Version != 2 {
+				t.Fatalf("save 3 = %+v, %v; want v2", r3, err)
+			}
+			_, err = e.svc.Save(ctx, e.rc(), 1, []byte(docV1))
+			var ce *redact.ConflictError
+			if !errors.As(err, &ce) || ce.Current.Version != 2 {
+				t.Fatalf("save at stale 1 = %v; want a ConflictError with current version 2", err)
+			}
+			_, err = e.svc.Save(ctx, e.rc(), 2, []byte(`{"schemaVersion":1,"rules":[{"name":"a","match":"value","pattern":"a*"}]}`))
+			var ve *redact.ValidationError
+			if !errors.As(err, &ve) {
+				t.Errorf("invalid document: %v, want a ValidationError", err)
+			}
+			evs := e.audit(t)
+			if len(evs) != 2 || evs[0].ev.Action != "redaction_policy.create" || evs[1].ev.Action != "redaction_policy.update" {
+				t.Fatalf("audit %+v, want create then update", evs)
+			}
+			for i, a := range evs {
+				if a.ev.ResourceID != e.org.String() || a.ev.Actor != core.LocalActor() || a.ev.RequestID != "itest-redaction" {
+					t.Errorf("event %d = %+v", i, a.ev)
+				}
+				var prev []byte
+				if i > 0 {
+					prev = evs[i-1].hash
+				}
+				h, err := store.AuditHash(prev, e.org, a.ev)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if hex.EncodeToString(h[:]) != hex.EncodeToString(a.hash) {
+					t.Errorf("event %d hash %x, recomputed %x", i, a.hash, h)
+				}
+			}
+			var diff map[string]any
+			if err := json.Unmarshal(evs[1].ev.Diff, &diff); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]any{"from": 1.0, "to": 2.0,
+				"protectedKeys": map[string]any{"added": []any{"tenant_ref"}, "removed": []any{"customer_id"}},
+				"rules":         map[string]any{"added": []any{"internal-hdr"}, "removed": []any{}, "changed": []any{"customer-ref"}},
+				"detectors":     map[string]any{"ip": []any{false, true}}}
+			if !reflect.DeepEqual(diff, want) {
+				t.Errorf("update diff %s, want %v", evs[1].ev.Diff, want)
+			}
+			if err := json.Unmarshal(evs[0].ev.Diff, &diff); err != nil || diff["from"] != 0.0 || diff["to"] != 1.0 {
+				t.Errorf("create diff %s, want from 0 to 1", evs[0].ev.Diff)
+			}
+			// The test route's saved policy is v2; a draft is used instead when given.
+			out, err := e.svc.Test(ctx, e.rc(), nil, []redact.KV{{Key: "note", Value: "CUST-12345678"}, {Key: "", Value: "10.0.0.1"}})
+			if err != nil || len(out) != 2 || out[0].Value != "[redacted-customer-ref]" || out[1].Value != "[redacted-ip]" {
+				t.Errorf("Test(saved) = %+v, %v", out, err)
+			}
+			out, err = e.svc.Test(ctx, e.rc(), []byte(docV1), []redact.KV{{Key: "", Value: "10.0.0.1"}})
+			if err != nil || len(out) != 1 || out[0].Value != "10.0.0.1" {
+				t.Errorf("Test(draft) = %+v, %v", out, err)
+			}
+		})
+	}
+}
+
+// TestRedactionSaveConcurrent (T11-005): two first saves race; one creates v1, the other
+// conflicts, and one audit event is written.
+func TestRedactionSaveConcurrent(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			var wg sync.WaitGroup
+			errs := make([]error, 2)
+			res := make([]redact.SaveResult, 2)
+			for i := range 2 {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					res[i], errs[i] = e.svc.Save(itestCtx(t), e.rc(), 0, []byte(docV1))
+				}()
+			}
+			wg.Wait()
+			ok, conflicts := 0, 0
+			for i := range 2 {
+				var ce *redact.ConflictError
+				switch {
+				case errs[i] == nil && res[i].View.Version == 1:
+					ok++
+				case errors.As(errs[i], &ce) && ce.Current.Version == 1:
+					conflicts++
+				default:
+					t.Errorf("save %d = %+v, %v", i, res[i], errs[i])
+				}
+			}
+			if ok != 1 || conflicts != 1 {
+				t.Errorf("%d saved, %d conflicts; want 1 and 1", ok, conflicts)
+			}
+			if n := len(e.audit(t)); n != 1 {
+				t.Errorf("%d audit events, want 1", n)
+			}
+		})
+	}
+}

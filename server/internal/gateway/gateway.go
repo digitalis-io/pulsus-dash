@@ -55,6 +55,9 @@ type Deps struct {
 	Annotations core.Annotations
 	// AlertRules is the alert rule store; nil (or a zero Org) answers every rule route with 503.
 	AlertRules core.AlertRules
+	// Redaction is the redaction policy service; nil (or a zero Org) answers every redaction
+	// policy route with 503.
+	Redaction RedactionPolicies
 	// Org is the organisation of every request until authentication lands (D12).
 	Org core.OrgID
 	// AuditPartitions is the audit partition health for /readyz; nil reports unknown.

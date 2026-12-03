@@ -627,10 +627,10 @@ func (keyFailPolicy) Apply(key, value string) (string, error) {
 }
 
 // loaderFunc adapts a function to redact.Loader.
-type loaderFunc func(context.Context, core.OrgID) (redact.Policy, error)
+type loaderFunc func(context.Context, core.OrgID, redact.Source) (redact.Policy, error)
 
-func (f loaderFunc) PolicyFor(ctx context.Context, org core.OrgID) (redact.Policy, error) {
-	return f(ctx, org)
+func (f loaderFunc) PolicyFor(ctx context.Context, org core.OrgID, src redact.Source) (redact.Policy, error) {
+	return f(ctx, org, src)
 }
 
 func redactionFixture() notify.Notification {
@@ -674,17 +674,20 @@ func TestDeliveryRedactionApplied(t *testing.T) {
 	}
 }
 
-// TestDeliveryRedactionFailClosed: a failing policy, or a failing policy load, sends nothing,
-// stores nothing and fails the job (T16-019).
+// TestDeliveryRedactionFailClosed: a failing policy, or an unusable policy (ErrPolicy from the
+// loader), sends nothing, stores no body, fails the job and writes one failed redaction decision
+// row (T16-019).
 func TestDeliveryRedactionFailClosed(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, c)
 			loaders := map[string]redact.Loader{
-				"apply": loaderFunc(func(context.Context, core.OrgID) (redact.Policy, error) { return failPolicy{}, nil }),
-				"load":  loaderFunc(func(context.Context, core.OrgID) (redact.Policy, error) { return nil, errors.New("policy store down") }),
-				"key":   loaderFunc(func(context.Context, core.OrgID) (redact.Policy, error) { return keyFailPolicy{}, nil }),
+				"apply": loaderFunc(func(context.Context, core.OrgID, redact.Source) (redact.Policy, error) { return failPolicy{}, nil }),
+				"load": loaderFunc(func(context.Context, core.OrgID, redact.Source) (redact.Policy, error) {
+					return nil, fmt.Errorf("%w: org policy v3", redact.ErrPolicy)
+				}),
+				"key": loaderFunc(func(context.Context, core.OrgID, redact.Source) (redact.Policy, error) { return keyFailPolicy{}, nil }),
 			}
 			for name, l := range loaders {
 				rc := newReceiver(t, status(200))
@@ -694,9 +697,14 @@ func TestDeliveryRedactionFailClosed(t *testing.T) {
 				waitFor(t, 30*time.Second, name+": the job to finish", e.done(t, id))
 				w.stop()
 				j := e.job(t, id)
-				if rc.count() != 0 || len(j.body) != 0 || len(e.rows(t, id)) != 0 || j.status != "failed" || j.lastErr != "redaction policy failed" {
-					t.Errorf("%s: %d requests, body %d bytes, %d rows, job %+v; want nothing sent or stored and failed 'redaction policy failed'",
-						name, rc.count(), len(j.body), len(e.rows(t, id)), j)
+				rows := e.rows(t, id)
+				if rc.count() != 0 || len(j.body) != 0 || j.status != "failed" || j.lastErr != "redaction policy failed" {
+					t.Errorf("%s: %d requests, body %d bytes, job %+v; want nothing sent or stored and failed 'redaction policy failed'",
+						name, rc.count(), len(j.body), j)
+				}
+				if len(rows) != 1 || rows[0].attempt != 0 || rows[0].status != "failed" || rows[0].class != "redaction" ||
+					rows[0].err != "redaction policy failed" || rows[0].reason != "redaction policy failed" {
+					t.Errorf("%s: rows %+v, want one attempt-0 failed redaction decision row", name, rows)
 				}
 			}
 		})
