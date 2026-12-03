@@ -3,12 +3,16 @@
  * `stats` frame, laid out by `gaugeTileRects` (shared with the DOM tile buttons), on the interim
  * engine until #69 gives the GPU engine an arc mark (M5) and its bar, text and glyph marks.
  *
- * **Gauge.** A 240° arc open at the bottom: the track in `surface-2`, the value arc from min to the
- * value in its state colour (the series colour without thresholds), with `bands` a 4 px ring
- * outside (each threshold band in its state colour at 35 %, the value's band at 100 %, OK bands in
- * the raised surface), the value in the centre with its glyph when non-OK, the name under it in a
- * grid, min and max at the ends in `text-muted`, and with a baseline run a 2 px dashed tick at b
- * and the delta under the value. Below 64 × 64 px a tile keeps its value and glyph only.
+ * **Gauge.** A 240° arc open at the bottom with round ends: the track in a neutral (the text
+ * colour at 9 %), the value arc from min to the value in its state colour (the series colour
+ * without thresholds) with the bars' value-axis ramp and light across it, and when non-OK a halo
+ * and a faint wash inside the arc in its state colour, stronger with severity (VL-004); with
+ * `bands` a continuous 4 px ring outside (each threshold band in its state colour at 35 %, the
+ * value's band at 100 %, OK bands neutral); on a large arc, ticks inside the track. The value's
+ * figures sit at the bowl's optical centre with the unit at half their size and the glyph when
+ * non-OK; with a baseline run a labelled notch at b and `▲ … vs 1 d ago` under the value; the foot
+ * holds min and max under the ends and, in a grid, the name between them. A tile too small for an
+ * arc that holds its value keeps its value and glyph only.
  *
  * **Bullet.** A bar on the shared scale: the ranges at full thickness (18 %, the value's 30 %, OK in
  * `surface-2`), the measure one third thick through the shared bar fill (its sheen), the target a
@@ -16,16 +20,17 @@
  * the value right with its glyph and `vs target` under it, the arrow in the state colour when the
  * miss is on the bad side. A single bullet has a 5-tick value axis.
  *
- * Grid tiles of a gauge sit on `surface-2` cards as the stat's. A selection dims the tiles it does
+ * Grid tiles of a gauge sit on lit `surface-2` cards (a hairline ring and a 1 px top light). A selection dims the tiles it does
  * not hold and rings the ones it does (T25-006). Colours come only from `StateEncoding` (T02-004).
  */
-import { font, radius } from '../../styles/tokens';
+import { font, radius, space } from '../../styles/tokens';
 import type { FrameData, StatTile } from '../../data/frames';
 import { formatValue } from '../../i18n/format';
+import { t } from '../../i18n/t';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { statDelta } from '../../vis/statDelta';
 import type { BulletSpec, FrameSummary, GaugeSpec, PlotRect } from '../api';
-import { fillBar } from './barFill';
+import { darken, fillBar, lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import {
@@ -35,8 +40,7 @@ import {
   gaugeTileRects,
   GAUGE_START,
   GAUGE_SWEEP,
-  RING_GAP,
-  RING_WIDTH,
+  FOOT_GAP,
   SMALL_LINE,
   TILE_PAD,
   valueAngle,
@@ -51,8 +55,44 @@ import { fitText } from './text';
 
 /** The smallest value font. */
 const MIN_VALUE_PX = font.size.sm;
+/** The smallest unit font after the figures. */
+const MIN_UNIT_PX = font.size.xs - 1;
 /** The value's share of the arc's inner diameter (T22-032). */
-const VALUE_SHARE = 0.6;
+const VALUE_SHARE = 0.64;
+/** The largest value figures (CSS px): twice the display size, on a large dial. */
+const VALUE_MAX_PX = font.size.display * 2;
+/** The state glyph's size against the figures' (at least the small size), centred on their caps. */
+const GLYPH_SHARE = 0.62;
+/** The track: the text colour at 9 %, so it reads on the panel and on a card alike. */
+const TRACK_ALPHA = 0.09;
+/** A non-OK band on the track: its state colour at 35 % (T22-032). */
+const BAND_ALPHA = 0.35;
+/** The value arc's alpha at min (the bars' base, T22-001). */
+const BASE_ALPHA = 0.75;
+/** Arcs thinner than this get no sheen across. */
+const SHEEN_MIN_ACROSS = 8;
+/**
+ * The non-OK halo (VL-004): the state colour at its severity's alpha, blurred by 1.5 × the stroke
+ * (8 to 20 px); the wash inside the arc in the same colour at a fifth of it.
+ */
+const HALO_ALPHA = { watch: 0.35, degraded: 0.45, failing: 0.6 } as const;
+const HALO_MIN = 8;
+const HALO_MAX = 20;
+const WASH_SHARE = 0.2;
+const LIGHT_HALO = 0.6;
+/** The ticks inside the track: on arcs of at least this radius, gap and lengths in CSS px. */
+const TICKS_MIN_RADIUS = 72;
+const TICK_GAP = 4;
+const TICK_MINOR = 3;
+const TICK_MAJOR = 6;
+/** The value's lift above the arc's centre, as a share of its inner radius (optical centre). */
+const OPTICAL_LIFT = 0.08;
+/** How far the baseline's tick runs past the track's edges (CSS px). */
+const BASELINE_OVER = 3;
+/** A state's caption over a single gauge's value. */
+const CAPTION_FONT = `${String(font.weight.medium)} ${String(font.size.xs)}px ${font.family.ui}`;
+/** The scale's min and max text. */
+const SMALL_FONT = `${String(font.size.xs)}px ${font.family.ui}`;
 /** A bullet bar is at most this thick (CSS px). */
 const MAX_BAR = 28;
 /** The ticks of a single bullet's value axis (T22-033). */
@@ -62,6 +102,10 @@ const DASH = [3, 2] as const;
 
 const valueFont = (px: number): string =>
   `${String(font.weight.semibold)} ${String(px)}px ${font.family.ui}`;
+const unitFont = (px: number): string =>
+  `${String(font.weight.medium)} ${String(px)}px ${font.family.ui}`;
+const glyphFont = (px: number): string => `${String(px)}px ${font.family.ui}`;
+const glyphPx = (px: number): number => Math.max(font.size.sm, Math.round(px * GLYPH_SHARE));
 
 type NonOk = 'watch' | 'degraded' | 'failing';
 const nonOk = (s: StatTile['state']): s is NonOk =>
@@ -110,7 +154,20 @@ function small(
   return ctx.measureText(fitted).width;
 }
 
-/** The value with its glyph, centred at (x, y) in a font fitted to `room` (at most `maxPx`). */
+/** A value's text split for the type: the figures and the unit after them (`87 %` → 87, %). */
+export function splitValue(text: string): { figures: string; unit: string } {
+  const m = /^(.*\d)\s(\D+)$/u.exec(text);
+  return m === null ? { figures: text, unit: '' } : { figures: m[1] ?? text, unit: m[2] ?? '' };
+}
+
+/** The unit's size against the figures': a quiet tail that keeps the number the reading. */
+const UNIT_SHARE = 0.5;
+
+/**
+ * The value with its glyph, centred at (x, y) in a font fitted to `room` (at most `maxPx`): the
+ * figures in the value face, the unit after them at half the size in `text-muted`, on the same
+ * baseline. Returns the figures' size.
+ */
 function valueText(
   i: LayerInput,
   x: StatTile,
@@ -119,27 +176,46 @@ function valueText(
   cy: number,
   room: number,
   maxPx: number,
+  withGlyph = true,
 ): number {
   const { ctx } = i;
-  const main = Number.isFinite(x.value) ? formatValue(x.value, unit) : '–';
-  const glyph = nonOk(x.state) ? StateEncoding[x.state].glyph : null;
+  const text = Number.isFinite(x.value) ? formatValue(x.value, unit) : '–';
+  const { figures, unit: tail } = splitValue(text);
+  const glyph = withGlyph && nonOk(x.state) ? StateEncoding[x.state].glyph : null;
+  const widths = (px: number) => {
+    ctx.font = valueFont(px);
+    const fw = ctx.measureText(figures).width;
+    const space = ctx.measureText(' ').width;
+    ctx.font = unitFont(Math.max(MIN_UNIT_PX, Math.round(px * UNIT_SHARE)));
+    const uw = tail === '' ? 0 : ctx.measureText(tail).width + space * 0.5;
+    ctx.font = glyphFont(glyphPx(px));
+    const gw = glyph === null ? 0 : ctx.measureText(glyph).width + space;
+    return { fw, uw, gw, all: fw + uw + gw };
+  };
   let px = Math.max(MIN_VALUE_PX, Math.floor(maxPx));
-  ctx.font = valueFont(px);
-  const wide = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width;
+  const wide = widths(px).all;
   if (wide > room && wide > 0) px = Math.max(MIN_VALUE_PX, Math.floor((px * room) / wide));
-  ctx.font = valueFont(px);
-  ctx.textBaseline = 'middle';
-  const gw = glyph === null ? 0 : ctx.measureText(`${glyph} `).width;
-  const mw = ctx.measureText(main).width;
-  let at = cx - (gw + mw) / 2;
+  const w = widths(px);
+  ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
+  // The figures' cap height sits centred on cy (Inter's caps are ~0.73 em).
+  const base = cy + px * 0.36;
+  let at = cx - w.all / 2;
   if (glyph !== null && nonOk(x.state)) {
+    const gpx = glyphPx(px);
+    ctx.font = glyphFont(gpx);
     ctx.fillStyle = i.colours.stateText[x.state];
-    ctx.fillText(glyph, at, cy);
-    at += gw;
+    ctx.fillText(glyph, at, base - px * 0.36 + gpx * 0.4);
+    at += w.gw;
   }
+  ctx.font = valueFont(px);
   ctx.fillStyle = i.colours.text;
-  ctx.fillText(main, at, cy);
+  ctx.fillText(figures, at, base);
+  if (tail !== '') {
+    ctx.font = unitFont(Math.max(MIN_UNIT_PX, Math.round(px * UNIT_SHARE)));
+    ctx.fillStyle = i.colours.axisText;
+    ctx.fillText(tail, at + w.fw + (w.uw - ctx.measureText(tail).width), base);
+  }
   return px;
 }
 
@@ -150,7 +226,7 @@ function strokeArc(
   r: number,
   a0: number,
   a1: number,
-  colour: string,
+  colour: string | CanvasGradient,
   width: number,
 ): void {
   if (!(a1 > a0)) return;
@@ -166,6 +242,7 @@ function ghostTick(i: LayerInput, x0: number, y0: number, x1: number, y1: number
   const { ctx } = i;
   ctx.save();
   ctx.setLineDash([...DASH]);
+  ctx.lineCap = 'butt';
   ctx.strokeStyle = i.colours.ghost;
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -177,14 +254,200 @@ function ghostTick(i: LayerInput, x0: number, y0: number, x1: number, y1: number
 
 const baselineOf = (d: FrameData) => (d.kind === 'stats' ? d.coverage.baseline : null);
 
+/**
+ * A grid tile's card: `surface-2` at the card radius, a hairline ring and a 1 px top light (the
+ * `elevation.card` highlight, no shadow), so the tiles sit as one set of lit cards.
+ */
+function card(i: LayerInput, r: PlotRect): void {
+  const { ctx } = i;
+  roundRect(ctx, r, radius.md);
+  ctx.fillStyle = i.colours.chip;
+  ctx.fill();
+  if (i.plain === true) return;
+  ctx.strokeStyle = i.colours.hairline;
+  ctx.lineWidth = 1;
+  roundRect(
+    ctx,
+    { x: r.x + 0.5, y: r.y + 0.5, width: r.width - 1, height: r.height - 1 },
+    radius.md,
+  );
+  ctx.stroke();
+  ctx.fillStyle = i.colours.cardHighlight;
+  ctx.fillRect(r.x + radius.md, r.y + 1, r.width - 2 * radius.md, 1);
+}
+
+/**
+ * The value arc (T22-032, T22-001): its colour from min to the value with round ends; then, unless
+ * plain, its value-axis ramp (the tile's ground over the arc, `1 − BASE_ALPHA` at min to clear at
+ * the value, so the colour runs from 70 % to full) and the sheen across the ring (the bars'
+ * light: lit outer rim, shaded inner edge). A non-OK value carries a halo in its state colour,
+ * stronger with the state's severity (VL-004: it encodes health with the glyph).
+ */
+function valueArc(
+  i: LayerInput,
+  g: ArcGeometry,
+  at: number,
+  colour: string,
+  ground: string,
+  state: StatTile['state'],
+): void {
+  const { ctx } = i;
+  const plain = i.plain === true;
+  ctx.save();
+  if (nonOk(state) && !plain) {
+    ctx.shadowColor = withAlpha(i.colours.state[state], haloAlpha(i, state));
+    ctx.shadowBlur = Math.min(HALO_MAX, Math.max(HALO_MIN, 1.5 * g.stroke));
+  }
+  strokeArc(ctx, g, g.radius, GAUGE_START, at, colour, g.stroke);
+  ctx.restore();
+  if (plain) return;
+  const turn = 2 * Math.PI;
+  const k = (at - GAUGE_START) / turn;
+  if (k > 0.01) {
+    const ramp = ctx.createConicGradient(GAUGE_START, g.cx, g.cy);
+    ramp.addColorStop(0, withAlpha(ground, 1 - BASE_ALPHA));
+    ramp.addColorStop(Math.min(1, k), withAlpha(ground, 0));
+    ramp.addColorStop(1, withAlpha(ground, 1 - BASE_ALPHA));
+    strokeArc(ctx, g, g.radius, GAUGE_START, at, ramp, g.stroke);
+  }
+  if (g.stroke >= SHEEN_MIN_ACROSS) {
+    const r0 = g.radius - g.stroke / 2;
+    const r1 = g.radius + g.stroke / 2;
+    const sheen = ctx.createRadialGradient(g.cx, g.cy, r0, g.cx, g.cy, r1);
+    sheen.addColorStop(0, withAlpha(darken(colour, 0.45), 0.14));
+    sheen.addColorStop(0.45, withAlpha(colour, 0));
+    sheen.addColorStop(0.8, withAlpha(lighten(colour, 0.55), 0.14));
+    sheen.addColorStop(1, withAlpha(lighten(colour, 0.55), 0.3));
+    strokeArc(ctx, g, g.radius, GAUGE_START, at, sheen, g.stroke);
+  }
+}
+
+/**
+ * The threshold bands on the track itself (T22-032, T22-023): each non-OK band's stretch of the
+ * track in its state colour at `BAND_ALPHA`, so the scale reads as one ring and the value arc runs
+ * over it; the round ends stay at min and max (each band clipped to its own sector).
+ */
+function trackBands(i: LayerInput, spec: GaugeSpec, g: ArcGeometry): void {
+  const { ctx } = i;
+  const cap = g.stroke / g.radius;
+  const reach = g.radius + g.stroke;
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const b of spec.ranges) {
+    if (b.state === 'ok') continue;
+    const a0 = valueAngle(g, spec.scale, b.from);
+    const a1 = valueAngle(g, spec.scale, b.to);
+    if (!(a1 > a0)) continue;
+    const c0 = b.from <= spec.scale.min ? a0 - cap : a0;
+    const c1 = b.to >= spec.scale.max ? a1 + cap : a1;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(g.cx, g.cy);
+    ctx.arc(g.cx, g.cy, reach, c0, c1);
+    ctx.closePath();
+    ctx.clip();
+    strokeArc(ctx, g, g.radius, a0, a1, withAlpha(i.colours.state[b.state], BAND_ALPHA), g.stroke);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/**
+ * The scale's ticks inside the track (M1): eleven at every tenth in `chart-axis`, the threshold
+ * steps longer in their state's text colour. Only on an arc large enough to hold them.
+ */
+function ticks(i: LayerInput, spec: GaugeSpec, g: ArcGeometry): void {
+  if (g.radius < TICKS_MIN_RADIUS) return;
+  const { ctx } = i;
+  const r1 = g.radius - g.stroke / 2 - TICK_GAP;
+  const line = (a: number, len: number, colour: string, w: number): void => {
+    ctx.beginPath();
+    ctx.moveTo(g.cx + r1 * Math.cos(a), g.cy + r1 * Math.sin(a));
+    ctx.lineTo(g.cx + (r1 - len) * Math.cos(a), g.cy + (r1 - len) * Math.sin(a));
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = w;
+    ctx.stroke();
+  };
+  ctx.save();
+  ctx.lineCap = 'butt';
+  for (let k = 0; k <= 10; k++) {
+    const a = GAUGE_START + (GAUGE_SWEEP * k) / 10;
+    line(a, k % 5 === 0 ? TICK_MAJOR : TICK_MINOR, i.colours.axis, 1);
+  }
+  for (const t of spec.thresholds ?? []) {
+    if (!(t.value > spec.scale.min && t.value < spec.scale.max)) continue;
+    line(valueAngle(g, spec.scale, t.value), TICK_MAJOR, i.colours.stateText[t.state], 1.5);
+  }
+  ctx.restore();
+}
+
+/**
+ * A state's halo alpha: its severity's, at 60 % on a light ground, where a coloured blur reads as
+ * a smudge rather than light.
+ */
+function haloAlpha(i: LayerInput, state: NonOk): number {
+  const bg = i.colours.background;
+  const lum = (k: number): number => parseInt(bg.slice(k, k + 2), 16) / 255;
+  const light = /^#[0-9a-fA-F]{6}/.test(bg) && 0.3 * lum(1) + 0.59 * lum(3) + 0.11 * lum(5) > 0.5;
+  return HALO_ALPHA[state] * (light ? LIGHT_HALO : 1);
+}
+
+/**
+ * The wash inside a non-OK arc (VL-004, with the halo): its state colour from a fifth of the
+ * halo's alpha at the centre to clear at the track, so the whole dial takes the state's light.
+ */
+function wash(i: LayerInput, g: ArcGeometry, state: NonOk): void {
+  const { ctx } = i;
+  const ri = g.radius - g.stroke / 2;
+  const w = ctx.createRadialGradient(g.cx, g.cy, 0, g.cx, g.cy, ri);
+  w.addColorStop(0, withAlpha(i.colours.state[state], haloAlpha(i, state) * WASH_SHARE));
+  w.addColorStop(1, withAlpha(i.colours.state[state], 0));
+  ctx.beginPath();
+  ctx.arc(g.cx, g.cy, ri, 0, 2 * Math.PI);
+  ctx.fillStyle = w;
+  ctx.fill();
+}
+
+/**
+ * The baseline's mark (T22-012): a short `text-muted` tick across the track at b, a little past
+ * either edge; the tile's readout names it (`72 % 1 d ago`) and the delta line under the value
+ * says `vs 1 d ago`.
+ */
+function baselineMark(i: LayerInput, g: ArcGeometry, a: number): void {
+  const { ctx } = i;
+  const r0 = g.radius - g.stroke / 2 - BASELINE_OVER;
+  const r1 = g.radius + g.stroke / 2 + BASELINE_OVER;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = i.colours.ghost;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(g.cx + r0 * Math.cos(a), g.cy + r0 * Math.sin(a));
+  ctx.lineTo(g.cx + r1 * Math.cos(a), g.cy + r1 * Math.sin(a));
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * A non-OK state's caption, `◐ Watch`, centred at (x, y) in its state's text colour: the glyph
+ * named, so the state never rests on colour alone (VIZ-067).
+ */
+function stateCaption(i: LayerInput, state: NonOk, x: number, y: number, room: number): boolean {
+  const { ctx } = i;
+  const text = `${StateEncoding[state].glyph} ${t(StateEncoding[state].label)}`;
+  ctx.font = CAPTION_FONT;
+  if (ctx.measureText(text).width > room) return false;
+  ctx.fillStyle = i.colours.stateText[state];
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, y);
+  return true;
+}
+
 /** One gauge tile in `r`. */
 function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, grid: boolean): void {
   const { ctx } = i;
-  if (grid) {
-    roundRect(ctx, r, radius.xs);
-    ctx.fillStyle = i.colours.chip;
-    ctx.fill();
-  }
+  if (grid) card(i, r);
   const ring = spec.bands && spec.ranges.length > 0;
   const g = arcGeometry(r, { named: grid, ring });
   const d =
@@ -194,100 +457,136 @@ function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, gri
   if (g === null) {
     // The small-tile rule (T22-032): the value and glyph, the name under them in a grid.
     const cy = r.y + r.height / 2 - (grid ? SMALL_LINE / 2 : 0);
-    const px = valueText(i, x, spec.unit, r.x + r.width / 2, cy, r.width - 2, r.height * 0.5);
+    const px = valueText(i, x, spec.unit, r.x + r.width / 2, cy, r.width - 4, r.height * 0.42);
     if (grid) {
-      const room = r.width - 2;
       small(
         ctx,
         x.name,
         r.x + r.width / 2,
-        cy + px / 2 + SMALL_LINE / 2,
-        room,
+        cy + px / 2 + SMALL_LINE / 2 + 1,
+        r.width - 4,
         i.colours.axisText,
         'center',
       );
     }
     return;
   }
+  const ground = grid ? i.colours.chip : i.colours.background;
+  const track = withAlpha(i.colours.text, TRACK_ALPHA);
   const end = GAUGE_START + GAUGE_SWEEP;
   ctx.save();
-  ctx.lineCap = 'butt';
-  strokeArc(ctx, g, g.radius, GAUGE_START, end, i.colours.chip, g.stroke);
+  ctx.lineCap = 'round';
+  strokeArc(
+    ctx,
+    g,
+    g.radius,
+    GAUGE_START,
+    end,
+    i.plain === true ? i.colours.chip : track,
+    g.stroke,
+  );
+  if (ring) trackBands(i, spec, g);
+  ticks(i, spec, g);
   const at = valueAngle(g, spec.scale, x.value);
-  if (Number.isFinite(x.value))
-    strokeArc(ctx, g, g.radius, GAUGE_START, at, markColour(i, x), g.stroke);
-  if (ring) {
-    const rr = g.radius + g.stroke / 2 + RING_GAP + RING_WIDTH / 2;
-    const held = bandAt(spec.ranges, x.value);
-    spec.ranges.forEach((b, k) => {
-      const a0 = valueAngle(g, spec.scale, b.from);
-      const a1 = valueAngle(g, spec.scale, b.to);
-      const a = bandAlpha('gauge', b, k === held);
-      const colour =
-        b.state === 'ok'
-          ? i.colours.raised
-          : a === 1
-            ? i.colours.state[b.state]
-            : withAlpha(i.colours.state[b.state], a);
-      strokeArc(ctx, g, rr, a0, a1, colour, RING_WIDTH);
-    });
+  if (Number.isFinite(x.value) && at > GAUGE_START) {
+    if (nonOk(x.state) && i.plain !== true) wash(i, g, x.state);
+    valueArc(i, g, at, markColour(i, x), ground, x.state);
   }
-  if (d !== null && x.baseline !== null && Number.isFinite(x.baseline)) {
-    const a = valueAngle(g, spec.scale, x.baseline);
-    const r0 = g.radius - g.stroke / 2 - 2;
-    const r1 = g.radius + g.stroke / 2 + 2;
-    ghostTick(
-      i,
-      g.cx + r0 * Math.cos(a),
-      g.cy + r0 * Math.sin(a),
-      g.cx + r1 * Math.cos(a),
-      g.cy + r1 * Math.sin(a),
-    );
-  }
+  if (d !== null && x.baseline !== null && Number.isFinite(x.baseline))
+    baselineMark(i, g, valueAngle(g, spec.scale, x.baseline));
   ctx.restore();
-  // The value in the centre, fitted to 60 % of the inner diameter; the name and delta under it.
-  const inner = 2 * (g.radius - g.stroke / 2);
+  // The value in the arc's bowl, scaled with it (fitted to 64 % of the inner diameter, at most
+  // VALUE_MAX_PX) and set a little above the centre, where the eye finds the middle of a 240° arc;
+  // the delta under it, quieter.
+  const ri = g.radius - g.stroke / 2;
+  const inner = 2 * ri;
+  const vy = g.cy - ri * OPTICAL_LIFT;
   const px = valueText(
     i,
     x,
     spec.unit,
     g.cx,
-    g.cy,
+    vy,
     inner * VALUE_SHARE,
-    Math.min(font.size.display, inner * 0.3),
+    Math.min(VALUE_MAX_PX, inner * 0.3),
+    false,
   );
-  let y = g.cy + (px * font.lineHeight.tight) / 2 + SMALL_LINE / 2;
-  // The name and delta fit the arc's opening: its chord between the ends (√3 × the radius).
-  const room = Math.min(r.width - 2 * TILE_PAD, Math.sqrt(3) * g.radius);
-  if (grid && x.name !== '') {
-    small(ctx, x.name, g.cx, y, room, i.colours.axisText, 'center');
-    y += SMALL_LINE;
+  // A single tile names a non-OK state above the value (a grid tile beside its name, below).
+  if (!grid && nonOk(x.state)) {
+    const cy = vy - px * 0.36 - space['2'] - SMALL_LINE / 2;
+    if (cy - SMALL_LINE / 2 >= g.cy - ri * 0.8) stateCaption(i, x.state, g.cx, cy, 1.4 * ri);
   }
-  if (d !== null && y + SMALL_LINE / 2 < g.cy + g.radius * 0.5) {
-    small(ctx, d, g.cx, y, room, i.colours.axisText, 'center');
+  if (d !== null && spec.baselineOffset !== undefined) {
+    const text = t('gauge.deltaAgo', { delta: d, offset: t(`stat.offset.${spec.baselineOffset}`) });
+    const dy = vy + px * 0.36 + SMALL_LINE / 2 + space['2'];
+    if (dy + SMALL_LINE / 2 <= g.cy + ri * 0.5 + SMALL_LINE) {
+      ctx.font = SMALL_FONT;
+      const room = Math.min(r.width - 2 * TILE_PAD, 1.6 * ri);
+      // `vs 1 d ago` goes before the delta itself is cut.
+      const fitted =
+        ctx.measureText(text).width <= room
+          ? text
+          : ctx.measureText(d).width <= room
+            ? d
+            : fitText(ctx, d, room);
+      if (fitted !== null) tiny(ctx, fitted, g.cx, dy, i.colours.axisText);
+    }
   }
-  // Min and max at the arc's ends.
-  const endY = g.cy + g.radius * Math.sin(GAUGE_START) + g.stroke / 2 + SMALL_LINE / 2 + 1;
-  const half = Math.max(0, r.width / 2 - TILE_PAD);
+  // The foot, clear under the arc's ends: min and max under the ends and, in a grid, the name
+  // between them; the ends' labels give way when the name needs their room.
+  const footY = Math.min(
+    r.y + r.height - TILE_PAD - SMALL_LINE / 2 + 2,
+    g.cy + g.radius * 0.5 + g.stroke / 2 + FOOT_GAP + SMALL_LINE / 2,
+  );
   const dx = g.radius * Math.cos(GAUGE_START);
-  small(
-    ctx,
-    formatValue(spec.scale.min, spec.unit),
-    g.cx + dx,
-    endY,
-    half,
-    i.colours.axisText,
-    'center',
-  );
-  small(
-    ctx,
-    formatValue(spec.scale.max, spec.unit),
-    g.cx - dx,
-    endY,
-    half,
-    i.colours.axisText,
-    'center',
-  );
+  const lo = formatValue(spec.scale.min, spec.unit);
+  const hi = formatValue(spec.scale.max, spec.unit);
+  ctx.font = SMALL_FONT;
+  const lw = ctx.measureText(lo).width;
+  const hw = ctx.measureText(hi).width;
+  const named = grid && x.name !== '';
+  ctx.font = BAR_FONT;
+  // A non-OK name carries its glyph before it.
+  const nameText = nonOk(x.state) ? `${StateEncoding[x.state].glyph} ${x.name}` : x.name;
+  const nw = named ? ctx.measureText(nameText).width : 0;
+  const between = g.cx - dx - hw / 2 - (g.cx + dx + lw / 2) - 2 * space['2'];
+  const ends =
+    between >= (named ? nw : 0) && g.cx + dx - lw / 2 >= r.x && g.cx - dx + hw / 2 <= r.x + r.width;
+  if (ends) {
+    tiny(ctx, lo, g.cx + dx, footY, i.colours.axisText);
+    tiny(ctx, hi, g.cx - dx, footY, i.colours.axisText);
+  }
+  if (named) {
+    const room = ends ? between : r.width - 2 * TILE_PAD;
+    if (!nonOk(x.state)) {
+      small(ctx, x.name, g.cx, footY, room, i.colours.text, 'center');
+      return;
+    }
+    // A non-OK tile's name carries its state's glyph before it, in the state's text colour.
+    const glyph = `${StateEncoding[x.state].glyph} `;
+    ctx.font = BAR_FONT;
+    const gw = ctx.measureText(glyph).width;
+    const fitted =
+      ctx.measureText(x.name).width <= room - gw ? x.name : fitText(ctx, x.name, room - gw);
+    const w = fitted === null ? 0 : ctx.measureText(fitted).width;
+    const left = g.cx - (gw + w) / 2;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = i.colours.stateText[x.state];
+    ctx.fillText(glyph.trim(), left, footY);
+    if (fitted === null) return;
+    ctx.fillStyle = i.colours.text;
+    ctx.fillText(fitted, left + gw, footY);
+  }
+}
+
+/** Small scale text (`SMALL_FONT`) centred at (x, y). */
+function tiny(ctx: Ctx2D, text: string, x: number, y: number, colour: string): void {
+  ctx.font = SMALL_FONT;
+  ctx.fillStyle = colour;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, y);
 }
 
 /** A position along a bullet's bar: `v` on the scale, clamped into [lo, hi] CSS px. */

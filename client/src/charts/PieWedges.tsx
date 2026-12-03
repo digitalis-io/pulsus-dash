@@ -1,8 +1,9 @@
 /**
  * The pie's DOM layer (T22 §4.3, T22-007, T22-010; #175): an SVG over the canvas with one
  * transparent hit path per drawn wedge, laid out by the same `pieLayout` the engine draws, and a
- * visually hidden mirror listbox, the pie's one tab stop. A pointer over a wedge outlines it and
- * opens the readout card outside the panel; a click picks it. On the listbox, the arrows, Home and
+ * visually hidden mirror listbox, the pie's one tab stop. A pointer over a wedge lights it (its rim
+ * stands out of the pie in its colour, the other wedges recede; so does its legend entry, through
+ * `hot` and `onHot`) and opens the readout card outside the panel; a click picks it. On the listbox, the arrows, Home and
  * End move the focus wedge in draw order (outlined in `focus`), Enter or Space picks it, and Escape
  * is left to the T25 ladder. A pick is the bar chart's (`PickEvent`, `click`): the caller decides
  * with `barAction`; a pie has no brush ("A pie has no axis to brush").
@@ -30,12 +31,16 @@ import {
 import { formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
+import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import { StateEncoding } from '../theme/stateEncoding';
 import styles from './ChartFrame.module.css';
+import pieStyles from './PieChart.module.css';
 import { MarkTooltip } from './MarkTooltip';
 import { useReadout } from './readout';
 
 const NO_UNIT = { kind: 'none' } as const;
+/** How far a lit wedge's rim stands out of the pie (CSS px): inside the pie's `space-2` margin. */
+const LIFT = 5;
 
 /** The SVG path of `w` (a ring segment for a donut). */
 function pathOf(l: PieLayout, w: Wedge): string {
@@ -59,6 +64,20 @@ function pathOf(l: PieLayout, w: Wedge): string {
   const i0 = polar(l, w.a0, l.inner);
   const i1 = polar(l, w.a1, l.inner);
   return `M ${f(i0.x)} ${f(i0.y)} L ${f(o0.x)} ${f(o0.y)} ${outer} L ${f(i1.x)} ${f(i1.y)} A ${f(l.inner)} ${f(l.inner)} 0 ${String(large)} 0 ${f(i0.x)} ${f(i0.y)} Z`;
+}
+
+const SWATCHES = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'] as const;
+
+/**
+ * A wedge's colour class (`--swatch`): its state's, its series' or the aggregate's, as the canvas
+ * draws it (T22-004); the legend's swatch and the hover lift share it.
+ */
+export function wedgeColour(row: CategoryRow): string {
+  return row.members !== null
+    ? cx(pieStyles['other'])
+    : row.state !== null
+      ? cx(pieStyles['state'], StateEncoding[row.state].className)
+      : cx(pieStyles[SWATCHES[seriesColourIndex(row) % 8] ?? 's1']);
 }
 
 /** A wedge's percent of the whole, `12.5 %`. */
@@ -96,10 +115,14 @@ export interface PieWedgesProps {
   /** The tooltip lines after name, value and state (members, the filter hint, the window). */
   lines: (row: CategoryRow) => readonly string[];
   onPick?: (e: PickEvent, returnFocus: HTMLElement | null) => void;
+  /** The wedge the legend points at (its key), lifted as a hovered one; null or absent: none. */
+  hot?: string | null;
+  /** The wedge under the pointer (its key), so the legend lights its entry; null when it leaves. */
+  onHot?: (key: string | null) => void;
 }
 
 export const PieWedges = forwardRef<PieWedgesHandle, PieWedgesProps>(function PieWedges(
-  { id, spec, rows, size, hostRef, selected, lines, onPick },
+  { id, spec, rows, size, hostRef, selected, lines, onPick, hot = null, onHot },
   ref,
 ): JSX.Element {
   const listRef = useRef<HTMLDivElement>(null);
@@ -112,6 +135,9 @@ export const PieWedges = forwardRef<PieWedgesHandle, PieWedgesProps>(function Pi
   const whole = pieRowWhole(rows);
   const n = rows.length;
   const active = focused && focus !== null ? Math.min(focus, n - 1) : null;
+  // The lifted wedge: under the pointer, else the legend's, else the keyboard's.
+  const hotAt = hot === null ? -1 : rows.findIndex((r) => r.key === hot);
+  const lit = over ?? (hotAt >= 0 ? hotAt : active);
   const shown = over ?? active;
   const row = shown === null ? undefined : rows[shown];
   const wedge = shown === null ? undefined : l.wedges[shown];
@@ -162,10 +188,25 @@ export const PieWedges = forwardRef<PieWedgesHandle, PieWedgesProps>(function Pi
         viewBox={`0 0 ${String(size.width)} ${String(size.height)}`}
         aria-hidden="true"
         data-pie-hits=""
+        data-lit={lit === null ? undefined : ''}
         onPointerLeave={() => {
           setOver(null);
+          onHot?.(null);
         }}
       >
+        {l.wedges.map((w, i) => {
+          const r = rows[i];
+          if (r === undefined || w.a1 <= w.a0 || lit !== i) return null;
+          // The lit wedge's rim: the wedge standing out past the pie's edge, in its colour.
+          return (
+            <path
+              key={`rim:${w.key}`}
+              d={pathOf({ ...l, inner: l.r - 2, r: l.r + LIFT }, w)}
+              className={cx(styles['pieRim'], wedgeColour(r))}
+              data-pie-rim=""
+            />
+          );
+        })}
         {l.wedges.map((w, i) => {
           const r = rows[i];
           if (r === undefined || w.a1 <= w.a0) return null;
@@ -174,14 +215,16 @@ export const PieWedges = forwardRef<PieWedgesHandle, PieWedgesProps>(function Pi
             <path
               key={w.key}
               d={pathOf(l, w)}
-              className={cx(styles['pieHit'])}
+              className={cx(styles['pieHit'], wedgeColour(r))}
               data-wedge-key={w.key}
               data-pattern={w.pattern}
               data-hover={over === i ? '' : undefined}
+              data-lit={lit === i ? '' : undefined}
               data-focus={active === i ? '' : undefined}
               data-selected={keys.some((k) => selected.has(k)) ? '' : undefined}
               onPointerEnter={() => {
                 setOver(i);
+                onHot?.(r.key);
               }}
               onClick={(e) => {
                 e.stopPropagation();

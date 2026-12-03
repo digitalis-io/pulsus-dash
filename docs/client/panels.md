@@ -575,13 +575,21 @@ every part as drawn (the merged ones inside the aggregate), so the meter reads `
 
 **Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`). Wedges clockwise from 12 o'clock in draw
 order: the state colour with thresholds, else the series colour (`series-{1 + key_hash mod 8}`),
-the aggregate `category-other`, as a clean fill by default. Under the
+the aggregate `category-other`, as a clean fill by default, with the bars' light across the ring
+in the wedge's own colour (a lit outer rim, and on a donut a faintly shaded inner edge; none under
+forced colours). Under the
 [Patterns on charts](charts.md#patterns-on-charts-opt-in) preference the wedge's pattern goes over
 it in `pattern-ink`, `CATEGORY_PATTERNS[i]` (`backDiagonal`, `horizontal`, `vertical`, `dots`,
-`crossHatch`, `checker`) and `grid` for the aggregate, tiled at 6 × 6 px; a 1 px `surface-1` seam. A wedge whose arc at the label radius holds
-it carries its label on a `surface-2` chip: `percent` (default), `value`, `name` or `none`. A thin
-aggregate gets a 12 px leader line with its name. A donut (the default) has a hole of 60 % of the
-radius with the total in it. Nothing is tilted, extruded or shaded (T22-001, T29-007).
+`crossHatch`, `checker`) and `grid` for the aggregate, tiled at 6 × 6 px. Wedges are parted by a
+seam of the panel's ground (`surface-1`), 1.5 px (1 px below a 48 px radius). A wedge whose ring
+holds a text line and whose arc at the label radius holds the label carries it straight on its
+fill in `text-on-tint` (medium weight): `percent` (default), `value`, `name` or `none`; under the
+patterns preference or forced colours the label sits on a `surface-2` chip instead. A donut's
+labels are always the percent (`labels: none` still hides them): its hole holds the total and its
+legend the names and values. A wedge too thin for its label has none, the thin aggregate included:
+the legend names it. A donut (the default) has a hole of 60 % of the radius with the total in it, its figures
+sized to the hole (at most the display size, semibold) and the caption `total` under them when the
+hole has room. Nothing is tilted or extruded (T22-001, T29-007).
 
 | Option | Values | Default |
 |---|---|---|
@@ -592,16 +600,28 @@ radius with the total in it. Nothing is tilted, extruded or shaded (T22-001, T29
 
 **The DOM layer** (`charts/PieWedges.tsx`). An SVG over the canvas holds one transparent path per
 wedge, from the same `pieLayout`; it takes every pointer event over the pie, so the time camera
-under it never brushes. Hover outlines a wedge (1 px `text`) and opens the readout card outside
-the panel: name, value, state, percent, each member's name and value for `other (n)`, the filter
+under it never brushes. Hover lights a wedge and opens the readout card outside the panel. A lit
+wedge (under the pointer, its legend entry hovered or focused, or the keyboard's focus wedge;
+`data-lit` on the path and the SVG) gets a rim (`data-pie-rim`) 5 px out of the pie in its own
+colour, fading in over `motion.hover` (no motion under reduced motion), and the other wedges
+recede under `surface-1` at 45 %; forced colours keep only the `Highlight` outline. The readout: name, value, state, percent, each member's name and value for `other (n)`, the filter
 hint and the window the parts are reduced over. The pie's one tab stop is a visually hidden
 listbox (`data-pie-list`): ←/↑ and →/↓ move the focus wedge (outlined 2 px `focus`, `Highlight` in
 forced colours), Home and End to the ends, Enter or Space picks it, Escape goes to the T25 ladder.
 
-**The legend** (`charts/PieChart.tsx`): beside the pie (under it below 360 px), one button per
-wedge with its swatch (its colour; with the patterns preference on, the CSS gradients of the same
-patterns), name, value and percent;
-`other:` lists its members as their own buttons. A pick is the bar chart's `PickEvent`, decided by
+**The legend** (`charts/PieChart.tsx`): beside the pie, the pair centred in the cell (under it
+when the cell is under 360 px wide and not wider than 5 : 4), one grid whose columns every entry
+shares (subgrid): a 10 px swatch (its colour; with the patterns preference on, the CSS gradients
+of the same patterns), the name (with the state glyph when non-OK), the value in `text` and the
+percent in `text-muted`, both in tabular figures and right-aligned. Under the pie the legend keeps its rows whole (at most 60 %
+of the cell, then it scrolls) and the pie takes the rest. Beside the pie, under 340 px the value
+column goes and under 260 px the percent too; under it, the value goes below 220 px (both stay on
+the wedges, in the tooltip and in the table view). In a cell at most 200 px tall the rows pack to
+18 px in the small type, so a legend of six fits a small tile. Under the pie the coverage meter shows only when it is not
+`100 %`, as the stat's does (`data-coverage-meter`). Hovering or focusing
+an entry lights its wedge, and a lit wedge lights its entry (`data-hot`);
+the aggregate reads `Other (a, b, c)` on one line and, while it holds a share, lists its members
+as their own buttons under it; a part with no share reads muted (`data-zero`). A pick is the bar chart's `PickEvent`, decided by
 `barAction` with the drawn wedges: a wedge or member sets the selection to its key, inspects it and,
 on a board, toggles its `f=` pair; `other (n)` selects every member key, opens the Inspector on the
 members (the first shown `(in other)`) and filters nothing, with the tooltip `Can't filter: other
@@ -852,13 +872,30 @@ every engine mode until #69 adds an arc mark (M5) with the bar, text and glyph m
 - **Layout (`gaugeTileRects`).** Gauges on the stat's ⌈√n⌉ grid (`statGrid`); bullets one per row
   (horizontal) or column (vertical), wrapping into more lanes so each stays at least 24 px thick.
   The DOM tile buttons use the same rectangles.
-- **Gauge tile.** `arcGeometry`: the arc's stroke is 12 % of the tile's smaller side (at least
-  6 px), the 4 px band ring 2 px outside it; below 64 × 64 px no arc (the frame says `Arc hidden:
-  tile too small`). The track is `surface-2`, the value arc the state colour (the series colour
-  without thresholds), the ring's OK bands the raised surface (`surface-hover`). The value sits in
-  the centre, fitted to 60 % of the inner diameter, with its glyph when non-OK; the name (grid) and
-  the delta under it; min and max at the arc's ends. A baseline is a 2 px dashed `text-muted` tick
-  across the arc. Grid tiles sit on `surface-2` cards.
+- **Gauge tile.** `arcGeometry`: the arc's stroke is 3 % of the tile's smaller side (4 to 10 px,
+  about a twentieth of the radius), with `FOOT_GAP` (4 px) between the arc's ends and the foot;
+  below 64 × 64 px, or when the arc's inner radius would be under 16 px (`MIN_INNER`), no arc (the
+  frame's quiet bottom-corner chip says `Arc hidden: tile too small`; `arcHidden` takes the spec).
+  The track and the value arc have round ends; the track is the text colour at 9 % (`surface-2`
+  under forced colours) and carries the threshold bands (`trackBands`): each non-OK band's stretch
+  in its state colour at 35 %, clipped to its own sector so the round ends stay at min and max. The
+  value arc is the state colour (the series colour without thresholds) with the bars' alpha ramp
+  along the arc (a conic gradient of the tile's ground, 25 % at min to clear at the value) and their
+  light across it (a radial gradient: shaded inner edge, lit outer rim); none of it under forced
+  colours. A non-OK value arc carries a halo in its state colour (a shadow blur of 1.5 × the stroke,
+  8 to 20 px, at 35 % watch, 45 % degraded, 60 % failing, and 60 % of that on a light ground) and a
+  radial wash of it inside the arc at a fifth of that alpha (VL-004). On an arc of radius 72 px or
+  more, eleven ticks inside the track in `chart-axis` and the threshold steps longer in their
+  state's text colour. The value sits in the bowl 8 % of the inner radius above the centre, fitted
+  to 64 % of the inner diameter (at most 64 px): its figures semibold and the unit (`splitValue`)
+  after them at half the size in `text-muted`. A non-OK state is named: a single tile captions it
+  over the value (`◐ Watch` in the state's text colour), a grid tile puts the glyph before its name;
+  a tile without an arc keeps the glyph before its value. The baseline is a short 2 px `text-muted`
+  tick across the track at b (the readout names it), and the delta under the value reads
+  `▲ 20.8 % vs 1 d ago` in the small size (the delta alone when that does not fit). The foot holds
+  min and max under the ends and, in a grid, the name between them; min and max give way when the
+  name needs their room. Grid tiles sit on `surface-2` cards at `radius.md` with a `hairline` ring
+  and a 1 px `card-highlight` top light.
 - **Bullet tile.** The ranges at full thickness (OK `surface-2`, state bands at 18 %, the value's
   at 30 %), the measure a third thick through the shared bar fill (with its sheen), the target a
   2 px `text` line two thirds thick, the baseline a dashed tick; the name left (under when

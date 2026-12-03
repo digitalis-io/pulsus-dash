@@ -81,6 +81,51 @@ describe('unit:pie-chart', () => {
   });
 });
 
+describe('unit:pie-chart lit wedge (T22 §4.2, the pie and donut finish)', () => {
+  it('a legend entry lights its wedge: the rim stands out, the others recede; leaving clears', () => {
+    mount();
+    const legend = screen.getByRole('list', { name: 'Versions: legend' });
+    const entry = legend.querySelector<HTMLElement>('[data-legend-key]');
+    if (entry === null) throw new Error('no entry');
+    const key = entry.getAttribute('data-legend-key');
+    fireEvent.pointerEnter(entry);
+    const svg = document.querySelector('[data-pie-hits]');
+    expect(svg).toHaveAttribute('data-lit');
+    expect(
+      document.querySelector('[data-wedge-key][data-lit]')?.getAttribute('data-wedge-key'),
+    ).toBe(key);
+    expect(document.querySelectorAll('[data-pie-rim]')).toHaveLength(1);
+    expect(entry.parentElement).toHaveAttribute('data-hot');
+    fireEvent.pointerLeave(legend);
+    expect(svg).not.toHaveAttribute('data-lit');
+    expect(document.querySelectorAll('[data-pie-rim]')).toHaveLength(0);
+  });
+
+  it('a wedge under the pointer lights its legend entry', () => {
+    mount();
+    const wedge = document.querySelector<SVGPathElement>('[data-wedge-key]');
+    if (wedge === null) throw new Error('no wedge');
+    fireEvent.pointerEnter(wedge);
+    const key = wedge.getAttribute('data-wedge-key') ?? '';
+    const entry = document.querySelector(`[data-legend-key="${key}"]`);
+    expect(entry?.parentElement).toHaveAttribute('data-hot');
+  });
+
+  it('the aggregate reads Other (members) on one line', () => {
+    mount();
+    const entry = document.querySelector(`[data-legend-key="${OTHER_PIE_KEY}"]`);
+    expect(entry?.textContent).toContain('Other (2.38, 2.39, 2.40, 2.41)');
+  });
+
+  it('each entry holds its value and percent apart, for the legend grid', () => {
+    mount();
+    const legend = screen.getByRole('list', { name: 'Versions: legend' });
+    const first = legend.querySelector('[data-legend-key]');
+    const cells = [...(first?.children ?? [])].map((c) => c.textContent);
+    expect(cells).toEqual(['', '2.36', '90', '90 %']);
+  });
+});
+
 describe('unit:pie-chart (one thin wedge, review r1)', () => {
   it('the legend lists other (1) with its member as a button', () => {
     const p = piePlan(

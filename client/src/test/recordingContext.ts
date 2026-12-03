@@ -14,6 +14,9 @@ export interface RecordedOp {
   readonly font: string;
   readonly textAlign: string;
   readonly globalAlpha: number;
+  /** The shadow blur in effect (a gauge's failing halo); 0 without one. */
+  readonly shadowBlur: number;
+  readonly shadowColor: string;
   /** The transform `[a, b, c, d, e, f]` in effect (after a `setTransform`, its own). */
   readonly transform: readonly number[];
   /** On `fill`: the current path's bounding box `[x, y, w, h]` (untransformed); else null. */
@@ -43,6 +46,8 @@ export function recordingContext(): RecordingContext {
     textAlign: 'start' as CanvasTextAlign,
     textBaseline: 'alphabetic' as CanvasTextBaseline,
     globalAlpha: 1,
+    shadowBlur: 0,
+    shadowColor: 'transparent',
     transform: [1, 0, 0, 1, 0, 0] as number[],
   };
   const stack: (typeof state)[] = [];
@@ -79,6 +84,8 @@ export function recordingContext(): RecordingContext {
         font: state.font,
         textAlign: state.textAlign,
         globalAlpha: state.globalAlpha,
+        shadowBlur: state.shadowBlur,
+        shadowColor: state.shadowColor,
         transform: [...state.transform],
       });
     };
@@ -100,6 +107,18 @@ export function recordingContext(): RecordingContext {
     },
     set globalAlpha(v) {
       state.globalAlpha = v;
+    },
+    get shadowBlur() {
+      return state.shadowBlur;
+    },
+    set shadowBlur(v) {
+      state.shadowBlur = v;
+    },
+    get shadowColor() {
+      return state.shadowColor;
+    },
+    set shadowColor(v) {
+      state.shadowColor = v;
     },
     get lineWidth() {
       return state.lineWidth;
@@ -178,6 +197,32 @@ export function recordingContext(): RecordingContext {
      */
     createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradient {
       rec('createLinearGradient')(x0, y0, x1, y1);
+      const stops: [number, string][] = [];
+      const g = {
+        addColorStop(offset: number, c: string) {
+          stops.push([offset, c]);
+          rec('addColorStop')(offset, c);
+        },
+      };
+      stopsOf.set(g, stops);
+      return g;
+    },
+    /** A radial gradient (the gauge's and pie's sheen across a ring): recorded as the linear one. */
+    createRadialGradient(...a: number[]): CanvasGradient {
+      rec('createRadialGradient')(...a);
+      const stops: [number, string][] = [];
+      const g = {
+        addColorStop(offset: number, c: string) {
+          stops.push([offset, c]);
+          rec('addColorStop')(offset, c);
+        },
+      };
+      stopsOf.set(g, stops);
+      return g;
+    },
+    /** A conic gradient (the gauge's value-axis ramp along its arc): recorded as the linear one. */
+    createConicGradient(...a: number[]): CanvasGradient {
+      rec('createConicGradient')(...a);
       const stops: [number, string][] = [];
       const g = {
         addColorStop(offset: number, c: string) {

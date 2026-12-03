@@ -2,32 +2,21 @@
 .body {
   display: flex;
   gap: var(--space-4);
-  align-items: stretch;
+  align-items: center;
+  justify-content: center;
   height: 100%;
   min-height: 0;
 }
 
-/* A narrow cell puts the legend under the pie. */
-@container (max-width: 360px) {
-  .body {
-    flex-direction: column;
-  }
-
-  .area {
-    flex: 1 1 auto;
-    height: auto;
-    aspect-ratio: auto;
-  }
-}
-
 .container {
-  container-type: inline-size;
+  container: pie / size;
   height: 100%;
 }
 
 .area {
   position: relative;
   flex: 0 1 auto;
+  align-self: stretch;
   height: 100%;
   min-width: 0;
   min-height: 0;
@@ -39,18 +28,26 @@
   inset: 0;
 }
 
+/* The legend: one grid, so every entry's swatch, name, value and percent share their columns. */
 .legend {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-0-5);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-content: safe center;
   flex: 0 1 auto;
-  max-width: calc(var(--size-sidebar-expanded) * 1.5);
+  width: max-content;
   min-width: 0;
+  max-width: calc(var(--size-sidebar-expanded) * 1.5);
+  max-height: 100%;
   margin: 0;
   padding: 0;
   overflow-y: auto;
   list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
 }
 
 .entry,
@@ -71,9 +68,17 @@
   cursor: pointer;
 }
 
+.entry {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  column-gap: var(--space-2);
+}
+
 .entry:hover,
-.member:hover {
-  background: var(--surface-2);
+.member:hover,
+.item[data-hot] > .entry {
+  background: var(--row-hover);
 }
 
 .entry:focus-visible,
@@ -87,33 +92,44 @@
 }
 
 .name {
-  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.figures {
-  flex: none;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
+.value,
+.percent {
   font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.value {
+  color: var(--text);
+}
+
+.percent {
+  color: var(--text-muted);
+}
+
+/* A part with no share (an aggregate of zeros) reads quietly. */
+.item[data-zero] .name,
+.item[data-zero] .value {
+  color: var(--text-muted);
 }
 
 .glyph {
-  flex: none;
   color: var(--state-text);
 }
 
 /* The aggregate's members, as their own buttons after `other:`. */
 .members {
   display: flex;
+  grid-column: 2 / -1;
   flex-wrap: wrap;
   align-items: center;
   gap: 0 var(--space-1);
-  padding-inline-start: calc(var(--space-3) + var(--space-2));
   color: var(--text-muted);
   font-size: var(--font-size-xs);
 }
@@ -125,12 +141,13 @@
   font-size: var(--font-size-xs);
 }
 
-/* A swatch: the wedge's colour with its pattern (T22-004), 12 px, a 3 px corner. */
+/* A swatch: the wedge's colour with its pattern (T22-004), 10 px, a 3 px corner, a faint rim. */
 .swatch {
   flex: none;
-  width: var(--space-3);
-  height: var(--space-3);
+  width: calc(var(--space-2) + var(--space-0-5));
+  height: calc(var(--space-2) + var(--space-0-5));
   border-radius: var(--radius-tag);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--hairline);
   background-color: var(--swatch);
   /* The canvas's 6 px pattern tile. */
   background-size: calc(var(--space-1) + var(--space-0-5)) calc(var(--space-1) + var(--space-0-5));
@@ -245,4 +262,70 @@
   line-height: var(--line-height-tight);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The responsive rules come after the base ones, so they win at equal specificity. */
+/* A short cell packs the legend's rows (the list chip's height, the small type), so a full legend
+   of six fits a small tile beside its pie. */
+@container pie (max-height: 200px) {
+  .entry,
+  .member {
+    min-height: calc(var(--size-list-chip) - var(--space-0-5));
+    font-size: var(--font-size-xs);
+  }
+}
+
+/* A narrow, tall cell puts the legend under the pie: the legend takes its rows (at most 60 % of
+   the cell, then it scrolls) and the pie the rest. */
+@container pie (max-width: 360px) and (max-aspect-ratio: 5 / 4) {
+  .body {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .area {
+    flex: 1 1 0;
+    width: 100%;
+    height: auto;
+    aspect-ratio: auto;
+  }
+
+  .legend {
+    flex: none;
+    max-width: 100%;
+    max-height: 60%;
+  }
+}
+
+/* Beside the pie, a small cell keeps each entry's name and percent, a tiny one its name: the value
+   and percent stay on the wedges, in the tooltip and in the table view. Under the pie the legend
+   has the cell's width and keeps both columns down to 220 px. */
+@container pie (max-width: 340px) and (min-aspect-ratio: 5 / 4) {
+  .value {
+    display: none;
+  }
+
+  .legend {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+}
+
+@container pie (max-width: 260px) and (min-aspect-ratio: 5 / 4) {
+  .percent {
+    display: none;
+  }
+
+  .legend {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+
+@container pie (max-width: 220px) and (max-aspect-ratio: 5 / 4) {
+  .value {
+    display: none;
+  }
+
+  .legend {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
 }
