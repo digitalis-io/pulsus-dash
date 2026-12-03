@@ -15,6 +15,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/backlog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/dispatch"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
@@ -157,6 +158,21 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
+	// The backlog gauges (#580): every process, delivery enabled or not, leader or not.
+	bl, err := backlog.New(backlog.Options{DB: db, Every: e.BacklogEvery, Registerer: reg, Logger: logger})
+	if err != nil {
+		return fail(e, exitRuntime, err.Error())
+	}
+	blCtx, stopBacklog := context.WithCancel(context.WithoutCancel(ctx))
+	blDone := make(chan struct{})
+	go func() {
+		defer close(blDone)
+		bl.Run(blCtx)
+	}()
+	defer func() {
+		stopBacklog()
+		<-blDone
+	}()
 	if delivery {
 		if worker, err = newDeliveryWorker(cfg, db, sec, reg, logger); err != nil {
 			return fail(e, exitRuntime, err.Error())

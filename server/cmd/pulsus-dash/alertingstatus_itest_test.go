@@ -141,12 +141,20 @@ func TestAlertingStatus(t *testing.T) {
 }
 
 // TestAdminListener (#580, T19-018): the admin listener serves the registry on /metrics only,
-// with the six lease metrics; the public listener never serves /metrics; "" disables it.
+// with the six lease metrics; the public listener never serves /metrics; "" disables it. The
+// replica runs with delivery disabled and pending work stored: the backlog gauges still report it
+// (code review r1 #4).
 func TestAdminListener(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			d := newLeaseDB(t, c)
-			r := d.start(t, "PULSUS_DASH_SERVER_ADMIN_LISTEN=127.0.0.1:0")
+			storetest.Exec(t, d.db.SuperURL, `INSERT INTO alert_events (org_id, kind, idem_key, body, visible_at)
+				SELECT bootstrap_org_id, 'meta', decode(repeat('ab', 32), 'hex'), '{}', now() - interval '1 minute' FROM install_state`)
+			storetest.Exec(t, d.db.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx,
+				kind, due_at, max_attempts, timeout_ms, expires_at, fencing, payload)
+				SELECT bootstrap_org_id, gen_random_uuid(), decode(repeat('cd', 32), 'hex'), gen_random_uuid(), 'hook', 0,
+				'notification', now() - interval '2 minutes', 6, 10000, now() + interval '1 day', 1, '{}' FROM install_state`)
+			r := d.start(t, "PULSUS_DASH_SERVER_ADMIN_LISTEN=127.0.0.1:0", "DASH_ITEST_BACKLOG_EVERY=200ms")
 			admin := r.addr(t, "admin listening")
 			public := r.addr(t, "listening")
 			d.waitLease(t, time.Now(), 10*time.Second, func(h string, _ int64) bool { return h != nilHolder })
@@ -157,10 +165,11 @@ func TestAdminListener(t *testing.T) {
 					t.Fatalf("GET /metrics on the admin listener = %d", code)
 				}
 				body := string(b)
-				if strings.Contains(body, "\ndash_alerting_leader 1\n") {
+				if strings.Contains(body, "\ndash_alerting_leader 1\n") && strings.Contains(body, "\ndash_alerting_outbox_pending 1\n") {
 					for _, m := range []string{"dash_alerting_lease_fencing", "dash_alerting_leader_changes_total{reason=\"acquired\"} 1",
 						"dash_alerting_lease_renew_seconds_bucket", "dash_alerting_fenced_writes_rejected_total 0",
-						"dash_alerting_clock_offset_seconds", "go_goroutines"} {
+						"dash_alerting_clock_offset_seconds", "go_goroutines",
+						"\ndash_alerting_outbox_pending 1\n", "\ndash_alerting_delivery_jobs_pending 1\n"} {
 						if !strings.Contains(body, m) {
 							t.Errorf("/metrics lacks %q", m)
 						}

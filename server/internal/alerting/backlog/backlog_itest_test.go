@@ -1,0 +1,84 @@
+//go:build itest
+
+package backlog
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// TestBacklogGauges (#580 code review r1 #4): with nothing consuming (no dispatcher, no delivery
+// worker), the refresher reports every organisation's stored outbox and delivery backlog and the
+// age of the oldest due item.
+func TestBacklogGauges(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default", Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatal(err)
+			}
+			d, err := store.Open(ctx, db.AppURL, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(d.Close)
+			var orgs []uuid.UUID
+			for i, slug := range []string{"org-a", "org-b"} {
+				org := uuid.New()
+				orgs = append(orgs, org)
+				storetest.Exec(t, db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, $2, $2)", org, slug)
+				for n := range i + 1 { // A: 1 event and 1 job; B: 2 of each
+					key := []byte{byte(i), byte(n)}
+					storetest.Exec(t, db.SuperURL, `INSERT INTO alert_events (org_id, kind, idem_key, body, visible_at)
+						VALUES ($1, 'meta', sha256($2), '{}', now() - interval '90 seconds')`, org, key)
+					storetest.Exec(t, db.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid,
+						integration_idx, kind, due_at, max_attempts, timeout_ms, expires_at, fencing, payload)
+						VALUES ($1, gen_random_uuid(), sha256($2), gen_random_uuid(), 'hook', 0, 'notification',
+						now() - interval '30 seconds', 6, 10000, now() + interval '1 day', 1, '{}')`, org, key)
+				}
+			}
+			reg := prometheus.NewRegistry()
+			r, err := New(Options{DB: d, Registerer: reg})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Refresh(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := testutil.ToFloat64(r.outbox); got != 3 {
+				t.Errorf("dash_alerting_outbox_pending = %v, want 3 (both organisations)", got)
+			}
+			if got := testutil.ToFloat64(r.jobs); got != 3 {
+				t.Errorf("dash_alerting_delivery_jobs_pending = %v, want 3", got)
+			}
+			if got := testutil.ToFloat64(r.outboxOldest); got < 85 || got > 150 {
+				t.Errorf("dash_alerting_outbox_oldest_pending_seconds = %v, want about 90", got)
+			}
+			if got := testutil.ToFloat64(r.jobsOldestDue); got < 25 || got > 90 {
+				t.Errorf("dash_alerting_delivery_oldest_due_seconds = %v, want about 30", got)
+			}
+			storetest.Exec(t, db.SuperURL, "UPDATE alert_events SET consumed_at = now() WHERE org_id = $1", orgs[1])
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET status = 'delivered', done_at = now() WHERE org_id = $1", orgs[1])
+			if err := r.Refresh(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if o, j := testutil.ToFloat64(r.outbox), testutil.ToFloat64(r.jobs); o != 1 || j != 1 {
+				t.Errorf("after B drained: outbox %v jobs %v, want 1 and 1", o, j)
+			}
+		})
+	}
+}

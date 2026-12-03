@@ -94,8 +94,9 @@ The registry carries the Go runtime (`go_*`) and process (`process_*`) collector
 |---|---|---|
 | `dash_alerting_leader`, `dash_alerting_lease_fencing`, `dash_alerting_leader_changes_total{reason}`, `dash_alerting_lease_renew_seconds`, `dash_alerting_fenced_writes_rejected_total`, `dash_alerting_clock_offset_seconds` | the lease, on every process | [below](#lease-and-tick-metrics) |
 | `dash_alerting_ticks_total{outcome}`, `dash_alerting_tick_lag_seconds` | the evaluator, counted while the process leads | [below](#lease-and-tick-metrics) |
-| `dash_alerting_outbox_*`, `dash_alerting_dispatch_*`, `dash_alerting_notifications_total` | the dispatcher, with delivery enabled | [alert dispatcher](alert-dispatcher.md#metrics) |
-| `dash_alerting_delivery_*`, `dash_egress_denied_total`, `pulsus_redaction_policy_failures_total` | the delivery worker, with delivery enabled | [alert delivery](alert-delivery.md#metrics) |
+| `dash_alerting_outbox_pending`, `dash_alerting_outbox_oldest_pending_seconds`, `dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds` | the backlog refresher, on every process | [below](#the-backlog-gauges) |
+| `dash_alerting_dispatch_*`, `dash_alerting_notifications_total` | the dispatcher, with delivery enabled | [alert dispatcher](alert-dispatcher.md#metrics) |
+| `dash_alerting_delivery_attempts_total`, `…_duration_seconds`, `…_in_flight`, `…_claims_expired_total`, `dash_egress_denied_total`, `pulsus_redaction_policy_failures_total` | the delivery worker, with delivery enabled | [alert delivery](alert-delivery.md#metrics) |
 
 ### Lease and tick metrics
 
@@ -113,6 +114,21 @@ The registry carries the Go runtime (`go_*`) and process (`process_*`) collector
 `yielded` stays at 0 until the PulsusDB-partition yield
 ([#593](https://github.com/digitalis-io/pulsus-dash/issues/593)). The tick metrics count only on the
 leader, so sum them over replicas.
+
+### The backlog gauges
+
+`internal/alerting/backlog` refreshes four gauges at start-up and every 15 s on every process,
+whether delivery and dispatch are enabled or not and whether the process leads or not. It reads
+each organisation (`alerting_org_ids()`) in its own organisation-bound transaction, within 10 s
+for the whole pass; a failed pass keeps the previous values and logs `alerting_backlog_failed`
+once per failing streak.
+
+| Metric | Meaning |
+|---|---|
+| `dash_alerting_outbox_pending` | outbox events not yet ingested by the dispatcher |
+| `dash_alerting_outbox_oldest_pending_seconds` | age of the oldest of them since it became visible |
+| `dash_alerting_delivery_jobs_pending` | unfinished delivery jobs |
+| `dash_alerting_delivery_oldest_due_seconds` | how long the oldest due unfinished job has waited (0 while none is due) |
 
 ## The synchronous-standby warning
 
@@ -139,13 +155,16 @@ the next heartbeat retries it.
 | `server/internal/store/alertstatus.go`, `server/queries/alertstatus.sql` | the snapshot; `Db.SyncStandby` in `db.go` |
 | `server/internal/telemetry/admin.go` | the registry and the admin handler |
 | `server/internal/lease/metrics.go`, `server/internal/alerting/eval/metrics.go` | the lease and tick metrics |
+| `server/internal/alerting/backlog` | the backlog gauges |
 | `server/cmd/pulsus-dash/serve.go` | the admin listener and the wiring |
 
 Unit: `TestAlertingStatusRoute`, `TestAlertingStatusPermissionDeclared` (gateway),
 `TestCandidateStatus`, `TestSyncStandbyWarning` (leader), `TestLeaseMetrics`, `TestTickMetrics`,
-`TestAdminServesMetricsOnly`, `TestAdminListen` (config), `TestContactPointHealth`. Itests:
+`TestAdminServesMetricsOnly` (GET, HEAD, `Allow`), `TestAdminListen` (config), `TestContactPointHealth`,
+`TestLeaseMetricsAcquireRefuseOverlap`, `TestAlertingStatusTimeout`. Itests:
 `itest:alerting-status` (`TestAlertingStatus`: one replica is the only member and the leader; two
 answer one leader and each logs the warning once; a replica that cannot reach the lease sees
 `leader: null`), `TestAdminListener` (the six lease metrics on `/metrics`, nothing on the public
-listener, `""` disables), `TestAlertingStatusSnapshot` (the snapshot under RLS across two
-organisations).
+listener, `""` disables, the backlog of a replica with delivery disabled), `TestAlertingStatusSnapshot`
+(the snapshot under RLS across two organisations), `TestAlertingStatusUTCHours` (the window under
+a half-hour-offset session time zone), `TestBacklogGauges`.

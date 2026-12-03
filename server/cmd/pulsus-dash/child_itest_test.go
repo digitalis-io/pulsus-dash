@@ -41,6 +41,9 @@ func runChild() int {
 		Environ: os.Environ(), Stdout: os.Stdout, Stderr: os.Stderr,
 		LeaderWork: probeWork(),
 	}
+	if d, err := time.ParseDuration(os.Getenv("DASH_ITEST_BACKLOG_EVERY")); err == nil {
+		e.BacklogEvery = d
+	}
 	if os.Getenv("DASH_ITEST_LEASE_RAND_MAX") == "1" {
 		e.LeaseRand = func() float64 { return 1 }
 	}

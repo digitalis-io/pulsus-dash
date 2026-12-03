@@ -288,6 +288,20 @@ server:
 | `dash_alerting_ticks_total` | counter; `outcome` (`on_time`, `late`, `missed`) | rule ticks on the leader |
 | `dash_alerting_tick_lag_seconds` | histogram, 0.1 s to 120 s | from a tick to its evaluation's start |
 
+### The backlog
+
+Every replica measures the backlog every 15 s, over every organisation, whether delivery and
+dispatch are enabled or not and whether it leads or not: a backlog that nothing consumes (for
+example with `alerting.delivery.enabled: false`) still shows. Every replica reports the same
+values, so alert on `max`.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `dash_alerting_outbox_pending` | gauge | outbox events the dispatcher has not ingested |
+| `dash_alerting_outbox_oldest_pending_seconds` | gauge | age of the oldest of them since it became visible |
+| `dash_alerting_delivery_jobs_pending` | gauge | unfinished delivery jobs |
+| `dash_alerting_delivery_oldest_due_seconds` | gauge | how long the oldest due unfinished job has waited (0 while none is due) |
+
 ### Delivery and dispatch
 
 The delivery engine and the dispatcher register these while delivery is enabled.
@@ -296,14 +310,10 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 |---|---|---|
 | `dash_alerting_delivery_attempts_total` | counter; `integration`, `outcome` (`delivered`, `retrying`, `rate_limited`, `failed`, `unknown`, `expired`, `test`) | every attempt and decision; `unknown` has an empty `integration` |
 | `dash_alerting_delivery_duration_seconds` | histogram, 0.05 s to 30 s; `integration` | send latency |
-| `dash_alerting_delivery_jobs_pending` | gauge | unfinished jobs over every organisation, every 15 s |
-| `dash_alerting_delivery_oldest_due_seconds` | gauge | age of the oldest due unfinished job, every 15 s |
 | `dash_alerting_delivery_in_flight` | gauge | sends in flight in this process |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` (`true`, `false`) | claims taken over after they expired; `true` means a send had started (outcome unknown) |
 | `dash_egress_denied_total` | counter; `reason` (`scheme`, `host`, `address`, `mode`) | outbound requests the egress policy refused |
 | `pulsus_redaction_policy_failures_total` | counter; `stage` (`read`, `compile`, `apply`) | redaction policy failures: a failed version read (the job is retried), an unusable stored document, a failed `Apply` (the job fails) |
-| `dash_alerting_outbox_pending` | gauge | outbox events the dispatcher has not ingested, over every organisation, every 15 s on the leader |
-| `dash_alerting_outbox_oldest_pending_seconds` | gauge | age of the oldest of them since it became visible |
 | `dash_alerting_dispatch_groups` | gauge | aggregation groups |
 | `dash_alerting_notifications_total` | counter; `reason` (`first`, `new_alerts`, `some_resolved`, `all_resolved`, `repeat`, `reset`) | `nflog` rows written |
 | `dash_alerting_dispatch_jobs_total` | counter | delivery jobs enqueued |
