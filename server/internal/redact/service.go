@@ -2,8 +2,11 @@ package redact
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -11,7 +14,7 @@ import (
 )
 
 // View is an organisation's policy as the API shows it: the canonical document and its version
-// (0 and no author without a row).
+// (0, with no author, without a row).
 type View struct {
 	Doc       Doc
 	Version   int64
@@ -25,7 +28,7 @@ type SaveResult struct {
 	Changed bool
 }
 
-// ConflictError is a save whose If-Match is not the stored version.
+// ConflictError is a save whose If-Match is not the stored version; Current is the stored policy.
 type ConflictError struct{ Current View }
 
 func (e *ConflictError) Error() string { return "redaction policy changed since it was read" }
@@ -33,26 +36,269 @@ func (e *ConflictError) Error() string { return "redaction policy changed since 
 // KV is one key and value of a test run.
 type KV struct{ Key, Value string }
 
-// Service reads, saves and tests organisation policies.
+// Service reads, saves and tests organisation policies (§3.7).
 type Service struct {
 	db     *store.Db
 	logger *slog.Logger
+	now    func() time.Time
 }
 
 // NewService returns the policy service over db.
-func NewService(db *store.Db, logger *slog.Logger) *Service { return &Service{db: db, logger: logger} }
-
-var errTODO = errors.New("redact: not implemented")
-
-// Get returns the organisation's policy.
-func (s *Service) Get(ctx context.Context, rc *core.RequestCtx) (View, error) { return View{}, errTODO }
-
-// Save stores raw as the organisation's policy when ifMatch is the stored version.
-func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (SaveResult, error) {
-	return SaveResult{}, errTODO
+func NewService(db *store.Db, logger *slog.Logger) *Service {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	return &Service{db: db, logger: logger, now: time.Now}
 }
 
-// Test applies the saved policy, or draft, to each value.
+// view is the View of a stored row. A stored document this server cannot parse (a newer schema
+// or a hand edit) is shown as decoded, without the strict checks, so an admin can read its
+// version and replace it.
+func view(r store.RedactionPolicyRow) View {
+	d, err := Parse(r.Doc)
+	if err != nil {
+		d = Doc{}
+		_ = json.Unmarshal(r.Doc, &d)
+	}
+	at, by := r.UpdatedAt.UTC(), r.UpdatedBy
+	return View{Doc: d.canonicalized(), Version: r.Version, UpdatedAt: &at, UpdatedBy: &by}
+}
+
+func defaultView() View { return View{Doc: DefaultDoc()} }
+
+// Get returns the organisation's policy: the stored one, or the default document at version 0.
+func (s *Service) Get(ctx context.Context, rc *core.RequestCtx) (View, error) {
+	var v View
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		r, found, err := tx.RedactionPolicy(ctx, false)
+		if err != nil {
+			return err
+		}
+		v = defaultView()
+		if found {
+			v = view(r)
+		}
+		return nil
+	})
+	if err != nil {
+		return View{}, fmt.Errorf("redact: get policy: %w", err)
+	}
+	return v, nil
+}
+
+// current reads the stored policy for a conflict answer.
+func current(ctx context.Context, tx *store.OrgTx) (View, error) {
+	r, found, err := tx.RedactionPolicy(ctx, false)
+	if err != nil || !found {
+		return defaultView(), err
+	}
+	return view(r), nil
+}
+
+// Save stores raw as the organisation's policy (§3.7). raw passes Parse and Validate first (a
+// *ValidationError). Then, in one transaction with the row locked: ifMatch other than the stored
+// version (0 = no row) is a *ConflictError; a document canonically equal to the stored one
+// writes nothing (Changed false); otherwise version 1 is inserted or the next version written,
+// with a redaction_policy.create or .update audit event (T11-017) whose diff names the changes.
+func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (SaveResult, error) {
+	d, err := Parse(raw)
+	if err == nil {
+		err = d.Validate()
+	}
+	if err != nil {
+		return SaveResult{}, err
+	}
+	canon := d.Canonical()
+	var res SaveResult
+	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		r, found, err := tx.RedactionPolicy(ctx, true)
+		if err != nil {
+			return err
+		}
+		var prev int64
+		old := DefaultDoc()
+		if found {
+			prev = r.Version
+			old = view(r).Doc
+		}
+		if ifMatch != prev {
+			cur := defaultView()
+			if found {
+				cur = view(r)
+			}
+			return &ConflictError{Current: cur}
+		}
+		if found && string(old.Canonical()) == string(canon) {
+			res = SaveResult{View: view(r)}
+			return nil
+		}
+		row := store.RedactionPolicyRow{Version: prev + 1, SchemaVersion: SchemaVersion, Doc: canon, UpdatedAt: s.now().UTC(), UpdatedBy: rc.Actor}
+		action := "redaction_policy.update"
+		if !found {
+			action = "redaction_policy.create"
+			ok, err := tx.InsertRedactionPolicy(ctx, row)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return conflict(ctx, tx)
+			}
+		} else {
+			n, err := tx.UpdateRedactionPolicy(ctx, prev, row)
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return conflict(ctx, tx)
+			}
+		}
+		diff, err := auditDiff(prev, row.Version, old, d)
+		if err != nil {
+			return err
+		}
+		id, err := core.NewID()
+		if err != nil {
+			return fmt.Errorf("redact: new audit id: %w", err)
+		}
+		if _, err := tx.AppendAudit(ctx, core.AuditEvent{ID: id, At: row.UpdatedAt, Actor: rc.Actor, Action: action,
+			ResourceKind: "redaction_policy", ResourceID: rc.Org.String(), RequestID: rc.RequestID, Diff: diff}); err != nil {
+			return err
+		}
+		res = SaveResult{View: view(row), Changed: true}
+		return nil
+	})
+	var ce *ConflictError
+	switch {
+	case errors.As(err, &ce):
+		return SaveResult{}, err
+	case err != nil:
+		return SaveResult{}, fmt.Errorf("redact: save policy: %w", err)
+	}
+	if res.Changed {
+		s.logger.InfoContext(ctx, "redaction_policy_saved", "org", rc.Org.String(), "version", res.View.Version, "request_id", rc.RequestID)
+	}
+	return res, nil
+}
+
+// conflict is the ConflictError of a write that lost a race: the row committed meanwhile.
+func conflict(ctx context.Context, tx *store.OrgTx) error {
+	cur, err := current(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return &ConflictError{Current: cur}
+}
+
+// The audit diff (§3.7): names only, never patterns' matches or values.
+type (
+	diffSet struct {
+		Added   []string `json:"added"`
+		Removed []string `json:"removed"`
+	}
+	diffRules struct {
+		Added   []string `json:"added"`
+		Removed []string `json:"removed"`
+		Changed []string `json:"changed"`
+	}
+	auditDiffJSON struct {
+		From          int64              `json:"from"`
+		To            int64              `json:"to"`
+		ProtectedKeys diffSet            `json:"protectedKeys"`
+		Rules         diffRules          `json:"rules"`
+		Detectors     map[string][2]bool `json:"detectors"`
+	}
+)
+
+func auditDiff(from, to int64, old, next Doc) ([]byte, error) {
+	o, n := old.canonicalized(), next.canonicalized()
+	out := auditDiffJSON{From: from, To: to, ProtectedKeys: diffSet{Added: []string{}, Removed: []string{}},
+		Rules: diffRules{Added: []string{}, Removed: []string{}, Changed: []string{}}, Detectors: map[string][2]bool{}}
+	for _, k := range n.ProtectedKeys {
+		if !slices.Contains(o.ProtectedKeys, k) {
+			out.ProtectedKeys.Added = append(out.ProtectedKeys.Added, k)
+		}
+	}
+	for _, k := range o.ProtectedKeys {
+		if !slices.Contains(n.ProtectedKeys, k) {
+			out.ProtectedKeys.Removed = append(out.ProtectedKeys.Removed, k)
+		}
+	}
+	byName := func(rs []Rule) map[string]Rule {
+		m := make(map[string]Rule, len(rs))
+		for _, r := range rs {
+			m[r.Name] = r
+		}
+		return m
+	}
+	om, nm := byName(o.Rules), byName(n.Rules)
+	for _, r := range n.Rules {
+		prev, ok := om[r.Name]
+		switch {
+		case !ok:
+			out.Rules.Added = append(out.Rules.Added, r.Name)
+		case prev != r:
+			out.Rules.Changed = append(out.Rules.Changed, r.Name)
+		}
+	}
+	for _, r := range o.Rules {
+		if _, ok := nm[r.Name]; !ok {
+			out.Rules.Removed = append(out.Rules.Removed, r.Name)
+		}
+	}
+	if o.Detectors.Phone != n.Detectors.Phone {
+		out.Detectors[detectorPhone] = [2]bool{o.Detectors.Phone, n.Detectors.Phone}
+	}
+	if o.Detectors.IP != n.Detectors.IP {
+		out.Detectors[detectorIP] = [2]bool{o.Detectors.IP, n.Detectors.IP}
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("redact: audit diff: %w", err)
+	}
+	return b, nil
+}
+
+// Test applies a policy to each key and value and returns the results (nothing is stored or
+// audited): draft when given (Parse and Validate refusals are a *ValidationError), otherwise the
+// saved policy (or the default). An unusable saved policy or an Apply failure wraps ErrPolicy.
 func (s *Service) Test(ctx context.Context, rc *core.RequestCtx, draft []byte, kv []KV) ([]KV, error) {
-	return nil, errTODO
+	var p Policy
+	if draft != nil {
+		d, err := Parse(draft)
+		if err == nil {
+			err = d.Validate()
+		}
+		if err != nil {
+			return nil, err
+		}
+		if p, err = Compile(d); err != nil {
+			return nil, err
+		}
+	} else {
+		var doc []byte
+		var found bool
+		err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+			r, ok, err := tx.RedactionPolicy(ctx, false)
+			doc, found = r.Doc, ok
+			return err
+		})
+		if err != nil {
+			return nil, fmt.Errorf("redact: read policy: %w", err)
+		}
+		p = Default()
+		if found {
+			if p, err = compileDoc(doc); err != nil {
+				return nil, fmt.Errorf("%w: the saved policy", ErrPolicy)
+			}
+		}
+	}
+	out := make([]KV, len(kv))
+	for i, x := range kv {
+		v, err := p.Apply(x.Key, x.Value)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = KV{Key: x.Key, Value: v}
+	}
+	return out, nil
 }
