@@ -24,6 +24,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static"
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/telemetry"
 )
@@ -68,6 +69,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if err != nil {
 		return fail(e, exitUsage, err.Error())
 	}
+	// Core dumps would hold unwrapped keys and secret values (T18-030).
+	disableCoreDumps(logger)
 	appURL, err := cfg.ResolveRef("postgres.app_url_ref", cfg.Postgres.AppURLRef, src)
 	if err != nil {
 		return fail(e, exitUsage, err.Error())
@@ -110,6 +113,11 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	}
 	install, code, msg := checkDatabase(ctx, db)
 	if code != exitOK {
+		return fail(e, code, msg)
+	}
+	// 7b. The secret store's KEK (T18-019, T19-010, #571 §4.5): refused when unreadable or
+	// malformed; absent = the store is disabled. No database read; #572 builds secrets.Store.
+	if _, code, msg := loadKeyring(cfg, logger); code != exitOK {
 		return fail(e, code, msg)
 	}
 
@@ -378,4 +386,28 @@ func checkDatabase(ctx context.Context, db *store.Db) (store.InstallState, int, 
 		return store.InstallState{}, exitRuntime, err.Error()
 	}
 	return st, exitOK, ""
+}
+
+// loadKeyring decodes the KEKs and builds the keyring (nil when kek.provider is ""), logging
+// which: "secret store disabled" or the KEK ids (#603 gates rotation phases on them).
+func loadKeyring(cfg *config.Config, logger *slog.Logger) (*secrets.Keyring, int, string) {
+	current, extra, err := cfg.KEKKeys()
+	if err != nil {
+		return nil, exitUsage, err.Error()
+	}
+	ring, err := secrets.NewKeyring(current, extra)
+	clear(current)
+	for _, k := range extra {
+		clear(k)
+	}
+	if err != nil {
+		return nil, exitUsage, "config: kek: " + strings.TrimPrefix(err.Error(), "secrets: ")
+	}
+	if ring == nil {
+		logger.Warn("secret store disabled: kek.key_ref is not set")
+		return nil, exitOK, ""
+	}
+	logger.Info(fmt.Sprintf("kek primary=%s extra=%v", ring.CurrentID(), ring.ExtraIDs()),
+		"kek_primary", ring.CurrentID(), "kek_extra", ring.ExtraIDs())
+	return ring, exitOK, ""
 }

@@ -8,7 +8,7 @@ import (
 
 // cmdConfigCheck validates the configuration for a command without connecting to Postgres or
 // PulsusDB: Load, Require, the roles and the PulsusDB credential strength (for serve, when the
-// reference resolves), and Resolve of every set Postgres reference.
+// reference resolves), the KEK (for serve) and Resolve of every set Postgres reference.
 // With --for migrate, seed-setting errors are printed as warnings: they matter only when
 // migrate seeds an empty database.
 func cmdConfigCheck(e runEnv, args []string) int {
@@ -34,6 +34,10 @@ func cmdConfigCheck(e runEnv, args []string) int {
 			return fail(e, exitUsage, err.Error())
 		}
 		if err := cfg.CheckCredentials(); err != nil {
+			return fail(e, exitUsage, err.Error())
+		}
+		// The KEK is decoded as serve decodes it (#571 §4.5); nothing is connected to.
+		if _, _, err := cfg.KEKKeys(); err != nil {
 			return fail(e, exitUsage, err.Error())
 		}
 	}

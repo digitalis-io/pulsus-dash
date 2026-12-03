@@ -83,6 +83,9 @@ func (c *Config) validate() error {
 	if err := c.Alerting.Lease.validate(c.AllowInlineSecrets); err != nil {
 		return err
 	}
+	if err := c.KEK.validate(c.AllowInlineSecrets); err != nil {
+		return err
+	}
 	if q := time.Duration(c.Alerting.Evaluator.QueryTimeout); q < time.Second || q > 30*time.Second {
 		return &Error{Key: "alerting.evaluator.query_timeout", Msg: errQueryTO}
 	}

@@ -294,10 +294,10 @@ func TestSecretAADBinding(t *testing.T) {
 			orgB := h.newOrg(t)
 			ownerB := h.newOwner(t, orgB)
 			storetest.Exec(t, h.db.SuperURL, `INSERT INTO data_keys (org_id, id, wrapped_dek, kek_ref, created_at)
-				SELECT $2, id, wrapped_dek, kek_ref, created_at FROM data_keys WHERE org_id = $1`, uuid.UUID(h.org), uuid.UUID(orgB))
+				SELECT $2::uuid, id, wrapped_dek, kek_ref, created_at FROM data_keys WHERE org_id = $1`, uuid.UUID(h.org), uuid.UUID(orgB))
 			storetest.Exec(t, h.db.SuperURL, `INSERT INTO secrets (org_id, id, kind, owner_table, owner_id, field, ciphertext, nonce, dek_id, aad, last4, rotated_at)
-				SELECT $2, id, kind, owner_table, $3, field, ciphertext, nonce, dek_id,
-				  'v1:' || $2::text || ':contact_points:' || $3::text || ':hook.url', last4, rotated_at FROM secrets WHERE org_id = $1`,
+				SELECT $2::uuid, id, kind, owner_table, $3::uuid, field, ciphertext, nonce, dek_id,
+				  'v1:' || $2::uuid::text || ':contact_points:' || $3::uuid::text || ':hook.url', last4, rotated_at FROM secrets WHERE org_id = $1`,
 				uuid.UUID(h.org), uuid.UUID(orgB), ownerB)
 			if _, err := h.reveal(ictx(t), h.s, orgB, ref, hookOwner(ownerB)); !errors.Is(err, ErrBinding) {
 				t.Errorf("copied to org B: %v, want ErrBinding", err)
@@ -308,12 +308,12 @@ func TestSecretAADBinding(t *testing.T) {
 				name, do, undo string
 				owner          Owner
 			}{
-				{"owner_id moved", "UPDATE secrets SET owner_id = $2 WHERE org_id = $1", "UPDATE secrets SET owner_id = $3 WHERE org_id = $1", o},
-				{"owner_id and aad moved", "UPDATE secrets SET owner_id = $2, aad = 'v1:' || $1::text || ':contact_points:' || $2::text || ':hook.url' WHERE org_id = $1",
-					"UPDATE secrets SET owner_id = $3, aad = 'v1:' || $1::text || ':contact_points:' || $3::text || ':hook.url' WHERE org_id = $1",
+				{"owner_id moved", "UPDATE secrets SET owner_id = $2 WHERE org_id = $1 AND $3::uuid IS NOT NULL", "UPDATE secrets SET owner_id = $3 WHERE org_id = $1 AND $2::uuid IS NOT NULL", o},
+				{"owner_id and aad moved", "UPDATE secrets SET owner_id = $2::uuid, aad = 'v1:' || $1::uuid::text || ':contact_points:' || $2::uuid::text || ':hook.url' WHERE org_id = $1 AND $3::uuid IS NOT NULL",
+					"UPDATE secrets SET owner_id = $3::uuid, aad = 'v1:' || $1::uuid::text || ':contact_points:' || $3::uuid::text || ':hook.url' WHERE org_id = $1 AND $2::uuid IS NOT NULL",
 					Owner{Table: "contact_points", ID: other, Field: "hook.url"}},
-				{"field changed", "UPDATE secrets SET field = 'hook.urk' WHERE org_id = $1 AND $2::uuid IS NOT NULL", "UPDATE secrets SET field = 'hook.url' WHERE org_id = $1 AND $3::uuid IS NOT NULL", o},
-				{"aad tampered", "UPDATE secrets SET aad = aad || 'x' WHERE org_id = $1 AND $2::uuid IS NOT NULL", "UPDATE secrets SET aad = left(aad, -1) WHERE org_id = $1 AND $3::uuid IS NOT NULL", o},
+				{"field changed", "UPDATE secrets SET field = 'hook.urk' WHERE org_id = $1 AND $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL", "UPDATE secrets SET field = 'hook.url' WHERE org_id = $1 AND $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL", o},
+				{"aad tampered", "UPDATE secrets SET aad = aad || 'x' WHERE org_id = $1 AND $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL", "UPDATE secrets SET aad = left(aad, -1) WHERE org_id = $1 AND $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL", o},
 			}
 			for _, tc := range tampers {
 				storetest.Exec(t, h.db.SuperURL, tc.do, uuid.UUID(h.org), other, id)

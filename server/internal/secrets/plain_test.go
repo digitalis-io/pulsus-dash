@@ -118,7 +118,7 @@ func TestSendErrorNoFreeText(t *testing.T) {
 		}
 		for j, e := range errs {
 			err := newPlain([]byte(freeV)).Use(func([]byte) error { return e })
-			t.Run(fmt.Sprintf("return-%d-%d", i, j), func(t *testing.T) { checkFixed(t, err, freeV) })
+			t.Run(fmt.Sprintf("return-%d-%d", i, j), func(t *testing.T) { _ = checkFixed(t, err, freeV) })
 		}
 		err := newPlain([]byte(freeV)).Use(func([]byte) error { panic(enc) })
 		t.Run(fmt.Sprintf("panic-%d", i), func(t *testing.T) {
@@ -129,7 +129,7 @@ func TestSendErrorNoFreeText(t *testing.T) {
 	}
 	for name, val := range map[string]any{"error": errors.New(freeV), "bytes": []byte(freeV)} {
 		err := newPlain([]byte(freeV)).Use(func([]byte) error { panic(val) })
-		t.Run("panic-"+name, func(t *testing.T) { checkFixed(t, err, freeV) })
+		t.Run("panic-"+name, func(t *testing.T) { _ = checkFixed(t, err, freeV) })
 	}
 	err := UseAll([]Plain{newPlain([]byte(freeV)), newPlain([]byte(w))}, func(bs [][]byte) error {
 		if len(bs) != 2 || string(bs[0]) != freeV || string(bs[1]) != w {
@@ -137,9 +137,9 @@ func TestSendErrorNoFreeText(t *testing.T) {
 		}
 		return fmt.Errorf("post %s %x: failed", bs[0], bs[1])
 	})
-	checkFixed(t, err, freeV, w)
+	_ = checkFixed(t, err, freeV, w)
 	err = UseAll([]Plain{newPlain([]byte(freeV)), newPlain([]byte(w))}, func([][]byte) error { panic(freeV + w) })
-	checkFixed(t, err, freeV, w)
+	_ = checkFixed(t, err, freeV, w)
 }
 
 func TestSendErrorClassify(t *testing.T) {

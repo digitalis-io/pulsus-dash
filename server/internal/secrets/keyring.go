@@ -1,15 +1,101 @@
 package secrets
 
-import "github.com/google/uuid"
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
 
-type Keyring struct{}
+	"github.com/google/uuid"
+)
 
-func NewKeyring(current []byte, extra [][]byte) (*Keyring, error) { return nil, nil }
-func (k *Keyring) CurrentID() string                              { return "" }
-func (k *Keyring) ExtraIDs() []string                             { return nil }
-func (k *Keyring) wrapNew(org, dekID uuid.UUID, dek []byte) ([]byte, string, error) {
-	return nil, "", nil
+// kekIDLabel is the HMAC message of a KEK id: the id names a key without revealing it.
+const kekIDLabel = "pulsus-dash kek id v1"
+
+type kek struct {
+	id  string
+	key []byte
 }
+
+// Keyring holds the KEKs (T18-019, #571 §4.4): the primary (kek.key_ref) wraps every new DEK;
+// the extras (kek.extra_key_refs) only unwrap. Safe for concurrent use; never modified.
+type Keyring struct {
+	current kek
+	all     map[string]kek
+	extra   []string
+}
+
+// kekID is "file#" + the first 16 hex digits of HMAC-SHA256(key, kekIDLabel).
+func kekID(key []byte) string {
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte(kekIDLabel))
+	return "file#" + hex.EncodeToString(m.Sum(nil))[:16]
+}
+
+// NewKeyring builds the keyring from 32-byte keys; nil, nil when current is nil (the store is
+// disabled). Keys are copied.
+func NewKeyring(current []byte, extra [][]byte) (*Keyring, error) {
+	if current == nil {
+		return nil, nil
+	}
+	k := &Keyring{all: map[string]kek{}}
+	add := func(b []byte) (string, error) {
+		if len(b) != keyLen {
+			return "", fmt.Errorf("secrets: a KEK must be %d bytes", keyLen)
+		}
+		e := kek{id: kekID(b), key: append([]byte(nil), b...)}
+		if _, dup := k.all[e.id]; dup {
+			return "", errors.New("secrets: a KEK is repeated")
+		}
+		k.all[e.id] = e
+		return e.id, nil
+	}
+	id, err := add(current)
+	if err != nil {
+		return nil, err
+	}
+	k.current = k.all[id]
+	for _, b := range extra {
+		id, err := add(b)
+		if err != nil {
+			return nil, err
+		}
+		k.extra = append(k.extra, id)
+	}
+	return k, nil
+}
+
+// CurrentID is the primary KEK's id.
+func (k *Keyring) CurrentID() string { return k.current.id }
+
+// ExtraIDs are the unwrap-only KEKs' ids, in configuration order.
+func (k *Keyring) ExtraIDs() []string { return append([]string(nil), k.extra...) }
+
+// wrapNew wraps a new DEK for org with the primary KEK only, and returns nonce ‖ GCM(dek) (60
+// bytes) and the primary's id.
+func (k *Keyring) wrapNew(org, dekID uuid.UUID, dek []byte) ([]byte, string, error) {
+	nonce := make([]byte, nonceLen, wrappedLen)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, "", fmt.Errorf("secrets: nonce: %w", err)
+	}
+	ct, err := seal(k.current.key, nonce, dek, wrapAAD(org, dekID))
+	if err != nil {
+		return nil, "", fmt.Errorf("secrets: wrap: %w", err)
+	}
+	return append(nonce, ct...), k.current.id, nil
+}
+
+// unwrap opens a wrapped DEK with the KEK kekRef names (primary or extra): ErrKEKUnavailable when
+// no configured KEK has that id, ErrBinding when it does not open for org and dekID.
 func (k *Keyring) unwrap(kekRef string, org, dekID uuid.UUID, wrapped []byte) ([]byte, error) {
-	return nil, ErrBinding
+	e, ok := k.all[kekRef]
+	if !ok {
+		return nil, ErrKEKUnavailable
+	}
+	if len(wrapped) != wrappedLen {
+		return nil, ErrBinding
+	}
+	return open(e.key, wrapped[:nonceLen], wrapped[nonceLen:], wrapAAD(org, dekID))
 }
