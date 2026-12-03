@@ -39,9 +39,9 @@ check promparser promql_parser_outside_prom.go.txt promql-parser "the upstream P
 check jsondecoder json_outside_updec.go.txt pulsusdb-decoder "pulsusdb-decoder: every upstream body decoder yields strings only through redact; encoding/json does not (§4.9)" pulsusdb
 check promInLogs prom_in_logs.go.txt logs-isolation "a language module imports no other language module (T06-028, ADR-0018 §3)" pulsusdb/logs
 check logsInProm logs_in_prom.go.txt prom-isolation "a language module imports no other language module (T06-028, ADR-0018 §3)" pulsusdb/prom
-check logsInCore logs_in_core.go.txt modules-from-callers "only the language modules' callers import a language module: internal/gateway today (T06-028, ADR-0018 §3, §4)" pulsusdb
+check logsInCore logs_in_core.go.txt modules-from-callers "only the language modules' callers import a language module: internal/gateway, the alert query source and the rule spec today (T06-028, ADR-0018 §3, §4)" pulsusdb
 check arrow arrow_outside_arrowwire.go.txt arrow-only "arrow-go is used only in internal/arrowwire (ADR-0015, plan #68 B1)"
-check promInStore prom_in_store.go.txt modules-from-callers "only the language modules' callers import a language module: internal/gateway today (T06-028, ADR-0018 §3, §4)" store
+check promInStore prom_in_store.go.txt modules-from-callers "only the language modules' callers import a language module: internal/gateway, the alert query source and the rule spec today (T06-028, ADR-0018 §3, §4)" store
 
 if [ "$(git -C "$ROOT" status --porcelain)" != "$before" ]; then
   echo "the depguard self-test changed the checkout"

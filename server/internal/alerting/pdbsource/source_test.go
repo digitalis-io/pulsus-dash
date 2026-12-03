@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -184,7 +185,8 @@ func TestChangePast(t *testing.T) {
 	for _, q := range u.requests() {
 		times = append(times, q.Time)
 	}
-	if len(times) != 2 || !(times[0] == secs(tick) && times[1] == secs(past) || times[1] == secs(tick) && times[0] == secs(past)) {
+	slices.Sort(times)
+	if want := []string{secs(past), secs(tick)}; !slices.Equal(times, want) {
 		t.Errorf("request times %v, want %s and %s", times, secs(tick), secs(past))
 	}
 	mu.Lock()
