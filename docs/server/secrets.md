@@ -62,7 +62,7 @@ carries the value:
 
 | Key | When |
 |---|---|
-| `secret.invalid_form` | not one of the forms above (`{"value": "x", "keep": true}`, `{"keep": false}`, `{"set": "yes"}`, a string, a number) |
+| `secret.invalid_form` | not one of the forms above (`{"value": "x", "keep": true}`, `{"keep": false}`, `{"set": "yes"}`, `{"set": null}`, a string, a number) |
 | `secret.empty` | `{"value": ""}` |
 | `secret.too_long` | more than 16384 bytes |
 | `secret.not_utf8` | the value is not valid UTF-8 |
@@ -172,8 +172,12 @@ the bytes cannot be zeroed; build none where you can.
 `send failed: <Detail>`, fixed text plus at most one number. A panic is recovered, its value
 dropped unread, and returned as class `internal` with `Stack()`: the frames as
 `function file:line` lines from `runtime.Callers`, never a goroutine dump (which prints argument
-words). `SendError` has no `Unwrap`; `errors.Is` asks the inner error (so
-`errors.Is(err, context.DeadlineExceeded)` works) and `errors.As` reaches only `*HTTPStatus`.
+words). `SendError` keeps nothing of `fn`'s error: only its class, the status numbers and which of
+`context.Canceled`, `context.DeadlineExceeded`, `os.ErrDeadlineExceeded` and `ErrBodyTooLarge`
+the chain held. So `errors.Is(err, context.DeadlineExceeded)` works, `errors.As` reaches only a
+copy of the `*HTTPStatus` numbers, there is no `Unwrap`, and every `fmt` verb (`%v`, `%+v`,
+`%#v`, `%s`, `%q`, `%x`) prints only `Class`, `Status`, `RetryAfter` and `Detail`. The keyring,
+the DEK cache and an `Input` likewise print no key or value bytes in any form.
 
 | # | `fn` returned | Class | Detail |
 |---|---|---|---|

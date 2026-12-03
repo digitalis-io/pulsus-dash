@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
 )
@@ -99,3 +100,17 @@ func (k *Keyring) unwrap(kekRef string, org, dekID uuid.UUID, wrapped []byte) ([
 	}
 	return open(e.key, wrapped[:nonceLen], wrapped[nonceLen:], wrapAAD(org, dekID))
 }
+
+// String names the keys by id only: a Keyring never prints key bytes.
+func (k *Keyring) String() string {
+	return fmt.Sprintf("secrets.Keyring{primary:%s extra:%v}", k.current.id, k.extra)
+}
+
+// GoString is String.
+func (k *Keyring) GoString() string { return k.String() }
+
+// Format prints String for every verb.
+func (k *Keyring) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(k.String())) }
+
+// LogValue is String.
+func (k *Keyring) LogValue() slog.Value { return slog.StringValue(k.String()) }

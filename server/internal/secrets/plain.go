@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net"
 	"net/url"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -133,33 +134,83 @@ var details = map[SendClass]string{
 }
 
 // SendError is the only error Use and UseAll return for a failed fn. Error() is "send failed: "
-// + Detail: fixed text plus at most one number. It has no Unwrap; Is asks the inner error, and As
-// reaches only *HTTPStatus. Logs and stored rows keep Class, Status, RetryAfter, Detail and, for
-// panics, Stack().
+// + Detail: fixed text plus at most one number. It keeps nothing of fn's error: classify records
+// only the class, the numbers and which of a few sentinel errors the chain held, so Is answers
+// errors.Is(err, context.Canceled), context.DeadlineExceeded, os.ErrDeadlineExceeded and
+// ErrBodyTooLarge, and As reaches only a copy of the *HTTPStatus numbers. It has no Unwrap, and
+// every fmt verb prints only Class, Status, RetryAfter and Detail. Logs and stored rows keep those
+// and, for panics, Stack().
 type SendError struct {
 	Class      SendClass
 	Status     int           // http_status only
 	RetryAfter time.Duration // http_status only
-	Detail     string        // fixed per class, never derived from the inner error's text
-	inner      error         // never formatted
+	Detail     string        // fixed per class, never derived from fn's error text
 	stack      string        // panics only: "function file:line" lines
+	sentinels  sentinel      // which sentinel errors fn's error matched
 }
+
+// sentinel is a set of the sentinel errors SendError.Is answers for.
+type sentinel uint8
+
+const (
+	sentCanceled sentinel = 1 << iota
+	sentDeadline
+	sentOSDeadline
+	sentBodyTooLarge
+)
+
+var sentinelErrors = []struct {
+	bit sentinel
+	err error
+}{{sentCanceled, context.Canceled}, {sentDeadline, context.DeadlineExceeded},
+	{sentOSDeadline, os.ErrDeadlineExceeded}, {sentBodyTooLarge, ErrBodyTooLarge}}
 
 func (e *SendError) Error() string { return "send failed: " + e.Detail }
 
 // Stack is the panic's frames, one "function file:line" per line ("" for a returned error).
 func (e *SendError) Stack() string { return e.stack }
 
-// Is reports whether the inner error matches target (errors.Is), without exposing it.
-func (e *SendError) Is(target error) bool { return e.inner != nil && errors.Is(e.inner, target) }
+// Is reports whether fn's error matched target, for the sentinels recorded by classify.
+func (e *SendError) Is(target error) bool {
+	for _, s := range sentinelErrors {
+		if target == s.err {
+			return e.sentinels&s.bit != 0
+		}
+	}
+	return false
+}
 
-// As fills a **HTTPStatus target from the inner error; no other type is reachable.
+// As fills a **HTTPStatus target with a copy of the status numbers; no other type is reachable.
 func (e *SendError) As(target any) bool {
 	t, ok := target.(**HTTPStatus)
-	if !ok || e.inner == nil {
+	if !ok || e.Class != ClassHTTPStatus {
 		return false
 	}
-	return errors.As(e.inner, t)
+	*t = &HTTPStatus{Code: e.Status, RetryAfter: e.RetryAfter}
+	return true
+}
+
+// GoString prints the safe fields only.
+func (e *SendError) GoString() string {
+	return fmt.Sprintf("&secrets.SendError{Class:%q, Status:%d, RetryAfter:%d, Detail:%q}", string(e.Class), e.Status,
+		int64(e.RetryAfter), e.Detail)
+}
+
+// Format prints Error() for %v and %s, GoString for %#v and %+v, and the quoted or hex form of
+// Error() for %q, %x and %X: never anything but the safe fields.
+func (e *SendError) Format(f fmt.State, verb rune) {
+	switch {
+	case verb == 'v' && (f.Flag('#') || f.Flag('+')):
+		_, _ = io.WriteString(f, e.GoString())
+	case verb == 'q':
+		_, _ = io.WriteString(f, strconv.Quote(e.Error()))
+	case verb == 'x':
+		_, _ = fmt.Fprintf(f, "%x", e.Error())
+	case verb == 'X':
+		_, _ = fmt.Fprintf(f, "%X", e.Error())
+	default:
+		_, _ = io.WriteString(f, e.Error())
+	}
 }
 
 // HTTPStatus is what fn returns for a non-2xx answer: numbers only, no text.
@@ -175,7 +226,12 @@ var ErrBodyTooLarge = errors.New("secrets: response body too large")
 
 // classify maps fn's error to its class by typed inspection only; the first match wins (§4.7).
 func classify(err error) *SendError {
-	se := &SendError{inner: err}
+	se := &SendError{}
+	for _, st := range sentinelErrors {
+		if errors.Is(err, st.err) {
+			se.sentinels |= st.bit
+		}
+	}
 	var hs *HTTPStatus
 	var ne net.Error
 	var dns *net.DNSError

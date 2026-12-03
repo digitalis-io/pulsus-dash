@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"container/list"
+	"fmt"
 	"sync"
 	"time"
 
@@ -73,4 +74,12 @@ func (c *dekCache) put(org, id uuid.UUID, dek []byte) {
 		c.drop(c.lru.Back())
 	}
 	c.items[k] = c.lru.PushFront(&dekEntry{key: k, dek: dek, at: c.now()})
+}
+
+// Format prints the entry count only: the cache never prints a key.
+func (c *dekCache) Format(f fmt.State, _ rune) {
+	c.mu.Lock()
+	n := c.lru.Len()
+	c.mu.Unlock()
+	_, _ = fmt.Fprintf(f, "secrets.dekCache{entries:%d}", n)
 }

@@ -13,11 +13,14 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets/secretstest"
 )
@@ -260,5 +263,88 @@ func TestContentKind(t *testing.T) {
 		if got := ContentKindOf(in); got != want {
 			t.Errorf("ContentKindOf(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// leakyErr is a value-type error whose field holds the secret: a send path's own error type.
+type leakyErr struct{ Token string }
+
+func (leakyErr) Error() string { return "post failed" }
+
+// TestSendErrorFormatsSafeFieldsOnly (review r1 #1): a SendError keeps nothing of fn's error, so
+// no verb prints a field of it; errors.Is still answers for the deadline and cancel sentinels.
+func TestSendErrorFormatsSafeFieldsOnly(t *testing.T) {
+	cases := []struct {
+		err  error
+		is   []error
+		isnt []error
+	}{
+		{leakyErr{Token: freeV}, nil, []error{context.Canceled, context.DeadlineExceeded}},
+		{fmt.Errorf("wrap: %w", leakyErr{Token: freeV}), nil, []error{context.Canceled, context.DeadlineExceeded}},
+		{fmt.Errorf("%w: %w", leakyErr{Token: freeV}, context.DeadlineExceeded), []error{context.DeadlineExceeded}, []error{context.Canceled}},
+		{fmt.Errorf("%w: %w", leakyErr{Token: freeV}, context.Canceled), []error{context.Canceled}, []error{context.DeadlineExceeded}},
+		{&net.OpError{Op: "read", Err: fmt.Errorf("%w: %w", leakyErr{Token: freeV}, os.ErrDeadlineExceeded)}, []error{os.ErrDeadlineExceeded}, nil},
+		{fmt.Errorf("%w: %w", leakyErr{Token: freeV}, &HTTPStatus{Code: 429, RetryAfter: time.Second}), nil, nil},
+	}
+	for i, c := range cases {
+		e := c.err
+		err := newPlain([]byte(freeV)).Use(func([]byte) error { return e })
+		var out bytes.Buffer
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%T %v"} {
+			_, _ = fmt.Fprintf(&out, verb+"\n", err)
+		}
+		var se *SendError
+		if !errors.As(err, &se) {
+			t.Fatalf("case %d: %T", i, err)
+		}
+		_, _ = fmt.Fprintf(&out, "%#v %+v %v", *se, *se, []any{se})
+		out.Write(logged("err", err, "se", se))
+		secretstest.AssertAbsent(t, []byte(freeV), out.Bytes())
+		if strings.Contains(out.String(), "leakyErr") || strings.Contains(out.String(), "Token") {
+			t.Errorf("case %d: the callback error's type or field is printed: %s", i, out.String())
+		}
+		for _, target := range c.is {
+			if !errors.Is(err, target) {
+				t.Errorf("case %d: errors.Is(%v) false", i, target)
+			}
+		}
+		for _, target := range c.isnt {
+			if errors.Is(err, target) {
+				t.Errorf("case %d: errors.Is(%v) true", i, target)
+			}
+		}
+		var lk leakyErr
+		if errors.As(err, &lk) {
+			t.Errorf("case %d: errors.As reaches the callback error", i)
+		}
+	}
+	// The status numbers stay reachable.
+	err := newPlain([]byte(freeV)).Use(func([]byte) error { return &HTTPStatus{Code: 429, RetryAfter: time.Second} })
+	var hs *HTTPStatus
+	if !errors.As(err, &hs) || hs.Code != 429 || hs.RetryAfter != time.Second {
+		t.Errorf("errors.As(*HTTPStatus) = %v", hs)
+	}
+}
+
+// TestNoKeyBytesPrinted (review r1 #1, the same check for the other holders of key or value
+// bytes): the keyring, the DEK cache and an Input print no bytes.
+func TestNoKeyBytesPrinted(t *testing.T) {
+	key := []byte(freeV + freeV)
+	ring, err := NewKeyring(key, [][]byte{[]byte("Hp4vKzT9mWx2rL7qHp4vKzT9mWx2rL7q")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newDEKCache(4, time.Hour, time.Now)
+	c.put(uuid.New(), uuid.New(), []byte(freeV+freeV))
+	in := Input{op: OpSet, value: []byte(freeV)}
+	var out bytes.Buffer
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
+		_, _ = fmt.Fprintf(&out, verb+" "+verb+" "+verb+"\n", ring, c, in)
+	}
+	out.Write(logged("ring", ring, "in", in))
+	secretstest.AssertAbsent(t, []byte(freeV), out.Bytes())
+	secretstest.AssertAbsent(t, []byte("Hp4vKzT9mWx2rL7q"), out.Bytes())
+	if !strings.Contains(out.String(), ring.CurrentID()) {
+		t.Errorf("the keyring does not name its id: %s", out.String())
 	}
 }

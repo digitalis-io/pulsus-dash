@@ -3,6 +3,8 @@ package secrets
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"time"
 	"unicode/utf8"
 )
@@ -48,6 +50,12 @@ func (in Input) String() string {
 
 // GoString is String.
 func (in Input) GoString() string { return in.String() }
+
+// Format prints String for every verb.
+func (in Input) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(in.String())) }
+
+// LogValue is String.
+func (in Input) LogValue() slog.Value { return slog.StringValue(in.String()) }
 
 func invalid(key string) error { return &InputError{Key: key} }
 
