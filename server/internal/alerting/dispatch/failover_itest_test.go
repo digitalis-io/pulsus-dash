@@ -74,7 +74,7 @@ func TestCrashBeforeFirstIngest(t *testing.T) {
 			d1, _ := e.dispatcher(t, tt)
 			c0 := e.clock.Now()
 			e.passAt(t, d1, e.leader(t), c0.Add(-10*time.Second))
-			if e.n(t, "SELECT count(*) FROM dispatch_state") != 1 {
+			if e.n(t, "SELECT count(*) FROM dispatch_state WHERE org_id = $1", uuid.UUID(e.org)) != 1 {
 				t.Fatal("no dispatch_state after the first pass")
 			}
 			e.emit(t, e.org, r, 1, "firing", c0, time.Time{})
@@ -202,8 +202,8 @@ func TestBacklogOnFirstStart(t *testing.T) {
 			t0 := e.clock.Now()
 			old := t0.Add(-time.Hour)
 			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_events (org_id, rule_id, labels_hash, kind, idem_key, fencing, body, visible_at)
-				SELECT $1, $2, int8send(1000 + g / 2), 'transition', sha256(int4send(g)), 1,
-				  jsonb_build_object('v', 1, 'rule', 'r', 'ruleId', $2::text, 'version', 1, 'placeholder', false, 'labels', jsonb_build_object('series', g / 2),
+				SELECT $1, $2::uuid, int8send(1000 + g / 2), 'transition', sha256(int4send(g)), 1,
+				  jsonb_build_object('v', 1, 'rule', 'r', 'ruleId', $2::uuid::text, 'version', 1, 'placeholder', false, 'labels', jsonb_build_object('series', g / 2),
 				    'from', 'pending', 'to', CASE WHEN g % 2 = 0 THEN 'firing' ELSE 'resolved' END, 'flags', '[]'::jsonb, 'data', 'ok',
 				    't', to_char(($3::timestamptz + g * interval '1 second') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'value', 1,
 				    'severity', 'SEV2', 'notify', true),
@@ -212,12 +212,12 @@ func TestBacklogOnFirstStart(t *testing.T) {
 			e.emit(t, e.org, r, 1, "firing", t0.Add(-30*time.Minute), time.Time{})
 			d, _ := e.dispatcher(t, tt)
 			e.passAt(t, d, e.leader(t), t0)
-			if got := e.q("SELECT enabled_at = $1 FROM dispatch_state", t0); got != "true" {
+			if got := e.q("SELECT (enabled_at = $1)::text FROM dispatch_state WHERE org_id = $2", t0, uuid.UUID(e.org)); got != "true" {
 				t.Errorf("enabled_at is not the first pass's time")
 			}
 			ps := e.rc.Wait(t, 1, 15*time.Second)
 			e.quiet(t, 1, time.Second)
-			if b := posted(t, ps)[0]; b["reason"] != "first" || len(alertsOf(b)) != 1 {
+			if b := posted(t, ps)[0]; b["notificationReason"] != "first" || len(alertsOf(b)) != 1 {
 				t.Errorf("POST %v", b)
 			}
 		})
@@ -237,8 +237,8 @@ func TestSplitBatchNoStalePage(t *testing.T) {
 			c0 := e.clock.Now()
 			e.emit(t, e.org, x, 1, "firing", c0, time.Time{})
 			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_events (org_id, rule_id, labels_hash, kind, idem_key, fencing, body, visible_at)
-				SELECT $1, $2, int8send(g), 'transition', sha256(int4send(g)), 1,
-				  jsonb_build_object('v', 1, 'rule', 'y', 'ruleId', $2::text, 'version', 1, 'placeholder', false, 'labels', '{}'::jsonb,
+				SELECT $1, $2::uuid, int8send(g), 'transition', sha256(int4send(g)), 1,
+				  jsonb_build_object('v', 1, 'rule', 'y', 'ruleId', $2::uuid::text, 'version', 1, 'placeholder', false, 'labels', '{}'::jsonb,
 				    'from', 'pending', 'to', 'normal', 'flags', '[]'::jsonb, 'data', 'ok', 't', '2026-12-03T12:00:00.000Z', 'value', 0,
 				    'severity', 'SEV2', 'notify', true), $3
 				FROM generate_series(2, 1000) g`, uuid.UUID(e.org), y, c0)
@@ -263,8 +263,8 @@ func TestSplitBatchNoStalePage(t *testing.T) {
 func (e *henv) burst(t *testing.T, org core.OrgID, rule uuid.UUID, n int) {
 	t.Helper()
 	storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_events (org_id, rule_id, labels_hash, kind, idem_key, fencing, body, visible_at)
-		SELECT $1, $2, int8send(100000 + g), 'transition', sha256(convert_to(gen_random_uuid()::text, 'UTF8')), 1,
-		  jsonb_build_object('v', 1, 'rule', 'r', 'ruleId', $2::text, 'version', 1, 'placeholder', false, 'labels', '{}'::jsonb,
+		SELECT $1, $2::uuid, int8send(100000 + g), 'transition', sha256(convert_to(gen_random_uuid()::text, 'UTF8')), 1,
+		  jsonb_build_object('v', 1, 'rule', 'r', 'ruleId', $2::uuid::text, 'version', 1, 'placeholder', false, 'labels', '{}'::jsonb,
 		    'from', 'normal', 'to', 'normal', 'flags', '["stale"]'::jsonb, 'data', 'ok', 't', '2026-12-03T12:00:00.000Z', 'value', 0,
 		    'severity', 'SEV2', 'notify', true), now()
 		FROM generate_series(1, $3::int) g`, uuid.UUID(org), rule, n)
@@ -364,11 +364,14 @@ func TestTakeoverWaitsForGuardedFlush(t *testing.T) {
 			t0 := e.clock.Now()
 			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
 			e.passAt(t, da, wa, t0)
+			// The pass ingests both organisations, then flushes: hold its third transaction.
 			held := make(chan struct{})
-			var once sync.Once
+			var calls atomic.Int64
 			wa.inside = func() {
-				once.Do(func() { close(held) })
-				time.Sleep(time.Second)
+				if calls.Add(1) == 3 {
+					close(held)
+					time.Sleep(time.Second)
+				}
 			}
 			e.clock.Set(t0.Add(ms2(200)))
 			errA := make(chan error, 1)
@@ -387,6 +390,9 @@ func TestTakeoverWaitsForGuardedFlush(t *testing.T) {
 			e.passAt(t, db, wb, t0.Add(ms2(200)))
 			if n := e.n(t, "SELECT count(*) FROM nflog"); n != 1 {
 				t.Errorf("%d nflog rows, want A's one", n)
+			}
+			if got := e.q("SELECT fence::text FROM nflog"); got != strconv.FormatInt(wa.fence.Token, 10) {
+				t.Errorf("the row's fence %s, want A's %d", got, wa.fence.Token)
 			}
 			e.rc.Wait(t, 1, 15*time.Second)
 			e.quiet(t, 1, time.Second)

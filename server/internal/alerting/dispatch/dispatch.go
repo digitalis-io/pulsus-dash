@@ -1,158 +1,353 @@
-// Package dispatch is the notification producer (#601, T16 §4.8, ADR-0076).
+// Package dispatch is the notification producer (#601, T16 §4.8, ADR-0076): the alerting
+// leader's second step after the evaluator. Each pass ingests the alert_events outbox into
+// episodes and aggregation groups, then flushes the groups whose deadline passed: each deadline
+// W is decided as of W, recorded in nflog under a lineage, and handed to delivery as
+// delivery_jobs, all in one fenced, organisation-bound transaction. Nothing is kept in memory
+// between passes but an organisation cursor and the gauges' clock, so a new leader resumes the
+// durable groups where the last one stopped.
 package dispatch
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
-	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
-// Timing are a route's group timings.
+const (
+	// defaultBudget bounds one pass; ingest gets at most a third of it, flush the rest.
+	defaultBudget = 1500 * time.Millisecond
+	// ingestBatch is the most events one organisation's ingest folds per pass.
+	ingestBatch = 1000
+	// dueBatch is the most due groups taken per organisation and round.
+	dueBatch = 20
+	// maxDeadlines is the most deadlines one group is flushed through per pass (catch-up).
+	maxDeadlines = 10
+	// orgsEvery is how long the organisation list is cached.
+	orgsEvery = 10 * time.Second
+	// gaugesEvery is the gauges' refresh interval.
+	gaugesEvery = 15 * time.Second
+	// noReceiverLogEvery bounds alerting_dispatch_no_receiver to one line per organisation.
+	noReceiverLogEvery = time.Hour
+	// The retention run (#601 §4.7): consumed events are kept 7 days; nflog rows and lineages
+	// RepeatInterval + 24 h; at most pruneBatch rows per organisation and table.
+	keepEvents = 7 * 24 * time.Hour
+	keepNflog  = 24 * time.Hour
+	pruneBatch = 10000
+	// defaultJobLifetime is a delivery job's lifetime when Options.JobLifetime is 0.
+	defaultJobLifetime = 24 * time.Hour
+)
+
+// Timing are a route's group timings (T16 §4.8): the first deadline of a group is GroupWait
+// after its first episode became visible, the next ones GroupInterval apart; an unchanged firing
+// set is sent again after RepeatInterval.
 type Timing struct{ GroupWait, GroupInterval, RepeatInterval time.Duration }
 
-// DefaultTiming are the default route's timings (T16 §4.8).
+// DefaultTiming are the default route's timings (T16 §4.8): constants until routing (#575).
 var DefaultTiming = Timing{10 * time.Second, 5 * time.Minute, 4 * time.Hour}
 
 // Options configure a Dispatcher.
 type Options struct {
-	DB          *store.Db
-	Clock       func() time.Time
-	PublicURL   string
+	DB *store.Db
+	// Clock is the lease's Postgres clock (lease.PGClock.Now); default time.Now.
+	Clock func() time.Time
+	// PublicURL is server.public_url: the alerts' generator URL ("" leaves it empty).
+	PublicURL string
+	// JobLifetime is alerting.delivery.job_lifetime (default 24 h).
 	JobLifetime time.Duration
-	Timing      Timing
-	Budget      time.Duration
-	Logger      *slog.Logger
-	Registerer  prometheus.Registerer
+	// Timing are the default route's timings (default DefaultTiming).
+	Timing Timing
+	// Budget bounds one pass (default 1.5 s).
+	Budget     time.Duration
+	Logger     *slog.Logger
+	Registerer prometheus.Registerer
 }
 
-// Dispatcher is the leader's dispatcher.
+// Dispatcher is the leader's dispatcher. Work is called by one pass at a time.
 type Dispatcher struct {
-	o     Options
+	o   Options
+	log *slog.Logger
+	m   *metrics
+
+	mu         sync.Mutex
+	fence      core.Fence
+	cursor     int
+	orgs       []core.OrgID
+	orgsAt     time.Time
+	gaugesAt   time.Time
+	noReceiver map[core.OrgID]time.Time
+
 	hooks hooks
 }
 
+// hookPoint is an itest hook's place in a pass.
 type hookPoint int
 
 const (
-	hookIngestBeforeCommit hookPoint = iota
-	hookIngestCommitted
-	hookFlushAfterNflog
-	hookFlushCommitted
+	hookIngestBeforeCommit hookPoint = iota // inside the ingest transaction, after its writes
+	hookIngestCommitted                     // after an ingest that folded events committed
+	hookFlushAfterNflog                     // inside a flush transaction, after an nflog row
+	hookFlushCommitted                      // after a flush that wrote a row committed
 )
 
+// hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.
 type hooks struct {
 	at func(p hookPoint, reason string) error
 }
 
-// New returns a dispatcher.
-func New(o Options) (*Dispatcher, error) { return &Dispatcher{o: o}, nil }
+func (h hooks) call(p hookPoint, reason string) error {
+	if h.at == nil {
+		return nil
+	}
+	return h.at(p, reason)
+}
 
-// writer is the term's fenced writer (*leader.Writer).
+// New returns a dispatcher over o.DB, registering its metrics on o.Registerer (none when nil).
+func New(o Options) (*Dispatcher, error) {
+	if o.DB == nil {
+		return nil, errors.New("dispatch: no database")
+	}
+	if o.Clock == nil {
+		o.Clock = time.Now
+	}
+	if o.Timing == (Timing{}) {
+		o.Timing = DefaultTiming
+	}
+	if o.Budget <= 0 {
+		o.Budget = defaultBudget
+	}
+	if o.JobLifetime <= 0 {
+		o.JobLifetime = defaultJobLifetime
+	}
+	logger := o.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	m, err := newMetrics(o.Registerer)
+	if err != nil {
+		return nil, fmt.Errorf("dispatch: metrics: %w", err)
+	}
+	return &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}}, nil
+}
+
+// writer is the term's fenced writer (*leader.Writer; the itests' own).
 type writer interface {
 	Fence() core.Fence
 	Write(ctx context.Context, org core.OrgID, fn func(context.Context, *store.OrgTx) error) error
 }
 
-// Work is the leader's dispatch pass.
+// Work is the leader's dispatch pass (leader.WorkFunc): ingest, then flush, within the budget. A
+// fenced or ended term is returned as it is and ends the term's state; every other failure is
+// counted, logged and left for the next pass.
 func (d *Dispatcher) Work(ctx context.Context, w *leader.Writer) error { return d.work(ctx, w) }
 
-func (d *Dispatcher) work(context.Context, writer) error { return nil }
+// fatal reports whether err ends the pass: the term ended, or the pass was cancelled.
+func fatal(ctx context.Context, err error) bool {
+	return errors.Is(err, core.ErrFenced) || errors.Is(err, leader.ErrNotLeader) || ctx.Err() != nil
+}
 
-// EndTerm forgets the term's state.
-func (d *Dispatcher) EndTerm() {}
+func (d *Dispatcher) work(ctx context.Context, w writer) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if f := w.Fence(); f != d.fence {
+		d.endTermLocked()
+		d.fence = f
+	}
+	start := time.Now()
+	orgs, err := d.orgList(ctx)
+	if err != nil {
+		if fatal(ctx, err) {
+			return d.stop(err)
+		}
+		d.failed("orgs", core.OrgID{}, err)
+		return nil
+	}
+	if len(orgs) == 0 {
+		return nil
+	}
+	d.cursor %= len(orgs)
+	order := append(append([]core.OrgID(nil), orgs[d.cursor:]...), orgs[:d.cursor]...)
+	d.cursor = (d.cursor + 1) % len(orgs)
+
+	// Ingest: at most one batch per organisation, within a third of the budget.
+	for _, org := range order {
+		if time.Since(start) > d.o.Budget/3 {
+			break
+		}
+		if err := d.ingest(ctx, w, org); err != nil {
+			if fatal(ctx, err) {
+				return d.stop(err)
+			}
+			d.failed("ingest", org, err)
+		}
+	}
+
+	// Flush: the rest of the budget, round-robin over the organisations, at most dueBatch groups
+	// per organisation and round, each through at most maxDeadlines deadlines.
+	skip := make(map[core.OrgID][][32]byte, len(order))
+	for more := true; more && time.Since(start) <= d.o.Budget; {
+		more = false
+		for _, org := range order {
+			if time.Since(start) > d.o.Budget {
+				break
+			}
+			due, err := d.due(ctx, org, skip[org])
+			if err != nil {
+				if fatal(ctx, err) {
+					return d.stop(err)
+				}
+				d.failed("due", org, err)
+				continue
+			}
+			for _, gh := range due {
+				skip[org] = append(skip[org], gh)
+				more = true
+				for range maxDeadlines {
+					again, err := d.flush(ctx, w, org, gh)
+					if err != nil {
+						if fatal(ctx, err) {
+							return d.stop(err)
+						}
+						d.failed("flush", org, err)
+						break
+					}
+					if !again {
+						break
+					}
+				}
+			}
+		}
+	}
+	d.refreshGauges(ctx, orgs)
+	return nil
+}
+
+// stop ends the term's state on a fenced or ended term and returns err.
+func (d *Dispatcher) stop(err error) error {
+	if errors.Is(err, core.ErrFenced) || errors.Is(err, leader.ErrNotLeader) {
+		d.endTermLocked()
+	}
+	return err
+}
+
+// EndTerm forgets the term's state and zeroes the gauges (the term ended, or serve shuts down).
+func (d *Dispatcher) EndTerm() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.endTermLocked()
+}
+
+func (d *Dispatcher) endTermLocked() {
+	d.fence, d.cursor, d.orgs, d.orgsAt, d.gaugesAt = core.Fence{}, 0, nil, time.Time{}, time.Time{}
+	d.m.pending.Set(0)
+	d.m.oldest.Set(0)
+	d.m.groups.Set(0)
+}
+
+// orgList is the organisations (alerting_org_ids), cached 10 s.
+func (d *Dispatcher) orgList(ctx context.Context) ([]core.OrgID, error) {
+	if d.orgs != nil && time.Since(d.orgsAt) < orgsEvery {
+		return d.orgs, nil
+	}
+	orgs, err := d.o.DB.AlertingOrgIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	d.orgs, d.orgsAt = orgs, time.Now()
+	return orgs, nil
+}
+
+// due reads the organisation's due groups, except those already handled in this pass.
+func (d *Dispatcher) due(ctx context.Context, org core.OrgID, skip [][32]byte) ([][32]byte, error) {
+	now := d.o.Clock()
+	var out [][32]byte
+	err := d.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		out, err = tx.DueNotifyGroups(ctx, now, dueBatch, skip)
+		return err
+	})
+	return out, err
+}
+
+// failed counts and logs a failed step of a pass (no labels, URLs or bodies).
+func (d *Dispatcher) failed(stage string, org core.OrgID, err error) {
+	d.m.failed.WithLabelValues(stage).Inc()
+	d.log.Warn("alerting_dispatch_failed", "stage", stage, "org", org.String(), "error", err.Error())
+}
+
+// refreshGauges reads every organisation's pending events and groups, at most every 15 s.
+func (d *Dispatcher) refreshGauges(ctx context.Context, orgs []core.OrgID) {
+	if !d.gaugesAt.IsZero() && time.Since(d.gaugesAt) < gaugesEvery {
+		return
+	}
+	d.gaugesAt = time.Now()
+	var pending, groups int64
+	var oldest time.Duration
+	now := d.o.Clock()
+	for _, org := range orgs {
+		err := d.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+			p, err := tx.DispatchProbe(ctx)
+			if err != nil {
+				return err
+			}
+			pending += p.Pending
+			groups += p.Groups
+			if p.Oldest != nil {
+				oldest = max(oldest, now.Sub(*p.Oldest))
+			}
+			return nil
+		})
+		if err != nil {
+			if ctx.Err() == nil {
+				d.failed("gauges", org, err)
+			}
+			return
+		}
+	}
+	d.m.pending.Set(float64(pending))
+	d.m.oldest.Set(oldest.Seconds())
+	d.m.groups.Set(float64(groups))
+}
 
 // PruneCounts are the rows one retention run deleted.
 type PruneCounts = store.PruneDispatchCounts
 
-// Prune runs the retention.
-func (d *Dispatcher) Prune(context.Context, time.Time) (PruneCounts, error) {
-	return PruneCounts{}, nil
-}
-
-// Member is a sent identity.
-type Member struct {
-	Key   [24]byte
-	State string
-	Start time.Time
-}
-
-// Bytes is the member's key bytes.
-func (m Member) Bytes() [33]byte { return [33]byte{} }
-
-// Episode is one run of a fingerprint in one state.
-type Episode struct {
-	Member
-	Labels  map[string]string
-	End     *time.Time
-	EventID int64
-	Origin  time.Time
-}
-
-// Event is one parsed outbox event.
-type Event struct {
-	ID      int64
-	Key     [24]byte
-	State   string
-	At      time.Time
-	Labels  map[string]string
-	Visible time.Time
-}
-
-// Last is a lineage's latest row.
-type Last struct {
-	Found  bool
-	Seq    int64
-	Firing []Member
-	SentAt time.Time
-}
-
-// Window is a group at its deadline.
-type Window struct{ Active, Resolved []Episode }
-
-// Decision is a flush's decision.
-type Decision struct {
-	Send           bool
-	Reason, Status string
-}
-
-// Fold folds one event into a fingerprint's episodes.
-func Fold(eps []Episode, _ Event) []Episode { return eps }
-
-// WindowAt is the window at w.
-func WindowAt([]Episode, Last, time.Time) Window { return Window{} }
-
-// Decide decides a flush.
-func Decide(Last, Window, time.Time, Timing, bool) Decision { return Decision{} }
-
-// SetHash hashes a member set.
-func SetHash([]Member) [32]byte { return [32]byte{} }
-
-// GroupKey is the default route's group key of a rule.
-func GroupKey(uuid.UUID) string { return "" }
-
-// NflogKey is an nflog row's key.
-func NflogKey(core.OrgID, uuid.UUID, int64) [32]byte { return [32]byte{} }
-
-func parseEvent(store.DispatchEvent) (Event, bool, error) { return Event{}, false, nil }
-
-func sentJSON([]Episode) []byte { return nil }
-
-func hexKey([24]byte) string { return "" }
-
-type ruleInfo struct {
-	ID                   uuid.UUID
-	UID, Title, Severity string
-	Annotations          map[string]string
-}
-
-func buildNotification(ruleInfo, Decision, Window, bool, string) notify.Notification {
-	return notify.Notification{}
+// Prune is the dispatcher's retention run (#601 §4.7), run daily on every replica beside the
+// partition maintenance; it needs no lease. With cut = now − (RepeatInterval + 24 h) it deletes,
+// per organisation and table at most 10,000 rows: consumed events older than 7 days, the rows
+// of open lineages but the latest sent before cut, closed lineages (or ones whose latest row is
+// all_resolved) whose latest row is older than cut, with their rows, and the episodes of deleted
+// groups.
+func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, error) {
+	var total PruneCounts
+	orgs, err := d.o.DB.AlertingOrgIDs(ctx)
+	if err != nil {
+		return total, fmt.Errorf("dispatch: prune: %w", err)
+	}
+	cut := now.Add(-(d.o.Timing.RepeatInterval + keepNflog))
+	for _, org := range orgs {
+		err := d.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+			c, err := tx.PruneDispatch(ctx, now.Add(-keepEvents), cut, pruneBatch)
+			if err != nil {
+				return err
+			}
+			total.Events += c.Events
+			total.Nflog += c.Nflog
+			total.Lineages += c.Lineages
+			total.Episodes += c.Episodes
+			return nil
+		})
+		if err != nil {
+			return total, fmt.Errorf("dispatch: prune: %w", err)
+		}
+	}
+	return total, nil
 }

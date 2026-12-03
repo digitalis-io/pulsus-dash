@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -95,8 +96,8 @@ func TestFiringThenResolvedToWebhook(t *testing.T) {
 					t.Errorf("POST %d does not validate: %v", i, err)
 				}
 			}
-			if bodies[0]["reason"] != "first" || bodies[0]["status"] != "firing" || bodies[1]["reason"] != "all_resolved" || bodies[1]["status"] != "resolved" {
-				t.Fatalf("reasons %v/%v statuses %v/%v", bodies[0]["reason"], bodies[1]["reason"], bodies[0]["status"], bodies[1]["status"])
+			if bodies[0]["notificationReason"] != "first" || bodies[0]["status"] != "firing" || bodies[1]["notificationReason"] != "all_resolved" || bodies[1]["status"] != "resolved" {
+				t.Fatalf("reasons %v/%v statuses %v/%v", bodies[0]["notificationReason"], bodies[1]["notificationReason"], bodies[0]["status"], bodies[1]["status"])
 			}
 			a0, a1 := alertsOf(bodies[0]), alertsOf(bodies[1])
 			if len(a0) != 1 || len(a1) != 1 {
@@ -317,18 +318,26 @@ func TestRouteTransitionsOldBinary(t *testing.T) {
 			e.rc.Wait(t, 2, 15*time.Second)
 			e.quiet(t, 2, 500*time.Millisecond)
 			rows := e.nflog(t, e.org)
-			if got := reasons(rows, true); got != "first,reset,first" || rows[0].Lineage == rows[2].Lineage {
+			old, fresh := rows[0].Lineage, ""
+			var oldReasons []string
+			for _, row := range rows {
+				if row.Lineage == old {
+					oldReasons = append(oldReasons, row.Reason)
+				} else {
+					fresh = row.Lineage
+				}
+			}
+			if got := reasons(rows, false); got != "first,first" || strings.Join(oldReasons, ",") != "first,reset" || fresh == "" {
 				t.Fatalf("nflog\n%s", fmtRows(rows))
 			}
-			old := rows[0].Lineage
-			counts, err := d.Prune(itestCtx(t), time.Now().Add(25*time.Hour+time.Second))
+			counts, err := d.Prune(itestCtx(t), e.clock.Now().Add(25*time.Hour+time.Second))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if e.n(t, "SELECT count(*) FROM nflog_lineages WHERE id = $1", old) != 0 || e.n(t, "SELECT count(*) FROM nflog WHERE lineage_id = $1", old) != 0 {
 				t.Errorf("the old lineage survived the prune (%+v)", counts)
 			}
-			if e.n(t, "SELECT count(*) FROM nflog WHERE lineage_id = $1", rows[2].Lineage) != 1 {
+			if e.n(t, "SELECT count(*) FROM nflog WHERE lineage_id = $1", fresh) != 1 {
 				t.Error("the open lineage's latest row was pruned")
 			}
 		})
@@ -496,8 +505,8 @@ func TestDisabledIntegrationEndsEpisode(t *testing.T) {
 			e.emit(t, e.org, r, 1, "firing", t0.Add(2*time.Second), time.Time{})
 			e.passAt(t, d, w, t0.Add(ms2(2200)))
 			ps := e.rc.Wait(t, 2, 15*time.Second)
-			if b := posted(t, ps); b[1]["reason"] != "first" {
-				t.Errorf("second POST %v, want the re-fire's first", b[1]["reason"])
+			if b := posted(t, ps); b[1]["notificationReason"] != "first" {
+				t.Errorf("second POST %v, want the re-fire's first", b[1]["notificationReason"])
 			}
 		})
 	}
@@ -521,8 +530,8 @@ func TestTenantIsolation(t *testing.T) {
 			for _, p := range e.rc.Wait(t, 2, 15*time.Second) {
 				b := posted(t, []notifytest.Post{p})[0]
 				as := alertsOf(b)
-				want := map[string]string{"/cp-o": ro.String(), "/cp-p": rp.String()}[p.Path]
-				if len(as) != 1 || label(as[0], "pulsus_rule_uid") == "" || as[0]["ruleId"] != want {
+				want := map[string]string{"/cp-o": "ro", "/cp-p": "rp"}[p.Path]
+				if len(as) != 1 || label(as[0], "pulsus_rule_uid") != want {
 					t.Errorf("POST to %s carries %v, want only rule %s", p.Path, as, want)
 				}
 			}
@@ -637,8 +646,8 @@ func TestNoDefaultAndDeletedRule(t *testing.T) {
 			e.passAt(t, d, w, t0.Add(ms2(2200)))
 			ps := e.rc.Wait(t, 2, 15*time.Second)
 			bs := posted(t, ps)
-			if bs[0]["reason"] != "first" || bs[1]["reason"] != "all_resolved" {
-				t.Fatalf("POSTs %v, %v", bs[0]["reason"], bs[1]["reason"])
+			if bs[0]["notificationReason"] != "first" || bs[1]["notificationReason"] != "all_resolved" {
+				t.Fatalf("POSTs %v, %v", bs[0]["notificationReason"], bs[1]["notificationReason"])
 			}
 			if a := alertsOf(bs[1]); len(a) != 1 || a[0]["endsAt"] != rfc(t0.Add(ms2(1500))) {
 				t.Errorf("deleted rule's resolved alert %v, want endsAt at the delete", a)

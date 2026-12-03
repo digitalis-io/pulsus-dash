@@ -1,7 +1,8 @@
 // Package leader runs the alerting leader candidate (ADR-0073 §3, §9): while this process leads it
 // runs one work pass every 500 ms whose writes are fenced by the term's token, it keeps this
 // process's members row, and it shuts down in the order of T19-008. The work is the evaluator's
-// pass (internal/alerting/eval) when serve has a query source, else nil (idle).
+// pass (internal/alerting/eval) followed by the dispatcher's (internal/alerting/dispatch, #601)
+// when delivery is enabled, as one Sequence; nil is idle.
 package leader
 
 import (
@@ -310,6 +311,23 @@ func (c *Candidate) Shutdown(ctx context.Context) error {
 // when any step made no progress (the liveness gate still sees a term that never loads).
 func Sequence(fs ...WorkFunc) WorkFunc {
 	return func(ctx context.Context, w *Writer) error {
-		return nil
+		var first error
+		noProgress := false
+		for _, f := range fs {
+			err := f(ctx, w)
+			switch {
+			case err == nil:
+			case errors.Is(err, core.ErrFenced), errors.Is(err, ErrNotLeader):
+				return err
+			case errors.Is(err, ErrNoProgress):
+				noProgress = true
+			case first == nil:
+				first = err
+			}
+		}
+		if first == nil && noProgress {
+			return ErrNoProgress
+		}
+		return first
 	}
 }
