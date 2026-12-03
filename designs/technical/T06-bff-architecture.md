@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-12-02 |
+| **Version** | 1.19-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -432,7 +432,8 @@ pub struct Completeness {
 `internal/pulsusdb` MUST NOT import any of them. Only the core may construct an HTTP request to
 PulsusDB. A module MUST send the request shapes recorded in its fixtures. Enforced by `depguard`
 (`logs-isolation`, `prom-isolation`, and `modules-from-callers`, which lets only the modules'
-callers import them: `internal/gateway` today, #116). Test: `unit:pulsusdb-shapes` per module.
+callers import them: `internal/gateway`, #116; the alert query source `internal/alerting/pdbsource`
+and the rule spec's fan-out check `internal/alerting/spec`, #570). Test: `unit:pulsusdb-shapes` per module.
 
 #### T06-029 — The server builds the final query
 **MUST** — This rule covers the language query paths ADR-0021 decides: the PromQL query routes
@@ -703,6 +704,13 @@ Backpressure works at three layers. Each sheds the least valuable work first.
    rising p90 or any `503 timeout` cuts the limits; `Background` and `Prefetch` are cut first.
    Postgres-backed virtual sources have their own class limit (4 per api replica) so alert-history
    queries cannot exhaust the config pool.
+
+   *v1 (#62, #570), fixed until the adaptive limiter.* Two classes exist per tenant binding, each
+   its own channel of slots: Interactive, `pulsusdb.tenant_concurrency` (16), whose calls wait at
+   most 50 ms and are then refused busy; and Alerting, `pulsusdb.alerting_concurrency` (32, the L
+   sizing of 20 000 rules per minute at 50 ms with about 1.9× headroom), whose calls wait for a slot
+   until their deadline and are never shed. Every other priority is Interactive. The retry budget
+   (T06-009) is kept per (cluster, class), so board retries never use up the alerting budget.
 2. **Planner-facing.** When a class's queue wait exceeds its slack (Interactive 50 ms, Refine
    300 ms), the planner gets `Overloaded{class}` and **degrades the plan** instead of queueing. It
    drops prefetch, skips the fine pass (coarse only), and widens steps ×2. The coverage meter shows
@@ -1032,3 +1040,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.16-rc | 2026-12-01 | #543 ([ADR-0070](../adr/0070-stable-top-k-in-the-bff.md)): §4.4 the L1 result key includes the request's `rank` (T07-032); the PromQL range route takes `rank` and answers `planned.rank` |
 | 1.17-rc | 2026-12-02 | #554: §4.9 implemented keys `client.http2_in_flight` and `client.http2_low_in_flight`, sent in the bootstrap as `http2_limits` |
 | 1.18-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): §4.6 the token increments on acquisition only (the previous acquire-or-renew statement incremented it on every renewal, invalidating writes in flight); `job_leases` gains `acquired_at` and `renewed_at`; `members` gains `name`, `started_at` and `stats`; acquire, renew, release and guard are ADR-0073 §2; T06-015 revised (guard, takeover within 15 s plus a poll); alert evaluation starts as one leader lease, sharded later; §4.9 implemented keys `server.admin_listen` and `alerting.lease.{ttl, renew, poll}` (#568) |
+| 1.19-rc | 2026-12-03 | #570: §4.10 v1 note: the Alerting class is its own per-binding lane of `pulsusdb.alerting_concurrency` slots (32, was 16 in the starting limits) that waits for a slot until the deadline (no slack), with retry budgets per (cluster, class), fixed until the adaptive limiter; T06-028: the alert query source and the rule spec join the callers allowed to import a language module |
