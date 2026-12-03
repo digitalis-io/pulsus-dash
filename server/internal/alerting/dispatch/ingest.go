@@ -16,12 +16,21 @@ import (
 // ingest folds one batch of the organisation's outbox into episodes in one fenced transaction
 // (#601 §4.2). The first ingest of an organisation records its enablement. A group gaining an
 // episode is created with its first deadline at max(visible + GroupWait, enabled_at); an existing
-// group keeps its deadline. Every event read is consumed, heartbeat and meta events too.
-func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID) error {
+// group keeps its deadline. Every event read is consumed, heartbeat and meta events too. The
+// transaction is bounded by left (what remains of the pass's ingest share): a batch that misses
+// it is rolled back and the organisation's next batch is halved; a quick one doubles it back.
+func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left time.Duration) error {
 	now := d.o.Clock()
 	fence := w.Fence()
 	folded := 0
-	err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+	size := d.batch[org]
+	if size == 0 {
+		size = ingestBatch
+	}
+	ictx, cancel := context.WithTimeout(ctx, left)
+	defer cancel()
+	began := time.Now()
+	err := w.Write(ictx, org, func(ctx context.Context, tx *store.OrgTx) error {
 		folded = 0
 		enabled, ok, err := tx.DispatchState(ctx)
 		if err != nil {
@@ -33,7 +42,7 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID) error
 				return err
 			}
 		}
-		evs, err := tx.PendingEvents(ctx, ingestBatch)
+		evs, err := tx.PendingEvents(ctx, size)
 		if err != nil || len(evs) == 0 {
 			return err
 		}
@@ -66,7 +75,14 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID) error
 		return nil
 	})
 	if err != nil {
+		if ictx.Err() != nil && ctx.Err() == nil {
+			d.batch[org] = max(size/2, minIngestBatch)
+			return fmt.Errorf("dispatch: ingest of %d events missed its share of the pass (%v): %w", size, left, err)
+		}
 		return err
+	}
+	if time.Since(began) < left/2 {
+		d.batch[org] = min(size*2, ingestBatch)
 	}
 	if folded > 0 {
 		_ = d.hooks.call(hookIngestCommitted, "")

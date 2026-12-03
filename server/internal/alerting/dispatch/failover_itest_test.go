@@ -719,8 +719,17 @@ func TestDelayedEvaluatorVisibility(t *testing.T) {
 					t.Fatal(err)
 				}
 				if resolve {
+					// The resolving tick is the one right after the firing tick t1: t1 + 30 s, which
+					// is before visible_at + 10 s because the evaluator's clock lags 25 s.
+					t1, err := time.Parse(time.RFC3339Nano, e.q("SELECT body->>'t' FROM alert_events WHERE rule_id = $1 AND body->>'to' = 'firing'", r))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !t1.Add(30 * time.Second).Before(visible.Add(10 * time.Second)) {
+						t.Fatalf("%s: the resolving tick %v is not before the deadline %v", name, t1.Add(30*time.Second), visible.Add(10*time.Second))
+					}
 					src.set(r, false)
-					ev.Add(30 * time.Second)
+					ev.At(t1.Add(30*time.Second + 100*time.Millisecond))
 					waitFor(t, 30*time.Second, name+": the resolving event", func() bool {
 						return e.q("SELECT count(*) FROM alert_events WHERE rule_id = $1 AND body->>'to' <> 'firing'", r) != "0"
 					})
@@ -829,36 +838,150 @@ func TestDispatchLeaderKilled(t *testing.T) {
 			})
 			rows := e.nflog(t, e.org)
 			perGroup := map[string][]nrow{}
-			keys := map[string]bool{}
 			for _, row := range rows {
 				gk := e.q("SELECT group_key FROM nflog WHERE idem_key = decode($1, 'hex')", row.Key)
 				perGroup[gk] = append(perGroup[gk], row)
-				if row.Jobs > 0 {
-					lin := uuid.MustParse(row.Lineage)
-					nk := NflogKey(e.org, lin, int64(row.Seq))
-					jk := notify.JobKey(nk[:], 0)
-					keys[hex.EncodeToString(jk[:])] = true
+			}
+			// The expected deliveries come from the four groups, not from what the producers
+			// recorded: each group's one lineage, seq 1 (first) and 2 (all_resolved), integration 0.
+			want := map[string]bool{}
+			for _, r := range ruleIDs {
+				gk := GroupKey(r)
+				rs := perGroup[gk]
+				if len(rs) == 0 {
+					t.Errorf("no nflog row for group %s", gk)
+					continue
 				}
-			}
-			if len(perGroup) != 4 {
-				t.Fatalf("%d groups in nflog, want 4\n%s", len(perGroup), fmtRows(rows))
-			}
-			for gk, rs := range perGroup {
 				if reasons(rs, false) != "first,all_resolved" || rs[0].Seq != 1 || rs[1].Seq != 2 || rs[0].Lineage != rs[1].Lineage {
 					t.Errorf("group %s:\n%s", gk, fmtRows(rs))
 				}
 				if len(rs[0].Firing) != 5 {
 					t.Errorf("group %s first carries %d alerts, want 5", gk, len(rs[0].Firing))
 				}
+				for _, row := range rs[:min(2, len(rs))] {
+					if row.Jobs != 1 {
+						t.Errorf("group %s seq %d (%s) recorded %d jobs, want 1", gk, row.Seq, row.Reason, row.Jobs)
+					}
+				}
+				lin := uuid.MustParse(rs[0].Lineage)
+				for seq := int64(1); seq <= 2; seq++ {
+					nk := NflogKey(e.org, lin, seq)
+					jk := notify.JobKey(nk[:], 0)
+					want[hex.EncodeToString(jk[:])] = true
+				}
 			}
-			ps := e.rc.Wait(t, len(keys), 30*time.Second)
-			e.quiet(t, len(keys), time.Second)
+			if len(perGroup) != 4 || len(want) != 8 {
+				t.Fatalf("%d groups in nflog and %d expected keys, want 4 and 8\n%s", len(perGroup), len(want), fmtRows(rows))
+			}
+			persisted := map[string]bool{}
+			for _, j := range e.jobs(t, e.org) {
+				persisted[j.Key] = true
+			}
+			if n := len(e.jobs(t, e.org)); n != 8 || mustJSON(persisted) != mustJSON(want) {
+				t.Errorf("persisted job keys %v (%d jobs), want %v", persisted, n, want)
+			}
+			ps := e.rc.Wait(t, len(want), 30*time.Second)
+			e.quiet(t, len(want), time.Second)
 			got := map[string]bool{}
 			for _, p := range ps {
 				got[strings.Trim(p.Header.Get("Idempotency-Key"), `"`)] = true
 			}
-			if len(got) != len(ps) || mustJSON(got) != mustJSON(keys) {
-				t.Errorf("received keys %v (%d POSTs), want the job keys %v", got, len(ps), keys)
+			if len(got) != len(ps) || mustJSON(got) != mustJSON(want) {
+				t.Errorf("received keys %v (%d POSTs), want the 8 expected keys %v", got, len(ps), want)
+			}
+		})
+	}
+}
+
+// TestSlowIngestStillFlushes (code review r1 #2): an ingest that runs longer than the whole pass
+// budget (a backlog whose batch takes 1.6 s) is cut at its share and rolled back, and the flush
+// keeps its share: an unrelated due group of the same organisation still enqueues while the
+// backlog persists; the next batch is smaller.
+func TestSlowIngestStillFlushes(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0)
+			e.burst(t, e.org, uuid.New(), 1500)
+			d.hooks.at = func(p hookPoint, _ string) error {
+				if p == hookIngestBeforeCommit {
+					time.Sleep(1600 * time.Millisecond) // a slow batch, past the 1.5 s pass budget
+				}
+				return nil
+			}
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			if js := e.jobs(t, e.org); len(js) != 1 || js[0].Payload.Reason != "first" {
+				t.Fatalf("jobs %s, want R's first despite the slow ingest", jobReasons(js))
+			}
+			if n := e.n(t, "SELECT count(*) FROM alert_events WHERE consumed_at IS NULL"); n == 0 {
+				t.Error("the backlog was consumed; the test did not exercise a slow ingest")
+			}
+			if got := d.batch[e.org]; got >= ingestBatch {
+				t.Errorf("next batch %d, want it smaller after a batch missed its share", got)
+			}
+			e.rc.Wait(t, 1, 15*time.Second)
+		})
+	}
+}
+
+// TestPruneAllowance (code review r1 #3): the nflog rows of open lineages and of dead lineages
+// share one allowance per run; a dead lineage keeps its latest row until it is removed; the
+// counts are the rows deleted. Successive runs cross the boundary.
+func TestPruneAllowance(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			d, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: time.Second, RepeatInterval: time.Hour})
+			d.pruneBatch = 5
+			now := time.Now().UTC().Truncate(time.Millisecond)
+			old := now.Add(-26 * time.Hour)
+			org := uuid.UUID(e.org)
+			gh := make([]byte, 32)
+			row := func(lineage uuid.UUID, seq int) {
+				storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO nflog (org_id, lineage_id, seq, idem_key, route_id, group_key, firing, resolved,
+					firing_set_hash, resolved_set_hash, reason, jobs, window_start, sent_at, fence)
+					VALUES ($1, $2, $3, sha256(convert_to(gen_random_uuid()::text, 'UTF8')), 'default', 'g', '[]', '[]', '\x00', '\x00', 'first', 1, $4, $4, 1)`,
+					org, lineage, seq, old)
+			}
+			open := uuid.New()
+			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq) VALUES ($1, $2, gen_random_uuid(), $3, 5)", org, open, gh)
+			for seq := 1; seq <= 5; seq++ {
+				row(open, seq)
+			}
+			var dead []uuid.UUID
+			for range 3 {
+				id := uuid.New()
+				dead = append(dead, id)
+				storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq, closed_at) VALUES ($1, $2, gen_random_uuid(), $3, 2, $4)",
+					org, id, gh, old)
+				row(id, 1)
+				row(id, 2)
+			}
+			total := func() int { return e.n(t, "SELECT count(*) FROM nflog") }
+			for run, want := range []struct{ nflog, lineages int64 }{{5, 0}, {5, 3}, {0, 0}} {
+				before := total()
+				cnt, err := d.Prune(itestCtx(t), now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if deleted := before - total(); int64(deleted) != cnt.Nflog || cnt.Nflog != want.nflog || cnt.Lineages != want.lineages {
+					t.Errorf("run %d: deleted %d rows, counted %+v, want %+v", run+1, deleted, cnt, want)
+				}
+				for _, id := range dead {
+					if e.n(t, "SELECT count(*) FROM nflog_lineages WHERE id = $1", id) == 1 &&
+						e.n(t, "SELECT count(*) FROM nflog WHERE lineage_id = $1 AND seq = 2", id) != 1 {
+						t.Errorf("run %d: dead lineage %s lost its latest row before it was removed", run+1, id)
+					}
+				}
+			}
+			if got := e.q("SELECT string_agg(seq::text, ',') FROM nflog WHERE lineage_id = $1", open); got != "5" {
+				t.Errorf("open lineage rows %s, want only its latest", got)
 			}
 		})
 	}

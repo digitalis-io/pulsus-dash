@@ -79,6 +79,13 @@ func (c *clock) Add(d time.Duration) {
 	c.mu.Unlock()
 }
 
+// At makes the clock follow the wall clock from t on.
+func (c *clock) At(t time.Time) {
+	c.mu.Lock()
+	c.real, c.offset = true, time.Until(t)
+	c.mu.Unlock()
+}
+
 // Real makes the clock the wall clock (plus later Adds).
 func (c *clock) Real() {
 	c.mu.Lock()
