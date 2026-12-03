@@ -42,8 +42,9 @@ import (
 // SRF-079, T24 §5.0); 29, the instant-kinds version, adds options.queryType to the kinds barchart,
 // pie, bargauge and histogram (#551, T22-020); 30, the grouped-bars version, adds a bar chart's
 // options groupBy and groupMode (#434, T22 §4.9.2); 31, the field-config version, adds a line's
-// and stat's vis.fields (#421, T28 §6). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 31 // adds vis.fields on line and stat, the field-config version (#421)
+// and stat's vis.fields (#421, T28 §6); 32, the tooltip version, adds a line's options.tooltip,
+// its mode and sort (#583, T27-016). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 32 // adds a line's vis.options.tooltip, the tooltip version (#583)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).

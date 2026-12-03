@@ -601,7 +601,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(80);
+    expect(OPTION_ORDER).toHaveLength(81);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -2076,7 +2076,7 @@ describe('unit:board-spec-fields (TS)', () => {
 const V31_SHA256 = '5c3060558ca8557a2c1c1127ae588e2144f5962acce92d0f7d81fe7f6ede2fcc';
 
 /** The SHA-256 of `v32-tooltip.json`'s canonical form (the Go `v32CanonicalSHA256`). */
-const V32_SHA256 = 'c24ece55f28b91295ce89aad3d9308f1db4d1ba2f6fe061327d638aa8f8b605d';
+const V32_SHA256 = '2aafb662730c80065956fea6ff01950b590ca188aad4075a3fea1f03c30dd84a';
 
 // unit:board-spec-style (#583; T27-016, T27 §6, T11-016): board spec v32, the tooltip version: a
 // line's `vis.options.tooltip`.

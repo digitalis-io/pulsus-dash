@@ -544,6 +544,7 @@ export const messages = {
   'editor.style.group.points': 'Points',
   'editor.style.group.missing': 'Missing data',
   'editor.style.group.axes': 'Axes',
+  'editor.style.group.tooltip': 'Tooltip',
   'editor.style.reset': 'Reset',
   'editor.style.resetGroup': 'Reset {group}',
   'editor.style.modified': 'changed',
@@ -622,6 +623,14 @@ export const messages = {
   'editor.style.decimals': 'Decimals',
   'editor.style.rightEmpty':
     'No series is on this axis yet. Field overrides will place series here.',
+  'editor.style.tooltipMode': 'Mode',
+  'editor.style.tooltipMode.single': 'Single',
+  'editor.style.tooltipMode.all': 'All',
+  'editor.style.tooltipMode.hidden': 'Hidden',
+  'editor.style.tooltipSort': 'Sort',
+  'editor.style.tooltipSort.none': 'None',
+  'editor.style.tooltipSort.asc': 'Ascending',
+  'editor.style.tooltipSort.desc': 'Descending',
   'editor.pie.labels': 'Labels',
   'editor.pie.labels.percent': 'Percent',
   'editor.pie.labels.value': 'Value',
@@ -790,6 +799,8 @@ export const messages = {
     'Use a whole number of milliseconds from 1, with Connect.',
   'field.board.options.gapAboveMs.invalid': 'Use a whole number of milliseconds from 1.',
   'field.board.options.colourBy.invalid': 'Choose Auto, Series, Value or Thresholds.',
+  'field.board.options.tooltip.invalid':
+    'Set the tooltip mode to Single, All or Hidden, or its sort to None, Ascending or Descending.',
   'field.board.axes.scale.invalid':
     'Choose Linear, Log 2, Log 10, or Symlog with a threshold above 0.',
   'field.board.axes.softMin.invalid':

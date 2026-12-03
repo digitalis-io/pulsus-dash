@@ -7,7 +7,7 @@
       "grid": {
         "x": 0,
         "y": 0,
-        "w": 8,
+        "w": 4,
         "h": 8
       },
       "query": {
@@ -27,9 +27,9 @@
       "id": "p-2",
       "title": "Latency, lowest first",
       "grid": {
-        "x": 8,
+        "x": 4,
         "y": 0,
-        "w": 8,
+        "w": 4,
         "h": 8
       },
       "query": {
@@ -49,9 +49,9 @@
       "id": "p-3",
       "title": "Errors, no card",
       "grid": {
-        "x": 16,
+        "x": 8,
         "y": 0,
-        "w": 8,
+        "w": 4,
         "h": 8
       },
       "query": {

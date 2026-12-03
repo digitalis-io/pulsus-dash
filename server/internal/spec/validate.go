@@ -146,7 +146,10 @@ var (
 	interpolations = []string{"linear", "smooth", "stepBefore", "stepAfter"}
 	nullsModes     = []string{"gap", "connect", "zero"}
 	// colourSources are a line's colourBy values (board spec v27, #484, T30-001).
-	colourSources   = []string{"auto", "series", "value", "thresholds"}
+	colourSources = []string{"auto", "series", "value", "thresholds"}
+	// tooltipModes and tooltipSorts are a line's tooltip members (board spec v32, #583, T27-016).
+	tooltipModes    = []string{"single", "all", "hidden"}
+	tooltipSorts    = []string{"none", "asc", "desc"}
 	reducers        = []string{"last", "first", "mean", "min", "max", "sum", "count"}
 	baselineOffsets = []string{"1h", "1d", "7d", "28d"}
 	sorts           = []string{"valueDesc", "valueAsc", "label", "none"}
@@ -1276,6 +1279,19 @@ func (v *validator) interpolation(pointer string, o Options) {
 	// The colour-by version (board spec v27, #484, T30-001): a line's key only, checked with its other keys.
 	if s := o.ColourBy; s != nil {
 		v.str(pointer+"/colourBy", *s, oneOf(colourSources, optionKey("colourBy")))
+	}
+	// The tooltip version (board spec v32, #583, T27-016): a line's key only, after colourBy; at
+	// least one member, each of its set.
+	if t := o.Tooltip; t != nil {
+		if t.Mode == nil && t.Sort == nil {
+			v.add(pointer+"/tooltip", optionKey("tooltip"))
+		}
+		if s := t.Mode; s != nil {
+			v.str(pointer+"/tooltip/mode", *s, oneOf(tooltipModes, optionKey("tooltip")))
+		}
+		if s := t.Sort; s != nil {
+			v.str(pointer+"/tooltip/sort", *s, oneOf(tooltipSorts, optionKey("tooltip")))
+		}
 	}
 }
 

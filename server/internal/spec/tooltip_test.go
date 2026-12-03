@@ -9,7 +9,7 @@ import (
 
 // v32CanonicalSHA256 is the SHA-256 of v32-tooltip.json's canonical form; boards/spec.test.ts
 // holds the same value, so the two canonical forms are byte-equal.
-const v32CanonicalSHA256 = "c24ece55f28b91295ce89aad3d9308f1db4d1ba2f6fe061327d638aa8f8b605d"
+const v32CanonicalSHA256 = "2aafb662730c80065956fea6ff01950b590ca188aad4075a3fea1f03c30dd84a"
 
 // unit:board-spec-style (#583; T27-016, T27 §6, T11-016): board spec v32, the tooltip version.
 // The fixture holds a line in single mode, one sorted ascending and one hidden in draw order; its
