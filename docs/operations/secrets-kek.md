@@ -86,21 +86,27 @@ access control and audit.
 ## Losing the KEK
 
 Without the KEK, the stored secrets cannot be decrypted by anyone; this is by design (T19 §4.12).
-A send that needs one fails (`ErrKEKUnavailable`, shown as `the secret cannot be read; re-enter
-it`), and so does a secret write, because the organisation's active data key is wrapped by the lost
-key: the write fails with the same clear error and nothing is stored.
+Configure a new key as `key_ref` on every replica. What then works depends on what a request
+needs.
+
+**New writes** (setting or replacing a secret) need the organisation's active data key:
+
+| Situation | A write |
+|---|---|
+| A running process still has the active data key cached (at most an hour after it last unwrapped it) | succeeds, sealed under that data key, whose wrapped copy only the lost KEK opens; it is unreadable once the cache expires, like the old secrets |
+| The active data key is older than 90 days | succeeds: the write retires it without unwrapping it and makes a new data key under the new KEK; later writes in that organisation use the new key |
+| Otherwise (the active data key is younger and not cached) | fails with `ErrKEKUnavailable` (`the secret cannot be read; re-enter it`), and nothing is stored |
+
+**Old secrets**, sealed under data keys wrapped by the lost KEK, stay unreadable: a send that needs
+one fails with the same error. They cannot be recovered; they must be re-entered, and a re-entry
+succeeds only under the conditions of the table above.
 
 **Recovery is not yet supported by a tool.** It will be a tenant-scoped
 `pulsus-dash secrets recover` command
 ([#603](https://github.com/digitalis-io/pulsus-dash/issues/603)) that retires each organisation's
 active data keys inside organisation-bound transactions that respect row-level security, so that
-the next write makes a new data key under the new KEK. Until it exists, a lost KEK means secret
-writes keep failing; once #603's recovery has run, configure the new key as `key_ref` on every
-replica and re-enter every contact point secret. Secrets that are never re-entered stay
-unreadable.
-
-DEKs already cached by a running process keep working for at most an hour after their KEK is
-removed from its configuration.
+the next write makes a new data key under the new KEK. Once it has run, re-enter every contact
+point secret. Secrets that are never re-entered stay unreadable.
 
 ## Designs
 
