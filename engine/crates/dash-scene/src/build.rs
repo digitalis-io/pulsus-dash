@@ -755,6 +755,8 @@ pub fn build_frame(v: &Viewport) -> Built {
                 } else {
                     None
                 },
+                // Set below for a lane chunk (`lane_forms::stroke_lanes`).
+                dash_start: None,
             }
         })
     };
@@ -782,9 +784,16 @@ pub fn build_frame(v: &Viewport) -> Built {
             plot,
             domain: axis.domain,
         };
+        // Each lane chunk's series' pattern phase at its first drawn vertex (`dash_start`).
+        let starts: std::cell::RefCell<Vec<(dash_wire::ChunkId, Arc<[f32]>)>> =
+            std::cell::RefCell::default();
         let styled_left =
-            crate::lane_forms::stroke_chunk(&left_chunk, n_left, &spec.style, &lane_frame, 1)
-                .map(Arc::new);
+            crate::lane_forms::stroke_lanes(&left_chunk, n_left, &spec.style, &lane_frame, 1).map(
+                |(c, st)| {
+                    starts.borrow_mut().push((c.id, st.into()));
+                    Arc::new(c)
+                },
+            );
         let mut items = vec![crate::hover::Pick3dItem {
             drawn: styled_left.clone(),
             chunk: left_chunk.clone(),
@@ -866,12 +875,34 @@ pub fn build_frame(v: &Viewport) -> Built {
             lane_matched.as_deref(),
             false,
         );
+        // A comparison layer as the main lane's values are drawn (#410 r2): negated, its missing
+        // data, in the primary axis's scale (log, symlog, hard limits), before its stroke or fill.
+        let primary_scales = primary_model
+            .as_ref()
+            .is_some_and(|m| axes::transforms(m, three_d));
+        let prepare = |c: &Arc<Chunk>| -> Arc<Chunk> {
+            let st = stacked_of(spec, c, None);
+            let base = st.as_ref().map_or(c, |s| &s.chunk);
+            if !primary_scales {
+                return base.clone();
+            }
+            let models = [primary_model.as_ref()];
+            let id = axes::scaled_id(base.id, &models, &[0], three_d);
+            axes::scale_groups(base, st.as_deref(), &models, &[0], three_d, id)
+                .map_or_else(|| base.clone(), |s| s.chunk)
+        };
         let restyle = |c: &Arc<Chunk>| {
-            crate::lane_forms::stroke_chunk(c, 1, &spec.style, &lane_frame, 3)
-                .map_or_else(|| c.clone(), Arc::new)
+            let c = prepare(c);
+            match crate::lane_forms::stroke_lanes(&c, 1, &spec.style, &lane_frame, 3) {
+                Some((l, st)) => {
+                    starts.borrow_mut().push((l.id, st.into()));
+                    Arc::new(l)
+                }
+                None => c,
+            }
         };
         let compare_fill = |c: &Arc<Chunk>, lane: u16| {
-            crate::lane_forms::fill_lanes(&fills, c, 1, None, &[lane], None, true)
+            crate::lane_forms::fill_lanes(&fills, &prepare(c), 1, None, &[lane], None, true)
         };
         // ADR-0036's area as the 2D view draws it (its series count, its selection rule).
         let area = auto_area(spec, total.min(cap_2d), &v.selection);
@@ -897,6 +928,20 @@ pub fn build_frame(v: &Viewport) -> Built {
             &line_of,
             lane_fill,
         );
+        // Each lane chunk's pattern phases at its series' first drawn vertices.
+        let starts = starts.into_inner();
+        for i in &mut list.items {
+            if let MarkItem::Line {
+                chunk,
+                dash: Some(_),
+                dash_start,
+                ..
+            } = i
+                && let Some((_, st)) = starts.iter().find(|(id, _)| *id == chunk.id)
+            {
+                *dash_start = Some(st.clone());
+            }
+        }
     } else {
         // A data crossfade (ADR-0039): the previous line under the new one, each composited at
         // its share of the 150 ms (the dim layer's compositing, every series unmatched); the
@@ -1711,7 +1756,7 @@ fn fill_item(
         }
     }
     Some(MarkItem::Fill {
-        vertices,
+        vertices: vertices.into(),
         reveal_x_css,
         ramp: match c.colouring {
             Colouring::Ramp(r, _) => Some(*r),

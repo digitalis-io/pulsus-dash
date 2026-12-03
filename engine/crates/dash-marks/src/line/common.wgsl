@@ -82,7 +82,7 @@ struct View {
   // The hovered lane (x < 0: none) and its emphasis y 0..1 (owner decision 2026-11-30).
   hover: vec4<f32>,
   // #410: the stroke's pattern on screen: x the mode (0 none, 1 a dash, 2 dots), y the dash's on
-  // or the dots' period, z the dash's off, CSS px.
+  // or the dots' period, z the dash's off, CSS px; w the drawn batch's first instance.
   dash: vec4<f32>,
 };
 
@@ -257,6 +257,9 @@ fn lane_pos(lane: u32) -> f32 {
 const ALL_LANES: u32 = 0xFFFFFFFFu;
 
 @group(0) @binding(0) var<uniform> view: View;
+// #410: a dashed lane's screen phases (`dash.rs`): the path's screen length, CSS px, up to and
+// including each capsule, row-major; a 1 × 1 stand-in otherwise.
+@group(0) @binding(3) var dash_phase_tex: texture_2d<f32>;
 
 const U_CLAMP: f32 = 16777216.0;
 

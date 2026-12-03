@@ -108,6 +108,12 @@ pub struct DebugCounters {
     pub storage_buffers: u32,
     /// 3D fill geometry bytes uploaded (#410): only when a fill's geometry is new.
     pub fill_bytes: u64,
+    /// Dashed lanes' geometry bytes uploaded (#410: capsules, their path flags, the scan's steps):
+    /// only when the geometry is new; the phases are scanned on the GPU per draw.
+    pub dash_bytes: u64,
+    /// Bytes written to the shared instance buffer (decimated batches and guides drawn by the
+    /// CPU, #410's accounting of a frame's instance uploads).
+    pub instance_bytes: u64,
 }
 
 /// The P1–P5 uniform.
@@ -447,9 +453,10 @@ pub(super) struct Frame<'a> {
     pub(super) ribbon: u32,
     /// The fill ribbon's top alpha (the item's area, ADR-0036).
     pub(super) fill_alpha: f32,
-    /// #410: the dash buffer holds the drawn instances' screen phases (a dashed item); else the
-    /// instance buffer stands in for it.
-    pub(super) dashed: bool,
+    /// #410: the dashed item being drawn (its resident geometry in `Renderer::dash_geoms`) and
+    /// the drawn batch's first capsule.
+    pub(super) dash_geom: Option<usize>,
+    pub(super) dash_base: u32,
 }
 
 /// The line renderer. One per device; it owns the pipelines, the per-item buffers and the
@@ -500,7 +507,10 @@ pub struct Renderer {
     /// The 3D fills' GPU geometry, by fill id (#410, `fill3d.rs`).
     pub(super) fill3d: Vec<super::fill3d::FillGeom>,
     /// The drawn instances' screen dash phases (#410, `dash.rs`) and its capacity in instances.
-    pub(super) dash_buf: Option<(wgpu::Buffer, u64)>,
+    pub(super) dash_geoms: Vec<super::dash::DashGeom>,
+    /// The phase texture the line pipelines read (a dashed item's scan, else a 1 × 1 stand-in).
+    phase_current: Option<usize>,
+    phase_none: wgpu::TextureView,
     /// Renders so far: when each 3D fill was drawn last (#410).
     fill_frame: u64,
 }
@@ -530,6 +540,8 @@ pub(super) struct LineRef<'a> {
     pub(super) colour_morph: Option<&'a ColourMorph>,
     /// The stroke's pattern on screen (#410).
     pub(super) dash: Option<crate::desc::LineDash>,
+    /// Each series' pattern phase at its first drawn vertex (#410).
+    pub(super) dash_start: Option<&'a [f32]>,
 }
 
 impl LineRef<'_> {
@@ -541,13 +553,6 @@ impl LineRef<'_> {
             morph: self.colour_morph,
             dash: self.dash,
         }
-    }
-}
-
-impl Frame<'_> {
-    /// The target's size, device px.
-    pub(super) fn size_px(&self) -> (u32, u32) {
-        self.size
     }
 }
 
@@ -574,6 +579,7 @@ impl<'a> LineRef<'a> {
                 ramp,
                 colour_morph,
                 dash,
+                dash_start,
             } => Some(Self {
                 chunk,
                 series,
@@ -594,6 +600,7 @@ impl<'a> LineRef<'a> {
                 ramp: *ramp,
                 colour_morph: colour_morph.as_ref(),
                 dash: *dash,
+                dash_start: dash_start.as_deref(),
             }),
             MarkItem::Guides { .. }
             | MarkItem::Overlay { .. }
@@ -680,7 +687,25 @@ impl Renderer {
             text: crate::text::TextPass::new(ctx, format),
             planes: crate::planes::PlanePass::new(ctx, format),
             fill3d: Vec::new(),
-            dash_buf: None,
+            dash_geoms: Vec::new(),
+            phase_current: None,
+            phase_none: ctx
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("dash phases stand-in"),
+                    size: wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rg32Float,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default()),
             fill_frame: 0,
             view_buf,
             compute,
@@ -756,7 +781,8 @@ impl Renderer {
             line3d: crate::desc::LineDepth::default(),
             ribbon: 0,
             fill_alpha: 0.0,
-            dashed: false,
+            dash_geom: None,
+            dash_base: 0,
         };
         let complete = self.draw(ctx, &mut f, None);
         let drawn = (complete && !list.items.is_empty()).then_some(DrawnEvent {
@@ -803,7 +829,8 @@ impl Renderer {
                 line3d: crate::desc::LineDepth::default(),
                 ribbon: 0,
                 fill_alpha: 0.0,
-                dashed: false,
+                dash_geom: None,
+                dash_base: 0,
             };
             let _ = self.draw(ctx, &mut f, Some(instances));
         }
@@ -914,7 +941,7 @@ impl Renderer {
             let Some(line) = LineRef::of(item) else {
                 continue;
             };
-            f.dashed = false;
+            f.dash_geom = None;
             f.line3d = line.depth;
             f.ribbon = if f.depth.is_none() {
                 0
@@ -932,6 +959,19 @@ impl Renderer {
             if let Some((vertices, lanes)) = fill3d.take()
                 && let Some(geom) = self.fill3d_geom(ctx, vertices, lanes, frame)
             {
+                // The guides before them first, as 2D draws them under its fill (#410 r2).
+                let g = std::mem::take(&mut guides);
+                if !g.is_empty() {
+                    self.write_view(
+                        ctx,
+                        f,
+                        guides_plot,
+                        (0.0, 0.0),
+                        &Pass::all(0.0),
+                        Paint::NONE,
+                    );
+                    complete &= self.draw_list(ctx, f, &g);
+                }
                 let runs: Vec<usize> = (0..lanes.runs.len()).collect();
                 let keep = (f.line3d, f.ribbon, f.fill_alpha);
                 self.fill3d_view(ctx, f, &line, lanes.follow_item);
@@ -971,7 +1011,7 @@ impl Renderer {
         // The lanes' fills over the lanes behind them (#410): every run of every fill, nearest to
         // the eye first, each under its own Line item's view.
         if !fill3d_owners.is_empty() {
-            let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dashed);
+            let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom);
             let mut order: Vec<(f32, usize, usize)> = Vec::new();
             for (o, (item, geom, _)) in fill3d_owners.iter().enumerate() {
                 let Some(line) = LineRef::of(item) else {
@@ -998,9 +1038,10 @@ impl Renderer {
                     self.fill3d_pass(ctx, f, geom, &runs, super::fill3d::FillPass::Over);
                 }
             }
-            (f.line3d, f.ribbon, f.fill_alpha, f.dashed) = keep;
+            (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom) = keep;
         }
         self.fill3d_trim(frame);
+        self.dash_trim(frame);
         // The overlay, text and planes over the lines, unclipped, in item order (plan #68 C2b
         // §3.2; #69 Part 1: the layer's planes and labels, then the hover's overlay last).
         for item in &f.list.items {
@@ -1065,7 +1106,7 @@ impl Renderer {
         };
         f.ribbon = 0;
         f.fill_alpha = 0.0;
-        f.dashed = false;
+        f.dash_geom = None;
         self.write_view(
             ctx,
             f,
@@ -1078,7 +1119,19 @@ impl Renderer {
 
     /// The view uniform of pass `p` (its lane, guides, colour and width) over `plot` and `axis`.
     /// The view bind group's entries: the uniform and the value ramp (T30-005).
-    pub(super) fn view_entries(&self) -> [wgpu::BindGroupEntry<'_>; 3] {
+    pub(super) fn view_entries(&self) -> [wgpu::BindGroupEntry<'_>; 4] {
+        let phases = self
+            .phase_current
+            .and_then(|g| self.dash_geoms.get(g))
+            .map(super::dash::DashGeom::phases);
+        self.view_entries_with(phases)
+    }
+
+    /// The view bind group's entries with `phases` (None: the stand-in) as the dash phases.
+    pub(super) fn view_entries_with<'a>(
+        &'a self,
+        phases: Option<&'a wgpu::TextureView>,
+    ) -> [wgpu::BindGroupEntry<'a>; 4] {
         let [t, s] = self.ramp.entries(1);
         [
             wgpu::BindGroupEntry {
@@ -1087,6 +1140,10 @@ impl Renderer {
             },
             t,
             s,
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(phases.unwrap_or(&self.phase_none)),
+            },
         ]
     }
 
@@ -1173,7 +1230,15 @@ impl Renderer {
             cbm,
             cbp,
             hover: [-1.0, 0.0, 0.0, 0.0],
-            dash: crate::desc::LineDash::code(paint.dash),
+            // A pattern only with its phases (a dashed item's resident geometry, #410).
+            dash: match f.dash_geom {
+                Some(_) => {
+                    let mut d = crate::desc::LineDash::code(paint.dash);
+                    d[3] = f.dash_base as f32;
+                    d
+                }
+                None => [0.0; 4],
+            },
         };
         let v = if f.depth.is_some() {
             let d = &f.list.view;
@@ -1361,7 +1426,7 @@ impl Renderer {
         if depth_tested {
             // #69 Part 1 (plan §3.3): the prepass, the ribbon, then the strokes against the depth.
             pass.set_bind_group(0, &view_bg, &[]);
-            pass.set_vertex_buffer(0, self.instances.buf.slice(..));
+            pass.set_vertex_buffer(0, self.instance_slice(f));
             pass.set_vertex_buffer(1, self.dash_slice(f));
             // The strokes in two passes (owner decision 2026-11-30): the cores (≥ half covered)
             // once per pixel (a nearer depth written, tested `<`), then the anti-aliased fringes
@@ -1399,7 +1464,7 @@ impl Renderer {
             &self.p.line
         });
         pass.set_bind_group(0, &view_bg, &[]);
-        pass.set_vertex_buffer(0, self.instances.buf.slice(..));
+        pass.set_vertex_buffer(0, self.instance_slice(f));
         pass.set_vertex_buffer(1, self.dash_slice(f));
         match draw {
             Draw::Direct(count) => pass.draw(0..6, 0..count),
@@ -1475,6 +1540,7 @@ impl Renderer {
             let part = &all[lo as usize..hi as usize];
             ctx.queue
                 .write_buffer(&self.instances.buf, 0, bytemuck::cast_slice(part));
+            self.counters.instance_bytes += INSTANCE_BYTES * part.len() as u64;
             let mut enc = ctx.device.create_command_encoder(&Default::default());
             self.draw_pass(ctx, &mut enc, f, Draw::Direct(part.len() as u32));
             ctx.queue.submit([enc.finish()]);
@@ -1585,6 +1651,78 @@ impl Renderer {
         i
     }
 
+    /// `resident_cpu`'s slot.
+    pub(super) fn resident_cpu_index(&mut self, chunk: &Chunk, enc: Encoding) -> usize {
+        self.resident_cpu(chunk, enc)
+    }
+
+    /// The CPU slab of resident slot `i` (a copy).
+    pub(super) fn resident_bits(&self, i: usize) -> Option<Vec<u32>> {
+        self.resident.get(i).and_then(|r| r.cpu.clone())
+    }
+
+    /// The cached column ranges (a copy).
+    pub(super) fn ranges_now(&self) -> Option<ColumnRanges> {
+        self.ranges_cache.as_ref().map(|c| c.ranges.clone())
+    }
+
+    /// #410: a dashed item from its resident geometry (its guides first, then its capsules in
+    /// path order): the GPU scan of its screen phases, then its passes, in batches of the
+    /// resident instances (no upload once built). None
+    /// when its geometry cannot be built: the caller draws it solid.
+    fn draw_line_dashed(
+        &mut self,
+        ctx: &GpuContext,
+        f: &mut Frame,
+        line: &LineRef,
+        guides: &[LineInstance],
+        key: RangesKey,
+    ) -> Option<bool> {
+        let frame = self.fill_frame;
+        let g = self.dash_geom(ctx, line, guides, key, frame)?;
+        let complete = true;
+        f.dash_base = 0;
+        self.write_view(
+            ctx,
+            f,
+            line.plot,
+            line.axis,
+            &Pass::all(line.width_css),
+            line.paint(),
+        );
+        self.dash_scan(ctx, g);
+        let count = u64::from(self.dash_geoms[g].count);
+        let max = self.max_instances(ctx);
+        self.phase_current = Some(g);
+        f.dash_geom = Some(g);
+        for p in super::passes::plan(line, f.list.dpr) {
+            if p.kind == super::passes::PassKind::A3 {
+                self.run_pass(ctx, f, line, &p, Draw::Direct(0), None, |_| {});
+                continue;
+            }
+            let mut lo = 0;
+            while lo < count {
+                let hi = (lo + max).min(count);
+                f.dash_base = lo as u32;
+                self.run_pass(
+                    ctx,
+                    f,
+                    line,
+                    &p,
+                    Draw::Direct((hi - lo) as u32),
+                    None,
+                    |_| {},
+                );
+                lo = hi;
+            }
+        }
+        f.dash_base = 0;
+        f.dash_geom = None;
+        self.phase_current = None;
+        self.total = Some(count);
+        Some(complete)
+    }
+
     fn draw_line(
         &mut self,
         ctx: &GpuContext,
@@ -1593,6 +1731,11 @@ impl Renderer {
         guides: &[LineInstance],
     ) -> bool {
         let key = self.ranges_for(line, f.list.dpr);
+        if line.dash.is_some()
+            && let Some(ok) = self.draw_line_dashed(ctx, f, line, guides, key)
+        {
+            return ok;
+        }
         match self.compute.take() {
             Some(mut c) if !line.far && line.dash.is_none() => {
                 let ok = self.draw_line_gpu(ctx, f, line, guides, key, &mut c);

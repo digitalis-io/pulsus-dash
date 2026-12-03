@@ -126,6 +126,11 @@ fn fs(i: FOut) -> @location(0) vec4<f32> {
   let rgb = fill_rgb(i.colour.rgb, i.series, i.cy);
   let a = i.colour.a;
   let occ = i.occ * smoothstep(0.0, occlusion_margin(), i.below);
+  // A fragment that shows nothing and hides nothing (a lane not faded in yet) writes no depth,
+  // so it never keeps a visible fill behind it from drawing.
+  if (a <= 1.0 / 512.0 && occ <= 1.0 / 512.0) {
+    discard;
+  }
   if (occ <= 0.0) {
     return vec4<f32>(rgb, a);
   }

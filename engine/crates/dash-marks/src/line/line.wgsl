@@ -76,12 +76,12 @@ fn clip_rows(a: vec2<f32>, b: vec2<f32>, m: f32) -> array<vec2<f32>, 2> {
 }
 
 @vertex
-fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32, @location(4) ph: vec2<f32>) -> Out {
-  return stroke(vi, col, va, vb, flags, 0.0, ph);
+fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32, @location(4) ph: vec2<f32>) -> Out {
+  return stroke(vi, col, va, vb, flags, 0.0, vec2<f32>(ph.x, f32(ii)));
 }
 
 /// An instance's quad, its extrusion reaching `halo` device px past the stroke (the halo pass);
-/// `ph` its pattern phase (`dash.rs`).
+/// `ph` its way along its path (`dash.rs`: ±1, 0 no pattern) and its index in the drawn batch.
 fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32, ph: vec2<f32>) -> Out {
   var o: Out;
   o.halo = halo;
@@ -188,9 +188,16 @@ fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32, ph: vec2<f
   }
   let a = ends[0];
   let b = ends[1];
-  if (view.dash.x > 0.5 && kind <= 1u && ph.y != 0.0) {
-    // The phase at the kept `a` end (a row clip may have cut the capsule's start).
-    o.dash = vec2<f32>(ph.x + ph.y * kept.x * length(db0 - da0) / max(view.dpr, 1e-3), ph.y);
+  if (view.dash.x > 0.5 && kind <= 1u && ph.x != 0.0) {
+    // The path's screen length at the capsule's `a` end, from the scan (`dash.rs`): through it
+    // at its b end when it runs back along the path; then at the kept `a` end (a row clip may
+    // have cut the capsule's start).
+    let len0 = length(db0 - da0) / max(view.dpr, 1e-3);
+    let idx = u32(view.dash.w) + u32(ph.y);
+    let w = max(textureDimensions(dash_phase_tex).x, 1u);
+    let through = textureLoad(dash_phase_tex, vec2<u32>(idx % w, idx / w), 0).x;
+    let at_a = select(through - len0, through, ph.x < 0.0);
+    o.dash = vec2<f32>(at_a + ph.x * kept.x * len0, ph.x);
   }
   let ab = b - a;
   let len = length(ab);
@@ -403,7 +410,7 @@ fn shade(i: Out, core: bool) -> vec4<f32> {
 /// px past it, in its styled hue at the back lanes' halo alpha (fewer as the lanes crowd: none
 /// past 320 lanes) or the selected lane's stronger one, by the scene's strength.
 @vertex
-fn vs_glow(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32, @location(4) ph: vec2<f32>) -> Out {
+fn vs_glow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32, @location(4) ph: vec2<f32>) -> Out {
   var none: Out;
   none.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
   none.kind = 3u;
@@ -422,7 +429,7 @@ fn vs_glow(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) v
   if (a < 0.01) {
     return none;
   }
-  var o = stroke(vi, col, va, vb, flags, view.scene.w, ph);
+  var o = stroke(vi, col, va, vb, flags, view.scene.w, vec2<f32>(ph.x, f32(ii)));
   o.colour = vec4<f32>(o.colour.rgb, o.colour.a * a * view.scene.x);
   return o;
 }

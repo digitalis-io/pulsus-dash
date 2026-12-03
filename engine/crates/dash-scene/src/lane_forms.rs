@@ -45,13 +45,14 @@ pub struct LaneFrame {
     pub domain: Range64,
 }
 
-/// Whether a Line item over the data draws `style`'s 2D stroke itself: a stroke with linear
-/// joins (solid, or dashed or dotted on screen by the renderer, [`line_dash`]). Bars and points
+/// Whether a Line item over the data draws `style`'s 2D stroke itself: a solid stroke with
+/// linear joins. A dash or dots need the path's pieces, cut at the window with the phase their
+/// hidden part gives them (the decimation keeps no sample outside the window); bars and points
 /// draw their own marks (their lanes keep the line for now).
 pub fn plain_stroke(style: &LineStyle) -> bool {
     style.draw != DrawStyle::Line
         || (style.interpolation == crate::interpolation::Interpolation::Linear
-            && stroke_of(style) != Stroke::None)
+            && matches!(stroke_of(style), Stroke::Solid { .. }))
 }
 
 /// The lanes' stroke pattern on screen (T27-001, T27 §4.3): a dash's on and off, or the dots'
@@ -172,11 +173,37 @@ fn clip_x(piece: &[Pt], x0: f64, x1: f64) -> Vec<Pt> {
 /// share an x (a step's corner, a column's capsule, a dot), so they increase. Clipped to the plot's
 /// columns, as the 2D marks are to the plot.
 pub fn path_samples(pieces: &[Vec<Pt>], f: &LaneFrame) -> (Vec<f64>, Vec<f64>) {
+    let (ts, vs, _) = path_samples_lead(pieces, f);
+    (ts, vs)
+}
+
+/// The length, CSS px, of `piece` (x non-decreasing) before it reaches `x0`.
+fn lead_before(piece: &[Pt], x0: f64) -> f64 {
+    let mut lead = 0.0;
+    for w in piece.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if b[0] <= x0 {
+            lead += dist(a, b);
+            continue;
+        }
+        if a[0] < x0 {
+            let f = (x0 - a[0]) / (b[0] - a[0]);
+            lead += dist(a, b) * f;
+        }
+        break;
+    }
+    lead
+}
+
+/// [`path_samples`], and how much of the first piece lies before the plot's left edge, CSS px
+/// along it (a pattern's phase where the drawn piece starts, carried arithmetically).
+pub fn path_samples_lead(pieces: &[Vec<Pt>], f: &LaneFrame) -> (Vec<f64>, Vec<f64>, f64) {
     let n = column_count(&f.plot) as f64;
     let span = f.window.hi - f.window.lo;
     let (mut ts, mut vs) = (Vec::new(), Vec::new());
+    let mut lead = 0.0;
     if !(n > 0.0 && span > 0.0 && f.plot.height > 0.0) {
-        return (ts, vs);
+        return (ts, vs, lead);
     }
     let nudge = span / n * 1e-3;
     let t_of = |x: f64| f.window.lo + (x - f.plot.x) / n * span;
@@ -192,14 +219,15 @@ pub fn path_samples(pieces: &[Vec<Pt>], f: &LaneFrame) -> (Vec<f64>, Vec<f64>) {
         if kept.is_empty() {
             continue;
         }
-        if let Some(&last) = ts.last() {
-            push(&mut ts, &mut vs, last, f64::NAN);
+        match ts.last() {
+            Some(&last) => push(&mut ts, &mut vs, last, f64::NAN),
+            None => lead = lead_before(piece, f.plot.x),
         }
         for p in kept {
             push(&mut ts, &mut vs, t_of(p[0]), v_of(p[1]));
         }
     }
-    (ts, vs)
+    (ts, vs, lead)
 }
 
 /// An id for a lane chunk of `source` under `style` in `f` (`tag` tells the groups apart): the
@@ -250,23 +278,47 @@ pub fn stroke_chunk(
     f: &LaneFrame,
     tag: u64,
 ) -> Option<Chunk> {
+    stroke_lanes(chunk, shown, style, f, tag).map(|l| l.0)
+}
+
+/// [`stroke_chunk`] and each series' pattern phase at its first drawn vertex, CSS px (the part
+/// of its first piece before the window, along the plot, modulo the pattern's period; 0 without
+/// a pattern): the Line item's `dash_start`.
+pub fn stroke_lanes(
+    chunk: &Chunk,
+    shown: usize,
+    style: &LineStyle,
+    f: &LaneFrame,
+    tag: u64,
+) -> Option<(Chunk, Vec<f32>)> {
     if plain_stroke(style) {
         return None;
     }
+    let period = match line_dash(style) {
+        Some(LineDash::Dash { on_css, off_css }) => f64::from(on_css + off_css),
+        Some(LineDash::Dot { period_css }) => f64::from(period_css),
+        None => 0.0,
+    };
     let shown = shown.min(chunk.series.len());
     let mut b = ChunkBuilder::explicit(lane_id(chunk.id, style, f, shown, tag));
+    let mut starts = Vec::with_capacity(shown);
     for s in 0..shown {
         let n = (chunk.offsets[s + 1] - chunk.offsets[s]) as usize;
         let ts: Vec<f64> = (0..n).map(|k| chunk.t_ms(s, k)).collect();
         let pieces = stroke_pieces(&ts, chunk.series_values(s), style, f);
-        let (mut t, mut v) = path_samples(&pieces, f);
+        let (mut t, mut v, lead) = path_samples_lead(&pieces, f);
         if t.is_empty() {
             t.push(f.window.lo);
             v.push(f64::NAN);
         }
+        starts.push(if period > 0.0 {
+            lead.rem_euclid(period) as f32
+        } else {
+            0.0
+        });
         b.push_series(chunk.series[s].clone(), Some(&t), &v).ok()?;
     }
-    Some(b.finish())
+    Some((b.finish(), starts))
 }
 
 /// What a lane's fill reads of the frame.
@@ -412,7 +464,7 @@ pub fn fill_lanes(
     let vertices: Vec<FillVertex> = per_lane.into_iter().flat_map(|(_, v)| v).collect();
     let id = fill_id(&runs, &vertices, &below, &series, follow_item);
     Some(MarkItem::Fill {
-        vertices,
+        vertices: vertices.into(),
         reveal_x_css: None,
         ramp: None,
         lanes: Some(LaneFill {
@@ -420,7 +472,7 @@ pub fn fill_lanes(
             runs,
             series,
             follow_item,
-            below_css: below,
+            below_css: below.into(),
         }),
     })
 }

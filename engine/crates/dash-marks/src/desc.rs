@@ -403,6 +403,10 @@ pub enum MarkItem {
         /// restarting at each gap. None: solid. The renderer decimates such an item on the CPU and
         /// derives the path's screen length per draw (no data upload).
         dash: Option<LineDash>,
+        /// Per series of the item, the pattern's phase at its first drawn vertex, CSS px: a piece
+        /// cut at the window's start keeps the phase its hidden part gives it (measured along the
+        /// plot, arithmetically). None: 0 for every series.
+        dash_start: Option<Arc<[f32]>>,
     },
     /// M8 text (#69 Part 1, §4.1): runs in order, over the marks before them, and the label
     /// layer's rules (time ticks, threshold label leaders, CSS px) under them. Both are drawn only
@@ -420,7 +424,8 @@ pub enum MarkItem {
     /// drawn after the guides that precede it and before the next Line item's strokes. With
     /// `reveal_x_css`, only left of that x (the range morph's sweep).
     Fill {
-        vertices: Vec<FillVertex>,
+        /// Shared, immutable: a presented list's copy is a reference count, not a mesh (#410).
+        vertices: Arc<[FillVertex]>,
         reveal_x_css: Option<f32>,
         /// Colour by value (T30-004): each fragment takes the ramp's colour at its row and keeps
         /// its vertex alpha. None: the vertex colours.
@@ -561,7 +566,7 @@ pub struct LaneFill {
     /// line; a negative stack's band lies above it). Within the line's own
     /// stroke and halo the fill hides nothing of what lies behind it ([`FILL_OCCLUSION`]), so the
     /// line keeps its edge.
-    pub below_css: Vec<f32>,
+    pub below_css: Arc<[f32]>,
 }
 
 /// How much of what lies behind a filled lane its fill hides in the waterfall look (#410; T27

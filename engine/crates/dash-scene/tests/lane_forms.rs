@@ -14,7 +14,7 @@ use std::sync::Arc;
 use common::T0;
 use dash_marks::{MarkItem, OverlayShape};
 use dash_scene::draw_style::{Parts, StyledSeries, style_shapes};
-use dash_scene::lane_forms::{LaneFrame, butt_ends, line_dash, stroke_chunk};
+use dash_scene::lane_forms::{LaneFrame, butt_ends, line_dash, stroke_chunk, stroke_lanes};
 use dash_scene::style::{LineStyle, Pt};
 use dash_scene::{
     Band, Camera, OrbitCamera, PlotCamera, PlotRect, Range64, Size64, Theme, ViewInputs, Viewport,
@@ -308,8 +308,8 @@ fn a_dash_or_dots_are_the_line_items_pattern() {
         let st = style(json);
         assert_eq!(line_dash(&st), want, "{json}");
         if want.is_some() {
-            // With linear joins the lane draws the data itself.
-            assert!(stroke_chunk(&c, 2, &st, &f, 1).is_none(), "{json}");
+            // The lane draws its path's pieces, cut at the window (#410 r2).
+            assert!(stroke_chunk(&c, 2, &st, &f, 1).is_some(), "{json}");
         }
     }
     // The 3D build's Line item carries it.
@@ -320,23 +320,29 @@ fn a_dash_or_dots_are_the_line_items_pattern() {
         .items
         .iter()
         .filter_map(|i| match i {
-            MarkItem::Line { dash, .. } => Some(*dash),
+            MarkItem::Line {
+                dash, dash_start, ..
+            } => Some((*dash, dash_start.as_ref().map(|s| s.len()))),
             _ => None,
         })
         .collect();
     assert_eq!(
         dashes,
-        vec![Some(dash_marks::LineDash::Dash {
-            on_css: 6.0,
-            off_css: 3.0
-        })]
+        vec![(
+            Some(dash_marks::LineDash::Dash {
+                on_css: 6.0,
+                off_css: 3.0
+            }),
+            Some(3)
+        )]
     );
 }
 
 #[test]
-fn a_narrow_window_between_far_samples_enumerates_nothing() {
-    // Two samples a day apart, a one-minute window between them: the lane's path is a handful
-    // of samples whatever the pattern (#410 r1 finding 8).
+fn a_narrow_window_between_far_samples_draws_its_crossing_segment() {
+    // Two samples a day apart, a one-minute window between them (#410 r1 finding 8, r2 finding
+    // 1): the lane draws the segment crossing the window, cut at its edges, from a handful of
+    // samples, its pattern's phase at the window's start that of the hidden part (arithmetic).
     let mut b = ChunkBuilder::explicit(ChunkId(4108));
     let meta = SeriesMeta {
         key_hash: 1,
@@ -354,14 +360,32 @@ fn a_narrow_window_between_far_samples_enumerates_nothing() {
         },
         ..frame()
     };
-    for json in [
-        r#"{"dash":[1,1],"width":10}"#,
-        r#"{"dash":"dot","width":1}"#,
-        r#"{"dash":[1,1],"interpolation":"smooth"}"#,
-        r#"{"dash":"dot","interpolation":"stepAfter"}"#,
+    for (json, period) in [
+        (r#"{"dash":[1,2],"width":10}"#, 3.0),
+        (r#"{"dash":"dot","width":1}"#, 4.0),
+        (r#"{"dash":[1,1],"interpolation":"smooth"}"#, 2.0),
+        (r#"{"dash":"dot","interpolation":"stepAfter"}"#, 0.0),
     ] {
-        let n = stroke_chunk(&c, 1, &style(json), &f, 1).map_or(0, |l| l.values.len());
-        assert!(n < 200, "{json}: {n} samples");
+        let Some((lane, starts)) = stroke_lanes(&c, 1, &style(json), &f, 1) else {
+            panic!("{json}: no lane chunk")
+        };
+        let finite = lane.values.iter().filter(|v| v.is_finite()).count();
+        assert!(
+            lane.values.len() < 200,
+            "{json}: {} samples",
+            lane.values.len()
+        );
+        if period > 0.0 {
+            // The crossing segment, cut at both edges: its two ends in the window.
+            assert!(finite >= 2, "{json}: {finite} drawn samples");
+            let (lo, hi) = (lane.t_ms(0, 0), lane.t_ms(0, lane.values.len() - 1));
+            assert!(lo >= f.window.lo && hi <= f.window.hi, "{json}: {lo} {hi}");
+            assert!(
+                starts[0] >= 0.0 && f64::from(starts[0]) < period,
+                "{json}: the start phase {}",
+                starts[0]
+            );
+        }
     }
 }
 
@@ -463,7 +487,7 @@ fn fills(
         .filter_map(|(k, i)| match i {
             MarkItem::Fill {
                 vertices, lanes, ..
-            } => Some((vertices.clone(), lanes.clone(), k)),
+            } => Some((vertices.to_vec(), lanes.clone(), k)),
             _ => None,
         })
         .collect()
@@ -756,4 +780,67 @@ fn the_pick_hits_the_drawn_step_and_reads_the_data() {
 
 fn v_css() -> Size64 {
     Size64 { w: 960.0, h: 480.0 }
+}
+
+/// The values of the Line items of a single series' 3D build with comparison layers of the same
+/// data: (the main line's, each comparison's).
+fn main_and_comparisons(spec: &str) -> (Vec<f64>, Vec<Vec<f64>>) {
+    let mut v = viewport(spec, 1, true);
+    let layer = |days: u32| dash_scene::Comparison {
+        offset_days: days,
+        state: dash_scene::ComparisonState::Ready,
+        data: Some(Arc::new(waves(1))),
+    };
+    v.view.comparison = Arc::from([layer(1), layer(7)]);
+    let built = build_frame(&v);
+    let mut lines: Vec<(Vec<u16>, Vec<f64>)> = built
+        .list
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            MarkItem::Line { chunk, lanes, .. } => Some((
+                lanes.clone().unwrap_or_default(),
+                chunk.series_values(0).to_vec(),
+            )),
+            _ => None,
+        })
+        .collect();
+    lines.sort_by_key(|l| l.0.clone());
+    let main = lines.iter().find(|l| l.0 == [0]).map(|l| l.1.clone());
+    let comps: Vec<Vec<f64>> = lines
+        .iter()
+        .filter(|l| l.0 != [0])
+        .map(|l| l.1.clone())
+        .collect();
+    (main.unwrap_or_else(|| panic!("no main line")), comps)
+}
+
+#[test]
+fn a_comparison_layer_is_drawn_as_the_main_lanes_values_are() {
+    // #410 r2 finding 4: the same data on −1d and −7d is drawn where the main lane's is, under
+    // negative-Y and on a log axis.
+    for spec in [
+        r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"negateY":true}}"#,
+        r#"{"kind":"line","title":"T","unit":{"kind":"none"},"axes":[{"side":"left","scale":{"kind":"log","base":10},"softMin":null,"softMax":null,"min":null,"max":null,"label":"","decimals":null}]}"#,
+        r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"negateY":true,"fill":{"opacity":30,"gradient":"none"}}}"#,
+    ] {
+        let (main, comps) = main_and_comparisons(spec);
+        assert_eq!(comps.len(), 2, "{spec}");
+        // The axis's transform applies (a log axis: log10 of the data, all below 2.1).
+        if spec.contains("log") {
+            assert!(
+                main.iter().all(|v| v.is_nan() || *v < 2.1),
+                "{spec}: {main:?}"
+            );
+        }
+        for c in &comps {
+            assert_eq!(c.len(), main.len(), "{spec}");
+            for (a, b) in c.iter().zip(&main) {
+                assert!(
+                    (a - b).abs() < 1e-9 || (a.is_nan() && b.is_nan()),
+                    "{spec}: comparison {a} vs main {b}"
+                );
+            }
+        }
+    }
 }

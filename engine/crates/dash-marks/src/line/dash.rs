@@ -1,41 +1,29 @@
-//! A dashed or dotted 3D lane's pattern on screen (#410; T27-001, T27 §4.3 "width and dash in
-//! screen space"). The pattern is measured in CSS px along each series' path as presented: per
-//! draw, the item's decimated instances (the CPU path, so they are at hand) are projected through
-//! the list's `view_proj` exactly as `line.wgsl` places them, and each capsule gets the path's
-//! screen length at its start end (its phase) and the way it runs along the path (`sign`; 0: no
-//! pattern, a guide or a lone sample's dot). The shader (`common.wgsl` `dash_cover`) cuts the
-//! pattern from the phase arithmetically, so nothing is enumerated per dash and no data is
-//! uploaded; a view change only changes the phases.
+//! A dashed or dotted lane's pattern on screen (#410; T27-001, T27 §4.3 "width and dash in
+//! screen space"). The pattern is measured in CSS px along each series' path as presented, and
+//! derived on the GPU from geometry that stays resident:
 //!
-//! Path order: a column's instances are its runs, then the segment into it, then a dot; along the
-//! path the segment into a column comes first, then its run (entered at the end nearer the
-//! segment's), then the segment out of it. A column with no segment into it starts a piece (the
-//! phase restarts at 0, as the 2D dash restarts after a gap), as does every run after a gap
-//! inside a column.
+//! - once per geometry change (the data, its window, columns, lanes, colours): the item's
+//!   capsules are decimated on the CPU, put in path order ([`path_order`]: their way along the
+//!   path, where each piece starts, the phase a piece cut at the window's start keeps) and uploaded
+//!   with them as an instance buffer and two textures ([`DashGeom`]);
+//! - every draw: `dash_len.wgsl` projects each capsule through the view exactly as `line.wgsl`
+//!   places it and `dash_scan.wgsl` sums the screen lengths along each piece (a segmented
+//!   Hillis–Steele scan in `Rg32Float` targets, ⌈log₂ n⌉ passes); the line's vertex stage reads its
+//!   capsule's sum (`common.wgsl` `dash_phase_tex`) and the fragment stage cuts the pattern
+//!   (`pattern`). A camera, morph or hover frame uploads nothing; the phases are continuous
+//!   whatever the draw's batches, as they are summed before any batch is drawn.
+//!
+//! Path order: a column's instances are decimated as its runs, then the segment into it, then a
+//! dot; along the path the segment into a column comes first, then its run (entered at the end
+//! nearer the segment's), then the segment out of it. A column with no segment into it starts a
+//! piece (the phase restarts, as the 2D dash restarts after a gap), as does every run after a gap
+//! inside a column. Where `Rg32Float` cannot be rendered to, or the geometry is beyond one buffer
+//! or texture, [`phases`] computes them on the CPU per draw instead (the old path).
 
 use dash_scales::decimate::{INST_KIND_SHIFT, INST_LANE_SHIFT, LineInstance};
 
-/// Bytes of one phase: (phase at the capsule's `a` end, CSS px; sign).
+/// Bytes of one capsule's way along its path (sign, 0).
 pub(super) const PHASE_BYTES: u64 = 8;
-
-/// What the projection of an instance reads (the line's view uniform, `common.wgsl`).
-#[derive(Clone, Copy, Debug)]
-pub struct DashView {
-    /// Column-major, as the uniform's `view_proj`.
-    pub view_proj: [[f32; 4]; 4],
-    /// The target, device px.
-    pub device_px: [f32; 2],
-    pub dpr: f32,
-    /// The plot rect, CSS px (x, y, w, h).
-    pub plot: [f32; 4],
-    /// The value mapping (ku, ou): `y = plot.y + plot.h − (u − ou)·ku`.
-    pub axis: (f32, f32),
-    /// World z of lane position 1 (`lane_spacing × morph_t`; 0 flat) and of lane 0.
-    pub lane_dz: f32,
-    pub lane_z0: f32,
-    /// The front's move (from, to, progress) as `common.wgsl` `lane_pos` reads it.
-    pub front_move: (u32, u32, f32),
-}
 
 /// `common.wgsl` `lane_pos`: where `lane` is drawn while the front moves.
 pub fn lane_pos(lane: u32, front_move: (u32, u32, f32)) -> f32 {
@@ -61,76 +49,33 @@ pub fn lane_pos(lane: u32, front_move: (u32, u32, f32)) -> f32 {
     o as f32 + (lane as f32 - o as f32) * k
 }
 
-impl DashView {
-    /// CSS px (x, y) and lane z → device px, as `common.wgsl` `device`.
-    fn device(&self, x: f32, y: f32, z: f32) -> [f32; 2] {
-        let m = &self.view_proj;
-        let c = |r: usize| m[0][r] * x + m[1][r] * y + m[2][r] * z + m[3][r];
-        let w = c(3);
-        let (nx, ny) = (c(0) / w, c(1) / w);
-        [
-            (nx + 1.0) * 0.5 * self.device_px[0],
-            (1.0 - ny) * 0.5 * self.device_px[1],
-        ]
-    }
-
-    fn y_of(&self, u: f32) -> f32 {
-        self.plot[1] + self.plot[3] - (u - self.axis.1) * self.axis.0
-    }
-
-    /// The instance's two ends in device px (`line.wgsl` `stroke`, clips aside).
-    fn ends(&self, i: &LineInstance) -> ([f32; 2], [f32; 2]) {
-        let kind = (i.meta >> INST_KIND_SHIFT) & 3;
-        let lane = i.meta >> INST_LANE_SHIFT;
-        let z = self.lane_z0 + lane_pos(lane, self.front_move) * self.lane_dz;
-        let c = (i.col & 0xFFFF) as f32;
-        let xb = self.plot[0] + c + 0.5;
-        let xa = if kind == 0 {
-            xb - (i.col >> 16) as f32
-        } else {
-            xb
-        };
-        (
-            self.device(xa, self.y_of(i.va), z),
-            self.device(xb, self.y_of(i.vb), z),
-        )
-    }
-
-    /// The instance's screen length, CSS px.
-    fn len_css(&self, i: &LineInstance) -> f32 {
-        let (a, b) = self.ends(i);
-        ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt() / self.dpr.max(1e-3)
-    }
-}
-
-/// The path length carried from one batch of instances to the next.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct DashState {
-    /// The series (lane) and column of the last instance, and the open piece's length so far.
-    at: Option<(u32, u32)>,
-    acc: Option<f32>,
-}
-
-/// The phases of `insts` (in decimation order) under `v`, continuing `st`: one (phase at `a`,
-/// sign) per instance.
-pub fn phases(insts: &[LineInstance], v: &DashView, st: &mut DashState, out: &mut Vec<[f32; 2]>) {
-    out.clear();
-    out.resize(insts.len(), [0.0, 0.0]);
+/// The capsules of a dashed item in path order, and per capsule its way along the path (sign: ±1;
+/// 0 a lone dot) and its path flags (sign, piece start, the start's phase, 1). `start_css` gives
+/// each series' first piece the phase its hidden part gives it; `series_of` maps a lane to its
+/// series.
+pub fn path_order(
+    insts: &[LineInstance],
+    series_of: impl Fn(u32) -> usize,
+    start_css: &[f32],
+) -> (Vec<LineInstance>, Vec<[f32; 2]>, Vec<[f32; 4]>) {
     let kind = |i: &LineInstance| (i.meta >> INST_KIND_SHIFT) & 3;
+    let mut out = Vec::with_capacity(insts.len());
+    let mut way = Vec::with_capacity(insts.len());
+    let mut path = Vec::with_capacity(insts.len());
+    let mut at: Option<(u32, u32)> = None;
+    let mut first_piece = true;
     let mut k = 0;
     while k < insts.len() {
         let i = &insts[k];
+        let lane = i.meta >> INST_LANE_SHIFT;
+        let col = i.col & 0xFFFF;
         if kind(i) == 3 {
             k += 1;
             continue;
         }
-        let lane = i.meta >> INST_LANE_SHIFT;
-        let col = i.col & 0xFFFF;
-        // A new series (another lane, or the columns starting again): no open piece.
-        if st.at.is_none_or(|(l, c)| l != lane || col < c) {
-            st.acc = None;
+        if at.is_none_or(|(l, c)| l != lane || col < c) {
+            first_piece = true;
         }
-        // The column's group: its runs, the segment into it, a dot.
         let mut end = k;
         while end < insts.len()
             && kind(&insts[end]) != 3
@@ -139,107 +84,408 @@ pub fn phases(insts: &[LineInstance], v: &DashView, st: &mut DashState, out: &mu
         {
             end += 1;
         }
-        let group = k..end;
-        let join = group.clone().find(|j| kind(&insts[*j]) == 0);
-        let entered = match join {
-            Some(j) => {
-                let a = st.acc.unwrap_or(0.0);
-                out[j] = [a, 1.0];
-                st.acc = Some(a + v.len_css(&insts[j]));
-                Some(insts[j].vb)
-            }
-            None => {
-                st.acc = None;
-                None
-            }
-        };
-        let mut first_run = true;
-        for j in group.clone().filter(|j| kind(&insts[*j]) == 1) {
-            let r = &insts[j];
-            let start = if first_run && entered.is_some() {
-                st.acc.unwrap_or(0.0)
+        let start_of = |first: &mut bool| -> f32 {
+            let s = if *first {
+                start_css.get(series_of(lane)).copied().unwrap_or(0.0)
             } else {
                 0.0
             };
-            let len = v.len_css(r);
-            // A run is drawn from its max (`va`) to its min (`vb`); the path enters it at the end
-            // nearer the segment into the column.
+            *first = false;
+            s
+        };
+        let join = (k..end).find(|j| kind(&insts[*j]) == 0);
+        let entered = join.map(|j| {
+            out.push(insts[j]);
+            way.push([1.0, 0.0]);
+            // A segment into a column continues its piece unless it is the series' first.
+            let fresh = at.is_none_or(|(l, c)| l != lane || col < c);
+            let s = if fresh {
+                start_of(&mut first_piece)
+            } else {
+                0.0
+            };
+            path.push([1.0, f32::from(u8::from(fresh)), s, 1.0]);
+            insts[j].vb
+        });
+        let mut first_run = true;
+        for j in (k..end).filter(|j| kind(&insts[*j]) == 1) {
+            let r = &insts[j];
+            let continues = first_run && entered.is_some();
             let reversed = entered
                 .filter(|_| first_run)
                 .is_some_and(|u| (u - r.vb).abs() < (u - r.va).abs());
-            out[j] = if reversed {
-                [start + len, -1.0]
+            let sign = if reversed { -1.0 } else { 1.0 };
+            out.push(*r);
+            way.push([sign, 0.0]);
+            let s = if continues {
+                0.0
             } else {
-                [start, 1.0]
+                start_of(&mut first_piece)
             };
-            st.acc = Some(start + len);
+            path.push([sign, f32::from(u8::from(!continues)), s, 1.0]);
             first_run = false;
         }
-        if group.clone().any(|j| kind(&insts[j]) == 2) {
-            st.acc = None;
+        for j in (k..end).filter(|j| kind(&insts[*j]) == 2) {
+            out.push(insts[j]);
+            way.push([0.0, 0.0]);
+            path.push([0.0, 1.0, 0.0, 1.0]);
+            first_piece = false;
         }
-        st.at = Some((lane, col));
+        at = Some((lane, col));
         k = end;
+    }
+    (out, way, path)
+}
+
+/// A dashed item's resident geometry and its scan targets (#410).
+#[derive(Debug)]
+pub(super) struct DashGeom {
+    key: DashKey,
+    pub(super) count: u32,
+    pub(super) instances: wgpu::Buffer,
+    pub(super) way: wgpu::Buffer,
+    len_bg: wgpu::BindGroup,
+    scan_bgs: [wgpu::BindGroup; 2],
+    scan_views: [wgpu::TextureView; 2],
+    steps: u32,
+    used: u64,
+}
+
+impl DashGeom {
+    /// The scan's result.
+    pub(super) fn phases(&self) -> &wgpu::TextureView {
+        &self.scan_views[(self.steps % 2) as usize]
     }
 }
 
+/// What a dashed item's geometry depends on.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct DashKey {
+    ranges: super::gpu::RangesKey,
+    encoding: dash_scales::encode::Encoding,
+    lanes: Vec<u16>,
+    slots: Vec<u8>,
+    start: Vec<u32>,
+    far: bool,
+    /// The value guides drawn first (resident with the capsules).
+    guides: Vec<u32>,
+}
+
+/// Row width of the scan's textures.
+const SCAN_WIDTH: u32 = 2048;
+/// Bytes between the scan steps' uniforms (the dynamic offset alignment).
+const SCAN_STRIDE: u64 = 256;
+/// Dashed geometries kept beyond the ones drawn now.
+const KEEP_DASHED: usize = 4;
+
 impl super::gpu::Renderer {
-    /// Slot 1 of the line pipelines: the dash phases of a dashed item, else the instance buffer
-    /// (read but unused: `View.dash.x` is 0).
+    /// Slot 1 of the line pipelines: a dashed item's capsules' way along their paths, else the
+    /// instance buffer (read but unused: `View.dash.x` is 0).
     pub(super) fn dash_slice(&self, f: &super::gpu::Frame) -> wgpu::BufferSlice<'_> {
-        match (&self.dash_buf, f.dashed) {
-            (Some((b, _)), true) => b.slice(..),
-            _ => self.instances.buf.slice(..),
+        match f.dash_geom.and_then(|g| self.dash_geoms.get(g)) {
+            Some(g) => g.way.slice(u64::from(f.dash_base) * 8..),
+            None => self.instances.buf.slice(..),
         }
     }
 
-    /// Writes the phases of `insts` (the batch just written to the instance buffer) for `line`.
-    pub(super) fn write_phases(
+    /// Slot 0: a dashed item's resident capsules, else the instance buffer.
+    pub(super) fn instance_slice(&self, f: &super::gpu::Frame) -> wgpu::BufferSlice<'_> {
+        match f.dash_geom.and_then(|g| self.dash_geoms.get(g)) {
+            Some(g) => g.instances.slice(u64::from(f.dash_base) * 16..),
+            None => self.instances.buf.slice(..),
+        }
+    }
+
+    /// The index of `line`'s resident dashed geometry, built (and uploaded) unless it is there;
+    /// None when it cannot be (no float targets, or beyond one buffer or texture).
+    pub(super) fn dash_geom(
         &mut self,
         ctx: &dash_gpu::GpuContext,
-        f: &mut super::gpu::Frame,
         line: &super::gpu::LineRef,
-        insts: &[LineInstance],
-        st: &mut DashState,
-    ) {
-        f.dashed = false;
-        if line.dash.is_none() || insts.is_empty() {
-            return;
-        }
-        let l = &f.list.view;
-        let three_d = f.depth.is_some();
-        let v = DashView {
-            view_proj: f.list.view_proj,
-            device_px: [f.size_px().0 as f32, f.size_px().1 as f32],
-            dpr: f.list.dpr,
-            plot: line.plot,
-            axis: line.axis,
-            lane_dz: if three_d {
-                l.lane_spacing * l.morph_t
-            } else {
-                0.0
-            },
-            lane_z0: 0.0,
-            front_move: line.depth.front_move,
+        guides: &[LineInstance],
+        key: super::gpu::RangesKey,
+        frame: u64,
+    ) -> Option<usize> {
+        let (Some(_), Some(_)) = (&self.p.dash_len, &self.p.dash_scan) else {
+            return None;
         };
-        let mut out = Vec::new();
-        phases(insts, &v, st, &mut out);
-        let need = insts.len() as u64;
-        if self.dash_buf.as_ref().is_none_or(|(_, cap)| *cap < need) {
-            let cap = need.next_power_of_two().max(1024);
-            let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
-            let buf = super::gpu::create(
-                ctx,
-                "dash phases",
+        let lanes = super::passes::lanes_of(line);
+        let start: Vec<f32> = line.dash_start.map(|s| s.to_vec()).unwrap_or_default();
+        let dkey = DashKey {
+            ranges: key,
+            encoding: line.encoding,
+            lanes: lanes.clone(),
+            slots: line.colour_slots.to_vec(),
+            start: start.iter().map(|x| x.to_bits()).collect(),
+            far: line.far,
+            guides: guides
+                .iter()
+                .flat_map(|g| [g.col, g.va.to_bits(), g.vb.to_bits(), g.meta])
+                .collect(),
+        };
+        if let Some(k) = self.dash_geoms.iter().position(|g| g.key == dkey) {
+            self.dash_geoms[k].used = frame;
+            return Some(k);
+        }
+        let i = self.resident_cpu_index(line.chunk, line.encoding);
+        let bits = self.resident_bits(i)?;
+        let ranges = self.ranges_now()?;
+        let offsets = &line.chunk.offsets[line.series.start as usize..=line.series.end as usize];
+        // One buffer of the device's (the test hook's smaller batches split the draws only).
+        let max = ctx.max_instances.max(1);
+        let far = line.far.then(|| dash_scales::decimate::FarClip {
+            values: &line.chunk.values,
+            clip: line.encoding.clip_box(),
+        });
+        let d = dash_scales::decimate::decimate(&dash_scales::decimate::DecimateInput {
+            values_bits: &bits,
+            offsets,
+            ranges: &ranges,
+            n: line.n,
+            guides: 0,
+            colour_slots: line.colour_slots,
+            lanes: &lanes,
+            window: 0..max,
+            far,
+        });
+        if d.total + guides.len() as u64 > max || d.total == 0 {
+            return None;
+        }
+        let series_of = |lane: u32| {
+            lanes
+                .iter()
+                .position(|l| u32::from(*l) == lane)
+                .unwrap_or(0)
+        };
+        let (capsules, cway, cpath) = path_order(&d.instances, series_of, &start);
+        // The guides first, each a piece of its own with no pattern.
+        let mut insts = guides.to_vec();
+        insts.extend(capsules);
+        let mut way = vec![[0.0f32; 2]; guides.len()];
+        way.extend(cway);
+        let mut path = vec![[0.0f32, 1.0, 0.0, 1.0]; guides.len()];
+        path.extend(cpath);
+        let n = insts.len() as u32;
+        let width = SCAN_WIDTH.min(n.max(1)).next_multiple_of(64);
+        let rows = n.div_ceil(width).max(1);
+        let lim = ctx.device.limits().max_texture_dimension_2d;
+        if width > lim || rows > lim {
+            return None;
+        }
+        let dev = &ctx.device;
+        let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
+        let instances = super::gpu::create(
+            ctx,
+            "dash instances",
+            usage,
+            u64::from(n) * 16,
+            &mut self.counters,
+        );
+        let way_buf =
+            super::gpu::create(ctx, "dash way", usage, u64::from(n) * 8, &mut self.counters);
+        ctx.queue
+            .write_buffer(&instances, 0, bytemuck::cast_slice(&insts));
+        ctx.queue
+            .write_buffer(&way_buf, 0, bytemuck::cast_slice(&way));
+        let cells = (width * rows) as usize;
+        let mut inst_px = vec![0u32; cells * 4];
+        let mut path_px = vec![0f32; cells * 4];
+        for (k, x) in insts.iter().enumerate() {
+            inst_px[k * 4..k * 4 + 4].copy_from_slice(&[
+                x.col,
+                x.va.to_bits(),
+                x.vb.to_bits(),
+                x.meta,
+            ]);
+            path_px[k * 4..k * 4 + 4].copy_from_slice(&path[k]);
+        }
+        let tex = |label: &str, format: wgpu::TextureFormat, usage: wgpu::TextureUsages| {
+            dev.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width,
+                    height: rows,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
                 usage,
-                cap * PHASE_BYTES,
-                &mut self.counters,
+                view_formats: &[],
+            })
+        };
+        let up = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+        let inst_tex = tex("dash inst", wgpu::TextureFormat::Rgba32Uint, up);
+        let path_tex = tex("dash path", wgpu::TextureFormat::Rgba32Float, up);
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 16),
+            rows_per_image: Some(rows),
+        };
+        let extent = wgpu::Extent3d {
+            width,
+            height: rows,
+            depth_or_array_layers: 1,
+        };
+        ctx.queue.write_texture(
+            inst_tex.as_image_copy(),
+            bytemuck::cast_slice(&inst_px),
+            layout,
+            extent,
+        );
+        ctx.queue.write_texture(
+            path_tex.as_image_copy(),
+            bytemuck::cast_slice(&path_px),
+            layout,
+            extent,
+        );
+        let rt = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let scan_views = [
+            tex("dash scan a", wgpu::TextureFormat::Rg32Float, rt).create_view(&Default::default()),
+            tex("dash scan b", wgpu::TextureFormat::Rg32Float, rt).create_view(&Default::default()),
+        ];
+        let steps = 32 - (n.max(1) - 1).leading_zeros();
+        let mut u = vec![0u8; (SCAN_STRIDE * u64::from(steps.max(1))) as usize];
+        for k in 0..steps {
+            let at = (SCAN_STRIDE * u64::from(k)) as usize;
+            u[at..at + 4].copy_from_slice(&(1u32 << k).to_le_bytes());
+            u[at + 4..at + 8].copy_from_slice(&width.to_le_bytes());
+        }
+        let ubuf = super::gpu::create(
+            ctx,
+            "dash scan steps",
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            u.len() as u64,
+            &mut self.counters,
+        );
+        ctx.queue.write_buffer(&ubuf, 0, &u);
+        self.counters.dash_bytes +=
+            (insts.len() * 24 + inst_px.len() * 4 + path_px.len() * 4 + u.len()) as u64;
+        let len_bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("dash len"),
+            layout: &self.p.dash_len_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &inst_tex.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &path_tex.create_view(&Default::default()),
+                    ),
+                },
+            ],
+        });
+        let scan_bg = |src: &wgpu::TextureView| {
+            dev.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("dash scan"),
+                layout: &self.p.dash_scan_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &ubuf,
+                            offset: 0,
+                            size: std::num::NonZeroU64::new(16),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(src),
+                    },
+                ],
+            })
+        };
+        let scan_bgs = [scan_bg(&scan_views[0]), scan_bg(&scan_views[1])];
+        self.dash_geoms.push(DashGeom {
+            key: dkey,
+            count: n,
+            instances,
+            way: way_buf,
+            len_bg,
+            scan_bgs,
+            scan_views,
+            steps,
+            used: frame,
+        });
+        Some(self.dash_geoms.len() - 1)
+    }
+
+    /// The screen phases of dashed geometry `g` under the view written last (the Line item's):
+    /// the lengths, then the scan's steps, on the GPU.
+    pub(super) fn dash_scan(&mut self, ctx: &dash_gpu::GpuContext, g: usize) {
+        let (Some(len_p), Some(scan_p)) = (&self.p.dash_len, &self.p.dash_scan) else {
+            return;
+        };
+        let Some(geom) = self.dash_geoms.get(g) else {
+            return;
+        };
+        // The view's phase texture is the stand-in while the scan writes its own.
+        let view_bg = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("dash len view"),
+            layout: &self.p.view_bgl,
+            entries: &self.view_entries_with(None),
+        });
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        fn pass_on<'e>(
+            enc: &'e mut wgpu::CommandEncoder,
+            target: &wgpu::TextureView,
+        ) -> wgpu::RenderPass<'e> {
+            enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("dash scan"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            })
+        }
+        {
+            let mut pass = pass_on(&mut enc, &geom.scan_views[0]);
+            pass.set_pipeline(len_p);
+            pass.set_bind_group(0, &view_bg, &[]);
+            pass.set_bind_group(1, &geom.len_bg, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        for k in 0..geom.steps {
+            let (src, dst) = ((k % 2) as usize, ((k + 1) % 2) as usize);
+            let mut pass = pass_on(&mut enc, &geom.scan_views[dst]);
+            pass.set_pipeline(scan_p);
+            pass.set_bind_group(
+                0,
+                &geom.scan_bgs[src],
+                &[(SCAN_STRIDE * u64::from(k)) as u32],
             );
-            self.dash_buf = Some((buf, cap));
+            pass.draw(0..3, 0..1);
         }
-        if let Some((b, _)) = self.dash_buf.as_ref() {
-            ctx.queue.write_buffer(b, 0, bytemuck::cast_slice(&out));
+        ctx.queue.submit([enc.finish()]);
+    }
+
+    /// Drops the dashed geometries not drawn lately.
+    pub(super) fn dash_trim(&mut self, frame: u64) {
+        while self.dash_geoms.iter().filter(|g| g.used != frame).count() > KEEP_DASHED {
+            if let Some(k) = self
+                .dash_geoms
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| g.used != frame)
+                .min_by_key(|(_, g)| g.used)
+                .map(|(k, _)| k)
+            {
+                self.dash_geoms.remove(k);
+            }
         }
-        f.dashed = true;
     }
 }

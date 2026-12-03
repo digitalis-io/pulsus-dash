@@ -14,6 +14,9 @@
 //!   geometry;
 //! - `golden_3d_occlusion_negative_stack`: a negative stack's band (above its line) hides the lane
 //!   behind it in the waterfall;
+//! - #410 r2: a dash across a window with no sample in it, a comparison layer's fill at its
+//!   crossfade's start from behind, no upload on a dashed lane's view frames, the dash's phases
+//!   whatever its batches, the value guides under an opaque fill at the front pose;
 //! - `golden_3d_fill_colour_source`: under Series + thresholds in 3D a `hue` fill takes the
 //!   series' own colour below the threshold and the state colour above it, as a flat fill does
 //!   (T30-004: the gradient's hue is the series view's only).
@@ -133,9 +136,11 @@ fn recolour(list: &mut dash_marks::DrawList, k: usize, c: [f32; 4]) {
         {
             let start: u32 = l.runs.iter().take(k).map(|r| r.1).sum();
             let n = l.runs[k].1;
-            for v in &mut vertices[start as usize..(start + n) as usize] {
+            let mut vs = vertices.to_vec();
+            for v in &mut vs[start as usize..(start + n) as usize] {
                 v.colour = [c[0], c[1], c[2], v.colour[3]];
             }
+            *vertices = vs.into();
             l.id ^= 0x9e37_79b9 * (k as u64 + 1);
         }
     }
@@ -362,5 +367,233 @@ fn golden_3d_fill_colour_source() {
             a.iter().zip(&b).all(|(x, y)| x.abs_diff(*y) <= 3),
             "{what}: hue {a:?} vs flat {b:?}"
         );
+    }
+}
+
+/// #410 r2 (finding 1): a window between two far samples draws the dashed and dotted segment that
+/// crosses it, with open gaps at its period.
+#[test]
+fn golden_3d_dash_across_an_empty_window() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    // 45 to 55 across ±50 s around the 600 ms window: no sample inside it.
+    let chunk = chunk_of(0x4108, &[(vec![-50_000.0, 50_600.0], vec![45.0, 55.0])]);
+    let mut failures = Vec::new();
+    for pose in [Pose::FrontOrtho, Pose::Default] {
+        for (style, period) in [
+            (r#"{"dash":[6,6],"width":3}"#, 12.0),
+            (r#"{"dash":"dot","width":3}"#, 10.0),
+        ] {
+            let name = format!("{pose:?} {style}");
+            let scene = ok(Scene::new(chunk.clone(), style, y, pose), &name);
+            let mut list = scene.list();
+            plain(&mut list, &[WHITE], 3.0, false);
+            let (img, _) = render_with(&t1, &list, RendererOptions::default());
+            dash_golden::style3d::dump(&img, &format!("empty-window {name}"));
+            let v = |t: f64| 45.0 + 10.0 * (t + 50_000.0) / 100_600.0;
+            let (Some(a), Some(b)) = (
+                scene.at(&list, 60.0, v(60.0), 0.0),
+                scene.at(&list, 540.0, v(540.0), 0.0),
+            ) else {
+                failures.push(format!("{name}: off screen"));
+                continue;
+            };
+            let profile = profile_along(&img, a, b);
+            let (gap, on) = levels(&profile);
+            let p = period_of(&profile);
+            if on < 100.0 || gap >= 0.75 * on || (p - period).abs() > 0.75 || p.is_nan() {
+                failures.push(format!(
+                    "{name}: on level {on:.0}, gap level {gap:.0}, period {p:.2} (want {period})"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// #410 r2 (finding 2): from behind, a comparison layer not faded in yet hides nothing: a pixel
+/// the main fill and the layers' fills cover is the same just before the comparisons settle and
+/// at the start of their crossfade.
+#[test]
+fn golden_3d_comparison_fill_at_its_crossfade_start() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 1.0 };
+    let main = samples(600, |_| 0.7);
+    let chunk = chunk_of(0x4109, std::slice::from_ref(&main));
+    let style = r#"{"fill":{"opacity":60,"gradient":"none"}}"#;
+    let layer = |days: u32, ready: bool| dash_scene::Comparison {
+        offset_days: days,
+        state: if ready {
+            dash_scene::ComparisonState::Ready
+        } else {
+            dash_scene::ComparisonState::Loading
+        },
+        data: ready.then(|| {
+            std::sync::Arc::new(chunk_of(
+                0x410a + u64::from(days),
+                std::slice::from_ref(&main),
+            ))
+        }),
+    };
+    let render = |ready: bool| {
+        let mut scene = ok(
+            Scene::new(chunk.clone(), style, y, Pose::Yaw(180.0)),
+            "rear",
+        );
+        scene.viewport.view.comparison = std::sync::Arc::from([layer(1, ready), layer(7, ready)]);
+        scene.viewport.view.compare_fade = ready.then_some(0.0);
+        let list = scene.list();
+        let (img, _) = render_with(&t1, &list, RendererOptions::default());
+        (img, scene, list)
+    };
+    let (before, scene, list) = render(false);
+    let (start, _, _) = render(true);
+    dash_golden::style3d::dump(&before, "crossfade-before");
+    dash_golden::style3d::dump(&start, "crossfade-start");
+    for t in [150.0, 300.0, 450.0] {
+        let Some(p) = scene.at(&list, t, 0.3, 1.0) else {
+            panic!("off screen")
+        };
+        let (a, b) = (rgb(&before, p), rgb(&start, p));
+        assert!(
+            a.iter().zip(&b).all(|(x, y)| x.abs_diff(*y) <= 3),
+            "t {t}: before {a:?}, at the crossfade's start {b:?}"
+        );
+    }
+}
+
+/// #410 r2 (finding 3): a dashed lane's geometry stays resident: after its first frame, a hover,
+/// a morph's frames and a new pose upload no instance, phase or value bytes (the presenter's
+/// path: one built list, a new view each frame).
+#[test]
+fn golden_3d_dashed_frames_upload_nothing() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let chunk = chunk_of(
+        0x410c,
+        &[
+            samples(120, |k| 50.0 + 30.0 * (k as f64 / 9.0).sin()),
+            samples(120, |k| 40.0 + 20.0 * (k as f64 / 7.0).cos()),
+        ],
+    );
+    let style = r#"{"dash":[6,3],"width":2,"interpolation":"stepAfter"}"#;
+    let scene = ok(Scene::new(chunk, style, y, Pose::Floor), "floor");
+    let built = dash_scene::build_frame(&scene.viewport);
+    let Some(info) = built.view3d else {
+        panic!("no 3D info")
+    };
+    let mut r = dash_marks::line::Renderer::new(
+        &t1,
+        wgpu::TextureFormat::Rgba8Unorm,
+        RendererOptions::default(),
+    );
+    let _ = dash_golden::render_list(&t1, &mut r, &built.list);
+    let first = r.debug_counters();
+    assert!(first.dash_bytes > 0, "the dashed geometry is uploaded once");
+    let dash_scene::Camera::Orbit3D(to) = scene.viewport.camera else {
+        panic!("not an orbit")
+    };
+    let plot_cam = to.plot;
+    let mut cams = Vec::new();
+    for t in [0.2, 0.5, 0.8] {
+        cams.push(dash_scene::Camera::Morph(dash_scene::MorphCamera {
+            from: plot_cam,
+            to,
+            t,
+        }));
+    }
+    let mut orbit = to;
+    orbit.yaw += 0.3;
+    cams.push(dash_scene::Camera::Orbit3D(orbit));
+    for (k, cam) in cams.iter().enumerate() {
+        let mut list = built.list.clone();
+        dash_scene::forms::apply_view(&mut list, cam, 1.0, dash_golden::style3d::CSS, &info);
+        if k == 1 {
+            list.view.hover = Some((1, 1.0));
+        }
+        let _ = dash_golden::render_list(&t1, &mut r, &list);
+        let c = r.debug_counters();
+        assert_eq!(
+            (
+                c.dash_bytes,
+                c.instance_bytes,
+                c.value_encodes,
+                c.value_slices_submitted
+            ),
+            (
+                first.dash_bytes,
+                first.instance_bytes,
+                first.value_encodes,
+                first.value_slices_submitted
+            ),
+            "view {k} uploaded"
+        );
+    }
+}
+
+/// #410 r2 (finding 5): a dashed lane's phases do not depend on how its instances are batched:
+/// drawn in batches of 7 (splitting runs from their joins), it is the single batch's picture.
+#[test]
+fn golden_3d_dash_across_batches() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let chunk = chunk_of(
+        0x410d,
+        &[samples(90, |k| 50.0 + 35.0 * (k as f64 / 5.0).sin())],
+    );
+    let style = r#"{"dash":[5,4],"width":2,"interpolation":"stepAfter"}"#;
+    // (The waterfall's veil, drawn per batch, dims a batch's neighbours' fringes in its own
+    // way; the front pose and the perspective floor show the pattern alone.)
+    for pose in [Pose::FrontOrtho, Pose::Floor] {
+        let scene = ok(Scene::new(chunk.clone(), style, y, pose), "batches");
+        let list = scene.list();
+        let (whole, _) = render_with(&t1, &list, RendererOptions::default());
+        let small = RendererOptions {
+            max_instances: Some(7),
+            ..RendererOptions::default()
+        };
+        let (split, _) = render_with(&t1, &list, small);
+        // The batches' passes blend a joint's anti-aliased fringes and halo in another order (a
+        // few luma levels); a phase that depended on them would move whole dashes (a hundred).
+        let mut worst = 0.0f64;
+        for yy in 0..whole.h {
+            for xx in 0..whole.w {
+                let p = [f64::from(xx), f64::from(yy)];
+                worst = worst.max((luma(&whole, p) - luma(&split, p)).abs());
+            }
+        }
+        assert!(
+            worst <= 24.0,
+            "{pose:?}: the batched dash differs by {worst} levels"
+        );
+    }
+}
+
+/// #410 r2 (finding 7): the value guides lie under an opaque fill at the front pose, as in 2D.
+#[test]
+fn golden_3d_guides_under_an_opaque_fill() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let chunk = chunk_of(0x410e, &[samples(600, |_| 90.0), samples(600, |_| 5.0)]);
+    let style = r#"{"fill":{"opacity":100,"gradient":"none"}}"#;
+    let flat = ok(Scene::new(chunk.clone(), style, y, Pose::Flat), "flat");
+    let front = ok(Scene::new(chunk, style, y, Pose::FrontOrtho), "front");
+    let (lf, lr) = (flat.list(), front.list());
+    let (a, _) = render_with(&t1, &lf, RendererOptions::default());
+    let (b, _) = render_with(&t1, &lr, RendererOptions::default());
+    // Every guide row inside the fill (the 20, 40 and 60 ticks), at the plot's middle.
+    for v in [20.0, 40.0, 60.0] {
+        let Some(p) = flat.at(&lf, 300.0, v, 0.0) else {
+            panic!("off screen")
+        };
+        let p = [p[0], p[1].round()];
+        for dy in [-1.0, 0.0, 1.0] {
+            let q = [p[0], p[1] + dy];
+            let (x, z) = (rgb(&a, q), rgb(&b, q));
+            assert!(
+                x.iter().zip(&z).all(|(m, n)| m.abs_diff(*n) <= 3),
+                "row {v}{dy:+}: 2D {x:?}, front pose {z:?}"
+            );
+        }
     }
 }

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-12-03 |
+| **Version** | 1.22-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -543,3 +543,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.19-rc | 2026-12-03 | #583: new T27-016 (the tooltip's mode and sort on `line`: the card by mode, one sort order for card, keyboard, value text, caret and 3D near lanes; `nearest` per drawn axis on both renderers; `hidden` keeps the value text); T27-014 lists every series in `all` mode; §4.4 the Tooltip group; §4.5 the tooltip's import; §5 the `tooltip` and `nearest` members; §6 v32 and the `tooltip` row; §10 S14; §11 #583 |
 | 1.20-rc | 2026-12-03 | #410 (part 1): §4.3 notes on the 3D forms of the interpolation, dash, width and fill rows (the 2D marks' path per lane; the fill under the strokes at the morph's start and nearest-per-pixel over the lanes behind, softly occluding in the waterfall); points, bars and the stack's group total line follow |
 | 1.21-rc | 2026-12-03 | #410 (part 1, code review r1): §4.3 the dash and dots cut on screen by the renderer; the fills nearest first by the lanes as presented, uploaded once, within the buffer size, with the selection's dimming and the comparison layers; the area ribbon only where 2D draws the area; the pick on the drawn path |
+| 1.22-rc | 2026-12-03 | #410 (part 1, code review r2): §4.3 the dash's phases scanned on the GPU from resident geometry (no upload on a view frame), a segment crossing an empty window drawn with its hidden part's phase; the comparison layers drawn as the main lane's values are |

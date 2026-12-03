@@ -210,17 +210,25 @@ starts and ends on the 2D picture (T27-011):
   time. Nulls (gap, connect, zero, break above) and negative-Y are the data as drawn
   (`style::stack_chunk`) and so already per lane. The second axis's series keep their plain
   strokes, as in 2D.
-- **Dashes and dots** are cut on screen. The Line item carries the pattern (`MarkItem::Line { dash:
-  Some(LineDash) }`: a dash's on and off, or the dots' period, `3 × width + 1`, CSS px). The
-  renderer decimates such an item on the CPU and, per draw, projects its capsules through the
-  list's `view_proj` exactly as the shader places them, giving each the path's screen length at
-  its start and the way it runs along the path (`dash_marks::line::dash`, a second instance
-  buffer). The shader (`line.wgsl` `pattern`) cuts the dash with butt ends (anti-aliased) or draws
-  each dot as a disc of the stroke's width, in the cores, fringes, depth prepass and halo alike.
-  So the period is CSS px on screen in the front pose, the waterfall and the perspective floor at
-  any distance, horizontal or steep, continuous across the drawn columns and restarting after
-  each gap, as in 2D; nothing is enumerated per dash, however far apart the samples, and a view
-  change uploads no data (the phases are rewritten with the instances).
+- **Dashes and dots** are cut on screen. A dashed or dotted lane draws its path's pieces
+  (`stroke_lanes`, as smooth and step lanes do), cut at the window's edges, so a segment crossing
+  a window with no sample in it is drawn; a piece cut at the window's start keeps the phase its
+  hidden part gives it (its plot length, modulo the period, arithmetically: `dash_start`). The
+  Line item carries the pattern (`MarkItem::Line { dash: Some(LineDash) }`: a dash's on and off,
+  or the dots' period, `3 × width + 1`, CSS px). The renderer keeps the item's geometry resident
+  (`dash_marks::line::dash`): once per geometry change it decimates the capsules on the CPU, puts
+  them in path order with their way along the path and where each piece starts, and uploads them
+  with the value guides as an instance buffer and two textures. Every draw then derives the
+  phases on the GPU: `dash_len.wgsl` projects each capsule through the view exactly as the line
+  shader places it, and `dash_scan.wgsl` sums the screen lengths along each piece (a segmented
+  scan in `Rg32Float` targets, ⌈log₂ n⌉ passes). The line's vertex stage reads its capsule's sum
+  and `line.wgsl` `pattern` cuts the dash with butt ends (anti-aliased) or draws each dot as a
+  disc of the stroke's width, in the cores, fringes, depth prepass and halo alike. So the period is
+  CSS px on screen in the front pose, the waterfall and the perspective floor at any distance,
+  horizontal or steep, continuous across the drawn columns and the draw's batches and restarting
+  after each gap, as in 2D; a camera, morph or hover frame uploads nothing (`dash_bytes`,
+  `instance_bytes`). Where `Rg32Float` cannot be rendered to (WebGL2 without float colour
+  buffers) or the geometry exceeds one buffer, the lane is drawn solid.
 - **Fills.** A fill with a value (`fillOpacity`, any gradient: none, opacity, hue, scheme) is the
   2D fill's triangles of each series in its lane's plane: from the floor, or for a stacked series
   from its base, to its line, the gradient vertical. The Fill item carries its lanes
@@ -247,8 +255,12 @@ starts and ends on the 2D picture (T27-011):
   and a hover dims the other lanes' fills. With a colour source each view takes the fill's
   painted colour (its gradient) when it shows the series colours, else the source at the value
   row with the series' own colour in its base band (T30-004). A single series' −1d and −7d layers
-  get fills on their lanes, fading with them; its own fill keeps its alpha through the ribbon's
-  crossfade. Bars take the fill opacity as their own, so a bars style has no fill ribbon; `auto`
+  are drawn as its own values are (negated, their missing data, in the primary axis's scale) and
+  get fills on their lanes, fading with them; a fill fragment that shows and hides nothing (a
+  layer not faded in yet) writes no depth, so it never hides the main fill, which keeps its alpha
+  through the ribbon's crossfade. The value guides are drawn before the under pass, so an opaque
+  fill covers them as in 2D. The fill mesh is shared (`Arc`) between the cached layer and every
+  presented list. Bars take the fill opacity as their own, so a bars style has no fill ribbon; `auto`
   keeps the ADR-0036 area ribbon exactly when 2D draws the area (`build::auto_area`: the plain
   line, 1–4 series, no selection), so a panel with `area` and a styled fill gets one ribbon, the
   fill.
