@@ -1,0 +1,313 @@
+# Alerting
+
+This page is for people who write alert rules in PulsusIX: what a rule is, how its state moves,
+what a notification carries and what is masked in it. The operator's view is
+[Operating alerting](../operations/alerting.md); the developer's is the
+[alerting server overview](../server/alerting.md).
+
+Alerting is being built in parts. Rules are stored and evaluated today, and the delivery engine
+and the webhook integration are built, but nothing turns a firing alert into a notification yet,
+and there are no alerting screens. [What is available now](#available-now-and-coming) lists what
+works and which issue brings the rest. Until the screens land, rules are written through the
+[alert rules API](../server/alert-rules-api.md).
+
+Design: [07 Alerting](../../designs/product/07-alerting.md) §2 to §4 and §7;
+[T16](../../designs/technical/T16-alert-evaluator.md).
+
+## Concepts
+
+| Term | Meaning |
+|---|---|
+| Rule | One versioned document: its own queries, a condition, its timing, a severity, labels and annotations, and optional links to board panels. Every save makes a new version |
+| Query | Up to four refs, `A` to `D`. Each is PromQL, LogQL or an expression over the other refs (`A / B`). A rule uses one data language |
+| Condition | What makes the rule true, tested on the query that `condition.ref` names (below) |
+| Alert instance | One rule × one series label set, with its own state. A rule over `sum by (job) (…)` has one instance per `job` |
+| Contact point | A named set of integrations (webhook today) that all receive a notification, with delivery settings |
+| Notification | One message to one integration about a group of alerts |
+
+### Rule kinds and conditions
+
+Two kinds are evaluated today:
+
+| Kind | Condition | True when |
+|---|---|---|
+| `threshold` | `threshold`, `op` `above` or `below`, `value` | the value is above (or below) `value` |
+| `threshold` | `range`, `op` `inside` or `outside`, `low` < `high` | `low ≤ v ≤ high` (inside), or outside that range |
+| `threshold` | `change`, `op` `increase` or `decrease`, `by` > 0, `byMode` `absolute` or `percent`, `over` | the value moved by more than `by` since `over` ago. Percent mode divides by the old value; an old value of 0, or none, is false |
+| `absence` | `noData`, `over` | the query returned no series for at least `over` |
+
+A NaN value never makes a condition true. The other kinds of the design (SLO burn rate,
+entity-relative templates, anomaly, journey, composite) are refused when a rule is saved
+(`rule.kind.unsupported`); anomaly and SLO conditions are [#525](https://github.com/digitalis-io/pulsus-dash/issues/525).
+
+Each tick runs the condition's query as an **instant query** at the tick's time, planned exactly as
+a board panel plans the same text ([what a tick sends](../server/alert-query-source.md#what-a-tick-sends)).
+`$__range` and its variants are refused, because an instant query has no window. A rule made from
+a panel keeps the panel's step, so `$__rate_interval` means the same thing on both.
+
+### Timing
+
+| Setting | Rule | Meaning |
+|---|---|---|
+| `interval` | `30s` or more (`1m`, `5m`, `1h`; a number and `s`, `m` or `h`) | how often the rule runs. Ticks sit on a fixed grid per rule, spread over the interval so rules do not all run at once |
+| `for` | `0` or a duration | how long the condition must hold before the alert fires (the pending period) |
+| `keepFiringFor` | optional, `0` or a duration | how long a firing alert keeps firing after the condition turns false |
+
+`for` and `keepFiringFor` follow the reference rule semantics of the PromQL ecosystem: a rule with
+`for: 5m` over a series that crosses for 4 minutes goes Pending and back to Normal without firing.
+
+## States
+
+Every instance is in exactly one state:
+
+| State | Enters when | Leaves when |
+|---|---|---|
+| Normal | the rule is new; Resolved has been held for 15 minutes | the condition is true: Pending (or Firing at once when `for` is 0) |
+| Pending | the condition is true | it held for `for`: Firing; it turned false: Normal |
+| Firing | the condition held for `for` | it has been false for `keepFiringFor`: Resolved. A true tick restarts the keep-firing clock |
+| Resolved | Firing ended | 15 minutes pass: Normal; the condition is true again: Pending |
+| NoData | the query returned no series and the rule's `noData` policy is `alert` | data returns |
+| Error | the query failed on two consecutive ticks and the rule's `error` policy is `alert` | a query succeeds |
+| Paused | the rule is paused: no query runs | the rule is resumed |
+
+There is no route that pauses a rule yet ([#616](https://github.com/digitalis-io/pulsus-dash/issues/616)); the evaluator honours the flag when it is set.
+
+### NoData and Error policies
+
+`noData` and `error` each take one of four policies (default `alert`):
+
+| Policy | No series (`noData`) | Query failed (`error`) |
+|---|---|---|
+| `alert` | the instance goes NoData | the first failure is skipped; the second in a row goes Error |
+| `ignore` | the tick is skipped: no state change, and the `for` and keep-firing clocks freeze | the same, from the first failure |
+| `keepLast` | the state is kept as it is and marked **stale** | the same |
+| `ok` | treated as "condition false" | the same |
+
+NoData and Error are never shown as healthy unless the policy is `ok`. For an `absence` rule, no
+series is the condition itself, so the `noData` policy does not apply to it; a failed query
+restarts its `over` clock, because absence must be observed without a gap.
+
+**Which instance gets the state.** When a query fails or returns no series, every instance the
+rule already has gets that result. A rule with no instance yet gets one rule-level instance (the
+**placeholder**, carrying only the rule's labels) so that the error or the absence is visible. When
+series come back, the placeholder returns to Normal and is removed after 15 minutes idle.
+
+### Flags
+
+Flags sit beside the state, so an alert can be Firing and flapping at once:
+
+| Flag | Set when |
+|---|---|
+| flapping | 6 or more state changes fall in the last 60 minutes. It clears when the count drops below 6 |
+| stale | the last tick kept the state under a `keepLast` policy |
+| silenced, maintenance | a silence or maintenance window matches. Not built yet (no silences or windows exist) |
+
+**Damping.** With `damping: true`, a flapping instance still records every state change in its
+history, but holds its notifications: the next notification goes out only when two consecutive
+evaluations agree, and it goes from the last state it notified to the current one. A flip and back
+sends nothing.
+
+### Severity and health
+
+| Severity | Health when firing |
+|---|---|
+| `SEV1` | Failing |
+| `SEV2`, `SEV3` | Degraded |
+| `SEV4` | Watch |
+
+NoData and Error (under any policy but `ok`) read as Unknown health. Every other state is healthy.
+
+### `notify`
+
+`notify` (default `true`) says whether the rule's alerts notify at all. A rule with
+`notify: false` is evaluated and keeps its states and history, but sends nothing. The evaluator
+records the flag on every event; the dispatcher that honours it is
+[#601](https://github.com/digitalis-io/pulsus-dash/issues/601).
+
+## Labels and annotations
+
+**Labels** (at most 32; names like PromQL label names, values up to 1 024 bytes) are added to every
+instance of the rule. An instance's labels are its series labels plus the rule's; where both have
+the same name, the rule's value wins. Routing and grouping will match on them
+([#575](https://github.com/digitalis-io/pulsus-dash/issues/575)).
+
+An instance is identified by its **series** labels only. Changing the rule's labels in a new
+version keeps every instance and its state; the new labels apply from the next tick.
+
+**Annotations** (at most 16; values up to 16 KiB) are descriptive text such as a summary or a
+runbook link. They do not change evaluation: a new version that changes only the title,
+annotations or links keeps every instance as it is. Templating annotations with label values is
+[#573](https://github.com/digitalis-io/pulsus-dash/issues/573).
+
+## Chart-bound and standalone rules
+
+There is one kind of rule. A rule made on a board panel stores a **link** to that panel; a rule
+written from a query has none. Both keep their own copy of the queries, so editing or deleting the
+panel never changes, pauses or deletes the rule, and evaluation never reads the board.
+
+| | Chart-bound | Standalone |
+|---|---|---|
+| Links | 1 to 8 (`board`, `panel`, `refs`, `origin`, the board version and query hash it came from) | none |
+| Queries | copied from the panel, with the panel's step, so the rule plans the panel's text byte for byte | written by hand; the step is the rule's interval |
+| Board variables | stored as the board sends them: bound values, or All with its regex | — |
+| Fan-out | one variable can be fanned out over its values: one query covers every value, and each value's series is its own instance | — |
+
+A fanned-out variable must be the whole value of a positive matcher, `{service="$service"}` or
+`{service=~"$service"}`. Any other use is refused when the rule is saved
+(`rule.fanout.partialUse`).
+
+Link states (in sync, drifted, unlinked) and re-sync are
+[#579](https://github.com/digitalis-io/pulsus-dash/issues/579); until then every link reads
+`unverified`. The panel badges, alert lines and alert lanes are
+[#526](https://github.com/digitalis-io/pulsus-dash/issues/526), authoring on the chart is
+[#527](https://github.com/digitalis-io/pulsus-dash/issues/527), and the standalone rule editor is
+[#528](https://github.com/digitalis-io/pulsus-dash/issues/528).
+
+## Contact points and notifications
+
+A contact point has a name, one or more integrations (all of them receive every notification), and
+delivery settings:
+
+| Setting | Default | Range |
+|---|---|---|
+| `retries` | 5 (so 6 attempts) | 0 to 10 |
+| `timeoutSeconds` | 10 | 1 to 30 |
+| `sendResolved` | `true` | send a notification when alerts resolve |
+
+A failed attempt is retried after a random wait of up to 1 s, then up to 2 s, 4 s and so on, never
+more than 5 minutes, or longer when the receiver's `Retry-After` asks for it. A redirect, a 4xx other than 408, 425 and
+429, or a TLS failure stops at once. A notification that cannot be sent within its delivery
+lifetime (24 h by default, set by the operator) ends **expired**. Every attempt is recorded with its
+status code, the kind of content the receiver answered (`json`, `text`, `html`, `xml`, `other`,
+`none`), its length and its latency; nothing of the receiver's answer body or headers is kept.
+
+Delivery is **at least once**. A receiver can see the same notification twice only when an
+attempt's outcome was lost (for example the process stopped after the request left), and then it
+gets the same `Idempotency-Key` and the same bytes, so it can drop the duplicate.
+
+### The generic webhook
+
+The webhook integration POSTs (or PUTs) JSON to a URL you choose
+([settings](../server/webhook.md#settings)):
+
+- the URL (always stored as a secret), the method, `maxAlerts` (0 sends every alert);
+- up to 20 custom headers, each either plain or secret;
+- basic or bearer authentication;
+- an optional HMAC-SHA256 signature (`X-Pulsus-Signature: sha256=<hex>` over
+  `<X-Pulsus-Timestamp>.<body>`, a secret of at least 16 bytes);
+- extra trusted CA certificates and a TLS server name.
+
+The URL must be `https`, unless the operator allows plain `http`. Requests to private, loopback,
+link-local and cluster addresses are refused unless the operator opened a range to your
+organisation ([egress](../server/egress.md)).
+
+### What a webhook receives
+
+Every request has `Content-Type: application/json`, `User-Agent: pulsus-dash/<version>` and an
+`Idempotency-Key` that is the same on every retry. The body is compatible with the version 4 webhook
+format that existing alert receivers read
+([`webhook-v4.schema.json`](../../wire/schemas/webhook-v4.schema.json)). Here it is wrapped for
+reading; on the wire it is one line:
+
+```json
+{"version":"4","groupKey":"341f3fc022e9ef2bd920e959481fdc7f1a4a5265be81e7d29b7a36e35bd5a316",
+ "truncatedAlerts":1,"status":"firing","receiver":"SRE pager",
+ "groupLabels":{"alertname":"HighLatency"},
+ "commonLabels":{"alertname":"HighLatency","team":"sre"},
+ "commonAnnotations":{"summary":"p99 latency above 500 ms"},
+ "externalURL":"https://dash.example.test",
+ "alerts":[
+  {"status":"firing","labels":{"alertname":"HighLatency","instance":"a","team":"sre"},
+   "annotations":{"summary":"p99 latency above 500 ms"},
+   "startsAt":"2026-12-03T12:00:00Z","endsAt":"0001-01-01T00:00:00Z",
+   "generatorURL":"https://dash.example.test/alerting/rules/high-latency",
+   "fingerprint":"00000000000000a1"},
+  {"status":"firing","labels":{"alertname":"HighLatency","instance":"b","team":"sre"},
+   "annotations":{"summary":"p99 latency above 500 ms"},
+   "startsAt":"2026-12-03T12:05:00Z","endsAt":"0001-01-01T00:00:00Z",
+   "generatorURL":"https://dash.example.test/alerting/rules/high-latency",
+   "fingerprint":"00000000000000b2"}],
+ "idempotencyKey":"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+ "notificationReason":"first"}
+```
+
+This is the test suite's golden body (`server/internal/notify/webhook/testdata/firing.json`).
+
+| Field | Meaning |
+|---|---|
+| `groupKey` | a keyed hash that is stable for one group of alerts, so you can group by it. It never contains label names or values |
+| `status` | `firing` or `resolved`; each alert has its own `status` too |
+| `receiver` | the contact point's name |
+| `externalURL` | the address users open PulsusIX at (`server.public_url`) |
+| `alerts[]` | firing alerts first, then by start time; `endsAt` is `0001-01-01T00:00:00Z` while an alert fires |
+| `fingerprint` | 16 hex digits identifying the alert instance |
+| `truncatedAlerts` | how many alerts were left out by `maxAlerts` or the 4 MiB body limit |
+| `idempotencyKey` | the same value as the `Idempotency-Key` header, without quotes |
+| `notificationReason` | why this notification was sent |
+
+To verify a signed request, recompute the HMAC over the exact bytes received and compare it in
+constant time; reject timestamps far from your clock and drop repeated idempotency keys
+([example](../server/webhook.md#the-request)).
+
+## Redaction: what is masked
+
+Before a notification body is stored or sent, every string in it that comes from your rules, your
+data or the contact point passes your organisation's redaction policy: label and annotation names
+and values, group and common labels and annotations, the receiver name, the external URL, the
+notification reason and each alert's `generatorURL`. Only the masked body is ever stored or sent.
+
+The built-in policy, the only one until the tenant policy
+([#604](https://github.com/digitalis-io/pulsus-dash/issues/604)), masks:
+
+| What | Becomes |
+|---|---|
+| any e-mail address inside a value (or a label name) | `[redacted-email]` |
+| the whole value of a label or annotation named `password`, `passwd`, `secret`, `token`, `api_key`, `apikey`, `authorization`, `cookie`, `session`, `private_key`, `ssn`, `credit_card` or `card_number` (any case) | `[redacted]` |
+
+If two label names mask to the same text, the second is kept as `<name>#2`, then `#3`, so nothing
+is silently dropped. Values PulsusIX generates itself are never masked: `version`, the statuses,
+fingerprints, times, counts, `idempotencyKey` and `groupKey`.
+
+Redaction fails closed: if the policy cannot be applied, the notification ends **failed** with
+`redaction policy failed`, and nothing is sent.
+
+Secrets in contact points (the webhook URL, secret headers, passwords, tokens, the signing secret)
+are write-only: a read returns only whether one is set and, for values of 16 characters or more,
+the last four characters ([secret store](../server/secrets.md#wire-contract)).
+
+## Test sends
+
+**Test** on an integration will send a real notification marked as a test through the same path,
+and show only the receiver's HTTP status, the kind of content it answered, the answer's length and
+the result class (for example `timeout` or `tls`), never the answer's text. The delivery engine
+already handles test jobs; the route and the button are
+[#600](https://github.com/digitalis-io/pulsus-dash/issues/600).
+
+## Available now and coming
+
+| Capability | Status |
+|---|---|
+| Rule store and API: create, read, save with versions, delete, list and search, links stored | available ([alert rules API](../server/alert-rules-api.md)) |
+| Evaluation of `threshold` and `absence` rules on PromQL and LogQL, on one fenced leader with failover | available |
+| States, NoData and Error policies, `for`, keep-firing, the Resolved hold, flapping and damping | available |
+| Delivery engine and the generic webhook, with retries, idempotency keys, signing and redaction | available, but nothing enqueues notifications until the dispatcher |
+| Default redaction policy | available |
+| Contact points API (create, edit, delete, write-only secrets) and test send | coming, [#600](https://github.com/digitalis-io/pulsus-dash/issues/600) |
+| Dispatcher: firing alerts become notifications, default route | coming, [#601](https://github.com/digitalis-io/pulsus-dash/issues/601) |
+| Tenant redaction policy | coming, [#604](https://github.com/digitalis-io/pulsus-dash/issues/604) |
+| Templates for titles, bodies and annotations, and preview | coming, [#573](https://github.com/digitalis-io/pulsus-dash/issues/573) |
+| Slack and email integrations | coming, [#574](https://github.com/digitalis-io/pulsus-dash/issues/574) |
+| Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
+| Notification policy tree: routing, grouping and inhibition | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
+| Alert state and history API, acknowledgement | coming, [#576](https://github.com/digitalis-io/pulsus-dash/issues/576) |
+| Evaluation watchdog, heartbeat, contact-point meta-alert | coming, [#577](https://github.com/digitalis-io/pulsus-dash/issues/577) |
+| Backtest | coming, [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
+| Link states, drift and re-sync | coming, [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
+| Anomaly and SLO conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
+| Panel alert overlays | coming, [#526](https://github.com/digitalis-io/pulsus-dash/issues/526) |
+| Authoring on the chart | coming, [#527](https://github.com/digitalis-io/pulsus-dash/issues/527) |
+| Standalone rule editor | coming, [#528](https://github.com/digitalis-io/pulsus-dash/issues/528) |
+| Rule list screen, rules as code | coming, [#529](https://github.com/digitalis-io/pulsus-dash/issues/529) |
+| Authoring and link permissions | coming, [#530](https://github.com/digitalis-io/pulsus-dash/issues/530) |
+| Silences, maintenance windows and mute timings | designed ([T16](../../designs/technical/T16-alert-evaluator.md) §4.8), not yet scheduled (epic [#12](https://github.com/digitalis-io/pulsus-dash/issues/12)) |
+| Other rule kinds (SLO burn rate, entity templates, journey, composite) and TraceQL rules | designed ([07](../../designs/product/07-alerting.md) §3.1), not yet scheduled |

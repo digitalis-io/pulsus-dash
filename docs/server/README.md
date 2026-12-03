@@ -11,7 +11,8 @@ The [alert evaluator core](alert-core.md) is the pure state machine that the
 [alert evaluator loop](alert-evaluator.md) runs on the [alerting leader](alerting-leader.md). The
 [alert query source](alert-query-source.md) answers each rule tick from PulsusDB. Every process
 runs the [alert delivery](alert-delivery.md) worker, which sends notifications through the
-[generic webhook](webhook.md) and the [egress client](egress.md).
+[generic webhook](webhook.md) and the [egress client](egress.md). The
+[alerting overview](alerting.md) lists these pages in reading order with the data model.
 It serves the PromQL query, completion and data-source check routes from PulsusDB through its one
 client ([the PulsusDB page](pulsusdb.md)); start-up and readiness never contact PulsusDB
 ([T06-026](../../designs/technical/T06-bff-architecture.md)). Authentication comes in a later issue.
@@ -479,7 +480,7 @@ Every record passes a scrub handler first (T18-030): URL credentials, bearer tok
 | `cmd/pulsus-dash` | the CLI; `run(ctx, runEnv)` makes every command testable in-process |
 | `internal/config` | loading, strictness, secret references, seed settings |
 | `internal/core` | shared types: `OrgID`, tenant bindings, build info, the actor and `RequestCtx` (with the tenant, principal and data scope of PulsusDB calls), the password rule, the `Boards`, `Annotations` and `AlertRules` service interfaces, `PartitionState` |
-| `internal/spec` | the board spec v1: strict decoding, validation, the upcaster, canonical JSON and the JSON Patch ([boards API](boards-api.md#board-spec-v1)) |
+| `internal/spec` | the board spec v1: strict decoding, validation, the upcaster, canonical JSON and the JSON Patch ([boards API](boards-api.md#board-spec)) |
 | `internal/boards` | the boards service: versions, ETags, audit events, starred and recent boards |
 | `internal/alerting/spec` | the alert rule spec (imported as `rulespec`): the raw, shape and rules passes, canonical JSON and the content hash ([alert rules API](alert-rules-api.md#the-rule-spec)) |
 | `internal/alerting/rules` | the alert rule store: versions, ETags, link rows, audit events, the `dash_alerting_rules` notification and the save-time data scope gate ([alert rules API](alert-rules-api.md)) |

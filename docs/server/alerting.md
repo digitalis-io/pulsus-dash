@@ -1,0 +1,128 @@
+# Alerting in the server: overview
+
+This page is the developer's entry to alerting in the Pulsus Dash server (`pulsus-dash serve`). It
+lists the alerting pages in reading order, shows how a rule becomes a notification, and summarises
+the data model. It covers alerting as built through the delivery engine (#572). The user's view is
+[Alerting](../user/alerting.md); the operator's is [Operating alerting](../operations/alerting.md).
+
+Design: [07](../../designs/product/07-alerting.md),
+[T16](../../designs/technical/T16-alert-evaluator.md),
+[ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md),
+[ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
+[ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md),
+[T11](../../designs/technical/T11-postgres-schema.md) §4.6, §4.7 and §4.13,
+[T18](../../designs/technical/T18-security.md) T18-019 to T18-024 and T18-030.
+
+## Reading order
+
+| # | Page | What it covers | Package |
+|---|---|---|---|
+| 1 | [Alert rules API](alert-rules-api.md) | the rule spec and its validation, versions, links, the seven routes, `NOTIFY dash_alerting_rules` | `internal/alerting/spec`, `internal/alerting/rules`, `internal/alertlinks`, `internal/gateway` |
+| 2 | [Alert evaluator core](alert-core.md) | the pure state machine `Step`: states, policies, `for`, keep-firing, flapping, damping, the transition corpus | `internal/alertcore` |
+| 3 | [Alerting leader lease](alerting-leader.md) | the Postgres lease, fenced writes, takeover, shutdown handover, the clock offset, `members` | `internal/lease`, `internal/alerting/leader`, `internal/store` |
+| 4 | [Alert evaluator loop](alert-evaluator.md) | the leader's pass, the tick grid, late and missed ticks, the query deadline, the rule cache, what a tick writes, the outbox event | `internal/alerting/eval` |
+| 5 | [Alert query source](alert-query-source.md) | what a tick sends to PulsusDB, variables and fan-out, result mapping, the alerting lane | `internal/alerting/pdbsource` |
+| 6 | [Secret store](secrets.md) | the write-only store of contact point secrets: KEK, DEKs, `ApplyAll`, `GetForUse`, `UseAll`, `SendError` | `internal/secrets` |
+| 7 | [Alert delivery](alert-delivery.md) | the delivery engine: claims, send marks, stored bodies, redaction, retries, metrics | `internal/notify`, `internal/redact` |
+| 8 | [Generic webhook](webhook.md) | the first integration: settings, request, signature, body | `internal/notify/webhook` |
+| 9 | [Egress](egress.md) | the outbound HTTP client of deliveries and its address rules | `internal/egress` |
+
+Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
+and [Deploying Pulsus Dash](../operations/deploy.md#alerting-leader-and-poolers). The tables are in
+[Server database](database.md), migrations 7 to 11.
+
+## From a rule to a webhook
+
+```mermaid
+sequenceDiagram
+  participant API as Rules API (any replica)
+  participant PG as Postgres
+  participant L as Leader: evaluator
+  participant PDB as PulsusDB
+  participant D as Dispatcher (not built: issue 601)
+  participant W as Delivery worker (any replica)
+  participant R as Webhook receiver
+  API->>PG: save version, NOTIFY dash_alerting_rules
+  PG-->>L: NOTIFY: refresh the rule cache
+  L->>PDB: instant query at the tick (alerting lane)
+  PDB-->>L: series
+  L->>PG: fenced tx: alert_instances, alert_transitions, alert_events, rule_eval_stats, last_eval_at
+  D->>PG: fenced tx: nflog, delivery_jobs, consumed_at
+  PG-->>W: NOTIFY dash_delivery_jobs
+  W->>PG: claim (FOR UPDATE SKIP LOCKED, claim_token + 1)
+  W->>PG: store the redacted body once, then the send mark (in_flight row)
+  W->>R: POST through egress, Idempotency-Key
+  R-->>W: status
+  W->>PG: finalise the attempt row and the job
+```
+
+The dispatcher step is designed (T16 §4.8, T16-013) and not built: today the outbox fills and no
+job is enqueued in production. The tests enqueue jobs directly (`notifytest.Enqueue`).
+
+## Data model
+
+Every alerting table but `job_leases` and `members` is organisation-scoped and carries the RLS
+template (T11-003): `ENABLE` and `FORCE ROW LEVEL SECURITY` with the policy
+`org_isolation USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org())`. A transaction
+sees and writes only the organisation it bound with `Db.Tx` (or `Db.FencedTx` for leader writes).
+History tables add a retention floor to `USING`.
+
+| Table | Migration | Holds | Written by | RLS |
+|---|---|---|---|---|
+| `job_leases` | 7 | the `alerting/leader` lease (and the seeded, unused `alerting/watchdog`) | the lease statements | none: no organisation data |
+| `members` | 7 | one row per live `serve` process | the heartbeat | none |
+| `alert_rules` | 8 | the rule head: uid, title, kind, head version, ETag, `paused`, `shard`, `last_eval_at`, `last_eval_status` | rules API; the evaluator writes `last_eval_*` | template |
+| `alert_rule_versions` | 8 | every version's canonical spec and hash (immutable) | rules API | template |
+| `alert_rule_links` | 8 | the links derived from the head spec | rules API | template |
+| `alert_instances` | 9 | live state per rule × series label set, with `eval_state` for takeover | evaluator (fenced); the ack columns are the API's (#576) | template |
+| `alert_transitions` | 9 | every state or flag change, monthly partitions, 13 months | evaluator (fenced) | template + `alert_history` floor |
+| `alert_events` | 9 | the outbox, unique `idem_key` | evaluator (fenced); consumed by the dispatcher (#601) | template |
+| `rule_eval_stats` | 9 | per rule and hour: evals, errors, late, missed, durations, missed ranges; daily partitions, 30 days | evaluator (fenced) | template + `eval_health` floor |
+| `data_keys` | 10 | per-organisation data keys wrapped by the KEK | secret store | template |
+| `secrets` | 10, 11 | sealed values owned by a contact point or an organisation | secret store | template |
+| `contact_points` | 11 | name, integrations, delivery settings | contact points API (#600) | template |
+| `delivery_jobs` | 11 | one job per notification and integration: key, body, claim, status | dispatcher (#601) enqueues; workers claim and finish | template |
+| `notification_deliveries` | 11 | one row per attempt or decision, monthly partitions, 13 months | delivery workers | template + `alert_history` floor |
+
+**Cross-organisation reads.** Two `SECURITY DEFINER` functions, executable by `pulsus_app` only,
+return ids and metadata and never tenant content: `rules_for_eval(n, k)` (the live rules of every
+organisation, for the rule cache) and `alerting_org_ids()` (the organisations, for the delivery
+workers). Every spec, instance and job is then read in an organisation-bound transaction.
+
+**Fencing.** Every leader write runs in `Db.FencedTx`: its first statement checks the holder, the
+token and the expiry of the lease row and takes a share lock on it, so a takeover waits for writes
+in flight and a deposed leader's next write fails (`core.ErrFenced`). Delivery writes are fenced by
+the job's `claim_token` instead.
+
+**Channels.** `dash_alerting_lease` (lease release), `dash_alerting_rules` (rule saves) and
+`dash_delivery_jobs` (enqueues), each `LISTEN`ed on a lease connection.
+
+Grants, indexes, partitions and the definer functions are described per migration in
+[Server database](database.md#schema-migration-7).
+
+## Configuration
+
+The alerting keys (`alerting.*`, `egress.*`, `kek.*`, `pulsusdb.alerting_concurrency`) are listed
+with their defaults and meaning in [Operating alerting](../operations/alerting.md#configuration)
+and with their exact rules in the [server configuration table](README.md#configuration).
+
+## Not built yet
+
+| Part | Issue |
+|---|---|
+| Contact points API and test send | [#600](https://github.com/digitalis-io/pulsus-dash/issues/600) |
+| Dispatcher, `nflog`, default route, fenced enqueue | [#601](https://github.com/digitalis-io/pulsus-dash/issues/601) |
+| Tenant redaction policy | [#604](https://github.com/digitalis-io/pulsus-dash/issues/604) |
+| Template engine | [#573](https://github.com/digitalis-io/pulsus-dash/issues/573) |
+| Slack and email | [#574](https://github.com/digitalis-io/pulsus-dash/issues/574) |
+| Routing and grouping | [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
+| Alert state and history API, acks | [#576](https://github.com/digitalis-io/pulsus-dash/issues/576) |
+| Watchdog, heartbeat, meta-alerts | [#577](https://github.com/digitalis-io/pulsus-dash/issues/577) |
+| Backtest and the TS core twin | [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
+| Link states, drift and re-sync | [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
+| Status route, metrics listener, synchronous-standby warning | [#580](https://github.com/digitalis-io/pulsus-dash/issues/580) |
+| Leader-kill chaos gate and capacity bench | [#591](https://github.com/digitalis-io/pulsus-dash/issues/591) |
+| Leader yield on a PulsusDB partition | [#593](https://github.com/digitalis-io/pulsus-dash/issues/593) |
+| Webhook mTLS and OAuth2 | [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
+| KEK rotation and recovery tooling | [#603](https://github.com/digitalis-io/pulsus-dash/issues/603) |
+| Alerting screens | [#526](https://github.com/digitalis-io/pulsus-dash/issues/526) to [#530](https://github.com/digitalis-io/pulsus-dash/issues/530) |

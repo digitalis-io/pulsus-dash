@@ -1,0 +1,435 @@
+# Operating alerting
+
+This page is for operators who run PulsusIX alerting: how the parts fit together, how failover
+behaves, what to configure, how to size it, what to watch and what to do when something breaks. It
+covers alerting as built through the delivery engine (#572). The user's view is
+[Alerting](../user/alerting.md); the developer's is the
+[alerting server overview](../server/alerting.md). Deployment in general is
+[Deploying Pulsus Dash](deploy.md).
+
+Design: [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
+[ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md),
+[T16](../../designs/technical/T16-alert-evaluator.md) §4.2 and §4.9,
+[T19](../../designs/technical/T19-deployment.md) T19-008 and T19-010,
+[T18](../../designs/technical/T18-security.md) T18-019 to T18-021.
+
+## What runs where
+
+Alerting has no process of its own. Every `pulsus-dash serve` replica runs all of it, and
+Postgres coordinates them:
+
+```mermaid
+flowchart LR
+  users[Browsers] --> proxy[Reverse proxy, for example nginx]
+  proxy --> r1
+  proxy --> r2
+  subgraph r1 [Pulsus Dash replica A: leader]
+    cand1[Lease candidate: holds the lease] --> eval1[Evaluator: rule ticks]
+    cache1[Rule cache] --> eval1
+    work1[Delivery workers]
+  end
+  subgraph r2 [Pulsus Dash replica B: hot standby]
+    cand2[Lease candidate: waiting]
+    cache2[Rule cache, kept warm]
+    work2[Delivery workers]
+  end
+  eval1 -- "instant queries, alerting lane" --> pdb[(PulsusDB)]
+  subgraph pg [Postgres]
+    lease[(job_leases: alerting/leader)]
+    state[(alert_instances, alert_transitions, rule_eval_stats)]
+    outbox[(alert_events: the outbox)]
+    jobs[(delivery_jobs, notification_deliveries)]
+    sec[(secrets, data_keys)]
+  end
+  cand1 -- "acquire, renew every 5 s" --> lease
+  cand2 -- "poll every 2 s, LISTEN" --> lease
+  eval1 -- "fenced transactions" --> state
+  eval1 -- "fenced transactions" --> outbox
+  outbox -. "dispatcher (not built: issue 601)" .-> jobs
+  work1 -- "claim per organisation" --> jobs
+  work2 -- "claim per organisation" --> jobs
+  work1 --> egress1[Egress client]
+  work2 --> egress2[Egress client]
+  egress1 --> recv[Webhook receivers]
+  egress2 --> recv
+  work1 -- "unseal at send time" --> sec
+```
+
+| Part | Runs on | What it does |
+|---|---|---|
+| Lease candidate | every replica | competes for one Postgres row, `job_leases('alerting/leader')`. The holder is the **leader**; the others are hot standbys ([alerting leader](../server/alerting-leader.md)) |
+| Rule cache | every replica | keeps the compiled head version of every rule, refreshed on `NOTIFY dash_alerting_rules` and every 60 s, so a standby can lead at once ([rule cache](../server/alert-evaluator.md#the-rule-cache)) |
+| Evaluator | the leader only | runs each rule's newest due tick, asks PulsusDB, steps every alert instance and commits state, transitions and outbox events in **fenced** transactions ([evaluator](../server/alert-evaluator.md)) |
+| Query source | the leader only | plans each rule like a board panel and sends instant queries to PulsusDB in the alerting lane ([query source](../server/alert-query-source.md)). Read-only: PulsusDB needs no write access for alerting |
+| Outbox | Postgres | `alert_events`: one row per notifiable change, written in the same transaction as the state |
+| Dispatcher | the leader only | turns outbox events into delivery jobs. **Not built yet** ([#601](https://github.com/digitalis-io/pulsus-dash/issues/601)): until then no notification is enqueued in production |
+| Delivery workers | every replica | claim jobs from `delivery_jobs` per organisation, render and store the body once, send it, record every attempt ([alert delivery](../server/alert-delivery.md)) |
+| Egress client | every replica | the only way out for deliveries: refuses private, loopback, link-local and cluster addresses, follows no redirect, uses no proxy ([egress](../server/egress.md)) |
+| Secret store | every replica | decrypts contact point secrets only inside the send, under the key-encryption key (KEK) you mount ([KEK runbook](secrets-kek.md)) |
+
+A **fenced** transaction first checks, under a share lock on the lease row, that this process
+still holds the lease with its token. A leader that was paused or cut off and replaced therefore
+writes nothing more: Postgres refuses it. Two leaders can never both write.
+
+## High availability and failover
+
+Run at least two replicas for alerting HA. Nothing needs configuring for one replica or many.
+
+| Event | What happens | Bound at the defaults |
+|---|---|---|
+| Rolling restart (SIGTERM to the leader) | the leader cancels its pass, releases the lease and sends `NOTIFY`; a standby acquires | a standby leads within 2 s |
+| Leader crash or kill | the lease expires on the Postgres clock; a standby's expiry-timed attempt takes it | about `ttl` (15 s) after the last renewal, plus one round trip; then the instance load (design: ≤ 3 s for 50 000 instances) |
+| Single replica crash and restart | the restarted process is a new holder and waits for the old lease to expire | within `ttl` + 1 s (16 s) |
+| Leader paused (GC, VM freeze) beyond `ttl` | a standby takes the lease with the next token; the old leader's next write fails its guard and it steps down | as a crash |
+| Leader cut off from Postgres | it cannot renew; it stops leading at its local deadline (`ttl` − 3 s after its last renewal started) | as a crash |
+| Leader's work makes no progress for 10 s (for example its instance load keeps failing) | it stops renewing (`alerting_renew_withheld`), and its term ends at its local deadline | about 22 s |
+| Leader's PulsusDB calls hang and ignore cancellation | after more than 4 × 64 abandoned calls, the process gives up the lease for its lifetime (`members.stats.querySourceWedged`); a standby leads | the release handover |
+| Postgres failover | the leader misses renewals and steps down; after failover a candidate acquires, reloads and carries on | as a crash, after Postgres is back |
+
+**What a failover costs.** A new leader carries on from what is in Postgres: it evaluates each
+rule's newest due tick at once. With the 30 s minimum rule interval, a failover makes at most one
+tick **late** (started more than 10 s after its time) and none **missed**. Older due ticks are
+never backfilled: they are recorded as missed in `rule_eval_stats`. Transitions are written once
+per tick and key, so a re-run writes nothing twice.
+
+**Deliveries do not need the leader.** Workers on every replica claim jobs. A job whose worker
+dies is taken over when its claim expires, `3 × timeout + 10 s` after the claim (40 s with the
+default 10 s contact point timeout). If the send had started, the outcome is unknown and the job is
+resent with the same `Idempotency-Key` and the same body bytes.
+
+**Leader yield on a PulsusDB partition** (a leader that cannot reach PulsusDB hands over to one that
+can) is [#593](https://github.com/digitalis-io/pulsus-dash/issues/593). Until then, rules on a
+leader cut off from PulsusDB go to Error under their policy.
+
+**Synchronous standby.** The no-duplicate guarantee across a Postgres failover assumes a
+synchronous standby: an asynchronous replica promoted after losing writes may re-derive and re-send
+transitions from the lost window (ADR-0073 §8). The start-up warning for this is
+[#580](https://github.com/digitalis-io/pulsus-dash/issues/580).
+
+## Requirements
+
+- **Postgres 15 or 16**, schema 11 or newer ([upgrade](#upgrading-to-schema-11)).
+- **NTP on the Postgres hosts.** Lease expiry uses the Postgres clock only, and every replica
+  schedules ticks in Postgres time. A clock jumping forward expires the lease early (one extra,
+  safe failover); a jump back delays a crash takeover by the jump.
+- **Session-capable lease connections.** Each replica keeps five long-lived connections on the
+  lease URL: the lease loop, the reserved release connection, and three `LISTEN` connections
+  (`dash_alerting_lease`, `dash_alerting_rules`, `dash_delivery_jobs`). `LISTEN` and terminating
+  its own backend on shutdown are session state, so these must reach Postgres **directly or
+  through a session-mode pooler**. If `postgres.app_url_ref` points at a transaction-mode pooler,
+  set `alerting.lease.dsn_ref` to a direct or session-mode URL for the same role, `pulsus_app`. A
+  replica that fails the check logs `alerting_lease_needs_session_connection` once, keeps serving
+  HTTP, and is never the leader. Fenced writes, the heartbeat and every other statement use the
+  main pool and work through any pooler.
+- **A KEK** for any delivery: the webhook URL is always a secret, and each organisation's group key
+  is sealed in the secret store. Today, without `kek.*`, every notification fails with
+  `secret not usable` ([KEK runbook](secrets-kek.md); tracked in [#617](https://github.com/digitalis-io/pulsus-dash/issues/617)).
+- **`server.public_url`** set to the address users open: notifications carry it as `externalURL`.
+
+## Configuration
+
+Every key can also be set as an environment variable: `PULSUS_DASH_` and the key in capitals with
+`.` as `_`, for example `alerting.lease.ttl` is `PULSUS_DASH_ALERTING_LEASE_TTL`. A list is
+comma-separated. Errors read `config: <key>: <message>`; `pulsus-dash config check --for serve`
+checks them without connecting to anything.
+
+### `alerting.*`
+
+| Key | Default | Rule | Meaning |
+|---|---|---|---|
+| `alerting.lease.renew` | `5s` | 1 s to 10 s | how often the leader renews the lease |
+| `alerting.lease.poll` | `2s` | 500 ms to 10 s | how often a standby tries to acquire (±25 % jitter); a `NOTIFY` or the expiry timer also wakes it |
+| `alerting.lease.dsn_ref` | `""` (= `postgres.app_url_ref`) | a secret reference (`env:NAME`, `file:/path`) | the URL of the lease connections, direct or session-mode, as `pulsus_app` |
+| `alerting.lease.ttl` | `15s` | at least 3 × `renew` and `renew` + 5 s; `ttl` + `poll` + 3 s at most 30 s | how long a lease lives without renewal: the crash takeover time |
+| `alerting.evaluator.query_timeout` | `30s` | 1 s to 30 s | a rule's query deadline is the least of this, the rule's interval and 30 s |
+| `alerting.delivery.workers` | `16` | 1 to 256 | sends in flight per replica |
+| `alerting.delivery.poll` | `1s` | 200 ms to 10 s | how often an idle worker looks for due jobs (±20 %); an enqueue's `NOTIFY` wakes it at once |
+| `alerting.delivery.keep_done` | `24h` | 1 h to 168 h | finished jobs older than this are deleted by the 24 h maintenance run (attempt rows stay 13 months) |
+| `alerting.delivery.job_lifetime` | `24h` | 1 h to 168 h | a notification not sent within this ends `expired`. The dispatcher (#601) sets it at enqueue |
+| `alerting.delivery.egress.cluster_cidrs` | `[]` | CIDRs | your cluster's pod, service and node ranges: always denied to deliveries, never excepted |
+
+Related keys outside `alerting.*`:
+
+| Key | Default | Rule | Meaning |
+|---|---|---|---|
+| `pulsusdb.alerting_concurrency` | `32` | 1 to 1024 | rule queries in flight per tenant binding, in a lane separate from board queries ([sizing](#capacity)) |
+| `server.public_url` | `""` | an absolute `http` or `https` URL | `externalURL` in notifications |
+| `server.shutdown_grace` | `15s` | 1 s to 30 s | how long sends in flight may finish on SIGTERM; a send cut short is retried at once with the same key |
+| `server.roles` | `[all]` | only `all` in this release | every replica is a candidate and runs delivery workers |
+
+### `egress.*`
+
+| Key | Default | Rule | Meaning |
+|---|---|---|---|
+| `egress.mode` | `open` | `open`, `allowlist`, `deny` | `open`: any public address; `allowlist`: only `allow_hosts`; `deny`: nothing is sent |
+| `egress.allow_hosts` | `[]` | host names, or `*.domain` (subdomains of `domain`) | the hosts mode `allowlist` permits |
+| `egress.allow_http` | `false` | `true`, `false` | also accept `http://` receivers |
+| `egress.exceptions` | `[]` | `[{org, cidr}]`; env `PULSUS_DASH_EGRESS_EXCEPTIONS=<org>=<cidr>,…` | opens one private range to one organisation (for example a relay on that customer's network). The range must lie inside `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7` or `127.0.0.0/8` and must not overlap a cluster CIDR |
+
+The fixed deny list (loopback, private, CGNAT, link-local including the cloud metadata address,
+multicast, unique-local and the rest) applies in every mode ([the rules](../server/egress.md#the-rules)).
+Proxy variables (`HTTPS_PROXY` and so on) are ignored.
+
+### `kek.*`
+
+| Key | Default | Rule | Meaning |
+|---|---|---|---|
+| `kek.provider` | `""` | `""` or `file` | `""` disables the secret store |
+| `kek.key_ref` | `""` | a secret reference to the base64 of 32 bytes; required with `file` | the primary key: wraps new data keys and unwraps |
+| `kek.extra_key_refs` | `[]` | at most 4 references | older keys that only unwrap |
+
+Every replica must have the same primary. Start-up logs `kek primary=file#<16 hex>`: compare it
+across replicas. Generating, mounting and backing up the key are in the
+[KEK runbook](secrets-kek.md).
+
+A minimal production block:
+
+```yaml
+alerting:
+  lease:
+    dsn_ref: env:PULSUS_DASH_LEASE_URL     # only behind a transaction-mode pooler
+  delivery:
+    egress:
+      cluster_cidrs: [10.96.0.0/12, 10.244.0.0/16]
+egress:
+  mode: open
+kek:
+  provider: file
+  key_ref: file:/var/run/secrets/kek/key
+server:
+  public_url: https://dash.example.test
+```
+
+## Capacity
+
+**Evaluation.** One leader evaluates every rule with 64 query workers (fixed). The design target
+for one leader is 20 000 enabled rules and 500 000 instances at a 1-minute interval, with at most
+2 vCPU per 5 000 rules excluding query time, and a tick lag p99 under 10 s (T16 §7). The capacity
+bench that holds the leader to it is [#591](https://github.com/digitalis-io/pulsus-dash/issues/591);
+sharding the evaluator is the later step if it is exceeded (ADR-0073 §12). Give the replicas equal
+resources: any of them may lead.
+
+**The alerting lane.** Rule queries use their own `pulsusdb.alerting_concurrency` slots per tenant
+binding and never wait behind board queries. Slots needed ≈ queries per second × median query
+latency in seconds, where a `change` rule counts twice: `(rules + change rules) ÷ 60 × p50` for
+1-minute rules. Keep about twice that. At the default 32 and a 50 ms median, the lane serves about
+640 queries per second, 1.9 times the 333 per second of 20 000 rules per minute. A shortfall shows
+as late ticks, not errors.
+
+**Delivery.** Each replica sends at most `alerting.delivery.workers` requests at once. Throughput
+per replica ≈ workers ÷ median send latency: 16 workers at 0.5 s is about 32 sends per second, and
+all replicas share the queue. A worker claims at most 32 jobs per organisation per pass. A slow or
+dead receiver holds a worker for up to its timeout (at most 30 s) per attempt, so raise `workers`
+if `dash_alerting_delivery_oldest_due_seconds` grows while receivers are slow.
+
+**Postgres.** Per replica, up to `postgres.pool_max` (default 32) connections on the main URL and
+five on the lease URL.
+
+**Storage.** `alert_transitions` and `notification_deliveries` are kept 13 months in monthly
+partitions, and `rule_eval_stats` 30 days in daily partitions; `serve`'s 24 h maintenance run
+creates the leaves ahead and drops old ones. Steady instances are written about once every 5
+minutes each, plus every change.
+
+## Metrics
+
+The delivery engine registers these metrics on each process's metrics registry. **No endpoint
+serves them yet**: the admin listener that exposes them is
+[#580](https://github.com/digitalis-io/pulsus-dash/issues/580). Until then, watch the logs and the
+tables in the runbooks below.
+
+| Metric | Type and labels | Meaning |
+|---|---|---|
+| `dash_alerting_delivery_attempts_total` | counter; `integration`, `outcome` (`delivered`, `retrying`, `rate_limited`, `failed`, `unknown`, `expired`, `test`) | every attempt and decision; `unknown` has an empty `integration` |
+| `dash_alerting_delivery_duration_seconds` | histogram, 0.05 s to 30 s; `integration` | send latency |
+| `dash_alerting_delivery_jobs_pending` | gauge | unfinished jobs over every organisation, every 15 s |
+| `dash_alerting_delivery_oldest_due_seconds` | gauge | age of the oldest due unfinished job, every 15 s |
+| `dash_alerting_delivery_in_flight` | gauge | sends in flight in this process |
+| `dash_alerting_delivery_claims_expired_total` | counter; `marked` (`true`, `false`) | claims taken over after they expired; `true` means a send had started (outcome unknown) |
+| `dash_egress_denied_total` | counter; `reason` (`scheme`, `host`, `address`, `mode`) | outbound requests the egress policy refused |
+
+The leader metrics of ADR-0073 §11 (`dash_alerting_leader`, `dash_alerting_lease_fencing`,
+`dash_alerting_leader_changes_total`, `dash_alerting_clock_offset_seconds`,
+`dash_alerting_ticks_total`, `dash_alerting_tick_lag_seconds`, `dash_alerting_outbox_pending` and
+the others) and `GET /api/dash/v1/alerting/status` are also #580.
+
+### What to alert on
+
+| Signal | Today (logs and tables) | With #580 (metrics) |
+|---|---|---|
+| No leader | no `alerting_leadership reason=acquired` since the last step-down for more than 30 s; or the `job_leases` query below shows an expired lease | `sum(dash_alerting_leader) == 0` for 30 s |
+| More than one leader | — (Postgres refuses the old leader's writes; a defect if it persists) | `sum(dash_alerting_leader) > 1` for 20 s |
+| Leadership flapping | more than a few `alerting_leadership` lines an hour | `rate(dash_alerting_leader_changes_total[1h])` |
+| Clock offset | `alerting_clock_offset` (above 1 s) | `abs(dash_alerting_clock_offset_seconds) > 2` for 5 min |
+| Evaluation behind | `late` or `missed` growing in `rule_eval_stats`; `alerting_query_abandoned`, `alerting_query_source_wedged` | tick lag p99 above 10 s |
+| Rules not evaluated | `alerting_rule_skipped`, `alerting_rule_plan_refused` | — |
+| Deliveries backing up | `delivery_jobs` pending count and oldest `due_at` | `dash_alerting_delivery_oldest_due_seconds > 60` |
+| Deliveries failing or expiring | `alerting_delivery_failed`, `alerting_delivery_expired` | `increase(dash_alerting_delivery_attempts_total{outcome=~"failed\|expired"}[15m]) > 0` |
+| Egress denials | `alerting_delivery_failed class=internal` | `increase(dash_egress_denied_total[15m]) > 0` |
+| Secret store | `secret not usable` warnings; `secret store disabled` at start-up | — |
+| Partitions | `alerting_partitions_failed` | — |
+
+## Looking at the tables
+
+The runbooks read Postgres as `pulsus_app`. Row-level security hides every tenant row until the
+transaction names an organisation, and the history tables also need their retention floor set:
+
+```sql
+-- the organisation ids (ids only)
+SELECT * FROM alerting_org_ids();
+
+BEGIN;
+SELECT set_config('pulsus.org_id', '<org uuid>', true),
+       set_config('pulsus.floor.eval_health', '-infinity', true),
+       set_config('pulsus.floor.alert_history', '-infinity', true);
+-- … the queries …
+COMMIT;
+```
+
+`job_leases` and `members` have no organisation and need none of this.
+
+## Runbooks
+
+### No leader, or leadership flapping
+
+Look at the lease and the members:
+
+```sql
+SELECT holder, fencing, expires_at, expires_at > now() AS live FROM job_leases WHERE job_key = 'alerting/leader';
+SELECT instance, name, version, heartbeat, stats FROM members ORDER BY heartbeat DESC;
+```
+
+The holder is a `members.instance`. Then find the cause in the replicas' logs:
+
+| Log | Cause | Action |
+|---|---|---|
+| `alerting_lease_needs_session_connection` | the lease connections go through a transaction-mode pooler | set `alerting.lease.dsn_ref` to a direct or session-mode URL ([requirements](#requirements)) |
+| `alerting_lease_unavailable` | Postgres is unreachable from that replica | fix connectivity; nothing leads while no replica reaches Postgres |
+| `alerting_renew_withheld`, then `alerting_leadership reason=lost` | the leader's pass made no progress for 10 s: usually `alerting_load_failed` (its instance load keeps failing or exceeds 10 s) | read the `alerting_load_failed` error; check Postgres load and locks. A standby takes over meanwhile |
+| `alerting_leadership reason=lost` alone, repeatedly | renewals (2 s statement limit) do not finish in time: Postgres is slow or the process is starved of CPU (long GC pauses) | check Postgres latency and the replica's CPU limits. `ttl` may be raised within its bounds (`ttl` + `poll` + 3 s ≤ 30 s) |
+| `alerting_leadership reason=fenced` | a write found the lease taken: the process was paused past `ttl` | as above; harmless once |
+| `alerting_query_source_wedged`, `alerting_lease_refused` | PulsusDB calls ignored cancellation; this replica gave up the lease for its lifetime (`members.stats` has `querySourceWedged`) | restart that replica. If every replica is wedged, nothing leads: check PulsusDB and the network to it |
+| `alerting_clock_offset` | the replica's clock is more than 1 s from Postgres | fix NTP on the replica and the Postgres hosts; the offset is corrected, not refused |
+
+A single replica restarted after a crash leads again within `ttl` + 1 s; that is not an outage.
+
+### Evaluation falling behind
+
+Symptoms: rules evaluated late, missed ticks, alerts that fire late.
+
+```sql
+SELECT rule_id, sum(evals) AS evals, sum(late) AS late, sum(missed) AS missed,
+       sum(errors) AS errors, max(dur_max_ms) AS slowest_ms
+FROM rule_eval_stats WHERE hour >= now() - interval '6 hours'
+GROUP BY rule_id ORDER BY missed DESC, late DESC LIMIT 20;
+SELECT rule_id, hour, missed_ranges FROM rule_eval_stats
+WHERE hour >= now() - interval '6 hours' AND missed > 0;
+```
+
+| Finding | Cause | Action |
+|---|---|---|
+| many rules `late`, `slowest_ms` high | PulsusDB is slow, or the alerting lane has too few slots | check PulsusDB; raise `pulsusdb.alerting_concurrency` ([capacity](#capacity)) |
+| `missed_ranges` with `reason: queryRunning` on a few rules | those rules' queries outlive their deadline and ignore cancellation (`alerting_query_abandoned`) | fix the query or PulsusDB; past 4 × 64 abandoned calls the replica abdicates |
+| `missed_ranges` with `reason: notRun` across all rules at one time | no leader, or the leader's commits failed (`alerting_commit_failed`) | see the runbook above; check Postgres |
+| a rule never evaluates (`last_eval_at` old in `alert_rules`) | `alerting_rule_skipped` (`decode`, `schema_too_new`, `unsupported`, `invalid`, `unknown_binding`) or `alerting_rule_plan_refused` | fix the rule; `schema_too_new` means a replica runs an older binary than the one that saved it |
+| `errors` high | queries fail at PulsusDB (`alerting_query_failed` with `kind` and `status`) | check PulsusDB and the tenant binding |
+
+The evaluation watchdog that pages "rule not evaluating" is
+[#577](https://github.com/digitalis-io/pulsus-dash/issues/577).
+
+### Deliveries expiring
+
+```sql
+SELECT status, count(*), min(due_at) FILTER (WHERE done_at IS NULL) AS oldest_due
+FROM delivery_jobs GROUP BY status;
+SELECT last_error, count(*) FROM delivery_jobs
+WHERE status IN ('failed', 'expired') AND done_at >= now() - interval '1 day' GROUP BY 1;
+```
+
+| `last_error` or log | Cause | Action |
+|---|---|---|
+| `not sent within delivery lifetime` | the receiver was failing, or the workers were saturated, for longer than `alerting.delivery.job_lifetime` | fix the receiver; if `oldest_due` grows while receivers are healthy, raise `alerting.delivery.workers` or add replicas |
+| `retry-after beyond delivery lifetime` | the receiver asked to wait past the lifetime | the receiver's limit; nothing to tune here |
+| repeated `alerting_delivery_claim_expired` | a worker died or stalled mid-job, or its finalise failed (`alerting_delivery_finalise_failed`) | check the replica's restarts and Postgres; each takeover with `marked=true` resends with the same key |
+
+### Receiver unhealthy
+
+```sql
+SELECT contact_point_id, integration_kind, status, error_class, response_code, count(*)
+FROM notification_deliveries WHERE at >= now() - interval '1 hour'
+GROUP BY 1, 2, 3, 4, 5 ORDER BY 6 DESC;
+```
+
+`alerting_delivery_failed` logs the contact point uid, the attempt, the HTTP `code`, the `class`
+and a fixed error text; the receiver's answer is never logged or stored.
+
+| Class or code | Meaning | Retried |
+|---|---|---|
+| 429 | rate limited; `Retry-After` honoured | yes |
+| 408, 425, 5xx | receiver error | yes |
+| 3xx | a redirect, never followed: point the URL at the final address | no |
+| other 4xx | the receiver refused the request: check its URL, authentication and signature settings | no |
+| `timeout`, `dns`, `connect_refused`, `connection_reset` | network | yes |
+| `tls` | certificate not trusted, or wrong server name: add the CA or set the server name on the integration | no |
+| `body_too_large` | the answer exceeded 10 MiB | no |
+| `internal` | an egress denial, a URL that fails the checks at send time, or a fault | no |
+
+The contact-point health badge and the meta-alert on a failing contact point are
+[#577](https://github.com/digitalis-io/pulsus-dash/issues/577) and
+[#600](https://github.com/digitalis-io/pulsus-dash/issues/600).
+
+### Egress denied
+
+A denial is a failed attempt with class `internal` and error `send failed: internal error during
+send`, and it counts in `dash_egress_denied_total{reason}`. The worker does not log the reason,
+and that metric is not served until #580, so check the configuration against the receiver.
+Surfacing the refusal reason is [#615](https://github.com/digitalis-io/pulsus-dash/issues/615).
+
+| Reason | Cause | Fix |
+|---|---|---|
+| `mode` | `egress.mode: deny` | change the mode |
+| `scheme` | an `http://` URL without `egress.allow_http` | use `https`, or allow `http` |
+| `host` | mode `allowlist` and the host is not in `egress.allow_hosts` | add it |
+| `address` | the host resolves to a denied address (private, loopback, link-local, a cluster CIDR) | for a legitimate private receiver, add an `egress.exceptions` entry for that organisation; cluster CIDRs and link-local can never be opened |
+
+### KEK missing or lost
+
+| Symptom | Cause | Action |
+|---|---|---|
+| start-up `secret store disabled: kek.key_ref is not set`; every notification fails `secret not usable` | no `kek` block | configure the KEK on every replica ([KEK runbook](secrets-kek.md)); [#617](https://github.com/digitalis-io/pulsus-dash/issues/617) tracks this behaviour |
+| start-up exits 2 with `config: kek.key_ref: …` | the file is missing, unreadable or not 32 base64 bytes | fix the mount |
+| `secret not usable` warnings with `ErrKEKUnavailable`, on one replica only | that replica has a different primary or lacks an extra key | compare the `kek primary=` lines; give every replica the same keys |
+| `secret not usable` on every replica after a key change | the key that wrapped the data keys is gone | restore it as an extra key; if it is truly lost, follow [losing the KEK](secrets-kek.md#losing-the-kek): secrets must be re-entered |
+
+### Redaction failures
+
+A job that ends `failed` with `redaction policy failed` (and `alerting_delivery_failed` with that
+error) was not sent: the policy could not be loaded or applied, and redaction fails closed. The
+built-in default policy cannot fail, so this appears only with the tenant policy
+([#604](https://github.com/digitalis-io/pulsus-dash/issues/604)). The job is not retried: fix
+the policy, and later notifications are rendered under it.
+
+## Upgrading to schema 11
+
+The alerting tables arrive in migrations 7 to 11; schema 11 is the delivery engine. Every
+migration only adds: new empty tables, new functions, and two alerting partition functions
+replaced with the same signatures. Migration 11 also widens the `secrets.owner_table` check to
+accept `orgs`, added `NOT VALID` (no scan) and validated in a later release.
+
+1. Back up the database and, separately, the KEK.
+2. Configure the KEK on every replica if it is not already set.
+3. Run `pulsus-dash migrate` with the new binary and the owner's URL. Replicas on the previous
+   release keep serving: each binary accepts its own schema or one newer.
+4. Roll the replicas. Each SIGTERM hands the leader lease over within 2 s, and each replica drains
+   its sends in flight within `server.shutdown_grace`.
+
+Upgrade one release at a time ([upgrading](deploy.md#upgrading)). A replica that reads a rule saved
+in a newer spec schema skips it (`alerting_rule_skipped reason=schema_too_new`) until it is
+upgraded, so finish the roll promptly.
+
+## Related pages
+
+- [Alerting leader lease](../server/alerting-leader.md): statements, states, shutdown, logs
+- [Alert evaluator](../server/alert-evaluator.md): ticks, deadlines, failure modes, logs
+- [Alert delivery](../server/alert-delivery.md): claims, retries, logs
+- [Egress](../server/egress.md), [secret store](../server/secrets.md), [KEK runbook](secrets-kek.md)
+- [Server database](../server/database.md): migrations 7 to 11
