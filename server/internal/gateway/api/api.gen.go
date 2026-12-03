@@ -1433,6 +1433,21 @@ func (e RuleQueryRef) Valid() bool {
 	}
 }
 
+// Defines values for SecretKeepKeep.
+const (
+	True SecretKeepKeep = true
+)
+
+// Valid indicates whether the value is a known member of the SecretKeepKeep enum.
+func (e SecretKeepKeep) Valid() bool {
+	switch e {
+	case True:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TableCellMode.
 const (
 	TableCellModeBasic    TableCellMode = "basic"
@@ -3722,6 +3737,31 @@ type RuleQueryLang string
 // RuleQueryRef defines model for RuleQuery.Ref.
 type RuleQueryRef string
 
+// SecretInput Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+type SecretInput struct {
+	union json.RawMessage
+}
+
+// SecretKeep Keeps the stored secret.
+type SecretKeep struct {
+	Keep SecretKeepKeep `json:"keep"`
+}
+
+// SecretKeepKeep defines model for SecretKeep.Keep.
+type SecretKeepKeep bool
+
+// SecretStatus The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+type SecretStatus struct {
+	Last4     *string    `json:"last4,omitempty"`
+	RotatedAt *time.Time `json:"rotated_at,omitempty"`
+	Set       bool       `json:"set"`
+}
+
+// SecretValue Sets or replaces the secret.
+type SecretValue struct {
+	Value string `json:"value"`
+}
+
 // Section defines model for Section.
 type Section struct {
 	Collapsed bool    `json:"collapsed"`
@@ -4534,6 +4574,94 @@ func (t QueryVars_AdditionalProperties) MarshalJSON() ([]byte, error) {
 }
 
 func (t *QueryVars_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsSecretValue returns the union data inside the SecretInput as a SecretValue
+func (t SecretInput) AsSecretValue() (SecretValue, error) {
+	var body SecretValue
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSecretValue overwrites any union data inside the SecretInput as the provided SecretValue
+func (t *SecretInput) FromSecretValue(v SecretValue) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSecretValue performs a merge with any union data inside the SecretInput, using the provided SecretValue
+func (t *SecretInput) MergeSecretValue(v SecretValue) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSecretKeep returns the union data inside the SecretInput as a SecretKeep
+func (t SecretInput) AsSecretKeep() (SecretKeep, error) {
+	var body SecretKeep
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSecretKeep overwrites any union data inside the SecretInput as the provided SecretKeep
+func (t *SecretInput) FromSecretKeep(v SecretKeep) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSecretKeep performs a merge with any union data inside the SecretInput, using the provided SecretKeep
+func (t *SecretInput) MergeSecretKeep(v SecretKeep) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSecretStatus returns the union data inside the SecretInput as a SecretStatus
+func (t SecretInput) AsSecretStatus() (SecretStatus, error) {
+	var body SecretStatus
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSecretStatus overwrites any union data inside the SecretInput as the provided SecretStatus
+func (t *SecretInput) FromSecretStatus(v SecretStatus) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSecretStatus performs a merge with any union data inside the SecretInput, using the provided SecretStatus
+func (t *SecretInput) MergeSecretStatus(v SecretStatus) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SecretInput) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SecretInput) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

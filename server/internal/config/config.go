@@ -20,6 +20,7 @@ type Config struct {
 	Bootstrap          Bootstrap  `yaml:"bootstrap"`
 	Client             Client     `yaml:"client"`
 	Alerting           Alerting   `yaml:"alerting"`
+	KEK                KEK        `yaml:"kek"`
 	Log                Log        `yaml:"log"`
 	AllowInlineSecrets bool       `yaml:"allow_inline_secrets"`
 

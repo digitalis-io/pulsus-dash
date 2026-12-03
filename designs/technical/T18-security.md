@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.12-rc · 2026-11-29 |
+| **Version** | 1.14-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -23,6 +23,10 @@ T18-027. Other mappings:
 | Crates `dash-egress`, `dash-secrets`, `dash-actions`, `dash-redact` (§5) | Go packages `internal/egress`, `internal/secrets`, `internal/actions`, `internal/redact` |
 | `dash-sanitise` (`SanitisedHtml`, `markdown_to_nodes`) | TS module `client/src/security/sanitise/`: Markdown to React elements; the `SanitisedHtml` brand (T18-005, T18-013) |
 | `dash-visbox` (M-UI6, `wasmparser`, `wasmtime`) | Unchanged in Rust, inside the chart engine and the `pulsus-dash-render` binary |
+| `aws-lc-rs` / `ring` AES-256-GCM (T18-019) | Go `crypto/cipher` AES-256-GCM: the Go FIPS 140-3 module when built or run with `GOFIPS140` (#571) |
+| `secrecy::SecretBox`, `zeroize` (T18-019) | Explicit zeroing (`clear`) of DEKs and values after use, best effort (the Go runtime may copy); no plaintext cache (#571) |
+| `SecretStore::{put, get_for_use}` (§5) | `secrets.Store.ApplyAll` (set, keep, clear every secret field of one owner row inside the owner's transaction), `Statuses` (the only read form), `DeleteOwner`, `GetForUse` (the only decrypting path) returning a `secrets.Plain` usable once inside `Use`/`UseAll` (#571) |
+| `tracing` `Secret<T>` and a scrubbing `tracing` layer (T18-030) | `secrets.Plain` redacts itself in every `fmt`, `slog` and marshalling form; a `log/slog` scrub handler wraps both log formats; `secrets.SendError` with fixed classes and text; `RLIMIT_CORE` 0 at start-up (#571) |
 | `cargo-deny`, `cargo-vet`, `cargo-auditable` for every artefact | Client: `ci:lockfile`, `ci:dep-audit`, `ci:npm-audit`, `npm sbom`. Server: `ci:govulncheck`, `ci:go-mod`, `go version -m` build info, CycloneDX SBOM. Engine crates (from #68): the Rust gates as before (T18-026) |
 
 ## 1. Context & problem
@@ -481,6 +485,18 @@ FIPS-validated module available; or `ring` in non-FIPS builds), with a 96-bit ra
 and `AAD = org_id ‖ owner_table ‖ owner_id ‖ field`, so ciphertext moved between rows fails to
 decrypt.
 
+- **As built (#571, §0).** Go `crypto/cipher` AES-256-GCM. A DEK is 32 random bytes, one active per
+  org (`data_keys_active`), wrapped as nonce(12) ‖ GCM_KEK(dek) (60 bytes) with AAD
+  `"pulsus-dash dek v1\0"` ‖ org ‖ dek_id. The value AAD is `"pulsus-dash secret v1\0"` ‖ org ‖
+  u16 length ‖ owner_table ‖ owner_id ‖ u16 length ‖ field; `secrets.aad` holds a diagnostic text
+  form and decryption recomputes the bytes from the caller's owner. The KEK id is `file#` + 16 hex
+  digits of HMAC-SHA256(KEK, `"pulsus-dash kek id v1"`). Only the primary KEK (`kek.key_ref`)
+  wraps new DEKs; `kek.extra_key_refs` (at most 4) only unwrap, so a replica never wraps with a key
+  being retired. Unwrapped DEKs are cached ≤ 1 h, 4096 entries, LRU, zeroed on eviction. A DEK
+  older than 90 days is retired by the next write. Without a KEK the store is disabled: a set
+  answers 503 `secret_store_unconfigured`. KMS providers, external references and KEK re-wrap
+  come later (#603).
+
 - **KEK providers:** AWS KMS, GCP Cloud KMS, Azure Key Vault, HashiCorp Vault Transit, or a **local
   KEK file** (air-gapped, mounted from a Kubernetes Secret, 0400). Unwrapped DEKs are cached in
   memory for ≤ 1 h in `secrecy::SecretBox`, zeroised on drop (`zeroize`).
@@ -493,7 +509,10 @@ decrypt.
 **MUST** — Secrets MUST be write-only in UI and API for every role. Reads return `{set: true,
 last4?, rotated_at}` (shown masked, e.g. "••••3f"). "Reveal" does not exist, replacing a secret
 requires a new value, and "test" uses the secret server-side ([07](../product/07-alerting.md)
-ALR-061).
+ALR-061). *(#571.)* `last4` is given only for values of 16 characters or more. A write is
+`SecretInput`: a value sets or replaces (same ref), `null` clears, and absent, `{keep: true}` or an
+echoed `SecretStatus` changes nothing; writes append `secret.set`, `secret.replace` or
+`secret.delete` audit events without `last4` or the value.
 
 - **Rotation:**
   - DEK rotation re-encrypts lazily on write, with a background re-wrap job.
@@ -504,6 +523,16 @@ ALR-061).
 **MUST** — `tracing` fields of type `Secret<T>` MUST be redacted by construction; panic messages and
 errors MUST be scrubbed by a `tracing` layer that drops known secret patterns; core dumps MUST be
 disabled in containers.
+
+- **As built (#571, §0).** A decrypted value is a `secrets.Plain` that prints `[redacted]` in
+  every form and exposes its bytes only inside one `Use`/`UseAll`, zeroing them after. Nothing a
+  send produces leaves `Use`: an error or panic becomes a `SendError` with a fixed class
+  (`http_status`, `body_too_large`, `canceled`, `timeout`, `dns`, `connect_refused`,
+  `connection_reset`, `tls`, `internal`), fixed text and at most the status number; a panic value
+  is dropped unread and its stack kept only as `function file:line` frames. Goroutine dumps
+  (`debug.Stack`, `runtime.Stack`) are banned by lint in secret-using paths. Every log record
+  passes a scrub handler (URL credentials, bearer tokens, `key=value` credentials, chat webhook
+  paths). `serve` sets `RLIMIT_CORE` to 0.
 
 ### 4.9 Outbound requests (SSRF protection) and browser-side data at rest
 
@@ -649,7 +678,7 @@ only as the mapped Dash principal ([T16](T16-alert-evaluator.md) T16-021).
 ## 5. Interfaces
 
 - Crates: `dash-egress` (guarded client), `dash-secrets` (`SecretStore::{put, get_for_use,
-  reference}`), `dash-actions`, `dash-sanitise` (`SanitisedHtml`, `markdown_to_nodes`),
+  reference}`; in Go `internal/secrets`, `Store.{ApplyAll, Statuses, DeleteOwner, GetForUse}`, §0), `dash-actions`, `dash-sanitise` (`SanitisedHtml`, `markdown_to_nodes`),
   `dash-redact` (`redact`), `dash-visbox` (module validation and host ABI `pulsus_vis_v1`).
 - HTTP: `/api/dash/v1/csp-report`, `/api/dash/v1/proxy/image`,
   `/api/dash/v1/actions/{propose,confirm,approve,execute}`, `/api/dash/v1/vis-modules`.
@@ -780,6 +809,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.11-rc | 2026-11-25 | #68 Part C1, [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md): T18-005 two named policies (`pulsus-sanitised`, `pulsus-engine` for the engine's worker URLs), `createPolicy` linted to their modules; T18-006 the engine wasm is `assets/dash-engine-<hash>.wasm`, fetched with integrity and compiled with `compileStreaming` |
 | 1.12-rc | 2026-11-29 | [ADR-0042](../adr/0042-app-worker-policy.md): T18-005 names three policies, adding `pulsus-app-workers` in `client/src/workers/policy.ts` with the build-resolved allowlist of application workers; the worker lists are disjoint and complete (`ci:worker-allowlist`); `security/worker-sink` limits `new Worker` to the two worker policy modules; the T18-002 CSP gains the policy name |
 | 1.13-rc | 2026-11-30 | §4.10: captured GenAI content row, pointing to the AI observability threat model ([T32](T32-ai-observability-content-evaluation-and-rca.md) §8) |
+| 1.14-rc | 2026-12-03 | #571: §0 Go mapping of the secret store (stdlib AES-GCM under `GOFIPS140`, explicit zeroing, `secrets.Store`, `Plain`, the scrub handler, `RLIMIT_CORE`); T18-019 as built (formats, KEK id, primary-only wrapping with unwrap-only extras, the DEK cache, 90-day DEK rotation, the disabled store); T18-020 `last4` threshold, `SecretInput` and the audit actions; T18-030 as built (fixed send-error classes, frames-only stacks, the goroutine-dump lint ban); §5 the Go interface |
 
 **Changes versus the draft:**
 1. **Execution identity (ALR-080, SCN-021).** The draft said actions execute with the action's

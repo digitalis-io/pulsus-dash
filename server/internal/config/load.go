@@ -248,7 +248,11 @@ func setFromEnv(v reflect.Value, t reflect.Type, s string) error {
 				items = append(items, p)
 			}
 		}
-		v.Set(reflect.ValueOf(items))
+		out := reflect.MakeSlice(t, len(items), len(items))
+		for i, it := range items {
+			out.Index(i).SetString(it)
+		}
+		v.Set(out)
 	default:
 		v.SetString(s)
 	}

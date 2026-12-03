@@ -8,7 +8,7 @@ import (
 )
 
 // NewLogger returns a slog logger writing to w at level (debug, info, warn, error) in format
-// (json, text).
+// (json, text). Every record passes the scrub handler first (T18-030, scrub.go).
 func NewLogger(level, format string, w io.Writer) (*slog.Logger, error) {
 	var l slog.Level
 	switch level {
@@ -26,9 +26,9 @@ func NewLogger(level, format string, w io.Writer) (*slog.Logger, error) {
 	opts := &slog.HandlerOptions{Level: l}
 	switch format {
 	case "json":
-		return slog.New(slog.NewJSONHandler(w, opts)), nil
+		return slog.New(scrubHandler{next: slog.NewJSONHandler(w, opts)}), nil
 	case "text":
-		return slog.New(slog.NewTextHandler(w, opts)), nil
+		return slog.New(scrubHandler{next: slog.NewTextHandler(w, opts)}), nil
 	default:
 		return nil, fmt.Errorf("invalid log format %q (want json or text)", format)
 	}

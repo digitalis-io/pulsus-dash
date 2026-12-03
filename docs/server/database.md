@@ -453,6 +453,29 @@ with a leaf's name that is not the expected partition fails the call with
 transition or stat whose leaf is missing fails its insert, and the tick is retried, never silently
 lost.
 
+## Schema (migration 10)
+
+`server/migrations/00010_secrets.sql` (#571, T11 §4.7, T18-019) adds the
+[secret store](secrets.md)'s two tables. Both are new and empty: no existing table is rewritten or
+locked (T11-012, T11-013).
+
+| Table | Key | Columns and checks |
+|---|---|---|
+| `data_keys` | `(org_id, id)`; `org_id` references `orgs` | `wrapped_dek` exactly 60 bytes (nonce ‖ AES-256-GCM of the 32-byte DEK); `kek_ref` matches `^file#[0-9a-f]{16}$` (the KEK id; relaxed when KMS providers land); `created_at`; `retired_at` (null for the active key). The partial unique index `data_keys_active` on `(org_id) WHERE retired_at IS NULL` allows one active key per organisation and serialises concurrent first use and rotation |
+| `secrets` | `(org_id, id)`; unique `(org_id, owner_table, owner_id, field)`; `(org_id, dek_id)` references `data_keys`; index `secrets_dek` | `kind` (`inline`; `vault`, `aws_sm`, `gcp_sm`, `azure_kv` reserved); `owner_table` (`contact_points`); `owner_id` (no foreign key: the owner deletes its secrets); `field` (`^[a-z0-9][a-z0-9_.-]{0,99}$`); `ciphertext` (17 to 16400 bytes), `nonce` (12 bytes) and `dek_id`, all set exactly when `kind = 'inline'`; `ref` set exactly when it is not; `aad` (the diagnostic text `v1:<org>:<owner_table>:<owner_id>:<field>`); `last4` (1 to 4 characters, or null); `rotated_at`; `created_at` |
+
+Both carry the RLS template. `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE` on `secrets`
+(deletes are hard, T11 §4.0) and `SELECT, INSERT, UPDATE` on `data_keys` (keys are retired, never
+deleted by the application). No statement crosses organisations; re-wrapping keys under a new
+KEK is [#603](https://github.com/digitalis-io/pulsus-dash/issues/603).
+
+**Advisory locks.** Secret writes serialise per owner row and per slot with transaction-scoped
+advisory locks (`pg_advisory_xact_lock`): the owner key is the first 8 bytes of
+SHA-256(`"pulsus-dash secret owner v1\0"` ‖ org ‖ u16 length ‖ table ‖ owner id), and each slot key
+the same hash over `"pulsus-dash secret slot v1\0"` ‖ the value's AAD. They are taken after the
+owner's row lock and before the organisation's audit lock
+([lock order](secrets.md#lock-order)); a hash collision only makes two writers wait.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):
@@ -602,7 +625,9 @@ against them, or `make itest-local ITEST_GOAL=itest-old-binary` for the old-bina
 T11-001, T11-002, T11-003, T11-006, T11-008, T11-010, T11-012, T11-013, T11-015, T11-016,
 T11-017, T11-021, T11-023, T11-026, T11-011 and §4.6 (the coordination tables) in [T11](../../designs/technical/T11-postgres-schema.md);
 §4.6 (the alert rule store, migration 8) and T11-024 in the same document; §4.6, §4.13.1, T11-008,
-T11-009 and T11-010 for the evaluator's tables and partitions (migration 9);
+T11-009 and T11-010 for the evaluator's tables and partitions (migration 9); §4.7, T11-004 and
+T11-017 for the secret store's tables (migration 10), with T18-019 in
+[T18](../../designs/technical/T18-security.md);
 T24-029, T24-030 to T24-032, T24-038 and §6 (the board tags cache and the annotation entity) in
 [T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md); T19-006
 (the `audit_partitions` check) in [T19](../../designs/technical/T19-deployment.md); T06-016 in

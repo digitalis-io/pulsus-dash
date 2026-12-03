@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.9-rc · 2026-12-03 |
+| **Version** | 1.10-rc · 2026-12-03 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -757,8 +757,12 @@ receiver's grace period SHOULD be set to 2 minutes.
 
 #### T16-028 — Test notifications
 **MUST** — `POST …/contact-points/{id}/integrations/{n}/test` MUST send a real notification marked
-"TEST" in title and body through the same worker path, and return the endpoint's status and a
-redacted body excerpt within the integration timeout; it is recorded with `status='test'`.
+"TEST" in title and body through the same worker path, and return within the integration timeout
+only the endpoint's HTTP status, the content kind of its response (one of `json`, `text`, `html`,
+`xml`, `other`, `none`; never the `Content-Type` text), the response length in bytes and the result
+class (success or the `secrets.SendError` class, [T18](T18-security.md) T18-030); it is recorded
+with `status='test'`. *(Revised 2026-12-03, #571: no response excerpt and no header text. Receiver
+body and header text can carry a secret in any encoding, so neither is returned, logged or stored.)*
 
 ### 4.10 Endpoint catalogue implementation tiers
 
@@ -1429,6 +1433,7 @@ credentials.
 | 1.8-rc | 2026-12-02 | #569 (evaluator loop): §4.2 query deadline min(interval, 30 s, `alerting.evaluator.query_timeout`), a rule whose call has not returned is not dispatched (missed, `queryRunning`), sources must honour cancellation, more than 4 × workers abandoned calls make the process abdicate; T16-037 clarification: missed ticks are grid ranges (first, last, count) with a reason, never truncated; §4.3 instance identity is the series labels, the placeholder has its own key and flag, absent instances are deleted only after 15 min fully idle and never when acked; §10 `itest:leader-catchup`: "no transition at a missed tick" replaces "no transition timestamped before the outage ended" (ADR-0073 §6 evaluates the newest due tick at its time) |
 | 1.9-rc | 2026-12-03 | #570 (rule queries): §4.2 the v1 query source (instant queries at the tick, `/api/logs/v1/query`, BFF expression expansion, `Past` at t − over, `$__range` refused, reads only) and the alerting class as its own lane; T16-010 notes (`rate` values, types unavailable is an error, truncated, duplicate, non-instant and skipped native-histogram answers are errors, the lane and its budget); T16-034: the fan-out variable is the whole value of a positive selector matcher, `=` with several values or All written `=~`, `rule.fanout.partialUse` at save and at planning (was `rule.fanout.notMatcher`), All is the stored marker, the evaluator never reads the board; §5.3 `varAll` and `fanOut.allValue` (lists always literal, `fanOut.values` `minItems` 0 with `allValue`); ALR-088 and ALR-098 rows add the #570 tests |
 | 1.6-rc | 2026-12-02 | #524 Part A (rule store and spec): §5.3 `AlertRuleSpec` gains optional `tenant` (a binding slug checked at save; absent = the default binding, resolved at evaluation), the validation passes and message keys, and the v1 kinds and conditions (others `…unsupported`); `RuleLinkStatus.state` and Table 4.17a gain `unverified` (saved, not yet checked; every link until #579) |
+| 1.10-rc | 2026-12-03 | #571: T16-028 returns the status, a content kind enum (`json`, `text`, `html`, `xml`, `other`, `none`), the response length and the result class; no body excerpt and no header text |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

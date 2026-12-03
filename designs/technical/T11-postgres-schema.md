@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2026-12-02 |
+| **Version** | 1.14-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -731,11 +731,25 @@ CREATE TABLE action_definitions (org_id uuid, id uuid, uid text, kind text, risk
   credential_ref uuid, runbook_url text, head_version int, PRIMARY KEY (org_id, id), UNIQUE (org_id, uid));
 CREATE TABLE vis_modules (org_id uuid, id uuid, name text, wasm_sha256 bytea, artefact_id uuid,
   publisher_key bytea, signature bytea, enabled bool, PRIMARY KEY (org_id, id));           -- T18 §4.4
-CREATE TABLE secrets (org_id uuid, id uuid, kind text CHECK (kind IN ('inline','vault','aws_sm','gcp_sm','azure_kv')),
-  ciphertext bytea, nonce bytea, dek_id uuid, ref text, aad text NOT NULL, last4 text, rotated_at timestamptz,
-  PRIMARY KEY (org_id, id));
-CREATE TABLE data_keys (org_id uuid, id uuid, wrapped_dek bytea, kek_ref text, created_at timestamptz,
-  retired_at timestamptz, PRIMARY KEY (org_id, id));                                     -- T18 §4.8
+CREATE TABLE data_keys (org_id uuid, id uuid,                                            -- T18 §4.8 (#571)
+  wrapped_dek bytea NOT NULL CHECK (octet_length(wrapped_dek) = 60),   -- nonce ‖ GCM_KEK(dek)
+  kek_ref text NOT NULL CHECK (kek_ref ~ '^file#[0-9a-f]{16}$'),       -- relaxed when KMS providers land
+  created_at timestamptz NOT NULL DEFAULT now(), retired_at timestamptz, PRIMARY KEY (org_id, id));
+CREATE UNIQUE INDEX data_keys_active ON data_keys (org_id) WHERE retired_at IS NULL;  -- one active DEK
+CREATE TABLE secrets (org_id uuid, id uuid, kind text NOT NULL CHECK (kind IN ('inline','vault','aws_sm','gcp_sm','azure_kv')),
+  owner_table text NOT NULL CHECK (owner_table IN ('contact_points')), owner_id uuid NOT NULL,
+  field text NOT NULL CHECK (field ~ '^[a-z0-9][a-z0-9_.-]{0,99}$'),  -- a stable key, never an index
+  ciphertext bytea CHECK (octet_length(ciphertext) BETWEEN 17 AND 16400),
+  nonce bytea CHECK (octet_length(nonce) = 12), dek_id uuid, ref text, aad text NOT NULL,
+  last4 text CHECK (char_length(last4) BETWEEN 1 AND 4), rotated_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK ((kind = 'inline') = (ciphertext IS NOT NULL AND nonce IS NOT NULL AND dek_id IS NOT NULL)),
+  CHECK ((kind = 'inline') = (ref IS NULL)),
+  PRIMARY KEY (org_id, id), UNIQUE (org_id, owner_table, owner_id, field),
+  FOREIGN KEY (org_id, dek_id) REFERENCES data_keys (org_id, id));
+CREATE INDEX secrets_dek ON secrets (org_id, dek_id);
+-- Writers serialise per owner and per slot with transaction-scoped advisory locks taken after the
+-- owner's row lock and before the audit lock (T18 §4.8; docs/server/secrets.md "Lock order").
 CREATE TABLE audit_events (org_id uuid, rclass smallint NOT NULL, at timestamptz NOT NULL, id uuid,
   actor_kind text, actor_id uuid, on_behalf_of uuid, action text NOT NULL, resource_kind text, resource_id text,
   reason jsonb, diff jsonb, ip inet, request_id text, prev_hash bytea, hash bytea NOT NULL,
@@ -1486,3 +1500,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.11-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) (leader-elected alerting): §4.6 `job_leases` gains `acquired_at` and `renewed_at`, seeded `alerting/leader` and `alerting/watchdog` rows; `members` gains `name`, `started_at`, `stats` and NOT NULLs; `alert_events.idem_key` unique per org and `fencing` nullable for human flag rows; `delivery_jobs` gains `idem_key`, `claim_token`, `claim_expires_at`, `done_at`; `rules_for_eval(n, k)` replaces `rules_for_shard`; T11-011 requires the `FOR SHARE` lease-row guard and a token unchanged by renewal. Removed: `evaluator_members`, `rule_shard_leases`, `dispatch_leases` |
 | 1.13-rc | 2026-12-02 | #569 (migration 9): §4.6 `alert_instances` gains `eval_state`, `history_since`, `is_placeholder` and `idle_since`; `rule_eval_stats.missed_ticks` becomes `missed_ranges` (grid ranges), it gains `late`, and `dur_p50_ms` becomes `dur_sum_ms`; `alert_events` loses the `(created_at)` index (#572 adds an org-led one); the `(shard, org_id)` index waits for sharding; `alert_instances` gains `series_labels`; `rules_for_eval` returns `uid`, `owner_sa_id`, `owner_team_id`, `last_eval_at` and binds each organisation in turn (only the organisation list has an owner policy, gated by `pulsus.rules_for_eval`); §4.13.1 `alert_transitions` gains `data_status` and a deterministic UUIDv8 `id` |
 | 1.12-rc | 2026-12-02 | #524 Part A (migration 8): §4.6 the stored `spec` is the T16 §5.3 JSON (camelCase) at `schema_version` 1, replacing the snake_case sketch; `alert_rule_links.link_state` gains `unverified` and defaults to it, `checked_at` is nullable, four CHECKs keep the state columns consistent; the Part A subset note (`bigint`, `deleted_at`, `owner_team_id` null until teams; the `(shard, org_id)` index and `rules_for_eval()` with the evaluator loop) |
+| 1.14-rc | 2026-12-03 | #571 (migration 10): §4.7 `data_keys` with its CHECKs and the partial unique index `data_keys_active`; `secrets` with owner columns, the slot UNIQUE, CHECKs, `created_at` and the `dek_id` foreign key; per-owner and per-slot advisory locks before the audit lock |

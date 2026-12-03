@@ -39,11 +39,20 @@ linters:
         - pattern: '^json\.(Unmarshal|NewDecoder|RawMessage)$|^\(\*json\.Decoder\)\.Decode$'
           pkg: '^encoding/json$'
           msg: 'pulsusdb-decoder: every upstream body decoder yields strings only through redact; encoding/json does not (§4.9)'
+        # T18-030 and plan #571 §4.7: a secret-using path never logs or stores a goroutine dump
+        # (argument words can hold secret bytes); it uses secrets.Frames() instead.
+        - pattern: '^debug\.Stack$'
+          pkg: '^runtime/debug$'
+          msg: 'secrets-stack: no debug.Stack in a secret-using path; use secrets.Frames() (T18-030)'
+        - pattern: '^runtime\.Stack$'
+          pkg: '^runtime$'
+          msg: 'secrets-stack: no runtime.Stack in a secret-using path; use secrets.Frames() (T18-030)'
   exclusions:
     rules:
       - { path: 'internal/pulsusdb/', text: 'pulsusdb-only', linters: [forbidigo] }
       - { path-except: 'internal/pulsusdb/', text: 'pulsusdb-decoder', linters: [forbidigo] }
       - { path: 'internal/pulsusdb/.*_test\.go$', text: 'pulsusdb-decoder', linters: [forbidigo] }   # tests decode responses to compare
+      - { path-except: 'internal/secrets/', text: 'secrets-stack', linters: [forbidigo] }   # #572 adds its send paths
       - { path: '_test\.go$', linters: [forbidigo] }
       - { path: 'internal/gateway/selfcheck\.go$', linters: [forbidigo] }   # T19-002 self-check
       - { path: 'cmd/pulsus-dash/serve\.go$', linters: [forbidigo] }       # its client (2 s, no redirects)

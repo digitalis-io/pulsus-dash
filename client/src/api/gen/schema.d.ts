@@ -540,6 +540,24 @@ export interface components {
         ErrorEnvelope: {
             error: components["schemas"]["ErrorBody"];
         };
+        /** @description Sets or replaces the secret. */
+        SecretValue: {
+            value: string;
+        };
+        /** @description Keeps the stored secret. */
+        SecretKeep: {
+            /** @constant */
+            keep: true;
+        };
+        /** @description The only read form of a secret (T18-020); last4 only for values of 16 or more characters. */
+        SecretStatus: {
+            set: boolean;
+            last4?: string;
+            /** Format: date-time */
+            rotated_at?: string;
+        };
+        /** @description Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing). */
+        SecretInput: components["schemas"]["SecretValue"] | components["schemas"]["SecretKeep"] | components["schemas"]["SecretStatus"] | null;
         Health: {
             /** @enum {string} */
             status: "ok";
