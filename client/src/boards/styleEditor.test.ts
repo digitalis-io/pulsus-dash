@@ -174,9 +174,9 @@ describe('withTooltip stores non-defaults only', () => {
       lineWidth: 2,
       tooltip: { sort: 'asc' },
     });
-    expect(withTooltip({ tooltip: { mode: 'hidden', sort: 'asc' } }, { sort: undefined })).toEqual(
-      { tooltip: { mode: 'hidden' } },
-    );
+    expect(withTooltip({ tooltip: { mode: 'hidden', sort: 'asc' } }, { sort: undefined })).toEqual({
+      tooltip: { mode: 'hidden' },
+    });
   });
 
   it('the group is last; groupModified and resetGroup', () => {
