@@ -6,5 +6,6 @@ generate: { chi-server: true, strict-server: true, models: true }
 # (internal/gateway/query.go), the two LogQL query routes (internal/gateway/logql.go), the variable
 # values route (internal/gateway/variables.go) and the three
 # annotation routes (internal/gateway/annotations.go) and the seven alert rule routes
-# (internal/gateway/alertrules.go) have hand-written handlers; the client types keep them.
-output-options: { skip-prune: true, exclude-operation-ids: [postCspReport, postPromqlRange, postPromqlInstant, postLogqlRange, postLogqlVolume, postVariableValues, listAnnotations, createAnnotation, deleteAnnotation, listAlertRules, createAlertRule, getAlertRule, updateAlertRule, deleteAlertRule, listAlertRuleVersions, getAlertRuleVersion] }
+# (internal/gateway/alertrules.go) and the three redaction policy routes
+# (internal/gateway/redaction.go) have hand-written handlers; the client types keep them.
+output-options: { skip-prune: true, exclude-operation-ids: [postCspReport, postPromqlRange, postPromqlInstant, postLogqlRange, postLogqlVolume, postVariableValues, listAnnotations, createAnnotation, deleteAnnotation, listAlertRules, createAlertRule, getAlertRule, updateAlertRule, deleteAlertRule, listAlertRuleVersions, getAlertRuleVersion, getRedactionPolicy, putRedactionPolicy, testRedactionPolicy] }

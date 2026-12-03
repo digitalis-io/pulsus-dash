@@ -25,7 +25,7 @@ type Options struct {
 	DB        *store.Db
 	Secrets   *secrets.Store
 	Egress    *egress.Client
-	Redaction redact.Loader // nil = redact.NewLoader with no metrics
+	Redaction redact.Loader // the tenant policy cache; nil = a redact.NewLoader without metrics
 	Workers   int           // concurrent runs, 1–256
 	Poll      time.Duration // claim poll, ±20 % jitter
 	PublicURL string

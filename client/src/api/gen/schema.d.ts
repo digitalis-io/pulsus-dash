@@ -303,6 +303,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/redaction-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The organisation's redaction policy (T18-024, plan */
+        get: operations["getRedactionPolicy"];
+        /** @description Saves the document as the next version when If-Match equals the stored version ("0" for the first save); an unchanged document writes nothing. Audited as redaction_policy.create or redaction_policy.update. Applies to every later render on every replica. Hand-written handler; excluded from server generation. */
+        put: operations["putRedactionPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/redaction-policy/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Applies the saved policy, or the draft document in policy, to each key and value and returns the results; nothing is stored or audited. The response is not cached. Hand-written handler; excluded from server generation. */
+        post: operations["testRedactionPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/query/promql/range": {
         parameters: {
             query?: never;
@@ -1613,6 +1648,67 @@ export interface components {
             current: components["schemas"]["AlertRule"];
             submitted?: components["schemas"]["AlertRuleSpec"];
         };
+        RedactionRule: {
+            /** @description The mask is [redacted-<name>] */
+            name: string;
+            /**
+             * @description value masks each match in a value; key masks the whole value of a key the pattern matches (lower-cased)
+             * @enum {string}
+             */
+            match: "value" | "key";
+            /** @description Go RE2 syntax; at most 2 000 program instructions, and it must not match the empty string */
+            pattern: string;
+        };
+        /** @description What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes; protected keys and rules only add. The rules together are at most 40 000 program instructions. */
+        RedactionPolicyDocument: {
+            /**
+             * Format: int64
+             * @enum {integer}
+             */
+            schemaVersion: 1;
+            detectors?: {
+                /** @default true */
+                phone: boolean;
+                /** @default false */
+                ip: boolean;
+            };
+            /** @description Label and annotation names whose whole value is masked (case-insensitive) */
+            protectedKeys?: string[];
+            rules?: components["schemas"]["RedactionRule"][];
+        };
+        RedactionBuiltIn: {
+            protectedKeys: string[];
+            detectors: ("secret" | "card" | "iban" | "email")[];
+        };
+        RedactionPolicy: {
+            policy: components["schemas"]["RedactionPolicyDocument"];
+            /** Format: int64 */
+            version: number;
+            etag: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            updatedBy?: components["schemas"]["Author"];
+            builtIn: components["schemas"]["RedactionBuiltIn"];
+        };
+        RedactionPolicySaveResult: {
+            policy: components["schemas"]["RedactionPolicy"];
+            changed: boolean;
+        };
+        RedactionPolicyConflict: {
+            error: components["schemas"]["ErrorBody"];
+            current: components["schemas"]["RedactionPolicy"];
+        };
+        RedactionKeyValue: {
+            key: string;
+            value: string;
+        };
+        RedactionTestRequest: {
+            policy?: components["schemas"]["RedactionPolicyDocument"];
+            values: components["schemas"]["RedactionKeyValue"][];
+        };
+        RedactionTestResult: {
+            values: components["schemas"]["RedactionKeyValue"][];
+        };
         AlertRuleVersionInfo: {
             /** Format: int64 */
             version: number;
@@ -2915,6 +3011,163 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable or a rule saved by a newer server version */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getRedactionPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the policy version ("0" without a saved policy) */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedactionPolicy"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    putRedactionPolicy: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RedactionPolicyDocument"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the policy version */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedactionPolicySaveResult"];
+                };
+            };
+            /** @description Invalid If-Match, or an invalid document (fields with redaction.* message keys) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The policy changed since it was read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedactionPolicyConflict"];
+                };
+            };
+            /** @description Document over 65 536 bytes */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    testRedactionPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RedactionTestRequest"];
+            };
+        };
+        responses: {
+            /** @description The redacted values */
+            200: {
+                headers: {
+                    /** @description no-store */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedactionTestResult"];
+                };
+            };
+            /** @description An invalid request (redaction.test.too_many past 100 values, redaction.size.exceeded for a value over 65 536 bytes) or draft document (fields under /policy) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body over 1 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

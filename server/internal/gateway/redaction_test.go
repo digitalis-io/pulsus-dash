@@ -82,7 +82,7 @@ func redactionFields(r redactionResp) []string {
 	var out []string
 	for _, f := range fs {
 		m, _ := f.(map[string]any)
-		out = append(out, fmt.Sprint(m["pointer"], " ", m["messageKey"]))
+		out = append(out, fmt.Sprint(m["pointer"], " ", m["message_key"]))
 	}
 	return out
 }
