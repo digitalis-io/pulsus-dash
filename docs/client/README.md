@@ -338,14 +338,15 @@ Designs: [IA-015, IA-021](../../designs/product/02-information-architecture.md),
 `e2e/keyboardCoverage.ts`; its steps are in `e2e/keyboardScript.ts` (focus by Tab, operate, menus,
 text, `drain`, `shellAfter`), the board loops L23–L31, L34 and L35 in `e2e/keyboardBoards.ts` (`boardSteps(s)`,
 one function per step) and the Explore loops L32 (metrics) and L33 (logs) in
-`e2e/keyboardExplore.ts`. The loops run as seven
-independent tests, the parts (#130), each in its own browser context from the same preamble (the
+`e2e/keyboardExplore.ts`. The loops run as eight
+independent tests, the parts (#130, #411), each in its own browser context from the same preamble (the
 clipboard stub and the fixed clock), in parallel and in any CI shard:
 
 | Part | Tags | Loops |
 |---|---|---|
 | K1 shell and chart frames | `@kbd @kbd-a` | L1–L19, L21, L20, L22 (`shellLoops`, with `chrome()` for L20) |
-| K2 panel editor | `@kbd @kbd-a` | L27 |
+| K2 panel editor | `@kbd @kbd-a` | L27, without the Style section |
+| K8 panel editor Style section | `@kbd @kbd-a` | L27's Style section (#411, `e2e/keyboardStyle.ts`) on b-3's line panel Edge p99: drains of the section alone from a fresh editor and from the states that show more controls (bars, Connect below, a right axis), then each Scale and Gradient option and trigger name, scripted |
 | K3 board list, log panels, Inspector and b-1 view tools 1 | `@kbd @kbd-b` | L23, L34 (the board log panels, #67), L35 (the Inspector on b-1, #192), L24 on b-1's Request rate and Error ratio (their tools and their full screen and menu drains) |
 | K6 b-1 view tools 2 | `@kbd @kbd-b` | L24 on b-1's Errors and Request latency, and the b-1 View drain |
 | K4 b-3 and b-2 view tools | `@kbd @kbd-c` | L24 on b-3 and b-2 |
@@ -354,7 +355,7 @@ clipboard stub and the fixed clock), in parallel and in any CI shard:
 
 A part that passes writes what it collected, operated and visited to
 `test-results/keyboard-coverage/<project>-K<n>.json` (`PartCoverage` in `e2e/keyboardParts.ts`;
-nothing is written when the part fails). The coverage rule holds over the union of a project's seven
+nothing is written when the part fails). The coverage rule holds over the union of a project's eight
 files: a control collected by one part may be operated by another. The check runs at the end of a
 full `npm run e2e` (the reporter) and, on CI, over the five shards' files in the `e2e-report` job
 (`scripts/keyboard-coverage.ts`; see
@@ -402,7 +403,16 @@ copies one level below the panel it acted on (the focused control's, or the one 
 open). A first copy is collected and operated like any panel; the controls of a copy of a copy are
 not collected, so the traversal ends there. A page load (a fresh stub board) forgets the copies. A
 control is never skipped for its name. `drain` can be narrowed to one part of the page (a copy's
-panel) at its top level. React Aria's screen-reader-only buttons
+panel) at its top level, and to one part of an overlay (`within`: the editor's Style section) at
+every level, so a list box that closes back to the editor drains the section again, not the whole
+dialog. A region can belong
+to one part (`DRAIN_OWNED` in `e2e/keyboardParts.ts`; today `[data-style-section]`, owned by K8):
+every other part's drains pass over its controls (`drainElsewhere(part)`, given to `script`), and
+a Tab or Shift+Tab that lands inside it is not followed by a collect (given to `keyboardHarness`:
+the focus moved, nothing else did). They are still collected on the other keystrokes, so the union
+rule still needs the owner to operate them. K2 drains the
+editor in several states (the renamed panel, its copy, the list boxes); with the Style section's
+about 60 controls in each, it ran past its 30-minute timeout. React Aria's screen-reader-only buttons
 are not counted: an empty button with `tabindex="-1"` whose parent is React Aria's VisuallyHidden
 wrapper (inline `clip-path: inset(50%)`), that is the popover "Dismiss" buttons and the calendar's
 second "Next"; Escape and the visible buttons are their keyboard equivalents. Any other control, including a visible empty icon button
@@ -422,8 +432,8 @@ shard's test step then exceeds 15 minutes, rebalance as
 [E2E shards](../development/build-and-ci.md#e2e-shards) says.
 
 **Drain skips.** Before the split, one test ran the loops in the order K1, K3, K6, K4, K7, K2, K5
-(`SINGLE_TEST_ORDER` in `e2e/keyboardParts.ts`), and a drain skipped what an earlier loop had
-already operated. K3 and K6 are the halves of the former K3; the lists' comments that name K3 mean
+(`SINGLE_TEST_ORDER` in `e2e/keyboardParts.ts`, where K8, split from K2 by #411, follows K2), and a
+drain skipped what an earlier loop had already operated. K3 and K6 are the halves of the former K3; the lists' comments that name K3 mean
 either half. A part alone lacks those earlier loops, so its drains would try to operate
 controls they cannot reach from their own entry (for example a board's `Share` button from
 K5's edit-sections drain). `DRAIN_SKIP[part]` lists the keys (`state › role "name"`) that part's
@@ -437,11 +447,11 @@ entry carries a comment naming the part(s) that operate it. The lists today (all
 
 | Part | Keys | What they are | Operated by |
 |---|---|---|---|
-| K1, K3 | 0 | | |
+| K1, K3, K8 | 0 | | |
 | K6 | 43 | from the redundant-drain rule when K6 was split from K3: b-1's board controls, panel menus, full screen buttons and Edit panel controls that K3 operates (every key K6 operated that K3 also operated, in one run on each engine: 99); then the clean-up removed 55 that K6 no longer collected on any engine, and `Full screen: Errors (copy)` was taken out again because its dialog's Filter lines is operated only by K6's drain. Without them K6 took 26 minutes on Firefox | K3 |
 | K4 | 5 | the board log panels' `radio "Oldest first"` options (on the board, its `#2` copy, full screen and the panel editor) and `Full screen: Edge errors (copy)`: drain failures after #67's L34, which runs in K3. A radio group has one tab stop, so a drain cannot reach its second option (K4's four b-1 link skips were for L25–L26 and became unused when those loops moved to K7) | K3 |
 | K7 | 70 | the b-1 `link "Open in Explore: Request rate"` and `radio "Oldest first"` (drain failures), and 68 from the redundant-drain rule: board controls and Edit panel, Share, variable and discard dialog controls that K3 or K4 operate. The rule gave 140; one clean-up removed 70 that K7 no longer collected on any engine, mostly controls inside dialogs whose openers are now skipped, and a later one removed the Edit panel's `Auto Visualisation` and `Query`, unbacked after #67 | K1, K3, K4 |
-| K2 | 78 | `Add panel`, `Share`, `Full screen: Edge p99` (drain failures), `radio "Oldest first"` (a drain failure after #67); 74 from the coverage-gap rule: 26 board controls (panel menus, legend buttons, Edit board, Save, Done…) and 48 in the Edit panel dialog, its selects and menus, the variable dialogs and the discard guard. The Edit panel's `Auto Visualisation`, the `Auto` option and `Query` were removed after #67 (unbacked); K2 operates them itself | K3, K4, K7 |
+| K2 | 78 | `Add panel`, `Share`, `Full screen: Edge p99` (drain failures), `radio "Oldest first"` (a drain failure after #67); 74 from the coverage-gap rule: 26 board controls (panel menus, legend buttons, Edit board, Save, Done…) and 48 in the Edit panel dialog, its selects and menus, the variable dialogs and the discard guard. The Edit panel's `Auto Visualisation`, the `Auto` option and `Query` were removed after #67 (unbacked); K2 operates them itself. #411 added 9 more by the redundant-drain rule: b-3's Edit-mode `Add widget`, `Tags`, `Display`, `Move or resize: Edge p99`, the log panel's `Filter lines`, `Wrap lines`, `Newest first`, `Previous error` and `Next error`, which K2's renamed-panel drains operated after K3 or K7 had, when K2 ran past its timeout | K3, K4, K7 |
 | K5 | 73 | `Share` and `radio "Oldest first"` (drain failures; the radio after #67); 71 from the coverage-gap rule (found on webkit): 49 board controls and 22 in the Edit panel, Add filter, Share board, variable and discard dialogs. The Request latency crosshair and, after #67, the Edit panel `Auto Visualisation` were removed when the split left it unbacked (K7 does not operate it), so K5 now operates it itself | K1–K4, K7 |
 
 A list grows only by these rules, the first two applied on Chromium first. `earlier(P)` is the union of the
@@ -452,10 +462,10 @@ project.
 |---|---|---|
 | Drain failure | P alone fails `drain <n> › <k1> › … : cannot reach <x>` (or `still pending`) | the first of k1, …, x whose full key (the state at the drain's entry, ` › `, the key) is in `earlier(P)` |
 | Coverage gap | the merged check reports `keyboard-uncovered` keys that only P collected | every key of P's `operated` that is in `earlier(P)` and not yet in the list |
-| Redundant drain (K7 and K6, #130 plan 7) | K7, split from K4, spent its time draining keys K1, K3 or K4 already operate; K6, split from K3, did the same with K3's | every key in `operated(K7) ∩ earlier(K7)` in every (engine, run) pair of the part files used (runs 11 and 12; firefox's run 12 had no K7 file), then the clean-up once. The same rule applies to a new part made by the timeout fallback, from the part files of a run after the part exists |
+| Redundant drain (K7 and K6, #130 plan 7; K2, #411) | K7, split from K4, spent its time draining keys K1, K3 or K4 already operate; K6, split from K3, did the same with K3's | every key in `operated(K7) ∩ earlier(K7)` in every (engine, run) pair of the part files used (runs 11 and 12; firefox's run 12 had no K7 file), then the clean-up once. The same rule applies to a new part made by the timeout fallback, from the part files of a run after the part exists |
 
 Each addition carries a comment naming the backing part(s). After it, run P alone and the merged
-check of all seven parts, remove every entry that `keyboard-skip-unused` or `keyboard-skip-unbacked`
+check of all eight parts, remove every entry that `keyboard-skip-unused` or `keyboard-skip-unbacked`
 reports, and repeat. If a drain failure has no qualifying key, or a coverage-gap round adds no key
 while keys stay uncovered, the part has a real gap: operate the control in a loop instead.
 

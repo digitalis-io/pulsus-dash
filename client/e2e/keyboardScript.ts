@@ -16,7 +16,11 @@ export const TRIGGER = 'button "<time range>"';
 const POPOVER = '[data-trigger]:not([data-trigger="TooltipTrigger"])';
 
 /** The script's steps over one page and harness. Input only through the harness's press and type. */
-export function script(page: Page, h: KeyboardHarness) {
+/**
+ * `elsewhere`: the selector of the regions other parts drain (`drainElsewhere`); this script's drains
+ * pass over their controls.
+ */
+export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
   const { press, type } = h;
   // Leaving a board with unsaved changes asks through `beforeunload` (the app opens no other browser
   // dialog); a `goto` to the next state accepts it (dismissed, the navigation would never finish).
@@ -299,16 +303,28 @@ export function script(page: Page, h: KeyboardHarness) {
     } else throw new Error(`drain ${name}: no operation for ${key}`);
   }
 
-  /** The first pending control inside the current state's region, if any. */
-  /** The first pending control of the region; `only` narrows the page's region (no overlay). */
-  async function nextPending(only?: Locator): Promise<string | undefined> {
+  /**
+   * The first pending control of the region, if any, outside the regions other parts drain. `only`
+   * narrows the page's region (no overlay); `within` narrows an overlay's region that holds it.
+   */
+  async function nextPending(only?: Locator, within?: Locator): Promise<string | undefined> {
     const s0 = await scopes();
+    const onPage = await s0.region.evaluate((r) => r.tagName === 'MAIN');
     const region =
-      only !== undefined && (await s0.region.evaluate((r) => r.tagName === 'MAIN'))
+      only !== undefined && onPage
         ? only
-        : s0.region;
+        : within !== undefined && !onPage && (await inside(s0.region, within.first()))
+          ? within
+          : s0.region;
     for (const key of await h.pendingHere()) {
-      if (await inside(region, resolve(s0.scope, key))) return key;
+      const el = resolve(s0.scope, key);
+      if (!(await inside(region, el))) continue;
+      if (
+        elsewhere !== undefined &&
+        (await el.evaluate((e, sel) => e.closest(sel) !== null, elsewhere))
+      )
+        continue;
+      return key;
     }
     return undefined;
   }
@@ -327,10 +343,15 @@ export function script(page: Page, h: KeyboardHarness) {
     depth = 0,
     /** At the top level, only this part of the page (a panel copy, plan #64). */
     only?: Locator,
+    /**
+     * At every level, only this part of an overlay that holds it (the editor's Style section,
+     * #411): a list box that closes back to the dialog drains the section again, not the dialog.
+     */
+    within?: Locator,
   ): Promise<void> {
     for (let round = 0; round < 80; round++) {
       await enter();
-      let next = await nextPending(only);
+      let next = await nextPending(only, within);
       if (next === undefined) return;
       while (next !== undefined) {
         const before = await h.state();
@@ -349,6 +370,8 @@ export function script(page: Page, h: KeyboardHarness) {
                 await operate(name, key);
               },
               depth + 1,
+              undefined,
+              within,
             );
           } else if (overlay && page.url() === url) {
             // An overlay past the depth limit is not drained: close it, and go on from here when
@@ -356,13 +379,13 @@ export function script(page: Page, h: KeyboardHarness) {
             // it costs no replay.
             await press('Escape');
             if ((await h.state()) === before) {
-              next = await nextPending(only);
+              next = await nextPending(only, within);
               continue;
             }
           }
           break;
         }
-        next = await nextPending(only);
+        next = await nextPending(only, within);
       }
     }
     throw new Error(`drain ${name}: still pending ${(await h.pendingHere()).join(', ')}`);

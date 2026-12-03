@@ -215,6 +215,12 @@ export interface KeyboardHarness {
 export function keyboardHarness(
   page: Page,
   done: ReadonlySet<string> = new Set(),
+  /**
+   * The regions other parts drain (`drainElsewhere`, #411): a Tab or Shift+Tab that lands inside
+   * one changes nothing on the page, so it is not followed by a collect. Passing over the editor's
+   * Style section costs about 60 reads of the whole dialog otherwise.
+   */
+  passOver?: string,
 ): KeyboardHarness {
   const collected = new Set<string>();
   const operated = new Set<string>();
@@ -417,6 +423,13 @@ export function keyboardHarness(
         await settle();
         const depth = (source === null ? 0 : (copies.get(source) ?? 0)) + 1;
         for (const id of await panelIds()) if (!before.includes(id)) copies.set(id, depth);
+      }
+      if (
+        passOver !== undefined &&
+        (keys === 'Tab' || keys === 'Shift+Tab') &&
+        (await page.evaluate((sel) => document.activeElement?.closest(sel) != null, passOver))
+      ) {
+        return;
       }
       await collect();
     },
