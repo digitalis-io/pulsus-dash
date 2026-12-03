@@ -54,6 +54,10 @@ pub(super) struct Pipelines {
     pub(super) marks_under: wgpu::RenderPipeline,
     pub(super) marks_box: wgpu::RenderPipeline,
     pub(super) marks_sprite: wgpu::RenderPipeline,
+    /// A comparison layer's marks fading in with its Line item: tested `≤`, never written, after
+    /// the established marks, so a faint one never keeps a mark behind it from drawing.
+    pub(super) marks_box_fading: wgpu::RenderPipeline,
+    pub(super) marks_sprite_fading: wgpu::RenderPipeline,
     pub(super) depth_format: wgpu::TextureFormat,
 }
 
@@ -572,6 +576,20 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         wgpu::CompareFunction::LessEqual,
         None,
     );
+    let marks_box_fading = marks(
+        "marks3d box fading",
+        "vs_box",
+        false,
+        wgpu::CompareFunction::LessEqual,
+        Some(wgpu::Face::Back),
+    );
+    let marks_sprite_fading = marks(
+        "marks3d sprite fading",
+        "vs_sprite",
+        false,
+        wgpu::CompareFunction::LessEqual,
+        None,
+    );
     let tex_u = wgpu::BindGroupLayoutEntry {
         binding: 0,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -654,6 +672,8 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         marks_under,
         marks_box,
         marks_sprite,
+        marks_box_fading,
+        marks_sprite_fading,
         fill_fading,
         dash_len,
         dash_scan,

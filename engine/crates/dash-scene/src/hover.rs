@@ -377,7 +377,7 @@ fn in_triangle(at: glam::DVec2, v: [(glam::DVec2, f64); 3]) -> Option<f64> {
     let w2 = (b - a).perp_dot(at - a) / area;
     let w0 = 1.0 - w1 - w2;
     let eps = -1e-9;
-    (w0 >= eps && w1 >= eps && w2 >= eps).then(|| w0 * za + w1 * zb + w2 * zc)
+    (w0 >= eps && w1 >= eps && w2 >= eps).then_some(w0 * za + w1 * zb + w2 * zc)
 }
 
 /// Series `s` of `c`'s finite sample nearest time `t`: (its time, its value). The nearest finite

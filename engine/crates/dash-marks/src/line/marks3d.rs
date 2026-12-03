@@ -53,6 +53,9 @@ pub(super) enum MarksPass {
     Under,
     /// After every Line item: the boxes and sprites, farthest first.
     Over,
+    /// After the established marks, farthest first: a comparison layer's fading in with its Line
+    /// item (depth not written).
+    Fading,
 }
 
 /// A shape as one instance (its kind: 0 a box, 1 a sprite, 2 none) and its value row.
@@ -224,7 +227,7 @@ impl Renderer {
         {
             let mut pass = Self::begin_pass(&mut enc, f);
             pass.set_bind_group(0, &view_bg, &[]);
-            // (pipeline: 0 under, 1 box, 2 sprite) as bound.
+            // (pipeline: 0 under, 1 box, 2 sprite, 3 and 4 their fading forms) as bound.
             let mut bound_pipe = u8::MAX;
             let mut bound_buf = usize::MAX;
             for &r in runs {
@@ -235,12 +238,16 @@ impl Renderer {
                     (MarksPass::Under, _) => (0, QUAD_VERTS),
                     (MarksPass::Over, false) => (1, BOX_VERTS),
                     (MarksPass::Over, true) => (2, QUAD_VERTS),
+                    (MarksPass::Fading, false) => (3, BOX_VERTS),
+                    (MarksPass::Fading, true) => (4, QUAD_VERTS),
                 };
                 if pipe != bound_pipe {
                     pass.set_pipeline(match pipe {
                         0 => &self.p.marks_under,
                         1 => &self.p.marks_box,
-                        _ => &self.p.marks_sprite,
+                        2 => &self.p.marks_sprite,
+                        3 => &self.p.marks_box_fading,
+                        _ => &self.p.marks_sprite_fading,
                     });
                     bound_pipe = pipe;
                 }

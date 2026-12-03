@@ -1,7 +1,7 @@
 /**
  * `e2e:morph-3d`, `e2e:morph-3d-2000`, `e2e:morph-3d-single`, `e2e:morph-3d-overlays` (#69 Part 1,
  * plan §3.6, §4.5, §4.5a, §4.6, §5; VIZ-031, VIZ-147, VIZ-085, VL-016, T27-012), on the gallery's
- * 3D set. The engine legs run in the engine projects (`lavapipe` gated, `swiftshader` report-only);
+ * 3D set; the style pages' points and bars (#410 part 2, T27 §4.3). The engine legs run in the engine projects (`lavapipe` gated, `swiftshader` report-only);
  * the hooks' legs (lanes and plane alphas, `window.__dashTest`) in `probe`. The Canvas 2D leg runs
  * in the main suite on Chromium, Firefox and WebKit: the button is disabled with its reason.
  */
@@ -62,6 +62,29 @@ test.describe('e2e:morph-3d (engine)', () => {
         timeout: 2_000,
       });
       await expect(chart(page, 'line-multi')).toHaveAttribute('data-view-p', '0');
+    });
+  });
+
+  test('e2e:morph-3d styles: points and bars morph in and out with their marks', async ({
+    page,
+  }, info) => {
+    // #410 part 2: the style pages' sprites and boxes come in over the morph and leave with it.
+    await leg(info, async () => {
+      await open(page, `${SET_3D}&styles=1${tierOf(info).query}`);
+      for (const id of ['line-points', 'line-bars', 'line-bars-stacked']) {
+        await chart(page, id).scrollIntoViewIfNeeded();
+        await ready(page, id);
+        const flat = await chart(page, id).screenshot();
+        await watchP(page, id);
+        const ms = await morphIn(page, id);
+        expect(ms, id).toBeLessThan(MORPH_MS + 400);
+        const ps = await seenP(page, id);
+        expect(ps.filter((p) => p > 0 && p < 1).length, id).toBeGreaterThan(2);
+        // The 3D form is drawn: not the 2D picture.
+        expect((await chart(page, id).screenshot()).equals(flat), id).toBe(false);
+        await button3d(page, id).click();
+        await expect(chart(page, id)).toHaveAttribute('data-view-p', '0', { timeout: 2_000 });
+      }
     });
   });
 

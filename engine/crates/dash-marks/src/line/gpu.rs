@@ -1058,31 +1058,40 @@ impl Renderer {
         // over them (a fill in front tints a mark behind it, as it does a stroke).
         if !marks_owners.is_empty() {
             let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom);
-            let mut order: Vec<(f32, usize, usize)> = Vec::new();
-            for (o, (item, geom, _)) in marks_owners.iter().enumerate() {
+            // (fading, depth, owner, run): the established marks, then the ones fading in with
+            // their Line items (a comparison crossfade), each farthest first; a fading mark is not
+            // written, so a faint one never keeps a mark behind it from drawing.
+            let mut order: Vec<(bool, f32, usize, usize)> = Vec::new();
+            for (o, (item, geom, follow)) in marks_owners.iter().enumerate() {
                 let Some(line) = LineRef::of(item) else {
                     continue;
                 };
+                let fading = *follow && line.depth.alpha < 1.0;
                 for (r, run) in self.marks3d[*geom].runs.iter().enumerate() {
                     let d =
                         super::fill3d::lane_depth(f, line.plot, run.lane, line.depth.front_move);
-                    order.push((d, o, r));
+                    order.push((fading, d, o, r));
                 }
             }
             // Farthest first: a nearer mark is laid over one behind it (and hides it).
-            order.sort_by(|a, b| b.0.total_cmp(&a.0));
+            order.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
             let mut k = 0;
             while k < order.len() {
-                let o = order[k].1;
+                let (fading, _, o, _) = order[k];
                 let mut runs = Vec::new();
-                while k < order.len() && order[k].1 == o {
-                    runs.push(order[k].2);
+                while k < order.len() && order[k].2 == o && order[k].0 == fading {
+                    runs.push(order[k].3);
                     k += 1;
                 }
                 let (item, geom, follow) = marks_owners[o];
                 if let Some(line) = LineRef::of(item) {
                     self.fill3d_view(ctx, f, &line, follow);
-                    self.marks3d_pass(ctx, f, geom, &runs, super::marks3d::MarksPass::Over);
+                    let pass = if fading {
+                        super::marks3d::MarksPass::Fading
+                    } else {
+                        super::marks3d::MarksPass::Over
+                    };
+                    self.marks3d_pass(ctx, f, geom, &runs, pass);
                 }
             }
             (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom) = keep;

@@ -441,10 +441,8 @@ fn front(v: &Viewport) -> Viewport {
 fn pick_at(v: &Viewport, q: glam::DVec2) -> Option<(String, f64, f64)> {
     let built = build_frame(v);
     let pick = built.pick?;
-    match pick_item_3d(&pick, &v.camera, CSS, q.x, q.y) {
-        Some(HoverItem::Point { key, t_ms, value }) => Some((key, t_ms, value)),
-        None => None,
-    }
+    pick_item_3d(&pick, &v.camera, CSS, q.x, q.y)
+        .map(|HoverItem::Point { key, t_ms, value }| (key, t_ms, value))
 }
 
 #[test]
