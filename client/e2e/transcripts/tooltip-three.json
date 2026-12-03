@@ -1,0 +1,136 @@
+{
+  "name": "tooltip-three",
+  "provenance": {
+    "synthetic": "three flat series a = 10, b = 30, c = 20 by host for the tooltip's mode and sort (#583)"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "tooltip_three"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-tooltip-three-1"
+    },
+    "body": {
+      "status": "success",
+      "data": {
+        "resultType": "matrix",
+        "result": [
+          {
+            "metric": {
+              "__name__": "tooltip_three",
+              "host": "a"
+            },
+            "values": [
+              [
+                1767225600,
+                "10"
+              ],
+              [
+                1767226200,
+                "10"
+              ],
+              [
+                1767226800,
+                "10"
+              ],
+              [
+                1767227400,
+                "10"
+              ],
+              [
+                1767228000,
+                "10"
+              ],
+              [
+                1767228600,
+                "10"
+              ],
+              [
+                1767229200,
+                "10"
+              ]
+            ]
+          },
+          {
+            "metric": {
+              "__name__": "tooltip_three",
+              "host": "b"
+            },
+            "values": [
+              [
+                1767225600,
+                "30"
+              ],
+              [
+                1767226200,
+                "30"
+              ],
+              [
+                1767226800,
+                "30"
+              ],
+              [
+                1767227400,
+                "30"
+              ],
+              [
+                1767228000,
+                "30"
+              ],
+              [
+                1767228600,
+                "30"
+              ],
+              [
+                1767229200,
+                "30"
+              ]
+            ]
+          },
+          {
+            "metric": {
+              "__name__": "tooltip_three",
+              "host": "c"
+            },
+            "values": [
+              [
+                1767225600,
+                "20"
+              ],
+              [
+                1767226200,
+                "20"
+              ],
+              [
+                1767226800,
+                "20"
+              ],
+              [
+                1767227400,
+                "20"
+              ],
+              [
+                1767228000,
+                "20"
+              ],
+              [
+                1767228600,
+                "20"
+              ],
+              [
+                1767229200,
+                "20"
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -45,6 +45,8 @@ export const ENGINE_SHARED_SPECS = [
   'colour-by-3d.spec.ts',
   // #535: the hover emphasis on a board (Canvas 2D) and the 3D keyboard lane (engine).
   'hover-emphasis.spec.ts',
+  // #583: the tooltip's mode and sort on a board (Canvas 2D) and the engine's card (engine).
+  'panel-tooltip.spec.ts',
   'engine-text.spec.ts',
 ] as const;
 

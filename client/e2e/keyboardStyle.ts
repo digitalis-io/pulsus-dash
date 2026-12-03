@@ -4,7 +4,8 @@
  * section's controls to K8 (`DRAIN_OWNED`). Drains of the section alone (`within`) from a fresh
  * editor and from the states that show more controls (bars, Connect below, a right axis); then,
  * scripted, the two selects whose trigger names their value (Scale, Gradient): each option once,
- * each trigger name once.
+ * each trigger name once; and the Tooltip group's Mode and Sort (#583, T27-016): each option by the
+ * arrow keys and Space.
  */
 import { expect, test } from '@playwright/test';
 import type { Script } from './keyboardScript.ts';
@@ -12,6 +13,9 @@ import type { Script } from './keyboardScript.ts';
 /** The Scale and Gradient options, in their lists' order. */
 const SCALES = ['Linear', 'Log 2', 'Log 10', 'Symlog'] as const;
 const GRADIENTS = ['None', 'Opacity', 'Hue', 'Scheme'] as const;
+/** The Tooltip group's Mode and Sort options (#583), in their groups' order. */
+const MODES = ['Single', 'All', 'Hidden'] as const;
+const SORTS = ['None', 'Ascending', 'Descending'] as const;
 
 export async function styleSection(s: Script): Promise<void> {
   const { page, h } = s;
@@ -58,6 +62,23 @@ export async function styleSection(s: Script): Promise<void> {
     await press('Escape');
     await expect(listbox).toHaveCount(0);
   };
+  /**
+   * Each option of the radio group `group` in turn: from its tab stop (`stop`), the arrow keys to
+   * the option, then Space; the option is then the checked one.
+   */
+  const everyRadio = async (group: string, stop: RegExp, options: readonly string[]) => {
+    const radios = section.getByRole('radiogroup', { name: group, exact: true });
+    for (const o of options) {
+      await s.focus(stop);
+      const want = new RegExp(`^radio "${o}"( #\\d+)?$`);
+      for (const key of ['ArrowRight', 'ArrowLeft'] as const) {
+        for (let k = 0; k < 3 && !want.test(await h.focusName()); k++) await press(key);
+      }
+      expect(await h.focusName()).toMatch(want);
+      await press('Space');
+      await expect(radios.getByRole('radio', { name: o, exact: true })).toBeChecked();
+    }
+  };
   const drain = (name: string, setup: () => Promise<void>): Promise<void> =>
     s.drain(
       `Style section${name}`,
@@ -99,5 +120,8 @@ export async function styleSection(s: Script): Promise<void> {
     await everyOption('Gradient', GRADIENTS);
     await s.on('button "Reset Fill"');
     await expect(section.getByRole('button', { name: 'None Gradient' })).toBeDisabled();
+    // Tooltip (#583): each Mode, then each Sort.
+    await everyRadio('Mode', /^radio "(Single|All|Hidden)"( #\d+)?$/, MODES);
+    await everyRadio('Sort', /^radio "(None|Ascending|Descending)"( #\d+)?$/, SORTS);
   });
 }
