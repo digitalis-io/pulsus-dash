@@ -118,9 +118,10 @@ const (
 
 // cardSpans adds step 4's spans. Inside each run of digits (single space or dash separators)
 // a card starts at a digit group's start and ends at any digit: the longest candidate of 13 to
-// 19 digits with a card IIN prefix and a valid Luhn sum is masked, and the search goes on after
-// it. So a card followed or preceded by other numbers ("4111 1111 1111 1111 22") is still found,
-// and the numbers around it are kept.
+// 19 digits with a card IIN prefix and a valid Luhn sum from each group start is masked. Every
+// group start is tried, also one inside an earlier valid candidate, and overlapping spans merge in
+// the union, so a card followed or preceded by other numbers ("4111 1111 1111 1111 22",
+// "4 4111111111111111") is always covered whole, and the numbers outside it are kept.
 func cardSpans(add adder, v string) {
 	for _, r := range digitRun.FindAllStringIndex(v, -1) {
 		var digits [cardMax]byte
@@ -143,7 +144,6 @@ func cardSpans(add adder, v string) {
 				d := string(digits[:k])
 				if cardPrefix(d) && luhn(d) {
 					add(s, ends[k-1], classCard)
-					s = ends[k-1] - 1
 					break
 				}
 			}
@@ -183,8 +183,9 @@ func luhn(d string) bool {
 // ibanSpans adds step 5's spans. Inside each run of upper-case letters and digits (single
 // spaces) an IBAN starts at a group start with two letters and two digits and ends at any
 // character: the longest candidate of 15 to 34 characters (spaces removed) whose ISO 13616 check
-// (mod 97) is 1 is masked, and the search goes on after it. So an IBAN followed by a word or a
-// number ("GB82 WEST 1234 5698 7654 32 REF") is still found, and the word is kept.
+// (mod 97) is 1 from each group start is masked. Every group start is tried, also one inside an
+// earlier valid candidate, and overlapping spans merge, so an IBAN next to a word or a number
+// ("GB82 WEST 1234 5698 7654 32 REF", "AB25 GB82WEST12345698765432") is covered whole.
 func ibanSpans(add adder, v string) {
 	for _, r := range alnumRun.FindAllStringIndex(v, -1) {
 		var chars [ibanMax]byte
@@ -206,7 +207,6 @@ func ibanSpans(add adder, v string) {
 			for k := n; k >= ibanMin; k-- {
 				if ibanValid(string(chars[:k])) {
 					add(s, ends[k-1], classIBAN)
-					s = ends[k-1] - 1
 					break
 				}
 			}
@@ -235,13 +235,18 @@ func ibanValid(s string) bool {
 }
 
 // ipSpans adds step 8's spans: candidates netip.ParseAddr accepts once the prose punctuation
-// around them is trimmed (a sentence's final period, a trailing colon), so "host 10.0.0.1." masks
-// the address and keeps the period. Brackets and commas are outside the candidates already.
+// around them is trimmed (a leading period or single colon, a sentence's final period, a trailing
+// colon), so "host 10.0.0.1." and "host:2001:db8::1" mask the address and keep the punctuation. Brackets and commas are outside the candidates already.
 func ipSpans(add adder, v string) {
 	for _, re := range []*regexp.Regexp{ipv4Pattern, ipv6Pattern} {
 		for _, m := range re.FindAllStringIndex(v, -1) {
 			s, e := m[0], m[1]
 			for s < e && v[s] == '.' {
+				s++
+			}
+			// A single leading colon is a delimiter ("host:2001:db8::1"); a leading "::" is part
+			// of the address.
+			if s < e && v[s] == ':' && (s+1 >= e || v[s+1] != ':') {
 				s++
 			}
 			for e > s && (v[e-1] == '.' || (v[e-1] == ':' && (e-s < 2 || v[e-2] != ':'))) {
