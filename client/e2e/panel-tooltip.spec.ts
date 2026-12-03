@@ -190,9 +190,12 @@ test.describe('e2e:panel-tooltip (Canvas 2D board)', () => {
         const radios = style.getByRole('radiogroup', { name: group, exact: true });
         const target = radios.getByRole('radio', { name: option, exact: true });
         await radios.getByRole('radio', { checked: true }).focus();
-        for (let i = 0; i < 6; i++) {
-          if (await target.evaluate((el) => el === document.activeElement)) break;
-          await page.keyboard.press('ArrowRight');
+        // The arrow keys move along the group (no wrap): right, then left.
+        for (const key of ['ArrowRight', 'ArrowLeft']) {
+          for (let i = 0; i < 3; i++) {
+            if (await target.evaluate((el) => el === document.activeElement)) break;
+            await page.keyboard.press(key);
+          }
         }
         await expect(target).toBeFocused();
         await page.keyboard.press('Space');
