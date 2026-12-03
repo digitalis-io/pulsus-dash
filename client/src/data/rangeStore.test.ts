@@ -967,9 +967,18 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     b.store.retain('x', view({ fromMs: 700 * B, toMs: 700 * B + H }));
     outcome = await p;
     await drain(12);
-    expect(outcome).toBe('AbortError');
+    // It ends with the coarse fill it holds (rank 0), not a resend.
+    expect(outcome).toBe('resolved');
     expect(b.api.calls.filter((c) => c.req.stepMs === STEP && c.req.fromMs < 200 * B)).toHaveLength(
       1,
+    );
+    expect(b.store.fresh(v)).toBe(false);
+    // Back in view: the fine pass is sent once more.
+    b.store.retain('o', v);
+    void b.store.load('o', v).catch(() => undefined);
+    await drain(12);
+    expect(b.api.calls.filter((c) => c.req.stepMs === STEP && c.req.fromMs < 200 * B)).toHaveLength(
+      2,
     );
   });
 

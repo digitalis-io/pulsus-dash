@@ -1193,9 +1193,14 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       if (outcomes.some((o) => o.kind === 'aborted')) {
         const mine = owners.get(owner);
         if (mine !== undefined && viewKey(mine) !== viewKey(v)) throw abortError();
-        // Released (scrolled out, unmounted): its aborted run is not sent again for nobody; a
-        // returning panel loads anew (#562).
-        if (mine === undefined && released.has(owner)) throw abortError();
+        // Released (scrolled out, unmounted): its aborted run is not sent again while the panel is
+        // away (#562). The load ends with what is held, the rank 0 fill (a returning panel sees
+        // `fresh` false and loads again), or with an abort when nothing is held.
+        if (mine === undefined && released.has(owner)) {
+          const f = peekFilled(v);
+          if (f !== null) return f;
+          throw abortError();
+        }
       }
       forced = false;
     }

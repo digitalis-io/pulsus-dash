@@ -49,7 +49,8 @@ competed with the panels still loading.
    headers have arrived finishes into the store under the usual write and eviction rules, and a
    returning panel reuses it (it waits on it, or reads it held) instead of sending it again. A pass
    with no response yet is aborted as before (T04-013), and the released panel's load stops
-   instead of sending it again while the panel is away. A view change (a pan, a zoom) still cancels
+   instead of sending it again while the panel is away (it ends with its held coarse fill; the
+   returning panel loads again). A view change (a pan, a zoom) still cancels
    the passes it supersedes (PRF-030).
 
 Coarse and fine stay (PRF-027): a cold line text costs at most two requests until the page is
