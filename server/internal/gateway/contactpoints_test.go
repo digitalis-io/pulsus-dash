@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"sort"
 	"strings"
 	"sync"
@@ -163,6 +164,19 @@ func TestContactPointRoutes(t *testing.T) {
 			}
 			if r := doRule(t, h, m, cpPath+"/pager", body, map[string]string{"If-Match": `W/"2"`}); r.status != http.StatusBadRequest {
 				t.Errorf("%s weak If-Match: %d, want 400", m, r.status)
+			}
+		}
+		for _, m := range []string{http.MethodPut, http.MethodDelete} {
+			for name, values := range map[string][]string{"empty": {""}, "repeated": {`"2"`, `"2"`}, "list": {`"2", "3"`}, "star": {"*"}} {
+				req := httptest.NewRequest(m, cpPath+"/pager", strings.NewReader(body))
+				for _, v := range values {
+					req.Header.Add("If-Match", v)
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				if rec.Code != http.StatusBadRequest {
+					t.Errorf("%s with %s If-Match: %d, want 400", m, name, rec.Code)
+				}
 			}
 		}
 		if len(f.calls) != 0 {

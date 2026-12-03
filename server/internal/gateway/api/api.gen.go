@@ -3234,6 +3234,19 @@ type ContactPointConflict struct {
 	Error   ErrorBody    `json:"error"`
 }
 
+// ContactPointCreate A contact point as created (uid absent = generated). As ContactPointWrite, with each integration's required secrets.
+type ContactPointCreate struct {
+	CreatedAt    *time.Time            `json:"createdAt,omitempty"`
+	Delivery     *ContactPointDelivery `json:"delivery,omitempty"`
+	Etag         *string               `json:"etag,omitempty"`
+	Integrations []IntegrationCreate   `json:"integrations"`
+	IsDefault    *bool                 `json:"isDefault,omitempty"`
+	Name         string                `json:"name"`
+	Uid          *string               `json:"uid,omitempty"`
+	UpdatedAt    *time.Time            `json:"updatedAt,omitempty"`
+	Version      *int64                `json:"version,omitempty"`
+}
+
 // ContactPointDelivery defines model for ContactPointDelivery.
 type ContactPointDelivery struct {
 	Retries        *int  `json:"retries,omitempty"`
@@ -3444,14 +3457,25 @@ type Http2Limits struct {
 	LowInFlight int32 `json:"low_in_flight"`
 }
 
-// Integration defines model for Integration.
+// Integration settings is absent, and unsupported true, for a stored integration whose kind this server cannot show (no secret status or reference ever leaves); such an integration can only be removed.
 type Integration struct {
 	Disabled bool   `json:"disabled"`
 	Kind     string `json:"kind"`
 
 	// Settings A webhook's settings as read; every secret slot is a SecretStatus (T18-020).
-	Settings WebhookSettings `json:"settings"`
-	Uid      IntegrationUid  `json:"uid"`
+	Settings    *WebhookSettings `json:"settings,omitempty"`
+	Uid         IntegrationUid   `json:"uid"`
+	Unsupported *bool            `json:"unsupported,omitempty"`
+}
+
+// IntegrationCreate defines model for IntegrationCreate.
+type IntegrationCreate struct {
+	Disabled *bool  `json:"disabled,omitempty"`
+	Kind     string `json:"kind"`
+
+	// Settings A webhook's settings as written on create; url and, with signing, signing.secret are required.
+	Settings WebhookSettingsCreate `json:"settings"`
+	Uid      *IntegrationUid       `json:"uid,omitempty"`
 }
 
 // IntegrationSummary defines model for IntegrationSummary.
@@ -3469,7 +3493,7 @@ type IntegrationWrite struct {
 	Disabled *bool  `json:"disabled,omitempty"`
 	Kind     string `json:"kind"`
 
-	// Settings A webhook's settings as written (#572 §3.6); every secret slot is a SecretInput. A secret form anywhere else is refused (secret.inactive).
+	// Settings A webhook's settings as written on update (#572 §3.6); every secret slot is a SecretInput, and an omitted slot keeps its stored secret (url and signing.secret included). A secret form anywhere else is refused (secret.inactive).
 	Settings WebhookSettingsWrite `json:"settings"`
 	Uid      *IntegrationUid      `json:"uid,omitempty"`
 }
@@ -4533,7 +4557,21 @@ type WebhookSettings struct {
 	Url *SecretStatus `json:"url,omitempty"`
 }
 
-// WebhookSettingsWrite A webhook's settings as written (#572 §3.6); every secret slot is a SecretInput. A secret form anywhere else is refused (secret.inactive).
+// WebhookSettingsCreate A webhook's settings as written on create; url and, with signing, signing.secret are required.
+type WebhookSettingsCreate struct {
+	// Auth password only with basic, token only with bearer (else secret.inactive).
+	Auth      *WebhookAuthWrite     `json:"auth,omitempty"`
+	Headers   *[]WebhookHeaderWrite `json:"headers,omitempty"`
+	MaxAlerts *int                  `json:"maxAlerts,omitempty"`
+	Method    *string               `json:"method,omitempty"`
+	Signing   *WebhookSigningCreate `json:"signing,omitempty"`
+	Tls       *WebhookTLS           `json:"tls,omitempty"`
+
+	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Url *SecretInput `json:"url"`
+}
+
+// WebhookSettingsWrite A webhook's settings as written on update (#572 §3.6); every secret slot is a SecretInput, and an omitted slot keeps its stored secret (url and signing.secret included). A secret form anywhere else is refused (secret.inactive).
 type WebhookSettingsWrite struct {
 	// Auth password only with basic, token only with bearer (else secret.inactive).
 	Auth      *WebhookAuthWrite     `json:"auth,omitempty"`
@@ -4544,7 +4582,7 @@ type WebhookSettingsWrite struct {
 	Tls       *WebhookTLS           `json:"tls,omitempty"`
 
 	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
-	Url *SecretInput `json:"url"`
+	Url *SecretInput `json:"url,omitempty"`
 }
 
 // WebhookSigning defines model for WebhookSigning.
@@ -4556,12 +4594,21 @@ type WebhookSigning struct {
 	TimestampHeader *string      `json:"timestampHeader,omitempty"`
 }
 
-// WebhookSigningWrite defines model for WebhookSigningWrite.
-type WebhookSigningWrite struct {
+// WebhookSigningCreate defines model for WebhookSigningCreate.
+type WebhookSigningCreate struct {
 	Header *string `json:"header,omitempty"`
 
 	// Secret Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 	Secret          *SecretInput `json:"secret"`
+	TimestampHeader *string      `json:"timestampHeader,omitempty"`
+}
+
+// WebhookSigningWrite On update, secret may be omitted to keep the stored one.
+type WebhookSigningWrite struct {
+	Header *string `json:"header,omitempty"`
+
+	// Secret Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Secret          *SecretInput `json:"secret,omitempty"`
 	TimestampHeader *string      `json:"timestampHeader,omitempty"`
 }
 

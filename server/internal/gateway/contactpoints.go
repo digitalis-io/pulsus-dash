@@ -56,10 +56,11 @@ func (a *contactRoutes) available(w http.ResponseWriter) bool {
 // The JSON images of the §3.1 schemas.
 type (
 	cpIntegrationJSON struct {
-		UID      string          `json:"uid"`
-		Kind     string          `json:"kind"`
-		Disabled bool            `json:"disabled"`
-		Settings json.RawMessage `json:"settings"`
+		UID         string          `json:"uid"`
+		Kind        string          `json:"kind"`
+		Disabled    bool            `json:"disabled"`
+		Settings    json.RawMessage `json:"settings,omitempty"`
+		Unsupported bool            `json:"unsupported,omitempty"`
 	}
 	cpJSON struct {
 		UID          string                    `json:"uid"`
@@ -115,7 +116,8 @@ func toCPJSON(c core.ContactPoint) cpJSON {
 	out := cpJSON{UID: c.UID, Name: c.Name, IsDefault: c.IsDefault, Version: c.Version, ETag: strconv.FormatInt(c.Version, 10),
 		CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(), Delivery: c.Delivery, Integrations: make([]cpIntegrationJSON, 0, len(c.Integrations))}
 	for _, i := range c.Integrations {
-		out.Integrations = append(out.Integrations, cpIntegrationJSON{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled, Settings: i.Settings})
+		out.Integrations = append(out.Integrations, cpIntegrationJSON{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled, Settings: i.Settings,
+			Unsupported: i.Unsupported})
 	}
 	return out
 }
@@ -163,6 +165,26 @@ func contactUID(w http.ResponseWriter, r *http.Request) (string, bool) {
 		return "", false
 	}
 	return uid, true
+}
+
+// contactIfMatch is the request's single strong If-Match ETag, checked before any service call:
+// absent → 428; empty, repeated (two header lines or a list) or malformed → 400.
+func contactIfMatch(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	vs, present := r.Header["If-Match"]
+	if !present || len(vs) == 0 {
+		WriteError(w, http.StatusPreconditionRequired, api.Invalid, msgIfMatchNeeded)
+		return 0, false
+	}
+	if len(vs) != 1 || vs[0] == "" {
+		WriteError(w, http.StatusBadRequest, api.Invalid, msgIfMatchBad)
+		return 0, false
+	}
+	n, status, msg := parseIfMatch(&vs[0])
+	if status != 0 {
+		WriteError(w, status, api.Invalid, msg)
+		return 0, false
+	}
+	return n, true
 }
 
 // contactBody reads a body to its end (413 past the 2 MiB limit of bodyLimit) and refuses one
@@ -251,7 +273,7 @@ func (a *contactRoutes) update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ifMatch, ok := ruleIfMatch(w, r)
+	ifMatch, ok := contactIfMatch(w, r)
 	if !ok {
 		return
 	}
@@ -277,7 +299,7 @@ func (a *contactRoutes) remove(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ifMatch, ok := ruleIfMatch(w, r)
+	ifMatch, ok := contactIfMatch(w, r)
 	if !ok {
 		return
 	}

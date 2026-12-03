@@ -359,7 +359,7 @@ paths:
       tags: [alerting]
       description: Creates a contact point at version 1. Secret settings are SecretInput (write-only, ALR-062); they are sealed in the secret store and the row keeps references only; secret.set audit events precede contact_point.create. Hand-written handler; excluded from server generation.
       x-permission: alert.contact.write
-      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointWrite' } } } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointCreate' } } } }
       responses:
         '201':
           description: Contact point created
@@ -1918,6 +1918,14 @@ components:
     WebhookSigningWrite:
       type: object
       additionalProperties: false
+      description: On update, secret may be omitted to keep the stored one.
+      properties:
+        secret: { $ref: '#/components/schemas/SecretInput' }
+        header: { type: string, default: X-Pulsus-Signature }
+        timestampHeader: { type: string, default: X-Pulsus-Timestamp }
+    WebhookSigningCreate:
+      type: object
+      additionalProperties: false
       required: [secret]
       properties:
         secret: { $ref: '#/components/schemas/SecretInput' }
@@ -1944,8 +1952,7 @@ components:
     WebhookSettingsWrite:
       type: object
       additionalProperties: false
-      required: [url]
-      description: A webhook's settings as written (#572 §3.6); every secret slot is a SecretInput. A secret form anywhere else is refused (secret.inactive).
+      description: A webhook's settings as written on update (#572 §3.6); every secret slot is a SecretInput, and an omitted slot keeps its stored secret (url and signing.secret included). A secret form anywhere else is refused (secret.inactive).
       properties:
         url: { $ref: '#/components/schemas/SecretInput' }
         method: { type: string, x-go-type: string, enum: [POST, PUT] }
@@ -1953,6 +1960,19 @@ components:
         headers: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/WebhookHeaderWrite' } }
         auth: { $ref: '#/components/schemas/WebhookAuthWrite' }
         signing: { oneOf: [ { $ref: '#/components/schemas/WebhookSigningWrite' }, { type: 'null' } ] }
+        tls: { oneOf: [ { $ref: '#/components/schemas/WebhookTLS' }, { type: 'null' } ] }
+    WebhookSettingsCreate:
+      type: object
+      additionalProperties: false
+      required: [url]
+      description: A webhook's settings as written on create; url and, with signing, signing.secret are required.
+      properties:
+        url: { $ref: '#/components/schemas/SecretInput' }
+        method: { type: string, x-go-type: string, enum: [POST, PUT] }
+        maxAlerts: { type: integer, minimum: 0, maximum: 1000 }
+        headers: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/WebhookHeaderWrite' } }
+        auth: { $ref: '#/components/schemas/WebhookAuthWrite' }
+        signing: { oneOf: [ { $ref: '#/components/schemas/WebhookSigningCreate' }, { type: 'null' } ] }
         tls: { oneOf: [ { $ref: '#/components/schemas/WebhookTLS' }, { type: 'null' } ] }
     IntegrationWrite:
       type: object
@@ -1963,15 +1983,26 @@ components:
         kind: { type: string, x-go-type: string, enum: [webhook] }
         disabled: { type: boolean, default: false }
         settings: { $ref: '#/components/schemas/WebhookSettingsWrite' }
+    IntegrationCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, x-go-type: string, enum: [webhook] }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/WebhookSettingsCreate' }
     Integration:
       type: object
       additionalProperties: false
-      required: [uid, kind, disabled, settings]
+      required: [uid, kind, disabled]
+      description: settings is absent, and unsupported true, for a stored integration whose kind this server cannot show (no secret status or reference ever leaves); such an integration can only be removed.
       properties:
         uid: { $ref: '#/components/schemas/IntegrationUid' }
         kind: { type: string }
         disabled: { type: boolean }
         settings: { $ref: '#/components/schemas/WebhookSettings' }
+        unsupported: { type: boolean }
     ContactPointWrite:
       type: object
       additionalProperties: false
@@ -1983,6 +2014,21 @@ components:
         isDefault: { type: boolean, default: false }
         delivery: { $ref: '#/components/schemas/ContactPointDelivery' }
         integrations: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/IntegrationWrite' } }
+        version: { type: integer, format: int64, readOnly: true }
+        etag: { type: string, readOnly: true }
+        createdAt: { type: string, format: date-time, readOnly: true }
+        updatedAt: { type: string, format: date-time, readOnly: true }
+    ContactPointCreate:
+      type: object
+      additionalProperties: false
+      required: [name, integrations]
+      description: A contact point as created (uid absent = generated). As ContactPointWrite, with each integration's required secrets.
+      properties:
+        uid: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        isDefault: { type: boolean, default: false }
+        delivery: { $ref: '#/components/schemas/ContactPointDelivery' }
+        integrations: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/IntegrationCreate' } }
         version: { type: integer, format: int64, readOnly: true }
         etag: { type: string, readOnly: true }
         createdAt: { type: string, format: date-time, readOnly: true }

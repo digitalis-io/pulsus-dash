@@ -1830,7 +1830,15 @@ export interface components {
             /** @default X-Pulsus-Timestamp */
             timestampHeader: string;
         };
+        /** @description On update, secret may be omitted to keep the stored one. */
         WebhookSigningWrite: {
+            secret?: components["schemas"]["SecretInput"];
+            /** @default X-Pulsus-Signature */
+            header: string;
+            /** @default X-Pulsus-Timestamp */
+            timestampHeader: string;
+        };
+        WebhookSigningCreate: {
             secret: components["schemas"]["SecretInput"];
             /** @default X-Pulsus-Signature */
             header: string;
@@ -1852,15 +1860,26 @@ export interface components {
             signing?: components["schemas"]["WebhookSigning"] | null;
             tls?: components["schemas"]["WebhookTLS"] | null;
         };
-        /** @description A webhook's settings as written (#572 §3.6); every secret slot is a SecretInput. A secret form anywhere else is refused (secret.inactive). */
+        /** @description A webhook's settings as written on update (#572 §3.6); every secret slot is a SecretInput, and an omitted slot keeps its stored secret (url and signing.secret included). A secret form anywhere else is refused (secret.inactive). */
         WebhookSettingsWrite: {
-            url: components["schemas"]["SecretInput"];
+            url?: components["schemas"]["SecretInput"];
             /** @enum {string} */
             method?: "POST" | "PUT";
             maxAlerts?: number;
             headers?: components["schemas"]["WebhookHeaderWrite"][];
             auth?: components["schemas"]["WebhookAuthWrite"];
             signing?: components["schemas"]["WebhookSigningWrite"] | null;
+            tls?: components["schemas"]["WebhookTLS"] | null;
+        };
+        /** @description A webhook's settings as written on create; url and, with signing, signing.secret are required. */
+        WebhookSettingsCreate: {
+            url: components["schemas"]["SecretInput"];
+            /** @enum {string} */
+            method?: "POST" | "PUT";
+            maxAlerts?: number;
+            headers?: components["schemas"]["WebhookHeaderWrite"][];
+            auth?: components["schemas"]["WebhookAuthWrite"];
+            signing?: components["schemas"]["WebhookSigningCreate"] | null;
             tls?: components["schemas"]["WebhookTLS"] | null;
         };
         IntegrationWrite: {
@@ -1871,11 +1890,21 @@ export interface components {
             disabled: boolean;
             settings: components["schemas"]["WebhookSettingsWrite"];
         };
+        IntegrationCreate: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /** @enum {string} */
+            kind: "webhook";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["WebhookSettingsCreate"];
+        };
+        /** @description settings is absent, and unsupported true, for a stored integration whose kind this server cannot show (no secret status or reference ever leaves); such an integration can only be removed. */
         Integration: {
             uid: components["schemas"]["IntegrationUid"];
             kind: string;
             disabled: boolean;
-            settings: components["schemas"]["WebhookSettings"];
+            settings?: components["schemas"]["WebhookSettings"];
+            unsupported?: boolean;
         };
         /** @description A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt and updatedAt are type-checked and ignored, so a GET body is a valid PUT body. */
         ContactPointWrite: {
@@ -1885,6 +1914,22 @@ export interface components {
             isDefault: boolean;
             delivery?: components["schemas"]["ContactPointDelivery"];
             integrations: components["schemas"]["IntegrationWrite"][];
+            /** Format: int64 */
+            readonly version?: number;
+            readonly etag?: string;
+            /** Format: date-time */
+            readonly createdAt?: string;
+            /** Format: date-time */
+            readonly updatedAt?: string;
+        };
+        /** @description A contact point as created (uid absent = generated). As ContactPointWrite, with each integration's required secrets. */
+        ContactPointCreate: {
+            uid?: string;
+            name: string;
+            /** @default false */
+            isDefault: boolean;
+            delivery?: components["schemas"]["ContactPointDelivery"];
+            integrations: components["schemas"]["IntegrationCreate"][];
             /** Format: int64 */
             readonly version?: number;
             readonly etag?: string;
@@ -3438,7 +3483,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ContactPointWrite"];
+                "application/json": components["schemas"]["ContactPointCreate"];
             };
         };
         responses: {

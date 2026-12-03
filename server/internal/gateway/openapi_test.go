@@ -262,6 +262,25 @@ func TestOpenAPIContactPointSchemas(t *testing.T) {
 			t.Errorf("WebhookSettingsWrite %v = %q, want SecretInput", p, got)
 		}
 	}
+	required := func(schema string) []any { r, _ := s[schema]["required"].([]any); return r }
+	has := func(xs []any, x string) bool {
+		for _, v := range xs {
+			if v == x {
+				return true
+			}
+		}
+		return false
+	}
+	// Create requires url and, with signing, its secret; an update may omit both to keep them.
+	if !has(required("WebhookSettingsCreate"), "url") || !has(required("WebhookSigningCreate"), "secret") {
+		t.Error("create settings do not require url and signing.secret")
+	}
+	if has(required("WebhookSettingsWrite"), "url") || has(required("WebhookSigningWrite"), "secret") {
+		t.Error("update settings require url or signing.secret; an omitted slot keeps the stored secret")
+	}
+	if got := ref("ContactPointCreate", "integrations", "[]"); got != "IntegrationCreate" {
+		t.Errorf("ContactPointCreate integrations = %q, want IntegrationCreate", got)
+	}
 	tr := s["ContactPointTestResult"]
 	if tr == nil {
 		t.Fatal("ContactPointTestResult is missing")
@@ -294,5 +313,43 @@ func TestOpenAPIContactPointSchemas(t *testing.T) {
 		if p, _ := sc["properties"].(map[string]any); p["submitted"] != nil {
 			t.Errorf("%s has a submitted property", name)
 		}
+	}
+}
+
+// TestContactPointWriteBodies (#600 review r1): create takes ContactPointCreate (required secrets),
+// update takes ContactPointWrite (an omitted slot keeps its secret).
+func TestContactPointWriteBodies(t *testing.T) {
+	b, err := os.ReadFile("../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]struct {
+			OperationID string `yaml:"operationId"`
+			RequestBody struct {
+				Content map[string]struct {
+					Schema struct {
+						Ref string `yaml:"$ref"`
+					} `yaml:"schema"`
+				} `yaml:"content"`
+			} `yaml:"requestBody"`
+		} `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(b, &spec); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"createContactPoint": "#/components/schemas/ContactPointCreate", "updateContactPoint": "#/components/schemas/ContactPointWrite"}
+	for _, ops := range spec.Paths {
+		for _, op := range ops {
+			if w, ok := want[op.OperationID]; ok {
+				if got := op.RequestBody.Content["application/json"].Schema.Ref; got != w {
+					t.Errorf("%s body %q, want %q", op.OperationID, got, w)
+				}
+				delete(want, op.OperationID)
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("operations missing: %v", want)
 	}
 }
