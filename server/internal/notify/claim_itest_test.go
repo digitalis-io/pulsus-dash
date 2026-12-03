@@ -629,6 +629,34 @@ func TestTestJobExpiry(t *testing.T) {
 				t.Errorf("%d requests, job %s; want 0 and expired", rc.count(), j.status)
 			}
 		})
+		for _, at := range []notify.HookPoint{notify.HookBeforeMark, notify.HookAfterMark} {
+			t.Run(c.Name+"/"+map[notify.HookPoint]string{notify.HookBeforeMark: "mark", notify.HookAfterMark: "dispatch"}[at]+" delayed across expiry", func(t *testing.T) {
+				t.Parallel()
+				e := newEnv(t, c)
+				rc := newReceiver(t, status(200))
+				cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+				id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
+					MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Second})
+				exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
+				e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+					if p == at && info.Job == id {
+						time.Sleep(time.Until(exp.Add(200 * time.Millisecond)))
+					}
+					return true
+				}})
+				waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+				rows := e.rows(t, id)
+				// One expired row: the decision row of the unmarked job, or the marked attempt ended
+				// expired.
+				want := []string{"expired"}
+				if j := e.job(t, id); rc.count() != 0 || j.status != "expired" || j.lastErr != "not sent within delivery lifetime" || !equal(statuses(rows), want...) {
+					t.Errorf("%d requests, job %s %q, rows %v; want 0, expired, %v", rc.count(), j.status, j.lastErr, statuses(rows), want)
+				}
+				if at == notify.HookAfterMark && (len(rows) != 1 || rows[0].attempt != 1) {
+					t.Errorf("rows %+v, want the attempt-1 row ended expired", rows)
+				}
+			})
+		}
 		t.Run(c.Name+"/send cut at expiry", func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, c)
@@ -662,10 +690,12 @@ func TestTestJobExpiry(t *testing.T) {
 				}
 			}
 			running("before the send")
-			// The first run's attempt row stays in flight for 1 s past its send.
+			// The first run's finalise is held until released, so its attempt row stays in flight
+			// past expires_at.
+			release := make(chan struct{})
 			e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
 				if p == notify.HookAfterSend && info.Job == id {
-					time.Sleep(time.Second)
+					<-release
 				}
 				return true
 			}})
@@ -674,9 +704,11 @@ func TestTestJobExpiry(t *testing.T) {
 			}
 			waitFor(t, 10*time.Second, "the send to start", inFlight)
 			waitFor(t, 5*time.Second, "expires_at to pass", func() bool { return time.Now().After(exp.Add(100 * time.Millisecond)) })
-			if inFlight() {
-				running("past expires_at, in flight")
+			if !inFlight() {
+				t.Fatal("the attempt row left in_flight while its finalise was held")
 			}
+			running("past expires_at, in flight")
+			close(release)
 			waitFor(t, 10*time.Second, "the job to finish", e.done(t, id))
 			mu.Lock()
 			at := cancelled

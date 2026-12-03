@@ -592,3 +592,56 @@ func TestTestSendStalledCleanup(t *testing.T) {
 		})
 	}
 }
+
+// TestTestSendLongLockWait (#600 review r1): the commit's 5 s budget starts when COMMIT is issued,
+// so a lock wait longer than 5 s with send time left still commits and sends.
+func TestTestSendLongLockWait(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.worker(t)
+			rc := newReceiver(t, func(int, http.ResponseWriter, *http.Request) {})
+			e.create(t, newCP("pager", 30, hookTo(t, rc, nil)))
+			commit := storetest.InTx(t, e.tdb.SuperURL, "SELECT 1 FROM contact_points WHERE uid = 'pager' FOR UPDATE")
+			time.AfterFunc(6*time.Second, commit)
+			r := e.test(t, "pager", "a1")
+			if r.status != http.StatusOK || r.body["outcome"] != "success" || r.elapsed >= 10*time.Second {
+				t.Fatalf("answer %d %s after %v, want success soon after the 6 s lock", r.status, r.raw, r.elapsed)
+			}
+			job := jobOf(t, r)
+			if st := storetest.QueryString(t, e.tdb.SuperURL, "SELECT status FROM delivery_jobs WHERE id = $1", job); st != "delivered" || rc.count() != 1 {
+				t.Errorf("job %s, %d requests; want delivered and 1", st, rc.count())
+			}
+		})
+	}
+}
+
+// TestTestSendExpiredDuringLockWait (#600 review r1): admission judges a pending test after the
+// lock wait: an unclaimed job that expired meanwhile does not block a new test.
+func TestTestSendExpiredDuringLockWait(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			rc := newReceiver(t, func(int, http.ResponseWriter, *http.Request) {})
+			e.create(t, newCP("pager", 3, hookTo(t, rc, nil)))
+			first := make(chan resp, 1)
+			go func() { first <- e.test(t, "pager", "a1") }()
+			waitFor(t, 2*time.Second, "the first job", func() bool { return e.jobs(t) == 1 })
+			job1 := uuid.MustParse(storetest.QueryString(t, e.tdb.SuperURL, "SELECT id::text FROM delivery_jobs"))
+			exp1 := e.expiresAt(t, job1)
+			commit := storetest.InTx(t, e.tdb.SuperURL, "SELECT 1 FROM contact_points WHERE uid = 'pager' FOR UPDATE")
+			// The second test's transaction begins before the first job expires and waits on the
+			// lock until after it.
+			time.AfterFunc(time.Until(exp1.Add(300*time.Millisecond)), commit)
+			time.Sleep(time.Until(exp1.Add(-1950 * time.Millisecond))) // the second's D is 1 s after the first's
+			second := e.test(t, "pager", "a1")
+			if second.status != http.StatusOK || second.body["outcome"] != "pending" {
+				t.Errorf("second test: %d %s, want 200 pending", second.status, second.raw)
+			}
+			<-first
+			if n := e.jobs(t); n != 2 {
+				t.Errorf("%d jobs, want 2", n)
+			}
+		})
+	}
+}

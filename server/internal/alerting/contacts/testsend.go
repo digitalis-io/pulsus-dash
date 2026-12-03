@@ -155,8 +155,8 @@ func (r *testRun) work() {
 	// Step 1: the work context is fresh from base with D; a lowering derives a child.
 	ctxW, cancelW := context.WithDeadline(r.base, d)
 	defer cancelW()
-	commitCtx, cancelC := context.WithTimeout(r.base, commitLimit)
-	defer cancelC()
+	// The commit's budget starts when COMMIT is issued, not before the lock (#600 review r1).
+	commitCtx := func() (context.Context, context.CancelFunc) { return context.WithTimeout(r.base, commitLimit) }
 	wctx, cancelLow := ctxW, context.CancelFunc(func() {})
 	defer func() { cancelLow() }()
 	err = r.s.db.TxWith(ctxW, r.org, store.TxOptions{CommitCtx: commitCtx, BeforeCommit: r.beforeCommit},

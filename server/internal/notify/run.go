@@ -74,16 +74,22 @@ func (r *job) remaining() time.Duration {
 	return r.j.ExpiresAt.Sub(r.j.DBNow) - time.Since(r.t0)
 }
 
-// testExpired reports whether the job is a test job at or past its expires_at.
-func (r *job) testExpired() bool { return r.j.Kind == "test" && r.remaining() <= 0 }
+// expiry is a test job's expires_at as one absolute instant on the local monotonic clock: the
+// claim's start plus the lifetime Postgres reported left at the claim (#600). Every check and
+// the send's deadline use this one instant.
+func (r *job) expiry() time.Time { return r.t0.Add(r.j.ExpiresAt.Sub(r.j.DBNow)) }
 
-// sendTimeout is the send's deadline: the job's timeout, and for a test job at most the time left
-// until its expires_at (#600).
-func (r *job) sendTimeout() time.Duration {
-	if r.j.Kind == "test" {
-		return max(min(r.T, r.remaining()), 0)
+// testExpired reports whether the job is a test job at or past its expires_at.
+func (r *job) testExpired() bool { return r.j.Kind == "test" && !time.Now().Before(r.expiry()) }
+
+// sendDeadline is the send's deadline: start + the job's timeout, and for a test job no later
+// than its expires_at.
+func (r *job) sendDeadline(start time.Time) time.Time {
+	d := start.Add(r.T)
+	if r.j.Kind == "test" && r.expiry().Before(d) {
+		d = r.expiry()
 	}
-	return r.T
+	return d
 }
 
 // run delivers one claimed job (plan #572 §4).
@@ -154,13 +160,13 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.releaseClaim(ctx)
 		return
 	}
-	if !w.at(hookBeforeMark, r.info) {
-		r.releasePlains()
-		return
-	}
 	if r.testExpired() {
 		r.releasePlains()
 		r.expire(ctx, msgNotSent)
+		return
+	}
+	if !w.at(hookBeforeMark, r.info) {
+		r.releasePlains()
 		return
 	}
 	mark := r.base
@@ -175,16 +181,28 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		return err
 	})
 	if err != nil || !ok {
-		// A failed mark sends nothing; a fenced one means another worker holds the job.
+		// A failed mark sends nothing; a fenced one means another worker holds the job. A test
+		// job's mark is refused at or after its expires_at (the statement's guard): it ends
+		// expired, unsent (FinishDeliveryJob is fenced, so a job another worker holds is left).
 		r.releasePlains()
 		if err != nil && ctx.Err() == nil {
 			w.logger.Warn("alerting_delivery_mark_failed", "org", org.String(), "job", j.ID.String(), "error", err.Error())
+		}
+		if err == nil && j.Kind == "test" {
+			r.expire(ctx, msgNotSent)
 		}
 		return
 	}
 	r.info.Attempt = attempt
 	if !w.at(hookAfterMark, r.info) {
 		r.releasePlains()
+		return
+	}
+	if r.testExpired() {
+		// Marked, but expired before dispatch: nothing is sent; the attempt row and the job end
+		// expired.
+		r.releasePlains()
+		r.expireMarked(ctx, attempt)
 		return
 	}
 	rc, o := r.send(ctx, attempt)
@@ -429,11 +447,12 @@ func (r *job) ctx(attempt int64) *DeliveryCtx {
 func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome) {
 	w := r.w
 	dc := r.ctx(attempt)
-	dc.Timeout = r.sendTimeout()
-	sctx, cancel := context.WithTimeout(ctx, dc.Timeout)
+	start := time.Now()
+	dl := r.sendDeadline(start)
+	dc.Timeout = max(dl.Sub(start), 0)
+	sctx, cancel := context.WithDeadline(ctx, dl)
 	defer cancel()
 	w.m.inFlight.Inc()
-	start := time.Now()
 	var rc Receipt
 	err := secrets.UseAll(r.plain, func(bs [][]byte) error {
 		dc.Secrets = make(map[string][]byte, len(bs))
@@ -567,6 +586,29 @@ func (r *job) expire(ctx context.Context, reason string) {
 	if err == nil && rows > 0 {
 		w.m.attempts.WithLabelValues(r.integ.Kind, "expired").Inc()
 		w.logger.Warn("alerting_delivery_expired", "org", r.org.String(), "job", r.j.ID.String(), "reason", reason)
+	}
+	r.hookFinalised(rows)
+}
+
+// expireMarked ends a test job whose send was marked but not dispatched before its expires_at:
+// its attempt row and the job end expired, with no send.
+func (r *job) expireMarked(ctx context.Context, attempt int64) {
+	w := r.w
+	var rows int64
+	err := r.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := tx.LockDeliveryJob(ctx, r.j.ID); err != nil {
+			return err
+		}
+		if _, err := tx.FinishAttempt(ctx, r.j.ID, attempt, store.AttemptOutcome{Status: "expired", Error: msgNotSent}); err != nil {
+			return err
+		}
+		var err error
+		rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "expired", msgNotSent)
+		return err
+	})
+	if err == nil && rows > 0 {
+		w.m.attempts.WithLabelValues(r.integ.Kind, "expired").Inc()
+		w.logger.Warn("alerting_delivery_expired", "org", r.org.String(), "job", r.j.ID.String(), "reason", msgNotSent)
 	}
 	r.hookFinalised(rows)
 }

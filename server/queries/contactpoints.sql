@@ -41,12 +41,13 @@ UPDATE contact_points SET deleted_at = now(), is_default = false, version = vers
 WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL;
 
 -- PendingTestJob: a test job of the integration is pending while it is unexpired, or while one
--- of its sends is in flight (a send may still be running past expires_at).
+-- of its sends is in flight (a send may still be running past expires_at). Expiry is judged at
+-- this statement, after the caller's lock wait (statement_timestamp, not the transaction's now()).
 -- name: PendingTestJob :one
 SELECT EXISTS (SELECT 1 FROM delivery_jobs j
   WHERE j.org_id = sqlc.arg(org_id) AND j.contact_point_id = sqlc.arg(contact_point_id) AND j.integration_uid = sqlc.arg(integration_uid)
     AND j.kind = 'test' AND j.done_at IS NULL
-    AND (j.expires_at > now() OR EXISTS (SELECT 1 FROM notification_deliveries d
+    AND (j.expires_at > statement_timestamp() OR EXISTS (SELECT 1 FROM notification_deliveries d
       WHERE d.org_id = j.org_id AND d.job_id = j.id AND d.status = 'in_flight')))::boolean AS pending;
 
 -- name: DeliveryTestJob :one
