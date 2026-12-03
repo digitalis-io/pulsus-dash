@@ -1125,7 +1125,9 @@ pub fn build_frame(v: &Viewport) -> Built {
     };
     let pick = crate::hover::PickSnap {
         chunk: chunk.clone(),
-        shown: left_shown.min(shown) as u32,
+        // The 2D view's series of the primary group (its 2D count): 2D and keyboard hovers and
+        // clicks keep the 2D rows in 3D too; a 3D pointer reads every drawn lane (#583).
+        shown: left_scaled as u32,
         view: window,
         axis,
         raw: stacked.as_ref().map(|s| s.raw.clone()),

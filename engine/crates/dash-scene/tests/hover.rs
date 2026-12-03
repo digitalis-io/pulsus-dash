@@ -669,3 +669,29 @@ fn h8_rows_at_the_picked_samples_time() {
     assert_eq!(row_value(&h, 2), None);
     assert_eq!(owned(&h), [hex(0), hex(1)]);
 }
+
+/// #583 review r1: in 3D the keyboard keeps the 2D rows: primary-axis series beyond the 2D cap
+/// (3D-only lanes) have none, unsplit and split; the 3D pointer still reads them.
+#[test]
+fn keyboard_3d_keeps_the_2d_rows_of_the_primary_group() {
+    let ts: Vec<f64> = (0..31).map(|k| 120.0 * f64::from(k)).collect();
+    // Unsplit: three primary series, a 2D cap of one.
+    let data = chunk3(&[&ts, &ts, &ts], |s| [10.0, 30.0, 50.0][s]);
+    let v = view3(data, 1, &[], true);
+    let k = hover3(&v, HoverAt::Key(15)).unwrap_or_else(|| panic!("no key hover"));
+    assert_eq!(owned(&k), [hex(0)]);
+    assert_eq!(k.lane, None);
+    let (x, y) = point3(&v, 2, 1800.0);
+    let h = hover3(&v, HoverAt::Pointer { x, y }).unwrap_or_else(|| panic!("no hover"));
+    assert_eq!(h.lane, Some(hex(2)));
+    assert_eq!(row_value(&h, 2), Some(50.0));
+    // Split: series 0, 2 and 3 on the left, 1 on the right, a 2D cap of two (0 and 1 in 2D).
+    let data = chunk3(&[&ts, &ts, &ts, &ts], |s| [10.0, 1000.0, 30.0, 50.0][s]);
+    let v = view3(data, 2, &[1], true);
+    let k = hover3(&v, HoverAt::Key(15)).unwrap_or_else(|| panic!("no key hover"));
+    assert_eq!(owned(&k), [hex(0), hex(1)]);
+    let (x, y) = point3(&v, 3, 1800.0);
+    let h = hover3(&v, HoverAt::Pointer { x, y }).unwrap_or_else(|| panic!("no hover"));
+    assert_eq!(h.lane, Some(hex(3)));
+    assert_eq!(row_value(&h, 3), Some(50.0));
+}
