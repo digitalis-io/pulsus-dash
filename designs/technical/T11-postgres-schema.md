@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-12-03 |
+| **Version** | 1.15-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -606,9 +606,10 @@ CREATE TABLE alert_instances (org_id uuid, rule_id uuid, labels_hash bytea, labe
   PRIMARY KEY (org_id, rule_id, labels_hash))
   WITH (fillfactor = 70);                     -- HOT updates each checkpoint
 
-CREATE TABLE contact_points (org_id uuid, id uuid, uid text, name text, integrations jsonb,  -- secrets as secret_ref
-  delivery jsonb NOT NULL,                    -- retries 5, backoff exp, timeout 10 s, send_resolved, rate limit
-  is_fallback bool NOT NULL DEFAULT false, head_version int, managed_by text,
+CREATE TABLE contact_points (org_id uuid, id uuid, uid text, name text, integrations jsonb,  -- secrets as {"ref": uuid}
+  delivery jsonb NOT NULL,                    -- retries 5, timeout 10 s, send_resolved (rate limit later)
+  is_default bool NOT NULL DEFAULT false, is_fallback bool NOT NULL DEFAULT false, version bigint,
+  managed_by text, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz,
   PRIMARY KEY (org_id, id), UNIQUE (org_id, uid));
 CREATE TABLE notification_policies (org_id uuid, version int, tree jsonb NOT NULL, created_by uuid,
   created_at timestamptz, PRIMARY KEY (org_id, version));   -- whole tree versioned, like Alertmanager
@@ -652,14 +653,30 @@ CREATE TABLE alert_events (org_id uuid, id bigint GENERATED ALWAYS AS IDENTITY, 
   consumed_at timestamptz, PRIMARY KEY (org_id, id), UNIQUE (org_id, idem_key));  -- outbox, pruned after 7 d (T16 §4.8)
 CREATE INDEX ON alert_events (created_at) WHERE consumed_at IS NULL;
 CREATE TABLE delivery_jobs (org_id uuid, id uuid, idem_key bytea NOT NULL, due_at timestamptz NOT NULL,
-  attempt smallint NOT NULL DEFAULT 0, claimed_by uuid, claim_token bigint NOT NULL DEFAULT 0,
-  claim_expires_at timestamptz, done_at timestamptz, fencing bigint NOT NULL, payload jsonb,
+  contact_point_id uuid NOT NULL, integration_uid text NOT NULL, integration_idx smallint NOT NULL,
+  kind text NOT NULL,                          -- notification | test
+  attempt bigint NOT NULL DEFAULT 0,           -- sends started (marks written, ADR-0074)
+  max_attempts bigint NOT NULL, lost_resends bigint NOT NULL DEFAULT 0, timeout_ms bigint NOT NULL,
+  expires_at timestamptz NOT NULL,             -- the delivery lifetime
+  body bytea, body_hash bytea,                 -- rendered once, sent byte-identical
+  claimed_by uuid, claim_token bigint NOT NULL DEFAULT 0,
+  claim_expires_at timestamptz, status text NOT NULL DEFAULT 'pending', done_at timestamptz,
+  last_error text, fencing bigint NOT NULL, payload jsonb NOT NULL,
   PRIMARY KEY (org_id, id), UNIQUE (org_id, idem_key));             -- claimed FOR UPDATE SKIP LOCKED (T16-038)
-CREATE INDEX ON delivery_jobs (due_at) WHERE done_at IS NULL;
+CREATE INDEX ON delivery_jobs (org_id, due_at) WHERE done_at IS NULL;
 CREATE TABLE nflog (org_id uuid, receiver uuid, group_key bytea, firing_set_hash bytea,
   resolved_set_hash bytea, window_start timestamptz, sent_at timestamptz, fence bigint,
   PRIMARY KEY (org_id, receiver, group_key, firing_set_hash, resolved_set_hash, window_start));
 ```
+
+**#572 subset** (migration 11, [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md)):
+`contact_points` and `delivery_jobs` as above, with the CHECKs of the migration (`uid`, `name`
+length, `max_attempts` 1 to 11, `timeout_ms` 1000 to 30000, body at most 4 MiB, `status`
+`pending`, `delivered`, `failed` or `expired` with `done_at` set exactly when finished) and the
+partial unique index `contact_points_default`. `alerting_org_ids()` is the delivery workers' list
+of organisations. It is a `SECURITY DEFINER` function that returns ids only, gated like
+`rules_for_eval` by `pulsus.rules_for_eval` around its one read of `orgs`. Claims and every other
+statement run in organisation-bound transactions. `nflog` comes with the dispatcher (#601).
 
 **#524 Part A subset** (migration 8): `alert_rules`, `alert_rule_versions` and `alert_rule_links`
 as above, with `bigint` versions and ETags, `alert_rules.deleted_at` (§4.0 soft delete; versions
@@ -1113,6 +1130,21 @@ CREATE INDEX ON notification_deliveries (org_id, rule_id, labels_hash, at);
 
 Row size ≈ 0.5 KB. Same retention domain as transitions (ALR-084).
 
+*#572 (migration 11, [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md)):*
+- **Columns.** `rclass`, `attempt`, `response_code` and `latency_ms` are `bigint`, and there is no
+  `response_excerpt`: no response body text is kept (T16-016). The table adds `job_id`,
+  `error_class`, `response_content_type` (`json`, `text`, `html`, `xml`, `other`, `none`) and
+  `response_length`.
+- **Statuses.** `status` adds `in_flight` (a send started), `unknown` (its claim expired first)
+  and `expired` (a decision row of a job past its lifetime).
+- **Index.** `(org_id, job_id, attempt)`. `(job_id, attempt)` is unique by construction: the
+  attempt number is incremented under the job row's lock by the statement that writes the mark.
+- **Grants.** `pulsus_app` holds `SELECT, INSERT` and `UPDATE` of the outcome columns only
+  (`status`, `response_code`, `response_content_type`, `response_length`, `latency_ms`, `error`,
+  `error_class`).
+- **Partitions.** Class 13 leaves are kept by `pulsus_alerting_partitions_maintain()`: monthly,
+  3 ahead, 13 months.
+
 #### 4.13.3 `anomaly_scores` and `anomaly_baselines`
 
 The anomaly sweep (a per-tenant [T06](T06-bff-architecture.md) job, every 30 s) keeps scores in memory and persists them at
@@ -1501,3 +1533,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.13-rc | 2026-12-02 | #569 (migration 9): §4.6 `alert_instances` gains `eval_state`, `history_since`, `is_placeholder` and `idle_since`; `rule_eval_stats.missed_ticks` becomes `missed_ranges` (grid ranges), it gains `late`, and `dur_p50_ms` becomes `dur_sum_ms`; `alert_events` loses the `(created_at)` index (#572 adds an org-led one); the `(shard, org_id)` index waits for sharding; `alert_instances` gains `series_labels`; `rules_for_eval` returns `uid`, `owner_sa_id`, `owner_team_id`, `last_eval_at` and binds each organisation in turn (only the organisation list has an owner policy, gated by `pulsus.rules_for_eval`); §4.13.1 `alert_transitions` gains `data_status` and a deterministic UUIDv8 `id` |
 | 1.12-rc | 2026-12-02 | #524 Part A (migration 8): §4.6 the stored `spec` is the T16 §5.3 JSON (camelCase) at `schema_version` 1, replacing the snake_case sketch; `alert_rule_links.link_state` gains `unverified` and defaults to it, `checked_at` is nullable, four CHECKs keep the state columns consistent; the Part A subset note (`bigint`, `deleted_at`, `owner_team_id` null until teams; the `(shard, org_id)` index and `rules_for_eval()` with the evaluator loop) |
 | 1.14-rc | 2026-12-03 | #571 (migration 10): §4.7 `data_keys` with its CHECKs and the partial unique index `data_keys_active`; `secrets` with owner columns, the slot UNIQUE, CHECKs, `created_at` and the `dek_id` foreign key; per-owner and per-slot advisory locks before the audit lock |
+| 1.15-rc | 2026-12-03 | #572 (migration 11), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md): §4.6 `contact_points` as built (`is_default`, `version`, timestamps, `deleted_at`, secrets as `{"ref"}`) and `delivery_jobs` (`contact_point_id`, the integration, `kind`, `max_attempts`, `lost_resends`, `timeout_ms`, `expires_at`, the stored body, `status`, `last_error`, an org-led due index); `alerting_org_ids()`; §4.13.2 `notification_deliveries` gains `job_id`, `error_class`, `response_content_type` (a class), `response_length` and the `in_flight`, `unknown` and `expired` statuses, loses `response_excerpt`, and grants only the outcome columns to `UPDATE` |
