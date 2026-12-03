@@ -244,9 +244,11 @@ five on the lease URL.
 
 **Storage.** `alert_transitions` and `notification_deliveries` are kept 13 months in monthly
 partitions, and `rule_eval_stats` 30 days in daily partitions; `serve`'s 24 h maintenance run
-creates the leaves ahead and drops old ones. The same run prunes the dispatcher's state: consumed
-outbox events after 7 days, and `nflog` rows and closed lineages 28 hours (the repeat interval
-plus 24 h) after their last send ([retention](../server/alert-dispatcher.md#retention)). Steady instances are written about once every 5
+creates the leaves ahead and drops old ones. The same run prunes finished delivery jobs and the
+dispatcher's state, also with `alerting.delivery.enabled: false`: consumed outbox events after 7
+days, and `nflog` rows and closed lineages 28 hours (the repeat interval plus 24 h) after their
+last send, at most 10,000 rows of each per organisation and run
+([retention](../server/alert-dispatcher.md#retention)). Unconsumed events are kept. Steady instances are written about once every 5
 minutes each, plus every change.
 
 ## Metrics
@@ -271,7 +273,7 @@ tables in the runbooks below.
 | `dash_alerting_dispatch_groups` | gauge | aggregation groups |
 | `dash_alerting_notifications_total` | counter; `reason` (`first`, `new_alerts`, `some_resolved`, `all_resolved`, `repeat`, `reset`) | `nflog` rows written |
 | `dash_alerting_dispatch_jobs_total` | counter | delivery jobs enqueued |
-| `dash_alerting_dispatch_skipped_total` | counter; `reason` (`no_receiver`, `no_integration`) | deadlines that would have notified but had no default contact point or no enabled integration |
+| `dash_alerting_dispatch_skipped_total` | counter; `reason` (`no_receiver`, `no_integration`) | deadlines that would have notified but had no default contact point (each deadline while a notifying rule's group has something active) or no enabled integration |
 | `dash_alerting_dispatch_deferred_total` | counter | deadlines waiting for their rule's events up to the cutoff to be ingested |
 | `dash_alerting_dispatch_failed_total` | counter; `stage` | failed dispatcher steps (`alerting_dispatch_failed`) |
 | `dash_alerting_dispatch_flush_lag_seconds` | histogram | time from a group's deadline to its decision |

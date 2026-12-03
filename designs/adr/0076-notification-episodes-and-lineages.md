@@ -107,8 +107,10 @@ Two triggers record every writer's changes, replicas of the previous release inc
 was the live default is inserted or deleted, or its `is_default`, `deleted_at` or integrations'
 `(uid, disabled)` change. Each group records the receiver, the route revision and the rule's
 notify revision of its last decision; a difference (or `notify: false`) retires the recorded
-receiver's lineage. The route revision and the default contact point are read in **one statement**,
-so one snapshot: a receiver is never recorded with another revision.
+receiver's lineage. The route revision, the default contact point and the rule's head (`notify`,
+`notify_revision`) are read in **one statement**, so one snapshot: a receiver is never recorded
+with another revision, and a rule switched off before a default switch is never seen as still
+notifying to the new default.
 
 ### 7. One transaction per step
 

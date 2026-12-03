@@ -29,11 +29,14 @@ One dispatcher pass has a budget of 1.5 s:
 1. **Organisations.** `alerting_org_ids()`, cached 10 s. Each pass starts one organisation further
    along the list, so no organisation is always first.
 2. **Ingest**, at most a third of the budget: per organisation one fenced transaction that folds
-   at most 1,000 outbox events (below).
-3. **Flush**, the rest of the budget: round-robin over the organisations, at most 20 due groups
-   per organisation and round, one fenced transaction per deadline. A group whose next deadline is
-   still past after a flush is flushed again at that deadline, up to 10 deadlines per group per
-   pass, each judged at its own time.
+   at most 1,000 outbox events (below). Each transaction is bounded by what is left of that
+   third; a batch that misses it is rolled back (`alerting_dispatch_failed stage=ingest`) and the
+   organisation's next batch is halved (down to 10 events), a quick one doubles it back.
+3. **Flush**, the rest of the budget and never less than two thirds of it, so a slow backlog
+   cannot starve due groups: round-robin over the organisations, at most 20 due groups per
+   organisation and round, one fenced transaction per deadline, the budget checked before each.
+   A group whose next deadline is still past after a flush is flushed again at that deadline, up
+   to 10 deadlines per group per pass, each judged at its own time.
 4. **Gauges**, every 15 s: the pending events, the oldest one's age and the groups.
 
 Nothing else is kept in memory: a new leader resumes from Postgres. A failed step is counted
@@ -88,15 +91,19 @@ A due group's deadline W is decided as of W in one fenced transaction, in this o
    (`cutoff_event_id`). While an event of the rule at or below it is unconsumed, the deadline is
    deferred (`dash_alerting_dispatch_deferred_total`); newer events never hold it. A rule that
    keeps adding events still flushes.
-3. Read the rule (deleted: its open episodes end at `max(starts_at, deleted_at)`), the episodes,
-   and the **route snapshot**: the route revision and the default contact point in one statement,
-   so one snapshot.
+3. Read the episodes, then the **snapshot**: the route revision, the default contact point and
+   the rule's head (`notify`, `notify_revision`, title, severity, annotations, `deleted_at`) in
+   one statement, so one snapshot. A rule switched to `notify: false` and a default switched
+   afterwards are seen together or not at all, never as "notifying, to the new default". A
+   deleted rule's open episodes end at `max(starts_at, deleted_at)`.
 4. **Retire** the lineage of the receiver recorded on the group when the receiver, the route
    revision or the rule's `notify_revision` changed, or the rule does not notify: write a `reset`
    row (no firing, no jobs) and close the lineage at W.
-5. Record the new receiver and revisions on the group. With no default contact point, the
-   decision is counted as `skipped{no_receiver}` (logged `alerting_dispatch_no_receiver` at most
-   hourly per organisation). A rule with `notify: false` sends nothing (T16-029).
+5. Record the new receiver and revisions on the group. A rule with `notify: false` sends nothing
+   and counts nothing (T16-029). With no default contact point, a deadline at which the group has
+   something active (it would have sent) counts `skipped{no_receiver}`, once per such deadline, so
+   a rule firing across two deadlines counts twice (logged `alerting_dispatch_no_receiver` at most
+   hourly per organisation).
 6. **Decide** from the open lineage's latest row (below). A sending decision writes an `nflog`
    row and enqueues one job per enabled integration. With every integration disabled, a firing
    decision is `skipped{no_integration}` and writes nothing; an `all_resolved` is still recorded
@@ -212,16 +219,21 @@ it as a v4-compatible body ([webhook](webhook.md)); `notificationReason` carries
 
 ## Retention
 
-Every replica's 24 h maintenance run calls `Prune`; it needs no lease. With
-`cut = now − (RepeatInterval + 24 h)` it deletes, per organisation and table, at most 10,000 rows:
+Every replica's 24 h maintenance run calls `Prune`, whether `alerting.delivery.enabled` is true
+or not (finished delivery jobs are pruned in the same run); it needs no lease. With
+`cut = now − (RepeatInterval + 24 h)` it deletes, per organisation:
 
-- consumed events with `consumed_at` older than 7 days;
-- the rows of open lineages but the latest, sent before `cut`;
-- closed lineages, or ones whose latest row is `all_resolved`, once that row (or the close) is
-  older than `cut`, with their rows;
-- the episodes of deleted groups.
+- at most 10,000 consumed events with `consumed_at` older than 7 days (unconsumed events stay,
+  for a later enablement);
+- at most 10,000 `nflog` rows, one allowance shared in this order: the rows of open lineages but
+  the latest, sent before `cut`; the rows but the latest of **dead** lineages (closed, or whose
+  latest row is `all_resolved`, once that row or the close is older than `cut`); then dead
+  lineages whose latest row is their only one, with it. A dead lineage's latest row stays until
+  the lineage goes;
+- at most 10,000 episodes of deleted groups.
 
-It logs `dispatch state pruned` with the four counts, or `alerting_dispatch_prune_failed`.
+It logs `dispatch state pruned` with the counts of rows actually deleted, or
+`alerting_dispatch_prune_failed`.
 
 ## Metrics
 
@@ -239,14 +251,15 @@ Registered on the process registry (served once #580 lands):
 | `dash_alerting_dispatch_failed_total` | counter; `stage` (`orgs`, `ingest`, `decode`, `due`, `flush`, `gauges`) | failed steps |
 | `dash_alerting_dispatch_flush_lag_seconds` | histogram | time from a deadline to its decision |
 
-The gauges read 0 once the term ends with a fenced write and when `serve` shuts down.
+The gauges read 0 whenever the term ends (the candidate calls `EndTerm` on every exit of a term,
+`leader.Deps.OnTermEnd`) and when `serve` shuts down.
 
 ## Configuration
 
 `alerting.delivery.enabled` (default `true`, `PULSUS_DASH_ALERTING_DELIVERY_ENABLED`) runs the
 delivery worker and the dispatcher, and needs a KEK: `serve` and `config check --for serve` exit
-2 without `kek.provider` (#617, T16-040). With `false` there is no worker and no dispatcher, the
-outbox is left unconsumed, start-up logs `alerting delivery disabled: no notification is enqueued
+2 without `kek.provider` (#617, T16-040). With `false` there is no worker and the dispatcher does
+not run (its retention still does), the outbox is left unconsumed, start-up logs `alerting delivery disabled: no notification is enqueued
 or sent`, and a test send answers `409 delivery_disabled`. The dispatcher also uses
 `server.public_url` and `alerting.delivery.job_lifetime`.
 
@@ -263,6 +276,9 @@ recreated groups, disabled integrations, tenancy, metrics, no default and delete
 `failover_itest_test.go` (`itest:outbox-idempotency` is `TestOutboxToJobOnce`,
 `itest:alert-ha-failover`'s dispatch part is `TestDispatchLeaderKilled`; takeovers, catch-up,
 cutoffs, the first enablement, the `GroupWait` contract on the real evaluator, fairness and
-retention). `TestRouteSnapshotOneStatement` (store), `TestServeFiringReachesWebhook`,
-`TestServeRefusesDeliveryWithoutKEK` and `TestSchema13OldBinary` (`make itest-old-binary`) run
-the server.
+retention, the shared prune allowance, a slow ingest beside a due group).
+`TestNotifyOffThenNewDefault` interleaves a notify switch and a default switch inside a flush.
+`TestRouteSnapshotOneStatement` (store), `TestServeFiringReachesWebhook`,
+`TestServeRefusesDeliveryWithoutKEK`, `TestRetentionWithDeliveryDisabled` and
+`TestSchema13OldBinary` (`make itest-old-binary`) run the server; `TestTermEndHook` (leader) the
+term-end hook.
