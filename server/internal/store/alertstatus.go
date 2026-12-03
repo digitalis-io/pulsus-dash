@@ -2,14 +2,72 @@ package store
 
 import (
 	"context"
+	"fmt"
+
+	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
 )
 
-// AlertingStatus reads the alerting status of org (T16-039).
+// AlertingStatus reads GET /api/dash/v1/alerting/status (T16-039) in one READ ONLY snapshot bound
+// to org: the alerting/leader lease, the live members and the synchronous-standby setting
+// (coordination rows, no organisation), then org's evaluation, outbox, delivery and contact-point
+// health under row-level security (T11-003). It writes nothing and needs no lease.
 func (d *Db) AlertingStatus(ctx context.Context, org core.OrgID) (core.AlertingStatus, error) {
-	return core.AlertingStatus{}, nil
+	var st core.AlertingStatus
+	err := d.TxWith(ctx, org, TxOptions{Snapshot: true}, func(ctx context.Context, tx *OrgTx) error {
+		q, o := tx.q, pgUUID(org)
+		l, err := q.StatusLease(ctx, core.JobAlertingLeader)
+		if err != nil {
+			return fmt.Errorf("store: status lease: %w", err)
+		}
+		st.Lease = core.LeaseRow{Holder: uuid.UUID(l.Holder.Bytes), Fencing: l.Fencing, AcquiredAt: pgTime(l.AcquiredAt),
+			ExpiresAt: pgTime(l.ExpiresAt), PGNow: pgTime(l.PgNow), Live: l.Live}
+		st.Now, st.SyncStandby = pgTime(l.PgNow), l.SyncStandby
+		members, err := q.StatusMembers(ctx, core.MemberLiveness.Milliseconds())
+		if err != nil {
+			return fmt.Errorf("store: status members: %w", err)
+		}
+		st.Members = make([]core.Member, 0, len(members))
+		for _, m := range members {
+			st.Members = append(st.Members, core.Member{Instance: uuid.UUID(m.Instance.Bytes), Name: m.Name, Version: m.Version,
+				Roles: m.Roles, StartedAt: pgTime(m.StartedAt), Heartbeat: pgTime(m.Heartbeat)})
+		}
+		ev, err := q.StatusEvaluation(ctx, o)
+		if err != nil {
+			return fmt.Errorf("store: status evaluation: %w", err)
+		}
+		st.Evaluation = core.EvaluationStatus{Rules: ev.Rules, Paused: ev.Paused, NeverEvaluated: ev.NeverEvaluated,
+			Instances: ev.Instances, LastEvalAt: pgTime(ev.LastEvalAt), OldestEvalAt: pgTime(ev.OldestEvalAt), Since: pgTime(ev.Since),
+			Evals: ev.Evals, Errors: ev.Errors, Late: ev.Late, Missed: ev.Missed}
+		ob, err := q.DispatchProbe(ctx, o)
+		if err != nil {
+			return fmt.Errorf("store: status outbox: %w", err)
+		}
+		st.Outbox = core.QueueStatus{Pending: ob.Pending, Oldest: pgTime(ob.Oldest)}
+		dj, err := q.DeliveryJobsStats(ctx, o)
+		if err != nil {
+			return fmt.Errorf("store: status delivery: %w", err)
+		}
+		st.Delivery = core.QueueStatus{Pending: dj.Pending, Oldest: pgTime(dj.OldestDue)}
+		cps, err := q.StatusContactPoints(ctx, dbgen.StatusContactPointsParams{OrgID: o, MaxRows: core.MaxStatusContactPoints + 1})
+		if err != nil {
+			return fmt.Errorf("store: status contact points: %w", err)
+		}
+		if len(cps) > core.MaxStatusContactPoints {
+			cps, st.Truncated = cps[:core.MaxStatusContactPoints], true
+		}
+		st.ContactPoints = make([]core.ContactPointHealth, 0, len(cps))
+		for _, c := range cps {
+			st.ContactPoints = append(st.ContactPoints, core.ContactPointHealth{UID: c.Uid, Name: c.Name, IsDefault: c.IsDefault,
+				Pending: c.Pending, Delivered1h: c.Delivered1h, Failed1h: c.Failed1h,
+				LastDelivered: pgTime(c.LastDelivered), LastFailed: pgTime(c.LastFailed)})
+		}
+		return nil
+	})
+	if err != nil {
+		return core.AlertingStatus{}, err
+	}
+	return st, nil
 }
-
-// SyncStandby reads the live members and whether a synchronous standby is configured (T19-019).
-func (d *Db) SyncStandby(ctx context.Context) (live int64, sync bool, err error) { return 0, true, nil }

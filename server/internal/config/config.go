@@ -214,7 +214,7 @@ var ClientVars = []string{"PULSUS_DASH_DEV_BFF"}
 // defaults returns the configuration before any file or variable is applied (§3.3).
 func defaults() *Config {
 	return &Config{
-		Server:     Server{Roles: []string{"all"}, Listen: "0.0.0.0:8080", ShutdownGrace: Duration(15 * time.Second)},
+		Server:     Server{Roles: []string{"all"}, Listen: "0.0.0.0:8080", AdminListen: "127.0.0.1:9090", ShutdownGrace: Duration(15 * time.Second)},
 		Postgres:   Postgres{PoolMax: 32},
 		Datasource: Datasource{Slug: "default"},
 		Pulsusdb:   PulsusDB{TenantConcurrency: 16, AlertingConcurrency: 32},

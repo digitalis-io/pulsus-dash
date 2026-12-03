@@ -2927,6 +2927,126 @@ type AlertRuleWrite struct {
 	Spec AlertRuleSpec `json:"spec"`
 }
 
+// AlertingContactPointHealth A contact point's notification jobs (test sends excluded) while finished jobs are kept (alerting.delivery.keep_done). health: unknown with no finished job, failing when the last finished job failed or expired, else healthy.
+type AlertingContactPointHealth struct {
+	Delivered1h int64 `json:"delivered1h"`
+
+	// Failed1h Failed or expired in the last hour
+	Failed1h  int64  `json:"failed1h"`
+	Health    string `json:"health"`
+	IsDefault bool   `json:"isDefault"`
+
+	// LastDeliveredAt ms since the epoch; null is none
+	LastDeliveredAt *int64 `json:"lastDeliveredAt"`
+
+	// LastFailedAt ms since the epoch; null is none
+	LastFailedAt *int64 `json:"lastFailedAt"`
+	Name         string `json:"name"`
+	Pending      int64  `json:"pending"`
+	Uid          string `json:"uid"`
+}
+
+// AlertingEvaluation The organisation's rule evaluation. evals, errors, late and missed count rule ticks since `since`, the start of the previous whole hour.
+type AlertingEvaluation struct {
+	Errors    int64 `json:"errors"`
+	Evals     int64 `json:"evals"`
+	Instances int64 `json:"instances"`
+
+	// LastEvalAt ms since the epoch; null is none
+	LastEvalAt *int64 `json:"lastEvalAt"`
+	Late       int64  `json:"late"`
+	Missed     int64  `json:"missed"`
+
+	// NeverEvaluated Live rules not paused with no completed tick
+	NeverEvaluated int64 `json:"neverEvaluated"`
+
+	// OldestEvalAgeMs Age of the least recently evaluated rule not paused; above its interval only while evaluation is behind
+	OldestEvalAgeMs *int64 `json:"oldestEvalAgeMs"`
+	Paused          int64  `json:"paused"`
+
+	// Rules Live rules not paused
+	Rules int64 `json:"rules"`
+
+	// Since ms since the Unix epoch
+	Since EpochMs `json:"since"`
+}
+
+// AlertingLeader defines model for AlertingLeader.
+type AlertingLeader struct {
+	Instance openapi_types.UUID `json:"instance"`
+
+	// LeaseExpiresAt ms since the Unix epoch
+	LeaseExpiresAt EpochMs `json:"leaseExpiresAt"`
+
+	// Name null when the holder has no live members row
+	Name *string `json:"name"`
+
+	// Since ms since the Unix epoch
+	Since EpochMs `json:"since"`
+
+	// Token The fencing token of the term
+	Token   int64   `json:"token"`
+	Version *string `json:"version"`
+}
+
+// AlertingMember defines model for AlertingMember.
+type AlertingMember struct {
+	// HeartbeatAt ms since the Unix epoch
+	HeartbeatAt EpochMs            `json:"heartbeatAt"`
+	Instance    openapi_types.UUID `json:"instance"`
+	IsLeader    bool               `json:"isLeader"`
+	Name        string             `json:"name"`
+	Roles       []string           `json:"roles"`
+
+	// StartedAt ms since the Unix epoch
+	StartedAt EpochMs `json:"startedAt"`
+	Version   string  `json:"version"`
+}
+
+// AlertingQueue A backlog: the outbox (events the dispatcher has not ingested, aged from visibility) or the delivery jobs (unfinished, aged from the oldest due time; 0 while none is due yet)
+type AlertingQueue struct {
+	OldestAgeMs *int64 `json:"oldestAgeMs"`
+	Pending     int64  `json:"pending"`
+}
+
+// AlertingStatus GET /api/dash/v1/alerting/status (T16-039). Times are ms since the epoch and ages ms on the Postgres clock.
+type AlertingStatus struct {
+	// ClockOffsetMs The answering replica's offset of the Postgres clock from its own wall clock
+	ClockOffsetMs float32 `json:"clockOffsetMs"`
+
+	// ContactPoints Live contact points by name (case-insensitive) then uid
+	ContactPoints []AlertingContactPointHealth `json:"contactPoints"`
+
+	// ContactPointsTruncated More than 1000 contact points
+	ContactPointsTruncated bool `json:"contactPointsTruncated"`
+
+	// Delivery A backlog: the outbox (events the dispatcher has not ingested, aged from visibility) or the delivery jobs (unfinished, aged from the oldest due time; 0 while none is due yet)
+	Delivery AlertingQueue `json:"delivery"`
+
+	// Evaluation The organisation's rule evaluation. evals, errors, late and missed count rule ticks since `since`, the start of the previous whole hour.
+	Evaluation AlertingEvaluation `json:"evaluation"`
+
+	// Leader null while no live lease is held
+	Leader *AlertingLeader `json:"leader"`
+
+	// Members Live serve processes
+	Members []AlertingMember `json:"members"`
+
+	// Mode leader: one fenced leader evaluates every rule (ADR-0073); sharded is not built yet
+	Mode string `json:"mode"`
+
+	// Outbox A backlog: the outbox (events the dispatcher has not ingested, aged from visibility) or the delivery jobs (unfinished, aged from the oldest due time; 0 while none is due yet)
+	Outbox   AlertingQueue `json:"outbox"`
+	Postgres struct {
+		// SynchronousStandby synchronous_standby_names is set (T19-019)
+		SynchronousStandby bool `json:"synchronousStandby"`
+	} `json:"postgres"`
+
+	// Self The answering replica's instance id
+	Self   openapi_types.UUID `json:"self"`
+	Shards int                `json:"shards"`
+}
+
 // Annotation An event marker (ADR-0023), the JSON image of events/1 (T04 §0). end_at is null for a point.
 type Annotation struct {
 	// At ms since the Unix epoch

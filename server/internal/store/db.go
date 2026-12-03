@@ -300,6 +300,16 @@ func (d *Db) DeleteMember(ctx context.Context, instance uuid.UUID) error {
 	return nil
 }
 
+// SyncStandby reads the T19-019 check: the live members (heartbeat within core.MemberLiveness)
+// and whether synchronous_standby_names is set.
+func (d *Db) SyncStandby(ctx context.Context) (live int64, sync bool, err error) {
+	r, err := dbgen.New(d.pool).SyncStandbyCheck(ctx, core.MemberLiveness.Milliseconds())
+	if err != nil {
+		return 0, false, scrub(fmt.Errorf("store: synchronous standby check: %w", err), d.password)
+	}
+	return r.Live, r.SyncStandby, nil
+}
+
 // AlertingOrgIDs lists the live organisations' ids through public.alerting_org_ids(), the only
 // cross-organisation read of the delivery engine: ids only, never a tenant row.
 func (d *Db) AlertingOrgIDs(ctx context.Context) ([]core.OrgID, error) {

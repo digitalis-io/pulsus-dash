@@ -64,5 +64,15 @@ const (
 	HealthFailing ContactPointHealthState = "failing" // the last finished job failed or expired
 )
 
-// Health is the state of the contact point's last finished notification job.
-func (c ContactPointHealth) Health() ContactPointHealthState { return "" }
+// Health is the state of the contact point's last finished notification job: failing when its
+// last failure is at or after its last delivery.
+func (c ContactPointHealth) Health() ContactPointHealthState {
+	switch {
+	case c.LastDelivered.IsZero() && c.LastFailed.IsZero():
+		return HealthUnknown
+	case !c.LastFailed.IsZero() && !c.LastFailed.Before(c.LastDelivered):
+		return HealthFailing
+	default:
+		return HealthHealthy
+	}
+}

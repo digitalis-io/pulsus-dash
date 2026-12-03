@@ -392,6 +392,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Alerting health from Postgres, answered by any replica, leader or not (T16-039, #580): the leader lease, the live serve processes (heartbeat within 15 s), whether Postgres has a synchronous standby (T19-019), the answering replica's clock offset, and the organisation's evaluation, outbox, delivery and contact-point health under row-level security. Reads one READ ONLY snapshot; writes nothing. Hand-written handler; excluded from server generation. */
+        get: operations["getAlertingStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/query/promql/range": {
         parameters: {
             query?: never;
@@ -1999,6 +2016,131 @@ export interface components {
             class?: "http_status" | "body_too_large" | "canceled" | "timeout" | "dns" | "connect_refused" | "connection_reset" | "tls" | "internal" | "not_sent" | "unknown";
             /** @enum {string} */
             reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal";
+        };
+        /** @description GET /api/dash/v1/alerting/status (T16-039). Times are ms since the epoch and ages ms on the Postgres clock. */
+        AlertingStatus: {
+            /**
+             * @description leader: one fenced leader evaluates every rule (ADR-0073); sharded is not built yet
+             * @enum {string}
+             */
+            mode: "leader" | "sharded";
+            shards: number;
+            /**
+             * Format: uuid
+             * @description The answering replica's instance id
+             */
+            self: string;
+            /** @description The answering replica's offset of the Postgres clock from its own wall clock */
+            clockOffsetMs: number;
+            /** @description null while no live lease is held */
+            leader: components["schemas"]["AlertingLeader"] | null;
+            /** @description Live serve processes */
+            members: components["schemas"]["AlertingMember"][];
+            postgres: {
+                /** @description synchronous_standby_names is set (T19-019) */
+                synchronousStandby: boolean;
+            };
+            evaluation: components["schemas"]["AlertingEvaluation"];
+            outbox: components["schemas"]["AlertingQueue"];
+            delivery: components["schemas"]["AlertingQueue"];
+            /** @description Live contact points by name (case-insensitive) then uid */
+            contactPoints: components["schemas"]["AlertingContactPointHealth"][];
+            /** @description More than 1000 contact points */
+            contactPointsTruncated: boolean;
+        };
+        AlertingLeader: {
+            /** Format: uuid */
+            instance: string;
+            /** @description null when the holder has no live members row */
+            name: string | null;
+            version: string | null;
+            since: components["schemas"]["EpochMs"];
+            /**
+             * Format: int64
+             * @description The fencing token of the term
+             */
+            token: number;
+            leaseExpiresAt: components["schemas"]["EpochMs"];
+        };
+        AlertingMember: {
+            /** Format: uuid */
+            instance: string;
+            name: string;
+            roles: string[];
+            version: string;
+            startedAt: components["schemas"]["EpochMs"];
+            heartbeatAt: components["schemas"]["EpochMs"];
+            isLeader: boolean;
+        };
+        /** @description The organisation's rule evaluation. evals, errors, late and missed count rule ticks since `since`, the start of the previous whole hour. */
+        AlertingEvaluation: {
+            /**
+             * Format: int64
+             * @description Live rules not paused
+             */
+            rules: number;
+            /** Format: int64 */
+            paused: number;
+            /**
+             * Format: int64
+             * @description Live rules not paused with no completed tick
+             */
+            neverEvaluated: number;
+            /** Format: int64 */
+            instances: number;
+            /**
+             * Format: int64
+             * @description ms since the epoch; null is none
+             */
+            lastEvalAt: number | null;
+            /**
+             * Format: int64
+             * @description Age of the least recently evaluated rule not paused; above its interval only while evaluation is behind
+             */
+            oldestEvalAgeMs: number | null;
+            since: components["schemas"]["EpochMs"];
+            /** Format: int64 */
+            evals: number;
+            /** Format: int64 */
+            errors: number;
+            /** Format: int64 */
+            late: number;
+            /** Format: int64 */
+            missed: number;
+        };
+        /** @description A backlog: the outbox (events the dispatcher has not ingested, aged from visibility) or the delivery jobs (unfinished, aged from the oldest due time; 0 while none is due yet) */
+        AlertingQueue: {
+            /** Format: int64 */
+            pending: number;
+            /** Format: int64 */
+            oldestAgeMs: number | null;
+        };
+        /** @description A contact point's notification jobs (test sends excluded) while finished jobs are kept (alerting.delivery.keep_done). health: unknown with no finished job, failing when the last finished job failed or expired, else healthy. */
+        AlertingContactPointHealth: {
+            uid: string;
+            name: string;
+            isDefault: boolean;
+            /** @enum {string} */
+            health: "healthy" | "failing" | "unknown";
+            /** Format: int64 */
+            pending: number;
+            /** Format: int64 */
+            delivered1h: number;
+            /**
+             * Format: int64
+             * @description Failed or expired in the last hour
+             */
+            failed1h: number;
+            /**
+             * Format: int64
+             * @description ms since the epoch; null is none
+             */
+            lastDeliveredAt: number | null;
+            /**
+             * Format: int64
+             * @description ms since the epoch; null is none
+             */
+            lastFailedAt: number | null;
         };
     };
     responses: {
@@ -3816,6 +3958,35 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable; nothing enqueued by the deadline (hint.reason test_timeout) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAlertingStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertingStatus"];
+                };
+            };
+            /** @description Configuration store unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

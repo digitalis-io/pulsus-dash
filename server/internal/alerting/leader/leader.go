@@ -218,13 +218,15 @@ func (c *Candidate) term(t lease.Term) {
 	}
 }
 
-// heartbeat upserts the members row now and every 5 s, and warns about a large clock offset.
+// heartbeat upserts the members row now and every 5 s, and warns about a large clock offset and,
+// once, about a missing synchronous standby (T19-019).
 func (c *Candidate) heartbeat(ctx context.Context) {
 	if c.members == nil {
 		return
 	}
 	var lastWarn time.Time
 	failing := false
+	syncWarned := c.d.SyncStandby == nil
 	t := time.NewTicker(heartbeatEvery)
 	defer t.Stop()
 	for {
@@ -241,6 +243,9 @@ func (c *Candidate) heartbeat(ctx context.Context) {
 			failing = true
 		case err == nil:
 			failing = false
+			if !syncWarned {
+				syncWarned = c.checkSyncStandby(ctx)
+			}
 		}
 		off := c.d.Lease.Clock().Offset()
 		if now := c.d.Now(); (off > offsetWarn || off < -offsetWarn) && (lastWarn.IsZero() || now.Sub(lastWarn) >= offsetWarnEvery) {

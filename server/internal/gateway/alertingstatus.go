@@ -1,10 +1,169 @@
 package gateway
 
-import "github.com/go-chi/chi/v5"
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
 
-// alertingStatusRoute is GET /api/dash/v1/alerting/status (T16-039).
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+)
+
+// alertingStatusRoute is GET /api/dash/v1/alerting/status (T16-039, #580): hand-written like the
+// other alerting routes, described in api/openapi.yaml and excluded from the generated server.
+// Organisation-scoped (x-permission alert.rule.read); the local principal holds every permission
+// (D12).
 const alertingStatusRoute = "/api/dash/v1/alerting/status"
 
+// statusRoutes serves the status route over Deps.AlertingStatus.
 type statusRoutes struct{ d Deps }
 
-func (a *statusRoutes) mount(r chi.Router) {}
+func (a *statusRoutes) mount(r chi.Router) { r.Get(alertingStatusRoute, a.get) }
+
+// The JSON images of the AlertingStatus schemas: times are EpochMs, ages ms; null is none.
+type (
+	alertingLeaderJSON struct {
+		Instance       uuid.UUID `json:"instance"`
+		Name           *string   `json:"name"`
+		Version        *string   `json:"version"`
+		Since          int64     `json:"since"`
+		Token          int64     `json:"token"`
+		LeaseExpiresAt int64     `json:"leaseExpiresAt"`
+	}
+	alertingMemberJSON struct {
+		Instance    uuid.UUID `json:"instance"`
+		Name        string    `json:"name"`
+		Roles       []string  `json:"roles"`
+		Version     string    `json:"version"`
+		StartedAt   int64     `json:"startedAt"`
+		HeartbeatAt int64     `json:"heartbeatAt"`
+		IsLeader    bool      `json:"isLeader"`
+	}
+	alertingEvaluationJSON struct {
+		Rules           int64  `json:"rules"`
+		Paused          int64  `json:"paused"`
+		NeverEvaluated  int64  `json:"neverEvaluated"`
+		Instances       int64  `json:"instances"`
+		LastEvalAt      *int64 `json:"lastEvalAt"`
+		OldestEvalAgeMs *int64 `json:"oldestEvalAgeMs"`
+		Since           int64  `json:"since"`
+		Evals           int64  `json:"evals"`
+		Errors          int64  `json:"errors"`
+		Late            int64  `json:"late"`
+		Missed          int64  `json:"missed"`
+	}
+	alertingQueueJSON struct {
+		Pending     int64  `json:"pending"`
+		OldestAgeMs *int64 `json:"oldestAgeMs"`
+	}
+	alertingContactPointJSON struct {
+		UID             string `json:"uid"`
+		Name            string `json:"name"`
+		IsDefault       bool   `json:"isDefault"`
+		Health          string `json:"health"`
+		Pending         int64  `json:"pending"`
+		Delivered1h     int64  `json:"delivered1h"`
+		Failed1h        int64  `json:"failed1h"`
+		LastDeliveredAt *int64 `json:"lastDeliveredAt"`
+		LastFailedAt    *int64 `json:"lastFailedAt"`
+	}
+	alertingPostgresJSON struct {
+		SynchronousStandby bool `json:"synchronousStandby"`
+	}
+	alertingStatusJSON struct {
+		Mode                   string                     `json:"mode"`
+		Shards                 int                        `json:"shards"`
+		Self                   uuid.UUID                  `json:"self"`
+		ClockOffsetMs          float64                    `json:"clockOffsetMs"`
+		Leader                 *alertingLeaderJSON        `json:"leader"`
+		Members                []alertingMemberJSON       `json:"members"`
+		Postgres               alertingPostgresJSON       `json:"postgres"`
+		Evaluation             alertingEvaluationJSON     `json:"evaluation"`
+		Outbox                 alertingQueueJSON          `json:"outbox"`
+		Delivery               alertingQueueJSON          `json:"delivery"`
+		ContactPoints          []alertingContactPointJSON `json:"contactPoints"`
+		ContactPointsTruncated bool                       `json:"contactPointsTruncated"`
+	}
+)
+
+func (a *statusRoutes) get(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if a.d.AlertingStatus == nil || a.d.Org.IsZero() {
+		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
+		return
+	}
+	st, err := a.d.AlertingStatus(ctx, a.d.Org)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			a.d.Logger.ErrorContext(ctx, "alerting status", "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
+		}
+		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, toStatusJSON(st))
+}
+
+// toStatusJSON maps the snapshot (T16-039): mode leader with one shard; leader null unless the
+// lease is live, its name and version null when the holder has no live members row; isLeader only
+// on the holder of a live lease; ages from the Postgres clock (st.Now), never negative.
+func toStatusJSON(st core.AlertingStatus) alertingStatusJSON {
+	out := alertingStatusJSON{Mode: "leader", Shards: 1, Self: st.Self,
+		ClockOffsetMs: float64(st.ClockOffset) / float64(time.Millisecond),
+		Members:       make([]alertingMemberJSON, 0, len(st.Members)),
+		Postgres:      alertingPostgresJSON{SynchronousStandby: st.SyncStandby},
+		Outbox:        queueJSON(st.Outbox, st.Now), Delivery: queueJSON(st.Delivery, st.Now),
+		ContactPoints:          make([]alertingContactPointJSON, 0, len(st.ContactPoints)),
+		ContactPointsTruncated: st.Truncated}
+	if st.Lease.Live {
+		out.Leader = &alertingLeaderJSON{Instance: st.Lease.Holder, Since: st.Lease.AcquiredAt.UnixMilli(), Token: st.Lease.Fencing,
+			LeaseExpiresAt: st.Lease.ExpiresAt.UnixMilli()}
+	}
+	for _, m := range st.Members {
+		leads := st.Lease.Live && m.Instance == st.Lease.Holder
+		if leads {
+			out.Leader.Name, out.Leader.Version = &m.Name, &m.Version
+		}
+		roles := m.Roles
+		if roles == nil {
+			roles = []string{}
+		}
+		out.Members = append(out.Members, alertingMemberJSON{Instance: m.Instance, Name: m.Name, Roles: roles, Version: m.Version,
+			StartedAt: m.StartedAt.UnixMilli(), HeartbeatAt: m.Heartbeat.UnixMilli(), IsLeader: leads})
+	}
+	ev := st.Evaluation
+	out.Evaluation = alertingEvaluationJSON{Rules: ev.Rules, Paused: ev.Paused, NeverEvaluated: ev.NeverEvaluated, Instances: ev.Instances,
+		LastEvalAt: epochOrNil(ev.LastEvalAt), OldestEvalAgeMs: ageOrNil(ev.OldestEvalAt, st.Now), Since: ev.Since.UnixMilli(),
+		Evals: ev.Evals, Errors: ev.Errors, Late: ev.Late, Missed: ev.Missed}
+	for _, c := range st.ContactPoints {
+		out.ContactPoints = append(out.ContactPoints, alertingContactPointJSON{UID: c.UID, Name: c.Name, IsDefault: c.IsDefault,
+			Health: string(c.Health()), Pending: c.Pending, Delivered1h: c.Delivered1h, Failed1h: c.Failed1h,
+			LastDeliveredAt: epochOrNil(c.LastDelivered), LastFailedAt: epochOrNil(c.LastFailed)})
+	}
+	return out
+}
+
+func queueJSON(q core.QueueStatus, now time.Time) alertingQueueJSON {
+	return alertingQueueJSON{Pending: q.Pending, OldestAgeMs: ageOrNil(q.Oldest, now)}
+}
+
+// epochOrNil is t in ms since the epoch, or nil for the zero time.
+func epochOrNil(t time.Time) *int64 {
+	if t.IsZero() {
+		return nil
+	}
+	ms := t.UnixMilli()
+	return &ms
+}
+
+// ageOrNil is now − t in ms (0 when t is later), or nil for the zero time.
+func ageOrNil(t, now time.Time) *int64 {
+	if t.IsZero() {
+		return nil
+	}
+	ms := max(now.Sub(t), 0).Milliseconds()
+	return &ms
+}

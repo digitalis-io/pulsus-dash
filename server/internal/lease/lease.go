@@ -256,6 +256,7 @@ func (l *Lease) preempt() {
 
 func (l *Lease) logLeadership(f core.Fence, r Reason) {
 	l.log.Info("alerting_leadership", "job", l.key, "token", f.Token, "reason", string(r), "holder", l.holder.String())
+	l.o.Metrics.leadership(f, r)
 }
 
 // stepDown ends the current term with reason r.
@@ -344,6 +345,7 @@ func (l *Lease) stepDownQuiet() {
 	l.mu.Unlock()
 	if t != nil {
 		t.cancel()
+		l.o.Metrics.notLeading()
 	}
 }
 
@@ -667,6 +669,7 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		renewAt = recv
 		l.log.Info("alerting_leadership", "job", l.key, "token", f.Token, "reason", string(ReasonAcquired),
 			"holder", l.holder.String(), "adopted", true)
+		l.o.Metrics.leadership(f, ReasonAcquired)
 	} else {
 		l.logLeadership(f, ReasonAcquired)
 	}
@@ -729,6 +732,7 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		_, _, ok, err := conn.Renew(rctx, f, l.p.TTL)
 		cancel()
 		rrecv := l.o.Now()
+		l.o.Metrics.renewed(rrecv.Sub(rbegin))
 		l.triggerSample()
 		if stopping, _ := l.state(); stopping {
 			return true
@@ -880,5 +884,6 @@ func (l *Lease) sampler(ctx context.Context) {
 			samples = append(samples, Sample{Sent: sent, Received: recv, PG: pg})
 		}
 		l.clock.Observe(samples)
+		l.o.Metrics.clockOffset(l.clock.Offset())
 	}
 }
