@@ -304,7 +304,9 @@ starts and ends on the 2D picture (T27-011):
     mixed 18 % toward white, the sides at 0.78 and the bottom at 0.62. Both take the lane's style
     and fades (the waterfall's back-lane opacity, the perspective's depth fade, the lanes past the
     2D cap), the hover's emphasis and dimming, and the 2D multiplier lifted to 1 as the look comes
-    in. A fill in front then tints a mark behind it, as it does a stroke.
+    in. A fill in front then tints a mark behind it, as it does a stroke. A comparison layer's
+    marks fading in with their Line item are drawn after the established ones, tested but not
+    written, so a faint one never keeps a later draw behind it from drawing.
   The view's depth range reaches 0.3 of the box's depth before the front lane and past the back
   one (`camera::MARKS_REACH`), so no box is cut by the near or far plane. The 3D click and hover
   hit the marks as presented (`hover::PickMarks`): inside a box's projected faces (the nearest
