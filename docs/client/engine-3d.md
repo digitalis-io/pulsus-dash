@@ -288,7 +288,10 @@ starts and ends on the 2D picture (T27-011):
   its series' own colour and the 2D view's multiplier, and whether the marks fade with their Line
   item. It follows the Line item it is drawn with (the lanes', a single series' main line, or a
   comparison layer's), whose lanes then draw no stroke for bars and points only (an all-gap lane
-  chunk). A flat list draws the shapes as 2D. In a depth-tested list the renderer keeps their
+  chunk). The marks are built from the data as 2D draws it: under a hard limit its values are
+  kept (not dropped as the lanes' are), so a bar past the limit is clipped to the plot, as in 2D.
+  Such a strokeless Line item is not decimated: it uploads no values or instances, its guides
+  come from the resident buffer, and it only lends its view to its marks. A flat list draws the shapes as 2D. In a depth-tested list the renderer keeps their
   geometry on the GPU by id (uploaded once; `marks_bytes`), one 48-byte instance per shape, split
   over vertex buffers within `max_buffer_size`, and draws it in two passes:
   - *under*, right after the Line item's strokes: each rect and disc in its lane's plane, in the
@@ -305,20 +308,31 @@ starts and ends on the 2D picture (T27-011):
     and fades (the waterfall's back-lane opacity, the perspective's depth fade, the lanes past the
     2D cap), the hover's emphasis and dimming, and the 2D multiplier lifted to 1 as the look comes
     in. A fill in front then tints a mark behind it, as it does a stroke. A comparison layer's
-    marks fading in with their Line item are drawn after the established ones, tested but not
-    written, so a faint one never keeps a later draw behind it from drawing.
+    marks fading in with their Line item keep the same farthest-first order, tested but not
+    written, so a faint one never keeps a later draw behind it from drawing and the picture moves
+    linearly to its settled look.
   The view's depth range reaches 0.3 of the box's depth before the front lane and past the back
   one (`camera::MARKS_REACH`), so no box is cut by the near or far plane. The 3D click and hover
-  hit the marks as presented (`hover::PickMarks`): inside a box's projected faces (the nearest
-  face's depth there competes with the lines' cover), within a sprite's radius or 4 px of it
-  (`PICK_SPRITE_PX`); a hit reads the sample its mark stands for (a bar's own sample, a point's
-  nearest by time). The bars kind is not drawn by the engine (#69), so only the draw style has
+  hit the marks as presented (`hover::PickMarks`), the lanes at the morph's spacing and only
+  those shown (the lanes past the 2D cap from the morph's middle on), a mark of alpha 0 never.
+  While the scene has not come in (s < 0.5: a front pose, the morph's start) the marks are the 2D
+  shapes in their lanes' planes in the 2D order, a later one over an earlier one and over the
+  strokes; in the look, inside a box's projected faces (the nearest face's depth there competes
+  with the lines' cover) or within a sprite's radius or 4 px of it (`PICK_SPRITE_PX`), at its
+  0.02-lane offset and inside the plot in its lane's plane. A single series' comparison layers'
+  marks are picked too, as their fade and the view's departure from the front pose show them. A
+  hit reads the sample its mark stands for (a bar's own sample, a point's nearest finite one by
+  time): its time and its own value, as the hover's row reads it (a stack's raw value, the value
+  before negative-Y). The bars kind is not drawn by the engine (#69), so only the draw style has
   this form.
-- **The stack's group total** (T27 §4.3 "stack"). A stacked line of two or more series gets a
-  Line item of its own after the lanes: at each of the group's times the sum of its drawn values
-  (each band's top less its base, summed in data units and drawn in the axis's scale; a `percent`
-  stack's shares), along the stack's joins, `chart-line` wide and dashed [6, 4] on screen, in
-  `text-muted` (palette slot 10, `MUTED_SLOT`), on the front lane whichever series moves there.
+- **The stack's group totals** (T27 §4.3 "stack"; T27-004 per group and axis). Each axis group of
+  two or more stacked series gets a Line item of its own after the lanes: on the union of its
+  members' drawn times (each member's own after its missing-data handling; a member without a
+  value at a time adds 0, and the total breaks where every member does) the sum of their drawn
+  values (each band's top less its base, summed in data units and drawn in the group's axis's
+  scale; a `percent` stack's shares), along the stack's joins, `chart-line` wide and dashed [6, 4] on screen, in
+  `text-muted` (palette slot 10, `MUTED_SLOT`): the primary group's on the front lane whichever
+  series moves there, a second axis's on its own first lane behind the gap.
   It is angular (shown only as the view leaves the front pose), so the morph's 2D end stays the 2D
   picture; it is no pick target and not counted among the drawn series.
 
