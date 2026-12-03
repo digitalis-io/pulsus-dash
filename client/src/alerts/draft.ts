@@ -1,9 +1,15 @@
 /**
- * The rule editor's draft (#528 §3.2): a stub until the editor lands.
+ * The rule editor's draft (#528 §3.2; ALR-099, ALR-100): what the editor holds while a rule is
+ * written, its two-way mapping to `AlertRuleSpec`, and the checks that run before the spec is
+ * built. Numbers stay text until `checkDraft` reads them (a blank threshold is an error, `0` a
+ * value); members the editor does not edit (`vars`, `varAll`, `filters`, `fanOut`) are kept
+ * verbatim; optional members are written only when they differ from their default or were in the
+ * loaded spec (`present`), so a loaded rule saves back unchanged.
  */
 import type { FieldError, QueryLang } from '../api/types';
 import type { QueryRef } from '../boards/panelQueries';
-import type { AlertRuleSpec, RuleLink } from './spec';
+import { parseNumber } from '../kit/Stepper';
+import type { AlertRuleSpec, RuleCondition, RuleLink, RuleQuery } from './spec';
 
 export type { QueryRef };
 export type Severity = 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
@@ -11,6 +17,9 @@ export type Policy = 'alert' | 'ignore' | 'keepLast' | 'ok';
 export type ConditionType = 'threshold' | 'range' | 'change' | 'noData';
 export type ByMode = 'absolute' | 'percent';
 export type PresentKey = 'keepFiringFor' | 'noData' | 'error' | 'notify' | 'damping';
+
+export const SEVERITIES: readonly Severity[] = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
+export const POLICIES: readonly Policy[] = ['alert', 'ignore', 'keepLast', 'ok'];
 
 /** A label or annotation row as typed. */
 export interface Row {
@@ -64,6 +73,7 @@ export interface RuleDraft {
   readonly present: ReadonlySet<PresentKey>;
 }
 
+/** What Explore's Create alert hands the editor in navigation state (§3.5). */
 export interface ExplorePrefill {
   readonly lang: QueryLang;
   readonly query: string;
@@ -71,82 +81,279 @@ export interface ExplorePrefill {
   readonly filters?: readonly { readonly label: string; readonly value: string }[];
 }
 
+/** The owner team last saved in this browser (no teams until T10). */
 export const OWNER_TEAM_KEY = 'pulsus-dash.alerts.ownerTeam';
 
-/** The stub's draft: nothing filled in. */
-const STUB: RuleDraft = {
-  title: '',
-  ownerTeam: '',
-  lang: 'promql',
-  queries: [],
-  condition: {
-    type: 'threshold',
-    ref: 'A',
-    op: '',
-    value: '',
-    low: '',
-    high: '',
-    by: '',
-    byMode: 'absolute',
-    over: '',
-  },
-  interval: '',
-  for: '',
-  keepFiringFor: '',
-  severity: 'SEV4',
-  noData: 'alert',
-  error: 'alert',
-  notify: false,
-  damping: false,
-  labels: [],
-  annotations: [],
-  links: [],
-  keep: {},
-  present: new Set(),
+/** The default comparison of each condition type. */
+export const DEFAULT_OP: Readonly<Record<ConditionType, string>> = {
+  threshold: 'above',
+  range: 'outside',
+  change: 'increase',
+  noData: '',
 };
 
+/** The annotation rows a new rule starts with. */
+export const DEFAULT_ANNOTATIONS: readonly string[] = ['summary', 'description', 'runbook_url'];
+
+const EMPTY_CONDITION: DraftCondition = {
+  type: 'threshold',
+  ref: 'A',
+  op: 'above',
+  value: '',
+  low: '',
+  high: '',
+  by: '',
+  byMode: 'absolute',
+  over: '10m',
+};
+
+/**
+ * A new rule: query A in PromQL, above on A, every 1 m for 5 m, SEV3, the `alert` policies,
+ * notifications on and the three annotation rows; `tenant` only when the route's is not the
+ * organisation's default.
+ */
 export function emptyDraft(
   routeTenant: string,
   defaultTenant: string,
   ownerTeam: string,
 ): RuleDraft {
-  void routeTenant;
-  void defaultTenant;
-  void ownerTeam;
-  return STUB;
-}
-
-export function draftFromSpec(s: AlertRuleSpec): RuleDraft {
-  void s;
-  return STUB;
-}
-
-export function isDirty(d: RuleDraft, base: RuleDraft): boolean {
-  void d;
-  void base;
-  return false;
-}
-
-export function draftFromExplore(d: RuleDraft, p: ExplorePrefill): RuleDraft {
-  void p;
-  return d;
-}
-
-export function checkDraft(d: RuleDraft): FieldError[] {
-  void d;
-  return [];
-}
-
-export function specFromDraft(d: RuleDraft): AlertRuleSpec {
-  void d;
   return {
     title: '',
-    ownerTeam: '',
-    kind: '',
-    queries: [],
-    condition: { type: '' },
-    interval: '',
-    for: '',
-    severity: '',
+    ownerTeam,
+    ...(routeTenant !== defaultTenant ? { tenant: routeTenant } : {}),
+    lang: 'promql',
+    queries: [{ ref: 'A', kind: 'query', text: '' }],
+    condition: EMPTY_CONDITION,
+    interval: '1m',
+    for: '5m',
+    keepFiringFor: '0',
+    severity: 'SEV3',
+    noData: 'alert',
+    error: 'alert',
+    notify: true,
+    damping: false,
+    labels: [],
+    annotations: DEFAULT_ANNOTATIONS.map((name) => ({ name, value: '' })),
+    links: [],
+    keep: {},
+    present: new Set(),
   };
+}
+
+const isRef = (r: string | undefined): r is QueryRef =>
+  r === 'A' || r === 'B' || r === 'C' || r === 'D';
+const isSeverity = (s: string): s is Severity => (SEVERITIES as readonly string[]).includes(s);
+const isPolicy = (s: string | undefined): s is Policy =>
+  s !== undefined && (POLICIES as readonly string[]).includes(s);
+const numText = (n: number | undefined): string => (n === undefined ? '' : String(n));
+const rows = (m: Readonly<Record<string, string>> | undefined): Row[] =>
+  Object.entries(m ?? {}).map(([name, value]) => ({ name, value }));
+
+function conditionOf(c: RuleCondition, fallbackRef: QueryRef): DraftCondition {
+  const type: ConditionType =
+    c.type === 'range' || c.type === 'change' || c.type === 'noData' ? c.type : 'threshold';
+  return {
+    type,
+    ref: isRef(c.ref) ? c.ref : fallbackRef,
+    op: c.op ?? DEFAULT_OP[type],
+    value: numText(c.value),
+    low: numText(c.low),
+    high: numText(c.high),
+    by: numText(c.by),
+    byMode: c.byMode === 'percent' ? 'percent' : 'absolute',
+    over: c.over ?? EMPTY_CONDITION.over,
+  };
+}
+
+/** The draft of a stored spec; `specFromDraft` gives the spec back unchanged. */
+export function draftFromSpec(s: AlertRuleSpec): RuleDraft {
+  const present = new Set<PresentKey>();
+  if (s.keepFiringFor !== undefined) present.add('keepFiringFor');
+  if (s.noData !== undefined) present.add('noData');
+  if (s.error !== undefined) present.add('error');
+  if (s.notify !== undefined) present.add('notify');
+  if (s.damping !== undefined) present.add('damping');
+  const data = s.queries.find((q) => q.lang !== 'expression');
+  const queries: DraftQuery[] = [];
+  for (const q of s.queries) {
+    if (!isRef(q.ref)) continue;
+    queries.push({
+      ref: q.ref,
+      kind: q.lang === 'expression' ? 'expression' : 'query',
+      text: q.text,
+      ...(q.rate === undefined ? {} : { rate: q.rate }),
+      ...(q.planStepMs === undefined ? {} : { planStepMs: q.planStepMs }),
+    });
+  }
+  const keep: { -readonly [K in keyof DraftKeep]: DraftKeep[K] } = {};
+  if (s.vars !== undefined) keep.vars = s.vars;
+  if (s.varAll !== undefined) keep.varAll = s.varAll;
+  if (s.filters !== undefined) keep.filters = s.filters;
+  if (s.fanOut !== undefined) keep.fanOut = s.fanOut;
+  return {
+    title: s.title,
+    ownerTeam: s.ownerTeam,
+    ...(s.tenant === undefined ? {} : { tenant: s.tenant }),
+    lang: data?.lang === 'logql' ? 'logql' : 'promql',
+    queries,
+    condition: conditionOf(s.condition, queries.at(-1)?.ref ?? 'A'),
+    interval: s.interval,
+    for: s.for,
+    keepFiringFor: s.keepFiringFor ?? '0',
+    severity: isSeverity(s.severity) ? s.severity : 'SEV3',
+    noData: isPolicy(s.noData) ? s.noData : 'alert',
+    error: isPolicy(s.error) ? s.error : 'alert',
+    notify: s.notify ?? true,
+    damping: s.damping ?? false,
+    labels: rows(s.labels),
+    annotations: rows(s.annotations),
+    links: s.links ?? [],
+    keep,
+    present,
+  };
+}
+
+/** Explore's query as ref A of `d` (§3.5): rate off is `rate: "off"`; the filters are kept. */
+export function draftFromExplore(d: RuleDraft, p: ExplorePrefill): RuleDraft {
+  const filters = p.filters ?? [];
+  return {
+    ...d,
+    lang: p.lang,
+    queries: [
+      { ref: 'A', kind: 'query', text: p.query, ...(p.rate === 'off' ? { rate: 'off' } : {}) },
+    ],
+    condition: { ...d.condition, ref: 'A' },
+    keep: filters.length === 0 ? d.keep : { ...d.keep, filters },
+  };
+}
+
+/** The condition members its type reads, as typed. */
+const NUMBERS: Readonly<Record<ConditionType, readonly ('value' | 'low' | 'high' | 'by')[]>> = {
+  threshold: ['value'],
+  range: ['low', 'high'],
+  change: ['by'],
+  noData: [],
+};
+
+function rowErrors(list: 'labels' | 'annotations', rs: readonly Row[]): FieldError[] {
+  const out: FieldError[] = [];
+  const seen = new Set<string>();
+  rs.forEach((r, i) => {
+    const pointer = `/${list}/@${String(i)}`;
+    if (r.name === '') {
+      if (r.value !== '') out.push({ pointer, messageKey: 'alerts.row.nameRequired' });
+      return;
+    }
+    if (seen.has(r.name)) out.push({ pointer, messageKey: 'alerts.row.duplicate' });
+    seen.add(r.name);
+  });
+  return out;
+}
+
+/**
+ * The draft's own problems, before any spec is built (§3.2): each number its condition type
+ * needs (blank → `alerts.number.required`, not a number → `alerts.number.invalid`), a row value
+ * without a name and a repeated row name. Empty when the spec can be built.
+ */
+export function checkDraft(d: RuleDraft): FieldError[] {
+  const out: FieldError[] = [];
+  for (const f of NUMBERS[d.condition.type]) {
+    const v = parseNumber(d.condition[f]);
+    if (v === null) out.push({ pointer: `/condition/${f}`, messageKey: 'alerts.number.required' });
+    else if (v === 'invalid') {
+      out.push({ pointer: `/condition/${f}`, messageKey: 'alerts.number.invalid' });
+    }
+  }
+  return [...out, ...rowErrors('labels', d.labels), ...rowErrors('annotations', d.annotations)];
+}
+
+/** `parseNumber` of a text `checkDraft` accepted. */
+function num(text: string): number {
+  const v = parseNumber(text);
+  return typeof v === 'number' ? v : NaN;
+}
+
+function conditionSpec(c: DraftCondition): RuleCondition {
+  switch (c.type) {
+    case 'threshold':
+      return { type: 'threshold', ref: c.ref, op: c.op, value: num(c.value) };
+    case 'range':
+      return { type: 'range', ref: c.ref, op: c.op, low: num(c.low), high: num(c.high) };
+    case 'change':
+      return {
+        type: 'change',
+        ref: c.ref,
+        op: c.op,
+        by: num(c.by),
+        byMode: c.byMode,
+        over: c.over,
+      };
+    case 'noData':
+      return { type: 'noData', ref: c.ref, over: c.over };
+  }
+}
+
+/** The rows as a map: a row without a name or without a value is empty and dropped. */
+function rowMap(rs: readonly Row[]): Record<string, string> | undefined {
+  const kept = rs.filter((r) => r.name !== '' && r.value !== '');
+  return kept.length === 0 ? undefined : Object.fromEntries(kept.map((r) => [r.name, r.value]));
+}
+
+/** The spec of a draft `checkDraft` accepted (§3.2): only the members the draft sets. */
+export function specFromDraft(d: RuleDraft): AlertRuleSpec {
+  const queries: RuleQuery[] = d.queries.map((q) => ({
+    ref: q.ref,
+    lang: q.kind === 'expression' ? 'expression' : d.lang,
+    text: q.text,
+    ...(q.rate === undefined ? {} : { rate: q.rate }),
+    ...(q.planStepMs === undefined ? {} : { planStepMs: q.planStepMs }),
+  }));
+  const has = (k: PresentKey, isDefault: boolean): boolean => !isDefault || d.present.has(k);
+  const labels = rowMap(d.labels);
+  const annotations = rowMap(d.annotations);
+  return {
+    title: d.title,
+    ownerTeam: d.ownerTeam,
+    ...(d.tenant === undefined ? {} : { tenant: d.tenant }),
+    kind: d.condition.type === 'noData' ? 'absence' : 'threshold',
+    queries,
+    condition: conditionSpec(d.condition),
+    interval: d.interval,
+    for: d.for,
+    ...(has('keepFiringFor', d.keepFiringFor === '0') ? { keepFiringFor: d.keepFiringFor } : {}),
+    severity: d.severity,
+    ...(has('noData', d.noData === 'alert') ? { noData: d.noData } : {}),
+    ...(has('error', d.error === 'alert') ? { error: d.error } : {}),
+    ...(has('notify', d.notify) ? { notify: d.notify } : {}),
+    ...(has('damping', !d.damping) ? { damping: d.damping } : {}),
+    ...(labels === undefined ? {} : { labels }),
+    ...(annotations === undefined ? {} : { annotations }),
+    ...d.keep,
+    ...(d.links.length === 0 ? {} : { links: d.links }),
+  };
+}
+
+/** A canonical text of `v`: object keys sorted, sets as sorted arrays. */
+function stable(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) => {
+    if (x instanceof Set) return [...(x as Set<string>)].sort();
+    if (x !== null && typeof x === 'object' && !Array.isArray(x)) {
+      return Object.fromEntries(
+        Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)),
+      );
+    }
+    return x;
+  });
+}
+
+/** The draft as it compares: its spec when it builds one, else the draft without empty rows. */
+function comparable(d: RuleDraft): string {
+  if (checkDraft(d).length === 0) return stable(specFromDraft(d));
+  const drop = (rs: readonly Row[]) => rs.filter((r) => r.name !== '' || r.value !== '');
+  return stable({ ...d, labels: drop(d.labels), annotations: drop(d.annotations) });
+}
+
+/** Whether `d` would save something other than `base` (unsaved changes). */
+export function isDirty(d: RuleDraft, base: RuleDraft): boolean {
+  return comparable(d) !== comparable(base);
 }

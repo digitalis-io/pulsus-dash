@@ -2,7 +2,11 @@
  * Every user-visible string of the client, British English (T08-027). Components call `t(id)`;
  * a missing id is a type error. `{name}` placeholders are filled by `t(id, values)`.
  */
+import { alertsMessages } from './messages.alerts';
+
 export const messages = {
+  // Alerts › Rules and the rule editor (#528).
+  ...alertsMessages,
   'app.name': 'Pulsus Dash',
   'app.documentTitle': '{title} · Pulsus Dash',
   'app.loading': 'Loading',

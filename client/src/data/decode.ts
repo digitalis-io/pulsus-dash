@@ -344,6 +344,56 @@ export function decodeRangeFrame(body: unknown): RangeFrame {
   };
 }
 
+/** What the rule preview route planned (#528 §3.6, OpenAPI `PromPreviewPlanned` / `LogPreviewPlanned`). */
+export type RulePreviewPlanned =
+  | {
+      readonly language: 'promql';
+      readonly query: string;
+      readonly expanded: string;
+      readonly stepMs: number;
+      readonly rateApplied: boolean;
+      readonly bytes: number;
+    }
+  | {
+      readonly language: 'logql';
+      readonly query: string;
+      readonly expanded: string;
+      readonly stepMs: number;
+      readonly bytes: number;
+    };
+
+/** A rule preview body (OpenAPI `RulePreview`): the range frame, the window and the plan. */
+export type RulePreviewResult = RangeFrame & {
+  readonly window: { readonly from: number; readonly to: number };
+  readonly planned: RulePreviewPlanned;
+};
+
+/**
+ * Decodes a `RulePreview` body (#528 §3.6): `decodeRangeFrame` plus the language-tagged `planned`
+ * (PromQL with `rateApplied`, LogQL without) and the window asked for.
+ */
+export function decodeRulePreview(body: unknown): RulePreviewResult {
+  const b = object(body, '');
+  const p = object(b['planned'], '/planned');
+  const language = oneOf(p['language'], '/planned/language', ['promql', 'logql'] as const);
+  const common = {
+    query: string(p['query'], '/planned/query'),
+    expanded: string(p['expanded'], '/planned/expanded'),
+    stepMs: nonNegative(p['stepMs'], '/planned/stepMs'),
+    bytes: nonNegative(p['bytes'], '/planned/bytes'),
+  };
+  const planned: RulePreviewPlanned =
+    language === 'promql'
+      ? { language, ...common, rateApplied: boolean(p['rateApplied'], '/planned/rateApplied') }
+      : { language, ...common };
+  const w = object(b['window'], '/window');
+  return {
+    ...decodeRangeFrame(body),
+    window: { from: integer(w['from'], '/window/from'), to: integer(w['to'], '/window/to') },
+    planned,
+  };
+}
+
 /**
  * Decodes a `PromRangeResponse` body; `planned` is required. `absent` (#304 §A.3) marks the
  * `null` points; a `"NaN"` point is present.

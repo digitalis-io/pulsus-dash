@@ -37,7 +37,9 @@
  * rules, or whose uid is taken, is skipped, and anything but an array adds none. HTTP builds compile
  * this hook out.
  */
+import { checkRuleSpec } from '../alerts/spec';
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
+import { STUB_CONTACT_POINTS, StubRules } from './stub/rules';
 import type { Api } from './Api';
 import { RECENT_LIMIT } from '../boards/queries';
 import {
@@ -426,6 +428,80 @@ function toApiError(e: StubPlanError | LogsStubPlanError): ApiError {
   return new ApiError('invalid', e.message, { fields: e.fields });
 }
 
+/** A duration of the interval pattern in ms (`1m` → 60 000); NaN otherwise. */
+function durationMs(d: string): number {
+  const m = /^([1-9][0-9]{0,4})([smh])$/.exec(d);
+  if (m === null) return NaN;
+  return Number(m[1]) * (m[2] === 's' ? 1_000 : m[2] === 'm' ? 60_000 : 3_600_000);
+}
+
+function previewInvalid(pointer: string, messageKey: string): ApiError {
+  return new ApiError('invalid', 'invalid alert rule', { fields: [{ pointer, messageKey }] });
+}
+
+/** The stub's answer to a rule preview (see `StubApi.previewAlertRule`). */
+function stubPreview(body: {
+  readonly draft: PreviewDraft;
+  readonly from: number;
+  readonly to: number;
+}): RulePreview {
+  const d = body.draft;
+  const ref = d.condition.ref;
+  const condition =
+    d.kind === 'absence'
+      ? { type: 'noData', ref, over: '1m' }
+      : { type: 'threshold', ref, op: 'above', value: 0 };
+  const fields = checkRuleSpec({
+    ...d,
+    title: 'preview',
+    ownerTeam: 'preview',
+    severity: 'SEV4',
+    for: '0',
+    condition,
+  });
+  if (fields.length > 0) {
+    throw new ApiError('invalid', 'invalid alert rule', {
+      fields: fields.map((f) => ({ pointer: `/draft${f.pointer}`, messageKey: f.messageKey })),
+    });
+  }
+  const { from, to } = body;
+  if (from < 0) throw previewInvalid('/from', 'field.range');
+  if (from >= to) throw previewInvalid('/to', 'field.range');
+  const i = d.queries.findIndex((q) => q.ref === ref);
+  const q = d.queries[i];
+  if (q === undefined) throw previewInvalid('/draft/condition/ref', 'rule.condition.ref.unknown');
+  const stepMs = q.planStepMs ?? durationMs(d.interval);
+  if (stepMs > 604_800_000) {
+    throw previewInvalid(
+      q.planStepMs === undefined ? '/draft/interval' : `/draft/queries/${String(i)}/planStepMs`,
+      'rule.preview.stepTooLarge',
+    );
+  }
+  const startMs = Math.floor(from / stepMs) * stepMs;
+  const endMs = Math.ceil(to / stepMs) * stepMs;
+  if ((endMs - startMs) / stepMs > 11_000) throw previewInvalid('/from', 'range.too_long');
+  const language =
+    d.queries.find((x) => x.lang !== 'expression')?.lang === 'logql' ? 'logql' : 'promql';
+  const text =
+    q.lang === 'expression'
+      ? q.text.replace(/\b[A-D]\b/g, (r) => `(${d.queries.find((x) => x.ref === r)?.text ?? r}\n)`)
+      : q.text;
+  const n = (endMs - startMs) / stepMs + 1;
+  const timestamps = Float64Array.from({ length: n }, (_, k) => startMs + k * stepMs);
+  const bytes = new TextEncoder().encode(text).length;
+  const common = { query: text, expanded: text, stepMs, bytes };
+  return {
+    startMs,
+    endMs,
+    stepMs,
+    series: stubSeries(timestamps, text),
+    completeness: completeness(false),
+    window: { from, to },
+    planned:
+      language === 'promql' ? { language, ...common, rateApplied: false } : { language, ...common },
+  };
+}
+
 function settle<T>(value: () => T, signal?: AbortSignal): Promise<T> {
   return Promise.resolve().then(() => {
     if (signal?.aborted === true)
@@ -438,6 +514,7 @@ export class StubApi implements Api {
   private readonly seed: StubSeed;
   private readonly boards: Board[];
   private readonly now: () => number;
+  private readonly rules: StubRules;
 
   constructor(seed: StubSeed = defaultSeed, now: () => number = Date.now) {
     void loadPlanners();
@@ -453,6 +530,12 @@ export class StubApi implements Api {
       etag: '1',
       spec: b.spec,
     }));
+    this.rules = new StubRules(
+      now,
+      () => this.seed.session.user.name,
+      () => this.seed.session.tenants.map((t) => t.slug),
+      (uid) => this.boards.find((b) => b.uid === uid)?.title,
+    );
   }
 
   getSession(signal?: AbortSignal): Promise<Session> {
@@ -1045,38 +1128,45 @@ export class StubApi implements Api {
     }, signal);
   }
 
-  listAlertRules(_req: RuleListRequest, _signal?: AbortSignal): Promise<RulePage> {
-    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  listAlertRules(req: RuleListRequest, signal?: AbortSignal): Promise<RulePage> {
+    return settle(() => this.rules.list(req), signal);
   }
 
-  getAlertRule(_uid: string, _signal?: AbortSignal): Promise<AlertRule> {
-    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  getAlertRule(uid: string, signal?: AbortSignal): Promise<AlertRule> {
+    return settle(() => this.rules.get(uid), signal);
   }
 
-  createAlertRule(_spec: AlertRuleSpec): Promise<AlertRule> {
-    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  createAlertRule(spec: AlertRuleSpec): Promise<AlertRule> {
+    return settle(() => this.rules.create(spec));
   }
 
   saveAlertRule(
-    _uid: string,
-    _etag: string,
-    _spec: AlertRuleSpec,
+    uid: string,
+    etag: string,
+    spec: AlertRuleSpec,
   ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
-    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+    return settle(() => this.rules.save(uid, etag, spec));
   }
 
-  deleteAlertRule(_uid: string, _etag: string): Promise<void> {
-    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  deleteAlertRule(uid: string, etag: string): Promise<void> {
+    return settle(() => {
+      this.rules.remove(uid, etag);
+    });
   }
 
-  listContactPoints(_signal?: AbortSignal): Promise<ContactPointPage> {
-    return Promise.reject(new ApiError('notImplemented', 'contact points'));
+  listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {
+    return settle(() => structuredClone(STUB_CONTACT_POINTS), signal);
   }
 
+  /**
+   * The preview route as the stub answers it (#528 §3.6): the draft checked as the server checks
+   * it (`checkRuleSpec` with the placeholders), the condition ref's text (an expression expanded as
+   * the server writes it) on the exact grid of its `planStepMs` or the interval, and made-up series.
+   */
   previewAlertRule(
-    _body: { readonly draft: PreviewDraft; readonly from: number; readonly to: number },
-    _signal?: AbortSignal,
+    body: { readonly draft: PreviewDraft; readonly from: number; readonly to: number },
+    signal?: AbortSignal,
   ): Promise<RulePreview> {
-    return Promise.reject(new ApiError('notImplemented', 'rule preview'));
+    return settle(() => stubPreview(body), signal);
   }
 }

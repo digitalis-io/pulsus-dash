@@ -14,6 +14,7 @@ import type { components, paths } from './gen/schema';
 import {
   DecodeError,
   decodeInstant,
+  decodeRulePreview,
   decodeLogqlPlanned,
   decodeLogs,
   decodeMetadata,
@@ -33,6 +34,7 @@ import {
 import {
   ApiError,
   BoardConflictError,
+  RuleConflictError,
   type Board,
   type AnnotationList,
   type BoardPage,
@@ -394,6 +396,74 @@ function required<T>(v: T | undefined): T {
 }
 
 const ifMatch = (etag: string) => ({ 'If-Match': `"${etag}"` });
+
+type WireRule = components['schemas']['AlertRule'];
+type WireRuleConflict = components['schemas']['AlertRuleConflict'];
+
+/** A rule from the wire with the client's spec type (the server sends only valid specs). */
+function toRule(r: WireRule): AlertRule {
+  return { ...r, spec: r.spec };
+}
+
+/** The client's spec as the generated body type (its arrays are read-only). */
+function wireSpec(spec: AlertRuleSpec): components['schemas']['AlertRuleSpec'] {
+  return spec as unknown as components['schemas']['AlertRuleSpec'];
+}
+
+/**
+ * Runs one alert rule request (#528 §3.1): a thrown fetch error is `network` (an abort is
+ * re-thrown), 400 `invalid` with the spec-relative `fields`, 403 `scopeDenied`, 404 `notFound`,
+ * 409 with `current` a `RuleConflictError`, 429 `busy` (Retry-After in `detail.hint.retryAfter`),
+ * 503 `unavailable`; any other status, or none of the success body, `unknown`.
+ */
+async function callRule<T>(
+  request: () => Promise<Result<T>>,
+  ok: number,
+  empty = false,
+): Promise<T> {
+  let r: Result<T>;
+  try {
+    r = await request();
+  } catch (e) {
+    if (isAbort(e)) throw e;
+    throw new ApiError('network', 'the BFF could not be reached');
+  }
+  const status = r.response.status;
+  if (status === ok) {
+    if (empty) return undefined as T;
+    if (r.data === undefined) throw new ApiError('unknown', 'the BFF sent no body');
+    return r.data;
+  }
+  const message = messageOf(r.error, status);
+  switch (status) {
+    case 400:
+      throw new ApiError('invalid', message, { fields: fieldsOf(r.error) });
+    case 403:
+      throw new ApiError('scopeDenied', message);
+    case 404:
+      throw new ApiError('notFound', message);
+    case 409: {
+      const c = r.error as Partial<WireRuleConflict> | undefined;
+      if (c?.current !== undefined) {
+        throw new RuleConflictError(
+          toRule(c.current),
+          c.submitted === undefined ? null : (c.submitted),
+          message,
+        );
+      }
+      break;
+    }
+    case 429: {
+      const after = r.response.headers.get('Retry-After');
+      throw new ApiError('busy', message, {
+        detail: after === null ? {} : { hint: { retryAfter: after } },
+      });
+    }
+    case 503:
+      throw new ApiError('unavailable', message);
+  }
+  throw new ApiError('unknown', message);
+}
 
 export class HttpApi implements Api {
   /** The session's tenant slugs, once `getSession` has answered. */
@@ -893,38 +963,95 @@ export class HttpApi implements Api {
     return decoded(decodeMetadata, data);
   }
 
-  listAlertRules(_req: RuleListRequest, _signal?: AbortSignal): Promise<RulePage> {
-    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  async listAlertRules(req: RuleListRequest, signal?: AbortSignal): Promise<RulePage> {
+    const query = {
+      ...(req.q !== undefined && req.q !== '' ? { q: req.q } : {}),
+      ...(req.link === undefined ? {} : { link: req.link }),
+      ...(req.cursor === undefined ? {} : { cursor: req.cursor }),
+    };
+    const list = await callRule(
+      () =>
+        this.client.GET('/api/dash/v1/alerting/rules', {
+          params: { query },
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      200,
+    );
+    return { items: list.items, nextCursor: list.nextCursor ?? null, facets: list.facets };
   }
 
-  getAlertRule(_uid: string, _signal?: AbortSignal): Promise<AlertRule> {
-    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  async getAlertRule(uid: string, signal?: AbortSignal): Promise<AlertRule> {
+    const r = await callRule(
+      () =>
+        this.client.GET('/api/dash/v1/alerting/rules/{uid}', {
+          params: { path: { uid } },
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      200,
+    );
+    return toRule(r);
   }
 
-  createAlertRule(_spec: AlertRuleSpec): Promise<AlertRule> {
-    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  async createAlertRule(spec: AlertRuleSpec): Promise<AlertRule> {
+    const r = await callRule(
+      () => this.client.POST('/api/dash/v1/alerting/rules', { body: { spec: wireSpec(spec) } }),
+      201,
+    );
+    return toRule(r);
   }
 
-  saveAlertRule(
-    _uid: string,
-    _etag: string,
-    _spec: AlertRuleSpec,
+  async saveAlertRule(
+    uid: string,
+    etag: string,
+    spec: AlertRuleSpec,
   ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
-    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+    const r = await callRule(
+      () =>
+        this.client.PUT('/api/dash/v1/alerting/rules/{uid}', {
+          params: { path: { uid }, header: ifMatch(etag) },
+          body: { spec: wireSpec(spec) },
+        }),
+      200,
+    );
+    return { rule: toRule(r.rule), changed: r.changed };
   }
 
-  deleteAlertRule(_uid: string, _etag: string): Promise<void> {
-    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  async deleteAlertRule(uid: string, etag: string): Promise<void> {
+    await callRule(
+      () =>
+        this.client.DELETE('/api/dash/v1/alerting/rules/{uid}', {
+          params: { path: { uid }, header: ifMatch(etag) },
+        }),
+      204,
+      true,
+    );
   }
 
-  listContactPoints(_signal?: AbortSignal): Promise<ContactPointPage> {
-    return Promise.reject(new ApiError('notImplemented', 'contact points'));
+  async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {
+    const list = await callRule(
+      () =>
+        this.client.GET(
+          '/api/dash/v1/alerting/contact-points',
+          signal === undefined ? {} : { signal },
+        ),
+      200,
+    );
+    return { items: list.items, truncated: list.truncated };
   }
 
-  previewAlertRule(
-    _body: { readonly draft: PreviewDraft; readonly from: number; readonly to: number },
-    _signal?: AbortSignal,
+  /** `POST …/alerting/rules/preview` (#528 §3.6): errors as the rule routes'; 200 decoded. */
+  async previewAlertRule(
+    body: { readonly draft: PreviewDraft; readonly from: number; readonly to: number },
+    signal?: AbortSignal,
   ): Promise<RulePreview> {
-    return Promise.reject(new ApiError('notImplemented', 'rule preview'));
+    const data = await callRule(
+      () =>
+        this.client.POST('/api/dash/v1/alerting/rules/preview', {
+          body: body as unknown as components['schemas']['AlertRulePreviewRequest'],
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      200,
+    );
+    return decoded(decodeRulePreview, data);
   }
 }

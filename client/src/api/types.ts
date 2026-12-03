@@ -8,8 +8,9 @@ import type { TimeWindow } from '../engine/api';
 import type {
   LogqlPlannedQuery,
   PlannedQuery,
-  RangeFrame,
   RankStat,
+  RulePreviewPlanned,
+  RulePreviewResult,
   ScopeStamp,
 } from '../data/decode';
 import type { AlertRuleSpec } from '../alerts/spec';
@@ -437,28 +438,10 @@ export type PreviewDraft = Pick<
 > & { readonly condition: { readonly ref: string } };
 
 /** What the preview route planned: the condition ref's text as a tick sends it, and its step. */
-export type PreviewPlanned =
-  | {
-      readonly language: 'promql';
-      readonly query: string;
-      readonly expanded: string;
-      readonly stepMs: number;
-      readonly rateApplied: boolean;
-      readonly bytes: number;
-    }
-  | {
-      readonly language: 'logql';
-      readonly query: string;
-      readonly expanded: string;
-      readonly stepMs: number;
-      readonly bytes: number;
-    };
+export type PreviewPlanned = RulePreviewPlanned;
 
 /** The preview route's answer: the frames on the rule's step grid, the window and the plan. */
-export type RulePreview = RangeFrame & {
-  readonly window: { readonly from: number; readonly to: number };
-  readonly planned: PreviewPlanned;
-};
+export type RulePreview = RulePreviewResult;
 
 /** A save whose `If-Match` was stale (409): the rule as it is now and the spec that was sent. */
 export class RuleConflictError extends ApiError {
