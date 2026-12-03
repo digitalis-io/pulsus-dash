@@ -539,10 +539,7 @@ pub type Px = (u32, u32);
 /// (red) at 0.8 filled from the floor, the back one (white) at 0.3, behind the front lane's fill.
 /// With `fill` the front lane's fill is drawn (else none). Returns the image, the pixel of the back
 /// line behind the front fill and a pixel of the front line.
-pub fn render_fill_occlusion(
-    ctx: &GpuContext,
-    fill: bool,
-) -> Result<(Image, Px, Px), String> {
+pub fn render_fill_occlusion(ctx: &GpuContext, fill: bool) -> Result<(Image, Px, Px), String> {
     let mut b = ChunkBuilder::explicit(ChunkId(0xf111));
     let ts: Vec<f64> = (0..600).map(|c| f64::from(c) + 0.5).collect();
     for (s, v) in [(0u64, 0.8), (1, 0.3)] {
