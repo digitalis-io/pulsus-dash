@@ -169,9 +169,9 @@ refusal reason, one of `core.DeliveryRefusals`:
 | `cluster_cidr` | the host resolved to an address in `alerting.delivery.egress.cluster_cidrs` | as above |
 | `redirect` | the receiver answered 3xx | class `http_status` with the code |
 
-The secret store keeps the egress client's reason on the `SendError` only when it is a token of
-1 to 32 of `[a-z_]`, and the worker records only a value of `core.DeliveryRefusals`; nothing else
-of the error is kept. The worker logs one `alerting_delivery_refused` line per refused attempt with
+The secret store keeps the egress client's reason on the `SendError` only when it is exactly one
+of `core.DeliveryRefusals`: any other value is dropped inside `UseAll`, and nothing else of the
+error is kept. The worker logs one `alerting_delivery_refused` line per refused attempt with
 the organisation, the contact point and integration uids, the job, the attempt and the reason.
 The URL, its host and the address it resolved to are never logged or stored.
 

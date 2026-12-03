@@ -77,8 +77,8 @@ connection opened under organisation A's exception is never reused for organisat
 
 - A `*url.Error` is unwrapped, so no error carries the URL (paths and queries can hold secrets).
 - A `DeniedError` carries only its reason; `Refusal()` returns it, and the
-  [secret store](secrets.md) keeps it on the send's `SendError` (field `Refusal`, a short
-  lower-case token only).
+  [secret store](secrets.md) keeps it on the send's `SendError` (field `Refusal`, only one of
+  the six refusal reasons; any other value is dropped).
 - Dial errors name at most the address and port.
 - The delivery worker sees every error only as the [secret store's](secrets.md) fixed class:
   `DeniedError` is `internal` with the fixed text `egress policy refused the receiver`, and a

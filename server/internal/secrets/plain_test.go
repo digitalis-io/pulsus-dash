@@ -376,10 +376,23 @@ func TestSendErrorRefusal(t *testing.T) {
 		t.Errorf("%%#v does not show the refusal: %s", out.String())
 	}
 	secretstest.AssertAbsent(t, []byte(freeV), out.Bytes())
-	for _, bad := range []string{freeV, "", "Denied", "a b", strings.Repeat("x", 33)} {
+	// Token-shaped values outside the six refusal reasons (a single-label host, a lower-case
+	// credential) never leave UseAll (#632 review r1 #1).
+	for _, bad := range []string{freeV, "", "Denied", "a b", strings.Repeat("x", 33), "intranet", "hunter_two", "address"} {
 		err := newPlain([]byte(freeV)).Use(func([]byte) error { return refuser{bad, freeV} })
 		if !errors.As(err, &se) || se.Refusal != "" || se.Class != ClassInternal || err.Error() != "send failed: internal error during send" {
 			t.Errorf("reason %q: refusal %q class %q Error %q, want none, internal", bad, se.Refusal, se.Class, err.Error())
+		}
+		if bad == "" {
+			continue
+		}
+		var out bytes.Buffer
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
+			_, _ = fmt.Fprintf(&out, verb+"\n", err)
+		}
+		_, _ = fmt.Fprintf(&out, "%#v %+v", *se, *se)
+		if strings.Contains(out.String(), bad) {
+			t.Errorf("reason %q is printed: %s", bad, out.String())
 		}
 	}
 }
