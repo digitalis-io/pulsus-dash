@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted (2026-12-03) |
 | **Amends** | [ADR-0073](0073-leader-elected-alert-evaluation.md) §4 (the delivery guarantee and the delivery claims); [T16](../technical/T16-alert-evaluator.md) T16-014, T16-016, T16-038 and §4.9; [T11](../technical/T11-postgres-schema.md) §4.6 and §4.13.2 |
 | **Applies** | [ADR-0012](0012-derived-state-in-postgres.md) (delivery state in Postgres), [ADR-0015](0015-go-bff.md) (Go BFF) |
 | **Source** | #572 (the delivery engine and the generic webhook); its plan reviews (lost final attempt, pre-send crashes spending the budget, duplicate rows for one attempt, re-rendered bodies, `Retry-After` beyond the claim) |
