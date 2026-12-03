@@ -39,7 +39,9 @@ type writer interface {
 
 // evalTx is one fenced transaction (*store.OrgTx).
 type evalTx interface {
-	WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.InstanceKey, error)
+	WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.InstanceKey, []int64, error)
+	// StampEventsVisible is the transaction's last statement before COMMIT (ADR-0076).
+	StampEventsVisible(ctx context.Context, ids []int64) error
 }
 
 // dbReader reads Postgres.

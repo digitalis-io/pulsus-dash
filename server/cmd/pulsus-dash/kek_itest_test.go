@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -80,6 +81,48 @@ func TestServeKEKLog(t *testing.T) {
 			}
 			if strings.Contains(s.stderr.String(), base64.StdEncoding.EncodeToString(a)) {
 				t.Error("the KEK appears in the log")
+			}
+		})
+	}
+}
+
+// TestServeRefusesDeliveryWithoutKEK (#617, T16-040): with alerting.delivery.enabled true (the
+// default) and no KEK, serve and config check --for serve exit 2 naming both fixes; migrate needs
+// no KEK; with delivery disabled serve starts, says so, and a test send answers 409
+// delivery_disabled.
+func TestServeRefusesDeliveryWithoutKEK(t *testing.T) {
+	want := "config: kek.provider: is required when alerting.delivery.enabled is true (configure a KEK, or set alerting.delivery.enabled: false)"
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db, cfg, off := migratedDB(t, c, "")
+			on := append(slices.Clone(off), deliveryOn)
+			s := startServe(t, cfg, on)
+			if code := s.exit(t); code != 2 || !strings.Contains(s.stderr.String(), want) {
+				t.Errorf("serve: exit %d stderr %q, want 2 with %q", code, s.stderr.String(), want)
+			}
+			r := runCLI(t, itestCtx(t), on, "config", "check", "--config", cfg, "--for", "serve")
+			if r.code != 2 || !strings.Contains(r.stderr, want) {
+				t.Errorf("config check: exit %d stderr %q, want 2 with %q", r.code, r.stderr, want)
+			}
+			if r := migrateCLI(t, cfg, on); r.code != 0 {
+				t.Errorf("migrate: exit %d stderr %q, want 0 without a KEK", r.code, r.stderr)
+			}
+
+			s = startServe(t, cfg, off)
+			s.waitReady(t)
+			defer s.stop(t)
+			if !strings.Contains(s.stderr.String(), "alerting delivery disabled: no notification is enqueued or sent") {
+				t.Errorf("stderr %q lacks the disabled line", s.stderr.String())
+			}
+			org := storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")
+			storetest.Exec(t, db.SuperURL, `INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, version, created_at, updated_at)
+				VALUES ($1::uuid, gen_random_uuid(), 'cp-a', 'cp-a', '[{"uid":"hook","kind":"webhook","disabled":false,"settings":{}}]',
+				'{"retries":5,"timeoutSeconds":10,"sendResolved":true}', 1, now(), now())`, org)
+			code, _, b := do(t, s, "POST", "/api/dash/v1/alerting/contact-points/cp-a/integrations/hook/test", nil)
+			e, _ := obj(t, b)["error"].(map[string]any)
+			hint, _ := e["hint"].(map[string]any)
+			if code != 409 || e["code"] != "conflict" || hint["reason"] != "delivery_disabled" {
+				t.Errorf("test send = %d %s, want 409 conflict delivery_disabled", code, b)
 			}
 		})
 	}

@@ -378,3 +378,34 @@ func TestNoProgressPass(t *testing.T) {
 		<-done
 	})
 }
+
+// TestSequence (#601 §4.1): the leader's pass runs the evaluator and then the dispatcher. A pass
+// that made no progress still lets the rest run and is reported after them; a fenced or ended
+// term stops the sequence.
+func TestSequence(t *testing.T) {
+	var ran []int
+	step := func(i int, err error) WorkFunc {
+		return func(context.Context, *Writer) error {
+			ran = append(ran, i)
+			return err
+		}
+	}
+	ran = nil
+	if err := Sequence(step(1, ErrNoProgress), step(2, nil))(context.Background(), nil); err != ErrNoProgress {
+		t.Errorf("(a) err %v, want ErrNoProgress", err)
+	}
+	if len(ran) != 2 {
+		t.Errorf("(a) ran %v, want both", ran)
+	}
+	ran = nil
+	if err := Sequence(step(1, core.ErrFenced), step(2, nil))(context.Background(), nil); err != core.ErrFenced {
+		t.Errorf("(b) err %v, want ErrFenced", err)
+	}
+	if len(ran) != 1 {
+		t.Errorf("(b) ran %v, want only the first", ran)
+	}
+	ran = nil
+	if err := Sequence(step(1, ErrNotLeader), step(2, nil))(context.Background(), nil); err != ErrNotLeader || len(ran) != 1 {
+		t.Errorf("(c) err %v ran %v, want ErrNotLeader after the first", err, ran)
+	}
+}

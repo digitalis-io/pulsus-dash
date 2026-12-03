@@ -340,6 +340,7 @@ func TestWorkerShutdownRecords(t *testing.T) {
 			kek, key := kekFile(t, t.TempDir(), "kek")
 			cfg, env := dbConfig(t, db, seedYAML+"kek:\n  provider: file\n  key_ref: file:"+kek+"\n"+
 				"egress:\n  allow_http: true\n  exceptions: [{org: "+org+", cidr: 127.0.0.0/8}]\n")
+			env = append(env, deliveryOn)
 			started := make(chan struct{}, 1)
 			rc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				started <- struct{}{}

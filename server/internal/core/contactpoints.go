@@ -120,6 +120,9 @@ var (
 	// ErrTestTimeout: the test send's deadline passed before its commit was issued; nothing was
 	// enqueued.
 	ErrTestTimeout = errors.New("the test send did not start within its timeout")
+	// ErrDeliveryDisabled: alerting.delivery.enabled is false, so nothing is enqueued or sent
+	// (#617): a 409 with hint.reason delivery_disabled.
+	ErrDeliveryDisabled = errors.New("contacts: delivery is disabled")
 )
 
 // ContactPoints is the contact-point service (internal/alerting/contacts). Bodies are the raw

@@ -77,11 +77,16 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 	deleted := map[core.InstanceKey]bool{}
 	txStart := time.Now()
 	err := w.Write(ctx, chunk[0].j.rule.Org, func(ctx context.Context, tx evalTx) error {
-		keys, err := tx.WriteEvalBatch(ctx, b)
+		keys, events, err := tx.WriteEvalBatch(ctx, b)
 		for _, k := range keys {
 			deleted[k] = true
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		// The last statement before COMMIT (ADR-0076): the dispatcher's GroupWait runs from this
+		// stamp, so no work of this transaction shortens it.
+		return tx.StampEventsVisible(ctx, events)
 	})
 	txDur := time.Since(txStart)
 	switch {

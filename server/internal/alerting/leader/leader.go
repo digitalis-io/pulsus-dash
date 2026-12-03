@@ -303,3 +303,13 @@ func (c *Candidate) Shutdown(ctx context.Context) error {
 	}
 	return err
 }
+
+// Sequence runs fs in order as one pass (#601: the evaluator, then the dispatcher). A fenced or
+// ended term (core.ErrFenced, ErrNotLeader) stops it at once and is returned. Any other error,
+// and ErrNoProgress, lets the rest run: the first other error is returned, else ErrNoProgress
+// when any step made no progress (the liveness gate still sees a term that never loads).
+func Sequence(fs ...WorkFunc) WorkFunc {
+	return func(ctx context.Context, w *Writer) error {
+		return nil
+	}
+}

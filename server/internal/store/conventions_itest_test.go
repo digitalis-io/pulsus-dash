@@ -78,7 +78,8 @@ func TestSchemaConventions(t *testing.T) {
 			for _, want := range []string{"job_leases", "members", "folders", "boards", "board_versions", "audit_events", "audit_events_r13", leaf, "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
 				"alert_instances", "alert_events", "alert_transitions", "alert_transitions_r13", "alert_transitions_r13_" + now.Format("2006_01"),
 				"rule_eval_stats", "rule_eval_stats_r30", "rule_eval_stats_r30_" + now.Format("2006_01_02"), "data_keys", "secrets",
-				"contact_points", "delivery_jobs", "notification_deliveries", "notification_deliveries_r13", "notification_deliveries_r13_" + now.Format("2006_01"), "redaction_policies"} {
+				"contact_points", "delivery_jobs", "notification_deliveries", "notification_deliveries_r13", "notification_deliveries_r13_" + now.Format("2006_01"), "redaction_policies",
+				"notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog"} {
 				if !seen[want] {
 					t.Errorf("table %s is missing", want)
 				}
@@ -109,6 +110,41 @@ func TestSchemaConventions(t *testing.T) {
 			want := "goose_db_version_pkey,install_state_pkey,job_leases_pkey,members_pkey,orgs_pkey,orgs_slug_key"
 			if got := strings.Join(exceptions, ","); got != want {
 				t.Errorf("indexes not leading with org_id = %s, want exactly %s", got, want)
+			}
+		})
+	}
+}
+
+// TestDispatchGrants (#601 §3.2, T11-003): the dispatcher's six tables carry the RLS template and
+// exactly the app role's grants of migration 13; alert_events gains DELETE (the prune).
+func TestDispatchGrants(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			want := map[string]string{"notify_groups": "SELECT,INSERT,UPDATE,DELETE", "notify_alerts": "SELECT,INSERT,UPDATE,DELETE",
+				"nflog_lineages": "SELECT,INSERT,UPDATE,DELETE", "notify_route_state": "SELECT,INSERT,UPDATE", "dispatch_state": "SELECT,INSERT,UPDATE",
+				"nflog": "SELECT,INSERT,DELETE", "alert_events": "SELECT,INSERT,UPDATE,DELETE"}
+			for table, privs := range want {
+				var got []string
+				for _, p := range []string{"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"} {
+					if storetest.QueryString(t, db.SuperURL, "SELECT has_table_privilege('pulsus_app', $1, $2)::text", "public."+table, p) == "true" {
+						got = append(got, p)
+					}
+				}
+				if strings.Join(got, ",") != privs {
+					t.Errorf("%s: pulsus_app has %v, want %s", table, got, privs)
+				}
+			}
+			rls := superQuery(t, db.SuperURL, `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+				WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity
+				  AND c.relname IN ('notify_route_state', 'dispatch_state', 'notify_groups', 'notify_alerts', 'nflog_lineages', 'nflog')
+				  AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'org_isolation') ORDER BY 1`)
+			var names []string
+			for _, r := range rls {
+				names = append(names, r[0])
+			}
+			if got := strings.Join(names, ","); got != "dispatch_state,nflog,nflog_lineages,notify_alerts,notify_groups,notify_route_state" {
+				t.Errorf("RLS template on %s, want the six dispatcher tables", got)
 			}
 		})
 	}

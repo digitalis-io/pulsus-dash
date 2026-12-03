@@ -1,0 +1,859 @@
+//go:build itest
+
+package dispatch
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
+	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// TestOverdueGroupSurvivesTakeover (r2 #1): the group was ingested, its leader went down past its
+// deadline W, and the series resolved and fired again; the successor sends first with the
+// original start, then new_alerts with the re-fire and the original resolved.
+func TestOverdueGroupSurvivesTakeover(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			d1, _ := e.dispatcher(t, tt)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d1, e.leader(t), t0)
+			e.emit(t, e.org, r, 1, "resolved", t0.Add(ms2(500)), time.Time{})
+			e.emit(t, e.org, r, 1, "firing", t0.Add(ms2(800)), time.Time{})
+			d2, _ := e.dispatcher(t, tt)
+			e.passAt(t, d2, e.leader(t), t0.Add(3*time.Second))
+			js := e.jobs(t, e.org)
+			if jobReasons(js) != "first,new_alerts" {
+				t.Fatalf("jobs %s\n%s", jobReasons(js), fmtRows(e.nflog(t, e.org)))
+			}
+			if a := js[0].Payload.Alerts; len(a) != 1 || !a[0].StartsAt.Equal(t0) {
+				t.Errorf("first %+v, want the original start", a)
+			}
+			a := js[1].Payload.Alerts
+			if len(a) != 2 || a[0].Status != "firing" || !a[0].StartsAt.Equal(t0.Add(ms2(800))) || a[1].Status != "resolved" ||
+				!a[1].StartsAt.Equal(t0) || a[1].EndsAt == nil || !a[1].EndsAt.Equal(t0.Add(ms2(500))) {
+				t.Errorf("new_alerts %+v, want the re-fire and the original resolved", a)
+			}
+			e.rc.Wait(t, 2, 15*time.Second)
+		})
+	}
+}
+
+// TestCrashBeforeFirstIngest (r3 #3): the dispatcher is enabled; R fires (committed at C) and the
+// leader crashes before ingesting it; R resolves at C+30 s; the successor sends exactly first,
+// then all_resolved: the deadline comes from the event, not the takeover.
+func TestCrashBeforeFirstIngest(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			d1, _ := e.dispatcher(t, tt)
+			c0 := e.clock.Now()
+			e.passAt(t, d1, e.leader(t), c0.Add(-10*time.Second))
+			if e.n(t, "SELECT count(*) FROM dispatch_state") != 1 {
+				t.Fatal("no dispatch_state after the first pass")
+			}
+			e.emit(t, e.org, r, 1, "firing", c0, time.Time{})
+			e.emit(t, e.org, r, 1, "resolved", c0.Add(30*time.Second), time.Time{})
+			d2, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			for range 6 {
+				e.passAt(t, d2, w, c0.Add(31*time.Second))
+			}
+			if got := reasons(e.nflog(t, e.org), false); got != "first,all_resolved" {
+				t.Fatalf("nflog %s", got)
+			}
+			e.rc.Wait(t, 2, 15*time.Second)
+		})
+	}
+}
+
+// TestCatchUpTwoMembers (r4 #1): A is active at W; B is active from W+0.3 s to W+1.5 s; the leader
+// is down from W−0.1 s to W+5 s. The successor decides each deadline at its own W: first [A] at
+// W, new_alerts [A, B] at W+1 s, some_resolved [B] at W+2 s; exactly one new_alerts job, with B.
+func TestCatchUpTwoMembers(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			d1, _ := e.dispatcher(t, tt)
+			t0 := e.clock.Now()
+			wd := t0.Add(ms2(200))
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d1, e.leader(t), wd.Add(-ms2(100)))
+			e.emit(t, e.org, r, 2, "firing", wd.Add(ms2(300)), time.Time{})
+			e.emit(t, e.org, r, 2, "resolved", wd.Add(ms2(1500)), time.Time{})
+			d2, _ := e.dispatcher(t, tt)
+			e.passAt(t, d2, e.leader(t), wd.Add(5*time.Second))
+			rows := e.nflog(t, e.org)
+			if got := reasons(rows, true); got != "first,new_alerts,some_resolved" {
+				t.Fatalf("nflog %s\n%s", got, fmtRows(rows))
+			}
+			for i, want := range []time.Time{wd, wd.Add(time.Second), wd.Add(2 * time.Second)} {
+				if !rows[i].WindowStart.Equal(want) {
+					t.Errorf("row %d at %v, want %v", i, rows[i].WindowStart, want)
+				}
+			}
+			if len(rows[0].Firing) != 1 || len(rows[1].Firing) != 2 || len(rows[2].Firing) != 1 || len(rows[2].Resolved) != 1 ||
+				rows[2].Resolved[0].K != keyHex(r, 2) {
+				t.Errorf("rows\n%s", fmtRows(rows))
+			}
+			var news []job
+			for _, j := range e.jobs(t, e.org) {
+				if j.Payload.Reason == "new_alerts" {
+					news = append(news, j)
+				}
+			}
+			if len(news) != 1 || len(news[0].Payload.Alerts) != 2 || news[0].Payload.Alerts[1].Fingerprint != "0000000000000002" {
+				t.Errorf("new_alerts jobs %+v, want one carrying B", news)
+			}
+		})
+	}
+}
+
+// TestEmptyGroupRestartsFromFutureEpisode (r5 #2): A was sent and resolved by W; B fires at W+30 s
+// and resolves at W+90 s. Uninterrupted, and with the leader down from W−1 s to W+120 s, B gets
+// exactly one first job at B's origin + GroupWait, and A's lineage closed at W.
+func TestEmptyGroupRestartsFromFutureEpisode(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		for _, down := range []bool{false, true} {
+			name := map[bool]string{false: "uninterrupted", true: "takeover"}[down]
+			t.Run(c.Name+"/"+name, func(t *testing.T) {
+				e := newEnv(t, c)
+				e.cp(t, e.org, "cp-a", true)
+				r := e.rule(t, e.org, "r", nil)
+				d, _ := e.dispatcher(t, tt)
+				w := e.leader(t)
+				t0 := e.clock.Now()
+				e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+				e.passAt(t, d, w, t0.Add(ms2(200)))
+				wd := t0.Add(ms2(1200))
+				e.emit(t, e.org, r, 1, "resolved", t0.Add(ms2(500)), time.Time{})
+				b0 := wd.Add(30 * time.Second)
+				if down {
+					e.emit(t, e.org, r, 2, "firing", b0, time.Time{})
+					e.emit(t, e.org, r, 2, "resolved", wd.Add(90*time.Second), time.Time{})
+					d, _ = e.dispatcher(t, tt)
+					w = e.leader(t)
+					for range 4 {
+						e.passAt(t, d, w, wd.Add(120*time.Second))
+					}
+				} else {
+					e.passAt(t, d, w, wd)
+					e.emit(t, e.org, r, 2, "firing", b0, time.Time{})
+					e.passAt(t, d, w, b0)
+					e.passAt(t, d, w, b0.Add(ms2(200)))
+					e.emit(t, e.org, r, 2, "resolved", wd.Add(90*time.Second), time.Time{})
+					for range 8 {
+						e.passAt(t, d, w, wd.Add(120*time.Second))
+					}
+				}
+				rows := e.nflog(t, e.org)
+				var bFirsts []nrow
+				for _, row := range rows {
+					if row.Reason == "first" && len(row.Firing) == 1 && row.Firing[0].K == keyHex(r, 2) {
+						bFirsts = append(bFirsts, row)
+					}
+				}
+				if len(bFirsts) != 1 || !bFirsts[0].WindowStart.Equal(b0.Add(ms2(200))) || bFirsts[0].Jobs != 1 {
+					t.Fatalf("B's first rows %+v, want one at B's origin + GroupWait\n%s", bFirsts, fmtRows(rows))
+				}
+				if rows[0].Closed == nil || !rows[0].Closed.Equal(wd) {
+					t.Errorf("A's lineage closed at %v, want %v", rows[0].Closed, wd)
+				}
+			})
+		}
+	}
+}
+
+// TestBacklogOnFirstStart: the first enablement skips the ended backlog and pages the one series
+// still firing, once.
+func TestBacklogOnFirstStart(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			t0 := e.clock.Now()
+			old := t0.Add(-time.Hour)
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_events (org_id, rule_id, labels_hash, kind, idem_key, fencing, body, visible_at)
+				SELECT $1, $2, int8send(1000 + g / 2), 'transition', sha256(int4send(g)), 1,
+				  jsonb_build_object('v', 1, 'rule', 'r', 'ruleId', $2::text, 'version', 1, 'placeholder', false, 'labels', jsonb_build_object('series', g / 2),
+				    'from', 'pending', 'to', CASE WHEN g % 2 = 0 THEN 'firing' ELSE 'resolved' END, 'flags', '[]'::jsonb, 'data', 'ok',
+				    't', to_char(($3::timestamptz + g * interval '1 second') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'value', 1,
+				    'severity', 'SEV2', 'notify', true),
+				  $3::timestamptz + g * interval '1 second'
+				FROM generate_series(0, 499) g`, uuid.UUID(e.org), r, old)
+			e.emit(t, e.org, r, 1, "firing", t0.Add(-30*time.Minute), time.Time{})
+			d, _ := e.dispatcher(t, tt)
+			e.passAt(t, d, e.leader(t), t0)
+			if got := e.q("SELECT enabled_at = $1 FROM dispatch_state", t0); got != "true" {
+				t.Errorf("enabled_at is not the first pass's time")
+			}
+			ps := e.rc.Wait(t, 1, 15*time.Second)
+			e.quiet(t, 1, time.Second)
+			if b := posted(t, ps)[0]; b["reason"] != "first" || len(alertsOf(b)) != 1 {
+				t.Errorf("POST %v", b)
+			}
+		})
+	}
+}
+
+// TestSplitBatchNoStalePage (r2 #3): on first enablement X fires at event 1, 999 events of another
+// rule follow, and X's resolution before the deadline is event 1001. The flush waits for X's
+// events up to its cutoff: X gets no job.
+func TestSplitBatchNoStalePage(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			x := e.rule(t, e.org, "x", nil)
+			y := uuid.New()
+			c0 := e.clock.Now()
+			e.emit(t, e.org, x, 1, "firing", c0, time.Time{})
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_events (org_id, rule_id, labels_hash, kind, idem_key, fencing, body, visible_at)
+				SELECT $1, $2, int8send(g), 'transition', sha256(int4send(g)), 1,
+				  jsonb_build_object('v', 1, 'rule', 'y', 'ruleId', $2::text, 'version', 1, 'placeholder', false, 'labels', '{}'::jsonb,
+				    'from', 'pending', 'to', 'normal', 'flags', '[]'::jsonb, 'data', 'ok', 't', '2026-12-03T12:00:00.000Z', 'value', 0,
+				    'severity', 'SEV2', 'notify', true), $3
+				FROM generate_series(2, 1000) g`, uuid.UUID(e.org), y, c0)
+			e.emit(t, e.org, x, 1, "resolved", c0.Add(time.Second), time.Time{})
+			d, reg := e.dispatcher(t, tt)
+			w := e.leader(t)
+			e.passAt(t, d, w, c0.Add(10*time.Second))
+			e.passAt(t, d, w, c0.Add(10*time.Second))
+			e.passAt(t, d, w, c0.Add(12*time.Second))
+			if n := len(e.jobs(t, e.org)); n != 0 {
+				t.Errorf("%d jobs, want 0\n%s", n, fmtRows(e.nflog(t, e.org)))
+			}
+			if got := counterOf(t, reg, "dash_alerting_dispatch_deferred_total", ""); got < 1 {
+				t.Errorf("deferred_total %v, want ≥ 1", got)
+			}
+			e.quiet(t, 0, 500*time.Millisecond)
+		})
+	}
+}
+
+// burst inserts n inactive events of rule's series 2..n+1 (a busy rule's flood).
+func (e *henv) burst(t *testing.T, org core.OrgID, rule uuid.UUID, n int) {
+	t.Helper()
+	storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_events (org_id, rule_id, labels_hash, kind, idem_key, fencing, body, visible_at)
+		SELECT $1, $2, int8send(100000 + g), 'transition', sha256(convert_to(gen_random_uuid()::text, 'UTF8')), 1,
+		  jsonb_build_object('v', 1, 'rule', 'r', 'ruleId', $2::text, 'version', 1, 'placeholder', false, 'labels', '{}'::jsonb,
+		    'from', 'normal', 'to', 'normal', 'flags', '["stale"]'::jsonb, 'data', 'ok', 't', '2026-12-03T12:00:00.000Z', 'value', 0,
+		    'severity', 'SEV2', 'notify', true), now()
+		FROM generate_series(1, $3::int) g`, uuid.UUID(org), rule, n)
+}
+
+// TestBusyRuleStillFlushes (r3 #4): R is due at W while 1,500 of its own inactive events arrive
+// every pass: its first is sent within 3 passes, with R still backlogged.
+func TestBusyRuleStillFlushes(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0)
+			passes := 0
+			for len(e.jobs(t, e.org)) == 0 && passes < 3 {
+				e.burst(t, e.org, r, 1500)
+				e.passAt(t, d, w, t0.Add(ms2(200)))
+				passes++
+			}
+			if js := e.jobs(t, e.org); len(js) != 1 || js[0].Payload.Reason != "first" {
+				t.Fatalf("after %d passes: jobs %s", passes, jobReasons(js))
+			}
+			if n := e.n(t, "SELECT count(*) FROM alert_events WHERE consumed_at IS NULL AND rule_id = $1", r); n == 0 {
+				t.Error("R is no longer backlogged; the test did not exercise the cutoff")
+			}
+		})
+	}
+}
+
+// TestEpisodeInsideGroupWait: a firing resolved within 100 ms never pages.
+func TestEpisodeInsideGroupWait(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.emit(t, e.org, r, 1, "resolved", t0.Add(ms2(100)), time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			e.passAt(t, d, w, t0.Add(2*time.Second))
+			if n := len(e.jobs(t, e.org)); n != 0 {
+				t.Errorf("%d jobs, want 0", n)
+			}
+			if n := e.n(t, "SELECT count(*) FROM notify_groups"); n != 0 {
+				t.Errorf("%d groups left, want 0", n)
+			}
+			e.quiet(t, 0, 500*time.Millisecond)
+		})
+	}
+}
+
+// TestOutboxToJobOnce (itest:outbox-idempotency, T16-013): every dispatcher transaction committed
+// twice still writes one nflog row and one job, and the receiver gets one POST.
+func TestOutboxToJobOnce(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			w.twice = true
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			e.passAt(t, d, w, t0.Add(ms2(300)))
+			if n := e.n(t, "SELECT count(*) FROM nflog"); n != 1 {
+				t.Errorf("%d nflog rows, want 1", n)
+			}
+			if n := len(e.jobs(t, e.org)); n != 1 {
+				t.Errorf("%d jobs, want 1", n)
+			}
+			e.rc.Wait(t, 1, 15*time.Second)
+			e.quiet(t, 1, time.Second)
+		})
+	}
+}
+
+// TestTakeoverWaitsForGuardedFlush (ADR-0073 §2): A's flush holds its guard's share lock when B
+// takes the lease: B's acquire waits for A's commit, and B then sends nothing new.
+func TestTakeoverWaitsForGuardedFlush(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			da, _ := e.dispatcher(t, tt)
+			wa := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, da, wa, t0)
+			held := make(chan struct{})
+			var once sync.Once
+			wa.inside = func() {
+				once.Do(func() { close(held) })
+				time.Sleep(time.Second)
+			}
+			e.clock.Set(t0.Add(ms2(200)))
+			errA := make(chan error, 1)
+			go func() { errA <- da.work(context.Background(), wa) }()
+			<-held
+			start := time.Now()
+			wb := e.leader(t) // blocks on A's share lock until A commits
+			waited := time.Since(start)
+			if err := <-errA; err != nil {
+				t.Fatalf("A's pass: %v", err)
+			}
+			if waited < 500*time.Millisecond {
+				t.Errorf("B acquired after %v, want it to wait for A's flush", waited)
+			}
+			db, _ := e.dispatcher(t, tt)
+			e.passAt(t, db, wb, t0.Add(ms2(200)))
+			if n := e.n(t, "SELECT count(*) FROM nflog"); n != 1 {
+				t.Errorf("%d nflog rows, want A's one", n)
+			}
+			e.rc.Wait(t, 1, 15*time.Second)
+			e.quiet(t, 1, time.Second)
+		})
+	}
+}
+
+// TestStaleTransactionsAfterTakeover (ADR-0073 §2): A is held before its transaction begins; B
+// takes the lease; A's transaction fails with ErrFenced and writes nothing; B sends the one POST.
+func TestStaleTransactionsAfterTakeover(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			da, _ := e.dispatcher(t, tt)
+			wa := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.clock.Set(t0.Add(ms2(200)))
+			gate, held := make(chan struct{}), make(chan struct{})
+			wa.before = func() error {
+				close(held)
+				<-gate
+				return nil
+			}
+			errA := make(chan error, 1)
+			go func() { errA <- da.work(context.Background(), wa) }()
+			<-held
+			wb := e.leader(t)
+			close(gate)
+			if err := <-errA; !errors.Is(err, core.ErrFenced) {
+				t.Fatalf("A's pass: %v, want ErrFenced", err)
+			}
+			if n := e.n(t, "SELECT count(*) FROM dispatch_state") + e.n(t, "SELECT count(*) FROM nflog"); n != 0 {
+				t.Fatalf("A wrote %d rows", n)
+			}
+			db, _ := e.dispatcher(t, tt)
+			e.passAt(t, db, wb, t0.Add(ms2(200)))
+			e.rc.Wait(t, 1, 15*time.Second)
+			e.quiet(t, 1, time.Second)
+		})
+	}
+}
+
+// TestFairnessUnderLoad (r1 #2): organisation O has more than 1,000 pending events every pass;
+// one due group in O and one in P both page within 3 passes of W.
+func TestFairnessUnderLoad(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-o", true)
+			e.cp(t, e.orgP, "cp-p", true)
+			ro, rp := e.rule(t, e.org, "ro", nil), e.rule(t, e.orgP, "rp", nil)
+			flood := uuid.New()
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, ro, 1, "firing", t0, time.Time{})
+			e.emit(t, e.orgP, rp, 1, "firing", t0, time.Time{})
+			e.burst(t, e.org, flood, 1500)
+			for range 3 {
+				e.burst(t, e.org, flood, 1500)
+				e.passAt(t, d, w, t0.Add(ms2(200)))
+			}
+			if n := len(e.jobs(t, e.org)) + len(e.jobs(t, e.orgP)); n != 2 {
+				t.Fatalf("%d jobs after 3 passes, want one per organisation", n)
+			}
+			e.rc.Wait(t, 2, 15*time.Second)
+		})
+	}
+}
+
+// TestPruneDispatch (§4.7): with RepeatInterval 1 h the cut is now − 25 h. Consumed events older
+// than 7 days, an open lineage's rows but the latest sent before the cut, and a closed lineage
+// whose latest row is older than the cut are deleted; the rest is kept.
+func TestPruneDispatch(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			d, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: time.Second, RepeatInterval: time.Hour})
+			now := time.Now().UTC().Truncate(time.Millisecond)
+			cut := now.Add(-25 * time.Hour)
+			org := uuid.UUID(e.org)
+			old := e.emit(t, e.org, uuid.New(), 1, "normal", now, time.Time{})
+			young := e.emit(t, e.org, uuid.New(), 1, "normal", now, time.Time{})
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_events SET consumed_at = $2 WHERE id = $1", old, now.Add(-7*24*time.Hour-time.Second))
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_events SET consumed_at = $2 WHERE id = $1", young, now.Add(-7*24*time.Hour+time.Second))
+			open, closed := uuid.New(), uuid.New()
+			gh := make([]byte, 32)
+			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq) VALUES ($1, $2, gen_random_uuid(), $3, 3)", org, open, gh)
+			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq, closed_at) VALUES ($1, $2, gen_random_uuid(), $3, 1, $4)",
+				org, closed, gh, cut.Add(-time.Second))
+			row := func(lineage uuid.UUID, seq int, sent time.Time) {
+				storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO nflog (org_id, lineage_id, seq, idem_key, route_id, group_key, firing, resolved,
+					firing_set_hash, resolved_set_hash, reason, jobs, window_start, sent_at, fence)
+					VALUES ($1, $2, $3, sha256(convert_to(gen_random_uuid()::text, 'UTF8')), 'default', 'g', '[]', '[]', '\x00', '\x00', 'first', 1, $4, $4, 1)`,
+					org, lineage, seq, sent)
+			}
+			row(open, 1, cut.Add(-time.Second))
+			row(open, 2, cut.Add(time.Second))
+			row(open, 3, now)
+			row(closed, 1, cut.Add(-time.Second))
+			if _, err := d.Prune(itestCtx(t), now); err != nil {
+				t.Fatal(err)
+			}
+			if e.n(t, "SELECT count(*) FROM alert_events WHERE id = $1", old) != 0 || e.n(t, "SELECT count(*) FROM alert_events WHERE id = $1", young) != 1 {
+				t.Error("events: want the older one deleted, the younger kept")
+			}
+			if got := e.q("SELECT string_agg(seq::text, ',' ORDER BY seq) FROM nflog WHERE lineage_id = $1", open); got != "2,3" {
+				t.Errorf("open lineage rows %s, want 2,3", got)
+			}
+			if e.n(t, "SELECT count(*) FROM nflog_lineages WHERE id = $1", closed)+e.n(t, "SELECT count(*) FROM nflog WHERE lineage_id = $1", closed) != 0 {
+				t.Error("the closed lineage was kept")
+			}
+		})
+	}
+}
+
+// ---- Tests on the evaluator and real leader candidates. ----
+
+var itestParams = lease.Params{TTL: 6 * time.Second, Renew: time.Second, Poll: 500 * time.Millisecond}
+
+// hookDB wraps a FencedDB: dead fails every transaction before it starts (a crashed process);
+// delay sleeps at the start of a transaction, pause after its work and before COMMIT.
+type hookDB struct {
+	inner        leader.FencedDB
+	dead         atomic.Bool
+	delay, pause atomic.Int64 // nanoseconds
+}
+
+func (h *hookDB) FencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func(context.Context, *store.OrgTx) error) error {
+	if h.dead.Load() {
+		return errCrash
+	}
+	return h.inner.FencedTx(ctx, org, f, func(ctx context.Context, tx *store.OrgTx) error {
+		if d := time.Duration(h.delay.Load()); d > 0 {
+			time.Sleep(d)
+		}
+		if err := fn(ctx, tx); err != nil {
+			return err
+		}
+		if d := time.Duration(h.pause.Load()); d > 0 {
+			time.Sleep(d)
+		}
+		return nil
+	})
+}
+
+// pnode is one serve process's alerting: its pool, lease, candidate, evaluator and dispatcher,
+// with the evaluator then the dispatcher as the leader's pass.
+type pnode struct {
+	name   string
+	db     *store.Db
+	l      *lease.Lease
+	cand   *leader.Candidate
+	d      *Dispatcher
+	h      *hookDB
+	passes atomic.Int64
+	cancel context.CancelFunc
+	done   chan struct{}
+	once   sync.Once
+}
+
+type pnodeOpts struct {
+	name      string
+	src       *evaltest.FakeSource
+	evalClock func() time.Time
+	timing    Timing
+	hook      func(n *pnode, p hookPoint, reason string) error
+}
+
+func (e *henv) startNode(t *testing.T, o pnodeOpts) *pnode {
+	t.Helper()
+	db, err := store.Open(itestCtx(t), e.tdb.AppURL, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.UseLeaseURL(itestCtx(t), e.tdb.AppURL); err != nil {
+		t.Fatal(err)
+	}
+	n := &pnode{name: o.name, db: db, h: &hookDB{inner: db}, done: make(chan struct{})}
+	logger := e.logger.With("node", o.name)
+	self := core.Member{Instance: uuid.New(), Name: o.name, Version: "test", Roles: []string{"all"}, StartedAt: time.Now()}
+	n.l = lease.New(lease.FromDB(db), core.JobAlertingLeader, self.Instance, itestParams, lease.Options{Logger: logger})
+	ev := eval.New(eval.Options{DB: db, Source: o.src, Clock: o.evalClock, Logger: logger})
+	n.d, err = New(Options{DB: db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", JobLifetime: 24 * time.Hour, Timing: o.timing,
+		Logger: logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.hook != nil {
+		n.d.hooks.at = func(p hookPoint, reason string) error { return o.hook(n, p, reason) }
+	}
+	work := leader.Sequence(ev.Work, func(ctx context.Context, w *leader.Writer) error {
+		err := n.d.Work(ctx, w)
+		n.passes.Add(1)
+		return err
+	})
+	n.cand = leader.New(leader.Deps{DB: db, Fenced: n.h, Lease: n.l, Org: e.org, Work: work, Self: self, Logger: logger})
+	ctx, cancel := context.WithCancel(context.Background())
+	n.cancel = cancel
+	go ev.Run(ctx)
+	go func() { defer close(n.done); n.cand.Run(ctx) }()
+	t.Cleanup(n.crash)
+	return n
+}
+
+// crash ends the node without releasing its lease.
+func (n *pnode) crash() {
+	n.once.Do(func() {
+		n.h.dead.Store(true)
+		n.cancel()
+		<-n.done
+	})
+}
+
+func (n *pnode) leading() bool {
+	_, ok := n.l.Current()
+	return ok
+}
+
+// waitPasses waits for k more completed dispatch passes.
+func (n *pnode) waitPasses(t *testing.T, k int64) {
+	t.Helper()
+	target := n.passes.Load() + k
+	waitFor(t, 20*time.Second, "dispatch passes", func() bool { return n.passes.Load() >= target })
+}
+
+func waitFor(t *testing.T, within time.Duration, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: not within %v", what, within)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// evalRule creates a valid threshold rule through the rule service (interval 30 s, for 0).
+func (e *henv) evalRule(t *testing.T, title string) uuid.UUID {
+	t.Helper()
+	b, _ := json.Marshal(map[string]any{"title": title, "ownerTeam": "team", "kind": "threshold",
+		"queries":   []map[string]any{{"ref": "A", "lang": "promql", "text": "up"}},
+		"condition": map[string]any{"type": "threshold", "ref": "A", "op": "above", "value": 0.5},
+		"interval":  "30s", "for": "0", "severity": "SEV2"})
+	rc := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), RequestID: "itest-dispatch", Principal: core.LocalPrincipal, Scope: core.FullTenantScope()}
+	r, err := rules.New(e.db, nil).CreateRule(itestCtx(t), rc, b)
+	if err != nil {
+		t.Fatalf("create rule: %v", err)
+	}
+	return uuid.MustParse(e.q("SELECT id::text FROM alert_rules WHERE uid = $1", r.UID))
+}
+
+// switchSource answers n series per rule, valued 1 while the rule fires and 0 otherwise.
+type switchSource struct {
+	mu     sync.Mutex
+	firing map[uuid.UUID]bool
+	n      int
+}
+
+func (s *switchSource) set(rule uuid.UUID, on bool) {
+	s.mu.Lock()
+	s.firing[rule] = on
+	s.mu.Unlock()
+}
+
+func (s *switchSource) fn(r *eval.Rule, _ time.Time) (eval.Answer, error) {
+	s.mu.Lock()
+	on := s.firing[r.ID]
+	s.mu.Unlock()
+	v := 0.0
+	if on {
+		v = 1
+	}
+	var a eval.Answer
+	for i := 1; i <= s.n; i++ {
+		a.Series = append(a.Series, eval.Series{Labels: []keyhash.Label{{Name: "series", Value: string(rune('0' + i))}}, Value: v})
+	}
+	return a, nil
+}
+
+// TestDelayedEvaluatorVisibility (r4 #4, r5 #1): GroupWait runs from the visibility stamp, the
+// tick transaction's last statement. (a) A delay inside the tick transaction before the stamp
+// does not shorten the wait: visible_at − created_at ≥ the delay; (b) a pause after the stamp and
+// before COMMIT shortens it by the pause (the stated contract). In both next_flush_at =
+// visible_at + 10 s: at +9.999 s no job, at +10 s one first. (a′) A firing resolved by the
+// following tick, before the deadline, is never sent.
+func TestDelayedEvaluatorVisibility(t *testing.T) {
+	const hold = 1500 * time.Millisecond // inside the fenced transaction's 2 s budget (T11-011)
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			ev := &clock{}
+			ev.Real()
+			ev.Add(-25 * time.Second)
+			src := &switchSource{firing: map[uuid.UUID]bool{}, n: 1}
+			e.clock.Set(time.Now())
+			n := e.startNode(t, pnodeOpts{name: "a", src: &evaltest.FakeSource{Fn: src.fn}, evalClock: ev.Now,
+				timing: Timing{GroupWait: 10 * time.Second, GroupInterval: 5 * time.Minute, RepeatInterval: 4 * time.Hour}})
+			waitFor(t, 20*time.Second, "leading", n.leading)
+			n.waitPasses(t, 1)
+			scenario := func(name string, delay, pause time.Duration, resolve bool) {
+				t.Helper()
+				r := e.evalRule(t, name)
+				src.set(r, true)
+				n.h.delay.Store(int64(delay))
+				n.h.pause.Store(int64(pause))
+				waitFor(t, 30*time.Second, name+": the firing event", func() bool {
+					return e.q("SELECT count(*) FROM alert_events WHERE rule_id = $1 AND body->>'to' = 'firing'", r) == "1"
+				})
+				n.h.delay.Store(0)
+				n.h.pause.Store(0)
+				lag, _ := strconv.ParseFloat(e.q("SELECT extract(epoch FROM visible_at - created_at)::text FROM alert_events WHERE rule_id = $1 AND body->>'to' = 'firing'", r), 64)
+				if delay > 0 && lag < delay.Seconds() {
+					t.Errorf("%s: visible_at − created_at = %.3f s, want ≥ %v", name, lag, delay)
+				}
+				visible, err := time.Parse(time.RFC3339Nano, e.q(`SELECT to_char(visible_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+					FROM alert_events WHERE rule_id = $1 AND body->>'to' = 'firing'`, r))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if resolve {
+					src.set(r, false)
+					ev.Add(30 * time.Second)
+					waitFor(t, 30*time.Second, name+": the resolving event", func() bool {
+						return e.q("SELECT count(*) FROM alert_events WHERE rule_id = $1 AND body->>'to' <> 'firing'", r) != "0"
+					})
+				}
+				waitFor(t, 20*time.Second, name+": the group", func() bool {
+					return e.q("SELECT count(*) FROM notify_groups WHERE rule_id = $1", r) == "1" || resolve
+				})
+				if !resolve {
+					if got := e.q("SELECT (next_flush_at = $2::timestamptz + interval '10 seconds')::text FROM notify_groups WHERE rule_id = $1", r, visible); got != "true" {
+						t.Errorf("%s: next_flush_at %s, want visible_at + 10 s (%v)", name, e.q("SELECT next_flush_at::text FROM notify_groups WHERE rule_id = $1", r), visible)
+					}
+				}
+				jobsOf := func() int {
+					return e.n(t, "SELECT count(*) FROM delivery_jobs WHERE payload->'alerts'->0->>'ruleId' = $1", r.String())
+				}
+				e.clock.Set(visible.Add(10*time.Second - time.Millisecond))
+				n.waitPasses(t, 2)
+				if j := jobsOf(); j != 0 {
+					t.Errorf("%s: %d jobs at +9.999 s, want 0", name, j)
+				}
+				e.clock.Set(visible.Add(10 * time.Second))
+				n.waitPasses(t, 2)
+				want := 1
+				if resolve {
+					want = 0
+				}
+				if j := jobsOf(); j != want {
+					t.Errorf("%s: %d jobs at +10 s, want %d", name, j, want)
+				}
+			}
+			scenario("delayed", hold, 0, false)
+			scenario("delayed-resolved", hold, 0, true)
+			scenario("paused", 0, hold, false)
+		})
+	}
+}
+
+// TestDispatchLeaderKilled (itest:alert-ha-failover, dispatch part; ENT-029): two producers
+// alternate as leader over 4 rules × 5 series that fire and then resolve, while one delivery
+// worker runs throughout. The leader is crashed at C1 (ingest before COMMIT), C2 (after an
+// ingest), C3 (a flush after InsertNflog), C4 (after a first) and C5 (after an all_resolved). Each
+// group ends with seq 1 first and seq 2 all_resolved on one lineage, the receiver got exactly the
+// job keys JobKey(NflogKey(O, lineage, seq), 0), and no event is left unconsumed.
+func TestDispatchLeaderKilled(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			src := &switchSource{firing: map[uuid.UUID]bool{}, n: 5}
+			var ruleIDs []uuid.UUID
+			for i := range 4 {
+				ruleIDs = append(ruleIDs, e.evalRule(t, "rule-"+string(rune('a'+i))))
+			}
+			ev := &clock{}
+			ev.Real()
+			ev.Add(-25 * time.Second)
+			e.clock.Real()
+			crashAt := func(point hookPoint, reason string) func(*pnode, hookPoint, string) error {
+				return func(n *pnode, p hookPoint, r string) error {
+					if p != point || (reason != "" && r != reason) || n.h.dead.Load() {
+						return nil
+					}
+					n.h.dead.Store(true)
+					return errCrash
+				}
+			}
+			opts := func(name string, hook func(*pnode, hookPoint, string) error) pnodeOpts {
+				return pnodeOpts{name: name, src: &evaltest.FakeSource{Fn: src.fn}, evalClock: ev.Now, timing: tt, hook: hook}
+			}
+			plan := []struct {
+				name string
+				hook func(*pnode, hookPoint, string) error
+			}{
+				{"c1", crashAt(hookIngestBeforeCommit, "")},
+				{"c2", crashAt(hookIngestCommitted, "")},
+				{"c3", crashAt(hookFlushAfterNflog, "first")},
+				{"c4", crashAt(hookFlushCommitted, "first")},
+				{"c5", crashAt(hookFlushCommitted, "all_resolved")},
+				{"last", nil},
+			}
+			for _, r := range ruleIDs {
+				src.set(r, true)
+			}
+			cur := e.startNode(t, opts(plan[0].name, plan[0].hook))
+			waitFor(t, 20*time.Second, "the first leader", cur.leading)
+			for i := 1; i < len(plan); i++ {
+				next := e.startNode(t, opts(plan[i].name, plan[i].hook))
+				if plan[i-1].name == "c5" {
+					// C5 needs the resolutions: wait for every first, then resolve.
+					waitFor(t, 60*time.Second, "four firsts", func() bool { return e.n(t, "SELECT count(*) FROM nflog WHERE reason = 'first'") == 4 })
+					for _, r := range ruleIDs {
+						src.set(r, false)
+					}
+					ev.Add(30 * time.Second)
+				}
+				waitFor(t, 90*time.Second, plan[i-1].name+" crash point", cur.h.dead.Load)
+				cur.crash()
+				waitFor(t, 30*time.Second, plan[i].name+" takes over", next.leading)
+				cur = next
+			}
+			waitFor(t, 60*time.Second, "four all_resolved", func() bool {
+				return e.n(t, "SELECT count(*) FROM nflog WHERE reason = 'all_resolved'") == 4
+			})
+			waitFor(t, 30*time.Second, "the outbox consumed", func() bool {
+				return e.n(t, "SELECT count(*) FROM alert_events WHERE consumed_at IS NULL") == 0
+			})
+			rows := e.nflog(t, e.org)
+			perGroup := map[string][]nrow{}
+			keys := map[string]bool{}
+			for _, row := range rows {
+				gk := e.q("SELECT group_key FROM nflog WHERE idem_key = decode($1, 'hex')", row.Key)
+				perGroup[gk] = append(perGroup[gk], row)
+				if row.Jobs > 0 {
+					lin := uuid.MustParse(row.Lineage)
+					nk := NflogKey(e.org, lin, int64(row.Seq))
+					jk := notify.JobKey(nk[:], 0)
+					keys[hex.EncodeToString(jk[:])] = true
+				}
+			}
+			if len(perGroup) != 4 {
+				t.Fatalf("%d groups in nflog, want 4\n%s", len(perGroup), fmtRows(rows))
+			}
+			for gk, rs := range perGroup {
+				if reasons(rs, false) != "first,all_resolved" || rs[0].Seq != 1 || rs[1].Seq != 2 || rs[0].Lineage != rs[1].Lineage {
+					t.Errorf("group %s:\n%s", gk, fmtRows(rs))
+				}
+				if len(rs[0].Firing) != 5 {
+					t.Errorf("group %s first carries %d alerts, want 5", gk, len(rs[0].Firing))
+				}
+			}
+			ps := e.rc.Wait(t, len(keys), 30*time.Second)
+			e.quiet(t, len(keys), time.Second)
+			got := map[string]bool{}
+			for _, p := range ps {
+				got[strings.Trim(p.Header.Get("Idempotency-Key"), `"`)] = true
+			}
+			if len(got) != len(ps) || mustJSON(got) != mustJSON(keys) {
+				t.Errorf("received keys %v (%d POSTs), want the job keys %v", got, len(ps), keys)
+			}
+		})
+	}
+}

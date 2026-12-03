@@ -22,12 +22,19 @@ func itestCtx(t *testing.T) context.Context {
 }
 
 // dbConfig writes a config whose Postgres refs point at env variables holding db's URLs, plus
-// extra YAML. It returns the config path and the environment.
+// extra YAML. It returns the config path and the environment, which turns alerting delivery off
+// (#617: delivery needs a KEK); a test that delivers appends deliveryOn.
 func dbConfig(t *testing.T, db *storetest.TestDB, extra string) (string, []string) {
 	t.Helper()
 	yml := "postgres:\n  owner_url_ref: env:PG_OWNER\n  app_url_ref: env:PG_APP\n" + extra
-	return writeConfig(t, yml), []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + db.AppURL}
+	return writeConfig(t, yml), []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + db.AppURL, deliveryOff}
 }
+
+// deliveryOff and deliveryOn set alerting.delivery.enabled (the later one in an environment wins).
+const (
+	deliveryOff = "PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false"
+	deliveryOn  = "PULSUS_DASH_ALERTING_DELIVERY_ENABLED=true"
+)
 
 const seedYAML = "datasource:\n  url: http://localhost:9\n"
 
