@@ -1151,3 +1151,58 @@ fn a_split_charts_filled_bands_stand_on_their_own_stack_bases() {
         );
     }
 }
+
+#[test]
+fn a_stacks_axis_partition_is_part_of_its_chunks_identity() {
+    // Code review p2 r5 (R5-2): the same source and cap, the one right-axis series moved from
+    // series 1 to series 2: different stacks, different ids.
+    let data = chunk(4519, 5, |s, k| 1.0 + (s + k) as f64 % 4.0);
+    let id = |right: u64| {
+        let stack = r#""fill":null,"stack":{"mode":"normal","group":"A"}"#;
+        let json = format!(
+            r#"{{"kind":"line","title":"T","unit":{{"kind":"none"}},"axes":[{{"side":"left"}},{{"side":"right"}}],"seriesStyle":{{"{right:016x}":{{{stack},"axis":"right"}}}},"style":{{{stack}}}}}"#
+        );
+        build_frame(&viewport(&json, data.clone(), false))
+            .pick
+            .map(|p| p.chunk.id)
+    };
+    let (a, b) = (id(0x5101), id(0x5102));
+    assert!(a.is_some() && b.is_some());
+    assert_ne!(a, b, "series 1 or series 2 on the right");
+}
+
+#[test]
+fn a_wide_selected_and_hovered_stroke_is_picked_across_its_presented_width() {
+    // Code review p2 r5 (R2 New 2): a 10 px stroke on the selected front lane of the waterfall,
+    // fully hovered, has a radius of 10 / 2 × 1.5 × 1.5 = 11.25 px: 9 px off its centre it is
+    // drawn and picked.
+    let json = spec(r#"{"width":10,"fill":null,"stack":null}"#);
+    let mut v = viewport(&json, chunk(4520, 2, |s, _| 20.0 + 50.0 * s as f64), true);
+    v.selection = Arc::new(dash_scene::SelectionIn {
+        keys: vec![0x5100],
+        from_ms: None,
+        to_ms: None,
+    });
+    let Some(stage) = build_frame(&v).stage else {
+        panic!("no stage")
+    };
+    let p = &stage.plot;
+    let y20 = p.y + p.height * (1.0 - 20.0 / 70.0);
+    let c = on_screen(&v, [p.x + p.width / 2.0, y20], 0.0);
+    let Some(snap) = build_frame(&v).pick else {
+        panic!("no pick")
+    };
+    let pick = |hover: Option<(u32, f32)>, q: glam::DVec2| {
+        let view = dash_scene::hover::PickView {
+            hover,
+            ..dash_scene::hover::PickView::at(1.0)
+        };
+        pick_item_3d(&snap, &v.camera, &view, CSS, q.x, q.y).map(|HoverItem::Point { key, .. }| key)
+    };
+    let off = c + glam::DVec2::new(0.0, 9.0);
+    assert_eq!(
+        pick(Some((0, 1.0)), off),
+        Some(format!("{:016x}", 0x5100)),
+        "9 px off the hovered stroke"
+    );
+}

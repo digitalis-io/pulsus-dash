@@ -826,3 +826,54 @@ fn golden_3d_a_stroke_covers_a_mark_by_its_presented_width() {
         "the line on it"
     );
 }
+
+/// Code review p2 r5 (R5-3): a right-axis series' lone sample between gaps is drawn as a dot of
+/// the stroke's full width; from behind, in front of the left axis's bars, it shows and is picked
+/// at its centre (no point sprites: the line's own dot).
+#[test]
+fn golden_3d_a_lone_stroke_sample_over_a_rear_mark_is_picked_as_its_dot() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let nan = f64::NAN;
+    let chunk = chunk_of(
+        0x420e,
+        &[
+            samples(12, |_| 100.0),
+            samples(60, |k| if k == 30 { 50.0 } else { nan }),
+            samples(60, |_| 100.0),
+        ],
+    );
+    let style =
+        r#"{"draw":"bars","width":4,"fill":null,"stack":null,"bar":{"width":1,"align":"centre"}}"#;
+    let scene = ok(
+        Scene::with(chunk, style, y, Pose::Yaw(180.0), |s| {
+            s.axes = vec![
+                dash_scene::AxisSpec::new(dash_scene::AxisSide::Left),
+                dash_scene::AxisSpec::new(dash_scene::AxisSide::Right),
+            ];
+            for k in [1u64, 2] {
+                let right = dash_scene::style::LineStyle {
+                    axis: Some(dash_scene::AxisPlacement::Right),
+                    ..dash_scene::style::LineStyle::default()
+                };
+                s.series_style.insert(format!("{k:016x}"), right);
+            }
+        }),
+        "lone sample",
+    );
+    let mut list = scene.list();
+    paint_marks(&mut list, &[RED]);
+    for k in 0..8 {
+        list.palette[k] = Rgba8(GREEN);
+    }
+    list.clear = Rgba8([0, 0, 0, 255]);
+    let (img, _) = render_with(&t1, &list, RendererOptions::default());
+    dash_golden::style3d::dump(&img, "lone-sample behind");
+    let t = (30.0 + 0.5) * 600.0 / 60.0;
+    let Some(c) = scene.at(&list, t, 50.0, 2.0) else {
+        panic!("off screen")
+    };
+    let g = rgb(&img, c);
+    assert!(g[1] > g[0], "the dot shows over the wall: {g:?} at {c:?}");
+    assert_eq!(pick_key(&scene, c), Some(format!("{:016x}", 1)));
+}

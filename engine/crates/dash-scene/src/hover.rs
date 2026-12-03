@@ -479,15 +479,57 @@ pub fn pick_3d(
                 // The capsule's radius on screen, device px (`line.wgsl`).
                 let r = it.width / 2.0 * lane_width(it, lane) * dpr;
                 let vs = geo.series_values(si);
+                // A candidate at distance `d` (CSS px) from a capsule of radius `rad` (device px) at
+                // `depth`: covering where its coverage `clamp(rad + 0.5 − d)` is positive (out to
+                // the presented radius and its anti-aliased fringe), writing depth where it is at
+                // least half (the prepass); else, within PICK_3D_PX, a proximity candidate only.
+                let mut consider = |d: f64, rad: f64, depth: f64, cand: Cand| {
+                    let cov = rad + 0.5 - d * dpr;
+                    if cov > 0.0 {
+                        if stroke.is_none_or(|(r, _)| depth < r) {
+                            stroke = Some((depth, cand));
+                        }
+                        if cov >= 0.5 {
+                            writes = writes.min(depth);
+                        }
+                    } else if d <= PICK_3D_PX {
+                        keep(&mut near, d, cand);
+                    }
+                };
+                let cand_at = |t: f64, v: f64| Cand {
+                    key: it.chunk.series[si].key_hash,
+                    t,
+                    v: dash_axes::scale::from_scale(v, it.scale),
+                    lane,
+                    mark: None,
+                };
+                // The run's last vertex and how many finite samples it has: a lone one is drawn
+                // as a dot of the stroke's full width (`line.wgsl` kind 2).
                 let mut prev: Option<(glam::DVec2, f64, f64, f64)> = None;
+                let mut run = 0usize;
+                let lone =
+                    |prev: Option<(glam::DVec2, f64, f64, f64)>,
+                     run: usize,
+                     consider: &mut dyn FnMut(f64, f64, f64, Cand)| {
+                        if let (Some((c, cz, t, v)), 1) = (prev, run) {
+                            let (bt, bv) = match it.drawn {
+                                None => (t, v),
+                                Some(_) => nearest_sample(&it.chunk, si, t).unwrap_or((t, v)),
+                            };
+                            consider((at - c).length(), 2.0 * r, cz, cand_at(bt, bv));
+                        }
+                    };
                 for (k, &v) in vs.iter().enumerate() {
                     let t = geo.t_ms(si, k);
-                    if !(t.is_finite() && v.is_finite()) {
+                    let at_v = if t.is_finite() && v.is_finite() {
+                        to_css(t, v, z, &it.domain)
+                    } else {
+                        None
+                    };
+                    let Some((c, cz)) = at_v else {
+                        lone(prev, run, &mut consider);
                         prev = None;
-                        continue;
-                    }
-                    let Some((c, cz)) = to_css(t, v, z, &it.domain) else {
-                        prev = None;
+                        run = 0;
                         continue;
                     };
                     if let Some((a, az, ta, va)) = prev {
@@ -499,37 +541,20 @@ pub fn pick_3d(
                             0.0
                         };
                         let d = (at - (a + ab * u)).length();
-                        if d <= PICK_3D_PX {
+                        if d * dpr < r + 0.5 || d <= PICK_3D_PX {
                             let (bt, bv) = match it.drawn {
                                 None if u < 0.5 => (ta, va),
                                 None => (t, v),
                                 Some(_) => nearest_sample(&it.chunk, si, ta + (t - ta) * u)
                                     .unwrap_or((t, v)),
                             };
-                            let cand = Cand {
-                                key: it.chunk.series[si].key_hash,
-                                t: bt,
-                                v: dash_axes::scale::from_scale(bv, it.scale),
-                                lane,
-                                mark: None,
-                            };
-                            // Its coverage of the pointer's pixel (`clamp(r + 0.5 − d)`).
-                            let cov = r + 0.5 - d * dpr;
-                            let depth = az + (cz - az) * u;
-                            if cov > 0.0 {
-                                if stroke.is_none_or(|(r, _)| depth < r) {
-                                    stroke = Some((depth, cand));
-                                }
-                                if cov >= 0.5 {
-                                    writes = writes.min(depth);
-                                }
-                            } else {
-                                keep(&mut near, d, cand);
-                            }
+                            consider(d, r, az + (cz - az) * u, cand_at(bt, bv));
                         }
                     }
                     prev = Some((c, cz, t, v));
+                    run += 1;
                 }
+                lone(prev, run, &mut consider);
             }
         }
         // Drawn over what came before it where it passes the depth test; only its prepass's

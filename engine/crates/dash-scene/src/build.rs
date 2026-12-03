@@ -1626,7 +1626,7 @@ const PERCENT_ID_BIT: u64 = 1 << 61;
 const NEGATE_ID_BIT: u64 = 1 << 60;
 /// Bit 59: the missing-data handling (#407), with bits 40 to 58 from its settings.
 const MISSING_ID_BIT: u64 = 1 << 59;
-/// Bit 39: a stack per axis group (#410 part 2), with bits 30 to 38 from the groups.
+/// Bit 39: a stack per axis group (#410 part 2), with a hash of the whole partition.
 const AXES_ID_BIT: u64 = 1 << 39;
 
 /// The id bits of `style`'s missing-data handling (T27-002): none for gaps alone; else bit 59 and
@@ -1684,13 +1684,19 @@ fn stacked_of(
     // The members are part of the stack's identity: the whole count (at most a lane per series,
     // 16 bits) in bits 10 to 25.
     let shown_bits = (shown as u64) << 10;
+    // The whole axis partition (each series' group) is part of it too: an FNV-1a hash of the
+    // assignment, unmasked, over bit 39.
     let axes_bit = if axes.is_empty() {
         0
     } else {
-        let h = axes
-            .iter()
-            .fold(0u64, |h, a| h.rotate_left(3) ^ u64::from(*a));
-        AXES_ID_BIT | ((h & 0x1ff) << 30)
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for (s, a) in axes.iter().enumerate() {
+            for byte in (s as u64).to_le_bytes().into_iter().chain([*a]) {
+                h ^= u64::from(byte);
+                h = h.wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        AXES_ID_BIT ^ h
     };
     let id = dash_wire::ChunkId(source.id.0 ^ bits ^ axes_bit ^ shown_bits);
     crate::style::stack_chunk_in(source, shown, &spec.style, id, &axes).map(Arc::new)
