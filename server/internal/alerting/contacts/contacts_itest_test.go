@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -400,7 +401,7 @@ func TestContactPointConcurrency(t *testing.T) {
 				go func() {
 					defer wg.Done()
 					b := newCP("pager", 10, map[string]any{"url": map[string]any{"set": true}})
-					b.Name = "renamed " + string(rune('a'+i))
+					b.Name = "renamed " + strconv.Itoa(i)
 					out[i] = e.do(t, http.MethodPut, cpRoute+"/pager", b.json(t), "If-Match", `"1"`)
 				}()
 			}

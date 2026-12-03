@@ -173,7 +173,7 @@ func (r *testRun) work() {
 			if locked := r.start.Add(time.Duration(del.TimeoutSeconds) * time.Second); locked.Before(d) {
 				d = locked
 				r.deadline <- d
-				wctx, cancelLow = context.WithDeadline(ctxW, d)
+				wctx, cancelLow = context.WithDeadline(ctxW, d) //nolint:gosec // cancelLow runs in work's deferred func
 				ctx = wctx
 			}
 			return r.enqueue(ctx, tx, row, d)
