@@ -467,6 +467,22 @@ pub(super) struct Frame<'a> {
     pub(super) guides_resident: bool,
 }
 
+/// #613 (stub): the pipeline set of one device and format.
+#[derive(Clone, Debug)]
+pub struct RendererPipelines {
+    format: wgpu::TextureFormat,
+}
+
+impl RendererPipelines {
+    pub fn new(_ctx: &GpuContext, format: wgpu::TextureFormat) -> Self {
+        Self { format }
+    }
+
+    pub fn format(&self) -> wgpu::TextureFormat {
+        self.format
+    }
+}
+
 /// The line renderer. One per device; it owns the pipelines, the per-item buffers and the
 /// resident encoded values.
 #[derive(Debug)]
@@ -663,6 +679,16 @@ fn scissor(clip: [f32; 4], dpr: f32, (w, h): (u32, u32)) -> (u32, u32, u32, u32)
 }
 
 impl Renderer {
+    /// #613 (stub).
+    pub fn with_pipelines(ctx: &GpuContext, p: &RendererPipelines, opts: RendererOptions) -> Self {
+        Self::new(ctx, p.format, opts)
+    }
+
+    /// #613 (stub).
+    pub fn shares_pipelines_with(&self, _other: &Renderer) -> bool {
+        false
+    }
+
     pub fn new(ctx: &GpuContext, format: wgpu::TextureFormat, opts: RendererOptions) -> Self {
         use wgpu::BufferUsages as U;
         let cap = MIN_INSTANCES.min(opts.max_instances.unwrap_or(ctx.max_instances).max(1));

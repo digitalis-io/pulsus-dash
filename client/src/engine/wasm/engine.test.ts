@@ -10,7 +10,7 @@ import { fakeEngine } from '../../test/fakeEngine';
 import { CB, KIND_CAMERA, KIND_OVERLAY, KIND_RESIZE, memory, RingView } from '../../test/ringView';
 import type { ChartEngine, FrameData, VisSpec } from '../api';
 import { RoutingEngine } from '../route';
-import { loadBackend, type Backend, type WorkerLike } from './engine';
+import { failureReason, loadBackend, type Backend, type WorkerLike } from './engine';
 
 const S: VisSpec = { kind: 'line', title: 'T', unit: { kind: 'none' } };
 const D: FrameData = {
@@ -69,8 +69,8 @@ class FakeWorker implements WorkerLike {
       json: JSON.stringify([{ t: 'drawn', id, ev, startMs: 1, endMs: 2, series: 1 }]),
     });
   }
-  trap(): void {
-    this.emit('error', { message: 'unreachable' });
+  trap(message = 'unreachable'): void {
+    this.emit('error', { message });
   }
   created(...ids: number[]): void {
     this.message({ t: 'events', json: JSON.stringify(ids.map((id) => ({ t: 'created', id }))) });
@@ -90,17 +90,26 @@ interface Page {
   readonly c2d: ReturnType<typeof fakeEngine>;
   readonly host: HTMLElement;
   readonly engine: ChartEngine;
+  readonly backend: () => Promise<Backend>;
+  readonly backendNow: () => Backend | null;
 }
 
-async function page(markFailed: () => void, status = 1): Promise<Page> {
+async function page(
+  markFailed: () => void,
+  status = 1,
+  o: { onDecoderLost?: () => void } = {},
+): Promise<Page> {
   const render: FakeWorker[] = [];
   const pools: FakeWorker[] = [];
   const c2d = fakeEngine();
+  let loaded: Promise<Backend> | null = null;
+  let booted: Backend | null = null;
   const engine = new RoutingEngine(
     () =>
-      loadBackend({
+      (loaded = loadBackend({
         forceT2: false,
         markFailed,
+        ...o,
         compile: () => Promise.resolve(MODULE),
         spawnRender: () => {
           const w = new FakeWorker();
@@ -113,7 +122,7 @@ async function page(markFailed: () => void, status = 1): Promise<Page> {
           return w;
         },
         timeoutMs: 10_000,
-      }),
+      }).then((b) => (booted = b))),
     c2d,
   );
   const host = document.createElement('div');
@@ -129,7 +138,15 @@ async function page(markFailed: () => void, status = 1): Promise<Page> {
   await flush();
   render[0]?.status(status);
   await flush();
-  return { render, pools, c2d, host, engine };
+  return {
+    render,
+    pools,
+    c2d,
+    host,
+    engine,
+    backend: () => loaded ?? Promise.reject(new Error('no backend')),
+    backendNow: () => booted,
+  };
 }
 
 const canvases = (h: HTMLElement): HTMLCanvasElement[] => [...h.querySelectorAll('canvas')];
@@ -326,8 +343,93 @@ describe('engine restart policy (T03 §9.2)', () => {
     await flush();
     expect(canvases(p.host)[1]?.dataset['engine']).toBe('canvas2d');
     expect(p.render).toHaveLength(1);
-    expect(p.render[0]?.terminated).toBe(true);
+    // #611: the worker runs on as the page's DSF decoder; its frames are disposed there.
+    expect(p.render[0]?.terminated).toBe(false);
+    expect(p.render[0]?.sent.filter((m) => m.t === 'dispose')).toEqual([{ t: 'dispose', id: 1 }]);
     expect(sessionStorage.getItem(KEY)).toBe('1');
+  });
+});
+
+describe('the failure reason (#611)', () => {
+  const marks = (name: string): unknown[] =>
+    performance.getEntriesByName(name).map((e) => (e as PerformanceMark).detail as unknown);
+  beforeEach(() => {
+    performance.clearMarks();
+  });
+
+  it('names a panic, else the worker error; past the memory bound it is out of memory', () => {
+    expect(failureReason({ panic: 'panicked at a.rs:1:2: boom', error: 'unreachable' })).toBe(
+      'panic: panicked at a.rs:1:2: boom',
+    );
+    expect(failureReason({ panic: null, error: 'RuntimeError: unreachable' })).toBe(
+      'trap: RuntimeError: unreachable',
+    );
+    expect(failureReason({ panic: null, error: null })).toBe('trap: an uncaught error');
+    expect(
+      failureReason({ panic: null, error: 'RuntimeError: unreachable', memoryBytes: 2 ** 31 }),
+    ).toBe('out of memory (2048 MiB): RuntimeError: unreachable');
+    expect(
+      failureReason({ panic: null, error: 'RuntimeError: unreachable', memoryBytes: 512 << 20 }),
+    ).toBe('trap: RuntimeError: unreachable');
+  });
+
+  it('a trap logs its reason and marks rum:engine_restart; the second marks rum:engine_fatal', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { markSessionFailed } = await import('../failFlag');
+    const p = await page(markSessionFailed);
+    const [w1] = p.render;
+    w1?.message({ t: 'panic', message: 'panicked at web/mod.rs:9:9: already borrowed' });
+    w1?.drawn(1);
+    w1?.trap('RuntimeError: unreachable');
+    await flush();
+    const why = 'panic: panicked at web/mod.rs:9:9: already borrowed';
+    expect(warn.mock.calls.map((c) => String(c[0]))).toContain(
+      `pulsus engine: restarting after a trap: ${why}`,
+    );
+    expect(marks('rum:engine_restart')).toEqual([{ reason: why, mode: 'mt', tier: 't1' }]);
+    p.render[1]?.status();
+    await flush();
+    p.render[1]?.drawn(1);
+    p.render[1]?.trap('RuntimeError: unreachable');
+    await flush();
+    expect(error.mock.calls.map((c) => String(c[0]))).toContain(
+      'pulsus engine: fatal: trap: RuntimeError: unreachable',
+    );
+    expect(marks('rum:engine_fatal')).toEqual([
+      { reason: 'trap: RuntimeError: unreachable', mode: 'mt', tier: 't1' },
+    ]);
+  });
+
+  it('a fatal report from the worker logs and marks its reason', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { markSessionFailed } = await import('../failFlag');
+    const p = await page(markSessionFailed);
+    p.render[0]?.drawn(1);
+    p.render[0]?.message({
+      t: 'events',
+      json: JSON.stringify([{ t: 'fatal', reason: 'device-lost: unknown: Device was lost' }]),
+    });
+    await flush();
+    expect(console.error).toHaveBeenCalledWith(
+      'pulsus engine: fatal: device-lost: unknown: Device was lost',
+    );
+    expect(marks('rum:engine_fatal')).toEqual([
+      { reason: 'device-lost: unknown: Device was lost', mode: 'mt', tier: 't1' },
+    ]);
+  });
+
+  it('a pool worker’s panic is the reason of the trap that follows', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { markSessionFailed } = await import('../failFlag');
+    const p = await page(markSessionFailed);
+    p.pools[0]?.message({ t: 'panic', message: 'panicked at decode.rs:1:1: index out of bounds' });
+    p.render[0]?.drawn(1);
+    p.render[0]?.trap();
+    await flush();
+    expect(warn.mock.calls.map((c) => String(c[0]))).toContain(
+      'pulsus engine: restarting after a trap: panic: panicked at decode.rs:1:1: index out of bounds',
+    );
   });
 });
 
@@ -580,6 +682,94 @@ describe('decode sessions (plan #68 D2, review r1 #2)', () => {
     expect(w.sent.filter((m) => m.t === 'chunk-release')).toEqual([
       { t: 'chunk-release', chunk: 7, epoch: 1 },
     ]);
+  });
+
+  /** A page with an open decode that posted one read: its worker, request and bytes. */
+  async function decoding(o: { onDecoderLost?: () => void } = {}, status = 1) {
+    const { markSessionFailed } = await import('../failFlag');
+    const p = await page(markSessionFailed, status, o);
+    const b = await p.backend();
+    const w1 = p.render[0];
+    if (w1 === undefined) throw new Error('no render worker');
+    const s = b.openDecode();
+    const credits: number[] = [];
+    s.onCredit((n) => credits.push(n));
+    const req = (w1.sent.find((m) => m.t === 'decode-begin')?.['req'] ?? 0) as number;
+    s.post(new Uint8Array([1, 2, 3, 4]).buffer);
+    s.end();
+    return { p, b, w1, s, req, credits };
+  }
+
+  it('#611: a fatal report keeps the worker as the decoder: the decode in flight resolves', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const lost = vi.fn();
+    const { p, b, w1, s, req } = await decoding({ onDecoderLost: lost });
+    w1.drawn(1);
+    w1.message({ t: 'events', json: JSON.stringify([{ t: 'fatal', reason: 'device-lost: x' }]) });
+    await flush();
+    // The frames fall back; the worker stays for the decodes.
+    expect(canvases(p.host).at(-1)?.dataset['engine']).toBe('canvas2d');
+    expect(w1.terminated).toBe(false);
+    expect(lost).not.toHaveBeenCalled();
+    w1.message(decoded(req, 5));
+    await expect(s.result).resolves.toMatchObject({ chunk: 5, epoch: 1 });
+    // Later bodies decode there too, and a collected array's chunk is released there.
+    const s2 = b.openDecode();
+    expect(w1.sent.filter((m) => m.t === 'decode-begin')).toHaveLength(2);
+    s2.abort();
+    b.releaseChunk({ chunk: 5, epoch: 1 });
+    expect(w1.sent.filter((m) => m.t === 'chunk-release')).toEqual([
+      { t: 'chunk-release', chunk: 5, epoch: 1 },
+    ]);
+    // The kept worker trapping ends the decoder for good.
+    w1.trap();
+    await flush();
+    expect(w1.terminated).toBe(true);
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(() => b.openDecode()).toThrow(expect.objectContaining({ reason: 'gone' }));
+  });
+
+  it('#611: a restart decodes the bytes in flight again on the new worker, credits not doubled', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { p, s, req, credits } = await decoding();
+    const [w1] = p.render;
+    w1?.message({ t: 'decode-credit', req, bytes: 3 });
+    w1?.drawn(1);
+    w1?.trap();
+    await flush();
+    // A body opened while the engine restarts waits for it.
+    const s2 = p.backendNow()?.openDecode();
+    s2?.post(new Uint8Array([9]).buffer);
+    const w2 = p.render[1];
+    if (w2 === undefined) throw new Error('no restart');
+    expect(w2.sent.filter((m) => m.t.startsWith('decode'))).toEqual([]);
+    w2.status();
+    await flush();
+    const replay = w2.sent.filter((m) => m.t.startsWith('decode'));
+    expect(replay.map((m) => [m.t, m['req']])).toEqual([
+      ['decode-begin', req],
+      ['decode-chunk', req],
+      ['decode-end', req],
+      ['decode-begin', req + 1],
+      ['decode-chunk', req + 1],
+    ]);
+    expect([...new Uint8Array(replay[1]?.['buf'] as ArrayBuffer)]).toEqual([1, 2, 3, 4]);
+    // The new worker credits every byte again: only the one not credited before goes on.
+    w2.message({ t: 'decode-credit', req, bytes: 4 });
+    expect(credits).toEqual([3, 1]);
+    w2.message(decoded(req, 2));
+    await expect(s.result).resolves.toMatchObject({ chunk: 2 });
+  });
+
+  it('#611: a trap that ends the engine ends the decodes gone and the decoder with them', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const lost = vi.fn();
+    const { p, s } = await decoding({ onDecoderLost: lost }, 2);
+    // A trap before any draw on WebGL2 is fatal at once.
+    p.render[0]?.trap();
+    await flush();
+    await expect(s.result).rejects.toMatchObject({ name: 'EngineDeclined', reason: 'gone' });
+    expect(lost).toHaveBeenCalledTimes(1);
   });
 
   it('a decoded result of an open session resolves it, nothing released', async () => {

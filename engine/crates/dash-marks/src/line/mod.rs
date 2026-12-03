@@ -11,6 +11,6 @@ mod scene;
 mod t1;
 
 pub(crate) use gpu::RAMP_ROWS;
-pub use gpu::{DebugCounters, Pending, Renderer, RendererOptions, Sync};
+pub use gpu::{DebugCounters, Pending, Renderer, RendererOptions, RendererPipelines, Sync};
 pub use passes::PassKind;
 pub use pipeline::{AREA_WGSL, LINE_WGSL, MARKS3D_WGSL, RIBBON_WGSL, depth_format};

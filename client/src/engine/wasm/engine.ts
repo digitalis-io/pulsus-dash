@@ -59,6 +59,8 @@ export interface EngineOptions {
   readonly forceT2: boolean;
   /** `markSessionFailed` (failFlag.ts). */
   readonly markFailed: () => void;
+  /** #611: no worker decodes DSF any more (stub). */
+  readonly onDecoderLost?: () => void;
   /** Plan #68 C2d2: the shared-memory engine (default) or the single-thread one. */
   readonly mode?: 'mt' | 'st';
   /** Tests: the module, worker factories and the boot timeout. */
@@ -180,6 +182,19 @@ export interface ChunkStats {
   readonly bytes: number;
   readonly unheld: number;
   readonly inflight: number;
+}
+
+/** What a failure report knows (#611, stub). */
+export interface FailureFacts {
+  readonly panic: string | null;
+  readonly error: string | null;
+  readonly memoryBytes?: number;
+}
+
+/** Why the engine trapped (#611): stub. */
+export function failureReason(f: FailureFacts): string {
+  void f;
+  return '';
 }
 
 /** DSF decodes open at once (`DecodeService::MAX_IN_FLIGHT`). */

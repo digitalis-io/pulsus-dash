@@ -38,6 +38,11 @@ pulsus-synth.workspace = true
 name = "batches"
 required-features = ["gpu"]
 
+# #613: the renderers of one device share one pipeline set.
+[[test]]
+name = "shared_pipelines"
+required-features = ["gpu"]
+
 [[test]]
 name = "tier_parity"
 required-features = ["gpu"]
