@@ -177,6 +177,74 @@ describe('Style section (#411)', () => {
     expect(m.last()).toEqual({ kind: 'line' });
   });
 
+  it("C9: a group's Reset clears only its own errors and resyncs only its own text (r1)", async () => {
+    const m = mountStyle({ kind: 'line' });
+    const widthError = fieldMessage('board.options.lineWidth.invalid');
+    await m.user.type(m.box('Width'), '10.5');
+    expect(screen.getByText(widthError)).toBeInTheDocument();
+    expect(opts(m.last())).toMatchObject({ lineWidth: 10 });
+    await m.user.type(m.box('Fill opacity'), '40');
+    await m.user.click(screen.getByRole('button', { name: 'Reset Fill' }));
+    expect(opts(m.last())).toEqual({ lineWidth: 10 });
+    expect(m.box('Fill opacity')).toHaveValue('');
+    // Another group's Reset: Width keeps its text and its error.
+    expect(m.box('Width')).toHaveValue('10.5');
+    expect(screen.getByText(widthError)).toBeInTheDocument();
+    await m.user.click(screen.getByRole('button', { name: 'Reset Line' }));
+    expect(m.last()).toEqual({ kind: 'line' });
+    expect(m.box('Width')).toHaveValue('');
+    expect(screen.queryByText(widthError)).toBeNull();
+  });
+
+  it('C9: Reset resyncs rejected text when the stored value did not change (r1)', async () => {
+    const m = mountStyle({ kind: 'line' });
+    await m.user.click(m.radio('Interpolation', 'Step before'));
+    await m.user.type(m.box('Width'), 'x');
+    const message = screen.getByText('Enter a number');
+    expect(message).toBeInTheDocument();
+    expect(opts(m.last())).toEqual({ lineInterpolation: 'stepBefore' });
+    await m.user.click(screen.getByRole('button', { name: 'Reset Line' }));
+    expect(m.last()).toEqual({ kind: 'line' });
+    expect(m.box('Width')).toHaveValue('');
+    expect(screen.queryByText('Enter a number')).toBeNull();
+  });
+
+  it('C4: Dash and Gap cleared one after the other, without a group reset (r1)', async () => {
+    const m = mountStyle({ kind: 'line', options: { lineStyle: 'dash' } });
+    await m.user.type(m.box('Dash'), '6');
+    await m.user.type(m.box('Gap'), '3');
+    expect(opts(m.last())).toEqual({ lineStyle: 'dash', dash: [6, 3] });
+    // One blank side takes its placeholder.
+    await m.user.clear(m.box('Dash'));
+    expect(opts(m.last())).toEqual({ lineStyle: 'dash', dash: [8, 3] });
+    expect(m.box('Dash')).toHaveValue('');
+    // Both blank remove `dash`.
+    await m.user.clear(m.box('Gap'));
+    expect(opts(m.last())).toEqual({ lineStyle: 'dash' });
+    expect(m.box('Gap')).toHaveValue('');
+    // The other order.
+    await m.user.type(m.box('Gap'), '2');
+    expect(opts(m.last())).toEqual({ lineStyle: 'dash', dash: [8, 2] });
+    await m.user.type(m.box('Dash'), '5');
+    await m.user.clear(m.box('Gap'));
+    expect(opts(m.last())).toEqual({ lineStyle: 'dash', dash: [5, 4] });
+    await m.user.clear(m.box('Dash'));
+    expect(opts(m.last())).toEqual({ lineStyle: 'dash' });
+  });
+
+  it('C9: Reset Line removes only the Line keys and empties Dash and Gap (r1)', async () => {
+    const m = mountStyle({
+      kind: 'line',
+      options: { lineStyle: 'dash', dash: [6, 3], fillOpacity: 40, stack: 'normal' },
+    });
+    expect(m.box('Dash')).toHaveValue('6');
+    await m.user.click(screen.getByRole('button', { name: 'Reset Line' }));
+    expect(opts(m.last())).toEqual({ fillOpacity: 40, stack: 'normal' });
+    await m.choose(/Line style$/, 'Dash');
+    expect(m.box('Dash')).toHaveValue('');
+    expect(m.box('Gap')).toHaveValue('');
+  });
+
   it('C10: read-only disables every control', () => {
     mountStyle({ kind: 'line', options: { lineWidth: 2 } }, { readOnly: true });
     const section = screen.getByRole('region', { name: 'Style' });

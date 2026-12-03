@@ -1122,8 +1122,10 @@ The groups:
 | **Axes** | **Scale** (Linear, Log 2, Log 10, Symlog with its **Symlog threshold**), **Soft min** and **Soft max** (widen the range only), **Min** and **Max** (fix it), **Placement** (Auto or Hidden), **Axis label** (up to 64 characters) and **Decimals** (0–10) |
 
 Each group's name shows a dot while it holds a change, and its **Reset** returns it to the
-defaults. A value that would not save is not applied: its message shows under the field, and the
-panel keeps its last valid style.
+defaults: its fields show the defaults again and lose their messages, while the other groups keep
+what you typed in them. A value that would not save is not applied: its message shows under the
+field, and the panel keeps its last valid style. Clearing **Dash** or **Gap** alone uses that
+field's default length (8 or 4); clearing both removes the dash pattern.
 
 Durations are whole numbers with a unit, without spaces, and can be combined: `250ms`, `90s`,
 `5m`, `1h30m`, `2d`. The editor shows them in that form (90 000 ms reads `1m30s`).

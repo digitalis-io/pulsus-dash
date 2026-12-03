@@ -9,7 +9,7 @@
  * waits). Missing data shows the query's own default (`implicitNulls`) while nothing is stored, and
  * stores every choice. An older server's refusal of the keys shows once under the header.
  */
-import { memo, useId, useState, type JSX, type ReactNode } from 'react';
+import { Fragment, memo, useId, useState, type JSX, type ReactNode } from 'react';
 import { ToggleButton, ToggleButtonGroup, type Key } from 'react-aria-components';
 import type { DataPanelSpec, VisOptions } from '../../api/types';
 import { fieldMessage } from '../../boards/fieldMessages';
@@ -67,6 +67,42 @@ const STYLE_KEYS: readonly OptionKey[] = Object.values(GROUP_KEYS).flat();
 const INTERPOLATIONS = ['linear', 'smooth', 'stepBefore', 'stepAfter'] as const;
 const DASH = [8, 4] as const;
 
+/** The group of each control that keeps an error (`shape` and `reset` belong to none). */
+const CONTROL_GROUP: Readonly<Record<string, GroupId>> = {
+  drawStyle: 'graph',
+  barWidth: 'graph',
+  barAlignment: 'graph',
+  transform: 'graph',
+  lineInterpolation: 'line',
+  lineWidth: 'line',
+  lineStyle: 'line',
+  dashOn: 'line',
+  dashOff: 'line',
+  fillOpacity: 'fill',
+  gradientMode: 'fill',
+  stack: 'stack',
+  stackGroup: 'stack',
+  showPoints: 'points',
+  pointSize: 'points',
+  nulls: 'missing',
+  connectBelow: 'missing',
+  gapAbove: 'missing',
+};
+
+/** What the Dash and Gap fields read: a number, or null for a blank field. */
+export type DashFields = readonly [number | null, number | null];
+
+/**
+ * The stored `dash` for the two fields: removed when both are blank, else each blank field takes
+ * its placeholder (#411 review r1).
+ */
+export function dashOf(f: DashFields): [number, number] | undefined {
+  return f[0] === null && f[1] === null ? undefined : [f[0] ?? DASH[0], f[1] ?? DASH[1]];
+}
+
+const sameDash = (a: readonly number[] | undefined, b: readonly number[] | undefined): boolean =>
+  a === b || (a !== undefined && b !== undefined && a[0] === b[0] && a[1] === b[1]);
+
 /** The options of a segmented or select control, labelled from `editor.style.<group>.<id>`. */
 function choices<K extends string>(group: string, ids: readonly K[]) {
   return ids.map((id) => ({ id, label: t(`editor.style.${group}.${id}` as MessageId) }));
@@ -83,6 +119,18 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
   const [open, setOpen] = useState(true);
   const [chip, setChip] = useState<PresetId | null>(() => presetOf(o));
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  // Each group's resets: its controls remount, so their text shows the reset draft (#411 r1).
+  const [resets, setResets] = useState<Readonly<Partial<Record<GroupId, number>>>>({});
+  // The Dash and Gap fields as typed; a stored `dash` they do not make (Reset, a style change)
+  // replaces them.
+  const storedDash = o?.dash;
+  const [dashFields, setDashFields] = useState<DashFields>(() => [
+    storedDash?.[0] ?? null,
+    storedDash?.[1] ?? null,
+  ]);
+  if (!sameDash(dashOf(dashFields), storedDash)) {
+    setDashFields([storedDash?.[0] ?? null, storedDash?.[1] ?? null]);
+  }
   const setError = (control: string, message: string | null): void => {
     setErrors((e) => {
       if (message === null) {
@@ -136,10 +184,14 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
       edit(control, { [key]: v ?? undefined }, true);
     }
   };
-  const reset = (next: Vis): void => {
+  /** Group `g`'s Reset: only its controls lose their errors and show the reset draft. */
+  const reset = (g: GroupId, next: Vis): void => {
     if (apply(next, 'reset')) {
       setChip(null);
-      setErrors({});
+      setErrors((e) =>
+        Object.fromEntries(Object.entries(e).filter(([c]) => CONTROL_GROUP[c] !== g)),
+      );
+      setResets((x) => ({ ...x, [g]: (x[g] ?? 0) + 1 }));
     }
   };
   const chooseNulls = (c: NullsChoice): void => {
@@ -149,7 +201,6 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
   const draw = o?.drawStyle ?? LINE_DEFAULTS.drawStyle;
   const lineStyle = o?.lineStyle ?? LINE_DEFAULTS.lineStyle;
   const stack = o?.stack ?? LINE_DEFAULTS.stack;
-  const dash = o?.dash;
 
   const body: Readonly<Record<GroupId, () => ReactNode>> = {
     graph: () => (
@@ -256,7 +307,7 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
                   <Stepper
                     key={control}
                     label={t(`editor.style.${control}`)}
-                    value={dash?.[i] ?? null}
+                    value={dashFields[i]}
                     placeholder={DASH[i]}
                     step={1}
                     min={1}
@@ -268,12 +319,14 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
                         setError(control, t('editor.options.number'));
                         return;
                       }
-                      // One blank side takes the other's placeholder; both blank remove `dash`.
-                      const on = i === 0 ? v : (dash?.[0] ?? null);
-                      const off = i === 1 ? v : (dash?.[1] ?? null);
-                      const next =
-                        on === null && off === null ? undefined : [on ?? DASH[0], off ?? DASH[1]];
-                      edit(control, { dash: next }, x.typing);
+                      // From what both fields read, not the stored pair: a blank side takes its
+                      // placeholder, both blank remove `dash` (`dashOf`).
+                      const fields: DashFields = i === 0 ? [v, dashFields[1]] : [dashFields[0], v];
+                      const next = withOptions(o, { dash: dashOf(fields) });
+                      if (apply(withVisOptions(vis, next), control, x.typing)) {
+                        setChip(null);
+                        setDashFields(fields);
+                      }
                     }}
                   />
                 );
@@ -502,8 +555,16 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
           <ControlError error={errors['shape'] ?? null} />
           <div className={cx(styles['groups'])}>
             {STYLE_GROUPS.map((g) => (
-              <StyleGroup key={g} id={g} vis={vis} readOnly={readOnly} onReset={reset}>
-                {body[g]()}
+              <StyleGroup
+                key={g}
+                id={g}
+                vis={vis}
+                readOnly={readOnly}
+                onReset={(next) => {
+                  reset(g, next);
+                }}
+              >
+                <Fragment key={resets[g] ?? 0}>{body[g]()}</Fragment>
               </StyleGroup>
             ))}
           </div>
