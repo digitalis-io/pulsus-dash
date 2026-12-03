@@ -281,7 +281,14 @@ fn a_label_picks_its_lane_for_hover_and_click() {
     for l in &p3.labels {
         let a = anchor_css(&v.camera, CSS, &p3.plot, p3.spacing, f64::from(l.lane))
             .unwrap_or_else(|| panic!("behind"));
-        let hit = pick_item_3d(&snap, &v.camera, CSS, a.x - l.width / 2.0, a.y - 4.0);
+        let hit = pick_item_3d(
+            &snap,
+            &v.camera,
+            v.view.p,
+            CSS,
+            a.x - l.width / 2.0,
+            a.y - 4.0,
+        );
         match hit {
             Some(HoverItem::Point { key, .. }) => assert_eq!(key, format!("{:016x}", l.key)),
             None => panic!("lane {}: no pick", l.lane),

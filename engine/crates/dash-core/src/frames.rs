@@ -54,7 +54,7 @@ use crate::CoreError;
 use crate::events;
 use crate::input::{Decoded, Record};
 use dash_scene::reveal::REVEAL_MS;
-use dash_scene::style::{Stacked, stack_chunk};
+use dash_scene::style::{Stacked, stack_chunk_in};
 
 /// How a frame's next data replaces the data drawn (`frame_crossfade`'s mode).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,13 +165,16 @@ fn relabel_3d(f: &mut Frame, camera: Camera, css: Size64) {
     let Some(p3) = pick.three_d.as_ref() else {
         return;
     };
-    let hovered = f
-        .last_hover
-        .as_ref()
-        .and_then(|h| h.lane.clone())
-        .or_else(|| f.emphasis.clone())
-        .and_then(|k| hovered_lane(p3, &k))
-        .and_then(|l| u16::try_from(l).ok());
+    // The pointer's own lane (#410 part 2: a comparison layer's is not its series'), else the
+    // emphasised series'.
+    let hovered = f.last_hover.as_ref().and_then(|h| h.hit_lane).or_else(|| {
+        f.last_hover
+            .as_ref()
+            .and_then(|h| h.lane.clone())
+            .or_else(|| f.emphasis.clone())
+            .and_then(|k| hovered_lane(p3, &k))
+            .and_then(|l| u16::try_from(l).ok())
+    });
     let key = (end, css, hovered);
     if f.placed == Some(key) {
         return;
@@ -328,6 +331,9 @@ pub struct Presented {
     pub pick: Option<Arc<PickSnap>>,
     /// The camera the list is presented under (#69 Part 1: a click in 3D picks through it).
     pub camera: Option<Camera>,
+    /// The morph's linear progress it is presented at (#410 part 2: the lanes' fades a pick
+    /// follows); 0 in 2D, 1 in 3D.
+    pub p: f64,
 }
 
 /// A Resize as applied: CSS px, DPR and device px.
@@ -385,7 +391,7 @@ struct Frame {
     /// What the presentation on screen picks on: set when one completes.
     onscreen: Option<Arc<PickSnap>>,
     /// The camera and CSS size of the presentation on screen (#69 Part 1: the 3D click).
-    onscreen_view: Option<(Camera, Size64)>,
+    onscreen_view: Option<(Camera, f64, Size64)>,
     /// The line's auto-fit window (#304 §A.3): a layer input.
     fit: Option<Range64>,
     /// A data crossfade (ADR-0039) or the range morph's reveal: the previous chunk, when it
@@ -490,11 +496,16 @@ fn stack_cached(
     if !dash_scene::style::transforms_values(&spec.style) {
         return None;
     }
-    if let Some(c) = cache.as_ref().filter(|c| c.built_for(data.id, &spec.style)) {
+    // A stack per axis group (T27-004, T27-006).
+    let axes = spec.axis_groups(data);
+    if let Some(c) = cache
+        .as_ref()
+        .filter(|c| c.built_for_axes(data.id, &spec.style, &axes))
+    {
         return Some(c.clone());
     }
     let shown = data.series.len().min(spec.max_series as usize);
-    let built = stack_chunk(data, shown, &spec.style, ids.next()?).map(Arc::new);
+    let built = stack_chunk_in(data, shown, &spec.style, ids.next()?, &axes).map(Arc::new);
     cache.clone_from(&built);
     built
 }
@@ -728,7 +739,7 @@ impl Frames {
                 } else if let Some(s) = f.onscreen.as_deref() {
                     // In 3D the click picks on the lanes as presented (#69 Part 1).
                     let item = match (s.three_d.as_ref(), f.onscreen_view) {
-                        (Some(_), Some((cam, css))) => pick_item_3d(s, &cam, css, x, y),
+                        (Some(_), Some((cam, p, css))) => pick_item_3d(s, &cam, p, css, x, y),
                         _ => pick_item(s, x, y),
                     };
                     self.events.push(events::select(frame, item.as_ref()));
@@ -774,6 +785,14 @@ impl Frames {
                     })
                     .0
             }),
+            p: f.camera.map_or(0.0, |c| {
+                f.view
+                    .camera(PlotCamera {
+                        x: c.view,
+                        y: c.value.map_or(YRange::Auto, YRange::Manual),
+                    })
+                    .1
+            }),
         })
     }
 
@@ -793,6 +812,7 @@ impl Frames {
         f.onscreen_view = p.camera.map(|c| {
             (
                 c,
+                p.p,
                 Size64 {
                     w: f64::from(p.css.0),
                     h: f64::from(p.css.1),
@@ -1330,7 +1350,7 @@ impl Frames {
             f.last_hover = f.pick.as_deref().and_then(|p| {
                 let at = key_on(p, f.overlay.hover);
                 match (three_d, onscreen) {
-                    (true, Some((cam, css))) => hover_at_3d(p, &cam, css, at),
+                    (true, Some((cam, pp, css))) => hover_at_3d(p, &cam, pp, css, at),
                     _ => hover_at(p, at),
                 }
             });
@@ -1381,7 +1401,13 @@ impl Frames {
         // The emphasised lane (owner decision 2026-11-30; the keyboard's and a legend row's too,
         // #535): only a uniform changes.
         if let (Some(p3), true) = (f.pick.as_deref().and_then(|p| p.three_d.as_ref()), three_d) {
-            let lane = emphasis.as_deref().and_then(|k| hovered_lane(p3, k));
+            // The pointer's own lane (#410 part 2), else the emphasised series'.
+            let lane = f
+                .last_hover
+                .as_ref()
+                .and_then(|h| h.hit_lane)
+                .map(u32::from)
+                .or_else(|| emphasis.as_deref().and_then(|k| hovered_lane(p3, k)));
             f.hover_lane = match (lane, f.hover_lane) {
                 (Some(l), Some((was, t0))) if l == was => Some((was, t0)),
                 (Some(l), _) => Some((l, now)),

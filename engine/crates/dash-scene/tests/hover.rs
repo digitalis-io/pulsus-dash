@@ -597,7 +597,7 @@ fn point3(v: &Viewport, s: u64, t: f64) -> (f64, f64) {
 fn hover3(v: &Viewport, at: HoverAt) -> Option<HoverOut> {
     let b = build_frame(v);
     let snap = b.pick.unwrap_or_else(|| panic!("no pick"));
-    dash_scene::hover::hover_at_3d(&snap, &v.camera, CSS3, at)
+    dash_scene::hover::hover_at_3d(&snap, &v.camera, v.view.p, CSS3, at)
 }
 
 fn hover2(v: &Viewport, at: HoverAt) -> Option<HoverOut> {

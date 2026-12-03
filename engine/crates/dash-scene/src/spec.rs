@@ -277,6 +277,31 @@ impl LineSpec {
         self.axes.iter().any(|a| a.side == AxisSide::Right)
     }
 
+    /// Each series of `c`'s axis group (T27-004, T27-006: 1 for a series drawn on the right axis,
+    /// else 0); empty when every series is on one axis (the stack's cache key and partition).
+    pub fn axis_groups(&self, c: &dash_wire::Chunk) -> Vec<u8> {
+        if !self.right_axis() {
+            return Vec::new();
+        }
+        let groups: Vec<u8> = c
+            .series
+            .iter()
+            .map(|m| {
+                let right = self
+                    .series_style
+                    .get(&format!("{:016x}", m.key_hash))
+                    .and_then(|st| st.axis)
+                    == Some(AxisPlacement::Right);
+                u8::from(right)
+            })
+            .collect();
+        if groups.iter().all(|g| *g == 0) {
+            Vec::new()
+        } else {
+            groups
+        }
+    }
+
     pub fn new(unit: Unit) -> Self {
         Self {
             unit,

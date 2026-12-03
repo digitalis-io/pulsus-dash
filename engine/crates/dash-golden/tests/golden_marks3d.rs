@@ -244,6 +244,7 @@ fn golden_3d_a_front_box_hides_the_box_behind() {
             dash_scene::hover::pick_item_3d(
                 &s,
                 &scene.viewport.camera,
+                scene.viewport.view.p,
                 scene.viewport.css,
                 p[0],
                 p[1],
@@ -473,5 +474,77 @@ fn golden_3d_two_thousand_bar_lanes_over_two_thousand_columns() {
             ),
             "view {k} transferred geometry"
         );
+    }
+}
+
+/// Review p2 r2 new finding 2: before the morph's middle (the scene at 0.4) both passes show: the
+/// 2D rect in its lane's plane and the box over it. A point on the box's side face outside the rect
+/// is drawn, and a click there picks the bar.
+#[test]
+fn golden_3d_an_exposed_side_face_before_the_midpoint_is_drawn_and_picked() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let nan = f64::NAN;
+    let chunk = chunk_of(
+        0x420a,
+        &[
+            samples(30, |k| if k == 15 { 80.0 } else { nan }),
+            samples(30, |k| if k == 3 { 20.0 } else { nan }),
+        ],
+    );
+    let style = r#"{"draw":"bars","fill":null,"stack":null,"bar":{"width":0.8,"align":"centre"}}"#;
+    let mut scene = ok(Scene::new(chunk, style, y, Pose::Default), "side face");
+    if let dash_scene::Camera::Orbit3D(o) = scene.viewport.camera {
+        scene.viewport.camera = dash_scene::Camera::Morph(dash_scene::camera::MorphCamera {
+            from: o.plot,
+            to: o,
+            t: 0.4,
+        });
+        scene.viewport.view.p = 0.4;
+    }
+    let mut list = scene.list();
+    assert!(
+        (list.view.scene.strength - 0.4).abs() < 1e-6,
+        "the scene at 0.4"
+    );
+    paint_marks(&mut list, &[RED, GREEN]);
+    list.clear = Rgba8([0, 0, 0, 255]);
+    let (img, _) = render_with(&t1, &list, RendererOptions::default());
+    dash_golden::style3d::dump(&img, "side-face 0.4");
+    // The bar of sample 15 (t 310 ms, 16 ms wide): its right face halfway back, and the rect's
+    // right edge in its lane's plane, at the same height.
+    let half = f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0;
+    let (Some(face), Some(edge)) = (
+        scene.at(&list, 318.0, 40.0, half * 0.5),
+        scene.at(&list, 318.0, 40.0, 0.0),
+    ) else {
+        panic!("off screen")
+    };
+    assert!(
+        face[0] > edge[0] + 1.0,
+        "the face {face:?} lies outside the rect {edge:?}"
+    );
+    let got = rgb(&img, face);
+    assert!(
+        got[0] > 40 && got[0] > got[1] + 20,
+        "the side face is drawn: {got:?} at {face:?}"
+    );
+    let built = dash_scene::build_frame(&scene.viewport);
+    let hit = built.pick.and_then(|s| {
+        dash_scene::hover::pick_item_3d(
+            &s,
+            &scene.viewport.camera,
+            scene.viewport.view.p,
+            scene.viewport.css,
+            face[0],
+            face[1],
+        )
+    });
+    match hit {
+        Some(dash_scene::hover::HoverItem::Point { key, value, .. }) => {
+            assert_eq!(key, format!("{:016x}", 0));
+            assert_eq!(value, 80.0);
+        }
+        None => panic!("the side face is not picked"),
     }
 }

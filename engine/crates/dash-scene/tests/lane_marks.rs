@@ -441,7 +441,7 @@ fn front(v: &Viewport) -> Viewport {
 fn pick_at(v: &Viewport, q: glam::DVec2) -> Option<(String, f64, f64)> {
     let built = build_frame(v);
     let pick = built.pick?;
-    pick_item_3d(&pick, &v.camera, CSS, q.x, q.y)
+    pick_item_3d(&pick, &v.camera, v.view.p, CSS, q.x, q.y)
         .map(|HoverItem::Point { key, t_ms, value }| (key, t_ms, value))
 }
 
@@ -740,6 +740,7 @@ fn a_click_on_a_mark_reads_its_own_value_as_the_hover_does() {
         let hover = dash_scene::hover::hover_at_3d(
             &pick,
             &v.camera,
+            v.view.p,
             CSS,
             dash_scene::hover::HoverAt::Pointer { x: q.x, y: q.y },
         );
@@ -793,4 +794,188 @@ fn a_comparison_layers_marks_are_picked_with_their_values() {
     let face = -f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0;
     let hit = pick_at(&v, on_screen(&v, at, 1.0 + face));
     assert_eq!(hit.map(|h| h.2), Some(70.0), "the −1d bar's own value");
+}
+
+#[test]
+fn a_percent_stack_on_each_axis_totals_100() {
+    // Review p2 r2 finding R1-2: 10, 10 on the left and 80, 20 on the right, percent: each axis's
+    // shares are its own, so each total is 100 %.
+    let stack = r#""fill":null,"stack":{"mode":"percent","group":"A"}"#;
+    let right = format!(r#"{{{stack},"axis":"right"}}"#);
+    let json = format!(
+        r#"{{"kind":"line","title":"T","unit":{{"kind":"none"}},"axes":[{{"side":"left"}},{{"side":"right"}}],"seriesStyle":{{"0000000000005102":{right},"0000000000005103":{right}}},"style":{{{stack}}}}}"#
+    );
+    let data = chunk(4509, 4, |s, _| [10.0, 10.0, 80.0, 20.0][s]);
+    let v = viewport(&json, data, true);
+    let built = build_frame(&v);
+    let totals: Vec<Vec<f64>> = built
+        .list
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            MarkItem::Line {
+                chunk,
+                colour_slots,
+                ..
+            } if colour_slots == &[MUTED_SLOT] => Some(
+                chunk
+                    .series_values(0)
+                    .iter()
+                    .copied()
+                    .filter(|v| v.is_finite())
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(totals.len(), 2, "a total per axis");
+    for t in &totals {
+        assert!(!t.is_empty());
+        assert!(t.iter().all(|v| (v - 100.0).abs() < 1e-6), "{t:?}");
+    }
+}
+
+/// `v` morphing toward its oblique pose at linear progress `p` (eased as the app eases it).
+fn morphing(v: &Viewport, p: f64) -> Viewport {
+    let mut m = v.clone();
+    if let Camera::Orbit3D(o) = v.camera {
+        m.camera = Camera::Morph(dash_scene::MorphCamera {
+            from: o.plot,
+            to: o,
+            t: dash_scene::reveal::smooth(p),
+        });
+        m.view.p = p;
+    }
+    m
+}
+
+/// The pick at the CSS point `at` in lane `lane`'s plane of `v` (its lanes at the morph's spacing).
+fn pick_on(v: &Viewport, at: [f64; 2], lane: f64) -> Option<(String, f64, f64)> {
+    let t = v.camera.morph_t();
+    pick_at(v, on_screen(v, at, lane * t))
+}
+
+#[test]
+fn a_lane_past_the_2d_cap_and_a_comparison_are_picked_once_they_show() {
+    // Review p2 r2 finding R1-3: the renderer's fades by the linear p, the app's easing on t.
+    let json =
+        spec(r#"{"draw":"bars","fill":null,"stack":null,"bar":{"width":1,"align":"centre"}}"#);
+    let mut v = viewport(
+        &json,
+        chunk(4510, 3, |s, _| if s == 2 { 90.0 } else { 10.0 }),
+        true,
+    );
+    if let VisSpec::Line(l) = &mut v.spec {
+        l.max_series = 2;
+    }
+    let marks = lane_marks(&v);
+    let r = marks[0]
+        .2
+        .runs
+        .iter()
+        .take(2)
+        .map(|r| r.1 as usize)
+        .sum::<usize>()
+        + 20;
+    let Some(OverlayShape::Rect { css, .. }) = marks[0].1.get(r).copied() else {
+        panic!("no rect")
+    };
+    let top = [f64::from(css[0] + css[2] / 2.0), f64::from(css[1]) + 3.0];
+    let key2 = format!("{:016x}", 0x5102);
+    for (p, shown) in [(0.5, false), (0.8, true)] {
+        let m = morphing(&v, p);
+        let hit = pick_on(&m, top, 2.0).map(|h| h.0);
+        assert_eq!(hit.as_ref() == Some(&key2), shown, "p {p}: {hit:?}");
+    }
+    // A ready −1d layer (drawn from the morph's middle on), exposed above today's bars.
+    let layer = |days: u32, value: f64| dash_scene::Comparison {
+        offset_days: days,
+        state: dash_scene::ComparisonState::Ready,
+        data: Some(Arc::new(chunk(4700 + u64::from(days), 1, move |_, _| {
+            value
+        }))),
+    };
+    let mut v = viewport(&json, chunk(4511, 1, |_, _| 10.0), true);
+    v.view.comparison = Arc::from([layer(1, 70.0), layer(7, 5.0)]);
+    let marks = lane_marks(&v);
+    let Some(OverlayShape::Rect { css, .. }) = marks[1].1.get(15).copied() else {
+        panic!("no rect")
+    };
+    let top = [f64::from(css[0] + css[2] / 2.0), f64::from(css[1]) + 3.0];
+    for (p, shown) in [(0.5, false), (0.8, true)] {
+        let m = morphing(&v, p);
+        let hit = pick_on(&m, top, 1.0).map(|h| h.2);
+        assert_eq!(hit == Some(70.0), shown, "p {p}: {hit:?}");
+    }
+}
+
+#[test]
+fn hovering_a_historical_or_clipped_bar_shows_its_own_value_on_its_lane() {
+    // Review p2 r2 new finding 1.
+    let hover_at = |v: &Viewport, q: glam::DVec2| {
+        let built = build_frame(v);
+        let Some(pick) = built.pick else {
+            panic!("no pick")
+        };
+        dash_scene::hover::hover_at_3d(
+            &pick,
+            &v.camera,
+            v.view.p,
+            CSS,
+            dash_scene::hover::HoverAt::Pointer { x: q.x, y: q.y },
+        )
+    };
+    let face = -f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0;
+    // The −1d bar at 70 behind today's 20.
+    let json = spec(r#"{"draw":"bars","fill":null,"stack":null}"#);
+    let layer = |days: u32, value: f64| dash_scene::Comparison {
+        offset_days: days,
+        state: dash_scene::ComparisonState::Ready,
+        data: Some(Arc::new(chunk(4800 + u64::from(days), 1, move |_, _| {
+            value
+        }))),
+    };
+    let mut v = viewport(&json, chunk(4512, 1, |_, _| 20.0), false);
+    let plot_cam = PlotCamera {
+        x: window(),
+        y: dash_scene::YRange::Manual(Range64 { lo: 0.0, hi: 100.0 }),
+    };
+    v.camera = Camera::Plot2D(plot_cam);
+    let Some(stage) = build_frame(&v).stage else {
+        panic!("no stage")
+    };
+    let a = stage.plot.width / stage.plot.height;
+    v.camera = Camera::Orbit3D(OrbitCamera::oblique_pose(plot_cam, a, stage.box_depth));
+    v.view.p = 1.0;
+    v.view.comparison = Arc::from([layer(1, 70.0), layer(7, 5.0)]);
+    let marks = lane_marks(&v);
+    let Some(OverlayShape::Rect { css, .. }) = marks[1].1.get(15).copied() else {
+        panic!("no rect")
+    };
+    let at = [f64::from(css[0] + css[2] / 2.0), f64::from(css[1]) + 6.0];
+    let Some(h) = hover_at(&v, on_screen(&v, at, 1.0 + face)) else {
+        panic!("no hover")
+    };
+    assert_eq!(h.hit_lane, Some(1), "the −1d lane");
+    let row = h.rows.iter().find(|r| Some(&r.key) == h.lane.as_ref());
+    assert_eq!(row.map(|r| r.value), Some(70.0), "{:?}", h.rows);
+    assert!(row.is_some_and(|r| r.name.ends_with("−1d")));
+    // A bar of 120 past a hard limit of 100.
+    let json = r#"{"kind":"line","title":"T","unit":{"kind":"none"},"axes":[{"side":"left","min":0,"max":100}],"style":{"draw":"bars","fill":null,"stack":null}}"#;
+    let v = viewport(
+        json,
+        chunk(4513, 2, |s, k| if s == 0 && k == 15 { 120.0 } else { 30.0 }),
+        true,
+    );
+    let marks = lane_marks(&v);
+    let Some(OverlayShape::Rect { css, .. }) = marks[0].1.get(15).copied() else {
+        panic!("no rect")
+    };
+    let at = [f64::from(css[0] + css[2] / 2.0), f64::from(css[1]) + 4.0];
+    let Some(h) = hover_at(&v, on_screen(&v, at, face)) else {
+        panic!("no hover on the clipped bar")
+    };
+    assert_eq!(h.hit_lane, Some(0));
+    let row = h.rows.iter().find(|r| Some(&r.key) == h.lane.as_ref());
+    assert_eq!(row.map(|r| r.value), Some(120.0), "{:?}", h.rows);
 }

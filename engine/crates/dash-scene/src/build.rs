@@ -31,7 +31,7 @@ use crate::selection::{emphasis, matched, selection_band};
 use crate::spec::{AxisSide, LineSpec, VisSpec};
 use crate::style::{
     Fill, Gradient, Stacked, band_polygons_in, fill_paint, paint_triangles, scheme_bands,
-    scheme_pieces, stack_chunk,
+    scheme_pieces,
 };
 use crate::summary::{Excluded, FrameSummary, ValueAxisSummary};
 use crate::text_layer::{self, LayerText};
@@ -811,6 +811,9 @@ pub fn build_frame(v: &Viewport) -> Built {
             marks: None,
             alpha: 1.0,
             angular: false,
+            fade_from: plan.fade_from,
+            fade_right: plan.fade_right,
+            tag: None,
         }];
         if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
             let lanes = plan.lanes[left_n.min(plan.lanes.len())..].to_vec();
@@ -828,6 +831,9 @@ pub fn build_frame(v: &Viewport) -> Built {
                 marks: None,
                 alpha: 1.0,
                 angular: false,
+                fade_from: plan.fade_from,
+                fade_right: plan.fade_right,
+                tag: None,
             });
         }
         // The lane labels (owner decision 2026-11-30), placed for the camera's end pose.
@@ -872,8 +878,6 @@ pub fn build_frame(v: &Viewport) -> Built {
             texts,
             names: std::sync::Arc::new(spec.lane_names.clone()),
             orientation: spec.lane_labels,
-            fade_from: plan.fade_from,
-            fade_right: plan.fade_right,
             compare: Vec::new(),
         });
         // #410 (T27 §4.3): the styled fill in the lanes' planes, each lane's from its stack base
@@ -1062,6 +1066,10 @@ pub fn build_frame(v: &Viewport) -> Built {
                 marks: Some(Arc::new(pm)),
                 alpha: compare_alpha,
                 angular: true,
+                // Drawn with `fade_from` 0: every lane from the morph's middle on.
+                fade_from: 0,
+                fade_right: (0, 0),
+                tag: Some(if lane == 1 { "−1d" } else { "−7d" }.to_owned()),
             });
             Some(item)
         };
@@ -1554,6 +1562,8 @@ const PERCENT_ID_BIT: u64 = 1 << 61;
 const NEGATE_ID_BIT: u64 = 1 << 60;
 /// Bit 59: the missing-data handling (#407), with bits 40 to 58 from its settings.
 const MISSING_ID_BIT: u64 = 1 << 59;
+/// Bit 39: a stack per axis group (#410 part 2), with bits 30 to 38 from the groups.
+const AXES_ID_BIT: u64 = 1 << 39;
 
 /// The id bits of `style`'s missing-data handling (T27-002): none for gaps alone; else bit 59 and
 /// 19 bits of an FNV-1a hash of the mode, the connect span and the break-above, so two settings
@@ -1590,7 +1600,8 @@ fn stacked_of(
         return None;
     }
     let st = spec.style.stack.as_ref();
-    if let Some(c) = cached.filter(|c| c.built_for(source.id, &spec.style)) {
+    let axes = spec.axis_groups(source);
+    if let Some(c) = cached.filter(|c| c.built_for_axes(source.id, &spec.style, &axes)) {
         return Some(c.clone());
     }
     let bits = STACK_ID_BIT
@@ -1609,8 +1620,16 @@ fn stacked_of(
         .series
         .len()
         .min(spec.max_series.min(MAX_LANES) as usize);
-    let id = dash_wire::ChunkId(source.id.0 ^ bits);
-    stack_chunk(source, shown, &spec.style, id).map(Arc::new)
+    let axes_bit = if axes.is_empty() {
+        0
+    } else {
+        let h = axes
+            .iter()
+            .fold(0u64, |h, a| h.rotate_left(3) ^ u64::from(*a));
+        AXES_ID_BIT | ((h & 0x1ff) << 30)
+    };
+    let id = dash_wire::ChunkId(source.id.0 ^ bits ^ axes_bit);
+    crate::style::stack_chunk_in(source, shown, &spec.style, id, &axes).map(Arc::new)
 }
 
 /// The crossfade's previous data as drawn (`stacked_of`; one group: the crossfade is not drawn
