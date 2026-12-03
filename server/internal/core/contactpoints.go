@@ -21,12 +21,14 @@ type ContactPointDelivery struct {
 }
 
 // ContactPointIntegration is one integration as the API reads it: Settings is its read view,
-// where each secret slot is a SecretStatus.
+// where each secret slot is a SecretStatus. Unsupported is set, with no Settings, for a stored
+// integration this server cannot show safely (its kind is not available here).
 type ContactPointIntegration struct {
-	UID      string
-	Kind     string
-	Disabled bool
-	Settings json.RawMessage
+	UID         string
+	Kind        string
+	Disabled    bool
+	Settings    json.RawMessage
+	Unsupported bool
 }
 
 // ContactPoint is a contact point's read view. ETag is Version.

@@ -37,13 +37,15 @@ const rollbackLimit = 5 * time.Second
 // was rolled back.
 var ErrCommitDeclined = errors.New("store: commit declined")
 
-// TxOptions are TxWith's options. CommitCtx, when set, is the context of COMMIT instead of the
-// transaction's ctx (a commit, once issued, is not cancelled by the work's deadline).
-// BeforeCommit, when set, runs after fn succeeded and before COMMIT is issued; false rolls back
-// with ErrCommitDeclined.
+// TxOptions are TxWith's options. CommitCtx, when set, makes the context of COMMIT instead of the
+// transaction's ctx; it is called when COMMIT is issued, after BeforeCommit, so a commit's budget
+// starts then and the work's deadline never cancels an issued commit. BeforeCommit, when set,
+// runs after fn succeeded and before COMMIT is issued; false rolls back with ErrCommitDeclined.
+// Snapshot runs the transaction READ ONLY at REPEATABLE READ: every statement sees one snapshot.
 type TxOptions struct {
-	CommitCtx    context.Context
+	CommitCtx    func() (context.Context, context.CancelFunc)
 	BeforeCommit func() bool
+	Snapshot     bool
 }
 
 // Tx is the only way to obtain a transaction (T11-003). It begins a READ COMMITTED transaction,
@@ -65,7 +67,11 @@ func (d *Db) TxWith(ctx context.Context, org core.OrgID, o TxOptions, fn func(ct
 }
 
 func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx context.Context, tx *OrgTx) error) error {
-	tx, err := d.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	opts := pgx.TxOptions{IsoLevel: pgx.ReadCommitted}
+	if o.Snapshot {
+		opts = pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	}
+	tx, err := d.pool.BeginTx(ctx, opts)
 	if err != nil {
 		return fmt.Errorf("store: begin: %w", err)
 	}
@@ -90,7 +96,9 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 	}
 	cctx := ctx
 	if o.CommitCtx != nil {
-		cctx = o.CommitCtx
+		var cancel context.CancelFunc
+		cctx, cancel = o.CommitCtx()
+		defer cancel()
 	}
 	if err := tx.Commit(cctx); err != nil {
 		return fmt.Errorf("store: commit: %w", err)

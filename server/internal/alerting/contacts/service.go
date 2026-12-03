@@ -39,7 +39,7 @@ var errUnchanged = errors.New("contacts: unchanged")
 
 // hooks are itest hooks; nil in production.
 type hooks struct {
-	afterLock, beforeCAS, afterCAS, workDone func()
+	afterLock, beforeCAS, afterCAS, workDone, afterRowRead func()
 }
 
 func call(f func()) {
@@ -148,12 +148,18 @@ func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([
 	return out, truncated, nil
 }
 
-// GetContactPoint returns a live contact point's read view, or core.ErrNotFound.
+// GetContactPoint returns a live contact point's read view, or core.ErrNotFound. The row and its
+// secrets' statuses are read in one REPEATABLE READ snapshot, so the version and its statuses
+// always belong together (#600 review r1).
 func (s *Service) GetContactPoint(ctx context.Context, rc *core.RequestCtx, uid string) (core.ContactPoint, error) {
 	var out core.ContactPoint
-	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		var err error
-		out, err = s.read(ctx, tx, uid)
+	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		row, err := tx.ContactPointByUID(ctx, uid)
+		if err != nil {
+			return err
+		}
+		call(s.hooks.afterRowRead)
+		out, err = s.view(ctx, tx, row)
 		return err
 	})
 	return out, mapErr(err)
@@ -260,6 +266,17 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if err != nil {
 			return err
 		}
+		// Every secret row of the owner, referenced or not (an unsupported kind's, an orphan),
+		// is cleared unless the request keeps or sets its field.
+		st, err := s.sec.Statuses(ctx, tx, ownerTable, row.ID)
+		if err != nil {
+			return err
+		}
+		fields := make([]string, 0, len(st))
+		for f := range st {
+			fields = append(fields, f)
+		}
+		p.clearFields(fields)
 		integs, err := s.apply(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: row.ID}, p)
 		if err != nil {
 			return err
@@ -324,7 +341,7 @@ func secretsChanged(p *prepared) bool {
 		return true
 	}
 	for f, in := range p.Inputs {
-		if _, stored := p.storedRefs[f]; stored && in.Op() == secrets.OpClear {
+		if p.storedFields[f] && in.Op() == secrets.OpClear {
 			return true
 		}
 	}
