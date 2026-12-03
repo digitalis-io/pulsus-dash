@@ -89,9 +89,11 @@ UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1
 Every retry and resend sends those bytes, even if the contact point changes meanwhile. One key
 therefore always carries one body.
 
-**Redaction (T16-019, T18-024).** `Render` passes every label value, annotation value, group and
-common label and annotation value, the group key, the receiver name and each `generatorURL`
-through the organisation's `redact.Policy`. Only the redacted body is stored and sent. The policy
+**Redaction (T16-019, T18-024).** `Render` passes every string the body carries from the
+notification, the contact point or the configuration through the organisation's `redact.Policy`:
+label and annotation values, group and common label and annotation values, the group key, the
+status, the receiver name, the external URL, the notification reason, and each alert's status,
+`generatorURL` and fingerprint. Only the redacted body is stored and sent. The policy
 fails closed: any error from `PolicyFor` or `Apply` ends the job `failed` with
 `redaction policy failed`. No body is stored, no mark is written, and nothing is sent. The built-in
 default policy, the only one until the tenant policy (#604), replaces:

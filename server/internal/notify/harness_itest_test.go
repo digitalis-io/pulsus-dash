@@ -158,6 +158,7 @@ type wopts struct {
 	finalised  func(*notify.HookInfo, int64)
 	redaction  redact.Loader
 	statsEvery time.Duration
+	publicURL  string // "" = https://dash.example.test
 }
 
 // running is a started worker; kill stops its claiming at once (a crash), stop shuts it down.
@@ -187,8 +188,11 @@ func (e *env) start(t *testing.T, o wopts) *running {
 		o.workers = 4
 	}
 	reg := prometheus.NewRegistry()
+	if o.publicURL == "" {
+		o.publicURL = "https://dash.example.test"
+	}
 	opts := notify.Options{DB: e.db, Secrets: e.sec, Egress: e.eg, Redaction: o.redaction, Workers: o.workers, Poll: 200 * time.Millisecond,
-		PublicURL: "https://dash.example.test", Version: "1.0.0-test", Logger: e.logger, Registerer: reg, Rand: func() float64 { return 0 }}
+		PublicURL: o.publicURL, Version: "1.0.0-test", Logger: e.logger, Registerer: reg, Rand: func() float64 { return 0 }}
 	notify.SetHooks(&opts, o.at, o.finalised)
 	if o.statsEvery > 0 {
 		notify.SetStatsEvery(&opts, o.statsEvery)

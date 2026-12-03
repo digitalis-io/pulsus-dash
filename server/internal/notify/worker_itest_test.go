@@ -624,6 +624,7 @@ func redactionFixture() notify.Notification {
 	n.Alerts[0].Labels["owner"] = "ops@example.test"
 	n.Alerts[0].Labels["token"] = "abc123def456"
 	n.Alerts[0].Annotations["description"] = "contact ana@example.test now"
+	n.Reason = "first, escalated by lee@example.test"
 	return n
 }
 
@@ -636,15 +637,18 @@ func TestDeliveryRedactionApplied(t *testing.T) {
 			rc := newReceiver(t, status(200))
 			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 5, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
 			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: redactionFixture()})
-			e.start(t, wopts{})
+			e.start(t, wopts{publicURL: "https://dash.example.test/?contact=kim@example.test"})
 			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
 			stored := e.job(t, id).body
 			if rc.count() != 1 || !bytes.Equal(rc.all()[0].body, stored) {
 				t.Fatalf("the receiver got %d requests; want one with the stored body", rc.count())
 			}
-			for _, leak := range []string{"ops@example.test", "ana@example.test", "abc123def456"} {
+			for _, leak := range []string{"ops@example.test", "ana@example.test", "abc123def456", "lee@example.test", "kim@example.test"} {
 				if bytes.Contains(stored, []byte(leak)) {
 					t.Errorf("the stored body contains %q", leak)
+				}
+				if bytes.Contains(rc.all()[0].body, []byte(leak)) {
+					t.Errorf("the sent body contains %q", leak)
 				}
 			}
 		})

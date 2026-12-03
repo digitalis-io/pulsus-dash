@@ -111,19 +111,22 @@ func TestRenderRedactsDefault(t *testing.T) {
 	a := alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1")
 	a.Labels = map[string]string{"owner": "ops@example.test", "token": "abc123def456"}
 	a.Annotations = map[string]string{"description": "contact ana@example.test now"}
-	n := &notify.RenderedNotification{Notification: notify.Notification{V: 1, GroupKey: "g", Status: "firing", Reason: "first", Alerts: []notify.Alert{a}}}
-	body, err := New(Options{}).Render(n, renderCtx(0), redact.Default())
+	n := &notify.RenderedNotification{Notification: notify.Notification{V: 1, GroupKey: "g", Status: "firing",
+		Reason: "first, escalated by lee@example.test", Alerts: []notify.Alert{a}}}
+	dc := renderCtx(0)
+	dc.PublicURL = "https://dash.example.test/?contact=kim@example.test"
+	body, err := New(Options{}).Render(n, dc, redact.Default())
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
 	s := string(body)
-	if c := strings.Count(s, "[redacted-email]"); c != 2 {
-		t.Errorf("[redacted-email] %d times, want 2: %s", c, s)
+	if c := strings.Count(s, "[redacted-email]"); c != 4 {
+		t.Errorf("[redacted-email] %d times, want 4 (label, annotation, notificationReason, externalURL): %s", c, s)
 	}
 	if c := strings.Count(s, "[redacted]"); c != 1 {
 		t.Errorf("[redacted] %d times, want 1: %s", c, s)
 	}
-	for _, leak := range []string{"ops@example.test", "ana@example.test", "abc123def456"} {
+	for _, leak := range []string{"ops@example.test", "ana@example.test", "abc123def456", "lee@example.test", "kim@example.test"} {
 		if strings.Contains(s, leak) {
 			t.Errorf("body contains %q", leak)
 		}

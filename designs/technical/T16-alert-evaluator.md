@@ -856,8 +856,10 @@ redaction pipeline ([T18](T18-security.md) §4.10) before it reaches any outboun
 title or push envelope. There MUST be no template function that bypasses it.
 
 *As built (#572):* the hook is `redact.Policy.Apply(key, value)`, passed to `Notifier.Render`.
-Every label and annotation value, group and common label and annotation value, the group key,
-the receiver and each `generatorURL` pass it before the body is stored.
+Every string the body carries from the notification, the contact point or the configuration
+(label and annotation values, group and common label and annotation values, the group key, the
+status, the receiver, the external URL, the notification reason, and each alert's status,
+`generatorURL` and fingerprint) passes it before the body is stored.
 
 - **Fail closed.** A policy load or apply error ends the job `failed` with
   `redaction policy failed`; nothing is stored or sent.
