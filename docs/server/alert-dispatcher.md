@@ -37,10 +37,14 @@ One dispatcher pass has a budget of 1.5 s:
    organisation and round, one fenced transaction per deadline, the budget checked before each.
    A group whose next deadline is still past after a flush is flushed again at that deadline, up
    to 10 deadlines per group per pass, each judged at its own time. A group whose flush failed
-   (a timeout, a Postgres error) is marked stalled in memory: later passes visit the
-   organisation's other due groups first, then retry one stalled group per pass, the stalled
-   groups taking turns in group-hash order, each at its unchanged deadline, until a flush of it
-   commits.
+   (a timeout, a Postgres error) is marked stalled in memory and kept out of the healthy rounds.
+   Each organisation's flush phase starts with exactly one stalled group, the next in turn
+   (group-hash order from a per-organisation cursor, moved when the attempt starts), bounded by
+   half of what is left of the flush budget, so a group that keeps timing out never takes more
+   than half and healthy groups keep progressing. With an unchanged stalled set, every stalled
+   group gets a turn within as many passes as there are stalled groups, however busy the healthy
+   groups are. When no healthy group is left and budget remains, one more stalled group is
+   retried with the rest. A stalled group keeps its deadline until a flush of it commits.
 4. **Gauges**, every 15 s: the pending events, the oldest one's age and the groups.
 
 Nothing else is kept in memory: a new leader resumes from Postgres. A failed step is counted
@@ -283,7 +287,9 @@ recreated groups, disabled integrations, tenancy, metrics, no default and delete
 cutoffs, the first enablement, the `GroupWait` contract on the real evaluator, fairness and
 retention, the shared prune allowance, a slow ingest beside a due group).
 `TestIngestShrinksToFit` and `TestIngestSingletons` cover the batch shrinking to one;
-`TestStalledGroupDoesNotStarve` and `TestStalledGroupsTakeTurns` a group that keeps timing out. `TestNotifyOffThenNewDefault` interleaves a notify switch and a default switch inside a flush.
+`TestStalledGroupDoesNotStarve`, `TestStalledGroupsTakeTurns` and `TestRecoveredGroupUnderLoad`
+(healthy groups using the whole budget on every pass) a group that keeps timing out, and the
+unit test `TestStalledTurns` the turn bound. `TestNotifyOffThenNewDefault` interleaves a notify switch and a default switch inside a flush.
 `TestRouteSnapshotOneStatement` (store), `TestServeFiringReachesWebhook`,
 `TestServeRefusesDeliveryWithoutKEK`, `TestRetentionWithDeliveryDisabled`,
 `TestDisabledDeliveryManagesWebhooks` (a fresh process: webhook contact points are created,
