@@ -23,13 +23,18 @@ func TestRetryAfterParse(t *testing.T) {
 		{"http-date", date.Add(10 * time.Second).Format(http.TimeFormat), date.Format(http.TimeFormat), 10 * time.Second, true},
 		{"http-date without Date", now.Add(20 * time.Second).Format(http.TimeFormat), "", 20 * time.Second, true},
 		{"negative", "-3", "", 0, true},
+		{"http-date, fractional clock", now.Add(10 * time.Second).Format(http.TimeFormat), "", 10 * time.Second, true},
 		{"unparsable", "x", "", 0, false},
 		{"large", "99999", "", 99999 * time.Second, true},
 		{"overflow", "10000000000000", "", RetryAfterBeyond, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := ParseRetryAfter(tc.value, tc.date, now)
+			at := now
+			if tc.name == "http-date, fractional clock" {
+				at = now.Add(300 * time.Millisecond) // 9.7 s before the asked time: rounded up, never earlier
+			}
+			got, ok := ParseRetryAfter(tc.value, tc.date, at)
 			if got != tc.want || ok != tc.ok {
 				t.Errorf("ParseRetryAfter(%q, %q) = %v, %v; want %v, %v", tc.value, tc.date, got, ok, tc.want, tc.ok)
 			}

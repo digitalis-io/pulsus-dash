@@ -41,9 +41,9 @@ const RetryAfterBeyond = 1000 * 24 * time.Hour
 const internalText = "send failed: internal error during send"
 
 // ParseRetryAfter parses a Retry-After value: integer seconds, or an HTTP-date minus the
-// response's Date (now when there is none or it does not parse). Negative is 0; a value beyond
-// RetryAfterBeyond is RetryAfterBeyond; ok is false when the value does not parse (it is then
-// ignored).
+// response's Date (now when there is none or it does not parse), rounded up to the second.
+// Negative is 0; a value beyond RetryAfterBeyond is RetryAfterBeyond; ok is false when the value
+// does not parse (it is then ignored).
 func ParseRetryAfter(value, date string, now time.Time) (time.Duration, bool) {
 	v := strings.TrimSpace(value)
 	if v == "" {
@@ -74,7 +74,11 @@ func ParseRetryAfter(value, date string, now time.Time) (time.Duration, bool) {
 	case d > RetryAfterBeyond:
 		return RetryAfterBeyond, true
 	}
-	return d.Truncate(time.Second), true
+	// Rounded up to the whole second: never earlier than the receiver asked.
+	if r := d % time.Second; r != 0 {
+		d += time.Second - r
+	}
+	return d, true
 }
 
 // Classify maps Send's error, after UseAll, to its Outcome (T16-014, plan §3.3). drained reports
