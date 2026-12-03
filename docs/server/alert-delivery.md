@@ -74,7 +74,7 @@ UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1
 | Claimed after `expires_at` | An `expired` decision row (`not sent within delivery lifetime`); the job ends `expired` |
 | Load | Read the contact point and the integration (by uid), look up its kind, and `Validate` the settings. If the job has no body yet, compute the group id under the organisation's group key (created on first use), load the organisation's redaction policy, `Render`, and store the body with its SHA-256 (fenced, only while `body IS NULL`). Then `GetForUse` each secret field |
 | Local deadline | The claim time plus `3T + 10 s − 1 s`. If less than `3T` is left, the secrets are released and the claim is released (no row, no attempt) |
-| Send mark | One fenced transaction: `attempt = attempt + 1`, then an `in_flight` row with that attempt number. If the token no longer matches, nothing is sent |
+| Send mark | One fenced transaction: first the pause flag of each rule the notification's alerts come from (a paused rule's job is held, below), then `attempt = attempt + 1` and an `in_flight` row with that attempt number. If the token no longer matches, nothing is sent |
 | Send | One `secrets.UseAll` over the integration's secrets wraps the whole request, with a deadline of `T` |
 | Finalise | One transaction (past cancellation, 5 s): lock the job row, write the attempt row's outcome, then the job's next state. The job row comes first, as in the claim, so a late finalise and a reclaim never deadlock; a transaction Postgres aborts for a deadlock or serialisation failure is retried (at most 3 runs) with the same result |
 
@@ -91,6 +91,15 @@ redaction outcomes write a decision row, attempt 0):
 | Redaction policy could not be read (the version read failed, or the run was cancelled) | `redaction policy unavailable` | retried; nothing stored or sent; one `retrying` decision row per job, `error_class` `redaction_unavailable` |
 | `GetForUse`: `ErrNotFound`, `ErrBinding`, `ErrDisabled`, `ErrKEKUnavailable` | `secret not usable` | permanent |
 | `GetForUse`: any other error | `secret store unavailable` | retried |
+
+**Paused rules (#616).** A notification whose rule is paused is never sent: a first attempt
+queued before the pause, a retry falling due during it (after a 429, say) and a resend of an
+unknown outcome alike. The mark transaction reads the rule's `paused` flag; when it is set, the
+secrets are released, no attempt is marked or counted, no row is written, and the job is due again
+after 30 s with `last_error` `rule paused` (logged `alerting_delivery_held`). The delivery lifetime
+still applies: when less than 30 s is left, the job ends `expired` with nothing sent. After the
+resume the next claim sends it with its key and stored body. Test jobs have no rule and are never
+held.
 
 **Stored bodies.** The body is rendered once and stored in `delivery_jobs.body` (at most 4 MiB).
 Every retry and resend sends those bytes, even if the contact point changes meanwhile. One key
@@ -281,6 +290,7 @@ They are registered on `serve`'s Prometheus registry; the metrics endpoint is #5
 |---|---|---|
 | `alerting_delivery_failed` | warn | `org`, `contact_point` (uid), `kind`, `attempt`, `code`, `class`, `error` (`SendError.Error()` or a fixed message), `content_type` (the class) |
 | `alerting_delivery_refused` | warn | `org`, `contact_point` (uid), `integration` (uid), `job`, `attempt`, `reason` (a refusal reason, [above](#refusals)) |
+| `alerting_delivery_held` | info | `org`, `job`, `contact_point`, `retry_in`; the job's rule is paused |
 | `alerting_delivery_claim_expired` | warn | `org`, `job`, `marked` |
 | `alerting_delivery_expired` | warn | `org`, `job`, `reason` |
 | `alerting_delivery_send_panic`, `alerting_delivery_panic` | error | `org`, `job`, `error`, `frames` |
@@ -327,6 +337,8 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   health reason, and leaves no URL, host or address in the rows or logs;
   `TestContactPointHealthReasonClears` the reason cleared by a later delivery;
   `TestWebhookRedirectNotFollowed` the `redirect` reason.
+- `TestDeliveryHeldWhilePaused` (#616): a rate-limited notification whose retry falls due after its
+  rule is paused sends nothing while paused and is delivered once after the resume.
 - Others cover stale sends, fenced marks, crashes before and after the mark, expiry, frozen
   bodies, redirects, every send error class, echoed secrets, panics, redaction and the drain.
 

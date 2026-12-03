@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -36,7 +38,14 @@ const (
 	msgNotSent        = "not sent within delivery lifetime"
 	msgInternal       = "internal error"
 	msgMarkFailed     = "mark failed"
+	msgRulePaused     = "rule paused"
 )
+
+// pauseRecheckDefault is how long a job of a paused rule is deferred before it is looked at again.
+const pauseRecheckDefault = 30 * time.Second
+
+// errRulePaused ends a mark transaction whose job's rule is paused: nothing is marked or sent.
+var errRulePaused = errors.New("notify: rule paused")
 
 // maxBody is the largest stored body (delivery_jobs.body).
 const maxBody = 4 << 20
@@ -196,6 +205,18 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 				return err
 			}
 		}
+		// The originating rule's pause is checked in the transaction that would mark the attempt
+		// (#616): a paused rule's notification is deferred, never sent, whether it is a first
+		// attempt queued before the pause or a retry falling due during it.
+		for _, rule := range r.rules() {
+			paused, err := tx.RulePaused(ctx, rule)
+			if err != nil {
+				return err
+			}
+			if paused {
+				return errRulePaused
+			}
+		}
 		var err error
 		attempt, ok, err = tx.MarkSendStarted(ctx, j.ID, j.ClaimToken, mark)
 		if err == nil && ok {
@@ -204,6 +225,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		return err
 	})
 	cancelMark()
+	if errors.Is(err, errRulePaused) {
+		r.releasePlains()
+		r.holdPaused(ctx)
+		return
+	}
 	if err != nil || !ok {
 		// A failed mark sends nothing; a fenced one means another worker holds the job. A test
 		// job whose mark was refused or cut by its expiry ends expired, unsent: its secrets are
@@ -720,6 +746,35 @@ func (r *job) retry(ctx context.Context, wait time.Duration, lastErr string) {
 		return err
 	})
 	r.hookFinalised(rows)
+}
+
+// rules are the distinct rules of the notification's alerts (one for a dispatcher group, none for
+// a test notification).
+func (r *job) rules() []uuid.UUID {
+	var out []uuid.UUID
+	for _, a := range r.n.Alerts {
+		if a.RuleID != (uuid.UUID{}) && !slices.Contains(out, a.RuleID) {
+			out = append(out, a.RuleID)
+		}
+	}
+	return out
+}
+
+// holdPaused defers the job of a paused rule (#616): no attempt is marked or counted, and the job
+// is due again after the recheck interval, still bounded by its delivery lifetime (past it, the
+// job ends expired with nothing sent).
+func (r *job) holdPaused(ctx context.Context) {
+	wait := r.w.o.pauseRecheck
+	if wait <= 0 {
+		wait = pauseRecheckDefault
+	}
+	if wait > r.remaining() {
+		r.expire(ctx, msgNotSent)
+		return
+	}
+	r.w.logger.Info("alerting_delivery_held", "org", r.org.String(), "job", r.j.ID.String(), "contact_point", r.cp.UID,
+		"retry_in", wait.String())
+	r.retry(ctx, wait, msgRulePaused)
 }
 
 // releaseClaim ends the claim without an attempt: the job is due again at once.

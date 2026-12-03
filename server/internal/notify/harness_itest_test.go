@@ -153,13 +153,14 @@ func (e *env) newOrg(t *testing.T) core.OrgID {
 
 // wopts are a test worker's options.
 type wopts struct {
-	workers    int
-	at         func(notify.HookPoint, *notify.HookInfo) bool
-	finalised  func(*notify.HookInfo, int64)
-	redaction  redact.Loader
-	statsEvery time.Duration
-	publicURL  string    // "" = https://dash.example.test
-	db         *store.Db // nil = the env's pool
+	workers      int
+	at           func(notify.HookPoint, *notify.HookInfo) bool
+	finalised    func(*notify.HookInfo, int64)
+	redaction    redact.Loader
+	statsEvery   time.Duration
+	publicURL    string        // "" = https://dash.example.test
+	pauseRecheck time.Duration // 0 = the worker's default
+	db           *store.Db     // nil = the env's pool
 }
 
 // running is a started worker; kill stops its claiming at once (a crash), stop shuts it down.
@@ -201,6 +202,9 @@ func (e *env) start(t *testing.T, o wopts) *running {
 	notify.SetHooks(&opts, o.at, o.finalised)
 	if o.statsEvery > 0 {
 		notify.SetStatsEvery(&opts, o.statsEvery)
+	}
+	if o.pauseRecheck > 0 {
+		notify.SetPauseRecheck(&opts, o.pauseRecheck)
 	}
 	w, err := notify.NewWorker(opts)
 	if err != nil {

@@ -36,8 +36,9 @@ type Options struct {
 	// Rand is the jitter source in [0, 1) (nil = math/rand/v2).
 	Rand func() float64
 
-	hooks      hooks
-	statsEvery time.Duration // the stats loop's interval (tests; 0 = 15 s)
+	hooks        hooks
+	statsEvery   time.Duration // the stats loop's interval (tests; 0 = 15 s)
+	pauseRecheck time.Duration // how long a paused rule's job is deferred (tests; 0 = 30 s)
 }
 
 // hookPoint is a point of a run where a test hook is called.

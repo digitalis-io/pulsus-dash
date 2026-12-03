@@ -173,6 +173,9 @@ A rule paused through the [rules API](alert-rules-api.md) (#616) sends nothing u
 - A route, receiver or notify change while paused still retires the lineage at the next deadline.
 - A paused rule that is deleted ends its episodes at `deleted_at` as any deleted rule.
 
+Jobs enqueued before the pause are held by the delivery worker, which checks the rule's flag before
+marking each attempt ([alert delivery](alert-delivery.md#paused-rules-616)).
+
 So pausing a firing rule sends no resolution; the receiver hears of the alert again only when it
 resolves or changes after the resume. A pause and resume between two deadlines is invisible to
 the receiver. One limit: the pause flag is read at the deadline, not the evaluator's state, so a
