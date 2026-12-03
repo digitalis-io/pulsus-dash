@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (owner, 2026-12-02). Amended by [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery guarantee, claim length) and by [ADR-0076](0076-notification-episodes-and-lineages.md) (the notification decision's durable record, keys and takeover) |
+| **Status** | Accepted (owner, 2026-12-02). Amended by [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery guarantee, claim length) and by [ADR-0076](0076-notification-episodes-and-lineages.md) (the notification decision's durable record, keys and takeover); §11 amended by [T16](../technical/T16-alert-evaluator.md) 1.15-rc (#580: the `refused` change reason; the status route's statistics are the requesting organisation's, T16-039) |
 | **Amends** | [T16](../technical/T16-alert-evaluator.md) §4.2 (sharded leases from the first release become one leader lease; T16-006 revised), §4.8 (the dispatcher runs on the leader; `dispatch_leases` removed); [T06](../technical/T06-bff-architecture.md) §4.6 (the fencing token increments on acquisition only, not on renewal); [T11](../technical/T11-postgres-schema.md) §4.6 (coordination tables, T11-011 row lock, outbox idempotency keys) |
 | **Applies** | [ADR-0008](0008-dash-alert-evaluator.md) (Dash evaluates first), [ADR-0012](0012-derived-state-in-postgres.md) (state in Postgres) |
 | **Source** | Owner direction (2026-12-02): alerting moves to build; in a clustered deployment one leader is selected to do the evaluations and the alerts |
@@ -225,6 +225,12 @@ waits for the old lease to expire and then the expiry-timed try (§2): leader wi
 | Logs | One line per leadership change with the token and the reason |
 | Shipped alerts | No leader for > 30 s; more than one for > 20 s; clock offset > 2 s for 5 min; outbox oldest pending > 60 s |
 | `/readyz` | Unchanged: a standby is ready (T19-006) |
+
+**Amended (#580, [T16](../technical/T16-alert-evaluator.md) 1.15-rc).** `dash_alerting_leader_changes_total`
+also counts `reason=refused` (a process that gave up candidacy, #569). The status route's
+statistics are the requesting organisation's, read under row-level security, not the leader's
+cross-organisation stats; tick lag p99 is the metric. T16-039 governs where it differs from the
+table above.
 
 ### 12. Sharding later, on the same lease
 
