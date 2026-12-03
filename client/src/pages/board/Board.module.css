@@ -148,19 +148,141 @@
   padding: var(--space-4);
 }
 
-/* Sections (plan #61 Part C §4.2): a disclosure heading, the panel count, Edit controls. */
+/* Sections (plan #61 Part C §4.2): a disclosure heading, the panel count, Edit controls.
+   Each section is its own surface (owner decision 2026-12-03): a recessed tray, its identity hue
+   (`data-hue`, the curated hues in turn) tinted over a well a shade off the canvas, a hairline
+   ring in the hue, a soft inner top highlight and shade, its panels sitting on it as cards. The
+   title strip is a shade stronger, with the hue washing in from the left. 12 px (the grid's gap)
+   between trays, at the grid's sides and below it. */
 .section {
+  --section-hue: var(--section-hue-1);
+  --section-tint-alpha: var(--opacity-section-tint);
+  --section-ring-alpha: var(--opacity-section-ring);
+  --section-bar-alpha: var(--opacity-section-bar);
+
+  position: relative;
+  /* The tints sit at z-index -1: above the well, below the title strip and the panels. */
+  isolation: isolate;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  min-width: 0;
+  border-radius: var(--radius-lg);
+  background: var(--section-well);
+  box-shadow:
+    inset 0 var(--border-hairline) 0 var(--section-edge),
+    inset 0 var(--space-0-5) var(--space-2) var(--section-shade);
 }
 
+:global(:root[data-theme='light']) .section {
+  --section-tint-alpha: var(--opacity-section-tint-light);
+  --section-ring-alpha: var(--opacity-section-ring-light);
+  --section-bar-alpha: var(--opacity-section-bar-light);
+}
+
+.section[data-hue='2'] {
+  --section-hue: var(--section-hue-2);
+}
+
+.section[data-hue='3'] {
+  --section-hue: var(--section-hue-3);
+}
+
+.section[data-hue='4'] {
+  --section-hue: var(--section-hue-4);
+}
+
+.section[data-hue='5'] {
+  --section-hue: var(--section-hue-5);
+}
+
+.section[data-hue='6'] {
+  --section-hue: var(--section-hue-6);
+}
+
+/* The hue over the whole tray (after), and its hairline ring (before). */
+.section::before,
+.section::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  content: '';
+  pointer-events: none;
+}
+
+.section::after {
+  background: var(--section-hue);
+  opacity: var(--section-tint-alpha);
+}
+
+.section::before {
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--section-hue);
+  opacity: var(--section-ring-alpha);
+}
+
+/* The title bar's wrapper: sticky under the app header while the section scrolls, where the
+   browser can tell when it is stuck (the bar turns opaque then); elsewhere it scrolls away. */
 .sectionHeader {
+  position: relative;
+  z-index: 1;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+@supports (container-type: scroll-state) {
+  .sectionHeader {
+    position: sticky;
+    top: var(--size-header);
+    container-type: scroll-state;
+  }
+}
+
+.sectionBar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
   min-width: 0;
+  min-block-size: calc(var(--size-control) + var(--space-2));
+  padding: var(--space-1) var(--size-board-gap) var(--space-1) var(--space-1);
+  border-radius: inherit;
+}
+
+/* The title strip: the hue flat (a shade stronger than the tray) and washing in from the left. */
+.sectionBar::before,
+.sectionBar::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: '';
+  pointer-events: none;
+}
+
+.sectionBar::before {
+  background: linear-gradient(90deg, var(--section-hue), transparent 40%);
+  opacity: var(--section-bar-alpha);
+}
+
+.sectionBar::after {
+  background: var(--section-hue);
+  opacity: var(--section-tint-alpha);
+}
+
+.sectionBar > * {
+  position: relative;
+}
+
+@container scroll-state(stuck: top) {
+  .sectionBar {
+    border-radius: 0;
+    background: var(--section-well);
+    box-shadow: 0 var(--border-hairline) 0 var(--section-edge);
+  }
+}
+
+/* A collapsed section is its title strip alone: a slim bar in its hue. */
+.section[data-collapsed] .sectionHeader {
+  border-radius: var(--radius-lg);
 }
 
 .sectionTitle {
@@ -170,10 +292,35 @@
 }
 
 .sectionToggle {
+  gap: var(--space-2);
   min-block-size: var(--size-control);
   padding-inline: var(--space-1) var(--space-2);
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
+}
+
+/* The chevron in the section's hue: it turns down as the section opens. */
+.sectionChevron {
+  display: inline-flex;
+  color: var(--section-hue);
+  transform: rotate(90deg);
+  transition: transform var(--motion-fast) var(--motion-easing-out);
+}
+
+.section[data-collapsed] .sectionChevron {
+  transform: none;
+}
+
+/* The section's swatch: a small rounded square in its hue, lit from above. */
+.sectionSwatch {
+  flex: none;
+  width: calc(var(--space-2) + var(--space-0-5));
+  height: calc(var(--space-2) + var(--space-0-5));
+  border-radius: var(--radius-tag);
+  background: var(--section-hue);
+  box-shadow:
+    inset 0 var(--border-hairline) 0 var(--card-highlight),
+    inset 0 0 0 var(--border-hairline) var(--section-edge);
 }
 
 .sectionCount {
@@ -187,6 +334,30 @@
   align-items: flex-end;
   gap: var(--space-2);
   margin-inline-start: auto;
+}
+
+.sectionBody {
+  position: relative;
+  min-width: 0;
+  padding: var(--space-2) var(--size-board-gap) var(--size-board-gap);
+}
+
+@media (forced-colors: active) {
+  .section {
+    border: var(--border-hairline) solid CanvasText;
+    box-shadow: none;
+  }
+
+  .section::before,
+  .section::after,
+  .sectionBar::before,
+  .sectionBar::after {
+    display: none;
+  }
+
+  .sectionSwatch {
+    background: CanvasText;
+  }
 }
 
 /* No text selection while a panel is dragged (react-draggable's rules; see BoardGrid). */

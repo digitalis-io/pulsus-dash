@@ -11,6 +11,7 @@ import type {
   SectionSpec,
 } from '../../api/types';
 import { isDataPanel } from '../../widgets/spec';
+import { SECTION_HUES, sectionHue } from './BoardSection';
 import { deferred, EngineWrapper, panelTitles, stubBoard } from '../../test/boardTestKit';
 import { installResizeObserver, resizeAll } from '../../test/fakeResizeObserver';
 import { renderApp, type RenderAppOptions } from '../../test/renderApp';
@@ -309,6 +310,27 @@ describe('sections', () => {
     expect(within(sectionOf('None')).getByText('No panels')).toBeInTheDocument();
     expect(within(sectionOf('One')).getByText('1 panel')).toBeInTheDocument();
     expect(within(sectionOf('Three')).getByText('3 panels')).toBeInTheDocument();
+  });
+
+  it('each section takes the curated hues in turn', async () => {
+    const sec = (k: number): SectionSpec => ({
+      id: `s-${String(k)}`,
+      title: `Hue ${String(k)}`,
+      collapsed: k % 2 === 0,
+      panels: [],
+    });
+    const spec: BoardSpec = {
+      title: 'Hues',
+      panels: [],
+      sections: Array.from({ length: 8 }, (_, k) => sec(k)),
+    };
+    open('/t/demo/board/b-9', {
+      api: new StubApi(seedWith({ boards: [stubBoard('b-9', spec)] })),
+    });
+    await screen.findByRole('button', { name: 'Hue 0' });
+    const hues = Array.from({ length: 8 }, (_, k) => sectionOf(`Hue ${String(k)}`).dataset['hue']);
+    expect(hues).toEqual(['1', '2', '3', '4', '5', '6', '1', '2']);
+    expect(sectionHue(-1)).toBe(SECTION_HUES);
   });
 
   it('section title too long', async () => {
