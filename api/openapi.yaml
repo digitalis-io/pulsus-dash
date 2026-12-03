@@ -528,6 +528,18 @@ components:
         planned:   # every error raised after planning (ADR-0021 §3): the PromQL or the LogQL plan
           oneOf: [ { $ref: '#/components/schemas/PlannedQuery' }, { $ref: '#/components/schemas/LogqlPlannedQuery' } ]
     ErrorEnvelope: { type: object, additionalProperties: false, required: [error], properties: { error: { $ref: '#/components/schemas/ErrorBody' } } }
+    # The write-only secret fields of contact points (#571, T18-020); #572's routes reference them.
+    SecretValue: { type: object, additionalProperties: false, required: [value], description: Sets or replaces the secret., properties: { value: { type: string, minLength: 1, maxLength: 16384 } } }
+    SecretKeep: { type: object, additionalProperties: false, required: [keep], description: Keeps the stored secret., properties: { keep: { type: boolean, const: true } } }
+    SecretStatus:
+      type: object
+      additionalProperties: false
+      required: [set]
+      description: The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+      properties: { set: { type: boolean }, last4: { type: string, minLength: 1, maxLength: 4 }, rotated_at: { type: string, format: date-time } }
+    SecretInput:
+      description: Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+      oneOf: [ { $ref: '#/components/schemas/SecretValue' }, { $ref: '#/components/schemas/SecretKeep' }, { $ref: '#/components/schemas/SecretStatus' }, { type: 'null' } ]
     Health: { type: object, required: [status], properties: { status: { type: string, enum: [ok] } } }
     Ready: { type: object, required: [status, checks], properties: { status: { type: string, enum: [ready, not_ready] }, checks: { $ref: '#/components/schemas/ReadyChecks' } } }
     ReadyChecks: { type: object, required: [postgres, schema, audit_partitions], properties: { postgres: { type: string, enum: [ok, unreachable] }, schema: { type: string, enum: [ok, behind, ahead, unknown, error, timeout] }, audit_partitions: { type: string, enum: [ok, low, error, unknown] } } }

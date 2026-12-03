@@ -123,7 +123,7 @@ func TestOpenAPISecretComponents(t *testing.T) {
 	}
 	type schema struct {
 		Type                 any                       `yaml:"type"`
-		AdditionalProperties *bool                     `yaml:"additionalProperties"`
+		AdditionalProperties any                       `yaml:"additionalProperties"`
 		Required             []string                  `yaml:"required"`
 		Properties           map[string]map[string]any `yaml:"properties"`
 		OneOf                []map[string]any          `yaml:"oneOf"`
@@ -143,7 +143,7 @@ func TestOpenAPISecretComponents(t *testing.T) {
 		}
 	}
 	st := s["SecretStatus"]
-	if st.AdditionalProperties == nil || *st.AdditionalProperties {
+	if st.AdditionalProperties != false {
 		t.Error("SecretStatus is not closed (additionalProperties: false)")
 	}
 	if _, ok := st.Properties["value"]; ok {
@@ -156,7 +156,7 @@ func TestOpenAPISecretComponents(t *testing.T) {
 		t.Errorf("SecretStatus.last4 = %v, want maxLength 4", l4)
 	}
 	for _, name := range []string{"SecretValue", "SecretKeep"} {
-		if ap := s[name].AdditionalProperties; ap == nil || *ap {
+		if s[name].AdditionalProperties != false {
 			t.Errorf("%s is not closed", name)
 		}
 	}
