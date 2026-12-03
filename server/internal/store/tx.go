@@ -23,6 +23,8 @@ type OrgTx struct {
 	tx  pgx.Tx
 	q   *dbgen.Queries
 	org core.OrgID
+	// auditLocked is set by AppendAudit: the transaction holds the organisation's audit lock.
+	auditLocked bool
 }
 
 func pgUUID(u [16]byte) pgtype.UUID { return pgtype.UUID{Bytes: u, Valid: true} }
