@@ -38,7 +38,8 @@ type Kind int
 const (
 	KindRange Kind = iota + 1
 	KindVolume
-	// KindInstant is an alert rule's instant query: planned as KindRange.
+	// KindInstant is an alert rule's instant query (#570): planned as KindRange; only KindVolume
+	// adds the template.
 	KindInstant
 )
 
@@ -52,7 +53,10 @@ type Inputs struct {
 	RangeMs int64
 	// Filters are the label filters (#193): every stream selector gains each as an equality matcher.
 	Filters []labelfilter.Filter
-	// RegexVars are the variables an alert rule fans out over (T16-034); panels never set it.
+	// RegexVars are the variables an alert rule fans out over (T16-034); panels never set it. Each
+	// must be the whole value of a positive stream selector matcher, `l="$v"` or `l=~"$v"`, else
+	// the plan is refused rule.fanout.partialUse (line filters and label-filter stages included);
+	// with several values or All, `l="$v"` is written `l=~"<the regex rendering>"`.
 	RegexVars []string
 }
 
@@ -285,9 +289,13 @@ func prepareSubstitute(in Inputs) (text string, segs []segment, err *PlanError) 
 	if e := checkInputs(in); e != nil {
 		return "", nil, e
 	}
-	count := substitute(in.Query, in.Vars, placeholders(), false, scanOptions{guard: &vars.Guard{}})
+	count := substitute(in.Query, in.Vars, placeholders(), false, scanOptions{guard: &vars.Guard{}, regexVars: in.RegexVars})
 	if len(count.missing) > 0 {
 		return "", nil, namesError(ErrVariableMissing, count.missing, "variable.missing", "no value for variable ", "")
+	}
+	if len(count.partial) > 0 {
+		return "", nil, namesError(ErrInput, count.partial, "rule.fanout.partialUse", "the fan-out variable ",
+			` must be the whole value of a stream selector matcher (l="$v" or l=~"$v")`)
 	}
 	if names, where := count.unrepresentable(); len(names) > 0 {
 		return "", nil, unrepresentableError(names, where)
@@ -298,7 +306,7 @@ func prepareSubstitute(in Inputs) (text string, segs []segment, err *PlanError) 
 	if count.size > MaxExpandedBytes {
 		return "", nil, processingCap()
 	}
-	built := substitute(in.Query, in.Vars, placeholders(), true, scanOptions{})
+	built := substitute(in.Query, in.Vars, placeholders(), true, scanOptions{regexVars: in.RegexVars})
 	return built.text, built.segs, nil
 }
 
@@ -328,7 +336,7 @@ func (p *Prepared) Class() Class { return p.class }
 // Prepare counted, so the substituted length is counted again, without building the text. Plan
 // repeats it.
 func (p *Prepared) CheckCap(stepMs int64) *PlanError {
-	if substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), false, scanOptions{}).size > MaxExpandedBytes {
+	if substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), false, scanOptions{regexVars: p.in.RegexVars}).size > MaxExpandedBytes {
 		return processingCap()
 	}
 	return nil
@@ -345,7 +353,7 @@ func (p *Prepared) Plan(stepMs int64) (Planned, *PlanError) {
 	if pe := p.CheckCap(stepMs); pe != nil {
 		return Planned{}, pe
 	}
-	sub := substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), true, scanOptions{})
+	sub := substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), true, scanOptions{regexVars: p.in.RegexVars})
 	expanded := sub.text
 	// The label filters (#193) go on every stream selector before the volume template; Expanded
 	// stays the substituted text.
@@ -395,8 +403,5 @@ func Plan(in Inputs) (Planned, *PlanError) {
 	return p.Plan(in.StepMs)
 }
 
-// VarUse is one reference of a variable in a query text.
+// VarUse is one reference of a variable in a query text (VarUses).
 type VarUse = vars.Use
-
-// VarUses lists each reference of variable name in raw.
-func VarUses(raw, name string) []VarUse { return nil }

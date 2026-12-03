@@ -217,6 +217,18 @@ func (t *Tracker) String() Ctx {
 	return t.fallback()
 }
 
+// MatcherOp is the operator of a selector matcher whose value is the string String just opened:
+// `=`, `!=`, `=~` or `!~` inside a selector's braces, else "" (T16-034: a rule's fan-out
+// variable must be the whole value of a positive matcher). Call it right after String.
+func (t *Tracker) MatcherOp() string {
+	if t.braces > 0 && t.last.kind == tokOp {
+		if _, ok := eqOrRe(t.last.text); ok {
+			return t.last.text
+		}
+	}
+	return ""
+}
+
 // EndString records the string just closed as the last token.
 func (t *Tracker) EndString() { t.push(token{kind: tokString}) }
 

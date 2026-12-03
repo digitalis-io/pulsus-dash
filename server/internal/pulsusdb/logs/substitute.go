@@ -84,6 +84,8 @@ const (
 type substitution struct {
 	size       int            // bytes of the substituted text
 	missing    []string       // referenced variables without a value: distinct, first-reference order
+	partial    []string       // RegexVars with a use that is not a whole positive matcher value, distinct
+	uses       []vars.Use     // the uses of scanOptions.uses
 	refusals   []vars.Refusal // row 7b and T07-031 (plan #289 §3.4), in the order found
 	rangeMacro bool           // a range macro is referenced
 	text       string         // built only when asked
@@ -107,10 +109,38 @@ func (s substitution) unrepresentable() (names []string, where string) {
 }
 
 // scanOptions are what one scan does beyond substitution: run the probe guard over its regex
-// strings (Prepare's count; nil skips it), and leave every macro as written (the value route).
+// strings (Prepare's count; nil skips it), leave every macro as written (the value route), the
+// variables of a rule's fan-out (Inputs.RegexVars) and the variable whose uses are recorded
+// (VarUses; "" none).
 type scanOptions struct {
 	guard      *vars.Guard
 	keepMacros bool
+	regexVars  []string
+	uses       string
+}
+
+// closeOf is the byte that closes a string opened in state st.
+func closeOf(st lexState) byte {
+	switch st {
+	case stDQ:
+		return '"'
+	case stBQ:
+		return '`'
+	}
+	return 0
+}
+
+// rewritesEq reports whether a listed variable's whole `=` value is written `=~` (T16-034): with
+// several values or All; one value keeps `=`.
+func rewritesEq(v vars.Value) bool {
+	return !v.Legacy && (v.All != nil || len(v.Values) >= 2)
+}
+
+// VarUses lists each reference of variable name in raw by the scan of substitute (the same lexical
+// states and contexts): its offset, and whether it is the whole value of a positive stream
+// selector matcher (T16-034). The rule validators read it.
+func VarUses(raw, name string) []VarUse {
+	return substitute(raw, nil, placeholders(), false, scanOptions{uses: name}).uses
 }
 
 // isNameStart and isNameByte are the bytes of NAME = [A-Za-z_][A-Za-z0-9_]* (#61 VARIABLE_REF).
@@ -254,8 +284,12 @@ func substitute(raw string, vs map[string]vars.Value, m macroText, build bool, o
 	t := vars.Tracker{LogQL: true}
 	var sctx vars.Ctx        // the context of the open string
 	var rx *vars.RegexString // the open string's regex parts (a CtxRe string only)
+	// The open string's start and its stream selector matcher operator, and the last '=' outside
+	// strings: the insertion point of a rewritten matcher's '~' (T16-034).
+	strOpen, sop, lastEq := -1, "", -1
 	open := func(st lexState, at int) {
 		sctx = t.String()
+		strOpen, sop = at, t.MatcherOp()
 		rx = nil
 		if sctx.Kind == vars.CtxRe {
 			q := byte('"')
@@ -310,6 +344,31 @@ func substitute(raw string, vs map[string]vars.Value, m macroText, build bool, o
 					out.missing = append(out.missing, name)
 				}
 			}
+			if !strings.HasPrefix(name, "__") && len(name) <= maxNameLen && (name == o.uses || len(o.regexVars) > 0) {
+				whole := st != stNone && strOpen == i-1 && end < len(raw) && raw[end] == closeOf(st) && (sop == "=" || sop == "=~")
+				if name == o.uses {
+					out.uses = append(out.uses, vars.Use{Offset: i, Whole: whole})
+				}
+				if slices.Contains(o.regexVars, name) {
+					switch {
+					case !whole:
+						if !contains(out.partial, name) {
+							out.partial = append(out.partial, name)
+						}
+					case isVar && sop == "=" && rewritesEq(v):
+						// `l="$v"` with several values or All is written `l=~"<regex rendering>"`;
+						// the '~' is added text with no source position.
+						ctx = vars.Ctx{Kind: vars.CtxRe, Where: vars.WhereRegex}
+						flush(lastEq + 1)
+						if build {
+							out.segs = append(out.segs, segment{sentFrom: out.size, sentLen: 1, kind: segAdded})
+							b.WriteByte('~')
+						}
+						out.size++
+						copyFrom = lastEq + 1
+					}
+				}
+			}
 			if !subst {
 				i = end
 				continue
@@ -347,6 +406,9 @@ func substitute(raw string, vs map[string]vars.Value, m macroText, build bool, o
 		}
 		switch st {
 		case stNone:
+			if c == '=' {
+				lastEq = i
+			}
 			switch c {
 			case '"':
 				st = stDQ
