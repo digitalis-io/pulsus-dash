@@ -20,6 +20,7 @@ type Config struct {
 	Bootstrap          Bootstrap  `yaml:"bootstrap"`
 	Client             Client     `yaml:"client"`
 	Alerting           Alerting   `yaml:"alerting"`
+	KEK                KEK        `yaml:"kek"`
 	Log                Log        `yaml:"log"`
 	AllowInlineSecrets bool       `yaml:"allow_inline_secrets"`
 
@@ -32,11 +33,21 @@ type Config struct {
 type PulsusDB struct {
 	// TenantConcurrency bounds the PulsusDB calls in flight per tenant binding (T06 §4.10).
 	TenantConcurrency int32 `yaml:"tenant_concurrency"`
+	// AlertingConcurrency bounds the alerting lane's calls in flight per tenant binding (T06 §4.10,
+	// T16-010): rule ticks never queue behind board queries.
+	AlertingConcurrency int32 `yaml:"alerting_concurrency"`
 }
 
 // Alerting holds the alerting settings (T06 §4.9).
 type Alerting struct {
-	Lease AlertingLease `yaml:"lease"`
+	Lease     AlertingLease     `yaml:"lease"`
+	Evaluator AlertingEvaluator `yaml:"evaluator"`
+}
+
+// AlertingEvaluator is the rule evaluator (#569): QueryTimeout bounds each rule's queries, with
+// the rule's interval and 30 s (the deadline is the least of the three).
+type AlertingEvaluator struct {
+	QueryTimeout Duration `yaml:"query_timeout"`
 }
 
 // AlertingLease is the alerting leader lease (ADR-0073 §2): its TTL, renewal interval and
@@ -161,11 +172,11 @@ func defaults() *Config {
 		Server:     Server{Roles: []string{"all"}, Listen: "0.0.0.0:8080", ShutdownGrace: Duration(15 * time.Second)},
 		Postgres:   Postgres{PoolMax: 32},
 		Datasource: Datasource{Slug: "default"},
-		Pulsusdb:   PulsusDB{TenantConcurrency: 16},
+		Pulsusdb:   PulsusDB{TenantConcurrency: 16, AlertingConcurrency: 32},
 		Bootstrap:  Bootstrap{OrgSlug: "default", OrgName: "Default organisation"},
 		Client:     Client{HTTP2InFlight: 16, HTTP2LowInFlight: 10},
 		Alerting: Alerting{Lease: AlertingLease{TTL: Duration(15 * time.Second), Renew: Duration(5 * time.Second),
-			Poll: Duration(2 * time.Second)}},
+			Poll: Duration(2 * time.Second)}, Evaluator: AlertingEvaluator{QueryTimeout: Duration(30 * time.Second)}},
 		Log: Log{Level: "info", Format: "json"},
 	}
 }

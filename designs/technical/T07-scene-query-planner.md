@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.22-rc · 2026-12-02 |
+| **Version** | 1.23-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -592,6 +592,15 @@ the position rules, not the guard. Gates: `unit:var-render`, `unit:regex-probe-g
 `FuzzMultiRegexRoundTrip`, `unit:plan-parity` (cases M, R, L, H), `itest:plan-authority`,
 `itest:logql-planned`, `itest:variable-values`.
 
+*Alert rule fan-out (#570, T16-034).* The planners' `RegexVars` input lists an alert rule's fan-out
+variable; panels never set it. A listed variable MUST be the whole value of a positive selector
+matcher, `l="$v"` or `l=~"$v"` (also `${v}`), in a PromQL selector or a LogQL stream selector; any
+other use (surrounding text, `!=`, `!~`, line filters, label-filter stages, function arguments, the
+top level) is refused with `rule.fanout.partialUse`. With several values or All, `l="$v"` is written
+`l=~"<the regex rendering above>"`; the added `~` has no source position. One value keeps `=`.
+`VarUses` (Go) and `varUses` (the TS mirror) list a variable's uses by the same scan for the rule
+validators. Gates: `unit:plan-parity` (rule vars cases), `unit:rule-spec-links`.
+
 ### 4.7 RBAC rewrite insertion point
 
 *v1 (§0): the rewriter is the identity for unrestricted principals and refuses restricted ones; the
@@ -681,7 +690,7 @@ replaces the estimate column for PromQL.
 | Human, interactive | Token bucket of 30 cost-s per 10 s, burst 60. Prefetch ≤ 15 % of it. Level-split only when > 50 % remains | The focused viewport always gets P2. Others degrade to coarse, then to cached only, with the coverage note "budget: coarse" |
 | AI agent (per investigation) | 300 cost-s total, ≤ 200 physical queries, ≤ 4 concurrent, wall clock ≤ 90 s for stage 2 (PRF-014) | The tool call returns `budget_exhausted{remaining}`. The agent must rank its next queries. Cost is shown on the RCA card ([06](../product/06-ai-copilot.md)) |
 | External agent (MCP token, T15 (draft) class `external_agent`) | Per token: 60 cost-s per minute, ≤ 2 concurrent | `budget_exhausted` + `429` on the MCP route |
-| Alert evaluation ([T16](T16-alert-evaluator.md) class `alerting`) | Not budget-limited. Highest priority class after Interactive; capacity is the T16 alerting leader's, sharded when [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §12 triggers | The evaluator reports lag and never silently skips |
+| Alert evaluation ([T16](T16-alert-evaluator.md) class `alerting`) | Not budget-limited. Above Interactive: its own per-binding lane, never shed (T16-010, [T06](T06-bff-architecture.md) §4.10); capacity is the T16 alerting leader's, sharded when [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §12 triggers | The evaluator reports lag and never silently skips |
 | Alert backtest ([T16](T16-alert-evaluator.md) class `backtest`) | Charged to the author's human budget at Refine priority | Coarser backtest step |
 | Background jobs (`Budget::background(tenant)`: catalogue harvest [T12](T12-entity-catalogue.md), sweeps, fallback pyramid builder) | Per-tenant share of the Background class ([T06](T06-bff-architecture.md) §4.10) | Sweep cadence stretches, and stale age shows in the Atlas header |
 | Tenant | Σ of the above ≤ the tenant quota | Fair-share across users (DRR) |
@@ -1363,3 +1372,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.20-rc | 2026-12-01 | Refresh churn: T07-012 v1 note (a relative refresh refetches only the visible run's volatile buckets; flanks and the ladder keep theirs up to 2 min; an auto-refresh tick never cancels a panel's request in flight; identical non-store requests in flight share one fetch); T07-013 v1 note (`timeChange` lists follow a time-range change, not an auto-refresh tick; a reloading list keeps its values) |
 | 1.21-rc | 2026-12-02 | #554: §4.6 v1 note: the scheduler's cap is 6 over HTTP/1.1 or an unknown protocol and the bootstrap's `http2_limits` (default 16) over HTTP/2 or HTTP/3 |
 | 1.22-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): the alert evaluation budget row names the T16 alerting leader as the capacity unit, sharded per ADR-0073 §12 |
+| 1.23-rc | 2026-12-03 | #570: §4.8 the alert evaluation row: above Interactive, its own per-binding lane, never shed (it said "after Interactive", contradicting T16-010); T07-031 note: `RegexVars` for an alert rule's fan-out (the whole-value rule, `rule.fanout.partialUse`, `=` written `=~` with several values or All) and `VarUses` |

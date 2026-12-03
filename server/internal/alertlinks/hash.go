@@ -31,6 +31,17 @@ func isIdent(c byte) bool {
 // of the client's scanRefs: every byte it tests is ASCII, so bytes and UTF-16 code units agree.
 func ReferencedRefs(expr string) []string {
 	var out []string
+	scanRefs(expr, func(i int) {
+		if r := expr[i : i+1]; !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	})
+	return out
+}
+
+// scanRefs calls fn with the offset of every ref token of expr, in order: the one scanner of
+// ReferencedRefs and Expand.
+func scanRefs(expr string, fn func(at int)) {
 	for i := 0; i < len(expr); {
 		c := expr[i]
 		switch {
@@ -51,15 +62,12 @@ func ReferencedRefs(expr string) []string {
 				i = len(expr)
 			}
 		case c >= 'A' && c <= 'D' && (i == 0 || !isIdent(expr[i-1])) && (i+1 >= len(expr) || !isIdent(expr[i+1])):
-			if !slices.Contains(out, string(c)) {
-				out = append(out, string(c))
-			}
+			fn(i)
 			i++
 		default:
 			i++
 		}
 	}
-	return out
 }
 
 // PanelQueries returns a board panel's refs: its one query as ref A, else its queries. Legend

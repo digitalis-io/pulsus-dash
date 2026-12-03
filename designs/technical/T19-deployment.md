@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.9-rc · 2026-12-02 |
+| **Version** | 1.10-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -417,7 +417,7 @@ secret MUST NOT be stored or logged.
 [server]   public_url = "https://dash.example.com"   listen = "0.0.0.0:8080"   roles = ["all"]
 [postgres] url_file = "/var/run/secrets/pg/url"   pool = 20
 [assets]   mode = "embedded"   # | "cdn"; base_url = "…"
-[kek]      provider = "file"   path = "/var/run/secrets/kek/key"
+[kek]      provider = "file"   key_ref = "file:/var/run/secrets/kek/key"   extra_key_refs = []   # #571: unwrap-only extras, at most 4
 [egress]   mode = "allowlist"  proxy = ""   allow_private = ["10.20.0.0/16"]
 [ai]       enabled = true      # provider configured per org in Admin
 [selftelemetry] otlp_endpoint = "https://pulsusdb.example:3100"  tenant = "pulsus-dash-self"  sample_traces = 0.05
@@ -712,3 +712,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.7-rc | 2026-11-20 | #61 Part A: T19-006 `/readyz` lists `audit_partitions`; operators alert on `audit_partitions != ok`, and `error` answers 503; §4.10 names the `audit_partition_horizon_low` record as the observable alert until the self-telemetry exporter publishes the same state (T11-021) |
 | 1.8-rc | 2026-11-21 | #59 Part C: the example PulsusDB URLs in §4.4 and §4.9 use the reserved `pulsusdb.example` name, so `ci:no-pulsusdb-host` ([T05](T05-testing-and-performance.md) §7.1) passes on every tracked file |
 | 1.9-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) (owner direction 2026-12-02): §4.1 the `evaluator` role is a leader candidate (one leader, hot standbys; every `all` replica until split roles ship); §4.3 NTP on Postgres hosts; §4.4 Helm `evaluator.shards: 1`; §4.5 and T19-008 the leader's SIGTERM handover; §4.6 HA diagram, Postgres failover behaviour and new T19-019 (synchronous standby for the no-duplicate guarantee); §4.7 L sizing: one 8 vCPU leader + standby, within ADR-0073 §12; §4.8 per-org budgets on the leader; §4.10 pipeline board and leader alerts; §5, §7, §10, §11 updated. Removed: shard leases and "32 shards" from the role table, Helm values and diagram. #568 plan review: T19-008 the leader cancels tick transactions in flight and releases so a standby leads within 2 s of SIGTERM (was: wait ≤ 5 s); §4.3 no transaction-mode pooler in front of the lease connection |
+| 1.10-rc | 2026-12-03 | #571: §4.9 `[kek]` uses `key_ref` (a secret reference) and unwrap-only `extra_key_refs`, replacing `path` |

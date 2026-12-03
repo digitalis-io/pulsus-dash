@@ -1,0 +1,291 @@
+# Alert evaluator loop
+
+The evaluator runs the alert rules on the [alerting leader](alerting-leader.md). Every `serve`
+process keeps a warm cache of compiled rules. While a process leads, its work pass schedules each
+rule's due tick on a grid in Postgres time and hands the tick to a bounded worker pool. A worker
+asks the `QuerySource` for the rule's answer and steps every instance through the
+[evaluator core](alert-core.md). The pass then commits finished rule ticks in fenced transactions:
+instance state, transitions, outbox events, the rule's last evaluated tick and its evaluation
+stats. Memory moves on only after a commit, so a new leader carries on from what is in Postgres.
+
+In production `serve`, the `QuerySource` is the [alert query source](alert-query-source.md). It
+plans each rule's PromQL or LogQL query as a panel does and sends it in PulsusDB's alerting lane.
+The tests use `evaltest.FakeSource`.
+
+Design: [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §3 to §7;
+[T16](../../designs/technical/T16-alert-evaluator.md) §4.2, §4.3, T16-006, T16-007, T16-011,
+T16-029, T16-030 and T16-037; [T11](../../designs/technical/T11-postgres-schema.md) §4.6, §4.13.1,
+T11-008, T11-010 and T11-011; [ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md)
+§6; ALR-004, ALR-047 and ALR-088 in [07](../../designs/product/07-alerting.md); ENT-029 in
+[11](../../designs/product/11-enterprise.md).
+
+## The pass
+
+The leader's candidate calls `Evaluator.Work` every 500 ms. A pass never waits for a query, a load
+or a reload:
+
+| Step | What happens |
+|---|---|
+| New term | A new fence starts a new term: workers, four reloaders and a loader start, and nothing from the previous term carries over. The loader reads `rules_for_eval` (each rule's `last_eval_at`) and then every organisation's instances, with a 10 s deadline per attempt. A failed attempt is logged as `alerting_load_failed` and retried after 1, 2, 4 and then every 8 s |
+| Loading | Until the load is in, the pass returns `leader.ErrNoProgress`. The candidate then does not report progress, so a load that never finishes ends the term at the liveness gate (10 s) and its local deadline (about 22 s by default), and a standby leads |
+| Drain | Finished rule ticks move to the commit queue |
+| Snapshot | A rule that left the cache loses its term state (its rows stay). A rule in the cache without term state (new, or back) is dirty with a new generation. This runs before the commit, so a result whose rule left the cache meanwhile is discarded, never written |
+| Commit | Per organisation, in chunks of at most 200 rule ticks or 5,000 instance rows. A rule tick is never split, and no chunk starts later than 4 s into the pass |
+| Reloads | Dirty rules go to the reloaders: per organisation, one transaction reads the rules' `last_eval_at` and instances, with a 10 s deadline. A failed reload is logged as `alerting_reload_failed` and retried after 1, 2, 4 and then every 8 s. Only those rules wait |
+| Dispatch | Each rule that is not dirty and not running gets its due tick (below). Jobs go out in tick order while workers are free |
+
+A rule is dirty when it enters the cache, when it comes back after being left out, and after a
+failed commit. So no rule is ever evaluated from empty state while durable state exists.
+
+## Ticks
+
+Each rule runs on a grid: `tick = ⌊(t − offset) / interval⌋ · interval + offset`. The offset is
+`xxh3(rule id) mod interval`, in whole milliseconds. `t` is Postgres time (the lease's clock offset
+is applied), so every replica computes the same grid and the same keys.
+
+On every pass, only the newest due tick of a rule is evaluated, at its scheduled time. Older due
+ticks are never backfilled:
+
+| Last evaluated tick | Due |
+|---|---|
+| none, or not on this grid (a new rule, or a changed interval) | the newest tick at or before now |
+| at or after the newest tick | nothing |
+| n intervals before the newest tick | the newest tick; if n > 1, the n − 1 ticks between are missed |
+
+A tick is **late** when it started more than 10 s after its time, or when ticks before it were
+missed. Missed ticks get no transition.
+
+**Worked example.** A rule has a 30 s interval and offset 7 s, and its last tick was 10:00:07. The
+leader was down until 10:01:42, so the newest due tick is 10:01:37. It is evaluated at its
+scheduled time and recorded late. The ticks 10:00:37 and 10:01:07 are recorded as one missed
+range: `{"first": <10:00:37 ms>, "last": <10:01:07 ms>, "n": 2, "reason": "notRun"}`. Expand a
+range as `first + i · interval` for `i < n`.
+
+`rule_eval_stats` has one row per rule and hour. Each committed tick adds to `evals`, `errors` (the
+answer was an error), `late`, `missed` and `dur_sum_ms`, and keeps the largest `dur_max_ms`.
+`missed_ranges` gets one range per commit that skipped ticks. It is never truncated, because each
+row lives 30 days. The range's `reason` is `queryRunning` when the rule was held back because its
+previous query had not returned, and `notRun` otherwise.
+
+## Queries and the deadline
+
+```go
+type QuerySource interface {
+    Eval(ctx context.Context, r *eval.Rule, at time.Time) (eval.Answer, error)
+}
+```
+
+`Eval` runs the rule's queries as instant queries at the scheduled tick. An error is a rule-level
+error, and an empty answer means no series. The rule passed in never carries links (T16-030). A
+source MUST return promptly once `ctx` is cancelled.
+
+Each call runs in its own goroutine under the deadline `min(interval, 30 s, query_timeout)`. The
+worker waits for the answer, or for the deadline plus 100 ms. At that point the answer is the
+error `eval: query deadline` and the worker takes the next job. If the call still has not
+returned, it is **abandoned**:
+
+- The rule stays out of dispatch until the call returns, and its ticks meanwhile are missed with
+  reason `queryRunning`. `alerting_query_abandoned` is logged once per rule.
+- An abandoned call holds no worker and never delays another rule.
+- A process-wide guard allows at most one job and one query goroutine per rule. It holds over
+  every term and every cache change.
+
+**Wedged source.** More than 4 × `Workers` abandoned calls, over all rules (deleted and replaced
+ones included), wedge the evaluator for good. It logs `alerting_query_source_wedged` (`abandoned`,
+`workers`) at error, and every later pass returns `leader.ErrNotLeader`. It also calls `OnWedged`,
+which serve wires to `Candidate.Abdicate`. The abdication works like this:
+
+- `Lease.Refuse` ends the term (reason `refused`) and releases the lease by holder through the
+  release path. A standby with a warm cache leads within the release handover.
+- The process never becomes a candidate again. Its `members.stats` reads
+  `{"querySourceWedged": true}`, and `Evaluator.Wedged()` reports it.
+- It keeps serving the API, and `/readyz` is unchanged (T16-039).
+- Restart the process to clear it.
+
+A source that honours cancellation never reaches this bound.
+
+| Key | Default | Rule |
+|---|---|---|
+| `alerting.evaluator.query_timeout` | `30s` | `must be between 1s and 30s`; env `PULSUS_DASH_ALERTING_EVALUATOR_QUERY_TIMEOUT` |
+
+## The rule cache
+
+Every candidate, leading or not, keeps the compiled head versions. `Run` refreshes the cache at
+start, on `NOTIFY dash_alerting_rules` (every rule save sends it at commit), whenever its `LISTEN`
+(re)registers, and every 60 s. NOTIFYs are debounced by 100 ms. `LISTEN` runs on a lease
+connection, so the lease pool has five connections.
+
+A refresh reads `rules_for_eval(1, 0)`. Then, per organisation, one transaction reads the bindings
+and the specs of new or changed versions only. Each new version is compiled once:
+
+- `rulespec.Decode`, with the links removed (T16-030);
+- `alertcore.FromSpec`;
+- the interval and the offset.
+
+Every rule, compiled or reused, then gets a fresh `Rule` with its current `paused`, owner and team.
+Its binding is resolved again: the spec's `tenant`, or else the organisation's first binding by
+slug. So a pause, an owner change or a binding change takes effect at the next refresh without a
+new version.
+
+A version that does not decode, that is of a newer schema, that the core does not evaluate (kind
+or condition), or whose binding is unknown is left out of the cache. It is logged once per (rule,
+version) as `alerting_rule_skipped` with `rule`, `version` and `reason` (`decode`,
+`schema_too_new`, `unsupported`, `invalid`, `unknown_binding`). A failed refresh keeps the
+previous cache and logs `alerting_rules_refresh_failed`.
+
+**Leaving and coming back.** A rule can leave the cache: its binding was deleted, or its head
+version does not compile. When it comes back in the same term, it is reloaded from Postgres before
+it runs again. Pending timers, Firing state and flags carry on, and the ticks it was out are
+missed. A job that was in flight when the rule left is not cancelled. The rule is not dispatched
+again until that job's call has returned. Each time a rule re-enters the cache it gets a higher
+generation, and the job's result is discarded because it carries the old one.
+
+## From answer to instances
+
+An instance is keyed by its series labels (`labels_hash` = `keyhash.Labels`, 8 bytes big-endian).
+The rule's labels are not part of the identity. The stored `labels` are the series labels plus the
+rule's `labels`, and the rule's win. A series with no labels is an ordinary instance. The series
+labels are stored on their own too (`series_labels`), so when a new rule version adds, changes or
+removes a label, every known instance is merged again with the new rule labels at its next tick,
+written, and its transitions and events carry the new labels, also after a takeover.
+
+The **placeholder** is the rule-level instance of an error or no-series answer. Its `labels_hash`
+is the first 8 bytes of SHA-256(`"placeholder\x00"` ‖ rule id), and it has `is_placeholder =
+true`. Its stored labels are the rule's labels only, and its events carry `"placeholder": true`.
+No series is ever matched to it.
+
+| Answer | Known series in the answer | Known series absent | New series | Placeholder |
+|---|---|---|---|---|
+| error | — | `error` | — | if known: `error`; created only when the rule has no instance |
+| no series | — | `noSeries` | — | if known: `noSeries`; created only when the rule has no instance |
+| series | `value` | `noSeries` | created, then `value` | if known: `value` NaN (condition false); never created |
+
+A paused rule runs no query: every known instance gets `paused`. Each instance is stepped by
+`alertcore.Step` at the tick. Silenced and maintenance inputs are not built yet.
+
+## What a tick writes
+
+One rule tick writes these rows in its chunk's fenced transaction (T16-006, T16-007):
+
+| Row | When |
+|---|---|
+| `alert_rules.last_eval_at`, `last_eval_status` (`ok`, `error`, `noData`) | always; it moves forward only, and the other rows are written only for the rules whose mark moved |
+| `alert_instances` upsert | the instance has a record, any state field other than `lastEval` changed, it is new, its `idle_since` moved, or this is its checkpoint tick |
+| `alert_transitions` | each record with `History`: kind `state` when from ≠ to, else `flag`; `from_since` is the instance's last transitions row time |
+| `alert_events` | each record with `Outbox`: kind `transition` when from ≠ to, else `flag`; `ON CONFLICT (org_id, idem_key) DO NOTHING` |
+| `rule_eval_stats` | one upsert into the row of the tick's hour |
+
+**Checkpoints.** A steady instance is written once in every `k = ⌈5 min / interval⌉` ticks, on the
+tick where `(tickIndex + labels_hash mod k) mod k = 0`, with `tickIndex = (tick − offset) /
+interval`. The writes spread evenly over the ticks.
+
+The upsert never writes `acked_by`, `acked_at`, `incident_id` or `entity_id`, and it keeps bit 0
+(acked) of `flags`. The API owns those (T16 §4.3). `eval_state` is the full `alertcore.InstanceState`
+JSON. It is what a new leader restores, including `keepFiringSince`, `absentSince`, the error count
+and the damping state. Flag bits: 1 silenced, 2 maintenance, 3 flapping, 4 stale.
+
+**Keys.** Each key is SHA-256 over `prefix ‖ org[16] ‖ rule[16] ‖ labels_hash[8] ‖ len(from) ‖
+from ‖ len(to) ‖ to ‖ tick_ms` (int64, big-endian). `from` and `to` are the state names, and both
+are the state for a flag-only record.
+
+- The outbox `idem_key` uses the prefix `"t1"` (ADR-0073 §4).
+- The transition `id` uses `"h1"`, cut to 16 bytes, as a UUIDv8.
+
+A re-run of the same tick therefore writes nothing new.
+
+**Event body v1** (the dispatcher's input, #572):
+
+```json
+{"v":1,"rule":"<uid>","ruleId":"<uuid>","version":3,"placeholder":false,"labels":{"job":"a"},
+ "from":"normal","to":"firing","flags":[],"data":"ok","t":"2026-12-02T10:00:07.000Z",
+ "value":1.5,"severity":"SEV2","notify":true}
+```
+
+NaN and ±Inf values are written as `null`. `notify` is the spec's `notify`, which defaults to true
+(T16-029).
+
+## Instance retention
+
+An instance absent from a non-empty answer is **idle** when all of these hold:
+
+- its state is `normal` and it has no flags;
+- its data status is `ok` or `noData`, not `error`;
+- `absentSince` and the error count are 0;
+- damping holds no change.
+
+The placeholder counts as absent from every series answer. While an instance is absent and idle,
+`idle_since` is set at its first such tick and kept. Any other outcome clears it. Both changes are
+written, so they survive a takeover.
+
+After 15 min idle, the instance is deleted. The delete skips a row that was acked in the meantime
+(bit 0 or `acked_by`) and returns the keys it removed. Only those keys leave memory. A skipped
+instance stays with `idle_since` reset to that tick. It is written at its next tick and retried only
+after another 15 min idle.
+
+Every other absent instance is kept and stepped (`noSeries`) on every tick, so an absence rule's
+`absentSince` reaches its duration. The rows of a deleted rule stay. Deleting them is not built yet.
+
+## Failure modes
+
+| Case | Result |
+|---|---|
+| Leader crash or kill | The new term loads (`last_eval_at`) and evaluates at once: at most one tick is late, and none is missed at the 30 s minimum interval |
+| Ambiguous commit (the reply is lost) | The rule is dirty. The reload sees `last_eval_at` = the tick, so the tick is not run again |
+| The same batch committed twice | The mark does not move, so nothing more is written. The transition id and `idem_key` conflicts also cover partial re-runs |
+| Writes failing for 70 s | Each pass re-runs the newest due tick. At recovery the commit records that tick as late and the older ones as missed |
+| Guard fails | `core.ErrFenced`: the term steps down and uncommitted results are dropped |
+| Source hangs | The deadline turns it into an error (Error from the second, per policy) and the worker moves on. A call that ignores cancellation keeps only its rule out (missed, `queryRunning`). Above 4 × `Workers` abandoned calls the process abdicates and a standby leads |
+| Rule left out of the cache and back in the same term | Reloaded before dispatch: timers, state and flags carry on; the ticks it was out are missed (`notRun`) |
+| Missing partition leaf | The insert fails and the tick is retried (never silently lost). Maintenance keeps 3 months and 7 days ahead |
+| A version that changes only links, the title or annotations | The instances are kept (keyed by rule id): no transition (T16-030) |
+
+## Logs
+
+| `msg` | Level | Fields |
+|---|---|---|
+| `alerting_rule_skipped` | warn | `rule`, `version`, `reason`, `error` |
+| `alerting_rules_refresh_failed` | error | `error` (and `org`) |
+| `alerting_rules_listen_failed` | error | `error`; the cache still refreshes every 60 s |
+| `alerting_load_failed` | warn | `token`, `retry_in`, `error` |
+| `alerting_reload_failed` | warn | `org`, `rules`, `error` |
+| `alerting_commit_failed` | warn | `token`, `rule_ticks`, `error`; once per streak of failures |
+| `alerting_query_abandoned` | warn | `rule`, `tick`; once per rule |
+| `alerting_query_source_wedged` | error | `abandoned`, `workers` |
+| `alerting_lease_refused` | error | `job`, `reason`, `holder` (the abdication) |
+| `alerting_instance_unreadable`, `alerting_tick_failed` | error | `rule`, `error` |
+
+## Limits
+
+- One process evaluates every rule. Sharding is ADR-0073 §12.
+- Silences, maintenance windows, the watchdog and meta-alerts, the dispatcher and the metrics are
+  not built yet (#572, #580).
+- The rows of deleted rules are kept.
+- `rules_for_eval` lists every live rule of every organisation. It returns ids, versions and
+  metadata, never a spec. Every other read and every write is bound to one organisation.
+
+## Code and tests
+
+| Path | Role |
+|---|---|
+| `internal/alerting/eval` | `Evaluator` (`Run`, `Work`, `Wedged`), the cache, the grid, the keys, the tick and the commit |
+| `internal/alerting/eval/evaltest` | `FakeSource`: scripted answers, delays, calls that hang with or without honouring the context, call counters |
+| `internal/store/alerteval.go`, `queries/alerteval.sql` | `RuleSpecsAt`, `RuleEvalMarks`, `Instances` (streamed), `WriteEvalBatch` |
+| `cmd/pulsus-dash` (`serve.go`) | builds the evaluator over the [alert query source](alert-query-source.md) on the gateway's PulsusDB client; `runEnv.QuerySource` replaces it in tests, and `runEnv.LeaderWork` replaces the evaluator |
+
+The unit tests run the evaluator over an in-memory fake inside `testing/synctest` bubbles. They
+cover the grid and the offset, the key golden values, the result mapping, retention, the query
+deadline and abandoned calls, background reloads, chunking, checkpoints, term resets and fenced
+writes, and the cache.
+
+The itests (`make itest`, PostgreSQL 15 and 16) are:
+
+- `itest:leader-catchup`: `TestLeaderCatchupKill`, `TestLeaderCatchupWritesPaused`;
+- `itest:outbox-idempotency`: `TestOutboxDoubleCommit`, `TestOutboxAmbiguousCommit`;
+- `itest:rule-links-not-evaluated`: `TestRuleLinksNotEvaluated`;
+- the rest: snapshot re-entry, the acked-delete race, retention across takeovers, the placeholder,
+  long gaps, the wedged-source abdication and the bounded initial load;
+- with the production source over a strict fake PulsusDB: `itest:rule-query-exec`,
+  `itest:alerting-no-ingest` and `TestPanelRuleEqualsQueryRule`
+  ([alert query source](alert-query-source.md#code-and-tests)).
+
+`chaos:leader-kill` and `bench:leader-capacity` are #591.

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -73,7 +74,10 @@ func TestSchemaConventions(t *testing.T) {
 			for _, r := range tables {
 				seen[r[0]] = true
 			}
-			for _, want := range []string{"job_leases", "members", "folders", "boards", "board_versions", "audit_events", "audit_events_r13", leaf, "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links"} {
+			now := time.Now().UTC()
+			for _, want := range []string{"job_leases", "members", "folders", "boards", "board_versions", "audit_events", "audit_events_r13", leaf, "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
+				"alert_instances", "alert_events", "alert_transitions", "alert_transitions_r13", "alert_transitions_r13_" + now.Format("2006_01"),
+				"rule_eval_stats", "rule_eval_stats_r30", "rule_eval_stats_r30_" + now.Format("2006_01_02"), "data_keys", "secrets"} {
 				if !seen[want] {
 					t.Errorf("table %s is missing", want)
 				}

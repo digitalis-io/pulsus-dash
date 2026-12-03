@@ -18,14 +18,16 @@ linters:
       promql-parser: { files: ["$all", "!**/internal/pulsusdb/prom/**"], deny: [
         { pkg: github.com/prometheus/prometheus, desc: "the upstream PromQL parser is used only in internal/pulsusdb/prom (ADR-0021)" } ] },
       # T06-028, ADR-0018 §3, §4: the language modules import no other language module, and only
-      # their callers (internal/gateway today) import a language module.
+      # their callers (internal/gateway; the alert query source and the rule spec's fan-out check,
+      # #570) import a language module.
       logs-isolation: { files: ["**/internal/pulsusdb/logs/**"], deny: [
         { pkg: github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom, desc: "a language module imports no other language module (T06-028, ADR-0018 §3)" } ] },
       prom-isolation: { files: ["**/internal/pulsusdb/prom/**"], deny: [
         { pkg: github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/logs, desc: "a language module imports no other language module (T06-028, ADR-0018 §3)" } ] },
-      modules-from-callers: { files: ["$all", "!**/internal/pulsusdb/prom/**", "!**/internal/pulsusdb/logs/**", "!**/internal/gateway/**"], deny: [
-        { pkg: github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom, desc: "only the language modules' callers import a language module: internal/gateway today (T06-028, ADR-0018 §3, §4)" },
-        { pkg: github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/logs, desc: "only the language modules' callers import a language module: internal/gateway today (T06-028, ADR-0018 §3, §4)" } ] } } }
+      modules-from-callers: { files: ["$all", "!**/internal/pulsusdb/prom/**", "!**/internal/pulsusdb/logs/**", "!**/internal/gateway/**",
+          "!**/internal/alerting/pdbsource/**", "!**/internal/alerting/spec/**"], deny: [
+        { pkg: github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom, desc: "only the language modules' callers import a language module: internal/gateway, the alert query source and the rule spec today (T06-028, ADR-0018 §3, §4)" },
+        { pkg: github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/logs, desc: "only the language modules' callers import a language module: internal/gateway, the alert query source and the rule spec today (T06-028, ADR-0018 §3, §4)" } ] } } }
     # T06-005 and plan #62 §4.9: outbound HTTP only in internal/pulsusdb (and the allowed callers
     # below); every upstream body decoder yields strings only through redact (updec.go today).
     forbidigo:
@@ -37,11 +39,20 @@ linters:
         - pattern: '^json\.(Unmarshal|NewDecoder|RawMessage)$|^\(\*json\.Decoder\)\.Decode$'
           pkg: '^encoding/json$'
           msg: 'pulsusdb-decoder: every upstream body decoder yields strings only through redact; encoding/json does not (§4.9)'
+        # T18-030 and plan #571 §4.7: a secret-using path never logs or stores a goroutine dump
+        # (argument words can hold secret bytes); it uses secrets.Frames() instead.
+        - pattern: '^debug\.Stack$'
+          pkg: '^runtime/debug$'
+          msg: 'secrets-stack: no debug.Stack in a secret-using path; use secrets.Frames() (T18-030)'
+        - pattern: '^runtime\.Stack$'
+          pkg: '^runtime$'
+          msg: 'secrets-stack: no runtime.Stack in a secret-using path; use secrets.Frames() (T18-030)'
   exclusions:
     rules:
       - { path: 'internal/pulsusdb/', text: 'pulsusdb-only', linters: [forbidigo] }
       - { path-except: 'internal/pulsusdb/', text: 'pulsusdb-decoder', linters: [forbidigo] }
       - { path: 'internal/pulsusdb/.*_test\.go$', text: 'pulsusdb-decoder', linters: [forbidigo] }   # tests decode responses to compare
+      - { path-except: 'internal/secrets/', text: 'secrets-stack', linters: [forbidigo] }   # #572 adds its send paths
       - { path: '_test\.go$', linters: [forbidigo] }
       - { path: 'internal/gateway/selfcheck\.go$', linters: [forbidigo] }   # T19-002 self-check
       - { path: 'cmd/pulsus-dash/serve\.go$', linters: [forbidigo] }       # its client (2 s, no redirects)

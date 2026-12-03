@@ -46,6 +46,9 @@ type Completeness struct {
 	ReadCache          string   // hit | miss | bypass | other | "" (absent)
 	ReadCacheThroughMs int64    // -1 when absent
 	NewestSampleMs     int64    // newest present sample (range only); -1 = none
+	// SkippedHistograms counts the series whose native-histogram samples were skipped (range and
+	// instant); 0 = none. The warning text is unchanged.
+	SkippedHistograms int
 }
 
 // compBuilder collects the completeness of one response.
@@ -118,6 +121,7 @@ func (b *compBuilder) finish() Completeness {
 	if b.omittedI > 0 {
 		b.c.Infos = append(b.c.Infos, fmt.Sprintf("pulsus-dash: %d more infos omitted", b.omittedI))
 	}
+	b.c.SkippedHistograms += b.histSkipped
 	if b.histSkipped > 0 {
 		b.c.Warnings = append(b.c.Warnings, fmt.Sprintf("pulsus-dash: native histogram samples skipped in %d series", b.histSkipped))
 	}

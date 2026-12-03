@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.7-rc · 2026-12-02 |
+| **Version** | 1.10-rc · 2026-12-03 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -150,7 +150,7 @@ SCN-007).
 | [ALR-084](../product/07-alerting.md#alr-084--alert-history-in-postgres) | §4.7 T16-009 transitions and deliveries in Postgres only | `itest:retention-drop`; `itest:no-pulsusdb-writes` |
 | [ALR-085](../product/07-alerting.md#alr-085--history-queryable-as-telemetry) | §4.7 virtual series and event stream, resolved in the BFF | `itest:virtual-source-alerts` (PulsusDB query log empty) |
 | [ALR-087](../product/07-alerting.md#alr-087--alerting-survives-without-pulsusdb-ingest) | §4.7, T16-008: no ingest anywhere in the alerting path | `itest:alerting-no-ingest` |
-| [ALR-088](../product/07-alerting.md#alr-088--one-rule-model-with-optional-links) | §4.17, §5.3 one spec with optional `links`; T16-030 | `itest:rule-links-not-evaluated`; `unit:rule-spec-links` |
+| [ALR-088](../product/07-alerting.md#alr-088--one-rule-model-with-optional-links) | §4.17, §5.3 one spec with optional `links`; T16-030 | `itest:rule-links-not-evaluated`; `unit:rule-spec-links`; `itest:rule-query-exec` (`TestPanelRuleEqualsQueryRule`) |
 | [ALR-089](../product/07-alerting.md#alr-089--a-rule-made-on-a-panel-keeps-its-link) | §4.17 Table 4.17b; T16-031 copy of refs, `vars`, `filters`, `plan_step_ms` | `e2e:panel-add-alert`; `unit:plan-parity` |
 | [ALR-090](../product/07-alerting.md#alr-090--promote-display-thresholds-to-alerts) | §4.17 promotion: prefill per step, `rules/batch` all or none | `e2e:promote-thresholds` |
 | [ALR-091](../product/07-alerting.md#alr-091--alert-badge-in-the-panel-header) | T16-035 worst state per panel; §4.15 feed by `rule_uids` | `e2e:panel-alert-overlays`; `golden:panel-alert-overlays` |
@@ -160,7 +160,7 @@ SCN-007).
 | [ALR-095](../product/07-alerting.md#alr-095--edit-the-alert-on-its-chart) | §4.17 inline editor: backtest drawn by the same chart | `e2e:alert-drawer-backtest`; `bench:backtest-drag` |
 | [ALR-096](../product/07-alerting.md#alr-096--the-rule-keeps-its-own-query-drift-is-shown-and-re-sync-is-versioned) | T16-031, T16-032; `…/drift`, `…/resync` | `itest:rule-link-lifecycle`; `e2e:rule-drift-resync`; `unit:rule-query-hash` |
 | [ALR-097](../product/07-alerting.md#alr-097--deleting-or-duplicating-panels-and-boards-never-loses-or-copies-rules) | T16-032, T16-033 | `itest:rule-link-lifecycle` |
-| [ALR-098](../product/07-alerting.md#alr-098--board-variables-are-bound-or-fanned-out-on-request) | T16-034 | `itest:rule-variables-bind-fanout` |
+| [ALR-098](../product/07-alerting.md#alr-098--board-variables-are-bound-or-fanned-out-on-request) | T16-034 | `itest:rule-variables-bind-fanout`; `itest:rule-query-exec` (`TestRuleFanOutEquality`, `TestRuleFanOutAllNewValue`, `TestRuleLiteralAll`); `unit:plan-parity` (rule vars cases) |
 | [ALR-099](../product/07-alerting.md#alr-099--new-rule-from-queries-with-no-board) | §5.3 spec without links; §4.5 backtest | `e2e:standalone-rule-editor` |
 | [ALR-100](../product/07-alerting.md#alr-100--condition-builder) | §5.3 `RuleCondition` → §4.1 kinds | `itest:rule-conditions`; `e2e:standalone-rule-editor` |
 | [ALR-101](../product/07-alerting.md#alr-101--pin-a-rule-to-boards-and-detach-it) | §4.17 Table 4.17b; §5.3 `…/links`; T16-030 | `itest:rule-link-lifecycle`; `e2e:standalone-rule-editor` |
@@ -284,10 +284,32 @@ newest due tick of a rule, at its scheduled timestamp; a tick started more than 
 MUST be counted **late**, and every older due tick MUST be recorded as **missed** in
 `rule_eval_stats` with its timestamp and MUST NOT be evaluated (no backfill).
 
+*Clarification (#569):* missed ticks are recorded as ranges on the tick grid (first, last, count),
+from which every missed timestamp is derived (`first + i·interval`, `i < count`); a range is never
+truncated. Each range carries why the ticks were missed: `notRun`, or `queryRunning` when the
+rule's previous query had not returned (§4.2, query deadline).
+
 **Ticks.** Each rule evaluates at `t = ⌊now/interval⌋·interval + offset(rule)`, where `offset` is
 a stable hash of the rule id within the interval (spreads load, keeps timestamps aligned and
 reproducible). Queries go through [T07](T07-scene-query-planner.md) with the budget class
-`alerting` (highest priority, never shed before interactive).
+`alerting` (above interactive: its own per-binding lane, never shed).
+
+*v1 query source (#570).* Each tick plans the condition ref with the panels' planners and sends it
+as an instant query at the tick: PromQL to `POST /api/v1/query`, LogQL to `GET /api/logs/v1/query`
+(`time` in ns, `limit` 1000, `direction` backward). An `expression` ref is expanded in the BFF by
+the client's T07 §4.14 v1 rule before planning. A change condition also queries `t − over` with the
+same text; `Past` is the value of the same label set there, else unknown. `$__range` and its
+variants are refused (`query.no_window`): an instant query has no window. The source only reads
+(T16-008).
+
+**Query deadline (#569).** A rule's queries run with the deadline min(interval, 30 s,
+`alerting.evaluator.query_timeout`); expiry is a rule-level query error (Error after two, per
+policy), and the evaluation worker moves on. A rule whose previous call has not returned is not
+dispatched: its ticks are missed with reason `queryRunning`, and no other rule waits for it.
+`QuerySource` implementations MUST honour cancellation. If more than 4 × workers calls past their
+deadline have not returned, process-wide, the process abdicates: it releases the lease by holder,
+refuses candidacy for its lifetime (`members.stats.querySourceWedged`), keeps serving the API, and a
+standby leads (ADR-0073 §8).
 
 #### T16-010 — Alerting queries have top priority
 **MUST** — Evaluation queries MUST use the planner budget class `alerting`, which is never shed
@@ -303,6 +325,14 @@ and a planning step:
 - The planning step sets the rate window and the macros (`$__interval`, `$__rate_interval`). The
   evaluation interval only sets how often the rule runs.
 - A rule written by hand, with no stored step, plans with its evaluation interval as the step.
+
+*Notes (#570).* `rate` absent or `auto` rates a bare counter as a panel does, `off` does not, and any
+other value is refused (`rule.rate.invalid`). When the plan depends on metric types and they cannot
+be read, the tick is an error; a rule is never planned without them (a panel degrades instead). A
+truncated answer, two series with one label set, a matrix, string or streams result, and skipped
+native-histogram samples are tick errors, never a partial or empty answer. The alerting class is
+a separate per-binding lane of `pulsusdb.alerting_concurrency` slots (default 32) whose calls wait
+for a slot until their deadline, with a retry budget of its own (T06 §4.10).
 
 Test: `unit:plan-parity` holds a panel-to-rule case: panel step 15 s, rule interval 60 s; the
 evaluator's planned text is byte-identical to the panel's.
@@ -351,6 +381,15 @@ pub struct Instance {
     incident: Option<IncidentId>, fence: u64,
 }
 ```
+
+**Instance identity and retention (#569).** An instance is identified by its series labels
+(`labels_hash` = xxh3 of the sorted series label set); the rule's labels are stored with it but are
+not part of the identity. The rule-level instance of an error or no-series answer (the placeholder)
+has its own domain-separated key (SHA-256 of `"placeholder\0"` and the rule id) and the flag
+`is_placeholder`, so a series without labels is never the placeholder. An instance absent from the
+answers is deleted only after 15 min fully idle (Normal, no flags, data not in error, no absence
+or error count, nothing held by damping), and never while acked; an absence rule's absent
+instances are kept, so its duration is reached.
 
 #### T16-007 — Transitions are durable before they notify
 **MUST** — Every state transition and flag change MUST be persisted **synchronously in one
@@ -718,8 +757,12 @@ receiver's grace period SHOULD be set to 2 minutes.
 
 #### T16-028 — Test notifications
 **MUST** — `POST …/contact-points/{id}/integrations/{n}/test` MUST send a real notification marked
-"TEST" in title and body through the same worker path, and return the endpoint's status and a
-redacted body excerpt within the integration timeout; it is recorded with `status='test'`.
+"TEST" in title and body through the same worker path, and return within the integration timeout
+only the endpoint's HTTP status, the content kind of its response (one of `json`, `text`, `html`,
+`xml`, `other`, `none`; never the `Content-Type` text), the response length in bytes and the result
+class (success or the `secrets.SendError` class, [T18](T18-security.md) T18-030); it is recorded
+with `status='test'`. *(Revised 2026-12-03, #571: no response excerpt and no header text. Receiver
+body and header text can carry a secret in any encoding, so neither is returned, logged or stored.)*
 
 ### 4.10 Endpoint catalogue implementation tiers
 
@@ -990,12 +1033,17 @@ board leaves its links `unlinked · boardDeleted` until a user detaches them.
 #### T16-034 — Variables are bound, or fanned out on one label
 **MUST** — At save, every `$name` and `${name}` in the copied texts that is a board variable MUST be
 recorded in `vars` with its values in effect (`bind`), and planned with them by `prom.Plan` as the
-panel would be. `fanOut` MAY name one variable whose every use is a positive label matcher value
-(`label="$v"` or `label=~"$v"`; negative matchers do not qualify): the evaluator plans it as
-`label=~"v1|…|vn"` (regex-quoted) or, for `$__all`, the variable's `allValue` (default `.+`). The
-save MUST be refused with `rule.fanout.notMatcher` when another use exists, `rule.fanout.tooMany`
-for a second fan-out, and `rule.fanout.labelDropped` when the backtest's first chunk returns a
-series without the label. Macros (`$__interval`, `$__rate_interval`, `$__range`) follow
+panel would be. `fanOut` MAY name one variable whose every use is the whole value of a positive
+selector matcher (`label="$v"` or `label=~"$v"`, also `${v}`, in a PromQL selector or a LogQL stream
+selector; negative matchers, surrounding text, line filters, label-filter stages and the top level
+do not qualify): the evaluator plans it as `label=~"<the T07-031 regex rendering>"` (a `=` with
+several values or All is written `=~`; one value keeps `=`), with the values or, for All, the stored
+marker `fanOut.allValue` (the variable's `allValue`, else `.+`). The evaluator reads only the spec,
+never the board. The save, and again the plan, MUST be refused with `rule.fanout.partialUse` when
+another use exists; the save with `rule.fanout.tooMany` for a second fan-out, and
+`rule.fanout.labelDropped` when the backtest's first chunk returns a series without the label.
+A variable's board selection is stored as the board sends it (§5.3): literal values (`$__all` is a
+literal) or All, its `varAll` marker holding the regex. Macros (`$__interval`, `$__rate_interval`, `$__range`) follow
 `plan_step_ms` (§4.2).
 
 #### T16-035 — Overlays are one read per board, filtered by permission
@@ -1092,7 +1140,8 @@ components:
         damping: { type: boolean }
         labels: { type: object, maxProperties: 32, additionalProperties: { type: string, maxLength: 1024 } }
         annotations: { type: object, maxProperties: 16, additionalProperties: { type: string, maxLength: 16384 } }
-        vars: { type: object, maxProperties: 32, additionalProperties: { type: array, maxItems: 200, items: { type: string, maxLength: 200 } } }  # bound values, T16-034
+        vars: { type: object, maxProperties: 32, additionalProperties: { type: array, maxItems: 200, items: { type: string, maxLength: 200 } } }  # bound values, T16-034; every value literal ($__all too); [] with a varAll marker
+        varAll: { type: object, maxProperties: 32, additionalProperties: { type: string, minLength: 1, maxLength: 4096 } }  # #570: All markers, a key of vars → the regex sent (rule.varAll.unknown, .invalid, .values)
         filters: { type: array, maxItems: 20, items: { type: object, additionalProperties: false, required: [label, value], properties: { label: { type: string }, value: { type: string } } } }
         fanOut: { $ref: '#/components/schemas/RuleFanOut' }
         sloRef: { type: string }                         # kind sloBurn
@@ -1129,7 +1178,8 @@ components:
       properties:
         variable: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]{0,63}$' }
         label: { type: string }
-        values: { type: array, minItems: 1, maxItems: 200, items: { type: string } }   # ["$__all"] = All
+        values: { type: array, minItems: 0, maxItems: 200, items: { type: string } }   # literal; 1 to 200, or [] with allValue (rule.fanout.values.count)
+        allValue: { type: string, minLength: 1, maxLength: 4096 }   # #570: present = fan out over All, the regex sent (rule.fanout.allValue.invalid)
     RuleLink:    # unique (board, panel) per rule (rule.links.duplicate)
       type: object
       additionalProperties: false
@@ -1291,7 +1341,7 @@ credentials.
   | `itest:lease-fencing` | Two processes on one Postgres; A leads; A is paused (SIGSTOP) for 20 s | B acquires token f + 1 within 17 s; resumed A commits no row after B's acquisition (counted, not timestamped) and stops leading (`lost` at its local deadline or `fenced` at its guard, whichever runs first); with A's clock held (no local deadline), A's next transaction fails its guard, writes no row, and A reports `fenced`; a takeover `UPDATE` issued while A holds the guard's share lock waits until A's transaction ends |
   | `itest:lease-renew-keeps-token` | A leads for 60 s | Token unchanged across 12 renewals; a write started before a renewal commits after it |
   | `itest:lease-graceful-handover` | A leads, B standby; SIGTERM to A | A's pass is blocked inside a fenced transaction at SIGTERM: that transaction rolls back, A releases, and B acquires within 2 s of SIGTERM; no tick missed; A writes nothing after the release |
-  | `itest:leader-catchup` | Rule every 30 s; leader killed at t; Postgres writes paused for 70 s in a second run | Kill: one late tick, no missed tick. Pause: the newest due tick evaluated at its scheduled time, 1 missed tick in `rule_eval_stats`, no transition timestamped before the outage ended |
+  | `itest:leader-catchup` | Rule every 30 s; leader killed at t; Postgres writes paused for 70 s in a second run | Kill: one late tick, no missed tick. Pause: the newest due tick evaluated at its scheduled time, 1 missed tick in `rule_eval_stats`, no transition at a missed tick (the newest due tick is evaluated at its scheduled time, which falls inside the outage, ADR-0073 §6) |
   | `itest:outbox-idempotency` | The same tick's transaction committed twice (ambiguous commit simulated) | One `alert_events` row; one `nflog` row; one delivery job |
   | `itest:delivery-claim-expiry` | A worker claims a job, sends, and is killed before recording | The job is re-claimed with `claim_token + 1` and sent with the same `Idempotency-Key`; two attempt rows |
   | `chaos:pg-failover` | Three replicas, Postgres with a synchronous standby, primary killed | One leader afterwards; no duplicate at the fake receiver; every firing in the corpus notified once |
@@ -1380,7 +1430,10 @@ credentials.
 | 1.4-rc | 2026-12-01 | #543: §4.5 the evaluator and the backtest send no `rank`: a top-k evaluates per step (T07-032) |
 | 1.5-rc | 2026-12-02 | Owner direction (2026-12-02), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): §4.2 one fenced alerting leader replaces sharded leases (T16-006 revised: guard with a share lock, token increments on acquisition only); new T16-037 (late and missed ticks, no backfill, Postgres time), T16-038 (idempotent delivery: keyed jobs, claim tokens, keys sent to endpoints), T16-039 (status API and metrics); §4.2.1 sharding later on the same lease; T16-011 watchdog on its own lease off the leader; §4.3 outbox idempotency key, ack columns written unfenced by API replicas; §4.6 grouper and §4.8 dispatcher on the leader, groups rebuilt from persisted times, T16-013 one fenced transaction; §4.9 residual duplicates per endpoint; §5.1 status route; §6, §7, §9, §10 (lease gates), §11, §12 updated. Removed: `evaluator_members`, `rule_shard_leases`, `dispatch_leases`, dispatcher sharding, and §9's "keep evaluating in memory with Postgres down". #568 plan review: §4.2 offset from a prompt `clock_timestamp()` sample; §10 `itest:lease-fencing` (held-clock guard case, commit counts) and `itest:lease-graceful-handover` (blocked pass cancelled, ≤ 2 s from SIGTERM) |
 | 1.7-rc | 2026-12-02 | #567 (evaluator core): §4.4 wording, no MUST changed: policy *OK* is a false condition, the policies act from the first failure (only *alert* waits for two), absent policies are *alert*, damping holds every outbox event until two evaluations agree, `for: 0` is one Normal → Firing transition, *ignore* freezes the lifecycle clocks and *keep last* keeps Resolved, Acked comes from the API's ack columns, every instance carries a data status (Unknown health while data is missing or failing unless *OK*), a skipped tick still updates flags and data status; §4.16 fired count counts entries into Firing |
+| 1.8-rc | 2026-12-02 | #569 (evaluator loop): §4.2 query deadline min(interval, 30 s, `alerting.evaluator.query_timeout`), a rule whose call has not returned is not dispatched (missed, `queryRunning`), sources must honour cancellation, more than 4 × workers abandoned calls make the process abdicate; T16-037 clarification: missed ticks are grid ranges (first, last, count) with a reason, never truncated; §4.3 instance identity is the series labels, the placeholder has its own key and flag, absent instances are deleted only after 15 min fully idle and never when acked; §10 `itest:leader-catchup`: "no transition at a missed tick" replaces "no transition timestamped before the outage ended" (ADR-0073 §6 evaluates the newest due tick at its time) |
+| 1.9-rc | 2026-12-03 | #570 (rule queries): §4.2 the v1 query source (instant queries at the tick, `/api/logs/v1/query`, BFF expression expansion, `Past` at t − over, `$__range` refused, reads only) and the alerting class as its own lane; T16-010 notes (`rate` values, types unavailable is an error, truncated, duplicate, non-instant and skipped native-histogram answers are errors, the lane and its budget); T16-034: the fan-out variable is the whole value of a positive selector matcher, `=` with several values or All written `=~`, `rule.fanout.partialUse` at save and at planning (was `rule.fanout.notMatcher`), All is the stored marker, the evaluator never reads the board; §5.3 `varAll` and `fanOut.allValue` (lists always literal, `fanOut.values` `minItems` 0 with `allValue`); ALR-088 and ALR-098 rows add the #570 tests |
 | 1.6-rc | 2026-12-02 | #524 Part A (rule store and spec): §5.3 `AlertRuleSpec` gains optional `tenant` (a binding slug checked at save; absent = the default binding, resolved at evaluation), the validation passes and message keys, and the v1 kinds and conditions (others `…unsupported`); `RuleLinkStatus.state` and Table 4.17a gain `unverified` (saved, not yet checked; every link until #579) |
+| 1.10-rc | 2026-12-03 | #571: T16-028 returns the status, a content kind enum (`json`, `text`, `html`, `xml`, `other`, `none`), the response length and the result class; no body excerpt and no header text |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

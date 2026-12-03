@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "about": "#570 itest:rule-query-exec and itest:alerting-no-ingest: per tick index 0-7 of a 60 s rule, the values PulsusDB answers and the transitions the evaluator must record. errors and requests are sum(rate(errors[5m])) and sum(rate(requests[5m])); logs is the count of error lines per service; fanout is rate(x) per service. A transition is [tick, labels, from, to].",
+ "interval_s": 60,
+ "errors": [0.05, 0.05, 0.1, 1.0, 1.2, 1.1, 1.0, 0.1],
+ "requests": [10, 10, 10, 10, 10, 10, 10, 10],
+ "logs": {"checkout": [0, 4, 12, 15, 11, 3, 0, 0], "cart": [1, 2, 3, 2, 1, 0, 0, 0]},
+ "fanout": {"a": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5], "b": [0.5, 0.5, 0.5, 2, 2, 2, 0.5, 0.5], "c": [0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2]},
+ "expect": {
+  "ratio": [[3, {}, "normal", "pending"], [5, {}, "pending", "firing"], [7, {}, "firing", "resolved"]],
+  "logql": [[2, {"service": "checkout"}, "normal", "firing"]],
+  "fanout": [[3, {"service": "b"}, "normal", "firing"]]
+ }
+}

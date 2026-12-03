@@ -6,12 +6,16 @@ import (
 	"github.com/google/uuid"
 )
 
-// Priority is the scheduling class of a request (T06 §4.10). Only Interactive exists until the
-// planner (T07).
+// Priority is the scheduling class of a request (T06 §4.10, T16-010): every class has its own
+// per-binding lane and retry budget in the PulsusDB client.
 type Priority uint8
 
-// PriorityInteractive is the class of every request until the planner.
-const PriorityInteractive Priority = 1
+// The priority classes: Interactive (boards, Explore, metric types) and Alerting (rule ticks and
+// the alert source's metric types). Any other value is served as Interactive.
+const (
+	PriorityInteractive Priority = 1
+	PriorityAlerting    Priority = 2
+)
 
 // ErrScopeDenied is returned, before any statement, for an unset or uncompilable data scope
 // (T12-018, fail closed; 403 scope_denied).

@@ -11,7 +11,7 @@
  * A LogQL panel runs through `useLogPanelRun` (plan #67 §3.3); both hooks are called on every render
  * and the inactive one sends nothing and loads no language.
  */
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   useCallback,
   useContext,
@@ -45,7 +45,7 @@ import {
   type PanelStream,
 } from './panelRun';
 import { fromStore, outcomeOf, useStoreRun } from './panelStore';
-import { chunkable, earlierLoad } from './rangeView';
+import { chunkable, earlierLoad, sameLoad } from './rangeView';
 import { requestShareOf } from './requestShare';
 import { useLogPanelRun } from './useLogPanelRun';
 import { useQueryLanguage } from './useQueryLanguage';
@@ -54,6 +54,18 @@ import { variableBlock } from './variableBlock';
 import { panelVars } from './variableRefs';
 import { primaryQuery, type QueryRef } from './panelQueries';
 import { rankFinite, rankKey, rankToSend, type RankStat } from './rank';
+
+/**
+ * The view each query's function last loaded from the store (#561), per query, not per run: the
+ * board panel behind an open editor and the editor's preview run one query (#596), so a load either
+ * starts is the other's too. Without, each took the other's load for an older one and cancelled
+ * and restarted it, without end. Held by the query object: gone with it.
+ */
+const LOADS = new WeakMap<object, RangeView>();
+
+function queryOf(qc: QueryClient, key: readonly unknown[]): object | undefined {
+  return qc.getQueryCache().find({ queryKey: key, exact: true });
+}
 
 export interface PanelRunInput {
   readonly tenant: string;
@@ -325,9 +337,9 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const widthRef = useRef(widthPx);
   // What was shown last (Part B: a rank 1 answer over a rank 0 fill of the same key crossfades).
   const shownRef = useRef<{ readonly key: readonly unknown[]; readonly rank: 0 | 1 } | null>(null);
-  // The view the query function last loaded from the store (#561): the shell's Refresh now
+  // The view the query function last loaded is kept in `LOADS` (#561): the shell's Refresh now
   // refetches with the previous render's query function, so its view is one refresh epoch behind.
-  const loadingRef = useRef<RangeView | null>(null);
+  const qc = useQueryClient();
   useLayoutEffect(() => {
     widthRef.current = widthPx;
   });
@@ -373,7 +385,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             const overFill = store.peek(view) === null && store.peekFilled(view)?.rank === 0;
             const shown = shownRef.current;
             const overShown = shown?.rank === 0 && sameKey(shown.key, queryKey);
-            loadingRef.current = view;
+            const q = queryOf(qc, queryKey);
+            if (q !== undefined) LOADS.set(q, view);
             const held = await store.load(sr.owner, view, signal);
             const fade =
               held.rank === 1 && (overFill || overShown) ? ('crossfade' as const) : undefined;
@@ -471,12 +484,12 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const behind = view !== null && data !== null && fromStore(data) && !store.fresh(view);
   const hasData = data !== null;
   const held = query.data !== undefined && !query.isPlaceholderData;
-  const qc = useQueryClient();
   useEffect(() => {
     if (!enabled || view === null) return;
-    const loading = loadingRef.current;
+    const q = queryOf(qc, key);
+    const loading = q === undefined ? null : (LOADS.get(q) ?? null);
     const older = earlierLoad(loading, view) && (isFetching || !hasData);
-    const stale = behind && (!isFetching || loading !== view);
+    const stale = behind && (!isFetching || !sameLoad(loading, view));
     if (!older && !stale) return;
     if (held || !isFetching) void refetch({ cancelRefetch: true });
     else void qc.cancelQueries({ queryKey: key, exact: true }).then(() => refetch());

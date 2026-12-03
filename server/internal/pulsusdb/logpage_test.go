@@ -602,7 +602,7 @@ func TestLogPaging(t *testing.T) {
 			close(entered)
 			<-r.Context().Done()
 		})
-		rt := &countingTransport{inner: newTransport()}
+		rt := &countingTransport{inner: newTransport(interactiveConnsPerHost)}
 		c := New(Options{Transport: rt})
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() { <-entered; cancel() }()
@@ -614,7 +614,7 @@ func TestLogPaging(t *testing.T) {
 		u = newUpstream(t, answer(200, two))
 		ctx, cancel = context.WithCancel(context.Background())
 		defer cancel()
-		rt = &countingTransport{inner: newTransport(), onEOF: cancel}
+		rt = &countingTransport{inner: newTransport(interactiveConnsPerHost), onEOF: cancel}
 		c = New(Options{Transport: rt})
 		_, err = c.LogQueryRange(ctx, rcFor(testBinding(u.URL)), a1Query(1, Backward))
 		if !errors.Is(err, context.Canceled) || rt.n.Load() != 1 {

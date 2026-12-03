@@ -16,6 +16,9 @@ export const stubPlanBoundary: Linter.Config = {
         patterns: [
           {
             regex: '(^|/)stub/(plan|promShape|promFunctions|logsPlan|logsPlanFixture)(\\.ts)?$',
+            // The rule validator reads a fan-out variable's uses by the planners' own scanners
+            // (T16-034, #570); nothing else of the mirror may be imported.
+            allowImportNames: ['varUses'],
             message:
               'api/stub/plan is the StubApi planner mirror: only StubApi imports it (ADR-0021 §4).',
           },

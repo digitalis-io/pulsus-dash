@@ -1296,10 +1296,15 @@ const DataPanelFrame = forwardRef<
     [panel, title, refs, run, onVis, onInspect],
   );
 
-  const rootRef = (node: HTMLElement | null): void => {
-    assignRef(ref, node);
-    if (node !== null) setEl(node);
-  };
+  // Stable (#596): a new callback each render is detached and attached again on every commit, and
+  // its state update then queued a render after every commit.
+  const rootRef = useCallback(
+    (node: HTMLElement | null): void => {
+      assignRef(ref, node);
+      if (node !== null) setEl(node);
+    },
+    [ref],
+  );
 
   const onLayoutKey = (e: Parameters<NonNullable<ButtonProps['onKeyDown']>>[0]): void => {
     const op = keyOp(e);

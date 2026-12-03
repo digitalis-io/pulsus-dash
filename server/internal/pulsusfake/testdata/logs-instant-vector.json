@@ -1,0 +1,10 @@
+{
+  "name": "logs-instant-vector",
+  "provenance": {"synthetic": "an alert rule's LogQL tick on /api/logs/v1/query (#570): the instant vector shape of the PromQL instant route, no capture of the instant log route yet"},
+  "match": {"method": "GET", "paths": ["/api/logs/v1/query"], "query": "sum by (service) (count_over_time({app=\"checkout\"} |= \"error\" [5m]))", "form": {"time": "1767229200000000000", "limit": "1000", "direction": "backward"}},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-logs-instant-1"},
+    "body": {"status":"success","data":{"resultType":"vector","result":[{"metric":{"service":"checkout"},"value":[1767229200,"12"]},{"metric":{"service":"cart"},"value":[1767229200,"3"]}],"stats":{"series":2}}}
+  }
+}

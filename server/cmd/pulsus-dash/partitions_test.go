@@ -18,6 +18,7 @@ type fakeMaintainer struct {
 	err        error
 	horizon    int
 	horizonErr error
+	alertErr   error
 }
 
 func (f *fakeMaintainer) MaintainAuditPartitions(context.Context, int) (store.PartitionReport, error) {
@@ -26,6 +27,10 @@ func (f *fakeMaintainer) MaintainAuditPartitions(context.Context, int) (store.Pa
 
 func (f *fakeMaintainer) AuditPartitionHorizon(context.Context) (int, error) {
 	return f.horizon, f.horizonErr
+}
+
+func (f *fakeMaintainer) MaintainAlertingPartitions(context.Context) (store.PartitionReport, error) {
+	return store.PartitionReport{}, f.alertErr
 }
 
 // logRecords returns "LEVEL msg" for every JSON record in out, and clears it.
@@ -62,8 +67,8 @@ func TestMaintainOnce(t *testing.T) {
 	if got := state.Check(); got != "ok" {
 		t.Errorf("after ok: Check() = %q, want ok", got)
 	}
-	if recs := logRecords(t, out); strings.Join(recs, ";") != "INFO audit partitions" {
-		t.Errorf("after ok: records %v, want one Info audit partitions", recs)
+	if recs := logRecords(t, out); strings.Join(recs, ";") != "INFO audit partitions;INFO alerting partitions" {
+		t.Errorf("after ok: records %v, want Info audit partitions and alerting partitions", recs)
 	}
 
 	failing := &fakeMaintainer{err: collision, horizon: 3}
@@ -73,7 +78,7 @@ func TestMaintainOnce(t *testing.T) {
 	if got := state.Check(); got != "low" {
 		t.Errorf("after 1 failure: Check() = %q, want low", got)
 	}
-	if recs := logRecords(t, out); strings.Join(recs, ";") != "ERROR audit_partitions_failed;ERROR audit_partition_horizon_low" {
+	if recs := logRecords(t, out); strings.Join(recs, ";") != "ERROR audit_partitions_failed;ERROR audit_partition_horizon_low;INFO alerting partitions" {
 		t.Errorf("after 1 failure: records %v", recs)
 	}
 	_ = maintainOnce(ctx, failing, logger, state)
@@ -93,7 +98,16 @@ func TestMaintainOnce(t *testing.T) {
 	if _, known := fresh.Horizon(); fresh.Check() != "low" || fresh.Failures() != 1 || known {
 		t.Errorf("both failing on a fresh state: Check() = %q, failures %d, known %v; want low, 1, false", fresh.Check(), fresh.Failures(), known)
 	}
-	if recs := logRecords(t, out); strings.Join(recs, ";") != "ERROR audit_partitions_failed;ERROR audit_partition_horizon_low" {
+	if recs := logRecords(t, out); strings.Join(recs, ";") != "ERROR audit_partitions_failed;ERROR audit_partition_horizon_low;INFO alerting partitions" {
 		t.Errorf("both failing: records %v", recs)
+	}
+
+	// #569: the run fails when the alerting maintenance does; the audit state is unaffected.
+	alerting := &fakeMaintainer{rep: store.PartitionReport{Horizon: 3}, alertErr: errors.New("alerting_partition_collision")}
+	if err := maintainOnce(ctx, alerting, logger, state); err == nil {
+		t.Error("maintainOnce with a failing alerting maintain = nil, want the error")
+	}
+	if recs := logRecords(t, out); strings.Join(recs, ";") != "INFO audit partitions;ERROR alerting_partitions_failed" {
+		t.Errorf("alerting failing: records %v", recs)
 	}
 }

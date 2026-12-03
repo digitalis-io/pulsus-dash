@@ -99,7 +99,9 @@ by `_`. The ones a deployment sets:
 | `server.public_url` | `PULSUS_DASH_SERVER_PUBLIC_URL` | optional | the URL users open, for the [proxy self-check](#tls-and-the-reverse-proxy) |
 | `log.level`, `log.format` | `PULSUS_DASH_LOG_LEVEL`, `PULSUS_DASH_LOG_FORMAT` | optional | `info` and `json` by default |
 | `client.http2_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT` | optional | board queries a browser runs at once when it reaches the server over HTTP/2 or HTTP/3: 6 to 64, default `16`. Over HTTP/1.1 the browser keeps 6 |
+| `pulsusdb.alerting_concurrency` | `PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY` | optional | alert rule queries in flight per tenant binding, in a lane of their own beside the board queries' `pulsusdb.tenant_concurrency`: 1 to 1024, default `32` ([sizing](../server/alert-query-source.md#the-alerting-lane)) |
 | `alerting.lease.dsn_ref` | `PULSUS_DASH_ALERTING_LEASE_DSN_REF` | behind a transaction-mode pooler | a secret reference to a direct or session-mode URL for the lease connections, as `pulsus_app` ([alerting leader](#alerting-leader-and-poolers)) |
+| `kek.provider`, `kek.key_ref`, `kek.extra_key_refs` | `PULSUS_DASH_KEK_PROVIDER`, `PULSUS_DASH_KEK_KEY_REF`, `PULSUS_DASH_KEK_EXTRA_KEY_REFS` | contact point secrets | `file` and a reference to the key-encryption key; unset, the secret store is disabled ([KEK runbook](secrets-kek.md)) |
 | `alerting.lease.ttl`, `.renew`, `.poll` | `PULSUS_DASH_ALERTING_LEASE_TTL`, … | optional | `15s`, `5s`, `2s` ([bounds](../server/alerting-leader.md#configuration)) |
 | `client.http2_low_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_LOW_IN_FLIGHT` | optional | of them, the non-interactive queries (refine, prefetch and background): at least 1 and less than `client.http2_in_flight`, default `10` |
 
@@ -169,7 +171,9 @@ Restart=on-failure
 
 Every replica is a candidate for the alerting leader lease, a row in Postgres
 ([alerting leader](../server/alerting-leader.md)); one leads, the others are hot standbys. Nothing
-needs configuring for one replica or many.
+needs configuring for one replica or many. The leader evaluates every alert rule against PulsusDB
+([alert evaluator](../server/alert-evaluator.md), [query source](../server/alert-query-source.md)):
+it only reads, through the instant query routes, so PulsusDB needs no write access for alerting.
 
 - **Postgres clock.** Lease expiry uses the Postgres clock only. Run NTP on the Postgres hosts: a
   clock jumping forward expires the lease early (one extra failover), one jumping back delays a
@@ -252,6 +256,9 @@ To restore, recreate the roles (`roles.sql`) and an empty database owned by `pul
 `pulsus-dash migrate`. The dump keeps the audit partitions and the migration record, so `migrate`
 applies nothing and only tops up the partitions.
 
+A dump holds contact point secrets only as ciphertext and wrapped keys: restoring it needs the
+same key-encryption key. Back the KEK up separately from the database ([KEK runbook](secrets-kek.md#backing-up-the-kek)).
+
 ## The DDL: schema.sql and roles.sql
 
 `pulsus-dash migrate` is the supported way to create and upgrade the schema. `deploy/schema.sql`
@@ -262,9 +269,11 @@ applies DDL by hand.
 no volume, removed on exit) gets `roles.sql`, `migrate` applies every migration, and
 `pg_dump --schema-only --no-owner --no-privileges` writes the objects, with row-level security
 (`ENABLE`, `FORCE` and the `org_isolation` policies). `schema.sql` then lists the migrations'
-grants and the migration record (the `goose_db_version` rows). It leaves out the monthly audit
-leaves (`audit_events_r13_YYYY_MM`), which depend on the date and which
-`pulsus_audit_partitions_maintain` creates, and every row. `ci:schema-sql`
+grants and the migration record (the `goose_db_version` rows). It leaves out the date-dependent
+leaves, which the maintenance functions create: the monthly audit leaves
+(`audit_events_r13_YYYY_MM`, `pulsus_audit_partitions_maintain`), the monthly transition leaves
+(`alert_transitions_r13_YYYY_MM`) and the daily evaluation-stats leaves
+(`rule_eval_stats_r30_YYYY_MM_DD`, both `pulsus_alerting_partitions_maintain`); and every row. `ci:schema-sql`
 (`make schema-sql-check`) fails when the committed files differ from the generated ones; run
 `make schema-sql` after adding a migration and commit the result.
 
@@ -272,10 +281,10 @@ To apply them by hand:
 
 1. `roles.sql` as a superuser.
 2. `schema.sql` as `pulsus_owner`, in `pulsus_dash`: `psql -v ON_ERROR_STOP=1 -U pulsus_owner -d
-   pulsus_dash -f schema.sql`. `pulsus_owner` must own the objects, because the audit partition
-   function is `SECURITY DEFINER`.
+   pulsus_dash -f schema.sql`. `pulsus_owner` must own the objects, because the partition
+   functions and `rules_for_eval` are `SECURITY DEFINER`.
 3. `pulsus-dash migrate`. It finds the schema at the latest version and applies nothing, creates
-   the audit leaves and seeds the first organisation.
+   the audit and alerting leaves and seeds the first organisation.
 
 ## Designs
 

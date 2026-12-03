@@ -113,3 +113,57 @@ func TestRulePermissionDeclared(t *testing.T) {
 		}
 	}
 }
+
+// TestOpenAPISecretComponents (#571 §3.4, T18-020): the four secret components exist; the read
+// form is closed and has no value.
+func TestOpenAPISecretComponents(t *testing.T) {
+	b, err := os.ReadFile("../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type schema struct {
+		Type                 any                       `yaml:"type"`
+		AdditionalProperties any                       `yaml:"additionalProperties"`
+		Required             []string                  `yaml:"required"`
+		Properties           map[string]map[string]any `yaml:"properties"`
+		OneOf                []map[string]any          `yaml:"oneOf"`
+	}
+	var spec struct {
+		Components struct {
+			Schemas map[string]schema `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(b, &spec); err != nil {
+		t.Fatal(err)
+	}
+	s := spec.Components.Schemas
+	for _, name := range []string{"SecretInput", "SecretValue", "SecretKeep", "SecretStatus"} {
+		if _, ok := s[name]; !ok {
+			t.Errorf("component %s is missing", name)
+		}
+	}
+	st := s["SecretStatus"]
+	if st.AdditionalProperties != false {
+		t.Error("SecretStatus is not closed (additionalProperties: false)")
+	}
+	if _, ok := st.Properties["value"]; ok {
+		t.Error("SecretStatus has a value property")
+	}
+	if len(st.Required) != 1 || st.Required[0] != "set" {
+		t.Errorf("SecretStatus required = %v, want [set]", st.Required)
+	}
+	if l4 := st.Properties["last4"]; l4 == nil || l4["maxLength"] != 4 {
+		t.Errorf("SecretStatus.last4 = %v, want maxLength 4", l4)
+	}
+	for _, name := range []string{"SecretValue", "SecretKeep"} {
+		if s[name].AdditionalProperties != false {
+			t.Errorf("%s is not closed", name)
+		}
+	}
+	if v := s["SecretValue"].Properties["value"]; v == nil || v["maxLength"] != 16384 || v["minLength"] != 1 {
+		t.Errorf("SecretValue.value = %v, want 1..16384", v)
+	}
+	if n := len(s["SecretInput"].OneOf); n != 4 {
+		t.Errorf("SecretInput oneOf has %d branches, want 4 (value, keep, status echo, null)", n)
+	}
+}

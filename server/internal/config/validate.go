@@ -35,6 +35,7 @@ var (
 	errLeasePoll  = "must be between 500ms and 10s"
 	errLeaseTTL   = "must be at least 3 × alerting.lease.renew and at least alerting.lease.renew + 5s"
 	errLeaseTotal = "ttl + poll + 3s must not exceed 30s (the minimum rule interval)"
+	errQueryTO    = "must be between 1s and 30s"
 	errWeakCreds  = "the PulsusDB password must be at least 8 characters and must not be a number" // #nosec G101 -- a message, not a credential
 )
 
@@ -70,6 +71,9 @@ func (c *Config) validate() error {
 	if n := c.Pulsusdb.TenantConcurrency; n < 1 || n > 1024 {
 		return &Error{Key: "pulsusdb.tenant_concurrency", Msg: errTenantCon}
 	}
+	if n := c.Pulsusdb.AlertingConcurrency; n < 1 || n > 1024 {
+		return &Error{Key: "pulsusdb.alerting_concurrency", Msg: errTenantCon}
+	}
 	if n := c.Client.HTTP2InFlight; n < 6 || n > 64 {
 		return &Error{Key: "client.http2_in_flight", Msg: errHTTP2Total}
 	}
@@ -78,6 +82,12 @@ func (c *Config) validate() error {
 	}
 	if err := c.Alerting.Lease.validate(c.AllowInlineSecrets); err != nil {
 		return err
+	}
+	if err := c.KEK.validate(c.AllowInlineSecrets); err != nil {
+		return err
+	}
+	if q := time.Duration(c.Alerting.Evaluator.QueryTimeout); q < time.Second || q > 30*time.Second {
+		return &Error{Key: "alerting.evaluator.query_timeout", Msg: errQueryTO}
 	}
 	if !slices.Contains(logLevels, c.Log.Level) {
 		return &Error{Key: "log.level", Msg: errLogLevel}

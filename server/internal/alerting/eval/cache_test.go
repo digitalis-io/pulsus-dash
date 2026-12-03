@@ -1,0 +1,164 @@
+package eval_test
+
+import (
+	"reflect"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
+	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+)
+
+// TestMetadataRefresh: a pause, an owner change and a binding change take effect at the next
+// refresh without a new version and without compiling again (plan #569 §4.2).
+func TestMetadataRefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := newFakeDB()
+		src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {
+			return eval.Answer{Series: []eval.Series{series(jobA, 1)}}, nil
+		}}
+		id := db.addRule(t, uuid.UUID{}, defaultSpec())
+		h := newHarness(t, db, src, eval.Options{Workers: 4})
+		r0, ok := h.ev.Rule(id)
+		if !ok {
+			t.Fatal("rule not in the snapshot")
+		}
+		if r0.Paused || r0.Binding != testBinding {
+			t.Fatalf("rule %+v: want unpaused on the default binding", *r0)
+		}
+		h.until(5*time.Second, "first tick", func() bool { return len(h.commitsOf(id)) == 1 })
+
+		team, sa, newBinding := uuid.New(), uuid.New(), uuid.New()
+		db.setRef(id, func(r *core.EvalRuleRef) { r.Paused, r.OwnerSA, r.OwnerTeam = true, sa, &team })
+		db.mu.Lock()
+		db.bindings[testOrg] = []core.TenantBinding{{OrgID: testOrg, ID: newBinding, Slug: "default"}}
+		db.mu.Unlock()
+		if err := h.ev.Refresh(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		r1, _ := h.ev.Rule(id)
+		if !r1.Paused || r1.OwnerSA != sa || r1.OwnerTeam == nil || *r1.OwnerTeam != team || r1.Binding != newBinding {
+			t.Errorf("after the refresh %+v: want paused, owner %s, team %s, binding %s", *r1, sa, team, newBinding)
+		}
+		if n := h.ev.Compiles(); n != 1 {
+			t.Errorf("%d compiles, want 1 (same version)", n)
+		}
+		before := src.CallsOf(id)
+		next := grid(id, 30*time.Second, time.Now())
+		h.until(40*time.Second, "paused tick", func() bool { return h.committed(id, next) })
+		if n := src.CallsOf(id); n != before {
+			t.Errorf("the source was called %d times for the paused rule, want 0", n-before)
+		}
+		if _, st, ok := db.instance(id, jobA, false); !ok || st.State != "paused" {
+			t.Errorf("instance state %q (%v), want paused", st.State, ok)
+		}
+
+		db.setRef(id, func(r *core.EvalRuleRef) { r.Paused = false })
+		if err := h.ev.Refresh(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		next = next.Add(30 * time.Second)
+		h.until(40*time.Second, "unpaused tick", func() bool { return h.committed(id, next) })
+		if src.Calls(id, next) != 1 {
+			t.Errorf("the unpaused rule's tick called the source %d times, want 1", src.Calls(id, next))
+		}
+	})
+}
+
+// TestLinksCleared: the cache never hands links to evaluation, and a version that changes only
+// links or the title compiles to the same queries and core rule (T16-030).
+func TestLinksCleared(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := newFakeDB()
+		v1 := defaultSpec()
+		id := db.addRule(t, uuid.UUID{}, v1)
+		h := newHarness(t, db, &evaltest.FakeSource{}, eval.Options{})
+		r1, _ := h.ev.Rule(id)
+		v2 := v1
+		v2.Links = []rulespec.Link{
+			{Board: "b1", Panel: "p1", Refs: []string{"A"}, Origin: true, Source: rulespec.LinkSource{BoardVersion: 1, QueryHash: "sha256:00"}},
+			{Board: "b2", Panel: "p2", Refs: []string{"A"}, Source: rulespec.LinkSource{BoardVersion: 3, QueryHash: "sha256:01"}},
+		}
+		db.addRule(t, id, v2)
+		if err := h.ev.Refresh(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		r2, _ := h.ev.Rule(id)
+		v3 := v1
+		v3.Title = "renamed"
+		db.addRule(t, id, v3)
+		if err := h.ev.Refresh(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		r3, _ := h.ev.Rule(id)
+		for i, r := range []*eval.Rule{r1, r2, r3} {
+			if r == nil {
+				t.Fatalf("version %d not in the snapshot", i+1)
+			}
+			if r.Version != int64(i+1) {
+				t.Errorf("version %d, want %d", r.Version, i+1)
+			}
+			if r.Spec.Links != nil {
+				t.Errorf("version %d: links %v, want nil", i+1, r.Spec.Links)
+			}
+			if !reflect.DeepEqual(r.Spec.Queries, r1.Spec.Queries) || r.Core != r1.Core {
+				t.Errorf("version %d: queries or core rule differ from version 1", i+1)
+			}
+		}
+	})
+}
+
+// TestSkippedRules: a rule the core does not evaluate, one with an unknown binding and one of a
+// newer schema are left out, each logged once over three refreshes (plan #569 §4.2).
+func TestSkippedRules(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := newFakeDB()
+		anomaly := defaultSpec()
+		anomaly.Kind, anomaly.Condition = "anomaly", rulespec.Condition{Type: "anomaly", MinScore: ptr(0.5)}
+		a := db.addRule(t, uuid.UUID{}, anomaly)
+		unknown := defaultSpec()
+		unknown.Tenant = ptr("nowhere")
+		u := db.addRule(t, uuid.UUID{}, unknown)
+		canon, err := rulespec.Canonical(defaultSpec())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := db.addRaw(uuid.UUID{}, canon, rulespec.SchemaVersion+1)
+		ok := db.addRule(t, uuid.UUID{}, defaultSpec())
+		h := newHarness(t, db, &evaltest.FakeSource{}, eval.Options{})
+		for range 2 {
+			if err := h.ev.Refresh(h.ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, id := range []uuid.UUID{a, u, s} {
+			if _, in := h.ev.Rule(id); in {
+				t.Errorf("rule %s is in the snapshot", id)
+			}
+		}
+		if _, in := h.ev.Rule(ok); !in {
+			t.Error("the valid rule is not in the snapshot")
+		}
+		skipped := h.log.find("alerting_rule_skipped")
+		if len(skipped) != 3 {
+			t.Fatalf("%d alerting_rule_skipped, want 3: %+v", len(skipped), skipped)
+		}
+		seen := map[string]bool{}
+		for _, e := range skipped {
+			seen[e.attrs["rule"].(string)] = true
+			if e.attrs["reason"] == nil || e.attrs["version"] == nil {
+				t.Errorf("log %+v lacks reason or version", e.attrs)
+			}
+		}
+		for _, id := range []uuid.UUID{a, u, s} {
+			if !seen[id.String()] {
+				t.Errorf("rule %s not logged", id)
+			}
+		}
+	})
+}

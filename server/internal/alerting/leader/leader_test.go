@@ -342,3 +342,39 @@ func TestShutdownOrder(t *testing.T) {
 		})
 	}
 }
+
+// TestNoProgressPass (#569): a pass returning ErrNoProgress is not an error (no log) and does not
+// report progress, so a term whose work makes none for longer than the liveness window has its
+// renewal withheld; the term itself continues.
+func TestNoProgressPass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		log := &logs{}
+		t0 := time.Now()
+		work := func(ctx context.Context, w *Writer) error {
+			if time.Since(t0) < 16*time.Second {
+				return ErrNoProgress
+			}
+			return nil
+		}
+		c, l := newCandidate(f, log, work, nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); c.Run(ctx) }()
+		time.Sleep(30 * time.Second)
+		if n := log.count("alerting_pass_failed"); n != 0 {
+			t.Errorf("%d alerting_pass_failed logs, want 0", n)
+		}
+		if n := log.count("alerting_renew_withheld"); n != 1 {
+			t.Errorf("%d alerting_renew_withheld logs, want 1 (no progress reported for 16 s)", n)
+		}
+		if cur, ok := l.Current(); !ok || cur.Token != 1 {
+			t.Errorf("term %+v (%v), want the first term to continue", cur, ok)
+		}
+		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = c.Shutdown(sctx)
+		scancel()
+		cancel()
+		<-done
+	})
+}

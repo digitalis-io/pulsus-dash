@@ -64,11 +64,13 @@ SCHEMA_SQL_OWNER_URL="postgres://pulsus_owner@localhost:$PORT/pulsus_dash?sslmod
 VERSION=$(sed -n 's/^schema at version \([0-9]*\).*/\1/p' "$T/migrate.log" | tail -1)
 [ -n "$VERSION" ] || { cat "$T/migrate.log" >&2; echo "schema-sql: migrate printed no version" >&2; exit 1; }
 
-# pg_dump DUMP_FLAGS...: the schema without the date-dependent audit leaves. The \restrict and
-# \unrestrict lines carry a random key per run; they are dropped so the output is reproducible.
+# pg_dump DUMP_FLAGS...: the schema without the date-dependent audit and alerting leaves. The
+# \restrict and \unrestrict lines carry a random key per run; they are dropped so the output is
+# reproducible.
 dump() {
   "$DOCKER" exec "$NAME" pg_dump -U postgres -d pulsus_dash --schema-only --no-owner \
-    --exclude-table='public.audit_events_r13_*' "$@" | grep -v -E '^\\(un)?restrict '
+    --exclude-table='public.audit_events_r13_*' --exclude-table='public.alert_transitions_r13_*' \
+    --exclude-table='public.rule_eval_stats_r30_*' "$@" | grep -v -E '^\\(un)?restrict '
 }
 dump --no-privileges > "$T/dump.sql"
 dump | grep -E '^(GRANT|REVOKE) ' > "$T/grants.sql"
@@ -79,19 +81,21 @@ dump | grep -E '^(GRANT|REVOKE) ' > "$T/grants.sql"
 -- version $VERSION. Do not edit: ci:schema-sql fails when this file differs from the migrations.
 --
 -- \`pulsus-dash migrate\` is the supported way to create and upgrade the schema: it applies the
--- migrations in order under a lock, records them in goose_db_version, creates the audit
--- partitions and seeds the first organisation. This file is for review and for setups where a
--- database administrator applies the DDL by hand (docs/operations/deploy.md).
+-- migrations in order under a lock, records them in goose_db_version, creates the audit and
+-- alerting partitions and seeds the first organisation. This file is for review and for setups
+-- where a database administrator applies the DDL by hand (docs/operations/deploy.md).
 --
 -- Contents: the objects (pg_dump --schema-only --no-owner --no-privileges), row-level security
 -- (ENABLE, FORCE and the org_isolation policies) with them; then the grants; then the migration
 -- record. The roles are in roles.sql. Left out: the monthly audit leaves
--- (audit_events_r13_YYYY_MM), which pulsus_audit_partitions_maintain creates, and every row.
+-- (audit_events_r13_YYYY_MM), which pulsus_audit_partitions_maintain creates, the alerting leaves
+-- (alert_transitions_r13_YYYY_MM, rule_eval_stats_r30_YYYY_MM_DD), which
+-- pulsus_alerting_partitions_maintain creates, and every row.
 --
 -- A DBA-managed database: roles.sql as a superuser; this whole file as pulsus_owner in pulsus_dash
 -- (pulsus_owner must own every object: pulsus_audit_partitions_maintain is SECURITY DEFINER);
 -- then \`pulsus-dash migrate\`, which finds version $VERSION, applies nothing, creates the audit
--- leaves and seeds the first organisation.
+-- and alerting leaves and seeds the first organisation.
 
 EOF
   cat "$T/dump.sql"

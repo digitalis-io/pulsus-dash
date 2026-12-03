@@ -30,10 +30,11 @@ const auditTimeFormat = "2006-01-02T15:04:05.000000Z"
 type PartitionReport struct{ Created, Dropped, Horizon int }
 
 // AppendAudit appends ev to the organisation's hash chain inside the caller's transaction
-// (T11-017): it takes the organisation's audit lock, reads the chain head, stamps at strictly
-// after the previous event, inserts the row and moves the head. A rollback undoes both. It
-// returns the event as stored.
+// (T11-017): it takes the organisation's audit lock (AuditLocked reports it from then on),
+// reads the chain head, stamps at strictly after the previous event, inserts the row and moves
+// the head. A rollback undoes both. It returns the event as stored.
 func (t *OrgTx) AppendAudit(ctx context.Context, ev core.AuditEvent) (core.AuditEvent, error) {
+	t.auditLocked = true
 	if err := t.q.AuditLock(ctx, pgUUID(t.org)); err != nil {
 		return ev, fmt.Errorf("store: audit lock: %w", err)
 	}

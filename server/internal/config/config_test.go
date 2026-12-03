@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -380,6 +381,20 @@ func TestTenantConcurrency(t *testing.T) {
 	wantErr(t, err, `config: unknown key "pulsusdb.tenant_concurency" (line 2)`)
 }
 
+// unit:config-strict (extended, T06-019; #570): pulsusdb.alerting_concurrency.
+func TestAlertingConcurrency(t *testing.T) {
+	if c := mustLoad(t, ""); c.Pulsusdb.AlertingConcurrency != 32 {
+		t.Errorf("pulsusdb.alerting_concurrency = %d, want 32", c.Pulsusdb.AlertingConcurrency)
+	}
+	if c := mustLoad(t, "pulsusdb:\n  alerting_concurrency: 1024\n"); c.Pulsusdb.AlertingConcurrency != 1024 {
+		t.Errorf("alerting_concurrency = %d, want 1024", c.Pulsusdb.AlertingConcurrency)
+	}
+	for _, v := range []string{"0", "1025", "-1"} {
+		_, err := load(t, "", "PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY="+v)
+		wantErr(t, err, "config: pulsusdb.alerting_concurrency: must be between 1 and 1024")
+	}
+}
+
 // unit:config-strict (extended, T06-019; #554): client.http2_in_flight and client.http2_low_in_flight.
 func TestClientHTTP2Limits(t *testing.T) {
 	c := mustLoad(t, "")
@@ -476,5 +491,127 @@ func TestAlertingLeaseBounds(t *testing.T) {
 		if _, err := load(t, yml); err != nil {
 			t.Errorf("%q: %v", yml, err)
 		}
+	}
+}
+
+// TestAlertingEvaluatorQueryTimeout: alerting.evaluator.query_timeout defaults to 30 s and is
+// checked to 1 s to 30 s (#569).
+func TestAlertingEvaluatorQueryTimeout(t *testing.T) {
+	if c := mustLoad(t, ""); time.Duration(c.Alerting.Evaluator.QueryTimeout) != 30*time.Second {
+		t.Errorf("default %v, want 30s", time.Duration(c.Alerting.Evaluator.QueryTimeout))
+	}
+	if c := mustLoad(t, "", "PULSUS_DASH_ALERTING_EVALUATOR_QUERY_TIMEOUT=5s"); time.Duration(c.Alerting.Evaluator.QueryTimeout) != 5*time.Second {
+		t.Errorf("from env %v, want 5s", time.Duration(c.Alerting.Evaluator.QueryTimeout))
+	}
+	for _, v := range []string{"500ms", "31s"} {
+		_, err := load(t, "alerting:\n  evaluator:\n    query_timeout: "+v+"\n")
+		wantErr(t, err, "config: alerting.evaluator.query_timeout: must be between 1s and 30s")
+	}
+	for _, v := range []string{"1s", "30s"} {
+		if _, err := load(t, "alerting:\n  evaluator:\n    query_timeout: "+v+"\n"); err != nil {
+			t.Errorf("%s: %v", v, err)
+		}
+	}
+}
+
+// TestKEKConfig covers the kek block's keys and messages (#571 §3.1, T19-010), in YAML and env.
+func TestKEKConfig(t *testing.T) {
+	cases := []struct {
+		name, yml string
+		env       []string
+		want      string
+	}{
+		{"provider", "kek:\n  provider: kms\n", nil, "config: kek.provider: only file is supported in this release"},
+		{"provider env", "", []string{"PULSUS_DASH_KEK_PROVIDER=vault"}, "config: kek.provider: only file is supported in this release"},
+		{"key required", "kek:\n  provider: file\n", nil, "config: kek.key_ref: is required when kek.provider is file"},
+		{"key without provider", "kek:\n  key_ref: env:KEK\n", nil, "config: kek.key_ref: needs kek.provider: file"},
+		{"key without provider env", "", []string{"PULSUS_DASH_KEK_KEY_REF=env:KEK"}, "config: kek.key_ref: needs kek.provider: file"},
+		{"key syntax", "kek:\n  provider: file\n  key_ref: file:relative\n", nil, "config: kek.key_ref: must be env:NAME or file:/absolute/path"},
+		{"extra syntax", "kek:\n  provider: file\n  key_ref: env:KEK\n  extra_key_refs: [env:A, \"env:1X\"]\n", nil,
+			"config: kek.extra_key_refs[1]: must be env:NAME or file:/absolute/path"},
+		{"extra many", "kek:\n  provider: file\n  key_ref: env:KEK\n  extra_key_refs: [env:A, env:B, env:C, env:D, env:E]\n", nil,
+			"config: kek.extra_key_refs: at most 4 references"},
+		{"unknown", "kek:\n  path: /k\n", nil, `config: unknown key "kek.path" (line 2)`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := load(t, tc.yml, tc.env...)
+			wantErr(t, err, tc.want)
+		})
+	}
+	c := mustLoad(t, "", "PULSUS_DASH_KEK_PROVIDER=file", "PULSUS_DASH_KEK_KEY_REF=env:KEK", "PULSUS_DASH_KEK_EXTRA_KEY_REFS=env:A,env:B")
+	if c.KEK.Provider != "file" || c.KEK.KeyRef != "env:KEK" || len(c.KEK.ExtraKeyRefs) != 2 || c.KEK.ExtraKeyRefs[1] != "env:B" {
+		t.Errorf("kek from env = %+v", c.KEK)
+	}
+	c = mustLoad(t, "kek:\n  provider: file\n  key_ref: file:/k/key\n  extra_key_refs: [env:A]\n")
+	if c.KEK.KeyRef != "file:/k/key" || len(c.KEK.ExtraKeyRefs) != 1 {
+		t.Errorf("kek from YAML = %+v", c.KEK)
+	}
+	if c := mustLoad(t, ""); c.KEK.Provider != "" || c.KEK.KeyRef != "" {
+		t.Errorf("default kek = %+v, want empty", c.KEK)
+	}
+}
+
+// TestKEKKeys covers KEKKeys's decoding (#571 §3.1): no message carries key bytes.
+func TestKEKKeys(t *testing.T) {
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	other := make([]byte, 32)
+	other[0] = 0xee
+	b64 := base64.StdEncoding.EncodeToString(key)
+	files := map[string]string{
+		"/k/abc":   "abc",
+		"/k/short": base64.StdEncoding.EncodeToString(key[:31]),
+		"/k/valid": b64 + "\n",
+		"/k/same":  b64,
+		"/k/other": base64.StdEncoding.EncodeToString(other),
+	}
+	loadKEK := func(t *testing.T, yml string) *Config {
+		t.Helper()
+		src := Sources{ConfigPath: "c.yaml", ReadFile: func(p string) ([]byte, error) {
+			if p == "c.yaml" {
+				return []byte(yml), nil
+			}
+			if v, ok := files[p]; ok {
+				return []byte(v), nil
+			}
+			return nil, os.ErrNotExist
+		}}
+		c, err := Load(src)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		return c
+	}
+	kek := func(ref string, extra ...string) string {
+		y := "kek:\n  provider: file\n  key_ref: file:" + ref + "\n"
+		if len(extra) > 0 {
+			y += "  extra_key_refs: [file:" + strings.Join(extra, ", file:") + "]\n"
+		}
+		return y
+	}
+	for _, tc := range []struct{ name, yml, want string }{
+		{"missing", kek("/k/missing"), "config: kek.key_ref: cannot read file /k/missing"},
+		{"not base64", kek("/k/abc"), "config: kek.key_ref: must be 32 bytes, base64-encoded"},
+		{"31 bytes", kek("/k/short"), "config: kek.key_ref: must be 32 bytes, base64-encoded"},
+		{"repeat", kek("/k/valid", "/k/same"), "config: kek.extra_key_refs[0]: repeats another KEK"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := loadKEK(t, tc.yml).KEKKeys()
+			wantErr(t, err, tc.want)
+			if strings.Contains(err.Error(), b64[:12]) {
+				t.Error("message carries key material")
+			}
+		})
+	}
+	cur, extra, err := loadKEK(t, kek("/k/valid", "/k/other")).KEKKeys()
+	if err != nil || len(cur) != 32 || cur[0] != 1 || len(extra) != 1 || extra[0][0] != 0xee {
+		t.Fatalf("KEKKeys = %d B, %d extra, %v", len(cur), len(extra), err)
+	}
+	cur, extra, err = mustLoad(t, "").KEKKeys()
+	if cur != nil || extra != nil || err != nil {
+		t.Errorf("no kek: %v %v %v, want nil, nil, nil", cur, extra, err)
 	}
 }

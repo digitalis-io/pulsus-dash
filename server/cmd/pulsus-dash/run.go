@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
@@ -43,7 +44,11 @@ type runEnv struct {
 	// Record and blocks the loop until it returns. Tests only; nil and zero in production.
 	AuditEvery, AuditRetry time.Duration
 	AuditRan               func(err error)
-	// LeaderWork is the alerting leader's work pass (nil = idle until rule evaluation lands);
+	// QuerySource replaces the rules' query source (tests only); nil in production is the PulsusDB
+	// source (#570) on the gateway's client. The alerting leader's work is the rule evaluator over
+	// it (#569).
+	QuerySource eval.QuerySource
+	// LeaderWork, with no QuerySource, replaces the rule evaluator as the alerting leader's work pass;
 	// LeaseRand replaces the lease's jitter source (nil = math/rand/v2); LeaseStore wraps the
 	// lease's store. Tests only; nil in production.
 	LeaderWork leader.WorkFunc
