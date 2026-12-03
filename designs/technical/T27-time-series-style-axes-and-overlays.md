@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.29-rc · 2026-12-03 |
+| **Version** | 1.30-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -551,3 +551,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.27-rc | 2026-12-03 | #410 (part 2): §4.3 notes on the 3D forms of the bars (M11 boxes 0.6 lanes deep centred on their lanes), points (M4 sprites of their CSS diameter on screen) and the stack's group total (the sum of the drawn values, dashed on the front lane, shown as the view leaves the front pose); the bars kind stays off the engine (#69) |
 | 1.28-rc | 2026-12-03 | #410 (part 2, code review r1): §4.3 a total per stacked group and axis on its members' time union; the marks' pick as presented (the 2D order until the scene comes in, the morph's spacing, the comparison layers), reading the own value; a bar past a hard limit clipped, not dropped |
 | 1.29-rc | 2026-12-03 | #410 (part 2, code review r2): §4.3 a stack per group and axis (a `percent` stack's shares per axis); the pick follows each lane's fades at the presented progress and every pass with visible coverage; the hover keeps the hit's lane and row (a comparison layer's, a clipped bar's own value) |
+| 1.30-rc | 2026-12-03 | #410 (part 2, code review r3): §4.3 the pick follows the draw list's order (strokes, then a Line item's marks' 2D shapes, the boxes' pass last) and each pass's alpha cut-off; a split chart's bars on their own stack bases; the stack keyed on its members |

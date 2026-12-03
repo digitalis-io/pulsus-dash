@@ -317,9 +317,13 @@ starts and ends on the 2D picture (T27-011):
   spacing, each lane only while its item's fades show it at the morph's linear progress p (the
   presentation's own `p`: the lanes past the 2D cap and a comparison layer's from the middle on,
   a comparison layer as it crossfades and as the view leaves the front pose), a mark of alpha 0
-  never. Every pass with visible coverage counts, in the order presented: while s < 1 the 2D
-  shapes in their lanes' planes (a later one over an earlier one, over the strokes); from s > 0
-  the boxes' and sprites' pass, drawn over them, where a box covers inside its projected faces
+  never. A mark counts in a pass only where that pass draws it: its alpha there (the bar's or
+  point's, lifted from the selection's dimming by the scene, its lane's style in the look, its
+  fades, the pass's weight 1 − s or s) above the shaders' 1/512. The pick follows the draw list's
+  order: each Line item's strokes (depth-tested), then its marks' 2D shapes (over what is drawn
+  before them, a later one over an earlier one, a stroke drawn after them over them where it
+  shows: within half its width and the anti-aliased half pixel; the rect's own anti-aliased
+  edge counts); after every Line item the boxes' and sprites' pass, drawn over them, where a box covers inside its projected faces
   (the nearest face's depth competing with the strokes') and a sprite within its radius or 4 px
   of it (`PICK_SPRITE_PX`), at its 0.02-lane offset and inside the plot in its lane's plane. A hit
   reads the sample its mark stands for (a bar's own sample, a point's nearest finite one by time):
@@ -330,7 +334,9 @@ starts and ends on the 2D picture (T27-011):
   this form.
 - **The stack's group totals** (T27 §4.3 "stack"; T27-004 per group and axis). A stack is built per
   axis group (`style::stack_chunk_in`, `LineSpec::axis_groups`): a right-axis series stacks with the
-  right axis's series only, so a `percent` stack's shares and every base are its axis's own. Each axis group of
+  right axis's series only, so a `percent` stack's shares and every base are its axis's own;
+  a split chart's bars stand on their own series' bases (remapped with the group's series). The
+  stack's cache and chunk id are keyed on the axis groups and the members (the spec's cap). Each axis group of
   two or more stacked series gets a Line item of its own after the lanes: on the union of its
   members' drawn times (each member's own after its missing-data handling; a member without a
   value at a time adds 0, and the total breaks where every member does) the sum of their drawn
