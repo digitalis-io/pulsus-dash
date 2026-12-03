@@ -88,20 +88,19 @@ access control and audit.
 Without the KEK, the stored secrets cannot be decrypted by anyone; this is by design (T19 §4.12).
 A send that needs one fails (`ErrKEKUnavailable`, shown as `the secret cannot be read; re-enter
 it`), and so does a secret write, because the organisation's active data key is wrapped by the lost
-key. To recover:
+key: the write fails with the same clear error and nothing is stored.
 
-1. Generate a new key and configure it as `key_ref` on every replica.
-2. As a database superuser, retire the active data keys, so that the next write makes a new data
-   key under the new KEK:
+**Recovery is not yet supported by a tool.** It will be a tenant-scoped
+`pulsus-dash secrets recover` command
+([#603](https://github.com/digitalis-io/pulsus-dash/issues/603)) that retires each organisation's
+active data keys inside organisation-bound transactions that respect row-level security, so that
+the next write makes a new data key under the new KEK. Until it exists, a lost KEK means secret
+writes keep failing; once #603's recovery has run, configure the new key as `key_ref` on every
+replica and re-enter every contact point secret. Secrets that are never re-entered stay
+unreadable.
 
-   ```sql
-   UPDATE data_keys SET retired_at = now() WHERE retired_at IS NULL;
-   ```
-
-3. Re-enter every contact point secret. A replace re-encrypts the value under the new data key.
-
-Secrets that are never re-entered stay unreadable. DEKs already cached by a running process keep
-working for at most an hour after their KEK is removed from its configuration.
+DEKs already cached by a running process keep working for at most an hour after their KEK is
+removed from its configuration.
 
 ## Designs
 
