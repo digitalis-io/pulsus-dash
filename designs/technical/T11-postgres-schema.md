@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-12-03 |
+| **Version** | 1.16-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -729,7 +729,15 @@ in flight and a deposed holder's late write is rejected. Renewal MUST NOT change
 CREATE TABLE user_preferences (org_id uuid, user_id uuid, prefs jsonb, PRIMARY KEY (org_id, user_id));
 CREATE TABLE notification_prefs (org_id uuid, user_id uuid, prefs jsonb, PRIMARY KEY (org_id, user_id));
 CREATE TABLE ai_settings (org_id uuid PRIMARY KEY, provider jsonb, api_key_ref uuid, policy jsonb,
-  redaction_rules jsonb, budgets jsonb);       -- policy: logs_body_visible, auto-approve list, models per task
+  budgets jsonb);       -- policy: logs_body_visible, auto-approve list, models per task
+  -- redaction_rules: superseded by redaction_policies (#604), which AI redaction reuses
+CREATE TABLE redaction_policies (org_id uuid PRIMARY KEY REFERENCES orgs (id),   -- T18-024 (#604, migration 12)
+  version bigint NOT NULL CHECK (version >= 1),                                -- the policy's ETag
+  schema_version bigint NOT NULL CHECK (schema_version >= 1),
+  doc jsonb NOT NULL CHECK (octet_length(doc::text) <= 65536),                  -- the canonical document
+  updated_at timestamptz NOT NULL, updated_by_kind text NOT NULL, updated_by uuid);
+  -- pulsus_app: SELECT, INSERT, UPDATE (never deleted); no row = the built-in default.
+  -- Migration 12 also grants UPDATE (at) on notification_deliveries (a job's redaction_unavailable row).
 CREATE TABLE ai_sessions (org_id uuid, id uuid, user_id uuid, principal_kind text, investigation_id uuid,
   started_at timestamptz, tokens_in bigint, tokens_out bigint, queries int, cost_micros bigint,
   PRIMARY KEY (org_id, id));
@@ -1535,3 +1543,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.12-rc | 2026-12-02 | #524 Part A (migration 8): §4.6 the stored `spec` is the T16 §5.3 JSON (camelCase) at `schema_version` 1, replacing the snake_case sketch; `alert_rule_links.link_state` gains `unverified` and defaults to it, `checked_at` is nullable, four CHECKs keep the state columns consistent; the Part A subset note (`bigint`, `deleted_at`, `owner_team_id` null until teams; the `(shard, org_id)` index and `rules_for_eval()` with the evaluator loop) |
 | 1.14-rc | 2026-12-03 | #571 (migration 10): §4.7 `data_keys` with its CHECKs and the partial unique index `data_keys_active`; `secrets` with owner columns, the slot UNIQUE, CHECKs, `created_at` and the `dek_id` foreign key; per-owner and per-slot advisory locks before the audit lock |
 | 1.15-rc | 2026-12-03 | #572 (migration 11), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md): §4.6 `contact_points` as built (`is_default`, `version`, timestamps, `deleted_at`, secrets as `{"ref"}`) and `delivery_jobs` (`contact_point_id`, the integration, `kind`, `max_attempts`, `lost_resends`, `timeout_ms`, `expires_at`, the stored body, `status`, `last_error`, an org-led due index); `alerting_org_ids()`; §4.13.2 `notification_deliveries` gains `job_id`, `error_class`, `response_content_type` (a class), `response_length` and the `in_flight`, `unknown` and `expired` statuses, loses `response_excerpt`, and grants only the outcome columns to `UPDATE` |
+| 1.16-rc | 2026-12-03 | #604 (migration 12): §4.7 `redaction_policies` (one versioned document per organisation, RLS, never deleted), superseding `ai_settings.redaction_rules`; `UPDATE (at)` on `notification_deliveries` for the delivery worker's `redaction_unavailable` row |

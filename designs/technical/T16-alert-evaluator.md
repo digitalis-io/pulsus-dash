@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.11-rc · 2026-12-03 |
+| **Version** | 1.12-rc · 2026-12-03 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -132,7 +132,7 @@ SCN-007).
 | [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree | `itest:contact-point-used-by` |
 | [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160 | `golden:gotmpl-differential` |
 | [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body | `golden:default-templates-rca` |
-| [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads` |
+| [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy` |
 | [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.9 T16-016; T11 `notification_deliveries` | `itest:delivery-attempt-record` |
 | [ALR-069](../product/07-alerting.md#alr-069--meta-alert-to-a-fallback-route) | §4.9 T16-017 | `itest:meta-alert-fallback` |
 | [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.9 T16-018 Watchdog through evaluate → route → deliver | `chaos:heartbeat-stops` (evaluator, router, Postgres each stopped → no heartbeat in 2 min) |
@@ -872,13 +872,20 @@ and values, which a policy over the whole string could not mask per key, and an 
 could be guessed from low-entropy values. A key the secret store cannot unseal fails the job
 closed.
 
-- **Fail closed.** A policy load or apply error ends the job `failed` with
-  `redaction policy failed`; nothing is stored or sent.
-- **The default policy.** Until the tenant policy lands, every organisation gets the built-in
-  default: e-mail addresses become `[redacted-email]`, and the values of secret-named keys
-  (`password`, `token`, `authorization`, `cookie`, …) become `[redacted]`.
-- **The tenant policy** is #604 (field policies, PII and secret detectors). It MUST land before
-  #601 enables real alerts.
+- **Coverage.** Every string derived from alert, rule, label, annotation, template or
+  tenant-configured content passes the policy; only service-generated, fixed-format fields from
+  non-tenant inputs are exempt. Each integration keeps the two closed lists (applied, exempt) in a
+  test that fails on an unclassified field (`TestRenderFieldsClosed` for the webhook).
+- **The policy** is the organisation's ([T18](T18-security.md) T18-024, #604): the built-in floor
+  plus its saved document, read at the version of the render's transaction.
+- **Fail closed.** An unusable policy (a stored document this server cannot use) or an `Apply`
+  error ends the job `failed` with `redaction policy failed` and one decision row (attempt 0,
+  `failed`, `error_class` `redaction`); nothing is stored or sent. A failed read of the policy
+  retries the job under the backoff with `redaction policy unavailable` and keeps one decision row
+  per job (attempt 0, `retrying`, `error_class` `redaction_unavailable`) whose time each failure
+  refreshes, so the contact point's health counts it while reads fail; a later successful render
+  marks it `redaction policy recovered`. Nothing is sent until a render succeeds, and the
+  delivery lifetime still expires the job.
 
 #### T16-020 — Template budgets
 **MUST** — A template execution MUST be bounded (10⁵ steps, 256 KiB output by default); exceeding
@@ -1497,6 +1504,7 @@ credentials.
 | 1.6-rc | 2026-12-02 | #524 Part A (rule store and spec): §5.3 `AlertRuleSpec` gains optional `tenant` (a binding slug checked at save; absent = the default binding, resolved at evaluation), the validation passes and message keys, and the v1 kinds and conditions (others `…unsupported`); `RuleLinkStatus.state` and Table 4.17a gain `unverified` (saved, not yet checked; every link until #579) |
 | 1.10-rc | 2026-12-03 | #571: T16-028 returns the status, a content kind enum (`json`, `text`, `html`, `xml`, `other`, `none`), the response length and the result class; no body excerpt and no header text |
 | 1.11-rc | 2026-12-03 | #572, [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md): T16-038 per-organisation claims of `3 · timeout + 10 s`, the pre-send check, the fenced send mark, `unknown` rows resent uncapped until the delivery lifetime, one row per HTTP attempt; T16-016 the content type class and length instead of a response excerpt, `in_flight`, `unknown` and `expired` rows; T16-014 "5 retries (6 attempts)" and `Retry-After` up to the lifetime; §4.9 `Notifier.Render`, secrets inside one `UseAll`, the webhook wire, no redirects; T16-019 the `redact.Policy` hook, fail closed, the default policy (tenant policy #604) |
+| 1.12-rc | 2026-12-03 | #604: T16-019 the coverage rule with closed applied and exempt lists per integration; the organisation's policy at the render's version; an unusable policy fails the job with a `redaction` decision row, a failed read retries it with one refreshed `redaction_unavailable` row |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

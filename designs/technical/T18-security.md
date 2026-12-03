@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-12-03 |
+| **Version** | 1.16-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -610,10 +610,23 @@ payload is sent ([T16](T16-alert-evaluator.md) T16-019). It applies:
 
 Redactions are reversible only in the UI, and only for users who could see the original.
 
-*As built for notifications (#572):* the hook is `redact.Policy` in `Notifier.Render`
-([T16](T16-alert-evaluator.md) T16-019). It fails closed. Its default policy masks e-mail
-addresses and the values of secret-named keys. The tenant-configurable policy (the field policy,
-PII and secret detectors above) is #604, which must land before #601 enables real alerts.
+*As built for notifications (#572, #604):* the hook is `redact.Policy` in `Notifier.Render`
+([T16](T16-alert-evaluator.md) T16-019); it fails closed. Each organisation has one versioned
+policy document (`redaction_policies`, [T11](T11-postgres-schema.md) §4.7) on top of a
+non-removable built-in floor: the 13 secret-named keys, the secret detectors above (with an
+entropy of at least 3.0 bits per character for assigned values), cards (IIN prefix, length and
+Luhn), IBANs (ISO 13616 mod 97) and e-mail. Tenants only add: protected keys, the phone detector
+(on by default) and the ip detector (off), and RE2 rules on values or keys, capped at 256 keys,
+64 rules, 512 bytes and 2 000 program instructions per pattern, 40 000 in total, and no pattern
+matching the empty string. Every detector and rule matches the original value; overlapping or
+touching spans merge into one mask (`[redacted]`, `[redacted-secret]`, `[redacted-card]`,
+`[redacted-iban]`, `[redacted-email]`, `[redacted-phone]`, `[redacted-ip]`, `[redacted-<rule>]`);
+a value over 64 KiB, or an output that would pass 64 KiB, is `[redacted-oversize]`. The loader
+reads the policy's version in each render's transaction, so a saved policy applies to every later
+render on every replica; an unusable document fails closed. Admins edit it through
+`/api/dash/v1/redaction-policy` (audited). The permission `redaction.write` (Admin) is added to
+what #391 must provide. The field policy (ENT-008) and the AI switch above remain to be built;
+the document is the model they reuse.
 
 ### 4.11 Supply chain
 
@@ -827,6 +840,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.13-rc | 2026-11-30 | §4.10: captured GenAI content row, pointing to the AI observability threat model ([T32](T32-ai-observability-content-evaluation-and-rca.md) §8) |
 | 1.14-rc | 2026-12-03 | #571: §0 Go mapping of the secret store (stdlib AES-GCM under `GOFIPS140`, explicit zeroing, `secrets.Store`, `Plain`, the scrub handler, `RLIMIT_CORE`); T18-019 as built (formats, KEK id, primary-only wrapping with unwrap-only extras, the DEK cache, 90-day DEK rotation, the disabled store); T18-020 `last4` threshold, `SecretInput` and the audit actions; T18-030 as built (fixed send-error classes, frames-only stacks, the goroutine-dump lint ban); §5 the Go interface |
 | 1.15-rc | 2026-12-03 | #572: §0 and T18-021 the Go `internal/egress` for deliveries (dial-time address check, cluster CIDRs, per-organisation exceptions instead of a deployment-wide private-range allowlist, transports per organisation, no proxy, no redirects); T18-024 the `redact.Policy` hook in `Notifier.Render`, fail closed, with a default policy until #604 |
+| 1.16-rc | 2026-12-03 | #604: T18-024 as built for notifications: one versioned policy per organisation over a non-removable floor (keys, secret, card, IBAN, e-mail), tenants only add (keys, phone on, ip off, capped RE2 rules), merged spans and masks, the version read per render, fail closed; permission `redaction.write` (Admin) for #391 |
 
 **Changes versus the draft:**
 1. **Execution identity (ALR-080, SCN-021).** The draft said actions execute with the action's
