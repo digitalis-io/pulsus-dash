@@ -244,7 +244,7 @@ fn golden_3d_a_front_box_hides_the_box_behind() {
             dash_scene::hover::pick_item_3d(
                 &s,
                 &scene.viewport.camera,
-                scene.viewport.view.p,
+                &dash_scene::hover::PickView::at(scene.viewport.view.p),
                 scene.viewport.css,
                 p[0],
                 p[1],
@@ -534,7 +534,7 @@ fn golden_3d_an_exposed_side_face_before_the_midpoint_is_drawn_and_picked() {
         dash_scene::hover::pick_item_3d(
             &s,
             &scene.viewport.camera,
-            scene.viewport.view.p,
+            &dash_scene::hover::PickView::at(scene.viewport.view.p),
             scene.viewport.css,
             face[0],
             face[1],
@@ -551,7 +551,10 @@ fn golden_3d_an_exposed_side_face_before_the_midpoint_is_drawn_and_picked() {
 
 /// The side-face fixture of the test above at scene 0.4, its bars at `opacity` % (a style's fill
 /// opacity): (the pick at a point on the box's side face outside the 2D rect, that point).
-fn side_face_pick(opacity: f64) -> (Option<dash_scene::hover::HoverItem>, [f64; 2]) {
+fn side_face_pick(
+    opacity: f64,
+    hover: Option<(u32, f32)>,
+) -> (Option<dash_scene::hover::HoverItem>, [f64; 2]) {
     let y = Range64 { lo: 0.0, hi: 100.0 };
     let nan = f64::NAN;
     let chunk = chunk_of(
@@ -583,11 +586,15 @@ fn side_face_pick(opacity: f64) -> (Option<dash_scene::hover::HoverItem>, [f64; 
     };
     assert!(face[0] > edge[0] + 1.0, "{face:?} {edge:?}");
     let built = dash_scene::build_frame(&scene.viewport);
+    let view = dash_scene::hover::PickView {
+        hover,
+        ..dash_scene::hover::PickView::at(scene.viewport.view.p)
+    };
     let hit = built.pick.and_then(|s| {
         dash_scene::hover::pick_item_3d(
             &s,
             &scene.viewport.camera,
-            scene.viewport.view.p,
+            &view,
             scene.viewport.css,
             face[0],
             face[1],
@@ -601,9 +608,9 @@ fn side_face_pick(opacity: f64) -> (Option<dash_scene::hover::HoverItem>, [f64; 
 /// opacity the face is discarded and not picked; at 2 % it is drawn and picked.
 #[test]
 fn golden_3d_a_face_below_the_alpha_cutoff_is_not_picked() {
-    let (hidden, _) = side_face_pick(0.5);
+    let (hidden, _) = side_face_pick(0.5, None);
     assert!(hidden.is_none(), "a discarded face is picked: {hidden:?}");
-    let (shown, _) = side_face_pick(2.0);
+    let (shown, _) = side_face_pick(2.0, None);
     match shown {
         Some(dash_scene::hover::HoverItem::Point { key, .. }) => {
             assert_eq!(key, format!("{:016x}", 0))
@@ -655,7 +662,7 @@ fn golden_3d_a_split_charts_line_over_its_bars_is_picked_as_drawn() {
         dash_scene::hover::pick_item_3d(
             &snap,
             &scene.viewport.camera,
-            scene.viewport.view.p,
+            &dash_scene::hover::PickView::at(scene.viewport.view.p),
             scene.viewport.css,
             x,
             y,
@@ -699,5 +706,123 @@ fn golden_3d_a_split_charts_line_over_its_bars_is_picked_as_drawn() {
         failures.len(),
         greens + reds,
         &failures[..failures.len().min(12)]
+    );
+}
+
+/// Review p2 r4 finding R1-3: the hover's emphasis of another lane dims this lane's box pass to
+/// 60 % (`mark_colour`): a face at 0.8 % opacity (alpha 2/255) at scene 0.4 is drawn and picked
+/// with no emphasis, discarded and not picked while the other lane is fully emphasised.
+#[test]
+fn golden_3d_another_lanes_emphasis_dims_a_face_below_the_cutoff() {
+    let (plain, _) = side_face_pick(0.8, None);
+    assert!(plain.is_some(), "no emphasis: drawn and picked");
+    let (dimmed, _) = side_face_pick(0.8, Some((1, 1.0)));
+    assert!(dimmed.is_none(), "another lane emphasised: {dimmed:?}");
+    let (own, _) = side_face_pick(0.8, Some((0, 1.0)));
+    assert!(own.is_some(), "its own lane emphasised: not dimmed");
+}
+
+/// A split chart (a bars wall on the left, two right-axis lines at 50 and 100) at `pose`, its
+/// strokes `width` px: (the scene, its list with the bars red and the lines green, its image).
+fn split_lines(pose: Pose, width: f64) -> (Scene, DrawList, dash_golden::Image) {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let chunk = chunk_of(
+        0x420d,
+        &[
+            samples(12, |_| 100.0),
+            samples(60, |_| 50.0),
+            samples(60, |_| 100.0),
+        ],
+    );
+    let style = format!(
+        r#"{{"draw":"bars","width":{width},"fill":null,"stack":null,"bar":{{"width":1,"align":"centre"}}}}"#
+    );
+    let scene = ok(
+        Scene::with(chunk, &style, y, pose, |s| {
+            s.axes = vec![
+                dash_scene::AxisSpec::new(dash_scene::AxisSide::Left),
+                dash_scene::AxisSpec::new(dash_scene::AxisSide::Right),
+            ];
+            for k in [1u64, 2] {
+                let right = dash_scene::style::LineStyle {
+                    axis: Some(dash_scene::AxisPlacement::Right),
+                    ..dash_scene::style::LineStyle::default()
+                };
+                s.series_style.insert(format!("{k:016x}"), right);
+            }
+        }),
+        "split lines",
+    );
+    let mut list = scene.list();
+    paint_marks(&mut list, &[RED]);
+    for k in 0..8 {
+        list.palette[k] = Rgba8(GREEN);
+    }
+    list.clear = Rgba8([0, 0, 0, 255]);
+    let (img, _) = render_with(&t1, &list, RendererOptions::default());
+    (scene, list, img)
+}
+
+fn pick_key(scene: &Scene, p: [f64; 2]) -> Option<String> {
+    let snap = dash_scene::build_frame(&scene.viewport).pick?;
+    dash_scene::hover::pick_item_3d(
+        &snap,
+        &scene.viewport.camera,
+        &dash_scene::hover::PickView::at(scene.viewport.view.p),
+        scene.viewport.css,
+        p[0],
+        p[1],
+    )
+    .map(|dash_scene::hover::HoverItem::Point { key, .. }| key)
+}
+
+/// Review p2 r4 finding R2 New 2: a stroke covers a mark where it is drawn, by its own width: at
+/// the front pose a 10 px right-axis line over the left axis's bars is drawn and picked 4 px off
+/// its centre (the bar 7 px off); from behind, a thin line in front of the bars' wall neither
+/// shows nor picks 1.6 px off its centre, where the wall shows and is picked.
+#[test]
+fn golden_3d_a_stroke_covers_a_mark_by_its_presented_width() {
+    let (scene, list, img) = split_lines(Pose::FrontOrtho, 10.0);
+    dash_golden::style3d::dump(&img, "split-wide front");
+    let Some(c) = scene.at(&list, 300.0, 50.0, 2.0) else {
+        panic!("off screen")
+    };
+    let line = [c[0], c[1] + 4.0];
+    let bar = [c[0], c[1] + 7.0];
+    let (gl, gb) = (rgb(&img, line), rgb(&img, bar));
+    assert!(
+        gl[1] > 150 && gl[0] < 90,
+        "the line 4 px off its centre: {gl:?}"
+    );
+    assert!(gb[0] > 150 && gb[1] < 90, "the bar 7 px off: {gb:?}");
+    assert_eq!(pick_key(&scene, line), Some(format!("{:016x}", 1)));
+    assert_eq!(pick_key(&scene, bar), Some(format!("{:016x}", 0)));
+    // From behind, the 1.5 px line in front of the wall.
+    let (scene, list, img) = split_lines(Pose::Yaw(180.0), 1.5);
+    dash_golden::style3d::dump(&img, "split-thin behind");
+    let (Some(a), Some(b)) = (
+        scene.at(&list, 280.0, 50.0, 2.0),
+        scene.at(&list, 320.0, 50.0, 2.0),
+    ) else {
+        panic!("off screen")
+    };
+    // 1.6 px off the line, across it.
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let l = (d[0] * d[0] + d[1] * d[1]).sqrt();
+    let n = [-d[1] / l, d[0] / l];
+    let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let off = [mid[0] + n[0] * 1.6, mid[1] + n[1] * 1.6];
+    let g = rgb(&img, off);
+    assert!(g[0] > g[1], "the wall shows 1.6 px off the line: {g:?}");
+    assert_eq!(
+        pick_key(&scene, off),
+        Some(format!("{:016x}", 0)),
+        "the wall is picked there"
+    );
+    assert_eq!(
+        pick_key(&scene, mid),
+        Some(format!("{:016x}", 1)),
+        "the line on it"
     );
 }

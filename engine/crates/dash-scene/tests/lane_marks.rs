@@ -441,8 +441,15 @@ fn front(v: &Viewport) -> Viewport {
 fn pick_at(v: &Viewport, q: glam::DVec2) -> Option<(String, f64, f64)> {
     let built = build_frame(v);
     let pick = built.pick?;
-    pick_item_3d(&pick, &v.camera, v.view.p, CSS, q.x, q.y)
-        .map(|HoverItem::Point { key, t_ms, value }| (key, t_ms, value))
+    pick_item_3d(
+        &pick,
+        &v.camera,
+        &dash_scene::hover::PickView::at(v.view.p),
+        CSS,
+        q.x,
+        q.y,
+    )
+    .map(|HoverItem::Point { key, t_ms, value }| (key, t_ms, value))
 }
 
 #[test]
@@ -740,7 +747,7 @@ fn a_click_on_a_mark_reads_its_own_value_as_the_hover_does() {
         let hover = dash_scene::hover::hover_at_3d(
             &pick,
             &v.camera,
-            v.view.p,
+            &dash_scene::hover::PickView::at(v.view.p),
             CSS,
             dash_scene::hover::HoverAt::Pointer { x: q.x, y: q.y },
         );
@@ -920,7 +927,7 @@ fn hovering_a_historical_or_clipped_bar_shows_its_own_value_on_its_lane() {
         dash_scene::hover::hover_at_3d(
             &pick,
             &v.camera,
-            v.view.p,
+            &dash_scene::hover::PickView::at(v.view.p),
             CSS,
             dash_scene::hover::HoverAt::Pointer { x: q.x, y: q.y },
         )
@@ -1016,4 +1023,131 @@ fn a_split_charts_bars_stand_on_their_own_stack_bases() {
     let below = [f64::from(css[0] + css[2] / 2.0), y50 + 12.0];
     let hit = pick_at(&v, on_screen(&v, below, 1.0 + face));
     assert_ne!(hit.map(|h| h.0), Some(format!("{:016x}", 0x5101)));
+}
+
+#[test]
+fn a_partly_covered_pixel_of_a_faint_bar_is_picked_by_its_coverage() {
+    // Review p2 r4 finding R1-3: the 1/512 cut-off applies to the fragment's alpha after its
+    // pixel's coverage. A bar at 2/255 alpha at the front pose (the 2D shapes): 0.3 px outside its
+    // edge its pixel is 20 % covered (discarded), 0.3 px inside 80 % (drawn).
+    let face = 0.0;
+    for (style, outside_picked) in [
+        (
+            r#"{"draw":"bars","fill":{"opacity":0.8,"gradient":"none"},"stack":null}"#,
+            false,
+        ),
+        (r#"{"draw":"bars","fill":null,"stack":null}"#, true),
+    ] {
+        let v = front(&viewport(&spec(style), chunk(4515, 1, |_, _| 50.0), true));
+        let marks = lane_marks(&v);
+        let Some(OverlayShape::Rect { css, .. }) = marks[0].1.get(10).copied() else {
+            panic!("no rect")
+        };
+        let y = f64::from(css[1] + css[3] / 2.0);
+        let x1 = f64::from(css[0] + css[2]);
+        let hit = |x: f64| pick_at(&v, on_screen(&v, [x, y], face)).is_some();
+        assert!(hit(x1 - 0.3), "{style}: 80 % covered");
+        assert_eq!(hit(x1 + 0.3), outside_picked, "{style}: 20 % covered");
+    }
+}
+
+#[test]
+fn overlapping_sprites_on_a_lane_show_and_pick_the_later_one() {
+    // Review p2 r4 finding R4-1: two points 60 px wide about 22 px apart on one lane, at one
+    // depth: the GPU draws the later over the earlier (`LessEqual`), so the later one is picked at
+    // its centre (and at the earlier one's, which it covers).
+    let nan = f64::NAN;
+    let data = chunk(4516, 2, |s, k| {
+        if s == 0 && (k == 10 || k == 11) {
+            40.0
+        } else if s == 1 && k == 30 {
+            80.0
+        } else {
+            nan
+        }
+    });
+    let v = viewport(
+        &spec(r#"{"draw":"points","pointSize":60,"fill":null,"stack":null}"#),
+        data,
+        true,
+    );
+    let marks = lane_marks(&v);
+    let discs: Vec<[f32; 2]> = marks[0]
+        .1
+        .iter()
+        .filter_map(|s| match s {
+            OverlayShape::Disc { centre, .. } => Some(*centre),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(discs.len(), 3);
+    for c in &discs[..2] {
+        let q = on_screen(&v, [f64::from(c[0]), f64::from(c[1])], 0.0);
+        let hit = pick_at(&v, q);
+        assert_eq!(hit.map(|h| h.1), Some(T0 + STEP_MS * 11.0), "at {c:?}");
+    }
+}
+
+#[test]
+fn a_stacks_full_member_count_is_part_of_its_chunks_identity() {
+    // Review p2 r4 finding New 2: caps of 1 and 1 025 stack different members of the same source:
+    // their chunks' ids differ.
+    let data = chunk(4517, 1100, |s, k| 1.0 + (s + k) as f64 % 3.0);
+    let json = spec(r#"{"fill":null,"stack":{"mode":"normal","group":"A"}}"#);
+    let id = |cap: u32| {
+        let mut v = viewport(&json, data.clone(), false);
+        if let VisSpec::Line(l) = &mut v.spec {
+            l.max_series = cap;
+        }
+        build_frame(&v).pick.map(|p| p.chunk.id)
+    };
+    let (a, b) = (id(1), id(1025));
+    assert!(a.is_some() && b.is_some());
+    assert_ne!(a, b, "caps 1 and 1025");
+}
+
+#[test]
+fn a_split_charts_filled_bands_stand_on_their_own_stack_bases() {
+    // Review p2 r4 finding R4-2: two equal members of a percent stack on the left, a series on
+    // the right: the second band runs from 50 % to 100 %, never from the floor, in 2D and 3D.
+    let stack = r#""fill":{"opacity":40,"gradient":"none"},"stack":{"mode":"percent","group":"A"}"#;
+    let json = format!(
+        r#"{{"kind":"line","title":"T","unit":{{"kind":"none"}},"axes":[{{"side":"left"}},{{"side":"right"}}],"seriesStyle":{{"0000000000005102":{{{stack},"axis":"right"}}}},"style":{{{stack}}}}}"#
+    );
+    let data = chunk(4518, 3, |s, _| [10.0, 10.0, 7.0][s]);
+    for three_d in [false, true] {
+        let v = viewport(&json, data.clone(), three_d);
+        let Some(stage) = build_frame(&v).stage else {
+            panic!("no stage")
+        };
+        let (top, y50, floor) = (
+            stage.plot.y,
+            stage.plot.y + stage.plot.height / 2.0,
+            stage.plot.y + stage.plot.height,
+        );
+        let fill: Vec<dash_marks::FillVertex> = build_frame(&v)
+            .list
+            .items
+            .iter()
+            .find_map(|i| match i {
+                MarkItem::Fill { vertices, .. } => Some(vertices.to_vec()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        assert!(fill.len() >= 6, "{three_d}: a fill");
+        let near = |a: f32, b: f64| (f64::from(a) - b).abs() < 0.5;
+        for tri in fill.chunks(3) {
+            let at_top = tri.iter().any(|p| near(p.pos[1], top));
+            let at_floor = tri.iter().any(|p| near(p.pos[1], floor));
+            assert!(
+                !(at_top && at_floor),
+                "{three_d}: a band from the floor to 100 %: {tri:?}"
+            );
+        }
+        // The second band's lower edge at 50 %.
+        assert!(
+            fill.iter().any(|p| near(p.pos[1], top)) && fill.iter().any(|p| near(p.pos[1], y50)),
+            "{three_d}: the bands meet at 50 %"
+        );
+    }
 }

@@ -261,6 +261,7 @@ fn events_have_the_ts_shapes() {
         pick: None,
         camera: None,
         p: 0.0,
+        hover: None,
     };
     let d = parse(&events::drawn(3, &p, 10.5, 12.0));
     assert_eq!(

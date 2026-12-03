@@ -284,7 +284,7 @@ fn a_label_picks_its_lane_for_hover_and_click() {
         let hit = pick_item_3d(
             &snap,
             &v.camera,
-            v.view.p,
+            &dash_scene::hover::PickView::at(v.view.p),
             CSS,
             a.x - l.width / 2.0,
             a.y - 4.0,

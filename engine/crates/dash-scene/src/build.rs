@@ -912,11 +912,19 @@ pub fn build_frame(v: &Viewport) -> Built {
             theme: v.theme,
         };
         let lane_matched = matched(&left_chunk, left_shown, &v.selection);
+        // A split's primary group on its own series' stack bases (#410 part 2 r4).
+        let fill_split = split
+            .then(|| stacked.as_deref().map(|st| subset_stack(st, &left_idx)))
+            .flatten();
         let lane_fill = crate::lane_forms::fill_lanes(
             &fills,
             &left_chunk,
             left_n,
-            if split { None } else { stacked.as_deref() },
+            if split {
+                fill_split.as_ref()
+            } else {
+                stacked.as_deref()
+            },
             &plan.lanes[..left_n],
             lane_matched.as_deref(),
             false,
@@ -1274,7 +1282,16 @@ pub fn build_frame(v: &Viewport) -> Built {
             colouring: &colouring,
         };
         let own_matched = matched(&left_chunk, left_shown, &v.selection);
-        let own_stacked = if split { None } else { stacked.as_deref() };
+        // A split's primary group stands on its own series' stack bases (remapped with its
+        // subset chunk, #410 part 2 r3, r4): its bars and its fill.
+        let split_own = split
+            .then(|| stacked.as_deref().map(|st| subset_stack(st, &left_idx)))
+            .flatten();
+        let own_stacked = if split {
+            split_own.as_ref()
+        } else {
+            stacked.as_deref()
+        };
         let styled = |c: &Arc<Chunk>,
                       st: Option<&Stacked>,
                       line: Option<MarkItem>,
@@ -1312,8 +1329,8 @@ pub fn build_frame(v: &Viewport) -> Built {
             items
         };
         // The styled fill of the new data (T27-003), before its strokes: the primary axis's
-        // series (a stack's bases are the whole chunk's, so a split draws its bands from the
-        // floor); none under bars (they take the fill opacity as their own).
+        // series, each band from its own stack base (a split's remapped to its group's series);
+        // none under bars (they take the fill opacity as their own).
         let own_fill = |reveal_x_css: Option<f32>| {
             if spec.style.draw == DrawStyle::Bars {
                 return None;
@@ -1418,18 +1435,9 @@ pub fn build_frame(v: &Viewport) -> Built {
             _ => {
                 list.items.extend(own_fill(None));
                 let line = line_of(&left_chunk, &axis, own(), own_area, None, None, flat);
-                // The draw style's bars from their own stack bases, a split's remapped to its
-                // primary group's series (#410 part 2 r3).
-                let split_stack = split
-                    .then(|| stacked.as_deref().map(|st| subset_stack(st, &left_idx)))
-                    .flatten();
                 list.items.extend(styled(
                     &left_chunk,
-                    if split {
-                        split_stack.as_ref()
-                    } else {
-                        own_stacked
-                    },
+                    own_stacked,
                     line,
                     1.0,
                     own_matched.as_deref(),
@@ -1673,8 +1681,9 @@ fn stacked_of(
             0
         }
         | missing_id_bits(&spec.style);
-    // The members are part of the stack's identity (bits 10 to 19).
-    let shown_bits = ((shown as u64) & 0x3ff) << 10;
+    // The members are part of the stack's identity: the whole count (at most a lane per series,
+    // 16 bits) in bits 10 to 25.
+    let shown_bits = (shown as u64) << 10;
     let axes_bit = if axes.is_empty() {
         0
     } else {

@@ -232,18 +232,39 @@ pub struct Hit3d {
     pub row: Option<HoverRowOut>,
 }
 
+/// How a list is presented beyond its camera (#410 part 2): what a pick must know to see what the
+/// renderer draws. `p` the morph's linear progress (the lanes' fades); `hover` the emphasised lane
+/// and how far its emphasis has come (`View3d::hover`: the other lanes dimmed, it thicker); `dpr`
+/// the device px per CSS px (anti-aliased coverage is per device pixel).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PickView {
+    pub p: f64,
+    pub hover: Option<(u32, f32)>,
+    pub dpr: f64,
+}
+
+impl PickView {
+    /// At progress `p`, no hover, one device px per CSS px.
+    pub fn at(p: f64) -> Self {
+        Self {
+            p,
+            hover: None,
+            dpr: 1.0,
+        }
+    }
+}
+
 /// The 3D click (#69 Part 1): the drawn series whose line or mark lies under CSS point (x, y), as
-/// presented under `camera` at the morph's linear progress `p`; its sample. None in 2D or away
-/// from everything drawn.
+/// presented under `camera` and `view`; its sample. None in 2D or away from everything drawn.
 pub fn pick_item_3d(
     s: &PickSnap,
     camera: &crate::Camera,
-    p: f64,
+    view: &PickView,
     css: crate::Size64,
     x: f64,
     y: f64,
 ) -> Option<HoverItem> {
-    pick_3d(s, camera, p, css, x, y).map(|h| HoverItem::Point {
+    pick_3d(s, camera, view, css, x, y).map(|h| HoverItem::Point {
         key: format!("{:016x}", h.key),
         t_ms: h.t_ms,
         value: h.value,
@@ -272,11 +293,13 @@ struct Cand {
 pub fn pick_3d(
     s: &PickSnap,
     camera: &crate::Camera,
-    p: f64,
+    view: &PickView,
     css: crate::Size64,
     x: f64,
     y: f64,
 ) -> Option<Hit3d> {
+    let p = view.p;
+    let dpr = view.dpr.max(1e-3);
     let p3 = s.three_d.as_ref()?;
     let plot = &p3.plot;
     let span = p3.view.hi - p3.view.lo;
@@ -368,12 +391,47 @@ pub fn pick_3d(
         };
         own * lane
     };
+    // The hover's emphasis of `lane` (`hover_of`): (its own, the others' dimming), 0..1.
+    let hover_of = |lane: u16| -> (f32, f32) {
+        match view.hover {
+            Some((l, k)) => {
+                let k = k.clamp(0.0, 1.0);
+                if l == u32::from(lane) {
+                    (k, 0.0)
+                } else {
+                    (0.0, k)
+                }
+            }
+            None => (0.0, 0.0),
+        }
+    };
     // A mark's alpha in a pass (`mark_colour`): its 2D alpha lifted toward its undimmed one by the
-    // scene, its lane's style and fades, the pass's weight (the 2D shapes 1 − s, the boxes s).
-    let mark_alpha = |it: &Pick3dItem, lane: u16, a: f32, dim: f32, weight: f32| -> f32 {
+    // scene, its lane's style and fades, the pass's weight (the 2D shapes 1 − s, the boxes s); in
+    // the look (`look`) the hover's dimming of the other lanes.
+    let mark_alpha = |it: &Pick3dItem, lane: u16, a: f32, dim: f32, weight: f32, look: bool| {
         let s = strength as f32;
         let undimmed = (a / dim.max(1e-3)).min(1.0);
-        (a + (undimmed - a) * s) * styled(it, lane) * item_alpha(it, lane) * weight
+        let hover = if look {
+            1.0 - 0.4 * hover_of(lane).1
+        } else {
+            1.0
+        };
+        (a + (undimmed - a) * s) * styled(it, lane) * item_alpha(it, lane) * weight * hover
+    };
+    // A lane's stroke width against its item's (`lane_width`): the look's styling and the hover.
+    let lane_width = |it: &Pick3dItem, lane: u16| -> f64 {
+        let styled = if it.front_lane == u32::MAX {
+            1.0
+        } else if u32::from(lane) == it.front_lane && it.selected {
+            1.0 + q * (FRONT_LANE_WIDTH - 1.0)
+        } else if u32::from(lane) == it.compare_lane {
+            1.0
+        } else {
+            let depth = (p3.lane_pos(lane) as f32 / p3.back_lane.max(1.0)).clamp(0.0, 1.0);
+            let persp = 1.0 - floor * (0.3 + 0.1 * depth);
+            (1.0 - q * (1.0 - BACK_LANE_WIDTH)) * persp
+        };
+        f64::from(styled * (1.0 + 0.5 * hover_of(lane).0))
     };
     // The presentation at the pointer, as the renderer draws it in the list's order: each Line
     // item's strokes (depth-tested and written: `zbuf`), then its marks' 2D shapes (not tested:
@@ -395,15 +453,17 @@ pub fn pick_3d(
         half: f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0 * dz,
         push: f64::from(dash_marks::MARK_SPRITE_PUSH) * dz,
         plot: *plot,
+        dpr,
     };
     let (in_3d, in_2d) = (shape(false), shape(true));
     let compare_from = p3.items.len();
     for (ii, it) in p3.items.iter().chain(&p3.compare).enumerate() {
         // The item's strokes (a comparison layer's are not pick targets).
         // (depth, candidate) and whether it shows at the pointer's pixel.
+        // The nearest stroke drawn at the pointer's pixel (coverage > 0) and the nearest depth
+        // its prepass writes there (coverage ≥ 0.5).
         let mut stroke: Option<(f64, Cand)> = None;
-        let mut shows = false;
-        let vis = it.width / 2.0 + 0.5;
+        let mut writes = f64::INFINITY;
         if ii < compare_from
             && it.domain.hi.partial_cmp(&it.domain.lo) == Some(std::cmp::Ordering::Greater)
         {
@@ -416,6 +476,8 @@ pub fn pick_3d(
                     continue;
                 }
                 let z = lane_z(lane);
+                // The capsule's radius on screen, device px (`line.wgsl`).
+                let r = it.width / 2.0 * lane_width(it, lane) * dpr;
                 let vs = geo.series_values(si);
                 let mut prev: Option<(glam::DVec2, f64, f64, f64)> = None;
                 for (k, &v) in vs.iter().enumerate() {
@@ -451,11 +513,15 @@ pub fn pick_3d(
                                 lane,
                                 mark: None,
                             };
-                            if d <= COVER_3D_PX {
-                                let depth = az + (cz - az) * u;
+                            // Its coverage of the pointer's pixel (`clamp(r + 0.5 − d)`).
+                            let cov = r + 0.5 - d * dpr;
+                            let depth = az + (cz - az) * u;
+                            if cov > 0.0 {
                                 if stroke.is_none_or(|(r, _)| depth < r) {
                                     stroke = Some((depth, cand));
-                                    shows = d <= vis;
+                                }
+                                if cov >= 0.5 {
+                                    writes = writes.min(depth);
                                 }
                             } else {
                                 keep(&mut near, d, cand);
@@ -466,16 +532,14 @@ pub fn pick_3d(
                 }
             }
         }
-        // Over what is drawn before it where it shows (a mark's 2D shape there is covered only
-        // by the stroke's drawn pixels; strokes among themselves by depth, as before).
+        // Drawn over what came before it where it passes the depth test; only its prepass's
+        // pixels write depth.
         if let Some((d, c)) = stroke
             && d <= zbuf
         {
-            zbuf = d;
-            if shows || top.is_none_or(|t| t.mark.is_none()) {
-                top = Some(c);
-            }
+            top = Some(c);
         }
+        zbuf = zbuf.min(writes);
         // #410 part 2: the item's marks, each reading the sample it stands for (its own value,
         // as the hover's row does).
         let Some(pm) = it.marks.as_deref() else {
@@ -499,18 +563,27 @@ pub fn pick_3d(
                     lane,
                     mark: Some((ii >= compare_from, ii, si)),
                 };
-                // The 2D shapes in the lanes' planes, at 1 − s: over what is drawn before them.
-                if mark_alpha(it, lane, alpha, dim, (1.0 - strength) as f32) > ALPHA_CUT
-                    && let Some((true, _)) = mark_hit(mk, z, &in_2d, at, &project)
+                // The 2D shapes in the lanes' planes, at 1 − s: over what is drawn before them,
+                // where the fragment's alpha (by its pixel's coverage) passes the cut-off.
+                let a2 = mark_alpha(it, lane, alpha, dim, (1.0 - strength) as f32, false);
+                if a2 > ALPHA_CUT
+                    && let Some((true, _, cov)) = mark_hit(mk, z, &in_2d, at, &project)
+                    && a2 * cov > ALPHA_CUT
                 {
                     top = Some(cand);
                 }
-                // The boxes' and sprites' pass, at s.
-                if mark_alpha(it, lane, alpha, dim, strength as f32) > ALPHA_CUT {
+                // The boxes' and sprites' pass, at s: a later instance over an earlier one at the
+                // same depth (`LessEqual`).
+                let a3 = mark_alpha(it, lane, alpha, dim, strength as f32, true);
+                if a3 > ALPHA_CUT {
                     match mark_hit(mk, z, &in_3d, at, &project) {
-                        Some((true, d)) => keep(&mut boxes, d, cand),
-                        Some((false, d)) => keep(&mut near, d, cand),
-                        None => {}
+                        Some((true, d, cov)) if a3 * cov > ALPHA_CUT => {
+                            if boxes.is_none_or(|(r, _)| d <= r) {
+                                boxes = Some((d, cand));
+                            }
+                        }
+                        Some((false, d, _)) => keep(&mut near, d, cand),
+                        _ => {}
                     }
                 }
             }
@@ -556,6 +629,11 @@ pub fn pick_3d(
 /// nothing picked.
 const ALPHA_CUT: f32 = 1.0 / 512.0;
 
+/// The waterfall's line widths against the item's (`dash-marks` `gpu.rs`): its back lanes thin,
+/// its selected lane thicker.
+const BACK_LANE_WIDTH: f32 = 0.6;
+const FRONT_LANE_WIDTH: f32 = 1.5;
+
 /// How near, CSS px, a pointer outside a sprite still picks it (#410 part 2): a box is picked only
 /// where it is drawn.
 pub const PICK_SPRITE_PX: f64 = 4.0;
@@ -568,6 +646,8 @@ struct MarkShape {
     half: f64,
     push: f64,
     plot: PlotRect,
+    /// Device px per CSS px: coverage is per device pixel.
+    dpr: f64,
 }
 
 /// Whether the pointer at `at` hits mark `mk` of the lane at world z `z`, as `project` (CSS px and
@@ -582,7 +662,7 @@ fn mark_hit(
     shape: &MarkShape,
     at: glam::DVec2,
     project: &dyn Fn(f64, f64, f64) -> Option<(glam::DVec2, f64)>,
-) -> Option<(bool, f64)> {
+) -> Option<(bool, f64, f32)> {
     match *mk {
         PickMark::Sprite {
             centre, r, alpha, ..
@@ -623,11 +703,13 @@ fn mark_hit(
                     return None;
                 }
             }
-            let d = (at - c).length() - r;
-            if d <= 0.5 {
-                Some((true, depth))
-            } else if d <= PICK_SPRITE_PX {
-                Some((false, d))
+            // The disc's coverage of the pointer's pixel (`fs`: clamp(r + 0.5 − d), device px).
+            let dist = (at - c).length();
+            let cov = (r * shape.dpr + 0.5 - dist * shape.dpr).clamp(0.0, 1.0);
+            if cov > 0.0 {
+                Some((true, depth, cov as f32))
+            } else if dist - r <= PICK_SPRITE_PX {
+                Some((false, dist - r, 0.0))
             } else {
                 None
             }
@@ -663,31 +745,26 @@ fn mark_hit(
                     }
                 }
             }
-            // The 2D rect's anti-aliased edge: a pixel within half a pixel of it is covered.
-            if nearest.is_none() && shape.flat {
-                let ring = [p[0], p[1], p[3], p[2]];
-                let off = (0..4)
-                    .map(|k| seg_dist(at, ring[k].0, ring[(k + 1) % 4].0))
-                    .fold(f64::INFINITY, f64::min);
-                if off <= 0.5 {
-                    nearest = Some(p[0].1);
+            // The 2D rect's coverage of the pointer's pixel (`fs`: the pixel's overlap with the
+            // rect along each of its axes, device px), its anti-aliased edge included.
+            if shape.flat {
+                let (o, ex, ey) = (p[0].0, p[1].0 - p[0].0, p[2].0 - p[0].0);
+                let det = ex.perp_dot(ey);
+                if det.abs() < 1e-12 {
+                    return None;
                 }
+                let d = at - o;
+                let (u, v) = (d.perp_dot(ey) / det, ex.perp_dot(d) / det);
+                let overlap = |f: f64, len: f64| {
+                    let (a, w) = (f * len * shape.dpr, len * shape.dpr);
+                    ((a + 0.5).min(w) - (a - 0.5).max(0.0)).clamp(0.0, 1.0)
+                };
+                let cov = overlap(u, ex.length()) * overlap(v, ey.length());
+                return (cov > 0.0).then_some((true, p[0].1, cov as f32));
             }
-            nearest.map(|d| (true, d))
+            nearest.map(|d| (true, d, 1.0))
         }
     }
-}
-
-/// The distance from `p` to the segment `a`–`b`.
-fn seg_dist(p: glam::DVec2, a: glam::DVec2, b: glam::DVec2) -> f64 {
-    let ab = b - a;
-    let l2 = ab.length_squared();
-    let u = if l2 > 0.0 {
-        ((p - a).dot(ab) / l2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    (p - (a + ab * u)).length()
 }
 
 /// The depth at `at` when it lies in the screen triangle `v` (its corners' depths interpolated:
@@ -1276,7 +1353,7 @@ pub fn overlay_item(
 pub fn hover_at_3d(
     s: &PickSnap,
     camera: &crate::Camera,
-    p: f64,
+    view: &PickView,
     css: crate::Size64,
     at: HoverAt,
 ) -> Option<HoverOut> {
@@ -1311,7 +1388,7 @@ pub fn hover_at_3d(
         HoverAt::Pointer { x, y } => {
             // #583 (T27-016): the picked lane's sample time; its row that sample, the others
             // each series' sample nearest it (every drawn lane, beyond the 2D cap too).
-            let hit = pick_3d(s, camera, p, css, x, y)?;
+            let hit = pick_3d(s, camera, view, css, x, y)?;
             let mut rows = s.rows_at_3d(hit.t_ms, Some(hit.key));
             // #410 part 2: a mark's row is the mark's (its own value; a comparison layer's).
             if let Some(row) = hit.row {

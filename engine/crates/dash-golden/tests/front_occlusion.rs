@@ -122,7 +122,14 @@ fn at_front(tier: Tier, keys: &[&str], key: u64) -> ([u8; 3], Option<String>) {
     let (x, yy) = (p.x.round() as u32, p.y.round() as u32);
     let i = ((yy * img.w + x) * 4) as usize;
     let px = [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]];
-    let picked = match pick_item_3d(&snap, &v.camera, v.view.p, CSSZ, p.x, p.y) {
+    let picked = match pick_item_3d(
+        &snap,
+        &v.camera,
+        &dash_scene::hover::PickView::at(v.view.p),
+        CSSZ,
+        p.x,
+        p.y,
+    ) {
         Some(HoverItem::Point { key, .. }) => Some(key),
         _ => None,
     };

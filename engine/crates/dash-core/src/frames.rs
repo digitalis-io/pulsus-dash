@@ -39,8 +39,8 @@ use std::sync::Arc;
 use dash_marks::{DrawList, MarkItem};
 use dash_scene::forms::{Info3d, apply_view};
 use dash_scene::hover::{
-    HoverAt, HoverOut, PickSnap, crosshair_3d, hover_at, hover_at_3d, key_on, overlay_item,
-    pick_item, pick_item_3d,
+    HoverAt, HoverOut, PickSnap, PickView, crosshair_3d, hover_at, hover_at_3d, key_on,
+    overlay_item, pick_item, pick_item_3d,
 };
 use dash_scene::{
     Band, Camera, Comparison, DepthPlan, EventMark, FADE_MS, Fade, MorphCamera, OrbitCamera,
@@ -334,6 +334,9 @@ pub struct Presented {
     /// The morph's linear progress it is presented at (#410 part 2: the lanes' fades a pick
     /// follows); 0 in 2D, 1 in 3D.
     pub p: f64,
+    /// The lane emphasis it is presented with (`View3d::hover`): the lanes a pick sees dimmed or
+    /// thickened.
+    pub hover: Option<(u32, f32)>,
 }
 
 /// A Resize as applied: CSS px, DPR and device px.
@@ -391,7 +394,9 @@ struct Frame {
     /// What the presentation on screen picks on: set when one completes.
     onscreen: Option<Arc<PickSnap>>,
     /// The camera and CSS size of the presentation on screen (#69 Part 1: the 3D click).
-    onscreen_view: Option<(Camera, f64, Size64)>,
+    onscreen_view: Option<(Camera, PickView, Size64)>,
+    /// The lane emphasis of the list built last (`View3d::hover`), for its presentation's pick.
+    presented_hover: Option<(u32, f32)>,
     /// The line's auto-fit window (#304 §A.3): a layer input.
     fit: Option<Range64>,
     /// A data crossfade (ADR-0039) or the range morph's reveal: the previous chunk, when it
@@ -459,6 +464,7 @@ impl Frame {
             last_hover: None,
             onscreen: None,
             onscreen_view: None,
+            presented_hover: None,
             fit: None,
             fade: None,
             view: ViewIn::Flat,
@@ -739,7 +745,7 @@ impl Frames {
                 } else if let Some(s) = f.onscreen.as_deref() {
                     // In 3D the click picks on the lanes as presented (#69 Part 1).
                     let item = match (s.three_d.as_ref(), f.onscreen_view) {
-                        (Some(_), Some((cam, p, css))) => pick_item_3d(s, &cam, p, css, x, y),
+                        (Some(_), Some((cam, pv, css))) => pick_item_3d(s, &cam, &pv, css, x, y),
                         _ => pick_item(s, x, y),
                     };
                     self.events.push(events::select(frame, item.as_ref()));
@@ -785,6 +791,7 @@ impl Frames {
                     })
                     .0
             }),
+            hover: f.presented_hover,
             p: f.camera.map_or(0.0, |c| {
                 f.view
                     .camera(PlotCamera {
@@ -812,7 +819,11 @@ impl Frames {
         f.onscreen_view = p.camera.map(|c| {
             (
                 c,
-                p.p,
+                PickView {
+                    p: p.p,
+                    hover: p.hover,
+                    dpr: f64::from(p.dpr),
+                },
                 Size64 {
                     w: f64::from(p.css.0),
                     h: f64::from(p.css.1),
@@ -1350,7 +1361,7 @@ impl Frames {
             f.last_hover = f.pick.as_deref().and_then(|p| {
                 let at = key_on(p, f.overlay.hover);
                 match (three_d, onscreen) {
-                    (true, Some((cam, pp, css))) => hover_at_3d(p, &cam, pp, css, at),
+                    (true, Some((cam, pv, css))) => hover_at_3d(p, &cam, &pv, css, at),
                     _ => hover_at(p, at),
                 }
             });
@@ -1398,6 +1409,7 @@ impl Frames {
         if !three_d || emphasis.is_none() {
             f.hover_lane = None;
         }
+        f.presented_hover = None;
         // The emphasised lane (owner decision 2026-11-30; the keyboard's and a legend row's too,
         // #535): only a uniform changes.
         if let (Some(p3), true) = (f.pick.as_deref().and_then(|p| p.three_d.as_ref()), three_d) {
@@ -1421,6 +1433,7 @@ impl Frames {
                 };
                 (l, k as f32)
             });
+            f.presented_hover = list.view.hover;
         }
         // The 3D crosshair: the emphasised lane's marker and the time slice on the floor.
         if let (Some(p), Some(h), true) = (f.pick.as_deref(), f.last_hover.as_ref(), three_d) {

@@ -89,7 +89,14 @@ fn point_of(v: &Viewport, key: u64) -> (f64, f64) {
 fn pick(v: &Viewport, x: f64, y: f64) -> Option<HoverItem> {
     let b = build_frame(v);
     let snap = b.pick.unwrap_or_else(|| panic!("no pick"));
-    dash_scene::hover::pick_item_3d(&snap, &v.camera, v.view.p, CSS, x, y)
+    dash_scene::hover::pick_item_3d(
+        &snap,
+        &v.camera,
+        &dash_scene::hover::PickView::at(v.view.p),
+        CSS,
+        x,
+        y,
+    )
 }
 
 fn key_of(h: Option<HoverItem>) -> Option<String> {
@@ -104,7 +111,13 @@ use dash_scene::hover::{HoverAt, crosshair_3d, hover_at_3d};
 fn hover(v: &Viewport, at: HoverAt) -> Option<dash_scene::hover::HoverOut> {
     let b = build_frame(v);
     let snap = b.pick.unwrap_or_else(|| panic!("no pick"));
-    hover_at_3d(&snap, &v.camera, v.view.p, CSS, at)
+    hover_at_3d(
+        &snap,
+        &v.camera,
+        &dash_scene::hover::PickView::at(v.view.p),
+        CSS,
+        at,
+    )
 }
 
 #[test]
