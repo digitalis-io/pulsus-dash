@@ -569,6 +569,15 @@ binding.
 | `SELECT, INSERT, DELETE` | `nflog` (rows are never updated) |
 | `DELETE` | `alert_events` (the retention run prunes consumed events) |
 
+## Schema (migration 14)
+
+`server/migrations/00014_delivery_refusal.sql` (#615, T16-016) grants `UPDATE (reason)` on
+`notification_deliveries` to `pulsus_app`: the delivery worker records a refusal reason
+(`denied_cidr`, `cluster_cidr`, `scheme`, `host`, `mode`, `redirect`) in the attempt row's
+existing `reason` column when it writes the outcome ([refusals](alert-delivery.md#refusals)). A
+privilege only: no column, no lock on the table's data (T11-012, T11-013). A schema-13 binary
+serves schema 14; it never updates the column.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

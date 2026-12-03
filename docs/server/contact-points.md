@@ -13,7 +13,7 @@ decode and secret resolution (`server/internal/alerting/contacts`); they are exc
 generated server, and the client's TypeScript types are generated from the same document.
 
 Designs: [07](../../designs/product/07-alerting.md) ALR-061 and ALR-062,
-[T16](../../designs/technical/T16-alert-evaluator.md) T16-022 and T16-028,
+[T16](../../designs/technical/T16-alert-evaluator.md) T16-016 (health), T16-022 and T16-028,
 [T18](../../designs/technical/T18-security.md) T18-020 and T18-030,
 [T11](../../designs/technical/T11-postgres-schema.md) §4.6 and T11-003 to T11-005,
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
@@ -66,8 +66,25 @@ Location: /api/dash/v1/alerting/contact-points/sre-pager
    "signing":{"secret":{"set":true,"last4":"0123","rotated_at":"…"}}}}]}
 ```
 
-`GET /{uid}` reads the row and its secrets' statuses in one `REPEATABLE READ` snapshot, so the
-ETag and the statuses always belong to the same version.
+`GET /{uid}` reads the row, its secrets' statuses and its health in one `REPEATABLE READ`
+snapshot, so the ETag and the statuses always belong to the same version.
+
+### Health
+
+`GET /{uid}` (only) adds `health` (#615, T16-016): the contact point's delivery rows over the
+last hour by final status (`in_flight` excluded; test sends included) and, when the newest
+finished row was refused, the refusal reason and that row's time:
+
+```json
+"health": {"windowSeconds": 3600, "outcomes": {"failed": 2, "delivered": 5},
+           "reason": "denied_cidr", "reasonAt": "2026-12-03T12:30:00.123456Z"}
+```
+
+`reason` is one of `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` (the egress policy
+refused the receiver) or `redirect` (the receiver answered 3xx, which is never followed); it names
+the rule, never the URL or the address ([refusals](alert-delivery.md#refusals)). A later
+delivery, or a failure of another kind, clears it. `health` is read-only: a PUT body may carry it
+(an object), and it is ignored, so a GET body is still a valid PUT body.
 
 The list (`GET`) is projected in SQL: each integration's `uid`, `kind` and `disabled`, in order,
 so no settings reach the server process for a list. It shows `{uid, name, isDefault, version, updatedAt, integrations: [{uid, kind,
@@ -151,7 +168,7 @@ its OpenAPI response schema.
 | a slot | a valid `SecretInput` | `secret.invalid_form`, `secret.empty`, `secret.too_long`, `secret.not_utf8`, `secret.value.nul` |
 | a secret form outside the slots | refused | `secret.inactive` |
 | any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook settings](webhook.md#settings)) |
-| `/version`, `/etag`, `/createdAt`, `/updatedAt` | integer, string, RFC 3339 | `contact.<name>.invalid` |
+| `/version`, `/etag`, `/createdAt`, `/updatedAt`, `/health` | integer, string, RFC 3339, object; ignored | `contact.<name>.invalid` |
 
 Validation runs before anything is sealed: a refused body writes no row, secret, data key or audit
 event.

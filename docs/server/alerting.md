@@ -91,7 +91,7 @@ History tables add a retention floor to `USING`.
 | `secrets` | 10, 11 | sealed values owned by a contact point or an organisation | secret store | template |
 | `contact_points` | 11 | name, integrations, delivery settings | contact points API (#600) | template |
 | `delivery_jobs` | 11 | one job per notification and integration: key, body, claim, status | dispatcher enqueues; workers claim and finish | template |
-| `notification_deliveries` | 11 | one row per attempt or decision, monthly partitions, 13 months | delivery workers | template + `alert_history` floor |
+| `notification_deliveries` | 11, 14 | one row per attempt or decision, monthly partitions, 13 months; `reason` holds a refusal reason (14 grants its update) | delivery workers | template + `alert_history` floor |
 | `notify_route_state` | 13 | the organisation's default-route revision | the `contact_points` trigger | template |
 | `dispatch_state` | 13 | the organisation's first ingest (`enabled_at`) | dispatcher (fenced) | template |
 | `notify_groups` | 13 | one aggregation group per rule: next deadline, cutoff, receiver and revisions | dispatcher (fenced) | template |

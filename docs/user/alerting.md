@@ -70,7 +70,37 @@ Every instance is in exactly one state:
 | Error | the query failed on two consecutive ticks and the rule's `error` policy is `alert` | a query succeeds |
 | Paused | the rule is paused: no query runs | the rule is resumed |
 
-There is no route that pauses a rule yet ([#616](https://github.com/digitalis-io/pulsus-dash/issues/616)); the evaluator honours the flag when it is set.
+### Pausing a rule
+
+Pause a rule to stop it for a while without deleting it (for planned work on what it watches, or
+while you fix a noisy rule), then resume it. Both are `POST` routes with the rule's current ETag
+in `If-Match`, like a save
+([alert rules API](../server/alert-rules-api.md#routes)):
+
+```http
+POST /api/dash/v1/alerting/rules/k3v9q2x7m1p0ab/pause
+If-Match: "2"
+```
+
+The answer is `{rule, changed}` with the new ETag (`"3"`); the rule reads `"paused": true`. Pausing
+or resuming writes no new version of the rule, but it moves the ETag, so read the rule again (or use
+the ETag from the answer) before your next save. Pausing a paused rule changes nothing
+(`changed: false`). Each pause and resume is in the audit log (`alert_rule.pause`,
+`alert_rule.resume`).
+
+While a rule is paused:
+
+- its query does not run; at the next tick every alert of the rule goes to **Paused**;
+- nothing is sent for it: no repeat, and no resolved notification for an alert that was firing
+  when you paused it.
+
+When you resume it, the next tick runs the query again and every alert starts again from Normal.
+With `for: 0`, an alert that was firing before the pause and is still firing goes straight back to
+Firing and is the same alert to your receivers: it is **not** sent again. With a `for`, the alert
+must hold for `for` again: it passes through Pending, so it is sent as resolved at the next group
+interval and as firing again once it has held. An alert that stopped firing is sent as resolved, and
+a new or changed alert is sent as usual
+([when a notification is sent](#when-a-notification-is-sent)).
 
 ### NoData and Error policies
 
@@ -219,6 +249,8 @@ the new state arrives as `new_alerts` and the old one as resolved. Every alert a
 and end of the alert you were sent, even when it later fired again. Silenced alerts and alerts in
 a maintenance window do not notify.
 
+**Paused rules** send nothing until they are resumed ([pausing a rule](#pausing-a-rule)).
+
 **A fresh start.** Changing the default contact point (another one, its integrations switched on or
 off, or the default removed and set again), or switching a rule's `notify` off and on, ends the
 current notifications of the affected groups and starts over with a `first` while alerts fire.
@@ -240,7 +272,27 @@ The webhook integration POSTs (or PUTs) JSON to a URL you choose
 
 The URL must be `https`, unless the operator allows plain `http`. Requests to private, loopback,
 link-local and cluster addresses are refused unless the operator opened a range to your
-organisation ([egress](../server/egress.md)).
+organisation ([egress](../server/egress.md)), and redirects are never followed.
+
+### When a contact point is refused
+
+Reading a contact point (`GET …/contact-points/{uid}`) shows its **health** over the last hour:
+how many notifications were delivered, failed or are retrying, and, when the latest one was
+refused before it reached your receiver, why
+([contact points API](../server/contact-points.md#health)):
+
+| `health.reason` | Meaning | What to do |
+|---|---|---|
+| `scheme` | the URL is `http` and only `https` is allowed | use an `https` URL |
+| `host` | only listed hosts may receive notifications, and this one is not listed | ask the operator to allow the host |
+| `denied_cidr` | the host name resolves to a private, loopback or link-local address | use a public address, or ask the operator to open that private range to your organisation |
+| `cluster_cidr` | the host name resolves to an address inside the server's own cluster | receivers inside the cluster can never be reached; use another address |
+| `redirect` | the receiver answered with a redirect, which is never followed | use the final URL |
+| `mode` | the operator has turned all outbound notifications off | ask the operator |
+
+A refused notification is not retried. After fixing the URL, a [test send](#test-sends) confirms
+it; the reason clears with the next delivery. The reason never shows the URL or the address, which
+are secret.
 
 ### What a webhook receives
 
@@ -356,7 +408,8 @@ contact point editor.
 | Delivery engine and the generic webhook, with retries, idempotency keys, signing and redaction | available |
 | Notifications: firing, NoData and Error alerts sent to the default contact point, one group per rule, 10 s / 5 min / 4 h, resolved notifications, no duplicate across failover | available ([when a notification is sent](#when-a-notification-is-sent)) |
 | Built-in redaction floor and the organisation's redaction policy (API; audited) | available ([redaction policy](../server/redaction.md)) |
-| Contact points API (create, edit, delete, write-only secrets) and test send | available ([contact points API](../server/contact-points.md)) |
+| Contact points API (create, edit, delete, write-only secrets), health with the refusal reason, and test send | available ([contact points API](../server/contact-points.md)) |
+| Pausing and resuming a rule | available ([pausing a rule](#pausing-a-rule)) |
 | Templates for titles, bodies and annotations, and preview | coming, [#573](https://github.com/digitalis-io/pulsus-dash/issues/573) |
 | Slack and email integrations | coming, [#574](https://github.com/digitalis-io/pulsus-dash/issues/574) |
 | Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |

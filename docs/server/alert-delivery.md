@@ -15,7 +15,7 @@ send marks, stored bodies and the delivery guarantee), which amends
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §4. Also ADR-0073 §9 (the
 drain) and §11 (metrics); T16-014, T16-016, T16-019, T16-022 and T16-038 in
 [T16](../../designs/technical/T16-alert-evaluator.md); T11 §4.6 and §4.13.2 in
-[T11](../../designs/technical/T11-postgres-schema.md); T18-021 and T18-024 in
+[T11](../../designs/technical/T11-postgres-schema.md) (migration 14 grants `UPDATE (reason)`); T18-021 and T18-024 in
 [T18](../../designs/technical/T18-security.md); ALR-055, ALR-060 and ALR-068 in
 [07](../../designs/product/07-alerting.md).
 
@@ -137,7 +137,7 @@ The contact point's `delivery` is `{"retries": 5, "timeoutSeconds": 10, "sendRes
 | 3xx (redirects are never followed), 1xx, other 4xx | permanent | `failed` |
 | class `timeout`, `dns`, `connect_refused`, `connection_reset` | retryable | `retrying` |
 | class `canceled` | retryable; at once when the drain cancelled it | `retrying` |
-| class `tls`, `body_too_large`, `internal` (panics, egress denials, all else) | permanent | `failed` |
+| class `tls`, `body_too_large`, `internal` (panics, egress refusals, all else) | permanent | `failed` |
 
 A test job's final row is `test`.
 
@@ -153,6 +153,32 @@ A test job's final row is `test`.
   fails mid-read keeps its status and headers: a 2xx is delivered, a 429 keeps its `Retry-After`.
 - **Lifetime.** If a wait would pass `expires_at`, the job ends `expired`, with a decision row
   `retry-after beyond delivery lifetime`.
+
+### Refusals
+
+A send the egress policy refused, or a 3xx answer (never followed), is a *refusal* (#615). Its
+attempt row keeps the class and the fixed error text as above, and its `reason` column holds the
+refusal reason, one of `core.DeliveryRefusals`:
+
+| `reason` | Cause | Row |
+|---|---|---|
+| `mode` | `egress.mode: deny` | class `internal`, `send failed: egress policy refused the receiver` |
+| `scheme` | not `https` (or `http` without `egress.allow_http`) | as above |
+| `host` | mode `allowlist` and the host is not in `egress.allow_hosts` | as above |
+| `denied_cidr` | the host resolved to an address in the fixed deny list that no exception of the organisation covers | as above |
+| `cluster_cidr` | the host resolved to an address in `alerting.delivery.egress.cluster_cidrs` | as above |
+| `redirect` | the receiver answered 3xx | class `http_status` with the code |
+
+The secret store keeps the egress client's reason on the `SendError` only when it is a token of
+1 to 32 of `[a-z_]`, and the worker records only a value of `core.DeliveryRefusals`; nothing else
+of the error is kept. The worker logs one `alerting_delivery_refused` line per refused attempt with
+the organisation, the contact point and integration uids, the job, the attempt and the reason.
+The URL, its host and the address it resolved to are never logged or stored.
+
+**Health.** `OrgTx.ContactPointHealth(cp, since)` returns the outcome counts of
+`DeliveryOutcomeCounts` and, when the contact point's newest finished row since `since` carries a
+refusal reason, that reason and the row's time. A later delivered (or otherwise failed) row
+clears it. The [contact-point API](contact-points.md#health) serves it over the last hour.
 
 **Status codes.** A receiver code outside 100–599 is not kept: the webhook fails the send
 (class `internal`, not retried) and the row has no
@@ -230,7 +256,8 @@ write `expired` decision rows like any job: the health badge and meta-alert (T16
   marks the row `unknown` and resends with the same key.
 - **Health counts.** `DeliveryOutcomeCounts(cp, since)` counts a contact point's rows by status,
   `in_flight` excluded. `expired` decision rows count with the failures; the health badge and the
-  meta-alert read them (T16 §4.9 row 13).
+  meta-alert read them (T16 §4.9 row 13). `ContactPointHealth` adds the refusal reason
+  ([refusals](#refusals)).
 - **Pruning.** `serve`'s 24 h maintenance run deletes finished jobs older than
   `alerting.delivery.keep_done`, at most 10 000 per organisation and run. Attempt rows stay for
   the `alert_history` retention (13 months).
@@ -246,13 +273,14 @@ They are registered on `serve`'s Prometheus registry; the metrics endpoint is #5
 | `dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds` | gauges over every organisation, every 15 s |
 | `dash_alerting_delivery_in_flight` | gauge |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` = `true`, `false` |
-| `dash_egress_denied_total` | counter; `reason` = `scheme`, `host`, `address`, `mode` |
+| `dash_egress_denied_total` | counter; `reason` = `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` |
 
 ## Logs
 
 | Message | Level | Fields |
 |---|---|---|
 | `alerting_delivery_failed` | warn | `org`, `contact_point` (uid), `kind`, `attempt`, `code`, `class`, `error` (`SendError.Error()` or a fixed message), `content_type` (the class) |
+| `alerting_delivery_refused` | warn | `org`, `contact_point` (uid), `integration` (uid), `job`, `attempt`, `reason` (a refusal reason, [above](#refusals)) |
 | `alerting_delivery_claim_expired` | warn | `org`, `job`, `marked` |
 | `alerting_delivery_expired` | warn | `org`, `job`, `reason` |
 | `alerting_delivery_send_panic`, `alerting_delivery_panic` | error | `org`, `job`, `error`, `frames` |
@@ -294,6 +322,11 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
 
 - `itest:delivery-attempt-record` is `TestDeliveryRetriesThenDelivers`.
 - `itest:delivery-claim-expiry` is `TestDeliveryClaimExpiryResends`.
+- `TestDeliveryEgressRefusalReason` (#615): a webhook whose host resolves to a denied address,
+  then to a cluster CIDR, records the reason on the row, logs it with the uids, shows it as the
+  health reason, and leaves no URL, host or address in the rows or logs;
+  `TestContactPointHealthReasonClears` the reason cleared by a later delivery;
+  `TestWebhookRedirectNotFollowed` the `redirect` reason.
 - Others cover stale sends, fenced marks, crashes before and after the mark, expiry, frozen
   bodies, redirects, every send error class, echoed secrets, panics, redaction and the drain.
 

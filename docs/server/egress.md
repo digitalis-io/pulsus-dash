@@ -7,7 +7,8 @@ private network. It is the only package besides `internal/pulsusdb` that may bui
 (`forbidigo`, `pulsusdb-only`).
 
 Design: T18-021 and §4.9 in [T18](../../designs/technical/T18-security.md) (the Go subset built
-here); [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md).
+here); [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md); T16-016 in
+[T16](../../designs/technical/T16-alert-evaluator.md) for the recorded reason.
 
 ## The rules
 
@@ -18,7 +19,12 @@ here); [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies
 | `egress.mode` is `deny` | `mode`; nothing is dialled |
 | The scheme is `https`, or `http` with `egress.allow_http` | `scheme` |
 | With mode `allowlist`, the host is in `egress.allow_hosts` (exact, or `*.domain`) | `host` |
-| Every dialled address, checked before the dial and again in `net.Dialer.Control` on the connected address | `address` |
+| Every dialled address, checked before the dial and again in `net.Dialer.Control` on the connected address | `cluster_cidr` (rule 1 below) or `denied_cidr` (rule 2) |
+
+When a host name resolves to several addresses and every one is refused, the reason is the first
+refused address's. When an allowed address was dialled and failed, that dial error is returned
+instead. The reasons are the delivery refusal reasons (`core.DeliveryRefusals`, #615): fixed
+tokens that name the rule, never the URL, the host or the address.
 
 **The address rule.** IPv4-mapped IPv6 addresses are unmapped first. Then:
 
@@ -70,12 +76,17 @@ connection opened under organisation A's exception is never reused for organisat
 ## Errors
 
 - A `*url.Error` is unwrapped, so no error carries the URL (paths and queries can hold secrets).
-- A `DeniedError` carries only its reason.
+- A `DeniedError` carries only its reason; `Refusal()` returns it, and the
+  [secret store](secrets.md) keeps it on the send's `SendError` (field `Refusal`, a short
+  lower-case token only).
 - Dial errors name at most the address and port.
 - The delivery worker sees every error only as the [secret store's](secrets.md) fixed class:
-  `DeniedError` is `internal`, and a refused or reset connection is `connect_refused` or
-  `connection_reset`.
-- Denials are counted in `dash_egress_denied_total{reason}`. The reason is not logged or recorded on the attempt (the worker sees class `internal`); surfacing it is [#615](https://github.com/digitalis-io/pulsus-dash/issues/615).
+  `DeniedError` is `internal` with the fixed text `egress policy refused the receiver`, and a
+  refused or reset connection is `connect_refused` or `connection_reset`.
+- The worker records the reason in the attempt row's `reason`, logs it as
+  `alerting_delivery_refused`, and the contact point's health shows it
+  ([alert delivery](alert-delivery.md#refusals)).
+- Denials are counted in `dash_egress_denied_total{reason}` with the same reasons.
 
 ## Configuration
 

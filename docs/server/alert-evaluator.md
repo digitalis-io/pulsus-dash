@@ -163,6 +163,22 @@ No series is ever matched to it.
 A paused rule runs no query: every known instance gets `paused`. Each instance is stepped by
 `alertcore.Step` at the tick. Silenced and maintenance inputs are not built yet.
 
+## Pause and resume
+
+`POST …/rules/{uid}/pause` and `…/resume` ([rules API](alert-rules-api.md), #616) set
+`alert_rules.paused` and notify `dash_alerting_rules` at commit. The next cache refresh gives the
+rule a fresh `Rule` with the new flag (no new version, no reload of its state), so:
+
+| Tick | What happens |
+|---|---|
+| first tick after the pause | no query; every known instance gets the `paused` result and moves to Paused (07 Table 3.2): one transition each, its outbox event `to: "paused"`. Timers, the error count and the absence run are cleared; flags are still recomputed |
+| later paused ticks | no query; a Paused instance stays Paused and writes no transition. The tick is still committed (`last_eval_at`, `rule_eval_stats`), so a paused rule is never "not evaluating" |
+| first tick after the resume | the query runs; each Paused instance starts again from Normal (the core's base state for a Paused instance), so a true condition gives Pending, or Firing with `for` 0, and its event reads `from: "paused"` |
+
+A paused rule with no instance creates none. The [dispatcher](alert-dispatcher.md#paused-rules)
+sends nothing while the rule is paused, and a resume into the state the instance had before the
+pause is not sent again.
+
 ## What a tick writes
 
 One rule tick writes these rows in its chunk's fenced transaction (T16-006, T16-007):
@@ -287,6 +303,8 @@ writes, and the cache.
 The itests (`make itest`, PostgreSQL 15 and 16) are:
 
 - `itest:leader-catchup`: `TestLeaderCatchupKill`, `TestLeaderCatchupWritesPaused`;
+- pause and resume through the routes' service on the real evaluator and dispatcher:
+  `TestPauseResumeEvaluator` (`internal/alerting/dispatch`, #616);
 - `itest:outbox-idempotency`: `TestOutboxDoubleCommit`, `TestOutboxAmbiguousCommit`;
 - `itest:rule-links-not-evaluated`: `TestRuleLinksNotEvaluated`;
 - the rest: snapshot re-entry, the acked-delete race, retention across takeovers, the placeholder,
