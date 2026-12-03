@@ -167,7 +167,7 @@ is not logged.
   `unit:rule-spec-links` (`TestVarAllSpec`, `TestFanOutPartialUse`, Go and TS over
   `wire/fixtures/alert-rule-spec/`), `TestExpandFixture`, `TestTypesUnavailable`,
   `TestResultMapping`, `TestHistogramSamples`, `TestChangePast`, `TestRequestCtx`,
-  `TestEvalHonoursCancel`, `TestTickSentFirst`, `TestAlertingLane`, `TestRetryBudgetPerClass`,
+  `TestEvalHonoursCancel`, `TestEvalHonoursDeadline`, `TestTickSentFirst`, `TestAlertingLane`, `TestRetryBudgetPerClass`,
   `TestLogQuery`.
 - Itests (`make itest`, PostgreSQL 15 and 16) over the corpus `wire/fixtures/alert-query/corpus.json`:
   `itest:rule-query-exec` (`TestRuleQueryPromRatio`, `TestRuleQueryLogQL`, `TestRuleQuery503Twice`,

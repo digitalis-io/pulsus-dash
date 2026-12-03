@@ -257,6 +257,36 @@ func TestRequestCtx(t *testing.T) {
 	}
 }
 
+// TestEvalHonoursDeadline (#569's contract): at the tick's deadline Eval returns promptly with a
+// query error of kind timeout, and the upstream request is cancelled.
+func TestEvalHonoursDeadline(t *testing.T) {
+	f, url := fakeharness.Start(t)
+	src, _ := source(promplan.StaticTypes{})
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := src.Eval(ctx, ruleOf(t, spec("promql", "sum(hang_total)"), url), tick)
+	if d := time.Since(start); d > 400*time.Millisecond {
+		t.Errorf("Eval returned %v after it began, want ≤ 400 ms (deadline 300 ms)", d)
+	}
+	var qe *pdbsource.QueryError
+	var pe *pulsusdb.Error
+	if !errors.As(err, &qe) || !errors.As(err, &pe) || pe.Kind != pulsusdb.KindTimeout || errors.Is(err, context.Canceled) {
+		t.Errorf("Eval at the deadline: %v, want a QueryError of kind timeout", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		recs := f.Requests()
+		if len(recs) == 1 && recs[0].Cancelled {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("fake records %+v, want one cancelled request", recs)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // TestEvalHonoursCancel (#569's contract): Eval returns promptly once its context is cancelled,
 // and the upstream request is cancelled.
 func TestEvalHonoursCancel(t *testing.T) {
@@ -282,8 +312,8 @@ func TestEvalHonoursCancel(t *testing.T) {
 		t.Errorf("Eval returned %v after the cancel, want ≤ 100 ms", d)
 	}
 	mu.Unlock()
-	if err == nil {
-		t.Error("Eval: nil error after the cancel")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Eval after the cancel: %v, want context.Canceled", err)
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {

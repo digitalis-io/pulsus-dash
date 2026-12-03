@@ -604,11 +604,13 @@ func TestPanelRuleEqualsQueryRule(t *testing.T) {
 			s.Links = []rulespec.Link{{Board: "checkout", Panel: "p-1", Refs: []string{"A"}, Origin: true,
 				Source: rulespec.LinkSource{BoardVersion: 1, QueryHash: hash}}}
 			linked := e.createRule(t, s)
+			// Below, above, below the threshold: firing at tick 1, resolved at tick 2.
+			values := []float64{0.1, 1, 0.1}
 			var ts []pulsusfake.Transcript
 			for _, id := range []uuid.UUID{plain, linked} {
 				for k := 0; k <= 2; k++ {
 					at := newest(id, queryIv, base).Add(time.Duration(k) * queryIv)
-					ts = append(ts, transcript(false, sent, at, 200, vector(at, sample{map[string]string{}, 1})))
+					ts = append(ts, transcript(false, sent, at, 200, vector(at, sample{map[string]string{}, values[k]})))
 				}
 			}
 			f := pulsusfake.New(ts, pulsusfake.Options{})
@@ -637,6 +639,14 @@ func TestPanelRuleEqualsQueryRule(t *testing.T) {
 			}
 			if a, b := rel(plain), rel(linked); !reflect.DeepEqual(a, b) || len(a) != 3 {
 				t.Errorf("requests %v and %v, want the same three", a, b)
+			}
+			// The same transitions, relative to each rule's first tick (#524 acceptance 1).
+			tp := e.transitions(t, plain, newest(plain, queryIv, base))
+			tl := e.transitions(t, linked, newest(linked, queryIv, base))
+			want := []transition{{Tick: 1, Labels: map[string]string{}, From: "normal", To: "firing"},
+				{Tick: 2, Labels: map[string]string{}, From: "firing", To: "resolved"}}
+			if !sameTransitions(tp, tl) || !sameTransitions(tp, want) {
+				t.Errorf("transitions %+v and %+v, want both %+v", tp, tl, want)
 			}
 		})
 	}
