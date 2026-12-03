@@ -94,6 +94,9 @@ type issues struct {
 	at   map[string]bool
 }
 
+// full reports whether the issue cap is reached: no more diagnostics are built.
+func (is *issues) full() bool { return len(is.list) >= maxIssues }
+
 func (is *issues) add(pointer, key string) {
 	if is.at == nil {
 		is.at = map[string]bool{}
@@ -242,7 +245,7 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 	var rawIntegs []any
 	haveIntegs := false
 	for k, v := range body {
-		ptr := "/" + escapeToken(k)
+		ptr := pointerOf([]string{k})
 		switch k {
 		case "uid":
 			s, ok := v.(string)
@@ -325,7 +328,7 @@ func decodeDelivery(v any, d *core.ContactPointDelivery, is *issues) {
 		return
 	}
 	for k, x := range m {
-		ptr := "/delivery/" + escapeToken(k)
+		ptr := pointerOf([]string{"delivery", k})
 		switch k {
 		case "retries":
 			n, ok := integer(x, 0, maxRetries)
@@ -366,7 +369,7 @@ func decodeIntegrations(arr []any, is *issues) []integ {
 		}
 		var in integ
 		for k, v := range m {
-			ptr := base + "/" + escapeToken(k)
+			ptr := appendPointer([]byte(base), []string{k})
 			switch k {
 			case "uid":
 				s, ok := v.(string)
@@ -449,6 +452,22 @@ func (p *prepared) resolve(i int, stored []integ, is *issues) {
 	}
 	base := "/integrations/" + strconv.Itoa(i) + "/settings"
 	nt, _ := notify.Lookup(in.Kind)
+	// The exact structure first (#600 review r2): unknown members, wrong types and nulls, missing
+	// required members and oversized arrays are refused at their parent before any slot is
+	// discovered or any subtree walked.
+	if sc, ok := nt.(notify.ShapeChecker); ok {
+		raw, err := json.Marshal(settings)
+		if err != nil {
+			is.add(base, "contact.settings.invalid")
+			return
+		}
+		if bad := sc.CheckShape(raw); len(bad) > 0 {
+			for _, f := range bad {
+				is.add(appendPointer([]byte(base), tokens(f.Pointer)), f.MessageKey)
+			}
+			return
+		}
+	}
 	slots, err := layoutOf(nt, settings)
 	if err != nil {
 		is.add(base, "contact.settings.invalid")
@@ -462,6 +481,9 @@ func (p *prepared) resolve(i int, stored []integ, is *issues) {
 	// before Validate (secret.inactive). Pointers are built only for what is reported.
 	var inactive [][]string
 	walk(settings, nil, func(path []string, node any) bool {
+		if len(inactive) >= maxIssues {
+			return false
+		}
 		if slices.ContainsFunc(slotPaths, func(sp []string) bool { return slices.Equal(sp, path) }) {
 			return false
 		}
@@ -472,6 +494,9 @@ func (p *prepared) resolve(i int, stored []integ, is *issues) {
 		return true
 	})
 	for _, path := range inactive {
+		if is.full() {
+			break
+		}
 		is.add(base+pointerOf(path), "secret.inactive")
 		pathDelete(settings, path)
 	}

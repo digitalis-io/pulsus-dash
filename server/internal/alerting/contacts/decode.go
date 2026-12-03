@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -41,16 +40,31 @@ type bodyDecoder struct {
 }
 
 // pointerOf joins reference tokens into a pointer, cut at maxPointer bytes.
-func pointerOf(path []string) string {
-	var b strings.Builder
+func pointerOf(path []string) string { return appendPointer(nil, path) }
+
+// appendPointer appends path to the pointer prefix b, escaping while appending and stopping at
+// maxPointer bytes, so a long key is never copied whole.
+func appendPointer(b []byte, path []string) string {
 	for _, t := range path {
-		b.WriteByte('/')
-		b.WriteString(escapeToken(t))
-		if b.Len() > maxPointer {
-			return b.String()[:maxPointer]
+		if len(b) >= maxPointer {
+			break
+		}
+		b = append(b, '/')
+		for i := 0; i < len(t) && len(b) < maxPointer; i++ {
+			switch t[i] {
+			case '~':
+				b = append(b, '~', '0')
+			case '/':
+				b = append(b, '~', '1')
+			default:
+				b = append(b, t[i])
+			}
 		}
 	}
-	return b.String()
+	if len(b) > maxPointer {
+		b = b[:maxPointer]
+	}
+	return string(b)
 }
 
 // decodeBody decodes raw strictly: one JSON value, no duplicate member, at most maxDepth deep and

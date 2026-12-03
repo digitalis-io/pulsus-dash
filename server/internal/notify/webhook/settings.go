@@ -154,112 +154,12 @@ func headerValueOK(s string) bool {
 	return len(s) <= maxHeaderVal && !strings.ContainsAny(s, "\r\n\x00")
 }
 
-// shape is the exact structure of the settings: an object's members by exact name, an array's
-// element, or a leaf (nil) whose type the typed decode checks.
-type shape struct {
-	fields map[string]*shape
-	elem   *shape
-}
-
-var (
-	secretShape   = &shape{fields: map[string]*shape{"ref": nil, "value": nil}}
-	settingsShape = &shape{fields: map[string]*shape{
-		"url": secretShape, "method": nil, "maxAlerts": nil,
-		"headers": {elem: &shape{fields: map[string]*shape{"name": nil, "value": nil, "secretValue": secretShape}}},
-		"auth":    {fields: map[string]*shape{"kind": nil, "username": nil, "password": secretShape, "token": secretShape}},
-		"signing": {fields: map[string]*shape{"secret": secretShape, "header": nil, "timestampHeader": nil}},
-		"tls":     {fields: map[string]*shape{"caCertPem": nil, "serverName": nil}},
-	}}
-)
-
-// errShape ends an exact check that cannot read on.
-var errShape = errors.New("webhook: malformed settings")
-
-// checkExact reports every member whose name is not exactly one of its object's (a case
-// variant, which Go's decoder would accept and let shadow the real member, or an unknown one) and
-// every duplicate member, with key contact.settings.unknown (#600 review r1). An unknown member
-// is reported at its own pointer and not descended into.
-func checkExact(raw json.RawMessage) ([]notify.FieldError, error) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	var out []notify.FieldError
-	var walk func(sh *shape, ptr string) error
-	walk = func(sh *shape, ptr string) error {
-		if sh == nil {
-			var skip json.RawMessage
-			return dec.Decode(&skip)
-		}
-		tok, err := dec.Token()
-		if err != nil {
-			return errShape
-		}
-		d, isDelim := tok.(json.Delim)
-		switch {
-		case isDelim && d == '{' && sh.fields != nil:
-			seen := map[string]bool{}
-			for dec.More() {
-				kt, err := dec.Token()
-				key, ok := kt.(string)
-				if err != nil || !ok {
-					return errShape
-				}
-				cp := ptr + "/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
-				child, known := sh.fields[key]
-				if !known || seen[key] {
-					if len(out) < 100 {
-						out = append(out, notify.FieldError{Pointer: cp, MessageKey: "contact.settings.unknown"})
-					}
-					child = nil
-				}
-				seen[key] = true
-				if err := walk(child, cp); err != nil {
-					return err
-				}
-			}
-			_, err = dec.Token()
-			return err
-		case isDelim && d == '[' && sh.elem != nil:
-			for i := 0; dec.More(); i++ {
-				if err := walk(sh.elem, ptr+"/"+strconv.Itoa(i)); err != nil {
-					return err
-				}
-			}
-			_, err = dec.Token()
-			return err
-		case isDelim:
-			// The wrong kind of value: skip it; the typed decode reports it.
-			depth := 1
-			for depth > 0 {
-				t, err := dec.Token()
-				if err != nil {
-					return errShape
-				}
-				if dd, ok := t.(json.Delim); ok {
-					if dd == '{' || dd == '[' {
-						depth++
-					} else {
-						depth--
-					}
-				}
-			}
-		}
-		return nil
-	}
-	if err := walk(settingsShape, ""); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 // Validate checks settings (§3.6). Secret fields may be stored references or written values;
 // written values are checked too. Member names must match exactly: what passes is exactly what
 // the typed checks saw.
 func (n *Notifier) Validate(raw json.RawMessage) error {
-	exact, err := checkExact(raw)
-	if err != nil {
-		return &notify.ConfigError{Fields: []notify.FieldError{{Pointer: "", MessageKey: "contact.settings.invalid"}}}
-	}
-	if len(exact) > 0 {
-		return &notify.ConfigError{Fields: exact}
+	if shape := n.CheckShape(raw); len(shape) > 0 {
+		return &notify.ConfigError{Fields: shape}
 	}
 	s, err := parse(raw)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -353,4 +354,58 @@ func TestBodyDecoderLimits(t *testing.T) {
 			t.Errorf("fields %v, want /Auth contact.settings.unknown", fs)
 		}
 	})
+}
+
+// TestSettingsShapeOnWrite (#600 review r2): a create or a save with an explicit null where none
+// is allowed, or a present object missing a required member, is refused before persistence;
+// omitted optional settings stay accepted.
+func TestSettingsShapeOnWrite(t *testing.T) {
+	const s = "/integrations/0/settings"
+	for _, stored := range [][]integ{nil, storedA1(t)} {
+		for settings, want := range map[string]string{
+			`{"url":{"set":true},"method":null}`:    s + "/method contact.method.invalid",
+			`{"url":{"set":true},"maxAlerts":null}`: s + "/maxAlerts contact.maxAlerts.invalid",
+			`{"url":{"set":true},"auth":{}}`:        s + "/auth/kind contact.auth.kind.invalid",
+		} {
+			if stored == nil {
+				settings = strings.Replace(settings, `{"set":true}`, `{"value":"https://hook.example.test/x"}`, 1)
+			}
+			_, err := prepare(body(a1(settings)), "", stored)
+			fs := fieldsOf(t, err)
+			if len(fs) != 1 || fs[0].Pointer+" "+fs[0].Key != want {
+				t.Errorf("stored %v, %s: %v, want [%s]", stored != nil, settings, fs, want)
+			}
+		}
+	}
+	if _, err := prepare(body(a1(`{"url":{"value":"https://hook.example.test/x"}}`)), "", nil); err != nil {
+		t.Errorf("omitted optional settings: %v", err)
+	}
+}
+
+// TestLongSharedKeyBounded (#600 review r2): thousands of descendants under one long key cost
+// work bounded by the body, not by the key's length times the descendants.
+func TestLongSharedKeyBounded(t *testing.T) {
+	long := strings.Repeat("k", 100_000)
+	var b strings.Builder
+	b.WriteString(`{"name":"n","integrations":[{"uid":"a1","kind":"webhook","settings":{"url":{"value":"https://hook.example.test/x"},"tls":{"` + long + `":{`)
+	for i := range 5000 {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `"m%d":{"value":"s"}`, i)
+	}
+	b.WriteString(`}}}}]}`)
+	raw := []byte(b.String())
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	_, err := prepare(raw, "", nil)
+	runtime.ReadMemStats(&after)
+	fs := fieldsOf(t, err)
+	if len(fs) != 1 || fs[0].Key != "contact.settings.unknown" || len(fs[0].Pointer) > maxPointer {
+		t.Errorf("fields %d, first %+v; want one unknown member, pointer ≤ %d bytes", len(fs), fs[0], maxPointer)
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 64<<20 {
+		t.Errorf("prepare allocated %d MiB for a %d KiB body, want under 64 MiB", alloc>>20, len(raw)>>10)
+	}
 }

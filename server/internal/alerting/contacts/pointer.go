@@ -28,11 +28,6 @@ func decodeTree(raw []byte) (any, error) {
 	return t, nil
 }
 
-// escapeToken escapes one reference token.
-func escapeToken(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
-}
-
 // tokens splits a pointer into its unescaped reference tokens ("" is the root: none).
 func tokens(p string) []string {
 	if p == "" {

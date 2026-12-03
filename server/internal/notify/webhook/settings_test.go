@@ -153,3 +153,38 @@ func TestWebhookExactNames(t *testing.T) {
 		}
 	}
 }
+
+// TestWebhookShape (#600 review r2): explicit types and nulls, required members of a present
+// object, and the header cap are checked before anything else; omitted optional members pass.
+func TestWebhookShape(t *testing.T) {
+	url := `"url":{"value":"https://hook.example.test/x"}`
+	cases := map[string]string{
+		`{` + url + `,"method":null}`:                                        "/method contact.method.invalid",
+		`{` + url + `,"maxAlerts":null}`:                                     "/maxAlerts contact.maxAlerts.invalid",
+		`{` + url + `,"maxAlerts":"5"}`:                                      "/maxAlerts contact.maxAlerts.invalid",
+		`{` + url + `,"auth":{}}`:                                            "/auth/kind contact.auth.kind.invalid",
+		`{` + url + `,"auth":null}`:                                          "/auth contact.auth.invalid",
+		`{` + url + `,"headers":null}`:                                       "/headers contact.headers.invalid",
+		`{` + url + `,"headers":[{"secretValue":{"value":"v"}}]}`:            "/headers/0/name contact.headers.name.invalid",
+		`{` + url + `,"tls":{"caCertPem":null}}`:                             "/tls/caCertPem contact.tls.caCertPem.invalid",
+		`{` + url + `,"tls":{"x":{"y":{"value":"s"}}}}`:                      "/tls/x contact.settings.unknown",
+		`{` + url + `,"tls":{"ref":"01890000-0000-7000-8000-0000000000a1"}}`: "/tls secret.inactive",
+	}
+	many := make([]string, 25)
+	for i := range many {
+		many[i] = fmt.Sprintf(`{"name":"X-H%d","value":"v"}`, i)
+	}
+	cases[`{`+url+`,"headers":[`+strings.Join(many, ",")+`]}`] = "/headers contact.headers.invalid"
+	n := New(Options{})
+	for settings, want := range cases {
+		got := n.CheckShape(json.RawMessage(settings))
+		if len(got) != 1 || got[0].Pointer+" "+got[0].MessageKey != want {
+			t.Errorf("%.80s: %v, want [%s]", settings, got, want)
+		}
+	}
+	for _, ok := range []string{`{` + url + `}`, `{` + url + `,"signing":null,"tls":null}`, `{"auth":{"kind":"bearer","token":{"set":true}},"signing":{"header":"X-Sig"}}`} {
+		if got := n.CheckShape(json.RawMessage(ok)); len(got) != 0 {
+			t.Errorf("%s: %v, want none", ok, got)
+		}
+	}
+}

@@ -76,6 +76,14 @@ type SecretLayout interface {
 	SecretSlots(raw json.RawMessage) ([]SecretSlot, error)
 }
 
+// ShapeChecker is implemented by a notifier whose settings have a fixed structure: CheckShape
+// reports, before any slot is discovered or walked, every member outside it (unknown or
+// case-variant names, wrong types, nulls where none is allowed, missing required members, arrays
+// over their cap, secret forms where no secret belongs), at its parent level (#600).
+type ShapeChecker interface {
+	CheckShape(raw json.RawMessage) []FieldError
+}
+
 // ContentTypeClass is the receiver's content type as a fixed class, never the header's text.
 type ContentTypeClass string
 
