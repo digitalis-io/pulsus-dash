@@ -420,7 +420,7 @@ func TestServeFiringReachesWebhook(t *testing.T) {
 			ps := rc.Wait(t, 1, 30*time.Second)
 			t.Logf("first POST %v after the rule was created", ps[0].At.Sub(start))
 			var body map[string]any
-			if err := json.Unmarshal(ps[0].Body, &body); err != nil || body["reason"] != "first" || body["status"] != "firing" {
+			if err := json.Unmarshal(ps[0].Body, &body); err != nil || body["notificationReason"] != "first" || body["status"] != "firing" {
 				t.Errorf("POST %s (%v), want a first firing notification", ps[0].Body, err)
 			}
 		})

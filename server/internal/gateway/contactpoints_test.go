@@ -225,6 +225,7 @@ func TestContactPointRoutes(t *testing.T) {
 		{"not found", core.ErrNotFound, 404, "not_found", ""},
 		{"store unconfigured", core.ErrSecretStoreUnconfigured, 503, "unavailable", "secret_store_unconfigured"},
 		{"test timeout", core.ErrTestTimeout, 503, "unavailable", "test_timeout"},
+		{"delivery disabled", core.ErrDeliveryDisabled, 409, "conflict", "delivery_disabled"},
 		{"unreadable", core.ErrSecretUnreadable, 500, "internal", ""},
 		{"store error", errors.New("store: boom"), 503, "unavailable", ""},
 	}

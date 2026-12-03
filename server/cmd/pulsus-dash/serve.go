@@ -10,11 +10,13 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/dispatch"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
@@ -56,6 +58,10 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		return fail(e, exitUsage, err.Error())
 	}
 	if err := cfg.Require(config.CommandServe); err != nil {
+		return fail(e, exitUsage, err.Error())
+	}
+	// Delivery needs a KEK (#617, T16-040); alerting.delivery.enabled: false runs without one.
+	if err := cfg.CheckDeliveryKEK(); err != nil {
 		return fail(e, exitUsage, err.Error())
 	}
 	// 2. Roles (T06-003).
@@ -130,12 +136,28 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	}
 	// 7c. The delivery engine (#572): the metrics registry (#580 serves it), the egress client
 	// and the worker. Every serve process runs a worker; claims are per organisation. The
-	// contact-point API (#600) writes through the same secret store.
+	// contact-point API (#600) writes through the same secret store. With
+	// alerting.delivery.enabled false there is no worker and no dispatcher (#617): the outbox
+	// stays unconsumed and a test send answers 409.
 	reg := prometheus.NewRegistry()
 	sec := secrets.New(db, ring, logger)
-	worker, err := newDeliveryWorker(cfg, db, sec, reg, logger)
-	if err != nil {
-		return fail(e, exitRuntime, err.Error())
+	delivery := cfg.Alerting.Delivery.Enabled
+	// The dispatcher (#601) runs on the leader after the evaluator, on the lease's Postgres clock
+	// (pgClock, set once the lease exists); its retention runs on every replica.
+	var worker *notify.Worker
+	var disp *dispatch.Dispatcher
+	pgClock := &clockRef{}
+	if delivery {
+		if worker, err = newDeliveryWorker(cfg, db, sec, reg, logger); err != nil {
+			return fail(e, exitRuntime, err.Error())
+		}
+		if disp, err = dispatch.New(dispatch.Options{DB: db, Clock: pgClock.Now, PublicURL: cfg.Server.PublicURL,
+			JobLifetime: time.Duration(cfg.Alerting.Delivery.JobLifetime), Timing: dispatch.DefaultTiming, Logger: logger,
+			Registerer: reg}); err != nil {
+			return fail(e, exitRuntime, err.Error())
+		}
+	} else {
+		logger.Warn("alerting delivery disabled: no notification is enqueued or sent")
 	}
 
 	// 8. Listen.
@@ -162,7 +184,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: rules.New(db, logger), Redaction: redact.NewService(db, logger),
-			ContactPoints: contacts.New(db, sec, logger, true), Org: install.BootstrapOrg, AuditPartitions: partitions,
+			ContactPoints: contacts.New(db, sec, logger, delivery), Org: install.BootstrapOrg, AuditPartitions: partitions,
 			HTTP2Limits: gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -180,12 +202,19 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	maintDone := make(chan struct{})
 	keepDone := time.Duration(cfg.Alerting.Delivery.KeepDone)
 	prune := func(ctx context.Context) {
-		n, err := worker.Prune(ctx, keepDone)
-		if err != nil {
-			logger.ErrorContext(ctx, "alerting_delivery_prune_failed", "error", err.Error())
+		if worker == nil {
 			return
 		}
-		logger.InfoContext(ctx, "delivery jobs pruned", "deleted", n)
+		if n, err := worker.Prune(ctx, keepDone); err != nil {
+			logger.ErrorContext(ctx, "alerting_delivery_prune_failed", "error", err.Error())
+		} else {
+			logger.InfoContext(ctx, "delivery jobs pruned", "deleted", n)
+		}
+		if c, err := disp.Prune(ctx, time.Now()); err != nil {
+			logger.ErrorContext(ctx, "alerting_dispatch_prune_failed", "error", err.Error())
+		} else {
+			logger.InfoContext(ctx, "dispatch state pruned", "events", c.Events, "nflog", c.Nflog, "lineages", c.Lineages, "episodes", c.Episodes)
+		}
 	}
 	go func() {
 		defer close(maintDone)
@@ -195,13 +224,17 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
-		worker.Run(context.WithoutCancel(ctx))
+		if worker != nil {
+			worker.Run(context.WithoutCancel(ctx))
+		}
 	}()
 	var workerOnce sync.Once
 	stopWorker := func(sctx context.Context) {
 		workerOnce.Do(func() {
-			if err := worker.Shutdown(sctx); err != nil {
-				logger.Warn("alerting delivery drain", "error", err.Error())
+			if worker != nil {
+				if err := worker.Shutdown(sctx); err != nil {
+					logger.Warn("alerting delivery drain", "error", err.Error())
+				}
 			}
 			<-workerDone
 		})
@@ -216,7 +249,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		<-maintDone
 	}()
 	// 8c. The alerting leader candidate (ADR-0073, plan #568): every serve process is a candidate.
-	cand, err := startCandidate(ctx, e, cfg, db, install, roles, pdb, logger)
+	cand, err := startCandidate(ctx, e, cfg, db, install, roles, pdb, disp, pgClock, logger)
 	if err != nil {
 		_ = srv.Close()
 		return fail(e, exitRuntime, err.Error())
@@ -233,6 +266,9 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			}
 			if cand.stopEval != nil {
 				cand.stopEval()
+			}
+			if disp != nil {
+				disp.EndTerm()
 			}
 		})
 	}
@@ -325,7 +361,8 @@ type candidate struct {
 // startCandidate builds the lease and the candidate and starts them on a context that the signal
 // does not cancel (Shutdown ends them after the release).
 func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store.Db,
-	install store.InstallState, roles []string, pdb *pulsusdb.Client, logger *slog.Logger) (*candidate, error) {
+	install store.InstallState, roles []string, pdb *pulsusdb.Client, disp *dispatch.Dispatcher, pgClock *clockRef,
+	logger *slog.Logger) (*candidate, error) {
 	lc := cfg.Alerting.Lease
 	self, err := selfMember(roles)
 	if err != nil {
@@ -361,6 +398,11 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 		evalCtx, stopEval = context.WithCancel(context.WithoutCancel(ctx))
 		go ev.Run(evalCtx)
 		work = ev.Work
+		if disp != nil {
+			// The dispatcher (#601) after the evaluator, on the lease's Postgres clock.
+			pgClock.set(l.Clock().Now)
+			work = leader.Sequence(ev.Work, disp.Work)
+		}
 	}
 	c = leader.New(leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger})
 	done := make(chan struct{})
@@ -491,4 +533,20 @@ func loadKeyring(cfg *config.Config, logger *slog.Logger) (*secrets.Keyring, int
 	logger.Info(fmt.Sprintf("kek primary=%s extra=%v", ring.CurrentID(), ring.ExtraIDs()),
 		"kek_primary", ring.CurrentID(), "kek_extra", ring.ExtraIDs())
 	return ring, exitOK, ""
+}
+
+// clockRef is the dispatcher's clock: the lease's Postgres clock once the lease exists (the
+// dispatcher is built before it, for the retention run), time.Now before.
+type clockRef struct {
+	f atomic.Pointer[func() time.Time]
+}
+
+func (c *clockRef) set(f func() time.Time) { c.f.Store(&f) }
+
+// Now is the lease's Postgres clock, or time.Now before the lease exists.
+func (c *clockRef) Now() time.Time {
+	if f := c.f.Load(); f != nil {
+		return (*f)()
+	}
+	return time.Now()
 }

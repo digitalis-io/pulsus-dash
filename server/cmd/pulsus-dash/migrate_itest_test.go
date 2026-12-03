@@ -30,12 +30,6 @@ func dbConfig(t *testing.T, db *storetest.TestDB, extra string) (string, []strin
 	return writeConfig(t, yml), []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + db.AppURL, deliveryOff}
 }
 
-// deliveryOff and deliveryOn set alerting.delivery.enabled (the later one in an environment wins).
-const (
-	deliveryOff = "PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false"
-	deliveryOn  = "PULSUS_DASH_ALERTING_DELIVERY_ENABLED=true"
-)
-
 const seedYAML = "datasource:\n  url: http://localhost:9\n"
 
 func migrateCLI(t *testing.T, cfg string, env []string, flags ...string) result {
