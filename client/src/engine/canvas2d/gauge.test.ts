@@ -1,7 +1,7 @@
 /**
  * `unit:gauge-canvas` (#431; T22-032, T22-033, T22-023, ADR-0057): the Canvas 2D gauge and bullet
  * over a `stats` frame through a recording context (7 px per character): the track, the value arc
- * and the band ring with the value's band at full strength, the glyph of a non-OK tile, the small
+ * and the threshold bands on the track, the named state of a non-OK tile, the small
  * tile rule, the baseline ghost tick; the bullet's ranges, measure, target, `vs target` text and the
  * single tile's 5-tick axis; and the frame data rules.
  */
@@ -14,6 +14,7 @@ import { harness, type Harness } from '../../test/engineHarness';
 import { capMarks, categoryCoverage } from '../../vis/reduce';
 import { EMPTY_COVERAGE } from '../../data/frames';
 import { Canvas2DEngine } from './Canvas2DEngine';
+import { splitValue } from './gauge';
 import { arcStroke } from './gaugeTiles';
 import { themeColours, withAlpha } from './palette';
 
@@ -107,42 +108,93 @@ const texts = (h: Harness): string[] =>
 const strokes = (h: Harness) => h.layer().calls('stroke');
 
 describe('unit:gauge-canvas gauge (T22-032)', () => {
-  it('a tile: the track, the value arc in its state colour, the band ring, value and ends', () => {
+  it('a tile: the track, its bands, the value arc in its state colour, the value and ends', () => {
     const h = harness(Canvas2DEngine);
     const s = show(h, gauge(), stats([tile(1, 87, 'watch')]));
     expect(s.kind).toBe('gauge');
     expect(s.seriesShown).toBe(1);
     const stroke = arcStroke({ x: 0, y: 0, width: 300, height: 200 });
-    expect(stroke).toBe(24);
+    expect(stroke).toBe(6);
     const st = strokes(h);
-    expect(st.some((o) => o.strokeStyle === colours.chip && o.lineWidth === stroke)).toBe(true);
+    // The track: the text colour at 9 %, on the panel and on a card alike.
+    const track = withAlpha(colours.text, 0.09);
+    expect(st.some((o) => o.strokeStyle === track && o.lineWidth === stroke)).toBe(true);
     expect(st.some((o) => o.strokeStyle === colours.state.watch && o.lineWidth === stroke)).toBe(
       true,
     );
-    // The band ring: 4 px; the value's band (watch) at full strength, the other state band at
-    // 35 %, the OK band in the raised surface.
-    const ring = st.filter((o) => o.lineWidth === 4).map((o) => o.strokeStyle);
-    expect(ring).toContain(colours.state.watch);
-    expect(ring).toContain(withAlpha(colours.state.failing, 0.35));
-    expect(ring).toContain(colours.raised);
+    // The bands on the track itself: each non-OK band's stretch in its state colour at 35 %.
+    const bands = st.filter((o) => o.lineWidth === stroke).map((o) => o.strokeStyle);
+    expect(bands).toContain(withAlpha(colours.state.watch, 0.35));
+    expect(bands).toContain(withAlpha(colours.state.failing, 0.35));
+    expect(h.layer().calls('clip').length).toBeGreaterThanOrEqual(2);
+    // The value-axis ramp along the arc (T22-001): the ground at 25 % at min, clear at the value.
+    const ramp = h.layer().calls('createConicGradient');
+    expect(ramp).toHaveLength(1);
+    const stops = h
+      .layer()
+      .calls('addColorStop')
+      .map((o) => o.args[1]);
+    expect(stops).toContain(withAlpha(colours.background, 0.25));
+    expect(stops).toContain(withAlpha(colours.background, 0));
+    // The figures, then the unit at half their size in text-muted; min and max at the ends.
     const t = texts(h);
-    expect(t).toContain('◐');
-    expect(t).toContain('87 %');
+    // A single tile names its state over the value; the figures carry no glyph.
+    expect(t).toContain('◐ Watch');
+    expect(t).not.toContain('◐');
+    expect(t).toContain('87');
+    const unit = h
+      .layer()
+      .calls('fillText')
+      .find((o) => o.args[0] === '%');
+    expect(unit?.fillStyle).toBe(colours.axisText);
     expect(t).toContain('0 %');
     expect(t).toContain('100 %');
+    // A watch value: its halo in the watch colour at 35 %, and the wash inside the arc.
+    const halo = st.filter((o) => o.shadowBlur > 0);
+    expect(halo).toHaveLength(1);
+    expect(halo[0]?.shadowColor).toBe(withAlpha(colours.state.watch, 0.35));
+    expect(h.layer().calls('createRadialGradient').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('an OK value has no halo; a failing one the strongest (VL-004); ticks on a large arc', () => {
+    const ok = harness(Canvas2DEngine);
+    show(ok, gauge(), stats([tile(1, 40, 'ok')]), 600, 400);
+    expect(strokes(ok).some((o) => o.shadowBlur > 0)).toBe(false);
+    const h = harness(Canvas2DEngine);
+    show(h, gauge(), stats([tile(1, 95, 'failing')]), 600, 400);
+    const halo = strokes(h).filter((o) => o.shadowBlur > 0);
+    expect(halo).toHaveLength(1);
+    expect(halo[0]?.strokeStyle).toBe(colours.state.failing);
+    expect(halo[0]?.shadowColor).toBe(withAlpha(colours.state.failing, 0.6));
+    // Eleven ticks in chart-axis and the two threshold steps in their state text colours.
+    const ticks = strokes(h).filter((o) => o.strokeStyle === colours.axis);
+    expect(ticks).toHaveLength(11);
+    const steps = strokes(h).map((o) => o.strokeStyle);
+    expect(steps).toContain(colours.stateText.watch);
+    expect(steps).toContain(colours.stateText.failing);
+  });
+
+  it('splitValue: the figures and the unit after them', () => {
+    expect(splitValue('87 %')).toEqual({ figures: '87', unit: '%' });
+    expect(splitValue('1.5 GiB')).toEqual({ figures: '1.5', unit: 'GiB' });
+    expect(splitValue('540 /s')).toEqual({ figures: '540', unit: '/s' });
+    expect(splitValue('1.2k')).toEqual({ figures: '1.2k', unit: '' });
+    expect(splitValue('—')).toEqual({ figures: '—', unit: '' });
   });
 
   it('bands: false draws no ring; no thresholds draws the value in its series colour', () => {
     const h = harness(Canvas2DEngine);
     show(h, gauge({ bands: false }), stats([tile(1, 87, 'watch')]));
-    expect(strokes(h).some((o) => o.lineWidth === 4)).toBe(false);
+    expect(strokes(h).some((o) => o.strokeStyle === withAlpha(colours.state.failing, 0.35))).toBe(
+      false,
+    );
     const plain = harness(Canvas2DEngine);
     const bare = gauge({ ranges: [] });
     delete (bare as { thresholds?: unknown }).thresholds;
     show(plain, bare, stats([tile(1, 40, null)]));
     const series = new Set(colours.series);
     expect(strokes(plain).some((o) => series.has(o.strokeStyle))).toBe(true);
-    expect(texts(plain)).not.toContain('◐');
+    expect(texts(plain).some((x) => x.includes('◐'))).toBe(false);
   });
 
   it('below 64 × 64 px a tile keeps the value and glyph and drops the arc', () => {
@@ -150,17 +202,22 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
     show(h, gauge(), stats([tile(1, 95, 'failing')]), 60, 60);
     expect(strokes(h).some((o) => o.lineWidth >= 6)).toBe(false);
     expect(texts(h)).toContain('■');
-    expect(texts(h)).toContain('95 %');
+    expect(texts(h)).toContain('95');
+    expect(texts(h)).toContain('%');
   });
 
-  it('the baseline ghost: a 2 px dashed text-muted tick across the arc', () => {
+  it('the baseline: a text-muted tick across the track at b; the delta says against what', () => {
     const h = harness(Canvas2DEngine);
     show(h, gauge({ baselineOffset: '1d' }), stats([tile(1, 87, 'watch', 60)]));
+    expect(strokes(h).some((o) => o.strokeStyle === colours.ghost && o.lineWidth === 2)).toBe(true);
+    const t = texts(h);
+    expect(t).not.toContain('1 d ago');
+    expect(t.some((x) => x.endsWith('vs 1 d ago'))).toBe(true);
+    // No dashed tick on a gauge.
     const dash = h.layer().calls('setLineDash');
     expect(dash.some((o) => Array.isArray(o.args[0]) && (o.args[0] as unknown[]).length > 0)).toBe(
-      true,
+      false,
     );
-    expect(strokes(h).some((o) => o.strokeStyle === colours.ghost && o.lineWidth === 2)).toBe(true);
   });
 
   it('a grid: one card per tile, each named', () => {
@@ -175,7 +232,17 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
     expect(s.seriesShown).toBe(3);
     const t = texts(h);
     for (const n of ['h1', 'h2', 'h3']) expect(t).toContain(n);
-    expect(t.filter((x) => x === '■' || x === '◐')).toHaveLength(2);
+    // Each name in its foot, between min and max.
+    expect(t.filter((x) => x === '0 %')).toHaveLength(3);
+    // A non-OK tile's glyph before its name, in its state's text colour.
+    const glyphs = h
+      .layer()
+      .calls('fillText')
+      .filter((o) => o.args[0] === '■' || o.args[0] === '◐');
+    expect(glyphs).toHaveLength(2);
+    expect(glyphs.map((o) => o.fillStyle).sort()).toEqual(
+      [colours.stateText.failing, colours.stateText.watch].sort(),
+    );
   });
 });
 

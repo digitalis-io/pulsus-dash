@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.10-rc · 2026-11-30 |
+| **Version** | 1.11-rc · 2026-12-03 |
 | **Requirement area** | `VL` |
 | **Source draft** | plans/08-visual-language.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [05](05-visualisation-catalogue.md), [09](09-performance-contract.md), [T02](../technical/T02-vis-engine.md), [T08](../technical/T08-dom-component-kit.md) |
@@ -129,7 +129,9 @@ or bloom MAY be used in a visualisation. DOM chrome MAY use only four hue-free e
 ring for cards, and neutral shadows), and only to show stacking order (controls, then cards and
 board panels, then popovers and menus, then dialogs), and `elevation.state`, which only a failing
 board panel takes: a ring and a glow in its state colour (`failing-glow`) that encode health
-together with the panel's state tag and its glyph (VL-007), never decoration. The depth cues of §10 (lighting, fog, ground grid, contact shadows) are shading
+together with the panel's state tag and its glyph (VL-007), never decoration. In the same way a
+gauge's value arc in a non-OK state carries a halo in its state colour, stronger with severity, and
+a faint wash of it inside the arc (T22-032), with its glyph; an OK value has neither. The depth cues of §10 (lighting, fog, ground grid, contact shadows) are shading
 in 3D scenes, not effects; they MUST NOT add hue or glow. A line chart's area fill
 ([ADR-0036](../adr/0036-line-spec-area.md)) is shading in the series' own hue, a gradient to
 transparent at `opacity.chart-area` (0.18) shared by the series shown, not glow: it adds no hue,
@@ -615,3 +617,4 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | 1.8-rc | 2026-11-27 | #282 Part 2b ([ADR-0036](../adr/0036-line-spec-area.md)): §3.1 `chart-grid` and `chart-axis`; VL-004 note: a line chart's area fill is shading in the series hue, not glow; §7 threshold dash 4/5 |
 | 1.9-rc | 2026-11-28 | #284, resolution 13: §3.1 adds the state text tokens; VL-009 state text at 4.5:1 on `surface-1` and `surface-2` through `<state>-text` |
 | 1.10-rc | 2026-11-30 | VL-016: the Motion preference (Follow system, Full, Reduced) decides reduced motion over `prefers-reduced-motion`; acceptance adds the refresh glide under Full and Reduced |
+| 1.11-rc | 2026-12-03 | VL-004: a non-OK gauge's value arc carries a halo (and a faint wash inside the arc) in its state colour, stronger with severity, a health encoding with its glyph (T22-032) |

@@ -27,6 +27,14 @@ export interface ThemeColours {
   /** A raised surface (`surface-hover`): a gauge's OK band ring (T22-032). */
   raised: string;
   text: string;
+  /** Text on a state or series fill (`text-on-tint`): a pie's wedge labels. */
+  textOnTint: string;
+  /** A card's 1 px ring (`hairline`): a gauge grid's tile cards. */
+  hairline: string;
+  /** A card's 1 px top light (`card-highlight`): a gauge grid's tile cards. */
+  cardHighlight: string;
+  /** The failing state's halo (`failing-glow`, VL-004): a failing gauge's value arc. */
+  failingGlow: string;
   /** Event lines (ADR-0023): `text-muted`, never a state colour (T02-004). */
   event: string;
   /** The bar chart's baseline ghost (ADR-0028): `text-muted`. */
@@ -72,6 +80,10 @@ export function themeColours(t: ThemeName): ThemeColours {
     chip: c['surface-2'],
     raised: c['surface-hover'],
     text: c.text,
+    textOnTint: c['text-on-tint'],
+    hairline: c.hairline,
+    cardHighlight: c['card-highlight'],
+    failingGlow: c['failing-glow'],
     event: c['text-muted'],
     ghost: c['text-muted'],
     focus: c.focus,

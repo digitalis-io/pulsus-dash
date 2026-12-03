@@ -13,6 +13,7 @@ import {
   GAUGE_START,
   GAUGE_SWEEP,
   MIN_ARC_TILE,
+  MIN_INNER,
   valueAngle,
 } from './gaugeTiles';
 
@@ -34,18 +35,29 @@ describe('unit:gauge-tiles arc (T22-032)', () => {
     expect(g.radius + g.stroke / 2 + 6).toBeLessThanOrEqual(150);
   });
 
-  it('the stroke is 12 % of the smaller side, at least 6 px', () => {
-    expect(arcStroke(rect(300, 200))).toBe(24);
-    expect(arcStroke(rect(400, 100))).toBe(12);
-    expect(arcStroke(rect(64, 64))).toBe(8);
-    expect(arcStroke(rect(40, 300))).toBe(6);
+  it('the stroke is 3 % of the smaller side, 4 to 10 px', () => {
+    expect(arcStroke(rect(300, 200))).toBe(6);
+    expect(arcStroke(rect(400, 100))).toBe(4);
+    expect(arcStroke(rect(64, 64))).toBe(4);
+    expect(arcStroke(rect(40, 300))).toBe(4);
+    expect(arcStroke(rect(1000, 800))).toBe(10);
+  });
+
+  it('no arc whose inside could not hold the value (an inner radius under 16 px)', () => {
+    expect(MIN_INNER).toBe(16);
+    // 300 × 64: an outer radius of 19 px leaves under 16 px inside.
+    expect(arcGeometry(rect(300, 64), { named: false, ring: true })).toBeNull();
+    const g = arcGeometry(rect(300, 200), { named: false, ring: true });
+    expect(g === null ? 0 : g.radius - g.stroke / 2).toBeGreaterThanOrEqual(MIN_INNER);
   });
 
   it('below 64 × 64 px there is no arc', () => {
     expect(MIN_ARC_TILE).toBe(64);
     expect(arcGeometry(rect(63, 200), { named: false, ring: false })).toBeNull();
     expect(arcGeometry(rect(200, 63), { named: false, ring: false })).toBeNull();
-    expect(arcGeometry(rect(64, 64), { named: false, ring: false })).not.toBeNull();
+    // 64 × 64 leaves under 16 px inside the arc; 64 × 96 holds it.
+    expect(arcGeometry(rect(64, 64), { named: false, ring: false })).toBeNull();
+    expect(arcGeometry(rect(64, 96), { named: false, ring: false })).not.toBeNull();
   });
 });
 

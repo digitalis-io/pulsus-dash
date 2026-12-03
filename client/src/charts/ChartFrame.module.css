@@ -110,9 +110,31 @@
   pointer-events: all;
 }
 
-.pieHit[data-hover] {
-  stroke: var(--text);
-  stroke-width: var(--border-hairline);
+/* A lit wedge (pointer, legend or keyboard): its rim stands out past the pie in its own colour,
+   and the other wedges recede under the panel's ground (45 %), so the part reads on its own. */
+.pieRim {
+  fill: var(--swatch);
+  pointer-events: none;
+}
+
+/* The rim fades in and the others recede over `motion.hover`, under full motion only (T08-029). */
+:global(:where(:root[data-motion='full'])) .pieRim {
+  animation: pie-rim var(--motion-hover) var(--motion-easing-out);
+}
+
+:global(:where(:root[data-motion='full'])) .pieHit {
+  transition: fill-opacity var(--motion-hover) var(--motion-easing-out);
+}
+
+@keyframes pie-rim {
+  from {
+    opacity: 0;
+  }
+}
+
+.pieHits[data-lit] .pieHit:not([data-lit]) {
+  fill: var(--surface-1);
+  fill-opacity: 0.45;
 }
 
 .pieHit[data-focus] {
@@ -121,6 +143,14 @@
 }
 
 @media (forced-colors: active) {
+  .pieRim {
+    display: none;
+  }
+
+  .pieHits[data-lit] .pieHit:not([data-lit]) {
+    fill: transparent;
+  }
+
   .pieHit[data-hover],
   .pieHit[data-focus] {
     stroke: Highlight;
@@ -417,6 +447,19 @@
   background: var(--surface-2);
   color: var(--text-muted);
   font-size: var(--font-size-sm);
+}
+
+/* The gauge's `Arc hidden` note: a quiet chip in the bottom corner, clear of the tiles' values,
+   which stay centred in their tiles. */
+.arcNote {
+  top: auto;
+  bottom: var(--space-1);
+  right: var(--space-1);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--surface-float);
+  font-size: var(--font-size-xs);
+  pointer-events: none;
 }
 
 /* Over the frame until the engine has drawn it at its current size (#90): the caller's progress state. */

@@ -15,11 +15,13 @@ export const GAUGE_SWEEP = (4 * Math.PI) / 3;
 export const GAUGE_START = (5 * Math.PI) / 6;
 /** Below this side (CSS px) a gauge tile keeps its value and glyph and drops the arc (T22-032). */
 export const MIN_ARC_TILE = 64;
-/** The thinnest arc stroke (CSS px). */
-const MIN_STROKE = 6;
-/** The band ring (T22-032): 4 px, 2 px outside the track. */
-export const RING_WIDTH = 4;
-export const RING_GAP = 2;
+/** The least inner radius of a drawn arc (CSS px): room for the value at its smallest size. */
+export const MIN_INNER = 16;
+/** The thinnest and thickest arc stroke (CSS px). */
+const MIN_STROKE = 4;
+const MAX_STROKE = 10;
+/** The clear room between the arc's ends and the foot's text (CSS px). */
+export const FOOT_GAP = 4;
 /** A bullet's row (horizontal) or column (vertical) is at least this thick (CSS px). */
 export const BULLET_MIN_ROW = 24;
 /** The tile's inner padding. */
@@ -35,30 +37,37 @@ export interface ArcGeometry {
   readonly stroke: number;
 }
 
-/** The arc's stroke (T22-032): 12 % of the tile's smaller side, at least 6 px, whole px. */
+/**
+ * The arc's stroke (T22-032): 3 % of the tile's smaller side (about a twentieth of the arc's
+ * radius), 4 to 10 px, whole px.
+ */
 export function arcStroke(r: PlotRect): number {
-  return Math.max(MIN_STROKE, Math.round(0.12 * Math.min(r.width, r.height)));
+  return Math.min(MAX_STROKE, Math.max(MIN_STROKE, Math.round(0.03 * Math.min(r.width, r.height))));
 }
 
 /**
- * The arc in `r` (T22-032): centred across, with room for the band ring (`ring`) and the min and
- * max labels under its ends; in a grid (`named`) the name sits inside the arc, under the value.
- * Null below `MIN_ARC_TILE` on either side, or when the arc would have no inside left.
+ * The arc in `r` (T22-032): centred across, with room for the min and
+ * max labels (and, in a grid, the name) in the foot under its ends.
+ * Null below `MIN_ARC_TILE` on either side, or when the arc's inside could not hold the value
+ * (an inner radius under `MIN_INNER`).
  */
 export function arcGeometry(
   r: PlotRect,
+  // The foot holds the name and the bands lie on the track, so neither takes room of its own;
+  // the options stay for the callers.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   o: { readonly named: boolean; readonly ring: boolean },
 ): ArcGeometry | null {
   if (r.width < MIN_ARC_TILE || r.height < MIN_ARC_TILE) return null;
   const stroke = arcStroke(r);
-  const extra = o.ring ? RING_GAP + RING_WIDTH : 0;
   const w = r.width - 2 * TILE_PAD;
-  const h = r.height - 2 * TILE_PAD - SMALL_LINE;
+  const h = r.height - 2 * TILE_PAD - SMALL_LINE - FOOT_GAP;
   // The arc's height is 1.5 × its outer radius: the full top, and half of it below the centre to
   // the ends (sin 30°).
   const outer = Math.max(0, Math.min(w / 2, h / 1.5));
-  const radius = outer - extra - stroke / 2;
-  if (radius <= stroke) return null;
+  const radius = outer - stroke / 2;
+  // The inside must hold the value: no arc when its inner radius is under `MIN_INNER`.
+  if (radius <= stroke || radius - stroke / 2 < MIN_INNER) return null;
   const cy = r.y + TILE_PAD + outer + (h - 1.5 * outer) / 2;
   return { cx: r.x + r.width / 2, cy, radius, stroke };
 }
@@ -147,7 +156,8 @@ export function bandAlpha(kind: 'gauge' | 'bullet', b: GaugeRange, current: bool
   return current ? 0.3 : 0.18;
 }
 
-/** Whether any of `rects` is too small for an arc (`Arc hidden: tile too small`). */
-export function arcHidden(rects: readonly PlotRect[]): boolean {
-  return rects.some((r) => r.width < MIN_ARC_TILE || r.height < MIN_ARC_TILE);
+/** Whether any of a gauge's tiles `rects` is too small for an arc (`Arc hidden: tile too small`). */
+export function arcHidden(rects: readonly PlotRect[], spec: GaugeSpec): boolean {
+  const o = { named: rects.length > 1, ring: spec.bands && spec.ranges.length > 0 };
+  return rects.some((r) => arcGeometry(r, o) === null);
 }

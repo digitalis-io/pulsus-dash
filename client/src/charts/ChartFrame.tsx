@@ -1638,8 +1638,8 @@ function ChartFrameBody({
         plot !== null &&
         frameData.kind === 'stats' &&
         frameData.tiles.length > 0 &&
-        arcHidden(gaugeTileRects(spec, frameData.tiles.length, plot.width, plot.height)) && (
-          <p className={cx(styles['notice'])} role="status" data-arc-hidden="">
+        arcHidden(gaugeTileRects(spec, frameData.tiles.length, plot.width, plot.height), spec) && (
+          <p className={cx(styles['notice'], styles['arcNote'])} role="status" data-arc-hidden="">
             {t('gauge.arcHidden')}
           </p>
         )}
