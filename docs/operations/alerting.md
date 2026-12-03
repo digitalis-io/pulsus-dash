@@ -122,8 +122,8 @@ transitions from the lost window (ADR-0073 §8). The start-up warning for this i
   HTTP, and is never the leader. Fenced writes, the heartbeat and every other statement use the
   main pool and work through any pooler.
 - **A KEK** for any delivery: the webhook URL is always a secret, and each organisation's group key
-  is sealed in the secret store. Without `kek.*`, every notification fails with `secret not usable`
-  ([KEK runbook](secrets-kek.md)).
+  is sealed in the secret store. Today, without `kek.*`, every notification fails with
+  `secret not usable` ([KEK runbook](secrets-kek.md); tracked in [#617](https://github.com/digitalis-io/pulsus-dash/issues/617)).
 - **`server.public_url`** set to the address users open: notifications carry it as `externalURL`.
 
 ## Configuration
@@ -380,9 +380,9 @@ The contact-point health badge and the meta-alert on a failing contact point are
 ### Egress denied
 
 A denial is a failed attempt with class `internal` and error `send failed: internal error during
-send`, and it
-counts in `dash_egress_denied_total{reason}`. The worker does not log the reason, and that metric
-is not served until #580, so check the configuration against the receiver:
+send`, and it counts in `dash_egress_denied_total{reason}`. The worker does not log the reason,
+and that metric is not served until #580, so check the configuration against the receiver.
+Surfacing the refusal reason is [#615](https://github.com/digitalis-io/pulsus-dash/issues/615).
 
 | Reason | Cause | Fix |
 |---|---|---|
@@ -395,7 +395,7 @@ is not served until #580, so check the configuration against the receiver:
 
 | Symptom | Cause | Action |
 |---|---|---|
-| start-up `secret store disabled: kek.key_ref is not set`; every notification fails `secret not usable` | no `kek` block | configure the KEK on every replica ([KEK runbook](secrets-kek.md)) |
+| start-up `secret store disabled: kek.key_ref is not set`; every notification fails `secret not usable` | no `kek` block | configure the KEK on every replica ([KEK runbook](secrets-kek.md)); [#617](https://github.com/digitalis-io/pulsus-dash/issues/617) tracks this behaviour |
 | start-up exits 2 with `config: kek.key_ref: …` | the file is missing, unreadable or not 32 base64 bytes | fix the mount |
 | `secret not usable` warnings with `ErrKEKUnavailable`, on one replica only | that replica has a different primary or lacks an extra key | compare the `kek primary=` lines; give every replica the same keys |
 | `secret not usable` on every replica after a key change | the key that wrapped the data keys is gone | restore it as an extra key; if it is truly lost, follow [losing the KEK](secrets-kek.md#losing-the-kek): secrets must be re-entered |

@@ -70,7 +70,7 @@ Every instance is in exactly one state:
 | Error | the query failed on two consecutive ticks and the rule's `error` policy is `alert` | a query succeeds |
 | Paused | the rule is paused: no query runs | the rule is resumed |
 
-There is no route that pauses a rule yet; the evaluator honours the flag when it is set.
+There is no route that pauses a rule yet ([#616](https://github.com/digitalis-io/pulsus-dash/issues/616)); the evaluator honours the flag when it is set.
 
 ### NoData and Error policies
 

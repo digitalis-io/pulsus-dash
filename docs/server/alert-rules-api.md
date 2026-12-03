@@ -207,8 +207,8 @@ Link states, board-save recompute, drift and re-sync, pin and detach, the `drift
 filters (#579); the anomaly and SLO conditions and the fan-out label check against the answer
 (#525; the bound variables, All and the `rule.fanout.partialUse` check are built); team, folder,
 kind, severity and state filters, export and import (#529); permission checks (#530, #393); a route
-to pause and resume a rule (`alert_rules.paused` is honoured by the evaluator, but no route sets
-it yet). Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
+to pause and resume a rule ([#616](https://github.com/digitalis-io/pulsus-dash/issues/616); `alert_rules.paused` is honoured by the evaluator, but
+no route sets it yet). Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
 [evaluator loop](alert-evaluator.md) (#569) and the [PulsusDB query source](alert-query-source.md)
 (#570).
 
