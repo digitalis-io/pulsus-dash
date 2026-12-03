@@ -769,6 +769,28 @@ func (q *Queries) RulePendingThrough(ctx context.Context, arg RulePendingThrough
 	return pending, err
 }
 
+const ruleResumePending = `-- name: RuleResumePending :one
+SELECT (EXISTS (SELECT 1 FROM alert_instances i WHERE i.org_id = $1 AND i.rule_id = $2::uuid AND i.state = 'paused')
+     OR EXISTS (SELECT 1 FROM alert_events e WHERE e.org_id = $1 AND e.rule_id = $2::uuid AND e.consumed_at IS NULL
+                AND e.body->>'from' = 'paused'))::boolean AS pending
+`
+
+type RuleResumePendingParams struct {
+	OrgID  pgtype.UUID
+	RuleID pgtype.UUID
+}
+
+// RuleResumePending (#616): in one statement, so one snapshot, whether the rule still has a
+// Paused instance (its resumed evaluation has not committed) or an unconsumed event out of Paused
+// (committed, not yet folded). The evaluator writes both in one transaction, so a resumed rule's
+// held episodes stay ineligible until its first resumed evaluation is folded.
+func (q *Queries) RuleResumePending(ctx context.Context, arg RuleResumePendingParams) (bool, error) {
+	row := q.db.QueryRow(ctx, ruleResumePending, arg.OrgID, arg.RuleID)
+	var pending bool
+	err := row.Scan(&pending)
+	return pending, err
+}
+
 const updateNotifyGroup = `-- name: UpdateNotifyGroup :exec
 UPDATE notify_groups SET next_flush_at = $1, cutoff_event_id = $2,
   receiver = $3, notify_revision = $4, route_revision = $5,

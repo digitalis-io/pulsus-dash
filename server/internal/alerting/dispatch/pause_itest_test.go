@@ -3,6 +3,7 @@
 package dispatch
 
 import (
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -31,6 +32,7 @@ func TestPausedRuleHoldsNotifications(t *testing.T) {
 			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
 			e.emit(t, e.org, r, 2, "firing", t0, time.Time{})
 			e.passAt(t, d, w, t0.Add(ms2(200)))
+			e.rc.Wait(t, 1, 15*time.Second) // delivered before the pause (a paused rule's jobs are held)
 			// Series 2 resolves; the pause lands before the next deadline could send it.
 			e.emit(t, e.org, r, 2, "resolved", t0.Add(ms2(500)), time.Time{})
 			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", r)
@@ -159,6 +161,114 @@ func TestPauseResumeEvaluator(t *testing.T) {
 			if bodies[0]["notificationReason"] != "first" || bodies[1]["notificationReason"] != "all_resolved" || len(a0) != 1 || len(a1) != 1 ||
 				a0[0]["startsAt"] != a1[0]["startsAt"] {
 				t.Fatalf("posts %v / %v, want first then all_resolved of the same alert", bodies[0], bodies[1])
+			}
+		})
+	}
+}
+
+// TestPauseKeepsReceiverAndLineage (#632 review r1 #6): a default receiver switch during the pause
+// is not acted on while the rule is paused: no reset row, the lineage stays open and the group
+// keeps its recorded receiver and revisions; the first deadline after the resume reconciles it
+// (the old lineage reset, a first to the new default).
+func TestPauseKeepsReceiverAndLineage(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			a := e.cp(t, e.org, "cp-a", true)
+			b := e.cp(t, e.org, "cp-b", false)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: time.Second, RepeatInterval: time.Hour})
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", r)
+			e.emit(t, e.org, r, 1, "paused", t0.Add(ms2(500)), time.Time{})
+			e.setDefault(t, e.org, a, false)
+			e.setDefault(t, e.org, b, true)
+			rev := e.q("SELECT coalesce(route_revision::text, 'NULL') FROM notify_groups WHERE rule_id = $1", r)
+			for s := 1; s <= 4; s++ {
+				e.passAt(t, d, w, t0.Add(time.Duration(s)*time.Second+ms2(200)))
+			}
+			rows := e.nflog(t, e.org)
+			if len(rows) != 1 || rows[0].Reason != "first" || rows[0].Closed != nil {
+				t.Fatalf("nflog while paused: %s, want the one open first", fmtRows(rows))
+			}
+			if got := e.q("SELECT receiver::text || '/' || coalesce(route_revision::text, 'NULL') FROM notify_groups WHERE rule_id = $1", r); got != a.String()+"/"+rev {
+				t.Fatalf("group receiver/revision %s, want %s/%s (kept while paused)", got, a, rev)
+			}
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = false WHERE id = $1", r)
+			e.passAt(t, d, w, t0.Add(ms2(5200)))
+			rows = e.nflog(t, e.org)
+			got := map[string]int{}
+			for _, x := range rows {
+				got[x.Reason+"@"+x.Receiver]++
+			}
+			want := map[string]int{"first@" + a.String(): 1, "reset@" + a.String(): 1, "first@" + b.String(): 1}
+			if !maps.Equal(got, want) {
+				t.Fatalf("nflog after the resume: %s, want first (a), reset (a) and first (b)", fmtRows(rows))
+			}
+		})
+	}
+}
+
+// TestResumeNoStaleRepeat (#632 review r1 #5): after a pause longer than the repeat interval, a
+// resume and a due deadline before the first resumed evaluation send nothing (the held episode
+// stays ineligible until that evaluation is folded); the evaluation finds the condition cleared,
+// and the receiver gets only the resolution.
+func TestResumeNoStaleRepeat(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			ev := &clock{}
+			ev.Set(time.Now().UTC().Add(-5 * time.Minute))
+			e.clock.Real()
+			src := &switchSource{firing: map[uuid.UUID]bool{}, n: 1}
+			fs := &evaltest.FakeSource{Fn: src.fn}
+			n := e.startNode(t, pnodeOpts{name: "a", src: fs, evalClock: ev.Now, timing: Timing{GroupWait: ms2(200), GroupInterval: ms2(500),
+				RepeatInterval: 2 * time.Second}})
+			waitFor(t, 20*time.Second, "leading", n.leading)
+			r := e.evalRule(t, "stale-repeat")
+			uid := e.q("SELECT uid FROM alert_rules WHERE id = $1", r)
+			src.set(r, true)
+			e.rc.Wait(t, 1, 30*time.Second)
+			next := func(what string) {
+				t.Helper()
+				last, err := time.Parse(time.RFC3339Nano, e.q(`SELECT to_char(last_eval_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+					FROM alert_rules WHERE id = $1`, r))
+				if err != nil {
+					t.Fatal(err)
+				}
+				tick := last.Add(30 * time.Second)
+				ev.Set(tick.Add(100 * time.Millisecond))
+				waitFor(t, 30*time.Second, what, func() bool {
+					return e.q("SELECT (last_eval_at >= $2::timestamptz)::text FROM alert_rules WHERE id = $1", r, tick) == "true"
+				})
+			}
+			svc := rules.New(e.db, nil)
+			rc := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), RequestID: "itest-pause", Principal: core.LocalPrincipal, Scope: core.FullTenantScope()}
+			res, err := svc.SetPaused(itestCtx(t), rc, uid, 1, core.PauseOn)
+			if err != nil {
+				t.Fatalf("pause: %v", err)
+			}
+			next("the paused tick")
+			time.Sleep(3 * time.Second) // longer than the repeat interval
+			src.set(r, false)
+			if _, err := svc.SetPaused(itestCtx(t), rc, uid, res.Rule.ETag, core.PauseOff); err != nil {
+				t.Fatalf("resume: %v", err)
+			}
+			time.Sleep(1500 * time.Millisecond) // deadlines fall due before the resumed evaluation
+			n.waitPasses(t, 2)
+			if got := e.rc.Count(); got != 1 {
+				t.Fatalf("%d notifications before the resumed evaluation, want 1 (the first only)", got)
+			}
+			next("the resumed tick")
+			ps := e.rc.Wait(t, 2, 15*time.Second)
+			e.quiet(t, 2, 1500*time.Millisecond)
+			bodies := posted(t, ps)
+			if bodies[0]["notificationReason"] != "first" || bodies[1]["notificationReason"] != "all_resolved" {
+				t.Fatalf("reasons %v, %v; want first then all_resolved", bodies[0]["notificationReason"], bodies[1]["notificationReason"])
 			}
 		})
 	}

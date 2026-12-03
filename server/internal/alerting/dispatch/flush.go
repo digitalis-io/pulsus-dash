@@ -193,6 +193,25 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	}
 	f := &flusher{c: ctx, d: d, tx: tx, org: org, g: &g, w: wd, now: now, fence: fence, out: out}
 
+	// A paused rule's deadlines decide nothing (#616), and neither do a resumed rule's until its
+	// first resumed evaluation has been folded: no row, no job, no retirement, no cleanup. The
+	// group keeps its recorded receiver and revisions and its episodes; the next deadline is
+	// W + GroupInterval, judged afresh (no cutoff). The first eligible deadline reconciles a
+	// receiver, route or notify change made meanwhile.
+	if rule.Found && rule.DeletedAt == nil {
+		held := rule.Paused
+		if !held {
+			if held, err = tx.RuleResumePending(ctx, g.Rule); err != nil {
+				return err
+			}
+		}
+		if held {
+			g.NextFlushAt, g.Cutoff = wd.Add(d.o.Timing.GroupInterval), nil
+			out.again = !g.NextFlushAt.After(now)
+			return tx.UpdateNotifyGroup(ctx, g)
+		}
+	}
+
 	// Retire the recorded receiver's lineage when the route, the rule's notify revision or the
 	// receiver changed, or the rule does not notify (T16-029): a reset row, then closed at W.
 	notifyOn := rule.Notify || !rule.Found
@@ -214,10 +233,6 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 		g.Receiver = &snap.Receiver
 	}
 
-	// A paused rule's deadlines decide nothing (#616): no send, no lineage change; the open
-	// lineage's firing members are kept for the cleanup, so what was sent before the pause is
-	// still known at the first deadline after the resume.
-	held := rule.Found && rule.Paused && rule.DeletedAt == nil
 	var open *store.Lineage
 	var latest []Member
 	switch {
@@ -242,9 +257,6 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 			}
 		}
 		latest = last.Firing
-		if held {
-			break
-		}
 		win := WindowAt(eps, last, wd)
 		dec := Decide(last, win, wd, d.o.Timing, rt.sendResolved)
 		if dec.Send {
@@ -265,7 +277,7 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 				out.skipped = "no_integration"
 			}
 		}
-	case !snap.Found && notifyOn && !held:
+	case !snap.Found && notifyOn:
 		// A deadline that would have sent (something active, no lineage to compare with) but has
 		// no default contact point: counted per deadline while the group has something active.
 		if Decide(Last{}, WindowAt(eps, Last{}, wd), wd, d.o.Timing, true).Send {

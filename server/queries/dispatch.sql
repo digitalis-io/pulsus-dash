@@ -117,6 +117,15 @@ SELECT coalesce((SELECT revision FROM s), 0)::bigint AS revision, (c.id IS NOT N
   coalesce((h.spec->>'notify')::boolean, true)::boolean AS notify, coalesce(h.paused, false)::boolean AS paused
 FROM (SELECT 1) AS one LEFT JOIN c ON true LEFT JOIN h ON true;
 
+-- RuleResumePending (#616): in one statement, so one snapshot, whether the rule still has a
+-- Paused instance (its resumed evaluation has not committed) or an unconsumed event out of Paused
+-- (committed, not yet folded). The evaluator writes both in one transaction, so a resumed rule's
+-- held episodes stay ineligible until its first resumed evaluation is folded.
+-- name: RuleResumePending :one
+SELECT (EXISTS (SELECT 1 FROM alert_instances i WHERE i.org_id = $1 AND i.rule_id = sqlc.arg(rule_id)::uuid AND i.state = 'paused')
+     OR EXISTS (SELECT 1 FROM alert_events e WHERE e.org_id = $1 AND e.rule_id = sqlc.arg(rule_id)::uuid AND e.consumed_at IS NULL
+                AND e.body->>'from' = 'paused'))::boolean AS pending;
+
 -- name: OpenLineage :one
 SELECT id, last_seq FROM nflog_lineages
 WHERE org_id = $1 AND receiver = $2 AND group_hash = $3 AND closed_at IS NULL FOR UPDATE;

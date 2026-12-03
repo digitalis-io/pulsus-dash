@@ -387,6 +387,16 @@ func (t *OrgTx) DeleteNotifyGroup(ctx context.Context, group [32]byte) error {
 	return nil
 }
 
+// RuleResumePending reports, in one snapshot, whether the rule has a Paused instance or an
+// unconsumed event out of Paused (#616): its first resumed evaluation is not folded yet.
+func (t *OrgTx) RuleResumePending(ctx context.Context, rule uuid.UUID) (bool, error) {
+	p, err := t.q.RuleResumePending(ctx, dbgen.RuleResumePendingParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)})
+	if err != nil {
+		return false, fmt.Errorf("store: rule resume pending: %w", err)
+	}
+	return p, nil
+}
+
 // RouteSnapshot reads the route revision, the default contact point and the group's rule with its
 // head spec's fields in one statement (one snapshot, #601 r1 #1).
 func (t *OrgTx) RouteSnapshot(ctx context.Context, rule uuid.UUID) (RouteSnapshot, error) {
