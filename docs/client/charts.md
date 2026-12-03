@@ -960,7 +960,8 @@ tests `selection_parity` and `selection_passes` read it; `unit:engine-fixtures` 
 
 **One rule set, two engines (#68 Part C2b).** The hover and click rules live in
 `canvas2d/pick.ts` (`hoverAt`: the keyboard crosshair or the pointer's nearest sample, and
-`hoverRows`), `canvas2d/select.ts` (`pickItem`, line: the hover row nearest the pointer's y) and
+`hoverRows`; `nearestRow`, #583), `canvas2d/select.ts` (`pickItem`, line: the hover row nearest the
+pointer's y, `nearestRow`) and
 `data/frames.ts` (`seriesName`). The WASM engine's render worker uses a Rust port of the line
 rules (`dash-scene::hover`: `hover_at`, `pick_item`, `series_name`, with `nearest_index`), with the
 same arithmetic in the same order so every number is bit-equal. `npm run engine-fixtures`
@@ -1004,9 +1005,11 @@ hovered: by the time the lock runs, the hovered render has already laid the lege
 keeps Last (its hover rows are buckets, not series).
 
 The card shows the time and the rows sorted by value
-(descending, then name), 20 at a time with "Rows a–b of n". With the pointer, the 20-row window
+(descending, then name; a line panel's tooltip sort can change that, [below](#tooltip-mode-and-sort-t27-016)),
+20 at a time with "Rows a–b of n". With the pointer, the 20-row window
 follows the pointer's height over the plot: the top of the plot shows rows 1–20, the bottom the last
-20, so every series can be reached. With the keyboard, the window is centred on the selected row.
+20, so every series can be reached (mirrored for an ascending sort). With the keyboard, the window
+is centred on the selected row.
 
 ## Hover emphasis and the legend (#535)
 
@@ -1048,6 +1051,61 @@ stands out, and its legend row with it.
   hairline ring), and `onRowHover` reports a row's pointer and focus (`rowHover`, shared by the
   table, the list legend and the compact legend). Brush, zoom, the refresh glide and isolation
   are unchanged. Heatmap, bars and the other kinds have no emphasis.
+
+## Tooltip mode and sort (T27-016)
+
+#583, [T27-016](../../designs/technical/T27-time-series-style-axes-and-overlays.md#t27-016--tooltip-mode-and-sort).
+A line panel's `vis.options.tooltip` ([board spec v32](../server/boards-api.md#line-tooltip-v32))
+chooses what the crosshair tooltip's card shows and in which order. `withStyle`
+(`boards/panelRun.ts`) resolves it over the default (`vis/tooltip.ts` `resolveTooltip`; absent =
+`{ mode: 'all', sort: 'desc' }`, `TOOLTIP_DEFAULT`) onto the line `VisSpec` as `tooltip`, and
+isolation keeps it. Every other kind, Explore and the alert previews read the default
+(`tooltipOf`).
+
+| Mode | 2D pointer | 2D keyboard | 3D (`lanes3d`) |
+|---|---|---|---|
+| `all` | every row in `sort` order; the 20-row window follows the pointer, mirrored for `asc` | the window around the selected row, in `sort` order | the lane row, the time, up to 5 near lanes in `sort` order, "+N more" |
+| `single` | the time and `singleRow`: the hovered line's row (`lane`), else the `nearest` row; no stacked total, no row range; neither: no card | the time and the selected row | the lane row and the time only |
+| `hidden` | no card | no card | no card |
+
+- **One order.** `sortedRows(rows, sort)` (`chartText.ts`): `desc` by value descending, `asc`
+  ascending (both with a missing value last and equal values by name), `none` the rows' draw order
+  (the legend's). The card, the keyboard's ↑/↓ and Enter, the slider's value text
+  (`crosshairText` reads `tooltipOf(spec)`), the emphasis (`emphasisKey`), the colour bar's caret
+  and the 3D near lanes (`nearestLanes`) all use it, so the keyboard steps every series in the
+  order the card shows. A pointer hover with a `lane` selects that row's index in the order.
+- **No card.** `hasCard` decides; with none `useReadout` gets a null anchor (the popover closes and
+  the card is `hidden`). The crosshair, the time pill, the emphasis and its legend link, the caret,
+  `aria-valuetext`, ↑/↓ and Enter stay in every mode: `hidden` hides the card only, and the card is
+  always `aria-hidden` (the value text is the accessible reading, INT-033).
+- **`nearest`.** A 2D line pointer hover's row drawn nearest the pointer's y
+  (`TimeHoverEvent.nearest`): of the rows with a finite drawn value (`drawn ?? value`, a stack's
+  top), the smallest |y − pointer y|, a tie to the earlier row; a value the axis cannot place is
+  never nearest. Canvas 2D measures each series on its own axis because its pick holds each axis
+  group mapped onto the primary scale (`scaledFrame`); the engine's 2D pick (`PickSnap`) holds the
+  second axis group as drawn (`second`: its chunk, axis, own values and source indices, absent when
+  late) and merges both groups' rows in source order, the reference times being source series
+  0's. `dash-scene::hover::nearest_row` is the port, and the click (`pickItem`, `pick_item`) picks
+  the same row; `unit:hover-parity` checks both on `hover.json`'s H1–H5 (a tie, a stack, two axis
+  groups, a right-axis series first).
+- **3D rows.** The engine's 3D hover takes the picked sample's time, and its rows are every drawn
+  lane's (beyond the 2D cap and on a late axis group too, `rows_at_3d`), each at its sample nearest
+  that time within half its own mean step, the picked lane's always; the keyboard's 3D hover keeps
+  the 2D rows.
+- **Not a layout input.** `ChartFrame` strips `tooltip` from the spec it sends the renderer
+  (`withoutTooltip`), so a tooltip change keeps the engine spec's identity, the hover and a held
+  follow.
+- **The editor.** The Style section's last group, Tooltip: Mode (Single, All, Hidden) and Sort
+  (None, Ascending, Descending), ARIA radio groups; `withTooltip` (`boards/styleEditor.ts`) stores
+  only a non-default member and removes an empty tooltip; Reset removes it; presets never touch
+  it.
+- **Dev.** The 3D gallery takes `&tooltip=single|all|hidden` (every line page's mode) and
+  `&rightFirst=1` (`line-multi`'s first series on a right axis with every second sample dropped,
+  and a click selects its series) for `e2e:panel-tooltip`'s engine leg.
+
+Gates: `unit:tooltip-options`, `unit:board-spec-style`, `unit:hover-parity`, `e2e:panel-tooltip`
+(Chromium: the Canvas 2D board and the engine leg on lavapipe), `e2e:keyboard` (K8),
+`golden:panel-style-editor`.
 
 ## Zoom and pan: the 2D camera (#93)
 

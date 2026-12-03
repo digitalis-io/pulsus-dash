@@ -17,7 +17,9 @@ are in [Build, test and CI](../development/build-and-ci.md); dependencies in
 resolution, the bundled basemap and gazetteer, their validation and loading, `src/vis/geo/`) is in
 [Geomap data](geomap.md). A line's and stat's field defaults and overrides (issue #421, board spec
 v31: `src/vis/fields.ts`, `src/vis/regexVm.ts`, `src/boards/fields.ts`, `src/boards/panelFields.ts`)
-are in [Field configuration](fields.md).
+are in [Field configuration](fields.md). A line's tooltip mode and sort (issue #583, board spec v32,
+T27-016: `src/vis/tooltip.ts`, `sortedRows` and `singleRow` in `src/charts/chartText.ts`, `nearestRow`
+in `src/engine/canvas2d/pick.ts`) are in [Charts](charts.md#tooltip-mode-and-sort-t27-016).
 
 ## Run
 
@@ -346,7 +348,7 @@ clipboard stub and the fixed clock), in parallel and in any CI shard:
 |---|---|---|
 | K1 shell and chart frames | `@kbd @kbd-a` | L1–L19, L21, L20, L22 (`shellLoops`, with `chrome()` for L20) |
 | K2 panel editor | `@kbd @kbd-a` | L27, without the Style section |
-| K8 panel editor Style section | `@kbd @kbd-a` | L27's Style section (#411, `e2e/keyboardStyle.ts`) on b-3's line panel Edge p99: drains of the section alone from a fresh editor and from the states that show more controls (bars, Connect below, a right axis), then each Scale and Gradient option and trigger name, scripted |
+| K8 panel editor Style section | `@kbd @kbd-a` | L27's Style section (#411, `e2e/keyboardStyle.ts`) on b-3's line panel Edge p99: drains of the section alone from a fresh editor and from the states that show more controls (bars, Connect below, a right axis), then each Scale and Gradient option and trigger name, then each Tooltip Mode and Sort option (#583), scripted |
 | K3 board list, log panels, Inspector and b-1 view tools 1 | `@kbd @kbd-b` | L23, L34 (the board log panels, #67), L35 (the Inspector on b-1, #192), L24 on b-1's Request rate and Error ratio (their tools and their full screen and menu drains) |
 | K6 b-1 view tools 2 | `@kbd @kbd-b` | L24 on b-1's Errors and Request latency, and the b-1 View drain |
 | K4 b-3 and b-2 view tools | `@kbd @kbd-c` | L24 on b-3 and b-2 |
