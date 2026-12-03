@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.12-rc · 2026-12-03 |
+| **Version** | 1.13-rc · 2026-12-03 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -793,13 +793,23 @@ receiver's grace period SHOULD be set to 2 minutes.
   resolved).
 
 #### T16-028 — Test notifications
-**MUST** — `POST …/contact-points/{id}/integrations/{n}/test` MUST send a real notification marked
-"TEST" in title and body through the same worker path, and return within the integration timeout
-only the endpoint's HTTP status, the content kind of its response (one of `json`, `text`, `html`,
-`xml`, `other`, `none`; never the `Content-Type` text), the response length in bytes and the result
-class (success or the `secrets.SendError` class, [T18](T18-security.md) T18-030); it is recorded
-with `status='test'`. *(Revised 2026-12-03, #571: no response excerpt and no header text. Receiver
-body and header text can carry a secret in any encoding, so neither is returned, logged or stored.)*
+**MUST** — `POST …/contact-points/{uid}/integrations/{integration}/test` (the integration's uid,
+never its index) MUST send a real notification marked "TEST" in title and body through the same
+worker path (a `kind=test` delivery job; the API decrypts nothing, T16-022), and MUST answer by
+start + the contact point's timeout with only an `outcome` (`success`, `failed`, `pending`), the
+`job` id, the `latencyMs` of a started send, the endpoint's HTTP status, the content kind of its
+response (one of `json`, `text`, `html`, `xml`, `other`, `none`; never the `Content-Type` text),
+the response length in bytes, the result class (the `secrets.SendError` class,
+[T18](T18-security.md) T18-030, or `not_sent`, `unknown`) and, for a test not sent or of unknown
+outcome, a `reason` enum; it is recorded with `status='test'`. Once the job's COMMIT is issued the
+answer at the deadline is `pending` with the job; before that the deadline answers 503
+`test_timeout` and no job exists. The job's `expires_at` is absolute (the deadline minus 50 ms) and
+the worker never sends a test job at or after it, so a test sends at most once and never after its
+answer. At most one test per integration is pending (unexpired, or with a send in flight).
+*(Revised 2026-12-03, #571: no response excerpt and no header text. Receiver body and header text
+can carry a secret in any encoding, so neither is returned, logged or stored. Revised 2026-12-03,
+#600: the integration uid, `outcome`, `job`, `latencyMs`, `reason`, the deadline and expiry rules
+above.)*
 
 ### 4.10 Endpoint catalogue implementation tiers
 
@@ -1156,7 +1166,8 @@ creates all or none.
 | `POST /api/dash/v1/alerting/incidents/{id}/{ack,unack,assign,merge,split,escalate}`, bulk variants | List and mobile actions |
 | `POST /api/dash/v1/alerting/silences` (`?preview=true`), `/maintenance`, `/mute-timings`, `/escalation-chains` | |
 | `GET /api/dash/v1/alerting/maintenance/occurrences` | Expanded windows for charts |
-| `POST /api/dash/v1/alerting/contact-points/{id}/integrations/{n}/test`, `GET …/{id}/used-by` | Real test send; blast radius |
+| `GET/POST /api/dash/v1/alerting/contact-points`, `GET/PUT/DELETE …/contact-points/{uid}` | Contact point CRUD (#600): write-only secret slots (`SecretInput` in, `SecretStatus` out), `If-Match` on save and delete, soft delete with the uid kept reserved |
+| `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`, `GET …/{uid}/used-by` | Real test send (T16-028); blast radius |
 | `GET /api/dash/v1/alerting/rules/{id}/history`, `/alerting/ops-metrics`, `/alerting/noise-report` | §4.16 |
 | `/api/dash/v1/prom/api/v1/*` | Prometheus-compatible read of virtual series (ALR-086) |
 | `/hooks/slack/*`, `/hooks/teams/*`, `/hooks/pagerduty`, `/hooks/jsm`, `/hooks/incidentio`, `/hooks/servicenow`, `/hooks/jira`, `/hooks/alertmanager` | Inbound callbacks |
@@ -1503,6 +1514,7 @@ credentials.
 | 1.9-rc | 2026-12-03 | #570 (rule queries): §4.2 the v1 query source (instant queries at the tick, `/api/logs/v1/query`, BFF expression expansion, `Past` at t − over, `$__range` refused, reads only) and the alerting class as its own lane; T16-010 notes (`rate` values, types unavailable is an error, truncated, duplicate, non-instant and skipped native-histogram answers are errors, the lane and its budget); T16-034: the fan-out variable is the whole value of a positive selector matcher, `=` with several values or All written `=~`, `rule.fanout.partialUse` at save and at planning (was `rule.fanout.notMatcher`), All is the stored marker, the evaluator never reads the board; §5.3 `varAll` and `fanOut.allValue` (lists always literal, `fanOut.values` `minItems` 0 with `allValue`); ALR-088 and ALR-098 rows add the #570 tests |
 | 1.6-rc | 2026-12-02 | #524 Part A (rule store and spec): §5.3 `AlertRuleSpec` gains optional `tenant` (a binding slug checked at save; absent = the default binding, resolved at evaluation), the validation passes and message keys, and the v1 kinds and conditions (others `…unsupported`); `RuleLinkStatus.state` and Table 4.17a gain `unverified` (saved, not yet checked; every link until #579) |
 | 1.10-rc | 2026-12-03 | #571: T16-028 returns the status, a content kind enum (`json`, `text`, `html`, `xml`, `other`, `none`), the response length and the result class; no body excerpt and no header text |
+| 1.13-rc | 2026-12-03 | #600: T16-028 the integration uid replaces `{n}`; the answer adds `outcome`, `job`, `latencyMs` and `reason`, is given by start + timeout (`pending` with the job once COMMIT is issued, else 503 `test_timeout`), the job's `expires_at` is absolute and a test job is never sent at or after it, one pending test per integration; §5.1 the contact point CRUD routes |
 | 1.11-rc | 2026-12-03 | #572, [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md): T16-038 per-organisation claims of `3 · timeout + 10 s`, the pre-send check, the fenced send mark, `unknown` rows resent uncapped until the delivery lifetime, one row per HTTP attempt; T16-016 the content type class and length instead of a response excerpt, `in_flight`, `unknown` and `expired` rows; T16-014 "5 retries (6 attempts)" and `Retry-After` up to the lifetime; §4.9 `Notifier.Render`, secrets inside one `UseAll`, the webhook wire, no redirects; T16-019 the `redact.Policy` hook, fail closed, the default policy (tenant policy #604) |
 | 1.12-rc | 2026-12-03 | #604: T16-019 the coverage rule with closed applied and exempt lists per integration; the organisation's policy at the render's version; an unusable policy fails the job with a `redaction` decision row, a failed read retries it with one refreshed `redaction_unavailable` row |
 

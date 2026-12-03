@@ -15,8 +15,16 @@ contract is [`wire/schemas/webhook-v4.schema.json`](../../wire/schemas/webhook-v
 
 An integration in `contact_points.integrations` is `{"uid", "kind": "webhook", "disabled",
 "settings"}`. A secret setting is stored as `{"ref": "<uuid>"}` of a
-[secret store](secrets.md) row owned by `"<integration uid>.<key>"`. When written (#600) it is
-`{"value": "…"}`, and `Validate` checks that value too. Unknown settings are refused.
+[secret store](secrets.md) row owned by `"<integration uid>.<key>"`. Unknown settings are refused.
+
+Through the [contact points API](contact-points.md) a secret setting is written as a
+`SecretInput` (`{"value": "…"}` sets it, `null` clears it, absent, `{"keep": true}` or an echoed
+status keeps it) and read as a `SecretStatus` (`{"set", "last4", "rotated_at"}`). `Validate`
+sees a set slot as `{"value": "…"}` and checks that value too; a kept slot is `{"ref"}`.
+`SecretSlots` (`notify.SecretLayout`) names the slots from the settings' shape without reading
+them: `/url` always, `/headers/<i>/secretValue` for a header without a plain `value`,
+`/auth/password` for basic, `/auth/token` for bearer, and `/signing/secret` when `signing` is an
+object. A secret form anywhere else is refused with `secret.inactive`.
 
 | Setting | Rule | Secret key |
 |---|---|---|

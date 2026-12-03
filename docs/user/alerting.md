@@ -166,7 +166,9 @@ Link states (in sync, drifted, unlinked) and re-sync are
 ## Contact points and notifications
 
 A contact point has a name, one or more integrations (all of them receive every notification), and
-delivery settings:
+delivery settings. Contact points are managed through the
+[contact points API](../server/contact-points.md) (the editor screen is coming); one of them can be
+the organisation's default.
 
 | Setting | Default | Range |
 |---|---|---|
@@ -288,15 +290,22 @@ can be redacted. Both show in the contact point's health.
 
 Secrets in contact points (the webhook URL, secret headers, passwords, tokens, the signing secret)
 are write-only: a read returns only whether one is set and, for values of 16 characters or more,
-the last four characters ([secret store](../server/secrets.md#wire-contract)).
+the last four characters ([secret store](../server/secrets.md#wire-contract)). To change one, send
+`{"value": "…"}`; to remove it, send `null`; leave it out or send back what you read to keep it.
+Saving a contact point exactly as you read it changes nothing. A secret where the settings do not
+use one (for example a token with basic authentication) is refused rather than stored.
 
 ## Test sends
 
-**Test** on an integration will send a real notification marked as a test through the same path,
-and show only the receiver's HTTP status, the kind of content it answered, the answer's length and
-the result class (for example `timeout` or `tls`), never the answer's text. The delivery engine
-already handles test jobs; the route and the button are
-[#600](https://github.com/digitalis-io/pulsus-dash/issues/600).
+A test send of an integration sends a real notification marked as a test (`alertname` `TEST`,
+`notificationReason` `test`) through the same path as every notification, and answers within the
+contact point's timeout with only the receiver's HTTP status, the kind of content it answered,
+the answer's length, the latency and the result class (for example `timeout` or `tls`), never the
+answer's text. If the receiver has not answered by the timeout, the answer is `pending` with the
+job id, and the test is never sent later than that. One test per integration runs at a time. The
+route is `POST …/contact-points/{uid}/integrations/{integration}/test`
+([contact points API](../server/contact-points.md#test-send)); the button is part of the
+contact point editor.
 
 ## Available now and coming
 
@@ -307,7 +316,7 @@ already handles test jobs; the route and the button are
 | States, NoData and Error policies, `for`, keep-firing, the Resolved hold, flapping and damping | available |
 | Delivery engine and the generic webhook, with retries, idempotency keys, signing and redaction | available, but nothing enqueues notifications until the dispatcher |
 | Built-in redaction floor and the organisation's redaction policy (API; audited) | available ([redaction policy](../server/redaction.md)) |
-| Contact points API (create, edit, delete, write-only secrets) and test send | coming, [#600](https://github.com/digitalis-io/pulsus-dash/issues/600) |
+| Contact points API (create, edit, delete, write-only secrets) and test send | available ([contact points API](../server/contact-points.md)) |
 | Dispatcher: firing alerts become notifications, default route | coming, [#601](https://github.com/digitalis-io/pulsus-dash/issues/601) |
 | Templates for titles, bodies and annotations, and preview | coming, [#573](https://github.com/digitalis-io/pulsus-dash/issues/573) |
 | Slack and email integrations | coming, [#574](https://github.com/digitalis-io/pulsus-dash/issues/574) |

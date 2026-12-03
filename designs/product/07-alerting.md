@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc4 · 2026-12-02 |
+| **Version** | 1.0-rc5 · 2026-12-03 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
@@ -1389,7 +1389,7 @@ integrations, health, "Used by: 3 routes · 41 rules" and "Last 7 d: 212 sent ·
 **MUST** · M-UI4 · SRE, Admin
 
 **Test** on an integration MUST send a real, clearly marked test notification and show the
-endpoint's response (status and body excerpt) inline.
+endpoint's response (status, content kind, response length and result) inline.
 
 *Acceptance:* Given a Slack integration with a revoked token, when the user presses Test, then the
 editor shows the Slack error response inline within the integration timeout, and the message (when
@@ -1838,6 +1838,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc2 | 2026-11-19 | Decisions D7–D9: history is driven by the Context time window (header picker; Time Ribbon only in Space views) in ALR-021, the Timeline and §6; the web-push note names the TS service worker and the Go BFF instead of the JS shim and a Rust server |
 | 1.0-rc3 | 2026-11-30 | Owner requirement (2026-11-30): alerts are defined within the charts and from queries directly. §4 retitled and restructured: one rule model with optional links (ALR-088, [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md)); chart-bound alerts with badge, alert line, alert lane, linked-rule list, edit on the chart, drift and versioned re-sync, unlink on delete, no copy on duplicate, bound or fanned-out variables and threshold promotion (ALR-089 to ALR-098); standalone rules with the condition builder, pin and detach (ALR-099 to ALR-101); one list and one YAML (ALR-102, ALR-103); permissions (ALR-104). ALR-010 keeps the link on a board panel; ALR-040 defines "covered" by links (panels) and query hash (Explore); Table 5.8's viewport row and §2 definitions updated; mockups 49 and 50 |
 | 1.0-rc4 | 2026-12-02 | Table 10.1: live alert state is evaluated by one fenced leader with hot standbys ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)); no requirement changed |
+| 1.0-rc5 | 2026-12-03 | #600: ALR-061 shows the status, content kind, response length and result instead of a body excerpt, applying the T16-028 revision of #571 (receiver text can carry a secret) |
 
 ## Resolved during formalisation
 

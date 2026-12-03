@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-03 |
+| **Version** | 1.17-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -679,6 +679,16 @@ of organisations. It is a `SECURITY DEFINER` function that returns ids only, gat
 `rules_for_eval` by `pulsus.rules_for_eval` around its one read of `orgs`. Claims and every other
 statement run in organisation-bound transactions. `nflog` comes with the dispatcher (#601).
 
+**#600 contact points API** (no migration): `contact_points.integrations` is an array of
+`{uid, kind, disabled, settings}`; `uid` matches `^[a-z0-9][a-z0-9-]{0,19}$` and is unique in the
+contact point. Each secret slot of `settings` is stored as `{"ref": "<uuid>"}` of a `secrets` row
+whose owner is `(contact_points, id, "<integration uid>.<key>")` (§4.7), never an array index.
+`delivery` is `{retries, timeoutSeconds, sendResolved}`. A create inserts the row at version 1 with
+`'[]'` integrations, seals the secrets, then writes the integrations, so no plaintext reaches the
+table or the WAL. A delete is soft (`deleted_at`, `is_default` cleared; `pulsus_app` has no
+`DELETE` on the table) and the uid stays reserved by `UNIQUE (org_id, uid)`. A test send's job
+(`kind` `test`) carries an absolute `expires_at` passed in by the API.
+
 **#524 Part A subset** (migration 8): `alert_rules`, `alert_rule_versions` and `alert_rule_links`
 as above, with `bigint` versions and ETags, `alert_rules.deleted_at` (§4.0 soft delete; versions
 are kept), `owner_team_id` null until teams (T10), and the T11-003 RLS template. The stored `spec`
@@ -1154,6 +1164,10 @@ Row size ≈ 0.5 KB. Same retention domain as transitions (ALR-084).
 - **Partitions.** Class 13 leaves are kept by `pulsus_alerting_partitions_maintain()`: monthly,
   3 ahead, 13 months.
 
+*#600:* a test send's attempt row has status `test` and its job's `job_id`; the API reads the
+job's last attempt (attempt ≥ 1) by `(org_id, job_id, attempt)` for its answer, and a job with an
+`in_flight` row counts as a pending test.
+
 #### 4.13.3 `anomaly_scores` and `anomaly_baselines`
 
 The anomaly sweep (a per-tenant [T06](T06-bff-architecture.md) job, every 30 s) keeps scores in memory and persists them at
@@ -1544,3 +1558,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.14-rc | 2026-12-03 | #571 (migration 10): §4.7 `data_keys` with its CHECKs and the partial unique index `data_keys_active`; `secrets` with owner columns, the slot UNIQUE, CHECKs, `created_at` and the `dek_id` foreign key; per-owner and per-slot advisory locks before the audit lock |
 | 1.15-rc | 2026-12-03 | #572 (migration 11), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md): §4.6 `contact_points` as built (`is_default`, `version`, timestamps, `deleted_at`, secrets as `{"ref"}`) and `delivery_jobs` (`contact_point_id`, the integration, `kind`, `max_attempts`, `lost_resends`, `timeout_ms`, `expires_at`, the stored body, `status`, `last_error`, an org-led due index); `alerting_org_ids()`; §4.13.2 `notification_deliveries` gains `job_id`, `error_class`, `response_content_type` (a class), `response_length` and the `in_flight`, `unknown` and `expired` statuses, loses `response_excerpt`, and grants only the outcome columns to `UPDATE` |
 | 1.16-rc | 2026-12-03 | #604 (migration 12): §4.7 `redaction_policies` (one versioned document per organisation, RLS, never deleted), superseding `ai_settings.redaction_rules`; `UPDATE (at)` on `notification_deliveries` for the delivery worker's `redaction_unavailable` row |
+| 1.17-rc | 2026-12-03 | #600 (no migration): §4.6 the `integrations[]` shape, secrets owned by `"<integration uid>.<key>"`, create with `'[]'` then refs, soft delete keeps the uid reserved, a test job's absolute `expires_at`; §4.13.2 test attempt rows read by job id, an `in_flight` row keeps a test pending |

@@ -105,7 +105,7 @@ caller rolls the whole transaction back.
 not appended an audit event in `tx` yet. `ApplyAll` after `AppendAudit` returns `ErrLockOrder`
 and writes nothing.
 
-The contract for an owner write (the contact points API, #600):
+The contract for an owner write (the [contact points API](contact-points.md#writes-concurrency-and-errors), #600):
 
 1. `SELECT … FOR UPDATE` the owner row.
 2. One `ApplyAll` with every secret field of the request.
@@ -201,7 +201,8 @@ the DEK cache and an `Input` likewise print no key or value bytes in any form.
 The first match wins, and only typed inspection (`errors.Is`, `errors.As`) is used. A
 `connection_reset` is transient: a delivery retries it like a timeout.
 
-**The send contract (#572).** Every send, by a delivery worker or the test-send route, runs inside
+**The send contract (#572).** Every send, by a delivery worker (test sends included: the API
+enqueues a `kind=test` job, [contact points](contact-points.md#test-send)), runs inside
 one `UseAll` over the integration's secrets. `fn` returns `*HTTPStatus` for a non-2xx answer,
 `ErrBodyTooLarge` for a body over its limit, or the transport error as it is. Logs and attempt
 rows keep only `SendError.Class`, `Status`, `RetryAfter`, `Detail` and, for panics, `Stack()`;

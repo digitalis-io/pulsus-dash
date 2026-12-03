@@ -181,6 +181,25 @@ own `recover` logs `alerting_delivery_panic` with the job id, the text `internal
 `secrets.Frames()`, then ends the job `failed`. Neither logs the panic value or a goroutine dump.
 `forbidigo` refuses `debug.Stack` and `runtime.Stack` in `internal/notify` and `internal/egress`.
 
+## Test jobs
+
+The [contact points API](contact-points.md#test-send) enqueues a `kind=test` job (#600): one
+attempt (`max_attempts` 1), an absolute `expires_at` (`NewDeliveryJob.ExpiresAt`, the API's
+deadline minus 50 ms, since `now()` in its transaction is the transaction's start), and the TEST
+payload of `notify.TestNotification`. The worker runs it like any job, with three differences:
+
+- After the claim, and again immediately before `MarkSendStarted`, a test job whose
+  `expires_at` has come ends `expired` (`not sent within delivery lifetime`) without a send. Its
+  clock is the claim's `db_now` plus the monotonic time since.
+- The send's deadline is `min(timeout_ms, expires_at)`, so a send is cut at `expires_at`.
+- Its final attempt row has status `test`; an unknown outcome is never resent (`test outcome
+  unknown`).
+
+So a test sends at most once and never after the API answered. `notify.TestReason` maps a job's
+fixed `last_error` to the API's `reason` (`secret_unusable`, `expired`, …). Expired test jobs
+write `expired` decision rows like any job: the health badge and meta-alert (T16 §4.9 row 13,
+#577) must leave `kind=test` jobs out.
+
 ## Shutdown and failures
 
 - **Drain (ADR-0073 §9 step 4).** On SIGTERM, `Worker.Shutdown` stops claiming and waits for the
