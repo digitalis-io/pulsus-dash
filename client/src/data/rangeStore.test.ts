@@ -894,4 +894,64 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     expect(ladderCalls(api.calls.slice(n)).length).toBeGreaterThan(0);
     expect(store.context().ladder).toBe(true);
   });
+  // A released visible pass (#562 review r1): answering → kept and reused; not answered → aborted.
+  async function fineInFlight() {
+    const b = setupB();
+    const v = view(SIX);
+    b.store.retain('o', v);
+    const p = b.store.load('o', v).catch(() => null);
+    await drain();
+    b.api.calls[0]?.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    b.t.advance(COARSE_DEBOUNCE);
+    await drain();
+    const fineCall = b.api.calls.find((c) => c.req.stepMs === STEP);
+    if (fineCall === undefined) throw new Error('no fine pass');
+    return { ...b, v, p, fineCall };
+  }
+
+  it('a released visible pass that is answering finishes and is reused', async () => {
+    const { api, store, v, fineCall } = await fineInFlight();
+    fineCall.headers();
+    store.release('o');
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(false);
+    fineCall.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    await drain();
+    const n = api.calls.length;
+    store.retain('o', v);
+    const a = await store.load('o', v);
+    await drain();
+    expect(a.rank).toBe(1);
+    expect(
+      api.calls.slice(n).filter((c) => c.req.stepMs === STEP && c.req.priority !== 'low'),
+    ).toHaveLength(0);
+  });
+
+  it('a returning panel waits on its kept pass instead of sending again', async () => {
+    const { api, store, v, fineCall } = await fineInFlight();
+    fineCall.headers();
+    store.release('o');
+    await drain();
+    const n = api.calls.length;
+    store.retain('o', v);
+    const p = store.load('o', v);
+    await drain();
+    expect(api.calls.slice(n)).toHaveLength(0);
+    fineCall.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    expect((await p).rank).toBe(1);
+  });
+
+  it('a released visible pass with no response yet is aborted', async () => {
+    const { store, fineCall } = await fineInFlight();
+    store.release('o');
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(true);
+  });
+
+  it('a view change still cancels an answering visible pass (PRF-030)', async () => {
+    const { store, fineCall } = await fineInFlight();
+    fineCall.headers();
+    store.retain('o', view({ fromMs: 500 * B, toMs: 500 * B + 6 * H, line: true }));
+    expect(fineCall.signal?.aborted).toBe(true);
+  });
 });

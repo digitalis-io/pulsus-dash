@@ -87,6 +87,8 @@ export interface RangeCall {
   readonly req: RangeRequest;
   readonly signal: AbortSignal | undefined;
   settled: boolean;
+  /** The response's headers arrived (`req.onHeaders`); `respond` implies it. */
+  headers(): void;
   /** Answers on the request's grid; returns the result it resolved with. */
   respond(a?: Answer): RangeResult;
   reject(e: Error): void;
@@ -137,7 +139,11 @@ export function scriptedRange(): ScriptedRange {
           req,
           signal,
           settled: false,
+          headers() {
+            req.onHeaders?.();
+          },
           respond(a = {}) {
+            req.onHeaders?.();
             const grid =
               a.stepMs === undefined || g === null ? g : promGridAt(g.startMs, g.endMs, a.stepMs);
             if (grid === null) throw new Error('scriptedRange: no grid');

@@ -267,6 +267,10 @@ interface JobState {
   readonly anchorMs: number;
   readonly purpose: Purpose;
   cancelled: boolean;
+  /** Its response's headers arrived (#562): a released visible pass is then kept, not aborted. */
+  answering: boolean;
+  /** Kept on a release while answering: no later `cancelUnwanted` aborts it. */
+  kept: boolean;
   /** Set when it settles. */
   outcome: Outcome | null;
   readonly done: Promise<Outcome>;
@@ -525,14 +529,30 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     return all;
   };
 
-  /** Every job with no wanted bucket is cancelled in the same call (T04-013, T07-010). */
-  const cancelUnwanted = (): void => {
+  /**
+   * Every job with no wanted bucket is cancelled in the same call (T04-013, T07-010). On a release
+   * (`onRelease`, #562), a visible pass (coarse or fine) whose response is already answering is
+   * kept: it finishes into the store under the usual write and eviction rules, so a returning panel
+   * reuses it instead of sending it again. A pass with no response yet is aborted as before, and a
+   * view change (a pan, a zoom) still cancels its superseded passes (PRF-030).
+   */
+  const cancelUnwanted = (onRelease = false): void => {
     const wanted = wantedAll();
     for (const j of [...jobs.values()]) {
       const w = wanted.get(j.ident.idKey);
       let keep = false;
       if (w !== undefined) for (let k = j.run.k0; k < j.run.k1 && !keep; k++) keep = w.has(k);
-      if (!keep) cancelJob(j);
+      if (keep) {
+        // Wanted again (the panel returned): a later view change may cancel it as usual.
+        j.kept = false;
+        continue;
+      }
+      if (j.kept) continue;
+      if (onRelease && j.answering && (j.purpose === 'visible' || j.purpose === 'coarse')) {
+        j.kept = true;
+        continue;
+      }
+      cancelJob(j);
     }
   };
 
@@ -705,6 +725,8 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       anchorMs: v.anchorMs,
       purpose,
       cancelled: false,
+      answering: false,
+      kept: false,
       outcome: null,
       done,
       settle: (o) => {
@@ -738,6 +760,9 @@ export function createRangeStore(d: StoreDeps): RangeStore {
                 stepMs: id.stepMs,
                 ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
                 priority,
+                onHeaders: () => {
+                  if (!signal.aborted) j.answering = true;
+                },
               },
               s,
             ),
@@ -1285,7 +1310,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         owners.delete(owner);
         clearFine(owner);
         if (owners.size === 0) disarm();
-        cancelUnwanted();
+        cancelUnwanted(true);
         gcAssemblies();
       });
     },

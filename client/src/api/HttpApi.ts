@@ -570,6 +570,7 @@ export class HttpApi implements Api {
         ...rangeInit(req, signal),
       }),
     );
+    req.onHeaders?.();
     if (data === undefined || data === null) throw rangeError(response, error);
     const body = data as unknown as ReadableStream<Uint8Array>;
     const type = response.headers.get('Content-Type') ?? '';
@@ -641,6 +642,7 @@ export class HttpApi implements Api {
         ...rangeInit(req, signal),
       }),
     );
+    req.onHeaders?.();
     if (data === undefined) throw rangeError(response, error);
     return scoped(decoded(decodeRange, data), response);
   }

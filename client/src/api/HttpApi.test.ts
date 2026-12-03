@@ -134,6 +134,18 @@ describe('HttpApi queries (A.10)', () => {
     );
     expect(await req?.text()).toBe('{"query":"up","from":1,"to":2,"width_px":3}');
 
+    // `onHeaders` (#562) fires once the response arrives and never reaches the body.
+    let heard = 0;
+    const h = api(() => Promise.resolve(json(200, counterRaw)));
+    await h.api.queryRange('demo', {
+      ...R,
+      onHeaders: () => {
+        heard++;
+      },
+    });
+    expect(heard).toBe(1);
+    expect(await h.requests[0]?.text()).toBe('{"query":"up","from":1,"to":2,"width_px":3}');
+
     const t = api(() => Promise.resolve(json(200, counterRaw)));
     await t.api.queryRange('demo', { ...R, timeoutMs: 500 });
     expect(await t.requests[0]?.text()).toBe(
