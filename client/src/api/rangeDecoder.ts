@@ -17,7 +17,8 @@ export const MAX_CHUNK = 128 << 20;
 export const MAX_IN_FLIGHT = 2;
 /**
  * Bytes of DSF bodies read while they wait for a decode slot, across all waiting bodies. A body
- * whose next read would take the total over this is declined `busy` (one JSON retry).
+ * whose next read would take the total over this holds that read and stops reading until there is
+ * room or it gets its slot (#609); it is never declined for it.
  */
 export const MAX_QUEUED_BYTES = 32 << 20;
 
@@ -229,8 +230,10 @@ function isBusy(e: unknown): boolean {
  *
  * #556: a body `open` declines `busy` while this decoder has decodes open waits for a slot, first
  * come first served, and is read into memory meanwhile. The waiting bodies' bytes are bounded by
- * `maxQueuedBytes` (default `MAX_QUEUED_BYTES`): the body whose read would cross it leaves the
- * queue declined `busy` (one JSON retry). An abort leaves the queue and frees its bytes. A body is
+ * `maxQueuedBytes` (default `MAX_QUEUED_BYTES`). #609: the body whose read would cross it holds
+ * that one read and stops reading until another waiting body frees bytes or it gets its slot, then
+ * decodes everything it read; the bound never sends a body back as JSON (the server's work is
+ * kept). An abort leaves the queue, frees its bytes and drops a held read. A body is
  * declined `busy` at once only when the decoder has no decode of its own open (no slot will free
  * for it). When a decode ends the first waiting body opens its session and posts what it read.
  */
@@ -247,6 +250,13 @@ export function streamDecoder(
   let queuedBytes = 0;
   /** The waiting bodies, in arrival order. */
   const waiting: Waiter[] = [];
+  /** Waiting bodies paused at the byte bound: woken when bytes are freed or they leave the queue. */
+  const roomWaits = new Set<() => void>();
+  const roomFreed = (): void => {
+    const all = [...roomWaits];
+    roomWaits.clear();
+    for (const w of all) w();
+  };
   /** The first waiting body may take a slot: wake it. */
   const pump = (): void => {
     if (active < MAX_IN_FLIGHT) waiting[0]?.notify();
@@ -262,15 +272,32 @@ export function streamDecoder(
     waiting.push(me);
     const pending: Uint8Array[] = [];
     const st = { ended: false, failed: false, error: undefined as unknown };
-    const q = { in: true, over: false, bytes: 0 };
+    const q = { in: true, bytes: 0 };
     // A function, not the field: the body may leave the queue while a read is awaited.
     const inQueue = (): boolean => q.in;
     const onAbort = (): void => {
       me.notify();
     };
     signal?.addEventListener('abort', onAbort, { once: true });
+    /** Takes one read into `pending`: at the byte bound, waits for room or the end of the wait. */
+    const admit = async (v: Uint8Array): Promise<void> => {
+      let counted = false;
+      while (inQueue() && queuedBytes + v.byteLength > maxQueued) {
+        if (!counted) decodeStats.paused++;
+        counted = true;
+        // Reading stops here (the connection's flow control holds the rest of the body).
+        await new Promise<void>((r) => {
+          roomWaits.add(r);
+        });
+      }
+      if (inQueue()) {
+        queuedBytes += v.byteLength;
+        q.bytes += v.byteLength;
+      }
+      pending.push(v);
+    };
     const fill = (async () => {
-      while (q.in && !st.ended && !st.failed && !q.over) {
+      while (q.in && !st.ended && !st.failed) {
         let r: ReadableStreamReadResult<Uint8Array>;
         try {
           r = await reader.read();
@@ -281,13 +308,7 @@ export function streamDecoder(
           return;
         }
         if (r.done) st.ended = true;
-        else if (!inQueue()) pending.push(r.value);
-        else if (queuedBytes + r.value.byteLength > maxQueued) q.over = true;
-        else {
-          queuedBytes += r.value.byteLength;
-          q.bytes += r.value.byteLength;
-          pending.push(r.value);
-        }
+        else await admit(r.value);
         me.notify();
       }
     })();
@@ -298,6 +319,8 @@ export function streamDecoder(
       queuedBytes -= q.bytes;
       q.bytes = 0;
       signal?.removeEventListener('abort', onAbort);
+      // Its bytes are free, and a read it held at the bound goes to `pending` (or is dropped).
+      roomFreed();
     };
     const out = (e: unknown): unknown => {
       leave();
@@ -310,7 +333,6 @@ export function streamDecoder(
         decodeStats.aborted++;
         throw out(abortReason(signal));
       }
-      if (q.over) throw out(new EngineDeclined('busy', 'the decode queue is full'));
       if (st.failed && pending.length === 0) throw out(st.error);
       if (waiting[0] === me) {
         let s: DecodeSession | null = null;
