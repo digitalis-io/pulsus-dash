@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -12,7 +13,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 )
 
 var (
@@ -36,6 +40,14 @@ var (
 	errLeaseTTL   = "must be at least 3 × alerting.lease.renew and at least alerting.lease.renew + 5s"
 	errLeaseTotal = "ttl + poll + 3s must not exceed 30s (the minimum rule interval)"
 	errQueryTO    = "must be between 1s and 30s"
+	errWorkers    = "must be between 1 and 256"
+	errDelivPoll  = "must be between 200ms and 10s"
+	errHours      = "must be between 1h and 168h"
+	errCIDR       = "must be a CIDR (for example 10.96.0.0/12)"
+	errExcOrg     = "must be an organisation id (a uuid)"
+	errExcRange   = "must lie inside 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7 or 127.0.0.0/8"
+	errEgressMode = "must be one of open, allowlist, deny"
+	errAllowHost  = "must be a host name (or *.domain)"
 	errWeakCreds  = "the PulsusDB password must be at least 8 characters and must not be a number" // #nosec G101 -- a message, not a credential
 )
 
@@ -88,6 +100,9 @@ func (c *Config) validate() error {
 	}
 	if q := time.Duration(c.Alerting.Evaluator.QueryTimeout); q < time.Second || q > 30*time.Second {
 		return &Error{Key: "alerting.evaluator.query_timeout", Msg: errQueryTO}
+	}
+	if err := c.validateDelivery(); err != nil {
+		return err
 	}
 	if !slices.Contains(logLevels, c.Log.Level) {
 		return &Error{Key: "log.level", Msg: errLogLevel}
@@ -268,3 +283,69 @@ func (c *Config) CheckCredentials() error {
 	}
 	return nil
 }
+
+// validateDelivery checks alerting.delivery and egress (#572, T18-021): the bounds, the CIDRs,
+// and that each exception is a private, CGNAT, unique-local or loopback range that overlaps no
+// cluster CIDR (those are never excepted).
+func (c *Config) validateDelivery() error {
+	d := c.Alerting.Delivery
+	if d.Workers < 1 || d.Workers > 256 {
+		return &Error{Key: "alerting.delivery.workers", Msg: errWorkers}
+	}
+	if p := time.Duration(d.Poll); p < 200*time.Millisecond || p > 10*time.Second {
+		return &Error{Key: "alerting.delivery.poll", Msg: errDelivPoll}
+	}
+	for _, v := range []struct {
+		key string
+		d   Duration
+	}{{"alerting.delivery.keep_done", d.KeepDone}, {"alerting.delivery.job_lifetime", d.JobLifetime}} {
+		if h := time.Duration(v.d); h < time.Hour || h > 168*time.Hour {
+			return &Error{Key: v.key, Msg: errHours}
+		}
+	}
+	var cluster []netip.Prefix
+	for i, s := range d.Egress.ClusterCIDRs {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return &Error{Key: fmt.Sprintf("alerting.delivery.egress.cluster_cidrs[%d]", i), Msg: errCIDR}
+		}
+		cluster = append(cluster, p.Masked())
+	}
+	e := c.Egress
+	if !slices.Contains([]string{egress.ModeOpen, egress.ModeAllowlist, egress.ModeDeny}, e.Mode) {
+		return &Error{Key: "egress.mode", Msg: errEgressMode}
+	}
+	for i, h := range e.AllowHosts {
+		if !hostPattern.MatchString(h) {
+			return &Error{Key: fmt.Sprintf("egress.allow_hosts[%d]", i), Msg: errAllowHost}
+		}
+	}
+	for i, x := range e.Exceptions {
+		if _, err := uuid.Parse(x.Org); err != nil || len(x.Org) != 36 {
+			return &Error{Key: fmt.Sprintf("egress.exceptions[%d].org", i), Msg: errExcOrg}
+		}
+		key := fmt.Sprintf("egress.exceptions[%d].cidr", i)
+		p, err := netip.ParsePrefix(x.CIDR)
+		if err != nil {
+			return &Error{Key: key, Msg: errCIDR}
+		}
+		p = p.Masked()
+		inside := false
+		for _, parent := range egress.ExceptionParents {
+			if parent.Bits() <= p.Bits() && parent.Contains(p.Addr()) {
+				inside = true
+			}
+		}
+		if !inside {
+			return &Error{Key: key, Msg: errExcRange}
+		}
+		for j, cl := range cluster {
+			if cl.Overlaps(p) {
+				return &Error{Key: key, Msg: fmt.Sprintf("overlaps alerting.delivery.egress.cluster_cidrs[%d], which is never excepted", j)}
+			}
+		}
+	}
+	return nil
+}
+
+var hostPattern = regexp.MustCompile(`^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$`)

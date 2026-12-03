@@ -5,11 +5,14 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 )
 
@@ -213,10 +216,37 @@ func defaults() *Config {
 		Bootstrap:  Bootstrap{OrgSlug: "default", OrgName: "Default organisation"},
 		Client:     Client{HTTP2InFlight: 16, HTTP2LowInFlight: 10},
 		Alerting: Alerting{Lease: AlertingLease{TTL: Duration(15 * time.Second), Renew: Duration(5 * time.Second),
-			Poll: Duration(2 * time.Second)}, Evaluator: AlertingEvaluator{QueryTimeout: Duration(30 * time.Second)}},
-		Log: Log{Level: "info", Format: "json"},
+			Poll: Duration(2 * time.Second)}, Evaluator: AlertingEvaluator{QueryTimeout: Duration(30 * time.Second)},
+			Delivery: AlertingDelivery{Workers: 16, Poll: Duration(time.Second), KeepDone: Duration(24 * time.Hour),
+				JobLifetime: Duration(24 * time.Hour)}},
+		Egress: Egress{Mode: egress.ModeOpen},
+		Log:    Log{Level: "info", Format: "json"},
 	}
 }
 
-// EgressPolicy returns the egress policy the configuration describes.
-func (c *Config) EgressPolicy() (egress.Policy, error) { return egress.Policy{}, nil }
+// EgressPolicy returns the egress policy the configuration describes (validated by Load).
+func (c *Config) EgressPolicy() (egress.Policy, error) {
+	p := egress.Policy{Mode: c.Egress.Mode, AllowHosts: c.Egress.AllowHosts, AllowHTTP: c.Egress.AllowHTTP}
+	for i, s := range c.Alerting.Delivery.Egress.ClusterCIDRs {
+		pf, err := netip.ParsePrefix(s)
+		if err != nil {
+			return egress.Policy{}, &Error{Key: fmt.Sprintf("alerting.delivery.egress.cluster_cidrs[%d]", i), Msg: errCIDR}
+		}
+		p.ClusterCIDRs = append(p.ClusterCIDRs, pf.Masked())
+	}
+	for i, e := range c.Egress.Exceptions {
+		org, err := uuid.Parse(e.Org)
+		if err != nil {
+			return egress.Policy{}, &Error{Key: fmt.Sprintf("egress.exceptions[%d].org", i), Msg: errExcOrg}
+		}
+		pf, err := netip.ParsePrefix(e.CIDR)
+		if err != nil {
+			return egress.Policy{}, &Error{Key: fmt.Sprintf("egress.exceptions[%d].cidr", i), Msg: errCIDR}
+		}
+		if p.Exceptions == nil {
+			p.Exceptions = map[core.OrgID][]netip.Prefix{}
+		}
+		p.Exceptions[core.OrgID(org)] = append(p.Exceptions[core.OrgID(org)], pf.Masked())
+	}
+	return p, nil
+}

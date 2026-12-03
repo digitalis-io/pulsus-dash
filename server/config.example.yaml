@@ -50,6 +50,25 @@ alerting:
                                 # session-mode pooler, as pulsus_app, never a transaction-mode pooler
   evaluator:                    # docs/server/alert-evaluator.md
     query_timeout: 30s          # 1s to 30s; a rule's query deadline is min(interval, 30s, this)
+  delivery:                     # docs/server/alert-delivery.md: every serve process delivers
+    workers: 16                 # sends in flight per process: 1 to 256
+    poll: 1s                    # claim poll: 200ms to 10s, +/-20 % jitter, plus a wake-up on new jobs
+    keep_done: 24h              # finished jobs are deleted after this: 1h to 168h (attempt rows stay 13 months)
+    job_lifetime: 24h           # a notification not sent within this ends expired: 1h to 168h
+    egress:
+      cluster_cidrs: []         # the cluster's own ranges (pods, services, nodes): always denied,
+                                # never excepted, for example [10.96.0.0/12, 10.244.0.0/16]
+
+# Outbound requests of deliveries (docs/server/egress.md, T18-021). Loopback, private, link-local,
+# CGNAT, multicast and the other fixed ranges are always denied, except where an exception opens a
+# private range to one organisation. No proxy is used and no redirect is followed.
+egress:
+  mode: open                    # open, allowlist (allow_hosts only) or deny (nothing is sent)
+  allow_hosts: []               # mode allowlist: host names, or *.domain
+  allow_http: false             # true also accepts http:// receivers
+  exceptions: []                # [{org: <organisation uuid>, cidr: 10.20.0.0/16}]: inside 10/8,
+                                # 172.16/12, 192.168/16, 100.64/10, fc00::/7 or 127/8, overlapping no
+                                # cluster CIDR. Environment: PULSUS_DASH_EGRESS_EXCEPTIONS=<org>=<cidr>,...
 
 # The secret store's key-encryption key (docs/operations/secrets-kek.md, T19-010). Unset, serve
 # starts with the secret store disabled: writing a contact point secret answers 503.

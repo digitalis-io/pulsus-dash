@@ -5,10 +5,22 @@
 package egress
 
 import (
+	"bytes"
+	"container/list"
 	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -77,18 +89,282 @@ type Options struct {
 	onDial func(netip.AddrPort)
 }
 
-// Client sends requests under a Policy. It is safe for concurrent use.
-type Client struct {
-	p Policy
-	o Options
+// Limits (T18-021): connect and TLS handshake 5 s each, a request at most 30 s, and at most
+// MaxDrain bytes of a response body read (and counted, never kept).
+const (
+	connectTimeout = 5 * time.Second
+	tlsTimeout     = 5 * time.Second
+	maxTimeout     = 30 * time.Second
+	MaxDrain       = 10 << 20
+	transportCap   = 64
+)
+
+// The denial reasons.
+const (
+	ReasonScheme  = "scheme"
+	ReasonHost    = "host"
+	ReasonAddress = "address"
+	ReasonMode    = "mode"
+)
+
+// fixedDenied are the ranges no delivery reaches unless the request's organisation has an
+// exception covering the address (T18-021).
+var fixedDenied = prefixes("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+	"192.168.0.0/16", "224.0.0.0/4", "255.255.255.255/32", "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8", "64:ff9b::/96")
+
+// ExceptionParents are the ranges an exception must lie inside: private, CGNAT, unique-local and
+// loopback. Link-local (cloud metadata), multicast and the rest of the fixed list are never
+// excepted.
+var ExceptionParents = prefixes("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7", "127.0.0.0/8")
+
+func prefixes(ss ...string) []netip.Prefix {
+	out := make([]netip.Prefix, 0, len(ss))
+	for _, s := range ss {
+		out = append(out, netip.MustParsePrefix(s))
+	}
+	return out
 }
 
-var errNotImplemented = errors.New("egress: not implemented")
+func covered(ps []netip.Prefix, a netip.Addr) bool {
+	for _, p := range ps {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// transportKey selects a transport: one per organisation and TLS settings, so a connection opened
+// under one organisation's exception is never reused for another.
+type transportKey struct {
+	org        core.OrgID
+	ca         [32]byte
+	serverName string
+}
+
+type transportEntry struct {
+	key transportKey
+	tr  *http.Transport
+}
+
+// Client sends requests under a Policy. It is safe for concurrent use.
+type Client struct {
+	p   Policy
+	o   Options
+	res Resolver
+
+	mu    sync.Mutex
+	lru   *list.List // of *transportEntry, most recent first
+	byKey map[transportKey]*list.Element
+}
 
 // New returns a client.
-func New(p Policy, o Options) *Client { return &Client{p: p, o: o} }
+func New(p Policy, o Options) *Client {
+	if p.Mode == "" {
+		p.Mode = ModeOpen
+	}
+	res := o.Resolver
+	if res == nil {
+		res = net.DefaultResolver
+	}
+	return &Client{p: p, o: o, res: res, lru: list.New(), byKey: map[transportKey]*list.Element{}}
+}
 
-// Do sends r.
+func (c *Client) deny(reason string) error {
+	if c.o.Denied != nil {
+		c.o.Denied(reason)
+	}
+	return &DeniedError{Reason: reason}
+}
+
+// check is the address rule: cluster CIDRs are denied; the fixed list is allowed only where the
+// organisation's exceptions cover the address; anything else is allowed.
+func (c *Client) check(org core.OrgID, a netip.Addr) bool {
+	a = a.Unmap()
+	if covered(c.p.ClusterCIDRs, a) {
+		return false
+	}
+	if covered(fixedDenied, a) {
+		return covered(c.p.Exceptions[org], a)
+	}
+	return true
+}
+
+func (c *Client) hostAllowed(host string) bool {
+	if c.p.Mode != ModeAllowlist {
+		return true
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, h := range c.p.AllowHosts {
+		h = strings.ToLower(h)
+		if h == host || (strings.HasPrefix(h, "*.") && strings.HasSuffix(host, h[1:])) {
+			return true
+		}
+	}
+	return false
+}
+
+// errDenied marks a dial refused by the address rule; Do maps it to DeniedError.
+var errDenied = errors.New("egress: address denied")
+
+// dial resolves addr's host and dials the first allowed address. The rule is applied before the
+// dial and again in Control on the connected address, so the checked address is the dialled one.
+func (c *Client) dial(org core.OrgID) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		var addrs []netip.Addr
+		if a, err := netip.ParseAddr(host); err == nil {
+			addrs = []netip.Addr{a}
+		} else {
+			if addrs, err = c.res.LookupNetIP(ctx, "ip", host); err != nil {
+				return nil, err
+			}
+		}
+		p, err := strconv.ParseUint(port, 10, 16)
+		if err != nil {
+			return nil, err
+		}
+		d := net.Dialer{Timeout: connectTimeout, Control: func(_, address string, _ syscall.RawConn) error {
+			ap, err := netip.ParseAddrPort(address)
+			if err != nil || !c.check(org, ap.Addr()) {
+				return errDenied
+			}
+			return nil
+		}}
+		lastErr := errDenied
+		for _, a := range addrs {
+			if !c.check(org, a) {
+				continue
+			}
+			ap := netip.AddrPortFrom(a.Unmap(), uint16(p))
+			if c.o.onDial != nil {
+				c.o.onDial(ap)
+			}
+			conn, err := d.DialContext(ctx, network, ap.String())
+			if err == nil {
+				return conn, nil
+			}
+			lastErr = err
+		}
+		return nil, lastErr
+	}
+}
+
+// transport returns the transport of (org, TLS settings), creating it in the LRU.
+func (c *Client) transport(org core.OrgID, o *TLSOptions) (*http.Transport, error) {
+	k := transportKey{org: org}
+	var pool *x509.CertPool
+	if o != nil {
+		k.serverName = o.ServerName
+		if len(o.RootCAsPEM) > 0 {
+			k.ca = sha256.Sum256(o.RootCAsPEM)
+			var err error
+			if pool, err = x509.SystemCertPool(); err != nil || pool == nil {
+				pool = x509.NewCertPool()
+			}
+			if !pool.AppendCertsFromPEM(o.RootCAsPEM) {
+				return nil, errors.New("egress: no certificate in the CA PEM")
+			}
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if el, ok := c.byKey[k]; ok {
+		c.lru.MoveToFront(el)
+		return el.Value.(*transportEntry).tr, nil
+	}
+	tr := &http.Transport{
+		Proxy:                 nil, // never a proxy (T18-021; #602 adds one with destination pinning)
+		DialContext:           c.dial(org),
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, ServerName: k.serverName},
+		TLSHandshakeTimeout:   tlsTimeout,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConnsPerHost:   4,
+		IdleConnTimeout:       90 * time.Second,
+		ResponseHeaderTimeout: maxTimeout,
+	}
+	c.byKey[k] = c.lru.PushFront(&transportEntry{key: k, tr: tr})
+	for c.lru.Len() > transportCap {
+		old := c.lru.Back()
+		e := old.Value.(*transportEntry)
+		c.lru.Remove(old)
+		delete(c.byKey, e.key)
+		e.tr.CloseIdleConnections()
+	}
+	return tr, nil
+}
+
+// Do sends r. It refuses, without dialling, a scheme other than https (or http with AllowHTTP),
+// a host outside the allowlist, and mode deny; an address the rule refuses is a DeniedError too.
+// Redirects are returned as the answer, never followed. The response body is drained up to
+// MaxDrain and counted. Errors carry no URL: a *url.Error is unwrapped.
 func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
-	return nil, errNotImplemented
+	if c.p.Mode == ModeDeny {
+		return nil, c.deny(ReasonMode)
+	}
+	u, err := url.Parse(r.URL)
+	if err != nil {
+		return nil, errors.New("egress: the URL does not parse")
+	}
+	if u.Scheme != "https" && (u.Scheme != "http" || !c.p.AllowHTTP) {
+		return nil, c.deny(ReasonScheme)
+	}
+	if u.Host == "" || u.User != nil {
+		return nil, errors.New("egress: the URL has no host or has credentials")
+	}
+	if c.p.Mode != ModeOpen && c.p.Mode != ModeAllowlist {
+		return nil, c.deny(ReasonMode)
+	}
+	if !c.hostAllowed(u.Hostname()) {
+		return nil, c.deny(ReasonHost)
+	}
+	tr, err := c.transport(r.Org, r.TLS)
+	if err != nil {
+		return nil, err
+	}
+	timeout := r.Timeout
+	if timeout <= 0 || timeout > maxTimeout {
+		timeout = maxTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	method := r.Method
+	if method == "" {
+		method = http.MethodPost
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(r.Body))
+	if err != nil {
+		return nil, errors.New("egress: the request cannot be built")
+	}
+	for k, vs := range r.Header {
+		req.Header[k] = vs
+	}
+	hc := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	start := time.Now()
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, c.unwrap(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, MaxDrain))
+	if err != nil {
+		return nil, c.unwrap(err)
+	}
+	return &Response{Status: resp.StatusCode, Header: resp.Header, Length: n, Latency: time.Since(start)}, nil
+}
+
+// unwrap drops the *url.Error wrapper (it holds the URL) and maps a refused address to a
+// DeniedError.
+func (c *Client) unwrap(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	if errors.Is(err, errDenied) {
+		return c.deny(ReasonAddress)
+	}
+	return err
 }

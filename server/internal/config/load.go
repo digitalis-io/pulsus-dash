@@ -26,7 +26,10 @@ type leaf struct {
 	typ   reflect.Type
 }
 
-var durationType = reflect.TypeFor[Duration]()
+var (
+	durationType   = reflect.TypeFor[Duration]()
+	exceptionsType = reflect.TypeFor[[]EgressException]()
+)
 
 // leaves lists every key of Config.
 func leaves() []leaf {
@@ -149,6 +152,16 @@ func walkNode(n *yaml.Node, t reflect.Type, path string) error {
 			}
 		}
 		return nil
+	case t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Struct:
+		if n.Kind != yaml.SequenceNode {
+			return &Error{Key: path, Line: n.Line, Msg: "must be a list"}
+		}
+		for i, item := range n.Content {
+			if err := walkNode(item, t.Elem(), fmt.Sprintf("%s[%d]", path, i)); err != nil {
+				return err
+			}
+		}
+		return nil
 	case t.Kind() == reflect.Slice:
 		if n.Kind != yaml.SequenceNode {
 			return &Error{Key: path, Line: n.Line, Msg: "must be a list of strings"}
@@ -241,6 +254,20 @@ func setFromEnv(v reflect.Value, t reflect.Type, s string) error {
 			return errors.New(scalarMsg(t))
 		}
 		v.SetInt(n)
+	case t == exceptionsType:
+		// egress.exceptions from the environment: "<org>=<cidr>,<org>=<cidr>".
+		var items []EgressException
+		for _, p := range strings.Split(s, ",") {
+			if p = strings.TrimSpace(p); p == "" {
+				continue
+			}
+			org, cidr, ok := strings.Cut(p, "=")
+			if !ok {
+				return errors.New("must be <org>=<cidr>, comma-separated")
+			}
+			items = append(items, EgressException{Org: strings.TrimSpace(org), CIDR: strings.TrimSpace(cidr)})
+		}
+		v.Set(reflect.ValueOf(items))
 	case t.Kind() == reflect.Slice:
 		var items []string
 		for _, p := range strings.Split(s, ",") {
