@@ -299,9 +299,9 @@ func quotedKey(k [32]byte) string { return `"` + hex.EncodeToString(k[:]) + `"` 
 
 // row is one notification_deliveries row of a job, as text.
 type row struct {
-	attempt                                                  int64
+	attempt                                                   int64
 	status, class, err, ctype, code, length, hash, at, reason string
-	fencing                                                  int64
+	fencing                                                   int64
 }
 
 func (e *env) rows(t *testing.T, job uuid.UUID) []row {

@@ -29,7 +29,8 @@ linters:
         { pkg: github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom, desc: "only the language modules' callers import a language module: internal/gateway, the alert query source and the rule spec today (T06-028, ADR-0018 §3, §4)" },
         { pkg: github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/logs, desc: "only the language modules' callers import a language module: internal/gateway, the alert query source and the rule spec today (T06-028, ADR-0018 §3, §4)" } ] } } }
     # T06-005 and plan #62 §4.9: outbound HTTP only in internal/pulsusdb (and the allowed callers
-    # below); every upstream body decoder yields strings only through redact (updec.go today).
+    # below: internal/egress for deliveries, #572); every upstream body decoder yields strings only
+    # through redact (updec.go today).
     forbidigo:
       analyze-types: true
       forbid:
@@ -52,7 +53,8 @@ linters:
       - { path: 'internal/pulsusdb/', text: 'pulsusdb-only', linters: [forbidigo] }
       - { path-except: 'internal/pulsusdb/', text: 'pulsusdb-decoder', linters: [forbidigo] }
       - { path: 'internal/pulsusdb/.*_test\.go$', text: 'pulsusdb-decoder', linters: [forbidigo] }   # tests decode responses to compare
-      - { path-except: 'internal/secrets/', text: 'secrets-stack', linters: [forbidigo] }   # #572 adds its send paths
+      - { path-except: 'internal/(secrets|notify|egress)/', text: 'secrets-stack', linters: [forbidigo] }   # the secret-using send paths (#571, #572)
+      - { path: 'internal/egress/', text: 'pulsusdb-only', linters: [forbidigo] }   # the deliveries' outbound client (T18-021, #572)
       - { path: '_test\.go$', linters: [forbidigo] }
       - { path: 'internal/gateway/selfcheck\.go$', linters: [forbidigo] }   # T19-002 self-check
       - { path: 'cmd/pulsus-dash/serve\.go$', linters: [forbidigo] }       # its client (2 s, no redirects)

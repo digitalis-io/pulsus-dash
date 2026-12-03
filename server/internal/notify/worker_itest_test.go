@@ -615,7 +615,9 @@ func (failPolicy) Apply(string, string) (string, error) { return "", errors.New(
 // loaderFunc adapts a function to redact.Loader.
 type loaderFunc func(context.Context, core.OrgID) (redact.Policy, error)
 
-func (f loaderFunc) PolicyFor(ctx context.Context, org core.OrgID) (redact.Policy, error) { return f(ctx, org) }
+func (f loaderFunc) PolicyFor(ctx context.Context, org core.OrgID) (redact.Policy, error) {
+	return f(ctx, org)
+}
 
 func redactionFixture() notify.Notification {
 	n := notifytest.Fixture(1)

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
@@ -20,9 +22,12 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static"
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -116,9 +121,17 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		return fail(e, code, msg)
 	}
 	// 7b. The secret store's KEK (T18-019, T19-010, #571 §4.5): refused when unreadable or
-	// malformed; absent = the store is disabled. No database read; #572 builds secrets.Store.
-	if _, code, msg := loadKeyring(cfg, logger); code != exitOK {
+	// malformed; absent = the store is disabled. No database read.
+	ring, code, msg := loadKeyring(cfg, logger)
+	if code != exitOK {
 		return fail(e, code, msg)
+	}
+	// 7c. The delivery engine (#572): the metrics registry (#580 serves it), the egress client
+	// and the worker. Every serve process runs a worker; claims are per organisation.
+	reg := prometheus.NewRegistry()
+	worker, err := newDeliveryWorker(cfg, db, secrets.New(db, ring, logger), reg, logger)
+	if err != nil {
+		return fail(e, exitRuntime, err.Error())
 	}
 
 	// 8. Listen.
@@ -160,9 +173,38 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	// failure).
 	maintCtx, stopMaint := context.WithCancel(ctx)
 	maintDone := make(chan struct{})
+	keepDone := time.Duration(cfg.Alerting.Delivery.KeepDone)
+	prune := func(ctx context.Context) {
+		n, err := worker.Prune(ctx, keepDone)
+		if err != nil {
+			logger.ErrorContext(ctx, "alerting_delivery_prune_failed", "error", err.Error())
+			return
+		}
+		logger.InfoContext(ctx, "delivery jobs pruned", "deleted", n)
+	}
 	go func() {
 		defer close(maintDone)
-		maintainAuditPartitions(maintCtx, db, logger, partitions, e.AuditEvery, e.AuditRetry, e.AuditRan)
+		maintainAuditPartitions(maintCtx, db, logger, partitions, e.AuditEvery, e.AuditRetry, prune, e.AuditRan)
+	}()
+	// 8d. The delivery worker runs past the signal; Shutdown drains it (ADR-0073 §9 step 4).
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		worker.Run(context.WithoutCancel(ctx))
+	}()
+	var workerOnce sync.Once
+	stopWorker := func(sctx context.Context) {
+		workerOnce.Do(func() {
+			if err := worker.Shutdown(sctx); err != nil {
+				logger.Warn("alerting delivery drain", "error", err.Error())
+			}
+			<-workerDone
+		})
+	}
+	defer func() {
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		stopWorker(sctx)
 	}()
 	defer func() {
 		stopMaint()
@@ -222,15 +264,43 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		defer close(candStopped)
 		stopCandidate(shutdownCtx)
 	}()
+	// The delivery drain runs beside them: sends in flight finish (up to their timeout) and are
+	// recorded; a send the grace cuts short is recorded as cancelled and retried at once.
+	workerStopped := make(chan struct{})
+	go func() {
+		defer close(workerStopped)
+		stopWorker(shutdownCtx)
+	}()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		<-candStopped
+		<-workerStopped
 		return fail(e, exitRuntime, "shutdown: "+err.Error())
 	}
 	<-candStopped
+	<-workerStopped
 	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fail(e, exitRuntime, "serve: "+err.Error())
 	}
 	return exitOK
+}
+
+// newDeliveryWorker builds the delivery worker (#572): the egress client under the configured
+// policy (denials counted on reg), the webhook integration, and the worker on db and the secret
+// store.
+func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, reg prometheus.Registerer, logger *slog.Logger) (*notify.Worker, error) {
+	policy, err := cfg.EgressPolicy()
+	if err != nil {
+		return nil, err
+	}
+	denied, err := notify.EgressDenied(reg)
+	if err != nil {
+		return nil, fmt.Errorf("delivery metrics: %w", err)
+	}
+	notify.Register(webhook.New(webhook.Options{AllowHTTP: policy.AllowHTTP}))
+	d := cfg.Alerting.Delivery
+	return notify.NewWorker(notify.Options{DB: db, Secrets: sec, Egress: egress.New(policy, egress.Options{Denied: denied}),
+		Workers: int(d.Workers), Poll: time.Duration(d.Poll), PublicURL: cfg.Server.PublicURL, Version: core.Version,
+		Logger: logger, Registerer: reg})
 }
 
 // candidate is the running alerting candidate; done is closed when its Run returns. stopEval ends

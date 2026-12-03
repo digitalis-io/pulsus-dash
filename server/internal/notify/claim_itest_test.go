@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -33,17 +34,7 @@ func statuses(rows []row) []string {
 	return out
 }
 
-func equal(a []string, b ...string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
+func equal(a []string, b ...string) bool { return slices.Equal(a, b) }
 
 // oneSecond seeds a contact point with a 1 s timeout and enqueues one job.
 func (e *env) oneSecond(t *testing.T, rc *receiver, retries int, j notifytest.Job) (uuid.UUID, [32]byte) {

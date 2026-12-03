@@ -1,1 +1,152 @@
 package webhook
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"sort"
+	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+)
+
+// maxBody is the largest body: alerts are dropped from the end (and counted in truncatedAlerts)
+// until it fits.
+const maxBody = 4 << 20
+
+// wireAlert and wireBody are the v4-compatible body (wire/schemas/webhook-v4.schema.json): the
+// struct fixes the field order and encoding/json sorts the maps.
+type wireAlert struct {
+	Status       string            `json:"status"`
+	Labels       map[string]string `json:"labels"`
+	Annotations  map[string]string `json:"annotations"`
+	StartsAt     string            `json:"startsAt"`
+	EndsAt       string            `json:"endsAt"`
+	GeneratorURL string            `json:"generatorURL"`
+	Fingerprint  string            `json:"fingerprint"`
+}
+
+type wireBody struct {
+	Version            string            `json:"version"`
+	GroupKey           string            `json:"groupKey"`
+	TruncatedAlerts    int               `json:"truncatedAlerts"`
+	Status             string            `json:"status"`
+	Receiver           string            `json:"receiver"`
+	GroupLabels        map[string]string `json:"groupLabels"`
+	CommonLabels       map[string]string `json:"commonLabels"`
+	CommonAnnotations  map[string]string `json:"commonAnnotations"`
+	ExternalURL        string            `json:"externalURL"`
+	Alerts             []wireAlert       `json:"alerts"`
+	IdempotencyKey     string            `json:"idempotencyKey"`
+	NotificationReason string            `json:"notificationReason"`
+}
+
+// zeroTime is the endsAt of a firing alert.
+const zeroTime = "0001-01-01T00:00:00Z"
+
+func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+
+// redactor applies the policy to every value; the first failure is kept and fails the render.
+type redactor struct {
+	p   redact.Policy
+	err bool
+}
+
+func (r *redactor) value(key, v string) string {
+	if r.err {
+		return ""
+	}
+	out, err := r.p.Apply(key, v)
+	if err != nil {
+		r.err = true
+		return ""
+	}
+	return out
+}
+
+func (r *redactor) kv(m map[string]string) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = r.value(k, v)
+	}
+	return out
+}
+
+// Render builds the body once per job (§3.6): every label and annotation value, groupKey,
+// receiver and generatorURL pass the redaction policy first (T16-019); any policy error fails
+// with redact.ErrPolicy, and nothing is rendered. Alerts are ordered firing first, then by
+// startsAt and fingerprint; maxAlerts keeps the first N and the 4 MiB limit drops from the end,
+// both counted in truncatedAlerts.
+func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCtx, policy redact.Policy) ([]byte, error) {
+	s, err := parse(dc.Settings)
+	if err != nil {
+		return nil, err
+	}
+	alerts := append([]notify.Alert(nil), rn.Alerts...)
+	sort.SliceStable(alerts, func(i, j int) bool {
+		fi, fj := alerts[i].Status == "firing", alerts[j].Status == "firing"
+		if fi != fj {
+			return fi
+		}
+		if !alerts[i].StartsAt.Equal(alerts[j].StartsAt) {
+			return alerts[i].StartsAt.Before(alerts[j].StartsAt)
+		}
+		return alerts[i].Fingerprint < alerts[j].Fingerprint
+	})
+	truncated := 0
+	if s.MaxAlerts > 0 && len(alerts) > s.MaxAlerts {
+		truncated = len(alerts) - s.MaxAlerts
+		alerts = alerts[:s.MaxAlerts]
+	}
+	r := &redactor{p: policy}
+	b := wireBody{Version: "4", GroupKey: r.value("", rn.GroupKey), Status: rn.Status, Receiver: r.value("", dc.Receiver),
+		GroupLabels: r.kv(rn.GroupLabels), CommonLabels: r.kv(rn.CommonLabels), CommonAnnotations: r.kv(rn.CommonAnnotations),
+		ExternalURL: dc.PublicURL, IdempotencyKey: hex.EncodeToString(dc.IdemKey[:]), NotificationReason: rn.Reason,
+		Alerts: make([]wireAlert, 0, len(alerts))}
+	for _, a := range alerts {
+		ends := zeroTime
+		if a.EndsAt != nil {
+			ends = stamp(*a.EndsAt)
+		}
+		b.Alerts = append(b.Alerts, wireAlert{Status: a.Status, Labels: r.kv(a.Labels), Annotations: r.kv(a.Annotations),
+			StartsAt: stamp(a.StartsAt), EndsAt: ends, GeneratorURL: r.value("", a.GeneratorURL), Fingerprint: a.Fingerprint})
+	}
+	if r.err {
+		return nil, redact.ErrPolicy
+	}
+	for {
+		b.TruncatedAlerts = truncated
+		out, err := encode(&b)
+		if err != nil {
+			return nil, err
+		}
+		if len(out) <= maxBody || len(b.Alerts) == 0 {
+			return out, nil
+		}
+		// Drop the alerts whose encoded size covers the excess (at least one), then re-encode.
+		excess := len(out) - maxBody
+		drop := 0
+		for i := len(b.Alerts) - 1; i >= 0 && excess > 0; i-- {
+			ab, err := json.Marshal(b.Alerts[i])
+			if err != nil {
+				return nil, err
+			}
+			excess -= len(ab) + 1
+			drop++
+		}
+		b.Alerts = b.Alerts[:len(b.Alerts)-drop]
+		truncated += drop
+	}
+}
+
+// encode marshals without HTML escaping and without the encoder's trailing newline.
+func encode(b *wireBody) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(b); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
