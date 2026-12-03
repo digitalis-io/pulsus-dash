@@ -809,6 +809,8 @@ pub fn build_frame(v: &Viewport) -> Built {
             raw: group_raw(chunk, stacked.as_deref(), split.then_some(&left_idx[..])),
             index: left_source,
             marks: None,
+            alpha: 1.0,
+            angular: false,
         }];
         if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
             let lanes = plan.lanes[left_n.min(plan.lanes.len())..].to_vec();
@@ -824,6 +826,8 @@ pub fn build_frame(v: &Viewport) -> Built {
                 raw: group_raw(chunk, stacked.as_deref(), Some(&right_idx[..])),
                 index: right_idx.iter().map(|s| *s as u32).collect(),
                 marks: None,
+                alpha: 1.0,
+                angular: false,
             });
         }
         // The lane labels (owner decision 2026-11-30), placed for the camera's end pose.
@@ -861,6 +865,9 @@ pub fn build_frame(v: &Viewport) -> Built {
             labels: labels.labels,
             names: std::sync::Arc::new(spec.lane_names.clone()),
             orientation: spec.lane_labels,
+            fade_from: plan.fade_from,
+            fade_right: plan.fade_right,
+            compare: Vec::new(),
         });
         // #410 (T27 §4.3): the styled fill in the lanes' planes, each lane's from its stack base
         // or the floor (the primary axis's series, as in 2D), a selection's dimming at the
@@ -885,17 +892,24 @@ pub fn build_frame(v: &Viewport) -> Built {
         let primary_scales = primary_model
             .as_ref()
             .is_some_and(|m| axes::transforms(m, three_d));
-        let prepare = |c: &Arc<Chunk>| -> Arc<Chunk> {
+        // `clip` false: a hard limit's values kept (the marks are clipped to the plot as 2D clips
+        // them, #410 part 2); with each sample's own value (data units) when it differs.
+        let prepare_with = |c: &Arc<Chunk>, clip: bool| -> (Arc<Chunk>, Option<Arc<[f64]>>) {
             let st = stacked_of(spec, c, None);
             let base = st.as_ref().map_or(c, |s| &s.chunk);
+            let raw = st.as_ref().map(|s| s.raw.clone());
             if !primary_scales {
-                return base.clone();
+                return (base.clone(), raw);
             }
             let models = [primary_model.as_ref()];
-            let id = axes::scaled_id(base.id, &models, &[0], three_d);
-            axes::scale_groups(base, st.as_deref(), &models, &[0], three_d, id)
-                .map_or_else(|| base.clone(), |s| s.chunk)
+            let clip = clip && three_d;
+            let id = axes::scaled_id(base.id, &models, &[0], clip);
+            match axes::scale_groups(base, st.as_deref(), &models, &[0], clip, id) {
+                Some(s) => (s.chunk, Some(s.raw)),
+                None => (base.clone(), raw),
+            }
         };
+        let prepare = |c: &Arc<Chunk>| prepare_with(c, true).0;
         let restyle = |c: &Arc<Chunk>| {
             let c = prepare(c);
             match crate::lane_forms::stroke_lanes(&c, 1, &spec.style, &lane_frame, 3) {
@@ -927,10 +941,57 @@ pub fn build_frame(v: &Viewport) -> Built {
             theme: v.theme,
         };
         let parts = crate::lane_marks::mark_parts(&spec.style);
-        let own_stacked = if split { None } else { stacked.as_deref() };
+        let mark_scale = primary_model
+            .as_ref()
+            .map_or(dash_axes::scale::AxisScale::Linear, |m| m.scale);
+        // The marks are built from the data as 2D draws it (#410 part 2): a hard limit's values
+        // kept, so a bar past it is clipped to the plot as in 2D, not dropped.
+        let clipped = primary_model
+            .as_ref()
+            .is_some_and(|m| m.fixed && axes::transforms(m, three_d));
+        let unclipped: Option<Arc<Stacked>> = clipped
+            .then(|| {
+                let base = stacked_data.as_ref().map_or(source, |s| &s.chunk);
+                let mut group = vec![0u8; base.series.len()];
+                if split {
+                    for &s in &right_idx {
+                        group[s] = 1;
+                    }
+                }
+                let id = axes::scaled_id(base.id, &models, &group, false);
+                axes::scale_groups(base, stacked_data.as_deref(), &models, &group, false, id)
+                    .map(Arc::new)
+            })
+            .flatten();
+        let marks_chunk = match (&unclipped, split) {
+            (Some(u), true) => Arc::new(forms::subset(&u.chunk, &left_idx, 1)),
+            (Some(u), false) => u.chunk.clone(),
+            (None, _) => left_chunk.clone(),
+        };
+        let own_stacked = match (&unclipped, split) {
+            (_, true) => None,
+            (Some(u), false) => Some(&**u),
+            (None, false) => stacked.as_deref(),
+        };
+        // Each sample's own value (what the hover's row reads), parallel to the lanes' chunk.
+        let left_raw = group_raw(chunk, stacked.as_deref(), split.then_some(&left_idx[..]));
+        let own = |s: usize, k: usize| {
+            let at = left_chunk.offsets[s] as usize + k;
+            match &left_raw {
+                Some(raw) => raw.get(at).copied().unwrap_or(f64::NAN),
+                None => dash_axes::scale::from_scale(
+                    marks_chunk
+                        .series_values(s)
+                        .get(k)
+                        .copied()
+                        .unwrap_or(f64::NAN),
+                    mark_scale,
+                ),
+            }
+        };
         let lane_marks = crate::lane_marks::lane_marks(
             &marks_in,
-            &left_chunk,
+            &marks_chunk,
             left_n,
             own_stacked,
             &plan.lanes[..left_n],
@@ -939,7 +1000,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             &|s, out| {
                 series_marks(
                     &mctx,
-                    &left_chunk,
+                    &marks_chunk,
                     s,
                     own_stacked,
                     1.0,
@@ -948,6 +1009,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                     out,
                 );
             },
+            &own,
         );
         let (marks, pick_marks) = lane_marks.unzip();
         if let Some(pm) = pick_marks
@@ -955,72 +1017,138 @@ pub fn build_frame(v: &Viewport) -> Built {
         {
             first.marks = Some(Arc::new(pm));
         }
+        // A comparison layer's marks on its lane, fading with it, and their pick targets.
+        let compare_picks: std::cell::RefCell<Vec<crate::hover::Pick3dItem>> =
+            std::cell::RefCell::default();
+        let compare_alpha = v.view.compare_fade.unwrap_or(1.0).clamp(0.0, 1.0) as f32;
         let compare_marks = |c: &Arc<Chunk>, lane: u16| {
-            let c = prepare(c);
-            crate::lane_marks::lane_marks(&marks_in, &c, 1, None, &[lane], None, true, &|s, out| {
-                series_marks(&mctx, &c, s, None, 1.0, None, parts, out);
-            })
-            .map(|m| m.0)
-        };
-        // The stack's group total (T27 §4.3 "stack"): a `text-muted` dashed line on the front lane,
-        // shown as the view leaves the front pose; summed in data units, drawn in the axis's.
-        let group_total = stacked_data
-            .as_deref()
-            .filter(|st| st.style.is_some() && !split && !single && left_n > 1)
-            .and_then(|st| {
-                let map = |x: f64| {
-                    primary_model
-                        .as_ref()
-                        .filter(|m| axes::transforms(m, three_d))
-                        .map_or(x, |m| axes::drawn(x, m, three_d))
-                };
-                crate::lane_marks::stack_total(st, left_n, &map)
-            })
-            .and_then(|c| {
-                let style = crate::lane_marks::total_style(&spec.style);
-                let (lane, st) = crate::lane_forms::stroke_lanes(&c, 1, &style, &lane_frame, 4)?;
-                starts.borrow_mut().push((lane.id, st.into()));
-                let depth = LineDepth {
-                    fade_from: u32::MAX,
-                    fade_right: (0, 0),
-                    ribbon: false,
-                    alpha: 1.0,
-                    // None at the front pose, where the picture is the 2D one (T27-011).
-                    angular: true,
-                    front_lane: u32::MAX,
-                    selected: false,
-                    // Always the front lane, whichever series moves there.
-                    front_move: (0, 0, 1.0),
-                    compare_lane: u32::MAX,
-                };
-                let mut item = line_of(
-                    &Arc::new(lane),
-                    &axis,
-                    None,
-                    None,
-                    None,
-                    Some(vec![0]),
-                    depth,
-                )?;
-                if let MarkItem::Line {
-                    colour_slots,
-                    dash,
-                    width_css,
-                    colour_morph,
-                    bands,
-                    ramp,
-                    ..
-                } = &mut item
-                {
-                    *colour_slots = vec![dash_marks::MUTED_SLOT];
-                    *dash = crate::lane_forms::line_dash(&style);
-                    *width_css = width_of(&style) as f32;
-                    *colour_morph = None;
-                    bands.clear();
-                    *ramp = None;
-                }
-                Some(item)
+            let (c, raw) = prepare_with(c, false);
+            let own = |s: usize, k: usize| match &raw {
+                Some(raw) => raw
+                    .get(c.offsets[s] as usize + k)
+                    .copied()
+                    .unwrap_or(f64::NAN),
+                None => dash_axes::scale::from_scale(c.series_values(s)[k], mark_scale),
+            };
+            let (item, pm) = crate::lane_marks::lane_marks(
+                &marks_in,
+                &c,
+                1,
+                None,
+                &[lane],
+                None,
+                true,
+                &|s, out| {
+                    series_marks(&mctx, &c, s, None, 1.0, None, parts, out);
+                },
+                &own,
+            )?;
+            compare_picks.borrow_mut().push(crate::hover::Pick3dItem {
+                drawn: None,
+                chunk: c.clone(),
+                shown: 1,
+                lanes: vec![lane],
+                domain: axis.domain,
+                scale: mark_scale,
+                raw: None,
+                index: vec![0],
+                marks: Some(Arc::new(pm)),
+                alpha: compare_alpha,
+                angular: true,
             });
+            Some(item)
+        };
+        // The stack's group totals (T27 §4.3 "stack"; T27-004: per group and axis): a `text-muted`
+        // dashed line on the group's front lane, shown as the view leaves the front pose; summed
+        // in data units over its members, drawn in its axis's scale.
+        let total_of = |members: &[usize],
+                        model: Option<&dash_axes::scale::AxisModel>,
+                        ax: &ValueAxis,
+                        lane: u16,
+                        fm: (u32, u32, f32)|
+         -> Option<MarkItem> {
+            let st = stacked_data.as_deref().filter(|st| st.style.is_some())?;
+            let map = |x: f64| {
+                model
+                    .filter(|m| axes::transforms(m, three_d))
+                    .map_or(x, |m| axes::drawn(x, m, three_d))
+            };
+            let c = crate::lane_marks::stack_total(st, members, &map)?;
+            let style = crate::lane_marks::total_style(&spec.style);
+            let frame = crate::lane_forms::LaneFrame {
+                domain: ax.domain,
+                ..lane_frame
+            };
+            let (lane_chunk, start) = crate::lane_forms::stroke_lanes(&c, 1, &style, &frame, 4)?;
+            starts.borrow_mut().push((lane_chunk.id, start.into()));
+            let depth = LineDepth {
+                fade_from: u32::MAX,
+                fade_right: (0, 0),
+                ribbon: false,
+                alpha: 1.0,
+                // None at the front pose, where the picture is the 2D one (T27-011).
+                angular: true,
+                front_lane: u32::MAX,
+                selected: false,
+                front_move: fm,
+                compare_lane: u32::MAX,
+            };
+            let mut item = line_of(
+                &Arc::new(lane_chunk),
+                ax,
+                None,
+                None,
+                None,
+                Some(vec![lane]),
+                depth,
+            )?;
+            if let MarkItem::Line {
+                colour_slots,
+                dash,
+                width_css,
+                colour_morph,
+                bands,
+                ramp,
+                ..
+            } = &mut item
+            {
+                *colour_slots = vec![dash_marks::MUTED_SLOT];
+                *dash = crate::lane_forms::line_dash(&style);
+                *width_css = width_of(&style) as f32;
+                *colour_morph = None;
+                bands.clear();
+                *ramp = None;
+            }
+            Some(item)
+        };
+        let mut group_totals = Vec::new();
+        if !single {
+            let left_members: Vec<usize> = if split {
+                left_idx.clone()
+            } else {
+                (0..left_n).collect()
+            };
+            // The primary group on the front lane, whichever series moves there.
+            group_totals.extend(total_of(
+                &left_members,
+                primary_model.as_ref(),
+                &axis,
+                0,
+                (0, 0, 1.0),
+            ));
+            // The second group on its own front lane, behind the gap, on its own axis.
+            if let (true, Some(ra), Some(&lane)) =
+                (split, right_axis.as_ref(), plan.lanes.get(left_n))
+            {
+                group_totals.extend(total_of(
+                    &right_idx,
+                    second_model.as_ref(),
+                    ra,
+                    lane,
+                    front_move,
+                ));
+            }
+        }
         // ADR-0036's area as the 2D view draws it (its series count, its selection rule).
         let area = auto_area(spec, total.min(cap_2d), &v.selection);
         forms::push_lines_3d(
@@ -1043,11 +1171,14 @@ pub fn build_frame(v: &Viewport) -> Built {
                 area,
                 marks,
                 compare_marks: &compare_marks,
-                total: group_total,
+                totals: group_totals,
             },
             &line_of,
             lane_fill,
         );
+        if let Some(p) = pick3d.as_mut() {
+            p.compare = compare_picks.into_inner();
+        }
         // Each lane chunk's pattern phases at its series' first drawn vertices.
         let starts = starts.into_inner();
         for i in &mut list.items {

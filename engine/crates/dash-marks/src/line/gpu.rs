@@ -1025,6 +1025,23 @@ impl Renderer {
                 fill3d_owners.push((item, geom, lanes.follow_item));
             }
             let g = std::mem::take(&mut guides);
+            // A strokeless Line item (#410 part 2: bars or points only, its lane chunk all gaps)
+            // draws nothing of its own: no decimation, no instance or value upload. It keeps its
+            // view for its marks, and its guides are drawn from the resident buffer.
+            if replace.is_none() && line.chunk.finite.is_none() {
+                if !g.is_empty() {
+                    self.write_view(
+                        ctx,
+                        f,
+                        guides_plot,
+                        (0.0, 0.0),
+                        &Pass::all(0.0),
+                        Paint::NONE,
+                    );
+                    self.draw_guides_resident(ctx, f, &g);
+                }
+                continue;
+            }
             complete &= match replace {
                 Some(raw) => {
                     let mut all = g;
@@ -1058,9 +1075,11 @@ impl Renderer {
         // over them (a fill in front tints a mark behind it, as it does a stroke).
         if !marks_owners.is_empty() {
             let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom);
-            // (fading, depth, owner, run): the established marks, then the ones fading in with
-            // their Line items (a comparison crossfade), each farthest first; a fading mark is not
-            // written, so a faint one never keeps a mark behind it from drawing.
+            // (fading, depth, owner, run), all farthest first: a nearer mark is laid over the
+            // ones behind it, whether they are established or fading in with their Line items (a
+            // comparison crossfade); a fading mark is tested but not written, so a faint one never
+            // keeps a later draw behind it from drawing, and the picture moves linearly from the
+            // fade's start to its settled order.
             let mut order: Vec<(bool, f32, usize, usize)> = Vec::new();
             for (o, (item, geom, follow)) in marks_owners.iter().enumerate() {
                 let Some(line) = LineRef::of(item) else {
@@ -1073,8 +1092,7 @@ impl Renderer {
                     order.push((fading, d, o, r));
                 }
             }
-            // Farthest first: a nearer mark is laid over one behind it (and hides it).
-            order.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+            order.sort_by(|a, b| b.1.total_cmp(&a.1));
             let mut k = 0;
             while k < order.len() {
                 let (fading, _, o, _) = order[k];
@@ -1954,6 +1972,15 @@ impl Renderer {
     /// Test hook: the GPU error that ended the last render early (the frame was not drawn).
     pub fn last_error(&self) -> Option<&dash_gpu::GpuError> {
         self.error.as_ref()
+    }
+
+    /// Test hook (#410 part 2): per 3D marks run of the geometry drawn last, how many instance
+    /// buffers it spans.
+    pub fn debug_marks_runs(&self) -> Vec<usize> {
+        self.marks3d
+            .last()
+            .map(super::marks3d::MarksGeom::run_buffers)
+            .unwrap_or_default()
     }
 
     pub fn debug_counters(&self) -> DebugCounters {

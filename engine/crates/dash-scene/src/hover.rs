@@ -78,8 +78,12 @@ pub struct Pick3dItem {
     /// Each series' index in the source chunk, for the rows' source order (#583).
     pub index: Vec<u32>,
     /// The draw style's marks as presented (#410: bars' boxes, points' sprites): the pick hits
-    /// them too, then reads `chunk` at the hit mark's time. None: no marks.
+    /// them too and reads the sample each stands for. None: no marks.
     pub marks: Option<Arc<PickMarks>>,
+    /// The item's alpha as drawn (a comparison layer's crossfade progress; 1 otherwise).
+    pub alpha: f32,
+    /// The item shows only as the view leaves the front pose (a comparison layer's).
+    pub angular: bool,
 }
 
 /// The marks of a Pick3dItem's series as drawn in 3D (#410; T27 §4.3): per series of the item,
@@ -89,15 +93,29 @@ pub struct PickMarks {
     pub series: Vec<Vec<PickMark>>,
 }
 
-/// One drawn mark (#410).
+/// One drawn mark (#410): its geometry, the sample it stands for (its time `t` and own value `v`,
+/// data units: what the hover's row reads) and its alpha (0: not drawn, never picked).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PickMark {
-    /// A bar's M11 box: its 2D rect (x0, y0, x1, y1, CSS px) in its lane's plane, `MARK_BOX_DEPTH`
-    /// lanes deep, centred on the lane; `t` its sample's time (a decimated column's: its centre).
-    Box { css: [f64; 4], t: f64 },
-    /// A point's M4 sprite: its centre (CSS px in its lane's plane) and radius (CSS px on screen);
-    /// `t` its column's time.
-    Sprite { centre: [f64; 2], r: f64, t: f64 },
+    /// A bar: its 2D rect (x0, y0, x1, y1, CSS px) in its lane's plane; in the look an M11 box
+    /// `MARK_BOX_DEPTH` lanes deep centred on the lane. Its own sample (a decimated column's:
+    /// the nearest finite one to its centre).
+    Box {
+        css: [f64; 4],
+        t: f64,
+        v: f64,
+        alpha: f32,
+    },
+    /// A point: its centre (CSS px in its lane's plane) and radius (CSS px on screen); in the
+    /// look an M4 sprite `MARK_SPRITE_PUSH` lanes toward the eye, clipped to the plot in its
+    /// lane's plane. The finite sample nearest its column's time.
+    Sprite {
+        centre: [f64; 2],
+        r: f64,
+        t: f64,
+        v: f64,
+        alpha: f32,
+    },
 }
 
 /// The 3D form's layout as the renderer draws it (#69 Part 1): its Line items, the lane spacing
@@ -115,6 +133,13 @@ pub struct Pick3d {
     pub names: std::sync::Arc<crate::lane_labels::LaneNames>,
     /// How the lane labels lie (the workspace's "Labels" option).
     pub orientation: crate::lane_labels::Orientation,
+    /// The lanes the 2D view draws (`LineDepth::fade_from`, `fade_right`): the others show from
+    /// the morph's middle on.
+    pub fade_from: u32,
+    pub fade_right: (u32, u32),
+    /// A single series' comparison layers as drawn (#410 part 2): their marks are pick targets
+    /// (their lines and labels are not).
+    pub compare: Vec<Pick3dItem>,
 }
 
 /// How near a lane's line a click must be, CSS px.
@@ -129,6 +154,15 @@ impl Pick3d {
     fn z_of(&self, lane: u16) -> f64 {
         let (from, to, k) = self.front_move;
         crate::depth::lane_position(u32::from(lane), from, to, k) * self.spacing
+    }
+
+    /// Whether `lane` shows at morph progress `p` (`depth::lane_visible_2d`'s lanes from the start,
+    /// the others from the morph's middle on, as the line shader's `item_alpha` fades them).
+    fn lane_shown(&self, lane: u16, p: f64) -> bool {
+        let n = crate::depth::natural_lane(u32::from(lane), self.front_move.1);
+        let (r0, rn) = self.fade_right;
+        let in_2d = n < self.fade_from || (n >= r0 && n < r0.saturating_add(rn));
+        in_2d || crate::depth::lane_alpha(u32::MAX, 0, p) > 1.0 / 512.0
     }
 
     /// Series `key`'s world z and the world y (plot heights) of its sample nearest `t`; None when
@@ -210,6 +244,10 @@ pub fn pick_item_3d(
         })
     };
     let at = glam::DVec2::new(x, y);
+    // The lanes as presented (#410 part 2): their spacing grows with the morph, the lanes past the
+    // 2D cap show from its middle on (the morph's progress stands in for the planes' p).
+    let mt = camera.morph_t();
+    let lane_z = |l: u16| p3.z_of(l) * mt;
     // (covers the click, depth or distance, key, t, v): a covering line in front beats the others;
     // otherwise the nearest line within PICK_3D_PX.
     let mut best: Option<(bool, f64, u64, f64, f64)> = None;
@@ -225,7 +263,10 @@ pub fn pick_item_3d(
         // nearest the hit's time.
         let geo = it.drawn.as_ref().unwrap_or(&it.chunk);
         for si in 0..it.shown.min(it.lanes.len()).min(geo.series.len()) {
-            let z = p3.z_of(it.lanes[si]);
+            if !p3.lane_shown(it.lanes[si], mt) {
+                continue;
+            }
+            let z = lane_z(it.lanes[si]);
             let vs = geo.series_values(si);
             let mut prev: Option<(glam::DVec2, f64, f64, f64)> = None;
             for (k, &v) in vs.iter().enumerate() {
@@ -265,37 +306,58 @@ pub fn pick_item_3d(
                 prev = Some((c, cz, t, v));
             }
         }
-        // #410 part 2: the draw style's boxes and sprites as presented, each reading the sample
-        // it stands for.
+    }
+    // #410 part 2: the draw style's marks as presented, the main items' and a single series'
+    // comparison layers', each reading the sample it stands for (its own value, as the hover's
+    // row does). Where the scene has not come in (a front pose, the morph's start) the marks show
+    // as the 2D shapes in their lanes' planes in the 2D order: a later mark lies over an earlier
+    // one and over every stroke; in the look, as boxes and sprites, the nearest wins.
+    let flat = camera.scene() < 0.5;
+    let cue = camera.depth_cue(css, plot)[3];
+    let project = |x: f64, y: f64, z: f64| {
+        let q = vp * glam::DVec4::new(x, y, z, 1.0);
+        (q.w > 1e-12).then(|| {
+            (
+                glam::DVec2::new(
+                    (q.x / q.w + 1.0) * 0.5 * css.w,
+                    (1.0 - q.y / q.w) * 0.5 * css.h,
+                ),
+                q.z / q.w,
+            )
+        })
+    };
+    let dz = p3.spacing * mt;
+    let shape = MarkShape {
+        flat,
+        half: f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0 * dz,
+        push: f64::from(dash_marks::MARK_SPRITE_PUSH) * dz,
+        plot: *plot,
+    };
+    let mut order = 0.0f64;
+    for it in p3.items.iter().chain(&p3.compare) {
         let Some(pm) = it.marks.as_deref() else {
             continue;
         };
-        let project = |x: f64, y: f64, z: f64| {
-            let q = vp * glam::DVec4::new(x, y, z, 1.0);
-            (q.w > 1e-12).then(|| {
-                (
-                    glam::DVec2::new(
-                        (q.x / q.w + 1.0) * 0.5 * css.w,
-                        (1.0 - q.y / q.w) * 0.5 * css.h,
-                    ),
-                    q.z / q.w,
-                )
-            })
-        };
-        let half = f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0 * p3.spacing;
+        let item_alpha = it.alpha * if it.angular { cue as f32 } else { 1.0 };
+        if item_alpha <= 1.0 / 512.0 {
+            continue;
+        }
         let n = it.shown.min(it.lanes.len()).min(it.chunk.series.len());
         for (si, marks) in pm.series.iter().enumerate().take(n) {
-            let z = p3.z_of(it.lanes[si]);
+            if !p3.lane_shown(it.lanes[si], mt) {
+                continue;
+            }
+            let z = lane_z(it.lanes[si]);
             for mk in marks {
-                let Some((covers, rank, t)) = mark_hit(mk, z, half, at, &project) else {
+                order += 1.0;
+                let Some((covers, rank)) = mark_hit(mk, z, &shape, at, &project) else {
                     continue;
                 };
+                // Flat: the 2D order (later over earlier, over the strokes' depths in [0, 1]).
+                let rank = if flat && covers { -1.0 - order } else { rank };
                 if better((covers, rank), best.map(|b| (b.0, b.1))) {
-                    let Some((bt, bv)) = nearest_sample(&it.chunk, si, t) else {
-                        continue;
-                    };
-                    let bv = dash_axes::scale::from_scale(bv, it.scale);
-                    best = Some((covers, rank, it.chunk.series[si].key_hash, bt, bv));
+                    let (PickMark::Box { t, v, .. } | PickMark::Sprite { t, v, .. }) = *mk;
+                    best = Some((covers, rank, it.chunk.series[si].key_hash, t, v));
                 }
             }
         }
@@ -311,37 +373,90 @@ pub fn pick_item_3d(
 /// where it is drawn.
 pub const PICK_SPRITE_PX: f64 = 4.0;
 
-/// Whether the pointer at `at` hits mark `mk` of the lane at world z `z` (`half` the box's half
-/// depth), as `project` (CSS px and world z → screen CSS px and depth) presents it: (covers, the
-/// depth where it covers else the distance, the mark's time). A box covers where one of its faces
-/// lies under the pointer, at the nearest such face's depth there; a sprite where the pointer is
-/// within its radius (and the anti-aliased pixel), else near it within [`PICK_SPRITE_PX`].
+/// How the marks are presented for a pick (#410 part 2): `flat` the 2D shapes in their lanes'
+/// planes (the scene not in), else boxes `half` deep either side of their lane and sprites
+/// `push` toward the eye (world z units), clipped to `plot` in their lanes' planes.
+struct MarkShape {
+    flat: bool,
+    half: f64,
+    push: f64,
+    plot: PlotRect,
+}
+
+/// Whether the pointer at `at` hits mark `mk` of the lane at world z `z`, as `project` (CSS px and
+/// world z → screen CSS px and depth) presents it under `shape`: (covers, the depth where it covers
+/// else the distance). A mark not drawn (alpha 0) is never hit. A bar covers where its rect (flat)
+/// or one of its box's faces lies under the pointer, at the nearest such face's depth there; a
+/// sprite where the pointer is within its radius (and the anti-aliased pixel) and in the plot in
+/// its lane's plane, else near it within [`PICK_SPRITE_PX`].
 fn mark_hit(
     mk: &PickMark,
     z: f64,
-    half: f64,
+    shape: &MarkShape,
     at: glam::DVec2,
     project: &dyn Fn(f64, f64, f64) -> Option<(glam::DVec2, f64)>,
-) -> Option<(bool, f64, f64)> {
+) -> Option<(bool, f64)> {
     match *mk {
-        PickMark::Sprite { centre, r, t } => {
-            let (c, depth) = project(centre[0], centre[1], z)?;
+        PickMark::Sprite {
+            centre, r, alpha, ..
+        } => {
+            if alpha <= 1.0 / 512.0 {
+                return None;
+            }
+            // The sprite's centre: `push` toward the eye in the look (whichever side it is seen
+            // from), in the plane when flat.
+            let (c, depth) = if shape.flat {
+                project(centre[0], centre[1], z)?
+            } else {
+                let a = project(centre[0], centre[1], z - shape.push);
+                let b = project(centre[0], centre[1], z + shape.push);
+                match (a, b) {
+                    (Some(a), Some(b)) => {
+                        if b.1 < a.1 {
+                            b
+                        } else {
+                            a
+                        }
+                    }
+                    (a, b) => a.or(b)?,
+                }
+            };
+            // The plot's clip in the lane's plane (the shader's Jacobian at the centre).
+            let (p0, _) = project(centre[0], centre[1], z)?;
+            let (px, _) = project(centre[0] + 1.0, centre[1], z)?;
+            let (py, _) = project(centre[0], centre[1] + 1.0, z)?;
+            let (jx, jy) = (px - p0, py - p0);
+            let det = jx.perp_dot(jy);
+            if det.abs() > 1e-9 {
+                let d = at - c;
+                let q = glam::DVec2::new(centre[0], centre[1])
+                    + glam::DVec2::new(jy.y * d.x - jy.x * d.y, -jx.y * d.x + jx.x * d.y) / det;
+                let p = &shape.plot;
+                if q.x < p.x || q.x > p.x + p.width || q.y < p.y || q.y > p.y + p.height {
+                    return None;
+                }
+            }
             let d = (at - c).length() - r;
             if d <= 0.5 {
-                Some((true, depth, t))
+                Some((true, depth))
             } else if d <= PICK_SPRITE_PX {
-                Some((false, d, t))
+                Some((false, d))
             } else {
                 None
             }
         }
-        PickMark::Box { css, t } => {
-            // The corners (bit 0: x1, bit 1: y1, bit 2: the back), as `marks3d.wgsl` builds them.
+        PickMark::Box { css, alpha, .. } => {
+            if alpha <= 1.0 / 512.0 {
+                return None;
+            }
+            // The corners (bit 0: x1, bit 1: y1, bit 2: the back), as `marks3d.wgsl` builds them;
+            // flat, front and back are the lane's plane.
+            let h = if shape.flat { 0.0 } else { shape.half };
             let mut p = [(glam::DVec2::ZERO, 0.0); 8];
             for (i, slot) in p.iter_mut().enumerate() {
                 let x = if i & 1 != 0 { css[2] } else { css[0] };
                 let y = if i & 2 != 0 { css[3] } else { css[1] };
-                let zz = if i & 4 != 0 { z + half } else { z - half };
+                let zz = if i & 4 != 0 { z + h } else { z - h };
                 *slot = project(x, y, zz)?;
             }
             const FACES: [[usize; 4]; 6] = [
@@ -352,15 +467,16 @@ fn mark_hit(
                 [0, 1, 5, 4],
                 [2, 6, 7, 3],
             ];
+            let faces: &[[usize; 4]] = if shape.flat { &FACES[..1] } else { &FACES };
             let mut nearest: Option<f64> = None;
-            for f in FACES {
+            for f in faces {
                 for tri in [[f[0], f[1], f[2]], [f[0], f[2], f[3]]] {
                     if let Some(d) = in_triangle(at, tri.map(|i| p[i])) {
                         nearest = Some(nearest.map_or(d, |n: f64| n.min(d)));
                     }
                 }
             }
-            nearest.map(|d| (true, d, t))
+            nearest.map(|d| (true, d))
         }
     }
 }
@@ -383,6 +499,12 @@ fn in_triangle(at: glam::DVec2, v: [(glam::DVec2, f64); 3]) -> Option<f64> {
 /// Series `s` of `c`'s finite sample nearest time `t`: (its time, its value). The nearest finite
 /// sample on each side of `t`, then the nearer of the two by time (ties to the earlier).
 pub fn nearest_sample(c: &Chunk, s: usize, t: f64) -> Option<(f64, f64)> {
+    let k = nearest_finite_index(c, s, t)?;
+    Some((c.t_ms(s, k), c.series_values(s)[k]))
+}
+
+/// The index of [`nearest_sample`]'s sample.
+pub fn nearest_finite_index(c: &Chunk, s: usize, t: f64) -> Option<usize> {
     let vs = c.series_values(s);
     let n = vs.len();
     // The first index with a time ≥ t.
@@ -409,7 +531,7 @@ pub fn nearest_sample(c: &Chunk, s: usize, t: f64) -> Option<(f64, f64)> {
         (None, Some(a)) => a,
         (None, None) => return None,
     };
-    Some((c.t_ms(s, pick), vs[pick]))
+    Some(pick)
 }
 
 /// Where the hover is: nowhere, at a pointer (CSS px) or at a key index (the keyboard crosshair).

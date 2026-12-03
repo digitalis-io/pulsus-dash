@@ -54,7 +54,10 @@ pub struct MarksIn<'a> {
 /// coloured and dimmed as 2D draws them), grouped by lane in series order. None unless the style
 /// draws marks and some are drawn. A series a selection leaves unmatched (`matched`) carries the
 /// 2D view's `opacity.dimmed`, lifted to 1 in the look; `follow_item`: the marks fade with their
-/// Line item (a comparison layer's). With the item, the marks as the pick hits them.
+/// Line item (a comparison layer's). With the item, the marks as the pick hits them, each with
+/// the sample it stands for: a bar's own, a point's (or a decimated column's) nearest finite one
+/// by time; its time and `own(s, k)`, sample k's own value (data units: a stack's raw value, the
+/// value before negative-Y).
 #[allow(clippy::too_many_arguments)]
 pub fn lane_marks(
     m: &MarksIn<'_>,
@@ -65,6 +68,7 @@ pub fn lane_marks(
     matched: Option<&[bool]>,
     follow_item: bool,
     shapes_of: &dyn Fn(usize, &mut Vec<OverlayShape>),
+    own: &dyn Fn(usize, usize) -> f64,
 ) -> Option<(MarkItem, PickMarks)> {
     if !draws_marks(m.style) {
         return None;
@@ -88,8 +92,8 @@ pub fn lane_marks(
         if count == 0 {
             continue;
         }
-        // The bars' own times (a bar aligned before or after its sample is not centred on it).
-        let times: Vec<f64> = if m.style.draw == DrawStyle::Bars {
+        // The bars' own samples (a bar aligned before or after its sample is not centred on it).
+        let bars: Vec<(f64, Option<usize>)> = if m.style.draw == DrawStyle::Bars {
             let k = (chunk.offsets[s + 1] - chunk.offsets[s]) as usize;
             let ts: Vec<f64> = (0..k).map(|j| chunk.t_ms(s, j)).collect();
             let base = stacked
@@ -105,29 +109,46 @@ pub fn lane_marks(
                 m.style.bar,
             )
             .into_iter()
-            .map(|(_, t)| t)
+            .map(|(_, t, k)| (t, k))
             .collect()
         } else {
             Vec::new()
         };
-        let own = &mut pick.series[s];
+        // The sample a mark stands for: (its time, its own value).
+        let sample = |t: f64, k: Option<usize>| {
+            let k = k.or_else(|| crate::hover::nearest_finite_index(chunk, s, t))?;
+            Some((chunk.t_ms(s, k), own(s, k)))
+        };
+        let marks = &mut pick.series[s];
         for (j, sh) in shapes[from..].iter().enumerate() {
             match *sh {
-                OverlayShape::Rect { css, .. } => {
+                OverlayShape::Rect { css, colour } => {
                     let [x, y, w, h] = css.map(f64::from);
-                    let t = times.get(j).copied().unwrap_or_else(|| t_of(x + w / 2.0));
-                    own.push(PickMark::Box {
-                        css: [x, y, x + w, y + h],
-                        t,
-                    });
+                    let (t, k) = bars.get(j).copied().unwrap_or((t_of(x + w / 2.0), None));
+                    if let Some((t, v)) = sample(t, k) {
+                        marks.push(PickMark::Box {
+                            css: [x, y, x + w, y + h],
+                            t,
+                            v,
+                            alpha: f32::from(colour.0[3]) / 255.0,
+                        });
+                    }
                 }
-                OverlayShape::Disc { centre, r_css, .. } => {
+                OverlayShape::Disc {
+                    centre,
+                    r_css,
+                    colour,
+                } => {
                     let [x, y] = centre.map(f64::from);
-                    own.push(PickMark::Sprite {
-                        centre: [x, y],
-                        r: f64::from(r_css),
-                        t: t_of(x),
-                    });
+                    if let Some((t, v)) = sample(t_of(x), None) {
+                        marks.push(PickMark::Sprite {
+                            centre: [x, y],
+                            r: f64::from(r_css),
+                            t,
+                            v,
+                            alpha: f32::from(colour.0[3]) / 255.0,
+                        });
+                    }
                 }
                 OverlayShape::Segment { .. } => {}
             }
@@ -216,37 +237,51 @@ fn marks_id(runs: &[(u16, u32)], shapes: &[OverlayShape], series: &[[u8; 4]], fo
     h
 }
 
-/// The stack's group total of the first `shown` series of `st` (T27 §4.3 "stack"; T27-004): at
-/// each of the group's times, the sum of its stacked series' drawn values (each band's top less
-/// its base: a negative pile's count down, a `percent` stack's shares), mapped by `map` (the axis's
-/// scale units); NaN where no series has a value. One series on the group's times, its id derived
-/// from the stack's. None without a stack of two or more series.
-pub fn stack_total(st: &Stacked, shown: usize, map: &dyn Fn(f64) -> f64) -> Option<Chunk> {
+/// The stack's group total of the members `members` of `st` (T27 §4.3 "stack"; T27-004: one
+/// axis group's stacked series): on the union of the members' drawn times (each member's own
+/// after its missing-data handling: `connect` drops a bridged null, so a member can have fewer
+/// times than another), the sum of the members' drawn values there (each band's top less its
+/// base: a negative pile's count down, a `percent` stack's shares; a member without a value at a
+/// time adds 0), mapped by `map` (the axis's scale units); NaN where no member has a value, so the
+/// total breaks where every member does. One series, its id derived from the stack's and the
+/// members. None for fewer than two stacked members.
+pub fn stack_total(st: &Stacked, members: &[usize], map: &dyn Fn(f64) -> f64) -> Option<Chunk> {
     let c = &st.chunk;
-    let shown = shown.min(c.series.len());
-    let members: Vec<usize> = (0..shown)
-        .filter(|s| st.bases.get(*s).is_some_and(Option::is_some))
+    let members: Vec<usize> = members
+        .iter()
+        .copied()
+        .filter(|s| *s < c.series.len() && st.bases.get(*s).is_some_and(Option::is_some))
         .collect();
     if members.len() < 2 {
         return None;
     }
-    let first = members[0];
-    let n = (c.offsets[first + 1] - c.offsets[first]) as usize;
-    let ts: Vec<f64> = (0..n).map(|k| c.t_ms(first, k)).collect();
-    let mut sum = vec![0.0f64; n];
-    let mut any = vec![false; n];
-    for &s in &members {
-        let len = (c.offsets[s + 1] - c.offsets[s]) as usize;
-        let Some(Some(base)) = st.bases.get(s) else {
-            continue;
-        };
-        // The group's members share its times (`style::stack_series`).
-        if len != n || base.len() != n {
-            continue;
-        }
-        for (k, (top, b)) in c.series_values(s).iter().zip(base).enumerate() {
-            if top.is_finite() && b.is_finite() {
-                sum[k] += top - b;
+    // Each member's (time, drawn value) where both its top and base are finite.
+    let mut times: Vec<f64> = Vec::new();
+    let per: Vec<Vec<(f64, f64)>> = members
+        .iter()
+        .map(|&s| {
+            let n = (c.offsets[s + 1] - c.offsets[s]) as usize;
+            let base = st.bases[s].as_deref().unwrap_or(&[]);
+            let tops = c.series_values(s);
+            (0..n)
+                .filter_map(|k| {
+                    let t = c.t_ms(s, k);
+                    times.push(t);
+                    let (top, b) = (tops[k], base.get(k).copied().unwrap_or(f64::NAN));
+                    (top.is_finite() && b.is_finite()).then_some((t, top - b))
+                })
+                .collect()
+        })
+        .collect();
+    times.retain(|t| t.is_finite());
+    times.sort_by(f64::total_cmp);
+    times.dedup();
+    let mut sum = vec![0.0f64; times.len()];
+    let mut any = vec![false; times.len()];
+    for vals in &per {
+        for &(t, v) in vals {
+            if let Ok(k) = times.binary_search_by(|x| x.total_cmp(&t)) {
+                sum[k] += v;
                 any[k] = true;
             }
         }
@@ -256,12 +291,16 @@ pub fn stack_total(st: &Stacked, shown: usize, map: &dyn Fn(f64) -> f64) -> Opti
         .zip(&any)
         .map(|(v, a)| if *a { map(*v) } else { f64::NAN })
         .collect();
-    let mut b = ChunkBuilder::explicit(ChunkId(c.id.0.rotate_left(17) ^ 0x5354_4f54));
+    let mut h = c.id.0.rotate_left(17) ^ 0x5354_4f54;
+    for s in &members {
+        h = h.rotate_left(5) ^ (*s as u64);
+    }
+    let mut b = ChunkBuilder::explicit(ChunkId(h));
     let meta = SeriesMeta {
         key_hash: 0,
         labels: vec![("__name__".to_owned(), "stacked total".to_owned())].into(),
     };
-    b.push_series(meta, Some(&ts), &vs).ok()?;
+    b.push_series(meta, Some(&times), &vs).ok()?;
     Some(b.finish())
 }
 

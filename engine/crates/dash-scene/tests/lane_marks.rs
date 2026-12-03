@@ -540,3 +540,257 @@ fn the_pick_hits_a_sprite_and_reads_its_sample() {
     );
     assert!(pick_at(&v, q).is_none());
 }
+
+/// The stack of `values` (one series each, 30 s apart) under `style` (JSON).
+fn stacked(values: &[Vec<f64>], style: &str) -> dash_scene::style::Stacked {
+    let mut b = ChunkBuilder::explicit(ChunkId(4500));
+    for (s, vs) in values.iter().enumerate() {
+        let ts: Vec<f64> = (0..vs.len()).map(|k| T0 + STEP_MS * k as f64).collect();
+        let meta = SeriesMeta {
+            key_hash: 0x5200 + s as u64,
+            labels: vec![("pod".into(), format!("q{s}"))].into(),
+        };
+        if let Err(e) = b.push_series(meta, Some(&ts), vs) {
+            panic!("{e}");
+        }
+    }
+    let c = b.finish();
+    let style: dash_scene::style::LineStyle = match serde_json::from_str(style) {
+        Ok(s) => s,
+        Err(e) => panic!("{style}: {e}"),
+    };
+    match dash_scene::style::stack_chunk(&c, values.len(), &style, ChunkId(4501)) {
+        Some(s) => s,
+        None => panic!("no stack"),
+    }
+}
+
+/// A total's values, NaN as None.
+fn total_values(st: &dash_scene::style::Stacked, members: &[usize]) -> Vec<Option<f64>> {
+    match dash_scene::lane_marks::stack_total(st, members, &|x| x) {
+        Some(c) => c
+            .series_values(0)
+            .iter()
+            .map(|v| v.is_finite().then_some(*v))
+            .collect(),
+        None => panic!("no total"),
+    }
+}
+
+#[test]
+fn the_total_runs_on_the_groups_times_with_each_members_own_gaps() {
+    // Review p2 r1 finding 1: `connect` bridges one member's null (two times left), the other
+    // keeps three: the total at the bridged time is the other's alone.
+    let nan = f64::NAN;
+    let st = stacked(
+        &[vec![10.0, nan, 10.0], vec![1.0, 2.0, 3.0]],
+        r#"{"fill":null,"stack":{"mode":"normal","group":"A"},"nulls":{"mode":"connect"}}"#,
+    );
+    assert_eq!(
+        total_values(&st, &[0, 1]),
+        vec![Some(11.0), Some(2.0), Some(13.0)]
+    );
+    // Equal lengths, gaps at different times; a time where every member is missing breaks it.
+    let st = stacked(
+        &[vec![1.0, nan, 3.0, 4.0, nan], vec![5.0, 6.0, nan, 8.0, nan]],
+        r#"{"fill":null,"stack":{"mode":"normal","group":"A"}}"#,
+    );
+    assert_eq!(
+        total_values(&st, &[0, 1]),
+        vec![Some(6.0), Some(6.0), Some(3.0), Some(12.0), None]
+    );
+}
+
+#[test]
+fn a_right_axis_series_keeps_the_left_groups_total() {
+    // Review p2 r1 finding 2: two stacked series on the left and one on the right.
+    let stack = r#""fill":null,"stack":{"mode":"normal","group":"A"}"#;
+    let json = format!(
+        r#"{{"kind":"line","title":"T","unit":{{"kind":"none"}},"axes":[{{"side":"left"}},{{"side":"right"}}],"seriesStyle":{{"0000000000005102":{{{stack},"axis":"right"}}}},"style":{{{stack}}}}}"#
+    );
+    let data = chunk(4502, 3, |s, k| 10.0 + 5.0 * s as f64 + (k % 7) as f64);
+    let v = viewport(&json, data, true);
+    let totals: Vec<(usize, Vec<u16>)> = lines(&v)
+        .into_iter()
+        .filter(|l| l.3 == [MUTED_SLOT])
+        .map(|l| (l.2, l.1))
+        .collect();
+    assert_eq!(totals.len(), 1, "{totals:?}");
+    assert_eq!(
+        totals[0].1,
+        vec![0],
+        "the left group's total on the front lane"
+    );
+    assert!(totals[0].0 > SAMPLES / 2, "drawn: {totals:?}");
+}
+
+#[test]
+fn the_pick_follows_the_presented_order_and_spacing() {
+    // Review p2 r1 finding 3: two walls of touching bars, 50 high.
+    let data = chunk(4503, 2, |_, _| 50.0);
+    let json =
+        spec(r#"{"draw":"bars","fill":null,"stack":null,"bar":{"width":1,"align":"centre"}}"#);
+    let v = viewport(&json, data, true);
+    let Some(stage) = build_frame(&v).stage else {
+        panic!("no stage")
+    };
+    let p = &stage.plot;
+    let mid = [p.x + p.width / 2.0, p.y + p.height * 0.75];
+    let key = |v: &Viewport, lane: f64| pick_at(v, on_screen(v, mid, lane)).map(|h| h.0);
+    // At the front pose the 2D shapes in the 2D order: the later series on top.
+    let f = front(&v);
+    assert_eq!(key(&f, 0.0), Some(format!("{:016x}", 0x5101)), "front");
+    // In the waterfall the nearer box.
+    let face = -f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0;
+    assert_eq!(key(&v, face), Some(format!("{:016x}", 0x5100)), "waterfall");
+    // Part way through the morph the lanes are that far apart.
+    let data = chunk(4504, 2, |s, _| if s == 0 { 20.0 } else { 80.0 });
+    let v = viewport(&json, data, true);
+    let mut m = v.clone();
+    if let Camera::Orbit3D(o) = v.camera {
+        m.camera = Camera::Morph(dash_scene::MorphCamera {
+            from: o.plot,
+            to: o,
+            t: 0.4,
+        });
+        m.view.p = 0.4;
+    }
+    let high = [p.x + p.width / 2.0, p.y + p.height * 0.2];
+    let hit = pick_at(&m, on_screen(&m, high, 0.4));
+    assert_eq!(
+        hit.map(|h| h.0),
+        Some(format!("{:016x}", 0x5101)),
+        "morph t 0.4"
+    );
+}
+
+#[test]
+fn an_invisible_bar_and_a_clipped_sprite_are_not_picked() {
+    // Review p2 r1 finding 4: bars at fill opacity 0 draw nothing.
+    let data = chunk(4505, 2, |_, _| 50.0);
+    let json = spec(r#"{"draw":"bars","fill":{"opacity":0,"gradient":"none"},"stack":null}"#);
+    let v = viewport(&json, data, true);
+    let marks = lane_marks(&v);
+    let Some(OverlayShape::Rect { css, .. }) = marks[0].1.get(10).copied() else {
+        panic!("no rect")
+    };
+    let mid = [
+        f64::from(css[0] + css[2] / 2.0),
+        f64::from(css[1] + css[3] / 2.0),
+    ];
+    let face = -f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0;
+    assert!(pick_at(&v, on_screen(&v, mid, face)).is_none());
+    // A point on the plot's left edge: its half outside the plot is clipped in its lane's plane.
+    let json = spec(r#"{"draw":"points","pointSize":12,"fill":null,"stack":null}"#);
+    let data = chunk(4508, 2, |s, _| 30.0 + 10.0 * s as f64);
+    let v = viewport(&json, data, true);
+    let marks = lane_marks(&v);
+    let Some(OverlayShape::Disc { centre, .. }) = marks[0].1.first().copied() else {
+        panic!("no disc")
+    };
+    let c = on_screen(&v, [f64::from(centre[0]), f64::from(centre[1])], 0.0);
+    assert!(
+        pick_at(&v, c + glam::DVec2::new(2.0, 0.0)).is_some(),
+        "inside the plot"
+    );
+    assert!(
+        pick_at(&v, c - glam::DVec2::new(4.0, 0.0)).is_none(),
+        "outside the plot"
+    );
+}
+
+#[test]
+fn a_click_on_a_mark_reads_its_own_value_as_the_hover_does() {
+    // Review p2 r1 finding 5: a bar of 3 stacked on 10, and a negated bar.
+    let face = -f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0;
+    for (style, lane, want) in [
+        (
+            r#"{"draw":"bars","fill":null,"stack":{"mode":"normal","group":"A"}}"#,
+            1usize,
+            3.0,
+        ),
+        (
+            r#"{"draw":"bars","fill":null,"stack":null,"negateY":true}"#,
+            0,
+            10.0,
+        ),
+    ] {
+        let data = chunk(4506, 2, |s, _| if s == 0 { 10.0 } else { 3.0 });
+        let v = viewport(&spec(style), data, true);
+        let marks = lane_marks(&v);
+        let k = marks[0].2.runs[..lane]
+            .iter()
+            .map(|r| r.1 as usize)
+            .sum::<usize>()
+            + 12;
+        let Some(OverlayShape::Rect { css, .. }) = marks[0].1.get(k).copied() else {
+            panic!("no rect")
+        };
+        let mid = [f64::from(css[0] + css[2] / 2.0), f64::from(css[1]) + 2.0];
+        let q = on_screen(&v, mid, lane as f64 + face);
+        let Some((key, t, value)) = pick_at(&v, q) else {
+            panic!("{style}: no hit")
+        };
+        assert_eq!(key, format!("{:016x}", 0x5100 + lane as u64), "{style}");
+        assert_eq!(value, want, "{style}: the click's value");
+        let built = build_frame(&v);
+        let Some(pick) = built.pick else {
+            panic!("no pick")
+        };
+        let hover = dash_scene::hover::hover_at_3d(
+            &pick,
+            &v.camera,
+            CSS,
+            dash_scene::hover::HoverAt::Pointer { x: q.x, y: q.y },
+        );
+        let Some(h) = hover else {
+            panic!("{style}: no hover")
+        };
+        assert_eq!(h.t_ms, t, "{style}: the hover's time");
+        let row = h.rows.iter().find(|r| r.key == key);
+        assert_eq!(row.map(|r| r.value), Some(want), "{style}: the hover's row");
+    }
+}
+
+#[test]
+fn a_comparison_layers_marks_are_picked_with_their_values() {
+    // Review p2 r1 finding 6: −1d at 70 behind today's 20, negated (a transformed axis).
+    let json = spec(r#"{"draw":"bars","fill":null,"stack":null,"negateY":true}"#);
+    let layer = |days: u32, value: f64| dash_scene::Comparison {
+        offset_days: days,
+        state: dash_scene::ComparisonState::Ready,
+        data: Some(Arc::new(chunk(4600 + u64::from(days), 1, move |_, _| {
+            value
+        }))),
+    };
+    // The value axis pinned to −100..0, so the −1d bars are drawn whole.
+    let mut v = viewport(&json, chunk(4507, 1, |_, _| 20.0), false);
+    let plot_cam = PlotCamera {
+        x: window(),
+        y: dash_scene::YRange::Manual(Range64 {
+            lo: -100.0,
+            hi: 0.0,
+        }),
+    };
+    v.camera = Camera::Plot2D(plot_cam);
+    let Some(stage) = build_frame(&v).stage else {
+        panic!("no stage")
+    };
+    let a = stage.plot.width / stage.plot.height;
+    v.camera = Camera::Orbit3D(OrbitCamera::oblique_pose(plot_cam, a, stage.box_depth));
+    v.view.p = 1.0;
+    v.view.comparison = Arc::from([layer(1, 70.0), layer(7, 40.0)]);
+    let marks = lane_marks(&v);
+    assert_eq!(marks.len(), 3);
+    let Some(OverlayShape::Rect { css, .. }) = marks[1].1.get(15).copied() else {
+        panic!("no rect")
+    };
+    // Low in the −1d bar (drawn downward), below today's.
+    let at = [
+        f64::from(css[0] + css[2] / 2.0),
+        f64::from(css[1] + css[3]) - 10.0,
+    ];
+    let face = -f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0;
+    let hit = pick_at(&v, on_screen(&v, at, 1.0 + face));
+    assert_eq!(hit.map(|h| h.2), Some(70.0), "the −1d bar's own value");
+}

@@ -67,6 +67,18 @@ impl Scene {
         pose: Pose,
         edit: impl FnOnce(&mut LineSpec),
     ) -> Result<Self, String> {
+        Self::sized(chunk, style, y, pose, CSS, edit)
+    }
+
+    /// [`Scene::with`] at `css` CSS px.
+    pub fn sized(
+        chunk: Chunk,
+        style: &str,
+        y: Range64,
+        pose: Pose,
+        css: Size64,
+        edit: impl FnOnce(&mut LineSpec),
+    ) -> Result<Self, String> {
         let mut spec = LineSpec::new(Unit::None);
         spec.style = serde_json::from_str(style).map_err(|e| e.to_string())?;
         edit(&mut spec);
@@ -78,7 +90,7 @@ impl Scene {
         let mut v = Viewport {
             id: 0,
             frame_id: None,
-            css: CSS,
+            css,
             dpr: 1.0,
             theme: Theme::Dark,
             camera: Camera::Plot2D(plot_cam),
@@ -121,7 +133,8 @@ impl Scene {
             (v - self.y.lo) / (self.y.hi - self.y.lo),
             lane * f64::from(list.view.lane_spacing) * f64::from(list.view.morph_t),
         );
-        world_to_css(&self.viewport.camera, CSS, &self.plot, world).map(|p| [p.x, p.y])
+        world_to_css(&self.viewport.camera, self.viewport.css, &self.plot, world)
+            .map(|p| [p.x, p.y])
     }
 }
 

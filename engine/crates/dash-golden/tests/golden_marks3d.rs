@@ -57,6 +57,27 @@ fn paint_marks(list: &mut DrawList, colours: &[[u8; 4]]) {
     }
 }
 
+/// `list`'s marks with lanes, the `i`-th such item in `colours[i]` (every run of it).
+fn paint_items(list: &mut DrawList, colours: &[[u8; 4]]) {
+    let base = list.clone();
+    let mut i = 0;
+    let mut out = Vec::with_capacity(list.items.len());
+    for item in &base.items {
+        if matches!(item, MarkItem::Marks { lanes: Some(_), .. }) {
+            let mut one = DrawList {
+                items: vec![item.clone()],
+                ..base.clone()
+            };
+            paint_marks(&mut one, &[colours[i % colours.len()]]);
+            out.extend(one.items);
+            i += 1;
+        } else if matches!(item, MarkItem::Line { .. }) {
+            out.push(item.clone());
+        }
+    }
+    list.items = out;
+}
+
 fn marks_of(list: &DrawList) -> usize {
     list.items
         .iter()
@@ -86,6 +107,18 @@ fn golden_3d_marks_no_upload() {
         let _ = dash_golden::render_list(&t1, &mut r, &first);
         let uploaded = r.debug_counters().marks_bytes;
         assert!(uploaded > 0, "{style}: the marks are uploaded once");
+        // Review p2 r1 finding 9: and every other geometry transfer (values, instances, guides).
+        let transfers = |r: &dash_marks::line::Renderer| {
+            let c = r.debug_counters();
+            (
+                c.value_encodes,
+                c.value_slices_submitted,
+                c.instance_bytes,
+                c.dash_bytes,
+                c.fill_bytes,
+            )
+        };
+        let before = transfers(&r);
         let floor = ok(Scene::new(chunk.clone(), style, y, Pose::Floor), style);
         let mut views = vec![floor.list()];
         let mut panned = floor.viewport.clone();
@@ -115,6 +148,11 @@ fn golden_3d_marks_no_upload() {
                 uploaded,
                 "{style}: view {k} uploaded marks geometry"
             );
+            assert_eq!(
+                transfers(&r),
+                before,
+                "{style}: view {k} transferred geometry"
+            );
         }
     }
 }
@@ -135,12 +173,16 @@ fn golden_3d_marks_batches() {
         let list = scene.list();
         assert_eq!(marks_of(&list), 1, "{style}");
         let (whole, w) = render_with(&t1, &list, RendererOptions::default());
-        // 300 marks a buffer: hundreds of buffers, runs split across them.
+        // 299 marks a buffer (30 a lane): hundreds of buffers, runs split across them.
         let small = RendererOptions {
-            max_marks_buffer: Some(300 * 48),
+            max_marks_buffer: Some(299 * 48),
             ..RendererOptions::default()
         };
         let (split, r) = render_with(&t1, &list, small);
+        assert!(
+            r.debug_marks_runs().contains(&2),
+            "{style}: a lane spans two buffers"
+        );
         assert!(r.debug_counters().marks_bytes > 0, "{style}");
         assert_eq!(
             r.debug_counters().marks_bytes,
@@ -196,6 +238,22 @@ fn golden_3d_a_front_box_hides_the_box_behind() {
         if !near(want) || near(other) {
             failures.push(format!("{what}: {got:?} at {p:?}, want ≈{want:?}"));
         }
+        // Review p2 r1 finding 3: the click there picks the series drawn there.
+        let built = dash_scene::build_frame(&scene.viewport);
+        let hit = built.pick.and_then(|s| {
+            dash_scene::hover::pick_item_3d(
+                &s,
+                &scene.viewport.camera,
+                scene.viewport.css,
+                p[0],
+                p[1],
+            )
+        });
+        let key = format!("{:016x}", u64::from(want == GREEN));
+        match hit {
+            Some(dash_scene::hover::HoverItem::Point { key: k, .. }) if k == key => {}
+            h => failures.push(format!("{what}: the pick {h:?}, want {key}")),
+        }
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
@@ -237,4 +295,183 @@ fn golden_3d_sprites_keep_their_size_on_screen() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Review p2 r1 finding 7: a comparison layer's bars fading in behind a translucent bar of today's
+/// move linearly to their settled look (farthest first throughout, the fading ones not written):
+/// the pixel at 0.5 is midway, at 0.99 the settled one.
+#[test]
+fn golden_3d_comparison_marks_fade_in_behind_a_translucent_bar() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let style = r#"{"draw":"bars","fill":{"opacity":50,"gradient":"none"},"stack":null,"bar":{"width":1,"align":"centre"}}"#;
+    let wall = |id: u64, v: f64| std::sync::Arc::new(chunk_of(id, &[samples(30, move |_| v)]));
+    let half = f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0;
+    let mut px = Vec::new();
+    for k in [0.0, 0.5, 0.99, 1.0] {
+        let mut scene = ok(
+            Scene::new(
+                chunk_of(0x4205, &[samples(30, |_| 80.0)]),
+                style,
+                y,
+                Pose::Default,
+            ),
+            "single",
+        );
+        scene.viewport.view.comparison = std::sync::Arc::from([
+            dash_scene::Comparison {
+                offset_days: 1,
+                state: dash_scene::ComparisonState::Ready,
+                data: Some(wall(0x4206, 80.0)),
+            },
+            dash_scene::Comparison {
+                offset_days: 7,
+                state: dash_scene::ComparisonState::Ready,
+                data: Some(wall(0x4207, 10.0)),
+            },
+        ]);
+        scene.viewport.view.compare_fade = Some(k);
+        let mut list = scene.list();
+        paint_items(&mut list, &[RED, GREEN, GREEN]);
+        let (img, _) = render_with(&t1, &list, RendererOptions::default());
+        dash_golden::style3d::dump(&img, &format!("compare-fade {k}"));
+        let Some(p) = scene.at(&list, 300.0, 40.0, -half) else {
+            panic!("off screen")
+        };
+        px.push(rgb(&img, p).map(f64::from));
+    }
+    let (p0, p5, p99, p1) = (px[0], px[1], px[2], px[3]);
+    assert!(
+        (0..3).any(|i| (p1[i] - p0[i]).abs() > 20.0),
+        "the layer shows through today's bar: {p0:?} → {p1:?}"
+    );
+    for i in 0..3 {
+        assert!(
+            (p99[i] - p1[i]).abs() <= 4.0,
+            "no pop at the end of the fade: {p99:?} vs {p1:?}"
+        );
+        assert!(
+            (p5[i] - (p0[i] + p1[i]) / 2.0).abs() <= 6.0,
+            "midway at 0.5: {p5:?} between {p0:?} and {p1:?}"
+        );
+    }
+}
+
+/// Review p2 r1 finding 8: a bar past a hard limit (max 100) is clipped to the plot's top as in 2D
+/// at the flat view, the front pose and the waterfall, never dropped.
+#[test]
+fn golden_3d_a_bar_past_a_hard_limit_is_clipped_not_dropped() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let chunk = chunk_of(
+        0x4208,
+        &[samples(30, |k| if k == 15 { 120.0 } else { 40.0 })],
+    );
+    let style = r#"{"draw":"bars","fill":null,"stack":null,"bar":{"width":0.8,"align":"centre"}}"#;
+    let t = (15.0 + 0.5) * 600.0 / 30.0;
+    let mut failures = Vec::new();
+    for (pose, lane) in [
+        (Pose::Flat, 0.0),
+        (Pose::FrontOrtho, 0.0),
+        (Pose::Default, -f64::from(dash_marks::MARK_BOX_DEPTH) / 2.0),
+    ] {
+        let scene = ok(
+            Scene::with(chunk.clone(), style, y, pose, |s| {
+                let mut a = dash_scene::AxisSpec::new(dash_scene::AxisSide::Left);
+                a.min = Some(0.0);
+                a.max = Some(100.0);
+                s.axes = vec![a];
+            }),
+            "hard limit",
+        );
+        let list = scene.list();
+        let (img, _) = render_with(&t1, &list, RendererOptions::default());
+        dash_golden::style3d::dump(&img, &format!("hard-limit {pose:?}"));
+        // The bar near the plot's top, against the gap after it at the same height.
+        let (Some(p), Some(g)) = (
+            scene.at(&list, t, 95.0, lane),
+            scene.at(&list, t + 10.0, 95.0, lane),
+        ) else {
+            failures.push(format!("{pose:?}: off screen"));
+            continue;
+        };
+        let (a, b) = (rgb(&img, p), rgb(&img, g));
+        let d: u32 = (0..3).map(|i| u32::from(a[i].abs_diff(b[i]))).sum();
+        if d < 60 {
+            failures.push(format!(
+                "{pose:?}: bar {a:?} vs gap {b:?}: no bar at the limit"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Review p2 r1 finding 9: 2 000 lanes of bars over 2 000 plot columns draw on T1 within its
+/// limits (the strokeless lanes are not decimated: no value or instance upload, no storage buffer
+/// for them), and repeated view frames transfer no geometry.
+#[test]
+fn golden_3d_two_thousand_bar_lanes_over_two_thousand_columns() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let series: Vec<_> = (0..2000)
+        .map(|s| samples(3, move |k| 30.0 + ((k + s) % 5) as f64 * 10.0))
+        .collect();
+    let chunk = chunk_of(0x4209, &series);
+    let style = r#"{"draw":"bars","fill":null,"stack":null}"#;
+    let css = dash_scene::Size64 {
+        w: 2200.0,
+        h: 400.0,
+    };
+    let scene = ok(
+        Scene::sized(chunk.clone(), style, y, Pose::Default, css, |_| {}),
+        "2000 x 2000",
+    );
+    assert!(scene.plot.width >= 2000.0, "{} columns", scene.plot.width);
+    let mut r = dash_marks::line::Renderer::new(
+        &t1,
+        wgpu::TextureFormat::Rgba8Unorm,
+        RendererOptions::default(),
+    );
+    let storage = r.debug_counters().storage_buffers;
+    let img = dash_golden::render_list(&t1, &mut r, &scene.list());
+    assert!(r.last_error().is_none(), "{:?}", r.last_error());
+    let c = r.debug_counters();
+    assert_eq!(c.value_encodes, 0, "no lane decimated");
+    assert_eq!(
+        c.storage_buffers, storage,
+        "no storage buffer for strokeless lanes"
+    );
+    assert!(c.marks_bytes > 0);
+    assert!(
+        img.rgba
+            .chunks(4)
+            .any(|p| p[0] > 60 || p[1] > 60 || p[2] > 90),
+        "drawn"
+    );
+    let before = r.debug_counters();
+    let floor = ok(
+        Scene::sized(chunk, style, y, Pose::Floor, css, |_| {}),
+        "floor",
+    );
+    let mut hovered = scene.list();
+    hovered.view.hover = Some((3, 1.0));
+    for (k, l) in [floor.list(), hovered, scene.list()].iter().enumerate() {
+        let _ = dash_golden::render_list(&t1, &mut r, l);
+        let c = r.debug_counters();
+        assert_eq!(
+            (
+                c.marks_bytes,
+                c.instance_bytes,
+                c.value_encodes,
+                c.value_slices_submitted
+            ),
+            (
+                before.marks_bytes,
+                before.instance_bytes,
+                before.value_encodes,
+                before.value_slices_submitted
+            ),
+            "view {k} transferred geometry"
+        );
+    }
 }

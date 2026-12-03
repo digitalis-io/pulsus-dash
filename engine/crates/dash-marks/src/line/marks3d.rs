@@ -46,6 +46,13 @@ pub(super) struct MarksGeom {
     used: u64,
 }
 
+impl MarksGeom {
+    /// Per run, how many instance buffers it spans (a test hook's).
+    pub(super) fn run_buffers(&self) -> Vec<usize> {
+        self.runs.iter().map(|r| r.parts.len()).collect()
+    }
+}
+
 /// Which pass of the 3D marks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MarksPass {

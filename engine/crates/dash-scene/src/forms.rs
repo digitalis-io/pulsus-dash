@@ -183,8 +183,8 @@ pub struct Lines3d<'a> {
     pub marks: Option<MarkItem>,
     /// A comparison layer's marks on its lane (#410 part 2), fading with it.
     pub compare_marks: &'a dyn Fn(&Arc<Chunk>, u16) -> Option<MarkItem>,
-    /// The stack's group total on the front lane (#410 part 2), last.
-    pub total: Option<MarkItem>,
+    /// The stack's group totals (#410 part 2: one per axis group), last.
+    pub totals: Vec<MarkItem>,
 }
 
 /// A Line item maker (`build`'s `line_of`).
@@ -242,7 +242,7 @@ pub fn push_lines_3d(
     fill: Option<MarkItem>,
 ) {
     push_lanes_3d(list, l, line_of, fill);
-    list.items.extend(l.total.clone());
+    list.items.extend(l.totals.iter().cloned());
 }
 
 fn push_lanes_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf, fill: Option<MarkItem>) {
