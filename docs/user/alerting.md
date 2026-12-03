@@ -256,20 +256,35 @@ data or the contact point passes your organisation's redaction policy: label and
 and values, group and common labels and annotations, the receiver name, the external URL, the
 notification reason and each alert's `generatorURL`. Only the masked body is ever stored or sent.
 
-The built-in policy, the only one until the tenant policy
-([#604](https://github.com/digitalis-io/pulsus-dash/issues/604)), masks:
+The policy has two parts. The **built-in floor** always applies and cannot be turned off:
 
 | What | Becomes |
 |---|---|
-| any e-mail address inside a value (or a label name) | `[redacted-email]` |
 | the whole value of a label or annotation named `password`, `passwd`, `secret`, `token`, `api_key`, `apikey`, `authorization`, `cookie`, `session`, `private_key`, `ssn`, `credit_card` or `card_number` (any case) | `[redacted]` |
+| access keys and tokens (for example `AKIA…`, `ghp_…`, `xoxb-…`, JWTs, PEM private keys), and random-looking values assigned to `password=`, `token:` and similar | `[redacted-secret]` |
+| card numbers (with a valid check digit) | `[redacted-card]` |
+| IBANs (with a valid check) | `[redacted-iban]` |
+| any e-mail address inside a value (or a label name) | `[redacted-email]` |
+| phone numbers written with `+` and a country code (on unless your organisation turns it off) | `[redacted-phone]` |
+
+Your organisation's **redaction policy** adds to it: protected label and annotation names whose
+whole value is masked (for example `customer_id`), IP addresses (off by default), and your own
+patterns, each with its own mask such as `[redacted-customer-ref]`. An administrator edits it
+through `GET` and `PUT /api/dash/v1/redaction-policy` and can try it on sample values with
+`POST /api/dash/v1/redaction-policy/test` before saving; every change is audited. A saved policy
+applies to every notification rendered after it, on every replica; a notification already
+rendered is sent as it was. The document, its limits and the API are described in
+[Redaction policy](../server/redaction.md); a page for it in the app is coming.
 
 If two label names mask to the same text, the second is kept as `<name>#2`, then `#3`, so nothing
 is silently dropped. Values PulsusIX generates itself are never masked: `version`, the statuses,
 fingerprints, times, counts, `idempotencyKey` and `groupKey`.
 
-Redaction fails closed: if the policy cannot be applied, the notification ends **failed** with
-`redaction policy failed`, and nothing is sent.
+Redaction fails closed. If the saved policy cannot be used (for example it was edited by hand into
+something this version cannot read) or cannot be applied, the notification ends **failed** with
+`redaction policy failed`, and nothing is sent. If the policy cannot be read for a moment, the
+notification waits and is retried (`redaction policy unavailable`), still sending nothing until it
+can be redacted. Both show in the contact point's health.
 
 Secrets in contact points (the webhook URL, secret headers, passwords, tokens, the signing secret)
 are write-only: a read returns only whether one is set and, for values of 16 characters or more,
@@ -291,10 +306,9 @@ already handles test jobs; the route and the button are
 | Evaluation of `threshold` and `absence` rules on PromQL and LogQL, on one fenced leader with failover | available |
 | States, NoData and Error policies, `for`, keep-firing, the Resolved hold, flapping and damping | available |
 | Delivery engine and the generic webhook, with retries, idempotency keys, signing and redaction | available, but nothing enqueues notifications until the dispatcher |
-| Default redaction policy | available |
+| Built-in redaction floor and the organisation's redaction policy (API; audited) | available ([redaction policy](../server/redaction.md)) |
 | Contact points API (create, edit, delete, write-only secrets) and test send | coming, [#600](https://github.com/digitalis-io/pulsus-dash/issues/600) |
 | Dispatcher: firing alerts become notifications, default route | coming, [#601](https://github.com/digitalis-io/pulsus-dash/issues/601) |
-| Tenant redaction policy | coming, [#604](https://github.com/digitalis-io/pulsus-dash/issues/604) |
 | Templates for titles, bodies and annotations, and preview | coming, [#573](https://github.com/digitalis-io/pulsus-dash/issues/573) |
 | Slack and email integrations | coming, [#574](https://github.com/digitalis-io/pulsus-dash/issues/574) |
 | Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
