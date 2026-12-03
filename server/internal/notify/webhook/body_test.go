@@ -1,0 +1,231 @@
+package webhook
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+)
+
+func at(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+// testKey is the fixed idempotency key of the golden bodies: bytes 0x01 … 0x20.
+func testKey() [32]byte {
+	var k [32]byte
+	for i := range k {
+		k[i] = byte(i + 1)
+	}
+	return k
+}
+
+func alert(status, instance, starts string, ends *time.Time, fp string) notify.Alert {
+	return notify.Alert{Status: status, Labels: map[string]string{"alertname": "HighLatency", "instance": instance, "team": "sre"},
+		Annotations: map[string]string{"summary": "p99 latency above 500 ms"}, StartsAt: at(starts), EndsAt: ends,
+		GeneratorURL: "https://dash.example.test/alerting/rules/high-latency", Fingerprint: fp, RuleID: uuid.MustParse("01890000-0000-7000-8000-000000000001")}
+}
+
+// groupID is the group id under the test key (bytes 0x01 … 0x20), as the worker computes it under
+// the organisation's group key.
+func groupID(internal string) string {
+	k := testKey()
+	mac := hmac.New(sha256.New, k[:])
+	mac.Write([]byte(internal))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func fixture(status, reason string, alerts ...notify.Alert) *notify.RenderedNotification {
+	return &notify.RenderedNotification{GroupID: groupID(`{}:{alertname="HighLatency"}`), Notification: notify.Notification{V: 1, GroupKey: `{}:{alertname="HighLatency"}`, Status: status,
+		RouteID: "root", Reason: reason, RoutePath: []string{"root"},
+		GroupLabels:       map[string]string{"alertname": "HighLatency"},
+		CommonLabels:      map[string]string{"alertname": "HighLatency", "team": "sre"},
+		CommonAnnotations: map[string]string{"summary": "p99 latency above 500 ms"}, Alerts: alerts}}
+}
+
+func renderCtx(maxAlerts int) *notify.DeliveryCtx {
+	s, _ := json.Marshal(map[string]any{"url": map[string]string{"ref": "01890000-0000-7000-8000-0000000000aa"}, "maxAlerts": maxAlerts})
+	return &notify.DeliveryCtx{IdemKey: testKey(), Receiver: "SRE pager", Settings: s, PublicURL: "https://dash.example.test", Version: "1.0.0"}
+}
+
+func schema(t *testing.T) *jsonschema.Schema {
+	t.Helper()
+	p, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "wire", "schemas", "webhook-v4.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sch, err := jsonschema.NewCompiler().Compile(p)
+	if err != nil {
+		t.Fatalf("compile schema: %v", err)
+	}
+	return sch
+}
+
+// TestWebhookBodyGolden: the rendered body equals the recorded contract and validates against
+// wire/schemas/webhook-v4.schema.json (contract:endpoints-v1, ALR-055).
+func TestWebhookBodyGolden(t *testing.T) {
+	sch := schema(t)
+	ended := at("2026-12-03T11:30:00Z")
+	cases := []struct {
+		golden string
+		max    int
+		n      *notify.RenderedNotification
+	}{
+		{"firing.json", 2, fixture("firing", "first",
+			alert("resolved", "c", "2026-12-03T11:00:00Z", &ended, "00000000000000c3"),
+			alert("firing", "b", "2026-12-03T12:05:00Z", nil, "00000000000000b2"),
+			alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))},
+		{"resolved.json", 0, fixture("resolved", "resolved", alert("resolved", "c", "2026-12-03T11:00:00Z", &ended, "00000000000000c3"))},
+	}
+	for _, tc := range cases {
+		t.Run(tc.golden, func(t *testing.T) {
+			got, err := New(Options{}).Render(tc.n, renderCtx(tc.max), redact.Default())
+			if err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			want, err := os.ReadFile(filepath.Join("testdata", tc.golden))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, bytes.TrimRight(want, "\n")) {
+				t.Errorf("body:\n got %s\nwant %s", got, want)
+			}
+			inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(got))
+			if err != nil {
+				t.Fatalf("body is not JSON: %v", err)
+			}
+			if err := sch.Validate(inst); err != nil {
+				t.Errorf("body does not validate: %v", err)
+			}
+		})
+	}
+}
+
+// TestRenderRedactsDefault: the default policy masks addresses in every value and the whole value
+// of secret-named keys (T16-019, T18-024).
+func TestRenderRedactsDefault(t *testing.T) {
+	a := alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1")
+	a.Labels = map[string]string{"owner": "ops@example.test", "token": "abc123def456"}
+	a.Annotations = map[string]string{"description": "contact ana@example.test now"}
+	n := &notify.RenderedNotification{GroupID: groupID("g"), Notification: notify.Notification{V: 1, GroupKey: "g", Status: "firing",
+		Reason: "first, escalated by lee@example.test", Alerts: []notify.Alert{a}}}
+	dc := renderCtx(0)
+	dc.PublicURL = "https://dash.example.test/?contact=kim@example.test"
+	body, err := New(Options{}).Render(n, dc, redact.Default())
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	s := string(body)
+	if c := strings.Count(s, "[redacted-email]"); c != 4 {
+		t.Errorf("[redacted-email] %d times, want 4 (label, annotation, notificationReason, externalURL): %s", c, s)
+	}
+	if c := strings.Count(s, "[redacted]"); c != 1 {
+		t.Errorf("[redacted] %d times, want 1: %s", c, s)
+	}
+	for _, leak := range []string{"ops@example.test", "ana@example.test", "abc123def456", "lee@example.test", "kim@example.test"} {
+		if strings.Contains(s, leak) {
+			t.Errorf("body contains %q", leak)
+		}
+	}
+}
+
+// TestRenderGroupKeyIsGroupID: the body's groupKey is the worker's group id (the keyed HMAC of
+// the internal group key), so neither the internal key nor a group label value leaves through it;
+// without a group id nothing is rendered (#604 plan review).
+func TestRenderGroupKeyIsGroupID(t *testing.T) {
+	const protected = "C-998877"
+	n := fixture("firing", "first", alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))
+	n.GroupKey = `{}:{ssn="` + protected + `"}`
+	n.GroupLabels = map[string]string{"ssn": protected}
+	n.GroupID = groupID(n.GroupKey)
+	body, err := New(Options{}).Render(n, renderCtx(0), redact.Default())
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	sum := sha256.Sum256([]byte(n.GroupKey))
+	for _, leak := range []string{protected, hex.EncodeToString(sum[:])} {
+		if strings.Contains(string(body), leak) {
+			t.Errorf("body contains %q: %s", leak, body)
+		}
+	}
+	if !strings.Contains(string(body), `"groupKey":"`+n.GroupID+`"`) {
+		t.Errorf("groupKey is not the group id: %s", body)
+	}
+	n.GroupID = ""
+	if _, err := New(Options{}).Render(n, renderCtx(0), redact.Default()); err == nil {
+		t.Error("Render without a group id succeeded")
+	}
+}
+
+// TestRenderRedactsKeys: label and annotation keys pass the policy too; two keys that mask alike
+// are both kept with a deterministic suffix (review r3).
+func TestRenderRedactsKeys(t *testing.T) {
+	a := alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1")
+	a.Labels = map[string]string{"b@example.test": "2", "a@example.test": "1"}
+	a.Annotations = map[string]string{"c@example.test": "note"}
+	n := &notify.RenderedNotification{GroupID: groupID("g"), Notification: notify.Notification{V: 1, GroupKey: "g", Status: "firing", Reason: "first", Alerts: []notify.Alert{a}}}
+	var first []byte
+	for i := range 2 {
+		body, err := New(Options{}).Render(n, renderCtx(0), redact.Default())
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		s := string(body)
+		for _, leak := range []string{"a@example.test", "b@example.test", "c@example.test"} {
+			if strings.Contains(s, leak) {
+				t.Errorf("body contains %q", leak)
+			}
+		}
+		if !strings.Contains(s, `"labels":{"[redacted-email]":"1","[redacted-email]#2":"2"}`) ||
+			!strings.Contains(s, `"annotations":{"[redacted-email]":"note"}`) {
+			t.Errorf("redacted keys not kept with suffixes: %s", s)
+		}
+		if i == 0 {
+			first = body
+		} else if string(first) != s {
+			t.Error("two renders differ")
+		}
+	}
+}
+
+// matchAllPolicy masks every value it is given: the exempt, fixed-format fields must not reach it.
+type matchAllPolicy struct{}
+
+func (matchAllPolicy) Apply(_, _ string) (string, error) { return "[masked]", nil }
+
+// TestRenderExemptFields: status, each alert's status and fingerprint are fixed-format,
+// service-generated values outside the policy, so a rule matching them cannot break the wire
+// format (#604 plan §3.5a).
+func TestRenderExemptFields(t *testing.T) {
+	n := fixture("firing", "first", alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))
+	body, err := New(Options{}).Render(n, renderCtx(0), matchAllPolicy{})
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	s := string(body)
+	for _, want := range []string{`"status":"firing","receiver"`, `"alerts":[{"status":"firing"`, `"fingerprint":"00000000000000a1"`,
+		`"groupKey":"` + n.GroupID + `"`, `"version":"4"`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("body lacks %s: %s", want, s)
+		}
+	}
+	if !strings.Contains(s, `"receiver":"[masked]"`) {
+		t.Errorf("the receiver did not pass the policy: %s", s)
+	}
+}

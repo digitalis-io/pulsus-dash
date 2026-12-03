@@ -61,8 +61,11 @@ func maintainOnce(ctx context.Context, m partitionMaintainer, logger *slog.Logge
 }
 
 // maintainAuditPartitions runs maintainOnce now, then after every when a run succeeded and after
-// retry when it failed, until ctx is done. ran (tests only) is called after each run.
-func maintainAuditPartitions(ctx context.Context, m partitionMaintainer, logger *slog.Logger, state *core.PartitionState, every, retry time.Duration, ran func(error)) {
+// retry when it failed, until ctx is done. prune (nil: none) runs after each maintenance: the
+// delivery jobs' cleanup (#572), which logs its own outcome. ran (tests only) is called after
+// each run.
+func maintainAuditPartitions(ctx context.Context, m partitionMaintainer, logger *slog.Logger, state *core.PartitionState, every, retry time.Duration,
+	prune func(context.Context), ran func(error)) {
 	if every <= 0 {
 		every = auditEveryDefault
 	}
@@ -71,6 +74,9 @@ func maintainAuditPartitions(ctx context.Context, m partitionMaintainer, logger 
 	}
 	for {
 		err := maintainOnce(ctx, m, logger, state)
+		if prune != nil {
+			prune(ctx)
+		}
 		if ran != nil {
 			ran(err)
 		}

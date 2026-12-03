@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.10-rc · 2026-12-03 |
+| **Version** | 1.11-rc · 2026-12-03 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
 
 ## 0. Applicability under ADR-0015 and ADR-0014 (2026-11-19)
@@ -677,11 +677,26 @@ fenced transaction (T16-006).
 
 #### T16-038 — Idempotent delivery
 **MUST** — Each `delivery_jobs` row MUST carry the idempotency key of ADR-0073 §4 (`nflog` key and
-integration index), unique per org. A worker MUST claim jobs with `FOR UPDATE SKIP LOCKED`, a
-`claim_token` incremented on every claim and `claim_expires_at = now() + timeout + 10 s`; it MUST
-NOT send after its local claim deadline, MUST finalise a job only `WHERE claim_token = $t`, and MUST
-record every attempt (T16-016). Every send MUST carry the key where the endpoint has a field for
-it: the `Idempotency-Key` header (webhook), the dedup key (paging endpoints), `Message-ID` (email).
+integration index), unique per org. A worker MUST claim jobs per organisation, in an
+organisation-bound transaction, with `FOR UPDATE SKIP LOCKED`, a `claim_token` incremented on every
+claim and `claim_expires_at = now() + 3 · timeout + 10 s`
+([ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md)).
+
+- **Before the send.** It MUST NOT start a send with less than `3 · timeout` left before its local
+  deadline (1 s inside the claim). It MUST commit a send mark first, fenced by the token:
+  `attempt + 1` and an `in_flight` attempt row.
+- **Finalising.** It MUST finalise a job only `WHERE claim_token = $t`, and MUST record every
+  attempt (T16-016).
+- **Unknown outcomes.** A claimer that finds an expired claim's `in_flight` row MUST mark it
+  `unknown`. It then resends with the same key and the stored body under the normal backoff,
+  uncapped and not counted against `max_attempts`, until delivered, a permanent error, or the
+  delivery lifetime (`expired`). The pending decision MUST be persisted with the conversion
+  (`unknown_pending`) so a claimant that dies before deciding cannot lose it. A finalise MUST lock
+  the job row before the attempt row (the claim's order). The HTTP transport MUST NOT replay a
+  request below the mark. A late result MUST update its own row, so there is one row per HTTP
+  attempt, and `pulsus_app` updates only the outcome columns of attempt rows.
+- **The key.** Every send MUST carry the key where the endpoint has a field for it: the
+  `Idempotency-Key` header (webhook), the dedup key (paging endpoints), `Message-ID` (email).
 
 **Simulator** (ALR-072). `POST /api/dash/v1/alerting/routing/simulate {labels | instance_ref, at}`
 walks the tree with the same code and returns matched routes, receivers, the matcher that matched
@@ -712,6 +727,22 @@ type DeliveryError struct {
 - **Queue**: Postgres `delivery_jobs` (`SKIP LOCKED`), one job per (notification, integration),
   claimed and keyed per T16-038. Workers run in every `notifier` replica (and in `all`), sending
   through `dash-egress` ([T18](T18-security.md) §4.9).
+- **Go interface as built (#572).** `Notifier` also has
+  `Render(n, dc, policy redact.Policy) ([]byte, error)`. It builds the body once per job, applying
+  the policy to every value (T16-019, fail closed), and the body is stored and sent byte-identical
+  on every attempt ([ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md)).
+  - `Send` runs inside one `secrets.UseAll` over the integration's secrets: `DeliveryCtx.Secrets`
+    is valid only there.
+  - `Send` returns nil for 2xx, `*secrets.HTTPStatus{Code, RetryAfter}` for any other answer, or
+    the transport error as it is. `UseAll` turns every failure into the secret store's
+    `*SendError` class (T16-022), so there is no `DeliveryError`.
+  - A notifier with secret settings implements `SecretRefs(settings)`, which maps each secret key
+    to its stored ref.
+- **The generic webhook (#572).** A v4-compatible JSON body (`wire/schemas/webhook-v4.schema.json`)
+  with `Idempotency-Key` as a quoted structured-field string, custom and secret headers, basic or
+  bearer auth, and an optional `X-Pulsus-Signature: sha256=HMAC(secret, ts + "." + body)` with
+  `X-Pulsus-Timestamp`. Redirects are never followed: a 3xx is permanent and its `Location` is
+  never read. mTLS, OAuth2 and a proxy are #602.
 - **Residual duplicates.** Delivery is at least once. A receiver can see a duplicate only when an
   attempt's outcome is unknown (worker lost, or claim expired, after the request left) and the
   endpoint ignores the key: generic webhook (receivers may dedup on `Idempotency-Key`), email
@@ -720,9 +751,11 @@ type DeliveryError struct {
   the channel's last 20 messages for it and updates instead of posting.
 
 #### T16-014 — Delivery defaults
-**MUST** — Each integration MUST default to 5 attempts with exponential backoff and full jitter
-(1 s base, ×2, cap 5 min), a 10 s timeout, and send-resolved on (ALR-060). `Retry-After` MUST be
-honoured and permanent errors MUST stop retrying immediately.
+**MUST** — Each integration MUST default to 5 retries (6 attempts) with exponential backoff and
+full jitter (1 s base, ×2, cap 5 min), a 10 s timeout, and send-resolved on (ALR-060).
+`Retry-After` MUST be honoured in full up to the delivery lifetime: a wait beyond it ends the job
+`expired` ([ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md)). Permanent errors
+MUST stop retrying immediately.
 
 #### T16-015 — Rate limits coalesce, never drop
 **MUST** — A per-integration token bucket (configured, e.g. 30/min) and a per-destination-host
@@ -732,9 +765,13 @@ coalesced notification gets a `coalesced` decision row.
 
 #### T16-016 — Every attempt recorded
 **MUST** — Every attempt MUST be recorded in `notification_deliveries` with endpoint, payload hash,
-response code, a redacted response excerpt (≤ 512 B), latency and attempt number. These rows drive
-per-alert status (✓ delivered / ✖ failed / ⏳ retrying), "Last 7 d" counts and **contact point
-health** (success ratio over the last hour).
+response code, the response's content type as a class (`json`, `text`, `html`, `xml`, `other`,
+`none`, never the header's text), the response length, latency, the error class and attempt
+number. No response body text is kept. A send is recorded `in_flight` before it starts and
+updated with its outcome (`unknown` when its claim expired first). An `expired` job adds a
+decision row (attempt 0). These rows drive per-alert status (✓ delivered / ✖ failed / ⏳
+retrying), "Last 7 d" counts and **contact point health** (success ratio over the last hour,
+`expired` counted with the failures, `in_flight` excluded).
 
 #### T16-017 — Meta-alert to the fallback route
 **MUST** — An integration with ≥ 3 consecutive permanent failures, or < 50 % success over 15 min,
@@ -817,6 +854,31 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
 **MUST** — Every interpolated value, including AI-generated text in `.RCA`, MUST pass the org's
 redaction pipeline ([T18](T18-security.md) §4.10) before it reaches any outbound payload, chart
 title or push envelope. There MUST be no template function that bypasses it.
+
+*As built (#572):* the hook is `redact.Policy.Apply(key, value)`, passed to `Notifier.Render`.
+Every string the body carries from the notification, the contact point or the configuration
+(label and annotation keys and values, group and common label and annotation keys and values,
+the receiver, the external URL, the notification reason, and each alert's `generatorURL`) passes
+it before the body is stored. The fixed-format, service-generated values are exempt, so a tenant
+rule cannot break the wire format: the statuses (`firing`, `resolved`), the fingerprints (16 hex
+of `labels_hash`), the times, the counts, the idempotency key and `groupKey` (below). Keys fail closed like
+values; they are taken in sorted original order, and a redacted key equal to one already kept
+gets the first free suffix `#2`, `#3`, …, so both are kept and the rendering is deterministic.
+The webhook's `groupKey` is the lowercase hex HMAC-SHA256 of the internal group key under the
+organisation's group key (32 random bytes per organisation, created on first use under an
+organisation lock and sealed in the secret store as an organisation-owned secret; rotation is
+#603), a service-generated value outside the policy: the internal key embeds group label names
+and values, which a policy over the whole string could not mask per key, and an unkeyed hash
+could be guessed from low-entropy values. A key the secret store cannot unseal fails the job
+closed.
+
+- **Fail closed.** A policy load or apply error ends the job `failed` with
+  `redaction policy failed`; nothing is stored or sent.
+- **The default policy.** Until the tenant policy lands, every organisation gets the built-in
+  default: e-mail addresses become `[redacted-email]`, and the values of secret-named keys
+  (`password`, `token`, `authorization`, `cookie`, …) become `[redacted]`.
+- **The tenant policy** is #604 (field policies, PII and secret detectors). It MUST land before
+  #601 enables real alerts.
 
 #### T16-020 — Template budgets
 **MUST** — A template execution MUST be bounded (10⁵ steps, 256 KiB output by default); exceeding
@@ -1434,6 +1496,7 @@ credentials.
 | 1.9-rc | 2026-12-03 | #570 (rule queries): §4.2 the v1 query source (instant queries at the tick, `/api/logs/v1/query`, BFF expression expansion, `Past` at t − over, `$__range` refused, reads only) and the alerting class as its own lane; T16-010 notes (`rate` values, types unavailable is an error, truncated, duplicate, non-instant and skipped native-histogram answers are errors, the lane and its budget); T16-034: the fan-out variable is the whole value of a positive selector matcher, `=` with several values or All written `=~`, `rule.fanout.partialUse` at save and at planning (was `rule.fanout.notMatcher`), All is the stored marker, the evaluator never reads the board; §5.3 `varAll` and `fanOut.allValue` (lists always literal, `fanOut.values` `minItems` 0 with `allValue`); ALR-088 and ALR-098 rows add the #570 tests |
 | 1.6-rc | 2026-12-02 | #524 Part A (rule store and spec): §5.3 `AlertRuleSpec` gains optional `tenant` (a binding slug checked at save; absent = the default binding, resolved at evaluation), the validation passes and message keys, and the v1 kinds and conditions (others `…unsupported`); `RuleLinkStatus.state` and Table 4.17a gain `unverified` (saved, not yet checked; every link until #579) |
 | 1.10-rc | 2026-12-03 | #571: T16-028 returns the status, a content kind enum (`json`, `text`, `html`, `xml`, `other`, `none`), the response length and the result class; no body excerpt and no header text |
+| 1.11-rc | 2026-12-03 | #572, [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md): T16-038 per-organisation claims of `3 · timeout + 10 s`, the pre-send check, the fenced send mark, `unknown` rows resent uncapped until the delivery lifetime, one row per HTTP attempt; T16-016 the content type class and length instead of a response excerpt, `in_flight`, `unknown` and `expired` rows; T16-014 "5 retries (6 attempts)" and `Retry-After` up to the lifetime; §4.9 `Notifier.Render`, secrets inside one `UseAll`, the webhook wire, no redirects; T16-019 the `redact.Policy` hook, fail closed, the default policy (tenant policy #604) |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

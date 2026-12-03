@@ -2,7 +2,8 @@
 
 Every `serve` process is a candidate for one Postgres lease, `job_leases('alerting/leader')`. The
 holder is the alerting leader: it runs rule evaluation (and later the dispatcher and the timers),
-while the other processes stay hot standbys. The leader's work pass is the
+while the other processes stay hot standbys. Deliveries do not need the lease: the
+[delivery worker](alert-delivery.md) runs on every process and claims jobs per organisation. The leader's work pass is the
 [alert evaluator](alert-evaluator.md) when serve has a query source. Production has none until the
 PulsusDB source lands (#570), so the leader idles; the lease itests use a probe that writes fenced
 rows.

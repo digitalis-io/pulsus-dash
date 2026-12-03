@@ -5,10 +5,15 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 )
 
 // Config is the whole configuration.
@@ -21,6 +26,7 @@ type Config struct {
 	Client             Client     `yaml:"client"`
 	Alerting           Alerting   `yaml:"alerting"`
 	KEK                KEK        `yaml:"kek"`
+	Egress             Egress     `yaml:"egress"`
 	Log                Log        `yaml:"log"`
 	AllowInlineSecrets bool       `yaml:"allow_inline_secrets"`
 
@@ -42,6 +48,40 @@ type PulsusDB struct {
 type Alerting struct {
 	Lease     AlertingLease     `yaml:"lease"`
 	Evaluator AlertingEvaluator `yaml:"evaluator"`
+	Delivery  AlertingDelivery  `yaml:"delivery"`
+}
+
+// AlertingDelivery is the notification delivery engine (#572, docs/server/alert-delivery.md):
+// the runs in flight per process, the claim poll, how long finished jobs are kept, a job's
+// delivery lifetime, and the cluster CIDRs that no delivery may reach.
+type AlertingDelivery struct {
+	Workers     int32          `yaml:"workers"`
+	Poll        Duration       `yaml:"poll"`
+	KeepDone    Duration       `yaml:"keep_done"`
+	JobLifetime Duration       `yaml:"job_lifetime"`
+	Egress      DeliveryEgress `yaml:"egress"`
+}
+
+// DeliveryEgress are the cluster's own address ranges (pods, services, nodes): always denied to
+// deliveries, never excepted (T18-021).
+type DeliveryEgress struct {
+	ClusterCIDRs []string `yaml:"cluster_cidrs"`
+}
+
+// Egress is the outbound policy of deliveries (T18-021, docs/server/egress.md): the mode, the
+// allowlisted hosts (mode allowlist), whether plain http is allowed, and per-organisation
+// exceptions that open a private range to one organisation.
+type Egress struct {
+	Mode       string            `yaml:"mode"`
+	AllowHosts []string          `yaml:"allow_hosts"`
+	AllowHTTP  bool              `yaml:"allow_http"`
+	Exceptions []EgressException `yaml:"exceptions"`
+}
+
+// EgressException opens CIDR (inside a private, CGNAT or loopback range) to organisation Org.
+type EgressException struct {
+	Org  string `yaml:"org"`
+	CIDR string `yaml:"cidr"`
 }
 
 // AlertingEvaluator is the rule evaluator (#569): QueryTimeout bounds each rule's queries, with
@@ -176,7 +216,37 @@ func defaults() *Config {
 		Bootstrap:  Bootstrap{OrgSlug: "default", OrgName: "Default organisation"},
 		Client:     Client{HTTP2InFlight: 16, HTTP2LowInFlight: 10},
 		Alerting: Alerting{Lease: AlertingLease{TTL: Duration(15 * time.Second), Renew: Duration(5 * time.Second),
-			Poll: Duration(2 * time.Second)}, Evaluator: AlertingEvaluator{QueryTimeout: Duration(30 * time.Second)}},
-		Log: Log{Level: "info", Format: "json"},
+			Poll: Duration(2 * time.Second)}, Evaluator: AlertingEvaluator{QueryTimeout: Duration(30 * time.Second)},
+			Delivery: AlertingDelivery{Workers: 16, Poll: Duration(time.Second), KeepDone: Duration(24 * time.Hour),
+				JobLifetime: Duration(24 * time.Hour)}},
+		Egress: Egress{Mode: egress.ModeOpen},
+		Log:    Log{Level: "info", Format: "json"},
 	}
+}
+
+// EgressPolicy returns the egress policy the configuration describes (validated by Load).
+func (c *Config) EgressPolicy() (egress.Policy, error) {
+	p := egress.Policy{Mode: c.Egress.Mode, AllowHosts: c.Egress.AllowHosts, AllowHTTP: c.Egress.AllowHTTP}
+	for i, s := range c.Alerting.Delivery.Egress.ClusterCIDRs {
+		pf, err := netip.ParsePrefix(s)
+		if err != nil {
+			return egress.Policy{}, &Error{Key: fmt.Sprintf("alerting.delivery.egress.cluster_cidrs[%d]", i), Msg: errCIDR}
+		}
+		p.ClusterCIDRs = append(p.ClusterCIDRs, pf.Masked())
+	}
+	for i, e := range c.Egress.Exceptions {
+		org, err := uuid.Parse(e.Org)
+		if err != nil {
+			return egress.Policy{}, &Error{Key: fmt.Sprintf("egress.exceptions[%d].org", i), Msg: errExcOrg}
+		}
+		pf, err := netip.ParsePrefix(e.CIDR)
+		if err != nil {
+			return egress.Policy{}, &Error{Key: fmt.Sprintf("egress.exceptions[%d].cidr", i), Msg: errCIDR}
+		}
+		if p.Exceptions == nil {
+			p.Exceptions = map[core.OrgID][]netip.Prefix{}
+		}
+		p.Exceptions[core.OrgID(org)] = append(p.Exceptions[core.OrgID(org)], pf.Masked())
+	}
+	return p, nil
 }

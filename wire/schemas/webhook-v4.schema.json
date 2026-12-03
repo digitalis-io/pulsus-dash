@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "webhook-v4.schema.json",
+  "title": "Generic webhook notification body",
+  "description": "The body the generic webhook integration sends (kind webhook, T16 §4.9, ALR-055): v4-compatible, rendered once per delivery job and sent byte-identical on every retry (ADR-0074). Fields appear in this order; maps are sorted by key. Plan #572 §3.6.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "groupKey", "truncatedAlerts", "status", "receiver", "groupLabels", "commonLabels",
+    "commonAnnotations", "externalURL", "alerts", "idempotencyKey", "notificationReason"],
+  "properties": {
+    "version": { "const": "4" },
+    "groupKey": { "description": "Lowercase hex HMAC-SHA256 of the internal group key under the organisation's group key: stable per aggregation group, never the group's labels, not guessable from them", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "truncatedAlerts": { "type": "integer", "minimum": 0 },
+    "status": { "$ref": "#/$defs/status" },
+    "receiver": { "type": "string" },
+    "groupLabels": { "$ref": "#/$defs/kv" },
+    "commonLabels": { "$ref": "#/$defs/kv" },
+    "commonAnnotations": { "$ref": "#/$defs/kv" },
+    "externalURL": { "type": "string" },
+    "alerts": { "type": "array", "items": { "$ref": "#/$defs/alert" } },
+    "idempotencyKey": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "notificationReason": { "type": "string" }
+  },
+  "$defs": {
+    "status": { "type": "string", "enum": ["firing", "resolved"] },
+    "kv": { "type": "object", "additionalProperties": { "type": "string" } },
+    "time": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$" },
+    "alert": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "labels", "annotations", "startsAt", "endsAt", "generatorURL", "fingerprint"],
+      "properties": {
+        "status": { "$ref": "#/$defs/status" },
+        "labels": { "$ref": "#/$defs/kv" },
+        "annotations": { "$ref": "#/$defs/kv" },
+        "startsAt": { "$ref": "#/$defs/time" },
+        "endsAt": { "description": "0001-01-01T00:00:00Z while firing", "$ref": "#/$defs/time" },
+        "generatorURL": { "type": "string" },
+        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
+      }
+    }
+  }
+}

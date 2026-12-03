@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-12-03 |
+| **Version** | 1.15-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -27,6 +27,8 @@ T18-027. Other mappings:
 | `secrecy::SecretBox`, `zeroize` (T18-019) | Explicit zeroing (`clear`) of DEKs and values after use, best effort (the Go runtime may copy); no plaintext cache (#571) |
 | `SecretStore::{put, get_for_use}` (§5) | `secrets.Store.ApplyAll` (set, keep, clear every secret field of one owner row inside the owner's transaction), `Statuses` (the only read form), `DeleteOwner`, `GetForUse` (the only decrypting path) returning a `secrets.Plain` usable once inside `Use`/`UseAll` (#571) |
 | `tracing` `Secret<T>` and a scrubbing `tracing` layer (T18-030) | `secrets.Plain` redacts itself in every `fmt`, `slog` and marshalling form; a `log/slog` scrub handler wraps both log formats; `secrets.SendError` with fixed classes and text; `RLIMIT_CORE` 0 at start-up (#571) |
+| `dash-egress` as a `reqwest` client (T18-021) | `internal/egress` (#572), the Go subset of T18-021 for deliveries. Its address check is in `net.Dialer.Control` on the dialled address, after the client's own resolution. The fixed deny list and the cluster CIDRs (`alerting.delivery.egress.cluster_cidrs`) are always denied. Private ranges open only through per-organisation exceptions (`egress.exceptions: [{org, cidr}]`, inside 10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7 or 127/8, never overlapping a cluster CIDR), not a deployment-wide allowlist. Transports are kept per organisation and TLS settings, so a connection opened under one organisation's exception is never reused for another. No proxy and no redirects (a proxy with destination pinning is #602) |
+| `redact(&Payload, &FieldPolicy)` (T18-024) | `redact.Policy.Apply(key, value)`, passed to `Notifier.Render`; fail closed; a built-in default policy (e-mail addresses, secret-named keys) until the tenant policy (#604) (#572) |
 | `cargo-deny`, `cargo-vet`, `cargo-auditable` for every artefact | Client: `ci:lockfile`, `ci:dep-audit`, `ci:npm-audit`, `npm sbom`. Server: `ci:govulncheck`, `ci:go-mod`, `go version -m` build info, CycloneDX SBOM. Engine crates (from #68): the Rust gates as before (T18-026) |
 
 ## 1. Context & problem
@@ -558,6 +560,15 @@ targets and the audit export sink. It is a `reqwest` client with:
 - **Optional forced egress proxy** (`HTTPS_PROXY` with allowlist at the proxy) for regulated
   installs.
 
+*As built for deliveries (#572, [§0](#0-applicability-under-adr-0014-and-adr-0015-2026-11-19)):*
+- **The rules.** `internal/egress` checks the dialled address in `net.Dialer.Control`.
+  IPv4-mapped addresses are unmapped first. Cluster CIDRs are denied first; the fixed list is
+  allowed only where the request organisation's exception covers the address.
+- **No redirects, no proxy.** A redirect is never followed: the 3xx is the answer, and its target
+  receives nothing. There is no proxy in this release (#602).
+- **Private ranges.** The private-range allowlist is per organisation (`egress.exceptions`), never
+  deployment-wide.
+
 **Audit export** (ENT-019): the SIEM sink (syslog over TLS, or OTLP logs) is reached through
 `dash-egress`. An OTLP sink MAY be a PulsusDB tenant chosen by the operator; it is the only product
 data Dash writes to PulsusDB, and only when configured ([ADR-0012](../adr/0012-derived-state-in-postgres.md)).
@@ -598,6 +609,11 @@ payload is sent ([T16](T16-alert-evaluator.md) T16-019). It applies:
 - the per-tenant switch "AI may see log bodies".
 
 Redactions are reversible only in the UI, and only for users who could see the original.
+
+*As built for notifications (#572):* the hook is `redact.Policy` in `Notifier.Render`
+([T16](T16-alert-evaluator.md) T16-019). It fails closed. Its default policy masks e-mail
+addresses and the values of secret-named keys. The tenant-configurable policy (the field policy,
+PII and secret detectors above) is #604, which must land before #601 enables real alerts.
 
 ### 4.11 Supply chain
 
@@ -810,6 +826,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.12-rc | 2026-11-29 | [ADR-0042](../adr/0042-app-worker-policy.md): T18-005 names three policies, adding `pulsus-app-workers` in `client/src/workers/policy.ts` with the build-resolved allowlist of application workers; the worker lists are disjoint and complete (`ci:worker-allowlist`); `security/worker-sink` limits `new Worker` to the two worker policy modules; the T18-002 CSP gains the policy name |
 | 1.13-rc | 2026-11-30 | §4.10: captured GenAI content row, pointing to the AI observability threat model ([T32](T32-ai-observability-content-evaluation-and-rca.md) §8) |
 | 1.14-rc | 2026-12-03 | #571: §0 Go mapping of the secret store (stdlib AES-GCM under `GOFIPS140`, explicit zeroing, `secrets.Store`, `Plain`, the scrub handler, `RLIMIT_CORE`); T18-019 as built (formats, KEK id, primary-only wrapping with unwrap-only extras, the DEK cache, 90-day DEK rotation, the disabled store); T18-020 `last4` threshold, `SecretInput` and the audit actions; T18-030 as built (fixed send-error classes, frames-only stacks, the goroutine-dump lint ban); §5 the Go interface |
+| 1.15-rc | 2026-12-03 | #572: §0 and T18-021 the Go `internal/egress` for deliveries (dial-time address check, cluster CIDRs, per-organisation exceptions instead of a deployment-wide private-range allowlist, transports per organisation, no proxy, no redirects); T18-024 the `redact.Policy` hook in `Notifier.Render`, fail closed, with a default policy until #604 |
 
 **Changes versus the draft:**
 1. **Execution identity (ALR-080, SCN-021).** The draft said actions execute with the action's

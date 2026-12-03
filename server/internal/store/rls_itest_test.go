@@ -67,11 +67,16 @@ var fixtures = map[string]rlsFixture{
 	// The secret store (#571).
 	"data_keys": {"org_id", "INSERT INTO data_keys (org_id, id, wrapped_dek, kek_ref) SELECT $1, $2, decode(repeat('00', 60), 'hex'), 'file#0123456789abcdef' WHERE $3::text IS NOT NULL"},
 	"secrets":   {"org_id", "INSERT INTO secrets (org_id, id, kind, owner_table, owner_id, field, ciphertext, nonce, dek_id, aad, rotated_at) SELECT $1, $2, 'inline', 'contact_points', $2, 'hook.url', decode(repeat('00', 17), 'hex'), decode(repeat('00', 12), 'hex'), k.id, $3, now() FROM data_keys k WHERE k.org_id = $1"},
+	// The delivery engine (#572).
+	"contact_points":          {"org_id", "INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, version, created_at, updated_at) VALUES ($1, $2, $3, $3, '[]', '{}', 1, now(), now())"},
+	"delivery_jobs":           {"org_id", "INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at, max_attempts, timeout_ms, expires_at, fencing, payload) SELECT $1, $2, sha256($3::text::bytea), c.id, 'hook', 0, 'notification', now(), 6, 10000, now() + interval '1 day', 1, '{}' FROM contact_points c WHERE c.org_id = $1"},
+	"notification_deliveries": {"org_id", "INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, attempt, status, fencing) SELECT $1, 13, now(), $2, sha256($3::text::bytea), 'root', '{root}', 0, 'expired', 1"},
 }
 
 // insertOrder respects foreign keys.
 var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
-	"alert_instances", "alert_transitions", "alert_events", "rule_eval_stats", "data_keys", "secrets"}
+	"alert_instances", "alert_transitions", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
+	"notification_deliveries"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).

@@ -271,9 +271,10 @@ no volume, removed on exit) gets `roles.sql`, `migrate` applies every migration,
 (`ENABLE`, `FORCE` and the `org_isolation` policies). `schema.sql` then lists the migrations'
 grants and the migration record (the `goose_db_version` rows). It leaves out the date-dependent
 leaves, which the maintenance functions create: the monthly audit leaves
-(`audit_events_r13_YYYY_MM`, `pulsus_audit_partitions_maintain`), the monthly transition leaves
-(`alert_transitions_r13_YYYY_MM`) and the daily evaluation-stats leaves
-(`rule_eval_stats_r30_YYYY_MM_DD`, both `pulsus_alerting_partitions_maintain`); and every row. `ci:schema-sql`
+(`audit_events_r13_YYYY_MM`, `pulsus_audit_partitions_maintain`), the monthly transition and
+delivery leaves (`alert_transitions_r13_YYYY_MM`, `notification_deliveries_r13_YYYY_MM`) and the
+daily evaluation-stats leaves (`rule_eval_stats_r30_YYYY_MM_DD`, all three
+`pulsus_alerting_partitions_maintain`); and every row. `ci:schema-sql`
 (`make schema-sql-check`) fails when the committed files differ from the generated ones; run
 `make schema-sql` after adding a migration and commit the result.
 

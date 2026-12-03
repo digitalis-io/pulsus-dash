@@ -15,7 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static/statictest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -145,7 +151,7 @@ func TestServeRefusesOlderSchema(t *testing.T) {
 			db := storetest.NewDB(t, c)
 			cfg, env := dbConfig(t, db, "")
 			s := startServe(t, cfg, env)
-			want := "pulsus-dash: database schema version 0 is older than this binary requires (10); run pulsus-dash migrate\n"
+			want := "pulsus-dash: database schema version 0 is older than this binary requires (11); run pulsus-dash migrate\n"
 			if code := s.exit(t); code != 1 || !strings.HasSuffix(s.stderr.String(), want) {
 				t.Errorf("exit %d stderr %q, want 1 ending %q", code, s.stderr.String(), want)
 			}
@@ -320,6 +326,63 @@ func TestServeRunsSelfCheck(t *testing.T) {
 				t.Errorf("without public_url: %d requests, want 0", n)
 			}
 			s.stop(t)
+		})
+	}
+}
+
+// TestWorkerShutdownRecords (ADR-0073 §9 step 4): SIGTERM during a 2 s send lets the send finish
+// and record its outcome inside the shutdown grace.
+func TestWorkerShutdownRecords(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db, _, _ := migratedDB(t, c, "")
+			org := storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")
+			kek, key := kekFile(t, t.TempDir(), "kek")
+			cfg, env := dbConfig(t, db, seedYAML+"kek:\n  provider: file\n  key_ref: file:"+kek+"\n"+
+				"egress:\n  allow_http: true\n  exceptions: [{org: "+org+", cidr: 127.0.0.0/8}]\n")
+			started := make(chan struct{}, 1)
+			rc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				started <- struct{}{}
+				time.Sleep(2 * time.Second)
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer rc.Close()
+			app, err := store.Open(itestCtx(t), db.AppURL, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer app.Close()
+			ring, err := secrets.NewKeyring(key, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			o, _ := uuid.Parse(org)
+			cp := notifytest.SeedContactPoint(t, app, secrets.New(app, ring, nil), core.OrgID(o), notifytest.ContactPoint{Retries: 5,
+				Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			id, _ := notifytest.Enqueue(t, app, core.OrgID(o), cp, notifytest.Job{Notification: notifytest.Fixture(1)})
+			s := startServe(t, cfg, env)
+			s.waitReady(t)
+			select {
+			case <-started:
+			case <-time.After(30 * time.Second):
+				t.Fatal("the delivery did not start")
+			}
+			stopAt := time.Now()
+			s.cancel()
+			select {
+			case code := <-s.done:
+				if code != 0 {
+					t.Errorf("exit %d; stderr %q", code, s.stderr.String())
+				}
+			case <-time.After(15 * time.Second):
+				t.Fatal("serve did not exit inside the 15 s grace")
+			}
+			if d := time.Since(stopAt); d > 15*time.Second {
+				t.Errorf("exit %v after SIGTERM, want inside the grace", d)
+			}
+			if st := storetest.QueryString(t, db.SuperURL, "SELECT status FROM notification_deliveries WHERE job_id = $1", id); st != "delivered" {
+				t.Errorf("attempt row %q, want delivered", st)
+			}
 		})
 	}
 }

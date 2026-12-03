@@ -8,6 +8,10 @@ type ActorKind string
 // ActorLocal is the fixed local principal until authentication lands (D12, M-UI6).
 const ActorLocal ActorKind = "local"
 
+// ActorSystem is the server itself, for writes no principal asked for (the delivery engine's
+// per-organisation group key, #572).
+const ActorSystem ActorKind = "system"
+
 // LocalPrincipalID is the user id of the fixed local principal in stars, recent_views and audit
 // rows: 00000000-0000-0000-0000-000000000001.
 var LocalPrincipalID = uuid.UUID{15: 1}
@@ -24,8 +28,11 @@ func LocalActor() Actor { return Actor{Kind: ActorLocal, ID: LocalPrincipalID} }
 // DisplayName is the name the API shows for the actor: "Local user" for the local principal,
 // "Unknown" otherwise.
 func (a Actor) DisplayName() string {
-	if a.Kind == ActorLocal {
+	switch a.Kind {
+	case ActorLocal:
 		return "Local user"
+	case ActorSystem:
+		return "System"
 	}
 	return "Unknown"
 }

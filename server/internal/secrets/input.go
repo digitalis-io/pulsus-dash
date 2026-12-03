@@ -31,6 +31,15 @@ const maxValue = 16384
 type Input struct {
 	op    Op
 	value []byte
+	// noLast4: the sealed row keeps no last4 (a system-owned key, SystemValue).
+	noLast4 bool
+}
+
+// SystemValue is an OpSet input for a system-owned secret, such as an organisation's key: the
+// value is taken as is (not decoded from JSON; it must still be 1 to 16384 bytes) and its row
+// keeps no last4, so no part of the key is stored in clear. User secrets keep their last4.
+func SystemValue(v []byte) Input {
+	return Input{op: OpSet, value: v, noLast4: true}
 }
 
 // Op is the decoded operation.

@@ -1,0 +1,128 @@
+package notify
+
+import (
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
+)
+
+// TestRetryAfterParse: seconds, an HTTP-date against the response's Date, negative, unparsable,
+// large and overflowing values (T16-014).
+func TestRetryAfterParse(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	date := now.Add(-time.Hour) // the receiver's clock is an hour behind ours
+	cases := []struct {
+		name, value, date string
+		want              time.Duration
+		ok                bool
+	}{
+		{"seconds", "7", "", 7 * time.Second, true},
+		{"http-date", date.Add(10 * time.Second).Format(http.TimeFormat), date.Format(http.TimeFormat), 10 * time.Second, true},
+		{"http-date without Date", now.Add(20 * time.Second).Format(http.TimeFormat), "", 20 * time.Second, true},
+		{"negative", "-3", "", 0, true},
+		{"http-date, fractional clock", now.Add(10 * time.Second).Format(http.TimeFormat), "", 10 * time.Second, true},
+		{"unparsable", "x", "", 0, false},
+		{"large", "99999", "", 99999 * time.Second, true},
+		{"overflow", "10000000000000", "", RetryAfterBeyond, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			at := now
+			if tc.name == "http-date, fractional clock" {
+				at = now.Add(300 * time.Millisecond) // 9.7 s before the asked time: rounded up, never earlier
+			}
+			got, ok := ParseRetryAfter(tc.value, tc.date, at)
+			if got != tc.want || ok != tc.ok {
+				t.Errorf("ParseRetryAfter(%q, %q) = %v, %v; want %v, %v", tc.value, tc.date, got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+	if RetryAfterBeyond <= 168*time.Hour {
+		t.Errorf("RetryAfterBeyond %v is not beyond the longest lifetime", RetryAfterBeyond)
+	}
+}
+
+func httpErr(code int, ra time.Duration) error {
+	return &secrets.SendError{Class: secrets.ClassHTTPStatus, Status: code, RetryAfter: ra, Detail: "receiver answered HTTP " + http.StatusText(code)}
+}
+
+func classErr(c secrets.SendClass) error {
+	return &secrets.SendError{Class: c, Detail: string(c)}
+}
+
+// TestClassify: every HTTP row of §3.5 and each of the secret store's classes map to their kind;
+// a send the drain cancelled retries at once; an exhausted retryable outcome is failed.
+func TestClassify(t *testing.T) {
+	cases := []struct {
+		name    string
+		err     error
+		drained bool
+		kind    Kind
+		class   secrets.SendClass
+		now     bool
+	}{
+		{"2xx", nil, false, KindOK, "", false},
+		{"429", httpErr(429, 7*time.Second), false, KindRateLimited, secrets.ClassHTTPStatus, false},
+		{"408", httpErr(408, 0), false, KindRetryable, secrets.ClassHTTPStatus, false},
+		{"425", httpErr(425, 0), false, KindRetryable, secrets.ClassHTTPStatus, false},
+		{"500", httpErr(500, 0), false, KindRetryable, secrets.ClassHTTPStatus, false},
+		{"503", httpErr(503, 2*time.Second), false, KindRetryable, secrets.ClassHTTPStatus, false},
+		{"302", httpErr(302, 0), false, KindPermanent, secrets.ClassHTTPStatus, false},
+		{"307", httpErr(307, 0), false, KindPermanent, secrets.ClassHTTPStatus, false},
+		{"101", httpErr(101, 0), false, KindPermanent, secrets.ClassHTTPStatus, false},
+		{"400", httpErr(400, 0), false, KindPermanent, secrets.ClassHTTPStatus, false},
+		{"404", httpErr(404, 0), false, KindPermanent, secrets.ClassHTTPStatus, false},
+		{"body_too_large", classErr(secrets.ClassBodyTooLarge), false, KindPermanent, secrets.ClassBodyTooLarge, false},
+		{"canceled", classErr(secrets.ClassCanceled), false, KindRetryable, secrets.ClassCanceled, false},
+		{"canceled by the drain", classErr(secrets.ClassCanceled), true, KindRetryable, secrets.ClassCanceled, true},
+		{"timeout", classErr(secrets.ClassTimeout), false, KindRetryable, secrets.ClassTimeout, false},
+		{"dns", classErr(secrets.ClassDNS), false, KindRetryable, secrets.ClassDNS, false},
+		{"connect_refused", classErr(secrets.ClassConnectRefused), false, KindRetryable, secrets.ClassConnectRefused, false},
+		{"connection_reset", classErr(secrets.ClassConnectionReset), false, KindRetryable, secrets.ClassConnectionReset, false},
+		{"tls", classErr(secrets.ClassTLS), false, KindPermanent, secrets.ClassTLS, false},
+		{"internal", classErr(secrets.ClassInternal), false, KindPermanent, secrets.ClassInternal, false},
+		{"not a SendError", errors.New("boom"), false, KindPermanent, secrets.ClassInternal, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			o := Classify(tc.err, tc.drained)
+			if o.Kind != tc.kind || o.Class != tc.class || o.RetryNow != tc.now {
+				t.Errorf("Classify = %+v, want kind %d class %q now %v", o, tc.kind, tc.class, tc.now)
+			}
+			var se *secrets.SendError
+			if errors.As(tc.err, &se) {
+				if o.Error != se.Error() || o.Status != se.Status || o.RetryAfter != se.RetryAfter {
+					t.Errorf("Classify kept %q %d %v, want the SendError's %q %d %v", o.Error, o.Status, o.RetryAfter, se.Error(), se.Status, se.RetryAfter)
+				}
+			}
+			if tc.err == nil && o.Error != "" {
+				t.Errorf("2xx error %q, want none", o.Error)
+			}
+		})
+	}
+	if o := Classify(errors.New("x: https://h/secret?token=t"), false); o.Error != "send failed: internal error during send" {
+		t.Errorf("a raw error kept %q, want the fixed internal text", o.Error)
+	}
+	rows := []struct {
+		o               Outcome
+		exhausted, test bool
+		want            string
+	}{
+		{Outcome{Kind: KindOK}, false, false, "delivered"},
+		{Outcome{Kind: KindRateLimited}, false, false, "rate_limited"},
+		{Outcome{Kind: KindRateLimited}, true, false, "failed"},
+		{Outcome{Kind: KindRetryable}, false, false, "retrying"},
+		{Outcome{Kind: KindRetryable}, true, false, "failed"},
+		{Outcome{Kind: KindPermanent}, false, false, "failed"},
+		{Outcome{Kind: KindOK}, false, true, "test"},
+		{Outcome{Kind: KindPermanent}, true, true, "test"},
+	}
+	for _, r := range rows {
+		if got := RowStatus(r.o, r.exhausted, r.test); got != r.want {
+			t.Errorf("RowStatus(%+v, %v, %v) = %q, want %q", r.o, r.exhausted, r.test, got, r.want)
+		}
+	}
+}

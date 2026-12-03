@@ -442,6 +442,7 @@ for `PUBLIC` or `pulsus_app`), keep the alerting leaves:
 |---|---|---|---|---|
 | `alert_transitions_r13` | `alert_transitions_r13_YYYY_MM` | month | the current month and 3 ahead | 13 months |
 | `rule_eval_stats_r30` | `rule_eval_stats_r30_YYYY_MM_DD` | day | the current day and 7 ahead | 30 days |
+| `notification_deliveries_r13` (migration 11) | `notification_deliveries_r13_YYYY_MM` | month | the current month and 3 ahead | 13 months |
 
 `pulsus_alerting_partitions_maintain()` returns `created` and `dropped`;
 `pulsus_alerting_leaf_state(parent, leaf, lo, hi)` returns `ok`, `absent` or `collision`. A relation
@@ -476,6 +477,47 @@ the same hash over `"pulsus-dash secret slot v1\0"` ‖ the value's AAD. They ar
 owner's row lock and before the organisation's audit lock
 ([lock order](secrets.md#lock-order)); a hash collision only makes two writers wait.
 
+## Schema (migration 11)
+
+`server/migrations/00011_alert_delivery.sql` (#572, T11 §4.6, §4.13.2,
+[ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md)) adds the
+[delivery engine](alert-delivery.md)'s tables and one function, and replaces the two alerting
+partition functions with the same signatures. The tables are new and empty (T11-012, T11-013).
+
+| Table | Key | Columns and checks |
+|---|---|---|
+| `contact_points` | `(org_id, id)`; unique `(org_id, uid)`; partial unique `contact_points_default` on `(org_id) WHERE is_default AND deleted_at IS NULL` | `uid` (`^[a-z0-9-]{1,40}$`), `name` (1 to 100 characters), `integrations` (`[{uid, kind, disabled, settings}]`; a secret setting holds `{"ref": uuid}`), `delivery` (`{retries, timeoutSeconds, sendResolved}`), `is_default`, `is_fallback`, `version`, `managed_by`, `created_at`, `updated_at`, `deleted_at`. Written by the contact-point API (#600) |
+| `delivery_jobs` | `(org_id, id)`; unique `(org_id, idem_key)`; partial index `delivery_jobs_due` on `(org_id, due_at) WHERE done_at IS NULL` | `idem_key` 32 bytes; `contact_point_id`, `integration_uid`, `integration_idx`; `kind` (`notification`, `test`); `due_at`; `attempt` (sends started), `max_attempts` (1 to 11), `lost_resends` (unknown outcomes, no cap), `unknown_pending` (an unknown outcome converted by a claim and not yet decided); `timeout_ms` (1000 to 30000), `expires_at`; `body` (at most 4 MiB, null until rendered) and `body_hash`; `claimed_by`, `claim_token`, `claim_expires_at`; `status` (`pending`, `delivered`, `failed`, `expired`) with `done_at` set exactly when not `pending`; `last_error`; `fencing`; `payload` (the notification) |
+| `notification_deliveries` | `(org_id, rclass, at, id)`, `PARTITION BY LIST (rclass)`; class 13 is `notification_deliveries_r13`, `PARTITION BY RANGE (at)` monthly; indexes on `(org_id, contact_point_id, at)`, `(org_id, incident_id, at)` (partial), `(org_id, rule_id, labels_hash, at)` and `notification_deliveries_job` on `(org_id, job_id, attempt)` | T11 §4.13.2 without `response_excerpt`, plus `job_id`, `error_class`, `response_content_type` (`json`, `text`, `html`, `xml`, `other`, `none`) and `response_length`; `status` adds `in_flight`, `unknown` and `expired`; `attempt` is 0 for decision rows; `group_key` is the SHA-256 of the group key |
+
+**Organisation-owned secrets.** `secrets.owner_table` also accepts `orgs`: the CHECK is replaced
+by a wider one, added `NOT VALID` (every existing row satisfies it) and validated in the next
+release. The delivery engine keeps each organisation's group key there.
+
+**`(job_id, attempt)` is unique by construction.** A partitioned table cannot have a unique index
+without its partition keys. Instead, `attempt` is incremented under the job row's lock by the
+statement that writes the send mark, so each number is inserted once.
+
+Every table and class parent carries the RLS template. The attempt rows add the
+`alert_history` floor (T11-010), like `alert_transitions`.
+
+| Grant to `pulsus_app` | Objects |
+|---|---|
+| `SELECT, INSERT, UPDATE` | `contact_points` |
+| `SELECT, INSERT, UPDATE, DELETE` | `delivery_jobs` (finished jobs are pruned) |
+| `SELECT, INSERT`, and `UPDATE` of `status`, `response_code`, `response_content_type`, `response_length`, `latency_ms`, `error`, `error_class` only | `notification_deliveries`: an attempt row's outcome is written once its send returns (a late result included) |
+| `EXECUTE` | `alerting_org_ids()` |
+| none | the class parent and the leaves |
+
+**`alerting_org_ids()`.** The delivery workers list the live organisations through this
+`SECURITY DEFINER` function (owned by `pulsus_owner`, executable by `pulsus_app` only). It returns
+ids only. Like `rules_for_eval`, it sets `pulsus.rules_for_eval` to `on` around its one read of
+`orgs` and clears it. Every claim, read and write then runs in an organisation-bound transaction.
+
+**Partitions.** `pulsus_alerting_partitions_maintain()` and `pulsus_alerting_leaf_state()` gain
+the row for `notification_deliveries_r13`: monthly leaves `notification_deliveries_r13_YYYY_MM`,
+the current month and 3 ahead, dropped when the whole range is older than 13 months.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):
@@ -504,7 +546,8 @@ Cancelling `ctx` cancels the statement in flight. Outside `Tx`, the store runs o
 statements, none of which reads a tenant row except through a definer that returns no tenant
 content: `Ping`, `SchemaVersion`, `RoleBypassesRLS`, `InstallState`, `MaintainAuditPartitions`,
 `AuditPartitionHorizon`, `MaintainAlertingPartitions`, `RulesForEval` (`rules_for_eval`, ids and
-metadata only), `LISTEN dash_alerting_rules`, and the lease statements on
+metadata only), `AlertingOrgIDs` (`alerting_org_ids`, ids only), `LISTEN dash_alerting_rules`,
+`LISTEN dash_delivery_jobs`, and the lease statements on
 `job_leases` and `members` (the lease connections' session check, acquire, renew, release,
 `NOTIFY`, `LISTEN`, backend termination, `clock_timestamp()` samples and the heartbeat).
 `Db.FencedTx(ctx, org, fence, fn)` is `Tx` behind the lease guard: the guard runs first, then the

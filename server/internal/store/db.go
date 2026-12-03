@@ -289,3 +289,17 @@ func (d *Db) DeleteMember(ctx context.Context, instance uuid.UUID) error {
 	}
 	return nil
 }
+
+// AlertingOrgIDs lists the live organisations' ids through public.alerting_org_ids(), the only
+// cross-organisation read of the delivery engine: ids only, never a tenant row.
+func (d *Db) AlertingOrgIDs(ctx context.Context) ([]core.OrgID, error) {
+	rows, err := dbgen.New(d.pool).AlertingOrgIDs(ctx)
+	if err != nil {
+		return nil, scrub(fmt.Errorf("store: alerting org ids: %w", err), d.password)
+	}
+	out := make([]core.OrgID, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, core.OrgID(r.Bytes))
+	}
+	return out, nil
+}

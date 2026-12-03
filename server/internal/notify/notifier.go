@@ -1,0 +1,133 @@
+// Package notify is the notification delivery engine (#572, T16 §4.9, ADR-0073 §4, ADR-0074):
+// the Notifier interface every integration implements, the delivery worker that claims
+// delivery_jobs on every serve process, sends each with its stored body inside one secret Use,
+// records every attempt in notification_deliveries, and retries under the T16-014 policy.
+package notify
+
+import (
+	"context"
+	"encoding/json"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+)
+
+// Caps are what an integration can do (T16 §4.9).
+type Caps struct {
+	Images, Interactive, UpdateInPlace, Resolve, TwoWay bool
+}
+
+// FieldError is one invalid setting: a JSON pointer into the settings and its message key.
+type FieldError struct {
+	Pointer    string
+	MessageKey string
+}
+
+// ConfigError is the error of Validate: every invalid setting found.
+type ConfigError struct {
+	Fields []FieldError
+}
+
+func (e *ConfigError) Error() string {
+	keys := make([]string, 0, len(e.Fields))
+	for _, f := range e.Fields {
+		keys = append(keys, f.Pointer+" "+f.MessageKey)
+	}
+	sort.Strings(keys)
+	return "notify: invalid settings: " + strings.Join(keys, ", ")
+}
+
+// Notifier is one integration kind (T16 §4.9).
+//
+// Send runs inside secrets.UseAll. It returns nil for 2xx, *secrets.HTTPStatus{Code, RetryAfter}
+// for any other answer, or the transport error as is; UseAll turns non-nil into
+// *secrets.SendError. It fills Receipt.Resp in every case where an answer arrived.
+type Notifier interface {
+	Kind() string
+	Caps() Caps
+	Validate(settings json.RawMessage) error
+	// Render builds the body once per job; policy is applied to every value (T16-019).
+	Render(n *RenderedNotification, dc *DeliveryCtx, policy redact.Policy) ([]byte, error)
+	Send(ctx context.Context, n *RenderedNotification, dc *DeliveryCtx) (Receipt, error)
+	Update(ctx context.Context, prior Receipt, n *RenderedNotification, dc *DeliveryCtx) (Receipt, error)
+}
+
+// SecretFields is implemented by a Notifier whose settings hold secret references
+// ({"ref": "<uuid>"}): it maps each secret key (the DeliveryCtx.Secrets key, and the secret's
+// owner field after the integration uid) to its ref.
+type SecretFields interface {
+	SecretRefs(settings json.RawMessage) (map[string]uuid.UUID, error)
+}
+
+// ContentTypeClass is the receiver's content type as a fixed class, never the header's text.
+type ContentTypeClass string
+
+// The classes.
+const (
+	ContentJSON  ContentTypeClass = "json"
+	ContentText  ContentTypeClass = "text"
+	ContentHTML  ContentTypeClass = "html"
+	ContentXML   ContentTypeClass = "xml"
+	ContentOther ContentTypeClass = "other"
+	ContentNone  ContentTypeClass = "none"
+)
+
+// ResponseMeta is what is kept of an answer: the content type class and the bytes drained
+// (at most 10 MiB).
+type ResponseMeta struct {
+	ContentType ContentTypeClass
+	Length      int64
+}
+
+// Receipt is the outcome of one send. Status is 0 when no answer arrived.
+type Receipt struct {
+	Status  int
+	Resp    ResponseMeta
+	Latency time.Duration
+	Data    json.RawMessage
+}
+
+// DeliveryCtx is one delivery's context. Secrets (key → plaintext) is valid only during Send,
+// inside UseAll. Body is the stored body, sent verbatim.
+type DeliveryCtx struct {
+	Org       core.OrgID
+	IdemKey   [32]byte
+	Attempt   int64
+	Test      bool
+	Timeout   time.Duration
+	Receiver  string
+	Settings  json.RawMessage
+	Body      []byte
+	Secrets   map[string][]byte
+	Egress    *egress.Client
+	PublicURL string
+	Version   string
+	Now       func() time.Time
+}
+
+var (
+	registryMu sync.RWMutex
+	registry   = map[string]Notifier{}
+)
+
+// Register adds a notifier; a later one of the same kind replaces it.
+func Register(n Notifier) {
+	registryMu.Lock()
+	defer registryMu.Unlock()
+	registry[n.Kind()] = n
+}
+
+// Lookup returns the notifier of kind.
+func Lookup(kind string) (Notifier, bool) {
+	registryMu.RLock()
+	defer registryMu.RUnlock()
+	n, ok := registry[kind]
+	return n, ok
+}

@@ -9,7 +9,9 @@ the [annotations API](annotations-api.md) (the event markers boards draw on thei
 and the [alert rules API](alert-rules-api.md) (versioned alert rules with optional board links).
 The [alert evaluator core](alert-core.md) is the pure state machine that the
 [alert evaluator loop](alert-evaluator.md) runs on the [alerting leader](alerting-leader.md). The
-[alert query source](alert-query-source.md) answers each rule tick from PulsusDB.
+[alert query source](alert-query-source.md) answers each rule tick from PulsusDB. Every process
+runs the [alert delivery](alert-delivery.md) worker, which sends notifications through the
+[generic webhook](webhook.md) and the [egress client](egress.md).
 It serves the PromQL query, completion and data-source check routes from PulsusDB through its one
 client ([the PulsusDB page](pulsusdb.md)); start-up and readiness never contact PulsusDB
 ([T06-026](../../designs/technical/T06-bff-architecture.md)). Authentication comes in a later issue.
@@ -96,14 +98,19 @@ embedded in the binary.
    malformed key exits 2 with its `config: kek.…` message; without a `kek` block it logs
    `secret store disabled: kek.key_ref is not set` at `warn`; otherwise
    `kek primary=<id> extra=[<ids>]` at `info`. The core-dump limit is set to 0 at step 3.
+   Then build the [delivery worker](alert-delivery.md) with the [egress](egress.md) policy.
 9. Listen on `server.listen`, then log `msg=listening addr=…`. If `server.public_url` is set,
    start the [public-URL self-check](#public-url-self-check).
 10. Start the [alerting leader candidate](alerting-leader.md): the lease, the term loop and the
    `members` heartbeat. A replica whose lease connections are not session-affine keeps serving
    without candidacy.
-11. Serve until SIGINT or SIGTERM, then drain for at most `server.shutdown_grace`. The alerting
+11. Start the [delivery worker](alert-delivery.md); the 24 h maintenance run also prunes finished
+   delivery jobs.
+12. Serve until SIGINT or SIGTERM, then drain for at most `server.shutdown_grace`. The alerting
    handover runs beside the HTTP drain: a standby leads within 2 s
-   ([shutdown](alerting-leader.md#shutdown)). Exit 1 if the drain times out.
+   ([shutdown](alerting-leader.md#shutdown)). The delivery drain runs beside them too: sends in
+   flight finish and are recorded ([shutdown](alert-delivery.md#shutdown-and-failures)). Exit 1 if
+   the drain times out.
 
 **`migrate`** connects as the owner role and prints its progress on stdout. See
 [the database page](database.md#migrate) for the lock, the N+1 window and the seed.
@@ -154,6 +161,15 @@ its default.
 | `alerting.lease.dsn_ref` | `""` | optional secret reference for the lease connections (default: `postgres.app_url_ref`); direct or session-mode only ([lease connections](alerting-leader.md#lease-connections)) | — |
 | `alerting.lease.ttl` | `15s` | at least 3 × `renew` and `renew` + 5 s; `ttl` + `poll` + 3 s at most 30 s ([alerting leader](alerting-leader.md#configuration)) | — |
 | `alerting.evaluator.query_timeout` | `30s` | 1 s to 30 s (`must be between 1s and 30s`): a rule's query deadline is the least of this, its interval and 30 s ([alert evaluator](alert-evaluator.md#queries-and-the-deadline)) | — |
+| `alerting.delivery.workers` | `16` | 1 to 256 (`must be between 1 and 256`): sends in flight per process ([alert delivery](alert-delivery.md#configuration)) | — |
+| `alerting.delivery.poll` | `1s` | 200 ms to 10 s (`must be between 200ms and 10s`) | — |
+| `alerting.delivery.keep_done` | `24h` | 1 h to 168 h (`must be between 1h and 168h`): finished jobs are deleted after this | — |
+| `alerting.delivery.job_lifetime` | `24h` | 1 h to 168 h: a notification not sent within this ends `expired` | — |
+| `alerting.delivery.egress.cluster_cidrs` | `[]` | CIDRs, always denied to deliveries ([egress](egress.md)) | — |
+| `egress.mode` | `open` | `open`, `allowlist`, `deny` | — |
+| `egress.allow_hosts` | `[]` | host names or `*.domain` (mode `allowlist`) | — |
+| `egress.allow_http` | `false` | also accept `http://` receivers | — |
+| `egress.exceptions` | `[]` | `[{org, cidr}]`: a private, CGNAT, unique-local or loopback range opened to one organisation, overlapping no cluster CIDR ([exceptions](egress.md#per-organisation-exceptions)); `PULSUS_DASH_EGRESS_EXCEPTIONS` is `<org>=<cidr>,…` | — |
 | `kek.provider` | `""` | `""` (the [secret store](secrets.md) is disabled) or `file` (`only file is supported in this release`) | — |
 | `kek.key_ref` | `""` | secret reference to the base64 of 32 bytes; required with provider `file` (`is required when kek.provider is file`), refused without it (`needs kek.provider: file`); wraps new data keys ([KEK runbook](../operations/secrets-kek.md)) | `serve` with a KEK |
 | `kek.extra_key_refs` | `[]` | at most 4 secret references (`at most 4 references`), unwrap only; `PULSUS_DASH_KEK_EXTRA_KEY_REFS` is comma-separated | — |
@@ -480,13 +496,17 @@ Every record passes a scrub handler first (T18-030): URL credentials, bearer tok
 | `internal/alerting/leader` | the leader candidate: term loop with fenced `Writer`s, `members` heartbeat, shutdown order |
 | `internal/alerting/eval` | the alert evaluator loop: rule cache, tick grid, workers, fenced commits ([alert evaluator](alert-evaluator.md)); `evaltest/` holds the fake query source |
 | `internal/secrets` | the write-only secret store: envelope encryption, `ApplyAll`, `Statuses`, `GetForUse`, `Plain` and `SendError` ([secret store](secrets.md)); `secretstest/` holds `AssertAbsent` |
+| `internal/notify` | the delivery engine: `Notifier`, the worker, claims, marks, classification and backoff ([alert delivery](alert-delivery.md)); `notify/webhook` is the [generic webhook](webhook.md); `notifytest/` seeds contact points and jobs for itests |
+| `internal/egress` | the outbound client of deliveries: address rules, per-organisation exceptions and transports, no proxy or redirects ([egress](egress.md)) |
+| `internal/redact` | the outbound redaction hook and its default policy (T16-019) |
 | `internal/telemetry` | the logger and its scrub handler |
 
 Lint rules (`server/.golangci.yml`) keep `pgx`, `goose` and the sqlc output inside
 `internal/store` (T11-023), `chi` and the generated server inside `internal/gateway` (T06-001),
-outbound HTTP inside `internal/pulsusdb` (`pulsusdb-only`, T06-005), and upstream body decoding
-to decoders that yield strings only through the redactor (`pulsusdb-decoder`), and goroutine
-dumps (`debug.Stack`, `runtime.Stack`) out of `internal/secrets` (`secrets-stack`, T18-030). A self-test with failing fixtures proves these rules are
+outbound HTTP inside `internal/pulsusdb` and `internal/egress` (`pulsusdb-only`, T06-005,
+T18-021), and upstream body decoding to decoders that yield strings only through the redactor
+(`pulsusdb-decoder`), and goroutine dumps (`debug.Stack`, `runtime.Stack`) out of
+`internal/secrets`, `internal/notify` and `internal/egress` (`secrets-stack`, T18-030). A self-test with failing fixtures proves these rules are
 enforced
 ([build and CI](../development/build-and-ci.md#make-targets)).
 
