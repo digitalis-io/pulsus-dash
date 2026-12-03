@@ -27,7 +27,9 @@ type ValidationError struct{ Fields []FieldError }
 func (e *ValidationError) Error() string { return "invalid alert rule" }
 
 // Rule is AlertRuleSpec (T16 §5.3) plus Tenant (#524 §7): the PulsusDB binding slug the rule
-// queries; absent is the organisation's default binding.
+// queries; absent is the organisation's default binding. A variable's board selection is stored
+// as the board sends it (#570): literal values in Vars (`$__all` included), or All, its Vars list
+// [] and VarAll[name] the regex.
 type Rule struct {
 	Title         string              `json:"title"`
 	OwnerTeam     string              `json:"ownerTeam"`
@@ -46,7 +48,7 @@ type Rule struct {
 	Labels        map[string]string   `json:"labels,omitempty"`
 	Annotations   map[string]string   `json:"annotations,omitempty"`
 	Vars          map[string][]string `json:"vars,omitempty"`
-	VarAll        map[string]string   `json:"varAll,omitempty"`
+	VarAll        map[string]string   `json:"varAll,omitempty"` // All markers: name → the regex sent; Vars[name] is then []
 	Filters       []Filter            `json:"filters,omitempty"`
 	FanOut        *FanOut             `json:"fanOut,omitempty"`
 	SloRef        *string             `json:"sloRef,omitempty"`
@@ -83,7 +85,8 @@ type Filter struct {
 	Value string `json:"value"`
 }
 
-// FanOut is RuleFanOut (T16-034).
+// FanOut is RuleFanOut (T16-034). Values are literal; AllValue present fans out over All, its
+// value the regex sent (Values then []).
 type FanOut struct {
 	Variable string   `json:"variable"`
 	Label    string   `json:"label"`

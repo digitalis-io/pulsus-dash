@@ -382,8 +382,8 @@ func TestRuleFanOutEquality(t *testing.T) {
 				Queries:   []rulespec.Query{{Ref: "A", Lang: "promql", Text: text}},
 				Condition: rulespec.Condition{Type: "threshold", Ref: ptr("A"), Op: ptr("above"), Value: ptr(1.0)},
 				Interval:  "1m", For: "0", Severity: "SEV2",
-				Vars:      map[string][]string{"service": {"a", "b", "c"}},
-				FanOut:    &rulespec.FanOut{Variable: "service", Label: "service", Values: []string{"a", "b", "c"}}}
+				Vars:   map[string][]string{"service": {"a", "b", "c"}},
+				FanOut: &rulespec.FanOut{Variable: "service", Label: "service", Values: []string{"a", "b", "c"}}}
 			id := e.createRule(t, s)
 			t0 := newest(id, queryIv, base)
 			var ts []pulsusfake.Transcript
@@ -463,7 +463,7 @@ func fanSpec(text string, vars []string, fan []string, allValue *string) rulespe
 		Queries:   []rulespec.Query{{Ref: "A", Lang: "promql", Text: text}},
 		Condition: rulespec.Condition{Type: "threshold", Ref: ptr("A"), Op: ptr("above"), Value: ptr(100.0)},
 		Interval:  "1m", For: "0", Severity: "SEV2", Vars: map[string][]string{"service": vars},
-		FanOut:    &rulespec.FanOut{Variable: "service", Label: "service", Values: fan, AllValue: allValue}}
+		FanOut: &rulespec.FanOut{Variable: "service", Label: "service", Values: fan, AllValue: allValue}}
 }
 
 // TestRuleFanOutAllNewValue is itest:rule-query-exec (ALR-098, T16-034): a fan-out over All sends

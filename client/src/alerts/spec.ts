@@ -10,9 +10,13 @@
  *    object, exact keys, the §5.3 types, finite numbers, no U+0000 in any key or string
  *    (`rule.text.nul`), and the two integers (`planStepMs`, `source.boardVersion`) checked on their
  *    raw token: no `.`/`e`/`E`, and within [minimum, 2^53 − 1].
- * 3. Rules: the `rule.<prefix>.<reason>` keys, lists by index and maps by byte-sorted key.
+ * 3. Rules: the `rule.<prefix>.<reason>` keys, lists by index and maps by byte-sorted key. A
+ *    fan-out variable's uses are read by the planner mirrors' scanners (`varUses`, T16-034).
  */
 import type { FieldError } from '../api/types';
+import { varUses as logVarUses } from '../api/stub/logsPlan';
+import { varUses as promVarUses } from '../api/stub/plan';
+import { Tracker } from '../api/stub/vars';
 import { referencedRefs } from '../boards/panelQueries';
 
 /** RuleQuery: a ref A–D, its language and text, and its planning inputs. */
@@ -65,12 +69,17 @@ export interface AlertRuleSpec {
   readonly damping?: boolean;
   readonly labels?: Readonly<Record<string, string>>;
   readonly annotations?: Readonly<Record<string, string>>;
+  /** Literal values per variable (`$__all` included); [] when its `varAll` marker is present. */
   readonly vars?: Readonly<Record<string, readonly string[]>>;
+  /** The All markers (#570): a name present is All, its value the regex the board sends. */
+  readonly varAll?: Readonly<Record<string, string>>;
   readonly filters?: readonly { readonly label: string; readonly value: string }[];
   readonly fanOut?: {
     readonly variable: string;
     readonly label: string;
     readonly values: readonly string[];
+    /** Present: the fan-out is over All, the regex sent; `values` is then []. */
+    readonly allValue?: string;
   };
   readonly sloRef?: string;
   readonly links?: readonly RuleLink[];
@@ -223,6 +232,7 @@ const RULE: ValueType = obj([
   fld('labels', false, { kind: 'map', elem: tString }),
   fld('annotations', false, { kind: 'map', elem: tString }),
   fld('vars', false, { kind: 'map', elem: tStrings }),
+  fld('varAll', false, { kind: 'map', elem: tString }),
   fld('filters', false, {
     kind: 'array',
     elem: obj([fld('label', true, tString), fld('value', true, tString)]),
@@ -234,6 +244,7 @@ const RULE: ValueType = obj([
       fld('variable', true, tString),
       fld('label', true, tString),
       fld('values', true, tStrings),
+      fld('allValue', false, tString),
     ]),
   ),
   fld('sloRef', false, tString),
@@ -610,6 +621,29 @@ function validateMaps(r: AlertRuleSpec, add: Add): void {
   }
 }
 
+/** An All marker's regex: 1 to 4096 bytes, no U+0000 (Go `validAllValue`). */
+const validAllValue = (s: string): boolean =>
+  bytes(s) >= 1 && bytes(s) <= 4096 && !s.includes('\0');
+
+/** The All markers: each names a variable of `vars` whose list is [], with a valid regex. */
+function validateVarAll(r: AlertRuleSpec, add: Add): void {
+  if (r.varAll === undefined) return;
+  for (const [k, v] of Object.entries(r.varAll).sort(([a], [b]) => byteOrder(a, b))) {
+    const p = `/varAll/${escapePointer(k)}`;
+    const list = r.vars !== undefined && Object.hasOwn(r.vars, k) ? r.vars[k] : undefined;
+    if (list === undefined) add(p, 'varAll.unknown');
+    if (!validAllValue(v)) add(p, 'varAll.invalid');
+    if (list !== undefined && list.length > 0) add(p, 'varAll.values');
+  }
+}
+
+/** The uses of a variable in a data query, by its language's scanner (Go `varUses`). */
+function usesOf(lang: string, text: string, name: string): readonly { whole: boolean }[] {
+  if (lang === 'promql') return promVarUses(text, name, new Tracker(false));
+  if (lang === 'logql') return logVarUses(text, name, new Tracker(true));
+  return [];
+}
+
 function validateLinks(r: AlertRuleSpec, add: Add): void {
   const links = r.links ?? [];
   if (links.length > 8) add('/links', 'links.tooMany');
@@ -661,6 +695,7 @@ function validate(r: AlertRuleSpec): FieldError[] {
   if (r.noData !== undefined && !NO_DATA_MODES.includes(r.noData)) add('/noData', 'noData.invalid');
   if (r.error !== undefined && !NO_DATA_MODES.includes(r.error)) add('/error', 'error.invalid');
   validateMaps(r, add);
+  validateVarAll(r, add);
   const filters = r.filters ?? [];
   if (filters.length > 20) add('/filters', 'filters.count');
   filters.forEach((x, i) => {
@@ -673,8 +708,22 @@ function validate(r: AlertRuleSpec): FieldError[] {
       add('/fanOut/variable', 'fanout.variable.unknown');
     }
     if (!LABEL.test(fo.label)) add('/fanOut/label', 'fanout.label.invalid');
-    if (fo.values.length === 0 || fo.values.length > 200)
+    if (fo.allValue !== undefined && !validAllValue(fo.allValue)) {
+      add('/fanOut/allValue', 'fanout.allValue.invalid');
+    }
+    // Over All the values are []; else 1 to 200 literal values.
+    const n = fo.values.length;
+    if (fo.allValue !== undefined ? n !== 0 : n === 0 || n > 200) {
       add('/fanOut/values', 'fanout.values.count');
+    }
+    // T16-034: the whole value of a positive selector matcher in every data query.
+    if (VAR_NAME.test(fo.variable)) {
+      r.queries.forEach((q, i) => {
+        if (usesOf(q.lang, q.text, fo.variable).some((u) => !u.whole)) {
+          add(`/queries/${String(i)}/text`, 'fanout.partialUse');
+        }
+      });
+    }
   }
   if (r.sloRef !== undefined) add('/sloRef', 'sloRef.unsupported');
   validateLinks(r, add);

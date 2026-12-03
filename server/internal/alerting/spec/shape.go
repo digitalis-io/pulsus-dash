@@ -67,7 +67,8 @@ var (
 		{"value", false, tNumber}, {"low", false, tNumber}, {"high", false, tNumber}, {"by", false, tNumber},
 		{"byMode", false, tString}, {"over", false, tString}, {"minScore", false, tNumber}}
 	filterShape = []field{{"label", true, tString}, {"value", true, tString}}
-	fanOutShape = []field{{"variable", true, tString}, {"label", true, tString}, {"values", true, tStrings}}
+	fanOutShape = []field{{"variable", true, tString}, {"label", true, tString}, {"values", true, tStrings},
+		{"allValue", false, tString}}
 	sourceShape = []field{
 		{"boardVersion", true, valueType{kind: kInt, min: "1",
 			keyNotInt: "rule.links.source.boardVersion.notInteger", keyRange: "rule.links.source.boardVersion.outOfRange"}},
@@ -84,6 +85,7 @@ var (
 		{"labels", false, valueType{kind: kMap, elem: &tString}},
 		{"annotations", false, valueType{kind: kMap, elem: &tString}},
 		{"vars", false, valueType{kind: kMap, elem: &tStrings}},
+		{"varAll", false, valueType{kind: kMap, elem: &tString}},
 		{"filters", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: filterShape}}},
 		{"fanOut", false, valueType{kind: kObject, shape: fanOutShape}},
 		{"sloRef", false, tString},

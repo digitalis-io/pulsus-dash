@@ -22,6 +22,8 @@ import {
   unrepresentable,
   unrepresentableMessage,
   WHERE,
+  type TrackerLike,
+  type VarUse,
   type Ctx,
   type Refusal,
 } from './varsCore';
@@ -536,6 +538,7 @@ function substitute(
   m: Macros,
   build: boolean,
   keepMacros = false,
+  uses: UsesScan | null = null,
 ): Substitution {
   const parts: Uint8Array[] = [];
   const segs: Segment[] = [];
@@ -586,11 +589,13 @@ function substitute(
   };
   // The contexts matter only for a structured value: without one, no mirror is loaded.
   const mod = anyStructured(vars) ? mirror() : null;
-  const t = mod === null ? NO_TRACKER : new mod.Tracker(false);
+  const t = uses?.tracker ?? (mod === null ? NO_TRACKER : new mod.Tracker(false));
   let sctx: Ctx = { kind: 'none', where: WHERE.topLevel };
-  const strings = { rx: null as RegexString | null };
+  const strings = { rx: null as RegexString | null, open: -1, op: '' };
   const open = (st: LexState, at: number): void => {
     sctx = t.string();
+    strings.open = at;
+    strings.op = t.matcherOp();
     strings.rx =
       mod !== null && sctx.kind === 're'
         ? new mod.RegexString(st === 'dq' ? '"' : st === 'sq' ? "'" : '', at + 1)
@@ -614,6 +619,15 @@ function substitute(
       const ctx: Ctx =
         st === 'none' ? t.ref() : st === 'comment' ? { kind: 'none', where: WHERE.comment } : sctx;
       const name = ref.name;
+      if (uses?.name === name && !name.startsWith('__') && name.length <= MAX_NAME_LEN) {
+        const close = st === 'dq' ? DQUOTE : st === 'sq' ? SQUOTE : st === 'bq' ? BACKTICK : -1;
+        const whole =
+          close !== -1 &&
+          strings.open === i - 1 &&
+          raw[ref.end] === close &&
+          (strings.op === '=' || strings.op === '=~');
+        uses.out.push({ offset: i, whole });
+      }
       let value: Uint8Array | null = null;
       let v: VarValue | undefined;
       if (MACROS.has(name) && keepMacros) {
@@ -693,6 +707,25 @@ function substitute(
     }
   }
   return { size, missing, refusals, macro, rangeMacro, bytes, segs };
+}
+
+/** A `varUses` scan: the variable, the token tracker and the uses found. */
+interface UsesScan {
+  readonly name: string;
+  readonly tracker: TrackerLike;
+  readonly out: VarUse[];
+}
+
+/**
+ * Each reference of variable `name` in `raw` by the substitution scan (the same lexical states
+ * and contexts): its UTF-8 byte offset, and whether it is the whole value of a positive selector
+ * matcher (`prom.VarUses`, T16-034). `tracker` is the mirror's `new Tracker(false)`: the caller
+ * holds it, so this module never loads the mirror. The rule validator reads it.
+ */
+export function varUses(raw: string, name: string, tracker: TrackerLike): VarUse[] {
+  const uses: UsesScan = { name, tracker, out: [] };
+  substitute(encoder.encode(raw), new Map(), PLACEHOLDERS, false, false, uses);
+  return uses.out;
 }
 
 const MACROS: ReadonlySet<string> = new Set([

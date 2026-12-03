@@ -9,6 +9,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alertlinks"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/logs"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/vars"
 )
 
 // The rules pass's limits and patterns (plan #524 §3.2, T16 §5.3).
@@ -68,8 +71,8 @@ func (v *validator) add(pointer, key string) {
 
 // validate is the rules pass over a rule whose shape is clean, in the order of plan #524 §3.2:
 // title, ownerTeam, tenant, kind, queries, condition, interval, for, keepFiringFor, severity,
-// noData, error, labels, annotations, vars, filters, fanOut, sloRef, links; lists by index, maps
-// by byte-sorted key.
+// noData, error, labels, annotations, vars, varAll, filters, fanOut, sloRef, links; lists by
+// index, maps by byte-sorted key.
 func validate(r *Rule) []FieldError {
 	v := &validator{}
 	if !validTitle(r.Title) {
@@ -113,6 +116,7 @@ func validate(r *Rule) []FieldError {
 	v.stringMap("labels", r.Labels, maxLabels, maxLabelBytes)
 	v.stringMap("annotations", r.Annotations, maxAnnotations, maxAnnotationLen)
 	v.vars(r.Vars)
+	v.varAll(r)
 	if len(r.Filters) > maxFilters {
 		v.add("/filters", "filters.count")
 	}
@@ -336,6 +340,41 @@ func (v *validator) vars(m map[string][]string) {
 	}
 }
 
+// validAllValue is an All marker's regex: 1 to 4096 bytes (a board variable's allValue,
+// vars.MaxValueBytes), no U+0000 (the shape pass refuses one first).
+func validAllValue(s string) bool {
+	return len(s) >= 1 && len(s) <= vars.MaxValueBytes && strings.IndexByte(s, 0) < 0
+}
+
+// varAll is the All markers (T16 §5.3): each names a variable of vars whose list is [], and holds
+// a valid regex.
+func (v *validator) varAll(r *Rule) {
+	for _, k := range sortedKeys(r.VarAll) {
+		p := "/varAll/" + escapePointer(k)
+		list, ok := r.Vars[k]
+		if !ok {
+			v.add(p, "varAll.unknown")
+		}
+		if !validAllValue(r.VarAll[k]) {
+			v.add(p, "varAll.invalid")
+		}
+		if ok && len(list) > 0 {
+			v.add(p, "varAll.values")
+		}
+	}
+}
+
+// varUses is the uses of variable name in a data query, by its language's scanner.
+func varUses(q Query, name string) []vars.Use {
+	switch q.Lang {
+	case "promql":
+		return prom.VarUses(q.Text, name)
+	case "logql":
+		return logs.VarUses(q.Text, name)
+	}
+	return nil
+}
+
 func (v *validator) fanOut(r *Rule) {
 	f := r.FanOut
 	if f == nil {
@@ -352,8 +391,21 @@ func (v *validator) fanOut(r *Rule) {
 	if !labelPattern.MatchString(f.Label) {
 		v.add("/fanOut/label", "fanout.label.invalid")
 	}
-	if len(f.Values) == 0 || len(f.Values) > maxFanOutValues {
+	if f.AllValue != nil && !validAllValue(*f.AllValue) {
+		v.add("/fanOut/allValue", "fanout.allValue.invalid")
+	}
+	// Over All the values are []; else 1 to 200 literal values.
+	if (f.AllValue != nil && len(f.Values) != 0) || (f.AllValue == nil && (len(f.Values) == 0 || len(f.Values) > maxFanOutValues)) {
 		v.add("/fanOut/values", "fanout.values.count")
+	}
+	// T16-034: the fan-out variable is the whole value of a positive selector matcher in every
+	// data query, so one query covers every value.
+	if varNamePattern.MatchString(f.Variable) {
+		for i, q := range r.Queries {
+			if slices.ContainsFunc(varUses(q, f.Variable), func(u vars.Use) bool { return !u.Whole }) {
+				v.add("/queries/"+strconv.Itoa(i)+"/text", "fanout.partialUse")
+			}
+		}
 	}
 }
 

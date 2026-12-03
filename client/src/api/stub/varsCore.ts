@@ -98,6 +98,13 @@ export async function loadMirror(): Promise<void> {
   loaded ??= await import('./vars');
 }
 
+/** One reference of a variable in a query text (`varUses`): its UTF-8 byte offset, and whether it
+ * is the whole value of a positive selector matcher, `l="$v"` or `l=~"$v"` (T16-034). */
+export interface VarUse {
+  readonly offset: number;
+  readonly whole: boolean;
+}
+
 /** The rest of the mirror; a request with a structured value loads it first (`loadMirror`). */
 export function mirror(): typeof Mirror {
   if (loaded === null) throw new Error('stub: the variables mirror is not loaded');
@@ -111,6 +118,8 @@ export interface TrackerLike {
   string(): Ctx;
   endString(): void;
   ref(): Ctx;
+  /** The selector matcher operator of the string just opened, or '' (T16-034). */
+  matcherOp(): string;
 }
 
 const NONE: Ctx = { kind: 'none', where: WHERE.topLevel };
@@ -121,6 +130,7 @@ export const NO_TRACKER: TrackerLike = {
   string: () => NONE,
   endString: () => undefined,
   ref: () => NONE,
+  matcherOp: () => '',
 };
 
 /** Whether the rest of the mirror is loaded. */
