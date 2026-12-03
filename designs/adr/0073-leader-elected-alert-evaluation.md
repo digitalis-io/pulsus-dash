@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (owner, 2026-12-02) |
+| **Status** | Accepted (owner, 2026-12-02). Amended by [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery guarantee, claim length) |
 | **Amends** | [T16](../technical/T16-alert-evaluator.md) §4.2 (sharded leases from the first release become one leader lease; T16-006 revised), §4.8 (the dispatcher runs on the leader; `dispatch_leases` removed); [T06](../technical/T06-bff-architecture.md) §4.6 (the fencing token increments on acquisition only, not on renewal); [T11](../technical/T11-postgres-schema.md) §4.6 (coordination tables, T11-011 row lock, outbox idempotency keys) |
 | **Applies** | [ADR-0008](0008-dash-alert-evaluator.md) (Dash evaluates first), [ADR-0012](0012-derived-state-in-postgres.md) (state in Postgres) |
 | **Source** | Owner direction (2026-12-02): alerting moves to build; in a clustered deployment one leader is selected to do the evaluations and the alerts |
@@ -128,6 +128,10 @@ Candidates are processes whose roles include `evaluator` (`all` includes it).
 - **Delivery claims:** `claimed_by`, `claim_token`, `claim_expires_at = now() + timeout + 10 s`,
   taken with `FOR UPDATE SKIP LOCKED`. A worker checks its own local claim deadline before sending
   and finalises the job only `WHERE claim_token = $t`; the attempt row is always written.
+- **Amended by [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md)** for two points: the
+  guarantee is "sent at least once within its delivery lifetime (default 24 h); a notification
+  that cannot be sent within it ends `expired`", and a claim lasts `3 · timeout + 10 s` (with a
+  fenced send mark before each send). ADR-0074 governs both where it differs from this section.
 
 ### 5. Hot standby and takeover
 

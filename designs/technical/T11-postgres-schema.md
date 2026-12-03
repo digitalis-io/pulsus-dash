@@ -657,6 +657,7 @@ CREATE TABLE delivery_jobs (org_id uuid, id uuid, idem_key bytea NOT NULL, due_a
   kind text NOT NULL,                          -- notification | test
   attempt bigint NOT NULL DEFAULT 0,           -- sends started (marks written, ADR-0074)
   max_attempts bigint NOT NULL, lost_resends bigint NOT NULL DEFAULT 0, timeout_ms bigint NOT NULL,
+  unknown_pending bool NOT NULL DEFAULT false, -- an unknown outcome converted, not yet decided
   expires_at timestamptz NOT NULL,             -- the delivery lifetime
   body bytea, body_hash bytea,                 -- rendered once, sent byte-identical
   claimed_by uuid, claim_token bigint NOT NULL DEFAULT 0,

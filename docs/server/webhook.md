@@ -25,7 +25,7 @@ An integration in `contact_points.integrations` is `{"uid", "kind": "webhook", "
 | `maxAlerts` | 0 to 1000; 0 sends every alert | — |
 | `headers` | at most 20 `{name, value}` or `{name, secretValue}`, exactly one of the two | `header.<lower-case name>` |
 | `auth` | `{kind: none \| basic \| bearer}`: basic has `username` (no `:`) and `password`; bearer has `token` | `auth.password`, `auth.token` |
-| `signing` | null, or `{secret, header, timestampHeader}`: the secret at least 16 bytes; the headers default to `X-Pulsus-Signature` and `X-Pulsus-Timestamp` | `signing.secret` |
+| `signing` | null, or `{secret, header, timestampHeader}`: the secret at least 16 bytes; the headers default to `X-Pulsus-Signature` and `X-Pulsus-Timestamp`. The two names must differ, and neither may be (ignoring case) `Idempotency-Key`, `Authorization`, `Content-Type`, `User-Agent`, another header the custom headers may not set, or a custom header's name | `signing.secret` |
 | `tls` | null, or `{caCertPem, serverName}`: the PEM at most 64 KiB, all certificates parsing; extra trusted CAs | — |
 
 **Header rules.**

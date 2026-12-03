@@ -56,20 +56,22 @@ UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1
 - `claim_token` fences every later write of the claim: the body, the send mark and the job's final
   update all carry `WHERE claim_token = $t`.
 - A job whose previous claim expired is *lost*. If that claim wrote a send mark, the new claimer
-  turns the `in_flight` row into `unknown` (class `lost`, error `claim expired; outcome unknown`)
-  and counts one `lost_resends`. This happens in the same transaction as the claim.
+  turns the `in_flight` row into `unknown` (class `lost`, error `claim expired; outcome unknown`),
+  counts one `lost_resends` and sets `unknown_pending`. This happens in the same transaction as the
+  claim. If that claimant dies before deciding, the next claimant finds `unknown_pending` and makes
+  the same decision; every decision clears the flag.
 
 ## One job
 
 | Step | What happens |
 |---|---|
-| Lost with a mark | A `test` job ends `failed` with `test outcome unknown`. A notification is retried after `backoff(attempt)`. If that wait passes `expires_at`, it ends `expired` instead |
+| Unknown outcome (converted now, or `unknown_pending`) | A `test` job ends `failed` with `test outcome unknown`. A notification is retried after `backoff(attempt)`. If that wait passes `expires_at`, it ends `expired` instead |
 | Claimed after `expires_at` | An `expired` decision row (`not sent within delivery lifetime`); the job ends `expired` |
 | Load | Read the contact point and the integration (by uid), look up its kind, and `Validate` the settings. If the job has no body yet, load the organisation's redaction policy, `Render`, and store the body with its SHA-256 (fenced, only while `body IS NULL`). Then `GetForUse` each secret field |
 | Local deadline | The claim time plus `3T + 10 s − 1 s`. If less than `3T` is left, the secrets are released and the claim is released (no row, no attempt) |
 | Send mark | One fenced transaction: `attempt = attempt + 1`, then an `in_flight` row with that attempt number. If the token no longer matches, nothing is sent |
 | Send | One `secrets.UseAll` over the integration's secrets wraps the whole request, with a deadline of `T` |
-| Finalise | One transaction (past cancellation, 5 s): the attempt row's outcome, then the job's next state |
+| Finalise | One transaction (past cancellation, 5 s): lock the job row, write the attempt row's outcome, then the job's next state. The job row comes first, as in the claim, so a late finalise and a reclaim never deadlock; a transaction Postgres aborts for a deadlock or serialisation failure is retried (at most 3 runs) with the same result |
 
 `T` is the contact point's timeout. A failed load ends the job without an attempt row:
 
@@ -121,8 +123,11 @@ A test job's final row is `test`.
 - **Backoff.** After ordinary attempt `k` the wait is
   `max(Retry-After, U[0, min(300 s, 1 s · 2^(k−1))])` (full jitter).
 - **`Retry-After`.** Integer seconds, or an HTTP-date minus the response's `Date` header (the local
-  clock when there is none). Negative is 0, an unparsable value is ignored, and a value is never
-  shortened.
+  clock when there is none), rounded up to the whole second. Negative is 0, an unparsable value is
+  ignored, and a value is never shortened.
+- **One send per mark.** The egress client never lets the HTTP transport replay a request, so a
+  failure on a reused connection is classified and retried with a new mark. A response whose body
+  fails mid-read keeps its status and headers: a 2xx is delivered, a 429 keeps its `Retry-After`.
 - **Lifetime.** If a wait would pass `expires_at`, the job ends `expired`, with a decision row
   `retry-after beyond delivery lifetime`.
 

@@ -64,7 +64,8 @@ connection opened under organisation A's exception is never reused for organisat
 | Connect | 5 s |
 | TLS handshake | 5 s (TLS 1.2 or later; extra CAs from `TLSOptions.RootCAsPEM`, added to the system pool) |
 | Request | `min(Request.Timeout, 30 s)`, including the response body |
-| Response body | drained and counted up to 10 MiB (`Response.Length`), never kept |
+| Response body | drained and counted up to 10 MiB (`Response.Length`), never kept; a read that fails after the status and headers arrived sets `Truncated` and still returns them |
+| Replay | none: the request's body is not rewindable by the transport (`GetBody` is nil), so a failure on a reused connection is returned, never resent; one `Do` is at most one send |
 
 ## Errors
 

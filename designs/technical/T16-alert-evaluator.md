@@ -690,7 +690,10 @@ claim and `claim_expires_at = now() + 3 · timeout + 10 s`
 - **Unknown outcomes.** A claimer that finds an expired claim's `in_flight` row MUST mark it
   `unknown`. It then resends with the same key and the stored body under the normal backoff,
   uncapped and not counted against `max_attempts`, until delivered, a permanent error, or the
-  delivery lifetime (`expired`). A late result MUST update its own row, so there is one row per HTTP
+  delivery lifetime (`expired`). The pending decision MUST be persisted with the conversion
+  (`unknown_pending`) so a claimant that dies before deciding cannot lose it. A finalise MUST lock
+  the job row before the attempt row (the claim's order). The HTTP transport MUST NOT replay a
+  request below the mark. A late result MUST update its own row, so there is one row per HTTP
   attempt, and `pulsus_app` updates only the outcome columns of attempt rows.
 - **The key.** Every send MUST carry the key where the endpoint has a field for it: the
   `Idempotency-Key` header (webhook), the dedup key (paging endpoints), `Message-ID` (email).

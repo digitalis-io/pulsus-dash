@@ -66,6 +66,16 @@ token no longer matches, nothing is written and nothing is sent.
     delivery, a permanent error or the lifetime ends it.
   - A `test` job is not resent after an unknown outcome. It ends `failed` with
     `test outcome unknown`.
+- **A decision survives the claimant.** The conversion also sets `delivery_jobs.unknown_pending`
+  in the claim transaction. If the claimant dies before deciding, the next claimant finds the flag
+  and makes the same decision (resend under the backoff, or fail a `test` job); every finaliser
+  clears it. `lost_resends` is counted once, at the conversion.
+- **One HTTP send per mark.** The request body is not replayable by the HTTP transport, so a
+  failure on a reused connection is never resent below the mark; a body that fails mid-read keeps
+  the status and headers already received.
+- **One lock order.** The claim locks the job row and then converts its attempt row; a finalise
+  locks the job row before it updates its attempt row, so a late finalise and a reclaim never
+  deadlock (an aborted finalise is retried with its result).
 - **One row per HTTP attempt.** The attempt number is incremented under the job row's lock in the
   statement that writes the mark, so `(job_id, attempt)` is unique by construction. The partitioned
   table cannot carry that unique index.
