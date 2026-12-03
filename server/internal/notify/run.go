@@ -74,6 +74,18 @@ func (r *job) remaining() time.Duration {
 	return r.j.ExpiresAt.Sub(r.j.DBNow) - time.Since(r.t0)
 }
 
+// testExpired reports whether the job is a test job at or past its expires_at.
+func (r *job) testExpired() bool { return r.j.Kind == "test" && r.remaining() <= 0 }
+
+// sendTimeout is the send's deadline: the job's timeout, and for a test job at most the time left
+// until its expires_at (#600).
+func (r *job) sendTimeout() time.Duration {
+	if r.j.Kind == "test" {
+		return max(min(r.T, r.remaining()), 0)
+	}
+	return r.T
+}
+
 // run delivers one claimed job (plan #572 §4).
 func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0 time.Time) {
 	r := &job{w: w, org: org, j: j, t0: t0, T: time.Duration(j.TimeoutMs) * time.Millisecond,
@@ -121,7 +133,9 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.retry(ctx, wait, msgLostUnknown)
 		return
 	}
-	if j.DBNow.After(j.ExpiresAt) {
+	// A test job is never sent at or after its expires_at (#600): the API answers its caller by
+	// then. Its clock is the claim's db_now plus the monotonic time since.
+	if j.DBNow.After(j.ExpiresAt) || r.testExpired() {
 		r.expire(ctx, msgNotSent)
 		return
 	}
@@ -142,6 +156,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	}
 	if !w.at(hookBeforeMark, r.info) {
 		r.releasePlains()
+		return
+	}
+	if r.testExpired() {
+		r.releasePlains()
+		r.expire(ctx, msgNotSent)
 		return
 	}
 	mark := r.base
@@ -410,7 +429,8 @@ func (r *job) ctx(attempt int64) *DeliveryCtx {
 func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome) {
 	w := r.w
 	dc := r.ctx(attempt)
-	sctx, cancel := context.WithTimeout(ctx, r.T)
+	dc.Timeout = r.sendTimeout()
+	sctx, cancel := context.WithTimeout(ctx, dc.Timeout)
 	defer cancel()
 	w.m.inFlight.Inc()
 	start := time.Now()

@@ -281,6 +281,52 @@ func validPEM(s string) bool {
 
 var errNotStored = errors.New("webhook: a secret setting is not a stored reference")
 
+// errNotObject is SecretSlots' error for settings that are not a JSON object.
+var errNotObject = errors.New("webhook: the settings are not a JSON object")
+
+// SecretSlots lists the secret slots the shape of raw implies (#600, notify.SecretLayout): url
+// always; /headers/<i>/secretValue (header.<lower name>) for each header object without a plain
+// value; /auth/password for basic and /auth/token for bearer auth; /signing/secret when signing is
+// an object. A slot's content is never read.
+func (n *Notifier) SecretSlots(raw json.RawMessage) ([]notify.SecretSlot, error) {
+	var s map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &s); err != nil || s == nil {
+		return nil, errNotObject
+	}
+	out := []notify.SecretSlot{{Pointer: "/url", Key: "url"}}
+	var headers []json.RawMessage
+	if json.Unmarshal(s["headers"], &headers) == nil {
+		for i, h := range headers {
+			var x map[string]json.RawMessage
+			if json.Unmarshal(h, &x) != nil || x == nil {
+				continue
+			}
+			if v, ok := x["value"]; ok && string(bytes.TrimSpace(v)) != "null" {
+				continue
+			}
+			var name string
+			_ = json.Unmarshal(x["name"], &name)
+			out = append(out, notify.SecretSlot{Pointer: fmt.Sprintf("/headers/%d/secretValue", i), Key: "header." + strings.ToLower(name)})
+		}
+	}
+	var auth struct {
+		Kind any `json:"kind"`
+	}
+	if json.Unmarshal(s["auth"], &auth) == nil {
+		switch auth.Kind {
+		case "basic":
+			out = append(out, notify.SecretSlot{Pointer: "/auth/password", Key: "auth.password"})
+		case "bearer":
+			out = append(out, notify.SecretSlot{Pointer: "/auth/token", Key: "auth.token"})
+		}
+	}
+	var signing map[string]json.RawMessage
+	if json.Unmarshal(s["signing"], &signing) == nil && signing != nil {
+		out = append(out, notify.SecretSlot{Pointer: "/signing/secret", Key: "signing.secret"})
+	}
+	return out, nil
+}
+
 // SecretRefs maps each secret key to its stored ref: url, header.<lower name>, auth.password,
 // auth.token and signing.secret.
 func (n *Notifier) SecretRefs(raw json.RawMessage) (map[string]uuid.UUID, error) {
