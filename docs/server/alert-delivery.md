@@ -237,7 +237,7 @@ write `expired` decision rows like any job: the health badge and meta-alert (T16
 
 ## Metrics
 
-They are registered on `serve`'s Prometheus registry; the metrics endpoint is #580.
+They are registered on `serve`'s Prometheus registry and served on the [admin listener](alerting-status.md#the-admin-listener).
 
 | Metric | Type and labels |
 |---|---|

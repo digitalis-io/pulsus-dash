@@ -107,11 +107,16 @@ embedded in the binary.
    built, the dispatcher does not run (its retention does) and `alerting delivery disabled: no
    notification is enqueued or sent` is logged at `warn`. The integrations (the webhook) are
    registered under the egress policy on every start, so the contact-point API works either way.
-9. Listen on `server.listen`, then log `msg=listening addr=…`. If `server.public_url` is set,
-   start the [public-URL self-check](#public-url-self-check).
+9. Listen on `server.listen`. Open the [admin listener](alerting-status.md#the-admin-listener)
+   on `server.admin_listen` (`GET /metrics` only) and log `msg="admin listening" addr=…`, or
+   `admin listener disabled` for `""`; a bind failure exits 1 (`admin listen: …`). Then log
+   `msg=listening addr=…`. If `server.public_url` is set, start the
+   [public-URL self-check](#public-url-self-check).
 10. Start the [alerting leader candidate](alerting-leader.md): the lease, the term loop and the
    `members` heartbeat; the leader's pass is the evaluator, then the dispatcher. A replica whose
-   lease connections are not session-affine keeps serving without candidacy.
+   lease connections are not session-affine keeps serving without candidacy. From here
+   `GET /api/dash/v1/alerting/status` answers ([status](alerting-status.md)); before, it is 503.
+   The heartbeat runs the [synchronous-standby check](alerting-status.md#the-synchronous-standby-warning).
 11. Start the [delivery worker](alert-delivery.md); the 24 h maintenance run also prunes finished
    delivery jobs and the [dispatcher's state](alert-dispatcher.md#retention).
 12. Serve until SIGINT or SIGTERM, then drain for at most `server.shutdown_grace`. The alerting
@@ -151,6 +156,7 @@ its default.
 |---|---|---|---|
 | `server.roles` | `[all]` | only `all` in this release | — |
 | `server.listen` | `0.0.0.0:8080` | `host:port` | — |
+| `server.admin_listen` | `127.0.0.1:9090` | `host:port`, or `""` (no admin listener). Error: `must be host:port` | the [admin listener](alerting-status.md#the-admin-listener) (`GET /metrics`, T19-018) |
 | `server.shutdown_grace` | `15s` | 1 s to 30 s | — |
 | `server.public_url` | `""` | optional: an absolute `http` or `https` URL with a host and no credentials, query or fragment; a trailing `/` is removed. Errors: `must be an absolute http or https URL`, `must not contain credentials, a query or a fragment` | the [self-check](#public-url-self-check) |
 | `postgres.app_url_ref` | — | secret reference | `serve` |

@@ -250,7 +250,7 @@ It logs `dispatch state pruned` with the counts of rows actually deleted, or
 
 ## Metrics
 
-Registered on the process registry (served once #580 lands):
+Registered on the process registry and served on the [admin listener](alerting-status.md#the-admin-listener):
 
 | Metric | Type | Meaning |
 |---|---|---|

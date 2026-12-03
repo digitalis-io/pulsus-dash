@@ -1,0 +1,150 @@
+# Alerting status and metrics
+
+How an operator sees the state of alerting: `GET /api/dash/v1/alerting/status` on the public
+listener, the admin listener that serves `/metrics`, and the synchronous-standby warning (#580).
+What to alert on and the runbooks are in [Operating alerting](../operations/alerting.md#metrics).
+
+Design: [T16](../../designs/technical/T16-alert-evaluator.md) T16-039 and §5.1,
+[ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §11,
+[T19](../../designs/technical/T19-deployment.md) T19-018 and T19-019,
+[T06](../../designs/technical/T06-bff-architecture.md) §4.9 (`server.admin_listen`).
+
+## The status route
+
+`GET /api/dash/v1/alerting/status` (operation `getAlertingStatus`, `x-permission:
+alert.rule.read`). Any replica answers it, leader or not, from one `READ ONLY` snapshot of
+Postgres bound to the requesting organisation. It writes nothing, and `/readyz` does not depend
+on leadership.
+
+```json
+{
+  "mode": "leader", "shards": 1,
+  "self": "0193…0b", "clockOffsetMs": 0.4,
+  "leader": { "instance": "0193…0a", "name": "dash-0", "version": "1.4.0",
+              "since": 1800000000000, "token": 12, "leaseExpiresAt": 1800000015000 },
+  "members": [
+    { "instance": "0193…0a", "name": "dash-0", "roles": ["all"], "version": "1.4.0",
+      "startedAt": 1799990000000, "heartbeatAt": 1800000003000, "isLeader": true },
+    { "instance": "0193…0b", "name": "dash-1", "roles": ["all"], "version": "1.4.0",
+      "startedAt": 1799990100000, "heartbeatAt": 1800000001000, "isLeader": false }
+  ],
+  "postgres": { "synchronousStandby": false },
+  "evaluation": { "rules": 40, "paused": 2, "neverEvaluated": 0, "instances": 310,
+                  "lastEvalAt": 1800000004000, "oldestEvalAgeMs": 61000, "since": 1799992800000,
+                  "evals": 4710, "errors": 3, "late": 1, "missed": 0 },
+  "outbox": { "pending": 0, "oldestAgeMs": null },
+  "delivery": { "pending": 2, "oldestAgeMs": 800 },
+  "contactPoints": [
+    { "uid": "ops", "name": "Ops", "isDefault": true, "health": "healthy", "pending": 2,
+      "delivered1h": 14, "failed1h": 0, "lastDeliveredAt": 1799999990000, "lastFailedAt": null }
+  ],
+  "contactPointsTruncated": false
+}
+```
+
+| Member | Meaning |
+|---|---|
+| `mode`, `shards` | always `leader` and `1`: one fenced leader evaluates every rule. Sharding (ADR-0073 §12) is not built |
+| `self` | the answering replica's instance id (also its lease holder id) |
+| `clockOffsetMs` | the answering replica's offset of the Postgres clock from its own wall clock |
+| `leader` | the `alerting/leader` lease while it is live on the Postgres clock, else `null`. `since` is the term's acquisition, `token` its fencing token. `name` and `version` are `null` when the holder has no live members row |
+| `members` | the serve processes whose heartbeat is younger than 15 s (three heartbeats), oldest first. `isLeader` is true only on the holder of a live lease |
+| `postgres.synchronousStandby` | `synchronous_standby_names` is set ([below](#the-synchronous-standby-warning)) |
+| `evaluation` | the organisation's live rules not paused (`rules`), paused ones, those never evaluated, the alert instances, the newest `last_eval_at`, the age of the least recently evaluated rule not paused, and the `rule_eval_stats` counters of the current and the previous hour (`since` is the start of the previous hour) |
+| `outbox` | events the dispatcher has not ingested, and the age of the oldest since it became visible |
+| `delivery` | unfinished delivery jobs, and how long the oldest due one has waited (`0` while none is due yet, for example in a retry backoff) |
+| `contactPoints` | each live contact point, by name then uid, at most 1,000 (`contactPointsTruncated` beyond). Notification jobs only, test sends excluded: pending, delivered and failed or expired in the last hour, and the last delivery and failure kept. `health` is `failing` when the last finished job failed or expired, `healthy` when it was delivered, `unknown` with none |
+
+Times are ms since the epoch, ages ms on the Postgres clock, never negative. Finished jobs are
+kept `alerting.delivery.keep_done` (24 h by default), so `lastDeliveredAt` and `lastFailedAt`
+reach back that far at most.
+
+**Tenancy.** `job_leases` and `members` hold no organisation's data: every organisation sees the
+same lease and members. Every other count runs under row-level security in a transaction bound to
+the requesting organisation (T11-003): one organisation never sees another's rules, events, jobs or
+contact points.
+
+**Errors.** `503 unavailable` ("configuration store unavailable") when Postgres cannot be read,
+and for the moment between the listener opening and the alerting candidate starting. A failed read
+is logged as `alerting status` with the error and the request id.
+
+## The admin listener
+
+`server.admin_listen` (default `127.0.0.1:9090`, the IPv4 loopback) opens a second HTTP listener
+that serves one thing: `GET /metrics` (and `HEAD`) in the Prometheus text exposition format, or
+the format the scraper negotiates. Any other path is 404; another method on `/metrics` is 405. The
+public listener never serves `/metrics` (T19-018).
+
+| Value | Effect |
+|---|---|
+| `127.0.0.1:9090` (default) | scrapable from the same host or pod only |
+| `0.0.0.0:9090` or a pod IP | scrapable from the network; keep it off the ingress and behind a network policy |
+| `""` | no admin listener; start-up logs `admin listener disabled` |
+
+Start-up logs `admin listening` with the bound address. A bind failure stops `serve` with
+`pulsus-dash: admin listen: …` (exit 1), as for `server.listen`. The listener stays up through the
+shutdown drain and closes last, within 2 s. Its server has a 5 s header timeout, 10 s read and
+30 s write timeouts.
+
+The registry carries the Go runtime (`go_*`) and process (`process_*`) collectors and every
+`dash_*` and `pulsus_*` metric the process registers:
+
+| Metrics | Registered by | Page |
+|---|---|---|
+| `dash_alerting_leader`, `dash_alerting_lease_fencing`, `dash_alerting_leader_changes_total{reason}`, `dash_alerting_lease_renew_seconds`, `dash_alerting_fenced_writes_rejected_total`, `dash_alerting_clock_offset_seconds` | the lease, on every process | [below](#lease-and-tick-metrics) |
+| `dash_alerting_ticks_total{outcome}`, `dash_alerting_tick_lag_seconds` | the evaluator, counted while the process leads | [below](#lease-and-tick-metrics) |
+| `dash_alerting_outbox_*`, `dash_alerting_dispatch_*`, `dash_alerting_notifications_total` | the dispatcher, with delivery enabled | [alert dispatcher](alert-dispatcher.md#metrics) |
+| `dash_alerting_delivery_*`, `dash_egress_denied_total`, `pulsus_redaction_policy_failures_total` | the delivery worker, with delivery enabled | [alert delivery](alert-delivery.md#metrics) |
+
+### Lease and tick metrics
+
+| Metric | Type and labels | Meaning |
+|---|---|---|
+| `dash_alerting_leader` | gauge | 1 while this process leads, else 0. Summed over replicas it is 1 in steady state |
+| `dash_alerting_lease_fencing` | gauge | the term's fencing token while leading, else 0 |
+| `dash_alerting_leader_changes_total` | counter; `reason` (`acquired`, `lost`, `released`, `fenced`, `yielded`, `refused`) | a term began (`acquired`, adoptions included) or ended with that reason, as logged by `alerting_leadership`. Every reason is exported from 0 |
+| `dash_alerting_lease_renew_seconds` | histogram, 5 ms to 5 s | duration of each renewal, failed ones included |
+| `dash_alerting_fenced_writes_rejected_total` | counter | leader writes whose guard found another holder or a newer token (the term then steps down `fenced`) |
+| `dash_alerting_clock_offset_seconds` | gauge | Postgres clock minus this process's wall clock, from the lowest-latency recent sample |
+| `dash_alerting_ticks_total` | counter; `outcome` (`on_time`, `late`, `missed`) | committed rule ticks, `late` when started more than 10 s after the tick or after missed ticks (as `rule_eval_stats` counts them), and the ticks skipped as `missed` |
+| `dash_alerting_tick_lag_seconds` | histogram, 0.1 s to 120 s | from a rule tick to the start of its evaluation, on the Postgres clock |
+
+`yielded` stays at 0 until the PulsusDB-partition yield
+([#593](https://github.com/digitalis-io/pulsus-dash/issues/593)). The tick metrics count only on the
+leader, so sum them over replicas.
+
+## The synchronous-standby warning
+
+The no-duplicate guarantee across a Postgres failover holds only if the failover loses no
+committed transaction (ADR-0073 §8, T19-019). After each successful members heartbeat (every 5 s)
+a process reads the live members and `synchronous_standby_names`. When more than one candidate is
+live and the setting is empty, it logs once, at warn:
+
+```json
+{"level":"WARN","msg":"alerting_sync_standby_missing","live_candidates":2,"hint":"run Postgres with a synchronous standby …"}
+```
+
+and stops checking. A single replica never warns (there is no failover between candidates to
+protect); each replica of a pair warns once, the first when the second joins. The status route
+reports the setting on every answer as `postgres.synchronousStandby`. A failed read is not logged;
+the next heartbeat retries it.
+
+## Code and tests
+
+| Path | Role |
+|---|---|
+| `server/internal/gateway/alertingstatus.go` | the route and its JSON |
+| `server/internal/alerting/leader/status.go` | `Candidate.Status` (adds `self` and the clock offset), the T19-019 check |
+| `server/internal/store/alertstatus.go`, `server/queries/alertstatus.sql` | the snapshot; `Db.SyncStandby` in `db.go` |
+| `server/internal/telemetry/admin.go` | the registry and the admin handler |
+| `server/internal/lease/metrics.go`, `server/internal/alerting/eval/metrics.go` | the lease and tick metrics |
+| `server/cmd/pulsus-dash/serve.go` | the admin listener and the wiring |
+
+Unit: `TestAlertingStatusRoute`, `TestAlertingStatusPermissionDeclared` (gateway),
+`TestCandidateStatus`, `TestSyncStandbyWarning` (leader), `TestLeaseMetrics`, `TestTickMetrics`,
+`TestAdminServesMetricsOnly`, `TestAdminListen` (config), `TestContactPointHealth`. Itests:
+`itest:alerting-status` (`TestAlertingStatus`: one replica is the only member and the leader; two
+answer one leader and each logs the warning once; a replica that cannot reach the lease sees
+`leader: null`), `TestAdminListener` (the six lease metrics on `/metrics`, nothing on the public
+listener, `""` disables), `TestAlertingStatusSnapshot` (the snapshot under RLS across two
+organisations).
