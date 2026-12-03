@@ -2,11 +2,15 @@
  * The page's one scheduler of board range requests (#304 §4.6, §A.10; T04-013, T07-009, T07-010):
  * a FIFO queue per class, at most N in flight in total and L non-interactive, where N/L is 6/4 over
  * HTTP/1.1 or an unknown protocol and the bootstrap's caps (by default 16/10, config
- * `client.http2_*`) when the API answers over HTTP/2 or HTTP/3 (#554). While
- * non-interactive work waits and none runs, interactive holds at most N − 1, so prefetch always gets
- * a slot; an interactive job that finds exactly N running with ≥ 2 non-interactive preempts the
- * newest of them (aborted, requeued at the head of its class); above N (after the caps dropped) it
- * waits for running work to fall to N. Cancelling a running job aborts its
+ * `client.http2_*`) when the API answers over HTTP/2 or HTTP/3 (#554). The classes split into the
+ * foreground (`interactive`, `refine`: what is on screen) and the context (`prefetch`,
+ * `background`: the flanks and the ladder, #562, ADR-0075). At most `contextCap` context jobs run
+ * (2 over HTTP/1.1, 5 at the HTTP/2 default), and none starts while the store holds them (`hold`).
+ * While startable non-interactive work waits and none runs, interactive holds at most N − 1, so it
+ * always gets a slot; held context reserves none. An interactive job that finds exactly N running,
+ * with ≥ 2 non-interactive of which ≥ 1 context, preempts the newest context job (aborted, requeued
+ * at the head of its class); `refine`, the visible fine pass, is never preempted. Above N (after
+ * the caps dropped) it waits for running work to fall to N. Cancelling a running job aborts its
  * fetch (HTTP/2 RST). A job starts in its `submit` call when a slot is free; a finished job's slot
  * is refilled in a microtask. The limits are read on every pump, so they rise once the protocol is
  * known and the bootstrap has configured the HTTP/2 caps (`configure`).
@@ -243,6 +247,7 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
   const running = new Map<string, Running>();
   let seq = 0;
   let execSeq = 0;
+  let held = false;
   let pumpQueued = false;
   let pumping = false;
   // A protocol change refills (or stops filling) at once, with no other scheduler event.
@@ -255,8 +260,14 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
     for (const r of running.values()) if (r.job.cls !== 'interactive') n++;
     return n;
   };
-  const lowQueued = (): number =>
-    queues.refine.length + queues.prefetch.length + queues.background.length;
+  const contextRunning = (): number => {
+    let n = 0;
+    for (const r of running.values()) if (isContext(r.job.cls)) n++;
+    return n;
+  };
+  /** Non-interactive work that could start now: held context cannot (#562). */
+  const startableLow = (): number =>
+    queues.refine.length + (held ? 0 : queues.prefetch.length + queues.background.length);
 
   const start = (job: Job): void => {
     const ctrl = new AbortController();
@@ -300,27 +311,32 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
   };
 
   const pumpOnce = (): void => {
-    const { inFlight: maxInFlight, lowInFlight: maxLowInFlight } = limits.current();
-    // Interactive's share while non-interactive work waits with none running: one slot reserved.
+    const L = limits.current();
+    const { inFlight: maxInFlight, lowInFlight: maxLowInFlight } = L;
+    const maxContext = contextCap(L);
+    // Interactive's share while startable non-interactive work waits with none running: one slot
+    // reserved.
     const interactiveReserved = maxInFlight - 1;
     for (;;) {
       const inFlight = running.size;
       const low = lowRunning();
+      const ctx = contextRunning();
       const interactiveRunning = inFlight - low;
       if (queues.interactive.length > 0) {
-        const limit = lowQueued() > 0 && low === 0 ? interactiveReserved : maxInFlight;
+        const limit = startableLow() > 0 && low === 0 ? interactiveReserved : maxInFlight;
         if (inFlight < maxInFlight && interactiveRunning < limit) {
           const job = take('interactive');
           if (job !== undefined) start(job);
           continue;
         }
         // Only at the cap: the abort and the start keep it there. Above it (after the caps dropped)
-        // the job waits for running work to fall to the cap like any other.
-        if (inFlight === maxInFlight && low >= 2) {
-          // Preempt the newest non-interactive job.
+        // the job waits for running work to fall to the cap like any other. One non-interactive
+        // job always keeps running (the reserved slot's progress); only a context job is taken,
+        // never `refine` (#562).
+        if (inFlight === maxInFlight && low >= 2 && ctx >= 1) {
           let newest: Running | null = null;
           for (const r of running.values()) {
-            if (r.job.cls !== 'interactive' && (newest === null || r.seq > newest.seq)) newest = r;
+            if (isContext(r.job.cls) && (newest === null || r.seq > newest.seq)) newest = r;
           }
           if (newest !== null) {
             running.delete(newest.job.key);
@@ -337,7 +353,10 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
         low < maxLowInFlight &&
         (queues.interactive.length === 0 || low === 0)
       ) {
-        const cls = ORDER.find((c) => c !== 'interactive' && queues[c].length > 0);
+        const contextShut = held || ctx >= maxContext;
+        const cls = ORDER.find(
+          (c) => c !== 'interactive' && queues[c].length > 0 && !(contextShut && isContext(c)),
+        );
         if (cls !== undefined) {
           const job = take(cls);
           if (job !== undefined) start(job);
@@ -430,15 +449,17 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
         });
       });
     },
-    hold() {
-      // Stub (#562 tests first).
+    hold(h) {
+      if (h === held) return;
+      held = h;
+      schedule();
     },
     stats: () => ({
       inFlight: running.size,
       lowInFlight: lowRunning(),
       queued: queued.size,
-      contextInFlight: 0,
-      held: false,
+      contextInFlight: contextRunning(),
+      held,
     }),
     configure(multiplexed) {
       limits.configure(multiplexed);
