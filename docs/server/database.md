@@ -518,6 +518,22 @@ ids only. Like `rules_for_eval`, it sets `pulsus.rules_for_eval` to `on` around 
 the row for `notification_deliveries_r13`: monthly leaves `notification_deliveries_r13_YYYY_MM`,
 the current month and 3 ahead, dropped when the whole range is older than 13 months.
 
+## Schema (migration 12)
+
+`server/migrations/00012_redaction_policies.sql` (#604, T11 §4.7, T18-024) adds the
+[tenant redaction policy](redaction.md)'s table. It is new and empty (T11-012, T11-013); no row
+means the built-in default.
+
+| Table | Key | Columns and checks |
+|---|---|---|
+| `redaction_policies` | `org_id`, referencing `orgs` | `version` (≥ 1, the policy's ETag), `schema_version` (≥ 1; 1 today), `doc` (`jsonb`, the canonical document; the server keeps it to 65 536 bytes, and the check allows 131 072 bytes of `doc::text` for the spaces jsonb adds), `updated_at`, `updated_by_kind`, `updated_by` |
+
+It carries the RLS template. `pulsus_app` holds `SELECT, INSERT, UPDATE` on it (a policy is
+replaced, never deleted). The migration also grants `UPDATE (at)` on `notification_deliveries`:
+the delivery worker moves a job's one `redaction_unavailable` decision row to now on each failed
+policy read, so the contact point's health keeps counting it ([alert delivery](alert-delivery.md)).
+The privilege takes no lock.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

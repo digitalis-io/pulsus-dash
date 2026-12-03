@@ -237,6 +237,7 @@ Requests are matched in this order:
 | `/api/dash/v1/boards…`, `/api/dash/v1/me/starred-boards…`, `/api/dash/v1/me/recent-boards…` | the [boards API](boards-api.md) |
 | `GET`, `POST /api/dash/v1/annotations`, `DELETE /api/dash/v1/annotations/{id}` | the [annotations API](annotations-api.md) |
 | `/api/dash/v1/alerting/rules…` | the [alert rules API](alert-rules-api.md) |
+| `GET`/`PUT /api/dash/v1/redaction-policy`, `POST …/redaction-policy/test` | the [redaction policy](redaction.md#api) |
 | `POST /api/dash/v1/csp-report` | [CSP reports](#csp-reports) |
 | `POST /api/dash/v1/query/promql/{range,instant}`, `GET /api/dash/v1/prom/{labels,label/{name}/values,series,metadata}`, `POST /api/dash/v1/query/logql/{range,volume}`, `GET /api/dash/v1/logs/{labels,label/{name}/values,series}`, `GET /api/dash/v1/datasource/check` | [the PulsusDB routes](pulsusdb.md#routes) |
 | `GET`/`HEAD /assets/*` | the file from the verified set with the asset headers; not in the set, or no set → 404 envelope |
@@ -487,7 +488,7 @@ Every record passes a scrub handler first (T18-030): URL credentials, bearer tok
 | `internal/alertcore` | the alert instance state machine: `Step`, `FromSpec`, the health map; pure, run against the shared corpus ([alert evaluator core](alert-core.md)) |
 | `internal/alertlinks` | the query hash of a rule's links to board panels (T16-032) |
 | `internal/annotations` | the annotations service: list by window, create and delete with an audit event each ([annotations API](annotations-api.md)) |
-| `internal/gateway` | router, error envelope, headers, access log, panic recovery, body limit, health, version and bootstrap routes, board routes, the annotations routes, the alert rule routes, the PulsusDB routes and JSON frames, CSP reports, asset and document serving, the public-URL self-check; `api/` is generated |
+| `internal/gateway` | router, error envelope, headers, access log, panic recovery, body limit, health, version and bootstrap routes, board routes, the annotations routes, the alert rule routes, the redaction policy routes, the PulsusDB routes and JSON frames, CSP reports, asset and document serving, the public-URL self-check; `api/` is generated |
 | `internal/keyhash` | the series key (T04-004) |
 | `internal/pulsusdb` | the only PulsusDB client ([PulsusDB page](pulsusdb.md)) |
 | `internal/pulsusfake`, `cmd/pulsus-fake` | the PulsusDB stand-in for tests and the dev stack ([testing against PulsusDB](../development/testing-pulsusdb.md)) |
@@ -499,7 +500,7 @@ Every record passes a scrub handler first (T18-030): URL credentials, bearer tok
 | `internal/secrets` | the write-only secret store: envelope encryption, `ApplyAll`, `Statuses`, `GetForUse`, `Plain` and `SendError` ([secret store](secrets.md)); `secretstest/` holds `AssertAbsent` |
 | `internal/notify` | the delivery engine: `Notifier`, the worker, claims, marks, classification and backoff ([alert delivery](alert-delivery.md)); `notify/webhook` is the [generic webhook](webhook.md); `notifytest/` seeds contact points and jobs for itests |
 | `internal/egress` | the outbound client of deliveries: address rules, per-organisation exceptions and transports, no proxy or redirects ([egress](egress.md)) |
-| `internal/redact` | the outbound redaction hook and its default policy (T16-019) |
+| `internal/redact` | the outbound redaction policy: the built-in floor, the tenant document, the version-checked loader and the policy service ([redaction](redaction.md)) |
 | `internal/telemetry` | the logger and its scrub handler |
 
 Lint rules (`server/.golangci.yml`) keep `pgx`, `goose` and the sqlc output inside

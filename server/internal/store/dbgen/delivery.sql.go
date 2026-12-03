@@ -538,6 +538,48 @@ func (q *Queries) PruneDeliveryJobs(ctx context.Context, arg PruneDeliveryJobsPa
 	return result.RowsAffected(), nil
 }
 
+const recoverDeliveryDeferral = `-- name: RecoverDeliveryDeferral :execrows
+UPDATE notification_deliveries SET error = $1
+WHERE org_id = $2 AND job_id = $3 AND attempt = 0 AND status = 'retrying'
+  AND error_class = 'redaction_unavailable'
+`
+
+type RecoverDeliveryDeferralParams struct {
+	Error pgtype.Text
+	OrgID pgtype.UUID
+	JobID pgtype.UUID
+}
+
+func (q *Queries) RecoverDeliveryDeferral(ctx context.Context, arg RecoverDeliveryDeferralParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recoverDeliveryDeferral, arg.Error, arg.OrgID, arg.JobID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const refreshDeliveryDeferral = `-- name: RefreshDeliveryDeferral :execrows
+UPDATE notification_deliveries SET at = now(), error = $1
+WHERE org_id = $2 AND job_id = $3 AND attempt = 0 AND status = 'retrying'
+  AND error_class = 'redaction_unavailable'
+`
+
+type RefreshDeliveryDeferralParams struct {
+	Error pgtype.Text
+	OrgID pgtype.UUID
+	JobID pgtype.UUID
+}
+
+// RefreshDeliveryDeferral moves the job's redaction_unavailable decision row to now (#604 §4);
+// 0 rows means it has none yet.
+func (q *Queries) RefreshDeliveryDeferral(ctx context.Context, arg RefreshDeliveryDeferralParams) (int64, error) {
+	result, err := q.db.Exec(ctx, refreshDeliveryDeferral, arg.Error, arg.OrgID, arg.JobID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const releaseDeliveryJob = `-- name: ReleaseDeliveryJob :execrows
 UPDATE delivery_jobs SET claim_expires_at = NULL
 WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL

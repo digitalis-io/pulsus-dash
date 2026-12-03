@@ -108,7 +108,7 @@ transitions from the lost window (ADR-0073 §8). The start-up warning for this i
 
 ## Requirements
 
-- **Postgres 15 or 16**, schema 11 or newer ([upgrade](#upgrading-to-schema-11)).
+- **Postgres 15 or 16**, schema 12 or newer ([upgrade](#upgrading-to-schema-12)).
 - **NTP on the Postgres hosts.** Lease expiry uses the Postgres clock only, and every replica
   schedules ticks in Postgres time. A clock jumping forward expires the lease early (one extra,
   safe failover); a jump back delays a crash takeover by the jump.
@@ -246,6 +246,7 @@ tables in the runbooks below.
 | `dash_alerting_delivery_in_flight` | gauge | sends in flight in this process |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` (`true`, `false`) | claims taken over after they expired; `true` means a send had started (outcome unknown) |
 | `dash_egress_denied_total` | counter; `reason` (`scheme`, `host`, `address`, `mode`) | outbound requests the egress policy refused |
+| `pulsus_redaction_policy_failures_total` | counter; `stage` (`read`, `compile`, `apply`) | redaction policy failures: a failed version read (the job is retried), an unusable stored document, a failed `Apply` (the job fails) |
 
 The leader metrics of ADR-0073 §11 (`dash_alerting_leader`, `dash_alerting_lease_fencing`,
 `dash_alerting_leader_changes_total`, `dash_alerting_clock_offset_seconds`,
@@ -266,6 +267,7 @@ the others) and `GET /api/dash/v1/alerting/status` are also #580.
 | Deliveries failing or expiring | `alerting_delivery_failed`, `alerting_delivery_expired` | `increase(dash_alerting_delivery_attempts_total{outcome=~"failed\|expired"}[15m]) > 0` |
 | Egress denials | `alerting_delivery_failed class=internal` | `increase(dash_egress_denied_total[15m]) > 0` |
 | Secret store | `secret not usable` warnings; `secret store disabled` at start-up | — |
+| Redaction policy | `alerting_delivery_failed class=redaction`, `alerting_delivery_deferred class=redaction_unavailable`, `redaction_policy_unusable` | `increase(pulsus_redaction_policy_failures_total[15m]) > 0` |
 | Partitions | `alerting_partitions_failed` | — |
 
 ## Looking at the tables
@@ -402,11 +404,28 @@ Surfacing the refusal reason is [#615](https://github.com/digitalis-io/pulsus-da
 
 ### Redaction failures
 
-A job that ends `failed` with `redaction policy failed` (and `alerting_delivery_failed` with that
-error) was not sent: the policy could not be loaded or applied, and redaction fails closed. The
-built-in default policy cannot fail, so this appears only with the tenant policy
-([#604](https://github.com/digitalis-io/pulsus-dash/issues/604)). The job is not retried: fix
-the policy, and later notifications are rendered under it.
+Redaction fails closed; the cause decides what happens to the job
+([redaction policy](../server/redaction.md#failures)):
+
+| Symptom | Cause | Action |
+|---|---|---|
+| jobs end `failed` with `redaction policy failed`; `alerting_delivery_failed class=redaction`; `redaction_policy_unusable` with the organisation and version; a `failed` row with `error_class` `redaction` | the organisation's stored policy cannot be used (a document from a newer server, or edited by hand), or `Apply` failed | `GET /api/dash/v1/redaction-policy` shows the stored document and its version; `PUT` a valid one with `If-Match` set to that version. Failed jobs are not retried; later notifications render under the new policy |
+| jobs stay pending with `redaction policy unavailable`; `alerting_delivery_deferred class=redaction_unavailable`; one `retrying` row per job with `error_class` `redaction_unavailable` | the policy's version read failed (Postgres trouble) | fix Postgres; the jobs are retried with the backoff and delivered once the read succeeds (their row then says `redaction policy recovered`), or expire at the end of their lifetime |
+
+`pulsus_redaction_policy_failures_total{stage}` (`read`, `compile`, `apply`) counts both, once
+#580 serves the metrics. To see the rows of a contact point:
+
+```sql
+SELECT at, job_id, status, error_class, error FROM notification_deliveries
+WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unavailable') ORDER BY at DESC LIMIT 20;
+```
+
+## Upgrading to schema 12
+
+Migration 12 adds `redaction_policies`, a new empty table (no lock on an existing table), and lets
+the application move a delivery row's time (`UPDATE (at)` on `notification_deliveries`). Without
+a saved policy every organisation keeps the built-in default, so nothing changes until an
+administrator saves one. Run `pulsus-dash migrate` as for schema 11 below.
 
 ## Upgrading to schema 11
 

@@ -29,6 +29,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/telemetry"
@@ -157,7 +158,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Logger: logger, Probe: db, SchemaLatest: store.SchemaLatest(),
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
-			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: rules.New(db, logger), Org: install.BootstrapOrg, AuditPartitions: partitions,
+			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: rules.New(db, logger), Redaction: redact.NewService(db, logger), Org: install.BootstrapOrg, AuditPartitions: partitions,
 			HTTP2Limits: gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -297,9 +298,15 @@ func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, reg
 		return nil, fmt.Errorf("delivery metrics: %w", err)
 	}
 	notify.Register(webhook.New(webhook.Options{AllowHTTP: policy.AllowHTTP}))
+	// One redaction policy cache per process (#604): it reads each organisation's policy version
+	// inside the render's transaction.
+	loader, err := redact.NewLoader(redact.LoaderOptions{Registerer: reg, Logger: logger})
+	if err != nil {
+		return nil, fmt.Errorf("redaction policy loader: %w", err)
+	}
 	d := cfg.Alerting.Delivery
 	return notify.NewWorker(notify.Options{DB: db, Secrets: sec, Egress: egress.New(policy, egress.Options{Denied: denied}),
-		Workers: int(d.Workers), Poll: time.Duration(d.Poll), PublicURL: cfg.Server.PublicURL, Version: core.Version,
+		Redaction: loader, Workers: int(d.Workers), Poll: time.Duration(d.Poll), PublicURL: cfg.Server.PublicURL, Version: core.Version,
 		Logger: logger, Registerer: reg})
 }
 

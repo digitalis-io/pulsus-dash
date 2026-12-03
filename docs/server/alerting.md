@@ -26,6 +26,7 @@ Design: [07](../../designs/product/07-alerting.md),
 | 7 | [Alert delivery](alert-delivery.md) | the delivery engine: claims, send marks, stored bodies, redaction, retries, metrics | `internal/notify`, `internal/redact` |
 | 8 | [Generic webhook](webhook.md) | the first integration: settings, request, signature, body | `internal/notify/webhook` |
 | 9 | [Egress](egress.md) | the outbound HTTP client of deliveries and its address rules | `internal/egress` |
+| 10 | [Redaction policy](redaction.md) | the built-in floor, the organisation's document, `Apply`, the version-checked loader, the policy routes and their audit | `internal/redact`, `internal/gateway` |
 
 Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
 and [Deploying Pulsus Dash](../operations/deploy.md#alerting-leader-and-poolers). The tables are in
@@ -112,7 +113,6 @@ and with their exact rules in the [server configuration table](README.md#configu
 |---|---|
 | Contact points API and test send | [#600](https://github.com/digitalis-io/pulsus-dash/issues/600) |
 | Dispatcher, `nflog`, default route, fenced enqueue | [#601](https://github.com/digitalis-io/pulsus-dash/issues/601) |
-| Tenant redaction policy | [#604](https://github.com/digitalis-io/pulsus-dash/issues/604) |
 | Template engine | [#573](https://github.com/digitalis-io/pulsus-dash/issues/573) |
 | Slack and email | [#574](https://github.com/digitalis-io/pulsus-dash/issues/574) |
 | Routing and grouping | [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |

@@ -26,6 +26,8 @@ const (
 	msgPayload        = "invalid notification payload"
 	msgRender         = "notification could not be rendered"
 	msgRedaction      = "redaction policy failed"
+	msgRedactionRead  = "redaction policy unavailable"
+	msgRedactionOK    = "redaction policy recovered"
 	msgSecret         = "secret not usable"
 	msgSecretStore    = "secret store unavailable"
 	msgTestUnknown    = "test outcome unknown"
@@ -179,7 +181,7 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 func (r *job) load(ctx context.Context) bool {
 	w := r.w
 	var permanent, retry string
-	var redaction bool
+	var redaction, unavailable bool
 	err := w.o.DB.Tx(ctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
 		cp, err := tx.ContactPointByID(ctx, r.j.ContactPointID)
 		if errors.Is(err, core.ErrNotFound) {
@@ -231,7 +233,19 @@ func (r *job) load(ctx context.Context) bool {
 			case err != nil:
 				return err
 			}
-			body, failed, err := r.render(ctx, gid)
+			// The organisation's policy, at the version this transaction reads (#604 §4): an
+			// unusable policy fails the job; a failed read (the transaction may be aborted)
+			// retries it from a new one.
+			policy, err := w.redaction.PolicyFor(ctx, r.org, tx)
+			switch {
+			case errors.Is(err, redact.ErrPolicy):
+				redaction = true
+				return errStop
+			case err != nil:
+				unavailable = true
+				return errStop
+			}
+			body, failed, err := r.render(policy, gid)
 			switch {
 			case failed:
 				redaction = true
@@ -247,13 +261,19 @@ func (r *job) load(ctx context.Context) bool {
 			if n == 0 {
 				return errStop // taken over
 			}
+			if err := tx.RecoverDeliveryDeferral(ctx, r.j.ID, msgRedactionOK); err != nil {
+				return err
+			}
 			r.body = body
 		}
 		return r.fetchSecrets(ctx, tx, &permanent, &retry)
 	})
 	switch {
 	case redaction:
-		r.finish(ctx, "failed", msgRedaction, "internal")
+		r.failRedaction(ctx)
+		return false
+	case unavailable:
+		r.deferRedaction(ctx)
 		return false
 	case permanent != "":
 		r.releasePlains()
@@ -277,10 +297,9 @@ func (r *job) load(ctx context.Context) bool {
 }
 
 // render builds the body under the organisation's redaction policy; failed is true when the
-// policy could not be loaded or applied (fail closed, T16-019).
-func (r *job) render(ctx context.Context, groupID string) ([]byte, bool, error) {
-	policy, err := r.w.redaction.PolicyFor(ctx, r.org)
-	if err != nil || policy == nil {
+// policy could not be applied (fail closed, T16-019).
+func (r *job) render(policy redact.Policy, groupID string) ([]byte, bool, error) {
+	if policy == nil {
 		return nil, true, nil
 	}
 	dc := r.ctx(0)
@@ -295,6 +314,53 @@ func (r *job) render(ctx context.Context, groupID string) ([]byte, bool, error) 
 		return nil, false, errors.New("notify: body too large")
 	}
 	return body, false, nil
+}
+
+// failRedaction fails the job whose redaction policy is unusable or failed (T16-019, #604 §4):
+// a failed decision row (attempt 0, class redaction) that the contact point's health counts.
+// Nothing was stored and nothing is sent.
+func (r *job) failRedaction(ctx context.Context) {
+	w := r.w
+	var rows int64
+	err := r.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		if rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "failed", msgRedaction); err != nil || rows == 0 {
+			return err
+		}
+		d := r.base
+		d.Status, d.ErrorClass, d.Error, d.Reason, d.IntegrationKind = "failed", "redaction", msgRedaction, msgRedaction, r.integ.Kind
+		return tx.InsertDeliveryDecision(ctx, d)
+	})
+	if err == nil && rows > 0 {
+		w.m.attempts.WithLabelValues(r.integ.Kind, "failed").Inc()
+		w.logger.Warn("alerting_delivery_failed", "org", r.org.String(), "contact_point", r.cp.UID, "kind", r.integ.Kind,
+			"attempt", r.j.Attempt, "class", "redaction", "error", msgRedaction)
+	}
+	r.hookFinalised(rows)
+}
+
+// deferRedaction retries the job whose redaction policy could not be read (#604 §4), fenced by
+// the claim token, and records it in the job's one retrying redaction_unavailable row, whose time
+// each failure refreshes so the health window counts it while reads fail. Nothing is sent; the
+// lifetime still ends the job (expired).
+func (r *job) deferRedaction(ctx context.Context) {
+	w := r.w
+	var rows int64
+	err := r.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		rows, err = tx.RetryDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, Backoff(max(r.j.Attempt, 1), w.rand()), msgRedactionRead)
+		if err != nil || rows == 0 {
+			return err
+		}
+		d := r.base
+		d.IntegrationKind = r.integ.Kind
+		return tx.UpsertDeliveryDeferral(ctx, d, msgRedactionRead)
+	})
+	if err == nil && rows > 0 {
+		w.logger.Warn("alerting_delivery_deferred", "org", r.org.String(), "job", r.j.ID.String(), "class", "redaction_unavailable",
+			"error", msgRedactionRead)
+	}
+	r.hookFinalised(rows)
 }
 
 // fetchSecrets decrypts every secret field of the integration in tx (T16-022).

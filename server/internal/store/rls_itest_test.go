@@ -71,12 +71,14 @@ var fixtures = map[string]rlsFixture{
 	"contact_points":          {"org_id", "INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, version, created_at, updated_at) VALUES ($1, $2, $3, $3, '[]', '{}', 1, now(), now())"},
 	"delivery_jobs":           {"org_id", "INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at, max_attempts, timeout_ms, expires_at, fencing, payload) SELECT $1, $2, sha256($3::text::bytea), c.id, 'hook', 0, 'notification', now(), 6, 10000, now() + interval '1 day', 1, '{}' FROM contact_points c WHERE c.org_id = $1"},
 	"notification_deliveries": {"org_id", "INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, attempt, status, fencing) SELECT $1, 13, now(), $2, sha256($3::text::bytea), 'root', '{root}', 0, 'expired', 1"},
+	// The tenant redaction policy (#604).
+	"redaction_policies": {"org_id", "INSERT INTO redaction_policies (org_id, version, schema_version, doc, updated_at, updated_by_kind) SELECT $1, 1, 1, jsonb_build_object('schemaVersion', 1, 'protectedKeys', jsonb_build_array($3::text)), now(), 'local' WHERE $2::uuid IS NOT NULL"},
 }
 
 // insertOrder respects foreign keys.
 var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
 	"alert_instances", "alert_transitions", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
-	"notification_deliveries"}
+	"notification_deliveries", "redaction_policies"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).

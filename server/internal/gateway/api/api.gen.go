@@ -1193,6 +1193,63 @@ func (e ReadyChecksSchema) Valid() bool {
 	}
 }
 
+// Defines values for RedactionBuiltInDetectors.
+const (
+	Card   RedactionBuiltInDetectors = "card"
+	Email  RedactionBuiltInDetectors = "email"
+	Iban   RedactionBuiltInDetectors = "iban"
+	Secret RedactionBuiltInDetectors = "secret"
+)
+
+// Valid indicates whether the value is a known member of the RedactionBuiltInDetectors enum.
+func (e RedactionBuiltInDetectors) Valid() bool {
+	switch e {
+	case Card:
+		return true
+	case Email:
+		return true
+	case Iban:
+		return true
+	case Secret:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RedactionPolicyDocumentSchemaVersion.
+const (
+	N1 RedactionPolicyDocumentSchemaVersion = 1
+)
+
+// Valid indicates whether the value is a known member of the RedactionPolicyDocumentSchemaVersion enum.
+func (e RedactionPolicyDocumentSchemaVersion) Valid() bool {
+	switch e {
+	case N1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RedactionRuleMatch.
+const (
+	RedactionRuleMatchKey   RedactionRuleMatch = "key"
+	RedactionRuleMatchValue RedactionRuleMatch = "value"
+)
+
+// Valid indicates whether the value is a known member of the RedactionRuleMatch enum.
+func (e RedactionRuleMatch) Valid() bool {
+	switch e {
+	case RedactionRuleMatchKey:
+		return true
+	case RedactionRuleMatchValue:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RuleConditionByMode.
 const (
 	RuleConditionByModeAbsolute RuleConditionByMode = "absolute"
@@ -3688,6 +3745,88 @@ type ReadyChecksPostgres string
 
 // ReadyChecksSchema defines model for ReadyChecks.Schema.
 type ReadyChecksSchema string
+
+// RedactionBuiltIn defines model for RedactionBuiltIn.
+type RedactionBuiltIn struct {
+	Detectors     []RedactionBuiltInDetectors `json:"detectors"`
+	ProtectedKeys []string                    `json:"protectedKeys"`
+}
+
+// RedactionBuiltInDetectors defines model for RedactionBuiltIn.Detectors.
+type RedactionBuiltInDetectors string
+
+// RedactionKeyValue defines model for RedactionKeyValue.
+type RedactionKeyValue struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// RedactionPolicy defines model for RedactionPolicy.
+type RedactionPolicy struct {
+	BuiltIn RedactionBuiltIn `json:"builtIn"`
+	Etag    string           `json:"etag"`
+
+	// Policy What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions.
+	Policy    RedactionPolicyDocument `json:"policy"`
+	UpdatedAt *time.Time              `json:"updatedAt,omitempty"`
+	UpdatedBy *Author                 `json:"updatedBy,omitempty"`
+	Version   int64                   `json:"version"`
+}
+
+// RedactionPolicyConflict defines model for RedactionPolicyConflict.
+type RedactionPolicyConflict struct {
+	Current RedactionPolicy `json:"current"`
+	Error   ErrorBody       `json:"error"`
+}
+
+// RedactionPolicyDocument What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions.
+type RedactionPolicyDocument struct {
+	Detectors *struct {
+		Ip    *bool `json:"ip,omitempty"`
+		Phone *bool `json:"phone,omitempty"`
+	} `json:"detectors,omitempty"`
+
+	// ProtectedKeys Label and annotation names whose whole value is masked (case-insensitive)
+	ProtectedKeys *[]string                            `json:"protectedKeys,omitempty"`
+	Rules         *[]RedactionRule                     `json:"rules,omitempty"`
+	SchemaVersion RedactionPolicyDocumentSchemaVersion `json:"schemaVersion"`
+}
+
+// RedactionPolicyDocumentSchemaVersion defines model for RedactionPolicyDocument.SchemaVersion.
+type RedactionPolicyDocumentSchemaVersion int64
+
+// RedactionPolicySaveResult defines model for RedactionPolicySaveResult.
+type RedactionPolicySaveResult struct {
+	Changed bool            `json:"changed"`
+	Policy  RedactionPolicy `json:"policy"`
+}
+
+// RedactionRule defines model for RedactionRule.
+type RedactionRule struct {
+	// Match value masks each match in a value; key masks the whole value of a key the pattern matches (lower-cased)
+	Match RedactionRuleMatch `json:"match"`
+
+	// Name The mask is [redacted-<name>]
+	Name string `json:"name"`
+
+	// Pattern Go RE2 syntax; at most 2 000 program instructions, and it must not match the empty string
+	Pattern string `json:"pattern"`
+}
+
+// RedactionRuleMatch value masks each match in a value; key masks the whole value of a key the pattern matches (lower-cased)
+type RedactionRuleMatch string
+
+// RedactionTestRequest defines model for RedactionTestRequest.
+type RedactionTestRequest struct {
+	// Policy What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions.
+	Policy *RedactionPolicyDocument `json:"policy,omitempty"`
+	Values []RedactionKeyValue      `json:"values"`
+}
+
+// RedactionTestResult defines model for RedactionTestResult.
+type RedactionTestResult struct {
+	Values []RedactionKeyValue `json:"values"`
+}
 
 // RuleCondition defines model for RuleCondition.
 type RuleCondition struct {

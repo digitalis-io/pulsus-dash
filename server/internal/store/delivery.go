@@ -375,3 +375,30 @@ func (t *OrgTx) PruneDeliveryJobs(ctx context.Context, keep time.Duration) (int6
 	}
 	return n, nil
 }
+
+// UpsertDeliveryDeferral records that the job's redaction policy could not be read (#604 §4): it
+// moves the job's one retrying redaction_unavailable decision row (attempt 0) to now with errText,
+// or inserts it from d when the job has none. One row per job, refreshed on every failure, so the
+// health window counts it while reads fail.
+func (t *OrgTx) UpsertDeliveryDeferral(ctx context.Context, d DeliveryAttempt, errText string) error {
+	n, err := t.q.RefreshDeliveryDeferral(ctx, dbgen.RefreshDeliveryDeferralParams{Error: optText(errText), OrgID: pgUUID(t.org),
+		JobID: pgUUID(d.JobID)})
+	if err != nil {
+		return fmt.Errorf("store: refresh delivery deferral: %w", err)
+	}
+	if n > 0 {
+		return nil
+	}
+	d.Status, d.ErrorClass, d.Error = "retrying", "redaction_unavailable", errText
+	return t.insertDelivery(ctx, 0, d)
+}
+
+// RecoverDeliveryDeferral marks the job's redaction_unavailable row, if any, with errText once a
+// render succeeds; it is no longer refreshed, so it leaves the health window.
+func (t *OrgTx) RecoverDeliveryDeferral(ctx context.Context, job uuid.UUID, errText string) error {
+	if _, err := t.q.RecoverDeliveryDeferral(ctx, dbgen.RecoverDeliveryDeferralParams{Error: optText(errText), OrgID: pgUUID(t.org),
+		JobID: pgUUID(job)}); err != nil {
+		return fmt.Errorf("store: recover delivery deferral: %w", err)
+	}
+	return nil
+}

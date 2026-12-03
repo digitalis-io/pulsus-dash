@@ -309,6 +309,42 @@ paths:
         '200': { description: The version, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleVersion' } } } }
         '404': { description: Rule or version not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable or a rule saved by a newer server version, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/redaction-policy:
+    get:
+      operationId: getRedactionPolicy
+      tags: [alerting]
+      description: The organisation's redaction policy (T18-024, plan #604) in canonical form, its version (0 without a saved policy, which is the default document) and the built-in floor that always applies. Hand-written handler; excluded from server generation.
+      x-permission: redaction.write
+      responses:
+        '200': { description: The policy, headers: { ETag: { description: 'Strong entity tag of the policy version ("0" without a saved policy)', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/RedactionPolicy' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    put:
+      operationId: putRedactionPolicy
+      tags: [alerting]
+      description: Saves the document as the next version when If-Match equals the stored version ("0" for the first save); an unchanged document writes nothing. Audited as redaction_policy.create or redaction_policy.update. Applies to every later render on every replica. Hand-written handler; excluded from server generation.
+      x-permission: redaction.write
+      parameters:
+        - { name: If-Match, in: header, required: false, schema: { type: string, pattern: '^"(0|[1-9][0-9]{0,18})"$' } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RedactionPolicyDocument' } } } }
+      responses:
+        '200': { description: Saved, or unchanged, headers: { ETag: { description: Strong entity tag of the policy version, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/RedactionPolicySaveResult' } } } }
+        '400': { description: 'Invalid If-Match, or an invalid document (fields with redaction.* message keys)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: The policy changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/RedactionPolicyConflict' } } } }
+        '413': { description: 'Document over 65 536 bytes as sent, or in its canonical (stored) form (fields: redaction.size.exceeded)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/redaction-policy/test:
+    post:
+      operationId: testRedactionPolicy
+      tags: [alerting]
+      description: Applies the saved policy, or the draft document in policy, to each key and value and returns the results; nothing is stored or audited. The response is not cached. Hand-written handler; excluded from server generation.
+      x-permission: redaction.write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RedactionTestRequest' } } } }
+      responses:
+        '200': { description: The redacted values, in order, headers: { Cache-Control: { description: no-store, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/RedactionTestResult' } } } }
+        '400': { description: 'An invalid request (redaction.test.too_many past 100 values, redaction.size.exceeded for a value over 65 536 bytes, redaction.schema.invalid for an explicit null) or draft document (fields under /policy)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body over 1 MiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, or the saved policy is unusable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/query/promql/range:
     post:
       operationId: postPromqlRange
@@ -1664,6 +1700,58 @@ components:
         applied: { type: object, additionalProperties: false, properties: { q: { type: string }, link: { type: string, enum: [linked, standalone] }, board: { type: string } } }
     AlertRuleSaveResult: { type: object, additionalProperties: false, required: [rule, changed], properties: { rule: { $ref: '#/components/schemas/AlertRule' }, changed: { type: boolean } } }
     AlertRuleConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/AlertRule' }, submitted: { $ref: '#/components/schemas/AlertRuleSpec' } } }
+    RedactionRule:
+      type: object
+      additionalProperties: false
+      required: [name, match, pattern]
+      properties:
+        name: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,39}$', description: 'The mask is [redacted-<name>]' }
+        match: { type: string, enum: [value, key], description: 'value masks each match in a value; key masks the whole value of a key the pattern matches (lower-cased)' }
+        pattern: { type: string, minLength: 1, maxLength: 512, description: 'Go RE2 syntax; at most 2 000 program instructions, and it must not match the empty string' }
+    RedactionPolicyDocument:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion]
+      description: 'What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions.'
+      properties:
+        schemaVersion: { type: integer, format: int64, enum: [1] }
+        detectors:
+          type: object
+          additionalProperties: false
+          properties:
+            phone: { type: boolean, default: true }
+            ip: { type: boolean, default: false }
+        protectedKeys: { type: array, maxItems: 256, items: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$' }, description: Label and annotation names whose whole value is masked (case-insensitive) }
+        rules: { type: array, maxItems: 64, items: { $ref: '#/components/schemas/RedactionRule' } }
+    RedactionBuiltIn:
+      type: object
+      additionalProperties: false
+      required: [protectedKeys, detectors]
+      properties:
+        protectedKeys: { type: array, items: { type: string } }
+        detectors: { type: array, items: { type: string, enum: [secret, card, iban, email] } }
+    RedactionPolicy:
+      type: object
+      additionalProperties: false
+      required: [policy, version, etag, builtIn]
+      properties:
+        policy: { $ref: '#/components/schemas/RedactionPolicyDocument' }
+        version: { type: integer, format: int64, minimum: 0 }
+        etag: { type: string }
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { $ref: '#/components/schemas/Author' }
+        builtIn: { $ref: '#/components/schemas/RedactionBuiltIn' }
+    RedactionPolicySaveResult: { type: object, additionalProperties: false, required: [policy, changed], properties: { policy: { $ref: '#/components/schemas/RedactionPolicy' }, changed: { type: boolean } } }
+    RedactionPolicyConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/RedactionPolicy' } } }
+    RedactionKeyValue: { type: object, additionalProperties: false, required: [key, value], properties: { key: { type: string }, value: { type: string, maxLength: 65536 } } }
+    RedactionTestRequest:
+      type: object
+      additionalProperties: false
+      required: [values]
+      properties:
+        policy: { $ref: '#/components/schemas/RedactionPolicyDocument' }
+        values: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/RedactionKeyValue' } }
+    RedactionTestResult: { type: object, additionalProperties: false, required: [values], properties: { values: { type: array, items: { $ref: '#/components/schemas/RedactionKeyValue' } } } }
     AlertRuleVersionInfo:
       type: object
       additionalProperties: false
