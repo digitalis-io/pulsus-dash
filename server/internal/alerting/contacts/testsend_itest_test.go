@@ -97,6 +97,20 @@ func between(t *testing.T, what string, d, lo, hi time.Duration) {
 	}
 }
 
+// warm starts a worker and completes one test send on its own contact point, so the
+// organisation's one-time work (its data key and group key, created on the first delivery) is
+// done before a test times a send window. It returns the running worker.
+func (e *env) warm(t *testing.T) *running {
+	t.Helper()
+	w := e.worker(t)
+	rc := newReceiver(t, func(int, http.ResponseWriter, *http.Request) {})
+	e.create(t, newCP("warm", 10, hookTo(t, rc, nil)))
+	if r := e.test(t, "warm", "a1"); r.body["outcome"] != "success" {
+		t.Fatalf("warm-up test send: %d %s", r.status, r.raw)
+	}
+	return w
+}
+
 // TestTestSendSuccess (contract:test-notification; ALR-061, T16-028).
 func TestTestSendSuccess(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
@@ -354,11 +368,11 @@ func TestTestSendLockReleasedMidway(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			for _, late := range []bool{false, true} {
 				e := newEnv(t, c, envOpts{})
+				w := e.warm(t)
 				rc := newReceiver(t, func(int, http.ResponseWriter, *http.Request) {})
 				e.create(t, newCP("pager", 4, hookTo(t, rc, nil)))
-				if !late {
-					e.worker(t)
-				} else {
+				if late {
+					w.stop()
 					time.AfterFunc(3*time.Second, func() { e.worker(t) })
 				}
 				commit := storetest.InTx(t, e.tdb.SuperURL, "SELECT 1 FROM contact_points WHERE uid = 'pager' FOR UPDATE")
@@ -395,7 +409,7 @@ func TestTestSendAfterPreReadBound(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c, envOpts{})
-			e.worker(t)
+			e.warm(t)
 			rc := newReceiver(t, func(_ int, w http.ResponseWriter, _ *http.Request) {
 				time.Sleep(1400 * time.Millisecond)
 				w.WriteHeader(http.StatusOK)
@@ -639,9 +653,8 @@ func TestTestSendExpiredDuringLockWait(t *testing.T) {
 				t.Errorf("second test: %d %s, want 200 pending", second.status, second.raw)
 			}
 			<-first
-			if n := e.jobs(t); n != 2 {
-				t.Errorf("%d jobs, want 2", n)
-			}
+			// pending means the second's COMMIT was issued, not that it has landed yet.
+			waitFor(t, 5*time.Second, "the second job", func() bool { return e.jobs(t) == 2 })
 		})
 	}
 }
