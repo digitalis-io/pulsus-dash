@@ -11,6 +11,8 @@ import type {
   PlotRect,
   ThresholdState,
   TimeHoverEvent,
+  TooltipMode,
+  TooltipSort,
   Unit,
   VisSpec,
 } from '../engine/api';
@@ -19,6 +21,7 @@ import { space } from '../styles/tokens';
 import { t, type MessageId } from '../i18n/t';
 import { segmentText } from './stateText';
 import { formatField } from '../vis/fieldFormat';
+import { tooltipOf } from '../vis/tooltip';
 
 /** Rows the tooltip shows at once. */
 export const TOOLTIP_ROWS = 20;
@@ -118,25 +121,69 @@ export function axisNoteText(e: {
   return parts.join(' · ');
 }
 
-/** Value descending (a missing value last), then name ascending. */
-export function sortedRows(rows: readonly HoverRow[]): HoverRow[] {
+/**
+ * The tooltip's row order (T27-016), one order for the card, the keyboard's rows, the value text,
+ * the colour bar's caret and the 3D near lanes. `desc`: value descending; `asc`: value ascending;
+ * in both a missing value (NaN) last and equal values by name ascending. `none`: the rows' draw
+ * order (the legend's), unchanged.
+ */
+export function sortedRows(rows: readonly HoverRow[], sort: TooltipSort = 'desc'): HoverRow[] {
+  if (sort === 'none') return [...rows];
+  const sign = sort === 'asc' ? 1 : -1;
   return [...rows].sort((a, b) => {
     const na = Number.isNaN(a.value);
     const nb = Number.isNaN(b.value);
     if (na !== nb) return na ? 1 : -1;
-    if (!na && a.value !== b.value) return b.value - a.value;
+    if (!na && a.value !== b.value) return sign * (a.value - b.value);
     return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
   });
 }
 
 /**
  * The series a time chart's own hover emphasises (#535): the keyboard crosshair's selected row of
- * `sortedRows`, else the line under the pointer (`lane`); null for none, no hover or no rows.
+ * `sortedRows` in the tooltip's `sort`, else the line under the pointer (`lane`); null for none,
+ * no hover or no rows.
  */
-export function emphasisKey(h: HoverEvent | null, selected: number): string | null {
+export function emphasisKey(
+  h: HoverEvent | null,
+  selected: number,
+  sort: TooltipSort = 'desc',
+): string | null {
   if (h === null || h.tMs === null) return null;
-  if (h.source === 'keyboard') return sortedRows(h.rows)[selected]?.key ?? null;
+  if (h.source === 'keyboard') return sortedRows(h.rows, sort)[selected]?.key ?? null;
   return 'lane' in h ? h.lane : null;
+}
+
+/**
+ * The single mode's row (T27-016): the keyboard's selected row of `ordered`; under the pointer the
+ * hovered line's row (`lane`, T27-014), else the row drawn nearest the pointer's y (`nearest`);
+ * null for none.
+ */
+export function singleRow(
+  h: TimeHoverEvent,
+  ordered: readonly HoverRow[],
+  selected: number,
+): HoverRow | null {
+  if (h.source === 'keyboard') return ordered[selected] ?? null;
+  const key = h.lane ?? h.nearest;
+  return key === undefined ? null : (ordered.find((r) => r.key === key) ?? null);
+}
+
+/**
+ * Whether the crosshair tooltip shows a card (T27-016, plan #583 §4.2): none for no hover or in
+ * `hidden`; in `single` (2D) none without its row (`singleRow`). The crosshair, the time pill, the
+ * emphasis and the value text stay whatever this says.
+ */
+export function hasCard(
+  h: HoverEvent | null,
+  mode: TooltipMode,
+  sort: TooltipSort,
+  selected: number,
+  lanes3d: boolean,
+): boolean {
+  if (h === null || mode === 'hidden') return false;
+  if (mode === 'all' || lanes3d || h.tMs === null || 'item' in h) return true;
+  return singleRow(h, sortedRows(h.rows, sort), selected) !== null;
 }
 
 /** Keyboard: the ≤ 20-row slice centred on the selected row (clamped to the ends), as [start, end). */
@@ -145,9 +192,18 @@ export function rowWindow(n: number, selected: number): [number, number] {
   return [start, Math.min(n, start + TOOLTIP_ROWS)];
 }
 
-/** Pointer: start = round(clamp01((yCss − plot.y)/plot.height) · max(0, n − 20)). */
-export function pointerWindowStart(n: number, yCss: number, plot: PlotRect): number {
-  const f = plot.height > 0 ? Math.min(1, Math.max(0, (yCss - plot.y) / plot.height)) : 0;
+/**
+ * Pointer: start = round(f · max(0, n − 20)), f = clamp01((yCss − plot.y)/plot.height), mirrored
+ * (1 − f) for `asc`, so the window holds the rows whose values are near the pointer's height.
+ */
+export function pointerWindowStart(
+  n: number,
+  yCss: number,
+  plot: PlotRect,
+  sort: TooltipSort = 'desc',
+): number {
+  const at = plot.height > 0 ? Math.min(1, Math.max(0, (yCss - plot.y) / plot.height)) : 0;
+  const f = sort === 'asc' ? 1 - at : at;
   return Math.round(f * Math.max(0, n - TOOLTIP_ROWS));
 }
 
@@ -231,7 +287,10 @@ function summaryBase(
   return `${text} ${t('chart.valueAxis.pinned', { min: v(a.min), max: v(a.max) })}`;
 }
 
-/** The slider's value text: the selected row of `sortedRows` at the crosshair, or the idle hint. */
+/**
+ * The slider's value text: the selected row of `sortedRows` in the spec's tooltip sort (T27-016)
+ * at the crosshair, or the idle hint. Every tooltip mode reads it, `hidden` included.
+ */
 export function crosshairText(
   spec: VisSpec,
   h: HoverEvent | null,
@@ -242,7 +301,7 @@ export function crosshairText(
   // A state timeline's segment (T21 §4.2).
   if ('item' in h) return segmentText(h.item, valueUnit(spec), tz);
   const time = formatTime(h.tMs, tz);
-  const rows = sortedRows(h.rows);
+  const rows = sortedRows(h.rows, tooltipOf(spec).sort);
   const i = Math.min(Math.max(0, selected), rows.length - 1);
   const row = rows[i];
   if (row === undefined) return time;
@@ -312,29 +371,23 @@ export const NEAR_LANES = 5;
 
 /**
  * The 3D tooltip's lanes (owner decision 2026-11-30): the hovered row, and the `NEAR_LANES` rows
- * nearest it in value at that time, ordered by value (highest first), and how many more there are.
- * Null when the key has no row.
+ * nearest it in value at that time, in the tooltip's `sort` (T27-016; `none`: the rows' order),
+ * and how many more there are. Null when the key has no row.
  */
 export function nearestLanes(
   rows: readonly HoverRow[],
   key: string,
+  sort: TooltipSort = 'desc',
 ): { readonly lane: HoverRow; readonly near: readonly HoverRow[]; readonly more: number } | null {
   const lane = rows.find((r) => r.key === key);
   if (lane === undefined) return null;
   // Lanes without a value at that time are not near anything.
   const others = rows.filter((r) => r.key !== key && !Number.isNaN(r.value));
-  const near = [...others]
-    .sort((a, b) => Math.abs(a.value - lane.value) - Math.abs(b.value - lane.value))
-    .slice(0, NEAR_LANES)
-    .sort((a, b) => b.value - a.value);
+  const chosen = new Set(
+    [...others]
+      .sort((a, b) => Math.abs(a.value - lane.value) - Math.abs(b.value - lane.value))
+      .slice(0, NEAR_LANES),
+  );
+  const near = sortedRows(rows, sort).filter((r) => chosen.has(r));
   return { lane, near, more: others.length - near.length };
-}
-
-/** Stub (#583): the single mode's row. */
-export function singleRow(
-  _h: TimeHoverEvent,
-  _ordered: readonly HoverRow[],
-  _selected: number,
-): HoverRow | null {
-  return null;
 }

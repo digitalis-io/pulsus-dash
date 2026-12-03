@@ -5,7 +5,7 @@
  */
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type {
   FrameData,
@@ -62,11 +62,14 @@ const specOf = (tooltip: TooltipSpec): VisSpec => ({
   tooltip,
 });
 
-let setTooltip: (t: TooltipSpec) => void = () => undefined;
+/** The rendered frame's tooltip setter (set by `Frame` after it mounts). */
+const control: { set: (t: TooltipSpec) => void } = { set: () => undefined };
 
 function Frame({ initial }: { initial: TooltipSpec }) {
   const [tooltip, set] = useState(initial);
-  setTooltip = set;
+  useEffect(() => {
+    control.set = set;
+  }, []);
   return <ChartFrame spec={specOf(tooltip)} data={DATA} />;
 }
 
@@ -117,7 +120,7 @@ describe('unit:tooltip-options ChartFrame', () => {
       f.emit('hover', hoverOf('pointer'));
     });
     act(() => {
-      setTooltip({ mode: 'single', sort: 'desc' });
+      control.set({ mode: 'single', sort: 'desc' });
     });
     expect(specs()).toBe(before);
     expect(document.querySelector('[data-hover-time]')).not.toBeNull();

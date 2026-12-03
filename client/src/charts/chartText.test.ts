@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  FrameSummary,
-  HoverEvent,
-  HoverRow,
-  TimeHoverEvent,
-  VisSpec,
-} from '../engine/api';
+import type { FrameSummary, HoverEvent, HoverRow, TimeHoverEvent, VisSpec } from '../engine/api';
 import { stackedTotal } from './ChartTooltip';
 import {
   crosshairText,

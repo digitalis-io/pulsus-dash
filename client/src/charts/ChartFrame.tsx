@@ -101,6 +101,7 @@ import {
   axisNoteText,
   crosshairText,
   emphasisKey,
+  hasCard,
   eventText,
   issueText,
   lanesText,
@@ -113,6 +114,7 @@ import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
 import { StatTiles } from './StatTiles';
 import { arcHidden, gaugeTileRects } from '../engine/canvas2d/gaugeTiles';
 import { laneNames } from '../vis/laneNames';
+import { tooltipOf, withoutTooltip } from '../vis/tooltip';
 import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
@@ -698,9 +700,12 @@ function ChartFrameBody({
             colourBy: { ...(pinned.colourBy ?? { d2: 'series', axis: 'left' }), d3: ws },
           }
         : pinned;
-    if (coloured.kind !== 'line' || areaAllowed) return coloured;
+    // T27-016 (#583): the tooltip is the host's (the card, the value text, the keys); a renderer
+    // never sees it, so a tooltip-only change keeps the engine spec and with it the hover.
+    const untipped = coloured.kind === 'line' ? withoutTooltip(coloured) : coloured;
+    if (untipped.kind !== 'line' || areaAllowed) return untipped;
     // T27-003: and no styled fill either (ADR-0036 decision 5).
-    const unshaded = coloured.area === true ? { ...coloured, area: false } : coloured;
+    const unshaded = untipped.area === true ? { ...untipped, area: false } : untipped;
     return unshaded.style !== undefined && unshaded.style.fill !== null
       ? { ...unshaded, style: { ...unshaded.style, fill: null } }
       : unshaded;
@@ -885,10 +890,13 @@ function ChartFrameBody({
   });
   // The engines name rows by their full label sets; the legend name template renames them (#204).
   const hover = useMemo(() => namedHover(engineHover, names), [engineHover, names]);
+  // T27-016 (#583): the tooltip's mode and sort; the sort orders the card, the keyboard's rows,
+  // the value text, the colour bar's caret and the 3D near lanes alike.
+  const tip = tooltipOf(spec);
   // #535: the series this line chart's own hover emphasises (the line under the pointer, or the
   // keyboard crosshair's row), and the one the frame is asked to draw so besides its own pointer's
   // (the keyboard's row, else the legend's).
-  const ownEmphasis = spec.kind === 'line' ? emphasisKey(hover, selected) : null;
+  const ownEmphasis = spec.kind === 'line' ? emphasisKey(hover, selected, tip.sort) : null;
   const askedEmphasis =
     spec.kind !== 'line' ? null : hover?.source === 'keyboard' ? ownEmphasis : emphasis;
   const emphasisRef = useRef(askedEmphasis);
@@ -1007,14 +1015,16 @@ function ChartFrameBody({
         latest.current.onSummary?.(s);
       }),
       frame.on('hover', (h) => {
-        // In 3D the hovered lane's row is the selected one (owner decision 2026-11-30).
+        // In 3D the hovered lane's row is the selected one (owner decision 2026-11-30), in the
+        // tooltip's sort (T27-016).
         const lane = h !== null && 'lane' in h ? h.lane : undefined;
+        const sort = tooltipOf(latest.current.spec).sort;
         const at =
           lane === undefined || h === null || !('rows' in h)
             ? 0
             : Math.max(
                 0,
-                sortedRows(h.rows).findIndex((r) => r.key === lane),
+                sortedRows(h.rows, sort).findIndex((r) => r.key === lane),
               );
         setHoverState({ hover: h, selected: at });
         // The legend gets the rows by their display names (#204), as the card shows them.
@@ -1388,12 +1398,15 @@ function ChartFrameBody({
 
   // The readout card outside the panel, never over the plot (CSSOM, T18-004).
   // In 3D (owner decision 2026-11-30) beside the pointer inside the modal instead.
+  // A tooltip with no card (`hidden`, or `single` without its row; T27-016) has no anchor.
+  const lanes3d = in3d && spec.kind === 'line';
+  const card = hasCard(hover, tip.mode, tip.sort, selected, lanes3d);
   useReadout(
     tooltipRef,
     hostRef,
-    isGeo ? null : hover,
+    isGeo || !card ? null : hover,
     summary?.plot ?? null,
-    [hover, summary, selected, isGeo, in3d],
+    [hover, summary, selected, isGeo, in3d, card],
     in3d,
   );
 
@@ -1453,7 +1466,8 @@ function ChartFrameBody({
     if (isState) return;
     if ((e.key === 'Enter' || e.key === ' ') && onInspect !== undefined) {
       // T25-005: the keyboard crosshair's selected row is inspected.
-      const row = hover?.source === 'keyboard' ? sortedRows(hover.rows)[selected] : undefined;
+      const row =
+        hover?.source === 'keyboard' ? sortedRows(hover.rows, tip.sort)[selected] : undefined;
       if (hover === null || hover.tMs === null || row === undefined) return;
       e.preventDefault();
       const item = hoverItemOf(spec, frameData, { ...hover, tMs: hover.tMs }, row, toMs);
@@ -1524,7 +1538,9 @@ function ChartFrameBody({
       : undefined;
   const hoverValue =
     hover !== null && hover.tMs !== null && hover.rows.length > 0
-      ? (sortedRows(hover.rows)[selected]?.value ?? sortedRows(hover.rows)[0]?.value ?? null)
+      ? (sortedRows(hover.rows, tip.sort)[selected]?.value ??
+        sortedRows(hover.rows, tip.sort)[0]?.value ??
+        null)
       : null;
   const geoItem =
     isGeo && hover !== null && 'item' in hover && hover.item.kind === 'geo' ? hover.item : null;
@@ -1701,8 +1717,10 @@ function ChartFrameBody({
           timeZone={tz}
           stacked={spec.kind === 'line' && spec.style?.stack != null}
           scale={colourScale}
-          lanes3d={in3d && spec.kind === 'line'}
+          lanes3d={lanes3d}
           emphasis={ownEmphasis}
+          mode={tip.mode}
+          sort={tip.sort}
         />
       )}
       {plot !== null &&

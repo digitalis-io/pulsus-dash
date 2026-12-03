@@ -498,9 +498,7 @@ describe("the worker's hover keeps nearest", () => {
     f.handle({ t: 'hover', id: 1, oseq: 1, ev } as unknown as Parameters<typeof f.handle>[0]);
     expect(hovers).toEqual([ev]);
     const gap = { ...ev, rows: [{ ...r, value: null, drawn: 0 }, l] };
-    f.handle({ t: 'hover', id: 1, oseq: 1, ev: gap } as unknown as Parameters<
-      typeof f.handle
-    >[0]);
+    f.handle({ t: 'hover', id: 1, oseq: 1, ev: gap } as unknown as Parameters<typeof f.handle>[0]);
     expect(hovers[1]).toMatchObject({ tMs: ev.tMs, lane: r.key, nearest: r.key });
   });
 });
