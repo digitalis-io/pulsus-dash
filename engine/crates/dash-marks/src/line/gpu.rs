@@ -70,6 +70,9 @@ pub struct RendererOptions {
     pub sync: Sync,
     /// Test hook: the largest 3D fill vertex buffer, bytes, below the device limit (#410).
     pub max_fill_buffer: Option<u64>,
+    /// Test hook: the largest 3D marks instance buffer (boxes, sprites), bytes, below the device
+    /// limit (#410).
+    pub max_marks_buffer: Option<u64>,
 }
 
 /// The state of a deferred status read-back (`Sync::Defer`).
@@ -114,6 +117,9 @@ pub struct DebugCounters {
     /// Bytes written to the shared instance buffer (decimated batches and guides drawn by the
     /// CPU, #410's accounting of a frame's instance uploads).
     pub instance_bytes: u64,
+    /// 3D marks geometry bytes uploaded (#410: bars' boxes, points' sprites): only when a Marks
+    /// item's geometry is new.
+    pub marks_bytes: u64,
 }
 
 /// The P1–P5 uniform.
@@ -148,7 +154,7 @@ struct ViewU {
     ou: f32,
     lane_z0: f32,
     lane_dz: f32,
-    colours: [[f32; 4]; 10],
+    colours: [[f32; 4]; crate::desc::PALETTE_SLOTS],
     lane_only: u32,
     guides: u32,
     use_colour: u32,

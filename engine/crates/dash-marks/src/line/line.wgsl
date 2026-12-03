@@ -96,7 +96,7 @@ fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32, ph: vec3<f
     z = view.depth3d.z;
   }
   o.kind = kind;
-  o.colour = view.colours[min(slot, 9u)];
+  o.colour = view.colours[min(slot, 10u)];
   o.raw = o.colour.rgb;
   o.lane = lane;
   o.yv = vec2<f32>(0.0);

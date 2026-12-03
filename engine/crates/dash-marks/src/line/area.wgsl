@@ -58,7 +58,7 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   let k = corner[vi % 6u];
   var o: AOut;
   o.kind = kind;
-  o.colour = view.colours[min(slot, 9u)];
+  o.colour = view.colours[min(slot, 10u)];
   if (kind == 3u) {
     if (view.guides == 0u) {
       return skipped();

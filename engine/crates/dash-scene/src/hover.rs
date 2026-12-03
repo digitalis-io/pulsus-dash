@@ -77,6 +77,27 @@ pub struct Pick3dItem {
     pub raw: Option<Arc<[f64]>>,
     /// Each series' index in the source chunk, for the rows' source order (#583).
     pub index: Vec<u32>,
+    /// The draw style's marks as presented (#410: bars' boxes, points' sprites): the pick hits
+    /// them too, then reads `chunk` at the hit mark's time. None: no marks.
+    pub marks: Option<Arc<PickMarks>>,
+}
+
+/// The marks of a Pick3dItem's series as drawn in 3D (#410; T27 §4.3): per series of the item,
+/// its boxes and sprites, CSS px in its lane's plane, each with the time it stands for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PickMarks {
+    pub series: Vec<Vec<PickMark>>,
+}
+
+/// One drawn mark (#410).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PickMark {
+    /// A bar's M11 box: its 2D rect (x0, y0, x1, y1, CSS px) in its lane's plane, `MARK_BOX_DEPTH`
+    /// lanes deep, centred on the lane; `t` its sample's time (a decimated column's: its centre).
+    Box { css: [f64; 4], t: f64 },
+    /// A point's M4 sprite: its centre (CSS px in its lane's plane) and radius (CSS px on screen);
+    /// `t` its column's time.
+    Sprite { centre: [f64; 2], r: f64, t: f64 },
 }
 
 /// The 3D form's layout as the renderer draws it (#69 Part 1): its Line items, the lane spacing

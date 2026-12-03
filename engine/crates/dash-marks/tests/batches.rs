@@ -61,6 +61,7 @@ fn batched_draws_equal_one_draw() {
             wgpu::TextureFormat::Rgba8Unorm,
             RendererOptions {
                 max_fill_buffer: None,
+                max_marks_buffer: None,
                 max_instances: Some(1000),
                 ..RendererOptions::default()
             },

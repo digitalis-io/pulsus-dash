@@ -230,6 +230,7 @@ fn cpu_batches_hold_one_batch() {
         wgpu::TextureFormat::Rgba8Unorm,
         RendererOptions {
             max_fill_buffer: None,
+            max_marks_buffer: None,
             max_instances: Some(max),
             ..RendererOptions::default()
         },

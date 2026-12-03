@@ -61,6 +61,7 @@ fn draw(tier: Tier, l: &DrawList) -> Vec<u8> {
         wgpu::TextureFormat::Rgba8Unorm,
         RendererOptions {
             max_fill_buffer: None,
+            max_marks_buffer: None,
             max_instances: None,
             sync: Sync::Block,
         },

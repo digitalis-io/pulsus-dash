@@ -70,7 +70,7 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   var p: vec3<f32>;
   var a: f32;
   var shade: f32;
-  var base = view.colours[min(slot, 9u)];
+  var base = view.colours[min(slot, 10u)];
   var veil = 0u;
   if (view.depth3u.y == 1u) {
     // The sweep: (xa, ya, z) – (xb, yb, z) – back one lane.

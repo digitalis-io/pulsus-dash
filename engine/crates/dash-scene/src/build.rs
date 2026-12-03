@@ -173,9 +173,10 @@ pub fn build(v: &Viewport) -> (DrawList, Option<FrameSummary>) {
 /// axis's lanes behind a one-lane gap, the overlays as front quads and planes and slabs, the labels
 /// on the plot plane. Every instance carries its lane, so a new view only calls [`forms::apply_view`].
 pub fn build_frame(v: &Viewport) -> Built {
-    let mut palette = [colour(v.theme, ColourRole::ChartGrid); 10];
+    let mut palette = [colour(v.theme, ColourRole::ChartGrid); dash_marks::PALETTE_SLOTS];
     palette[..8].copy_from_slice(&series_palette(v.theme));
     palette[9] = colour(v.theme, ColourRole::ChartAxis);
+    palette[usize::from(dash_marks::MUTED_SLOT)] = colour(v.theme, ColourRole::TextMuted);
     let cam = *v.camera.plot();
     let three_d = !matches!(v.camera, Camera::Plot2D(_));
     let css = Size64 {
@@ -805,6 +806,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                 .map_or(dash_axes::scale::AxisScale::Linear, |m| m.scale),
             raw: group_raw(chunk, stacked.as_deref(), split.then_some(&left_idx[..])),
             index: left_source,
+            marks: None,
         }];
         if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
             let lanes = plan.lanes[left_n.min(plan.lanes.len())..].to_vec();
@@ -819,6 +821,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                     .map_or(dash_axes::scale::AxisScale::Linear, |m| m.scale),
                 raw: group_raw(chunk, stacked.as_deref(), Some(&right_idx[..])),
                 index: right_idx.iter().map(|s| *s as u32).collect(),
+                marks: None,
             });
         }
         // The lane labels (owner decision 2026-11-30), placed for the camera's end pose.
@@ -1879,8 +1882,9 @@ fn marks_item(
     }
     Some(MarkItem::Marks {
         series: if counted { shown as u32 } else { 0 },
-        shapes,
+        shapes: shapes.into(),
         clip: rect(m.plot),
         reveal_x_css,
+        lanes: None,
     })
 }

@@ -18,7 +18,8 @@ pub mod text;
 
 pub use desc::{
     Align, Area, BandPattern, Baseline, Chip, ColourMode, ColourMorph, DepthMode, DrawList,
-    DrawnEvent, Emphasis, EmphasisMode, FillVertex, FontKind, LaneFill, LineBand, LineDash,
-    LineDepth, MAX_LINE_BANDS, MarkItem, OverlayShape, PlaneQuad, PlaneRule, RULE_DASH_CSS,
-    RampRows, Reveal, TextAnchor, TextRun, View3d,
+    DrawnEvent, Emphasis, EmphasisMode, FillVertex, FontKind, LaneFill, LaneMarks, LineBand,
+    LineDash, LineDepth, MARK_BOX_DEPTH, MARK_SPRITE_PUSH, MAX_LINE_BANDS, MUTED_SLOT, MarkItem,
+    OverlayShape, PALETTE_SLOTS, PlaneQuad, PlaneRule, RULE_DASH_CSS, RampRows, Reveal, TextAnchor,
+    TextRun, View3d,
 };

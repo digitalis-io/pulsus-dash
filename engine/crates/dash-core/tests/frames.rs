@@ -1668,3 +1668,54 @@ fn camera_and_hover_frames_share_the_layers_fill_mesh() {
         "the dashed lanes' chunk"
     );
 }
+
+/// #410 part 2: the 3D marks' shapes (bars' boxes) are shared, not copied, by every presented
+/// list of a layer: an orbit and a hover reuse the layer's allocation.
+#[test]
+fn camera_and_hover_frames_share_the_layers_marks() {
+    let (chunk, json) = line50();
+    let json = json.replacen("{", r#"{"style":{"draw":"bars"},"#, 1);
+    let mut f = Frames::new();
+    line_frame(&mut f, 1, &json);
+    f.set_chunk(1, Some(Arc::new(chunk)));
+    let view = |seq: u32, yaw: f64| Decoded {
+        seq,
+        t_ms: 0.0,
+        rec: Record::View {
+            frame: 1,
+            mode: 2,
+            projection: 3,
+            v: [1.0, 1.0, yaw, 0.3, 1.0, 1.0, 0.5, 0.0, 0.4, 1.0],
+        },
+    };
+    f.apply(&view(2, 0.2));
+    f.set_now(0.0);
+    let shapes = |f: &mut Frames| {
+        let Some((list, _, _)) = f.build(1) else {
+            panic!("no build")
+        };
+        match list.items.iter().find_map(|i| match i {
+            MarkItem::Marks {
+                shapes,
+                lanes: Some(_),
+                ..
+            } => Some(shapes.clone()),
+            _ => None,
+        }) {
+            Some(s) => s,
+            None => panic!("no lane marks"),
+        }
+    };
+    let s0 = shapes(&mut f);
+    let builds = f.layer_builds();
+    f.apply(&view(3, 0.5));
+    let s1 = shapes(&mut f);
+    f.apply(&overlay_rec(1, 4, 1, 500.0, 120.0, 0));
+    let s2 = shapes(&mut f);
+    assert_eq!(f.layer_builds(), builds, "no layer build");
+    assert!(!s0.is_empty());
+    assert!(
+        Arc::ptr_eq(&s0, &s1) && Arc::ptr_eq(&s0, &s2),
+        "the marks' shapes"
+    );
+}
