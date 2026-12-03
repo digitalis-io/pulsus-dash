@@ -8,9 +8,9 @@
  * - a line panel (`line-multi`): pointer pans and hovers, each from its event to the `drawn` of the
  *   frame that consumed it (median ≤ 1 frame, p99 ≤ 2), and the main thread's long tasks (> 16 ms)
  *   during them (0);
- * - #410: a filled page (`&styles=1`, `line-fill-gradient`) morphs in and out four times: its fill
- *   geometry is uploaded once, with the first 3D layer, and every later morph uploads nothing
- *   (values or fill geometry).
+ * - #410: a filled smooth page (`&styles=1`, `line-fill-gradient`) morphs in and out four times:
+ *   its fill geometry is uploaded once, with the first 3D layer, and no later morph uploads any;
+ *   leaving 3D uploads no values, entering it at most the lanes' smooth curve.
  *
  * The results go to `test-results/bench/morph-3d.json`.
  */
@@ -60,9 +60,10 @@ test('bench:morph-3d, bench:input-photon, bench:long-tasks (Part 1, report only)
   await page.waitForFunction(() => '__dashTest' in window);
   await expect(chart(page, 'line-2000')).toHaveAttribute('data-view3d', '2d');
   const f = await frameIdOf(page, 'line-2000');
-  // The frame renders (and has counters) once in view.
+  // The frame renders (and has counters) once in view: 2 000 lanes on the software rasteriser can
+  // take a while on a loaded host.
   await chart(page, 'line-2000').scrollIntoViewIfNeeded();
-  await expect.poll(async () => counters(page, f)).not.toBeNull();
+  await expect.poll(async () => counters(page, f), { timeout: 60_000 }).not.toBeNull();
   const morphs: { ms: number; fpsP50: number; uploads: number }[] = [];
   for (let k = 0; k < 4; k++) {
     const before = await counters(page, f);
@@ -106,7 +107,7 @@ test('bench:morph-3d, bench:input-photon, bench:long-tasks (Part 1, report only)
   await page.waitForFunction(() => '__dashTest' in window);
   const fid = await frameIdOf(page, 'line-fill-gradient');
   await chart(page, 'line-fill-gradient').scrollIntoViewIfNeeded();
-  await expect.poll(async () => counters(page, fid)).not.toBeNull();
+  await expect.poll(async () => counters(page, fid), { timeout: 60_000 }).not.toBeNull();
   const filled: { ms: number; uploads: number; fillBytes: number }[] = [];
   for (let k = 0; k < 4; k++) {
     const before = await counters(page, fid);
@@ -138,8 +139,11 @@ test('bench:morph-3d, bench:input-photon, bench:long-tasks (Part 1, report only)
     expect.soft(m.uploads, 'uploads during the morph').toBe(0);
   }
   for (const [k, m] of filled.entries()) {
-    expect.soft(m.uploads, 'value uploads during the filled morph').toBe(0);
-    // The first morph builds the 3D layer and its fill once; none after it.
+    // Out of 3D nothing is uploaded. Into it, the lanes' smooth curve (the 2D view never draws it,
+    // so it leaves with the 3D layer) is one value upload; the fill geometry is uploaded with the
+    // first 3D layer only.
+    if (k % 2 === 1) expect.soft(m.uploads, 'value uploads leaving 3D').toBe(0);
+    else expect.soft(m.uploads, 'value uploads entering 3D').toBeLessThanOrEqual(1);
     if (k > 0) expect.soft(m.fillBytes, 'fill geometry uploads during the morph').toBe(0);
   }
 });
