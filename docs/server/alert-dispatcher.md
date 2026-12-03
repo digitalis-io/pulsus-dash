@@ -38,8 +38,9 @@ One dispatcher pass has a budget of 1.5 s:
    A group whose next deadline is still past after a flush is flushed again at that deadline, up
    to 10 deadlines per group per pass, each judged at its own time. A group whose flush failed
    (a timeout, a Postgres error) is marked stalled in memory: later passes visit the
-   organisation's other due groups first and retry it after them, at its unchanged deadline, until
-   a flush of it commits.
+   organisation's other due groups first, then retry one stalled group per pass, the stalled
+   groups taking turns in group-hash order, each at its unchanged deadline, until a flush of it
+   commits.
 4. **Gauges**, every 15 s: the pending events, the oldest one's age and the groups.
 
 Nothing else is kept in memory: a new leader resumes from Postgres. A failed step is counted
@@ -281,8 +282,8 @@ recreated groups, disabled integrations, tenancy, metrics, no default and delete
 `itest:alert-ha-failover`'s dispatch part is `TestDispatchLeaderKilled`; takeovers, catch-up,
 cutoffs, the first enablement, the `GroupWait` contract on the real evaluator, fairness and
 retention, the shared prune allowance, a slow ingest beside a due group).
-`TestIngestShrinksToFit` and `TestStalledGroupDoesNotStarve` cover the batch shrinking to one
-and a group that keeps timing out. `TestNotifyOffThenNewDefault` interleaves a notify switch and a default switch inside a flush.
+`TestIngestShrinksToFit` and `TestIngestSingletons` cover the batch shrinking to one;
+`TestStalledGroupDoesNotStarve` and `TestStalledGroupsTakeTurns` a group that keeps timing out. `TestNotifyOffThenNewDefault` interleaves a notify switch and a default switch inside a flush.
 `TestRouteSnapshotOneStatement` (store), `TestServeFiringReachesWebhook`,
 `TestServeRefusesDeliveryWithoutKEK`, `TestRetentionWithDeliveryDisabled`,
 `TestDisabledDeliveryManagesWebhooks` (a fresh process: webhook contact points are created,
