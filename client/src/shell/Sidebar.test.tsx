@@ -116,3 +116,18 @@ describe('starred and recent groups', () => {
     expect(within(nav).queryByRole('link', { name: 'Admin' })).toBeNull();
   });
 });
+
+describe('Alerts group (#528 §3.5)', () => {
+  it('links Alerts › Rules', async () => {
+    const { router } = renderApp('/t/demo/boards');
+    const { nav } = await groups();
+    expect(within(nav).getByRole('heading', { name: 'Alerts' })).toBeTruthy();
+    const rules = within(nav).getByRole('link', { name: 'Rules' });
+    expect(rules.getAttribute('href')).toMatch(/^\/t\/demo\/alerts\/rules\?/);
+    rules.click();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/t/demo/alerts/rules');
+    });
+    expect(rules.getAttribute('aria-current')).toBe('page');
+  });
+});

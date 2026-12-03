@@ -18,6 +18,7 @@ type RangeQuery struct {
 	Query      string        // sent byte for byte (T07-002)
 	Start, End time.Time     // ms precision
 	Step       time.Duration // whole seconds ≥ 1 s
+	StepMs     int64         // stub (#528): replaces Step
 	Timeout    time.Duration // the request's deadline budget (informational; the ctx deadline governs)
 }
 
@@ -470,3 +471,6 @@ func escapeLabelName(name string) string {
 	}
 	return b.String()
 }
+
+// stepSeconds is a stub until #528's transport lands.
+func stepSeconds(ms int64) string { return "" }

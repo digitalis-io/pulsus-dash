@@ -53,6 +53,15 @@ import {
   type VariableValues,
   type VariableValuesRequest,
 } from './types';
+import type {
+  AlertRule,
+  ContactPointPage,
+  PreviewDraft,
+  RuleListRequest,
+  RulePage,
+  RulePreview,
+} from './types';
+import type { AlertRuleSpec } from '../alerts/spec';
 import { errorFromRow, rangeFromDecoded } from '../data/dsfRange';
 import { messageOf, queryError } from './queryError';
 import {
@@ -882,5 +891,40 @@ export class HttpApi implements Api {
     );
     if (data === undefined) throw queryError(response.status, error);
     return decoded(decodeMetadata, data);
+  }
+
+  listAlertRules(_req: RuleListRequest, _signal?: AbortSignal): Promise<RulePage> {
+    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  }
+
+  getAlertRule(_uid: string, _signal?: AbortSignal): Promise<AlertRule> {
+    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  }
+
+  createAlertRule(_spec: AlertRuleSpec): Promise<AlertRule> {
+    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  }
+
+  saveAlertRule(
+    _uid: string,
+    _etag: string,
+    _spec: AlertRuleSpec,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  }
+
+  deleteAlertRule(_uid: string, _etag: string): Promise<void> {
+    return Promise.reject(new ApiError('notImplemented', 'alert rules'));
+  }
+
+  listContactPoints(_signal?: AbortSignal): Promise<ContactPointPage> {
+    return Promise.reject(new ApiError('notImplemented', 'contact points'));
+  }
+
+  previewAlertRule(
+    _body: { readonly draft: PreviewDraft; readonly from: number; readonly to: number },
+    _signal?: AbortSignal,
+  ): Promise<RulePreview> {
+    return Promise.reject(new ApiError('notImplemented', 'rule preview'));
   }
 }

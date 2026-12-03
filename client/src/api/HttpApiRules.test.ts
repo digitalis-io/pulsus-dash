@@ -1,0 +1,256 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import createClient from 'openapi-fetch';
+import { describe, expect, it } from 'vitest';
+import type { AlertRuleSpec } from '../alerts/spec';
+import type { Api } from './Api';
+import type { paths } from './gen/schema';
+import { HttpApi } from './HttpApi';
+import { ApiError, RuleConflictError, type PreviewDraft } from './types';
+
+const SPEC = JSON.parse(
+  readFileSync(
+    join(process.cwd(), '..', 'wire', 'fixtures', 'alert-rule-spec', 'valid-standalone.json'),
+    'utf8',
+  ),
+) as AlertRuleSpec;
+
+function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+}
+
+function api(fake: (req: Request) => Promise<Response>): { api: Api; requests: Request[] } {
+  const requests: Request[] = [];
+  const client = createClient<paths>({
+    baseUrl: 'http://localhost',
+    fetch: (req: Request) => {
+      requests.push(req.clone());
+      return fake(req);
+    },
+  });
+  return { api: new HttpApi(client), requests };
+}
+
+async function rejection(p: Promise<unknown>): Promise<unknown> {
+  try {
+    await p;
+  } catch (e) {
+    return e;
+  }
+  throw new Error('the promise resolved');
+}
+
+const wireRule = (version: number) => ({
+  uid: 'k3v9q2x7m1p0ab',
+  title: SPEC.title,
+  kind: 'threshold',
+  severity: 'SEV2',
+  version,
+  updatedAt: '2026-12-02T10:00:00.123456Z',
+  updatedBy: { kind: 'local', name: 'Local user' },
+  links: { count: 0 },
+  etag: String(version),
+  schemaVersion: 1,
+  spec: SPEC,
+  linkStatus: [],
+});
+
+const err = (code: string, fields?: { pointer: string; message_key: string }[]) => ({
+  error: { code, message: code, ...(fields === undefined ? {} : { fields }) },
+});
+
+describe('rule routes (#528 §3.1, ALR-099)', () => {
+  it('creates, saves and deletes with the envelope and If-Match', async () => {
+    const { api: a, requests } = api((req) => {
+      if (req.method === 'POST') return Promise.resolve(json(201, wireRule(1)));
+      if (req.method === 'PUT')
+        return Promise.resolve(json(200, { rule: wireRule(4), changed: true }));
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    const created = await a.createAlertRule(SPEC);
+    expect(created.version).toBe(1);
+    expect(created.spec).toEqual(SPEC);
+    expect(await requests[0]?.json()).toEqual({ spec: SPEC });
+    expect(new URL(requests[0]?.url ?? '').pathname).toBe('/api/dash/v1/alerting/rules');
+    const saved = await a.saveAlertRule('k3v9q2x7m1p0ab', '3', SPEC);
+    expect(saved.changed).toBe(true);
+    expect(saved.rule.etag).toBe('4');
+    expect(requests[1]?.headers.get('If-Match')).toBe('"3"');
+    expect(await requests[1]?.json()).toEqual({ spec: SPEC });
+    await a.deleteAlertRule('k3v9q2x7m1p0ab', '4');
+    expect(requests[2]?.method).toBe('DELETE');
+    expect(requests[2]?.headers.get('If-Match')).toBe('"4"');
+  });
+
+  it('lists with the filters given and maps the page', async () => {
+    const { api: a, requests } = api(() =>
+      Promise.resolve(
+        json(200, {
+          items: [],
+          nextCursor: 'AQ',
+          facets: { linked: 1, standalone: 2 },
+          applied: { q: 'x' },
+        }),
+      ),
+    );
+    expect(await a.listAlertRules({ q: 'x', link: 'standalone', cursor: 'c1' })).toEqual({
+      items: [],
+      nextCursor: 'AQ',
+      facets: { linked: 1, standalone: 2 },
+    });
+    const u = new URL(requests[0]?.url ?? '');
+    expect([
+      u.searchParams.get('q'),
+      u.searchParams.get('link'),
+      u.searchParams.get('cursor'),
+    ]).toEqual(['x', 'standalone', 'c1']);
+    const second = api(() =>
+      Promise.resolve(json(200, { items: [], facets: { linked: 0, standalone: 0 }, applied: {} })),
+    );
+    expect((await second.api.listAlertRules({})).nextCursor).toBeNull();
+    expect(new URL(second.requests[0]?.url ?? '').search).toBe('');
+  });
+
+  it('maps errors', async () => {
+    const conflict = api(() =>
+      Promise.resolve(
+        json(409, {
+          error: { code: 'conflict', message: 'changed' },
+          current: wireRule(5),
+          submitted: SPEC,
+        }),
+      ),
+    );
+    const c = await rejection(conflict.api.saveAlertRule('k3v9q2x7m1p0ab', '3', SPEC));
+    expect(c).toBeInstanceOf(RuleConflictError);
+    expect((c as RuleConflictError).current.version).toBe(5);
+    expect((c as RuleConflictError).submitted).toEqual(SPEC);
+
+    const invalid = api(() =>
+      Promise.resolve(
+        json(400, err('invalid', [{ pointer: '/interval', message_key: 'rule.interval.min' }])),
+      ),
+    );
+    const i = await rejection(invalid.api.createAlertRule(SPEC));
+    expect(i).toBeInstanceOf(ApiError);
+    expect((i as ApiError).kind).toBe('invalid');
+    expect((i as ApiError).fields).toEqual([
+      { pointer: '/interval', messageKey: 'rule.interval.min' },
+    ]);
+
+    const kinds: [number, string][] = [
+      [403, 'scopeDenied'],
+      [404, 'notFound'],
+      [429, 'busy'],
+      [503, 'unavailable'],
+      [500, 'unknown'],
+    ];
+    for (const [status, kind] of kinds) {
+      const r = api(() =>
+        Promise.resolve(json(status, err('x'), status === 429 ? { 'Retry-After': '7' } : {})),
+      );
+      const e = await rejection(r.api.createAlertRule(SPEC));
+      expect((e as ApiError).kind, String(status)).toBe(kind);
+      if (status === 429) expect((e as ApiError).detail.hint?.['retryAfter']).toBe('7');
+    }
+    const net = api(() => Promise.reject(new TypeError('fetch failed')));
+    expect(((await rejection(net.api.createAlertRule(SPEC))) as ApiError).kind).toBe('network');
+  });
+
+  it('reads the contact points and their truncation', async () => {
+    const item = {
+      uid: 'ops',
+      name: 'Ops webhook',
+      isDefault: true,
+      version: 1,
+      updatedAt: '2026-12-02T10:00:00Z',
+      integrations: [],
+    };
+    const { api: a } = api(() => Promise.resolve(json(200, { items: [item], truncated: true })));
+    expect(await a.listContactPoints()).toEqual({ items: [item], truncated: true });
+  });
+});
+
+const DRAFT: PreviewDraft = {
+  kind: 'threshold',
+  queries: [{ ref: 'A', lang: 'logql', text: 'sum(count_over_time({app="x"}[1m]))' }],
+  condition: { ref: 'A' },
+  interval: '1m',
+};
+
+describe('rule preview decoder (#528 §3.6)', () => {
+  it('posts the body and decodes a LogQL answer', async () => {
+    const body = {
+      planned: {
+        language: 'logql',
+        query: 'sum(count_over_time({app="x"}[1m]))',
+        expanded: 'sum(count_over_time({app="x"}[1m]))',
+        stepMs: 60000,
+        bytes: 36,
+      },
+      window: { from: 1767225600000, to: 1767229200000 },
+      start: 1767225600000,
+      end: 1767229200000,
+      step: 60000,
+      frames: [
+        {
+          key: '00000000000000aa',
+          labels: { app: 'x' },
+          timestamps: [1767225600000, 1767225660000],
+          values: [3, 'NaN'],
+        },
+      ],
+      completeness: { truncated: false, warnings: [], infos: [] },
+    };
+    const { api: a, requests } = api(() => Promise.resolve(json(200, body)));
+    const r = await a.previewAlertRule({ draft: DRAFT, from: 1767225600000, to: 1767229200000 });
+    expect(await requests[0]?.json()).toEqual({
+      draft: DRAFT,
+      from: 1767225600000,
+      to: 1767229200000,
+    });
+    expect(new URL(requests[0]?.url ?? '').pathname).toBe('/api/dash/v1/alerting/rules/preview');
+    expect(r.planned).toEqual(body.planned);
+    expect(r.window).toEqual({ from: 1767225600000, to: 1767229200000 });
+    expect(r.stepMs).toBe(60000);
+    expect(Array.from(r.series[0]?.values ?? [])).toEqual([3, NaN]);
+  });
+
+  it('refuses a planned member of another language', async () => {
+    const { api: a } = api(() =>
+      Promise.resolve(
+        json(200, {
+          planned: { language: 'sql', query: 'x', expanded: 'x', stepMs: 1, bytes: 1 },
+          window: { from: 0, to: 1 },
+          start: 0,
+          end: 1,
+          step: 1,
+          frames: [],
+          completeness: { truncated: false, warnings: [], infos: [] },
+        }),
+      ),
+    );
+    const e = await rejection(a.previewAlertRule({ draft: DRAFT, from: 0, to: 1 }));
+    expect((e as ApiError).kind).toBe('badResponse');
+  });
+
+  it('maps a field error at its draft pointer', async () => {
+    const { api: a } = api(() =>
+      Promise.resolve(
+        json(
+          400,
+          err('invalid', [{ pointer: '/draft/queries/0/text', message_key: 'query.no_window' }]),
+        ),
+      ),
+    );
+    const e = await rejection(a.previewAlertRule({ draft: DRAFT, from: 0, to: 1 }));
+    expect((e as ApiError).kind).toBe('invalid');
+    expect((e as ApiError).fields).toEqual([
+      { pointer: '/draft/queries/0/text', messageKey: 'query.no_window' },
+    ]);
+  });
+});

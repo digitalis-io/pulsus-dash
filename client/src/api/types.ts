@@ -5,7 +5,14 @@
  */
 import type { components } from './gen/schema';
 import type { TimeWindow } from '../engine/api';
-import type { LogqlPlannedQuery, PlannedQuery, RankStat, ScopeStamp } from '../data/decode';
+import type {
+  LogqlPlannedQuery,
+  PlannedQuery,
+  RangeFrame,
+  RankStat,
+  ScopeStamp,
+} from '../data/decode';
+import type { AlertRuleSpec } from '../alerts/spec';
 
 export type { LogqlPlannedQuery, PlannedQuery };
 
@@ -396,4 +403,76 @@ export class BoardConflictError extends ApiError {
 
 export function isApiError(e: unknown, kind?: ApiErrorKind): e is ApiError {
   return e instanceof ApiError && (kind === undefined || e.kind === kind);
+}
+
+/** An alert rule head (#528 §3.1): the route's `AlertRule` with the client's spec type. */
+export type AlertRule = Omit<S['AlertRule'], 'spec'> & { readonly spec: AlertRuleSpec };
+export type AlertRuleSummary = S['AlertRuleSummary'];
+export type ContactPointSummary = S['ContactPointSummary'];
+
+/** One page of `GET /alerting/rules`: `nextCursor` null on the last page. */
+export interface RulePage {
+  readonly items: readonly AlertRuleSummary[];
+  readonly nextCursor: string | null;
+  readonly facets: { readonly linked: number; readonly standalone: number };
+}
+
+/** The filters of `listAlertRules`; each is sent only when given. */
+export interface RuleListRequest {
+  readonly q?: string;
+  readonly link?: 'linked' | 'standalone';
+  readonly cursor?: string;
+}
+
+/** The organisation's contact points (`GET /alerting/contact-points`). */
+export interface ContactPointPage {
+  readonly items: readonly ContactPointSummary[];
+  readonly truncated: boolean;
+}
+
+/** A rule draft the preview route plans (OpenAPI `AlertRulePreviewDraft`, #528 §3.6). */
+export type PreviewDraft = Pick<
+  AlertRuleSpec,
+  'kind' | 'queries' | 'interval' | 'tenant' | 'vars' | 'varAll' | 'filters' | 'fanOut'
+> & { readonly condition: { readonly ref: string } };
+
+/** What the preview route planned: the condition ref's text as a tick sends it, and its step. */
+export type PreviewPlanned =
+  | {
+      readonly language: 'promql';
+      readonly query: string;
+      readonly expanded: string;
+      readonly stepMs: number;
+      readonly rateApplied: boolean;
+      readonly bytes: number;
+    }
+  | {
+      readonly language: 'logql';
+      readonly query: string;
+      readonly expanded: string;
+      readonly stepMs: number;
+      readonly bytes: number;
+    };
+
+/** The preview route's answer: the frames on the rule's step grid, the window and the plan. */
+export type RulePreview = RangeFrame & {
+  readonly window: { readonly from: number; readonly to: number };
+  readonly planned: PreviewPlanned;
+};
+
+/** A save whose `If-Match` was stale (409): the rule as it is now and the spec that was sent. */
+export class RuleConflictError extends ApiError {
+  readonly current: AlertRule;
+  readonly submitted: AlertRuleSpec | null;
+
+  constructor(
+    current: AlertRule,
+    submitted: AlertRuleSpec | null,
+    message = 'alert rule changed since it was read',
+  ) {
+    super('conflict', message);
+    this.name = 'RuleConflictError';
+    this.current = current;
+    this.submitted = submitted;
+  }
 }

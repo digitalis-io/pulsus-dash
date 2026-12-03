@@ -68,3 +68,8 @@ func ContentHash(canon []byte) [32]byte { return boardspec.ContentHash(canon) }
 // ("0" is 0). It reads only a duration the rules pass accepted; it is the rules pass's own
 // conversion, exported for internal/alertcore.
 func DurationSeconds(d string) int64 { return seconds(d) }
+
+// ParsePreview is a stub until #528's preview route lands.
+func ParsePreview(raw []byte) (Rule, error) {
+	return Rule{}, &ValidationError{Fields: []FieldError{{Pointer: "", MessageKey: keyInvalid}}}
+}

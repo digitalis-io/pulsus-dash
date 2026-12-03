@@ -247,7 +247,7 @@ func (e *Evaluator) ruleOf(r core.EvalRuleRef, bindings []core.TenantBinding) *R
 	if !ok {
 		return nil
 	}
-	binding, ok := resolveBinding(c.spec.Tenant, bindings)
+	binding, ok := ResolveBinding(c.spec.Tenant, bindings)
 	if !ok {
 		e.skip(k, skipBinding, nil)
 		return nil
@@ -256,8 +256,10 @@ func (e *Evaluator) ruleOf(r core.EvalRuleRef, bindings []core.TenantBinding) *R
 		Spec: c.spec, Core: c.core, Interval: c.interval, Offset: c.offset, Binding: binding.ID, Tenant: binding, Notify: c.notify}
 }
 
-// resolveBinding is the binding of slug, or the organisation's first by slug when slug is nil.
-func resolveBinding(slug *string, bindings []core.TenantBinding) (core.TenantBinding, bool) {
+// ResolveBinding is the binding of slug, or the organisation's first by slug when slug is nil
+// (bindings ordered by slug, as the store reads them). The rule preview route (#528) resolves a
+// draft's tenant with it, so a preview queries the binding a tick would.
+func ResolveBinding(slug *string, bindings []core.TenantBinding) (core.TenantBinding, bool) {
 	if slug == nil {
 		if len(bindings) == 0 {
 			return core.TenantBinding{}, false

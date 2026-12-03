@@ -71,6 +71,9 @@ func New(o Options) *Source {
 type Planned struct {
 	Ref, Lang, Query string
 	StepMs           int64
+	Expanded         string
+	RateApplied      bool
+	Bytes            int
 }
 
 // PlanError is a rule whose query cannot be planned: the first refusal's message key (a planner
@@ -132,6 +135,11 @@ func (s *Source) Plan(ctx context.Context, r *eval.Rule) (Planned, error) {
 		return Planned{}, err
 	}
 	return s.plan(ctx, r, rc)
+}
+
+// PlanWith is a stub until #528's preview route lands.
+func (s *Source) PlanWith(ctx context.Context, r *eval.Rule, rc *core.RequestCtx) (Planned, error) {
+	return Planned{}, errors.New("pdbsource: PlanWith not implemented")
 }
 
 // Eval implements eval.QuerySource (§4.2): the plan, then the instant query at `at` and, for a

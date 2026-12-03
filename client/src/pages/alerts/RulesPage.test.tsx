@@ -1,0 +1,71 @@
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StubApi } from '../../api/StubApi';
+import type { AlertRuleSpec } from '../../alerts/spec';
+import { locationOf, renderApp } from '../../test/renderApp';
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const SPEC: AlertRuleSpec = {
+  title: 'Checkout 5xx ratio',
+  ownerTeam: 'payments',
+  kind: 'threshold',
+  queries: [{ ref: 'A', lang: 'promql', text: 'up' }],
+  condition: { type: 'threshold', ref: 'A', op: 'above', value: 1 },
+  interval: '1m',
+  for: '5m',
+  severity: 'SEV2',
+};
+
+describe('Rules room (#528 §4.1, ALR-099)', () => {
+  it('lists the rules with their facets and filters by link', async () => {
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    await api.createAlertRule({ ...SPEC, title: 'Queue depth' });
+    await api.createAlertRule({
+      ...SPEC,
+      title: 'Error ratio',
+      links: [
+        {
+          board: 'b-1',
+          panel: 'p-1',
+          refs: ['A'],
+          origin: true,
+          source: { boardVersion: 1, queryHash: `sha256:${'0'.repeat(64)}` },
+        },
+      ],
+    });
+    const { user, router } = renderApp('/t/demo/alerts/rules', { api });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Rules' })).toBeTruthy();
+    const facets = await screen.findByRole('radiogroup', { name: 'Links' });
+    await waitFor(() => {
+      expect(within(facets).getByRole('radio', { name: 'All 3' })).toBeTruthy();
+    });
+    expect(within(facets).getByRole('radio', { name: 'Linked 1' })).toBeTruthy();
+    expect(within(facets).getByRole('radio', { name: 'Standalone 2' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Queue depth' })).toBeTruthy();
+    await user.click(within(facets).getByRole('radio', { name: 'Standalone 2' }));
+    await waitFor(() => {
+      expect(locationOf(router)).toContain('link=standalone');
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'Error ratio' })).toBeNull();
+    });
+    expect(screen.getByRole('link', { name: 'Checkout 5xx ratio' })).toBeTruthy();
+    // `/` focuses the search.
+    document.body.focus();
+    await user.keyboard('/');
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search rules' }));
+    await user.click(screen.getByRole('link', { name: 'New rule' }));
+    await waitFor(() => {
+      expect(locationOf(router)).toMatch(/^\/t\/demo\/alerts\/rules\/new/);
+    });
+  });
+});

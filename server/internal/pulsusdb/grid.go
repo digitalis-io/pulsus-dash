@@ -99,3 +99,8 @@ func floorDiv(a, b int64) int64 {
 
 // points is the number of grid points.
 func (g Grid) points() int { return int((g.End-g.Start)/g.Step) + 1 }
+
+// ExactGrid is the grid at exactly stepMs (#528 §3.6): a stub until the preview route lands.
+func ExactGrid(fromMs, toMs, stepMs int64) (Grid, error) {
+	return Grid{}, nil
+}

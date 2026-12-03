@@ -1,0 +1,264 @@
+/**
+ * The rule editor (#528 §4, ALR-099): AC1 on the stub, Mod+S and the guard, the Explore prefill,
+ * the conflict, the error summary and its targets, and the outcome-unknown create.
+ */
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StubApi } from '../../api/StubApi';
+import { ApiError } from '../../api/types';
+import type { AlertRuleSpec } from '../../alerts/spec';
+import { engineWrapper } from '../../test/boardTestKit';
+import { fakeEngine } from '../../test/fakeEngine';
+import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { locationOf, renderApp } from '../../test/renderApp';
+
+vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
+vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
+
+beforeEach(() => {
+  installResizeObserver();
+  localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const NEW = '/t/demo/alerts/rules/new';
+const A = 'sum(rate(http_requests_total{code=~"5.."}[5m]))';
+const B = 'sum(rate(http_requests_total[5m]))';
+
+const SPEC: AlertRuleSpec = {
+  title: 'Checkout 5xx ratio',
+  ownerTeam: 'payments',
+  kind: 'threshold',
+  queries: [
+    { ref: 'A', lang: 'promql', text: A },
+    { ref: 'B', lang: 'promql', text: B },
+    { ref: 'C', lang: 'expression', text: 'A / B' },
+  ],
+  condition: { type: 'threshold', ref: 'C', op: 'above', value: 0.02 },
+  interval: '1m',
+  for: '5m',
+  severity: 'SEV2',
+};
+
+function open(url: string, api = new StubApi()) {
+  return renderApp(url, { api, wrapper: engineWrapper(fakeEngine()) });
+}
+
+const field = (name: string) => screen.findByRole('textbox', { name });
+
+async function typeAc1(user: ReturnType<typeof open>['user']) {
+  await user.type(await field('Title'), 'Checkout 5xx ratio');
+  await user.type(await field('Owner team'), 'payments');
+  await user.type(await field('Query A'), A);
+  await user.click(screen.getByRole('button', { name: 'Add query' }));
+  await user.type(await field('Query B'), B);
+  await user.click(screen.getByRole('button', { name: 'Add expression' }));
+  await user.type(await field('Expression C'), 'A / B');
+  await user.type(await field('Threshold value'), '0.02');
+  await user.click(screen.getByRole('radio', { name: 'SEV2' }));
+}
+
+describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
+  it('saves a standalone rule as version 1', async () => {
+    const api = new StubApi();
+    const create = vi.spyOn(api, 'createAlertRule');
+    const { user, router } = open(NEW, api);
+    await typeAc1(user);
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await waitFor(() => {
+      expect(locationOf(router)).toMatch(/^\/t\/demo\/alerts\/rules\/r-1/);
+    });
+    expect(await screen.findByText('v1', { exact: false })).toBeTruthy();
+    expect(screen.getAllByText('Standalone').length).toBeGreaterThan(0);
+    expect(create).toHaveBeenCalledTimes(1);
+    const spec = create.mock.calls[0]?.[0];
+    expect(spec?.condition).toEqual({ type: 'threshold', ref: 'C', op: 'above', value: 0.02 });
+    expect(spec?.queries.map((q) => q.text)).toEqual([A, B, 'A / B']);
+    expect(spec).not.toHaveProperty('links');
+    expect(localStorage.getItem('pulsus-dash.alerts.ownerTeam')).toBe('payments');
+  });
+
+  it('saves with Mod+S and guards a dirty draft', async () => {
+    const api = new StubApi();
+    const create = vi.spyOn(api, 'createAlertRule');
+    const { user } = open(NEW, api);
+    await typeAc1(user);
+    await user.keyboard('{Control>}s{/Control}');
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+    await screen.findByText('v1', { exact: false });
+    await user.type(await field('Title'), ' edited');
+    await user.click(screen.getByRole('link', { name: 'Boards' }));
+    expect(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).toBeTruthy();
+  });
+
+  it('reads the Explore prefill once from navigation state', async () => {
+    const { router } = open('/t/demo/boards');
+    const query = 'sum(count_over_time({app="x"}[1m]))';
+    await act(async () => {
+      await router.navigate(NEW, { state: { prefill: { lang: 'logql', query, rate: 'off' } } });
+    });
+    const a = await field('Query A');
+    expect((a as HTMLTextAreaElement).value).toBe(query);
+    expect(screen.getByRole('radio', { name: 'LogQL' }).getAttribute('aria-checked')).toBe('true');
+    expect(locationOf(router)).not.toContain('count_over_time');
+    await waitFor(() => {
+      expect(router.state.location.state).toBeNull();
+    });
+  });
+
+  it('keeps the draft through a conflict and saves mine', async () => {
+    const api = new StubApi();
+    const r = await api.createAlertRule(SPEC);
+    const { user } = open(`/t/demo/alerts/rules/${r.uid}`, api);
+    const title = await field('Title');
+    await waitFor(() => {
+      expect((title as HTMLInputElement).value).toBe(SPEC.title);
+    });
+    await user.type(title, ' mine');
+    await api.saveAlertRule(r.uid, '1', { ...SPEC, for: '10m' });
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Version 2 was saved by Ada Admin/)).toBeTruthy();
+    expect((title as HTMLInputElement).value).toBe(`${SPEC.title} mine`);
+    await user.click(within(dialog).getByRole('button', { name: 'Save mine as version 3' }));
+    await screen.findByText('v3', { exact: false });
+    expect((await api.getAlertRule(r.uid)).spec.title).toBe(`${SPEC.title} mine`);
+  });
+});
+
+describe('errors (#528 §4.4)', () => {
+  it('refuses client errors without a request and focuses their fields', async () => {
+    const api = new StubApi();
+    const create = vi.spyOn(api, 'createAlertRule');
+    const { user } = open(NEW, api);
+    await typeAc1(user);
+    const interval = await field('Interval');
+    await user.clear(interval);
+    await user.type(interval, '10s');
+    await user.click(screen.getByRole('button', { name: 'Add label' }));
+    await user.type(await field('Label name 1'), '9x');
+    await user.type(await field('Label value 1'), 'v');
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    const summary = await screen.findByRole('alert', { name: /problem/ });
+    expect(document.activeElement).toBe(summary);
+    expect(create).not.toHaveBeenCalled();
+    const go = within(summary).getByRole('button', { name: /^Interval/ });
+    go.focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(interval);
+    within(summary)
+      .getByRole('button', { name: /^Label name 1/ })
+      .click();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Label name 1' }));
+    });
+
+    // A blank threshold and a repeated label: client checks before the spec.
+    await user.clear(interval);
+    await user.type(interval, '1m');
+    await user.clear(await field('Threshold value'));
+    await user.clear(await field('Label name 1'));
+    await user.type(await field('Label name 1'), 'team');
+    await user.click(screen.getByRole('button', { name: 'Add label' }));
+    await user.type(await field('Label name 2'), 'team');
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    const again = await screen.findByRole('alert', { name: /2 problems/ });
+    expect(within(again).getByRole('button', { name: /^Threshold value/ })).toBeTruthy();
+    expect(within(again).getByRole('button', { name: /^Label name 2/ })).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('targets server errors: tenant chip, Boards row, plain text', async () => {
+    const api = new StubApi();
+    const r = await api.createAlertRule({
+      ...SPEC,
+      links: [
+        {
+          board: 'checkout',
+          panel: 'p-1',
+          refs: ['C'],
+          origin: false,
+          source: { boardVersion: 1, queryHash: `sha256:${'0'.repeat(64)}` },
+        },
+      ],
+    });
+    vi.spyOn(api, 'saveAlertRule').mockRejectedValue(
+      new ApiError('invalid', 'invalid alert rule', {
+        fields: [
+          { pointer: '/tenant', messageKey: 'rule.tenant.unknown' },
+          { pointer: '/links/0/refs/0', messageKey: 'rule.links.ref.unknown' },
+          { pointer: '/vars', messageKey: 'rule.vars.count' },
+        ],
+      }),
+    );
+    const { user } = open(`/t/demo/alerts/rules/${r.uid}`, api);
+    const title = await field('Title');
+    await waitFor(() => {
+      expect((title as HTMLInputElement).value).toBe(SPEC.title);
+    });
+    await user.type(title, '!');
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    const summary = await screen.findByRole('alert', { name: /3 problems/ });
+    await user.click(within(summary).getByRole('button', { name: /^Tenant/ }));
+    expect(document.activeElement?.closest('[data-tenant-chip]')).not.toBeNull();
+    await user.click(within(summary).getByRole('button', { name: /^Board link 1/ }));
+    expect(document.activeElement?.closest('[data-link-row="0"]')).not.toBeNull();
+    expect(within(summary).queryByRole('button', { name: /variables/i })).toBeNull();
+    expect(within(summary).getByText(/variables/i)).toBeTruthy();
+  });
+});
+
+describe('uncertain create (#528 §4.3)', () => {
+  it('keeps the draft after a lost answer and never retries', async () => {
+    const api = new StubApi();
+    const real = api.createAlertRule.bind(api);
+    const create = vi.spyOn(api, 'createAlertRule').mockImplementation(async (s) => {
+      await real(s);
+      throw new ApiError('network', 'the BFF could not be reached');
+    });
+    const { user } = open(NEW, api);
+    await typeAc1(user);
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    expect(await screen.findByText(/The rule may have been created/)).toBeTruthy();
+    expect(((await field('Title')) as HTMLInputElement).value).toBe('Checkout 5xx ratio');
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('finds the rule by its title across pages; only Create anyway posts again', async () => {
+    const api = new StubApi();
+    const real = api.createAlertRule.bind(api);
+    const title = '😀'.repeat(101);
+    const prefix = [...title].slice(0, 100).join('');
+    const create = vi.spyOn(api, 'createAlertRule').mockImplementation(async (s) => {
+      await real(s);
+      // Sixty more rules whose titles share the prefix are saved after it (newest first).
+      for (let i = 0; i < 60; i++) await real({ ...s, title: `${prefix} ${String(i)}` });
+      throw new ApiError('unavailable', 'configuration store unavailable');
+    });
+    const list = vi.spyOn(api, 'listAlertRules');
+    const { user } = open(NEW, api);
+    await typeAc1(user);
+    const t = await field('Title');
+    await user.clear(t);
+    await user.type(t, title);
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await user.click(await screen.findByRole('button', { name: 'Check Rules list' }));
+    const found = await screen.findByRole('link', { name: /^Open/ });
+    expect(found.getAttribute('href')).toMatch(/\/alerts\/rules\/r-1/);
+    expect(list.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(list.mock.calls[0]?.[0].q).toBe(prefix);
+    expect(list.mock.calls[1]?.[0].cursor).toBeTruthy();
+    expect(create).toHaveBeenCalledTimes(1);
+    create.mockImplementation(real);
+    await user.click(screen.getByRole('button', { name: 'Create anyway' }));
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+  });
+});
