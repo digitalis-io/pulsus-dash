@@ -68,8 +68,9 @@ type (
 		UID             string `json:"uid"`
 		Name            string `json:"name"`
 		IsDefault       bool   `json:"isDefault"`
-		Health          string `json:"health"`
-		Pending         int64  `json:"pending"`
+		Health          string   `json:"health"`
+		SuccessRatio    *float64 `json:"successRatio"`
+		Pending         int64    `json:"pending"`
 		Delivered1h     int64  `json:"delivered1h"`
 		Failed1h        int64  `json:"failed1h"`
 		LastDeliveredAt *int64 `json:"lastDeliveredAt"`
@@ -144,9 +145,10 @@ func toStatusJSON(st core.AlertingStatus) alertingStatusJSON {
 		LastEvalAt: epochOrNil(ev.LastEvalAt), OldestEvalAgeMs: ageOrNil(ev.OldestEvalAt, st.Now), Since: ev.Since.UnixMilli(),
 		Evals: ev.Evals, Errors: ev.Errors, Late: ev.Late, Missed: ev.Missed}
 	for _, c := range st.ContactPoints {
+		state, ratio, delivered, failed, lastDelivered, lastFailed := core.DeliveryHealth(c.Outcomes)
 		out.ContactPoints = append(out.ContactPoints, alertingContactPointJSON{UID: c.UID, Name: c.Name, IsDefault: c.IsDefault,
-			Health: string(c.Health()), Pending: c.Pending, Delivered1h: c.Delivered1h, Failed1h: c.Failed1h,
-			LastDeliveredAt: epochOrNil(c.LastDelivered), LastFailedAt: epochOrNil(c.LastFailed)})
+			Health: string(state), SuccessRatio: ratio, Pending: c.Pending, Delivered1h: delivered, Failed1h: failed,
+			LastDeliveredAt: epochOrNil(lastDelivered), LastFailedAt: epochOrNil(lastFailed)})
 	}
 	return out
 }

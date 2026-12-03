@@ -227,33 +227,45 @@ func (q *Queries) DeliveryJobsStats(ctx context.Context, orgID pgtype.UUID) (Del
 	return i, err
 }
 
-const deliveryOutcomeCounts = `-- name: DeliveryOutcomeCounts :many
-SELECT status, count(*)::bigint AS n FROM notification_deliveries
-WHERE org_id = $1 AND contact_point_id = $2 AND at >= $3 AND status <> 'in_flight'
-GROUP BY status
+const deliveryOutcomes = `-- name: DeliveryOutcomes :many
+SELECT contact_point_id::uuid AS contact_point_id, status, count(*)::bigint AS n, max(at)::timestamptz AS last_at
+FROM notification_deliveries
+WHERE org_id = $1 AND at >= $2 AND status <> 'in_flight' AND contact_point_id IS NOT NULL
+  AND ($3::uuid IS NULL OR contact_point_id = $3::uuid)
+GROUP BY contact_point_id, status
 `
 
-type DeliveryOutcomeCountsParams struct {
+type DeliveryOutcomesParams struct {
 	OrgID          pgtype.UUID
-	ContactPointID pgtype.UUID
 	At             pgtype.Timestamptz
+	ContactPointID pgtype.UUID
 }
 
-type DeliveryOutcomeCountsRow struct {
-	Status string
-	N      int64
+type DeliveryOutcomesRow struct {
+	ContactPointID pgtype.UUID
+	Status         string
+	N              int64
+	LastAt         pgtype.Timestamptz
 }
 
-func (q *Queries) DeliveryOutcomeCounts(ctx context.Context, arg DeliveryOutcomeCountsParams) ([]DeliveryOutcomeCountsRow, error) {
-	rows, err := q.db.Query(ctx, deliveryOutcomeCounts, arg.OrgID, arg.ContactPointID, arg.At)
+// DeliveryOutcomes is the one contact-point health query (T16-016, #580 code review r1): the rows
+// since at by contact point and final status (in_flight excluded), with the newest row's time; one
+// contact point, or every one when contact_point_id is NULL.
+func (q *Queries) DeliveryOutcomes(ctx context.Context, arg DeliveryOutcomesParams) ([]DeliveryOutcomesRow, error) {
+	rows, err := q.db.Query(ctx, deliveryOutcomes, arg.OrgID, arg.At, arg.ContactPointID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []DeliveryOutcomeCountsRow
+	var items []DeliveryOutcomesRow
 	for rows.Next() {
-		var i DeliveryOutcomeCountsRow
-		if err := rows.Scan(&i.Status, &i.N); err != nil {
+		var i DeliveryOutcomesRow
+		if err := rows.Scan(
+			&i.ContactPointID,
+			&i.Status,
+			&i.N,
+			&i.LastAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

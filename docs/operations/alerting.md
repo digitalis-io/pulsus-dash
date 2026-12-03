@@ -506,9 +506,11 @@ and a fixed error text; the receiver's answer is never logged or stored.
 | `body_too_large` | the answer exceeded 10 MiB | no |
 | `internal` | an egress denial, a URL that fails the checks at send time, or a fault | no |
 
-Each contact point's `health` (`healthy`, `failing`, `unknown`), its pending jobs and its
-deliveries and failures in the last hour are in the status's `contactPoints`
-([details](../server/alerting-status.md#the-status-route)). The health badge in the screens and
+Each contact point's `health` (`healthy`, `degraded`, `failing`, `unknown`), success ratio,
+deliveries and failures in the last hour, and pending jobs are in the status's `contactPoints`.
+`failing` means its newest attempt in the hour failed (sends are failing now, whatever succeeded
+earlier) or fewer than half succeeded; an ongoing redaction policy-read failure counts as a
+failing attempt ([details](../server/alerting-status.md#contact-point-health)). The health badge in the screens and
 the meta-alert on a failing contact point are
 [#577](https://github.com/digitalis-io/pulsus-dash/issues/577).
 

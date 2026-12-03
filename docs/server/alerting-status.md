@@ -53,11 +53,31 @@ on leadership.
 | `evaluation` | the organisation's live rules not paused (`rules`), paused ones, those never evaluated, the alert instances, the newest `last_eval_at`, the age of the least recently evaluated rule not paused, and the `rule_eval_stats` counters of the current and the previous hour (`since` is the start of the previous hour) |
 | `outbox` | events the dispatcher has not ingested, and the age of the oldest since it became visible |
 | `delivery` | unfinished delivery jobs, and how long the oldest due one has waited (`0` while none is due yet, for example in a retry backoff) |
-| `contactPoints` | each live contact point, by name then uid, at most 1,000 (`contactPointsTruncated` beyond). Notification jobs only, test sends excluded: pending, delivered and failed or expired in the last hour, and the last delivery and failure kept. `health` is `failing` when the last finished job failed or expired, `healthy` when it was delivered, `unknown` with none |
+| `contactPoints` | each live contact point, by name then uid, at most 1,000 (`contactPointsTruncated` beyond): its unfinished notification jobs (`pending`) and its [delivery health](#contact-point-health) over the last hour |
 
-Times are ms since the epoch, ages ms on the Postgres clock, never negative. Finished jobs are
-kept `alerting.delivery.keep_done` (24 h by default), so `lastDeliveredAt` and `lastFailedAt`
-reach back that far at most.
+Times are ms since the epoch, ages ms on the Postgres clock, never negative.
+
+### Contact-point health
+
+Health follows T16-016: the contact point's `notification_deliveries` rows of the last hour,
+delivered against failures. `failed`, `expired`, `retrying`, `rate_limited` and `unknown` rows are
+failures; a policy-read failure is one `retrying` row per job whose time is refreshed on every
+retry (`redaction_unavailable`, T16-019), so an ongoing one stays the newest row. `in_flight` rows,
+test sends and decisions that are not sends (`coalesced`, `muted`, `silenced`, `inhibited`) are
+not counted.
+
+| `health` | When |
+|---|---|
+| `unknown` | no counted row in the hour |
+| `failing` | the newest counted row is a failure (sends are failing now, even after earlier successes), or `successRatio` is below 0.5 |
+| `degraded` | the newest counted row was delivered, but `successRatio` is below 1 |
+| `healthy` | every counted row was delivered |
+
+`successRatio` is delivered ÷ (delivered + failures), `delivered1h` and `failed1h` the counts, and
+`lastDeliveredAt` and `lastFailedAt` the newest of each in the hour (`null` without one).
+`pending` counts the unfinished notification jobs and does not affect health. The counts come
+from the one outcome query the store shares with every surface that shows contact-point health
+(`OrgTx.DeliveryOutcomes`, `core.DeliveryHealth`).
 
 **Tenancy.** `job_leases` and `members` hold no organisation's data: every organisation sees the
 same lease and members. Every other count runs under row-level security in a transaction bound to

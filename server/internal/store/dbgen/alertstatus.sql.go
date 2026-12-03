@@ -12,12 +12,7 @@ import (
 )
 
 const statusContactPoints = `-- name: StatusContactPoints :many
-SELECT c.uid, c.name, c.is_default,
-  count(j.id) FILTER (WHERE j.done_at IS NULL)::bigint AS pending,
-  count(j.id) FILTER (WHERE j.status = 'delivered' AND j.done_at > now() - interval '1 hour')::bigint AS delivered_1h,
-  count(j.id) FILTER (WHERE j.status IN ('failed', 'expired') AND j.done_at > now() - interval '1 hour')::bigint AS failed_1h,
-  max(j.done_at) FILTER (WHERE j.status = 'delivered')::timestamptz AS last_delivered,
-  max(j.done_at) FILTER (WHERE j.status IN ('failed', 'expired'))::timestamptz AS last_failed
+SELECT c.id, c.uid, c.name, c.is_default, count(j.id) FILTER (WHERE j.done_at IS NULL)::bigint AS pending
 FROM contact_points c
 LEFT JOIN delivery_jobs j ON j.org_id = c.org_id AND j.contact_point_id = c.id AND j.kind = 'notification'
 WHERE c.org_id = $1 AND c.deleted_at IS NULL
@@ -31,18 +26,15 @@ type StatusContactPointsParams struct {
 }
 
 type StatusContactPointsRow struct {
-	Uid           string
-	Name          string
-	IsDefault     bool
-	Pending       int64
-	Delivered1h   int64
-	Failed1h      int64
-	LastDelivered pgtype.Timestamptz
-	LastFailed    pgtype.Timestamptz
+	ID        pgtype.UUID
+	Uid       string
+	Name      string
+	IsDefault bool
+	Pending   int64
 }
 
-// StatusContactPoints summarises each live contact point's notification jobs: the pending ones,
-// those finished in the last hour, and the last delivery and failure kept.
+// StatusContactPoints lists each live contact point with its unfinished notification jobs. Its
+// health comes from DeliveryOutcomes (delivery.sql), the shared health query.
 func (q *Queries) StatusContactPoints(ctx context.Context, arg StatusContactPointsParams) ([]StatusContactPointsRow, error) {
 	rows, err := q.db.Query(ctx, statusContactPoints, arg.OrgID, arg.MaxRows)
 	if err != nil {
@@ -53,14 +45,11 @@ func (q *Queries) StatusContactPoints(ctx context.Context, arg StatusContactPoin
 	for rows.Next() {
 		var i StatusContactPointsRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Uid,
 			&i.Name,
 			&i.IsDefault,
 			&i.Pending,
-			&i.Delivered1h,
-			&i.Failed1h,
-			&i.LastDelivered,
-			&i.LastFailed,
 		); err != nil {
 			return nil, err
 		}

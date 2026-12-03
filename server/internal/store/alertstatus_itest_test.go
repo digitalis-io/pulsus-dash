@@ -65,7 +65,25 @@ func TestAlertingStatusSnapshot(t *testing.T) {
 			ids := enqueue(t, d, a, cpA, 3)
 			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET status = 'delivered', done_at = now() - interval '10 minutes' WHERE id = $1", ids[0])
 			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET status = 'failed', done_at = now() - interval '5 minutes' WHERE id = $1", ids[1])
-			enqueue(t, d, b, seedContactPoint(t, d, b, "cp-b"), 5)
+			cpB := seedContactPoint(t, d, b, "cp-b")
+			enqueue(t, d, b, cpB, 5)
+			// cp-a's attempt rows (code review r1 #2): an earlier success, then ongoing retries; an
+			// in_flight send, a test send and a success outside the hour do not count. cp-b's
+			// failure is B's own.
+			for _, r := range []struct {
+				cp     uuid.UUID
+				ago    string
+				status string
+			}{{cpA, "2 hours", "delivered"}, {cpA, "40 minutes", "delivered"}, {cpA, "10 minutes", "retrying"},
+				{cpA, "1 minute", "retrying"}, {cpA, "5 minutes", "test"}, {cpA, "1 second", "in_flight"}, {cpB, "1 minute", "failed"}} {
+				org := a
+				if r.cp == cpB {
+					org = b
+				}
+				storetest.Exec(t, db.SuperURL, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path,
+					contact_point_id, attempt, status, fencing)
+					VALUES ($1, 13, now() - $2::interval, gen_random_uuid(), '\x00', 'default', '{}', $3, 1, $4, 1)`, uuid.UUID(org), r.ago, r.cp, r.status)
+			}
 
 			st, err = d.AlertingStatus(itestCtx(t), a)
 			if err != nil {
@@ -97,9 +115,10 @@ func TestAlertingStatusSnapshot(t *testing.T) {
 				t.Fatalf("contact points %+v, want A's cp-a only", st.ContactPoints)
 			}
 			cp := st.ContactPoints[0]
-			if cp.UID != "cp-a" || cp.Pending != 1 || cp.Delivered1h != 1 || cp.Failed1h != 1 || cp.LastDelivered.IsZero() ||
-				!cp.LastFailed.After(cp.LastDelivered) || cp.Health() != core.HealthFailing || st.Truncated {
-				t.Errorf("cp-a %+v (health %s), want 1 pending, 1 delivered, 1 failed after it: failing", cp, cp.Health())
+			state, ratio, delivered, failed, lastDelivered, lastFailed := core.DeliveryHealth(cp.Outcomes)
+			if cp.UID != "cp-a" || cp.Pending != 1 || delivered != 1 || failed != 2 || lastDelivered.IsZero() ||
+				!lastFailed.After(lastDelivered) || state != core.HealthFailing || ratio == nil || st.Truncated {
+				t.Errorf("cp-a %+v: %s, %d delivered, %d failed; want 1 pending, 1 delivered then 2 retrying: failing", cp, state, delivered, failed)
 			}
 
 			sb, err := d.AlertingStatus(itestCtx(t), b)
@@ -107,9 +126,9 @@ func TestAlertingStatusSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 			if sb.Evaluation.Rules != 3 || sb.Evaluation.NeverEvaluated != 2 || sb.Evaluation.Instances != 1 || sb.Delivery.Pending != 5 ||
-				len(sb.ContactPoints) != 1 || sb.ContactPoints[0].UID != "cp-b" || sb.ContactPoints[0].Health() != core.HealthUnknown ||
+				len(sb.ContactPoints) != 1 || sb.ContactPoints[0].UID != "cp-b" || firstHealth(sb) != core.HealthFailing ||
 				sb.Outbox.Pending != 1 {
-				t.Errorf("org B status %+v, want its own 3 rules (2 never evaluated), 1 instance, 1 event, 5 jobs, cp-b unknown", sb)
+				t.Errorf("org B status %+v, want its own 3 rules (2 never evaluated), 1 instance, 1 event, 5 jobs, cp-b failing", sb)
 			}
 
 			n, sync, err := d.SyncStandby(itestCtx(t))
@@ -169,4 +188,9 @@ func TestAlertingStatusUTCHours(t *testing.T) {
 			}
 		})
 	}
+}
+
+func firstHealth(st core.AlertingStatus) core.ContactPointHealthState {
+	state, _, _, _, _, _ := core.DeliveryHealth(st.ContactPoints[0].Outcomes)
+	return state
 }

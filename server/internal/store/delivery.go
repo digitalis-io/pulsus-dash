@@ -343,15 +343,42 @@ func (t *OrgTx) InsertDeliveryDecision(ctx context.Context, d DeliveryAttempt) e
 }
 
 // DeliveryOutcomeCounts counts a contact point's rows since by their final status (in_flight
-// excluded): the health signal's input.
+// excluded): the health signal's input, from the shared DeliveryOutcomes query.
 func (t *OrgTx) DeliveryOutcomeCounts(ctx context.Context, cp uuid.UUID, since time.Time) (map[string]int64, error) {
-	rows, err := t.q.DeliveryOutcomeCounts(ctx, dbgen.DeliveryOutcomeCountsParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), At: ts(since)})
+	all, err := t.deliveryOutcomes(ctx, &cp, since)
 	if err != nil {
-		return nil, fmt.Errorf("store: delivery outcome counts: %w", err)
+		return nil, err
 	}
-	out := make(map[string]int64, len(rows))
+	out := make(map[string]int64, len(all[cp]))
+	for st, c := range all[cp] {
+		out[st] = c.N
+	}
+	return out, nil
+}
+
+// DeliveryOutcomes reads every contact point's rows since by final status (in_flight excluded),
+// with the newest row's time: core.DeliveryHealth's input (T16-016). Contact points with no row
+// are absent.
+func (t *OrgTx) DeliveryOutcomes(ctx context.Context, since time.Time) (map[uuid.UUID]core.DeliveryOutcomes, error) {
+	return t.deliveryOutcomes(ctx, nil, since)
+}
+
+func (t *OrgTx) deliveryOutcomes(ctx context.Context, cp *uuid.UUID, since time.Time) (map[uuid.UUID]core.DeliveryOutcomes, error) {
+	p := dbgen.DeliveryOutcomesParams{OrgID: pgUUID(t.org), At: ts(since)}
+	if cp != nil {
+		p.ContactPointID = pgUUID(*cp)
+	}
+	rows, err := t.q.DeliveryOutcomes(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: delivery outcomes: %w", err)
+	}
+	out := map[uuid.UUID]core.DeliveryOutcomes{}
 	for _, r := range rows {
-		out[r.Status] = r.N
+		id := uuid.UUID(r.ContactPointID.Bytes)
+		if out[id] == nil {
+			out[id] = core.DeliveryOutcomes{}
+		}
+		out[id][r.Status] = core.OutcomeCount{N: r.N, Last: pgTime(r.LastAt)}
 	}
 	return out, nil
 }

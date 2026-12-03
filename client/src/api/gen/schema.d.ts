@@ -2115,20 +2115,22 @@ export interface components {
             /** Format: int64 */
             oldestAgeMs: number | null;
         };
-        /** @description A contact point's notification jobs (test sends excluded) while finished jobs are kept (alerting.delivery.keep_done). health: unknown with no finished job, failing when the last finished job failed or expired, else healthy. */
+        /** @description A contact point's delivery health over the last hour (T16-016), from its notification_deliveries rows: delivered against failures (failed, expired, retrying, rate_limited, unknown; a redaction_unavailable retry is a retrying row); in_flight rows, test sends and decisions that are not sends (coalesced, muted, silenced, inhibited) are not counted. health: unknown with no counted row; failing when the newest counted row is a failure or the success ratio is below 0.5; degraded when the newest delivered but the ratio is below 1; else healthy. pending counts the unfinished notification jobs, apart from health. */
         AlertingContactPointHealth: {
             uid: string;
             name: string;
             isDefault: boolean;
             /** @enum {string} */
-            health: "healthy" | "failing" | "unknown";
+            health: "healthy" | "degraded" | "failing" | "unknown";
+            /** @description delivered ÷ (delivered + failures) in the last hour; null with no counted row */
+            successRatio: number | null;
             /** Format: int64 */
             pending: number;
             /** Format: int64 */
             delivered1h: number;
             /**
              * Format: int64
-             * @description Failed or expired in the last hour
+             * @description Failures in the last hour: failed, expired, retrying, rate_limited and unknown rows
              */
             failed1h: number;
             /**

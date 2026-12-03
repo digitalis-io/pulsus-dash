@@ -18,7 +18,7 @@ type AlertingStatus struct {
 	Evaluation    EvaluationStatus
 	Outbox        QueueStatus
 	Delivery      QueueStatus
-	ContactPoints []ContactPointHealth // ordered by name (case-insensitive), then uid
+	ContactPoints []ContactPointStatus // ordered by name (case-insensitive), then uid
 	Truncated     bool                 // more than MaxStatusContactPoints contact points
 	Self          uuid.UUID
 	ClockOffset   time.Duration
@@ -46,33 +46,72 @@ type QueueStatus struct {
 	Oldest  time.Time
 }
 
-// ContactPointHealth is one contact point's recent delivery outcomes (notification jobs only).
-type ContactPointHealth struct {
-	UID, Name                      string
-	IsDefault                      bool
-	Pending, Delivered1h, Failed1h int64
-	LastDelivered, LastFailed      time.Time
+// ContactPointStatus is one contact point in the status: its unfinished notification jobs and its
+// delivery outcomes over DeliveryHealthWindow (notification_deliveries, T16-016).
+type ContactPointStatus struct {
+	ID        [16]byte
+	UID, Name string
+	IsDefault bool
+	Pending   int64
+	Outcomes  DeliveryOutcomes
 }
 
-// ContactPointHealthState summarises a contact point's last finished notification.
+// DeliveryHealthWindow is the window of a contact point's delivery health (T16-016: the last hour).
+const DeliveryHealthWindow = time.Hour
+
+// OutcomeCount is one final status of a contact point's notification_deliveries rows in the
+// window: how many, and the newest row's time.
+type OutcomeCount struct {
+	N    int64
+	Last time.Time
+}
+
+// DeliveryOutcomes are a contact point's rows in the window by final status (in_flight excluded),
+// from the one shared outcome query (store: OrgTx.DeliveryOutcomes).
+type DeliveryOutcomes map[string]OutcomeCount
+
+// ContactPointHealthState is a contact point's delivery health.
 type ContactPointHealthState string
 
 // The health states.
 const (
-	HealthUnknown ContactPointHealthState = "unknown" // no finished notification job is kept
-	HealthHealthy ContactPointHealthState = "healthy" // the last finished job was delivered
-	HealthFailing ContactPointHealthState = "failing" // the last finished job failed or expired
+	HealthUnknown  ContactPointHealthState = "unknown"  // no counted row in the window
+	HealthHealthy  ContactPointHealthState = "healthy"  // every counted row delivered
+	HealthDegraded ContactPointHealthState = "degraded" // the newest counted row delivered, the ratio below 1 but at least 0.5
+	HealthFailing  ContactPointHealthState = "failing"  // the newest counted row is a failure, or the ratio is below 0.5
 )
 
-// Health is the state of the contact point's last finished notification job: failing when its
-// last failure is at or after its last delivery.
-func (c ContactPointHealth) Health() ContactPointHealthState {
-	switch {
-	case c.LastDelivered.IsZero() && c.LastFailed.IsZero():
-		return HealthUnknown
-	case !c.LastFailed.IsZero() && !c.LastFailed.Before(c.LastDelivered):
-		return HealthFailing
-	default:
-		return HealthHealthy
+// healthFailures are the statuses that count against health (T16-016: expired with the failures;
+// T16-019: a redaction_unavailable retry is a retrying row whose time is refreshed). in_flight is
+// never counted; decisions that are not sends (coalesced, muted, silenced, inhibited) and test
+// sends are left out.
+var healthFailures = map[string]bool{"failed": true, "expired": true, "retrying": true, "rate_limited": true, "unknown": true}
+
+// DeliveryHealth is the T16-016 health of outcomes: the success ratio (delivered over delivered
+// and failures; nil without a counted row), the counts, the newest delivery and failure, and the
+// state. Every surface that shows contact-point health derives it here.
+func DeliveryHealth(o DeliveryOutcomes) (state ContactPointHealthState, ratio *float64, delivered, failed int64, lastDelivered, lastFailed time.Time) {
+	d := o["delivered"]
+	delivered, lastDelivered = d.N, d.Last
+	for st, c := range o {
+		if healthFailures[st] {
+			failed += c.N
+			if c.Last.After(lastFailed) {
+				lastFailed = c.Last
+			}
+		}
 	}
+	if delivered+failed == 0 {
+		return HealthUnknown, nil, 0, 0, time.Time{}, time.Time{}
+	}
+	r := float64(delivered) / float64(delivered+failed)
+	switch {
+	case failed > 0 && !lastFailed.Before(lastDelivered), r < 0.5:
+		state = HealthFailing
+	case r < 1:
+		state = HealthDegraded
+	default:
+		state = HealthHealthy
+	}
+	return state, &r, delivered, failed, lastDelivered, lastFailed
 }

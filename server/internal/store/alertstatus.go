@@ -58,11 +58,14 @@ func (d *Db) AlertingStatus(ctx context.Context, org core.OrgID) (core.AlertingS
 		if len(cps) > core.MaxStatusContactPoints {
 			cps, st.Truncated = cps[:core.MaxStatusContactPoints], true
 		}
-		st.ContactPoints = make([]core.ContactPointHealth, 0, len(cps))
+		outcomes, err := tx.DeliveryOutcomes(ctx, st.Now.Add(-core.DeliveryHealthWindow))
+		if err != nil {
+			return err
+		}
+		st.ContactPoints = make([]core.ContactPointStatus, 0, len(cps))
 		for _, c := range cps {
-			st.ContactPoints = append(st.ContactPoints, core.ContactPointHealth{UID: c.Uid, Name: c.Name, IsDefault: c.IsDefault,
-				Pending: c.Pending, Delivered1h: c.Delivered1h, Failed1h: c.Failed1h,
-				LastDelivered: pgTime(c.LastDelivered), LastFailed: pgTime(c.LastFailed)})
+			st.ContactPoints = append(st.ContactPoints, core.ContactPointStatus{ID: c.ID.Bytes, UID: c.Uid, Name: c.Name,
+				IsDefault: c.IsDefault, Pending: c.Pending, Outcomes: outcomes[uuid.UUID(c.ID.Bytes)]})
 		}
 		return nil
 	})

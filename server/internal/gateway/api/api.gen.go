@@ -2927,11 +2927,11 @@ type AlertRuleWrite struct {
 	Spec AlertRuleSpec `json:"spec"`
 }
 
-// AlertingContactPointHealth A contact point's notification jobs (test sends excluded) while finished jobs are kept (alerting.delivery.keep_done). health: unknown with no finished job, failing when the last finished job failed or expired, else healthy.
+// AlertingContactPointHealth A contact point's delivery health over the last hour (T16-016), from its notification_deliveries rows: delivered against failures (failed, expired, retrying, rate_limited, unknown; a redaction_unavailable retry is a retrying row); in_flight rows, test sends and decisions that are not sends (coalesced, muted, silenced, inhibited) are not counted. health: unknown with no counted row; failing when the newest counted row is a failure or the success ratio is below 0.5; degraded when the newest delivered but the ratio is below 1; else healthy. pending counts the unfinished notification jobs, apart from health.
 type AlertingContactPointHealth struct {
 	Delivered1h int64 `json:"delivered1h"`
 
-	// Failed1h Failed or expired in the last hour
+	// Failed1h Failures in the last hour: failed, expired, retrying, rate_limited and unknown rows
 	Failed1h  int64  `json:"failed1h"`
 	Health    string `json:"health"`
 	IsDefault bool   `json:"isDefault"`
@@ -2943,7 +2943,10 @@ type AlertingContactPointHealth struct {
 	LastFailedAt *int64 `json:"lastFailedAt"`
 	Name         string `json:"name"`
 	Pending      int64  `json:"pending"`
-	Uid          string `json:"uid"`
+
+	// SuccessRatio delivered ÷ (delivered + failures) in the last hour; null with no counted row
+	SuccessRatio *float32 `json:"successRatio"`
+	Uid          string   `json:"uid"`
 }
 
 // AlertingEvaluation The organisation's rule evaluation. evals, errors, late and missed count rule ticks since `since`, the start of the previous whole hour.

@@ -105,10 +105,15 @@ WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg
 UPDATE delivery_jobs SET claim_expires_at = NULL
 WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL;
 
--- name: DeliveryOutcomeCounts :many
-SELECT status, count(*)::bigint AS n FROM notification_deliveries
-WHERE org_id = $1 AND contact_point_id = $2 AND at >= $3 AND status <> 'in_flight'
-GROUP BY status;
+-- DeliveryOutcomes is the one contact-point health query (T16-016, #580 code review r1): the rows
+-- since at by contact point and final status (in_flight excluded), with the newest row's time; one
+-- contact point, or every one when contact_point_id is NULL.
+-- name: DeliveryOutcomes :many
+SELECT contact_point_id::uuid AS contact_point_id, status, count(*)::bigint AS n, max(at)::timestamptz AS last_at
+FROM notification_deliveries
+WHERE org_id = sqlc.arg(org_id) AND at >= sqlc.arg(at) AND status <> 'in_flight' AND contact_point_id IS NOT NULL
+  AND (sqlc.narg(contact_point_id)::uuid IS NULL OR contact_point_id = sqlc.narg(contact_point_id)::uuid)
+GROUP BY contact_point_id, status;
 
 -- name: ContactPointByID :one
 SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,
