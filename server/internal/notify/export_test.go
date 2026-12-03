@@ -9,10 +9,12 @@ type HookPoint = hookPoint
 
 // The hook points.
 const (
+	HookClaimed     = hookClaimed
 	HookBeforeCheck = hookBeforeCheck
 	HookBeforeMark  = hookBeforeMark
 	HookAfterMark   = hookAfterMark
 	HookAfterSend   = hookAfterSend
+	HookFinalise    = hookFinalise
 )
 
 // SetHooks installs the test hooks on o.

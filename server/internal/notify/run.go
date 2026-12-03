@@ -92,25 +92,32 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	gk := sha256.Sum256([]byte(r.n.GroupKey))
 	r.base = store.DeliveryAttempt{JobID: j.ID, ContactPointID: j.ContactPointID, IntegrationIdx: j.IntegrationIdx,
 		GroupKey: gk[:], RouteID: r.n.RouteID, RoutePath: r.n.RoutePath, Fencing: j.ClaimToken}
+	if !w.at(hookClaimed, r.info) {
+		return
+	}
 	if j.Lost {
 		w.m.claimsExpired.WithLabelValues(strconv.FormatBool(j.Marked)).Inc()
 		w.logger.Warn("alerting_delivery_claim_expired", "org", org.String(), "job", j.ID.String(), "marked", j.Marked)
-		if j.Marked {
-			// An unknown outcome (ADR-0074): never failed for a notification, never counted
-			// against max_attempts; resent with the same key and body under the backoff.
+	}
+	if j.Marked {
+		// An unknown outcome (ADR-0074), converted by this claim or by an earlier claimant that
+		// died before deciding (unknown_pending): never failed for a notification, never counted
+		// against max_attempts; resent with the same key and body under the backoff. Every
+		// decision below clears unknown_pending in the same statement.
+		if j.Converted {
 			w.m.attempts.WithLabelValues("", "unknown").Inc()
-			if j.Kind == "test" {
-				r.finish(ctx, "failed", msgTestUnknown, "")
-				return
-			}
-			wait := Backoff(j.Attempt, w.rand())
-			if wait > r.remaining() {
-				r.expire(ctx, msgBeyondLifetime)
-				return
-			}
-			r.retry(ctx, wait, msgLostUnknown)
+		}
+		if j.Kind == "test" {
+			r.finish(ctx, "failed", msgTestUnknown, "")
 			return
 		}
+		wait := Backoff(j.Attempt, w.rand())
+		if wait > r.remaining() {
+			r.expire(ctx, msgBeyondLifetime)
+			return
+		}
+		r.retry(ctx, wait, msgLostUnknown)
+		return
 	}
 	if j.DBNow.After(j.ExpiresAt) {
 		r.expire(ctx, msgNotSent)
@@ -377,27 +384,36 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 	var expired bool
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finaliseLimit)
 	defer cancel()
-	err := w.o.DB.Tx(fctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
-		n, err := tx.FinishAttempt(ctx, r.j.ID, attempt, out)
-		if err != nil {
-			return err
-		}
-		recorded = n > 0
-		switch {
-		case o.Kind == KindOK:
-			rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "delivered", "")
-		case retryable && !exhausted && !beyond:
-			rows, err = tx.RetryDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, wait, o.Error)
-		case retryable && !exhausted:
-			rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "expired", msgBeyondLifetime)
-			if err == nil && rows > 0 {
-				expired = true
-				err = tx.InsertDeliveryDecision(ctx, r.decision(msgBeyondLifetime))
+	err := retryAborted(func() error {
+		return w.o.DB.Tx(fctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
+			expired = false
+			// The job row first, then the attempt row: the claim's lock order (it locks the job and
+			// then converts its attempt row), so a late finalise and a reclaim never deadlock.
+			if err := tx.LockDeliveryJob(ctx, r.j.ID); err != nil {
+				return err
 			}
-		default:
-			rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "failed", o.Error)
-		}
-		return err
+			n, err := tx.FinishAttempt(ctx, r.j.ID, attempt, out)
+			if err != nil {
+				return err
+			}
+			recorded = n > 0
+			w.at(hookFinalise, r.info)
+			switch {
+			case o.Kind == KindOK:
+				rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "delivered", "")
+			case retryable && !exhausted && !beyond:
+				rows, err = tx.RetryDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, wait, o.Error)
+			case retryable && !exhausted:
+				rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "expired", msgBeyondLifetime)
+				if err == nil && rows > 0 {
+					expired = true
+					err = tx.InsertDeliveryDecision(ctx, r.decision(msgBeyondLifetime))
+				}
+			default:
+				rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "failed", o.Error)
+			}
+			return err
+		})
 	})
 	if err != nil {
 		// The claim expires; the next claimer marks the row unknown and resends (ADR-0074).
@@ -413,6 +429,21 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 	if w.o.hooks.finalised != nil {
 		w.o.hooks.finalised(r.info, rows)
 	}
+}
+
+// retryAborted runs fn again (at most twice more) when Postgres aborted it for a deadlock or a
+// serialisation failure, so a finalise keeps its result.
+func retryAborted(fn func() error) error {
+	var err error
+	for range 3 {
+		if err = fn(); err == nil {
+			return nil
+		}
+		if c := store.SQLState(err); c != "40P01" && c != "40001" {
+			return err
+		}
+	}
+	return err
 }
 
 // decision is the expired decision row of the job.

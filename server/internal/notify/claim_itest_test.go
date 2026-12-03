@@ -519,3 +519,85 @@ func TestDeliveryContactPointDeleted(t *testing.T) {
 		})
 	}
 }
+
+// TestDeliveryUnknownPendingSurvivesCrash (review r1 #2): a claimant that converts an unknown
+// outcome and dies before deciding leaves the decision pending in the job row; the next claimant
+// honours it: a test job is failed, never resent, and the lost resend is counted once.
+func TestDeliveryUnknownPendingSurvivesCrash(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			id, _ := e.oneSecond(t, rc, 0, notifytest.Job{Kind: "test"})
+			var a *running
+			a = e.start(t, wopts{workers: 1, at: killAt(notify.HookAfterSend, 1, func() { a.kill() })})
+			waitFor(t, 30*time.Second, "A's send", func() bool { return rc.count() == 1 })
+			var b *running
+			b = e.start(t, wopts{workers: 1, at: killAt(notify.HookClaimed, 1, func() { b.kill() })})
+			waitFor(t, claimWait, "B's claim and conversion", func() bool {
+				rs := e.rows(t, id)
+				return e.job(t, id).token == 2 && len(rs) == 1 && rs[0].status == "unknown"
+			})
+			if p := storetest.QueryString(t, e.tdb.SuperURL, "SELECT unknown_pending::text FROM delivery_jobs WHERE id = $1", id); p != "true" {
+				t.Errorf("unknown_pending after B's claim = %s, want true", p)
+			}
+			b.stop()
+			e.start(t, wopts{})
+			waitFor(t, claimWait, "the job to finish", e.done(t, id))
+			j := e.job(t, id)
+			if rc.count() != 1 || j.status != "failed" || j.lastErr != "test outcome unknown" || j.lost != 1 || !equal(statuses(e.rows(t, id)), "unknown") {
+				t.Errorf("%d requests, job %s %q (lost %d), rows %v; want 1 request, failed 'test outcome unknown', lost_resends 1, one unknown row",
+					rc.count(), j.status, j.lastErr, j.lost, statuses(e.rows(t, id)))
+			}
+			if p := storetest.QueryString(t, e.tdb.SuperURL, "SELECT unknown_pending::text FROM delivery_jobs WHERE id = $1", id); p != "false" {
+				t.Errorf("unknown_pending after the decision = %s, want false", p)
+			}
+		})
+	}
+}
+
+// TestDeliveryFinaliseReclaimOverlap (review r1 #5): a late finalise that holds its locks while
+// another worker tries to reclaim the expired claim neither deadlocks nor loses its result: the
+// finalise locks the job row before the attempt row, as the claim does, so the claim skips it.
+func TestDeliveryFinaliseReclaimOverlap(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			id, _ := e.oneSecond(t, rc, 5, notifytest.Job{})
+			inFinalise := make(chan struct{})
+			var once sync.Once
+			e.start(t, wopts{workers: 1, at: func(p notify.HookPoint, _ *notify.HookInfo) bool {
+				switch p {
+				case notify.HookAfterSend:
+					time.Sleep(13500 * time.Millisecond) // past the 13 s claim
+				case notify.HookFinalise:
+					once.Do(func() {
+						close(inFinalise)
+						time.Sleep(3 * time.Second) // B claims while the locks are held
+					})
+				}
+				return true
+			}})
+			select {
+			case <-inFinalise:
+			case <-time.After(claimWait):
+				t.Fatal("A never reached its finalise")
+			}
+			e.start(t, wopts{})
+			waitFor(t, claimWait, "the job to finish", e.done(t, id))
+			time.Sleep(time.Second)
+			rows := e.rows(t, id)
+			if j := e.job(t, id); rc.count() != 1 || j.status != "delivered" || j.lost != 0 || len(rows) != 1 || rows[0].status != "delivered" {
+				t.Errorf("%d requests, job %s (lost %d), rows %v; want A's one delivered attempt", rc.count(), j.status, j.lost, statuses(rows))
+			}
+			if bytes.Contains(e.logs.Bytes(), []byte("alerting_delivery_finalise_failed")) {
+				t.Error("a finalise failed (deadlock)")
+			}
+		})
+	}
+}

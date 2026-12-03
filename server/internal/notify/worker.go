@@ -44,10 +44,12 @@ type Options struct {
 type hookPoint int
 
 const (
-	hookBeforeCheck hookPoint = iota // after the load, before the local deadline check
+	hookClaimed     hookPoint = iota // the claim has committed, before the run decides anything
+	hookBeforeCheck                  // after the load, before the local deadline check
 	hookBeforeMark                   // after the check, before MarkSendStarted
 	hookAfterMark                    // after the mark, before the send
 	hookAfterSend                    // after the send, before the finalise
+	hookFinalise                     // inside the finalise transaction, with the job and attempt rows locked
 )
 
 // HookInfo describes the run at a hook point.
