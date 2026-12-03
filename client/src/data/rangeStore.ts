@@ -126,6 +126,8 @@ export interface RangeStore {
     readonly pinnedBytes: number;
     readonly assemblyBytes: number;
     readonly inFlight: number;
+    /** Released owners whose loads have not settled yet (#562). */
+    readonly released: number;
   };
   readonly scheduler: Scheduler;
   /** False: every range run takes today's single request (still through the scheduler). */
@@ -344,8 +346,14 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   const fills = new Map<string, { readonly sig: string; readonly a: Assembled }>();
   const fines = new Map<string, PendingFine>();
   const releasing = new Set<string>();
-  /** Owners released and not retained since: their loads stop retrying aborted runs (#562). */
+  /**
+   * Owners released and not retained since, with a load outstanding: those loads stop retrying
+   * aborted runs (#562). An owner leaves the set when it is retained again or its last load
+   * settles, so ids of unmounted panels do not accumulate.
+   */
   const released = new Set<string>();
+  /** Loads outstanding per owner. */
+  const loading = new Map<string, number>();
   const dropListeners = new Set<(tenant: string) => void>();
   let bytes = 0;
   let assemblyBytes = 0;
@@ -1136,6 +1144,24 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     });
 
   const load = async (owner: string, v: RangeView, signal?: AbortSignal): Promise<Assembled> => {
+    loading.set(owner, (loading.get(owner) ?? 0) + 1);
+    try {
+      return await loadView(owner, v, signal);
+    } finally {
+      const n = (loading.get(owner) ?? 1) - 1;
+      if (n > 0) loading.set(owner, n);
+      else {
+        loading.delete(owner);
+        released.delete(owner);
+      }
+    }
+  };
+
+  const loadView = async (
+    owner: string,
+    v: RangeView,
+    signal?: AbortSignal,
+  ): Promise<Assembled> => {
     const tenant = v.id.tenant;
     // Past the lease, the visible run is fetched before any cached paint (§4.5).
     let forced = !leaseValid(tenant);
@@ -1349,7 +1375,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         releasing.delete(owner);
         const was = owners.get(owner);
         owners.delete(owner);
-        released.add(owner);
+        if (loading.has(owner)) released.add(owner);
         clearFine(owner);
         if (owners.size === 0) disarm();
         cancelUnwanted(was === undefined ? null : { owner, vk: viewKey(was) });
@@ -1413,7 +1439,13 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     stats() {
       let pinnedBytes = 0;
       for (const s of pinned()) pinnedBytes += s.bytes;
-      return { bytes, pinnedBytes, assemblyBytes, inFlight: scheduler.stats().inFlight };
+      return {
+        bytes,
+        pinnedBytes,
+        assemblyBytes,
+        inFlight: scheduler.stats().inFlight,
+        released: released.size,
+      };
     },
     scheduler,
     enabled: d.enabled ?? true,

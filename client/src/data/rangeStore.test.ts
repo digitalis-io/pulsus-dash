@@ -966,6 +966,9 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     await drain();
     expect(b.api.calls.filter((c) => c.req.stepMs === STEP)).toHaveLength(1);
     b.store.release('o');
+    // The release's microtask has run; its load is still outstanding: tracked until it settles.
+    await Promise.resolve();
+    expect(b.store.stats().released).toBe(1);
     // Another panel's retain runs `cancelUnwanted` again.
     b.store.retain('x', view({ fromMs: 700 * B, toMs: 700 * B + H }));
     outcome = await p;
@@ -976,6 +979,8 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
       1,
     );
     expect(b.store.fresh(v)).toBe(false);
+    // Its load settled: the owner id is not kept (no growth across unmounts).
+    expect(b.store.stats().released).toBe(0);
     // Back in view: the fine pass is sent once more.
     b.store.retain('o', v);
     void b.store.load('o', v).catch(() => undefined);
