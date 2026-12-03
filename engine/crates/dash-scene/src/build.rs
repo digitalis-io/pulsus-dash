@@ -30,8 +30,8 @@ use crate::reveal::{Phase, head_shapes, phase};
 use crate::selection::{emphasis, matched, selection_band};
 use crate::spec::{AxisSide, LineSpec, VisSpec};
 use crate::style::{
-    Fill, FillPaint, Gradient, Stacked, band_polygons_in, fill_paint, paint_triangles,
-    scheme_bands, scheme_pieces, stack_chunk,
+    Fill, Gradient, Stacked, band_polygons_in, fill_paint, paint_triangles, scheme_bands,
+    scheme_pieces, stack_chunk,
 };
 use crate::summary::{Excluded, FrameSummary, ValueAxisSummary};
 use crate::text_layer::{self, LayerText};
@@ -103,14 +103,24 @@ fn area_of(
     selection: &crate::selection::SelectionIn,
     lanes: &Option<Vec<u16>>,
 ) -> Option<Area> {
+    auto_area(spec, shown, selection).filter(|_| lanes.is_none())
+}
+
+/// ADR-0036's area as the 2D view draws it over `shown` series: asked for by the spec with the
+/// `auto` fill, under the plain line (none under bars, points only, no stroke, or a dash, dots,
+/// step or smooth joins, #406, #407), 1–4 series, no selection. The 3D lanes' fill ribbon follows
+/// it, so the morph's 2D end is the 2D picture (#410).
+pub(crate) fn auto_area(
+    spec: &crate::spec::LineSpec,
+    shown: usize,
+    selection: &crate::selection::SelectionIn,
+) -> Option<Area> {
     let selected =
         !selection.keys.is_empty() || selection.from_ms.is_some() || selection.to_ms.is_some();
-    // The area is the plain line's: none under bars, points only or no stroke (#406).
     let auto = spec.style.fill == Fill::Auto && !replaces_stroke(&spec.style);
-    (spec.area && auto && (1..=MAX_AREA_SERIES).contains(&shown) && !selected && lanes.is_none())
-        .then(|| Area {
-            alpha_top: dash_tokens::opacity::CHART_AREA / shown as f32,
-        })
+    (spec.area && auto && (1..=MAX_AREA_SERIES).contains(&shown) && !selected).then(|| Area {
+        alpha_top: dash_tokens::opacity::CHART_AREA / shown as f32,
+    })
 }
 
 fn rect(p: &PlotRect) -> [f32; 4] {
@@ -738,6 +748,15 @@ pub fn build_frame(v: &Viewport) -> Built {
                 } else {
                     None
                 },
+                // #410: the style's dash or dots on screen, on the primary axis's lanes (a second
+                // axis's keep their plain strokes, as in 2D).
+                dash: if three_d && std::ptr::eq(ax, &axis) {
+                    crate::lane_forms::line_dash(&spec.style)
+                } else {
+                    None
+                },
+                // Set below for a lane chunk (`lane_forms::stroke_lanes`).
+                dash_start: None,
             }
         })
     };
@@ -758,7 +777,25 @@ pub fn build_frame(v: &Viewport) -> Built {
         } else {
             (0..left_chunk.series.len() as u32).collect()
         };
+        // #410 (T27 §4.3): the lanes draw the 2D curve of the line's style (the primary axis's
+        // series, as in 2D; a second axis's keep their plain strokes); the pick hits that curve.
+        let lane_frame = crate::lane_forms::LaneFrame {
+            window,
+            plot,
+            domain: axis.domain,
+        };
+        // Each lane chunk's series' pattern phase at its first drawn vertex (`dash_start`).
+        let starts: std::cell::RefCell<Vec<(dash_wire::ChunkId, Arc<[f32]>)>> =
+            std::cell::RefCell::default();
+        let styled_left =
+            crate::lane_forms::stroke_lanes(&left_chunk, n_left, &spec.style, &lane_frame, 1).map(
+                |(c, st)| {
+                    starts.borrow_mut().push((c.id, st.into()));
+                    Arc::new(c)
+                },
+            );
         let mut items = vec![crate::hover::Pick3dItem {
+            drawn: styled_left.clone(),
             chunk: left_chunk.clone(),
             shown: if single { 1 } else { left_n.min(n_left) },
             lanes: plan.lanes[..left_n].to_vec(),
@@ -772,6 +809,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
             let lanes = plan.lanes[left_n.min(plan.lanes.len())..].to_vec();
             items.push(crate::hover::Pick3dItem {
+                drawn: None,
                 chunk: rc.clone(),
                 shown: rc.series.len().min(lanes.len()),
                 lanes,
@@ -819,6 +857,55 @@ pub fn build_frame(v: &Viewport) -> Built {
             names: std::sync::Arc::new(spec.lane_names.clone()),
             orientation: spec.lane_labels,
         });
+        // #410 (T27 §4.3): the styled fill in the lanes' planes, each lane's from its stack base
+        // or the floor (the primary axis's series, as in 2D), a selection's dimming at the
+        // morph's 2D end; a comparison layer's fill fades with its lane.
+        let fills = crate::lane_forms::FillLanes {
+            spec,
+            frame: lane_frame,
+            theme: v.theme,
+        };
+        let lane_matched = matched(&left_chunk, left_shown, &v.selection);
+        let lane_fill = crate::lane_forms::fill_lanes(
+            &fills,
+            &left_chunk,
+            left_n,
+            if split { None } else { stacked.as_deref() },
+            &plan.lanes[..left_n],
+            lane_matched.as_deref(),
+            false,
+        );
+        // A comparison layer as the main lane's values are drawn (#410 r2): negated, its missing
+        // data, in the primary axis's scale (log, symlog, hard limits), before its stroke or fill.
+        let primary_scales = primary_model
+            .as_ref()
+            .is_some_and(|m| axes::transforms(m, three_d));
+        let prepare = |c: &Arc<Chunk>| -> Arc<Chunk> {
+            let st = stacked_of(spec, c, None);
+            let base = st.as_ref().map_or(c, |s| &s.chunk);
+            if !primary_scales {
+                return base.clone();
+            }
+            let models = [primary_model.as_ref()];
+            let id = axes::scaled_id(base.id, &models, &[0], three_d);
+            axes::scale_groups(base, st.as_deref(), &models, &[0], three_d, id)
+                .map_or_else(|| base.clone(), |s| s.chunk)
+        };
+        let restyle = |c: &Arc<Chunk>| {
+            let c = prepare(c);
+            match crate::lane_forms::stroke_lanes(&c, 1, &spec.style, &lane_frame, 3) {
+                Some((l, st)) => {
+                    starts.borrow_mut().push((l.id, st.into()));
+                    Arc::new(l)
+                }
+                None => c,
+            }
+        };
+        let compare_fill = |c: &Arc<Chunk>, lane: u16| {
+            crate::lane_forms::fill_lanes(&fills, &prepare(c), 1, None, &[lane], None, true)
+        };
+        // ADR-0036's area as the 2D view draws it (its series count, its selection rule).
+        let area = auto_area(spec, total.min(cap_2d), &v.selection);
         forms::push_lines_3d(
             &mut list,
             &forms::Lines3d {
@@ -827,16 +914,34 @@ pub fn build_frame(v: &Viewport) -> Built {
                 front_move,
                 compare_lane: u32::MAX,
                 spec,
-                left: &left_chunk,
+                left: styled_left.as_ref().unwrap_or(&left_chunk),
                 right: right_chunk.as_ref(),
                 axis: &axis,
                 right_axis: right_axis.as_ref(),
                 plan: &plan,
                 single,
                 view: &v.view,
+                restyle: &restyle,
+                compare_fill: &compare_fill,
+                area,
             },
             &line_of,
+            lane_fill,
         );
+        // Each lane chunk's pattern phases at its series' first drawn vertices.
+        let starts = starts.into_inner();
+        for i in &mut list.items {
+            if let MarkItem::Line {
+                chunk,
+                dash: Some(_),
+                dash_start,
+                ..
+            } = i
+                && let Some((_, st)) = starts.iter().find(|(id, _)| *id == chunk.id)
+            {
+                *dash_start = Some(st.clone());
+            }
+        }
     } else {
         // A data crossfade (ADR-0039): the previous line under the new one, each composited at
         // its share of the 150 ms (the dim layer's compositing, every series unmatched); the
@@ -1568,12 +1673,44 @@ fn fill_item(
     };
     let pal = series_palette(c.theme);
     let mut vertices = Vec::new();
+    let frame = crate::lane_forms::LaneFrame {
+        window: c.window,
+        plot: *c.plot,
+        domain: c.domain,
+    };
     for s in 0..shown.min(chunk.series.len()) {
         let n = (chunk.offsets[s + 1] - chunk.offsets[s]) as usize;
         let ts: Vec<f64> = (0..n).map(|k| chunk.t_ms(s, k)).collect();
         let base = stacked
             .and_then(|st| st.bases.get(s))
             .and_then(|b| b.as_deref());
+        let meta = &chunk.series[s];
+        let colour = pal[usize::from(dash_colour::series_colour_index(
+            meta.key_hash,
+            &meta.labels,
+        )) % 8];
+        let dim = matched.is_some_and(|m| !m.get(s).copied().unwrap_or(false));
+        let mul = if dim {
+            f64::from(dash_tokens::opacity::DIMMED)
+        } else {
+            1.0
+        };
+        // The series colours: the lanes' fills share it (#410, T27 §4.3).
+        if matches!(c.colouring, Colouring::Series) {
+            crate::lane_forms::series_fill(
+                fv,
+                c.spec,
+                &frame,
+                c.theme,
+                &ts,
+                chunk.series_values(s),
+                base,
+                colour,
+                mul,
+                &mut vertices,
+            );
+            continue;
+        }
         let polys = band_polygons_in(
             &ts,
             chunk.series_values(s),
@@ -1586,81 +1723,46 @@ fn fill_item(
         if polys.is_empty() {
             continue;
         }
-        let meta = &chunk.series[s];
-        let colour = pal[usize::from(dash_colour::series_colour_index(
-            meta.key_hash,
-            &meta.labels,
-        )) % 8];
-        let dim = matched.is_some_and(|m| !m.get(s).copied().unwrap_or(false));
-        let mul = if dim {
-            f64::from(dash_tokens::opacity::DIMMED)
-        } else {
-            1.0
-        };
         // T30-004: under a colour source the fill keeps its alpha profile (`hue` and `scheme` as
         // `none`) in each band's colour, or the ramp's (the shader's, per fragment).
-        if !matches!(c.colouring, Colouring::Series) {
-            let flat = crate::style::FillValue {
-                gradient: if fv.gradient == Gradient::Opacity {
-                    Gradient::Opacity
-                } else {
-                    Gradient::None
-                },
-                ..fv
-            };
-            if matches!(c.colouring, Colouring::Ramp(..)) {
-                paint_triangles(
-                    &polys,
-                    &fill_paint(flat, colour, mul),
-                    c.plot,
-                    &mut vertices,
-                );
-                continue;
-            }
-            let pieces = scheme_pieces(
+        let flat = crate::style::FillValue {
+            gradient: if fv.gradient == Gradient::Opacity {
+                Gradient::Opacity
+            } else {
+                Gradient::None
+            },
+            ..fv
+        };
+        if matches!(c.colouring, Colouring::Ramp(..)) {
+            paint_triangles(
                 &polys,
-                &c.spec.thresholds,
-                c.spec.threshold_direction,
+                &fill_paint(flat, colour, mul),
                 c.plot,
-                c.domain,
+                &mut vertices,
             );
-            for (poly, state) in pieces {
-                let role = state.map_or(ColourRole::Ok, crate::layer::state_role);
-                let col = dash_tokens::colour(c.theme, role);
-                paint_triangles(&[poly], &fill_paint(flat, col, mul), c.plot, &mut vertices);
-            }
             continue;
         }
-        if fv.gradient == Gradient::Scheme {
-            let a = fv.opacity / 100.0 * mul;
-            let pieces = scheme_pieces(
-                &polys,
-                &c.spec.thresholds,
-                c.spec.threshold_direction,
-                c.plot,
-                c.domain,
-            );
-            for (poly, state) in pieces {
-                let col = state.map_or(colour, |st| {
-                    dash_tokens::colour(c.theme, crate::layer::state_role(st))
-                });
-                let paint = FillPaint {
-                    top: (col, a),
-                    bottom: (col, a),
-                };
-                paint_triangles(&[poly], &paint, c.plot, &mut vertices);
-            }
-            continue;
+        let pieces = scheme_pieces(
+            &polys,
+            &c.spec.thresholds,
+            c.spec.threshold_direction,
+            c.plot,
+            c.domain,
+        );
+        for (poly, state) in pieces {
+            let role = state.map_or(ColourRole::Ok, crate::layer::state_role);
+            let col = dash_tokens::colour(c.theme, role);
+            paint_triangles(&[poly], &fill_paint(flat, col, mul), c.plot, &mut vertices);
         }
-        paint_triangles(&polys, &fill_paint(fv, colour, mul), c.plot, &mut vertices);
     }
     Some(MarkItem::Fill {
-        vertices,
+        vertices: vertices.into(),
         reveal_x_css,
         ramp: match c.colouring {
             Colouring::Ramp(r, _) => Some(*r),
             _ => None,
         },
+        lanes: None,
     })
 }
 

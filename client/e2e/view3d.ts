@@ -56,9 +56,13 @@ export interface TestHooks {
     ribbon: boolean;
   }>;
   /** The renderer's upload counters of a frame (`debug_counters`). */
-  counters(
-    frameId: string,
-  ): Promise<{ valueEncodes: number; rangesBuilds: number; valueSlices: number }>;
+  counters(frameId: string): Promise<{
+    valueEncodes: number;
+    rangesBuilds: number;
+    valueSlices: number;
+    /** #410: 3D fill geometry bytes uploaded. */
+    fillBytes: number;
+  }>;
   /** The frame's last View record: its camera (`engine/testHooks.ts`); null: none sent. */
   view(frameId: string): Promise<ViewRecord | null>;
   /** Resolves with `performance.now()` when the frame's next `drawn` reaches the main thread. */
