@@ -179,7 +179,7 @@ client (`fields.parity.test.ts`, `fields.test.ts`), the server (`TestRegexCorpus
 | `unit:field-format-parity` | `vis/fields.parity.test.ts`, `scripts/field-config-fixtures.test.ts`, `dash-fieldcfg` |
 | `unit:board-spec-fields` | `boards/spec.test.ts`, `server/internal/spec/fields_test.go`, the `fields-*` rows of `invalid.json` |
 | `unit:number-format` | the zero time with decimals in `i18n/format.test.ts` and `dash-units` |
-| `bench:field-resolve` | `vis/fields.bench.test.ts` (1 000 fields × 32 overrides, median ≤ 2 ms; the Vitest `perf` project) |
+| `bench:field-resolve` | `vis/fields.bench.test.ts` (1 000 fields × 32 overrides, median ≤ 2 ms main-thread CPU time per call; the Vitest `perf` project). After 50 untimed warm-up calls it takes 15 samples, each the mean of a batch of 10 calls, because the thread CPU clock moves in steps of about 1 ms; the budget is unchanged, so a slower resolver still fails |
 | `e2e:panel-field-overrides` | `e2e/board-field-overrides.spec.ts` (Chromium) |
 
 ## Design references
