@@ -1,0 +1,111 @@
+-- The delivery engine (#572, T11 §4.6, §4.13.2, ADR-0074). Every statement but AlertingOrgIDs runs
+-- in an organisation-bound transaction (RLS) and names org_id explicitly (T11-002). Job writes
+-- of a claim are fenced by its claim_token.
+
+-- name: AlertingOrgIDs :many
+SELECT x::uuid AS id FROM public.alerting_org_ids() AS x;
+
+-- name: EnqueueDeliveryJobs :execrows
+INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at,
+  max_attempts, timeout_ms, expires_at, fencing, payload)
+SELECT sqlc.arg(org_id)::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.kind, now(), u.max_attempts, u.timeout_ms,
+  now() + make_interval(secs => u.lifetime_ms / 1000.0), u.fencing, u.payload::jsonb
+FROM ROWS FROM (
+    unnest(sqlc.arg(ids)::uuid[]),
+    unnest(sqlc.arg(idem_keys)::bytea[]),
+    unnest(sqlc.arg(contact_points)::uuid[]),
+    unnest(sqlc.arg(integration_uids)::text[]),
+    unnest(sqlc.arg(integration_idxs)::smallint[]),
+    unnest(sqlc.arg(kinds)::text[]),
+    unnest(sqlc.arg(max_attempts)::bigint[]),
+    unnest(sqlc.arg(timeouts_ms)::bigint[]),
+    unnest(sqlc.arg(lifetimes_ms)::bigint[]),
+    unnest(sqlc.arg(fencings)::bigint[]),
+    unnest(sqlc.arg(payloads)::text[]))
+  AS u(id, idem_key, cp, iuid, iidx, kind, max_attempts, timeout_ms, lifetime_ms, fencing, payload)
+ON CONFLICT (org_id, idem_key) DO NOTHING;
+
+-- name: NotifyDeliveryJobs :exec
+SELECT pg_notify('dash_delivery_jobs', '');
+
+-- ClaimDeliveryJobs claims due jobs whose claim is absent or expired: claim_token + 1 and a claim
+-- of 3·timeout + 10 s (ADR-0074). lost is true when a previous claim expired.
+-- name: ClaimDeliveryJobs :many
+WITH c AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost FROM delivery_jobs d
+  WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND d.due_at <= now()
+    AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
+  ORDER BY d.due_at LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED)
+UPDATE delivery_jobs j SET claimed_by = sqlc.arg(worker)::uuid, claim_token = j.claim_token + 1,
+  claim_expires_at = now() + make_interval(secs => 3 * j.timeout_ms / 1000.0 + 10)
+FROM c WHERE j.org_id = sqlc.arg(org_id) AND j.id = c.id
+RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration_idx, j.kind, j.due_at, j.attempt,
+  j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
+  j.payload::text AS payload, j.created_at, c.lost::boolean AS lost, now()::timestamptz AS db_now;
+
+-- name: MarkLostUnknown :execrows
+UPDATE notification_deliveries SET status = 'unknown', error_class = 'lost', error = 'claim expired; outcome unknown'
+WHERE org_id = $1 AND job_id = $2 AND status = 'in_flight';
+
+-- name: CountLostResend :exec
+UPDATE delivery_jobs SET lost_resends = lost_resends + 1 WHERE org_id = $1 AND id = $2;
+
+-- name: SetDeliveryJobBody :execrows
+UPDATE delivery_jobs SET body = sqlc.arg(body), body_hash = sqlc.arg(body_hash)
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND body IS NULL AND done_at IS NULL;
+
+-- BumpAttempt counts a send started, under the claim's token; the row lock serialises the numbers.
+-- name: BumpAttempt :one
+UPDATE delivery_jobs SET attempt = attempt + 1
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL
+RETURNING attempt;
+
+-- name: InsertDelivery :exec
+INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id,
+  integration_idx, integration_kind, attempt, status, reason, payload_hash, error, error_class, job_id, fencing)
+VALUES (sqlc.arg(org_id), 13, now(), sqlc.arg(id), sqlc.arg(group_key), sqlc.arg(route_id), sqlc.arg(route_path)::text[],
+  sqlc.narg(contact_point_id), sqlc.narg(integration_idx), sqlc.narg(integration_kind), sqlc.arg(attempt), sqlc.arg(status),
+  sqlc.narg(reason), sqlc.narg(payload_hash), sqlc.narg(error), sqlc.narg(error_class), sqlc.narg(job_id), sqlc.arg(fencing));
+
+-- name: FinishAttempt :execrows
+UPDATE notification_deliveries SET status = sqlc.arg(status), response_code = sqlc.narg(response_code),
+  response_content_type = sqlc.narg(response_content_type), response_length = sqlc.narg(response_length),
+  latency_ms = sqlc.narg(latency_ms), error = sqlc.narg(error), error_class = sqlc.narg(error_class)
+WHERE org_id = sqlc.arg(org_id) AND job_id = sqlc.arg(job_id) AND attempt = sqlc.arg(attempt) AND status IN ('in_flight', 'unknown');
+
+-- name: FinishDeliveryJob :execrows
+UPDATE delivery_jobs SET status = sqlc.arg(status), done_at = now(), last_error = sqlc.narg(last_error), claim_expires_at = NULL
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
+
+-- name: RetryDeliveryJob :execrows
+UPDATE delivery_jobs SET due_at = now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0),
+  last_error = sqlc.narg(last_error), claim_expires_at = NULL
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
+
+-- name: ReleaseDeliveryJob :execrows
+UPDATE delivery_jobs SET claim_expires_at = NULL
+WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL;
+
+-- name: DeliveryOutcomeCounts :many
+SELECT status, count(*)::bigint AS n FROM notification_deliveries
+WHERE org_id = $1 AND contact_point_id = $2 AND at >= $3 AND status <> 'in_flight'
+GROUP BY status;
+
+-- name: ContactPointByID :one
+SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,
+  managed_by, created_at, updated_at, deleted_at
+FROM contact_points WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL;
+
+-- name: InsertContactPoint :exec
+INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, managed_by,
+  created_at, updated_at)
+VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid), sqlc.arg(name), sqlc.arg(integrations)::jsonb, sqlc.arg(delivery)::jsonb,
+  sqlc.arg(is_default), sqlc.arg(is_fallback), sqlc.arg(version), sqlc.narg(managed_by), sqlc.arg(created_at), sqlc.arg(updated_at));
+
+-- name: DeliveryJobsStats :one
+SELECT count(*)::bigint AS pending, min(due_at)::timestamptz AS oldest_due
+FROM delivery_jobs WHERE org_id = $1 AND done_at IS NULL;
+
+-- name: PruneDeliveryJobs :execrows
+DELETE FROM delivery_jobs x WHERE x.org_id = sqlc.arg(org_id)::uuid AND x.id IN (
+  SELECT d.id FROM delivery_jobs d WHERE d.org_id = sqlc.arg(org_id)::uuid AND d.done_at < now() - make_interval(secs => sqlc.arg(keep_s)::bigint)
+  LIMIT 10000);

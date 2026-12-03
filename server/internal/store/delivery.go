@@ -3,15 +3,20 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
 )
 
 // The delivery engine's statements (#572, T11 §4.6, §4.13.2, ADR-0074). Every method but
-// AlertingOrgIDs runs in an organisation-bound transaction (RLS) and names org_id explicitly.
+// Db.AlertingOrgIDs (db.go) runs in an organisation-bound transaction (RLS) and names org_id
+// explicitly.
 
 // NewDeliveryJob is one job to enqueue. Lifetime sets expires_at = now() + Lifetime.
 type NewDeliveryJob struct {
@@ -101,84 +106,258 @@ type ContactPointRow struct {
 	DeletedAt    *time.Time
 }
 
-var errDeliveryStub = errors.New("store: delivery not implemented")
+func optText(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} }
 
-// AlertingOrgIDs lists the live organisations' ids through public.alerting_org_ids().
-func (d *Db) AlertingOrgIDs(ctx context.Context) ([]core.OrgID, error) { return nil, errDeliveryStub }
+func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
-// EnqueueDeliveryJobs inserts jobs ON CONFLICT (org_id, idem_key) DO NOTHING and notifies
-// dash_delivery_jobs; it returns the number inserted.
+// EnqueueDeliveryJobs inserts jobs (due now, expires_at = now() + Lifetime) ON CONFLICT (org_id,
+// idem_key) DO NOTHING and notifies dash_delivery_jobs; it returns the number inserted.
 func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) (int64, error) {
-	return 0, errDeliveryStub
+	if len(jobs) == 0 {
+		return 0, nil
+	}
+	p := dbgen.EnqueueDeliveryJobsParams{OrgID: pgUUID(t.org)}
+	for _, j := range jobs {
+		p.Ids = append(p.Ids, pgUUID(j.ID))
+		p.IdemKeys = append(p.IdemKeys, j.IdemKey[:])
+		p.ContactPoints = append(p.ContactPoints, pgUUID(j.ContactPointID))
+		p.IntegrationUids = append(p.IntegrationUids, j.IntegrationUID)
+		p.IntegrationIdxs = append(p.IntegrationIdxs, j.IntegrationIdx)
+		p.Kinds = append(p.Kinds, j.Kind)
+		p.MaxAttempts = append(p.MaxAttempts, j.MaxAttempts)
+		p.TimeoutsMs = append(p.TimeoutsMs, j.TimeoutMs)
+		p.LifetimesMs = append(p.LifetimesMs, j.Lifetime.Milliseconds())
+		p.Fencings = append(p.Fencings, j.Fencing)
+		p.Payloads = append(p.Payloads, string(j.Payload))
+	}
+	n, err := t.q.EnqueueDeliveryJobs(ctx, p)
+	if err != nil {
+		return 0, fmt.Errorf("store: enqueue delivery jobs: %w", err)
+	}
+	if n > 0 {
+		if err := t.q.NotifyDeliveryJobs(ctx); err != nil {
+			return 0, fmt.Errorf("store: notify delivery jobs: %w", err)
+		}
+	}
+	return n, nil
 }
 
-// ClaimDeliveryJobs claims at most n due jobs for worker, then runs MarkLostUnknown for each job
-// whose previous claim expired.
+// ClaimDeliveryJobs claims at most n due jobs for worker (FOR UPDATE SKIP LOCKED; claim_token + 1;
+// a claim of 3·timeout + 10 s), then runs MarkLostUnknown for each job whose previous claim
+// expired and records whether that claim had written a send mark (Marked).
 func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) ([]ClaimedJob, error) {
-	return nil, errDeliveryStub
+	rows, err := t.q.ClaimDeliveryJobs(ctx, dbgen.ClaimDeliveryJobsParams{Worker: pgUUID(worker), OrgID: pgUUID(t.org), N: int32(min(n, 1024))}) // #nosec G115 -- bounded above
+	if err != nil {
+		return nil, fmt.Errorf("store: claim delivery jobs: %w", err)
+	}
+	out := make([]ClaimedJob, 0, len(rows))
+	for _, r := range rows {
+		j := ClaimedJob{ID: uuid.UUID(r.ID.Bytes), ContactPointID: uuid.UUID(r.ContactPointID.Bytes), IntegrationUID: r.IntegrationUid,
+			IntegrationIdx: r.IntegrationIdx, Kind: r.Kind, DueAt: r.DueAt.Time, Attempt: r.Attempt, MaxAttempts: r.MaxAttempts,
+			LostResends: r.LostResends, TimeoutMs: r.TimeoutMs, ExpiresAt: r.ExpiresAt.Time, Body: r.Body, BodyHash: r.BodyHash,
+			ClaimToken: r.ClaimToken, Fencing: r.Fencing, Payload: []byte(r.Payload), CreatedAt: r.CreatedAt.Time, Lost: r.Lost,
+			DBNow: r.DbNow.Time}
+		copy(j.IdemKey[:], r.IdemKey)
+		if j.Lost {
+			if j.Marked, err = t.MarkLostUnknown(ctx, j.ID); err != nil {
+				return nil, err
+			}
+			if j.Marked {
+				j.LostResends++
+			}
+		}
+		out = append(out, j)
+	}
+	return out, nil
 }
 
-// MarkLostUnknown turns the job's in_flight attempt row into unknown and counts a lost resend.
+// MarkLostUnknown turns the job's in_flight attempt row into unknown (class lost) and, when there
+// was one, counts a lost resend. It reports whether a row was converted.
 func (t *OrgTx) MarkLostUnknown(ctx context.Context, job uuid.UUID) (bool, error) {
-	return false, errDeliveryStub
+	n, err := t.q.MarkLostUnknown(ctx, dbgen.MarkLostUnknownParams{OrgID: pgUUID(t.org), JobID: pgUUID(job)})
+	if err != nil {
+		return false, fmt.Errorf("store: mark lost attempt: %w", err)
+	}
+	if n == 0 {
+		return false, nil
+	}
+	if err := t.q.CountLostResend(ctx, dbgen.CountLostResendParams{OrgID: pgUUID(t.org), ID: pgUUID(job)}); err != nil {
+		return false, fmt.Errorf("store: count lost resend: %w", err)
+	}
+	return true, nil
 }
 
-// SetDeliveryJobBody stores the rendered body while the claim is token's and no body is stored.
+// SetDeliveryJobBody stores the rendered body while the claim is token's and no body is stored;
+// 0 rows means the job was taken over (or already has a body).
 func (t *OrgTx) SetDeliveryJobBody(ctx context.Context, id uuid.UUID, token int64, body []byte, hash [32]byte) (int64, error) {
-	return 0, errDeliveryStub
+	n, err := t.q.SetDeliveryJobBody(ctx, dbgen.SetDeliveryJobBodyParams{Body: body, BodyHash: hash[:], OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
+	if err != nil {
+		return 0, fmt.Errorf("store: set delivery body: %w", err)
+	}
+	return n, nil
 }
 
-// MarkSendStarted writes the send mark: attempt + 1 under the claim token, then the in_flight row.
+func (t *OrgTx) insertDelivery(ctx context.Context, attempt int64, a DeliveryAttempt) error {
+	id, err := core.NewID()
+	if err != nil {
+		return fmt.Errorf("store: delivery row id: %w", err)
+	}
+	p := dbgen.InsertDeliveryParams{OrgID: pgUUID(t.org), ID: pgUUID(id), GroupKey: a.GroupKey, RouteID: a.RouteID, RoutePath: a.RoutePath,
+		IntegrationKind: optText(a.IntegrationKind), Attempt: attempt, Status: a.Status, Reason: optText(a.Reason),
+		PayloadHash: a.PayloadHash, Error: optText(a.Error), ErrorClass: optText(a.ErrorClass), Fencing: a.Fencing,
+		IntegrationIdx: pgtype.Int2{Int16: a.IntegrationIdx, Valid: true}}
+	if p.GroupKey == nil {
+		p.GroupKey = []byte{}
+	}
+	if p.RoutePath == nil {
+		p.RoutePath = []string{}
+	}
+	if a.ContactPointID != uuid.Nil {
+		p.ContactPointID = pgUUID(a.ContactPointID)
+	}
+	if a.JobID != uuid.Nil {
+		p.JobID = pgUUID(a.JobID)
+	}
+	if err := t.q.InsertDelivery(ctx, p); err != nil {
+		return fmt.Errorf("store: insert delivery row: %w", err)
+	}
+	return nil
+}
+
+// MarkSendStarted writes the send mark: attempt + 1 under the claim token (the job row's lock
+// serialises the numbers), then the in_flight attempt row with that number. ok is false, writing
+// nothing, when the claim is no longer token's.
 func (t *OrgTx) MarkSendStarted(ctx context.Context, id uuid.UUID, token int64, a DeliveryAttempt) (int64, bool, error) {
-	return 0, false, errDeliveryStub
+	attempt, err := t.q.BumpAttempt(ctx, dbgen.BumpAttemptParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("store: mark send started: %w", err)
+	}
+	a.JobID, a.Status = id, "in_flight"
+	if err := t.insertDelivery(ctx, attempt, a); err != nil {
+		return 0, false, err
+	}
+	return attempt, true, nil
 }
 
-// FinishAttempt writes an attempt's outcome on its in_flight or unknown row.
+// FinishAttempt writes an attempt's outcome on its in_flight or unknown row (a late result of a
+// paused worker updates its own row).
 func (t *OrgTx) FinishAttempt(ctx context.Context, job uuid.UUID, attempt int64, o AttemptOutcome) (int64, error) {
-	return 0, errDeliveryStub
+	p := dbgen.FinishAttemptParams{Status: o.Status, LatencyMs: pgtype.Int8{Int64: o.LatencyMs, Valid: true}, Error: optText(o.Error),
+		ErrorClass: optText(o.ErrorClass), OrgID: pgUUID(t.org), JobID: pgUUID(job), Attempt: attempt}
+	if o.Answered {
+		p.ResponseCode = pgtype.Int8{Int64: int64(o.ResponseCode), Valid: true}
+		p.ResponseContentType = optText(o.ContentType)
+		p.ResponseLength = pgtype.Int8{Int64: o.ResponseLength, Valid: true}
+	}
+	n, err := t.q.FinishAttempt(ctx, p)
+	if err != nil {
+		return 0, fmt.Errorf("store: finish attempt: %w", err)
+	}
+	return n, nil
 }
 
-// FinishDeliveryJob ends the job (delivered, failed or expired) under the claim token.
+// FinishDeliveryJob ends the job (delivered, failed or expired) under the claim token; 0 rows
+// means the job was taken over or already finished.
 func (t *OrgTx) FinishDeliveryJob(ctx context.Context, id uuid.UUID, token int64, status, lastErr string) (int64, error) {
-	return 0, errDeliveryStub
+	n, err := t.q.FinishDeliveryJob(ctx, dbgen.FinishDeliveryJobParams{Status: status, LastError: optText(lastErr), OrgID: pgUUID(t.org),
+		ID: pgUUID(id), Token: token})
+	if err != nil {
+		return 0, fmt.Errorf("store: finish delivery job: %w", err)
+	}
+	return n, nil
 }
 
-// RetryDeliveryJob makes the job due again after wait, under the claim token.
+// RetryDeliveryJob makes the job due again after wait and ends the claim, under the claim token.
 func (t *OrgTx) RetryDeliveryJob(ctx context.Context, id uuid.UUID, token int64, wait time.Duration, lastErr string) (int64, error) {
-	return 0, errDeliveryStub
+	n, err := t.q.RetryDeliveryJob(ctx, dbgen.RetryDeliveryJobParams{WaitMs: max(wait, 0).Milliseconds(), LastError: optText(lastErr),
+		OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
+	if err != nil {
+		return 0, fmt.Errorf("store: retry delivery job: %w", err)
+	}
+	return n, nil
 }
 
-// ReleaseDeliveryJob ends the claim without an attempt.
+// ReleaseDeliveryJob ends the claim without an attempt (the job is due again at once).
 func (t *OrgTx) ReleaseDeliveryJob(ctx context.Context, id uuid.UUID, token int64) (int64, error) {
-	return 0, errDeliveryStub
+	n, err := t.q.ReleaseDeliveryJob(ctx, dbgen.ReleaseDeliveryJobParams{OrgID: pgUUID(t.org), ID: pgUUID(id), ClaimToken: token})
+	if err != nil {
+		return 0, fmt.Errorf("store: release delivery job: %w", err)
+	}
+	return n, nil
 }
 
-// InsertDeliveryDecision inserts a decision row (attempt 0).
+// InsertDeliveryDecision inserts a decision row (attempt 0), for example an expired job.
 func (t *OrgTx) InsertDeliveryDecision(ctx context.Context, d DeliveryAttempt) error {
-	return errDeliveryStub
+	return t.insertDelivery(ctx, 0, d)
 }
 
-// DeliveryOutcomeCounts counts a contact point's rows since by final status (in_flight excluded).
+// DeliveryOutcomeCounts counts a contact point's rows since by their final status (in_flight
+// excluded): the health signal's input.
 func (t *OrgTx) DeliveryOutcomeCounts(ctx context.Context, cp uuid.UUID, since time.Time) (map[string]int64, error) {
-	return nil, errDeliveryStub
+	rows, err := t.q.DeliveryOutcomeCounts(ctx, dbgen.DeliveryOutcomeCountsParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), At: ts(since)})
+	if err != nil {
+		return nil, fmt.Errorf("store: delivery outcome counts: %w", err)
+	}
+	out := make(map[string]int64, len(rows))
+	for _, r := range rows {
+		out[r.Status] = r.N
+	}
+	return out, nil
 }
 
 // ContactPointByID reads a live contact point; core.ErrNotFound when absent or deleted.
 func (t *OrgTx) ContactPointByID(ctx context.Context, id uuid.UUID) (ContactPointRow, error) {
-	return ContactPointRow{}, errDeliveryStub
+	r, err := t.q.ContactPointByID(ctx, dbgen.ContactPointByIDParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ContactPointRow{}, core.ErrNotFound
+	}
+	if err != nil {
+		return ContactPointRow{}, fmt.Errorf("store: contact point: %w", err)
+	}
+	out := ContactPointRow{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Name: r.Name, Integrations: []byte(r.Integrations), Delivery: []byte(r.Delivery),
+		IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time}
+	if r.ManagedBy.Valid {
+		m := r.ManagedBy.String
+		out.ManagedBy = &m
+	}
+	return out, nil
 }
 
-// InsertContactPoint inserts a contact point (tests; the contact-point API is #600).
+// InsertContactPoint inserts a contact point (the itests; the contact-point API is #600).
 func (t *OrgTx) InsertContactPoint(ctx context.Context, r ContactPointRow) error {
-	return errDeliveryStub
+	p := dbgen.InsertContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID), Uid: r.UID, Name: r.Name, Integrations: r.Integrations,
+		Delivery: r.Delivery, IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: ts(r.CreatedAt), UpdatedAt: ts(r.UpdatedAt)}
+	if r.ManagedBy != nil {
+		p.ManagedBy = pgtype.Text{String: *r.ManagedBy, Valid: true}
+	}
+	if err := t.q.InsertContactPoint(ctx, p); err != nil {
+		return fmt.Errorf("store: insert contact point: %w", err)
+	}
+	return nil
 }
 
-// DeliveryJobsStats returns the organisation's pending jobs and the oldest due time among them.
+// DeliveryJobsStats returns the organisation's pending jobs and the oldest due time among them
+// (nil when none).
 func (t *OrgTx) DeliveryJobsStats(ctx context.Context) (int64, *time.Time, error) {
-	return 0, nil, errDeliveryStub
+	r, err := t.q.DeliveryJobsStats(ctx, pgUUID(t.org))
+	if err != nil {
+		return 0, nil, fmt.Errorf("store: delivery job stats: %w", err)
+	}
+	if !r.OldestDue.Valid {
+		return r.Pending, nil, nil
+	}
+	at := r.OldestDue.Time
+	return r.Pending, &at, nil
 }
 
 // PruneDeliveryJobs deletes at most 10 000 jobs finished more than keep ago.
 func (t *OrgTx) PruneDeliveryJobs(ctx context.Context, keep time.Duration) (int64, error) {
-	return 0, errDeliveryStub
+	n, err := t.q.PruneDeliveryJobs(ctx, dbgen.PruneDeliveryJobsParams{OrgID: pgUUID(t.org), KeepS: int64(keep / time.Second)})
+	if err != nil {
+		return 0, fmt.Errorf("store: prune delivery jobs: %w", err)
+	}
+	return n, nil
 }

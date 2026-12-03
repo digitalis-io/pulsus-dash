@@ -70,7 +70,8 @@ VERSION=$(sed -n 's/^schema at version \([0-9]*\).*/\1/p' "$T/migrate.log" | tai
 dump() {
   "$DOCKER" exec "$NAME" pg_dump -U postgres -d pulsus_dash --schema-only --no-owner \
     --exclude-table='public.audit_events_r13_*' --exclude-table='public.alert_transitions_r13_*' \
-    --exclude-table='public.rule_eval_stats_r30_*' "$@" | grep -v -E '^\\(un)?restrict '
+    --exclude-table='public.rule_eval_stats_r30_*' --exclude-table='public.notification_deliveries_r13_*' "$@" \
+    | grep -v -E '^\\(un)?restrict '
 }
 dump --no-privileges > "$T/dump.sql"
 dump | grep -E '^(GRANT|REVOKE) ' > "$T/grants.sql"
@@ -89,8 +90,9 @@ dump | grep -E '^(GRANT|REVOKE) ' > "$T/grants.sql"
 -- (ENABLE, FORCE and the org_isolation policies) with them; then the grants; then the migration
 -- record. The roles are in roles.sql. Left out: the monthly audit leaves
 -- (audit_events_r13_YYYY_MM), which pulsus_audit_partitions_maintain creates, the alerting leaves
--- (alert_transitions_r13_YYYY_MM, rule_eval_stats_r30_YYYY_MM_DD), which
--- pulsus_alerting_partitions_maintain creates, and every row.
+-- (alert_transitions_r13_YYYY_MM, rule_eval_stats_r30_YYYY_MM_DD,
+-- notification_deliveries_r13_YYYY_MM), which pulsus_alerting_partitions_maintain creates, and
+-- every row.
 --
 -- A DBA-managed database: roles.sql as a superuser; this whole file as pulsus_owner in pulsus_dash
 -- (pulsus_owner must own every object: pulsus_audit_partitions_maintain is SECURITY DEFINER);

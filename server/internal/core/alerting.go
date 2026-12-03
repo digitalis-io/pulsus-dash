@@ -132,10 +132,12 @@ type AlertRules interface {
 // NotifyChannel is a Postgres NOTIFY channel the server LISTENs on (a constant identifier).
 type NotifyChannel string
 
-// The channels: lease releases (ADR-0073 §2) and rule changes (the evaluator's cache, §5).
+// The channels: lease releases (ADR-0073 §2), rule changes (the evaluator's cache, §5) and new
+// delivery jobs (the delivery workers' wake-up, #572).
 const (
 	NotifyAlertingLease NotifyChannel = "dash_alerting_lease"
 	NotifyAlertingRules NotifyChannel = "dash_alerting_rules"
+	NotifyDeliveryJobs  NotifyChannel = "dash_delivery_jobs"
 )
 
 // The evaluator's rows (#569, T11 §4.6, §4.13.1). Times are UTC; nullable columns are pointers.

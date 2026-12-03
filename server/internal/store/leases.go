@@ -400,7 +400,7 @@ func (d *Db) Listen(ctx context.Context, wake, ready chan<- struct{}) error {
 // returns nil when ctx ends, and core.ErrNeedsSession at once when a connection fails the session
 // check. ch must be one of the core.NotifyChannel constants.
 func (d *Db) ListenChannel(ctx context.Context, ch core.NotifyChannel, wake, ready chan<- struct{}) error {
-	if ch != core.NotifyAlertingLease && ch != core.NotifyAlertingRules {
+	if ch != core.NotifyAlertingLease && ch != core.NotifyAlertingRules && ch != core.NotifyDeliveryJobs {
 		return fmt.Errorf("store: unknown notify channel %q", ch)
 	}
 	for {
