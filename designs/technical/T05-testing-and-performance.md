@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.111-rc · 2026-12-03 |
+| **Version** | 1.112-rc · 2026-12-03 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1126,7 +1126,7 @@ the merge train), nightly (release blocker).
 | `e2e:engine-kind-swap` | From #69 Part 1 (ADR-0044 §5): a panel line → geomap → line is back on the engine (`data-engine` `wasm-*`) with its selection and window |
 | `e2e:engine-labels` | From #69 Part 1 (ADR-0022, ADR-0023): the engine draws the threshold and event labels; two thresholds and three events give two and three keyboard-reachable labels and the same summary as Canvas 2D |
 | `e2e:text-fallback`, `e2e:text-dom-match` | From #69 Part 1 (T02 §9, VL-011): `Ωмир 東京 ✓ U+F8FF` draws with no `.notdef` (`probe-text` names Noto Sans, Noto Sans CJK, Symbols 2 and the last-resort box) and no 2D context; each tick label's advance and baseline within 1 px of a DOM span |
-| `e2e:panel-style-editor` | [T27](T27-time-series-style-axes-and-overlays.md) §4.4: keyboard only, a preset then 100 %, Log 10 and threshold areas; the preview and the saved spec match |
+| `e2e:panel-style-editor` | [T27](T27-time-series-style-axes-and-overlays.md) §4.4: keyboard only, a preset then 100 % and Log 10 (threshold areas join with I-5, #409); the preview and the saved spec match |
 | `e2e:colour-by` | [T30](T30-colour-by.md) T30-004 to T30-007: the editor's Colour by set with the keyboard alone (preview = saved spec); the colour bar's ticks and unit on a log axis; the tooltip's band and the bar caret; the 3D workspace control switching with 0 instance uploads; auto crossfades over the morph; forced colours: no bar, the band list and patterned spans |
 | `e2e:board-stable-topk` | SRF-079 AC 1–3 (Chromium): a line panel's `topk(10, pods_cpu)` over 6 h shows p01–p10 and the note `Top 10 by mean over the range`; Per step in the editor sends the text as written, shows twenty pods and no note, and is saved (`rankBy: step`); Explore ranks the same query with the note | PR | yes |
 | `e2e:board-stable-topk-categorical` | SRF-079 (#549, Chromium): over 6 h where the per-step top 3 changes, a bar chart of `topk(3, cat_cpu)` shows exactly q01–q03 (top 3 by last, its reducer) with `Top 3 by last value`; a pie of it with the `mean` reducer shows q04–q06 with `Top 3 by mean over the range`; the text as written is never sent | PR | yes |
@@ -1744,3 +1744,4 @@ Meta-testing:
 | 1.109-rc | 2026-12-02 | #421: §7.1 adds `e2e:panel-field-overrides` (Chromium); `unit:board-spec-fields` names v31 and the regex corpus; `bench:field-resolve` runs in the Vitest `perf` project |
 | 1.110-rc | 2026-12-03 | #570: §7.1 adds `itest:rule-query-exec` and `itest:alerting-no-ingest`; `unit:plan-parity` adds the alert rule cases (`TestRulePlanParity`, `TestRuleVarsParity`, `TestRegexVars`, `TestVarUses`) |
 | 1.111-rc | 2026-12-03 | #571: §7.1 adds `itest:secret-write-only`, `itest:secret-aad-binding` and `unit:secret-redaction` |
+| 1.112-rc | 2026-12-03 | #411: §7.1 `e2e:panel-style-editor` is keyboard only through the preset, 100 % and Log 10; the threshold Areas step joins with I-5 (#409) |

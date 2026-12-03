@@ -70,11 +70,11 @@ when `GITHUB_ACTIONS` is `true`. No script prints environment values.
 
 ### Keyboard coverage and e2e completeness
 
-The keyboard script of `e2e:a11y-rooms` runs as seven parts, K1–K7
+The keyboard script of `e2e:a11y-rooms` runs as eight parts, K1–K8
 ([the client page](../client/README.md#keyboard-coverage)). Each part that passes writes
 `test-results/keyboard-coverage/<project>-K<n>.json` (`version: 1`, `project`, `part`, and the
 sorted `collected`, `operated` and `visited` lists). The coverage rule is checked over the union of
-one project's seven files:
+one project's eight files:
 
 | Rule | When | Subject |
 |---|---|---|

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-02 |
+| **Version** | 1.18-rc · 2026-12-02 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -269,19 +269,38 @@ dot on non-default values:
 
 | Group | Controls |
 |---|---|
-| Graph | Draw style segmented (Line, Bars, Points) |
+| Graph | Draw style segmented (Line, Bars, Points); with Bars, Bar width stepper and Bar alignment segmented (Before, Centre, After); Negative Y checkbox |
 | Line | Interpolation segmented with glyphs; Width stepper; Style select (Solid, Dash with on/off, Dot) |
 | Fill | Opacity slider + number (blank = Auto); Gradient select |
 | Stack | segmented (None, Normal, 100 %); Group field |
 | Points | segmented (Auto, Always, Never); Size stepper |
 | Missing data | Gaps / Connect / Connect below [duration] / Zero; Break above [duration] |
-| Axes | per axis: Scale (Linear, Log 2/10, Symlog + threshold), Soft min/max, Min/max, Placement, Label, Decimals |
+| Axes | per axis: Scale (Linear, Log 2/10, Symlog + threshold), Soft min/max, Min/max, Placement, Label, Decimals; Add right axis, then an Axis choice (Left, Right) and Remove right axis while a right axis is stored |
 | Thresholds | Show as (Lines, Areas, Lines and areas, Off) |
 | Regions | list of ≤ 8 (label, days, from, to) |
 
 Segmented controls are ARIA radio groups (arrows move, Space selects); every field is in tab order with a
 visible focus ring; invalid values show the T22 field message under the field and are not applied; the
-preview redraws in the next frame (number typing debounced 150 ms). Board settings gain Cursor sync.
+preview redraws in the next frame (number typing debounced 150 ms; the draft itself is written on every
+keystroke). Board settings gain Cursor sync.
+
+The presets write these keys and clear the other preset keys (`drawStyle`, `fillOpacity`, `gradientMode`,
+`stack`, `stackGroup`, `lineInterpolation`):
+
+| Preset | Keys |
+|---|---|
+| Line | none (the defaults) |
+| Area | `fillOpacity` 35, `gradientMode` `opacity` |
+| Stacked | `fillOpacity` 60, `stack` `normal` |
+| 100 % | `fillOpacity` 70, `stack` `percent` |
+| Bars | `drawStyle` `bars` |
+| Points | `drawStyle` `points` |
+| Step | `lineInterpolation` `stepAfter` |
+
+The section is for `line` panels; `bars` panels gain it when bars take the style keys (#69). With nothing
+stored, Missing data shows the query's own default (Gaps, or Zero for a LogQL count of log lines,
+T27-002) and Scale shows the scale drawn (`Auto (Log 10)` under VIZ-014's auto log). Thresholds' Show as
+and Regions arrive with I-5 (#409), the tooltip with #583, Colour by with #486.
 
 ### 4.5 Import (VIZ-010, with T28, #158)
 
@@ -356,7 +375,10 @@ Board spec, the **style version** (the next free one, [T24](T24-geo-schematic-an
 §5.0; v16 at the time of writing; I-1 took v20, #405; I-2 took v22, #406; I-3 took v23, #407; I-4 took v24, #408). Each implementation issue that adds keys takes the next free
 version, with the identity upcast ([T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested))
 and a `vN-….json` fixture; an older server refuses the new keys with `board.json.unknownKey`, shown as
-"This server does not support these style options yet". The editor stores only non-defaults.
+"This server does not support these style options yet". The editor stores only non-defaults, except where
+the default depends on the data or the query: every axis choice (Linear, placement Auto) and every Missing
+data choice (Gaps, Zero) is stored as chosen, so a stored choice never changes with the data or the query;
+the group's Reset returns to the automatic default.
 
 | `vis.options` key | Values | Default | Kinds |
 |---|---|---|---|
@@ -423,7 +445,7 @@ and the panel keeps its last good spec.
 | S10 | `e2e:board-cursor-sync` | Hover panel 1 of 4 (line, bars, heatmap, stateTimeline): crosshairs in the other three in the next frame; `tooltip` opens them; `off` none; pointer leave clears |
 | S11 | `golden:3d-style-forms`, `golden:3d-occlusion` | Front orthographic pose equals 2D within threshold for every S8 page; default pose of each §4.3 row matches its golden; a front lane occludes a back one, not after orbiting 180° |
 | S12 | `bench:morph-3d`, `e2e:morph-3d` | 2 000 lanes morph ≤ 300 ms ≥ 55 fps; reduced motion cuts in one frame; `T` mid-morph reverses; the URL reopens in 3D; Canvas 2D shows the disabled button |
-| S13 | `e2e:panel-style-editor`, `golden:panel-style-editor` | Keyboard only: Stacked preset, 100 %, Log 10, Areas; preview = saved spec; editor goldens in both themes |
+| S13 | `e2e:panel-style-editor`, `golden:panel-style-editor` | Keyboard only: Stacked preset, 100 %, Log 10 (the threshold Areas step joins with I-5, #409); preview = saved spec; editor goldens in both themes |
 
 ## 11. Rollout
 
@@ -438,7 +460,7 @@ Filed with this design, in build order. Each issue ships its gallery pages, its 
 | I-4 (#408) | Axes: log/symlog, soft and hard limits, right axis, label, decimals | I-1 | VIZ-013, VIZ-014, VIZ-019 | S4, S6, S8 |
 | I-5 (#409) | Threshold areas, breach emphasis, time regions, ranged events, cursor sync | I-1 | VIZ-011, VIZ-022, VIZ-145, VIZ-148 | S5, S9, S10 |
 | I-6 (#410) | 3D forms and the morph for every style and overlay | #94, I-1–I-5 | VIZ-147, VIZ-085, VIZ-086 | S11, S12 |
-| I-7 (#411) | Panel editor Style section and import of the style keys | I-1 (grows with each) | VIZ-149, VIZ-010 | S13 |
+| I-7 (#411) | Panel editor Style section for line panels; import of the style keys is I-7b (#582), the tooltip #583 | I-1 (grows with each) | VIZ-149, VIZ-010 | S13 |
 
 I-6 (#410) is delivered by #69 (Parts 1, 2, 4 and 5: the GPU engine's 3D forms, the morph and the
 overlay and axis forms of §4.3) and is closed against it. I-4 (#408) and I-5 (#409) keep only the
@@ -481,3 +503,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.15-rc | 2026-12-01 | #549 (owner scope follow-up 2026-12-01): T27-015 the reducing kinds show the set their reducer ranks, with the note; Satisfies row adds `unit:rank-reducing` and `e2e:board-stable-topk-categorical` |
 | 1.16-rc | 2026-12-01 | Owner decision: §4.3 the 3D pan (Shift + drag, right or middle drag, two fingers, Shift + arrows) in the Perspective look, clamped to keep 20 % of the box in view and cleared by the reset; none in the Waterfall look, which says its view is fixed |
 | 1.17-rc | 2026-12-02 | #421: T27-006 each axis's unit is its first visible field's (ADR-0071), field min/max bound the scale of every field on it (hidden fields on the left), the left band hides when no left field is visible, auto-right by unit dimension with the mixed-units note, `0.00 s` ticks with decimals |
+| 1.18-rc | 2026-12-02 | #411 (I-7): §4.4 Graph lists Negative Y and, with Bars, Bar width and Bar alignment; the preset → keys table; the section is for `line` (bars with #69); Add and Remove right axis; Missing data and Scale show the automatic default while nothing is stored. §6: every axis and Missing data choice is stored as chosen, Reset returns to the automatic default. §10 S13 and §11 I-7: the threshold Areas step joins with I-5 (#409); import is I-7b (#582), the tooltip #583 |

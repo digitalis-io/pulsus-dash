@@ -27,8 +27,11 @@ import {
   PANEL_KEY_HEAD,
   sameExceptWindow,
   sameKey,
+  implicitNulls,
   withAxes,
+  withStyle,
 } from './panelRun';
+import { nullsOf as drawnNulls } from '../vis/interpolation';
 import type { PanelRun } from './usePanelRun';
 
 const W = { fromMs: 1, toMs: 2 };
@@ -456,6 +459,24 @@ describe('unit:panel-view LogQL counts (T27-002, owner decision 2026-12-01)', ()
   });
 });
 
+describe('implicitNulls (plan #411 §4.2, U9)', () => {
+  it('zero for a LogQL count of log lines, else gap; withStyle reads the same rule', () => {
+    const count = fromRange({ ...SER, countLike: true });
+    expect(implicitNulls(count)).toBe('zero');
+    expect(implicitNulls(fromRange(SER))).toBe('gap');
+    expect(implicitNulls(undefined)).toBe('gap');
+    const line = { kind: 'line', title: 'T', unit: { kind: 'none' } } as const;
+    const zero = withStyle(line, { kind: 'line' }, count);
+    expect(zero.kind === 'line' && zero.style ? drawnNulls(zero.style) : null).toEqual({
+      mode: 'zero',
+    });
+    const gap = withStyle(line, { kind: 'line', options: { nulls: 'gap' } }, count);
+    expect(gap.kind === 'line' && gap.style ? drawnNulls(gap.style) : null).toEqual({
+      mode: 'gap',
+    });
+  });
+});
+
 describe('barchart boundary (#173 Part 2)', () => {
   it('a board `auto` panel with a reducer over 5 range series stays a line', () => {
     const five: RangeResult = {
@@ -856,6 +877,17 @@ describe('withAxes (T27-006, VIZ-014)', () => {
     expect(withAxes(line, { kind: 'line' }, data([0, 50, 2000]))).toBe(line);
     const stored = withAxes(line, { kind: 'line', axes: { left: { min: 0 } } }, data([1, 2000]));
     expect(stored.kind === 'line' ? stored.axes?.[0]?.scale : null).toEqual({ kind: 'linear' });
+  });
+
+  it('U10: a stored linear left axis beats the auto log (plan #411 r2 #5)', () => {
+    const spec = withAxes(
+      line,
+      { kind: 'line', axes: { left: { scale: { kind: 'linear' } } } },
+      data([1, 50, 100_000]),
+    );
+    const axes = spec.kind === 'line' ? (spec.axes ?? []) : [];
+    expect(axes).toHaveLength(1);
+    expect(axes[0]?.scale).toEqual({ kind: 'linear' });
   });
 });
 

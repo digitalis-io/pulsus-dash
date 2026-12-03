@@ -1,10 +1,10 @@
 /**
  * `e2e:a11y-rooms` keyboard script (plan #57 §5.3, IA-015, T01-007, T08-008, INT-032; plan #58 L22;
  * plan #61 Part B L23–L28, Appendix B-A §A.5; Part C L29–L31, Appendix C-A §A.3; plan #63 L32;
- * plan #66 Part C L33; plan #67 L34): loops L1–L34, keyboard only, as seven independent parts,
- * K1–K7 (#130). Input goes through `press` and `type` of `keyboardCoverage.ts` (ESLint bans other input
+ * plan #66 Part C L33; plan #67 L34): loops L1–L34, keyboard only, as eight independent parts,
+ * K1–K8 (#130, #411). Input goes through `press` and `type` of `keyboardCoverage.ts` (ESLint bans other input
  * here). Each part that passes writes what it collected, operated and visited (`keyboardParts.ts`);
- * the coverage check over all seven (`scripts/keyboard-coverage.ts`, run by the reporter at the end of
+ * the coverage check over all eight (`scripts/keyboard-coverage.ts`, run by the reporter at the end of
  * a full run and by CI over the merged shards) fails on any control never operated and any state
  * never visited.
  */
@@ -18,11 +18,13 @@ import { keyboardHarness, type KeyboardHarness } from './keyboardCoverage.ts';
 import {
   COVERAGE_DIR,
   coverageFileName,
+  drainElsewhere,
   drainSkip,
   type KeyboardPart,
   type PartCoverage,
 } from './keyboardParts.ts';
 import { script, TRIGGER, type Script } from './keyboardScript.ts';
+import { styleSection } from './keyboardStyle.ts';
 import {
   enc,
   GALLERY_FROM,
@@ -79,6 +81,9 @@ test.describe('e2e:a11y-rooms keyboard', () => {
   test.use({ reducedMotion: 'reduce' });
   part('K1', 'shell and chart frames (L1–L22)', ['@kbd', '@kbd-a'], (s) => shellLoops(s));
   part('K2', 'panel editor (L27)', ['@kbd', '@kbd-a'], (s) => boardSteps(s).editor());
+  // K8 is K2's second half: the editor's Style section (#411), whose controls the other parts'
+  // drains leave to it (`DRAIN_OWNED`); in K2 they took it past its 30-minute timeout.
+  part('K8', 'panel editor Style section (L27 Style)', ['@kbd', '@kbd-a'], (s) => styleSection(s));
   // K3 and K6 are the two halves of the `kbd-b` shard, split inside L24 b-1 when K3 alone neared
   // its 30-minute timeout: K3 takes b-1's first two panels, K6 the other two and the View drain.
   part(
@@ -126,7 +131,11 @@ function part(
 ): void {
   test(`${id} ${title}`, { tag }, async ({ page }, info) => {
     test.setTimeout(E2E_TIMEOUTS.partMin * 60_000);
-    const s = await keyboardSession(page, new Set(drainSkip(id, info.project.name)));
+    const s = await keyboardSession(
+      page,
+      new Set(drainSkip(id, info.project.name)),
+      drainElsewhere(id),
+    );
     await body(s);
     writeCoverage(info, id, s.h);
   });
@@ -136,7 +145,11 @@ function part(
  * A page with the copy-to-clipboard stub and the fixed clock, and the script over a new harness
  * whose drains treat `done` (the part's `drainSkip` on this engine) as operated.
  */
-async function keyboardSession(page: Page, done: ReadonlySet<string>): Promise<Script> {
+async function keyboardSession(
+  page: Page,
+  done: ReadonlySet<string>,
+  elsewhere: string | undefined,
+): Promise<Script> {
   await page.addInitScript(() => {
     window.__copied = [];
     const writeText = (s: string): Promise<void> => {
@@ -148,8 +161,8 @@ async function keyboardSession(page: Page, done: ReadonlySet<string>): Promise<S
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   });
   await page.clock.setFixedTime(T);
-  const h = keyboardHarness(page, done);
-  const s = script(page, h);
+  const h = keyboardHarness(page, done, elsewhere);
+  const s = script(page, h, elsewhere);
   return s;
 }
 

@@ -784,6 +784,73 @@ The gallery pages are `line-log` (rates five decades apart, two zeros not shown)
 - An axis label is drawn level, not turned along the axis: the engine's text has no rotation.
 - The heatmap and bars kinds store their axes, but draw them once bars are on the engine (#69).
 
+#### The editor's Style section (#411)
+
+The panel editor's **Style** section edits a `line` panel's `vis.options` style keys and `vis.axes`
+(T27 §4.4, VIZ-149; user guide: [Styling line panels](../user/boards.md#styling-line-panels)). It
+mounts after Unit, inside `VisExtras`, so it opens a frame after the editor.
+
+**Model** (`boards/styleEditor.ts`, pure):
+
+- `PRESETS` and `applyPreset`: each Shape writes its keys of `PRESET_KEYS` (`drawStyle`,
+  `fillOpacity`, `gradientMode`, `stack`, `stackGroup`, `lineInterpolation`) and removes the others;
+  `presetOf` finds the preset whose projection matches. The section keeps the chosen chip until any
+  other edit.
+- `withOptions` patches the options and stores **non-defaults only**: it drops `LINE_DEFAULTS`
+  values (the T27 §6 defaults; `lineWidth` 1.5 is the `chart-line` token), `dash` without
+  `lineStyle: 'dash'`, `gradientMode` without `fillOpacity`, and `stackGroup` without `stack`.
+- Missing data is the exception: `withNulls` always stores the choice, and `nullsChoice` shows the
+  stored choice, else the query's default. That default is `implicitNulls(result)` in
+  `boards/panelRun.ts`: `zero` for a LogQL count of log lines (`countLike`), else `gap`. `withStyle`
+  calls the same function, so the editor and the renderer cannot disagree.
+- Axes are the other exception: `withAxis` stores every choice as made (`scale: {kind: 'linear'}`,
+  `placement: 'auto'`), so a stored Linear left axis beats VIZ-014's auto log (`withAxes` only
+  adds the auto log with no left axis stored). An emptied left axis is removed; a right axis stays,
+  even `{}`, until `removeRightAxis`.
+- `groupModified` and `resetGroup` drive each group's dot and Reset; `parseSpan` and `formatSpan`
+  are the duration grammar (`<int><unit>` parts, units `ms s m h d`).
+
+**Validation.** `newStyleErrors(prev, next)` runs `checkBoardSpec` on a one-panel probe board and
+returns the errors under `/vis/options` or `/vis/axes` that `next` adds. A control applies its
+edit only when there are none; otherwise it shows the first error's T22 field message under itself.
+The rules are the validator's, so they cannot drift from the save.
+
+**Draft and preview.** A valid edit goes to the board draft synchronously, on every keystroke, so
+the save shortcut and a closing View-mode save always see it. Only the preview waits:
+`usePreviewVis` gives the preview the draft's vis in the same render, except after a keystroke in
+a text field (`onVis(next, {typing: true})`), when it shows the draft 150 ms after the last key. The
+run and `implicitNulls` use the draft.
+
+**Test signature.** The editor's preview section and each board panel carry
+`data-panel-style={styleSignature(spec)}`, the JSON of a line frame spec's `{style, axes}`, so an
+e2e can check that the preview draws what the saved spec draws (`e2e:panel-style-editor`).
+
+**Controls → keys:**
+
+| Group | Control | Keys |
+|---|---|---|
+| Graph | Draw style; Bar width, Bar alignment; Negative Y | `drawStyle`; `barWidth`, `barAlignment`; `transform` |
+| Line | Interpolation; Width; Line style; Dash, Gap | `lineInterpolation`; `lineWidth`; `lineStyle`; `dash` |
+| Fill | Fill opacity (stepper and slider); Gradient | `fillOpacity`; `gradientMode` |
+| Stack | Stacking; Stack group | `stack`; `stackGroup` |
+| Points | Show points; Point size | `showPoints`; `pointSize` |
+| Missing data | Missing values; Connect below; Break above | `nulls`, `connectBelowMs`; `gapAboveMs` |
+| Axes | Scale, Symlog threshold, Soft min/max, Min/Max, Placement, Axis label, Decimals | `axes.<side>.*` |
+
+**Slots.** `STYLE_GROUPS` is the render order. Colour by (#486) goes first; threshold Show as and
+Regions (#409) and the tooltip (#583) add their groups to it.
+
+**Kit parts.** `kit/Stepper` (a text field with − and + out of the tab order; every keystroke
+commits, typed text is never clamped, the arrows step and clamp), `kit/Slider` (a native range
+input with its own keys, "Auto" while unset), `SegmentedOption.glyph` (the Interpolation glyphs,
+`StyleGlyphs.tsx`), `SegmentedControl`'s `onReselect` (pressing the shown Missing values or
+Placement choice stores it) and `Select`'s `placeholder` (the Scale's `Auto (<drawn>)`).
+
+**Limits.** No Style section on `bars` panels until bars take the style keys (#69). The right
+axis can be stored but no series can bind to it before field overrides (#421). An older server
+that refuses the keys shows "This server does not support these style options yet" once under the
+section's header.
+
 ### Threshold lines (ADR-0022, #64 Part B)
 
 On line and bars, after the series and before the value-label chips (`engine/canvas2d/thresholdMark.ts`):

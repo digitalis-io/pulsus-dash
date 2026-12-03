@@ -364,3 +364,13 @@ export function stackedOf(series: readonly SeriesFrame[], style: LineStyle): Sta
   }
   return f;
 }
+
+/**
+ * The JSON of a line frame spec's `{style, axes}` (absent: null); null for any other kind. The
+ * editor's preview and the board panel carry it as `data-panel-style` (plan #411 §4.4), so a test
+ * can see the preview draw what the saved spec draws.
+ */
+export function styleSignature(spec: VisSpec): string | null {
+  if (spec.kind !== 'line') return null;
+  return JSON.stringify({ style: spec.style ?? null, axes: spec.axes ?? null });
+}

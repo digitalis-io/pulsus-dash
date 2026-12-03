@@ -1087,6 +1087,68 @@ panel menu, **Edit board** and **Shift+E** switch to the full Edit mode. After a
 save with problems, the editor opens on the first panel with one, and each error shows under its
 field.
 
+### Styling line panels
+
+A **Line** panel has a **Style** section in the editor, after **Unit**. Its header opens and
+closes it (Enter or Space on the header). Every change draws in the preview at once; a number or a
+duration you type redraws a moment after your last key. The draft is updated on every key, so
+**⌘S** / **Ctrl+S**, or closing a View-mode edit, saves what you typed even straight after typing.
+The section stores only what differs from the defaults.
+
+**Shape** sets several keys at once:
+
+| Shape | Sets |
+|---|---|
+| **Line** | the defaults (clears the keys the other shapes set) |
+| **Area** | fill opacity 35 and an opacity gradient |
+| **Stacked** | fill opacity 60, stacked |
+| **100 %** | fill opacity 70, stacked as shares of 100 % |
+| **Bars** | the bars draw style |
+| **Points** | the points draw style |
+| **Step** | step-after interpolation |
+
+The selected shape shows as long as you change nothing else; any other change deselects it.
+
+The groups:
+
+| Group | Controls |
+|---|---|
+| **Graph** | **Draw style** (Line, Bars, Points); with Bars, **Bar width** (0.1–1) and **Bar alignment** (Before, Centre, After); **Negative Y** draws the values below the axis |
+| **Line** | **Interpolation** (Linear, Smooth, Step before, Step after); **Width** (0–10 in steps of 0.5); with the line draw style, **Line style** (Solid, Dash, Dot), and with Dash its **Dash** and **Gap** lengths (1–64 px; 8 and 4 when blank). Not shown for Points |
+| **Fill** | **Fill opacity** (0–100) as a number or a slider; blank is **Auto**, the standard area under a single line. **Gradient** (None, Opacity, Hue, Scheme) needs an opacity first |
+| **Stack** | **Stacking** (None, Normal, 100 %); **Stack group** names the stack a panel's series join (A when blank) |
+| **Points** | **Show points** (Auto, Always, Never) and **Point size** (1–40). Not shown for Bars |
+| **Missing data** | **Missing values**: **Gaps** leaves a gap, **Connect** joins across it, **Connect below** joins only gaps shorter than its duration, **Zero** draws 0. **Break above** always breaks the line across a gap longer than its duration (blank: never) |
+| **Axes** | **Scale** (Linear, Log 2, Log 10, Symlog with its **Symlog threshold**), **Soft min** and **Soft max** (widen the range only), **Min** and **Max** (fix it), **Placement** (Auto or Hidden), **Axis label** (up to 64 characters) and **Decimals** (0–10) |
+
+Each group's name shows a dot while it holds a change, and its **Reset** returns it to the
+defaults: its fields show the defaults again and lose their messages, while the other groups keep
+what you typed in them. A value that would not save is not applied: its message shows under the
+field, and the panel keeps its last valid style. Clearing **Dash** or **Gap** alone uses that
+field's default length (8 or 4); clearing both removes the dash pattern.
+
+Durations are whole numbers with a unit, without spaces, and can be combined: `250ms`, `90s`,
+`5m`, `1h30m`, `2d`. The editor shows them in that form (90 000 ms reads `1m30s`).
+
+**Missing data** shows the query's own default while nothing is stored: Gaps, or **Zero** for a
+LogQL count of log lines, with the note "Log line counts draw a missing step as 0". Choosing any
+option stores it, so it stays when you change the query; **Reset** goes back to the query's
+default.
+
+**Axes** edits the left axis. With nothing stored, **Scale** reads **Auto (Linear)**, or **Auto
+(Log 10)** when the values are all above 0 and span more than 3 decades; choosing **Linear**
+keeps a linear axis even then. **Add right axis** adds a right axis and the **Axis** choice (Left,
+Right) to edit it; **Remove right axis** removes it. Until field overrides arrive, no series can be
+placed on the right axis, and the editor says so.
+
+Keys: the shapes and each choice row are one tab stop: the arrow keys move and Space chooses. In a
+number field, the Up and Down arrows step it (from its placeholder when blank). On the opacity
+slider, the arrows move by 1, Page Up and Page Down by 10, Home and End to the ends.
+
+Not yet here: threshold areas, time regions and cursor sync (#409), the tooltip mode (#583), Colour
+by (#486), importing a style, and a Style section for **Bars** panels (with #69). Changing a panel
+to Bars drops its line style keys.
+
 ### Choosing a unit
 
 The **Unit** field sets how a panel's numbers read: on the value axis, in the legend, on a stat
@@ -1353,4 +1415,5 @@ server), [ADR-0022](../../designs/adr/0022-chart-thresholds-and-stat-sparkline.m
 and the stat sparkline). Widgets: [T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md)
 (T24-002, T24-003, §5.1; Text: T24-004 to T24-009, T24-014, T24-015, T24-017, T24-018, §5.2a;
 Board list and tags: T24-020 to T24-027, T24-029, §5.5), VIZ-053 (the Text and Board list rows),
-VIZ-054, VIZ-031 and VIZ-065.
+VIZ-054, VIZ-031 and VIZ-065. Styling line panels: [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md)
+§4.4 and §6 (VIZ-149), [ADR-0043](../../designs/adr/0043-line-spec-style.md).

@@ -1,0 +1,73 @@
+/* The slider (plan #411 §4.5): a 4 px track filled with the accent up to the thumb, a 12 px round
+   thumb with the card shadow; Auto shows an empty track. Theme tokens only. */
+.slider {
+  --slider-fill: calc(var(--slider-share, 0) * 100%);
+
+  width: 100%;
+  min-width: 0;
+  height: var(--size-target-min);
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  cursor: default;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: var(--space-1);
+  border-radius: var(--radius-xs);
+  background: linear-gradient(
+    90deg,
+    var(--accent-fill) var(--slider-fill),
+    var(--segment-track) var(--slider-fill)
+  );
+}
+
+.slider::-moz-range-track {
+  height: var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--segment-track);
+}
+
+.slider::-moz-range-progress {
+  height: var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--accent-fill);
+}
+
+.slider::-webkit-slider-thumb {
+  width: var(--space-3);
+  height: var(--space-3);
+  margin-top: calc((var(--space-1) - var(--space-3)) / 2);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: 50%;
+  background: var(--segment-thumb);
+  box-shadow: var(--elevation-1);
+  appearance: none;
+}
+
+.slider::-moz-range-thumb {
+  width: var(--space-3);
+  height: var(--space-3);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: 50%;
+  background: var(--segment-thumb);
+  box-shadow: var(--elevation-1);
+}
+
+.slider[data-auto]::-webkit-slider-runnable-track {
+  background: var(--segment-track);
+}
+
+.slider[data-auto]::-moz-range-progress {
+  background: transparent;
+}
+
+.slider:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+  border-radius: var(--radius-xs);
+}
+
+.slider:disabled {
+  opacity: 0.5;
+}

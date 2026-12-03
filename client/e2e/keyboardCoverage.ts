@@ -158,10 +158,12 @@ async function readState(page: Page): Promise<{ h1: string; overlay: Overlay }> 
 }
 
 /**
- * Keys of React Aria's screen-reader-only controls inside `root`: empty buttons with
- * `tabindex="-1"` whose parent is React Aria's VisuallyHidden wrapper (the popover "Dismiss"
- * buttons, the calendar's second "Next"). They exist for a screen reader's virtual cursor; Escape
- * and the visible buttons are their keyboard equivalents. Any other control is counted.
+ * Keys of the controls inside `root` that are not keyboard targets of their own: React Aria's
+ * screen-reader-only controls, empty buttons with `tabindex="-1"` whose parent is React Aria's
+ * VisuallyHidden wrapper (the popover "Dismiss" buttons, the calendar's second "Next"), which exist
+ * for a screen reader's virtual cursor, Escape and the visible buttons being their keyboard
+ * equivalents; and a kit Stepper's − and + (`tabindex="-1"` in `[data-stepper]`, #411), whose
+ * keyboard equivalents are ArrowDown and ArrowUp in its field. Any other control is counted.
  */
 async function screenReaderOnly(root: Locator): Promise<string[]> {
   return root.evaluate((r) => {
@@ -178,7 +180,9 @@ async function screenReaderOnly(root: Locator): Promise<string[]> {
       const n = (counts.get(base) ?? 0) + 1;
       counts.set(base, n);
       const empty = el.textContent.trim() === '';
-      if (el.getAttribute('tabindex') === '-1' && empty && visuallyHiddenByLibrary(el)) {
+      const outOfOrder = el.getAttribute('tabindex') === '-1';
+      const stepper = outOfOrder && el.closest('[data-stepper]') !== null;
+      if ((outOfOrder && empty && visuallyHiddenByLibrary(el)) || stepper) {
         out.push(n === 1 ? base : `${base} #${String(n)}`);
       }
     }
@@ -211,6 +215,12 @@ export interface KeyboardHarness {
 export function keyboardHarness(
   page: Page,
   done: ReadonlySet<string> = new Set(),
+  /**
+   * The regions other parts drain (`drainElsewhere`, #411): a Tab or Shift+Tab that lands inside
+   * one changes nothing on the page, so it is not followed by a collect. Passing over the editor's
+   * Style section costs about 60 reads of the whole dialog otherwise.
+   */
+  passOver?: string,
 ): KeyboardHarness {
   const collected = new Set<string>();
   const operated = new Set<string>();
@@ -413,6 +423,13 @@ export function keyboardHarness(
         await settle();
         const depth = (source === null ? 0 : (copies.get(source) ?? 0)) + 1;
         for (const id of await panelIds()) if (!before.includes(id)) copies.set(id, depth);
+      }
+      if (
+        passOver !== undefined &&
+        (keys === 'Tab' || keys === 'Shift+Tab') &&
+        (await page.evaluate((sel) => document.activeElement?.closest(sel) != null, passOver))
+      ) {
+        return;
       }
       await collect();
     },

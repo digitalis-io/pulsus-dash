@@ -27,6 +27,9 @@ import {
 import { F } from '../../test/fakePromSource';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { R_A, rangeByVersion } from '../../test/rangeFixtures';
+import { seriesResult } from '../../test/logFrames';
+import type { VisSpec } from '../../engine/api';
+import { nullsOf } from '../../vis/interpolation';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
@@ -250,5 +253,159 @@ describe('editor: instant bar chart and the query language (#551)', () => {
     expect(e.t.instant).toHaveBeenCalled();
     expect(e.t.range.mock.calls.length).toBe(ranges);
     expect(preview(e.d).querySelector('[data-instant-note]')).toBeNull();
+  });
+});
+
+// The Style section (plan #411 §4.1, §4.2; T27 §4.4): line panels only, after Unit; Missing data
+// shows the query's default and stores every choice; a stored Linear beats the auto log; a right
+// axis on a new panel.
+describe('editor: the Style section (#411)', () => {
+  const previewSpec = (e: Editor): VisSpec | undefined => {
+    const p = preview(e.d);
+    const f = e.t.engine.frames.findLast((x) => x.disposed === 0 && p.contains(x.canvas));
+    return f?.last('setSpec')?.[0] as VisSpec | undefined;
+  };
+  const styleRegion = (e: Editor): Promise<HTMLElement> =>
+    within(e.d).findByRole('region', { name: 'Style' });
+  const radio = (e: Editor, group: string, name: string): HTMLElement =>
+    within(within(e.d).getByRole('radiogroup', { name: group })).getByRole('radio', { name });
+  const COUNT_HINT = 'Log line counts draw a missing step as 0';
+
+  async function logEditor(vis: Vis, text: string): Promise<Editor> {
+    const p: DataPanelSpec = {
+      ...panel('p-1', 'Requests', 'x'),
+      query: { lang: 'logql', text },
+      vis,
+    };
+    const t = openBoard([p]);
+    const answer = {
+      ...seriesResult(),
+      planned: { query: text, expanded: text, bytes: text.length, stepMs: 1000 },
+      series: [
+        {
+          key: '0000000000000001',
+          labels: { job: 'a' },
+          timestamps: Float64Array.of(1767225600000, 1767225601000),
+          values: Float64Array.of(3, Number.NaN),
+        },
+      ],
+      countLike: true as const,
+    };
+    t.api.queryLogs = vi.fn(() => Promise.resolve(answer));
+    t.range.mockResolvedValue(R_A);
+    const spy = vi.spyOn(t.api, 'saveBoard');
+    await ready('Requests');
+    show('Requests');
+    const d = await editorInEdit(t, 'Requests');
+    const save = (): Vis[] =>
+      spy.mock.calls.map((c) => c[3].panels[0]?.vis).filter((v): v is Vis => v !== undefined);
+    return { t, d, save };
+  }
+
+  it('K1: Style follows Unit for line; bars and stat have none', async () => {
+    const e = await editor({ kind: 'line' });
+    const style = await styleRegion(e);
+    const unit = within(e.d).getByRole('button', { name: /Unit$/ });
+    expect(unit.compareDocumentPosition(style) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    cleanup();
+    for (const kind of ['bars', 'stat'] as const) {
+      const x = await editor({ kind });
+      await within(x.d).findByRole('button', { name: /Unit$/ });
+      expect(within(x.d).queryByRole('region', { name: 'Style' })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('K2a: a count shows Zero with the hint; Gaps is stored and survives a change to PromQL', async () => {
+    const text = 'sum(count_over_time({job="a"}[1m]))';
+    const e = await logEditor({ kind: 'line' }, text);
+    await styleRegion(e);
+    await waitFor(() => {
+      expect(radio(e, 'Missing values', 'Zero')).toBeChecked();
+    });
+    expect(within(e.d).getByText(COUNT_HINT)).toBeInTheDocument();
+    await e.t.user.click(radio(e, 'Missing values', 'Gaps'));
+    await saveNow(e, 1);
+    expect(e.save()[0]).toEqual({ kind: 'line', options: { nulls: 'gap' } });
+    cleanup();
+    const p = await editor({ kind: 'line', options: { nulls: 'gap' } });
+    await styleRegion(p);
+    expect(radio(p, 'Missing values', 'Gaps')).toBeChecked();
+    await waitFor(() => {
+      const s = previewSpec(p);
+      expect(s?.kind === 'line' && s.style ? nullsOf(s.style) : null).toEqual({ mode: 'gap' });
+    });
+  });
+
+  it('K2b: Zero on PromQL stays stored on a count; Reset returns to the count default', async () => {
+    const e = await editor({ kind: 'line' });
+    await styleRegion(e);
+    await e.t.user.click(radio(e, 'Missing values', 'Zero'));
+    await saveNow(e, 1);
+    expect(e.save()[0]).toEqual({ kind: 'line', options: { nulls: 'zero' } });
+    cleanup();
+    const text = 'sum(count_over_time({job="a"}[1m]))';
+    const c = await logEditor({ kind: 'line', options: { nulls: 'zero' } }, text);
+    await styleRegion(c);
+    await waitFor(() => {
+      expect(radio(c, 'Missing values', 'Zero')).toBeChecked();
+    });
+    expect(within(c.d).queryByText(COUNT_HINT)).toBeNull();
+    await c.t.user.click(within(c.d).getByRole('button', { name: 'Reset Missing data' }));
+    await saveNow(c, 1);
+    expect(c.save()[0]).toEqual({ kind: 'line' });
+    expect(radio(c, 'Missing values', 'Zero')).toBeChecked();
+    expect(within(c.d).getByText(COUNT_HINT)).toBeInTheDocument();
+  });
+
+  it('K3: Linear beats the auto log and stays after a reload', async () => {
+    const wide = {
+      ...R_A,
+      series: R_A.series.map((s) => ({ ...s, values: Float64Array.of(1, 100_000, 50) })),
+    };
+    const e = await editor({ kind: 'line' }, wide);
+    await styleRegion(e);
+    const leftScale = (x: Editor): unknown => {
+      const s = previewSpec(x);
+      return s?.kind === 'line' ? s.axes?.find((a) => a.side === 'left')?.scale : undefined;
+    };
+    await waitFor(() => {
+      expect(leftScale(e)).toEqual({ kind: 'log', base: 10 });
+    });
+    const scale = within(e.d).getByRole('button', { name: /Scale$/ });
+    expect(scale).toHaveTextContent('Auto (Log 10)');
+    await choose(e.t, scale, 'Linear');
+    await waitFor(() => {
+      expect(leftScale(e)).toEqual({ kind: 'linear' });
+    });
+    await saveNow(e, 1);
+    const saved = e.save()[0];
+    expect(saved?.axes).toEqual({ left: { scale: { kind: 'linear' } } });
+    cleanup();
+    if (saved === undefined) return;
+    const again = await editor(saved, wide);
+    await styleRegion(again);
+    await waitFor(() => {
+      expect(leftScale(again)).toEqual({ kind: 'linear' });
+    });
+    expect(within(again.d).getByRole('button', { name: /Scale$/ })).toHaveTextContent('Linear');
+  });
+
+  it('K4: a right axis on a new panel', async () => {
+    const e = await editor({ kind: 'line' });
+    await styleRegion(e);
+    await e.t.user.click(within(e.d).getByRole('button', { name: 'Add right axis' }));
+    await e.t.user.type(within(e.d).getByRole('textbox', { name: 'Axis label' }), 'ms');
+    await e.t.user.type(within(e.d).getByRole('textbox', { name: 'Decimals' }), '2');
+    await saveNow(e, 1);
+    const saved = e.save()[0];
+    expect(saved?.axes).toEqual({ right: { label: 'ms', decimals: 2 } });
+    cleanup();
+    if (saved === undefined) return;
+    const again = await editor(saved);
+    await styleRegion(again);
+    await again.t.user.click(radio(again, 'Axis', 'Right'));
+    expect(within(again.d).getByRole('textbox', { name: 'Axis label' })).toHaveValue('ms');
+    expect(within(again.d).getByRole('textbox', { name: 'Decimals' })).toHaveValue('2');
   });
 });

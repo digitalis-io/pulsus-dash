@@ -5,7 +5,14 @@
 import { describe, expect, it } from 'vitest';
 import type { SeriesFrame } from '../data/frames';
 import type { LineStyle } from '../engine/api';
-import { BOARD_STYLE, resolveStyle, resolveStyles, stackedOf, stackSeries } from './style';
+import {
+  BOARD_STYLE,
+  resolveStyle,
+  resolveStyles,
+  stackedOf,
+  stackSeries,
+  styleSignature,
+} from './style';
 
 const series = (key: string, ts: number[], vs: number[]): SeriesFrame => ({
   key,
@@ -138,5 +145,25 @@ describe('resolveStyle (T27-003, T27-004, §6)', () => {
     const points = 'auto';
     expect(m.get('a')).toEqual({ fill: 'auto', stack: { mode: 'normal', group: 'A' }, points });
     expect(m.get('b')).toEqual({ fill: null, stack: { mode: 'normal', group: 'A' }, points });
+  });
+});
+
+describe('styleSignature (plan #411 §4.4, U8)', () => {
+  it('a line spec: the JSON of its style and axes; any other kind: null', () => {
+    const spec = {
+      kind: 'line',
+      title: 'T',
+      unit: { kind: 'none' },
+      style: {
+        fill: { opacity: 70, gradient: 'none' },
+        stack: { mode: 'percent', group: 'A' },
+      },
+    } as const;
+    const sig = styleSignature(spec);
+    expect(sig).toContain('"stack":{"mode":"percent","group":"A"}');
+    expect(JSON.parse(sig ?? 'null')).toEqual({ style: spec.style, axes: null });
+    expect(
+      styleSignature({ kind: 'stat', title: 'S', unit: { kind: 'none' } } as never),
+    ).toBeNull();
   });
 });

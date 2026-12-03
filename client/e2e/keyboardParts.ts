@@ -1,18 +1,19 @@
 /**
- * The parts of the `e2e:a11y-rooms` keyboard script (#130): seven independent tests (K1–K7),
+ * The parts of the `e2e:a11y-rooms` keyboard script (#130): eight independent tests (K1–K8),
  * each writing the controls it collected and operated and the states it visited to one JSON file.
  * The coverage rule (IA-015) holds over the union of their files (`scripts/keyboard-coverage.ts`), so
  * a part can run in any CI shard. No imports: the spec, the checker scripts and the reporter share
  * it.
  */
-export const KEYBOARD_PARTS = ['K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'K7'] as const;
+export const KEYBOARD_PARTS = ['K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'K7', 'K8'] as const;
 export type KeyboardPart = (typeof KEYBOARD_PARTS)[number];
 
 /**
  * The parts in the single test's loop order (before #130 split it): L1–L22, L23 L34 L35 and L24 on
  * two b-1 panels, L24 on the other two b-1 panels, L24 b-3 b-2, L25–L26, L27, L28–L33. K7 is the
  * second half of K4 (plan §3.5's split of `kbd-c`); K6 is the second half of K3, split inside L24
- * b-1 when K3 neared its 30-minute timeout.
+ * b-1 when K3 neared its 30-minute timeout. K8 is the second half of K2: the panel editor's Style
+ * section (#411), split off when its controls took K2 past its 30-minute timeout.
  */
 export const SINGLE_TEST_ORDER: readonly KeyboardPart[] = [
   'K1',
@@ -21,6 +22,7 @@ export const SINGLE_TEST_ORDER: readonly KeyboardPart[] = [
   'K4',
   'K7',
   'K2',
+  'K8',
   'K5',
 ];
 
@@ -29,7 +31,7 @@ export const KEYBOARD_TAG = '@kbd';
 
 /** `K3 board list…` → 'K3'; anything else → undefined. */
 export function partOfTitle(title: string): KeyboardPart | undefined {
-  const m = /^(K[1-7]) /.exec(title);
+  const m = /^(K[1-8]) /.exec(title);
   return m === null ? undefined : (m[1] as KeyboardPart);
 }
 
@@ -303,7 +305,21 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     ),
     onBoard('none › button "Edit board"'),
     onBoard('none › button "Filter"'),
+    // The redundant-drain rule (#411): b-3's Edit-mode controls (the widget, tag and log panel
+    // Display menus among them) that K2's renamed-panel drains operated after earlier parts had;
+    // with them, K2 ran past its 30-minute timeout. Operated by K3 or K7.
+    onBoard('none › button "Add widget"'),
+    onBoard('none › button "Display"'),
+    onBoard('none › button "Move or resize: Edge p99"'),
+    onBoard('none › button "Next error"'),
+    onBoard('none › button "Previous error"'),
+    onBoard('none › button "Tags"'),
+    onBoard('none › checkbox "Wrap lines"'),
+    onBoard('none › radio "Newest first"'),
+    onBoard('none › searchbox "Filter lines"'),
   ],
+  // K8 drains only the panel editor's Style section, which no other part operates (`DRAIN_OWNED`).
+  K8: [],
   K5: [
     // Drain failure after #67's L34 (in K3): a radio group's second option is no tab stop.
     // Operated by K3.
@@ -402,6 +418,28 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Edit board"'),
   ],
 };
+
+/**
+ * Regions of the page (CSS selectors) whose controls one part alone drains (#411). Every other part's
+ * drains pass over a control inside such a region: they still collect it, and the coverage rule
+ * over the union of the part files still requires its owner to operate it. The panel editor's Style
+ * section (about 60 controls) is K8's: drained in K2's editor states, each costs a replay, and K2
+ * ran past its 30-minute timeout.
+ */
+export const DRAIN_OWNED: Readonly<Record<string, KeyboardPart>> = {
+  '[data-style-section]': 'K8',
+};
+
+/** The selector of the regions `part`'s drains pass over (others own them), or undefined. */
+export function drainElsewhere(
+  part: KeyboardPart,
+  owned: Readonly<Record<string, KeyboardPart>> = DRAIN_OWNED,
+): string | undefined {
+  const sel = Object.entries(owned)
+    .filter(([, owner]) => owner !== part)
+    .map(([s]) => s);
+  return sel.length === 0 ? undefined : sel.join(', ');
+}
 
 /** Per part, `DRAIN_SKIP` keys that are skips only on the engines (projects) listed. */
 export type DrainSkipOnly = Readonly<
