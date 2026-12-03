@@ -135,6 +135,8 @@ export interface DecodeStats {
   retriedBy: Record<DeclineReason, number>;
   /** Bodies that waited for a decode slot (both engine decodes were open). */
   queued: number;
+  /** Waiting bodies that paused reading at the queue's byte bound until there was room (#609). */
+  paused: number;
   /** Body bytes the engine's pool reported consumed (`decode-credit`). */
   credited: number;
 }
@@ -147,6 +149,7 @@ export const decodeStats: DecodeStats = {
   retried: 0,
   retriedBy: { limit: 0, ids: 0, busy: 0, gone: 0 },
   queued: 0,
+  paused: 0,
   credited: 0,
 };
 

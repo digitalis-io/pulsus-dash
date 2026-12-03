@@ -180,7 +180,8 @@ export interface DashProbe {
   policyWorker(url: string): string;
   /**
    * Plan #68 D2: the DSF decodes of the page: begun, done, failed, aborted, retried as JSON
-   * (in all and by decline reason), queued for a decode slot (#556), and the `setData` calls that went by reference.
+   * (in all and by decline reason), queued for a decode slot (#556), paused at the queue's byte bound
+   * (#609), and the `setData` calls that went by reference.
    */
   decodes(): {
     begun: number;
@@ -191,6 +192,7 @@ export interface DashProbe {
     /** `retried` by decline reason: `limit`, `ids`, `busy`, `gone` (#556). */
     retriedBy: { limit: number; ids: number; busy: number; gone: number };
     queued: number;
+    paused: number;
     credited: number;
     byRef: number;
   };
