@@ -1,0 +1,264 @@
+package secrets
+
+import (
+	"bytes"
+	"context"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/url"
+	"regexp"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets/secretstest"
+)
+
+// unit:secret-redaction (T18-030): TestPlainRedacted, TestSendError*, TestStackHasNoArguments,
+// TestUseShortSecret, telemetry's TestScrubHandler.
+
+// logged returns the slog JSON and text output of logging args.
+func logged(args ...any) []byte {
+	var buf bytes.Buffer
+	slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})).Error("send", args...)
+	slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})).Error("send", args...)
+	return buf.Bytes()
+}
+
+func TestPlainRedacted(t *testing.T) {
+	v := "s3cr3t-value-0123"
+	p := newPlain([]byte(v))
+	var out bytes.Buffer
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
+		s := fmt.Sprintf(verb, p)
+		if !strings.Contains(s, "[redacted]") {
+			t.Errorf("%s = %q, want [redacted]", verb, s)
+		}
+		out.WriteString(s)
+	}
+	out.Write(logged("secret", p))
+	j, err := json.Marshal(map[string]any{"p": p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(j, []byte("[redacted]")) {
+		t.Errorf("json %s", j)
+	}
+	out.Write(j)
+	txt, _ := p.MarshalText()
+	out.Write(txt)
+	out.WriteString(fmt.Errorf("wrapped: %v", p).Error())
+	out.WriteString(p.String() + p.GoString())
+	secretstest.AssertAbsent(t, []byte(v), out.Bytes())
+
+	var seen []byte
+	if err := p.Use(func(b []byte) error {
+		if string(b) != v {
+			t.Errorf("Use saw %d bytes, not the value", len(b))
+		}
+		seen = b
+		return nil
+	}); err != nil {
+		t.Fatalf("Use: %v", err)
+	}
+	if len(seen) == 0 || !bytes.Equal(seen, make([]byte, len(seen))) {
+		t.Error("the slice fn saw is not zeroed after Use")
+	}
+	if err := p.Use(func([]byte) error { return nil }); !errors.Is(err, ErrUsed) {
+		t.Errorf("second Use = %v, want ErrUsed", err)
+	}
+}
+
+const freeV = "q7Lr2xWm9TzKv4Hp"
+
+// encodings are the forms a send path could put a value in.
+func encodings(v string) []string {
+	return []string{v, fmt.Sprintf("%x", v), fmt.Sprintf("%X", v), fmt.Sprintf("%q", v), url.QueryEscape(v), url.PathEscape(v),
+		base64.StdEncoding.EncodeToString([]byte(v)), base64.URLEncoding.EncodeToString([]byte(v))}
+}
+
+func checkFixed(t *testing.T, err error, values ...string) *SendError {
+	t.Helper()
+	var se *SendError
+	if !errors.As(err, &se) {
+		t.Fatalf("err %T, want *SendError", err)
+	}
+	if err.Error() != "send failed: internal error during send" {
+		t.Errorf("Error() = %q", err.Error())
+	}
+	if errors.Unwrap(err) != nil {
+		t.Error("errors.Unwrap is not nil")
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		t.Error("errors.As(*url.Error) is true")
+	}
+	hay := [][]byte{[]byte(err.Error()), []byte(se.Stack()), logged("err", err, "class", se.Class, "stack", se.Stack())}
+	for _, v := range values {
+		secretstest.AssertAbsent(t, []byte(v), hay...)
+	}
+	return se
+}
+
+func TestSendErrorNoFreeText(t *testing.T) {
+	w := "Hp4vKzT9mWx2rL7q"
+	for i, enc := range encodings(freeV) {
+		errs := []error{
+			errors.New(enc),
+			&url.Error{Op: "Post", URL: "https://example.invalid/" + enc, Err: errors.New(enc)},
+			&net.OpError{Op: "dial", Net: "tcp", Err: errors.New(enc)},
+		}
+		for j, e := range errs {
+			err := newPlain([]byte(freeV)).Use(func([]byte) error { return e })
+			t.Run(fmt.Sprintf("return-%d-%d", i, j), func(t *testing.T) { checkFixed(t, err, freeV) })
+		}
+		err := newPlain([]byte(freeV)).Use(func([]byte) error { panic(enc) })
+		t.Run(fmt.Sprintf("panic-%d", i), func(t *testing.T) {
+			if se := checkFixed(t, err, freeV); se.Stack() == "" {
+				t.Error("panic without a stack")
+			}
+		})
+	}
+	for name, val := range map[string]any{"error": errors.New(freeV), "bytes": []byte(freeV)} {
+		err := newPlain([]byte(freeV)).Use(func([]byte) error { panic(val) })
+		t.Run("panic-"+name, func(t *testing.T) { checkFixed(t, err, freeV) })
+	}
+	err := UseAll([]Plain{newPlain([]byte(freeV)), newPlain([]byte(w))}, func(bs [][]byte) error {
+		if len(bs) != 2 || string(bs[0]) != freeV || string(bs[1]) != w {
+			t.Error("UseAll did not pass both values")
+		}
+		return fmt.Errorf("post %s %x: failed", bs[0], bs[1])
+	})
+	checkFixed(t, err, freeV, w)
+	err = UseAll([]Plain{newPlain([]byte(freeV)), newPlain([]byte(w))}, func([][]byte) error { panic(freeV + w) })
+	checkFixed(t, err, freeV, w)
+}
+
+func TestSendErrorClassify(t *testing.T) {
+	v := freeV
+	cases := []struct {
+		err    error
+		class  SendClass
+		detail string
+	}{
+		{fmt.Errorf("post %s: %w", v, context.DeadlineExceeded), ClassTimeout, "receiver did not answer in time"},
+		{fmt.Errorf("%s: %w", v, &HTTPStatus{Code: 503, RetryAfter: 7 * time.Second}), ClassHTTPStatus, "receiver answered HTTP 503"},
+		{fmt.Errorf("%s: %w", v, context.Canceled), ClassCanceled, "send cancelled"},
+		{&net.DNSError{Err: v, Name: v}, ClassDNS, "receiver host name did not resolve"},
+		{&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, ClassConnectRefused, "receiver refused the connection"},
+		{&net.OpError{Op: "read", Err: syscall.ECONNRESET}, ClassConnectionReset, "receiver reset the connection"},
+		{&net.OpError{Op: "write", Err: syscall.EPIPE}, ClassConnectionReset, "receiver reset the connection"},
+		{&url.Error{Op: "Post", URL: v, Err: io.ErrUnexpectedEOF}, ClassConnectionReset, "receiver reset the connection"},
+		{&url.Error{Op: "Post", URL: v, Err: io.EOF}, ClassConnectionReset, "receiver reset the connection"},
+		{x509.UnknownAuthorityError{}, ClassTLS, "TLS handshake with the receiver failed"},
+		{fmt.Errorf("%s: %w", v, ErrBodyTooLarge), ClassBodyTooLarge, "response body too large"},
+	}
+	for _, c := range cases {
+		e := c.err
+		err := newPlain([]byte(v)).Use(func([]byte) error { return e })
+		var se *SendError
+		if !errors.As(err, &se) {
+			t.Errorf("%s: %T, want *SendError", c.class, err)
+			continue
+		}
+		if se.Class != c.class || se.Detail != c.detail || err.Error() != "send failed: "+c.detail {
+			t.Errorf("class %q detail %q Error %q, want %q %q", se.Class, se.Detail, err.Error(), c.class, c.detail)
+		}
+		secretstest.AssertAbsent(t, []byte(v), []byte(err.Error()))
+		switch c.class {
+		case ClassTimeout:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Error("timeout: errors.Is(DeadlineExceeded) false")
+			}
+		case ClassHTTPStatus:
+			var hs *HTTPStatus
+			if se.Status != 503 || se.RetryAfter != 7*time.Second || !errors.As(err, &hs) || hs.Code != 503 {
+				t.Errorf("http_status: Status %d RetryAfter %v", se.Status, se.RetryAfter)
+			}
+		}
+	}
+}
+
+//go:noinline
+func leaf(a, b, c uint64) uint64 {
+	if a+b+c != 0 {
+		panic("leaf")
+	}
+	return a ^ b ^ c
+}
+
+func TestStackHasNoArguments(t *testing.T) {
+	raw := []byte(freeV + freeV)[:24]
+	words := []uint64{binary.BigEndian.Uint64(raw[0:]), binary.BigEndian.Uint64(raw[8:]), binary.BigEndian.Uint64(raw[16:])}
+	err := newPlain([]byte(freeV)).Use(func([]byte) error {
+		leaf(words[0], words[1], words[2])
+		return nil
+	})
+	var se *SendError
+	if !errors.As(err, &se) {
+		t.Fatalf("%T, want *SendError", err)
+	}
+	line := regexp.MustCompile(`^\S+ \S+:\d+$`)
+	sawLeaf := false
+	for _, l := range strings.Split(strings.TrimSpace(se.Stack()), "\n") {
+		if !line.MatchString(l) {
+			t.Errorf("stack line %q is not \"function file:line\"", l)
+		}
+		if strings.Contains(l, ".leaf ") {
+			sawLeaf = true
+		}
+	}
+	if !sawLeaf {
+		t.Errorf("stack lacks leaf:\n%s", se.Stack())
+	}
+	frames := Frames()
+	if !strings.Contains(frames, "TestStackHasNoArguments") {
+		t.Errorf("Frames() lacks its caller:\n%s", frames)
+	}
+	hay := [][]byte{[]byte(se.Stack()), []byte(frames), logged("err", err, "stack", se.Stack())}
+	secretstest.AssertAbsent(t, []byte(freeV), hay...)
+	for _, w := range words {
+		for _, f := range []string{fmt.Sprintf("%x", w), "0x" + fmt.Sprintf("%x", w)} {
+			for _, h := range hay {
+				if bytes.Contains(h, []byte(f)) {
+					t.Errorf("an argument word appears in the stack output")
+				}
+			}
+		}
+	}
+}
+
+func TestUseShortSecret(t *testing.T) {
+	v := "ab1"
+	err := newPlain([]byte(v)).Use(func([]byte) error { return errors.New("post failed: token " + v) })
+	var se *SendError
+	if !errors.As(err, &se) || err.Error() != "send failed: internal error during send" {
+		t.Fatalf("err %v", err)
+	}
+	if strings.Contains(err.Error(), v) || strings.Contains(se.Stack(), v) {
+		t.Error("short value in Error() or Stack()")
+	}
+}
+
+// TestContentKind: a test send reports the receiver's content type only as a fixed kind.
+func TestContentKind(t *testing.T) {
+	cases := map[string]ContentKind{
+		"application/json; charset=utf-8": ContentJSON, "application/problem+json": ContentJSON,
+		"text/plain": ContentText, "TEXT/HTML; charset=x": ContentHTML, "application/xml": ContentXML,
+		"text/xml": ContentXML, "application/octet-stream": ContentOther, "": ContentNone,
+		"q7Lr2xWm9TzKv4Hp/x": ContentOther, "not a type": ContentOther,
+	}
+	for in, want := range cases {
+		if got := ContentKindOf(in); got != want {
+			t.Errorf("ContentKindOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

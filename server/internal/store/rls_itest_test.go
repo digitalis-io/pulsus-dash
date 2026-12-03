@@ -64,11 +64,14 @@ var fixtures = map[string]rlsFixture{
 	"alert_transitions": {"org_id", "INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state, from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status) SELECT $1, 13, now(), $2, r.id, 1, '\\x0102030405060708', 'state', 'normal', 'firing', now(), 0, 0, 'SEV2', $2, '{}', 1, 'ok' FROM alert_rules r WHERE r.org_id = $1 AND $3::text IS NOT NULL"},
 	"alert_events":      {"org_id", "INSERT INTO alert_events (org_id, rule_id, kind, idem_key, fencing, body) SELECT $1, $2::uuid, 'transition', sha256($3::text::bytea || $2::uuid::text::bytea), 1, '{}'"},
 	"rule_eval_stats":   {"org_id", "INSERT INTO rule_eval_stats (org_id, rclass, hour, rule_id, evals, errors, late, missed, dur_sum_ms, dur_max_ms) SELECT $1, 30, date_trunc('hour', now()), $2, 1, 0, 0, 0, 0, 0 WHERE $3::text IS NOT NULL"},
+	// The secret store (#571).
+	"data_keys": {"org_id", "INSERT INTO data_keys (org_id, id, wrapped_dek, kek_ref) SELECT $1, $2, decode(repeat('00', 60), 'hex'), 'file#0123456789abcdef' WHERE $3::text IS NOT NULL"},
+	"secrets":   {"org_id", "INSERT INTO secrets (org_id, id, kind, owner_table, owner_id, field, ciphertext, nonce, dek_id, aad, rotated_at) SELECT $1, $2, 'inline', 'contact_points', $2, 'hook.url', decode(repeat('00', 17), 'hex'), decode(repeat('00', 12), 'hex'), k.id, $3, now() FROM data_keys k WHERE k.org_id = $1"},
 }
 
 // insertOrder respects foreign keys.
 var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
-	"alert_instances", "alert_transitions", "alert_events", "rule_eval_stats"}
+	"alert_instances", "alert_transitions", "alert_events", "rule_eval_stats", "data_keys", "secrets"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).

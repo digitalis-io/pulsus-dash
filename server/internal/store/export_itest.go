@@ -16,3 +16,11 @@ func (t *OrgTx) ExecForTest(ctx context.Context, sql string, args ...any) error 
 func (c *LeaseConn) SetLeaseHooks(afterStatement, beforeCommit func()) {
 	c.afterStatement, c.beforeCommit = afterStatement, beforeCommit
 }
+
+// QueryIntForTest runs one single-integer query in the transaction (itests only: the secret
+// store's lock-order test reads pg_backend_pid through it).
+func (t *OrgTx) QueryIntForTest(ctx context.Context, sql string, args ...any) (int64, error) {
+	var n int64
+	err := t.tx.QueryRow(ctx, sql, args...).Scan(&n)
+	return n, err
+}
