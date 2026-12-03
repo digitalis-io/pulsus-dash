@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/types';
 import { planRangeView } from '../boards/rangeView';
-import { drain, fn, gridResult, scriptedRange, type FnSeries } from '../test/rangeApi';
+import {
+  drain,
+  fn,
+  gridResult,
+  scriptedRange,
+  type FnSeries,
+  type RangeCall,
+  type ScriptedRange,
+} from '../test/rangeApi';
 import { bucketLastMs, bucketStartMs } from './buckets';
 import { createScheduler } from './rangeScheduler';
 import {
   ASSEMBLY_BYTES,
+  CONTEXT_QUIET_MS,
+  LADDER_IDLE_MS,
   LEASE_MS,
   PREFETCH_MAX_AGE_MS,
   STORE_BYTES,
@@ -516,7 +526,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     };
   }
 
-  function setupB() {
+  function setupB(context: 'eager' | 'gated' = 'eager') {
     const api = scriptedRange();
     const t = timers();
     const store: RangeStore = createRangeStore({
@@ -524,6 +534,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
       scheduler: createScheduler(),
       now: () => 1_000_000,
       timers: t,
+      context,
     });
     store.observeScope('demo', A1, 1_000_000);
     return { api, t, store };
@@ -689,5 +700,198 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     expect(ladder[0]?.req.priority).toBe('low');
     store.retain('o', view({ fromMs: 600 * B, toMs: 600 * B + H, line: true }));
     expect(ladder[0]?.signal?.aborted).toBe(true);
+  });
+  // The context gate (#562): flanks wait for a quiet page, the ladder for an arming gesture.
+  type Calls = ScriptedRange['calls'];
+  const flankCalls = (cs: Calls) =>
+    cs.filter((c) => c.req.priority === 'low' && c.req.stepMs === STEP);
+  const ladderCalls = (cs: Calls) =>
+    cs.filter((c) => c.req.priority === 'low' && c.req.stepMs !== STEP);
+  const answerAll = (api: ScriptedRange) => {
+    api.auto = () => ({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+  };
+  /** R1's start: a cold line view loaded while a panel query is fetching. */
+  async function busyLoad() {
+    const b = setupB('gated');
+    answerAll(b.api);
+    b.store.setForeground(true);
+    const v = view(SIX);
+    b.store.retain('o', v);
+    const p = b.store.load('o', v);
+    await drain();
+    b.t.advance(COARSE_DEBOUNCE);
+    await p;
+    await drain(12);
+    return { ...b, v };
+  }
+  const COARSE_DEBOUNCE = 120;
+
+  it('R1 cold line view: 2 requests while busy', async () => {
+    const { api } = await busyLoad();
+    expect(api.calls.map((c) => [c.req.stepMs, c.req.priority])).toEqual([
+      [60_000, 'high'],
+      [STEP, 'auto'],
+    ]);
+    expect(api.calls.filter((c) => c.req.priority === 'low')).toHaveLength(0);
+  });
+
+  it('R2 flanks after 1 s quiet', async () => {
+    const { api, t, store, v } = await busyLoad();
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS - 1);
+    await drain(12);
+    expect(api.calls).toHaveLength(2);
+    t.advance(1);
+    await drain(12);
+    const flanks = flankCalls(api.calls);
+    expect(flanks.length).toBeGreaterThan(0);
+    for (const c of flanks) {
+      expect(c.req.toMs < v.grid.startMs || c.req.fromMs > v.grid.endMs).toBe(true);
+    }
+    expect(ladderCalls(api.calls)).toHaveLength(0);
+  });
+
+  it('R3 ladder after 5 s idle', async () => {
+    const { api, t, store } = await busyLoad();
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    expect(flankCalls(api.calls).length).toBeGreaterThan(0);
+    t.advance(LADDER_IDLE_MS - 1);
+    await drain(12);
+    expect(ladderCalls(api.calls)).toHaveLength(0);
+    t.advance(1);
+    await drain(12);
+    const ladder = ladderCalls(api.calls);
+    expect(ladder.some((c) => c.req.stepMs !== STEP && c.req.stepMs !== 60_000)).toBe(true);
+  });
+
+  it('R3 ladder at once when armed', async () => {
+    const { api, t, store } = await busyLoad();
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    expect(flankCalls(api.calls).length).toBeGreaterThan(0);
+    expect(ladderCalls(api.calls)).toHaveLength(0);
+    store.armLadder();
+    await drain(12);
+    const ladder = ladderCalls(api.calls);
+    expect(ladder.some((c) => c.req.stepMs !== STEP && c.req.stepMs !== 60_000)).toBe(true);
+    expect(store.context()).toEqual({ open: true, ladder: true });
+  });
+
+  it('R4 busy resets the idle timer', async () => {
+    const { api, t, store } = await busyLoad();
+    const seen: string[] = [];
+    store.onContext(() => {
+      const c = store.context();
+      seen.push(`${String(c.open)}/${String(c.ladder)}`);
+    });
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    t.advance(3_000);
+    await drain(12);
+    store.setForeground(true);
+    expect(store.context()).toEqual({ open: false, ladder: false });
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    t.advance(LADDER_IDLE_MS - 1);
+    await drain(12);
+    expect(ladderCalls(api.calls)).toHaveLength(0);
+    t.advance(1);
+    await drain(12);
+    expect(ladderCalls(api.calls).length).toBeGreaterThan(0);
+    expect(store.context()).toEqual({ open: true, ladder: true });
+    expect(seen).toEqual(['true/false', 'false/false', 'true/false', 'true/true']);
+  });
+
+  it('R5 anchor tick keeps a context job', async () => {
+    const { api, t, store } = setupB();
+    // Window [kB, kB + 1 h] with the anchor 30 min past bucket k + 1's start: the visible bucket is
+    // settled, the right flank (bucket k + 1, clamped at the anchor) is not.
+    const k = 100;
+    const A0 = (k + 1) * B + 1_800_000;
+    const at = (dt: number) =>
+      view({ fromMs: k * B, toMs: k * B + H, line: true, anchorMs: A0 + dt });
+    const rightFlank = (c: RangeCall) =>
+      c.req.stepMs === STEP && c.req.fromMs === bucketStartMs(k + 1, STEP);
+    api.auto = (c) => (rightFlank(c) ? null : { series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    const v0 = at(0);
+    store.retain('o', v0);
+    const p = store.load('o', v0);
+    await drain();
+    t.advance(COARSE_DEBOUNCE);
+    await p;
+    await drain(12);
+    const held = api.calls.filter(rightFlank);
+    expect(held).toHaveLength(1);
+    store.retain('o', at(30_000));
+    await drain(12);
+    expect(api.calls.filter(rightFlank)).toHaveLength(1);
+    expect(held[0]?.signal?.aborted).toBe(false);
+    store.retain('o', at(PREFETCH_MAX_AGE_MS + 1_000));
+    await drain(12);
+    expect(api.calls.filter(rightFlank)).toHaveLength(2);
+    expect(held[0]?.signal?.aborted).toBe(true);
+  });
+
+  it('R6 releasing every owner disarms', async () => {
+    const { api, t, store } = await busyLoad();
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    store.armLadder();
+    await drain(12);
+    expect(store.context().ladder).toBe(true);
+    store.release('o');
+    await drain();
+    expect(store.context().ladder).toBe(false);
+    // A new owner's cold view: flanks once the gate reopens, no ladder.
+    const n = api.calls.length;
+    store.setForeground(true);
+    const v2 = view({ fromMs: 400 * B, toMs: 400 * B + 6 * H, line: true });
+    store.retain('o2', v2);
+    const p = store.load('o2', v2);
+    await drain();
+    t.advance(COARSE_DEBOUNCE);
+    await p;
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    const sent = api.calls.slice(n);
+    expect(flankCalls(sent).length).toBeGreaterThan(0);
+    expect(ladderCalls(sent)).toHaveLength(0);
+  });
+
+  it('R7 a retain while open restarts the idle timer', async () => {
+    const { api, t, store, v } = await busyLoad();
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    // Arm with the ladder's answers held back, then release: the ladder is never stored.
+    api.auto = (c) =>
+      c.req.priority === 'low' && c.req.stepMs !== STEP
+        ? null
+        : { series: [fn({ a: '1' }, () => 1)], scope: A1 };
+    store.armLadder();
+    await drain(12);
+    expect(ladderCalls(api.calls).length).toBeGreaterThan(0);
+    store.release('o');
+    await drain();
+    expect(store.context()).toEqual({ open: true, ladder: false });
+    answerAll(api);
+    // The same view again: held and fresh, so no load and no foreground change.
+    const n = api.calls.length;
+    expect(store.fresh(v)).toBe(true);
+    store.retain('o', v);
+    await drain(12);
+    t.advance(LADDER_IDLE_MS - 1);
+    await drain(12);
+    expect(api.calls.slice(n)).toHaveLength(0);
+    t.advance(1);
+    await drain(12);
+    expect(ladderCalls(api.calls.slice(n)).length).toBeGreaterThan(0);
+    expect(store.context().ladder).toBe(true);
   });
 });

@@ -180,6 +180,11 @@ const RANK: Readonly<Record<RangeClass, number>> = {
   background: 3,
 };
 
+/** The flanks and the ladder: work that serves a later gesture, not what is on screen (#562). */
+export const isContext = (c: RangeClass): boolean => c === 'prefetch' || c === 'background';
+/** Context jobs in flight at most: HTTP/1.1 2, the HTTP/2 default 5. */
+export const contextCap = (l: Limits): number => Math.max(1, Math.floor(l.lowInFlight / 2));
+
 export const priorityOf = (c: RangeClass): FetchPriority =>
   c === 'interactive' ? 'high' : c === 'refine' ? 'auto' : 'low';
 
@@ -206,7 +211,15 @@ export interface Scheduler {
     signal: AbortSignal | undefined,
     f: (s: AbortSignal, p: 'high') => Promise<T>,
   ): Promise<T>;
-  stats(): { readonly inFlight: number; readonly lowInFlight: number; readonly queued: number };
+  /** True: no context job starts; running ones finish. Default false. Pumps on change. */
+  hold(held: boolean): void;
+  stats(): {
+    readonly inFlight: number;
+    readonly lowInFlight: number;
+    readonly queued: number;
+    readonly contextInFlight: number;
+    readonly held: boolean;
+  };
   /** The bootstrap's caps over HTTP/2 or HTTP/3 (#554); freed room is filled at once. */
   configure(multiplexed: Limits | undefined): void;
 }
@@ -417,7 +430,16 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
         });
       });
     },
-    stats: () => ({ inFlight: running.size, lowInFlight: lowRunning(), queued: queued.size }),
+    hold() {
+      // Stub (#562 tests first).
+    },
+    stats: () => ({
+      inFlight: running.size,
+      lowInFlight: lowRunning(),
+      queued: queued.size,
+      contextInFlight: 0,
+      held: false,
+    }),
     configure(multiplexed) {
       limits.configure(multiplexed);
       schedule();

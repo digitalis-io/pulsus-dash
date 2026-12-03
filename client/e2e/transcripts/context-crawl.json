@@ -1,0 +1,11 @@
+{
+  "name": "context-crawl",
+  "provenance": {"synthetic": "the wave answered after 12 s, longer than a 10 s refresh: a board that never goes quiet (#562)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "context_crawl"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-context-crawl"},
+    "delay_ms": 12000,
+    "generate": {"series": 1, "fn": "wave"}
+  }
+}

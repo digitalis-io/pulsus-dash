@@ -4,8 +4,10 @@ import {
   MULTIPLEXED_LIMITS,
   apiProtocol,
   connectionLimits,
+  contextCap,
   createScheduler,
   fixedLimits,
+  isContext,
   limitsFor,
   type FetchPriority,
   type Limits,
@@ -28,7 +30,13 @@ function harness(limits: Limits) {
   const running = new Set<string>();
   let maxRunning = 0;
   let maxLow = 0;
+  let maxContext = 0;
   const lowRunning = () => [...running].filter((k) => probes.get(k)?.cls !== 'interactive').length;
+  const contextRunning = () =>
+    [...running].filter((k) => {
+      const c = probes.get(k)?.cls;
+      return c !== undefined && isContext(c);
+    }).length;
   const add = (key: string, cls: RangeClass): Probe => {
     const p: Probe = { key, cls, started: 0, aborted: 0, priority: null, finish: () => undefined };
     probes.set(key, p);
@@ -42,6 +50,7 @@ function harness(limits: Limits) {
           running.add(key);
           maxRunning = Math.max(maxRunning, running.size);
           maxLow = Math.max(maxLow, lowRunning());
+          maxContext = Math.max(maxContext, contextRunning());
           p.finish = () => {
             running.delete(key);
             resolve();
@@ -61,7 +70,15 @@ function harness(limits: Limits) {
     probes,
     running,
     lowRunning,
-    max: () => ({ running: maxRunning, low: maxLow }),
+    contextRunning,
+    max: () => ({ running: maxRunning, low: maxLow, context: maxContext }),
+    /** Finishes every running job as it starts, until none runs. */
+    drain: async () => {
+      for (let round = 0; round < 80 && running.size > 0; round++) {
+        for (const k of [...running]) probes.get(k)?.finish();
+        await flush();
+      }
+    },
   };
 }
 
@@ -88,40 +105,93 @@ describe.each([
     await flush();
     expect(h.running.size).toBe(MAX_IN_FLIGHT);
     expect(h.lowRunning()).toBe(1);
-    // Drain: finish everything as it starts.
-    for (let round = 0; round < 40 && h.running.size > 0; round++) {
-      for (const k of [...h.running]) h.probes.get(k)?.finish();
-      await flush();
-    }
+    await h.drain();
     expect(h.max().running).toBeLessThanOrEqual(MAX_IN_FLIGHT);
     expect(h.max().low).toBeLessThanOrEqual(MAX_LOW_IN_FLIGHT);
+    expect(h.max().context).toBeLessThanOrEqual(contextCap(L));
     expect([...h.probes.values()].every((p) => p.started === 1)).toBe(true);
     expect(h.probes.get('i0')?.priority).toBe('high');
     expect(h.probes.get('p0')?.priority).toBe('low');
   });
 
-  it('scheduler preempts', async () => {
+  it('S1 context waits while held', async () => {
     const h = harness(L);
-    const low = MAX_LOW_IN_FLIGHT;
-    const newest = `low${String(low - 1)}`;
-    for (let i = 0; i < low; i++) h.add(`low${String(i)}`, 'prefetch');
+    h.s.hold(true);
+    h.add('r0', 'refine');
+    h.add('r1', 'refine');
+    h.add('i0', 'interactive');
+    for (let i = 0; i < 4; i++) h.add(`p${String(i)}`, 'prefetch');
+    for (let i = 0; i < 2; i++) h.add(`b${String(i)}`, 'background');
     await flush();
-    const fill = MAX_IN_FLIGHT - low;
+    expect([...h.running].sort()).toEqual(['i0', 'r0', 'r1']);
+    expect(h.s.stats()).toMatchObject({ contextInFlight: 0, held: true });
+    h.s.hold(false);
+    await flush();
+    expect(h.s.stats()).toMatchObject({ contextInFlight: contextCap(L), held: false });
+    expect(h.contextRunning()).toBe(contextCap(L));
+  });
+
+  it('S2 context cap', async () => {
+    const h = harness(L);
+    for (let i = 0; i < 20; i++) h.add(`p${String(i)}`, 'prefetch');
+    for (let i = 0; i < 20; i++) h.add(`b${String(i)}`, 'background');
+    await flush();
+    expect(h.s.stats().contextInFlight).toBe(contextCap(L));
+    await h.drain();
+    expect(h.max().context).toBe(contextCap(L));
+    expect([...h.probes.values()].every((p) => p.started === 1)).toBe(true);
+  });
+
+  it('S3 refine is never preempted', async () => {
+    const h = harness(L);
+    for (let i = 0; i < MAX_LOW_IN_FLIGHT; i++) h.add(`r${String(i)}`, 'refine');
+    await flush();
+    const fill = MAX_IN_FLIGHT - MAX_LOW_IN_FLIGHT;
     for (let i = 0; i < fill; i++) h.add(`a${String(i)}`, 'interactive');
     await flush();
     expect(h.running.size).toBe(MAX_IN_FLIGHT);
-    expect(h.lowRunning()).toBe(low);
+    h.add('c', 'interactive');
+    await flush();
+    expect([...h.probes.values()].filter((p) => p.cls === 'refine' && p.aborted > 0)).toEqual([]);
+    expect(h.running.has('c')).toBe(false);
+    h.probes.get('a0')?.finish();
+    await flush();
+    expect(h.running.has('c')).toBe(true);
+    expect([...h.probes.values()].every((p) => p.aborted === 0)).toBe(true);
+  });
+
+  it('S4 preempts the newest context job', async () => {
+    const h = harness(L);
+    const cap = contextCap(L);
+    const newest = `p${String(cap - 1)}`;
+    for (let i = 0; i < cap; i++) h.add(`p${String(i)}`, 'prefetch');
+    await flush();
+    const fill = MAX_IN_FLIGHT - cap;
+    for (let i = 0; i < fill; i++) h.add(`a${String(i)}`, 'interactive');
+    await flush();
+    expect(h.running.size).toBe(MAX_IN_FLIGHT);
+    expect(h.contextRunning()).toBe(cap);
     h.add('c', 'interactive');
     await flush();
     expect(h.probes.get(newest)?.aborted).toBe(1);
-    expect(h.probes.get('low0')?.aborted).toBe(0);
+    expect(h.probes.get('p0')?.aborted).toBe(0);
     expect(h.running.has('c')).toBe(true);
-    expect(h.lowRunning()).toBe(low - 1);
+    expect(h.contextRunning()).toBe(cap - 1);
     // The preempted job is requeued and runs again once there is room.
     for (let i = 0; i < fill; i++) h.probes.get(`a${String(i)}`)?.finish();
     h.probes.get('c')?.finish();
     await flush();
     expect(h.probes.get(newest)?.started).toBe(2);
+  });
+
+  it('S5 held context does not reserve a slot', async () => {
+    const h = harness(L);
+    h.s.hold(true);
+    h.add('p0', 'prefetch');
+    for (let i = 0; i < MAX_IN_FLIGHT; i++) h.add(`i${String(i)}`, 'interactive');
+    await flush();
+    expect(h.running.size).toBe(MAX_IN_FLIGHT);
+    expect(h.running.has('p0')).toBe(false);
   });
 
   it('sustained interactive', async () => {
@@ -448,7 +518,8 @@ describe('connection limits (#554)', () => {
           }),
       });
     };
-    for (let i = 0; i < 10; i++) submit(`low${String(i)}`, 'prefetch');
+    // 5 refine and 5 prefetch (the context cap at 16/10, #562): 10 non-interactive.
+    for (let i = 0; i < 10; i++) submit(`low${String(i)}`, i < 5 ? 'refine' : 'prefetch');
     for (let i = 0; i < 6; i++) submit(`a${String(i)}`, 'interactive');
     await flush();
     expect(s.stats()).toMatchObject({ inFlight: 16, lowInFlight: 10 });
@@ -465,7 +536,7 @@ describe('connection limits (#554)', () => {
     expect(s.stats().inFlight).toBe(7);
     expect(jobs.get('c')?.started).toBe(0);
     expect([...jobs.values()].some((j) => j.aborted)).toBe(false);
-    // At the cap the usual rule applies: the newest non-interactive job is preempted for it.
+    // At the cap the usual rule applies: the newest context job is preempted for it.
     jobs.get('low3')?.finish();
     await flush();
     expect(jobs.get('c')?.started).toBe(1);

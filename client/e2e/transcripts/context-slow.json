@@ -1,0 +1,11 @@
+{
+  "name": "context-slow",
+  "provenance": {"synthetic": "the wave answered after 3 s: a panel that keeps the context gate held (#562)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "context_slow"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-context-slow"},
+    "delay_ms": 3000,
+    "generate": {"series": 1, "fn": "wave"}
+  }
+}

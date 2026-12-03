@@ -32,6 +32,8 @@ func TestE2ETranscripts(t *testing.T) {
 		"board-logs-probe-checkout",
 		// The board gauge and bullet (#431 e2e:board-gauge).
 		"bullet-rps",
+		// The context gate (#562 e2e:board-context): a wave at once, after 3 s and after 12 s.
+		"context-crawl", "context-slow", "context-wave",
 		"counter-rate", "counter-raw",
 		// The engine's DSF cases (plan #68 D2): a matrix cut after its first series (E5), a slow
 		// answer and a stream that stalls after its first series (E4).

@@ -125,6 +125,14 @@ export interface RangeStore {
   readonly scheduler: Scheduler;
   /** False: every range run takes today's single request (still through the scheduler). */
   readonly enabled: boolean;
+  /** Called by `watchForeground`: a panel or Explore query is fetching (true) or none is. */
+  setForeground(busy: boolean): void;
+  /** The ladder is fetched from now on for every retained line view. Idempotent. */
+  armLadder(): void;
+  /** `open`: context jobs may start; `ladder`: armed. Eager: always both true. */
+  context(): { readonly open: boolean; readonly ladder: boolean };
+  /** Called on every change of `context()`. */
+  onContext(cb: () => void): () => void;
 }
 
 /** Every stored segment, pinned included. */
@@ -148,6 +156,10 @@ export const COARSE_DEBOUNCE_MS = 120;
  * or zoom onto a flank or a ladder level refetches its volatile head first.
  */
 export const PREFETCH_MAX_AGE_MS = 120_000;
+/** The context gate opens after no panel or Explore query has fetched for this long (#562). */
+export const CONTEXT_QUIET_MS = 1_000;
+/** The ladder arms itself after the gate has stayed open this long (#562). */
+export const LADDER_IDLE_MS = 5_000;
 /** A visible run is fetched at most this many times per load (responses discarded by scope). */
 const LOAD_ATTEMPTS = 4;
 
@@ -163,6 +175,11 @@ export interface StoreDeps {
     set(f: () => void, ms: number): unknown;
     clear(h: unknown): void;
   };
+  /**
+   * 'eager' (default; tests and an unwired store): context runs at once and the ladder is always
+   * armed (today's behaviour). 'gated' (the page's store): the context gate (#562).
+   */
+  readonly context?: 'eager' | 'gated';
 }
 
 /** The filters member of a key: none without filters, so an unfiltered key is unchanged (#193). */
@@ -1229,6 +1246,11 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     },
     scheduler,
     enabled: d.enabled ?? true,
+    // Stubs (#562 tests first).
+    setForeground: () => undefined,
+    armLadder: () => undefined,
+    context: () => ({ open: true, ladder: true }),
+    onContext: () => () => undefined,
   };
   return store;
 }
