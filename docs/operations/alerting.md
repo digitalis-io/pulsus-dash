@@ -171,7 +171,7 @@ Related keys outside `alerting.*`:
 | `server.public_url` | `""` | an absolute `http` or `https` URL | `externalURL` in notifications, and each alert's `generatorURL` (`<public_url>/alerting/rules/<uid>`) |
 | `server.shutdown_grace` | `15s` | 1 s to 30 s | how long sends in flight may finish on SIGTERM; a send cut short is retried at once with the same key |
 | `server.roles` | `[all]` | only `all` in this release | every replica is a candidate and runs delivery workers |
-| `server.admin_listen` | `127.0.0.1:9090` | `host:port`, or `""` to disable | the admin listener: `GET /metrics` only, never the public listener ([scraping](#scraping)) |
+| `server.admin_listen` | `127.0.0.1:9090` | `host:port`, or `""` to disable | the admin listener: `GET` and `HEAD /metrics` only, never the public listener ([scraping](#scraping)) |
 
 ### `egress.*`
 
@@ -258,7 +258,7 @@ minutes each, plus every change.
 
 ## Metrics
 
-Every replica serves its metrics on the **admin listener**, `GET /metrics` on
+Every replica serves its metrics on the **admin listener**, `GET /metrics` (`HEAD` answers the headers only) on
 `server.admin_listen`, in the Prometheus text format. The public listener never serves them
 (T19-018). The full list, with the Go and process collectors, is in
 [Alerting status and metrics](../server/alerting-status.md#the-admin-listener).

@@ -19,9 +19,10 @@ func NewRegistry() *prometheus.Registry {
 	return reg
 }
 
-// AdminHandler serves the admin listener (T19-018): GET or HEAD /metrics answers g in the
-// Prometheus text exposition format (or the format the scraper negotiates); /metrics with another
-// method is 405 and every other path 404. The public listener never mounts it.
+// AdminHandler serves the admin listener (T19-018): GET /metrics answers g in the Prometheus text
+// exposition format (or the format the scraper negotiates); HEAD /metrics answers the same headers
+// with no body; /metrics with another method is 405 with Allow: GET, HEAD, and every other path
+// 404. The public listener never mounts it.
 func AdminHandler(g prometheus.Gatherer) http.Handler {
 	metrics := promhttp.HandlerFor(g, promhttp.HandlerOpts{})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -34,6 +35,14 @@ func AdminHandler(g prometheus.Gatherer) http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		if r.Method == http.MethodHead {
+			w = headWriter{w}
+		}
 		metrics.ServeHTTP(w, r)
 	})
 }
+
+// headWriter drops the body of a HEAD answer and keeps its headers.
+type headWriter struct{ http.ResponseWriter }
+
+func (h headWriter) Write(b []byte) (int, error) { return len(b), nil }

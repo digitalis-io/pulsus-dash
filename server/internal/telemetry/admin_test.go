@@ -11,8 +11,8 @@ import (
 )
 
 // TestAdminServesMetricsOnly (#580, T19-018): GET /metrics answers the registry in the text
-// exposition format, with the Go and process collectors; every other path is 404 and every other
-// method on /metrics is 405.
+// exposition format, with the Go and process collectors; HEAD /metrics answers the headers only;
+// every other path is 404 and every other method on /metrics is 405 with Allow: GET, HEAD.
 func TestAdminServesMetricsOnly(t *testing.T) {
 	reg := NewRegistry()
 	c := prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_test_total", Help: "A test counter."})
@@ -33,6 +33,17 @@ func TestAdminServesMetricsOnly(t *testing.T) {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("/metrics lacks %q", want)
 		}
+	}
+	head := httptest.NewRecorder()
+	h.ServeHTTP(head, httptest.NewRequest(http.MethodHead, "/metrics", nil))
+	if head.Code != http.StatusOK || head.Body.Len() != 0 || !strings.HasPrefix(head.Header().Get("Content-Type"), "text/plain") {
+		t.Errorf("HEAD /metrics = %d, %d body bytes, Content-Type %q; want 200, no body, text/plain",
+			head.Code, head.Body.Len(), head.Header().Get("Content-Type"))
+	}
+	post := httptest.NewRecorder()
+	h.ServeHTTP(post, httptest.NewRequest(http.MethodPost, "/metrics", nil))
+	if post.Code != http.StatusMethodNotAllowed || post.Header().Get("Allow") != "GET, HEAD" {
+		t.Errorf("POST /metrics = %d, Allow %q; want 405, Allow \"GET, HEAD\"", post.Code, post.Header().Get("Allow"))
 	}
 	for _, tc := range []struct {
 		method, path string

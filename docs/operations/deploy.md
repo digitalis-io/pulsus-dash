@@ -96,7 +96,7 @@ by `_`. The ones a deployment sets:
 | `datasource.url` | `PULSUS_DASH_DATASOURCE_URL` | the first `migrate` | the PulsusDB base URL, no credentials, query or fragment |
 | `datasource.credentials_ref` | `PULSUS_DASH_DATASOURCE_CREDENTIALS_REF` | optional | a secret reference to `user:password` for PulsusDB |
 | `server.listen` | `PULSUS_DASH_SERVER_LISTEN` | `serve` | `host:port`, default `0.0.0.0:8080` |
-| `server.admin_listen` | `PULSUS_DASH_SERVER_ADMIN_LISTEN` | optional | the admin listener, `GET /metrics` only: `host:port`, default `127.0.0.1:9090`; `""` disables it. Never expose it through the proxy or ingress ([scraping](alerting.md#scraping)) |
+| `server.admin_listen` | `PULSUS_DASH_SERVER_ADMIN_LISTEN` | optional | the admin listener, `GET` and `HEAD /metrics` only: `host:port`, default `127.0.0.1:9090`; `""` disables it. Never expose it through the proxy or ingress ([scraping](alerting.md#scraping)) |
 | `server.public_url` | `PULSUS_DASH_SERVER_PUBLIC_URL` | optional | the URL users open, for the [proxy self-check](#tls-and-the-reverse-proxy) |
 | `log.level`, `log.format` | `PULSUS_DASH_LOG_LEVEL`, `PULSUS_DASH_LOG_FORMAT` | optional | `info` and `json` by default |
 | `client.http2_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT` | optional | board queries a browser runs at once when it reaches the server over HTTP/2 or HTTP/3: 6 to 64, default `16`. Over HTTP/1.1 the browser keeps 6 |

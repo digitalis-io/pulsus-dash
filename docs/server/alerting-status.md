@@ -71,9 +71,10 @@ is logged as `alerting status` with the error and the request id.
 ## The admin listener
 
 `server.admin_listen` (default `127.0.0.1:9090`, the IPv4 loopback) opens a second HTTP listener
-that serves one thing: `GET /metrics` (and `HEAD`) in the Prometheus text exposition format, or
-the format the scraper negotiates. Any other path is 404; another method on `/metrics` is 405. The
-public listener never serves `/metrics` (T19-018).
+that serves one thing: `GET /metrics` in the Prometheus text exposition format, or the format the
+scraper negotiates. `HEAD /metrics` answers the same headers with no body. Any other path is 404;
+another method on `/metrics` is 405 with `Allow: GET, HEAD`. The public listener never serves
+`/metrics` (T19-018).
 
 | Value | Effect |
 |---|---|

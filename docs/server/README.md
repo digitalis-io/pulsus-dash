@@ -108,7 +108,7 @@ embedded in the binary.
    notification is enqueued or sent` is logged at `warn`. The integrations (the webhook) are
    registered under the egress policy on every start, so the contact-point API works either way.
 9. Listen on `server.listen`. Open the [admin listener](alerting-status.md#the-admin-listener)
-   on `server.admin_listen` (`GET /metrics` only) and log `msg="admin listening" addr=…`, or
+   on `server.admin_listen` (`GET` and `HEAD /metrics` only) and log `msg="admin listening" addr=…`, or
    `admin listener disabled` for `""`; a bind failure exits 1 (`admin listen: …`). Then log
    `msg=listening addr=…`. If `server.public_url` is set, start the
    [public-URL self-check](#public-url-self-check).
@@ -156,7 +156,7 @@ its default.
 |---|---|---|---|
 | `server.roles` | `[all]` | only `all` in this release | — |
 | `server.listen` | `0.0.0.0:8080` | `host:port` | — |
-| `server.admin_listen` | `127.0.0.1:9090` | `host:port`, or `""` (no admin listener). Error: `must be host:port` | the [admin listener](alerting-status.md#the-admin-listener) (`GET /metrics`, T19-018) |
+| `server.admin_listen` | `127.0.0.1:9090` | `host:port`, or `""` (no admin listener). Error: `must be host:port` | the [admin listener](alerting-status.md#the-admin-listener) (`GET` and `HEAD /metrics`, T19-018) |
 | `server.shutdown_grace` | `15s` | 1 s to 30 s | — |
 | `server.public_url` | `""` | optional: an absolute `http` or `https` URL with a host and no credentials, query or fragment; a trailing `/` is removed. Errors: `must be an absolute http or https URL`, `must not contain credentials, a query or a fragment` | the [self-check](#public-url-self-check) |
 | `postgres.app_url_ref` | — | secret reference | `serve` |
