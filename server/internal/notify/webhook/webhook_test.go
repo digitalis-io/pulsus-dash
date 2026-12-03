@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 )
 
 // TestWebhookRequest: the request carries the quoted key, a signature over ts.body, the custom
@@ -87,5 +89,39 @@ func TestWebhookRequest(t *testing.T) {
 	}
 	if string(gotBody) != string(body) {
 		t.Errorf("body %q, want the stored bytes %q", gotBody, body)
+	}
+}
+
+// TestWebhookTruncatedBody: an answer whose body is cut short is still the answer: a 2xx is
+// delivered and a 429 keeps its Retry-After (review r1 #3).
+func TestWebhookTruncatedBody(t *testing.T) {
+	for _, code := range []int{http.StatusOK, http.StatusTooManyRequests} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "7200")
+			w.Header().Set("Content-Length", "100")
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte("short"))
+		}))
+		org, _ := core.NewOrgID()
+		eg := egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true,
+			Exceptions: map[core.OrgID][]netip.Prefix{org: {netip.MustParsePrefix("127.0.0.0/8")}}}, egress.Options{})
+		dc := &notify.DeliveryCtx{Org: org, IdemKey: testKey(), Attempt: 1, Timeout: 5 * time.Second, Settings: json.RawMessage(`{"url":{"ref":"01890000-0000-7000-8000-0000000000a1"}}`),
+			Body: []byte(`{}`), Secrets: map[string][]byte{"url": []byte(srv.URL + "/hook")}, Egress: eg, Version: "1", Now: time.Now}
+		rc, err := New(Options{AllowHTTP: true}).Send(context.Background(), &notify.RenderedNotification{}, dc)
+		srv.Close()
+		if rc.Status != code || rc.Resp.Length != 5 {
+			t.Errorf("%d: receipt %+v, want the status and the 5 bytes read", code, rc)
+		}
+		switch code {
+		case http.StatusOK:
+			if err != nil {
+				t.Errorf("truncated 2xx: %v, want delivered", err)
+			}
+		default:
+			var hs *secrets.HTTPStatus
+			if !errors.As(err, &hs) || hs.Code != code || hs.RetryAfter != 7200*time.Second {
+				t.Errorf("truncated 429: %v, want HTTPStatus 429 with Retry-After 7200 s", err)
+			}
+		}
 	}
 }

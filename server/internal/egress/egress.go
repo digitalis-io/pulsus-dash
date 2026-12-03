@@ -61,12 +61,14 @@ type Request struct {
 }
 
 // Response is the answer: the status, the headers, the number of body bytes drained (at most
-// MaxDrain; the body itself is never kept) and the latency.
+// MaxDrain; the body itself is never kept) and the latency. Truncated is true when reading the
+// body failed after the status and headers arrived: the answer still counts as received.
 type Response struct {
-	Status  int
-	Header  http.Header
-	Length  int64
-	Latency time.Duration
+	Status    int
+	Header    http.Header
+	Length    int64
+	Latency   time.Duration
+	Truncated bool
 }
 
 // DeniedError is a request the policy refused. Reason is scheme, host, address or mode; it
@@ -342,6 +344,10 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 	for k, vs := range r.Header {
 		req.Header[k] = vs
 	}
+	// Not replayable: without GetBody the transport never resends the request on a reused
+	// connection (it would, for a body it can rewind and an Idempotency-Key), so one call is at
+	// most one send (ADR-0074: one send mark, one HTTP attempt).
+	req.GetBody = nil
 	hc := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	start := time.Now()
 	resp, err := hc.Do(req)
@@ -349,11 +355,10 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 		return nil, c.unwrap(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	// A body that fails mid-read keeps the status and headers already received (a 2xx is
+	// delivered; a 429 keeps its Retry-After).
 	n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, MaxDrain))
-	if err != nil {
-		return nil, c.unwrap(err)
-	}
-	return &Response{Status: resp.StatusCode, Header: resp.Header, Length: n, Latency: time.Since(start)}, nil
+	return &Response{Status: resp.StatusCode, Header: resp.Header, Length: n, Latency: time.Since(start), Truncated: err != nil}, nil
 }
 
 // unwrap drops the *url.Error wrapper (it holds the URL) and maps a refused address to a

@@ -1,8 +1,10 @@
 package egress
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -234,5 +236,81 @@ func TestEgressErrorHasNoPath(t *testing.T) {
 		if strings.Contains(err.Error(), s) {
 			t.Errorf("error %q contains %q", err.Error(), s)
 		}
+	}
+}
+
+// truncating answers code with Retry-After and a body cut short of its Content-Length.
+func truncating(code int) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "7200")
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte("short"))
+	}
+}
+
+// TestEgressTruncatedBodyKeepsStatus: a body that fails mid-read keeps the status and headers
+// already received (review r1 #3).
+func TestEgressTruncatedBodyKeepsStatus(t *testing.T) {
+	a := org(t)
+	c := New(Policy{Mode: ModeOpen, AllowHTTP: true, Exceptions: map[core.OrgID][]netip.Prefix{a: {netip.MustParsePrefix("127.0.0.0/8")}}}, Options{})
+	for _, code := range []int{http.StatusOK, http.StatusTooManyRequests} {
+		srv := newCountingServer(t, truncating(code))
+		resp, err := c.Do(ctx(t), Request{Org: a, Method: http.MethodPost, URL: srv.URL + "/x", Timeout: 2 * time.Second})
+		if err != nil {
+			t.Fatalf("%d with a truncated body: %v, want the answer", code, err)
+		}
+		if resp.Status != code || resp.Header.Get("Retry-After") != "7200" || !resp.Truncated || resp.Length != 5 {
+			t.Errorf("%d: response %+v, want the status, Retry-After 7200, truncated, length 5", code, resp)
+		}
+	}
+}
+
+// TestEgressNoTransportReplay: a request on a reused connection that fails after it was written
+// is not resent by the transport, even with an Idempotency-Key and a rewindable body (review r1
+// #4): one call is at most one send.
+func TestEgressNoTransportReplay(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	var reqs atomic.Int64
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = conn.Close() }()
+				br := bufio.NewReader(conn)
+				for {
+					r, err := http.ReadRequest(br)
+					if err != nil {
+						return
+					}
+					_, _ = io.Copy(io.Discard, r.Body)
+					if reqs.Add(1) == 2 {
+						return // the second request, on the reused connection: closed unanswered
+					}
+					_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"))
+				}
+			}()
+		}
+	}()
+	a := org(t)
+	c := New(Policy{Mode: ModeOpen, AllowHTTP: true, Exceptions: map[core.OrgID][]netip.Prefix{a: {netip.MustParsePrefix("127.0.0.0/8")}}}, Options{})
+	h := http.Header{"Idempotency-Key": {`"k"`}}
+	u := "http://" + ln.Addr().String() + "/hook"
+	if resp, err := c.Do(ctx(t), Request{Org: a, Method: http.MethodPost, URL: u, Header: h, Body: []byte("{}"), Timeout: 2 * time.Second}); err != nil || resp.Status != 200 {
+		t.Fatalf("first request: %v, %v", resp, err)
+	}
+	if _, err := c.Do(ctx(t), Request{Org: a, Method: http.MethodPost, URL: u, Header: h, Body: []byte("{}"), Timeout: 2 * time.Second}); err == nil {
+		t.Error("the second request succeeded; want the failure of its one send")
+	}
+	time.Sleep(200 * time.Millisecond)
+	if n := reqs.Load(); n != 2 {
+		t.Errorf("the receiver read %d requests, want 2 (no transport replay)", n)
 	}
 }
