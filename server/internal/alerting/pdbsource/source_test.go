@@ -36,7 +36,8 @@ func (failingTypes) Types(context.Context, *core.RequestCtx) (promplan.MetricTyp
 func TestTypesUnavailable(t *testing.T) {
 	u := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) { reply(w, 200, emptyVector) })
 	src, _ := source(failingTypes{})
-	_, err := src.Eval(ctxWithin(t, 5*time.Second), ruleOf(t, spec("promql", "http_requests_total"), u.URL), tick)
+	// A bare selector whose name has no _total suffix: its rate rewrite depends on its type.
+	_, err := src.Eval(ctxWithin(t, 5*time.Second), ruleOf(t, spec("promql", "http_requests"), u.URL), tick)
 	if !errors.Is(err, pdbsource.ErrTypesUnavailable) {
 		t.Errorf("Eval: %v, want ErrTypesUnavailable", err)
 	}
@@ -92,9 +93,10 @@ func TestResultMapping(t *testing.T) {
 	if err != nil || len(a.Series) != 2 {
 		t.Fatalf("vec2: %+v, %v", a, err)
 	}
+	// Sorted by their label pairs: {code="5", job="b"} before {job="a"}.
 	first, second := a.Series[0], a.Series[1]
-	if len(first.Labels) != 1 || first.Labels[0].Value != "a" || first.Value != 1 || first.Past != nil ||
-		len(second.Labels) != 2 || second.Labels[0].Name != "code" || second.Labels[1].Name != "job" || second.Value != 2 {
+	if len(first.Labels) != 2 || first.Labels[0].Name != "code" || first.Labels[1].Name != "job" || first.Value != 2 || first.Past != nil ||
+		len(second.Labels) != 1 || second.Labels[0].Value != "a" || second.Value != 1 {
 		t.Errorf("vec2: %+v, want 2 series sorted, labels sorted", a.Series)
 	}
 	if a, err := ev("empty"); err != nil || len(a.Series) != 0 {

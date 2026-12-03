@@ -49,8 +49,8 @@ type Rule struct {
 	Spec      rulespec.Rule // Links always nil (T16-030)
 	Core      alertcore.CoreRule
 	Interval  time.Duration
-	Offset    time.Duration // xxh3(ID) mod Interval, whole ms (ADR-0073 §6)
-	Binding   uuid.UUID     // spec.tenant's binding, else the organisation's first by slug
-	Tenant    core.TenantBinding
-	Notify    bool // spec.notify, default true
+	Offset    time.Duration      // xxh3(ID) mod Interval, whole ms (ADR-0073 §6)
+	Binding   uuid.UUID          // spec.tenant's binding, else the organisation's first by slug
+	Tenant    core.TenantBinding // the row of Binding this refresh read (Binding == Tenant.ID): the source queries through it (#570)
+	Notify    bool               // spec.notify, default true
 }
