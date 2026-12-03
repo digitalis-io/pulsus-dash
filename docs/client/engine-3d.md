@@ -443,6 +443,8 @@ source's colour bar.
 `7d-slow-fail` or `fail` to simulate the comparison runs), `line-2000`, `line-regions`,
 `line-threshold-areas`, `line-colour-auto` (series colours in 2D, Series + thresholds in 3D), `line-ranged-events`,
 `line-two-axes`, `axes-3l1r`, `line-labels`, `text-fallback` and a kind swap (line ↔ geomap).
+`&styles=1` shows the line style's pages instead (#410): `line-smooth`, `line-step`, `line-dash`,
+`line-fill-gradient` and `line-stacked`; add `&workspace=1` to open them in the 3D workspace.
 
 ## Tests
 
