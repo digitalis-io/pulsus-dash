@@ -750,8 +750,14 @@ pub fn build_frame(v: &Viewport) -> Built {
         if reorder {
             front_of_list = Some(front_natural);
         }
-        // What a click picks on (#69 Part 1): the drawn items, their lanes and axis domains.
+        // What a click picks on (#69 Part 1): the drawn items, their lanes and axis domains; and
+        // what a hover reads (#583): each series' own values and source index.
         let left_n = left_chunk.series.len().min(plan.lanes.len());
+        let left_source: Vec<u32> = if split {
+            left_idx.iter().map(|s| *s as u32).collect()
+        } else {
+            (0..left_chunk.series.len() as u32).collect()
+        };
         let mut items = vec![crate::hover::Pick3dItem {
             chunk: left_chunk.clone(),
             shown: if single { 1 } else { left_n.min(n_left) },
@@ -760,8 +766,8 @@ pub fn build_frame(v: &Viewport) -> Built {
             scale: primary_model
                 .as_ref()
                 .map_or(dash_axes::scale::AxisScale::Linear, |m| m.scale),
-            raw: None,
-            index: Vec::new(),
+            raw: group_raw(chunk, stacked.as_deref(), split.then_some(&left_idx[..])),
+            index: left_source,
         }];
         if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
             let lanes = plan.lanes[left_n.min(plan.lanes.len())..].to_vec();
@@ -773,8 +779,8 @@ pub fn build_frame(v: &Viewport) -> Built {
                 scale: second_model
                     .as_ref()
                     .map_or(dash_axes::scale::AxisScale::Linear, |m| m.scale),
-                raw: None,
-                index: Vec::new(),
+                raw: group_raw(chunk, stacked.as_deref(), Some(&right_idx[..])),
+                index: right_idx.iter().map(|s| *s as u32).collect(),
             });
         }
         // The lane labels (owner decision 2026-11-30), placed for the camera's end pose.
@@ -1124,8 +1130,20 @@ pub fn build_frame(v: &Viewport) -> Built {
         axis,
         raw: stacked.as_ref().map(|s| s.raw.clone()),
         three_d: pick3d,
-        first_index: None,
-        second: None,
+        // T27-006 (#583): each group on its own axis, the second as the 2D view draws it (none
+        // when late: the 2D view has none of its series).
+        first_index: split.then(|| left_idx.iter().map(|s| *s as u32).collect()),
+        second: right_chunk
+            .as_ref()
+            .zip(right_axis.as_ref())
+            .filter(|_| split && !late)
+            .map(|(rc, ra)| crate::hover::PickGroup {
+                chunk: rc.clone(),
+                shown: right_2d as u32,
+                axis: ra.clone(),
+                raw: group_raw(chunk, stacked.as_deref(), Some(&right_idx[..])),
+                index: right_idx.iter().map(|s| *s as u32).collect(),
+            }),
     };
     Built {
         list,
@@ -1136,6 +1154,31 @@ pub fn build_frame(v: &Viewport) -> Built {
         plan: Some(plan),
         front: front_of_list,
     }
+}
+
+/// The own values of the series `idx` of `chunk` (all of them for None) when `stacked` holds them
+/// (a stack's, a scale's: T27-004, T27-006), parallel to the group's chunk (`forms::subset` keeps
+/// every sample); None when the chunk's values are the series' own (#583).
+fn group_raw(
+    chunk: &Chunk,
+    stacked: Option<&Stacked>,
+    idx: Option<&[usize]>,
+) -> Option<Arc<[f64]>> {
+    let raw = &stacked?.raw;
+    let Some(idx) = idx else {
+        return Some(raw.clone());
+    };
+    let mut out = Vec::with_capacity(idx.iter().map(|s| len_of(chunk, *s)).sum());
+    for &s in idx {
+        let (a, b) = (chunk.offsets[s] as usize, chunk.offsets[s + 1] as usize);
+        out.extend_from_slice(&raw[a..b]);
+    }
+    Some(out.into())
+}
+
+/// Samples of series `s` of `c`.
+fn len_of(c: &Chunk, s: usize) -> usize {
+    (c.offsets[s + 1] - c.offsets[s]) as usize
 }
 
 /// The id bits a stack built here (no cached [`Stacked`]) gives its chunk: the source's id with bit

@@ -143,6 +143,8 @@ export function hoverAt(
   const { tMs, rows } = hoverRows(m.pick, i, 'pointer', p.y);
   // #535: the line under the pointer is the hovered series (its row and line emphasised).
   const lane = m.pick.kind === 'line' ? nearestLine(m.pick, plot, v, p) : null;
+  // T27-016 (#583): the row nearest the pointer's y, the tooltip's single row without a lane.
+  const nearest = m.pick.kind === 'line' ? nearestRow(rows, m.pick.y, p.y) : null;
   return {
     source: 'pointer',
     tMs,
@@ -150,7 +152,32 @@ export function hoverAt(
     yCss: p.y,
     rows,
     ...(lane === null ? {} : { lane }),
+    ...(nearest === null ? {} : { nearest: nearest.key }),
   };
+}
+
+/**
+ * T27-016 (#583; the engine's `dash-scene::hover::nearest_row`, the same arithmetic): of the rows
+ * with a finite drawn value (`drawn ?? value`, a stack's top, T27-004), the one whose y is nearest
+ * `py`; on an exact tie the earlier row (rows are in draw order). `y` maps a drawn value to CSS px
+ * (each axis group is held mapped onto the primary axis's scale, `scaledFrame`). The hover's
+ * `nearest` and the click's point (`pickItem`). Null when no row qualifies.
+ */
+export function nearestRow(
+  rows: readonly HoverRow[],
+  y: (v: number) => number,
+  py: number,
+): HoverRow | null {
+  let best: { row: HoverRow; d: number } | null = null;
+  for (const r of rows) {
+    const drawn = r.drawn ?? r.value;
+    if (!Number.isFinite(drawn)) continue;
+    const d = Math.abs(y(drawn) - py);
+    // A value the axis cannot place (NaN y) is no nearer than any other.
+    if (!Number.isFinite(d)) continue;
+    if (best === null || d < best.d) best = { row: r, d };
+  }
+  return best === null ? null : best.row;
 }
 
 /** How near a 2D line the pointer must be for its series to be the hovered one, CSS px (#535). */
@@ -217,13 +244,4 @@ export function nearestLine(
     }
   }
   return best === null ? null : best.key;
-}
-
-/** Stub (#583): the row nearest the pointer's y. */
-export function nearestRow(
-  _rows: readonly HoverRow[],
-  _y: (v: number) => number,
-  _py: number,
-): HoverRow | null {
-  return null;
 }

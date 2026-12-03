@@ -38,7 +38,12 @@ export interface HoverCaseSources {
     extra: Record<string, unknown>,
     vr: { min: number; max: number } | null,
   ) => HoverModel;
-  readonly hoverAt: (m: unknown, v: { lo: number; hi: number }, k: number | null, p: Point | null) => unknown;
+  readonly hoverAt: (
+    m: unknown,
+    v: { lo: number; hi: number },
+    k: number | null,
+    p: Point | null,
+  ) => unknown;
   readonly pickItem: (m: unknown, v: { lo: number; hi: number }, p: Point) => unknown;
   readonly view: { lo: number; hi: number };
   /** The window start (every series' first sample is at or after it). */
@@ -112,10 +117,7 @@ function cases(t0: number): {
     },
     {
       name: 'H5-right-first',
-      series: [
-        flat(t0, K_B, 'R', 10, step, 1, 30_000),
-        flat(t0, K_A, 'L', 41, 15_000, 100),
-      ],
+      series: [flat(t0, K_B, 'R', 10, step, 1, 30_000), flat(t0, K_A, 'L', 41, 15_000, 100)],
       extra: { ...RIGHT_AXES, ...rightOf(K_B) },
       vr: null,
       second: { index: [0], domain: { min: 0, max: 2 } },
@@ -145,7 +147,8 @@ export function tooltipHoverRows(s: HoverCaseSources): unknown[] {
     const series = c.series.map((x, k) =>
       plain(x, second.has(k) ? x.values : (pick.series[k]?.values ?? x.values)),
     );
-    const raw = pick.raw === undefined ? null : c.series.map((x, k) => [...(pick.raw?.[k] ?? x.values)]);
+    const raw =
+      pick.raw === undefined ? null : c.series.map((x, k) => [...(pick.raw?.[k] ?? x.values)]);
     // On each (flat) series at the case's time, 3 px above the first, and 30 px below each.
     const x = plot.x + (plot.width * (c.at - s.view.lo)) / (s.view.hi - s.view.lo);
     const pointers: Point[] = [];

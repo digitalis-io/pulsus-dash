@@ -8,6 +8,7 @@
 //! | [`hover_at`] | `canvas2d/pick.ts` `hoverAt` with `hoverRows` (line): the rows of every shown series whose nearest sample is within half its own mean step, NaN omitted |
 //! | [`nearest_line`] | `canvas2d/pick.ts` `nearestLine` (#535): the shown series whose line passes nearest the pointer within 8 CSS px, ties to the earlier |
 //! | [`pick_item`] | `canvas2d/select.ts` `pickItem` → `pickLine`: the row nearest the pointer's y, ties to the earlier |
+//! | [`nearest_row`] | `canvas2d/pick.ts` `nearestRow` (#583, T27-016): of the rows with a finite drawn value, the one nearest the pointer's y on its own axis, ties to the earlier; the hover's `nearest` and the click |
 //! | [`series_name`] | `data/frames.ts` `seriesName`: `__name__` first, the other keys sorted by UTF-16 code unit |
 //! | [`overlay_item`] | `canvas2d/draw.ts` `drawOverlay`: crosshair, dots inside the plot, box band |
 //!
@@ -338,64 +339,170 @@ fn len(c: &Chunk, s: usize) -> usize {
     (c.offsets[s + 1] - c.offsets[s]) as usize
 }
 
+/// The row of series `s` of `c` at `t_ms` (TS `hoverRows`, line): its sample nearest `t_ms` if
+/// within half its own mean step (`always`: whatever the distance), and finite as drawn; its own
+/// value from `raw` when given (a stack's, a scale's, T27-004), drawn at the chunk's value.
+fn row_of(
+    c: &Chunk,
+    raw: Option<&[f64]>,
+    s: usize,
+    t_ms: f64,
+    always: bool,
+    on_second: bool,
+) -> Option<HoverRowOut> {
+    let n = len(c, s);
+    let t = |k: usize| c.t_ms(s, k);
+    let j = nearest_index(n, t, t_ms)?;
+    // Half the mean sample step of the series; ∞ for one sample.
+    let half = if n > 1 {
+        (t(n - 1) - t(0)) / (n - 1) as f64 / 2.0
+    } else {
+        f64::INFINITY
+    };
+    if !always && (t(j) - t_ms).abs() > half {
+        return None;
+    }
+    let top = c.series_values(s)[j];
+    if !top.is_finite() {
+        return None;
+    }
+    // A stacked series (T27-004): its own value, drawn at its top.
+    let (value, drawn) = match raw {
+        Some(raw) => (raw[c.offsets[s] as usize + j], Some(top)),
+        None => (top, None),
+    };
+    let meta = &c.series[s];
+    Some(HoverRowOut {
+        key: format!("{:016x}", meta.key_hash),
+        name: series_name(&meta.labels),
+        colour_index: dash_colour::series_colour_index(meta.key_hash, &meta.labels),
+        value,
+        drawn,
+        on_second,
+    })
+}
+
 impl PickSnap {
-    /// The reference times: series 0's (none when nothing is shown).
-    fn ref_len(&self) -> usize {
-        if self.shown == 0 {
-            0
-        } else {
-            len(&self.chunk, 0)
+    /// The first group's shown series.
+    fn first_len(&self) -> usize {
+        let n = self
+            .first_index
+            .as_ref()
+            .map_or(self.chunk.series.len(), Vec::len);
+        (self.shown as usize).min(n)
+    }
+
+    /// The `k`th shown series of the first group: its index in `chunk`, which is its source index.
+    fn first_at(&self, k: usize) -> usize {
+        self.first_index.as_ref().map_or(k, |f| f[k] as usize)
+    }
+
+    /// The second group's shown series (none without one).
+    fn second_len(&self) -> usize {
+        self.second.as_ref().map_or(0, |g| {
+            (g.shown as usize)
+                .min(g.chunk.series.len())
+                .min(g.index.len())
+        })
+    }
+
+    /// Each shown series of both groups in source order (T27-006, the TS pick's order): whether it
+    /// is the second group's, and its index in that group's chunk.
+    fn each_series(&self, mut f: impl FnMut(bool, usize)) {
+        let (n1, n2) = (self.first_len(), self.second_len());
+        let second_src = |b: usize| {
+            self.second
+                .as_ref()
+                .map_or(usize::MAX, |g| g.index[b] as usize)
+        };
+        let (mut a, mut b) = (0, 0);
+        while a < n1 || b < n2 {
+            let sa = if a < n1 { self.first_at(a) } else { usize::MAX };
+            let sb = if b < n2 { second_src(b) } else { usize::MAX };
+            if sa <= sb {
+                f(false, sa);
+                a += 1;
+            } else {
+                f(true, b);
+                b += 1;
+            }
         }
+    }
+
+    /// A group's chunk, axis and own values.
+    fn group(&self, second: bool) -> (&Chunk, &ValueAxis, Option<&[f64]>) {
+        match (second, self.second.as_ref()) {
+            (true, Some(g)) => (&*g.chunk, &g.axis, g.raw.as_deref()),
+            _ => (&*self.chunk, &self.axis, self.raw.as_deref()),
+        }
+    }
+
+    /// The reference series (TS `pick.ref`): the first shown series in source order, source
+    /// series 0 whichever group holds it; its group and index there.
+    fn reference(&self) -> Option<(bool, usize)> {
+        let mut first = None;
+        self.each_series(|g, s| {
+            if first.is_none() {
+                first = Some((g, s));
+            }
+        });
+        first
+    }
+
+    /// The reference times' count (none when nothing is shown).
+    fn ref_len(&self) -> usize {
+        self.reference().map_or(0, |(g, s)| len(self.group(g).0, s))
     }
 
     fn ref_at(&self, i: usize) -> f64 {
-        if i < self.ref_len() {
-            self.chunk.t_ms(0, i)
-        } else {
-            f64::NAN
+        match self.reference() {
+            Some((g, s)) if i < len(self.group(g).0, s) => self.group(g).0.t_ms(s, i),
+            _ => f64::NAN,
         }
     }
 
-    /// TS `hoverRows` (line) at reference index `i`: (tMs, rows).
+    /// TS `hoverRows` (line) at reference index `i`: (tMs, rows), both groups' rows in source
+    /// order.
     fn rows_at(&self, i: usize) -> (f64, Vec<HoverRowOut>) {
         let t_ms = self.ref_at(i);
-        let c = &*self.chunk;
         let mut rows = Vec::new();
-        for s in 0..(self.shown as usize).min(c.series.len()) {
-            let n = len(c, s);
-            let t = |k: usize| c.t_ms(s, k);
-            let Some(j) = nearest_index(n, t, t_ms) else {
-                continue;
-            };
-            // Half the mean sample step of the series; ∞ for one sample.
-            let half = if n > 1 {
-                (t(n - 1) - t(0)) / (n - 1) as f64 / 2.0
-            } else {
-                f64::INFINITY
-            };
-            if (t(j) - t_ms).abs() > half {
-                continue;
+        self.each_series(|g, s| {
+            let (c, _, raw) = self.group(g);
+            if let Some(r) = row_of(c, raw, s, t_ms, false, g) {
+                rows.push(r);
             }
-            let top = c.series_values(s)[j];
-            if !top.is_finite() {
-                continue;
-            }
-            // A stacked series (T27-004): its own value, drawn at its top.
-            let (value, drawn) = match &self.raw {
-                Some(raw) => (raw[c.offsets[s] as usize + j], Some(top)),
-                None => (top, None),
-            };
-            let meta = &c.series[s];
-            rows.push(HoverRowOut {
-                key: format!("{:016x}", meta.key_hash),
-                name: series_name(&meta.labels),
-                colour_index: dash_colour::series_colour_index(meta.key_hash, &meta.labels),
-                value,
-                drawn,
-                on_second: false,
-            });
-        }
+        });
         (t_ms, rows)
+    }
+
+    /// The CSS y of a row, on its group's axis (T27-006).
+    pub fn row_y(&self, r: &HoverRowOut) -> f64 {
+        self.group(r.on_second).1.y(r.drawn_value())
+    }
+
+    /// The 3D hover's rows at `t_ms` (#583, T27-016): every series the 3D form draws (beyond the
+    /// 2D cap and on a late axis group too), in source order, each at its sample nearest `t_ms`
+    /// if within half its own mean step; `lane`'s at its nearest sample whatever the distance.
+    fn rows_at_3d(&self, t_ms: f64, lane: Option<u64>) -> Vec<HoverRowOut> {
+        let Some(p3) = self.three_d.as_ref() else {
+            return Vec::new();
+        };
+        let mut order: Vec<(u32, usize, usize)> = Vec::new();
+        for (i, it) in p3.items.iter().enumerate() {
+            for s in 0..it.shown.min(it.lanes.len()).min(it.chunk.series.len()) {
+                let src = it.index.get(s).copied().unwrap_or(s as u32);
+                order.push((src, i, s));
+            }
+        }
+        order.sort_by_key(|o| o.0);
+        order
+            .iter()
+            .filter_map(|&(_, i, s)| {
+                let it = &p3.items[i];
+                let own = lane == Some(it.chunk.series[s].key_hash);
+                row_of(&it.chunk, it.raw.as_deref(), s, t_ms, own, false)
+            })
+            .collect()
     }
 
     /// The time at CSS x.
@@ -447,6 +554,8 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
         HoverAt::Pointer { x, y } => {
             let i = nearest_index(s.ref_len(), |k| s.ref_at(k), s.t_at(x))?;
             let (t_ms, rows) = s.rows_at(i);
+            // T27-016 (#583): the row nearest the pointer's y, on its own axis.
+            let nearest = nearest_row(&rows, |r| s.row_y(r), y).map(|r| r.key.clone());
             Some(HoverOut {
                 source: Source::Pointer,
                 t_ms,
@@ -454,7 +563,7 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
                 y_css: y,
                 rows,
                 lane: nearest_line(s, x, y),
-                nearest: None,
+                nearest,
             })
         }
     }
@@ -489,12 +598,13 @@ pub fn nearest_line(s: &PickSnap, x: f64, y: f64) -> Option<String> {
     }
     let t0 = s.t_at(x - PICK_LINE_PX);
     let t1 = s.t_at(x + PICK_LINE_PX);
-    let c = &*s.chunk;
-    let mut best: Option<(usize, f64)> = None;
-    for si in 0..(s.shown as usize).min(c.series.len()) {
+    let mut best: Option<(u64, f64)> = None;
+    // Every shown series in source order, each on its own group's axis (#583, T27-006).
+    s.each_series(|g, si| {
+        let (c, axis, _) = s.group(g);
         let n = len(c, si);
         if n == 0 {
-            continue;
+            return;
         }
         let t = |k: usize| c.t_ms(si, k);
         let vs = c.series_values(si);
@@ -502,7 +612,7 @@ pub fn nearest_line(s: &PickSnap, x: f64, y: f64) -> Option<String> {
         let b = lower_bound(n, t, t1).min(n - 1);
         let at = |k: usize| -> Option<(f64, f64)> {
             let (tk, vk) = (t(k), vs[k]);
-            (tk.is_finite() && vk.is_finite()).then(|| (s.x_of(tk), s.axis.y(vk)))
+            (tk.is_finite() && vk.is_finite()).then(|| (s.x_of(tk), axis.y(vk)))
         };
         for k in a..=b {
             let Some((xa, ya)) = at(k) else {
@@ -524,11 +634,11 @@ pub fn nearest_line(s: &PickSnap, x: f64, y: f64) -> Option<String> {
             let dy = y - (ya + ey * u);
             let d = (dx * dx + dy * dy).sqrt();
             if d <= PICK_LINE_PX && best.is_none_or(|(_, bd)| d < bd) {
-                best = Some((si, d));
+                best = Some((c.series[si].key_hash, d));
             }
         }
-    }
-    best.map(|(si, _)| format!("{:016x}", c.series[si].key_hash))
+    });
+    best.map(|(key, _)| format!("{key:016x}"))
 }
 
 /// The point under a click at (x, y) (TS `pickItem` → `pickLine`): of the hover rows at the
@@ -540,15 +650,8 @@ pub fn pick_item(s: &PickSnap, x: f64, y: f64) -> Option<HoverItem> {
     }
     let i = nearest_index(s.ref_len(), |k| s.ref_at(k), s.t_at(x))?;
     let (t_ms, rows) = s.rows_at(i);
-    let mut best: Option<(&HoverRowOut, f64)> = None;
-    for r in &rows {
-        let d = (s.axis.y(r.drawn_value()) - y).abs();
-        // Rows are in draw order: a tie keeps the earlier one.
-        if best.is_none_or(|(_, b)| d < b) {
-            best = Some((r, d));
-        }
-    }
-    best.map(|(r, _)| HoverItem::Point {
+    // T27-016 (#583): the hover's `nearest` row, each on its own axis.
+    nearest_row(&rows, |r| s.row_y(r), y).map(|r| HoverItem::Point {
         key: r.key.clone(),
         t_ms,
         value: r.value,
@@ -557,13 +660,27 @@ pub fn pick_item(s: &PickSnap, x: f64, y: f64) -> Option<HoverItem> {
 
 /// T27-016 (#583; TS `nearestRow`): of the rows with a finite drawn value, the one whose y
 /// (`y_of`) is nearest `y`; on an exact tie the earlier row. None when no row qualifies.
-pub fn nearest_row<'a>(
-    rows: &'a [HoverRowOut],
+pub fn nearest_row(
+    rows: &[HoverRowOut],
     y_of: impl Fn(&HoverRowOut) -> f64,
     y: f64,
-) -> Option<&'a HoverRowOut> {
-    let _ = (rows, &y_of, y);
-    None
+) -> Option<&HoverRowOut> {
+    let mut best: Option<(&HoverRowOut, f64)> = None;
+    for r in rows {
+        if !r.drawn_value().is_finite() {
+            continue;
+        }
+        let d = (y_of(r) - y).abs();
+        // A value the axis cannot place (a NaN y) is no nearer than any other.
+        if !d.is_finite() {
+            continue;
+        }
+        // Rows are in draw order: a tie keeps the earlier one.
+        if best.is_none_or(|(_, b)| d < b) {
+            best = Some((r, d));
+        }
+    }
+    best.map(|(r, _)| r)
 }
 
 /// `"v"` with `\`, `"` and newlines escaped (TS `quoted`).
@@ -615,7 +732,8 @@ pub fn overlay_item(
         });
         let palette = series_palette(theme);
         for r in &h.rows {
-            let y = s.axis.y(r.drawn_value());
+            // Each row on its own axis (T27-006).
+            let y = s.row_y(r);
             // A manual value axis can leave a value outside the plot: no dot there.
             if !(y >= plot.y && y <= plot.y + plot.height) {
                 continue;
@@ -642,9 +760,11 @@ pub fn overlay_item(
 }
 
 /// The 3D hover (owner decision 2026-11-30): the pointer resolves to the nearest visible lane and
-/// its time with the depth-aware pick of a click ([`pick_item_3d`]); the rows are every series at
-/// that time, as in 2D, with the hovered lane's key. Away from every line (the empty floor): None.
-/// A key index is the time step of the keyboard crosshair, placed on the front lane.
+/// its time with the depth-aware pick of a click ([`pick_item_3d`]): the hover's time is the
+/// picked sample's, its rows every drawn series' sample nearest it within half its own step (the
+/// lane's own row always, #583), with the hovered lane's key. Away from every line (the empty
+/// floor): None. A key index is the time step of the keyboard crosshair, placed on the front lane,
+/// with the 2D rows.
 pub fn hover_at_3d(
     s: &PickSnap,
     camera: &crate::Camera,
@@ -679,9 +799,10 @@ pub fn hover_at_3d(
             })
         }
         HoverAt::Pointer { x, y } => {
+            // #583 (T27-016): the picked lane's sample time; its row that sample, the others
+            // each series' sample nearest it (every drawn lane, beyond the 2D cap too).
             let HoverItem::Point { key, t_ms, .. } = pick_item_3d(s, camera, css, x, y)?;
-            let i = nearest_index(s.ref_len(), |k| s.ref_at(k), t_ms)?;
-            let (t_ms, rows) = s.rows_at(i);
+            let rows = s.rows_at_3d(t_ms, u64::from_str_radix(&key, 16).ok());
             Some(HoverOut {
                 source: Source::Pointer,
                 t_ms,

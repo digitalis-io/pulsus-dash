@@ -3,9 +3,9 @@
 //! `pickItem`, `data/frames.ts` `seriesName`) gives what the TS gives on the same model
 //! (`engine/fixtures/hover.json`, f64 equal by bits), and the overlay item of a hover and a box band
 //! is the TS `drawOverlay`'s, in its order.
+mod common;
 #[path = "../../../tests-common/fixture.rs"]
 mod fixture;
-mod common;
 
 use std::sync::Arc;
 
@@ -80,11 +80,9 @@ fn snap_of(r: &Value) -> PickSnap {
         let all: Vec<f64> = rows.iter().flat_map(fixture::nums).collect();
         Arc::<[f64]>::from(all)
     });
-    let second: Option<Vec<u32>> = r["second"]["index"].as_array().map(|ix| {
-        ix.iter()
-            .map(|i| i.as_u64().unwrap_or(0) as u32)
-            .collect()
-    });
+    let second: Option<Vec<u32>> = r["second"]["index"]
+        .as_array()
+        .map(|ix| ix.iter().map(|i| i.as_u64().unwrap_or(0) as u32).collect());
     let (first_index, second) = match second {
         None => (None, None),
         Some(index) => {
@@ -411,10 +409,7 @@ fn pointer(s: &PickSnap, x: f64, y: f64) -> HoverOut {
 }
 
 fn picked(s: &PickSnap, x: f64, y: f64) -> Option<String> {
-    match pick_item(s, x, y) {
-        Some(HoverItem::Point { key, .. }) => Some(key),
-        None => None,
-    }
+    pick_item(s, x, y).map(|HoverItem::Point { key, .. }| key)
 }
 
 fn keys(h: &HoverOut) -> Vec<&str> {
@@ -439,7 +434,10 @@ fn nearest_row_rule() {
         row("w", 20.0, None),
     ];
     let y = |r: &HoverRowOut| 300.0 - r.drawn_value() * 7.5;
-    assert_eq!(nearest_row(&rows, y, 300.0).map(|r| r.key.as_str()), Some("z"));
+    assert_eq!(
+        nearest_row(&rows, y, 300.0).map(|r| r.key.as_str()),
+        Some("z")
+    );
     assert_eq!(nearest_row(&rows[..2], y, 300.0), None);
 }
 
@@ -458,7 +456,10 @@ fn tooltip_nearest_cases() {
     let s = case("H2-stack");
     let h = pointer(&s, x_at(&s, s.view.lo + 150_000.0), s.axis.y(20.0));
     assert_eq!(h.nearest.as_deref(), Some(KB));
-    assert_eq!(h.rows.iter().map(|r| r.value).collect::<Vec<_>>(), [10.0, 10.0]);
+    assert_eq!(
+        h.rows.iter().map(|r| r.value).collect::<Vec<_>>(),
+        [10.0, 10.0]
+    );
     // H3, H4: L = 100 on the left 0–100, R = 1 on the right 0–2.
     let s = case("H3-right");
     let Some(second) = s.second.as_ref() else {
@@ -577,7 +578,10 @@ fn view3(data: Arc<Chunk>, cap: u32, right: &[u64], three_d: bool) -> Viewport {
 fn point3(v: &Viewport, s: u64, t: f64) -> (f64, f64) {
     let b = build_frame(v);
     let snap = b.pick.unwrap_or_else(|| panic!("no pick"));
-    let p3 = snap.three_d.as_ref().unwrap_or_else(|| panic!("no 3D pick"));
+    let p3 = snap
+        .three_d
+        .as_ref()
+        .unwrap_or_else(|| panic!("no 3D pick"));
     let at = common::T0 + 1000.0 * t;
     let (z, y) = p3
         .lane_and_y(KEY0 + s, at)
