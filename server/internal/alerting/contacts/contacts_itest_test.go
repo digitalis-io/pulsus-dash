@@ -1,0 +1,531 @@
+//go:build itest
+
+package contacts_test
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets/secretstest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// cp is a contact point body: one webhook integration "a1" with settings.
+type cp struct {
+	UID          string           `json:"uid,omitempty"`
+	Name         string           `json:"name"`
+	IsDefault    bool             `json:"isDefault,omitempty"`
+	Delivery     map[string]any   `json:"delivery,omitempty"`
+	Integrations []map[string]any `json:"integrations"`
+}
+
+func (c cp) json(t *testing.T) string {
+	t.Helper()
+	b, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func hook(uid string, settings map[string]any) map[string]any {
+	return map[string]any{"uid": uid, "kind": "webhook", "settings": settings}
+}
+
+func value(v string) map[string]string { return map[string]string{"value": v} }
+
+// newCP is a contact point with one webhook integration a1 and the given timeout.
+func newCP(uid string, timeout int, settings map[string]any) cp {
+	return cp{UID: uid, Name: "SRE " + uid, Delivery: map[string]any{"timeoutSeconds": timeout},
+		Integrations: []map[string]any{hook("a1", settings)}}
+}
+
+// create posts c and fails unless it is created.
+func (e *env) create(t *testing.T, c cp) resp {
+	t.Helper()
+	r := e.do(t, http.MethodPost, cpRoute, c.json(t))
+	if r.status != http.StatusCreated {
+		t.Fatalf("create %s: %d %s", c.UID, r.status, r.raw)
+	}
+	return r
+}
+
+// settingsOf is the stored integrations JSON of a contact point.
+func (e *env) stored(t *testing.T, uid string) string {
+	t.Helper()
+	return storetest.QueryString(t, e.tdb.SuperURL, "SELECT integrations::text FROM contact_points WHERE uid = $1", uid)
+}
+
+// slotsOnlyRefs fails unless every secret slot of the stored integrations is {"ref"}.
+func slotsOnlyRefs(t *testing.T, stored string, pointers ...string) {
+	t.Helper()
+	var integs []struct {
+		Settings map[string]any `json:"settings"`
+	}
+	if err := json.Unmarshal([]byte(stored), &integs); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pointers {
+		var node any = integs[0].Settings
+		for _, part := range strings.Split(strings.TrimPrefix(p, "/"), "/") {
+			switch n := node.(type) {
+			case map[string]any:
+				node = n[part]
+			case []any:
+				i := 0
+				for _, c := range part {
+					i = i*10 + int(c-'0')
+				}
+				node = n[i]
+			}
+		}
+		m, _ := node.(map[string]any)
+		if _, err := uuid.Parse(func() string { s, _ := m["ref"].(string); return s }()); len(m) != 1 || err != nil {
+			t.Errorf("stored slot %s = %v, want {ref}", p, node)
+		}
+	}
+}
+
+// TestContactPointCRUD (itest:contact-point-crud, T11-005): create, read, list, save, a no-op
+// save, delete, the reserved uid, and the audit chain.
+func TestContactPointCRUD(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			body := newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/pager"),
+				"auth": map[string]any{"kind": "bearer", "token": value("token-0123456789")}})
+			r := e.create(t, body)
+			if r.header.Get("ETag") != `"1"` || r.header.Get("Location") != cpRoute+"/pager" {
+				t.Errorf("create ETag %q Location %q", r.header.Get("ETag"), r.header.Get("Location"))
+			}
+			g := e.do(t, http.MethodGet, cpRoute+"/pager", "")
+			if g.status != http.StatusOK || g.header.Get("ETag") != `"1"` || g.body["name"] != "SRE pager" {
+				t.Fatalf("get: %d %s", g.status, g.raw)
+			}
+			l := e.do(t, http.MethodGet, cpRoute, "")
+			if l.status != http.StatusOK || strings.Contains(string(l.raw), "settings") || l.body["truncated"] != false {
+				t.Errorf("list: %d %s", l.status, l.raw)
+			}
+			renamed := strings.Replace(string(g.raw), `"SRE pager"`, `"SRE pager 2"`, 1)
+			p := e.do(t, http.MethodPut, cpRoute+"/pager", renamed, "If-Match", `"1"`)
+			if p.status != http.StatusOK || p.body["changed"] != true || p.header.Get("ETag") != `"2"` {
+				t.Fatalf("save: %d %s", p.status, p.raw)
+			}
+			audits := len(e.audits(t))
+			p = e.do(t, http.MethodPut, cpRoute+"/pager", renamed, "If-Match", `"2"`)
+			if p.status != http.StatusOK || p.body["changed"] != false || p.header.Get("ETag") != `"2"` {
+				t.Fatalf("no-op save: %d %s", p.status, p.raw)
+			}
+			if n := len(e.audits(t)); n != audits {
+				t.Errorf("no-op save wrote %d audit events", n-audits)
+			}
+			if d := e.do(t, http.MethodDelete, cpRoute+"/pager", "", "If-Match", `"2"`); d.status != http.StatusNoContent {
+				t.Fatalf("delete: %d %s", d.status, d.raw)
+			}
+			if g := e.do(t, http.MethodGet, cpRoute+"/pager", ""); g.status != http.StatusNotFound {
+				t.Errorf("get after delete: %d", g.status)
+			}
+			again := e.do(t, http.MethodPost, cpRoute, body.json(t))
+			if code, reason := errorOf(again); again.status != http.StatusConflict || code != "conflict" || reason != "uid_taken" || again.body["current"] != nil {
+				t.Errorf("create a deleted uid: %d %s", again.status, again.raw)
+			}
+			want := "secret.set,secret.set,contact_point.create,contact_point.update,secret.delete,secret.delete,contact_point.delete"
+			if got := strings.Join(e.audits(t), ","); got != want {
+				t.Errorf("audit %s, want %s", got, want)
+			}
+			diff := storetest.QueryString(t, e.tdb.SuperURL, "SELECT diff::text FROM audit_events WHERE action = 'contact_point.create'")
+			if !strings.Contains(diff, `"url": {"set": true}`) || strings.Contains(diff, "last4") || strings.Contains(diff, "rotated_at") || strings.Contains(diff, `"ref"`) {
+				t.Errorf("create diff %s, want slots {\"set\": true} only", diff)
+			}
+			verifyChain(t, e)
+			for _, s := range []string{"https://hook.example.test/pager", "token-0123456789"} {
+				secretstest.AssertAbsent(t, []byte(s), e.dump(t)...)
+			}
+		})
+	}
+}
+
+// verifyChain recomputes every audit hash of the organisation (T11-017).
+func verifyChain(t *testing.T, e *env) {
+	t.Helper()
+	rows := storetest.QueryRows(t, e.tdb.SuperURL, `SELECT id::text, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+		actor_kind, coalesce(actor_id::text, ''), action, coalesce(resource_kind, ''), coalesce(resource_id, ''), coalesce(request_id, ''),
+		coalesce(diff::text, ''), coalesce(encode(prev_hash, 'hex'), ''), encode(hash, 'hex')
+		FROM audit_events WHERE org_id = $1 ORDER BY at, id`, uuid.UUID(e.org))
+	prevHash := ""
+	for i, r := range rows {
+		at, err := time.Parse("2006-01-02T15:04:05.000000Z", r[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		ev := core.AuditEvent{ID: uuid.MustParse(r[0]), At: at, Actor: core.Actor{Kind: core.ActorKind(r[2])}, Action: r[4],
+			ResourceKind: r[5], ResourceID: r[6], RequestID: r[7]}
+		if r[3] != "" {
+			ev.Actor.ID = uuid.MustParse(r[3])
+		}
+		if r[8] != "" {
+			ev.Diff = []byte(r[8])
+		}
+		if r[9] != prevHash {
+			t.Errorf("event %d prev_hash %s, want %s", i, r[9], prevHash)
+		}
+		prev, _ := hex.DecodeString(r[9])
+		h, err := store.AuditHash(prev, e.org, ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hex.EncodeToString(h[:]) != r[10] {
+			t.Errorf("event %d (%s) hash does not verify", i, ev.Action)
+		}
+		prevHash = r[10]
+	}
+}
+
+// TestContactPointSecretsWriteOnly (itest:secret-write-only, HTTP half; ALR-062, T18-020,
+// T11-004): no secret leaves in any form; reads show statuses; rows keep refs only.
+func TestContactPointSecretsWriteOnly(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			url := "https://hook.example.test/" + strings.Repeat("u", 41-len("https://hook.example.test/"))
+			token, xkey, signing := "tok-0123456789a", "xkey-0123456789abcdefghi", "sign-0123456789abcde"
+			if len(url) != 41 || len(token) != 15 || len(xkey) != 24 || len(signing) != 20 {
+				t.Fatal("fixture lengths")
+			}
+			e.create(t, newCP("pager", 10, map[string]any{"url": value(url), "auth": map[string]any{"kind": "bearer", "token": value(token)},
+				"headers": []any{map[string]any{"name": "X-Team", "value": "sre"}, map[string]any{"name": "X-Key", "secretValue": value(xkey)}},
+				"signing": map[string]any{"secret": value(signing)}}))
+			g := e.do(t, http.MethodGet, cpRoute+"/pager", "")
+			integ := g.body["integrations"].([]any)[0].(map[string]any)
+			settings := integ["settings"].(map[string]any)
+			u := settings["url"].(map[string]any)
+			if u["set"] != true || u["last4"] != "uuuu" || u["rotated_at"] == nil {
+				t.Errorf("url status %v, want {set, last4, rotated_at}", u)
+			}
+			tok := settings["auth"].(map[string]any)["token"].(map[string]any)
+			if tok["set"] != true || tok["last4"] != nil {
+				t.Errorf("token status %v, want set without last4", tok)
+			}
+			e.do(t, http.MethodGet, cpRoute, "")
+			renamed := strings.Replace(string(g.raw), `"SRE pager"`, `"SRE pager 2"`, 1)
+			if p := e.do(t, http.MethodPut, cpRoute+"/pager", renamed, "If-Match", `"1"`); p.status != http.StatusOK {
+				t.Fatalf("save: %d %s", p.status, p.raw)
+			}
+			stale := e.do(t, http.MethodPut, cpRoute+"/pager", string(g.raw), "If-Match", `"1"`)
+			if stale.status != http.StatusConflict || stale.body["current"] == nil {
+				t.Errorf("stale save: %d %s", stale.status, stale.raw)
+			}
+			e.mu.Lock()
+			for i, r := range e.responses {
+				if strings.Contains(string(r), `"ref"`) {
+					t.Errorf("response %d carries a ref", i)
+				}
+			}
+			e.mu.Unlock()
+			slotsOnlyRefs(t, e.stored(t, "pager"), "/url", "/auth/token", "/headers/1/secretValue", "/signing/secret")
+			for _, s := range []string{url, token, xkey, signing} {
+				secretstest.AssertAbsent(t, []byte(s), e.dump(t)...)
+			}
+		})
+	}
+}
+
+// TestContactPointEchoRoundTrip (T18-020): the unmodified GET body saved with its ETag is a no-op.
+func TestContactPointEchoRoundTrip(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.create(t, newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/0123456789abcdef"),
+				"headers": []any{map[string]any{"name": "X-Key", "secretValue": value("xkey-0123456789")}}}))
+			before, audits := e.stored(t, "pager"), len(e.audits(t))
+			g := e.do(t, http.MethodGet, cpRoute+"/pager", "")
+			p := e.do(t, http.MethodPut, cpRoute+"/pager", string(g.raw), "If-Match", g.header.Get("ETag"))
+			if p.status != http.StatusOK || p.body["changed"] != false || p.header.Get("ETag") != `"1"` {
+				t.Fatalf("echo save: %d %s", p.status, p.raw)
+			}
+			if after := e.stored(t, "pager"); after != before {
+				t.Errorf("integrations changed:\n%s\n%s", before, after)
+			}
+			if n := len(e.audits(t)); n != audits {
+				t.Errorf("echo save wrote %d audit events", n-audits)
+			}
+		})
+	}
+}
+
+// noWrites fails unless the database has no contact point, secret, data key or audit event.
+func noWrites(t *testing.T, e *env) {
+	t.Helper()
+	for _, table := range []string{"contact_points", "secrets", "data_keys", "audit_events"} {
+		if n := e.count(t, "SELECT count(*) FROM "+table); n != 0 {
+			t.Errorf("%s has %d rows, want 0", table, n)
+		}
+	}
+}
+
+// TestContactPointInactiveSecret (ALR-062, T18-020): a secret the auth kind does not use is
+// refused, never stored.
+func TestContactPointInactiveSecret(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			const t1, p1, t2 = "inactive-token-T1", "inactive-pass-P1", "inactive-token-T2"
+			cases := []struct {
+				auth    map[string]any
+				pointer string
+			}{
+				{map[string]any{"kind": "none", "token": value(t1)}, "/integrations/0/settings/auth/token"},
+				{map[string]any{"kind": "bearer", "token": value("active-token-0123"), "password": value(p1)}, "/integrations/0/settings/auth/password"},
+				{map[string]any{"kind": "basic", "username": "u", "password": value("active-pass-0123"), "token": value(t2)}, "/integrations/0/settings/auth/token"},
+			}
+			for i, tc := range cases {
+				r := e.do(t, http.MethodPost, cpRoute, newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/x"), "auth": tc.auth}).json(t))
+				if r.status != http.StatusUnprocessableEntity || !contains(fields(r), tc.pointer+" secret.inactive") {
+					t.Errorf("case %d: %d %v, want 422 %s secret.inactive", i, r.status, fields(r), tc.pointer)
+				}
+			}
+			noWrites(t, e)
+			for _, s := range []string{t1, p1, t2} {
+				secretstest.AssertAbsent(t, []byte(s), e.dump(t)...)
+			}
+		})
+	}
+}
+
+// TestContactPointReplaceAndClear (ALR-062): a new value replaces in place; a removed slot is
+// cleared; a refused save changes nothing.
+func TestContactPointReplaceAndClear(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.create(t, newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/x"),
+				"headers": []any{map[string]any{"name": "X-Team", "value": "sre"}, map[string]any{"name": "X-Key", "secretValue": value("xkey-old-0123456789")}},
+				"signing": map[string]any{"secret": value("signing-0123456789")}}))
+			keyRow := func() (string, string) {
+				r := storetest.QueryRows(t, e.tdb.SuperURL, "SELECT id::text, extract(epoch from rotated_at)::text FROM secrets WHERE field = 'a1.header.x-key'")
+				if len(r) != 1 {
+					return "", ""
+				}
+				return r[0][0], r[0][1]
+			}
+			id0, rot0 := keyRow()
+			time.Sleep(10 * time.Millisecond)
+			g := e.do(t, http.MethodGet, cpRoute+"/pager", "")
+			var doc map[string]any
+			_ = json.Unmarshal(g.raw, &doc)
+			settings := doc["integrations"].([]any)[0].(map[string]any)["settings"].(map[string]any)
+			settings["headers"].([]any)[1].(map[string]any)["secretValue"] = value("xkey-new-0123456789")
+			b, _ := json.Marshal(doc)
+			if p := e.do(t, http.MethodPut, cpRoute+"/pager", string(b), "If-Match", `"1"`); p.status != http.StatusOK || p.header.Get("ETag") != `"2"` {
+				t.Fatalf("replace: %d %s", p.status, p.raw)
+			}
+			id1, rot1 := keyRow()
+			if id1 != id0 || rot1 <= rot0 {
+				t.Errorf("replace: id %s → %s, rotated_at %s → %s; want the same id and a later rotated_at", id0, id1, rot0, rot1)
+			}
+			settings["headers"].([]any)[1].(map[string]any)["secretValue"] = map[string]any{"set": true}
+			settings["signing"] = nil
+			b, _ = json.Marshal(doc)
+			if p := e.do(t, http.MethodPut, cpRoute+"/pager", string(b), "If-Match", `"2"`); p.status != http.StatusOK || p.header.Get("ETag") != `"3"` {
+				t.Fatalf("clear: %d %s", p.status, p.raw)
+			}
+			if n := e.count(t, "SELECT count(*) FROM secrets WHERE field = 'a1.signing.secret'"); n != 0 {
+				t.Errorf("signing secret rows %d, want 0", n)
+			}
+			au := e.audits(t)
+			if !strings.Contains(strings.Join(au, ","), "secret.replace,contact_point.update,secret.delete,contact_point.update") {
+				t.Errorf("audit %v", au)
+			}
+			before, secretsBefore := e.stored(t, "pager"), e.count(t, "SELECT count(*) FROM secrets")
+			settings["headers"].([]any)[1] = map[string]any{"name": "X-Renamed"}
+			b, _ = json.Marshal(doc)
+			r := e.do(t, http.MethodPut, cpRoute+"/pager", string(b), "If-Match", `"3"`)
+			if r.status != http.StatusUnprocessableEntity || !contains(fields(r), "/integrations/0/settings/headers/1/value contact.headers.value.invalid") {
+				t.Errorf("rename without value: %d %v", r.status, fields(r))
+			}
+			if e.stored(t, "pager") != before || e.count(t, "SELECT count(*) FROM secrets") != secretsBefore ||
+				e.count(t, "SELECT version FROM contact_points WHERE uid = 'pager'") != 3 {
+				t.Error("a refused save changed the contact point or its secrets")
+			}
+		})
+	}
+}
+
+// TestContactPointValidationWritesNothing (T18-020): a refused body writes no row, secret, data
+// key or audit event, and its values appear nowhere.
+func TestContactPointValidationWritesNothing(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			const plainURL = "http://hook.example.test/plain-0123456789"
+			r := e.do(t, http.MethodPost, cpRoute, newCP("pager", 10, map[string]any{"url": value(plainURL),
+				"headers": []any{map[string]any{"name": "Host", "value": "x"}}}).json(t))
+			fs := fields(r)
+			if r.status != http.StatusUnprocessableEntity || !contains(fs, "/integrations/0/settings/url contact.url.invalid") ||
+				!contains(fs, "/integrations/0/settings/headers/0/name contact.headers.name.invalid") {
+				t.Errorf("http url and Host: %d %v", r.status, fs)
+			}
+			r = e.do(t, http.MethodPost, cpRoute, newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/x"),
+				"auth": map[string]any{"kind": "bearer", "token": value("")}}).json(t))
+			if r.status != http.StatusUnprocessableEntity || !contains(fields(r), "/integrations/0/settings/auth/token secret.empty") {
+				t.Errorf("empty token: %d %v", r.status, fields(r))
+			}
+			noWrites(t, e)
+			secretstest.AssertAbsent(t, []byte(plainURL), e.dump(t)...)
+		})
+	}
+}
+
+// TestContactPointConcurrency (T11-005): of two saves with one If-Match, one wins.
+func TestContactPointConcurrency(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.create(t, newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/x")}))
+			var wg sync.WaitGroup
+			out := make([]resp, 2)
+			for i := range out {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					b := newCP("pager", 10, map[string]any{"url": map[string]any{"set": true}})
+					b.Name = "renamed " + string(rune('a'+i))
+					out[i] = e.do(t, http.MethodPut, cpRoute+"/pager", b.json(t), "If-Match", `"1"`)
+				}()
+			}
+			wg.Wait()
+			ok, stale := 0, 0
+			for _, r := range out {
+				switch r.status {
+				case http.StatusOK:
+					ok++
+				case http.StatusConflict:
+					if cur, _ := r.body["current"].(map[string]any); cur["version"] == 2.0 {
+						stale++
+					}
+				}
+			}
+			if ok != 1 || stale != 1 {
+				t.Errorf("answers %d/%s and %d/%s, want 200 and 409 stale with current.version 2", out[0].status, out[0].raw, out[1].status, out[1].raw)
+			}
+		})
+	}
+}
+
+// TestContactPointDefaultUnique (T11-005): one default per organisation, also under concurrent
+// creates; the loser writes nothing.
+func TestContactPointDefaultUnique(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			a := newCP("a", 10, map[string]any{"url": value("https://hook.example.test/a")})
+			a.IsDefault = true
+			e.create(t, a)
+			b := newCP("b", 10, map[string]any{"url": value("https://hook.example.test/b")})
+			b.IsDefault = true
+			r := e.do(t, http.MethodPost, cpRoute, b.json(t))
+			if code, reason := errorOf(r); r.status != http.StatusConflict || code != "conflict" || reason != "default_taken" || r.body["current"] != nil {
+				t.Errorf("second default: %d %s", r.status, r.raw)
+			}
+			if d := e.do(t, http.MethodDelete, cpRoute+"/a", "", "If-Match", `"1"`); d.status != http.StatusNoContent {
+				t.Fatalf("delete a: %d", d.status)
+			}
+			secretsBefore := e.count(t, "SELECT count(*) FROM secrets")
+			urls := []string{"https://hook.example.test/concurrent-c-0123456789", "https://hook.example.test/concurrent-d-0123456789"}
+			out := make([]resp, 2)
+			var wg sync.WaitGroup
+			for i, uid := range []string{"c", "d"} {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					x := newCP(uid, 10, map[string]any{"url": value(urls[i])})
+					x.IsDefault = true
+					out[i] = e.do(t, http.MethodPost, cpRoute, x.json(t))
+				}()
+			}
+			wg.Wait()
+			loser := -1
+			for i, r := range out {
+				if _, reason := errorOf(r); r.status == http.StatusConflict && reason == "default_taken" {
+					loser = i
+				}
+			}
+			if loser < 0 || out[1-loser].status != http.StatusCreated {
+				t.Fatalf("concurrent defaults: %d %s / %d %s", out[0].status, out[0].raw, out[1].status, out[1].raw)
+			}
+			if n := e.count(t, "SELECT count(*) FROM contact_points WHERE is_default AND deleted_at IS NULL"); n != 1 {
+				t.Errorf("%d defaults, want 1", n)
+			}
+			if n := e.count(t, "SELECT count(*) FROM secrets"); n != secretsBefore+1 {
+				t.Errorf("secrets %d, want %d (the winner's only)", n, secretsBefore+1)
+			}
+			secretstest.AssertAbsent(t, []byte(urls[loser]), e.dump(t)...)
+		})
+	}
+}
+
+// TestContactPointStoreDisabled (T18-020): without a KEK reads and echo saves work and a set is
+// refused with 503 secret_store_unconfigured, writing nothing.
+func TestContactPointStoreDisabled(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.create(t, newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/0123456789abcdef")}))
+			srv := e.server(t, contacts.New(e.svcDB, secrets.New(e.svcDB, nil, e.logger), e.logger))
+			g := e.call(t, srv, http.MethodGet, cpRoute+"/pager", "")
+			if g.status != http.StatusOK {
+				t.Fatalf("get: %d %s", g.status, g.raw)
+			}
+			if p := e.call(t, srv, http.MethodPut, cpRoute+"/pager", string(g.raw), "If-Match", `"1"`); p.status != http.StatusOK || p.body["changed"] != false {
+				t.Errorf("echo save: %d %s", p.status, p.raw)
+			}
+			before, audits := e.stored(t, "pager"), len(e.audits(t))
+			set := newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/new-0123456789")})
+			p := e.call(t, srv, http.MethodPut, cpRoute+"/pager", set.json(t), "If-Match", `"1"`)
+			if code, reason := errorOf(p); p.status != http.StatusServiceUnavailable || code != "unavailable" || reason != "secret_store_unconfigured" {
+				t.Errorf("set: %d %s", p.status, p.raw)
+			}
+			if e.stored(t, "pager") != before || len(e.audits(t)) != audits || e.count(t, "SELECT version FROM contact_points") != 1 {
+				t.Error("a refused set wrote something")
+			}
+		})
+	}
+}
+
+// TestContactPointTenancy (T11-003): another organisation sees and changes nothing.
+func TestContactPointTenancy(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.create(t, newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/x")}))
+			before := storetest.QueryString(t, e.tdb.SuperURL, "SELECT row_to_json(x)::text FROM contact_points x")
+			orgB, _ := core.NewOrgID()
+			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'org-b', 'B')", uuid.UUID(orgB))
+			srv := httptestServer(t, e, orgB)
+			if l := e.call(t, srv, http.MethodGet, cpRoute, ""); l.status != http.StatusOK || len(l.body["items"].([]any)) != 0 {
+				t.Errorf("B's list: %d %s", l.status, l.raw)
+			}
+			body := newCP("pager", 10, map[string]any{"url": map[string]any{"set": true}}).json(t)
+			for _, x := range [][2]string{{http.MethodGet, cpRoute + "/pager"}, {http.MethodPut, cpRoute + "/pager"},
+				{http.MethodDelete, cpRoute + "/pager"}, {http.MethodPost, cpRoute + "/pager/integrations/a1/test"}} {
+				if r := e.call(t, srv, x[0], x[1], body, "If-Match", `"1"`); r.status != http.StatusNotFound {
+					t.Errorf("B %s %s: %d %s, want 404", x[0], x[1], r.status, r.raw)
+				}
+			}
+			if after := storetest.QueryString(t, e.tdb.SuperURL, "SELECT row_to_json(x)::text FROM contact_points x"); after != before {
+				t.Errorf("A changed:\n%s\n%s", before, after)
+			}
+		})
+	}
+}

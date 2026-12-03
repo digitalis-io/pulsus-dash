@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -597,6 +600,92 @@ func TestDeliveryFinaliseReclaimOverlap(t *testing.T) {
 			}
 			if bytes.Contains(e.logs.Bytes(), []byte("alerting_delivery_finalise_failed")) {
 				t.Error("a finalise failed (deadlock)")
+			}
+		})
+	}
+}
+
+// TestTestJobExpiry (#600 §4, T16-028): a test job is never sent at or after its expires_at,
+// its send is cancelled at expires_at, and no second test of the integration is admitted while
+// its attempt row is in flight.
+func TestTestJobExpiry(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name+"/claimed late", func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Second})
+			e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p == notify.HookClaimed && info.Job == id {
+					time.Sleep(1500 * time.Millisecond)
+				}
+				return true
+			}})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			if j := e.job(t, id); rc.count() != 0 || j.status != "expired" {
+				t.Errorf("%d requests, job %s; want 0 and expired", rc.count(), j.status)
+			}
+		})
+		t.Run(c.Name+"/send cut at expiry", func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			var mu sync.Mutex
+			var cancelled time.Time
+			rc := newReceiver(t, func(_ int, w http.ResponseWriter, r *http.Request) {
+				select {
+				case <-r.Context().Done():
+					mu.Lock()
+					if cancelled.IsZero() {
+						cancelled = time.Now()
+					}
+					mu.Unlock()
+				case <-time.After(10 * time.Second):
+					w.WriteHeader(http.StatusOK)
+				}
+			})
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			uid := storetest.QueryString(t, e.tdb.SuperURL, "SELECT uid FROM contact_points WHERE id = $1", cp)
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification(uid, uid, time.Now()), Kind: "test",
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Second})
+			exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
+			svc := contacts.New(e.db, e.sec, e.logger)
+			rcx := &core.RequestCtx{Org: e.org, Actor: core.LocalActor()}
+			running := func(what string) {
+				t.Helper()
+				_, err := svc.TestIntegration(itestCtx(t), rcx, uid, "hook")
+				var ce *core.ContactPointConflictError
+				if !errors.As(err, &ce) || ce.Reason != core.ConflictTestRunning {
+					t.Errorf("%s: second test = %v, want test_running", what, err)
+				}
+			}
+			running("before the send")
+			// The first run's attempt row stays in flight for 1 s past its send.
+			e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p == notify.HookAfterSend && info.Job == id {
+					time.Sleep(time.Second)
+				}
+				return true
+			}})
+			inFlight := func() bool {
+				return storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND status = 'in_flight'", id) == 1
+			}
+			waitFor(t, 10*time.Second, "the send to start", inFlight)
+			waitFor(t, 5*time.Second, "expires_at to pass", func() bool { return time.Now().After(exp.Add(100 * time.Millisecond)) })
+			if inFlight() {
+				running("past expires_at, in flight")
+			}
+			waitFor(t, 10*time.Second, "the job to finish", e.done(t, id))
+			mu.Lock()
+			at := cancelled
+			mu.Unlock()
+			if d := at.Sub(exp); at.IsZero() || d < -20*time.Millisecond || d > 20*time.Millisecond {
+				t.Errorf("request cancelled %v from expires_at, want within 20 ms", d)
+			}
+			if _, err := svc.TestIntegration(itestCtx(t), rcx, uid, "hook"); err != nil {
+				t.Errorf("a test after the attempt ended: %v", err)
 			}
 		})
 	}

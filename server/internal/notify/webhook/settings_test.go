@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 
@@ -73,4 +74,50 @@ func TestWebhookValidate(t *testing.T) {
 func mustJSON(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+// TestWebhookSecretSlots (#600 §3.2, T18-020): the slots follow the settings' shape and never
+// their content.
+func TestWebhookSecretSlots(t *testing.T) {
+	cases := []struct {
+		name, settings string
+		want           []notify.SecretSlot
+	}{
+		{"full", `{"url":{"value":"https://hook.example.test/x"},"headers":[{"name":"X-Team","value":"sre"},{"name":"X-Key","secretValue":{"value":"k"}}],` +
+			`"auth":{"kind":"basic","username":"u","password":{"value":"p"}},"signing":{"secret":{"value":"0123456789abcdef"}}}`,
+			[]notify.SecretSlot{{Pointer: "/url", Key: "url"}, {Pointer: "/headers/1/secretValue", Key: "header.x-key"},
+				{Pointer: "/auth/password", Key: "auth.password"}, {Pointer: "/signing/secret", Key: "signing.secret"}}},
+		{"bearer", `{"url":{"ref":"01890000-0000-7000-8000-0000000000aa"},"auth":{"kind":"bearer","token":{"set":true}}}`,
+			[]notify.SecretSlot{{Pointer: "/url", Key: "url"}, {Pointer: "/auth/token", Key: "auth.token"}}},
+		{"signing null", `{"url":{"value":"https://hook.example.test/x"},"signing":null}`,
+			[]notify.SecretSlot{{Pointer: "/url", Key: "url"}}},
+		{"header name only", `{"headers":[{"name":"X-A"}]}`,
+			[]notify.SecretSlot{{Pointer: "/url", Key: "url"}, {Pointer: "/headers/0/secretValue", Key: "header.x-a"}}},
+		{"slots holding 7", `{"url":7,"auth":{"kind":"bearer","token":7},"signing":{"secret":7}}`,
+			[]notify.SecretSlot{{Pointer: "/url", Key: "url"}, {Pointer: "/auth/token", Key: "auth.token"}, {Pointer: "/signing/secret", Key: "signing.secret"}}},
+	}
+	l, ok := any(New(Options{})).(notify.SecretLayout)
+	if !ok {
+		t.Fatal("the webhook notifier is not a notify.SecretLayout")
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := l.SecretSlots(json.RawMessage(tc.settings))
+			if err != nil {
+				t.Fatalf("SecretSlots: %v", err)
+			}
+			sortSlots(got)
+			sortSlots(tc.want)
+			if fmt.Sprint(got) != fmt.Sprint(tc.want) {
+				t.Errorf("slots %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if _, err := l.SecretSlots(json.RawMessage(`[1]`)); err == nil {
+		t.Error("SecretSlots of a non-object: no error")
+	}
+}
+
+func sortSlots(s []notify.SecretSlot) {
+	sort.Slice(s, func(i, j int) bool { return s[i].Pointer < s[j].Pointer })
 }

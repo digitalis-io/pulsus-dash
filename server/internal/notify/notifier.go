@@ -66,6 +66,16 @@ type SecretFields interface {
 	SecretRefs(settings json.RawMessage) (map[string]uuid.UUID, error)
 }
 
+// SecretSlot is one secret setting: its RFC 6901 pointer in the settings and its stable key (the
+// DeliveryCtx.Secrets key; the secret's owner field is "<integration uid>.<Key>").
+type SecretSlot struct{ Pointer, Key string }
+
+// SecretLayout is required of every SecretFields notifier (#600): the secret slots the shape of
+// raw implies, whether or not a slot holds anything. It never reads a slot's content.
+type SecretLayout interface {
+	SecretSlots(raw json.RawMessage) ([]SecretSlot, error)
+}
+
 // ContentTypeClass is the receiver's content type as a fixed class, never the header's text.
 type ContentTypeClass string
 
@@ -122,6 +132,18 @@ func Register(n Notifier) {
 	registryMu.Lock()
 	defer registryMu.Unlock()
 	registry[n.Kind()] = n
+}
+
+// Kinds returns the registered kinds, sorted.
+func Kinds() []string {
+	registryMu.RLock()
+	defer registryMu.RUnlock()
+	out := make([]string, 0, len(registry))
+	for k := range registry {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Lookup returns the notifier of kind.

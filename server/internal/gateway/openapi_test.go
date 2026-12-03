@@ -167,3 +167,125 @@ func TestOpenAPISecretComponents(t *testing.T) {
 		t.Errorf("SecretInput oneOf has %d branches, want 4 (value, keep, status echo, null)", n)
 	}
 }
+
+// TestContactPointPermissionDeclared (T06-023 declaration): the six contact-point operations
+// declare their x-permission (#600 §3.1).
+func TestContactPointPermissionDeclared(t *testing.T) {
+	b, err := os.ReadFile("../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]struct {
+			OperationID string `yaml:"operationId"`
+			Permission  string `yaml:"x-permission"`
+		} `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(b, &spec); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"listContactPoints": "alert.contact.read", "createContactPoint": "alert.contact.write", "getContactPoint": "alert.contact.read",
+		"updateContactPoint": "alert.contact.write", "deleteContactPoint": "alert.contact.write",
+		"testContactPointIntegration": "alert.contact.write",
+	}
+	found := map[string]bool{}
+	for path, ops := range spec.Paths {
+		for method, op := range ops {
+			perm, ok := want[op.OperationID]
+			if !ok {
+				continue
+			}
+			found[op.OperationID] = true
+			if op.Permission != perm {
+				t.Errorf("%s %s (%s): x-permission %q, want %q", method, path, op.OperationID, op.Permission, perm)
+			}
+			if !strings.HasPrefix(path, "/api/dash/v1/alerting/contact-points") {
+				t.Errorf("%s: path %s, want under /api/dash/v1/alerting/contact-points", op.OperationID, path)
+			}
+		}
+	}
+	for id := range want {
+		if !found[id] {
+			t.Errorf("operation %s is not in the spec", id)
+		}
+	}
+}
+
+// TestOpenAPIContactPointSchemas (#600 §3.1, T16-028, T18-020): the read settings show secret
+// slots as SecretStatus and the write settings take SecretInput; the test result is closed with
+// exactly its ten properties and the six content kinds; no conflict carries a submitted body.
+func TestOpenAPIContactPointSchemas(t *testing.T) {
+	b, err := os.ReadFile("../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Components struct {
+			Schemas map[string]map[string]any `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(b, &spec); err != nil {
+		t.Fatal(err)
+	}
+	s := spec.Components.Schemas
+	// ref follows a property path through properties and items and returns the $ref there.
+	ref := func(schema string, path ...string) string {
+		node, _ := any(s[schema]).(map[string]any)
+		for _, p := range path {
+			if p == "[]" {
+				node, _ = node["items"].(map[string]any)
+				continue
+			}
+			props, _ := node["properties"].(map[string]any)
+			node, _ = props[p].(map[string]any)
+			if r, ok := node["$ref"].(string); ok && strings.HasPrefix(r, "#/components/schemas/Webhook") {
+				node, _ = any(s[strings.TrimPrefix(r, "#/components/schemas/")]).(map[string]any)
+			}
+		}
+		r, _ := node["$ref"].(string)
+		return strings.TrimPrefix(r, "#/components/schemas/")
+	}
+	slots := [][]string{{"url"}, {"headers", "[]", "secretValue"}, {"auth", "password"}, {"auth", "token"}, {"signing", "secret"}}
+	for _, p := range slots {
+		if got := ref("WebhookSettings", p...); got != "SecretStatus" {
+			t.Errorf("WebhookSettings %v = %q, want SecretStatus", p, got)
+		}
+		if got := ref("WebhookSettingsWrite", p...); got != "SecretInput" {
+			t.Errorf("WebhookSettingsWrite %v = %q, want SecretInput", p, got)
+		}
+	}
+	tr := s["ContactPointTestResult"]
+	if tr == nil {
+		t.Fatal("ContactPointTestResult is missing")
+	}
+	if tr["additionalProperties"] != false {
+		t.Error("ContactPointTestResult is not closed")
+	}
+	props, _ := tr["properties"].(map[string]any)
+	if len(props) != 10 {
+		t.Errorf("ContactPointTestResult has %d properties, want 10", len(props))
+	}
+	ck, _ := props["contentKind"].(map[string]any)
+	if enum, _ := ck["enum"].([]any); len(enum) != 6 {
+		t.Errorf("contentKind enum %v, want the six kinds", ck["enum"])
+	}
+	for _, name := range []string{"ContactPoint", "ContactPointWrite", "ContactPointList", "ContactPointSaveResult", "ContactPointConflict",
+		"IntegrationWrite", "WebhookSettings", "WebhookSettingsWrite", "ContactPointDelivery"} {
+		if s[name] == nil {
+			t.Errorf("component %s is missing", name)
+			continue
+		}
+		if s[name]["additionalProperties"] != false {
+			t.Errorf("component %s is not closed", name)
+		}
+	}
+	for name, sc := range s {
+		if !strings.HasPrefix(name, "ContactPoint") {
+			continue
+		}
+		if p, _ := sc["properties"].(map[string]any); p["submitted"] != nil {
+			t.Errorf("%s has a submitted property", name)
+		}
+	}
+}
