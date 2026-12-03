@@ -35,6 +35,7 @@ const (
 	msgBeyondLifetime = "retry-after beyond delivery lifetime"
 	msgNotSent        = "not sent within delivery lifetime"
 	msgInternal       = "internal error"
+	msgMarkFailed     = "mark failed"
 )
 
 // maxBody is the largest stored body (delivery_jobs.body).
@@ -512,6 +513,9 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 	beyond := retryable && !exhausted && wait > r.remaining()
 	final := !retryable || exhausted || beyond
 	status := RowStatus(o, exhausted, r.j.Kind == "test" && final)
+	if !ValidStatus(rc.Status) {
+		rc.Status, rc.Resp = 0, ResponseMeta{} // never keep a code outside 100-599
+	}
 	out := store.AttemptOutcome{Status: status, Answered: rc.Status != 0, ResponseCode: rc.Status, ContentType: string(rc.Resp.ContentType),
 		ResponseLength: rc.Resp.Length, LatencyMs: rc.Latency.Milliseconds(), Error: o.Error, ErrorClass: string(o.Class)}
 	if out.Answered && out.ContentType == "" {
@@ -613,11 +617,19 @@ func (r *job) expire(ctx context.Context, reason string) {
 	r.hookFinalised(rows)
 }
 
-// reconcileMark ends a test job whose mark transaction failed, nothing sent: under the job row's
-// lock and the claim token, a committed in_flight mark of this claim is closed expired in the
-// transaction that finishes the job; with none, the unsent decision row is written (#600).
+// reconcileMark ends a test job whose mark transaction failed, nothing sent, without a retry:
+// under the job row's lock and the claim token, in one transaction, a committed in_flight mark of
+// this claim is closed and the job finished. Past the job's expiry it ends expired (not sent
+// within its lifetime, with the unsent decision row when no mark committed); before it, the
+// failure is the mark's own: failed, "mark failed", class internal, so the caller is never told
+// the job expired early (#600 review r4).
 func (r *job) reconcileMark(ctx context.Context) {
 	w := r.w
+	expired := r.testExpired()
+	status, lastErr, class := "failed", msgMarkFailed, string(secrets.ClassInternal)
+	if expired {
+		status, lastErr, class = "expired", msgNotSent, ""
+	}
 	var rows int64
 	err := r.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
 		if err := tx.LockDeliveryJob(ctx, r.j.ID); err != nil {
@@ -627,18 +639,22 @@ func (r *job) reconcileMark(ctx context.Context) {
 		if err != nil {
 			return err
 		}
-		if rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "expired", msgNotSent); err != nil || rows == 0 {
+		if rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, status, lastErr); err != nil || rows == 0 {
 			return err
 		}
-		if marked {
-			_, err = tx.FinishAttempt(ctx, r.j.ID, attempt, store.AttemptOutcome{Status: "expired", Error: msgNotSent})
+		switch {
+		case marked:
+			_, err = tx.FinishAttempt(ctx, r.j.ID, attempt, store.AttemptOutcome{Status: status, Error: lastErr, ErrorClass: class})
 			return err
+		case expired:
+			return tx.InsertDeliveryDecision(ctx, r.decision(msgNotSent))
 		}
-		return tx.InsertDeliveryDecision(ctx, r.decision(msgNotSent))
+		return nil
 	})
 	if err == nil && rows > 0 {
-		w.m.attempts.WithLabelValues(r.integ.Kind, "expired").Inc()
-		w.logger.Warn("alerting_delivery_expired", "org", r.org.String(), "job", r.j.ID.String(), "reason", msgNotSent)
+		w.m.attempts.WithLabelValues(r.integ.Kind, status).Inc()
+		w.logger.Warn("alerting_delivery_failed", "org", r.org.String(), "contact_point", r.cp.UID, "kind", r.integ.Kind,
+			"attempt", r.j.Attempt, "class", class, "error", lastErr)
 	}
 	r.hookFinalised(rows)
 }

@@ -301,7 +301,7 @@ func testOutcome(o store.TestOutcome, integration, kind string, job uuid.UUID) c
 	a := o.Attempt
 	answered := func() {
 		out.LatencyMs = a.LatencyMs
-		if a.ResponseCode != nil {
+		if a.ResponseCode != nil && *a.ResponseCode >= 100 && *a.ResponseCode <= 599 {
 			out.Status, out.ContentKind, out.ResponseLength = a.ResponseCode, a.ContentType, a.ResponseLength
 		}
 	}

@@ -47,6 +47,7 @@ func (n *Notifier) Caps() notify.Caps { return notify.Caps{Resolve: true} }
 var (
 	errBadURL    = errors.New("webhook: the stored URL is not acceptable")
 	errBadSecret = errors.New("webhook: a stored secret is missing")
+	errBadStatus = errors.New("webhook: the receiver answered a status outside 100-599")
 )
 
 // Send sends the stored body (dc.Body) once (§3.6). It keeps only the status, the content type's
@@ -125,6 +126,10 @@ func (n *Notifier) Send(ctx context.Context, _ *notify.RenderedNotification, dc 
 		Timeout: dc.Timeout, TLS: tlsOpts})
 	if err != nil {
 		return notify.Receipt{}, err
+	}
+	if !notify.ValidStatus(resp.Status) {
+		// Not an HTTP status (#600 review r4): a failed response, kept without its code.
+		return notify.Receipt{Latency: resp.Latency}, errBadStatus
 	}
 	rc := notify.Receipt{Status: resp.Status, Latency: resp.Latency,
 		Resp: notify.ResponseMeta{ContentType: notify.ClassifyContentType(resp.Header.Get("Content-Type")), Length: resp.Length}}

@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -234,87 +235,132 @@ func (e *env) do(t *testing.T, method, path, body string, kv ...string) resp {
 }
 
 var (
-	schemaOnce sync.Once
-	schemaC    *jsonschema.Compiler
-	schemaErr  error
-	schemaMu   sync.Mutex
-	schemas    = map[string]*jsonschema.Schema{}
+	specOnce sync.Once
+	specDoc  map[string]any
+	specC    *jsonschema.Compiler
+	specErr  error
+	specMu   sync.Mutex
+	compiled = map[string]*jsonschema.Schema{}
 )
 
-// schemaOf compiles a component of api/openapi.yaml (OpenAPI 3.1: its components are JSON Schema
-// 2020-12).
-func schemaOf(t *testing.T, name string) *jsonschema.Schema {
+const specURL = "https://dash.example.test/openapi.json"
+
+// spec loads api/openapi.yaml once (OpenAPI 3.1: its schemas are JSON Schema 2020-12).
+func spec(t *testing.T) map[string]any {
 	t.Helper()
-	schemaOnce.Do(func() {
+	specOnce.Do(func() {
 		b, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "api", "openapi.yaml"))
 		if err != nil {
-			schemaErr = err
+			specErr = err
 			return
 		}
 		var doc any
 		if err := yaml.Unmarshal(b, &doc); err != nil {
-			schemaErr = err
+			specErr = err
 			return
 		}
 		j, err := json.Marshal(doc)
 		if err != nil {
-			schemaErr = err
+			specErr = err
+			return
+		}
+		if err := json.Unmarshal(j, &specDoc); err != nil {
+			specErr = err
 			return
 		}
 		inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(j))
 		if err != nil {
-			schemaErr = err
+			specErr = err
 			return
 		}
-		schemaC = jsonschema.NewCompiler()
-		schemaC.DefaultDraft(jsonschema.Draft2020)
-		schemaErr = schemaC.AddResource("https://dash.example.test/openapi.json", inst)
+		specC = jsonschema.NewCompiler()
+		specC.DefaultDraft(jsonschema.Draft2020)
+		specErr = specC.AddResource(specURL, inst)
 	})
-	if schemaErr != nil {
-		t.Fatalf("openapi.yaml: %v", schemaErr)
+	if specErr != nil {
+		t.Fatalf("openapi.yaml: %v", specErr)
 	}
-	schemaMu.Lock()
-	defer schemaMu.Unlock()
-	if s, ok := schemas[name]; ok {
+	return specDoc
+}
+
+// compile compiles the schema at a JSON pointer of the spec.
+func compile(t *testing.T, ptr string) *jsonschema.Schema {
+	t.Helper()
+	spec(t)
+	specMu.Lock()
+	defer specMu.Unlock()
+	if s, ok := compiled[ptr]; ok {
 		return s
 	}
-	s, err := schemaC.Compile("https://dash.example.test/openapi.json#/components/schemas/" + name)
+	s, err := specC.Compile(specURL + "#" + ptr)
 	if err != nil {
-		t.Fatalf("schema %s: %v", name, err)
+		t.Fatalf("schema %s: %v", ptr, err)
 	}
-	schemas[name] = s
+	compiled[ptr] = s
 	return s
 }
 
-// conform checks every contact-point answer against its OpenAPI response schema (#600 review r3).
+// templateOf maps a contact-point request path to its OpenAPI path template.
+func templateOf(path string) (string, bool) {
+	rest := strings.TrimPrefix(path, cpRoute)
+	if rest == path {
+		return "", false
+	}
+	parts := strings.Split(strings.TrimPrefix(rest, "/"), "/")
+	switch {
+	case rest == "":
+		return cpRoute, true
+	case len(parts) == 1:
+		return cpRoute + "/{uid}", true
+	case len(parts) == 4 && parts[1] == "integrations" && parts[3] == "test":
+		return cpRoute + "/{uid}/integrations/{integration}/test", true
+	}
+	return "", false
+}
+
+// conform checks every contact-point answer against the response the OpenAPI operation declares
+// for its method and status (#600 review r3, r4): a declared JSON body must be present and valid
+// against that schema; a response declared without content (204) must be empty. The schema is
+// never chosen from the body.
 func conform(t *testing.T, method, path string, r resp) {
 	t.Helper()
-	if !strings.HasPrefix(path, cpRoute) || len(r.raw) == 0 {
+	tmpl, ok := templateOf(strings.SplitN(path, "?", 2)[0])
+	if !ok {
 		return
 	}
-	rest := strings.TrimPrefix(strings.TrimPrefix(path, cpRoute), "/")
-	var name string
-	switch {
-	case r.status == http.StatusConflict && r.body["current"] != nil:
-		name = "ContactPointConflict"
-	case r.status >= 300:
-		name = "ErrorEnvelope"
-	case strings.HasSuffix(rest, "/test"):
-		name = "ContactPointTestResult"
-	case rest == "" && method == http.MethodGet:
-		name = "ContactPointList"
-	case method == http.MethodPut:
-		name = "ContactPointSaveResult"
-	default:
-		name = "ContactPoint"
+	paths, _ := spec(t)["paths"].(map[string]any)
+	op, _ := paths[tmpl].(map[string]any)[strings.ToLower(method)].(map[string]any)
+	if op == nil {
+		t.Errorf("%s %s: no operation %s %s in the spec", method, path, method, tmpl)
+		return
+	}
+	responses, _ := op["responses"].(map[string]any)
+	code := strconv.Itoa(r.status)
+	declared, ok := responses[code].(map[string]any)
+	if !ok {
+		t.Errorf("%s %s: status %d is not declared by %v", method, path, r.status, op["operationId"])
+		return
+	}
+	content, _ := declared["content"].(map[string]any)
+	if _, isJSON := content["application/json"]; !isJSON {
+		if len(r.raw) != 0 {
+			t.Errorf("%s %s: %d declares no body, got %d bytes", method, path, r.status, len(r.raw))
+		}
+		return
+	}
+	if len(bytes.TrimSpace(r.raw)) == 0 {
+		t.Errorf("%s %s: %d declares a JSON body, got none", method, path, r.status)
+		return
 	}
 	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(r.raw))
 	if err != nil {
 		t.Errorf("%s %s: answer is not JSON", method, path)
 		return
 	}
-	if err := schemaOf(t, name).Validate(inst); err != nil {
-		t.Errorf("%s %s: %d answer does not conform to %s: %v\n%s", method, path, r.status, name, err, r.raw)
+	esc := strings.NewReplacer("~", "~0", "/", "~1")
+	ptr := "/paths/" + esc.Replace(tmpl) + "/" + strings.ToLower(method) + "/responses/" + code + "/content/application~1json/schema"
+	if err := compile(t, ptr).Validate(inst); err != nil {
+		t.Errorf("%s %s: %d answer does not conform to %v %s: %v\n%s", method, path, r.status, op["operationId"], code, err, r.raw)
 	}
 }
 

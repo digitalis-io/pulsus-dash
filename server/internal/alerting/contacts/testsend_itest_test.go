@@ -658,3 +658,25 @@ func TestTestSendExpiredDuringLockWait(t *testing.T) {
 		})
 	}
 }
+
+// TestTestSendStatusOutOfRange (#600 review r4): a receiver answering 600 is a failed send without
+// a status; the result conforms to ContactPointTestResult (the harness checks it).
+func TestTestSendStatusOutOfRange(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.worker(t)
+			rc := newReceiver(t, func(_ int, w http.ResponseWriter, _ *http.Request) { w.WriteHeader(600) })
+			e.create(t, newCP("pager", 3, hookTo(t, rc, nil)))
+			r := e.test(t, "pager", "a1")
+			_, hasStatus := r.body["status"]
+			if r.status != http.StatusOK || r.body["outcome"] != "failed" || r.body["class"] != "internal" || hasStatus || rc.count() != 1 {
+				t.Errorf("result %d %s, want failed, class internal, no status, one request", r.status, r.raw)
+			}
+			job := jobOf(t, r)
+			if code := storetest.QueryString(t, e.tdb.SuperURL, "SELECT coalesce(response_code::text, 'NULL') FROM notification_deliveries WHERE job_id = $1 AND attempt = 1", job); code != "NULL" {
+				t.Errorf("stored response_code %s, want NULL", code)
+			}
+		})
+	}
+}

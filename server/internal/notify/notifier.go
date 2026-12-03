@@ -104,6 +104,10 @@ type ResponseMeta struct {
 	Length      int64
 }
 
+// ValidStatus reports whether code is an HTTP status a receipt may keep: 100 to 599. Any other
+// three-digit code a receiver sends is a failed response without a kept status (#600).
+func ValidStatus(code int) bool { return code >= 100 && code <= 599 }
+
 // Receipt is the outcome of one send. Status is 0 when no answer arrived.
 type Receipt struct {
 	Status  int

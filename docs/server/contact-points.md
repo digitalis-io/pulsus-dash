@@ -249,7 +249,10 @@ Every result has `integration`, `kind` and `job`. `class` is one of the nine sen
 `connection_reset`, `tls`, `internal`), `not_sent` or `unknown`. `reason` is one of
 `contact_point_deleted`, `integration_removed`, `integration_disabled`, `kind_unsupported`,
 `settings_invalid`, `secret_unusable`, `redaction_failed`, `outcome_unknown`, `expired`, `internal`.
-`contentKind` is `json`, `text`, `html`, `xml`, `other` or `none`. A pending test's outcome is its
+`contentKind` is `json`, `text`, `html`, `xml`, `other` or `none`. A receiver code outside
+100–599 is a failed send with class `internal` and no `status`. A mark that fails before the
+deadline (the worker's database connection lost) answers `failed` with class `internal` (a
+committed mark closed) or `not_sent` with reason `internal` (none committed), never `expired`. A pending test's outcome is its
 `notification_deliveries` row (`job_id`, status `test`); there is no read route by job id yet.
 
 **Limits.** `expires_at` is computed on the server's clock and compared on the worker's and

@@ -426,6 +426,7 @@ type holdProxy struct {
 	url   string
 	mu    sync.Mutex
 	until time.Time
+	conns sync.Map // client side → server side
 }
 
 func newHoldProxy(t *testing.T, target string) *holdProxy {
@@ -437,7 +438,7 @@ func newHoldProxy(t *testing.T, target string) *holdProxy {
 		t.Fatal(err)
 	}
 	p := &holdProxy{url: strings.Replace(target, upstream, ln.Addr().String(), 1)}
-	var conns sync.Map
+	conns := &p.conns
 	go func() {
 		for {
 			down, err := ln.Accept()
@@ -463,6 +464,16 @@ func newHoldProxy(t *testing.T, target string) *holdProxy {
 		})
 	})
 	return p
+}
+
+// drop closes every connection open now (new ones are still accepted).
+func (p *holdProxy) drop() {
+	p.conns.Range(func(k, v any) bool {
+		_ = k.(net.Conn).Close()
+		_ = v.(net.Conn).Close()
+		p.conns.Delete(k)
+		return true
+	})
 }
 
 func (p *holdProxy) hold(until time.Time) {

@@ -10,7 +10,7 @@ func TestTestReason(t *testing.T) {
 		msgKind: "kind_unsupported", msgSettings: "settings_invalid", msgPayload: "settings_invalid", msgRender: "settings_invalid",
 		msgRedaction: "redaction_failed", msgSecret: "secret_unusable", msgTestUnknown: "outcome_unknown",
 		msgNotSent: "expired", msgBeyondLifetime: "expired", msgSecretStore: "internal", msgInternal: "internal",
-		"": "internal", "boom": "internal",
+		"": "internal", "boom": "internal", msgMarkFailed: "internal",
 	}
 	for msg, want := range cases {
 		if got := TestReason(msg); got != want {

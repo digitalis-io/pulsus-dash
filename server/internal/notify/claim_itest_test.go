@@ -716,6 +716,43 @@ func TestTestJobExpiry(t *testing.T) {
 				t.Errorf("row attempt %d, want the committed mark (attempt 1) closed expired", rows[0].attempt)
 			}
 		})
+		t.Run(c.Name+"/mark connection dropped", func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: 10 * time.Second})
+			// The worker's connections are dropped inside the mark transaction, long before
+			// expires_at: the mark fails, nothing is sent, and the job is the mark's failure.
+			px := newHoldProxy(t, e.tdb.AppURL)
+			db, err := store.Open(itestCtx(t), px.url, 1) // one connection: the mark's is the one dropped
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			var once sync.Once
+			e.start(t, wopts{workers: 1, db: db, at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p == notify.HookInMark && info.Job == id {
+					once.Do(px.drop)
+				}
+				return true
+			}})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			inFlight := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND status = 'in_flight'", id)
+			j := e.job(t, id)
+			if rc.count() != 0 || j.status != "failed" || j.lastErr != "mark failed" || inFlight != 0 {
+				t.Errorf("%d requests, job %s %q, %d in flight; want 0, failed \"mark failed\", 0", rc.count(), j.status, j.lastErr, inFlight)
+			}
+			if r := notify.TestReason(j.lastErr); r != "internal" {
+				t.Errorf("reason %q, want internal (never expired before expires_at)", r)
+			}
+			for _, row := range e.rows(t, id) {
+				if row.status != "failed" || row.class != "internal" {
+					t.Errorf("row %+v, want a committed mark closed failed, class internal", row)
+				}
+			}
+		})
 		t.Run(c.Name+"/send cut at expiry", func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, c)
