@@ -325,7 +325,8 @@ starts and ends on the 2D picture (T27-011):
   disc's edge; a box's faces are not anti-aliased) above the shaders' 1/512. The pick follows the
   draw list's order: each Line item's strokes, depth-tested, where their capsule covers the pixel
   (half the lane's presented width, its look's styling and the emphasis included, and the
-  anti-aliased half pixel; only a pixel half covered writes depth, as the prepass does; a stroke
+  anti-aliased half pixel, however wide; a lone sample between gaps as the renderer's dot of the
+  stroke's full width; only a pixel half covered writes depth, as the prepass does; a stroke
   near but not over the pixel is a candidate only where nothing is drawn); then its marks' 2D
   shapes (over what is drawn before them, a later one over an earlier one, a stroke drawn after
   them over them where it covers); after every Line item the boxes' and sprites' pass, drawn
@@ -336,14 +337,19 @@ starts and ends on the 2D picture (T27-011):
   its time and its own value (a stack's raw value, the value before negative-Y). The hover keeps
   the hit's lane and row: its tooltip row is the mark's own value (a bar past a hard limit reads
   its 120, a comparison layer's row is named for its offset, `−1d`), and the emphasis and the
-  crosshair stand on the hit's lane (`HoverOut::hit_lane`), a comparison layer's included. The bars kind is not drawn by the engine (#69), so only the draw style has
+  crosshair stand on the hit's lane (`HoverOut::hit_lane`), a comparison layer's included.
+  Known limitations of this CPU pick (a GPU id-buffer pick is to replace it): during a morph into
+  the Perspective look the 2D rect's coverage is taken on the screen parallelogram of three of its
+  corners, not the shader's perspective-correct plane coordinates, so near the far corner of a
+  faint, wide bar a pixel the shader discards can be picked (or one it draws missed); and a dashed
+  or dotted stroke is picked as solid, its gaps included (the shader's pattern is not replayed). The bars kind is not drawn by the engine (#69), so only the draw style has
   this form.
 - **The stack's group totals** (T27 §4.3 "stack"; T27-004 per group and axis). A stack is built per
   axis group (`style::stack_chunk_in`, `LineSpec::axis_groups`): a right-axis series stacks with the
   right axis's series only, so a `percent` stack's shares and every base are its axis's own;
   a split chart's bars and fills stand on their own series' bases (remapped with the group's
   series). The stack's cache and chunk id are keyed on the axis groups and the whole member count
-  (the spec's cap). Each axis group of
+  (the spec's cap), and the whole axis partition (an unmasked hash of each series' group). Each axis group of
   two or more stacked series gets a Line item of its own after the lanes: on the union of its
   members' drawn times (each member's own after its missing-data handling; a member without a
   value at a time adds 0, and the total breaks where every member does) the sum of their drawn
