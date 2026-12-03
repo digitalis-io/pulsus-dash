@@ -445,8 +445,13 @@ toggle; remembered for the session, a view preference only) lays them:
   `LANE_SLIDE_BISECT` 10 bisection steps, keeping `LANE_LABEL_EDGE` 2 px from the canvas's edges).
   Where no place shows it whole it sits where most of it shows and the canvas clips it. It is
   hidden where no place on its lane shows any of it, or where its plane cannot be read there:
-  smaller than `LANE_TEXT_MIN_PX` 7 px at 3×, its run shorter than `LANE_RUN_MIN` (0.35 px per CSS
-  px), or edge-on (`LANE_EDGE_ON_SIN`: the sine of the angle between its axes on screen below 0.25).
+  its em at or below `LANE_TEXT_MIN_PX` − `LANE_EM_FADE_PX` (6 px) at 3×, its run at or below
+  `LANE_RUN_MIN` (0.25 px per CSS px), or edge-on or mirrored (`LANE_EDGE_ON_SIN`: the sine of the
+  angle between its axes on screen at or below 0.15). Near those limits it fades instead of popping
+  (`LaneSlot::alpha`, the text pass's `legible`): a smoothstep up to full opacity at 7 px, a run of
+  `LANE_RUN_FULL` 0.4 and a sine of `LANE_EDGE_ON_FULL` 0.3, multiplied into the label's scene fade.
+  The slide looks for a place where the label shows whole at full opacity first; only when its lane
+  has none does it take the whole place where it is most legible, faded.
   A hidden lane is still named by the hover tooltip. Labels keep 4 px apart, so close lanes thin
   more. The front lane, the selected lane and the hovered lane are always labelled (the front lane
   without any emphasis); the front lane's label shows wherever a place on its lane shows it, by
@@ -459,12 +464,29 @@ toggle; remembered for the session, a view preference only) lays them:
 
 The line spec carries the option (`laneLabels: 'facing'`; absent is along).
 
-- **Fitting**: placed for the camera's end pose (a new look builds the layer again, so each look
-  places its own). The selected lane and every lane whose series crosses a threshold
-  (`thresholdDirection` respected) are always labelled; the others are thinned to every k-th lane
-  for the smallest k whose labels overlap nothing and stay on the canvas; "+N more" sits in the
-  first free slot past the deepest label, at the end of the depth edge (else in a gap below it). The hovered lane's label is added while
-  it is hovered. Labels are right-aligned just inside each lane's end, so they never leave the
+- **Fitting** (`lane_labels::place`; owner bug 2026-12-03): placed for the camera's end pose at a
+  build, then placed again by the frame whenever the pose, the CSS size or the hovered lane changes
+  (`Frames::build` → `relabel_3d` → `lane_labels::relabel`; only the cached layer's lane-label runs,
+  `swap_runs`, and the pick's labels change, no layer build). Placement is greedy: the selected
+  lane and every lane whose series crosses a threshold (`thresholdDirection` respected) first,
+  always labelled; then the hovered lane; then the lanes labelled last time; then the rest; each
+  group front to back. A lane is kept when its label shows whole on the canvas somewhere along its
+  lane (`label_quad`) and its quad as drawn clashes with no label kept before it
+  (`quads_clash`: a separating-axis test on the projected chip quads with a `LANE_GAP_CSS` 4 px
+  gap, after a cheap padded-box test). So each region thins only as much as it needs: near lanes
+  keep their labels however crowded the far ones are, and slanted labels whose boxes overlap but
+  whose text does not are both kept. Two labels both shown last time clash only when they touch
+  (gap 0) and come before new ones, so a slow orbit changes a label only where it must
+  (`lane_label_place.rs` counts the changes per degree). "+N more" counts the lanes left without a
+  label on screen and sits in the first free slot past the deepest label, at the end of the depth
+  edge (up to `MORE_REACH` 8 lanes past the deepest lane at least), else in a gap at most
+  `MORE_BELOW` 64 lanes below it, else in the deepest thinned label's place. The names are cut and
+  measured once per build (`lane_texts`, `Pick3d::texts`); a placement for 2 000 lanes takes a few
+  milliseconds natively, and well under one for a board's usual lane counts. The text pass clamps a lane-plane label's clip depth into the
+  view volume (it has no depth test), so the labels of the back lanes and the hint, which reach past
+  the box's back and so past the far plane, are drawn rather than clipped (owner bug 2026-12-03).
+  `golden:3d-lane-labels` `waterfall-along-fleet` and `floor-along-fleet` hold 300 lanes. The hovered lane's label is also drawn over the others at full
+  contrast while it is hovered. Labels are right-aligned just inside each lane's end, so they never leave the
   canvas.
 - **Names** (`vis/laneNames.ts`): the 2D legend's display name — the panel's legend format, or a
   query's own legend name (#204). Without one, the shortest set of label values that tells the

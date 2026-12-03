@@ -48,24 +48,29 @@ func call(f func()) {
 	}
 }
 
+// ErrDeliveryDisabled is the test send's answer while alerting.delivery.enabled is false (#617).
+var ErrDeliveryDisabled = core.ErrDeliveryDisabled
+
 // Service implements core.ContactPoints over the store and the secret store.
 type Service struct {
-	db     *store.Db
-	sec    *secrets.Store
-	logger *slog.Logger
-	now    func() time.Time
-	hooks  hooks
+	db       *store.Db
+	sec      *secrets.Store
+	logger   *slog.Logger
+	now      func() time.Time
+	hooks    hooks
+	delivery bool
 }
 
 var _ core.ContactPoints = (*Service)(nil)
 
 // New returns the service over db (the pulsus_app pool) and sec, the secret store the delivery
-// worker uses too; a nil logger discards.
-func New(db *store.Db, sec *secrets.Store, logger *slog.Logger) *Service {
+// worker uses too; a nil logger discards. deliveryEnabled is alerting.delivery.enabled: without
+// it a test send answers ErrDeliveryDisabled (#617).
+func New(db *store.Db, sec *secrets.Store, logger *slog.Logger, deliveryEnabled bool) *Service {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: db, sec: sec, logger: logger, now: time.Now}
+	return &Service{db: db, sec: sec, logger: logger, now: time.Now, delivery: deliveryEnabled}
 }
 
 // mapErr maps the store's and the secret store's errors to the API's (§3.1): a second default

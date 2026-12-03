@@ -775,7 +775,7 @@ func TestTestJobExpiry(t *testing.T) {
 			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification(uid, uid, time.Now()), Kind: "test",
 				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Second})
 			exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
-			svc := contacts.New(e.db, e.sec, e.logger)
+			svc := contacts.New(e.db, e.sec, e.logger, true)
 			rcx := &core.RequestCtx{Org: e.org, Actor: core.LocalActor()}
 			running := func(what string) {
 				t.Helper()

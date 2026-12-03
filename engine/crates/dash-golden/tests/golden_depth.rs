@@ -148,11 +148,11 @@ fn golden_3d_lane_labels() {
     // facing the camera, both looks and themes.
     let (t1, t2) = (ctx(Tier::T1), ctx(Tier::T2));
     let mut failures = Vec::new();
-    for (name, pose, labels) in LABEL_PAGES {
+    for (name, id, pose, labels) in LABEL_PAGES {
         for theme in [Theme::Dark, Theme::Light] {
             let n = format!("3d-labels-{name}-{}", theme_name(theme));
-            let a = ok(render_labels(&t1, theme, pose, labels), &n);
-            let b = ok(render_labels(&t2, theme, pose, labels), &n);
+            let a = ok(render_labels(&t1, id, theme, pose, labels), &n);
+            let b = ok(render_labels(&t2, id, theme, pose, labels), &n);
             let tiers = flip_mean(&a, &b, &[]);
             if tiers.is_nan() || tiers > 0.001 {
                 failures.push(format!("{n}: T1 vs T2, mean FLIP {tiers}"));

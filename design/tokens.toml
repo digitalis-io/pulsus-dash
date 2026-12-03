@@ -170,6 +170,21 @@ accent-sheen = "#FFFFFF1F"
 text-on-tint = "#0E1014"
 code-surface = "#0F1115"
 section-alt = "#FFFFFF05"
+# Board sections (owner decision 2026-12-03): each section is a recessed tray, its hue tinted over
+# a well a shade off the canvas, with a hairline ring in the hue, a soft inner top highlight and
+# shade, its panels sitting on it as cards. Each section takes an identity hue by its index
+# (`section-hue-1`…`section-hue-6`, ordered so neighbours are different families: blue, amber,
+# violet, cyan, orchid, sage): the tray's tint and ring, the title strip's wash, the swatch and the
+# chevron. Never a state colour, and each at least 3:1 on its strip.
+section-well = "#090A0D"
+section-edge = "#FFFFFF0F"
+section-shade = "#00000080"
+section-hue-1 = "#6C9EF8"
+section-hue-2 = "#D2A15F"
+section-hue-3 = "#A98BEB"
+section-hue-4 = "#4DB6CF"
+section-hue-5 = "#CF89C4"
+section-hue-6 = "#8DBD86"
 
 [color.light]
 canvas = "#F2F3F6"
@@ -316,6 +331,15 @@ accent-sheen = "#FFFFFF2E"
 text-on-tint = "#FFFFFF"
 code-surface = "#F6F8FB"
 section-alt = "#1C223305"
+section-well = "#F0F1F4"
+section-edge = "#FFFFFFB3"
+section-shade = "#1C22331F"
+section-hue-1 = "#2F6BD8"
+section-hue-2 = "#9A6A1E"
+section-hue-3 = "#7A55C9"
+section-hue-4 = "#1A7A90"
+section-hue-5 = "#A0478F"
+section-hue-6 = "#457A3F"
 
 # Spacing scale (px).
 [space]
@@ -450,6 +474,15 @@ tint-glow-light = 0.1
 tint-card = 0.1
 tint-card-light = 0.07
 divider-glint = 0.4
+# A board section's identity hue (owner decision 2026-12-03), on dark and on light: its tint over
+# the tray, its hairline ring, and the title strip's wash from the left (over the tray's tint and
+# the strip's own flat tint, so the strip reads a shade stronger than the tray).
+section-tint = 0.07
+section-tint-light = 0.055
+section-ring = 0.32
+section-ring-light = 0.3
+section-bar = 0.16
+section-bar-light = 0.08
 
 [border]
 hairline = 1

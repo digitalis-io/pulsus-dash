@@ -45,23 +45,36 @@ fn lane_height(size: f32) -> f32 {
   return ceil(size * 1.25);
 }
 
-/// dash-scene `LANE_EDGE_ON_SIN`: below it a lane label's plane is edge-on (or mirrored).
-const EDGE_ON_SIN: f32 = 0.25;
-/// dash-scene `LANE_RUN_MIN`: the least on-screen length of one CSS px along a lane label's text.
-const RUN_MIN: f32 = 0.35;
+/// dash-scene `LANE_EDGE_ON_SIN` and `LANE_EDGE_ON_FULL`: at and below the first a lane label's
+/// plane is edge-on (or mirrored) and it is hidden; it fades in up to the second.
+const EDGE_ON_SIN: f32 = 0.15;
+const EDGE_ON_FULL: f32 = 0.3;
+/// dash-scene `LANE_RUN_MIN` and `LANE_RUN_FULL`: the on-screen length of one CSS px along a lane
+/// label's text at and below which it is hidden, and from which it is whole.
+const RUN_MIN: f32 = 0.25;
+const RUN_FULL: f32 = 0.4;
+/// dash-scene `LANE_EM_FADE_PX`: a lane label fades out over this much below `min_px`.
+const EM_FADE: f32 = 1.0;
+
+/// dash-scene `lane_labels::fade_in`: 0 at and below `lo`, 1 from `hi`, a smoothstep between.
+fn fade_in(lo: f32, hi: f32, x: f32) -> f32 {
+  return select(smoothstep(lo, hi, x), 0.0, x <= lo);
+}
 /// dash-scene `LANE_SLIDE_STEPS` and `LANE_SLIDE_BISECT`: the places a lane label tries along its
 /// lane, end to start, and the bisection to the one nearest the end where it shows whole.
 const SLIDE_STEPS: u32 = 32u;
 const SLIDE_BISECT: u32 = 10u;
 
 /// A lane label at one place on its lane (dash-scene `lane_labels::slot_at`): its anchor, its
-/// steps of one CSS px along the text and down it (turned and scaled), its box on screen.
+/// steps of one CSS px along the text and down it (turned and scaled), its box on screen and its
+/// opacity (fading near the limits of legibility).
 struct Slot {
   ok: bool,
   base: vec3<f32>,
   ex: vec3<f32>,
   ey: vec3<f32>,
   box: vec4<f32>,
+  alpha: f32,
 };
 
 /// The label of `width` anchored at x on the lane (y, z): not ok where it cannot be read, a corner
@@ -88,11 +101,14 @@ fn slot_at(x: f32, y: f32, z: f32, width: f32, size: f32, first: bool) -> Slot {
   let sy = sy0 * gy;
   let em = length(sy) * size;
   let k = clamp(size / max(em, 1e-6), 1.0, LANE_MAX_SCALE);
-  // Readable in its plane: not mirrored and not edge-on, its em and its run large enough.
-  let readable = sx.x * sy.y - sx.y * sy.x > EDGE_ON_SIN * length(sx) * length(sy) && em * k >= u.min_px && length(sx) * k >= RUN_MIN;
-  if (!readable) {
+  // Readable in its plane: not mirrored and not edge-on, its em and its run large enough; it
+  // fades near each limit.
+  let sin = (sx.x * sy.y - sx.y * sy.x) / max(length(sx) * length(sy), 1e-12);
+  let alpha = min(min(fade_in(EDGE_ON_SIN, EDGE_ON_FULL, sin), fade_in(u.min_px - EM_FADE, u.min_px, em * k)), fade_in(RUN_MIN, RUN_FULL, length(sx) * k));
+  if (!(alpha > 0.0)) {
     return r;
   }
+  r.alpha = alpha;
   let pad = LANE_PAD;
   let left = min(x - gx * k * (width + pad), x + gx * k * pad);
   if (!first && left < u.plot_x) {
@@ -124,13 +140,15 @@ fn whole_on(b: vec4<f32>, css: vec2<f32>) -> bool {
 }
 
 /// Where a lane label lies along its lane (dash-scene `lane_slot`, owner decision 2026-12-01): at
-/// the lane's end when whole there, else slid along its lane to the place nearest the end where it
-/// shows whole, else where most of it shows (clipped); never turned to face the camera. Not ok:
-/// hidden.
+/// the lane's end when whole there at full opacity, else slid along its lane to the place nearest
+/// the end where it is, else the whole place where it is most legible, else where most of it shows
+/// (clipped); never turned to face the camera. Not ok: hidden.
 fn lane_slot(ax: f32, y: f32, z: f32, width: f32, size: f32, css: vec2<f32>) -> Slot {
   var best: Slot;
   best.ok = false;
   var best_area = 0.0;
+  var faded: Slot;
+  faded.ok = false;
   let span = ax - u.plot_x;
   for (var i = 0u; i <= SLIDE_STEPS; i++) {
     let t = f32(i) / f32(SLIDE_STEPS);
@@ -138,7 +156,7 @@ fn lane_slot(ax: f32, y: f32, z: f32, width: f32, size: f32, css: vec2<f32>) -> 
     if (!s.ok) {
       continue;
     }
-    if (whole_on(s.box, css)) {
+    if (whole_on(s.box, css) && s.alpha >= 1.0) {
       if (i == 0u) {
         return s;
       }
@@ -148,7 +166,7 @@ fn lane_slot(ax: f32, y: f32, z: f32, width: f32, size: f32, css: vec2<f32>) -> 
       for (var j = 0u; j < SLIDE_BISECT; j++) {
         let mid = 0.5 * (lo + hi);
         let m = slot_at(ax - span * mid, y, z, width, size, false);
-        if (m.ok && whole_on(m.box, css)) {
+        if (m.ok && whole_on(m.box, css) && m.alpha >= 1.0) {
           lo = mid;
           found = m;
         } else {
@@ -157,12 +175,21 @@ fn lane_slot(ax: f32, y: f32, z: f32, width: f32, size: f32, css: vec2<f32>) -> 
       }
       return found;
     }
+    if (whole_on(s.box, css)) {
+      if (!faded.ok || s.alpha > faded.alpha) {
+        faded = s;
+      }
+      continue;
+    }
     let w = max(min(s.box.z, css.x) - max(s.box.x, 0.0), 0.0);
     let hh = max(min(s.box.w, css.y) - max(s.box.y, 0.0), 0.0);
     if (w * hh > best_area) {
       best_area = w * hh;
       best = s;
     }
+  }
+  if (faded.ok) {
+    return faded;
   }
   return best;
 }
@@ -220,6 +247,8 @@ fn vs(
   }
   var o: Out;
   var hide = false;
+  // A lane-plane label's opacity near the limits of legibility (1 elsewhere).
+  var legible = 1.0;
   // extra.z: flags (bits 0-1) and, for a lane label, its run's width in CSS px (from bit 2).
   let packed = u32(extra.z + 0.5);
   let lane_label = (packed & 3u) == 3u;
@@ -240,6 +269,10 @@ fn vs(
       o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
     } else {
       o.pos = u.view_proj * vec4<f32>(slot.base + slot.ex * off.x + slot.ey * off.y, 1.0);
+      // Never cut by the near and far planes (the text pass has no depth test): a label at the
+      // back lanes reaches past the box's back, where the far plane is (owner bug 2026-12-03).
+      o.pos.z = clamp(o.pos.z, 0.0, 0.9999 * o.pos.w);
+      legible = slot.alpha;
     }
   } else if (mode > 0.5) {
     let c = u.view_proj * vec4<f32>(anchor.x, anchor.y, z, 1.0);
@@ -268,7 +301,7 @@ fn vs(
   o.uv = mix(uvr.xy, uvr.zw, k);
   // Flags: 1 when the run fades in with the planes, 2 for an axis label (the scene's tint).
   let flags = packed & 3u;
-  var a = select(1.0, u.fade, (flags & 1u) == 1u);
+  var a = select(1.0, u.fade, (flags & 1u) == 1u) * legible;
   // Both: a 3D lane label, shown only with the scene (none at a front pose, T27-011).
   if (flags == 3u) {
     a = a * u.scene;

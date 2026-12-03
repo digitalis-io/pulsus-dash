@@ -182,9 +182,9 @@ A create or save runs in one transaction of the organisation, in the secret stor
 | unknown or malformed uid or integration uid | 404 | `not_found` | envelope |
 | invalid members | 422 | `invalid` | envelope with `fields[]` |
 | stale `If-Match` | 409 | `conflict` | `ContactPointConflict {error, current}` (read under the lock) |
-| uid taken (also a deleted one), second default, test running, integration disabled | 409 | `conflict` | envelope, `hint.reason` `uid_taken`, `default_taken`, `test_running`, `integration_disabled` |
+| uid taken (also a deleted one), second default, test running, integration disabled, test send with `alerting.delivery.enabled: false` | 409 | `conflict` | envelope, `hint.reason` `uid_taken`, `default_taken`, `test_running`, `integration_disabled`, `delivery_disabled` |
 | `If-Match` absent | 428 | `invalid` | envelope |
-| a value written, or a test of an integration with secrets, with no KEK configured | 503 | `unavailable` | `hint.reason: secret_store_unconfigured` |
+| a value written with no KEK configured (possible only with `alerting.delivery.enabled: false`, since delivery needs a KEK, #617) | 503 | `unavailable` | `hint.reason: secret_store_unconfigured` |
 | test send not enqueued by its deadline | 503 | `unavailable` | `hint.reason: test_timeout` |
 | a stored secret cannot be opened (its KEK is gone, its binding fails) | 500 | `internal` | "the secret cannot be read; re-enter it" |
 | body over 2 MiB | 413 | `invalid` | envelope |
@@ -210,7 +210,9 @@ firing alert `alertname=TEST`, `contact_point=<uid>`, summary "TEST notification
 `test:<uid>`, reason `test`; the webhook sends it as its usual body with `notificationReason:
 "test"`.
 
-The call answers by its deadline `D = start + the contact point's timeoutSeconds`:
+With `alerting.delivery.enabled: false` it answers `409 delivery_disabled` at once and enqueues
+nothing (#617). Otherwise the call answers by its deadline `D = start + the contact point's
+timeoutSeconds`:
 
 1. A plain read of the timeout (bounded at 1 s, the smallest timeout) sets `D`.
 2. Under the row lock, a lower timeout moves `D` earlier. The integration must exist (else 404),

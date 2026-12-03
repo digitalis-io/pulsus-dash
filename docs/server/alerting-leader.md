@@ -1,11 +1,13 @@
 # Alerting leader lease
 
 Every `serve` process is a candidate for one Postgres lease, `job_leases('alerting/leader')`. The
-holder is the alerting leader: it runs rule evaluation (and later the dispatcher and the timers),
-while the other processes stay hot standbys. Deliveries do not need the lease: the
+holder is the alerting leader: it runs rule evaluation and the [dispatcher](alert-dispatcher.md)
+(and later the timers), while the other processes stay hot standbys. Deliveries do not need the lease: the
 [delivery worker](alert-delivery.md) runs on every process and claims jobs per organisation. The
-leader's work pass is the [alert evaluator](alert-evaluator.md), which asks PulsusDB through the
-[alert query source](alert-query-source.md) (#570). The lease itests replace it with a probe that
+leader's work pass is `leader.Sequence` of the [alert evaluator](alert-evaluator.md), which asks
+PulsusDB through the [alert query source](alert-query-source.md) (#570), and then the dispatcher
+(#601; not run with `alerting.delivery.enabled: false`). `Sequence` stops at a fenced or ended
+term and reports `ErrNoProgress` after running the rest. The lease itests replace it with a probe that
 writes fenced rows. The [alerting overview](alerting.md) lists every alerting page, and
 [Operating alerting](../operations/alerting.md) has the runbooks.
 
@@ -193,7 +195,7 @@ lease row every 20 ms.
 ## Not built yet
 
 - The yield to a candidate that can reach PulsusDB when the leader cannot (ADR-0073 §8): #593.
-- The dispatcher, grouping and timers that ADR-0073 §3 also puts on the leader: #601, #575, #577.
+- Routing, grouping and the timers that ADR-0073 §3 also puts on the leader: #575, #577.
 - `GET /api/dash/v1/alerting/status`, the admin listener with the `dash_alerting_*` metrics, and
   the synchronous-standby warning: #580.
 - The watchdog lease holder (`alerting/watchdog` is only seeded).

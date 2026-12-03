@@ -55,6 +55,7 @@ run_gate() {
     PULSUS_DASH_POSTGRES_APP_URL_REF=env:GATE_PG_URL \
     GATE_PG_URL='postgres://pulsus_app@localhost:1/x?sslmode=disable' \
     PULSUS_DASH_SERVER_LISTEN=localhost:0 \
+    PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false \
     timeout 10 "$1" serve 2>"$GATE/stderr" >/dev/null || code=$?
   cat "$GATE/stderr"
   return "$code"

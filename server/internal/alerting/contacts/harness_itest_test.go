@@ -168,7 +168,7 @@ func newEnv(t *testing.T, c storetest.Cluster, o envOpts) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(e.svcDB.Close)
-	e.svc = contacts.New(e.svcDB, secrets.New(e.svcDB, e.ring, logger), logger)
+	e.svc = contacts.New(e.svcDB, secrets.New(e.svcDB, e.ring, logger), logger, true)
 	e.srv = e.server(t, e.svc)
 	return e
 }

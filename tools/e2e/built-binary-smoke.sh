@@ -14,6 +14,8 @@ export PULSUS_DASH_POSTGRES_APP_URL_REF=env:F1_APP_URL
 export PULSUS_DASH_DATASOURCE_URL=http://localhost:3100
 export PULSUS_DASH_SERVER_LISTEN=localhost:18080
 export PULSUS_DASH_LOG_FORMAT=text
+# No KEK here: alerting delivery off (it needs one, #617).
+export PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false
 
 BASE=http://localhost:18080
 OUT=build/f1

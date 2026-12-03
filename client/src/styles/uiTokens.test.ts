@@ -296,6 +296,29 @@ describe('unit:ui-token-contrast', () => {
       }
     });
 
+    it(`${theme}: a board section's title, count, swatch and chevron on its hue's wash`, () => {
+      // The strongest tint a title strip shows: the well, the tray's tint, the strip's own flat
+      // tint, then its wash from the left at its strongest.
+      const over2 = (base: Rgb, c: string, a: number): Rgb => {
+        const [r, g, b] = rgba(hexOf(theme, c));
+        return [r * a + base[0] * (1 - a), g * a + base[1] * (1 - a), b * a + base[2] * (1 - a)];
+      };
+      for (let k = 1; k <= 6; k++) {
+        const hue = `section-hue-${String(k)}`;
+        let under = tint(theme, 'section-well', hue, opacityOf(theme, 'section-tint'));
+        under = over2(under, hue, opacityOf(theme, 'section-tint'));
+        under = over2(under, hue, opacityOf(theme, 'section-bar'));
+        expect(onTint(theme, 'text', under), `${theme}: text on ${hue}`).toBeGreaterThanOrEqual(
+          4.5,
+        );
+        expect(
+          onTint(theme, 'text-muted', under),
+          `${theme}: text-muted on ${hue}`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(onTint(theme, hue, under), `${theme}: ${hue} glyph`).toBeGreaterThanOrEqual(3);
+      }
+    });
+
     it(`${theme}: a dialog's title icon and text on the accent's wash`, () => {
       pair(theme, ['surface-1', 'accent-wash', 'accent'], ['surface-1', 'accent-wash'], 3);
       pair(theme, ['surface-1', 'accent-wash', 'text'], ['surface-1', 'accent-wash'], 4.5);

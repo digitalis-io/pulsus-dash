@@ -1387,6 +1387,60 @@ fn a_new_look_builds_again_for_its_label_placement_and_a_new_pose_does_not() {
     assert_eq!(f.layer_builds(), builds + 1, "an orbit moves the view only");
 }
 
+#[test]
+fn an_orbit_places_the_lane_labels_again_without_a_build() {
+    // Owner bug 2026-12-03: the labels follow the camera; only their runs and the pick's change.
+    let mut f = waterfall();
+    let view = |seq: u32, yaw: f64, pitch: f64| Decoded {
+        seq,
+        t_ms: 0.0,
+        rec: Record::View {
+            frame: 1,
+            mode: 2,
+            projection: 3,
+            v: [1.0, 1.0, yaw, pitch, 1.0, 1.0, 0.5, 0.0, 0.4, 1.0],
+        },
+    };
+    let labelled = |f: &mut Frames| {
+        let Some((list, _, _)) = f.build(1) else {
+            panic!("no build")
+        };
+        let runs: Vec<f32> = list
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                dash_marks::MarkItem::Text { runs, .. } => Some(runs),
+                _ => None,
+            })
+            .flatten()
+            .filter(|r| dash_scene::lane_labels::is_lane_run(r) && !r.text.starts_with('+'))
+            .map(|r| r.lane)
+            .collect();
+        let p = f.submit(1).unwrap_or_else(|| panic!("no presentation"));
+        let picked: Vec<f32> = p
+            .pick
+            .as_ref()
+            .and_then(|s| s.three_d.as_ref())
+            .map(|p3| p3.labels.iter().map(|l| f32::from(l.lane)).collect())
+            .unwrap_or_default();
+        assert_eq!(
+            runs, picked,
+            "the drawn labels are the ones a click picks on"
+        );
+        runs
+    };
+    f.apply(&view(3, 0.2, 0.3));
+    let a = labelled(&mut f);
+    let builds = f.layer_builds();
+    f.apply(&view(4, 1.2, 0.9));
+    let b = labelled(&mut f);
+    assert_eq!(f.layer_builds(), builds, "an orbit builds no layer");
+    assert_ne!(a, b, "placed again for the new pose");
+    f.apply(&view(5, 0.2, 0.3));
+    let c = labelled(&mut f);
+    assert!(!c.is_empty() && c.contains(&0.0), "the front lane: {c:?}");
+}
+
 /// Frame 1 in the waterfall at rest, presented, and the CSS point on series `s`'s line.
 fn on_lane(f: &mut Frames, s: usize) -> glam::DVec2 {
     let key = line50().0.series[s].key_hash;

@@ -3,6 +3,9 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -361,6 +368,60 @@ func TestHandoverWithStandbyAcquireBlocked(t *testing.T) {
 				if ms >= 500 {
 					t.Errorf("the stalled attempt ended after %d ms, want < 500 (preempted by the NOTIFY)", ms)
 				}
+			}
+		})
+	}
+}
+
+// TestServeFiringReachesWebhook (#601 acceptance): serve with a KEK and a query source whose every
+// rule fires; a default contact point and a rule created through the API: the evaluator, the
+// dispatcher on the leader and the delivery worker bring one POST to the webhook within 30 s.
+func TestServeFiringReachesWebhook(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db, _, _ := migratedDB(t, c, "")
+			org := storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")
+			kek, _ := kekFile(t, t.TempDir(), "kek")
+			rc := notifytest.NewReceiver(t)
+			cfg, env := dbConfig(t, db, seedYAML+"kek:\n  provider: file\n  key_ref: file:"+kek+"\n"+
+				"egress:\n  allow_http: true\n  exceptions: [{org: "+org+", cidr: 127.0.0.0/8}]\n")
+			env = append(env, deliveryOn)
+			src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {
+				return eval.Answer{Series: []eval.Series{{Labels: []keyhash.Label{{Name: "job", Value: "api"}}, Value: 1}}}, nil
+			}}
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			s := &served{cancel: cancel, ready: make(chan string, 1), done: make(chan int, 1), stdout: &lockedBuffer{}, stderr: &lockedBuffer{}}
+			go func() {
+				s.done <- run(ctx, runEnv{Args: []string{"serve", "--api-only", "--config", cfg}, Environ: env, Stdout: s.stdout, Stderr: s.stderr,
+					Listener: ln, Ready: s.ready, QuerySource: src})
+			}()
+			t.Cleanup(func() {
+				cancel()
+				_ = ln.Close()
+			})
+			s.waitReady(t)
+			defer s.stop(t)
+			cp := []byte(`{"name":"cp-a","isDefault":true,"delivery":{"retries":2,"timeoutSeconds":5,"sendResolved":true},
+				"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"value":"` + rc.URL + `/hook"}}}]}`)
+			if code, _, b := do(t, s, "POST", "/api/dash/v1/alerting/contact-points", cp); code != 201 {
+				t.Fatalf("create contact point = %d %s", code, b)
+			}
+			rule := []byte(`{"spec":{"title":"API up","ownerTeam":"sre","kind":"threshold",
+				"queries":[{"ref":"A","lang":"promql","text":"up"}],
+				"condition":{"type":"threshold","ref":"A","op":"above","value":0.5},"interval":"30s","for":"0","severity":"SEV2"}}`)
+			start := time.Now()
+			if code, _, b := do(t, s, "POST", "/api/dash/v1/alerting/rules", rule); code != 201 {
+				t.Fatalf("create rule = %d %s", code, b)
+			}
+			ps := rc.Wait(t, 1, 30*time.Second)
+			t.Logf("first POST %v after the rule was created", ps[0].At.Sub(start))
+			var body map[string]any
+			if err := json.Unmarshal(ps[0].Body, &body); err != nil || body["notificationReason"] != "first" || body["status"] != "firing" {
+				t.Errorf("POST %s (%v), want a first firing notification", ps[0].Body, err)
 			}
 		})
 	}

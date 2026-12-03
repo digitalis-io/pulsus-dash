@@ -10,6 +10,7 @@ import { CATEGORY_PATTERNS } from '../patterns';
 import type { VisSpec } from '../api';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { pieLayout } from './pieLayout';
+import { themeColours, withAlpha } from './palette';
 
 const k = (n: number): string => n.toString(16).padStart(16, '0');
 const row = (n: number, value: number, members: CategoryRow['members'] = null): CategoryRow => ({
@@ -85,5 +86,112 @@ describe('unit:pie-layout (large values, review r1)', () => {
   it('[1e308, 1e308]: two half wedges, not two empty ones', () => {
     const l = pieLayout([row(30, 1e308), row(31, 1e308)], 136, 136, false);
     for (const w of l.wedges) expect(w.a1 - w.a0).toBeCloseTo(Math.PI);
+  });
+});
+
+describe('unit:pie-draw finish (T22 §4.2)', () => {
+  const spec = (donut: boolean): VisSpec => ({
+    kind: 'pie',
+    title: 'Versions',
+    unit: { kind: 'none' },
+    donut,
+    labels: 'percent',
+    ghost: false,
+    anomaly: false,
+  });
+  const data: FrameData = {
+    kind: 'categories',
+    categories: six,
+    coverage: { ...EMPTY_COVERAGE, total: 6, drawn: 6 },
+  };
+  const draw = (donut: boolean, patterns: boolean, size = 240) => {
+    const h = harness(Canvas2DEngine, { patterns: () => patterns });
+    h.frame.setSpec(spec(donut));
+    h.frame.setData(data);
+    h.frame.setTimeWindow({ fromMs: 0, toMs: 1 });
+    h.frame.resize(size, size, 1);
+    h.flush();
+    return h;
+  };
+  const colours = themeColours('dark');
+
+  it('labels sit on the fill in text-on-tint; seams of the ground part the wedges', () => {
+    const h = draw(false, false);
+    const label = h
+      .layer()
+      .calls('fillText')
+      .find((o) => o.args[0] === '30 %');
+    expect(label?.fillStyle).toBe(colours.textOnTint);
+    // No chip behind a label.
+    expect(
+      h
+        .layer()
+        .calls('fillRect')
+        .filter((o) => o.fillStyle !== colours.background),
+    ).toEqual([]);
+    const seams = h
+      .layer()
+      .calls('stroke')
+      .filter((o) => o.strokeStyle === colours.background);
+    expect(seams).toHaveLength(6);
+    expect(seams.every((o) => o.lineWidth === 1.5)).toBe(true);
+  });
+
+  it('under the patterns preference a label keeps its chip', () => {
+    const h = draw(false, true);
+    const label = h
+      .layer()
+      .calls('fillText')
+      .find((o) => o.args[0] === '30 %');
+    expect(label?.fillStyle).toBe(colours.text);
+    expect(
+      h
+        .layer()
+        .calls('fillRect')
+        .some((o) => o.fillStyle === withAlpha(colours.chip, 0.85)),
+    ).toBe(true);
+  });
+
+  it('a donut labels its wedges with their percent, whatever `labels` names', () => {
+    const h = harness(Canvas2DEngine, { patterns: () => false });
+    h.frame.setSpec({ ...spec(true), labels: 'value' } as VisSpec);
+    h.frame.setData(data);
+    h.frame.setTimeWindow({ fromMs: 0, toMs: 1 });
+    h.frame.resize(240, 240, 1);
+    h.flush();
+    const t = h
+      .layer()
+      .calls('fillText')
+      .map((o) => String(o.args[0]));
+    expect(t).toContain('30 %');
+    expect(t).not.toContain('30');
+  });
+
+  it('a thin aggregate carries no outside label (the legend names it)', () => {
+    const members = [1, 2, 3].map((n) => ({ key: k(n), labels: {}, name: String(n), value: 0 }));
+    const h = harness(Canvas2DEngine, { patterns: () => false });
+    h.frame.setSpec(spec(true));
+    h.frame.setData({
+      kind: 'categories',
+      categories: [row(36, 90), row(37, 10), row(0, 0, members)],
+      coverage: { ...EMPTY_COVERAGE, total: 5, drawn: 5 },
+    });
+    h.frame.setTimeWindow({ fromMs: 0, toMs: 1 });
+    h.frame.resize(240, 240, 1);
+    h.flush();
+    const t = h
+      .layer()
+      .calls('fillText')
+      .map((o) => String(o.args[0]));
+    expect(t.some((x) => x.startsWith('other'))).toBe(false);
+  });
+
+  it('the donut’s hole holds the total and its caption', () => {
+    const t = draw(true, false)
+      .layer()
+      .calls('fillText')
+      .map((o) => String(o.args[0]));
+    expect(t).toContain('100');
+    expect(t).toContain('total');
   });
 });

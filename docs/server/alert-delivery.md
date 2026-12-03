@@ -3,11 +3,12 @@
 The delivery engine sends notifications to contact points (#572). Every `serve` process runs one
 delivery worker (`server/internal/notify`). Workers on all replicas share one queue in Postgres,
 the `delivery_jobs` table. Each job is one notification for one integration of one contact point.
-The dispatcher (#601) enqueues jobs inside its fenced transaction; the contact-point API (#600)
-writes contact points and their secrets. The first integration is the
-[generic webhook](webhook.md). Every request leaves through the [egress client](egress.md).
-Until the dispatcher (#601) lands, nothing enqueues jobs in production: the workers run and find
-none. Operating the engine is covered in [Operating alerting](../operations/alerting.md).
+The [dispatcher](alert-dispatcher.md) (#601) enqueues jobs inside its fenced transaction, one per
+enabled integration of the default contact point, keyed `notify.JobKey(nflog key, integration
+index)`; the contact-point API (#600) writes contact points and their secrets. The first
+integration is the [generic webhook](webhook.md). Every request leaves through the
+[egress client](egress.md). With `alerting.delivery.enabled: false` no worker runs (#617).
+Operating the engine is covered in [Operating alerting](../operations/alerting.md).
 
 Design: [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md) (claims,
 send marks, stored bodies and the delivery guarantee), which amends

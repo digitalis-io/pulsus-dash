@@ -11,12 +11,12 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX 
 import type { CategoryRow, PickEvent, PieSpec } from '../engine/api';
 import {
   pieLayout,
+  pieRowShare,
   pieRowWhole,
   pieValueText,
   pieWhole,
   type PieWhole,
 } from '../engine/canvas2d/pieLayout';
-import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import { formatHourMinute, formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
 import { useSelection } from '../inspector/host';
@@ -28,12 +28,13 @@ import { StateEncoding } from '../theme/stateEncoding';
 import { useChartPatterns } from '../theme/useChartPatterns';
 import { barHint, type BarContext } from '../vis/barAction';
 import { fitPie, type PieFit, type PieModel } from '../vis/pie';
+import { coverageText } from '../vis/reduce';
 import categoryStyles from './CategoryChart.module.css';
 import { ChartFrame, type FrameSize } from './ChartFrame';
 import { CoverageMeter } from './CoverageMeter';
 import { PanelTable } from './PanelTable';
 import styles from './PieChart.module.css';
-import { PieWedges, percentText, type PieWedgesHandle } from './PieWedges';
+import { PieWedges, percentText, wedgeColour, type PieWedgesHandle } from './PieWedges';
 
 interface Fitted {
   readonly model: PieModel;
@@ -77,20 +78,16 @@ export function wedgeLines(
   return out;
 }
 
-const SWATCHES = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'] as const;
-
 /**
- * A wedge's swatch classes: its colour (state, series or the aggregate's) and, under the "Patterns
- * on charts" preference (T21-003 as amended 2026-11-30), its pattern.
+ * A wedge's swatch classes: its colour (`wedgeColour`) and, under the "Patterns on charts"
+ * preference (T21-003 as amended 2026-11-30), its pattern.
  */
 function swatchOf(row: CategoryRow, pattern: string | undefined): string {
-  const colour =
-    row.members !== null
-      ? styles['other']
-      : row.state !== null
-        ? cx(styles['state'], StateEncoding[row.state].className)
-        : styles[SWATCHES[seriesColourIndex(row) % 8] ?? 's1'];
-  return cx(styles['swatch'], colour, pattern === undefined ? undefined : styles[pattern]);
+  return cx(
+    styles['swatch'],
+    wedgeColour(row),
+    pattern === undefined ? undefined : styles[pattern],
+  );
 }
 
 function Legend({
@@ -98,12 +95,17 @@ function Legend({
   spec,
   rows,
   selected,
+  hot,
+  onHot,
   onPick,
 }: {
   title: string;
   spec: PieSpec;
   rows: readonly CategoryRow[];
   selected: ReadonlySet<string>;
+  /** The lit wedge's key (the pointer over a wedge or an entry); null: none. */
+  hot: string | null;
+  onHot: (key: string | null) => void;
   onPick?: (e: PickEvent, returnFocus: HTMLElement | null) => void;
 }) {
   const l = pieLayout(rows, 1, 1, false);
@@ -117,17 +119,34 @@ function Legend({
       className={cx(styles['legend'])}
       aria-label={t('pie.legend.label', { title })}
       data-pie-legend=""
+      onPointerLeave={() => {
+        onHot(null);
+      }}
     >
       {rows.map((r, i) => {
         const keys = r.members === null ? [r.key] : r.members.map((m) => m.key);
         return (
-          <li key={r.key}>
+          <li
+            key={r.key}
+            className={cx(styles['item'])}
+            data-hot={hot === r.key ? '' : undefined}
+            data-zero={pieRowShare(r, whole) > 0 ? undefined : ''}
+          >
             <button
               type="button"
               className={cx(styles['entry'])}
               aria-pressed={keys.some((k) => selected.has(k))}
               data-legend-key={r.key}
               data-pattern={l.wedges[i]?.pattern}
+              onPointerEnter={() => {
+                onHot(r.key);
+              }}
+              onFocus={() => {
+                onHot(r.key);
+              }}
+              onBlur={() => {
+                onHot(null);
+              }}
               onClick={(e) => {
                 click(r.key, e.currentTarget, e.detail);
               }}
@@ -136,22 +155,24 @@ function Legend({
                 className={swatchOf(r, patterns ? l.wedges[i]?.pattern : undefined)}
                 aria-hidden="true"
               />
-              {r.state !== null && r.state !== 'ok' && (
-                <span
-                  className={cx(styles['glyph'], StateEncoding[r.state].className)}
-                  aria-hidden="true"
-                >
-                  {StateEncoding[r.state].glyph}
-                </span>
-              )}
               <span className={cx(styles['name'])}>
-                {r.members === null ? r.name : t('pie.legend.other', { names: '' }).trim()}
+                {r.state !== null && r.state !== 'ok' && (
+                  <span
+                    className={cx(styles['glyph'], StateEncoding[r.state].className)}
+                    aria-hidden="true"
+                  >
+                    {`${StateEncoding[r.state].glyph} `}
+                  </span>
+                )}
+                {r.members === null
+                  ? r.name
+                  : t('pie.legend.otherOf', { names: r.members.map((m) => m.name).join(', ') })}
               </span>
-              <span className={cx(styles['figures'])}>
-                {`${pieValueText(r, spec.unit)} · ${percentText(r, whole)}`}
-              </span>
+              <span className={cx(styles['value'])}>{pieValueText(r, spec.unit)}</span>
+              <span className={cx(styles['percent'])}>{percentText(r, whole)}</span>
             </button>
-            {r.members !== null && (
+            {/* The aggregate's members as their own buttons, while it holds a share. */}
+            {r.members !== null && pieRowShare(r, whole) > 0 && (
               <div className={cx(styles['members'])} data-pie-members="">
                 {r.members.map((m) => (
                   <button
@@ -212,6 +233,8 @@ export function PieChart({
   const own = useRef<FrameSize | null>(null);
   const memo = sizeMemo ?? own;
   const [state, setState] = useState<Fitted>(() => refit(model, null, null));
+  // The lit wedge's key: the pointer over a wedge or a legend entry, or a focused entry.
+  const [hot, setHot] = useState<string | null>(null);
   let current = state;
   if (state.model !== model) {
     current = refit(model, state.size, state);
@@ -341,6 +364,8 @@ export function PieChart({
                       hostRef={hostRef}
                       selected={selected}
                       lines={lines}
+                      hot={hot}
+                      onHot={setHot}
                       {...(pick === undefined ? {} : { onPick: pick })}
                     />
                   </div>
@@ -352,6 +377,8 @@ export function PieChart({
                   spec={spec}
                   rows={fit.data.categories}
                   selected={selected}
+                  hot={hot}
+                  onHot={setHot}
                   {...(pick === undefined ? {} : { onPick: pick })}
                 />
               )}
@@ -360,7 +387,11 @@ export function PieChart({
         )}
       </div>
       <div className={cx(categoryStyles['under'])}>
-        {fit !== null && <CoverageMeter coverage={fit.coverage} onNarrow={onNarrow} />}
+        {/* A pie's meter shows only what it discloses: a whole of every part needs no `100 %`
+            (T22 §4.2, the pie and donut finish); the table view still has every part. */}
+        {fit !== null && coverageText(fit.coverage) !== t('coverage.complete') && (
+          <CoverageMeter coverage={fit.coverage} onNarrow={onNarrow} />
+        )}
         {notice !== null && (
           <p className={cx(styles['notice'])} role="status" data-pie-notice="">
             {notice}

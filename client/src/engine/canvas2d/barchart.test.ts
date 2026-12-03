@@ -118,7 +118,7 @@ describe('unit:category-colour', () => {
     expect(shaded.length).toBe(fills.length * 2);
     expect(h.layer().calls('createPattern')).toEqual([]);
     expect(h.layer().ops.every((o) => o.strokeStyle !== 'gradient-or-pattern')).toBe(true);
-    expect((h.layer() as unknown as Record<string, unknown>)['shadowBlur']).toBeUndefined();
+    expect(h.layer().ops.every((o) => o.shadowBlur === 0)).toBe(true);
   });
 
   it('a 300 px plot holds 21 bars, every one named', () => {

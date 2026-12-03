@@ -129,6 +129,11 @@ pub struct Pick3d {
     pub view: Range64,
     /// The lane labels drawn (owner decision 2026-11-30): pick targets as the lanes are.
     pub labels: Vec<crate::lane_labels::LaneLabel>,
+    /// The lanes always labelled (the front lane, breaching lanes): the labels are placed again
+    /// as the camera moves ([`crate::lane_labels::relabel`]).
+    pub always: Vec<u16>,
+    /// Every drawn lane's label, measured once at the build ([`crate::lane_labels::lane_texts`]).
+    pub texts: std::sync::Arc<[crate::lane_labels::LaneLabel]>,
     /// The host's lane names (the spec's `laneNames`): a hovered lane's label.
     pub names: std::sync::Arc<crate::lane_labels::LaneNames>,
     /// How the lane labels lie (the workspace's "Labels" option).

@@ -71,7 +71,10 @@ embedded in the binary.
 
 **`serve`** start-up steps, in order. The first failure ends the process.
 
-1. Load the configuration and require `postgres.app_url_ref` (exit 2).
+1. Load the configuration and require `postgres.app_url_ref` (exit 2). With
+   `alerting.delivery.enabled` true (the default), require `kek.provider` (#617): `config:
+   kek.provider: is required when alerting.delivery.enabled is true (configure a KEK, or set
+   alerting.delivery.enabled: false)` (exit 2).
 2. The roles must be exactly `[all]` (T06-003); an empty list (`no role given: only "all" is
    supported`) or a repeated one (`roles must be exactly "all" in this release, not "all,all"`)
    exits 2. `api`, `worker`, `evaluator`, `notifier` and `ai` are
@@ -99,14 +102,18 @@ embedded in the binary.
    malformed key exits 2 with its `config: kek.…` message; without a `kek` block it logs
    `secret store disabled: kek.key_ref is not set` at `warn`; otherwise
    `kek primary=<id> extra=[<ids>]` at `info`. The core-dump limit is set to 0 at step 3.
-   Then build the [delivery worker](alert-delivery.md) with the [egress](egress.md) policy.
+   Then build the [delivery worker](alert-delivery.md) with the [egress](egress.md) policy and
+   the [dispatcher](alert-dispatcher.md); with `alerting.delivery.enabled: false` no worker is
+   built, the dispatcher does not run (its retention does) and `alerting delivery disabled: no
+   notification is enqueued or sent` is logged at `warn`. The integrations (the webhook) are
+   registered under the egress policy on every start, so the contact-point API works either way.
 9. Listen on `server.listen`, then log `msg=listening addr=…`. If `server.public_url` is set,
    start the [public-URL self-check](#public-url-self-check).
 10. Start the [alerting leader candidate](alerting-leader.md): the lease, the term loop and the
-   `members` heartbeat. A replica whose lease connections are not session-affine keeps serving
-   without candidacy.
+   `members` heartbeat; the leader's pass is the evaluator, then the dispatcher. A replica whose
+   lease connections are not session-affine keeps serving without candidacy.
 11. Start the [delivery worker](alert-delivery.md); the 24 h maintenance run also prunes finished
-   delivery jobs.
+   delivery jobs and the [dispatcher's state](alert-dispatcher.md#retention).
 12. Serve until SIGINT or SIGTERM, then drain for at most `server.shutdown_grace`. The alerting
    handover runs beside the HTTP drain: a standby leads within 2 s
    ([shutdown](alerting-leader.md#shutdown)). The delivery drain runs beside them too: sends in
@@ -128,7 +135,8 @@ embedded in the binary.
 
 **`config check`** runs the same loading and validation as the command named by `--for`. It also
 resolves every set Postgres reference (and `alerting.lease.dsn_ref` when set) and checks the roles
-and decodes the [KEK](../operations/secrets-kek.md) for `serve`. It never connects to
+and decodes the [KEK](../operations/secrets-kek.md) for `serve`, refusing a missing KEK while
+`alerting.delivery.enabled` is true as `serve` does. It never connects to
 anything. With `--for migrate` it also checks the seed settings and prints problems as
 `warning: <message> (used only to seed a new database)` without failing, because they matter only
 when `migrate` meets an empty database.
@@ -162,6 +170,7 @@ its default.
 | `alerting.lease.dsn_ref` | `""` | optional secret reference for the lease connections (default: `postgres.app_url_ref`); direct or session-mode only ([lease connections](alerting-leader.md#lease-connections)) | — |
 | `alerting.lease.ttl` | `15s` | at least 3 × `renew` and `renew` + 5 s; `ttl` + `poll` + 3 s at most 30 s ([alerting leader](alerting-leader.md#configuration)) | — |
 | `alerting.evaluator.query_timeout` | `30s` | 1 s to 30 s (`must be between 1s and 30s`): a rule's query deadline is the least of this, its interval and 30 s ([alert evaluator](alert-evaluator.md#queries-and-the-deadline)) | — |
+| `alerting.delivery.enabled` | `true` | `true` runs the delivery worker and the [dispatcher](alert-dispatcher.md) and needs a KEK: `serve` and `config check --for serve` exit 2 without `kek.provider` (`config: kek.provider: is required when alerting.delivery.enabled is true (configure a KEK, or set alerting.delivery.enabled: false)`, #617); `false` enqueues and sends nothing, leaves the outbox unconsumed and answers a test send `409 delivery_disabled` | — |
 | `alerting.delivery.workers` | `16` | 1 to 256 (`must be between 1 and 256`): sends in flight per process ([alert delivery](alert-delivery.md#configuration)) | — |
 | `alerting.delivery.poll` | `1s` | 200 ms to 10 s (`must be between 200ms and 10s`) | — |
 | `alerting.delivery.keep_done` | `24h` | 1 h to 168 h (`must be between 1h and 168h`): finished jobs are deleted after this | — |
@@ -171,7 +180,7 @@ its default.
 | `egress.allow_hosts` | `[]` | host names or `*.domain` (mode `allowlist`) | — |
 | `egress.allow_http` | `false` | also accept `http://` receivers | — |
 | `egress.exceptions` | `[]` | `[{org, cidr}]`: a private, CGNAT, unique-local or loopback range opened to one organisation, overlapping no cluster CIDR ([exceptions](egress.md#per-organisation-exceptions)); `PULSUS_DASH_EGRESS_EXCEPTIONS` is `<org>=<cidr>,…` | — |
-| `kek.provider` | `""` | `""` (the [secret store](secrets.md) is disabled) or `file` (`only file is supported in this release`) | — |
+| `kek.provider` | `""` | `""` (the [secret store](secrets.md) is disabled; only with `alerting.delivery.enabled: false`) or `file` (`only file is supported in this release`) | — |
 | `kek.key_ref` | `""` | secret reference to the base64 of 32 bytes; required with provider `file` (`is required when kek.provider is file`), refused without it (`needs kek.provider: file`); wraps new data keys ([KEK runbook](../operations/secrets-kek.md)) | `serve` with a KEK |
 | `kek.extra_key_refs` | `[]` | at most 4 secret references (`at most 4 references`), unwrap only; `PULSUS_DASH_KEK_EXTRA_KEY_REFS` is comma-separated | — |
 | `bootstrap.org_slug` | `default` | seed only: `^[a-z0-9-]{1,40}$` | — |

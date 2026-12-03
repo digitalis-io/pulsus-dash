@@ -50,6 +50,7 @@ type fakeDB struct {
 	events   map[[32]byte]core.EventRow
 	stats    []core.EvalStat
 	batches  []core.EvalBatch // every applied batch
+	stamped  []int64          // the event ids each commit stamped visible
 	writes   []core.EvalBatch // every Write's batch, applied or not
 
 	nWrites      int
@@ -233,13 +234,13 @@ type fakeTx struct {
 	apply bool
 }
 
-func (x *fakeTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.InstanceKey, error) {
+func (x *fakeTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.InstanceKey, []int64, error) {
 	f := x.f
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.writes = append(f.writes, b)
 	if !x.apply {
-		return nil, nil
+		return nil, nil, nil
 	}
 	moved := map[uuid.UUID]bool{}
 	for _, m := range b.Marks {
@@ -280,11 +281,13 @@ func (x *fakeTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.I
 			}
 		}
 	}
+	var ids []int64
 	for _, ev := range b.Events {
 		if moved[ev.Rule] {
 			if _, ok := f.events[ev.IdemKey]; !ok {
 				f.events[ev.IdemKey] = ev
 				applied.Events = append(applied.Events, ev)
+				ids = append(ids, int64(len(f.events)))
 			}
 		}
 	}
@@ -295,7 +298,15 @@ func (x *fakeTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.I
 		}
 	}
 	f.batches = append(f.batches, applied)
-	return deleted, nil
+	return deleted, ids, nil
+}
+
+// StampEventsVisible records the ids the commit stamped (the tick transaction's last statement).
+func (x *fakeTx) StampEventsVisible(_ context.Context, ids []int64) error {
+	x.f.mu.Lock()
+	defer x.f.mu.Unlock()
+	x.f.stamped = append(x.f.stamped, ids...)
+	return nil
 }
 
 // instance returns the stored row of a rule's series (placeholder: the rule's placeholder).

@@ -120,9 +120,9 @@ NoData and Error (under any policy but `ok`) read as Unknown health. Every other
 ### `notify`
 
 `notify` (default `true`) says whether the rule's alerts notify at all. A rule with
-`notify: false` is evaluated and keeps its states and history, but sends nothing. The evaluator
-records the flag on every event; the dispatcher that honours it is
-[#601](https://github.com/digitalis-io/pulsus-dash/issues/601).
+`notify: false` is evaluated and keeps its states and history, but sends nothing. Switching it off
+ends the rule's current notifications without a resolve; switching it back on while alerts fire
+sends a fresh `first` notification ([when a notification is sent](#when-a-notification-is-sent)).
 
 ## Labels and annotations
 
@@ -186,6 +186,45 @@ status code, the kind of content the receiver answered (`json`, `text`, `html`, 
 Delivery is **at least once**. A receiver can see the same notification twice only when an
 attempt's outcome was lost (for example the process stopped after the request left), and then it
 gets the same `Idempotency-Key` and the same bytes, so it can drop the duplicate.
+
+### When a notification is sent
+
+Until notification policies arrive ([#575](https://github.com/digitalis-io/pulsus-dash/issues/575)),
+every notification goes to the organisation's **default contact point**, and the alerts of one
+rule form one group: one notification carries all of a rule's alerts. With no default contact
+point, nothing is sent (the operator sees `alerting_dispatch_no_receiver`).
+
+| Timing | Value | Meaning |
+|---|---|---|
+| Group wait | 10 s | the first notification of a group waits 10 s after its first alert started firing, so alerts that fire together arrive together. An alert that fires and recovers within those 10 s is never sent |
+| Group interval | 5 min | after that, the group is looked at every 5 minutes: new alerts and resolutions are sent at the next look |
+| Repeat interval | 4 h | a group whose alerts keep firing unchanged is sent again every 4 hours |
+
+These timings are fixed in this release. Each notification says why it was sent
+(`notificationReason`):
+
+| Reason | When |
+|---|---|
+| `first` | the group's first notification |
+| `new_alerts` | an alert joined the firing set (a new series, or one that changed between Firing, NoData and Error, or fired again) |
+| `some_resolved` | some alerts resolved while others still fire (only with `sendResolved`) |
+| `all_resolved` | every alert of the last notification resolved (sent only with `sendResolved`) |
+| `repeat` | nothing changed for the repeat interval |
+
+**NoData and Error notify too.** An alert in NoData or Error is sent like a firing one, with the
+label `pulsus_state` set to `firing`, `nodata` or `error`; when it changes from one to another,
+the new state arrives as `new_alerts` and the old one as resolved. Every alert also carries
+`alertname` (the rule's title), `pulsus_rule_uid`, `alertstate=firing` and the rule's `severity`
+(unless the series has its own), and the rule's annotations. A resolved alert carries the start
+and end of the alert you were sent, even when it later fired again. Silenced alerts and alerts in
+a maintenance window do not notify.
+
+**A fresh start.** Changing the default contact point (another one, its integrations switched on or
+off, or the default removed and set again), or switching a rule's `notify` off and on, ends the
+current notifications of the affected groups and starts over with a `first` while alerts fire.
+
+The operator can turn all notifications off (`alerting.delivery.enabled: false`); a test send
+then answers `409` with the reason `delivery_disabled`.
 
 ### The generic webhook
 
@@ -314,14 +353,14 @@ contact point editor.
 | Rule store and API: create, read, save with versions, delete, list and search, links stored | available ([alert rules API](../server/alert-rules-api.md)) |
 | Evaluation of `threshold` and `absence` rules on PromQL and LogQL, on one fenced leader with failover | available |
 | States, NoData and Error policies, `for`, keep-firing, the Resolved hold, flapping and damping | available |
-| Delivery engine and the generic webhook, with retries, idempotency keys, signing and redaction | available, but nothing enqueues notifications until the dispatcher |
+| Delivery engine and the generic webhook, with retries, idempotency keys, signing and redaction | available |
+| Notifications: firing, NoData and Error alerts sent to the default contact point, one group per rule, 10 s / 5 min / 4 h, resolved notifications, no duplicate across failover | available ([when a notification is sent](#when-a-notification-is-sent)) |
 | Built-in redaction floor and the organisation's redaction policy (API; audited) | available ([redaction policy](../server/redaction.md)) |
 | Contact points API (create, edit, delete, write-only secrets) and test send | available ([contact points API](../server/contact-points.md)) |
-| Dispatcher: firing alerts become notifications, default route | coming, [#601](https://github.com/digitalis-io/pulsus-dash/issues/601) |
 | Templates for titles, bodies and annotations, and preview | coming, [#573](https://github.com/digitalis-io/pulsus-dash/issues/573) |
 | Slack and email integrations | coming, [#574](https://github.com/digitalis-io/pulsus-dash/issues/574) |
 | Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
-| Notification policy tree: routing, grouping and inhibition | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
+| Notification policy tree: routing, grouping, per-route timings and inhibition | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Alert state and history API, acknowledgement | coming, [#576](https://github.com/digitalis-io/pulsus-dash/issues/576) |
 | Evaluation watchdog, heartbeat, contact-point meta-alert | coming, [#577](https://github.com/digitalis-io/pulsus-dash/issues/577) |
 | Backtest | coming, [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |

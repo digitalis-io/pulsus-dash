@@ -28,6 +28,7 @@ const (
 	msgSecretUnreadable = "the secret cannot be read; re-enter it"
 	msgSecretStoreOff   = "the secret store is not configured"
 	msgTestTimeout      = "the test send did not start within its timeout"
+	msgDeliveryDisabled = "alerting delivery is disabled"
 )
 
 var integrationUIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,19}$`)
@@ -139,6 +140,9 @@ func (a *contactRoutes) fail(ctx context.Context, w http.ResponseWriter, op stri
 			Current: toCPJSON(*ce.Current)})
 	case errors.As(err, &ce):
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgContactConflict, Hint: hint("reason", ce.Reason)})
+	case errors.Is(err, core.ErrDeliveryDisabled):
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgDeliveryDisabled,
+			Hint: hint("reason", "delivery_disabled")})
 	case errors.Is(err, core.ErrNotFound):
 		WriteError(w, http.StatusNotFound, api.NotFound, msgNoContactPoint)
 	case errors.Is(err, core.ErrSecretStoreUnconfigured):

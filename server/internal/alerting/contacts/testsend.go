@@ -72,11 +72,16 @@ type testRun struct {
 }
 
 // TestIntegration enqueues a test send of the integration and answers by D: the outcome when the
-// job finished, pending with the job once its COMMIT was issued, else ErrTestTimeout. Errors found
+// job finished, pending with the job once its COMMIT was issued, else ErrTestTimeout; with
+// delivery disabled it answers ErrDeliveryDisabled at once. Errors found
 // before the commit (ErrNotFound, a ContactPointConflictError, ErrSecretStoreUnconfigured) are
 // answered as soon as they are. Its work goroutine may outlive the call: until D for the outcome
 // reads, and an issued COMMIT for at most 5 s more.
 func (s *Service) TestIntegration(ctx context.Context, rc *core.RequestCtx, uid, integration string) (core.ContactPointTest, error) {
+	if !s.delivery {
+		// alerting.delivery.enabled is false: nothing is enqueued or sent (#617).
+		return core.ContactPointTest{}, ErrDeliveryDisabled
+	}
 	job, err := core.NewID()
 	if err != nil {
 		return core.ContactPointTest{}, fmt.Errorf("contacts: job id: %w", err)
