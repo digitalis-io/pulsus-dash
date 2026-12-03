@@ -7,7 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -170,7 +172,7 @@ func TestRedactionSaveAudit(t *testing.T) {
 			}
 			want := map[string]any{"from": 1.0, "to": 2.0,
 				"protectedKeys": map[string]any{"added": []any{"tenant_ref"}, "removed": []any{"customer_id"}},
-				"rules":         map[string]any{"added": []any{"internal-hdr"}, "removed": []any{}, "changed": []any{"customer-ref"}},
+				"rules":         map[string]any{"added": []any{"internal-hdr"}, "removed": []any{}, "changed": []any{"customer-ref"}, "reordered": []any{}},
 				"detectors":     map[string]any{"ip": []any{false, true}}}
 			if !reflect.DeepEqual(diff, want) {
 				t.Errorf("update diff %s, want %v", evs[1].ev.Diff, want)
@@ -226,6 +228,129 @@ func TestRedactionSaveConcurrent(t *testing.T) {
 			}
 			if n := len(e.audit(t)); n != 1 {
 				t.Errorf("%d audit events, want 1", n)
+			}
+		})
+	}
+}
+
+// policyFor loads org's policy as a render would, in an organisation-bound transaction.
+func (e *env) policyFor(t *testing.T, l redact.Loader) (redact.Policy, error) {
+	t.Helper()
+	var p redact.Policy
+	var perr error
+	err := e.app.Tx(itestCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+		p, perr = l.PolicyFor(ctx, e.org, tx)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, perr
+}
+
+// TestRedactionRepairUnusable (review r1 #2): a PUT of the document GET shows for an unusable
+// stored row is a change, not a no-op: the version moves, an audit event is written, and
+// rendering works again.
+func TestRedactionRepairUnusable(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			if _, err := e.svc.Save(ctx, e.rc(), 0, []byte(docV1)); err != nil {
+				t.Fatal(err)
+			}
+			storetest.Exec(t, e.db.SuperURL, `UPDATE redaction_policies SET doc = doc || '{"extra":1}', version = 2 WHERE org_id = $1`, uuid.UUID(e.org))
+			l, err := redact.NewLoader(redact.LoaderOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.policyFor(t, l); !errors.Is(err, redact.ErrPolicy) {
+				t.Fatalf("PolicyFor of the unusable row = %v, want ErrPolicy", err)
+			}
+			v, err := e.svc.Get(ctx, e.rc())
+			if err != nil || v.Version != 2 {
+				t.Fatalf("Get = %+v, %v", v, err)
+			}
+			shown, _ := json.Marshal(v.Doc)
+			res, err := e.svc.Save(ctx, e.rc(), 2, shown)
+			if err != nil || !res.Changed || res.View.Version != 3 {
+				t.Fatalf("repair = %+v, %v; want a change to v3", res, err)
+			}
+			if evs := e.audit(t); len(evs) != 2 || evs[1].ev.Action != "redaction_policy.update" {
+				t.Errorf("audit %+v, want create then the repair's update", evs)
+			}
+			p, err := e.policyFor(t, l)
+			if err != nil {
+				t.Fatalf("PolicyFor after the repair: %v", err)
+			}
+			if out, _ := p.Apply("customer_id", "C-1"); out != "[redacted]" {
+				t.Errorf("repaired policy masks customer_id as %q", out)
+			}
+		})
+	}
+}
+
+// sizedDoc is a valid document whose canonical form is exactly n bytes: the key length is
+// lowered until the last rule's pattern can fill the rest.
+func sizedDoc(t *testing.T, n int) []byte {
+	t.Helper()
+	for keyLen := 122; keyLen > 0; keyLen-- {
+		d := redact.DefaultDoc()
+		for i := range 256 {
+			d.ProtectedKeys = append(d.ProtectedKeys, fmt.Sprintf("k%03d_%s", i, strings.Repeat("x", keyLen)))
+		}
+		for i := range 63 {
+			d.Rules = append(d.Rules, redact.Rule{Name: fmt.Sprintf("r%d", i), Match: "value", Pattern: strings.Repeat("q", 500)})
+		}
+		fill := n - len(d.Canonical()) - len(`,{"name":"fill","match":"value","pattern":""}`)
+		if fill >= 1 && fill <= 512 {
+			d.Rules = append(d.Rules, redact.Rule{Name: "fill", Match: "value", Pattern: strings.Repeat("z", fill)})
+			return d.Canonical()
+		}
+	}
+	t.Fatal("no fixture fits")
+	return nil
+}
+
+// TestRedactionSaveSizes (review r1 #6): a document at the limit is stored although jsonb's text
+// of it is longer; one whose canonical form is over the limit is refused as too large, not by
+// the database.
+func TestRedactionSaveSizes(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			at := sizedDoc(t, redact.MaxDocBytes)
+			if len(at) != redact.MaxDocBytes {
+				t.Fatalf("fixture %d bytes", len(at))
+			}
+			if _, err := e.svc.Save(ctx, e.rc(), 0, at); err != nil {
+				t.Fatalf("save at the limit: %v", err)
+			}
+			if n := storetest.QueryInt(t, e.db.SuperURL, "SELECT octet_length(doc::text) FROM redaction_policies WHERE org_id = $1", uuid.UUID(e.org)); n <= redact.MaxDocBytes {
+				t.Logf("jsonb text %d bytes (no margin needed here)", n)
+			}
+			var d redact.Doc
+			if err := json.Unmarshal(at, &d); err != nil {
+				t.Fatal(err)
+			}
+			// The request leaves the default detectors out (38 bytes the canonical form adds) and
+			// lengthens one key to 128 (by 1 to 38): under the limit as sent, over it as stored.
+			keys := append(d.ProtectedKeys[:255:255], "k255_"+strings.Repeat("y", 123))
+			if grow := 128 - len(d.ProtectedKeys[255]); grow < 1 || grow > 38 {
+				t.Fatalf("fixture key %d bytes: the request must grow by 1 to 38", len(d.ProtectedKeys[255]))
+			}
+			raw, _ := json.Marshal(struct {
+				SchemaVersion int64         `json:"schemaVersion"`
+				Keys          []string      `json:"protectedKeys"`
+				Rules         []redact.Rule `json:"rules"`
+			}{1, keys, d.Rules})
+			_, err := e.svc.Save(ctx, e.rc(), 1, raw)
+			var ve *redact.ValidationError
+			if len(raw) > redact.MaxDocBytes || !errors.As(err, &ve) || !ve.TooLarge() {
+				t.Errorf("request of %d bytes: %v, want redaction.size.exceeded from validation", len(raw), err)
 			}
 		})
 	}

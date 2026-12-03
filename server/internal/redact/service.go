@@ -117,9 +117,12 @@ func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 		}
 		var prev int64
 		old := DefaultDoc()
+		usable := true // the stored document passes Parse and Validate
 		if found {
 			prev = r.Version
 			old = view(r).Doc
+			strict, err := Parse(r.Doc)
+			usable = err == nil && strict.Validate() == nil
 		}
 		if ifMatch != prev {
 			cur := defaultView()
@@ -128,7 +131,9 @@ func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 			}
 			return &ConflictError{Current: cur}
 		}
-		if found && string(old.Canonical()) == string(canon) {
+		// Only a usable stored document can be "unchanged": a PUT repairing an unusable one (its
+		// lenient view may equal the request) writes a new version.
+		if found && usable && string(old.Canonical()) == string(canon) {
 			res = SaveResult{View: view(r)}
 			return nil
 		}
@@ -189,16 +194,18 @@ func conflict(ctx context.Context, tx *store.OrgTx) error {
 	return &ConflictError{Current: cur}
 }
 
-// The audit diff (§3.7): names only, never patterns' matches or values.
+// The audit diff (§3.7): names only, never patterns' matches or values. Reordered lists the kept
+// rules whose position among the kept rules changed, since order picks the mask at a shared start.
 type (
 	diffSet struct {
 		Added   []string `json:"added"`
 		Removed []string `json:"removed"`
 	}
 	diffRules struct {
-		Added   []string `json:"added"`
-		Removed []string `json:"removed"`
-		Changed []string `json:"changed"`
+		Added     []string `json:"added"`
+		Removed   []string `json:"removed"`
+		Changed   []string `json:"changed"`
+		Reordered []string `json:"reordered"`
 	}
 	auditDiffJSON struct {
 		From          int64              `json:"from"`
@@ -212,7 +219,7 @@ type (
 func auditDiff(from, to int64, old, next Doc) ([]byte, error) {
 	o, n := old.canonicalized(), next.canonicalized()
 	out := auditDiffJSON{From: from, To: to, ProtectedKeys: diffSet{Added: []string{}, Removed: []string{}},
-		Rules: diffRules{Added: []string{}, Removed: []string{}, Changed: []string{}}, Detectors: map[string][2]bool{}}
+		Rules: diffRules{Added: []string{}, Removed: []string{}, Changed: []string{}, Reordered: []string{}}, Detectors: map[string][2]bool{}}
 	for _, k := range n.ProtectedKeys {
 		if !slices.Contains(o.ProtectedKeys, k) {
 			out.ProtectedKeys.Added = append(out.ProtectedKeys.Added, k)
@@ -243,6 +250,24 @@ func auditDiff(from, to int64, old, next Doc) ([]byte, error) {
 	for _, r := range o.Rules {
 		if _, ok := nm[r.Name]; !ok {
 			out.Rules.Removed = append(out.Rules.Removed, r.Name)
+		}
+	}
+	// Rule order decides the mask at a shared start: the rules kept in both versions whose
+	// relative position changed are reordered (in the new order).
+	var ko, kn []string
+	for _, r := range o.Rules {
+		if _, ok := nm[r.Name]; ok {
+			ko = append(ko, r.Name)
+		}
+	}
+	for _, r := range n.Rules {
+		if _, ok := om[r.Name]; ok {
+			kn = append(kn, r.Name)
+		}
+	}
+	for i, name := range kn {
+		if ko[i] != name {
+			out.Rules.Reordered = append(out.Rules.Reordered, name)
 		}
 	}
 	if o.Detectors.Phone != n.Detectors.Phone {
