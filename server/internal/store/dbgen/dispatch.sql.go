@@ -355,46 +355,6 @@ func (q *Queries) GroupEpisodes(ctx context.Context, arg GroupEpisodesParams) ([
 	return items, nil
 }
 
-const groupRule = `-- name: GroupRule :one
-SELECT r.uid, r.title, r.deleted_at, r.notify_revision, coalesce(v.spec->>'severity', '')::text AS severity,
-  coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations,
-  coalesce((v.spec->>'notify')::boolean, true)::boolean AS notify
-FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-WHERE r.org_id = $1 AND r.id = $2
-`
-
-type GroupRuleParams struct {
-	OrgID pgtype.UUID
-	ID    pgtype.UUID
-}
-
-type GroupRuleRow struct {
-	Uid            string
-	Title          string
-	DeletedAt      pgtype.Timestamptz
-	NotifyRevision int64
-	Severity       string
-	Annotations    string
-	Notify         bool
-}
-
-// GroupRule is the rule of a group with its head spec's title, severity, annotations and notify
-// (default true).
-func (q *Queries) GroupRule(ctx context.Context, arg GroupRuleParams) (GroupRuleRow, error) {
-	row := q.db.QueryRow(ctx, groupRule, arg.OrgID, arg.ID)
-	var i GroupRuleRow
-	err := row.Scan(
-		&i.Uid,
-		&i.Title,
-		&i.DeletedAt,
-		&i.NotifyRevision,
-		&i.Severity,
-		&i.Annotations,
-		&i.Notify,
-	)
-	return i, err
-}
-
 const insertNflog = `-- name: InsertNflog :one
 INSERT INTO nflog (org_id, lineage_id, seq, idem_key, route_id, group_key, firing, resolved, firing_set_hash,
   resolved_set_hash, reason, jobs, window_start, sent_at, fence)
@@ -599,10 +559,9 @@ type PruneConsumedEventsParams struct {
 	N      int32
 }
 
-// The retention run (24 h, at most n rows per statement): consumed events older than keep; the
-// rows of open lineages but the latest, sent before cut; closed lineages, or ones whose latest
-// row is all_resolved, once that row (or the close) is older than cut, with their rows; and the
-// episodes of deleted groups.
+// The retention run (24 h): consumed events older than keep; the rows of open lineages but the
+// latest, sent before cut; dead lineages with their rows; the episodes of deleted groups. The
+// caller shares one allowance of nflog rows across the three nflog statements.
 func (q *Queries) PruneConsumedEvents(ctx context.Context, arg PruneConsumedEventsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, pruneConsumedEvents, arg.OrgID, arg.Before, arg.N)
 	if err != nil {
@@ -611,24 +570,57 @@ func (q *Queries) PruneConsumedEvents(ctx context.Context, arg PruneConsumedEven
 	return result.RowsAffected(), nil
 }
 
-const pruneLineages = `-- name: PruneLineages :execrows
+const pruneDeadLineages = `-- name: PruneDeadLineages :one
 WITH dead AS (SELECT l.id FROM nflog_lineages l
-    LEFT JOIN nflog x ON x.org_id = l.org_id AND x.lineage_id = l.id AND x.seq = l.last_seq
-    WHERE l.org_id = $1 AND (l.closed_at IS NOT NULL OR x.reason = 'all_resolved')
-      AND coalesce(x.sent_at, l.closed_at) < $2
+    LEFT JOIN nflog y ON y.org_id = l.org_id AND y.lineage_id = l.id AND y.seq = l.last_seq
+    WHERE l.org_id = $1 AND (l.closed_at IS NOT NULL OR y.reason = 'all_resolved')
+      AND coalesce(y.sent_at, l.closed_at) < $2
+      AND NOT EXISTS (SELECT 1 FROM nflog o WHERE o.org_id = l.org_id AND o.lineage_id = l.id AND o.seq < l.last_seq)
     LIMIT $3::int),
-  gone AS (DELETE FROM nflog n USING dead WHERE n.org_id = $1 AND n.lineage_id = dead.id RETURNING n.seq)
-DELETE FROM nflog_lineages z USING dead WHERE z.org_id = $1 AND z.id = dead.id
+  gone AS (DELETE FROM nflog n USING dead WHERE n.org_id = $1 AND n.lineage_id = dead.id RETURNING 1),
+  lin AS (DELETE FROM nflog_lineages z USING dead WHERE z.org_id = $1 AND z.id = dead.id RETURNING 1)
+SELECT (SELECT count(*) FROM gone)::bigint AS rows, (SELECT count(*) FROM lin)::bigint AS lineages
 `
 
-type PruneLineagesParams struct {
+type PruneDeadLineagesParams struct {
 	OrgID pgtype.UUID
 	Cut   pgtype.Timestamptz
 	N     int32
 }
 
-func (q *Queries) PruneLineages(ctx context.Context, arg PruneLineagesParams) (int64, error) {
-	result, err := q.db.Exec(ctx, pruneLineages, arg.OrgID, arg.Cut, arg.N)
+type PruneDeadLineagesRow struct {
+	Rows     int64
+	Lineages int64
+}
+
+func (q *Queries) PruneDeadLineages(ctx context.Context, arg PruneDeadLineagesParams) (PruneDeadLineagesRow, error) {
+	row := q.db.QueryRow(ctx, pruneDeadLineages, arg.OrgID, arg.Cut, arg.N)
+	var i PruneDeadLineagesRow
+	err := row.Scan(&i.Rows, &i.Lineages)
+	return i, err
+}
+
+const pruneDeadNflogRows = `-- name: PruneDeadNflogRows :execrows
+DELETE FROM nflog d WHERE d.org_id = $1 AND (d.lineage_id, d.seq) IN (
+  SELECT x.lineage_id, x.seq FROM nflog x JOIN nflog_lineages l ON l.org_id = x.org_id AND l.id = x.lineage_id
+  LEFT JOIN nflog y ON y.org_id = l.org_id AND y.lineage_id = l.id AND y.seq = l.last_seq
+  WHERE x.org_id = $1 AND x.seq < l.last_seq AND (l.closed_at IS NOT NULL OR y.reason = 'all_resolved')
+    AND coalesce(y.sent_at, l.closed_at) < $2
+  LIMIT $3::int)
+`
+
+type PruneDeadNflogRowsParams struct {
+	OrgID pgtype.UUID
+	Cut   pgtype.Timestamptz
+	N     int32
+}
+
+// A dead lineage is closed, or its latest row is all_resolved, and that row (or the close) is
+// older than cut. PruneDeadNflogRows deletes at most n of its rows but the latest;
+// PruneDeadLineages then removes at most n dead lineages whose latest row is their only one, with
+// it: the latest row stays until its lineage goes.
+func (q *Queries) PruneDeadNflogRows(ctx context.Context, arg PruneDeadNflogRowsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneDeadNflogRows, arg.OrgID, arg.Cut, arg.N)
 	if err != nil {
 		return 0, err
 	}
@@ -679,26 +671,48 @@ func (q *Queries) PruneOrphanEpisodes(ctx context.Context, arg PruneOrphanEpisod
 const routeSnapshot = `-- name: RouteSnapshot :one
 WITH s AS (SELECT r.revision FROM notify_route_state r WHERE r.org_id = $1),
   c AS (SELECT p.id, p.name, p.delivery, p.integrations FROM contact_points p
-        WHERE p.org_id = $1 AND p.is_default AND p.deleted_at IS NULL)
+        WHERE p.org_id = $1 AND p.is_default AND p.deleted_at IS NULL),
+  h AS (SELECT a.uid, a.title, a.deleted_at, a.notify_revision, v.spec FROM alert_rules a
+        JOIN alert_rule_versions v ON v.org_id = a.org_id AND v.rule_id = a.id AND v.version = a.head_version
+        WHERE a.org_id = $1 AND a.id = $2::uuid)
 SELECT coalesce((SELECT revision FROM s), 0)::bigint AS revision, (c.id IS NOT NULL)::boolean AS found,
   coalesce(c.id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS receiver, coalesce(c.name, '')::text AS name,
-  coalesce(c.delivery::text, '{}')::text AS delivery, coalesce(c.integrations::text, '[]')::text AS integrations
-FROM (SELECT 1) AS one LEFT JOIN c ON true
+  coalesce(c.delivery::text, '{}')::text AS delivery, coalesce(c.integrations::text, '[]')::text AS integrations,
+  (h.uid IS NOT NULL)::boolean AS rule_found, coalesce(h.uid, '')::text AS rule_uid, coalesce(h.title, '')::text AS rule_title,
+  h.deleted_at AS rule_deleted_at, coalesce(h.notify_revision, 0)::bigint AS notify_revision,
+  coalesce(h.spec->>'severity', '')::text AS severity, coalesce(h.spec->'annotations', '{}'::jsonb)::text AS annotations,
+  coalesce((h.spec->>'notify')::boolean, true)::boolean AS notify
+FROM (SELECT 1) AS one LEFT JOIN c ON true LEFT JOIN h ON true
 `
 
-type RouteSnapshotRow struct {
-	Revision     int64
-	Found        bool
-	Receiver     pgtype.UUID
-	Name         string
-	Delivery     string
-	Integrations string
+type RouteSnapshotParams struct {
+	OrgID  pgtype.UUID
+	RuleID pgtype.UUID
 }
 
-// RouteSnapshot reads the route revision and the live default contact point in one statement,
-// so one snapshot: a default switch is seen whole or not at all.
-func (q *Queries) RouteSnapshot(ctx context.Context, orgID pgtype.UUID) (RouteSnapshotRow, error) {
-	row := q.db.QueryRow(ctx, routeSnapshot, orgID)
+type RouteSnapshotRow struct {
+	Revision       int64
+	Found          bool
+	Receiver       pgtype.UUID
+	Name           string
+	Delivery       string
+	Integrations   string
+	RuleFound      bool
+	RuleUid        string
+	RuleTitle      string
+	RuleDeletedAt  pgtype.Timestamptz
+	NotifyRevision int64
+	Severity       string
+	Annotations    string
+	Notify         bool
+}
+
+// RouteSnapshot reads, in one statement and so one snapshot, the route revision, the live default
+// contact point and the group's rule with its head spec's title, severity, annotations and notify
+// (default true): a default switch and a rule edit are seen whole or not at all, and in their
+// commit order. found and rule_found are false when there is no default or no rule.
+func (q *Queries) RouteSnapshot(ctx context.Context, arg RouteSnapshotParams) (RouteSnapshotRow, error) {
+	row := q.db.QueryRow(ctx, routeSnapshot, arg.OrgID, arg.RuleID)
 	var i RouteSnapshotRow
 	err := row.Scan(
 		&i.Revision,
@@ -707,6 +721,14 @@ func (q *Queries) RouteSnapshot(ctx context.Context, orgID pgtype.UUID) (RouteSn
 		&i.Name,
 		&i.Delivery,
 		&i.Integrations,
+		&i.RuleFound,
+		&i.RuleUid,
+		&i.RuleTitle,
+		&i.RuleDeletedAt,
+		&i.NotifyRevision,
+		&i.Severity,
+		&i.Annotations,
+		&i.Notify,
 	)
 	return i, err
 }

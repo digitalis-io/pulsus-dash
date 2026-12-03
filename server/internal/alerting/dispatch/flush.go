@@ -162,10 +162,6 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	if !ok {
 		enabled = now
 	}
-	rule, err := tx.GroupRule(ctx, g.Rule)
-	if err != nil {
-		return err
-	}
 	rows, err := tx.GroupEpisodes(ctx, gh)
 	if err != nil {
 		return err
@@ -178,11 +174,17 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 		}
 		eps = append(eps, e)
 	}
-	if err := d.closeDeleted(ctx, tx, gh, g.Rule, rule, wd, eps); err != nil {
+	if err := d.hooks.call(hookFlushBeforeSnapshot, ""); err != nil {
 		return err
 	}
-	snap, err := tx.RouteSnapshot(ctx)
+	// The rule's notify settings and the default route come from one statement, one snapshot: a
+	// rule switched off and then a new default are never seen as "on, to the new default".
+	snap, err := tx.RouteSnapshot(ctx, g.Rule)
 	if err != nil {
+		return err
+	}
+	rule := snap.Rule
+	if err := d.closeDeleted(ctx, tx, gh, g.Rule, rule, wd, eps); err != nil {
 		return err
 	}
 	rt, err := decodeRoute(snap)
@@ -256,7 +258,9 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 				out.skipped = "no_integration"
 			}
 		}
-	case !snap.Found:
+	case !snap.Found && notifyOn:
+		// A deadline that would have sent (something active, no lineage to compare with) but has
+		// no default contact point: counted per deadline while the group has something active.
 		if Decide(Last{}, WindowAt(eps, Last{}, wd), wd, d.o.Timing, true).Send {
 			out.skipped = "no_receiver"
 		}

@@ -73,8 +73,9 @@ type GroupRule struct {
 	Notify         bool
 }
 
-// RouteSnapshot is the route revision and the live default contact point, read in one
-// statement. Found is false when the organisation has no default.
+// RouteSnapshot is the route revision, the live default contact point and the group's rule, read
+// in one statement. Found is false when the organisation has no default; Rule.Found when the rule
+// is gone.
 type RouteSnapshot struct {
 	Revision     int64
 	Found        bool
@@ -82,6 +83,7 @@ type RouteSnapshot struct {
 	Name         string
 	Delivery     []byte
 	Integrations []byte
+	Rule         GroupRule
 }
 
 // Lineage is an open nflog lineage.
@@ -384,27 +386,20 @@ func (t *OrgTx) DeleteNotifyGroup(ctx context.Context, group [32]byte) error {
 	return nil
 }
 
-// GroupRule reads a group's rule and its head spec's fields.
-func (t *OrgTx) GroupRule(ctx context.Context, rule uuid.UUID) (GroupRule, error) {
-	r, err := t.q.GroupRule(ctx, dbgen.GroupRuleParams{OrgID: pgUUID(t.org), ID: pgUUID(rule)})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return GroupRule{}, nil
-	}
-	if err != nil {
-		return GroupRule{}, fmt.Errorf("store: group rule: %w", err)
-	}
-	return GroupRule{Found: true, UID: r.Uid, Title: r.Title, DeletedAt: stampPtr(r.DeletedAt), NotifyRevision: r.NotifyRevision,
-		Severity: r.Severity, Annotations: []byte(r.Annotations), Notify: r.Notify}, nil
-}
-
-// RouteSnapshot reads the route revision and the default contact point in one statement.
-func (t *OrgTx) RouteSnapshot(ctx context.Context) (RouteSnapshot, error) {
-	r, err := t.q.RouteSnapshot(ctx, pgUUID(t.org))
+// RouteSnapshot reads the route revision, the default contact point and the group's rule with its
+// head spec's fields in one statement (one snapshot, #601 r1 #1).
+func (t *OrgTx) RouteSnapshot(ctx context.Context, rule uuid.UUID) (RouteSnapshot, error) {
+	r, err := t.q.RouteSnapshot(ctx, dbgen.RouteSnapshotParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)})
 	if err != nil {
 		return RouteSnapshot{}, fmt.Errorf("store: route snapshot: %w", err)
 	}
-	return RouteSnapshot{Revision: r.Revision, Found: r.Found, Receiver: uuid.UUID(r.Receiver.Bytes), Name: r.Name,
-		Delivery: []byte(r.Delivery), Integrations: []byte(r.Integrations)}, nil
+	out := RouteSnapshot{Revision: r.Revision, Found: r.Found, Receiver: uuid.UUID(r.Receiver.Bytes), Name: r.Name,
+		Delivery: []byte(r.Delivery), Integrations: []byte(r.Integrations)}
+	if r.RuleFound {
+		out.Rule = GroupRule{Found: true, UID: r.RuleUid, Title: r.RuleTitle, DeletedAt: stampPtr(r.RuleDeletedAt),
+			NotifyRevision: r.NotifyRevision, Severity: r.Severity, Annotations: []byte(r.Annotations), Notify: r.Notify}
+	}
+	return out, nil
 }
 
 // OpenLineage locks and returns the receiver's open lineage of the group, or false.
@@ -475,22 +470,44 @@ func (t *OrgTx) InsertNflog(ctx context.Context, r NflogRow) error {
 	return nil
 }
 
-// PruneDispatch is one organisation's retention run (#601 §4.7): at most n rows per statement.
-// keepBefore bounds the consumed events; cut the nflog rows and lineages.
+// PruneDispatch is one organisation's retention run (#601 §4.7). keepBefore bounds the consumed
+// events and the orphan episodes are deleted, at most n rows each; the nflog rows of open
+// lineages but the latest, and the dead lineages with their rows, share one allowance of n nflog
+// rows (the latest row of a dead lineage stays until the lineage goes). Nflog counts every nflog
+// row deleted.
 func (t *OrgTx) PruneDispatch(ctx context.Context, keepBefore, cut time.Time, n int) (PruneDispatchCounts, error) {
-	lim := int32(min(max(n, 0), 1<<20)) // #nosec G115 -- bounded
+	lim := func(v int) int32 { return int32(min(max(v, 0), 1<<20)) } // #nosec G115 -- bounded
 	var c PruneDispatchCounts
 	var err error
-	if c.Events, err = t.q.PruneConsumedEvents(ctx, dbgen.PruneConsumedEventsParams{OrgID: pgUUID(t.org), Before: stamp(keepBefore), N: lim}); err != nil {
+	if c.Events, err = t.q.PruneConsumedEvents(ctx, dbgen.PruneConsumedEventsParams{OrgID: pgUUID(t.org), Before: stamp(keepBefore), N: lim(n)}); err != nil {
 		return c, fmt.Errorf("store: prune events: %w", err)
 	}
-	if c.Nflog, err = t.q.PruneNflogRows(ctx, dbgen.PruneNflogRowsParams{OrgID: pgUUID(t.org), Cut: stamp(cut), N: lim}); err != nil {
-		return c, fmt.Errorf("store: prune nflog: %w", err)
+	left := n
+	if left > 0 {
+		k, err := t.q.PruneNflogRows(ctx, dbgen.PruneNflogRowsParams{OrgID: pgUUID(t.org), Cut: stamp(cut), N: lim(left)})
+		if err != nil {
+			return c, fmt.Errorf("store: prune nflog: %w", err)
+		}
+		c.Nflog += k
+		left -= int(k)
 	}
-	if c.Lineages, err = t.q.PruneLineages(ctx, dbgen.PruneLineagesParams{OrgID: pgUUID(t.org), Cut: stamp(cut), N: lim}); err != nil {
-		return c, fmt.Errorf("store: prune lineages: %w", err)
+	if left > 0 {
+		k, err := t.q.PruneDeadNflogRows(ctx, dbgen.PruneDeadNflogRowsParams{OrgID: pgUUID(t.org), Cut: stamp(cut), N: lim(left)})
+		if err != nil {
+			return c, fmt.Errorf("store: prune nflog: %w", err)
+		}
+		c.Nflog += k
+		left -= int(k)
 	}
-	if c.Episodes, err = t.q.PruneOrphanEpisodes(ctx, dbgen.PruneOrphanEpisodesParams{OrgID: pgUUID(t.org), N: lim}); err != nil {
+	if left > 0 {
+		r, err := t.q.PruneDeadLineages(ctx, dbgen.PruneDeadLineagesParams{OrgID: pgUUID(t.org), Cut: stamp(cut), N: lim(left)})
+		if err != nil {
+			return c, fmt.Errorf("store: prune lineages: %w", err)
+		}
+		c.Nflog += r.Rows
+		c.Lineages = r.Lineages
+	}
+	if c.Episodes, err = t.q.PruneOrphanEpisodes(ctx, dbgen.PruneOrphanEpisodesParams{OrgID: pgUUID(t.org), N: lim(n)}); err != nil {
 		return c, fmt.Errorf("store: prune episodes: %w", err)
 	}
 	return c, nil

@@ -25,8 +25,11 @@ import (
 const (
 	// defaultBudget bounds one pass; ingest gets at most a third of it, flush the rest.
 	defaultBudget = 1500 * time.Millisecond
-	// ingestBatch is the most events one organisation's ingest folds per pass.
-	ingestBatch = 1000
+	// ingestBatch is the most events one organisation's ingest folds per pass; a batch that misses
+	// its share of the budget halves the organisation's next batch, down to minIngestBatch, and a
+	// quick one doubles it back.
+	ingestBatch    = 1000
+	minIngestBatch = 10
 	// dueBatch is the most due groups taken per organisation and round.
 	dueBatch = 20
 	// maxDeadlines is the most deadlines one group is flushed through per pass (catch-up).
@@ -84,6 +87,8 @@ type Dispatcher struct {
 	orgsAt     time.Time
 	gaugesAt   time.Time
 	noReceiver map[core.OrgID]time.Time
+	batch      map[core.OrgID]int
+	pruneBatch int // the retention allowance per organisation and table (itests lower it)
 
 	hooks hooks
 }
@@ -92,10 +97,11 @@ type Dispatcher struct {
 type hookPoint int
 
 const (
-	hookIngestBeforeCommit hookPoint = iota // inside the ingest transaction, after its writes
-	hookIngestCommitted                     // after an ingest that folded events committed
-	hookFlushAfterNflog                     // inside a flush transaction, after an nflog row
-	hookFlushCommitted                      // after a flush that wrote a row committed
+	hookIngestBeforeCommit  hookPoint = iota // inside the ingest transaction, after its writes
+	hookIngestCommitted                      // after an ingest that folded events committed
+	hookFlushAfterNflog                      // inside a flush transaction, after an nflog row
+	hookFlushBeforeSnapshot                  // inside a flush transaction, before the route snapshot
+	hookFlushCommitted                       // after a flush that wrote a row committed
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.
@@ -135,7 +141,8 @@ func New(o Options) (*Dispatcher, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dispatch: metrics: %w", err)
 	}
-	return &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}}, nil
+	return &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{},
+		pruneBatch: pruneBatch}, nil
 }
 
 // writer is the term's fenced writer (*leader.Writer; the itests' own).
@@ -177,12 +184,15 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 	order := append(append([]core.OrgID(nil), orgs[d.cursor:]...), orgs[:d.cursor]...)
 	d.cursor = (d.cursor + 1) % len(orgs)
 
-	// Ingest: at most one batch per organisation, within a third of the budget.
+	// Ingest: at most one batch per organisation, each bounded by what is left of the ingest
+	// share (a third of the budget), so a slow backlog never eats the flush's share.
+	ingestEnd := start.Add(d.o.Budget / 3)
 	for _, org := range order {
-		if time.Since(start) > d.o.Budget/3 {
+		left := time.Until(ingestEnd)
+		if left <= 0 {
 			break
 		}
-		if err := d.ingest(ctx, w, org); err != nil {
+		if err := d.ingest(ctx, w, org, left); err != nil {
 			if fatal(ctx, err) {
 				return d.stop(err)
 			}
@@ -190,13 +200,16 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 		}
 	}
 
-	// Flush: the rest of the budget, round-robin over the organisations, at most dueBatch groups
-	// per organisation and round, each through at most maxDeadlines deadlines.
+	// Flush: the rest of the budget, and never less than its two thirds, round-robin over the
+	// organisations, at most dueBatch groups per organisation and round, each through at most
+	// maxDeadlines deadlines; the budget is checked before every deadline.
+	flushEnd := time.Now().Add(max(time.Until(start.Add(d.o.Budget)), d.o.Budget*2/3))
+	inBudget := func() bool { return time.Now().Before(flushEnd) }
 	skip := make(map[core.OrgID][][32]byte, len(order))
-	for more := true; more && time.Since(start) <= d.o.Budget; {
+	for more := true; more && inBudget(); {
 		more = false
 		for _, org := range order {
-			if time.Since(start) > d.o.Budget {
+			if !inBudget() {
 				break
 			}
 			due, err := d.due(ctx, org, skip[org])
@@ -211,6 +224,9 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 				skip[org] = append(skip[org], gh)
 				more = true
 				for range maxDeadlines {
+					if !inBudget() {
+						break
+					}
 					again, err := d.flush(ctx, w, org, gh)
 					if err != nil {
 						if fatal(ctx, err) {
@@ -321,11 +337,12 @@ func (d *Dispatcher) refreshGauges(ctx context.Context, orgs []core.OrgID) {
 type PruneCounts = store.PruneDispatchCounts
 
 // Prune is the dispatcher's retention run (#601 §4.7), run daily on every replica beside the
-// partition maintenance; it needs no lease. With cut = now − (RepeatInterval + 24 h) it deletes,
-// per organisation and table at most 10,000 rows: consumed events older than 7 days, the rows
-// of open lineages but the latest sent before cut, closed lineages (or ones whose latest row is
-// all_resolved) whose latest row is older than cut, with their rows, and the episodes of deleted
-// groups.
+// partition maintenance, whether delivery is enabled or not; it needs no lease. With cut = now −
+// (RepeatInterval + 24 h) it deletes, per organisation, at most 10,000 consumed events older than
+// 7 days, at most 10,000 episodes of deleted groups, and at most 10,000 nflog rows shared between
+// the rows of open lineages but the latest sent before cut and the dead lineages (closed, or
+// latest row all_resolved, that row older than cut) with their rows; a dead lineage's latest row
+// stays until the lineage goes. The counts are the rows actually deleted.
 func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, error) {
 	var total PruneCounts
 	orgs, err := d.o.DB.AlertingOrgIDs(ctx)
@@ -335,7 +352,7 @@ func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, err
 	cut := now.Add(-(d.o.Timing.RepeatInterval + keepNflog))
 	for _, org := range orgs {
 		err := d.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
-			c, err := tx.PruneDispatch(ctx, now.Add(-keepEvents), cut, pruneBatch)
+			c, err := tx.PruneDispatch(ctx, now.Add(-keepEvents), cut, d.pruneBatch)
 			if err != nil {
 				return err
 			}

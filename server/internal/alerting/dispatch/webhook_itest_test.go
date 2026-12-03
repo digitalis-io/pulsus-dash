@@ -616,9 +616,7 @@ func counterOf(t *testing.T, reg *prometheus.Registry, name, label string) float
 			return m.GetGauge().GetValue()
 		}
 	}
-	if !found {
-		t.Errorf("metric %s is not registered", name)
-	}
+	_ = found // a vector with no series yet is not gathered: 0
 	return 0
 }
 
@@ -651,6 +649,79 @@ func TestNoDefaultAndDeletedRule(t *testing.T) {
 			}
 			if a := alertsOf(bs[1]); len(a) != 1 || a[0]["endsAt"] != rfc(t0.Add(ms2(1500))) {
 				t.Errorf("deleted rule's resolved alert %v, want endsAt at the delete", a)
+			}
+		})
+	}
+}
+
+// TestNotifyOffThenNewDefault (code review r1 #1): between two deadlines a rule is switched to
+// notify:false and only then the default moves from A to B, both committed while the flush runs
+// (before it reads the route). The rule's settings and the route come from one snapshot, so B,
+// which was never the default while the rule could notify, gets no job; A's lineage is retired.
+func TestNotifyOffThenNewDefault(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			a := e.cp(t, e.org, "cp-a", true)
+			b := e.cp(t, e.org, "cp-b", false)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			e.rc.Wait(t, 1, 15*time.Second)
+			var once sync.Once
+			d.hooks.at = func(p hookPoint, _ string) error {
+				if p == hookFlushBeforeSnapshot {
+					once.Do(func() {
+						e.oldRuleVersion(t, e.org, r, map[string]any{"notify": false})
+						e.setDefault(t, e.org, a, false)
+						e.setDefault(t, e.org, b, true)
+					})
+				}
+				return nil
+			}
+			for _, at := range []time.Duration{1200, 2200, 3200} {
+				e.passAt(t, d, w, t0.Add(ms2(at)))
+			}
+			if n := e.n(t, "SELECT count(*) FROM delivery_jobs WHERE contact_point_id = $1", b); n != 0 {
+				t.Errorf("%d jobs for B, want 0\n%s", n, fmtRows(e.nflog(t, e.org)))
+			}
+			if n := e.n(t, "SELECT count(*) FROM nflog_lineages WHERE receiver = $1", b); n != 0 {
+				t.Errorf("%d lineages for B, want 0", n)
+			}
+			if n := e.n(t, "SELECT count(*) FROM nflog_lineages WHERE receiver = $1 AND closed_at IS NOT NULL", a); n != 1 {
+				t.Errorf("A's lineage not retired (%d closed)", n)
+			}
+			e.quiet(t, 1, 500*time.Millisecond)
+		})
+	}
+}
+
+// TestNoReceiverSkips (code review r1 #6): with no default contact point, skipped{no_receiver}
+// counts each deadline that would have sent: a rule with notify:false never counts; a rule firing
+// across two deadlines counts twice.
+func TestNoReceiverSkips(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			quiet := e.rule(t, e.orgP, "quiet", map[string]any{"notify": false})
+			d, reg := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.orgP, quiet, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			e.passAt(t, d, w, t0.Add(ms2(1200)))
+			if got := counterOf(t, reg, "dash_alerting_dispatch_skipped_total", "no_receiver"); got != 0 {
+				t.Errorf("notify:false rule: skipped{no_receiver} %v, want 0", got)
+			}
+			loud := e.rule(t, e.orgP, "loud", nil)
+			e.emit(t, e.orgP, loud, 1, "firing", t0.Add(2*time.Second), time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(2200)))
+			e.passAt(t, d, w, t0.Add(ms2(3200)))
+			if got := counterOf(t, reg, "dash_alerting_dispatch_skipped_total", "no_receiver"); got != 2 {
+				t.Errorf("a rule firing across two deadlines: skipped{no_receiver} %v, want 2", got)
 			}
 		})
 	}
