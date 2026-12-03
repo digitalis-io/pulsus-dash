@@ -2,7 +2,7 @@
 //! the 2D picture's own curve: its smooth or step joins, its dashes and dots, width 0 none, as the
 //! samples of the lane's Line item, so the shapes the lane draws are the 2D marks' shapes; each
 //! lane's styled fill is the 2D fill's triangles of its series (the floor or the stack base to the
-//! line, the gradient vertical), in its lane, back to front, before its strokes; the hover still
+//! line, the gradient vertical), in its lane, in the 2D order, before its strokes; the hover still
 //! reads the data.
 mod common;
 
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use common::T0;
 use dash_marks::{MarkItem, OverlayShape};
 use dash_scene::draw_style::{Parts, StyledSeries, style_shapes};
-use dash_scene::lane_forms::{LaneFrame, stroke_chunk};
+use dash_scene::lane_forms::{LaneFrame, butt_ends, stroke_chunk};
 use dash_scene::style::{LineStyle, Pt};
 use dash_scene::{
     Band, Camera, OrbitCamera, PlotCamera, PlotRect, Range64, Size64, Theme, ViewInputs, Viewport,
@@ -74,56 +74,70 @@ fn style(json: &str) -> LineStyle {
     }
 }
 
-/// A shape the line pipeline draws: a capsule from a to b of half width w (a = b: a dot).
-#[derive(Clone, Copy, Debug)]
-struct Cap {
-    a: Pt,
-    b: Pt,
-    r: f64,
+/// What a Line item or the 2D marks draw of one series: polylines (round-capped in a lane) and
+/// dots (centre, radius), CSS px.
+#[derive(Debug, Default)]
+struct Drawn {
+    runs: Vec<Vec<Pt>>,
+    dots: Vec<(Pt, f64)>,
 }
 
-/// The capsules a Line item draws of `vs` at `ts` (its lone samples: dots of the full width; a
-/// run of a repeated sample: a dot of half the width), in CSS px of the column space.
-fn caps_of(ts: &[f64], vs: &[f64], f: &LaneFrame, width: f64) -> Vec<Cap> {
+fn near(p: Pt, q: Pt) -> bool {
+    (p[0] - q[0]).abs() < 1e-3 && (p[1] - q[1]).abs() < 1e-3
+}
+
+/// `run` without repeated vertices.
+fn dedup(run: Vec<Pt>) -> Vec<Pt> {
+    let mut out: Vec<Pt> = Vec::new();
+    for p in run {
+        if out.last().is_none_or(|q| !near(*q, p)) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// What a Line item draws of `vs` at `ts` (a lone sample: a dot of the full width; a run of a
+/// repeated sample: a dot of half the width), in CSS px of the column space.
+fn lane_drawn(ts: &[f64], vs: &[f64], f: &LaneFrame, width: f64) -> Drawn {
     let n = f.plot.width.floor();
     let span = f.window.hi - f.window.lo;
     let x = |t: f64| f.plot.x + (t - f.window.lo) / span * n;
     let y = |v: f64| dash_scales::tick_y(v, f.domain.lo, f.domain.hi, f.plot.y, f.plot.height);
-    let mut out = Vec::new();
+    let mut out = Drawn::default();
     let mut run: Vec<Pt> = Vec::new();
-    let mut flush = |run: &mut Vec<Pt>| {
-        match run.len() {
+    let flush = |run: &mut Vec<Pt>, out: &mut Drawn| {
+        let d = dedup(std::mem::take(run));
+        match d.len() {
             0 => {}
-            1 => out.push(Cap {
-                a: run[0],
-                b: run[0],
-                r: width,
-            }),
-            _ => {
-                for w in run.windows(2) {
-                    out.push(Cap {
-                        a: w[0],
-                        b: w[1],
-                        r: width / 2.0,
-                    });
-                }
-            }
+            1 => out.dots.push((d[0], width / 2.0)),
+            _ => out.runs.push(d),
         }
-        run.clear();
     };
+    let mut lone = Vec::new();
     for (t, v) in ts.iter().zip(vs) {
         if v.is_finite() {
             run.push([x(*t), y(*v)]);
         } else {
-            flush(&mut run);
+            if run.len() == 1 {
+                lone.push(run[0]);
+                run.clear();
+            }
+            flush(&mut run, &mut out);
         }
     }
-    flush(&mut run);
+    if run.len() == 1 {
+        lone.push(run[0]);
+        run.clear();
+    }
+    flush(&mut run, &mut out);
+    out.dots.extend(lone.into_iter().map(|p| (p, width)));
     out
 }
 
-/// The 2D marks of series `s` of `c` under `st` as capsules.
-fn caps_2d(c: &Chunk, s: usize, st: &LineStyle, f: &LaneFrame) -> Vec<Cap> {
+/// The 2D marks of series `s` of `c` under `st`: their segments chained into runs (butt ends at a
+/// run's ends, round joins inside) and their discs.
+fn drawn_2d(c: &Chunk, s: usize, st: &LineStyle, f: &LaneFrame) -> Drawn {
     let n = (c.offsets[s + 1] - c.offsets[s]) as usize;
     let ts: Vec<f64> = (0..n).map(|k| c.t_ms(s, k)).collect();
     let mut shapes = Vec::new();
@@ -145,70 +159,84 @@ fn caps_2d(c: &Chunk, s: usize, st: &LineStyle, f: &LaneFrame) -> Vec<Cap> {
             points: false,
         },
     );
-    shapes
-        .iter()
-        .filter_map(|s| match *s {
-            OverlayShape::Segment {
-                a, b, half_w_css, ..
-            } => Some(Cap {
-                a: [f64::from(a[0]), f64::from(a[1])],
-                b: [f64::from(b[0]), f64::from(b[1])],
-                r: f64::from(half_w_css),
-            }),
-            OverlayShape::Disc { centre, r_css, .. } => {
-                let p = [f64::from(centre[0]), f64::from(centre[1])];
-                Some(Cap {
-                    a: p,
-                    b: p,
-                    r: f64::from(r_css),
-                })
+    let p = |q: [f32; 2]| [f64::from(q[0]), f64::from(q[1])];
+    let mut out = Drawn::default();
+    let mut run: Vec<Pt> = Vec::new();
+    for sh in &shapes {
+        match *sh {
+            OverlayShape::Segment { a, b, round, .. } => {
+                if !round[0] {
+                    run = vec![p(a)];
+                }
+                run.push(p(b));
+                if !round[1] {
+                    out.runs.push(std::mem::take(&mut run));
+                }
             }
-            OverlayShape::Rect { .. } => None,
-        })
-        .collect()
+            OverlayShape::Disc { centre, r_css, .. } => {
+                out.dots.push((p(centre), f64::from(r_css)))
+            }
+            OverlayShape::Rect { .. } => {}
+        }
+    }
+    out
 }
 
-fn near(p: Pt, q: Pt) -> bool {
-    (p[0] - q[0]).abs() < 1e-3 && (p[1] - q[1]).abs() < 1e-3
+fn sort_dots(d: &mut [(Pt, f64)]) {
+    d.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]).then(a.0[1].total_cmp(&b.0[1])));
 }
 
-/// Every 2D capsule is drawn by the lane (at least its length; a zero-length 2D join at a vertex
-/// is covered by the lane's caps there) and the lane draws nothing else.
-fn same_caps(lane: &[Cap], d2: &[Cap], what: &str) {
-    let long = |c: &&Cap| !near(c.a, c.b);
-    let l: Vec<&Cap> = lane.iter().filter(long).collect();
-    let d: Vec<&Cap> = d2.iter().filter(long).collect();
-    assert_eq!(l.len(), d.len(), "{what}: segment count");
-    for (x, y) in l.iter().zip(&d) {
+/// The lane draws the 2D marks: each 2D run (butt-ended) as a polyline shortened by half the
+/// width at each end (its round caps reach the butt ends; a run that short: a dot), each 2D dot
+/// as a dot of the same radius, and nothing else.
+fn same_drawn(lane: Drawn, d2: Drawn, width: f64, what: &str) {
+    let mut want = Drawn {
+        runs: Vec::new(),
+        dots: d2.dots,
+    };
+    for r in d2.runs {
+        let t = dedup(butt_ends(&r, width / 2.0));
+        if t.len() == 1 {
+            want.dots.push((t[0], width / 2.0));
+        } else {
+            want.runs.push(t);
+        }
+    }
+    assert_eq!(lane.runs.len(), want.runs.len(), "{what}: run count");
+    for (x, y) in lane.runs.iter().zip(&want.runs) {
+        assert_eq!(x.len(), y.len(), "{what}: run {x:?} vs {y:?}");
         assert!(
-            near(x.a, y.a) && near(x.b, y.b) && (x.r - y.r).abs() < 1e-6,
-            "{what}: lane {x:?} vs 2D {y:?}"
+            x.iter().zip(y).all(|(a, b)| near(*a, *b)),
+            "{what}: run {x:?} vs {y:?}"
         );
     }
-    let dots = |v: &[Cap]| -> Vec<(Pt, f64)> {
-        v.iter()
-            .filter(|c| near(c.a, c.b))
-            .map(|c| (c.a, c.r))
-            .collect()
-    };
-    // The 2D path's zero-length joins inside a polyline add nothing; its dots (dot style, lone
-    // samples) are the lane's dots.
-    let d_dots: Vec<(Pt, f64)> = d2
-        .iter()
-        .filter(|c| near(c.a, c.b) && !l.iter().any(|s| near(s.a, c.a) || near(s.b, c.a)))
-        .map(|c| (c.a, c.r))
-        .collect();
-    let l_dots: Vec<(Pt, f64)> = dots(lane)
-        .into_iter()
-        .filter(|(p, _)| !l.iter().any(|s| near(s.a, *p) || near(s.b, *p)))
-        .collect();
-    assert_eq!(l_dots.len(), d_dots.len(), "{what}: dot count");
-    for (x, y) in l_dots.iter().zip(&d_dots) {
+    let (mut l, mut w) = (lane.dots, want.dots);
+    sort_dots(&mut l);
+    sort_dots(&mut w);
+    assert_eq!(l.len(), w.len(), "{what}: dot count {l:?} vs {w:?}");
+    for (x, y) in l.iter().zip(&w) {
         assert!(
             near(x.0, y.0) && (x.1 - y.1).abs() < 1e-6,
             "{what}: dot {x:?} vs {y:?}"
         );
     }
+}
+
+#[test]
+fn butt_ends_shorten_a_run_by_half_the_width() {
+    let run = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]];
+    assert_eq!(
+        butt_ends(&run, 1.0),
+        vec![[1.0, 0.0], [10.0, 0.0], [10.0, 9.0]]
+    );
+    assert_eq!(
+        butt_ends(&[[0.0, 0.0], [1.5, 0.0]], 1.0),
+        vec![[0.75, 0.0]; 2]
+    );
+    assert_eq!(
+        butt_ends(&[[0.0, 0.0], [4.0, 0.0]], 0.0),
+        vec![[0.0, 0.0], [4.0, 0.0]]
+    );
 }
 
 #[test]
@@ -238,10 +266,11 @@ fn each_lane_draws_the_2d_curve_of_its_style() {
             let n = (lane.offsets[s + 1] - lane.offsets[s]) as usize;
             let ts: Vec<f64> = (0..n).map(|k| lane.t_ms(s, k)).collect();
             assert!(ts.windows(2).all(|w| w[1] > w[0]), "{json}: times increase");
-            let caps = caps_of(&ts, lane.series_values(s), &f, width);
-            same_caps(
-                &caps,
-                &caps_2d(&c, s, &st, &f),
+            let drawn = lane_drawn(&ts, lane.series_values(s), &f, width);
+            same_drawn(
+                drawn,
+                drawn_2d(&c, s, &st, &f),
+                width,
                 &format!("{json} series {s}"),
             );
         }
@@ -331,7 +360,13 @@ fn the_3d_lanes_draw_the_styled_chunk_and_the_hover_reads_the_data() {
 }
 
 /// The Fill items of a build: their vertices and lanes.
-fn fills(v: &Viewport) -> Vec<(Vec<dash_marks::FillVertex>, Option<Vec<(u16, u32)>>, usize)> {
+fn fills(
+    v: &Viewport,
+) -> Vec<(
+    Vec<dash_marks::FillVertex>,
+    Option<dash_marks::LaneFill>,
+    usize,
+)> {
     build_frame(v)
         .list
         .items
@@ -347,7 +382,7 @@ fn fills(v: &Viewport) -> Vec<(Vec<dash_marks::FillVertex>, Option<Vec<(u16, u32
 }
 
 #[test]
-fn each_lane_fills_its_2d_band_back_to_front_before_its_strokes() {
+fn each_lane_fills_its_2d_band_before_its_strokes() {
     for style in [
         r#"{"fill":{"opacity":40,"gradient":"opacity"},"stack":{"mode":"normal","group":"A"}}"#,
         r#"{"fill":{"opacity":30,"gradient":"hue"},"interpolation":"smooth"}"#,
@@ -361,18 +396,24 @@ fn each_lane_fills_its_2d_band_back_to_front_before_its_strokes() {
         let d3 = fills(&v3);
         assert_eq!(d3.len(), 1, "{style}: one 3D fill");
         let (verts, lanes, at) = &d3[0];
-        let Some(runs) = lanes else {
+        let Some(lane_fill) = lanes else {
             panic!("{style}: the 3D fill has no lanes")
         };
-        // Back to front: the deepest lane first.
+        let runs = &lane_fill.runs;
+        assert_eq!(lane_fill.below_css.len(), verts.len(), "{style}");
+        // A vertex on the line's top edge is 0 below it, one on the floor or the base below it.
+        assert!(
+            lane_fill.below_css.iter().any(|b| *b < 0.01),
+            "{style}: vertices on the line"
+        );
+        assert!(
+            lane_fill.below_css.iter().all(|b| *b >= 0.0),
+            "{style}: none above the line"
+        );
+        // One run per series, in the 2D fill's order, each on its series' lane.
         assert_eq!(
             runs.iter().map(|r| r.0).collect::<Vec<_>>(),
-            vec![2, 1, 0],
-            "{style}"
-        );
-        assert_eq!(
-            runs.iter().map(|r| r.1 as usize).sum::<usize>(),
-            verts.len(),
+            vec![0, 1, 2],
             "{style}"
         );
         // Before the lanes' Line item, as the 2D fill is before its strokes.
@@ -386,16 +427,8 @@ fn each_lane_fills_its_2d_band_back_to_front_before_its_strokes() {
             first_line.is_some_and(|l| *at < l),
             "{style}: fill before strokes"
         );
-        // Front to back (the runs reversed), the runs are the 2D fill's vertices, series 0, 1, 2.
-        let mut start = 0;
-        let mut series = Vec::new();
-        for (_, n) in runs.iter().rev() {
-            let n = *n as usize;
-            series.push(verts[verts.len() - start - n..verts.len() - start].to_vec());
-            start += n;
-        }
-        let flat: Vec<_> = series.into_iter().flatten().collect();
-        assert_eq!(flat, d2[0].0, "{style}: each lane's fill is its 2D band");
+        // The runs are the 2D fill's vertices, series by series.
+        assert_eq!(verts, &d2[0].0, "{style}: each lane's fill is its 2D band");
     }
     // Bars take the fill opacity as their own, and the auto fill is the line's own ribbon.
     for style in [

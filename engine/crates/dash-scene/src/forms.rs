@@ -172,6 +172,8 @@ pub struct Lines3d<'a> {
     pub front_move: (u32, u32, f32),
     /// The comparison lane (`LineDepth::compare_lane`).
     pub compare_lane: u32,
+    /// The comparison layers as their lanes draw them (#410: the line style's curve).
+    pub restyle: &'a dyn Fn(&Arc<Chunk>) -> Arc<Chunk>,
 }
 
 /// A Line item maker (`build`'s `line_of`).
@@ -218,8 +220,16 @@ pub fn comparison_mode(view: &ViewInputs) -> (bool, Vec<(u16, Arc<Chunk>)>) {
     (ribbon, if ribbon { Vec::new() } else { ready })
 }
 
-/// Pushes the 3D Line items (§4.5, §4.5a, §4.6).
-pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
+/// Pushes the 3D Line items (§4.5, §4.5a, §4.6), `fill` (the lanes' styled fill, #410) before the
+/// item it is drawn with: the left lanes', or a single series' main line (its ribbon while that
+/// shows, past the middle of the crossfade its plain line).
+pub fn push_lines_3d(
+    list: &mut DrawList,
+    l: &Lines3d,
+    line_of: &impl LineOf,
+    fill: Option<MarkItem>,
+) {
+    let mut fill = fill;
     let left_n = l.left.series.len().min(l.plan.lanes.len());
     // The fill as in 2D (ADR-0036): 1–4 series, `chart-area` split over them, so the front pose
     // is the 2D picture (T27-011).
@@ -234,6 +244,9 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
         let k = l.view.compare_fade.unwrap_or(1.0).clamp(0.0, 1.0) as f32;
         let crossfade = !ribbon && k < 1.0;
         if ribbon || crossfade {
+            if !crossfade || k < 0.5 {
+                list.items.extend(fill.take());
+            }
             let as_ribbon = LineDepth {
                 fade_from: u32::MAX,
                 fade_right: (0, 0),
@@ -256,6 +269,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
             ));
         }
         if !ribbon {
+            list.items.extend(fill.take());
             let plain = LineDepth {
                 fade_from: u32::MAX,
                 fade_right: (0, 0),
@@ -284,7 +298,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
                 continue;
             }
             list.items.extend(line_of(
-                &chunk,
+                &(l.restyle)(&chunk),
                 l.axis,
                 None,
                 None,
@@ -317,6 +331,7 @@ pub fn push_lines_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf) {
         front_move: l.front_move,
         compare_lane: l.compare_lane,
     };
+    list.items.extend(fill);
     list.items.extend(line_of(
         l.left,
         l.axis,

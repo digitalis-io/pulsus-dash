@@ -485,6 +485,8 @@ pub struct Renderer {
     /// M8 text and M2 planes (#69 Part 1).
     pub(crate) text: crate::text::TextPass,
     pub(crate) planes: crate::planes::PlanePass,
+    /// The 3D fill's vertex buffer and its capacity in vertices (#410, `fill3d.rs`).
+    pub(super) fill3d: Option<(wgpu::Buffer, u64)>,
 }
 
 /// The fields of a `MarkItem::Line`.
@@ -649,6 +651,7 @@ impl Renderer {
             depth_target: None,
             text: crate::text::TextPass::new(ctx, format),
             planes: crate::planes::PlanePass::new(ctx, format),
+            fill3d: None,
             view_buf,
             compute,
             instances,
@@ -780,7 +783,12 @@ impl Renderer {
         self.draw_backdrop(ctx, f);
         let mut guides: Vec<LineInstance> = Vec::new();
         let mut guides_plot = [0.0f32; 4];
-        for item in &f.list.items {
+        let list = f.list;
+        // The lanes' styled fill in 3D (#410): waiting for its Line item, then that item and the
+        // fill's runs for the over pass after every Line item.
+        let mut fill3d: Option<(&[crate::desc::FillVertex], &crate::desc::LaneFill)> = None;
+        let mut fill3d_owner: Option<(&MarkItem, Vec<super::fill3d::LaneRange>)> = None;
+        for item in &list.items {
             if let MarkItem::Guides {
                 lines,
                 plot,
@@ -789,6 +797,17 @@ impl Renderer {
             {
                 guides.extend(guide_instances(lines, *baseline));
                 guides_plot = *plot;
+                continue;
+            }
+            // A lanes' fill in 3D (#410): drawn with the next Line item.
+            if let MarkItem::Fill {
+                vertices,
+                lanes: Some(lanes),
+                ..
+            } = item
+                && f.depth.is_some()
+            {
+                fill3d = Some((vertices, lanes));
                 continue;
             }
             // A styled fill (#405): over the guides before it, under the next Line item.
@@ -874,6 +893,19 @@ impl Renderer {
                 0
             };
             f.fill_alpha = line.area.map_or(0.0, |a| a.alpha_top);
+            if let Some((vertices, lanes)) = fill3d.take() {
+                let ranges = self.fill3d_upload(ctx, vertices, lanes);
+                self.write_view(
+                    ctx,
+                    f,
+                    line.plot,
+                    line.axis,
+                    &Pass::all(line.width_css),
+                    line.paint(),
+                );
+                self.fill3d_pass(ctx, f, &ranges, super::fill3d::FillPass::Under);
+                fill3d_owner = Some((item, ranges));
+            }
             let g = std::mem::take(&mut guides);
             complete &= match replace {
                 Some(raw) => {
@@ -902,6 +934,25 @@ impl Renderer {
                 Paint::NONE,
             );
             complete &= self.draw_list(ctx, f, &guides);
+        }
+        // The lanes' fill over the lanes behind it (#410), under its own Line item's view.
+        if let Some((item, ranges)) = fill3d_owner
+            && let Some(line) = LineRef::of(item)
+        {
+            let keep = (f.line3d, f.ribbon, f.fill_alpha);
+            f.line3d = line.depth;
+            f.ribbon = 0;
+            f.fill_alpha = line.area.map_or(0.0, |a| a.alpha_top);
+            self.write_view(
+                ctx,
+                f,
+                line.plot,
+                line.axis,
+                &Pass::all(line.width_css),
+                line.paint(),
+            );
+            self.fill3d_pass(ctx, f, &ranges, super::fill3d::FillPass::Over);
+            (f.line3d, f.ribbon, f.fill_alpha) = keep;
         }
         // The overlay, text and planes over the lines, unclipped, in item order (plan #68 C2b
         // §3.2; #69 Part 1: the layer's planes and labels, then the hover's overlay last).

@@ -170,7 +170,9 @@ box depth.
 |---|---|
 | several series | each series on its own lane, front to back in legend order, in the oblique waterfall; the box gets deeper with the lanes (`box_depth`) |
 | one series | a ribbon with its fill, plus the comparison layers (below) |
-| area fill | a ribbon from the line down to the floor |
+| area fill (`auto`) | a ribbon from the line down to the floor |
+| line style: interpolation, width, dash or dot, nulls, negative-Y | each lane draws the 2D curve (see [The line style in 3D](#the-line-style-in-3d)) |
+| styled fill and gradient, stacked layers | a fill ribbon per lane from the floor or its stack base to the line, the gradient vertical |
 | threshold lines | a threshold net at each value (see [Threshold nets](#threshold-nets)); threshold areas have no 3D form: their 2D fill fades out as the look comes in |
 | time regions, ranged events | vertical slabs across the lanes |
 | events | vertical lines with their labels |
@@ -189,6 +191,48 @@ the 2D view.
 
 **Series caps.** 2D draws 500 series (ADR-0014 §4); 3D and the morph draw up to 2 000, one lane
 each. The coverage notice in 2D reads "500 of 2,000 series".
+
+## The line style in 3D
+
+#410 (T27 §4.3; the audit's rows "interpolation, nulls, dash, width, negative-Y", "fill /
+gradient" and the stack's layers). Every lane draws what its series draws in 2D, so the morph
+starts and ends on the 2D picture (T27-011):
+
+- **Strokes.** For a smooth or step interpolation, a dash or dots, `dash_scene::lane_forms` turns
+  the 2D marks' path of each series (its drawn columns, the joins bent by the interpolation, cut
+  into dashes or dots) into the samples of the lanes' Line item (`stroke_chunk`). The lane is then
+  an ordinary 3D line: its colour, width in screen px, halo, waterfall veil, hover, fades and pick
+  all apply. A dash is a run between gaps, shortened by half the width at each end so its round
+  caps end where the 2D butt ends do; a dot is a run of one repeated sample (a dot of half the
+  width); a lone sample is a dot of the full width. Width 0 draws no stroke. A solid line with
+  linear joins keeps the data as it is (no new chunk). The hover and click read the data, not the
+  drawn curve. The lane chunk's id is derived from the data's, the style and the frame, so a
+  rebuild reuses the renderer's buffers. Nulls (gap, connect, zero, break above) and negative-Y are
+  the data as drawn (`style::stack_chunk`) and so already per lane. The second axis's series keep
+  their plain strokes, as in 2D.
+- **Fills.** A fill with a value (`fillOpacity`, any gradient: none, opacity, hue, scheme) is the
+  2D fill's triangles of each series in its lane's plane: from the floor, or for a stacked series
+  from its base, to its line, the gradient vertical. The Fill item carries its lanes
+  (`MarkItem::Fill { lanes: Some(LaneFill) }`: each run's lane and each vertex's distance below its
+  line); a flat list draws it as the 2D fill. In a depth-tested list the renderer draws it with the
+  next Line item (`dash_marks::line::fill3d`) in two passes:
+  - *under*, before the strokes, in the 2D order, at (1 − s) of its alpha, where s is the scene's
+    strength (0 at the morph's start and at a front pose); and
+  - *over*, after every Line item, lane by lane front to back, at s of its alpha, 0.04 lanes
+    behind its own lane (its stroke always stays in front: no z-fighting), depth-tested `<` and
+    written, so each pixel takes only its nearest fill (no overdraw blowout however many lanes).
+    It tints the strokes of the lanes behind it. In the waterfall it is laid over the scene at
+    0.65 of the waterfall's amount (`FILL_OCCLUSION`), so each lane softly hides the lanes behind
+    it, as the waterfall's veil does; within the line's own stroke and halo below the line the
+    occlusion fades in, so the line keeps its edge and glow.
+  The lanes' style applies to the fills too: the lanes past the 2D cap fade in with them, the
+  perspective floor's back lanes are fainter, the waterfall's back lanes take the lane opacity,
+  and a hover dims the other lanes' fills. With a colour source the fill takes it at its value row
+  as the lines do (T30-004). Bars take the fill opacity as their own, so a bars style has no fill
+  ribbon; `auto` keeps the ADR-0036 area ribbon.
+
+Not yet in 3D (the second part of #410): points (M4 sprites), bars (M11 boxes) and the stack's
+group total line; until then their lanes draw the series as a line.
 
 ## The scene
 
@@ -403,7 +447,11 @@ source's colour bar.
 ## Tests
 
 `unit:scene-3d`, `unit:lane-labels-3d`, `unit:lane-label-orientation`, `unit:lane-names-3d`, `unit:tooltip-near-3d`, `unit:waterfall-fixed-camera`, `golden:3d-lane-labels`, `unit:oblique-pose`, `unit:floor-pose`, `unit:workspace-3d`, `unit:camera-morph-ends`, `unit:camera-morph-path`, `unit:view-controller`, `unit:instance-depth`,
-`unit:lanes-2000`, `unit:comparison-layers`, `golden:3d-forms`, `golden:3d-occlusion`,
+`unit:lanes-2000`, `unit:comparison-layers`, `golden:3d-forms`, `golden:3d-occlusion` (with the
+fill check: a lane's fill hides the lane behind it, never its own stroke), `unit:lane-forms`
+(`lane_forms.rs`: each lane's curve is the 2D marks' shapes; each lane's fill is its 2D band),
+`golden:3d-style-forms` (smooth, step, dash, gradient fill and stack pages: the front pose equals
+the 2D picture, the waterfall and perspective looks against their goldens, T1 = T2),
 `e2e:morph-3d` (with `-single`, `-overlays`, `-2000`), `unit:colour-by-3d`, `golden:engine-colour-by`
 (the 3D pages `3d-colour-value-waterfall`, `3d-colour-thresholds-perspective` and
 `3d-colour-series-thresholds-perspective`, each front pose equal to its 2D page where both views take

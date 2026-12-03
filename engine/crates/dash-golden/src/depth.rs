@@ -532,6 +532,9 @@ pub fn render_occlusion(ctx: &GpuContext, pose: Pose) -> Result<(Image, (u32, u3
     Ok((img, (at.x.round() as u32, at.y.round() as u32)))
 }
 
+/// A pixel of an image: (x, y).
+pub type Px = (u32, u32);
+
 /// `golden:3d-occlusion`'s fill check (#410; T27 §4.3): two lanes in the waterfall, the front one
 /// (red) at 0.8 filled from the floor, the back one (white) at 0.3, behind the front lane's fill.
 /// With `fill` the front lane's fill is drawn (else none). Returns the image, the pixel of the back
@@ -539,7 +542,7 @@ pub fn render_occlusion(ctx: &GpuContext, pose: Pose) -> Result<(Image, (u32, u3
 pub fn render_fill_occlusion(
     ctx: &GpuContext,
     fill: bool,
-) -> Result<(Image, (u32, u32), (u32, u32)), String> {
+) -> Result<(Image, Px, Px), String> {
     let mut b = ChunkBuilder::explicit(ChunkId(0xf111));
     let ts: Vec<f64> = (0..600).map(|c| f64::from(c) + 0.5).collect();
     for (s, v) in [(0u64, 0.8), (1, 0.3)] {

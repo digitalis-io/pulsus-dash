@@ -1,6 +1,7 @@
 //! The M1 line mark: decimation passes and the capsule pipeline (feature `gpu`).
 
 mod defer;
+mod fill3d;
 mod gpu;
 mod passes;
 mod pipeline;

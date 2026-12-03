@@ -420,11 +420,10 @@ pub enum MarkItem {
         /// Colour by value (T30-004): each fragment takes the ramp's colour at its row and keeps
         /// its vertex alpha. None: the vertex colours.
         ramp: Option<RampRows>,
-        /// The fill's 3D form (T27 §4.3, #410): the lane of each run of `vertices`, as (lane,
-        /// vertex count), back to front. None: the 2D fill. In a depth-tested list the item is
-        /// drawn with the next Line item, its ribbons in their lanes' planes (see
-        /// [`FILL_OCCLUSION`]); at a flat list it is the 2D fill.
-        lanes: Option<Vec<(u16, u32)>>,
+        /// The fill's 3D form (T27 §4.3, #410); None: the 2D fill. In a depth-tested list the
+        /// item is drawn with the next Line item, its ribbons in their lanes' planes; at a flat
+        /// list it is the 2D fill.
+        lanes: Option<LaneFill>,
     },
     /// A line's draw-style shapes (T27-001; #406): its dashes, dots, bars or points, in CSS px,
     /// drawn in item order (after the fills and strokes before it) by the shape pipeline, clipped
@@ -516,13 +515,26 @@ pub struct RampRows {
     pub row: u32,
 }
 
+/// A styled fill's 3D form (#410; T27 §4.3): the lane of each run of a Fill item's vertices, and
+/// how far each vertex lies below its series' line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneFill {
+    /// (lane, vertex count) per run, in the 2D fill's order.
+    pub runs: Vec<(u16, u32)>,
+    /// Per vertex: CSS px below its series' line at its x (0 on the line). Within the line's own
+    /// stroke and halo the fill hides nothing of what lies behind it ([`FILL_OCCLUSION`]), so the
+    /// line keeps its edge.
+    pub below_css: Vec<f32>,
+}
+
 /// How much of what lies behind a filled lane its fill hides in the waterfall look (#410; T27
 /// §4.3: each waterfall lane hides the lanes behind it): the fill is laid over the scene at this
-/// opacity, so the lanes behind show only faintly through it.
-pub const FILL_OCCLUSION: f32 = 0.9;
+/// opacity, so the lanes behind show softly through it (`fill3d.wgsl` `FILL_OCCLUDE`).
+pub const FILL_OCCLUSION: f32 = 0.65;
 
 /// How far behind its own lane a 3D fill's occluding pass lies, lanes: its own stroke always
-/// stays in front of it (no z-fighting), and every other lane is a whole lane away.
+/// stays in front of it (no z-fighting), and every other lane is a whole lane away
+/// (`fill3d.wgsl` `FILL_PUSH`).
 pub const FILL_DEPTH_PUSH: f32 = 0.04;
 
 /// One vertex of a [`MarkItem::Fill`]: CSS px and a straight-alpha sRGB colour (not linearised,

@@ -33,6 +33,10 @@ pub(super) struct Pipelines {
     pub(super) backdrop: wgpu::RenderPipeline,
     pub(super) glow_add: wgpu::RenderPipeline,
     pub(super) glow_over: wgpu::RenderPipeline,
+    /// The lanes' styled fill in 3D (#410, `fill3d.wgsl`): under the strokes (tested `≤`, never
+    /// written) and over the lanes behind them (tested `<` and written, front to back).
+    pub(super) fill_under: wgpu::RenderPipeline,
+    pub(super) fill_over: wgpu::RenderPipeline,
     pub(super) depth_format: wgpu::TextureFormat,
 }
 
@@ -50,6 +54,21 @@ pub const LINE_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("l
 pub const AREA_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("area.wgsl"));
 /// `ribbon.wgsl` after the shared view and mapping (`common.wgsl`).
 pub const RIBBON_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("ribbon.wgsl"));
+
+/// `fill3d.wgsl` after the shared view and mapping (`common.wgsl`).
+pub const FILL3D_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("fill3d.wgsl"));
+
+/// One vertex of the 3D fill (`fill3d.wgsl`): CSS px, its lane, its straight-alpha colour and how
+/// far below its line it lies.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct Fill3dVertex {
+    pub(super) pos: [f32; 2],
+    pub(super) lane: u32,
+    pub(super) colour: [f32; 4],
+    /// CSS px below its series' line.
+    pub(super) below: f32,
+}
 
 /// The dim layer's format (plan #68 C2c2 §3.3).
 pub(super) const DIM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -357,7 +376,54 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         multiview_mask: None,
         cache: None,
     });
+    let fill3d_m = module(ctx, "fill3d.wgsl", FILL3D_WGSL);
+    let fill3d = |label: &str, vs: &str, write: bool, compare: wgpu::CompareFunction| {
+        d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&render_layout),
+            vertex: wgpu::VertexState {
+                module: &fill3d_m,
+                entry_point: Some(vs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Fill3dVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Float32x4, 3 => Float32],
+                })],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: zfmt,
+                depth_write_enabled: Some(write),
+                depth_compare: Some(compare),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &fill3d_m,
+                entry_point: Some("fs"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    let fill_under = fill3d(
+        "fill3d under",
+        "vs_under",
+        false,
+        wgpu::CompareFunction::LessEqual,
+    );
+    let fill_over = fill3d("fill3d over", "vs_over", true, wgpu::CompareFunction::Less);
     Pipelines {
+        fill_under,
+        fill_over,
         backdrop,
         glow_add,
         glow_over,
