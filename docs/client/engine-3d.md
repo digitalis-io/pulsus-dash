@@ -313,19 +313,24 @@ starts and ends on the 2D picture (T27-011):
     linearly to its settled look.
   The view's depth range reaches 0.3 of the box's depth before the front lane and past the back
   one (`camera::MARKS_REACH`), so no box is cut by the near or far plane. The 3D click and hover
-  hit the marks as presented (`hover::PickMarks`), the lanes at the morph's spacing and only
-  those shown (the lanes past the 2D cap from the morph's middle on), a mark of alpha 0 never.
-  While the scene has not come in (s < 0.5: a front pose, the morph's start) the marks are the 2D
-  shapes in their lanes' planes in the 2D order, a later one over an earlier one and over the
-  strokes; in the look, inside a box's projected faces (the nearest face's depth there competes
-  with the lines' cover) or within a sprite's radius or 4 px of it (`PICK_SPRITE_PX`), at its
-  0.02-lane offset and inside the plot in its lane's plane. A single series' comparison layers'
-  marks are picked too, as their fade and the view's departure from the front pose show them. A
-  hit reads the sample its mark stands for (a bar's own sample, a point's nearest finite one by
-  time): its time and its own value, as the hover's row reads it (a stack's raw value, the value
-  before negative-Y). The bars kind is not drawn by the engine (#69), so only the draw style has
+  hit the marks as presented (`hover::PickMarks`, `hover::pick_3d`), the lanes at the morph's
+  spacing, each lane only while its item's fades show it at the morph's linear progress p (the
+  presentation's own `p`: the lanes past the 2D cap and a comparison layer's from the middle on,
+  a comparison layer as it crossfades and as the view leaves the front pose), a mark of alpha 0
+  never. Every pass with visible coverage counts, in the order presented: while s < 1 the 2D
+  shapes in their lanes' planes (a later one over an earlier one, over the strokes); from s > 0
+  the boxes' and sprites' pass, drawn over them, where a box covers inside its projected faces
+  (the nearest face's depth competing with the strokes') and a sprite within its radius or 4 px
+  of it (`PICK_SPRITE_PX`), at its 0.02-lane offset and inside the plot in its lane's plane. A hit
+  reads the sample its mark stands for (a bar's own sample, a point's nearest finite one by time):
+  its time and its own value (a stack's raw value, the value before negative-Y). The hover keeps
+  the hit's lane and row: its tooltip row is the mark's own value (a bar past a hard limit reads
+  its 120, a comparison layer's row is named for its offset, `−1d`), and the emphasis and the
+  crosshair stand on the hit's lane (`HoverOut::hit_lane`), a comparison layer's included. The bars kind is not drawn by the engine (#69), so only the draw style has
   this form.
-- **The stack's group totals** (T27 §4.3 "stack"; T27-004 per group and axis). Each axis group of
+- **The stack's group totals** (T27 §4.3 "stack"; T27-004 per group and axis). A stack is built per
+  axis group (`style::stack_chunk_in`, `LineSpec::axis_groups`): a right-axis series stacks with the
+  right axis's series only, so a `percent` stack's shares and every base are its axis's own. Each axis group of
   two or more stacked series gets a Line item of its own after the lanes: on the union of its
   members' drawn times (each member's own after its missing-data handling; a member without a
   value at a time adds 0, and the total breaks where every member does) the sum of their drawn
