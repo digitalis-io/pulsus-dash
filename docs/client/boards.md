@@ -217,6 +217,14 @@ same scheduler (at most 6 in flight). The key is unchanged; for store-backed run
 below no longer forces a refetch: freshness is per bucket (a return to an earlier window is painted
 from held data), Refresh now refetches every held bucket.
 
+A cold board sends at most two requests per line text (the coarse pass and the fine one) until the
+page is quiet: the flanks wait until no panel query has fetched for 1 s, and the zoom-out ladder
+until the first press or zoom in a chart, a window key, or 5 s of quiet
+([the context gate](range-store.md#the-context-gate-562), ADR-0075). A pan or zoom in those first
+seconds, before its flanks are held, loads its window with the usual loading state instead of
+painting from held data. A panel scrolled out while its visible answer is already arriving lets it
+finish into the store, so scrolling back sends nothing again.
+
 ## Visible-only queries (T07-012 v1)
 
 `BoardRunProvider` owns one `IntersectionObserver` for the board (`createVisibilityTracker`: root

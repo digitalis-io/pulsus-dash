@@ -2,11 +2,15 @@
  * The page's one scheduler of board range requests (#304 §4.6, §A.10; T04-013, T07-009, T07-010):
  * a FIFO queue per class, at most N in flight in total and L non-interactive, where N/L is 6/4 over
  * HTTP/1.1 or an unknown protocol and the bootstrap's caps (by default 16/10, config
- * `client.http2_*`) when the API answers over HTTP/2 or HTTP/3 (#554). While
- * non-interactive work waits and none runs, interactive holds at most N − 1, so prefetch always gets
- * a slot; an interactive job that finds exactly N running with ≥ 2 non-interactive preempts the
- * newest of them (aborted, requeued at the head of its class); above N (after the caps dropped) it
- * waits for running work to fall to N. Cancelling a running job aborts its
+ * `client.http2_*`) when the API answers over HTTP/2 or HTTP/3 (#554). The classes split into the
+ * foreground (`interactive`, `refine`: what is on screen) and the context (`prefetch`,
+ * `background`: the flanks and the ladder, #562, ADR-0075). At most `contextCap` context jobs run
+ * (2 over HTTP/1.1, 5 at the HTTP/2 default), and none starts while the store holds them (`hold`).
+ * While startable non-interactive work waits and none runs, interactive holds at most N − 1, so it
+ * always gets a slot; held context reserves none. An interactive job that finds exactly N running,
+ * with ≥ 2 non-interactive of which ≥ 1 context, preempts the newest context job (aborted, requeued
+ * at the head of its class); `refine`, the visible fine pass, is never preempted. Above N (after
+ * the caps dropped) it waits for running work to fall to N. Cancelling a running job aborts its
  * fetch (HTTP/2 RST). A job starts in its `submit` call when a slot is free; a finished job's slot
  * is refilled in a microtask. The limits are read on every pump, so they rise once the protocol is
  * known and the bootstrap has configured the HTTP/2 caps (`configure`).
@@ -180,6 +184,11 @@ const RANK: Readonly<Record<RangeClass, number>> = {
   background: 3,
 };
 
+/** The flanks and the ladder: work that serves a later gesture, not what is on screen (#562). */
+export const isContext = (c: RangeClass): boolean => c === 'prefetch' || c === 'background';
+/** Context jobs in flight at most: HTTP/1.1 2, the HTTP/2 default 5. */
+export const contextCap = (l: Limits): number => Math.max(1, Math.floor(l.lowInFlight / 2));
+
 export const priorityOf = (c: RangeClass): FetchPriority =>
   c === 'interactive' ? 'high' : c === 'refine' ? 'auto' : 'low';
 
@@ -188,6 +197,8 @@ export interface Job {
   readonly key: string;
   cls: RangeClass;
   readonly run: (signal: AbortSignal, priority: FetchPriority) => Promise<void>;
+  /** Called when the scheduler aborts it for good as `disposable` (not requeued). */
+  readonly onDropped?: () => void;
 }
 
 export interface Scheduler {
@@ -197,6 +208,12 @@ export interface Scheduler {
   upgrade(key: string, cls: RangeClass): void;
   /** Queued: dropped; running: aborted. */
   cancel(key: string): void;
+  /**
+   * Marks a running job that no view needs (a kept pass, #562) as disposable, or not again: while
+   * visible work (interactive, refine) waits and nothing can start, the newest disposable job is
+   * aborted for good (`onDropped`), before any other rule applies.
+   */
+  disposable(key: string, on: boolean): void;
   has(key: string): boolean;
   /**
    * A single request (bypass, ineligible, a LogQL frame and its volume): an `interactive` job;
@@ -206,7 +223,15 @@ export interface Scheduler {
     signal: AbortSignal | undefined,
     f: (s: AbortSignal, p: 'high') => Promise<T>,
   ): Promise<T>;
-  stats(): { readonly inFlight: number; readonly lowInFlight: number; readonly queued: number };
+  /** True: no context job starts; running ones finish. Default false. Pumps on change. */
+  hold(held: boolean): void;
+  stats(): {
+    readonly inFlight: number;
+    readonly lowInFlight: number;
+    readonly queued: number;
+    readonly contextInFlight: number;
+    readonly held: boolean;
+  };
   /** The bootstrap's caps over HTTP/2 or HTTP/3 (#554); freed room is filled at once. */
   configure(multiplexed: Limits | undefined): void;
 }
@@ -228,8 +253,10 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
   };
   const queued = new Map<string, Job>();
   const running = new Map<string, Running>();
+  const disposables = new Set<string>();
   let seq = 0;
   let execSeq = 0;
+  let held = false;
   let pumpQueued = false;
   let pumping = false;
   // A protocol change refills (or stops filling) at once, with no other scheduler event.
@@ -242,15 +269,24 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
     for (const r of running.values()) if (r.job.cls !== 'interactive') n++;
     return n;
   };
-  const lowQueued = (): number =>
-    queues.refine.length + queues.prefetch.length + queues.background.length;
+  const contextRunning = (): number => {
+    let n = 0;
+    for (const r of running.values()) if (isContext(r.job.cls)) n++;
+    return n;
+  };
+  /** Non-interactive work that could start now: held context cannot (#562). */
+  const startableLow = (): number =>
+    queues.refine.length + (held ? 0 : queues.prefetch.length + queues.background.length);
 
   const start = (job: Job): void => {
     const ctrl = new AbortController();
     const r: Running = { job, ctrl, seq: ++seq };
     running.set(job.key, r);
     const done = (): void => {
-      if (running.get(job.key) === r) running.delete(job.key);
+      if (running.get(job.key) === r) {
+        running.delete(job.key);
+        disposables.delete(job.key);
+      }
       schedule();
     };
     let p: Promise<void>;
@@ -287,27 +323,34 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
   };
 
   const pumpOnce = (): void => {
-    const { inFlight: maxInFlight, lowInFlight: maxLowInFlight } = limits.current();
-    // Interactive's share while non-interactive work waits with none running: one slot reserved.
+    const L = limits.current();
+    const { inFlight: maxInFlight, lowInFlight: maxLowInFlight } = L;
+    const maxContext = contextCap(L);
+    // Interactive's share while startable non-interactive work waits with none running: one slot
+    // reserved.
     const interactiveReserved = maxInFlight - 1;
     for (;;) {
       const inFlight = running.size;
       const low = lowRunning();
+      const ctx = contextRunning();
       const interactiveRunning = inFlight - low;
       if (queues.interactive.length > 0) {
-        const limit = lowQueued() > 0 && low === 0 ? interactiveReserved : maxInFlight;
+        const limit = startableLow() > 0 && low === 0 ? interactiveReserved : maxInFlight;
         if (inFlight < maxInFlight && interactiveRunning < limit) {
           const job = take('interactive');
           if (job !== undefined) start(job);
           continue;
         }
         // Only at the cap: the abort and the start keep it there. Above it (after the caps dropped)
-        // the job waits for running work to fall to the cap like any other.
-        if (inFlight === maxInFlight && low >= 2) {
-          // Preempt the newest non-interactive job.
+        // the job waits for running work to fall to the cap like any other. One non-interactive
+        // job always keeps running (the reserved slot's progress); only a context job is taken,
+        // never `refine` (#562).
+        // A kept pass no view needs gives its slot first (#562), before any preemption.
+        if (inFlight >= maxInFlight && dropDisposable(false)) continue;
+        if (inFlight === maxInFlight && low >= 2 && ctx >= 1) {
           let newest: Running | null = null;
           for (const r of running.values()) {
-            if (r.job.cls !== 'interactive' && (newest === null || r.seq > newest.seq)) newest = r;
+            if (isContext(r.job.cls) && (newest === null || r.seq > newest.seq)) newest = r;
           }
           if (newest !== null) {
             running.delete(newest.job.key);
@@ -324,15 +367,39 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
         low < maxLowInFlight &&
         (queues.interactive.length === 0 || low === 0)
       ) {
-        const cls = ORDER.find((c) => c !== 'interactive' && queues[c].length > 0);
+        const contextShut = held || ctx >= maxContext;
+        const cls = ORDER.find(
+          (c) => c !== 'interactive' && queues[c].length > 0 && !(contextShut && isContext(c)),
+        );
         if (cls !== undefined) {
           const job = take(cls);
           if (job !== undefined) start(job);
           continue;
         }
       }
+      // Nothing could start: a disposable job gives its slot to refine waiting at a cap (#562).
+      const refineWaits = queues.refine.length > 0 && queues.interactive.length === 0;
+      if (refineWaits && inFlight >= maxInFlight && dropDisposable(false)) continue;
+      // Refine held at the non-interactive cap: only a non-interactive slot helps.
+      if (refineWaits && low >= maxLowInFlight && dropDisposable(true)) continue;
       return;
     }
+  };
+
+  /** Aborts the newest running disposable job (`lowOnly`: non-interactive) for good; false if none. */
+  const dropDisposable = (lowOnly: boolean): boolean => {
+    let newest: Running | null = null;
+    for (const key of disposables) {
+      const r = running.get(key);
+      if (r === undefined || (lowOnly && r.job.cls === 'interactive')) continue;
+      if (newest === null || r.seq > newest.seq) newest = r;
+    }
+    if (newest === null) return false;
+    running.delete(newest.job.key);
+    disposables.delete(newest.job.key);
+    newest.ctrl.abort(abortError());
+    newest.job.onDropped?.();
+    return true;
   };
 
   const schedule = (): void => {
@@ -377,9 +444,19 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
       const r = running.get(key);
       if (r !== undefined) {
         running.delete(key);
+        disposables.delete(key);
         r.ctrl.abort(abortError());
         schedule();
       }
+    },
+    disposable(key, on) {
+      if (!on) {
+        disposables.delete(key);
+        return;
+      }
+      if (!running.has(key)) return;
+      disposables.add(key);
+      schedule();
     },
     has: (key) => queued.has(key) || running.has(key),
     exec(signal, f) {
@@ -417,7 +494,18 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
         });
       });
     },
-    stats: () => ({ inFlight: running.size, lowInFlight: lowRunning(), queued: queued.size }),
+    hold(h) {
+      if (h === held) return;
+      held = h;
+      schedule();
+    },
+    stats: () => ({
+      inFlight: running.size,
+      lowInFlight: lowRunning(),
+      queued: queued.size,
+      contextInFlight: contextRunning(),
+      held,
+    }),
     configure(multiplexed) {
       limits.configure(multiplexed);
       schedule();

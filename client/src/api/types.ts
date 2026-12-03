@@ -65,6 +65,11 @@ export interface RangeRequest {
   rankFinite?: boolean;
   /** The fetch priority (never in the body). */
   priority?: 'high' | 'auto' | 'low';
+  /**
+   * Called when the response's headers arrive (never in the body; #562): the range store keeps a
+   * released visible pass that is already answering. It fires before the body is read.
+   */
+  onHeaders?: () => void;
 }
 
 /** A LogQL range request (plan #65 Part B §3.5, plan #116 §3.8). */

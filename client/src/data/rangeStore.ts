@@ -10,6 +10,11 @@
  * Part B: the family of an identity (every step) fills a view's missing buckets as a rank 0
  * paint, a cold line view is fetched coarse first (width / 4) with the fine pass 120 ms later,
  * and a line view's zoom-out ladder (3×, 9×) is prefetched in the background.
+ *
+ * The context gate (#562, ADR-0075; a 'gated' store): the flanks and the ladder (the context) are
+ * queued but not started while a panel or Explore query is fetching, and start once none has for
+ * `CONTEXT_QUIET_MS`; the ladder is fetched only once armed (a gesture, or `LADDER_IDLE_MS` of an
+ * open gate).
  */
 import type { Api } from '../api/Api';
 import { isApiError } from '../api/types';
@@ -121,10 +126,20 @@ export interface RangeStore {
     readonly pinnedBytes: number;
     readonly assemblyBytes: number;
     readonly inFlight: number;
+    /** Released owners whose loads have not settled yet (#562). */
+    readonly released: number;
   };
   readonly scheduler: Scheduler;
   /** False: every range run takes today's single request (still through the scheduler). */
   readonly enabled: boolean;
+  /** Called by `watchForeground`: a panel or Explore query is fetching (true) or none is. */
+  setForeground(busy: boolean): void;
+  /** The ladder is fetched from now on for every retained line view. Idempotent. */
+  armLadder(): void;
+  /** `open`: context jobs may start; `ladder`: armed. Eager: always both true. */
+  context(): { readonly open: boolean; readonly ladder: boolean };
+  /** Called on every change of `context()`. */
+  onContext(cb: () => void): () => void;
 }
 
 /** Every stored segment, pinned included. */
@@ -148,6 +163,10 @@ export const COARSE_DEBOUNCE_MS = 120;
  * or zoom onto a flank or a ladder level refetches its volatile head first.
  */
 export const PREFETCH_MAX_AGE_MS = 120_000;
+/** The context gate opens after no panel or Explore query has fetched for this long (#562). */
+export const CONTEXT_QUIET_MS = 1_000;
+/** The ladder arms itself after the gate has stayed open this long (#562). */
+export const LADDER_IDLE_MS = 5_000;
 /** A visible run is fetched at most this many times per load (responses discarded by scope). */
 const LOAD_ATTEMPTS = 4;
 
@@ -163,6 +182,11 @@ export interface StoreDeps {
     set(f: () => void, ms: number): unknown;
     clear(h: unknown): void;
   };
+  /**
+   * 'eager' (default; tests and an unwired store): context runs at once and the ladder is always
+   * armed (today's behaviour). 'gated' (the page's store): the context gate (#562).
+   */
+  readonly context?: 'eager' | 'gated';
 }
 
 /** The filters member of a key: none without filters, so an unfiltered key is unchanged (#193). */
@@ -245,6 +269,14 @@ interface JobState {
   readonly anchorMs: number;
   readonly purpose: Purpose;
   cancelled: boolean;
+  /** Its response's headers arrived (#562): a released visible pass is then kept, not aborted. */
+  answering: boolean;
+  /**
+   * Kept on a release while answering (#562): the releasing owner and its view's key. It is
+   * cancelled when that owner retains another view, when the last owner goes (the page left the
+   * board or Explore), or by the scheduler when visible work needs its slot (`disposable`).
+   */
+  keptBy: { readonly owner: string; readonly vk: string } | null;
   /** Set when it settles. */
   outcome: Outcome | null;
   readonly done: Promise<Outcome>;
@@ -314,12 +346,29 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   const fills = new Map<string, { readonly sig: string; readonly a: Assembled }>();
   const fines = new Map<string, PendingFine>();
   const releasing = new Set<string>();
+  /**
+   * Owners released and not retained since, with a load outstanding: those loads stop retrying
+   * aborted runs (#562). An owner leaves the set when it is retained again or its last load
+   * settles, so ids of unmounted panels do not accumulate.
+   */
+  const released = new Set<string>();
+  /** Loads outstanding per owner. */
+  const loading = new Map<string, number>();
   const dropListeners = new Set<(tenant: string) => void>();
   let bytes = 0;
   let assemblyBytes = 0;
   let gen = 0;
   let segSeq = 0;
   let useSeq = 0;
+
+  // The context gate (#562): an eager store is always open and armed.
+  const gated = d.context === 'gated';
+  let open = !gated;
+  let armed = !gated;
+  let quietTimer: unknown = null;
+  let idleTimer: unknown = null;
+  const contextListeners = new Set<() => void>();
+  if (gated) scheduler.hold(true);
 
   const emit = (key: string): void => {
     const ls = listeners.get(key);
@@ -470,8 +519,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
           k1: bucketOf(v.grid.endMs, c) + 1,
         });
       }
-      for (const l of ladderOf(v, v.widthPx)) {
-        add(identityKey(atStep(v, l.stepMs, l.factor * v.windowMs)), l.run);
+      if (armed) {
+        for (const l of ladderOf(v, v.widthPx)) {
+          add(identityKey(atStep(v, l.stepMs, l.factor * v.windowMs)), l.run);
+        }
       }
     }
     return out;
@@ -492,15 +543,47 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     return all;
   };
 
-  /** Every job with no wanted bucket is cancelled in the same call (T04-013, T07-010). */
-  const cancelUnwanted = (): void => {
+  /**
+   * Every job with no wanted bucket is cancelled in the same call (T04-013, T07-010). On a release
+   * (`onRelease`, #562), a visible pass (coarse or fine) whose response is already answering is
+   * kept: it finishes into the store under the usual write and eviction rules, so a returning panel
+   * reuses it instead of sending it again. A pass with no response yet is aborted as before, and a
+   * view change (a pan, a zoom) still cancels its superseded passes (PRF-030).
+   */
+  const cancelUnwanted = (
+    released: { readonly owner: string; readonly vk: string } | null = null,
+  ): void => {
     const wanted = wantedAll();
+    // No owner left: the page left the board or Explore, so nothing is kept (#562).
+    const none = owners.size === 0;
     for (const j of [...jobs.values()]) {
       const w = wanted.get(j.ident.idKey);
       let keep = false;
       if (w !== undefined) for (let k = j.run.k0; k < j.run.k1 && !keep; k++) keep = w.has(k);
-      if (!keep) cancelJob(j);
+      if (keep) {
+        // Wanted again (the panel returned): a later view change may cancel it as usual.
+        unkeep(j);
+        continue;
+      }
+      if (j.keptBy !== null && !none) continue;
+      if (
+        released !== null &&
+        !none &&
+        j.answering &&
+        (j.purpose === 'visible' || j.purpose === 'coarse')
+      ) {
+        j.keptBy = released;
+        scheduler.disposable(j.key, true);
+        continue;
+      }
+      cancelJob(j);
     }
+  };
+
+  const unkeep = (j: JobState): void => {
+    if (j.keptBy === null) return;
+    j.keptBy = null;
+    scheduler.disposable(j.key, false);
   };
 
   const pinned = (): Set<Segment> => {
@@ -617,6 +700,29 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     return null;
   };
 
+  /**
+   * In `advance` only (flanks and ladder): a job of `i` in flight or queued for bucket k that makes
+   * it prefetch-fresh for `v`: `coveringJob`'s rule, or the same epoch at an anchor at most
+   * `PREFETCH_MAX_AGE_MS` older (a relative refresh tick moved it; #562).
+   */
+  const prefetchCovering = (
+    i: Ident,
+    k: number,
+    v: { epoch: number; anchorMs: number },
+  ): JobState | null => {
+    for (const j of jobs.values()) {
+      if (j.ident !== i || k < j.run.k0 || k >= j.run.k1 || j.epoch !== v.epoch) continue;
+      if (
+        j.anchorMs === v.anchorMs ||
+        bucketLastMs(k, i.id.stepMs) < j.anchorMs - SETTLED_MS ||
+        (j.anchorMs <= v.anchorMs && v.anchorMs - j.anchorMs <= PREFETCH_MAX_AGE_MS)
+      ) {
+        return j;
+      }
+    }
+    return null;
+  };
+
   // `advance` and `submit` call each other through stored responses.
   let advance: (v: RangeView) => void = () => undefined;
 
@@ -649,6 +755,8 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       anchorMs: v.anchorMs,
       purpose,
       cancelled: false,
+      answering: false,
+      keptBy: null,
       outcome: null,
       done,
       settle: (o) => {
@@ -661,6 +769,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     scheduler.submit({
       key,
       cls,
+      // A kept pass dropped for visible work (#562): settled as aborted.
+      onDropped: () => {
+        cancelJob(j);
+      },
       run: async (signal, priority) => {
         // `gen` is taken when the job starts (§4.2).
         const g = ++gen;
@@ -682,6 +794,9 @@ export function createRangeStore(d: StoreDeps): RangeStore {
                 stepMs: id.stepMs,
                 ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
                 priority,
+                onHeaders: () => {
+                  if (!signal.aborted) j.answering = true;
+                },
               },
               s,
             ),
@@ -722,8 +837,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   };
 
   /**
-   * The flanks of a line view whose visible run is fresh, then its ladder (Part B). A relative
-   * refresh does not refetch them: their buckets are kept while `prefetchFresh`.
+   * The flanks of a line view whose visible run is fresh, then, once armed, its ladder (Part B,
+   * #562). A relative refresh does not refetch them: their buckets are kept while
+   * `prefetchFresh`, and a job in flight at an anchor up to `PREFETCH_MAX_AGE_MS` older covers its
+   * buckets (`prefetchCovering`).
    */
   advance = (v: RangeView): void => {
     if (!v.line || !leaseValid(v.id.tenant) || v.id.scope !== scopeOf(v.id.tenant)) return;
@@ -741,21 +858,21 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         const s = i.buckets.get(k);
         if (s !== undefined && prefetchFresh(k, s, v)) continue;
         flanksDone = false;
-        if (coveringJob(i, k, v) === null) need.push(k);
+        if (prefetchCovering(i, k, v) === null) need.push(k);
       }
       for (const r of runsOf(need)) {
         if (i.series !== null && i.series * runPoints(r) > HELD_CELLS) continue;
         submit(i, r, v, 'prefetch', 'flank');
       }
     }
-    if (!flanksDone) return;
+    if (!flanksDone || !armed) return;
     for (const l of ladderOf(v, v.widthPx)) {
       if (i.series !== null && i.series * runPoints(l.run) > HELD_CELLS) continue;
       const li = identOf(atStep(v, l.stepMs, l.factor * v.windowMs));
       if (li.bypassed || li.flanksStopped) continue;
       const need = bucketsOf(l.run).filter((k) => {
         const s = li.buckets.get(k);
-        return !(s !== undefined && prefetchFresh(k, s, v)) && coveringJob(li, k, v) === null;
+        return !(s !== undefined && prefetchFresh(k, s, v)) && prefetchCovering(li, k, v) === null;
       });
       for (const r of runsOf(need)) submit(li, r, v, 'background', 'ladder');
     }
@@ -1027,6 +1144,24 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     });
 
   const load = async (owner: string, v: RangeView, signal?: AbortSignal): Promise<Assembled> => {
+    loading.set(owner, (loading.get(owner) ?? 0) + 1);
+    try {
+      return await loadView(owner, v, signal);
+    } finally {
+      const n = (loading.get(owner) ?? 1) - 1;
+      if (n > 0) loading.set(owner, n);
+      else {
+        loading.delete(owner);
+        released.delete(owner);
+      }
+    }
+  };
+
+  const loadView = async (
+    owner: string,
+    v: RangeView,
+    signal?: AbortSignal,
+  ): Promise<Assembled> => {
     const tenant = v.id.tenant;
     // Past the lease, the visible run is fetched before any cached paint (§4.5).
     let forced = !leaseValid(tenant);
@@ -1108,6 +1243,14 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       if (outcomes.some((o) => o.kind === 'aborted')) {
         const mine = owners.get(owner);
         if (mine !== undefined && viewKey(mine) !== viewKey(v)) throw abortError();
+        // Released (scrolled out, unmounted): its aborted run is not sent again while the panel is
+        // away (#562). The load ends with what is held, the rank 0 fill (a returning panel sees
+        // `fresh` false and loads again), or with an abort when nothing is held.
+        if (mine === undefined && released.has(owner)) {
+          const f = peekFilled(v);
+          if (f !== null) return f;
+          throw abortError();
+        }
       }
       forced = false;
     }
@@ -1139,12 +1282,73 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   };
 
   // ---------------------------------------------------------------------------------------------
+  // The context gate (#562, ADR-0075)
+
+  const notifyContext = (): void => {
+    for (const cb of [...contextListeners]) cb();
+  };
+
+  const clearTimer = (h: unknown): null => {
+    if (h !== null) timers.clear(h);
+    return null;
+  };
+
+  const armLadder = (): void => {
+    if (armed) return;
+    armed = true;
+    idleTimer = clearTimer(idleTimer);
+    notifyContext();
+    for (const v of [...owners.values()]) advance(v);
+  };
+
+  const startIdle = (): void => {
+    if (armed || idleTimer !== null) return;
+    idleTimer = timers.set(() => {
+      idleTimer = null;
+      armLadder();
+    }, LADDER_IDLE_MS);
+  };
+
+  const setForeground = (busy: boolean): void => {
+    if (!gated) return;
+    if (busy) {
+      quietTimer = clearTimer(quietTimer);
+      idleTimer = clearTimer(idleTimer);
+      if (open) {
+        open = false;
+        scheduler.hold(true);
+        notifyContext();
+      }
+      return;
+    }
+    // A repeated `false` does not restart a pending quiet timer.
+    if (open || quietTimer !== null) return;
+    quietTimer = timers.set(() => {
+      quietTimer = null;
+      open = true;
+      scheduler.hold(false);
+      notifyContext();
+      startIdle();
+    }, CONTEXT_QUIET_MS);
+  };
+
+  /** The last owner went: the ladder waits for the next gesture or idle period. */
+  const disarm = (): void => {
+    if (!gated) return;
+    idleTimer = clearTimer(idleTimer);
+    if (!armed) return;
+    armed = false;
+    notifyContext();
+  };
+
+  // ---------------------------------------------------------------------------------------------
   // The store
 
   const store: RangeStore = {
     load,
     retain(owner, v) {
       releasing.delete(owner);
+      released.delete(owner);
       const prev = owners.get(owner);
       owners.set(owner, v);
       if (prev !== undefined && viewKey(prev) !== viewKey(v)) {
@@ -1152,7 +1356,14 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         const i = idents.get(v.idKey);
         if (i !== undefined && prev.idKey !== v.idKey) i.flanksStopped = false;
       }
+      // A pass kept for this owner's earlier view is superseded by another view (#562).
+      const vk = viewKey(v);
+      for (const j of jobs.values()) {
+        if (j.keptBy?.owner === owner && j.keptBy.vk !== vk) unkeep(j);
+      }
       cancelUnwanted();
+      // A view served from held data sends no fetch, so no close and open would start the timer.
+      if (gated && open) startIdle();
       advance(v);
       gcAssemblies();
     },
@@ -1162,9 +1373,12 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       queueMicrotask(() => {
         if (!releasing.has(owner)) return;
         releasing.delete(owner);
+        const was = owners.get(owner);
         owners.delete(owner);
+        if (loading.has(owner)) released.add(owner);
         clearFine(owner);
-        cancelUnwanted();
+        if (owners.size === 0) disarm();
+        cancelUnwanted(was === undefined ? null : { owner, vk: viewKey(was) });
         gcAssemblies();
       });
     },
@@ -1225,10 +1439,25 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     stats() {
       let pinnedBytes = 0;
       for (const s of pinned()) pinnedBytes += s.bytes;
-      return { bytes, pinnedBytes, assemblyBytes, inFlight: scheduler.stats().inFlight };
+      return {
+        bytes,
+        pinnedBytes,
+        assemblyBytes,
+        inFlight: scheduler.stats().inFlight,
+        released: released.size,
+      };
     },
     scheduler,
     enabled: d.enabled ?? true,
+    setForeground,
+    armLadder,
+    context: () => ({ open, ladder: armed }),
+    onContext(cb) {
+      contextListeners.add(cb);
+      return () => {
+        contextListeners.delete(cb);
+      };
+    },
   };
   return store;
 }

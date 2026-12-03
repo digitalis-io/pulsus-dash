@@ -1,0 +1,11 @@
+{
+  "name": "context-wave",
+  "provenance": {"synthetic": "a function of time only, answered at once: the context gate's line panels (#562)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "context_wave"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-context-wave"},
+    "delay_ms": 0,
+    "generate": {"series": 1, "fn": "wave"}
+  }
+}

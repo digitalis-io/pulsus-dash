@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-12-03 |
+| **Version** | 1.24-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -119,7 +119,7 @@ JSON form and is held to the same semantics by shared fixtures (§0).
 | [PRF-006](../product/09-performance-contract.md#prf-006--no-interaction-waits-on-the-network) | §4.5, §4.6 (P0/P1 placements; refinement never blocks) | `e2e:network-zero-after-paint`: with the network throttled to 0 B/s after first paint, scripted pan/zoom/scrub issue no blocking request; restoring the network refines without interrupting input |
 | [PRF-026](../product/09-performance-contract.md#prf-026--show-cached-marked-stale) | §4.5 (held-tile bloom), §4.6 (P0 cached) | `e2e:reopen-cached-hatched`: re-opening a scene with a 2 s network delay paints IndexedDB tiles hatched in the first frame; `itest:planner-held-tiles` (only missing tiles are physicalised) |
 | [PRF-027](../product/09-performance-contract.md#prf-027--coarse-first) | §4.3 (`resolve`, coarse = width/4), T07-003 | `prop:planner-resolve`: for every (range, px, level table), the P2 step ≈ range / (px / 4) within one rollup level, is a multiple of the level width, and is ≤ the interval cap; fixture 1 200 px × 1 h gives 12–15 s |
-| [PRF-028](../product/09-performance-contract.md#prf-028--refine-and-pre-fetch-neighbours) | §4.6 (P3 fine, P4 flank ±1 window) | `itest:planner-flank`: after full refinement, panning one window left/right issues no new physical query and paints full resolution in the first frame |
+| [PRF-028](../product/09-performance-contract.md#prf-028--refine-and-pre-fetch-neighbours) | §4.6 (P3 fine, P4 flank ±1 window) | `itest:planner-flank`: after full refinement, panning one window left/right issues no new physical query and paints full resolution in the first frame; v1: `e2e:board-context` (at most coarse + fine per line text until the context gate opens; after it, a one-window pan sends no request at the view's step for the revealed window) |
 | [PRF-030](../product/09-performance-contract.md#prf-030--cancel-superseded-requests) | §4.6 (generations, supersede, linger), T07-009, T07-010 | `itest:planner-cancel`: 10 window changes in 1 s against seeded PulsusDB give 9 cancelled physical queries and only the last window's frames painted; `replay:no-stale-paint` (generation invariant) |
 | [PRF-031](../product/09-performance-contract.md#prf-031--truncation-honesty) | §4.13, T07-027 | `itest:422-narrow-hint`: a seeded `422` surfaces a "too broad" error with a narrowing hint that re-issues a narrower query; seeded `truncated=true` sets the partial-data badge |
 | [PRF-024](../product/09-performance-contract.md#prf-024--graceful-degradation-under-memory-pressure) | §4.13 (memory-pressure replan), T07-029 | `e2e:memory-pressure-rollup`: induced pressure sends `Pressure{level}`; affected viewports are re-planned to rollup data within 1 s and their source badge changes (T01/T04 co-own) |
@@ -470,6 +470,17 @@ most 6 board range requests in flight over HTTP/1.1 or an unknown protocol, and 
 `http2_limits` (default 16, config `client.http2_in_flight`) over HTTP/2 or HTTP/3 (ADR-0038
 decision 9, #554).
 
+**v1 note (#562, [ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)).** P4 (the
+flanks) and the ladder are the context. On the page they are queued but not started while any panel
+or Explore query is fetching, and start once none has for 1 s (a page-wide gate). The ladder is
+fetched only once armed: a pointer press or zoom wheel inside a chart, a window key, or 5 s of an
+open gate. At most ⌊L / 2⌋ context requests are in flight (2 over HTTP/1.1, 5 at the HTTP/2
+default). Preemption takes only the newest context request; Refine (P3) is never preempted, so a new
+Interactive request at the cap waits for one response. Held context reserves no slot. A panel
+released while its P2 or P3 response is already answering lets it finish into the store (a
+returning panel reuses it); one with no response yet is cancelled as before. A cold line
+text costs at most P2 + P3 until the page is quiet.
+
 ```
  pass:   P0 cached ──► P1 local ⚡ ──► P2 coarse ☁ ──► P3 fine ✓/☁ ──► P4 flank (±1 window) ──► P5 approach
  prio:   —            —             Interactive      Refine           Prefetch                Prefetch
@@ -538,6 +549,12 @@ included, so it refetches every held bucket. An auto-refresh tick cancels nothin
 request in flight keeps its window across it, and every request is bounded by a 60 s client timeout ([02](../product/02-information-architecture.md) IA-020);
 panels that send the same non-store request at the same time share one fetch, keyed by the full
 request, the tenant's scope and the refresh epoch (only requests in flight are shared).
+
+*v1 (#562, [ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)):* the flanks wait
+until no panel or Explore query has fetched for 1 s, and the ladder until it is armed (a gesture in
+a chart, a window key, or 5 s of an open gate); a flank or ladder request in flight under the same
+refresh epoch, at an anchor up to 2 min older, covers its buckets, so a refresh tick neither
+resubmits nor cancels it. Context requests are capped at ⌊L / 2⌋ and Refine is never preempted.
 
 #### T07-013 — Changes re-plan only dependents
 **MUST** — A change to a Context member or a Board variable MUST re-bind only the viewports the
@@ -1372,4 +1389,5 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.20-rc | 2026-12-01 | Refresh churn: T07-012 v1 note (a relative refresh refetches only the visible run's volatile buckets; flanks and the ladder keep theirs up to 2 min; an auto-refresh tick never cancels a panel's request in flight; identical non-store requests in flight share one fetch); T07-013 v1 note (`timeChange` lists follow a time-range change, not an auto-refresh tick; a reloading list keeps its values) |
 | 1.21-rc | 2026-12-02 | #554: §4.6 v1 note: the scheduler's cap is 6 over HTTP/1.1 or an unknown protocol and the bootstrap's `http2_limits` (default 16) over HTTP/2 or HTTP/3 |
 | 1.22-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): the alert evaluation budget row names the T16 alerting leader as the capacity unit, sharded per ADR-0073 §12 |
+| 1.24-rc | 2026-12-03 | #562 ([ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)): §4.6 and T07-012 v1 notes: the flanks wait for 1 s with no panel or Explore query fetching, the ladder until armed (a gesture, a window key or 5 s of an open gate), context capped at ⌊L / 2⌋, Refine never preempted, flank and ladder requests cover their buckets across refresh ticks; §3 PRF-028 row: `e2e:board-context` |
 | 1.23-rc | 2026-12-03 | #570: §4.8 the alert evaluation row: above Interactive, its own per-binding lane, never shed (it said "after Interactive", contradicting T16-010); T07-031 note: `RegexVars` for an alert rule's fan-out (the whole-value rule, `rule.fanout.partialUse`, `=` written `=~` with several values or All) and `VarUses` |

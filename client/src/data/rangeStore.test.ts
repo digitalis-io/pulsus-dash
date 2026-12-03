@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/types';
 import { planRangeView } from '../boards/rangeView';
-import { drain, fn, gridResult, scriptedRange, type FnSeries } from '../test/rangeApi';
+import {
+  drain,
+  fn,
+  gridResult,
+  scriptedRange,
+  type FnSeries,
+  type RangeCall,
+  type ScriptedRange,
+} from '../test/rangeApi';
 import { bucketLastMs, bucketStartMs } from './buckets';
-import { createScheduler } from './rangeScheduler';
+import { createScheduler, fixedLimits, type Limits } from './rangeScheduler';
 import {
   ASSEMBLY_BYTES,
+  CONTEXT_QUIET_MS,
+  LADDER_IDLE_MS,
   LEASE_MS,
   PREFETCH_MAX_AGE_MS,
   STORE_BYTES,
@@ -516,14 +526,15 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     };
   }
 
-  function setupB() {
+  function setupB(context: 'eager' | 'gated' = 'eager', limits?: Limits) {
     const api = scriptedRange();
     const t = timers();
     const store: RangeStore = createRangeStore({
       api,
-      scheduler: createScheduler(),
+      scheduler: createScheduler(limits === undefined ? undefined : fixedLimits(limits)),
       now: () => 1_000_000,
       timers: t,
+      context,
     });
     store.observeScope('demo', A1, 1_000_000);
     return { api, t, store };
@@ -689,5 +700,336 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     expect(ladder[0]?.req.priority).toBe('low');
     store.retain('o', view({ fromMs: 600 * B, toMs: 600 * B + H, line: true }));
     expect(ladder[0]?.signal?.aborted).toBe(true);
+  });
+  // The context gate (#562): flanks wait for a quiet page, the ladder for an arming gesture.
+  type Calls = ScriptedRange['calls'];
+  const flankCalls = (cs: Calls) =>
+    cs.filter((c) => c.req.priority === 'low' && c.req.stepMs === STEP);
+  const ladderCalls = (cs: Calls) =>
+    cs.filter((c) => c.req.priority === 'low' && c.req.stepMs !== STEP);
+  const answerAll = (api: ScriptedRange) => {
+    api.auto = () => ({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+  };
+  /** R1's start: a cold line view loaded while a panel query is fetching. */
+  async function busyLoad() {
+    const b = setupB('gated');
+    answerAll(b.api);
+    b.store.setForeground(true);
+    const v = view(SIX);
+    b.store.retain('o', v);
+    const p = b.store.load('o', v);
+    await drain();
+    b.t.advance(COARSE_DEBOUNCE);
+    await p;
+    await drain(12);
+    return { ...b, v };
+  }
+  const COARSE_DEBOUNCE = 120;
+
+  it('R1 cold line view: 2 requests while busy', async () => {
+    const { api } = await busyLoad();
+    expect(api.calls.map((c) => [c.req.stepMs, c.req.priority])).toEqual([
+      [60_000, 'high'],
+      [STEP, 'auto'],
+    ]);
+    expect(api.calls.filter((c) => c.req.priority === 'low')).toHaveLength(0);
+  });
+
+  it('R2 flanks after 1 s quiet', async () => {
+    const { api, t, store, v } = await busyLoad();
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS - 1);
+    await drain(12);
+    expect(api.calls).toHaveLength(2);
+    t.advance(1);
+    await drain(12);
+    const flanks = flankCalls(api.calls);
+    expect(flanks.length).toBeGreaterThan(0);
+    for (const c of flanks) {
+      expect(c.req.toMs < v.grid.startMs || c.req.fromMs > v.grid.endMs).toBe(true);
+    }
+    expect(ladderCalls(api.calls)).toHaveLength(0);
+  });
+
+  it('R3 ladder after 5 s idle', async () => {
+    const { api, t, store } = await busyLoad();
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    expect(flankCalls(api.calls).length).toBeGreaterThan(0);
+    t.advance(LADDER_IDLE_MS - 1);
+    await drain(12);
+    expect(ladderCalls(api.calls)).toHaveLength(0);
+    t.advance(1);
+    await drain(12);
+    const ladder = ladderCalls(api.calls);
+    expect(ladder.some((c) => c.req.stepMs !== STEP && c.req.stepMs !== 60_000)).toBe(true);
+  });
+
+  it('R3 ladder at once when armed', async () => {
+    const { api, t, store } = await busyLoad();
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    expect(flankCalls(api.calls).length).toBeGreaterThan(0);
+    expect(ladderCalls(api.calls)).toHaveLength(0);
+    store.armLadder();
+    await drain(12);
+    const ladder = ladderCalls(api.calls);
+    expect(ladder.some((c) => c.req.stepMs !== STEP && c.req.stepMs !== 60_000)).toBe(true);
+    expect(store.context()).toEqual({ open: true, ladder: true });
+  });
+
+  it('R4 busy resets the idle timer', async () => {
+    const { api, t, store } = await busyLoad();
+    const seen: string[] = [];
+    store.onContext(() => {
+      const c = store.context();
+      seen.push(`${String(c.open)}/${String(c.ladder)}`);
+    });
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    t.advance(3_000);
+    await drain(12);
+    store.setForeground(true);
+    expect(store.context()).toEqual({ open: false, ladder: false });
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    t.advance(LADDER_IDLE_MS - 1);
+    await drain(12);
+    expect(ladderCalls(api.calls)).toHaveLength(0);
+    t.advance(1);
+    await drain(12);
+    expect(ladderCalls(api.calls).length).toBeGreaterThan(0);
+    expect(store.context()).toEqual({ open: true, ladder: true });
+    expect(seen).toEqual(['true/false', 'false/false', 'true/false', 'true/true']);
+  });
+
+  it('R5 anchor tick keeps a context job', async () => {
+    const { api, t, store } = setupB();
+    // Window [kB, kB + 1 h] with the anchor 30 min past bucket k + 1's start: the visible bucket is
+    // settled, the right flank (bucket k + 1, clamped at the anchor) is not.
+    const k = 100;
+    const A0 = (k + 1) * B + 1_800_000;
+    const at = (dt: number) =>
+      view({ fromMs: k * B, toMs: k * B + H, line: true, anchorMs: A0 + dt });
+    const rightFlank = (c: RangeCall) =>
+      c.req.stepMs === STEP && c.req.fromMs === bucketStartMs(k + 1, STEP);
+    api.auto = (c) => (rightFlank(c) ? null : { series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    const v0 = at(0);
+    store.retain('o', v0);
+    const p = store.load('o', v0);
+    await drain();
+    t.advance(COARSE_DEBOUNCE);
+    await p;
+    await drain(12);
+    const held = api.calls.filter(rightFlank);
+    expect(held).toHaveLength(1);
+    store.retain('o', at(30_000));
+    await drain(12);
+    expect(api.calls.filter(rightFlank)).toHaveLength(1);
+    expect(held[0]?.signal?.aborted).toBe(false);
+    store.retain('o', at(PREFETCH_MAX_AGE_MS + 1_000));
+    await drain(12);
+    expect(api.calls.filter(rightFlank)).toHaveLength(2);
+    expect(held[0]?.signal?.aborted).toBe(true);
+  });
+
+  it('R6 releasing every owner disarms', async () => {
+    const { api, t, store } = await busyLoad();
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    store.armLadder();
+    await drain(12);
+    expect(store.context().ladder).toBe(true);
+    store.release('o');
+    await drain();
+    expect(store.context().ladder).toBe(false);
+    // A new owner's cold view: flanks once the gate reopens, no ladder.
+    const n = api.calls.length;
+    store.setForeground(true);
+    const v2 = view({ fromMs: 400 * B, toMs: 400 * B + 6 * H, line: true });
+    store.retain('o2', v2);
+    const p = store.load('o2', v2);
+    await drain();
+    t.advance(COARSE_DEBOUNCE);
+    await p;
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    const sent = api.calls.slice(n);
+    expect(flankCalls(sent).length).toBeGreaterThan(0);
+    expect(ladderCalls(sent)).toHaveLength(0);
+  });
+
+  it('R7 a retain while open restarts the idle timer', async () => {
+    const { api, t, store, v } = await busyLoad();
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    // Arm with the ladder's answers held back, then release: the ladder is never stored.
+    api.auto = (c) =>
+      c.req.priority === 'low' && c.req.stepMs !== STEP
+        ? null
+        : { series: [fn({ a: '1' }, () => 1)], scope: A1 };
+    store.armLadder();
+    await drain(12);
+    expect(ladderCalls(api.calls).length).toBeGreaterThan(0);
+    store.release('o');
+    await drain();
+    expect(store.context()).toEqual({ open: true, ladder: false });
+    answerAll(api);
+    // The same view again: held and fresh, so no load and no foreground change.
+    const n = api.calls.length;
+    expect(store.fresh(v)).toBe(true);
+    store.retain('o', v);
+    await drain(12);
+    t.advance(LADDER_IDLE_MS - 1);
+    await drain(12);
+    expect(api.calls.slice(n)).toHaveLength(0);
+    t.advance(1);
+    await drain(12);
+    expect(ladderCalls(api.calls.slice(n)).length).toBeGreaterThan(0);
+    expect(store.context().ladder).toBe(true);
+  });
+  // A released visible pass (#562 review r1): answering → kept and reused; not answered → aborted.
+  /** Another panel stays on screen (a release of the last owner is a page change). */
+  const OTHER = { fromMs: 900 * B, toMs: 900 * B + H };
+  async function fineInFlight(limits?: Limits) {
+    const b = setupB('eager', limits);
+    const v = view(SIX);
+    b.store.retain('other', view(OTHER));
+    b.store.retain('o', v);
+    const p = b.store.load('o', v).catch(() => null);
+    await drain();
+    b.api.calls[0]?.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    b.t.advance(COARSE_DEBOUNCE);
+    await drain();
+    const fineCall = b.api.calls.find((c) => c.req.stepMs === STEP);
+    if (fineCall === undefined) throw new Error('no fine pass');
+    return { ...b, v, p, fineCall };
+  }
+
+  it('a released visible pass that is answering finishes and is reused', async () => {
+    const { api, store, v, fineCall } = await fineInFlight();
+    fineCall.headers();
+    store.release('o');
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(false);
+    fineCall.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    await drain();
+    const n = api.calls.length;
+    store.retain('o', v);
+    const a = await store.load('o', v);
+    await drain();
+    expect(a.rank).toBe(1);
+    expect(
+      api.calls.slice(n).filter((c) => c.req.stepMs === STEP && c.req.priority !== 'low'),
+    ).toHaveLength(0);
+  });
+
+  it('a returning panel waits on its kept pass instead of sending again', async () => {
+    const { api, store, v, fineCall } = await fineInFlight();
+    fineCall.headers();
+    store.release('o');
+    await drain();
+    const n = api.calls.length;
+    store.retain('o', v);
+    const p = store.load('o', v);
+    await drain();
+    expect(api.calls.slice(n)).toHaveLength(0);
+    fineCall.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    expect((await p).rank).toBe(1);
+  });
+
+  it('a released visible pass with no response yet is aborted', async () => {
+    const { store, fineCall } = await fineInFlight();
+    store.release('o');
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(true);
+  });
+
+  it('a released load stops: its aborted pass is not sent again while the panel is away', async () => {
+    const b = setupB();
+    const v = view(SIX);
+    b.store.retain('o', v);
+    let outcome: unknown = null;
+    const p = b.store.load('o', v).then(
+      () => 'resolved',
+      (e: unknown) => (e instanceof DOMException ? e.name : 'other'),
+    );
+    await drain();
+    b.api.calls[0]?.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    b.t.advance(COARSE_DEBOUNCE);
+    await drain();
+    expect(b.api.calls.filter((c) => c.req.stepMs === STEP)).toHaveLength(1);
+    b.store.release('o');
+    // The release's microtask has run; its load is still outstanding: tracked until it settles.
+    await Promise.resolve();
+    expect(b.store.stats().released).toBe(1);
+    // Another panel's retain runs `cancelUnwanted` again.
+    b.store.retain('x', view({ fromMs: 700 * B, toMs: 700 * B + H }));
+    outcome = await p;
+    await drain(12);
+    // It ends with the coarse fill it holds (rank 0), not a resend.
+    expect(outcome).toBe('resolved');
+    expect(b.api.calls.filter((c) => c.req.stepMs === STEP && c.req.fromMs < 200 * B)).toHaveLength(
+      1,
+    );
+    expect(b.store.fresh(v)).toBe(false);
+    // Its load settled: the owner id is not kept (no growth across unmounts).
+    expect(b.store.stats().released).toBe(0);
+    // Back in view: the fine pass is sent once more.
+    b.store.retain('o', v);
+    void b.store.load('o', v).catch(() => undefined);
+    await drain(12);
+    expect(b.api.calls.filter((c) => c.req.stepMs === STEP && c.req.fromMs < 200 * B)).toHaveLength(
+      2,
+    );
+  });
+
+  it('a kept pass is aborted when its owner returns with another view', async () => {
+    const { store, fineCall } = await fineInFlight();
+    fineCall.headers();
+    store.release('o');
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(false);
+    store.retain('o', view({ fromMs: 500 * B, toMs: 500 * B + 6 * H, line: true }));
+    expect(fineCall.signal?.aborted).toBe(true);
+  });
+
+  it('a kept pass is aborted when the page leaves (the last owner goes)', async () => {
+    const { store, fineCall } = await fineInFlight();
+    fineCall.headers();
+    store.release('o');
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(false);
+    store.release('other');
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(true);
+  });
+
+  it('a kept pass gives its slot to a waiting visible request', async () => {
+    const { api, store, fineCall } = await fineInFlight({ inFlight: 1, lowInFlight: 1 });
+    fineCall.headers();
+    store.release('o');
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(false);
+    const n = api.calls.length;
+    const w = view({ fromMs: 300 * B, toMs: 300 * B + H });
+    store.retain('x', w);
+    void store.load('x', w).catch(() => undefined);
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(true);
+    expect(api.calls.slice(n).map((c) => c.req.fromMs)).toEqual([bucketStartMs(300, STEP)]);
+  });
+
+  it('a view change still cancels an answering visible pass (PRF-030)', async () => {
+    const { store, fineCall } = await fineInFlight();
+    fineCall.headers();
+    store.retain('o', view({ fromMs: 500 * B, toMs: 500 * B + 6 * H, line: true }));
+    expect(fineCall.signal?.aborted).toBe(true);
   });
 });

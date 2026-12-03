@@ -570,6 +570,7 @@ export class HttpApi implements Api {
         ...rangeInit(req, signal),
       }),
     );
+    req.onHeaders?.();
     if (data === undefined || data === null) throw rangeError(response, error);
     const body = data as unknown as ReadableStream<Uint8Array>;
     const type = response.headers.get('Content-Type') ?? '';
@@ -634,15 +635,25 @@ export class HttpApi implements Api {
     req: RangeRequest,
     signal?: AbortSignal,
   ): Promise<RangeResult> {
+    // Read as a stream, so `onHeaders` fires when the headers arrive, before the body (#562).
     const { data, error, response } = await send(() =>
       this.client.POST(RANGE_ROUTE, {
         params: { query: { tenant } },
         body: rangeBody(req),
+        parseAs: 'stream',
         ...rangeInit(req, signal),
       }),
     );
-    if (data === undefined) throw rangeError(response, error);
-    return scoped(decoded(decodeRange, data), response);
+    req.onHeaders?.();
+    if (data === undefined || data === null) throw rangeError(response, error);
+    let json: unknown;
+    try {
+      json = await new Response(data).json();
+    } catch (e) {
+      if (isAbort(e)) throw e;
+      throw new ApiError('badResponse', 'the range body is not JSON');
+    }
+    return scoped(decoded(decodeRange, json), response);
   }
 
   async queryInstant(
