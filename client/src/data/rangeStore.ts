@@ -10,6 +10,11 @@
  * Part B: the family of an identity (every step) fills a view's missing buckets as a rank 0
  * paint, a cold line view is fetched coarse first (width / 4) with the fine pass 120 ms later,
  * and a line view's zoom-out ladder (3×, 9×) is prefetched in the background.
+ *
+ * The context gate (#562, ADR-0075; a 'gated' store): the flanks and the ladder (the context) are
+ * queued but not started while a panel or Explore query is fetching, and start once none has for
+ * `CONTEXT_QUIET_MS`; the ladder is fetched only once armed (a gesture, or `LADDER_IDLE_MS` of an
+ * open gate).
  */
 import type { Api } from '../api/Api';
 import { isApiError } from '../api/types';
@@ -338,6 +343,15 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   let segSeq = 0;
   let useSeq = 0;
 
+  // The context gate (#562): an eager store is always open and armed.
+  const gated = d.context === 'gated';
+  let open = !gated;
+  let armed = !gated;
+  let quietTimer: unknown = null;
+  let idleTimer: unknown = null;
+  const contextListeners = new Set<() => void>();
+  if (gated) scheduler.hold(true);
+
   const emit = (key: string): void => {
     const ls = listeners.get(key);
     if (ls === undefined) return;
@@ -487,8 +501,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
           k1: bucketOf(v.grid.endMs, c) + 1,
         });
       }
-      for (const l of ladderOf(v, v.widthPx)) {
-        add(identityKey(atStep(v, l.stepMs, l.factor * v.windowMs)), l.run);
+      if (armed) {
+        for (const l of ladderOf(v, v.widthPx)) {
+          add(identityKey(atStep(v, l.stepMs, l.factor * v.windowMs)), l.run);
+        }
       }
     }
     return out;
@@ -634,6 +650,29 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     return null;
   };
 
+  /**
+   * In `advance` only (flanks and ladder): a job of `i` in flight or queued for bucket k that makes
+   * it prefetch-fresh for `v`: `coveringJob`'s rule, or the same epoch at an anchor at most
+   * `PREFETCH_MAX_AGE_MS` older (a relative refresh tick moved it; #562).
+   */
+  const prefetchCovering = (
+    i: Ident,
+    k: number,
+    v: { epoch: number; anchorMs: number },
+  ): JobState | null => {
+    for (const j of jobs.values()) {
+      if (j.ident !== i || k < j.run.k0 || k >= j.run.k1 || j.epoch !== v.epoch) continue;
+      if (
+        j.anchorMs === v.anchorMs ||
+        bucketLastMs(k, i.id.stepMs) < j.anchorMs - SETTLED_MS ||
+        (j.anchorMs <= v.anchorMs && v.anchorMs - j.anchorMs <= PREFETCH_MAX_AGE_MS)
+      ) {
+        return j;
+      }
+    }
+    return null;
+  };
+
   // `advance` and `submit` call each other through stored responses.
   let advance: (v: RangeView) => void = () => undefined;
 
@@ -739,8 +778,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   };
 
   /**
-   * The flanks of a line view whose visible run is fresh, then its ladder (Part B). A relative
-   * refresh does not refetch them: their buckets are kept while `prefetchFresh`.
+   * The flanks of a line view whose visible run is fresh, then, once armed, its ladder (Part B,
+   * #562). A relative refresh does not refetch them: their buckets are kept while
+   * `prefetchFresh`, and a job in flight at an anchor up to `PREFETCH_MAX_AGE_MS` older covers its
+   * buckets (`prefetchCovering`).
    */
   advance = (v: RangeView): void => {
     if (!v.line || !leaseValid(v.id.tenant) || v.id.scope !== scopeOf(v.id.tenant)) return;
@@ -758,21 +799,21 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         const s = i.buckets.get(k);
         if (s !== undefined && prefetchFresh(k, s, v)) continue;
         flanksDone = false;
-        if (coveringJob(i, k, v) === null) need.push(k);
+        if (prefetchCovering(i, k, v) === null) need.push(k);
       }
       for (const r of runsOf(need)) {
         if (i.series !== null && i.series * runPoints(r) > HELD_CELLS) continue;
         submit(i, r, v, 'prefetch', 'flank');
       }
     }
-    if (!flanksDone) return;
+    if (!flanksDone || !armed) return;
     for (const l of ladderOf(v, v.widthPx)) {
       if (i.series !== null && i.series * runPoints(l.run) > HELD_CELLS) continue;
       const li = identOf(atStep(v, l.stepMs, l.factor * v.windowMs));
       if (li.bypassed || li.flanksStopped) continue;
       const need = bucketsOf(l.run).filter((k) => {
         const s = li.buckets.get(k);
-        return !(s !== undefined && prefetchFresh(k, s, v)) && coveringJob(li, k, v) === null;
+        return !(s !== undefined && prefetchFresh(k, s, v)) && prefetchCovering(li, k, v) === null;
       });
       for (const r of runsOf(need)) submit(li, r, v, 'background', 'ladder');
     }
@@ -1156,6 +1197,66 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   };
 
   // ---------------------------------------------------------------------------------------------
+  // The context gate (#562, ADR-0075)
+
+  const notifyContext = (): void => {
+    for (const cb of [...contextListeners]) cb();
+  };
+
+  const clearTimer = (h: unknown): null => {
+    if (h !== null) timers.clear(h);
+    return null;
+  };
+
+  const armLadder = (): void => {
+    if (armed) return;
+    armed = true;
+    idleTimer = clearTimer(idleTimer);
+    notifyContext();
+    for (const v of [...owners.values()]) advance(v);
+  };
+
+  const startIdle = (): void => {
+    if (armed || idleTimer !== null) return;
+    idleTimer = timers.set(() => {
+      idleTimer = null;
+      armLadder();
+    }, LADDER_IDLE_MS);
+  };
+
+  const setForeground = (busy: boolean): void => {
+    if (!gated) return;
+    if (busy) {
+      quietTimer = clearTimer(quietTimer);
+      idleTimer = clearTimer(idleTimer);
+      if (open) {
+        open = false;
+        scheduler.hold(true);
+        notifyContext();
+      }
+      return;
+    }
+    // A repeated `false` does not restart a pending quiet timer.
+    if (open || quietTimer !== null) return;
+    quietTimer = timers.set(() => {
+      quietTimer = null;
+      open = true;
+      scheduler.hold(false);
+      notifyContext();
+      startIdle();
+    }, CONTEXT_QUIET_MS);
+  };
+
+  /** The last owner went: the ladder waits for the next gesture or idle period. */
+  const disarm = (): void => {
+    if (!gated) return;
+    idleTimer = clearTimer(idleTimer);
+    if (!armed) return;
+    armed = false;
+    notifyContext();
+  };
+
+  // ---------------------------------------------------------------------------------------------
   // The store
 
   const store: RangeStore = {
@@ -1170,6 +1271,8 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         if (i !== undefined && prev.idKey !== v.idKey) i.flanksStopped = false;
       }
       cancelUnwanted();
+      // A view served from held data sends no fetch, so no close and open would start the timer.
+      if (gated && open) startIdle();
       advance(v);
       gcAssemblies();
     },
@@ -1181,6 +1284,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         releasing.delete(owner);
         owners.delete(owner);
         clearFine(owner);
+        if (owners.size === 0) disarm();
         cancelUnwanted();
         gcAssemblies();
       });
@@ -1246,11 +1350,15 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     },
     scheduler,
     enabled: d.enabled ?? true,
-    // Stubs (#562 tests first).
-    setForeground: () => undefined,
-    armLadder: () => undefined,
-    context: () => ({ open: true, ladder: true }),
-    onContext: () => () => undefined,
+    setForeground,
+    armLadder,
+    context: () => ({ open, ladder: armed }),
+    onContext(cb) {
+      contextListeners.add(cb);
+      return () => {
+        contextListeners.delete(cb);
+      };
+    },
   };
   return store;
 }
