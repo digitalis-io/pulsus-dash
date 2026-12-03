@@ -145,6 +145,9 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	// The dispatcher (#601) runs on the leader after the evaluator, on the lease's Postgres clock
 	// (pgClock, set once the lease exists), only with delivery enabled (dispRun); its retention
 	// runs on every replica whether delivery is enabled or not.
+	if err := registerIntegrations(cfg); err != nil {
+		return fail(e, exitRuntime, err.Error())
+	}
 	var worker *notify.Worker
 	var dispRun *dispatch.Dispatcher
 	pgClock := &clockRef{}
@@ -325,8 +328,20 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	return exitOK
 }
 
+// registerIntegrations registers the integrations under the configured egress policy. It runs on
+// every start, delivery enabled or not: the contact-point API validates, reads and writes
+// webhook settings through the registry (#601 code review r2 #1).
+func registerIntegrations(cfg *config.Config) error {
+	policy, err := cfg.EgressPolicy()
+	if err != nil {
+		return err
+	}
+	notify.Register(webhook.New(webhook.Options{AllowHTTP: policy.AllowHTTP}))
+	return nil
+}
+
 // newDeliveryWorker builds the delivery worker (#572): the egress client under the configured
-// policy (denials counted on reg), the webhook integration, and the worker on db and the secret
+// policy (denials counted on reg) and the worker on db and the secret
 // store.
 func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, reg prometheus.Registerer, logger *slog.Logger) (*notify.Worker, error) {
 	policy, err := cfg.EgressPolicy()
@@ -337,7 +352,6 @@ func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, reg
 	if err != nil {
 		return nil, fmt.Errorf("delivery metrics: %w", err)
 	}
-	notify.Register(webhook.New(webhook.Options{AllowHTTP: policy.AllowHTTP}))
 	// One redaction policy cache per process (#604): it reads each organisation's policy version
 	// inside the render's transaction.
 	loader, err := redact.NewLoader(redact.LoaderOptions{Registerer: reg, Logger: logger})

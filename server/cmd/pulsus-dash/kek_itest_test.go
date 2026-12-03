@@ -7,10 +7,13 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"net"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -204,4 +207,94 @@ func TestRetentionWithDeliveryDisabled(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestDisabledDeliveryManagesWebhooks (#601 code review r2 #1): a fresh process with delivery
+// disabled and a KEK still registers the webhook integration: a webhook contact point is created,
+// read with its settings and updated through the API; only the test send answers 409.
+func TestDisabledDeliveryManagesWebhooks(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db, _, _ := migratedDB(t, c, "")
+			kek, _ := kekFile(t, t.TempDir(), "kek")
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			addr := ln.Addr().String()
+			_ = ln.Close()
+			cfg, env := dbConfig(t, db, seedYAML+"server:\n  listen: "+addr+"\nkek:\n  provider: file\n  key_ref: file:"+kek+"\n")
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(exe) //nolint:gosec // this test binary, re-executed as serve
+			cmd.Env = append(append(os.Environ(), env...), "DASH_ITEST_CHILD=serve-plain", "DASH_ITEST_CHILD_CONFIG="+cfg)
+			var out lockedBuffer
+			cmd.Stdout, cmd.Stderr = &out, &out
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				_ = cmd.Process.Signal(syscall.SIGTERM)
+				_ = cmd.Wait()
+				if t.Failed() {
+					t.Logf("serve output:\n%s", out.String())
+				}
+			})
+			deadline := time.Now().Add(30 * time.Second)
+			for {
+				if code, _, _ := tryGet(addr, "/readyz"); code == 200 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("serve not ready; output %q", out.String())
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			if !strings.Contains(out.String(), "alerting delivery disabled") {
+				t.Fatalf("delivery is not disabled: %q", out.String())
+			}
+			const path = "/api/dash/v1/alerting/contact-points"
+			body := []byte(`{"uid":"cp-a","name":"cp-a","delivery":{"retries":2,"timeoutSeconds":5,"sendResolved":true},
+				"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"value":"https://hooks.example.test/a"}}}]}`)
+			code, _, b := doAt(t, addr, "POST", path, body)
+			if code != 201 {
+				t.Fatalf("create = %d %s, want 201", code, b)
+			}
+			code, h, b := doAt(t, addr, "GET", path+"/cp-a", nil)
+			integ, _ := obj(t, b)["integrations"].([]any)
+			if code != 200 || len(integ) != 1 {
+				t.Fatalf("GET = %d %s", code, b)
+			}
+			i0 := integ[0].(map[string]any)
+			settings, _ := i0["settings"].(map[string]any)
+			url, _ := settings["url"].(map[string]any)
+			if i0["unsupported"] == true || url["set"] != true {
+				t.Errorf("GET shows the webhook as %v, want its settings with the url set", i0)
+			}
+			update := []byte(`{"uid":"cp-a","name":"cp-a renamed","delivery":{"retries":3,"timeoutSeconds":5,"sendResolved":true},
+				"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"keep":true}}}]}`)
+			if code, _, b := doAt(t, addr, "PUT", path+"/cp-a", update, "If-Match", h.Get("ETag")); code != 200 {
+				t.Errorf("update = %d %s, want 200", code, b)
+			}
+			code, _, b = doAt(t, addr, "POST", path+"/cp-a/integrations/hook/test", nil)
+			e, _ := obj(t, b)["error"].(map[string]any)
+			hint, _ := e["hint"].(map[string]any)
+			if code != 409 || hint["reason"] != "delivery_disabled" {
+				t.Errorf("test send = %d %s, want 409 delivery_disabled", code, b)
+			}
+		})
+	}
+}
+
+// tryGet is one GET without failing the test (a readiness poll).
+func tryGet(addr, path string) (int, http.Header, error) {
+	c := http.Client{Timeout: 2 * time.Second}
+	resp, err := c.Get("http://" + addr + path)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode, resp.Header, nil
 }
