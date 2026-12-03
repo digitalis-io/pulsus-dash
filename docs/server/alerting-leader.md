@@ -1,12 +1,15 @@
 # Alerting leader lease
 
 Every `serve` process is a candidate for one Postgres lease, `job_leases('alerting/leader')`. The
-holder is the alerting leader: it runs rule evaluation (and later the dispatcher and the timers),
-while the other processes stay hot standbys. Deliveries do not need the lease: the
-[delivery worker](alert-delivery.md) runs on every process and claims jobs per organisation. The leader's work pass is the
-[alert evaluator](alert-evaluator.md) when serve has a query source. Production has none until the
-PulsusDB source lands (#570), so the leader idles; the lease itests use a probe that writes fenced
-rows.
+holder is the alerting leader: it runs rule evaluation and the [dispatcher](alert-dispatcher.md)
+(and later the timers), while the other processes stay hot standbys. Deliveries do not need the lease: the
+[delivery worker](alert-delivery.md) runs on every process and claims jobs per organisation. The
+leader's work pass is `leader.Sequence` of the [alert evaluator](alert-evaluator.md), which asks
+PulsusDB through the [alert query source](alert-query-source.md) (#570), and then the dispatcher
+(#601; not run with `alerting.delivery.enabled: false`). `Sequence` stops at a fenced or ended
+term and reports `ErrNoProgress` after running the rest. The lease itests replace it with a probe that
+writes fenced rows. The [alerting overview](alerting.md) lists every alerting page, and
+[Operating alerting](../operations/alerting.md) has the runbooks.
 
 Design: [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §1 to §3, §5, §7,
 §9 and §10; T16-006 in [T16](../../designs/technical/T16-alert-evaluator.md); T06-015 and §4.6 in
@@ -158,6 +161,8 @@ example `PULSUS_DASH_ALERTING_LEASE_TTL`.
 | `alerting_lease_reserve_failed` | warn | `job`, `error` | the release connection could not be reserved; the release then uses a pool connection |
 | `alerting_release_unconfirmed` | warn | `job`, `pid`, `error` | the in-flight lease transaction's backend was not confirmed gone in 300 ms |
 | `alerting_clock_offset` | warn | `offset` | the absolute offset is above 1 s, at most once a minute |
+| `alerting_lease_released_without_term` | info | `job`, `token`, `why` (`deadline`, `liveness`, `unadoptable`), `released`, `error` | the best-effort release by holder after a term passed its local deadline, or of a live lease of its own that it would not adopt |
+| `alerting_abdicate_failed` | warn | `error` | the abdication of a wedged query source could not write its `members.stats` |
 | `alerting_pass_failed`, `alerting_pass_ignored_cancel`, `alerting_heartbeat_failed`, `alerting_release_failed`, `alerting_member_delete_failed` | warn | `error` | the named failure |
 
 ## Code
@@ -189,8 +194,8 @@ lease row every 20 ms.
 
 ## Not built yet
 
-- The PulsusDB query source (#570): until then the leader's work is idle in production.
-- The yield to a candidate that can reach PulsusDB when the leader cannot (ADR-0073 §8): #570.
+- The yield to a candidate that can reach PulsusDB when the leader cannot (ADR-0073 §8): #593.
+- Routing, grouping and the timers that ADR-0073 §3 also puts on the leader: #575, #577.
 - `GET /api/dash/v1/alerting/status`, the admin listener with the `dash_alerting_*` metrics, and
   the synchronous-standby warning: #580.
 - The watchdog lease holder (`alerting/watchdog` is only seeded).

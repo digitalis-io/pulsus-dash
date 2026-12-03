@@ -5,7 +5,9 @@ nobody can read them back: not through the UI, the API, the logs, the audit log 
 message (ALR-062, [T18-019, T18-020, T18-030](../../designs/technical/T18-security.md#48-secrets-handling)).
 It is the Go package `server/internal/secrets`; its SQL lives in `internal/store`
 ([database, migration 10](database.md#schema-migration-10)). Contact points
-([#572](https://github.com/digitalis-io/pulsus-dash/issues/572)) are its first owner. The key it
+([#572](https://github.com/digitalis-io/pulsus-dash/issues/572); their API is
+[#600](https://github.com/digitalis-io/pulsus-dash/issues/600)) are its first owner, and each
+organisation's delivery group key is stored here too. The key it
 depends on is configured as in [the KEK runbook](../operations/secrets-kek.md).
 
 ## Model
@@ -103,7 +105,7 @@ caller rolls the whole transaction back.
 not appended an audit event in `tx` yet. `ApplyAll` after `AppendAudit` returns `ErrLockOrder`
 and writes nothing.
 
-The contract for an owner write (#572):
+The contract for an owner write (the [contact points API](contact-points.md#writes-concurrency-and-errors), #600):
 
 1. `SELECT … FOR UPDATE` the owner row.
 2. One `ApplyAll` with every secret field of the request.
@@ -199,7 +201,8 @@ the DEK cache and an `Input` likewise print no key or value bytes in any form.
 The first match wins, and only typed inspection (`errors.Is`, `errors.As`) is used. A
 `connection_reset` is transient: a delivery retries it like a timeout.
 
-**The send contract (#572).** Every send, by a delivery worker or the test-send route, runs inside
+**The send contract (#572).** Every send, by a delivery worker (test sends included: the API
+enqueues a `kind=test` job, [contact points](contact-points.md#test-send)), runs inside
 one `UseAll` over the integration's secrets. `fn` returns `*HTTPStatus` for a non-2xx answer,
 `ErrBodyTooLarge` for a body over its limit, or the transport error as it is. Logs and attempt
 rows keep only `SendError.Class`, `Status`, `RetryAfter`, `Detail` and, for panics, `Stack()`;

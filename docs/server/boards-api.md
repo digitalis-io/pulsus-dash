@@ -15,6 +15,8 @@ every version, the actor of every audit event, and the owner of the starred and 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
+<a id="board-spec"></a>
+
 ## Board spec v32
 
 A board is a JSON object, called the spec. The server stores it with `schema_version` 32. Version 2

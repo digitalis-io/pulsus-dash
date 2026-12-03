@@ -29,19 +29,49 @@ type OrgTx struct {
 
 func pgUUID(u [16]byte) pgtype.UUID { return pgtype.UUID{Bytes: u, Valid: true} }
 
+// rollbackLimit bounds every rollback: past it pgx closes the connection and the pool drops it,
+// so a transaction on a stalled connection ends within this bound.
+const rollbackLimit = 5 * time.Second
+
+// ErrCommitDeclined is returned by TxWith when BeforeCommit declined the commit: the transaction
+// was rolled back.
+var ErrCommitDeclined = errors.New("store: commit declined")
+
+// TxOptions are TxWith's options. CommitCtx, when set, makes the context of COMMIT instead of the
+// transaction's ctx; it is called when COMMIT is issued, after BeforeCommit, so a commit's budget
+// starts then and the work's deadline never cancels an issued commit. BeforeCommit, when set,
+// runs after fn succeeded and before COMMIT is issued; false rolls back with ErrCommitDeclined.
+// Snapshot runs the transaction READ ONLY at REPEATABLE READ: every statement sees one snapshot.
+type TxOptions struct {
+	CommitCtx    func() (context.Context, context.CancelFunc)
+	BeforeCommit func() bool
+	Snapshot     bool
+}
+
 // Tx is the only way to obtain a transaction (T11-003). It begins a READ COMMITTED transaction,
 // sets pulsus.org_id and the retention floors transaction-locally (so a pooled connection carries no organisation after
 // commit or rollback), runs fn, and commits; an error or panic in fn rolls back, and a panic is
-// re-raised. Cancelling ctx cancels the statement in flight.
+// re-raised. Cancelling ctx cancels the statement in flight. A rollback runs past cancellation,
+// bounded at 5 s.
 func (d *Db) Tx(ctx context.Context, org core.OrgID, fn func(ctx context.Context, tx *OrgTx) error) error {
+	return d.TxWith(ctx, org, TxOptions{}, fn)
+}
+
+// TxWith is Tx with options (#600's test send): the commit's own context and a last check
+// before COMMIT is issued.
+func (d *Db) TxWith(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx context.Context, tx *OrgTx) error) error {
 	if org.IsZero() {
 		return ErrNoOrg
 	}
-	return scrub(d.tx(ctx, org, fn), d.password)
+	return scrub(d.tx(ctx, org, o, fn), d.password)
 }
 
-func (d *Db) tx(ctx context.Context, org core.OrgID, fn func(ctx context.Context, tx *OrgTx) error) error {
-	tx, err := d.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx context.Context, tx *OrgTx) error) error {
+	opts := pgx.TxOptions{IsoLevel: pgx.ReadCommitted}
+	if o.Snapshot {
+		opts = pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	}
+	tx, err := d.pool.BeginTx(ctx, opts)
 	if err != nil {
 		return fmt.Errorf("store: begin: %w", err)
 	}
@@ -50,8 +80,10 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, fn func(ctx context.Context
 		if committed {
 			return
 		}
-		// Roll back even when ctx is already cancelled.
-		_ = tx.Rollback(context.WithoutCancel(ctx))
+		// Roll back even when ctx is already cancelled, within rollbackLimit.
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackLimit)
+		defer cancel()
+		_ = tx.Rollback(rctx)
 	}()
 	if err := bindOrg(ctx, tx, org); err != nil {
 		return err
@@ -59,7 +91,16 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, fn func(ctx context.Context
 	if err := fn(ctx, &OrgTx{tx: tx, q: dbgen.New(tx), org: org}); err != nil {
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if o.BeforeCommit != nil && !o.BeforeCommit() {
+		return ErrCommitDeclined
+	}
+	cctx := ctx
+	if o.CommitCtx != nil {
+		var cancel context.CancelFunc
+		cctx, cancel = o.CommitCtx()
+		defer cancel()
+	}
+	if err := tx.Commit(cctx); err != nil {
 		return fmt.Errorf("store: commit: %w", err)
 	}
 	committed = true

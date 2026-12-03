@@ -1,0 +1,63 @@
+-- The contact-point API (#600, T11 §4.6). Every statement runs in an organisation-bound
+-- transaction (RLS) and names org_id explicitly (T11-002). Deleted contact points are kept with
+-- deleted_at set, so their uids stay reserved.
+
+-- ListContactPoints projects each integration to (uid, kind, disabled) in its order: the settings
+-- never leave Postgres on a list (#600 review r2).
+-- name: ListContactPoints :many
+SELECT c.uid, c.name, c.is_default, c.version, c.updated_at,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('uid', e->'uid', 'kind', e->'kind', 'disabled', e->'disabled') ORDER BY x.n)
+    FROM jsonb_array_elements(c.integrations) WITH ORDINALITY AS x(e, n)), '[]'::jsonb)::text AS integrations
+FROM contact_points c WHERE c.org_id = $1 AND c.deleted_at IS NULL
+ORDER BY lower(c.name), c.uid LIMIT 1001;
+
+-- name: LockContactPoint :one
+SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,
+  managed_by, created_at, updated_at
+FROM contact_points WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE;
+
+-- name: ContactPointByUID :one
+SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,
+  managed_by, created_at, updated_at
+FROM contact_points WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL;
+
+-- CreateContactPoint inserts at version 1 with no integrations (they are set once the secrets
+-- are sealed, so no plaintext is ever written). A taken uid inserts nothing; a second default
+-- raises 23505 on contact_points_default.
+-- name: CreateContactPoint :execrows
+INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, created_at, updated_at)
+VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid), sqlc.arg(name), '[]'::jsonb, sqlc.arg(delivery)::jsonb,
+  sqlc.arg(is_default), false, 1, now(), now())
+ON CONFLICT (org_id, uid) DO NOTHING;
+
+-- name: SetContactPointIntegrations :exec
+UPDATE contact_points SET integrations = sqlc.arg(integrations)::jsonb
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL;
+
+-- name: UpdateContactPoint :exec
+UPDATE contact_points SET name = sqlc.arg(name), integrations = sqlc.arg(integrations)::jsonb,
+  delivery = sqlc.arg(delivery)::jsonb, is_default = sqlc.arg(is_default), version = version + 1, updated_at = now()
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL;
+
+-- name: SoftDeleteContactPoint :exec
+UPDATE contact_points SET deleted_at = now(), is_default = false, version = version + 1, updated_at = now()
+WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL;
+
+-- PendingTestJob: a test job of the integration is pending while it is unexpired, or while one
+-- of its sends is in flight (a send may still be running past expires_at). Expiry is judged at
+-- this statement, after the caller's lock wait (statement_timestamp, not the transaction's now()).
+-- name: PendingTestJob :one
+SELECT EXISTS (SELECT 1 FROM delivery_jobs j
+  WHERE j.org_id = sqlc.arg(org_id) AND j.contact_point_id = sqlc.arg(contact_point_id) AND j.integration_uid = sqlc.arg(integration_uid)
+    AND j.kind = 'test' AND j.done_at IS NULL
+    AND (j.expires_at > statement_timestamp() OR EXISTS (SELECT 1 FROM notification_deliveries d
+      WHERE d.org_id = j.org_id AND d.job_id = j.id AND d.status = 'in_flight')))::boolean AS pending;
+
+-- name: DeliveryTestJob :one
+SELECT status, (done_at IS NOT NULL)::boolean AS done, last_error FROM delivery_jobs WHERE org_id = $1 AND id = $2;
+
+-- DeliveryTestAttempt is the job's last send (attempt ≥ 1); decision rows (attempt 0) are not sends.
+-- name: DeliveryTestAttempt :one
+SELECT status, response_code, response_content_type, response_length, latency_ms, error_class
+FROM notification_deliveries WHERE org_id = $1 AND job_id = $2 AND attempt >= 1
+ORDER BY attempt DESC LIMIT 1;

@@ -852,6 +852,11 @@ A section groups panels under a heading. The heading is a button that collapses 
 section (screen readers hear it as expanded or collapsed), and next to it is the number of panels
 ("No panels", "1 panel", "`n` panels").
 
+Each section sits on its own tinted surface with its panels inside it, and takes a colour of its
+own, in turn from a fixed set: the colour tints the section and marks its heading (the arrow and a
+small square by the title). A collapsed section is a slim bar in its colour. While you scroll
+through a long section, its heading stays at the top of the page.
+
 - A **collapsed section loads nothing**: its panels are not drawn and their queries do not run
   until you expand it.
 - In **View** mode, collapsing or expanding is **not saved** with the board. It is kept in the

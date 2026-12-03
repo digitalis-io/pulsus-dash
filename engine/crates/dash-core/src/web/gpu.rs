@@ -149,7 +149,12 @@ async fn webgl2() -> Result<Gpu, InitError> {
     };
     surface.configure(&device, &config);
     let lost = watch(&device);
-    let ctx = GpuContext::from_device(device, queue, Tier::T2, adapter.get_info());
+    let mut ctx = GpuContext::from_device(device, queue, Tier::T2, adapter.get_info());
+    // #410: the dashed lanes' phase scan renders to `Rg32Float` (EXT_color_buffer_float).
+    ctx.float_targets = adapter
+        .get_texture_format_features(wgpu::TextureFormat::Rg32Float)
+        .allowed_usages
+        .contains(wgpu::TextureUsages::RENDER_ATTACHMENT);
     Ok(Gpu {
         ctx,
         adapter,

@@ -206,7 +206,7 @@ Requirements: [SRF-033](../../designs/product/04-surfaces.md#srf-033--log-volume
 minimap), [SRF-037](../../designs/product/04-surfaces.md#srf-037--line-expand-and-links) (the
 fields tree; links later), [VIZ-034](../../designs/product/05-visualisation-catalogue.md#viz-034--log-stream),
 [VIZ-067](../../designs/product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel),
-[PRF-020](../../designs/product/09-performance-contract.md#prf-020--10-log-lines-scrollable),
+[PRF-020](../../designs/product/09-performance-contract.md#prf-020--10⁶-log-lines-scrollable),
 [PRF-030](../../designs/product/09-performance-contract.md#prf-030--cancel-superseded-requests),
 [PRF-031](../../designs/product/09-performance-contract.md#prf-031--truncation-honesty),
 [IA-022](../../designs/product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view);

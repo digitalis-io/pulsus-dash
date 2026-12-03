@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (owner, 2026-12-02). Amended by [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery guarantee, claim length) |
+| **Status** | Accepted (owner, 2026-12-02). Amended by [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery guarantee, claim length) and by [ADR-0076](0076-notification-episodes-and-lineages.md) (the notification decision's durable record, keys and takeover) |
 | **Amends** | [T16](../technical/T16-alert-evaluator.md) §4.2 (sharded leases from the first release become one leader lease; T16-006 revised), §4.8 (the dispatcher runs on the leader; `dispatch_leases` removed); [T06](../technical/T06-bff-architecture.md) §4.6 (the fencing token increments on acquisition only, not on renewal); [T11](../technical/T11-postgres-schema.md) §4.6 (coordination tables, T11-011 row lock, outbox idempotency keys) |
 | **Applies** | [ADR-0008](0008-dash-alert-evaluator.md) (Dash evaluates first), [ADR-0012](0012-derived-state-in-postgres.md) (state in Postgres) |
 | **Source** | Owner direction (2026-12-02): alerting moves to build; in a clustered deployment one leader is selected to do the evaluations and the alerts |
@@ -132,13 +132,18 @@ Candidates are processes whose roles include `evaluator` (`all` includes it).
   guarantee is "sent at least once within its delivery lifetime (default 24 h); a notification
   that cannot be sent within it ends `expired`", and a claim lasts `3 · timeout + 10 s` (with a
   fenced send mark before each send). ADR-0074 governs both where it differs from this section.
+- **Amended by [ADR-0076](0076-notification-episodes-and-lineages.md)** for the notification
+  decision: the outbox is folded into durable episodes and consumed at ingest; each deadline is
+  decided in one fenced transaction writing its `nflog` row (keyed `n1 ‖ org ‖ lineage ‖ seq` under
+  a random-id lineage) and its jobs; a new leader resumes the durable groups instead of rebuilding
+  them. ADR-0076 governs where it differs from this section.
 
 ### 5. Hot standby and takeover
 
 | Phase | Standby holds | Bound |
 |---|---|---|
 | Waiting | The compiled rule set: parsed specs and planned query texts per rule version, refreshed on `NOTIFY dash_alerting_rules` and fully every 60 s; the Postgres clock offset | — |
-| Acquired | Loads instance state per org in one streaming read per org; restores Pending timers from `active_at`; rebuilds aggregation groups | ≤ 3 s for 50k instances (M) |
+| Acquired | Loads instance state per org in one streaming read per org; restores Pending timers from `active_at`; resumes the durable groups ([ADR-0076](0076-notification-episodes-and-lineages.md)) | ≤ 3 s for 50k instances (M) |
 | First tick | Applies §6 to every rule, then schedules normally | Immediate |
 
 Crash takeover ≤ ttl + poll + load ≈ 20 s; graceful handover ≤ 2 s. Both are inside the 30 s

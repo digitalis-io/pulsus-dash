@@ -140,6 +140,24 @@ and tint; nothing here animates. `unit:ui-token-contrast` checks the pairs: text
 washes and tints, `text-on-tint` on every level and state chip, the `syn-*` colours on
 `code-surface`.
 
+## Board sections (owner decision 2026-12-03)
+
+Each board section sits on its own surface, so a board reads as groups at a glance rather than one
+run of panels split by thin rules. `BoardSection` and `Board.module.css` draw it; panels outside any
+section keep the plain card look.
+
+| Part | Treatment | Tokens |
+|---|---|---|
+| Tray | a recessed well a shade off the canvas with the section's hue tinted over it, a hairline ring in the hue, a 1 px inner top highlight and a soft inner top shade; `radius.lg` (10 px), no border. The grid sits 12 px (`size.board-gap`) inside it at the sides and below and 8 px under the title strip, so the panels sit on the tray as cards (their own `elevation.card`); 12 px between trays | `section-well`, `section-edge`, `section-shade`, `opacity.section-tint`, `opacity.section-ring` |
+| Identity hue | the section's index picks one of six curated hues in turn (`data-hue` 1–6), ordered so neighbours are different families (blue, amber, violet, cyan, orchid, sage); the board spec has no colour field. The hues stay clear of the state colours | `section-hue-1`…`section-hue-6` |
+| Title strip | a shade stronger than the tray (the hue's flat tint again) with the hue washing in from the left, gone by 40 %; the chevron in the hue (it turns down as the section opens, over `motion.fast`), a small swatch in the hue, the title semibold and the panel count muted; Edit mode adds its controls on the right. Where the browser supports scroll-state container queries, the strip stays under the app header while its section scrolls and turns opaque; elsewhere it scrolls away | `opacity.section-bar` |
+| Collapsed | the title strip alone: a slim 36 px bar in the hue | — |
+
+Each opacity has a `-light` value: light surfaces need less. Forced colours draw the tray as a
+`CanvasText` border and hide the tints; reduced motion stops the chevron's turn (the motion tokens
+go to 0 ms). `unit:ui-token-contrast` checks `text` and `text-muted` (4.5:1) and each hue as a glyph
+(3:1) on the strongest tint of a title strip in both themes.
+
 ## The kit and the shell
 
 | Component | Rest | States |

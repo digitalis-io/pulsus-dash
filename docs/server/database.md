@@ -407,7 +407,7 @@ rewrites and locks no existing table's data (T11-012, T11-013).
 |---|---|---|
 | `alert_instances` | `(org_id, rule_id, labels_hash)`; `(org_id, rule_id)` references `alert_rules`; `fillfactor = 70` | `labels_hash` 8 bytes; `series_labels` (the series labels alone; `labels` adds the rule's); `state` one of the seven state names; `eval_state` (`jsonb`, the `alertcore.InstanceState` a new leader restores), `history_since` (the time of the instance's last transitions row), `is_placeholder` (the rule-level instance), `idle_since` (start of the absent-and-idle run). The API owns `flags` bit 0, `acked_by` and `acked_at` |
 | `alert_transitions` | `(org_id, rclass, at, id)`, `PARTITION BY LIST (rclass)`; class 13 is `alert_transitions_r13`, `PARTITION BY RANGE (at)` monthly | `data_status` (`ok`, `noData`, `error`); `id` is the deterministic UUIDv8 of the record; indexes `alert_transitions_instance`, `_incident`, `_entity`, `_overlap` |
-| `alert_events` | `(org_id, id)` (identity); unique `(org_id, idem_key)` | the outbox: `kind` (`transition`, `flag`, `heartbeat`, `meta`), `idem_key` 32 bytes (ADR-0073 §4), `fencing`, `body` (event body v1), `consumed_at`. The pending index comes with the dispatcher (#572), led by `org_id` |
+| `alert_events` | `(org_id, id)` (identity); unique `(org_id, idem_key)` | the outbox: `kind` (`transition`, `flag`, `heartbeat`, `meta`), `idem_key` 32 bytes (ADR-0073 §4), `fencing`, `body` (event body v1), `consumed_at`. The pending index comes with the dispatcher (#601), led by `org_id` |
 | `rule_eval_stats` | `(org_id, rclass, hour, rule_id)`, `PARTITION BY LIST (rclass)`; class 30 is `rule_eval_stats_r30`, `PARTITION BY RANGE (hour)` daily | `evals`, `errors`, `late`, `missed` (`int`), `dur_sum_ms` (`bigint`; a median cannot be merged by an upsert), `dur_max_ms`, `missed_ranges` (`jsonb`, one `{"first", "last", "n", "reason"}` per commit that skipped ticks, never truncated) |
 
 Every table and class parent carries the RLS template; `alert_transitions` adds the floor
@@ -517,6 +517,57 @@ ids only. Like `rules_for_eval`, it sets `pulsus.rules_for_eval` to `on` around 
 **Partitions.** `pulsus_alerting_partitions_maintain()` and `pulsus_alerting_leaf_state()` gain
 the row for `notification_deliveries_r13`: monthly leaves `notification_deliveries_r13_YYYY_MM`,
 the current month and 3 ahead, dropped when the whole range is older than 13 months.
+
+## Schema (migration 12)
+
+`server/migrations/00012_redaction_policies.sql` (#604, T11 §4.7, T18-024) adds the
+[tenant redaction policy](redaction.md)'s table. It is new and empty (T11-012, T11-013); no row
+means the built-in default.
+
+| Table | Key | Columns and checks |
+|---|---|---|
+| `redaction_policies` | `org_id`, referencing `orgs` | `version` (≥ 1, the policy's ETag), `schema_version` (≥ 1; 1 today), `doc` (`jsonb`, the canonical document; the server keeps it to 65 536 bytes, and the check allows 131 072 bytes of `doc::text` for the spaces jsonb adds), `updated_at`, `updated_by_kind`, `updated_by` |
+
+It carries the RLS template. `pulsus_app` holds `SELECT, INSERT, UPDATE` on it (a policy is
+replaced, never deleted). The migration also grants `UPDATE (at)` on `notification_deliveries`:
+the delivery worker moves a job's one `redaction_unavailable` decision row to now on each failed
+policy read, so the contact point's health keeps counting it ([alert delivery](alert-delivery.md)).
+The privilege takes no lock.
+
+## Schema (migration 13)
+
+`server/migrations/00013_notify_dispatch.sql` (#601, T11 §4.6,
+[ADR-0076](../../designs/adr/0076-notification-episodes-and-lineages.md)) adds the
+[dispatcher](alert-dispatcher.md)'s state. One transaction: two columns (one nullable, one with a
+constant default: metadata only, T11-012), two triggers, six new empty tables and one partial
+index on the outbox. A schema-12 binary serves schema 13: it never reads the new columns, and the
+triggers record its writes.
+
+| Change | Detail |
+|---|---|
+| `alert_rules.notify_revision` | `bigint NOT NULL DEFAULT 0`; trigger `alert_rules_notify_revision` (`BEFORE UPDATE OF head_version`, function `pulsus_notify_revision`) adds 1 when the new head's spec `notify` (default true) differs from the old head's |
+| `alert_events.visible_at` | `timestamptz`, NULL for older rows; the evaluator stamps `clock_timestamp()` as the tick transaction's last statement |
+| `alert_events_pending` | index on `(org_id, rule_id, id) WHERE consumed_at IS NULL`, built plainly under the 5 s lock timeout (`alert_events` is small: consumed rows are pruned after 7 days); an evaluator commit it blocks fails and is retried |
+| trigger `contact_points_route_revision` | `AFTER INSERT OR UPDATE OR DELETE` on `contact_points` (function `pulsus_route_revision`): for a row that is or was the live default (`is_default` and not deleted), an insert, a delete or a change of `is_default`, `deleted_at` or the integrations' `(uid, disabled)` list upserts its organisation's `notify_route_state.revision + 1` |
+
+| Table | Key | Columns and checks |
+|---|---|---|
+| `notify_route_state` | `org_id` | `revision`: the default route's revision |
+| `dispatch_state` | `org_id` | `enabled_at`: the organisation's first ingest |
+| `notify_groups` | `(org_id, group_hash)` (32 bytes); index `notify_groups_due` on `(org_id, next_flush_at)` | `route_id`, `group_key`, `rule_id`, `next_flush_at`, `cutoff_event_id`, and as of the last decision `receiver`, `notify_revision`, `route_revision`; `created_at`, `fencing` |
+| `notify_alerts` | `(org_id, group_hash, alert_key, starts_at)` | an episode: `alert_key` (24 bytes: rule id ‖ `labels_hash`), `state` (`firing`, `nodata`, `error`), `rule_id`, `labels`, `ends_at` (≥ `starts_at`), `event_id` (the last event folded), `origin` (the opening event's visibility) |
+| `nflog_lineages` | `(org_id, id)`; partial unique `nflog_lineages_open` on `(org_id, receiver, group_hash) WHERE closed_at IS NULL` | `receiver`, `group_hash`, `last_seq`, `closed_at` |
+| `nflog` | `(org_id, lineage_id, seq)` (`seq` ≥ 1); unique `(org_id, idem_key)` (32 bytes) | `route_id`, `group_key`, `firing` and `resolved` (`[{"k", "s", "t"}]`), `firing_set_hash`, `resolved_set_hash`, `reason` (`first`, `new_alerts`, `some_resolved`, `all_resolved`, `repeat`, `reset`), `jobs`, `window_start`, `sent_at`, `fence` |
+
+The six tables carry the RLS template; the triggers run as the writer under its organisation
+binding.
+
+| Grant to `pulsus_app` | Objects |
+|---|---|
+| `SELECT, INSERT, UPDATE, DELETE` | `notify_groups`, `notify_alerts`, `nflog_lineages` |
+| `SELECT, INSERT, UPDATE` | `notify_route_state`, `dispatch_state` |
+| `SELECT, INSERT, DELETE` | `nflog` (rows are never updated) |
+| `DELETE` | `alert_events` (the retention run prunes consumed events) |
 
 ## Row-level security
 

@@ -10,7 +10,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,12 +48,15 @@ type Hook struct {
 	Disabled      bool
 }
 
-// ContactPoint is a test contact point with one integration (uid "hook").
+// ContactPoint is a test contact point with one integration (uid "hook"). Default makes it the
+// organisation's default (the dispatcher's receiver, #601); NoSendResolved turns sendResolved off.
 type ContactPoint struct {
 	Name           string
 	Retries        int
 	TimeoutSeconds int
 	Hook           Hook
+	Default        bool
+	NoSendResolved bool
 }
 
 func secretInput(t testing.TB, v string) secrets.Input {
@@ -126,10 +133,10 @@ func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Org
 			settings["signing"] = map[string]any{"secret": ref("signing.secret")}
 		}
 		integ, _ := json.Marshal([]map[string]any{{"uid": "hook", "kind": h.Kind, "disabled": h.Disabled, "settings": settings}})
-		delivery, _ := json.Marshal(map[string]any{"retries": cp.Retries, "timeoutSeconds": cp.TimeoutSeconds, "sendResolved": true})
+		delivery, _ := json.Marshal(map[string]any{"retries": cp.Retries, "timeoutSeconds": cp.TimeoutSeconds, "sendResolved": !cp.NoSendResolved})
 		now := time.Now().UTC()
 		return tx.InsertContactPoint(c, store.ContactPointRow{ID: id, UID: uid, Name: cp.Name, Integrations: integ, Delivery: delivery,
-			Version: 1, CreatedAt: now, UpdatedAt: now})
+			IsDefault: cp.Default, Version: 1, CreatedAt: now, UpdatedAt: now})
 	})
 	if err != nil {
 		t.Fatalf("seed contact point: %v", err)
@@ -199,4 +206,62 @@ func Fixture(n int) notify.Notification {
 			GeneratorURL: "https://dash.example.test/alerting/rules/high-latency", Fingerprint: fmt.Sprintf("%016x", i+1), RuleID: uuid.New()})
 	}
 	return out
+}
+
+// Post is one request a Receiver got.
+type Post struct {
+	At     time.Time
+	Path   string
+	Header http.Header
+	Body   []byte
+}
+
+// Receiver is an httptest webhook receiver that answers 200 and records every request, never
+// deduplicating by Idempotency-Key: a duplicate send shows as a second Post.
+type Receiver struct {
+	*httptest.Server
+	mu    sync.Mutex
+	posts []Post
+}
+
+// NewReceiver starts a receiver, closed at the test's end.
+func NewReceiver(t testing.TB) *Receiver {
+	t.Helper()
+	rc := &Receiver{}
+	rc.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		rc.mu.Lock()
+		rc.posts = append(rc.posts, Post{At: time.Now(), Path: r.URL.Path, Header: r.Header.Clone(), Body: b})
+		rc.mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(rc.Close)
+	return rc
+}
+
+// Posts returns every request so far, in arrival order.
+func (rc *Receiver) Posts() []Post {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	return append([]Post(nil), rc.posts...)
+}
+
+// Count is the number of requests so far.
+func (rc *Receiver) Count() int {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	return len(rc.posts)
+}
+
+// Wait waits up to within for at least n requests and returns them.
+func (rc *Receiver) Wait(t testing.TB, n int, within time.Duration) []Post {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for rc.Count() < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("receiver: %d requests after %v, want %d", rc.Count(), within, n)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return rc.Posts()
 }
