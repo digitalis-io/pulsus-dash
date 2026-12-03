@@ -52,7 +52,7 @@ func (q *Queries) DeleteInstances(ctx context.Context, arg DeleteInstancesParams
 	return items, nil
 }
 
-const insertEvents = `-- name: InsertEvents :exec
+const insertEvents = `-- name: InsertEvents :many
 INSERT INTO alert_events (org_id, rule_id, labels_hash, kind, idem_key, fencing, body)
 SELECT pulsus_org(), u.rule_id, u.labels_hash, u.kind, u.idem_key, $1::bigint, u.body::jsonb
 FROM ROWS FROM (
@@ -62,6 +62,7 @@ FROM ROWS FROM (
     unnest($5::bytea[]),
     unnest($6::text[])) AS u(rule_id, labels_hash, kind, idem_key, body)
 ON CONFLICT (org_id, idem_key) DO NOTHING
+RETURNING id
 `
 
 type InsertEventsParams struct {
@@ -73,8 +74,10 @@ type InsertEventsParams struct {
 	Bodies       []string
 }
 
-func (q *Queries) InsertEvents(ctx context.Context, arg InsertEventsParams) error {
-	_, err := q.db.Exec(ctx, insertEvents,
+// InsertEvents returns the ids it inserted (a replayed idem_key inserts nothing): the tick
+// transaction stamps them visible last (StampEventsVisible).
+func (q *Queries) InsertEvents(ctx context.Context, arg InsertEventsParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, insertEvents,
 		arg.Fencing,
 		arg.RuleIds,
 		arg.LabelsHashes,
@@ -82,7 +85,22 @@ func (q *Queries) InsertEvents(ctx context.Context, arg InsertEventsParams) erro
 		arg.IdemKeys,
 		arg.Bodies,
 	)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertTransitions = `-- name: InsertTransitions :exec
@@ -338,6 +356,23 @@ func (q *Queries) RulesForEval(ctx context.Context) ([]RulesForEvalRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const stampEventsVisible = `-- name: StampEventsVisible :exec
+UPDATE alert_events SET visible_at = clock_timestamp() WHERE org_id = $1 AND id = ANY($2::bigint[])
+`
+
+type StampEventsVisibleParams struct {
+	OrgID pgtype.UUID
+	Ids   []int64
+}
+
+// StampEventsVisible is the tick transaction's last statement before COMMIT (ADR-0076): the
+// dispatcher's GroupWait runs from this stamp. clock_timestamp(), not now(): now() is the
+// transaction's start.
+func (q *Queries) StampEventsVisible(ctx context.Context, arg StampEventsVisibleParams) error {
+	_, err := q.db.Exec(ctx, stampEventsVisible, arg.OrgID, arg.Ids)
+	return err
 }
 
 const upsertInstances = `-- name: UpsertInstances :exec

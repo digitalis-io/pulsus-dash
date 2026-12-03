@@ -486,7 +486,7 @@ func TestContactPointStoreDisabled(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c, envOpts{})
 			e.create(t, newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/0123456789abcdef")}))
-			srv := e.server(t, contacts.New(e.svcDB, secrets.New(e.svcDB, nil, e.logger), e.logger))
+			srv := e.server(t, contacts.New(e.svcDB, secrets.New(e.svcDB, nil, e.logger), e.logger, true))
 			g := e.call(t, srv, http.MethodGet, cpRoute+"/pager", "")
 			if g.status != http.StatusOK {
 				t.Fatalf("get: %d %s", g.status, g.raw)

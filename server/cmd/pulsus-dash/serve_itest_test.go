@@ -151,7 +151,7 @@ func TestServeRefusesOlderSchema(t *testing.T) {
 			db := storetest.NewDB(t, c)
 			cfg, env := dbConfig(t, db, "")
 			s := startServe(t, cfg, env)
-			want := "pulsus-dash: database schema version 0 is older than this binary requires (12); run pulsus-dash migrate\n"
+			want := "pulsus-dash: database schema version 0 is older than this binary requires (13); run pulsus-dash migrate\n"
 			if code := s.exit(t); code != 1 || !strings.HasSuffix(s.stderr.String(), want) {
 				t.Errorf("exit %d stderr %q, want 1 ending %q", code, s.stderr.String(), want)
 			}
@@ -163,7 +163,7 @@ func TestServeRefusesBypassRole(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db, cfg, _ := migratedDB(t, c, "")
-			s := startServe(t, cfg, []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + db.SuperURL})
+			s := startServe(t, cfg, []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + db.SuperURL, deliveryOff})
 			want := "pulsus-dash: postgres role \"postgres\" bypasses row-level security; serve must connect as pulsus_app\n"
 			if code := s.exit(t); code != 1 || !strings.HasSuffix(s.stderr.String(), want) {
 				t.Errorf("exit %d stderr %q, want 1 ending %q", code, s.stderr.String(), want)
@@ -194,7 +194,7 @@ func TestReadyzPostgresStopped(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			db, cfg, _ := migratedDB(t, c, "")
 			proxied, stop := storetest.NewProxy(t, db.AppURL)
-			s := startServe(t, cfg, []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + proxied})
+			s := startServe(t, cfg, []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + proxied, deliveryOff})
 			s.waitReady(t)
 			stop()
 			deadline := time.Now().Add(3 * time.Second)
@@ -340,6 +340,7 @@ func TestWorkerShutdownRecords(t *testing.T) {
 			kek, key := kekFile(t, t.TempDir(), "kek")
 			cfg, env := dbConfig(t, db, seedYAML+"kek:\n  provider: file\n  key_ref: file:"+kek+"\n"+
 				"egress:\n  allow_http: true\n  exceptions: [{org: "+org+", cidr: 127.0.0.0/8}]\n")
+			env = append(env, deliveryOn)
 			started := make(chan struct{}, 1)
 			rc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				started <- struct{}{}

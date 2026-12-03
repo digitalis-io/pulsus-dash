@@ -61,6 +61,13 @@ func staleCount(t *testing.T, db *storetest.TestDB, org uuid.UUID) int64 {
 // /readyz. It returns the address.
 func startOld(t *testing.T, bin string, db *storetest.TestDB) string {
 	t.Helper()
+	return startOldWith(t, bin, db, "")
+}
+
+// startOldWith is startOld with extra YAML. The previous release is given no variable it does
+// not know (alerting.delivery.enabled came with #617).
+func startOldWith(t *testing.T, bin string, db *storetest.TestDB, extra string) string {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -69,10 +76,10 @@ func startOld(t *testing.T, bin string, db *storetest.TestDB) string {
 	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
-	cfg, env := dbConfig(t, db, seedYAML+"server:\n  listen: "+addr+"\n")
+	cfg, env := dbConfig(t, db, seedYAML+"server:\n  listen: "+addr+"\n"+extra)
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, "serve", "--api-only", "--config", cfg) //nolint:gosec // the test's own build of the previous release
-	cmd.Env = env
+	cmd.Env = slices.DeleteFunc(env, func(v string) bool { return v == deliveryOff })
 	var out lockedBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {

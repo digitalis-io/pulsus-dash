@@ -1,7 +1,8 @@
 // Package leader runs the alerting leader candidate (ADR-0073 §3, §9): while this process leads it
 // runs one work pass every 500 ms whose writes are fenced by the term's token, it keeps this
 // process's members row, and it shuts down in the order of T19-008. The work is the evaluator's
-// pass (internal/alerting/eval) when serve has a query source, else nil (idle).
+// pass (internal/alerting/eval) followed by the dispatcher's (internal/alerting/dispatch, #601)
+// when delivery is enabled, as one Sequence; nil is idle.
 package leader
 
 import (
@@ -72,6 +73,9 @@ type Deps struct {
 	Self    core.Member
 	Now     func() time.Time
 	Logger  *slog.Logger
+	// OnTermEnd is called whenever a term this process led ends, on every exit path (the
+	// dispatcher zeroes its gauges, #601); nil does nothing.
+	OnTermEnd func()
 }
 
 // Candidate runs the term loop and the members heartbeat of one process.
@@ -150,6 +154,9 @@ func (c *Candidate) terms(ctx context.Context) {
 // term runs work passes every 500 ms while t lives. The Writer is bound to this term's fence and
 // context; it never reads the lease's current fence.
 func (c *Candidate) term(t lease.Term) {
+	if c.d.OnTermEnd != nil {
+		defer c.d.OnTermEnd()
+	}
 	passCtx, cancel := context.WithCancel(t.Ctx)
 	defer cancel()
 	c.mu.Lock()
@@ -302,4 +309,31 @@ func (c *Candidate) Shutdown(ctx context.Context) error {
 		runCancel()
 	}
 	return err
+}
+
+// Sequence runs fs in order as one pass (#601: the evaluator, then the dispatcher). A fenced or
+// ended term (core.ErrFenced, ErrNotLeader) stops it at once and is returned. Any other error,
+// and ErrNoProgress, lets the rest run: the first other error is returned, else ErrNoProgress
+// when any step made no progress (the liveness gate still sees a term that never loads).
+func Sequence(fs ...WorkFunc) WorkFunc {
+	return func(ctx context.Context, w *Writer) error {
+		var first error
+		noProgress := false
+		for _, f := range fs {
+			err := f(ctx, w)
+			switch {
+			case err == nil:
+			case errors.Is(err, core.ErrFenced), errors.Is(err, ErrNotLeader):
+				return err
+			case errors.Is(err, ErrNoProgress):
+				noProgress = true
+			case first == nil:
+				first = err
+			}
+		}
+		if first == nil && noProgress {
+			return ErrNoProgress
+		}
+		return first
+	}
 }

@@ -20,10 +20,16 @@ import (
 )
 
 // TestMain re-executes the test binary as a serve process for the process-level lease tests
-// (alerting_itest_test.go) when DASH_ITEST_CHILD=serve.
+// (alerting_itest_test.go) when DASH_ITEST_CHILD=serve, and as a plain serve process when
+// DASH_ITEST_CHILD=serve-plain.
 func TestMain(m *testing.M) {
-	if os.Getenv("DASH_ITEST_CHILD") == "serve" {
+	switch os.Getenv("DASH_ITEST_CHILD") {
+	case "serve":
 		os.Exit(runChild())
+	case "serve-plain":
+		// A fresh process running serve as a release does (no test work, no injected source).
+		os.Exit(run(signalContext(), runEnv{Args: []string{"serve", "--api-only", "--config", os.Getenv("DASH_ITEST_CHILD_CONFIG")},
+			Environ: os.Environ(), Stdout: os.Stdout, Stderr: os.Stderr}))
 	}
 	os.Exit(m.Run())
 }

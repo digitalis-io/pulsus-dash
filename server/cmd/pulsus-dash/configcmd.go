@@ -36,7 +36,11 @@ func cmdConfigCheck(e runEnv, args []string) int {
 		if err := cfg.CheckCredentials(); err != nil {
 			return fail(e, exitUsage, err.Error())
 		}
-		// The KEK is decoded as serve decodes it (#571 §4.5); nothing is connected to.
+		// Delivery needs a KEK (#617); the KEK is decoded as serve decodes it (#571 §4.5);
+		// nothing is connected to.
+		if err := cfg.CheckDeliveryKEK(); err != nil {
+			return fail(e, exitUsage, err.Error())
+		}
 		if _, _, err := cfg.KEKKeys(); err != nil {
 			return fail(e, exitUsage, err.Error())
 		}

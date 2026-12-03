@@ -2,14 +2,16 @@
 
 This page is for operators who run PulsusIX alerting: how the parts fit together, how failover
 behaves, what to configure, how to size it, what to watch and what to do when something breaks. It
-covers alerting as built through the delivery engine (#572). The user's view is
+covers alerting as built through the dispatcher and the default route (#601) and the delivery
+engine (#572). The user's view is
 [Alerting](../user/alerting.md); the developer's is the
 [alerting server overview](../server/alerting.md). Deployment in general is
 [Deploying Pulsus Dash](deploy.md).
 
 Design: [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
 [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md),
-[T16](../../designs/technical/T16-alert-evaluator.md) §4.2 and §4.9,
+[ADR-0076](../../designs/adr/0076-notification-episodes-and-lineages.md),
+[T16](../../designs/technical/T16-alert-evaluator.md) §4.2, §4.8 and §4.9 (T16-040),
 [T19](../../designs/technical/T19-deployment.md) T19-008 and T19-010,
 [T18](../../designs/technical/T18-security.md) T18-019 to T18-021.
 
@@ -25,6 +27,7 @@ flowchart LR
   proxy --> r2
   subgraph r1 [Pulsus Dash replica A: leader]
     cand1[Lease candidate: holds the lease] --> eval1[Evaluator: rule ticks]
+    eval1 --> disp1[Dispatcher: groups and deadlines]
     cache1[Rule cache] --> eval1
     work1[Delivery workers]
   end
@@ -38,6 +41,7 @@ flowchart LR
     lease[(job_leases: alerting/leader)]
     state[(alert_instances, alert_transitions, rule_eval_stats)]
     outbox[(alert_events: the outbox)]
+    groups[(notify_groups, notify_alerts, nflog)]
     jobs[(delivery_jobs, notification_deliveries)]
     sec[(secrets, data_keys)]
   end
@@ -45,7 +49,9 @@ flowchart LR
   cand2 -- "poll every 2 s, LISTEN" --> lease
   eval1 -- "fenced transactions" --> state
   eval1 -- "fenced transactions" --> outbox
-  outbox -. "dispatcher (not built: issue 601)" .-> jobs
+  disp1 -- "fenced: consume" --> outbox
+  disp1 -- "fenced: decide" --> groups
+  disp1 -- "fenced: enqueue" --> jobs
   work1 -- "claim per organisation" --> jobs
   work2 -- "claim per organisation" --> jobs
   work1 --> egress1[Egress client]
@@ -62,7 +68,7 @@ flowchart LR
 | Evaluator | the leader only | runs each rule's newest due tick, asks PulsusDB, steps every alert instance and commits state, transitions and outbox events in **fenced** transactions ([evaluator](../server/alert-evaluator.md)) |
 | Query source | the leader only | plans each rule like a board panel and sends instant queries to PulsusDB in the alerting lane ([query source](../server/alert-query-source.md)). Read-only: PulsusDB needs no write access for alerting |
 | Outbox | Postgres | `alert_events`: one row per notifiable change, written in the same transaction as the state |
-| Dispatcher | the leader only | turns outbox events into delivery jobs. **Not built yet** ([#601](https://github.com/digitalis-io/pulsus-dash/issues/601)): until then no notification is enqueued in production |
+| Dispatcher | the leader only, after the evaluator in the same pass | folds outbox events into episodes, keeps one group per rule, decides each group's deadline (10 s after the first firing became visible, then every 5 min, a repeat after 4 h) and records each notification in `nflog` with its delivery jobs, all in fenced transactions; sends to the organisation's **default contact point** ([alert dispatcher](../server/alert-dispatcher.md)). Off with `alerting.delivery.enabled: false` |
 | Delivery workers | every replica | claim jobs from `delivery_jobs` per organisation, render and store the body once, send it, record every attempt ([alert delivery](../server/alert-delivery.md)) |
 | Egress client | every replica | the only way out for deliveries: refuses private, loopback, link-local and cluster addresses, follows no redirect, uses no proxy ([egress](../server/egress.md)) |
 | Secret store | every replica | decrypts contact point secrets only inside the send, under the key-encryption key (KEK) you mount ([KEK runbook](secrets-kek.md)) |
@@ -108,7 +114,7 @@ transitions from the lost window (ADR-0073 §8). The start-up warning for this i
 
 ## Requirements
 
-- **Postgres 15 or 16**, schema 12 or newer ([upgrade](#upgrading-to-schema-12)).
+- **Postgres 15 or 16**, schema 13 or newer ([upgrade](#upgrading-to-schema-13)).
 - **NTP on the Postgres hosts.** Lease expiry uses the Postgres clock only, and every replica
   schedules ticks in Postgres time. A clock jumping forward expires the lease early (one extra,
   safe failover); a jump back delays a crash takeover by the jump.
@@ -121,9 +127,13 @@ transitions from the lost window (ADR-0073 §8). The start-up warning for this i
   replica that fails the check logs `alerting_lease_needs_session_connection` once, keeps serving
   HTTP, and is never the leader. Fenced writes, the heartbeat and every other statement use the
   main pool and work through any pooler.
-- **A KEK** for any delivery: the webhook URL is always a secret, and each organisation's group key
-  is sealed in the secret store. Today, without `kek.*`, every notification fails with
-  `secret not usable` ([KEK runbook](secrets-kek.md); tracked in [#617](https://github.com/digitalis-io/pulsus-dash/issues/617)).
+- **A KEK** while delivery is enabled (`alerting.delivery.enabled`, the default; #617): the webhook
+  URL is always a secret, and each organisation's group key is sealed in the secret store.
+  Without `kek.provider`, `serve` and `config check --for serve` exit 2 with `config: kek.provider:
+  is required when alerting.delivery.enabled is true (configure a KEK, or set
+  alerting.delivery.enabled: false)` ([KEK runbook](secrets-kek.md)).
+- **A default contact point** per organisation: until routing (#575) every notification goes to
+  it. Without one, firing groups are skipped (`alerting_dispatch_no_receiver`).
 - **`server.public_url`** set to the address users open: notifications carry it as `externalURL`.
 
 ## Configuration
@@ -142,10 +152,11 @@ checks them without connecting to anything.
 | `alerting.lease.dsn_ref` | `""` (= `postgres.app_url_ref`) | a secret reference (`env:NAME`, `file:/path`) | the URL of the lease connections, direct or session-mode, as `pulsus_app` |
 | `alerting.lease.ttl` | `15s` | at least 3 × `renew` and `renew` + 5 s; `ttl` + `poll` + 3 s at most 30 s | how long a lease lives without renewal: the crash takeover time |
 | `alerting.evaluator.query_timeout` | `30s` | 1 s to 30 s | a rule's query deadline is the least of this, the rule's interval and 30 s |
+| `alerting.delivery.enabled` | `true` | `true`, `false` | `true` runs the delivery workers and the dispatcher and needs a KEK. `false`: no worker and no dispatcher, nothing is enqueued or sent, the outbox is left unconsumed (`dash_alerting_outbox_pending` grows), start-up logs `alerting delivery disabled: no notification is enqueued or sent`, and a test send answers `409 delivery_disabled` |
 | `alerting.delivery.workers` | `16` | 1 to 256 | sends in flight per replica |
 | `alerting.delivery.poll` | `1s` | 200 ms to 10 s | how often an idle worker looks for due jobs (±20 %); an enqueue's `NOTIFY` wakes it at once |
 | `alerting.delivery.keep_done` | `24h` | 1 h to 168 h | finished jobs older than this are deleted by the 24 h maintenance run (attempt rows stay 13 months) |
-| `alerting.delivery.job_lifetime` | `24h` | 1 h to 168 h | a notification not sent within this ends `expired`. The dispatcher (#601) sets it at enqueue |
+| `alerting.delivery.job_lifetime` | `24h` | 1 h to 168 h | a notification not sent within this ends `expired`. The dispatcher sets it at enqueue |
 | `alerting.delivery.egress.cluster_cidrs` | `[]` | CIDRs | your cluster's pod, service and node ranges: always denied to deliveries, never excepted |
 
 Related keys outside `alerting.*`:
@@ -153,7 +164,7 @@ Related keys outside `alerting.*`:
 | Key | Default | Rule | Meaning |
 |---|---|---|---|
 | `pulsusdb.alerting_concurrency` | `32` | 1 to 1024 | rule queries in flight per tenant binding, in a lane separate from board queries ([sizing](#capacity)) |
-| `server.public_url` | `""` | an absolute `http` or `https` URL | `externalURL` in notifications |
+| `server.public_url` | `""` | an absolute `http` or `https` URL | `externalURL` in notifications, and each alert's `generatorURL` (`<public_url>/alerting/rules/<uid>`) |
 | `server.shutdown_grace` | `15s` | 1 s to 30 s | how long sends in flight may finish on SIGTERM; a send cut short is retried at once with the same key |
 | `server.roles` | `[all]` | only `all` in this release | every replica is a candidate and runs delivery workers |
 
@@ -222,18 +233,28 @@ all replicas share the queue. A worker claims at most 32 jobs per organisation p
 dead receiver holds a worker for up to its timeout (at most 30 s) per attempt, so raise `workers`
 if `dash_alerting_delivery_oldest_due_seconds` grows while receivers are slow.
 
+**Dispatch.** The dispatcher runs on the leader after the evaluator, within 1.5 s per pass: it
+ingests at most 1,000 outbox events per organisation and pass, then flushes due groups in one
+fenced transaction per deadline (about 70 groups per second at 20 000 groups). A backlog shows as
+`dash_alerting_outbox_pending` and `dash_alerting_dispatch_flush_lag_seconds`; its capacity bench is
+[#591](https://github.com/digitalis-io/pulsus-dash/issues/591).
+
 **Postgres.** Per replica, up to `postgres.pool_max` (default 32) connections on the main URL and
 five on the lease URL.
 
 **Storage.** `alert_transitions` and `notification_deliveries` are kept 13 months in monthly
 partitions, and `rule_eval_stats` 30 days in daily partitions; `serve`'s 24 h maintenance run
-creates the leaves ahead and drops old ones. Steady instances are written about once every 5
+creates the leaves ahead and drops old ones. The same run prunes finished delivery jobs and the
+dispatcher's state, also with `alerting.delivery.enabled: false`: consumed outbox events after 7
+days, and `nflog` rows and closed lineages 28 hours (the repeat interval plus 24 h) after their
+last send, at most 10,000 rows of each per organisation and run
+([retention](../server/alert-dispatcher.md#retention)). Unconsumed events are kept. Steady instances are written about once every 5
 minutes each, plus every change.
 
 ## Metrics
 
-The delivery engine registers these metrics on each process's metrics registry. **No endpoint
-serves them yet**: the admin listener that exposes them is
+The delivery engine and the dispatcher register these metrics on each process's metrics registry.
+**No endpoint serves them yet**: the admin listener that exposes them is
 [#580](https://github.com/digitalis-io/pulsus-dash/issues/580). Until then, watch the logs and the
 tables in the runbooks below.
 
@@ -247,11 +268,19 @@ tables in the runbooks below.
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` (`true`, `false`) | claims taken over after they expired; `true` means a send had started (outcome unknown) |
 | `dash_egress_denied_total` | counter; `reason` (`scheme`, `host`, `address`, `mode`) | outbound requests the egress policy refused |
 | `pulsus_redaction_policy_failures_total` | counter; `stage` (`read`, `compile`, `apply`) | redaction policy failures: a failed version read (the job is retried), an unusable stored document, a failed `Apply` (the job fails) |
+| `dash_alerting_outbox_pending` | gauge | outbox events the dispatcher has not ingested, over every organisation, every 15 s on the leader |
+| `dash_alerting_outbox_oldest_pending_seconds` | gauge | age of the oldest of them since it became visible |
+| `dash_alerting_dispatch_groups` | gauge | aggregation groups |
+| `dash_alerting_notifications_total` | counter; `reason` (`first`, `new_alerts`, `some_resolved`, `all_resolved`, `repeat`, `reset`) | `nflog` rows written |
+| `dash_alerting_dispatch_jobs_total` | counter | delivery jobs enqueued |
+| `dash_alerting_dispatch_skipped_total` | counter; `reason` (`no_receiver`, `no_integration`) | deadlines that would have notified but had no default contact point (each deadline while a notifying rule's group has something active) or no enabled integration |
+| `dash_alerting_dispatch_deferred_total` | counter | deadlines waiting for their rule's events up to the cutoff to be ingested |
+| `dash_alerting_dispatch_failed_total` | counter; `stage` | failed dispatcher steps (`alerting_dispatch_failed`) |
+| `dash_alerting_dispatch_flush_lag_seconds` | histogram | time from a group's deadline to its decision |
 
 The leader metrics of ADR-0073 §11 (`dash_alerting_leader`, `dash_alerting_lease_fencing`,
 `dash_alerting_leader_changes_total`, `dash_alerting_clock_offset_seconds`,
-`dash_alerting_ticks_total`, `dash_alerting_tick_lag_seconds`, `dash_alerting_outbox_pending` and
-the others) and `GET /api/dash/v1/alerting/status` are also #580.
+`dash_alerting_ticks_total`, `dash_alerting_tick_lag_seconds` and the others) and `GET /api/dash/v1/alerting/status` are also #580.
 
 ### What to alert on
 
@@ -263,6 +292,9 @@ the others) and `GET /api/dash/v1/alerting/status` are also #580.
 | Clock offset | `alerting_clock_offset` (above 1 s) | `abs(dash_alerting_clock_offset_seconds) > 2` for 5 min |
 | Evaluation behind | `late` or `missed` growing in `rule_eval_stats`; `alerting_query_abandoned`, `alerting_query_source_wedged` | tick lag p99 above 10 s |
 | Rules not evaluated | `alerting_rule_skipped`, `alerting_rule_plan_refused` | — |
+| Dispatch behind | unconsumed `alert_events` and their oldest `visible_at` ([nothing is sent](#nothing-is-sent)) | `dash_alerting_outbox_oldest_pending_seconds > 60` |
+| Notifications with nowhere to go | `alerting_dispatch_no_receiver` (hourly per organisation) | `increase(dash_alerting_dispatch_skipped_total[15m]) > 0` |
+| Dispatcher failing | `alerting_dispatch_failed` with `stage` | `increase(dash_alerting_dispatch_failed_total[15m]) > 0` |
 | Deliveries backing up | `delivery_jobs` pending count and oldest `due_at` | `dash_alerting_delivery_oldest_due_seconds > 60` |
 | Deliveries failing or expiring | `alerting_delivery_failed`, `alerting_delivery_expired` | `increase(dash_alerting_delivery_attempts_total{outcome=~"failed\|expired"}[15m]) > 0` |
 | Egress denials | `alerting_delivery_failed class=internal` | `increase(dash_egress_denied_total[15m]) > 0` |
@@ -338,6 +370,46 @@ WHERE hour >= now() - interval '6 hours' AND missed > 0;
 The evaluation watchdog that pages "rule not evaluating" is
 [#577](https://github.com/digitalis-io/pulsus-dash/issues/577).
 
+### Nothing is sent
+
+A rule fires but no notification arrives. Follow the path from the outbox to the receiver:
+
+```sql
+-- 1. Is the outbox consumed? Unconsumed events and the oldest one's age.
+SELECT count(*), now() - min(coalesce(visible_at, created_at)) AS oldest
+FROM alert_events WHERE consumed_at IS NULL;
+-- 2. Is there a default contact point, and which route revision?
+SELECT uid, name, integrations FROM contact_points WHERE is_default AND deleted_at IS NULL;
+SELECT revision FROM notify_route_state;
+-- 3. The rule's group: its next deadline and its receiver.
+SELECT rule_id, next_flush_at, cutoff_event_id, receiver FROM notify_groups ORDER BY next_flush_at;
+-- 4. What was decided and sent.
+SELECT n.window_start, n.reason, n.jobs, jsonb_array_length(n.firing) AS firing, l.closed_at
+FROM nflog n JOIN nflog_lineages l ON l.org_id = n.org_id AND l.id = n.lineage_id
+ORDER BY n.window_start DESC LIMIT 20;
+```
+
+| Finding | Cause | Action |
+|---|---|---|
+| start-up logged `alerting delivery disabled: no notification is enqueued or sent`; events pile up unconsumed | `alerting.delivery.enabled: false` | configure a KEK and set it to `true`; the backlog is then replayed with its original deadlines |
+| events unconsumed while delivery is on | no leader, or the dispatcher fails (`alerting_dispatch_failed stage=ingest`) | see [no leader](#no-leader-or-leadership-flapping); read the logged error |
+| no default contact point; `alerting_dispatch_no_receiver` | nothing to send to | make one contact point the default (`isDefault: true`) |
+| a group whose `next_flush_at` is in the past and does not move; `dash_alerting_dispatch_deferred_total` grows | the rule's events up to the cutoff are not ingested yet: the dispatcher is behind | check `alerting_dispatch_failed` and the outbox backlog; the group flushes once they are ingested |
+| no group for the rule | the rule has `notify: false`, or its firing resolved within the first 10 s (`GroupWait`), or the dispatcher never saw an event | check the rule; an episode born and ended inside `GroupWait` is never sent |
+| `nflog` rows with `jobs` 0 | the decision was `all_resolved` with `sendResolved: false`, or a `reset` | expected |
+| no `nflog` row while firing, `dash_alerting_dispatch_skipped_total{reason="no_integration"}` | every integration of the default is disabled | enable one |
+| `nflog` rows with jobs, nothing received | the delivery side | see [deliveries expiring](#deliveries-expiring) and [receiver unhealthy](#receiver-unhealthy) |
+
+### The `GroupWait` contract
+
+A group's first notification waits `GroupWait` (10 s) from the moment its first firing became
+visible: the evaluator stamps `alert_events.visible_at = clock_timestamp()` as the last statement
+of the tick transaction. Time the transaction spends before the stamp never shortens the wait. A
+stall **between the stamp and COMMIT** (for example a paused leader whose COMMIT is delayed)
+shortens it by the stall: the alert may then page that much sooner after it became readable. A
+schema-12 leader during a rolling upgrade writes no stamp; its events count from the transaction's
+start.
+
 ### Deliveries expiring
 
 ```sql
@@ -383,8 +455,8 @@ enqueues a test job and answers by the contact point's timeout
 ([contact points API](../server/contact-points.md#test-send)). It needs a running delivery worker
 (every replica runs one) to send; with the workers saturated it answers `pending` and the job
 expires unsent. A `503 test_timeout` means nothing was enqueued in time: Postgres was slow, its
-pool exhausted, or the contact point's row locked by another write. A test needs the KEK when
-the integration has secrets (`503 secret_store_unconfigured` otherwise). The test job's
+pool exhausted, or the contact point's row locked by another write. With
+`alerting.delivery.enabled: false` a test answers `409 delivery_disabled`. The test job's
 `expires_at` is set from the server's clock and checked on the workers' and Postgres's, so keep
 the clocks NTP-synchronised. Logs: `contact point test` (`contact_point`, `integration`, `job`,
 `outcome`, `elapsed_ms`).
@@ -407,7 +479,7 @@ Surfacing the refusal reason is [#615](https://github.com/digitalis-io/pulsus-da
 
 | Symptom | Cause | Action |
 |---|---|---|
-| start-up `secret store disabled: kek.key_ref is not set`; every notification fails `secret not usable` | no `kek` block | configure the KEK on every replica ([KEK runbook](secrets-kek.md)); [#617](https://github.com/digitalis-io/pulsus-dash/issues/617) tracks this behaviour |
+| start-up exits 2 with `config: kek.provider: is required when alerting.delivery.enabled is true …` | no `kek` block while delivery is enabled (#617) | configure the KEK on every replica ([KEK runbook](secrets-kek.md)), or set `alerting.delivery.enabled: false` where no notification is wanted |
 | start-up exits 2 with `config: kek.key_ref: …` | the file is missing, unreadable or not 32 base64 bytes | fix the mount |
 | `secret not usable` warnings with `ErrKEKUnavailable`, on one replica only | that replica has a different primary or lacks an extra key | compare the `kek primary=` lines; give every replica the same keys |
 | `secret not usable` on every replica after a key change | the key that wrapped the data keys is gone | restore it as an extra key; if it is truly lost, follow [losing the KEK](secrets-kek.md#losing-the-kek): secrets must be re-entered |
@@ -429,6 +501,25 @@ Redaction fails closed; the cause decides what happens to the job
 SELECT at, job_id, status, error_class, error FROM notification_deliveries
 WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unavailable') ORDER BY at DESC LIMIT 20;
 ```
+
+## Upgrading to schema 13
+
+Migration 13 brings the dispatcher. It only adds: `alert_rules.notify_revision` (a constant default:
+metadata only), `alert_events.visible_at` (nullable), two triggers, six new empty tables and the
+partial index `alert_events_pending`, built plainly under a 5 s lock timeout on the small outbox
+(an evaluator commit it blocks is retried).
+
+1. **Configure a KEK** on every replica first (`alerting.delivery.enabled` defaults to `true` and
+   the new binary refuses to start without one), or set `alerting.delivery.enabled: false` where no
+   notification is wanted.
+2. Make one contact point per organisation the default, or notifications are skipped.
+3. Run `pulsus-dash migrate` with the new binary. Replicas on schema 12 keep serving: they never
+   read the new columns, and the triggers record their rule and contact point saves, so a notify or
+   default change they make still starts a fresh notification. A schema-12 leader does not
+   dispatch; its events carry no `visible_at` and count from their `created_at`.
+4. Roll the replicas. The first new leader's first ingest records the organisation's enablement:
+   the outbox backlog of alerts that already ended is not paged, and what is still firing is paged
+   once.
 
 ## Upgrading to schema 12
 
@@ -459,6 +550,8 @@ upgraded, so finish the roll promptly.
 
 - [Alerting leader lease](../server/alerting-leader.md): statements, states, shutdown, logs
 - [Alert evaluator](../server/alert-evaluator.md): ticks, deadlines, failure modes, logs
+- [Alert dispatcher](../server/alert-dispatcher.md): episodes, deadlines, the decision table,
+  nflog lineages, the triggers, retention
 - [Alert delivery](../server/alert-delivery.md): claims, retries, logs
 - [Egress](../server/egress.md), [secret store](../server/secrets.md), [KEK runbook](secrets-kek.md)
-- [Server database](../server/database.md): migrations 7 to 11
+- [Server database](../server/database.md): migrations 7 to 13

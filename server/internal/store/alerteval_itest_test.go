@@ -116,7 +116,7 @@ func TestEvalBatchRLS(t *testing.T) {
 			at := time.Now().UTC().Truncate(time.Millisecond)
 			for i := range 2 {
 				err := d.Tx(itestCtx(t), a, func(ctx context.Context, tx *OrgTx) error {
-					_, err := tx.WriteEvalBatch(ctx, evalBatch(rule, at))
+					_, _, err := tx.WriteEvalBatch(ctx, evalBatch(rule, at))
 					return err
 				})
 				if err != nil {
@@ -150,7 +150,7 @@ func TestAckColumnsKept(t *testing.T) {
 			write := func(b core.EvalBatch) {
 				t.Helper()
 				if err := d.Tx(itestCtx(t), a, func(ctx context.Context, tx *OrgTx) error {
-					_, err := tx.WriteEvalBatch(ctx, b)
+					_, _, err := tx.WriteEvalBatch(ctx, b)
 					return err
 				}); err != nil {
 					t.Fatal(err)
