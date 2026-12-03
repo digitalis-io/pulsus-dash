@@ -3766,7 +3766,7 @@ type RedactionPolicy struct {
 	BuiltIn RedactionBuiltIn `json:"builtIn"`
 	Etag    string           `json:"etag"`
 
-	// Policy What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes; protected keys and rules only add. The rules together are at most 40 000 program instructions.
+	// Policy What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions.
 	Policy    RedactionPolicyDocument `json:"policy"`
 	UpdatedAt *time.Time              `json:"updatedAt,omitempty"`
 	UpdatedBy *Author                 `json:"updatedBy,omitempty"`
@@ -3779,7 +3779,7 @@ type RedactionPolicyConflict struct {
 	Error   ErrorBody       `json:"error"`
 }
 
-// RedactionPolicyDocument What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes; protected keys and rules only add. The rules together are at most 40 000 program instructions.
+// RedactionPolicyDocument What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions.
 type RedactionPolicyDocument struct {
 	Detectors *struct {
 		Ip    *bool `json:"ip,omitempty"`
@@ -3818,7 +3818,7 @@ type RedactionRuleMatch string
 
 // RedactionTestRequest defines model for RedactionTestRequest.
 type RedactionTestRequest struct {
-	// Policy What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes; protected keys and rules only add. The rules together are at most 40 000 program instructions.
+	// Policy What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions.
 	Policy *RedactionPolicyDocument `json:"policy,omitempty"`
 	Values []RedactionKeyValue      `json:"values"`
 }

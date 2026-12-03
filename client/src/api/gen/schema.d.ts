@@ -1659,7 +1659,7 @@ export interface components {
             /** @description Go RE2 syntax; at most 2 000 program instructions, and it must not match the empty string */
             pattern: string;
         };
-        /** @description What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes; protected keys and rules only add. The rules together are at most 40 000 program instructions. */
+        /** @description What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions. */
         RedactionPolicyDocument: {
             /**
              * Format: int64
@@ -3096,7 +3096,7 @@ export interface operations {
                     "application/json": components["schemas"]["RedactionPolicyConflict"];
                 };
             };
-            /** @description Document over 65 536 bytes */
+            /** @description Document over 65 536 bytes as sent, or in its canonical (stored) form (fields: redaction.size.exceeded) */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -3149,7 +3149,7 @@ export interface operations {
                     "application/json": components["schemas"]["RedactionTestResult"];
                 };
             };
-            /** @description An invalid request (redaction.test.too_many past 100 values, redaction.size.exceeded for a value over 65 536 bytes) or draft document (fields under /policy) */
+            /** @description An invalid request (redaction.test.too_many past 100 values, redaction.size.exceeded for a value over 65 536 bytes, redaction.schema.invalid for an explicit null) or draft document (fields under /policy) */
             400: {
                 headers: {
                     [name: string]: unknown;

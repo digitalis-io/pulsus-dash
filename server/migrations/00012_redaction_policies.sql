@@ -8,7 +8,9 @@ SET LOCAL statement_timeout = '5min';
 CREATE TABLE redaction_policies (org_id uuid PRIMARY KEY REFERENCES orgs (id),
   version bigint NOT NULL CHECK (version >= 1),
   schema_version bigint NOT NULL CHECK (schema_version >= 1),
-  doc jsonb NOT NULL CHECK (octet_length(doc::text) <= 65536),
+  -- The server stores the canonical document, at most 65 536 bytes; jsonb's text adds at most one
+  -- space per separator, so twice that bounds it.
+  doc jsonb NOT NULL CHECK (octet_length(doc::text) <= 131072),
   updated_at timestamptz NOT NULL, updated_by_kind text NOT NULL, updated_by uuid);
 
 -- RLS template (T11-003)

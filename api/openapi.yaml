@@ -330,7 +330,7 @@ paths:
         '200': { description: Saved, or unchanged, headers: { ETag: { description: Strong entity tag of the policy version, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/RedactionPolicySaveResult' } } } }
         '400': { description: 'Invalid If-Match, or an invalid document (fields with redaction.* message keys)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: The policy changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/RedactionPolicyConflict' } } } }
-        '413': { description: Document over 65 536 bytes, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: 'Document over 65 536 bytes as sent, or in its canonical (stored) form (fields: redaction.size.exceeded)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/redaction-policy/test:
@@ -342,7 +342,7 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RedactionTestRequest' } } } }
       responses:
         '200': { description: The redacted values, in order, headers: { Cache-Control: { description: no-store, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/RedactionTestResult' } } } }
-        '400': { description: 'An invalid request (redaction.test.too_many past 100 values, redaction.size.exceeded for a value over 65 536 bytes) or draft document (fields under /policy)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'An invalid request (redaction.test.too_many past 100 values, redaction.size.exceeded for a value over 65 536 bytes, redaction.schema.invalid for an explicit null) or draft document (fields under /policy)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body over 1 MiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, or the saved policy is unusable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/query/promql/range:
@@ -1712,7 +1712,7 @@ components:
       type: object
       additionalProperties: false
       required: [schemaVersion]
-      description: 'What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes; protected keys and rules only add. The rules together are at most 40 000 program instructions.'
+      description: 'What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions.'
       properties:
         schemaVersion: { type: integer, format: int64, enum: [1] }
         detectors:

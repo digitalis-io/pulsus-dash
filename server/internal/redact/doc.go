@@ -30,6 +30,7 @@ const (
 	matchValue       = "value"
 	matchKey         = "key"
 	keySchemaInvalid = "redaction.schema.invalid"
+	keySizeExceeded  = "redaction.size.exceeded"
 )
 
 var (
@@ -72,6 +73,16 @@ type ValidationError struct {
 
 func (e *ValidationError) Error() string { return "redact: invalid policy document" }
 
+// TooLarge reports whether the document was refused for its size (the API answers 413).
+func (e *ValidationError) TooLarge() bool {
+	for _, f := range e.Fields {
+		if f.MessageKey == keySizeExceeded {
+			return true
+		}
+	}
+	return false
+}
+
 func invalid(pointer, key string) *ValidationError {
 	return &ValidationError{Fields: []FieldError{{Pointer: pointer, MessageKey: key}}}
 }
@@ -81,12 +92,18 @@ func DefaultDoc() Doc {
 	return Doc{SchemaVersion: SchemaVersion, Detectors: Detectors{Phone: true}, ProtectedKeys: []string{}, Rules: []Rule{}}
 }
 
-// wireDoc is the strict decoding image of a document.
+// wireDoc is the strict decoding image of a document; pointers tell an explicit null from a value.
 type wireDoc struct {
-	SchemaVersion *int64          `json:"schemaVersion"`
-	Detectors     map[string]bool `json:"detectors"`
-	ProtectedKeys []string        `json:"protectedKeys"`
-	Rules         []Rule          `json:"rules"`
+	SchemaVersion *int64           `json:"schemaVersion"`
+	Detectors     map[string]*bool `json:"detectors"`
+	ProtectedKeys []*string        `json:"protectedKeys"`
+	Rules         []*wireRule      `json:"rules"`
+}
+
+type wireRule struct {
+	Name    *string `json:"name"`
+	Match   *string `json:"match"`
+	Pattern *string `json:"pattern"`
 }
 
 // unknownField is encoding/json's message for a field DisallowUnknownFields refuses.
@@ -98,7 +115,7 @@ var unknownField = regexp.MustCompile(`^json: unknown field "(.*)"$`)
 // the limits on keys and rules are Validate's.
 func Parse(raw []byte) (Doc, error) {
 	if len(raw) > MaxDocBytes {
-		return Doc{}, invalid("", "redaction.size.exceeded")
+		return Doc{}, invalid("", keySizeExceeded)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -116,30 +133,68 @@ func Parse(raw []byte) (Doc, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return Doc{}, invalid("", keySchemaInvalid)
 	}
+	// An explicit null is never a value: omit the field instead.
+	var top map[string]json.RawMessage
+	if json.Unmarshal(raw, &top) != nil {
+		return Doc{}, invalid("", keySchemaInvalid)
+	}
+	var fields []FieldError
+	null := func(p string) { fields = append(fields, FieldError{Pointer: p, MessageKey: keySchemaInvalid}) }
+	for _, k := range []string{"detectors", "protectedKeys", "rules"} {
+		if v, ok := top[k]; ok && bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+			null("/" + k)
+		}
+	}
 	if w.SchemaVersion == nil || *w.SchemaVersion != SchemaVersion {
-		return Doc{}, invalid("/schemaVersion", keySchemaInvalid)
+		null("/schemaVersion")
 	}
 	d := DefaultDoc()
-	var fields []FieldError
 	for k, v := range w.Detectors {
-		switch k {
-		case detectorPhone:
-			d.Detectors.Phone = v
-		case detectorIP:
-			d.Detectors.IP = v
-		default:
+		switch {
+		case k != detectorPhone && k != detectorIP:
 			fields = append(fields, FieldError{Pointer: "/detectors/" + escapePointer(k), MessageKey: "redaction.detector.unknown"})
+		case v == nil:
+			null("/detectors/" + k)
+		case k == detectorPhone:
+			d.Detectors.Phone = *v
+		default:
+			d.Detectors.IP = *v
+		}
+	}
+	if w.ProtectedKeys != nil {
+		d.ProtectedKeys = make([]string, len(w.ProtectedKeys))
+		for i, k := range w.ProtectedKeys {
+			if k == nil {
+				null("/protectedKeys/" + strconv.Itoa(i))
+				continue
+			}
+			d.ProtectedKeys[i] = *k
+		}
+	}
+	if w.Rules != nil {
+		d.Rules = make([]Rule, len(w.Rules))
+		for i, r := range w.Rules {
+			p := "/rules/" + strconv.Itoa(i)
+			if r == nil {
+				null(p)
+				continue
+			}
+			for _, f := range []struct {
+				name string
+				v    *string
+				dst  *string
+			}{{"name", r.Name, &d.Rules[i].Name}, {"match", r.Match, &d.Rules[i].Match}, {"pattern", r.Pattern, &d.Rules[i].Pattern}} {
+				if f.v == nil {
+					null(p + "/" + f.name)
+					continue
+				}
+				*f.dst = *f.v
+			}
 		}
 	}
 	if len(fields) > 0 {
 		sortFields(fields)
 		return Doc{}, &ValidationError{Fields: fields}
-	}
-	if w.ProtectedKeys != nil {
-		d.ProtectedKeys = w.ProtectedKeys
-	}
-	if w.Rules != nil {
-		d.Rules = w.Rules
 	}
 	return d, nil
 }
@@ -199,6 +254,12 @@ func (d Doc) Validate() error {
 		if total > maxTotalProgram {
 			add("/rules", "redaction.total.too_complex")
 		}
+	}
+	// The stored form is the canonical one (defaults written, keys normalised), which can be
+	// longer than the request; it must fit the same limit (the database's check allows for the
+	// spaces jsonb adds).
+	if len(fields) == 0 && len(d.Canonical()) > MaxDocBytes {
+		add("", keySizeExceeded)
 	}
 	if len(fields) == 0 {
 		return nil

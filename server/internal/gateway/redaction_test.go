@@ -151,6 +151,24 @@ func TestRedactionRoutes(t *testing.T) {
 			t.Fatalf("%d calls %v, want 413 and no call", r.status, f.calls)
 		}
 	})
+	t.Run("put canonical too large 413", func(t *testing.T) {
+		f := &fakeRedaction{saveErr: &redact.ValidationError{Fields: []redact.FieldError{{Pointer: "", MessageKey: "redaction.size.exceeded"}}}}
+		r := doRedaction(t, f, http.MethodPut, redactionPath, valid, map[string]string{"If-Match": `"1"`})
+		if fs := redactionFields(r); r.status != http.StatusRequestEntityTooLarge || len(fs) != 1 || fs[0] != " redaction.size.exceeded" {
+			t.Fatalf("%d fields %v, want 413 with redaction.size.exceeded", r.status, fs)
+		}
+	})
+	t.Run("test null policy 400", func(t *testing.T) {
+		f := &fakeRedaction{}
+		r := doRedaction(t, f, http.MethodPost, redactionPath+"/test", `{"policy":null,"values":[{"key":"","value":"x"}]}`, nil)
+		if fs := redactionFields(r); r.status != http.StatusBadRequest || len(fs) != 1 || fs[0] != "/policy redaction.schema.invalid" || len(f.calls) != 0 {
+			t.Fatalf("%d fields %v calls %v, want 400 /policy redaction.schema.invalid", r.status, fs, f.calls)
+		}
+		r = doRedaction(t, f, http.MethodPost, redactionPath+"/test", `{"values":[{"key":null,"value":"x"}]}`, nil)
+		if fs := redactionFields(r); r.status != http.StatusBadRequest || len(fs) != 1 || fs[0] != "/values/0/key redaction.schema.invalid" {
+			t.Fatalf("null key: %d fields %v", r.status, fs)
+		}
+	})
 	t.Run("test 200 no-store", func(t *testing.T) {
 		f := &fakeRedaction{}
 		r := doRedaction(t, f, http.MethodPost, redactionPath+"/test", `{"policy":`+valid+`,"values":[{"key":"customer_id","value":"C-1"}]}`, nil)

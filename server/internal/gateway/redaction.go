@@ -109,12 +109,12 @@ func toRedactionJSON(v redact.View) redactionPolicyJSON {
 	return out
 }
 
-func writeRedactionFields(w http.ResponseWriter, msg, prefix string, fields []redact.FieldError) {
+func writeRedactionFields(w http.ResponseWriter, status int, msg, prefix string, fields []redact.FieldError) {
 	out := make([]api.FieldError, 0, len(fields))
 	for _, f := range fields {
 		out = append(out, api.FieldError{Pointer: prefix + f.Pointer, MessageKey: f.MessageKey})
 	}
-	WriteErrorBody(w, http.StatusBadRequest, api.ErrorBody{Code: api.Invalid, Message: msg, Fields: &out})
+	WriteErrorBody(w, status, api.ErrorBody{Code: api.Invalid, Message: msg, Fields: &out})
 }
 
 // fail answers a service error: 400 with fields, 409 with the current policy, 503 otherwise
@@ -124,7 +124,12 @@ func (a *redactionRoutes) fail(ctx context.Context, w http.ResponseWriter, op, p
 	var ce *redact.ConflictError
 	switch {
 	case errors.As(err, &ve):
-		writeRedactionFields(w, msgInvalidPolicy, prefix, ve.Fields)
+		status := http.StatusBadRequest
+		if ve.TooLarge() {
+			// The canonical (stored) form is over the limit, though the request was not.
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeRedactionFields(w, status, msgInvalidPolicy, prefix, ve.Fields)
 	case errors.As(err, &ce):
 		writeJSON(w, http.StatusConflict, redactionConflictJSON{Error: api.ErrorBody{Code: api.Conflict, Message: ce.Error()},
 			Current: toRedactionJSON(ce.Current)})
@@ -210,6 +215,10 @@ func testRequest(body []byte) (redactionTestJSON, *reqError) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return req, fieldError("", "redaction.schema.invalid", msgInvalidRequest)
 	}
+	// An explicit null is never a value (omit "policy" to test the saved policy).
+	if bytes.Equal(bytes.TrimSpace(req.Policy), []byte("null")) {
+		return req, fieldError("/policy", "redaction.schema.invalid", msgInvalidRequest)
+	}
 	switch {
 	case len(req.Values) > maxRedactionValues:
 		return req, fieldError("/values", "redaction.test.too_many", msgInvalidRequest)
@@ -244,7 +253,7 @@ func (a *redactionRoutes) test(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var draft []byte
-	if len(req.Policy) > 0 && !bytes.Equal(bytes.TrimSpace(req.Policy), []byte("null")) {
+	if len(req.Policy) > 0 {
 		draft = req.Policy
 	}
 	kv := make([]redact.KV, len(req.Values))

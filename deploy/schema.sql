@@ -1012,7 +1012,7 @@ CREATE TABLE public.redaction_policies (
     updated_at timestamp with time zone NOT NULL,
     updated_by_kind text NOT NULL,
     updated_by uuid,
-    CONSTRAINT redaction_policies_doc_check CHECK ((octet_length((doc)::text) <= 65536)),
+    CONSTRAINT redaction_policies_doc_check CHECK ((octet_length((doc)::text) <= 131072)),
     CONSTRAINT redaction_policies_schema_version_check CHECK ((schema_version >= 1)),
     CONSTRAINT redaction_policies_version_check CHECK ((version >= 1))
 );
