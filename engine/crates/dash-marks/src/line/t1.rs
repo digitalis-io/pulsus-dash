@@ -13,7 +13,7 @@ use super::gpu::{
     RangesKey, Renderer, STATUS_HEADER, Sync, create,
 };
 use super::passes::{PassKind, plan};
-use super::pipeline::{ComputePipelines, compute_pipelines};
+use super::pipeline::ComputePipelines;
 
 /// The status header's bytes (draw-indirect args, the total, padding).
 const HEADER_BYTES: u64 = 4 * STATUS_HEADER;
@@ -32,13 +32,17 @@ pub(super) struct Compute {
 }
 
 impl Compute {
-    pub(super) fn new(ctx: &GpuContext, counters: &mut DebugCounters) -> Self {
+    pub(super) fn new(
+        ctx: &GpuContext,
+        p: &ComputePipelines,
+        counters: &mut DebugCounters,
+    ) -> Self {
         use wgpu::BufferUsages as U;
         let storage = U::STORAGE | U::COPY_DST | U::COPY_SRC;
         let pass_bytes = std::mem::size_of::<PassU>() as u64;
         counters.compute_pipelines += ComputePipelines::COUNT;
         Self {
-            p: compute_pipelines(ctx),
+            p: p.clone(),
             pass_buf: create(ctx, "pass", U::UNIFORM | U::COPY_DST, pass_bytes, counters),
             offsets: Grow::new(ctx, "offsets", storage, 16, counters),
             ranges: Grow::new(ctx, "ranges", storage, 16, counters),

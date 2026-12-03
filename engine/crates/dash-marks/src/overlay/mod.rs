@@ -93,7 +93,15 @@ fn instance_buffer(ctx: &GpuContext, shapes: u64) -> wgpu::Buffer {
     })
 }
 
-impl Overlay {
+/// The overlay's pipeline and bind group layout for one target format (#613: shared by every
+/// renderer of the device).
+#[derive(Clone, Debug)]
+pub(crate) struct OverlayPipe {
+    bgl: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl OverlayPipe {
     pub(crate) fn new(ctx: &GpuContext, format: wgpu::TextureFormat) -> Self {
         let d = &ctx.device;
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -149,6 +157,14 @@ impl Overlay {
             multiview_mask: None,
             cache: None,
         });
+        Self { bgl, pipeline }
+    }
+}
+
+impl Overlay {
+    /// The overlay's buffers on a shared pipeline.
+    pub(crate) fn new(ctx: &GpuContext, pipe: &OverlayPipe) -> Self {
+        let d = &ctx.device;
         let uniform = d.create_buffer(&wgpu::BufferDescriptor {
             label: Some("overlay uniform"),
             size: std::mem::size_of::<OverlayU>() as u64,
@@ -157,14 +173,14 @@ impl Overlay {
         });
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("overlay"),
-            layout: &bgl,
+            layout: &pipe.bgl,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: uniform.as_entire_binding(),
             }],
         });
         Self {
-            pipeline,
+            pipeline: pipe.pipeline.clone(),
             bind,
             uniform,
             instances: instance_buffer(ctx, MIN_SHAPES),

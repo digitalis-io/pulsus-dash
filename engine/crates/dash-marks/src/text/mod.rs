@@ -226,7 +226,15 @@ fn buffer(ctx: &GpuContext, n: u64) -> wgpu::Buffer {
     })
 }
 
-impl TextPass {
+/// The text pipeline and its bind group layout for one target format (#613: shared by every
+/// renderer of the device).
+#[derive(Clone, Debug)]
+pub(crate) struct TextPipe {
+    bgl: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl TextPipe {
     pub(crate) fn new(ctx: &GpuContext, format: wgpu::TextureFormat) -> Self {
         let d = &ctx.device;
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -299,6 +307,14 @@ impl TextPass {
             multiview_mask: None,
             cache: None,
         });
+        Self { bgl, pipeline }
+    }
+}
+
+impl TextPass {
+    /// The text pass's sampler and buffers on a shared pipeline.
+    pub(crate) fn new(ctx: &GpuContext, pipe: &TextPipe) -> Self {
+        let d = &ctx.device;
         let sampler = d.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("glyphs"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -313,8 +329,8 @@ impl TextPass {
         });
         Self {
             shared: None,
-            pipeline,
-            bgl,
+            pipeline: pipe.pipeline.clone(),
+            bgl: pipe.bgl.clone(),
             bind: None,
             sampler,
             uniform,

@@ -38,7 +38,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
 use dash_gpu::Tier;
-use dash_marks::line::{Pending, Renderer, RendererOptions, Sync};
+use dash_marks::line::{Pending, Renderer, RendererOptions, RendererPipelines, Sync};
 use dash_marks::{DrawList, DrawnEvent};
 use dash_protocol::{Status, caps, off};
 use dash_scene::Theme;
@@ -131,6 +131,25 @@ struct Engine {
     devices: u32,
     /// Comparison layers being sent (`frame_comparison_*`).
     comparing: BTreeMap<u32, Vec<dash_scene::Comparison>>,
+    /// #613: the device's pipeline sets, one per target format, shared by every frame's renderer
+    /// (a frame compiles none of its own); dropped with the device on a restore.
+    pipelines: Vec<RendererPipelines>,
+}
+
+/// The device's pipeline set for `format`, made on first use (#613).
+fn pipelines_for<'a>(
+    sets: &'a mut Vec<RendererPipelines>,
+    ctx: &dash_gpu::GpuContext,
+    format: wgpu::TextureFormat,
+) -> &'a RendererPipelines {
+    let at = match sets.iter().position(|p| p.format() == format) {
+        Some(i) => i,
+        None => {
+            sets.push(RendererPipelines::new(ctx, format));
+            sets.len() - 1
+        }
+    };
+    &sets[at]
 }
 
 thread_local! {
@@ -222,6 +241,7 @@ pub async fn engine_start(force_t2: bool, caps_bits: u32, epoch: u32) -> BootSta
                     text: Rc::new(RefCell::new(dash_marks::text::SharedText::default())),
                     devices: 1,
                     comparing: BTreeMap::new(),
+                    pipelines: Vec::new(),
                 });
             });
             cb.set_status(status);
@@ -1201,8 +1221,10 @@ impl Engine {
                     _ => return Err(Skip::Retry),
                 };
                 let text = self.text.clone();
+                let pipes = &mut self.pipelines;
                 let r = fg.renderer.get_or_insert_with(|| {
-                    let mut r = Renderer::new(ctx, format, Self::renderer_options());
+                    let p = pipelines_for(pipes, ctx, format);
+                    let mut r = Renderer::with_pipelines(ctx, p, Self::renderer_options());
                     r.set_text(Some(text));
                     r
                 });
@@ -1237,8 +1259,10 @@ impl Engine {
                 };
                 let format = shared.config.format;
                 let text = self.text.clone();
+                let pipes = &mut self.pipelines;
                 let r = fg.renderer.get_or_insert_with(|| {
-                    let mut r = Renderer::new(ctx, format, Self::renderer_options());
+                    let p = pipelines_for(pipes, ctx, format);
+                    let mut r = Renderer::with_pipelines(ctx, p, Self::renderer_options());
                     r.set_text(Some(text));
                     r
                 });
@@ -1285,6 +1309,7 @@ impl Engine {
                 match (outcome, gpu) {
                     (Restored::Same, Ok(g)) => {
                         e.gpu = g;
+                        e.pipelines.clear();
                         e.devices += 1;
                         e.text.borrow_mut().reset_gpu();
                         for fg in e.gpus.values_mut() {
@@ -1306,6 +1331,7 @@ impl Engine {
                     (Restored::TierChanged(_), Ok(g)) => {
                         // `restore_events` reported each frame failed: drop their GPU side.
                         e.gpu = g;
+                        e.pipelines.clear();
                         e.devices += 1;
                         e.text.borrow_mut().reset_gpu();
                         for id in ids {

@@ -242,7 +242,15 @@ pub(super) struct Composite {
     uniform: wgpu::Buffer,
 }
 
-impl Composite {
+/// The A3 pipeline and its bind group layout for one target format (#613: shared by every
+/// renderer of the device).
+#[derive(Clone, Debug)]
+pub(super) struct CompositePipe {
+    bgl: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl CompositePipe {
     pub(super) fn new(ctx: &GpuContext, format: wgpu::TextureFormat) -> Self {
         let d = &ctx.device;
         let m = d.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -312,15 +320,22 @@ impl Composite {
             multiview_mask: None,
             cache: None,
         });
-        let uniform = d.create_buffer(&wgpu::BufferDescriptor {
+        Self { bgl, pipeline }
+    }
+}
+
+impl Composite {
+    /// The A3 uniform on a shared pipeline.
+    pub(super) fn new(ctx: &GpuContext, pipe: &CompositePipe) -> Self {
+        let uniform = ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dim"),
             size: std::mem::size_of::<CompositeU>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         Self {
-            bgl,
-            pipeline,
+            bgl: pipe.bgl.clone(),
+            pipeline: pipe.pipeline.clone(),
             uniform,
         }
     }
