@@ -9,7 +9,7 @@
     "commonAnnotations", "externalURL", "alerts", "idempotencyKey", "notificationReason"],
   "properties": {
     "version": { "const": "4" },
-    "groupKey": { "description": "Lowercase hex SHA-256 of the internal group key: stable per aggregation group, never the group's labels", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "groupKey": { "description": "Lowercase hex HMAC-SHA256 of the internal group key under the organisation's group key: stable per aggregation group, never the group's labels, not guessable from them", "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "truncatedAlerts": { "type": "integer", "minimum": 0 },
     "status": { "$ref": "#/$defs/status" },
     "receiver": { "type": "string" },

@@ -50,7 +50,7 @@ type OwnerRow struct {
 
 // Owner is one secret slot: the owning row and a STABLE field key (never an array index).
 type Owner struct {
-	Table string    // allowlist: "contact_points"
+	Table string    // allowlist: "contact_points", "orgs" (organisation-owned keys, #572)
 	ID    uuid.UUID // the owning row's id
 	Field string    // ^[a-z0-9][a-z0-9_.-]{0,99}$
 }
@@ -64,7 +64,7 @@ type Status struct {
 }
 
 // ownerTables is the owner table allowlist (the secrets.owner_table CHECK).
-var ownerTables = []string{"contact_points"}
+var ownerTables = []string{"contact_points", "orgs"}
 
 var fieldPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,99}$`)
 

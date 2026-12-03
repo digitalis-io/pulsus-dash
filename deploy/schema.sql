@@ -1069,8 +1069,7 @@ CREATE TABLE public.secrets (
     CONSTRAINT secrets_field_check CHECK ((field ~ '^[a-z0-9][a-z0-9_.-]{0,99}$'::text)),
     CONSTRAINT secrets_kind_check CHECK ((kind = ANY (ARRAY['inline'::text, 'vault'::text, 'aws_sm'::text, 'gcp_sm'::text, 'azure_kv'::text]))),
     CONSTRAINT secrets_last4_check CHECK (((char_length(last4) >= 1) AND (char_length(last4) <= 4))),
-    CONSTRAINT secrets_nonce_check CHECK ((octet_length(nonce) = 12)),
-    CONSTRAINT secrets_owner_table_check CHECK ((owner_table = 'contact_points'::text))
+    CONSTRAINT secrets_nonce_check CHECK ((octet_length(nonce) = 12))
 );
 
 ALTER TABLE ONLY public.secrets FORCE ROW LEVEL SECURITY;
@@ -1447,6 +1446,14 @@ ALTER TABLE ONLY public.rule_eval_stats_r30
 
 ALTER TABLE ONLY public.secrets
     ADD CONSTRAINT secrets_org_id_owner_table_owner_id_field_key UNIQUE (org_id, owner_table, owner_id, field);
+
+
+--
+-- Name: secrets secrets_owner_table_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.secrets
+    ADD CONSTRAINT secrets_owner_table_check CHECK ((owner_table = ANY (ARRAY['contact_points'::text, 'orgs'::text]))) NOT VALID;
 
 
 --

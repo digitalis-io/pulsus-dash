@@ -490,6 +490,10 @@ partition functions with the same signatures. The tables are new and empty (T11-
 | `delivery_jobs` | `(org_id, id)`; unique `(org_id, idem_key)`; partial index `delivery_jobs_due` on `(org_id, due_at) WHERE done_at IS NULL` | `idem_key` 32 bytes; `contact_point_id`, `integration_uid`, `integration_idx`; `kind` (`notification`, `test`); `due_at`; `attempt` (sends started), `max_attempts` (1 to 11), `lost_resends` (unknown outcomes, no cap), `unknown_pending` (an unknown outcome converted by a claim and not yet decided); `timeout_ms` (1000 to 30000), `expires_at`; `body` (at most 4 MiB, null until rendered) and `body_hash`; `claimed_by`, `claim_token`, `claim_expires_at`; `status` (`pending`, `delivered`, `failed`, `expired`) with `done_at` set exactly when not `pending`; `last_error`; `fencing`; `payload` (the notification) |
 | `notification_deliveries` | `(org_id, rclass, at, id)`, `PARTITION BY LIST (rclass)`; class 13 is `notification_deliveries_r13`, `PARTITION BY RANGE (at)` monthly; indexes on `(org_id, contact_point_id, at)`, `(org_id, incident_id, at)` (partial), `(org_id, rule_id, labels_hash, at)` and `notification_deliveries_job` on `(org_id, job_id, attempt)` | T11 §4.13.2 without `response_excerpt`, plus `job_id`, `error_class`, `response_content_type` (`json`, `text`, `html`, `xml`, `other`, `none`) and `response_length`; `status` adds `in_flight`, `unknown` and `expired`; `attempt` is 0 for decision rows; `group_key` is the SHA-256 of the group key |
 
+**Organisation-owned secrets.** `secrets.owner_table` also accepts `orgs`: the CHECK is replaced
+by a wider one, added `NOT VALID` (every existing row satisfies it) and validated in the next
+release. The delivery engine keeps each organisation's group key there.
+
 **`(job_id, attempt)` is unique by construction.** A partitioned table cannot have a unique index
 without its partition keys. Instead, `attempt` is incremented under the job row's lock by the
 statement that writes the send mark, so each number is inserted once.

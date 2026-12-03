@@ -862,9 +862,13 @@ the status, the receiver, the external URL, the notification reason, and each al
 `generatorURL` and fingerprint) passes it before the body is stored. Keys fail closed like
 values; they are taken in sorted original order, and a redacted key equal to one already kept
 gets the first free suffix `#2`, `#3`, …, so both are kept and the rendering is deterministic.
-The webhook's `groupKey` is the lowercase hex SHA-256 of the internal group key, a
-service-generated value outside the policy: the internal key embeds group label names and
-values, which a policy over the whole string could not mask per key.
+The webhook's `groupKey` is the lowercase hex HMAC-SHA256 of the internal group key under the
+organisation's group key (32 random bytes per organisation, created on first use under an
+organisation lock and sealed in the secret store as an organisation-owned secret; rotation is
+#603), a service-generated value outside the policy: the internal key embeds group label names
+and values, which a policy over the whole string could not mask per key, and an unkeyed hash
+could be guessed from low-entropy values. A key the secret store cannot unseal fails the job
+closed.
 
 - **Fail closed.** A policy load or apply error ends the job `failed` with
   `redaction policy failed`; nothing is stored or sent.

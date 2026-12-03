@@ -34,8 +34,11 @@ type Alert struct {
 }
 
 // RenderedNotification is a notification with its rendered title and body text (templates,
-// T16 §4.9 row 9; empty until then).
+// T16 §4.9 row 9; empty until then). GroupID, set by the worker, is the lowercase hex
+// HMAC-SHA256 of GroupKey under the organisation's group key (GroupID): an integration sends it
+// instead of the internal group key, which embeds group label names and values.
 type RenderedNotification struct {
 	Notification
 	Title, Body string
+	GroupID     string
 }

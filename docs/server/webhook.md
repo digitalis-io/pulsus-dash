@@ -92,9 +92,15 @@ sorted by key:
 - Alerts are ordered firing first, then by `startsAt`, then by fingerprint.
 - `maxAlerts` keeps the first N. A body over 4 MiB drops alerts from the end until it fits. Both
   are counted in `truncatedAlerts`.
-- `groupKey` is the lowercase hex SHA-256 of the internal group key: stable per aggregation
-  group, so a receiver can still group by it, but it never carries the group's label names or
-  values (a policy over the whole internal key could not mask them per key).
+- `groupKey` is the lowercase hex HMAC-SHA256 of the internal group key under the organisation's group key: stable per aggregation group, so a receiver can still group by
+  it, but it never carries the group's label names or values (a policy over the whole internal
+  key could not mask them per key), and a keyed hash cannot be guessed from low-entropy label
+  values. The group key is 32 random bytes per organisation, created on first use under an
+  organisation lock (concurrent first uses agree on one key) and sealed in the
+  [secret store](secrets.md) as an organisation-owned secret (owner `orgs`, field
+  `notify.group-key`, written by the `system` actor). It is read only inside `Use`; if the store
+  cannot unseal it, the job fails like any secret error (`secret not usable`). It is not rotated
+  yet ([#603](https://github.com/digitalis-io/pulsus-dash/issues/603)).
 - Every string taken from the notification, the contact point or the configuration (label and
   annotation keys and values, `status`, `receiver`, `externalURL`, `notificationReason`, and each
   alert's `status`, `generatorURL` and `fingerprint`) passes the

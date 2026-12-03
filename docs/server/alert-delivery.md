@@ -67,7 +67,7 @@ UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1
 |---|---|
 | Unknown outcome (converted now, or `unknown_pending`) | A `test` job ends `failed` with `test outcome unknown`. A notification is retried after `backoff(attempt)`. If that wait passes `expires_at`, it ends `expired` instead |
 | Claimed after `expires_at` | An `expired` decision row (`not sent within delivery lifetime`); the job ends `expired` |
-| Load | Read the contact point and the integration (by uid), look up its kind, and `Validate` the settings. If the job has no body yet, load the organisation's redaction policy, `Render`, and store the body with its SHA-256 (fenced, only while `body IS NULL`). Then `GetForUse` each secret field |
+| Load | Read the contact point and the integration (by uid), look up its kind, and `Validate` the settings. If the job has no body yet, compute the group id under the organisation's group key (created on first use), load the organisation's redaction policy, `Render`, and store the body with its SHA-256 (fenced, only while `body IS NULL`). Then `GetForUse` each secret field |
 | Local deadline | The claim time plus `3T + 10 s − 1 s`. If less than `3T` is left, the secrets are released and the claim is released (no row, no attempt) |
 | Send mark | One fenced transaction: `attempt = attempt + 1`, then an `in_flight` row with that attempt number. If the token no longer matches, nothing is sent |
 | Send | One `secrets.UseAll` over the integration's secrets wraps the whole request, with a deadline of `T` |
@@ -93,8 +93,8 @@ therefore always carries one body.
 notification, the contact point or the configuration through the organisation's `redact.Policy`:
 label and annotation keys (a key that redacts like an earlier one, in sorted order, gets `#2`,
 `#3`, …) and values, group and common label and annotation values, the status, the receiver name, the external URL, the notification reason, and each alert's status,
-`generatorURL` and fingerprint. The webhook's `groupKey` is the SHA-256 of the internal group
-key, never the key itself. Only the redacted body is stored and sent. The policy
+`generatorURL` and fingerprint. The webhook's `groupKey` is the HMAC-SHA256 of the internal
+group key under the organisation's group key, never the key itself ([webhook](webhook.md#the-body)). Only the redacted body is stored and sent. The policy
 fails closed: any error from `PolicyFor` or `Apply` ends the job `failed` with
 `redaction policy failed`. No body is stored, no mark is written, and nothing is sent. The built-in
 default policy, the only one until the tenant policy (#604), replaces:

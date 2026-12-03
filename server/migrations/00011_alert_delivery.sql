@@ -85,6 +85,14 @@ ALTER TABLE notification_deliveries_r13 ENABLE ROW LEVEL SECURITY;  ALTER TABLE 
 CREATE POLICY org_isolation ON notification_deliveries_r13
   USING (org_id = pulsus_org() AND at >= pulsus_floor('alert_history')) WITH CHECK (org_id = pulsus_org());
 
+-- Organisation-owned secrets (#572): the per-organisation key of the webhook's groupKey HMAC is
+-- sealed in secrets under owner_table 'orgs'. The CHECK widens; every existing row satisfies it,
+-- so it is added NOT VALID (no scan) and validated in the next release.
+-- The constraint is replaced by a wider one in the same transaction: no client loses a guarantee.
+-- squawk-ignore ban-drop-constraint
+ALTER TABLE secrets DROP CONSTRAINT secrets_owner_table_check;
+ALTER TABLE secrets ADD CONSTRAINT secrets_owner_table_check CHECK (owner_table IN ('contact_points', 'orgs')) NOT VALID;
+
 -- The delivery workers' list of organisations (T11 §4.6): ids only, read under the same gate as
 -- rules_for_eval (the rules_for_eval policy on orgs, set around this one read and cleared). The
 -- workers then claim per organisation in an organisation-bound transaction.

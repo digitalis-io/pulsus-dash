@@ -217,7 +217,21 @@ func (r *job) load(ctx context.Context) bool {
 		}
 		r.body = r.j.Body
 		if r.body == nil {
-			body, failed, err := r.render(ctx)
+			// The group id first: the organisation's group key, created on first use (fail
+			// closed like the integration's secrets).
+			gid, err := GroupID(ctx, w.o.Secrets, tx, r.n.GroupKey)
+			switch {
+			case errors.Is(err, errBadGroupKey), errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrBinding),
+				errors.Is(err, secrets.ErrDisabled), errors.Is(err, secrets.ErrKEKUnavailable):
+				permanent = msgSecret
+				return errStop
+			case err != nil && ctx.Err() == nil:
+				retry = msgSecretStore
+				return errStop
+			case err != nil:
+				return err
+			}
+			body, failed, err := r.render(ctx, gid)
 			switch {
 			case failed:
 				redaction = true
@@ -264,13 +278,13 @@ func (r *job) load(ctx context.Context) bool {
 
 // render builds the body under the organisation's redaction policy; failed is true when the
 // policy could not be loaded or applied (fail closed, T16-019).
-func (r *job) render(ctx context.Context) ([]byte, bool, error) {
+func (r *job) render(ctx context.Context, groupID string) ([]byte, bool, error) {
 	policy, err := r.w.redaction.PolicyFor(ctx, r.org)
 	if err != nil || policy == nil {
 		return nil, true, nil
 	}
 	dc := r.ctx(0)
-	body, err := r.nt.Render(&RenderedNotification{Notification: r.n}, dc, policy)
+	body, err := r.nt.Render(&RenderedNotification{Notification: r.n, GroupID: groupID}, dc, policy)
 	if errors.Is(err, redact.ErrPolicy) {
 		return nil, true, nil
 	}

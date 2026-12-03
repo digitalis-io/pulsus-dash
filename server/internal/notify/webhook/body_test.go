@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -41,8 +42,17 @@ func alert(status, instance, starts string, ends *time.Time, fp string) notify.A
 		GeneratorURL: "https://dash.example.test/alerting/rules/high-latency", Fingerprint: fp, RuleID: uuid.MustParse("01890000-0000-7000-8000-000000000001")}
 }
 
+// groupID is the group id under the test key (bytes 0x01 … 0x20), as the worker computes it under
+// the organisation's group key.
+func groupID(internal string) string {
+	k := testKey()
+	mac := hmac.New(sha256.New, k[:])
+	mac.Write([]byte(internal))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 func fixture(status, reason string, alerts ...notify.Alert) *notify.RenderedNotification {
-	return &notify.RenderedNotification{Notification: notify.Notification{V: 1, GroupKey: `{}:{alertname="HighLatency"}`, Status: status,
+	return &notify.RenderedNotification{GroupID: groupID(`{}:{alertname="HighLatency"}`), Notification: notify.Notification{V: 1, GroupKey: `{}:{alertname="HighLatency"}`, Status: status,
 		RouteID: "root", Reason: reason, RoutePath: []string{"root"},
 		GroupLabels:       map[string]string{"alertname": "HighLatency"},
 		CommonLabels:      map[string]string{"alertname": "HighLatency", "team": "sre"},
@@ -113,7 +123,7 @@ func TestRenderRedactsDefault(t *testing.T) {
 	a := alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1")
 	a.Labels = map[string]string{"owner": "ops@example.test", "token": "abc123def456"}
 	a.Annotations = map[string]string{"description": "contact ana@example.test now"}
-	n := &notify.RenderedNotification{Notification: notify.Notification{V: 1, GroupKey: "g", Status: "firing",
+	n := &notify.RenderedNotification{GroupID: groupID("g"), Notification: notify.Notification{V: 1, GroupKey: "g", Status: "firing",
 		Reason: "first, escalated by lee@example.test", Alerts: []notify.Alert{a}}}
 	dc := renderCtx(0)
 	dc.PublicURL = "https://dash.example.test/?contact=kim@example.test"
@@ -135,24 +145,31 @@ func TestRenderRedactsDefault(t *testing.T) {
 	}
 }
 
-// TestRenderGroupKeyHashed: the body's groupKey is the hex SHA-256 of the internal group key, so
-// a group label value never leaves through it; the group label itself passes the policy
-// (#604 plan review).
-func TestRenderGroupKeyHashed(t *testing.T) {
+// TestRenderGroupKeyIsGroupID: the body's groupKey is the worker's group id (the keyed HMAC of
+// the internal group key), so neither the internal key nor a group label value leaves through it;
+// without a group id nothing is rendered (#604 plan review).
+func TestRenderGroupKeyIsGroupID(t *testing.T) {
 	const protected = "C-998877"
 	n := fixture("firing", "first", alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))
-	n.GroupKey = `{}:{token="` + protected + `"}`
-	n.GroupLabels = map[string]string{"token": protected}
+	n.GroupKey = `{}:{ssn="` + protected + `"}`
+	n.GroupLabels = map[string]string{"ssn": protected}
+	n.GroupID = groupID(n.GroupKey)
 	body, err := New(Options{}).Render(n, renderCtx(0), redact.Default())
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
-	if strings.Contains(string(body), protected) {
-		t.Errorf("body contains the protected value: %s", body)
-	}
 	sum := sha256.Sum256([]byte(n.GroupKey))
-	if !strings.Contains(string(body), `"groupKey":"`+hex.EncodeToString(sum[:])+`"`) {
-		t.Errorf("groupKey is not the hex SHA-256 of the internal group key: %s", body)
+	for _, leak := range []string{protected, hex.EncodeToString(sum[:])} {
+		if strings.Contains(string(body), leak) {
+			t.Errorf("body contains %q: %s", leak, body)
+		}
+	}
+	if !strings.Contains(string(body), `"groupKey":"`+n.GroupID+`"`) {
+		t.Errorf("groupKey is not the group id: %s", body)
+	}
+	n.GroupID = ""
+	if _, err := New(Options{}).Render(n, renderCtx(0), redact.Default()); err == nil {
+		t.Error("Render without a group id succeeded")
 	}
 }
 
@@ -162,7 +179,7 @@ func TestRenderRedactsKeys(t *testing.T) {
 	a := alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1")
 	a.Labels = map[string]string{"b@example.test": "2", "a@example.test": "1"}
 	a.Annotations = map[string]string{"c@example.test": "note"}
-	n := &notify.RenderedNotification{Notification: notify.Notification{V: 1, GroupKey: "g", Status: "firing", Reason: "first", Alerts: []notify.Alert{a}}}
+	n := &notify.RenderedNotification{GroupID: groupID("g"), Notification: notify.Notification{V: 1, GroupKey: "g", Status: "firing", Reason: "first", Alerts: []notify.Alert{a}}}
 	var first []byte
 	for i := range 2 {
 		body, err := New(Options{}).Render(n, renderCtx(0), redact.Default())

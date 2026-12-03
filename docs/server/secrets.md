@@ -15,7 +15,7 @@ depends on is configured as in [the KEK runbook](../operations/secrets-kek.md).
 | KEK | The key-encryption key: 32 random bytes the operator mounts as a file (`kek.key_ref`). It never touches Postgres. Its id is `file#` and the first 16 hex digits of HMAC-SHA256(key, `"pulsus-dash kek id v1"`); the id names the key without revealing it |
 | DEK | A data-encryption key: 32 random bytes per organisation, stored in `data_keys` wrapped by the KEK as nonce(12) ‖ AES-256-GCM(dek) = 60 bytes, with AAD `"pulsus-dash dek v1\0"` ‖ org ‖ dek id. A DEK copied to another organisation or id does not unwrap |
 | Secret | One value in `secrets`, sealed with AES-256-GCM under the organisation's active DEK, a fresh 12-byte nonce per seal, and AAD `"pulsus-dash secret v1\0"` ‖ org ‖ u16 length ‖ owner table ‖ owner id ‖ u16 length ‖ field |
-| Owner | The row a secret belongs to (`contact_points` today) and a **stable** field key (`^[a-z0-9][a-z0-9_.-]{0,99}$`, for example `hook.url`; never an array index, which would move when an item is removed) |
+| Owner | The row a secret belongs to (`contact_points`, or `orgs` for organisation-owned keys such as the delivery engine's [group key](webhook.md#the-body)) and a **stable** field key (`^[a-z0-9][a-z0-9_.-]{0,99}$`, for example `hook.url`; never an array index, which would move when an item is removed) |
 
 The AAD binds a ciphertext to its organisation, owner row and field: a row copied to another
 organisation, moved to another owner or field, or whose stored `aad` text is edited, fails to
@@ -250,7 +250,7 @@ holding keys.
 |---|---|
 | Value | 1 to 16384 bytes of UTF-8 without U+0000 |
 | Field key | `^[a-z0-9][a-z0-9_.-]{0,99}$` |
-| Owner tables | `contact_points` |
+| Owner tables | `contact_points`, `orgs` (migration 11) |
 | DEK age before rotation | 90 days |
 | DEK cache | 4096 entries, 1 hour |
 | Extra KEKs | at most 4 |

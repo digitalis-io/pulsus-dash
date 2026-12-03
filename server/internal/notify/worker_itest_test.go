@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,7 +30,9 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets/secretstest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -637,8 +641,8 @@ func redactionFixture() notify.Notification {
 	n.Reason = "first, escalated by lee@example.test"
 	n.Alerts[0].Labels["pager-sam@example.test"] = "on"
 	n.Alerts[0].Annotations["ask-joe@example.test"] = "why"
-	n.GroupKey = `{}:{token="C-998877"}`
-	n.GroupLabels = map[string]string{"token": "C-998877"}
+	n.GroupKey = `{}:{ssn="C-998877"}`
+	n.GroupLabels = map[string]string{"ssn": "C-998877"}
 	return n
 }
 
@@ -694,6 +698,110 @@ func TestDeliveryRedactionFailClosed(t *testing.T) {
 					t.Errorf("%s: %d requests, body %d bytes, %d rows, job %+v; want nothing sent or stored and failed 'redaction policy failed'",
 						name, rc.count(), len(j.body), len(e.rows(t, id)), j)
 				}
+			}
+		})
+	}
+}
+
+// orgKey reads an organisation's group key through the secret store.
+func (e *env) orgKey(t *testing.T, org core.OrgID) []byte {
+	t.Helper()
+	var key []byte
+	err := e.db.Tx(itestCtx(t), org, func(ctx context.Context, tx *store.OrgTx) error {
+		row, found, err := tx.SecretByOwner(ctx, "orgs", uuid.UUID(org), "notify.group-key")
+		if err != nil || !found {
+			return fmt.Errorf("group key row: found %v, %v", found, err)
+		}
+		p, err := e.sec.GetForUse(ctx, tx, row.ID, secrets.Owner{Table: "orgs", ID: uuid.UUID(org), Field: "notify.group-key"})
+		if err != nil {
+			return err
+		}
+		return p.Use(func(b []byte) error {
+			key = make([]byte, hex.DecodedLen(len(b)))
+			_, err := hex.Decode(key, b)
+			return err
+		})
+	})
+	if err != nil {
+		t.Fatalf("read the group key: %v", err)
+	}
+	return key
+}
+
+func bodyGroupKey(t *testing.T, body []byte) string {
+	t.Helper()
+	var b struct {
+		GroupKey string `json:"groupKey"`
+	}
+	if err := json.Unmarshal(body, &b); err != nil {
+		t.Fatalf("body: %v", err)
+	}
+	return b.GroupKey
+}
+
+// TestDeliveryGroupKeyHMAC (#604 plan review): the body's groupKey is the HMAC-SHA256 of the
+// internal group key under the organisation's own key, created on first use in the secret store:
+// it differs across organisations for the same internal key, the plain SHA-256 never appears,
+// and concurrent first uses agree on one key.
+func TestDeliveryGroupKeyHMAC(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			other := e.newOrg(t)
+			n := notifytest.Fixture(1)
+			bodies := map[core.OrgID][]byte{}
+			e.start(t, wopts{})
+			for _, org := range []core.OrgID{e.org, other} {
+				cp := notifytest.SeedContactPoint(t, e.db, e.sec, org, notifytest.ContactPoint{Retries: 0, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+				id, _ := notifytest.Enqueue(t, e.db, org, cp, notifytest.Job{Notification: n, MaxAttempts: 1})
+				waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+				bodies[org] = e.job(t, id).body
+			}
+			plain := sha256.Sum256([]byte(n.GroupKey))
+			for org, body := range bodies {
+				mac := hmac.New(sha256.New, e.orgKey(t, org))
+				mac.Write([]byte(n.GroupKey))
+				if got, want := bodyGroupKey(t, body), hex.EncodeToString(mac.Sum(nil)); got != want {
+					t.Errorf("groupKey %s, want the HMAC under the organisation's key %s", got, want)
+				}
+				if bytes.Contains(body, []byte(hex.EncodeToString(plain[:]))) {
+					t.Error("the body carries the plain SHA-256 of the internal group key")
+				}
+			}
+			if bodyGroupKey(t, bodies[e.org]) == bodyGroupKey(t, bodies[other]) {
+				t.Error("two organisations send the same groupKey for one internal key")
+			}
+			if rc.count() != 1 || bodyGroupKey(t, rc.all()[0].body) != bodyGroupKey(t, bodies[e.org]) {
+				t.Errorf("%d requests; want the stored body's groupKey sent once", rc.count())
+			}
+			// Concurrent first use in a fresh organisation: one key, one answer.
+			third := e.newOrg(t)
+			ids := make([]string, 8)
+			var wg sync.WaitGroup
+			for i := range ids {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					err := e.db.Tx(itestCtx(t), third, func(ctx context.Context, tx *store.OrgTx) error {
+						var err error
+						ids[i], err = notify.GroupID(ctx, e.sec, tx, n.GroupKey)
+						return err
+					})
+					if err != nil {
+						t.Errorf("GroupID: %v", err)
+					}
+				}()
+			}
+			wg.Wait()
+			for _, id := range ids {
+				if id == "" || id != ids[0] {
+					t.Fatalf("concurrent first uses disagree: %v", ids)
+				}
+			}
+			if k := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM secrets WHERE owner_table = 'orgs' AND owner_id = $1", uuid.UUID(third)); k != 1 {
+				t.Errorf("%d group keys for one organisation, want 1", k)
 			}
 		})
 	}
