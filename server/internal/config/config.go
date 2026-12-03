@@ -32,7 +32,8 @@ type Config struct {
 type PulsusDB struct {
 	// TenantConcurrency bounds the PulsusDB calls in flight per tenant binding (T06 §4.10).
 	TenantConcurrency int32 `yaml:"tenant_concurrency"`
-	// AlertingConcurrency bounds the alerting lane's calls in flight per tenant binding.
+	// AlertingConcurrency bounds the alerting lane's calls in flight per tenant binding (T06 §4.10,
+	// T16-010): rule ticks never queue behind board queries.
 	AlertingConcurrency int32 `yaml:"alerting_concurrency"`
 }
 
@@ -170,7 +171,7 @@ func defaults() *Config {
 		Server:     Server{Roles: []string{"all"}, Listen: "0.0.0.0:8080", ShutdownGrace: Duration(15 * time.Second)},
 		Postgres:   Postgres{PoolMax: 32},
 		Datasource: Datasource{Slug: "default"},
-		Pulsusdb:   PulsusDB{TenantConcurrency: 16},
+		Pulsusdb:   PulsusDB{TenantConcurrency: 16, AlertingConcurrency: 32},
 		Bootstrap:  Bootstrap{OrgSlug: "default", OrgName: "Default organisation"},
 		Client:     Client{HTTP2InFlight: 16, HTTP2LowInFlight: 10},
 		Alerting: Alerting{Lease: AlertingLease{TTL: Duration(15 * time.Second), Renew: Duration(5 * time.Second),

@@ -44,10 +44,11 @@ type runEnv struct {
 	// Record and blocks the loop until it returns. Tests only; nil and zero in production.
 	AuditEvery, AuditRetry time.Duration
 	AuditRan               func(err error)
-	// QuerySource answers the rules' queries; when set, the alerting leader's work is the rule
-	// evaluator (#569). nil in production until the PulsusDB source lands (#570): the leader idles.
+	// QuerySource replaces the rules' query source (tests only); nil in production is the PulsusDB
+	// source (#570) on the gateway's client. The alerting leader's work is the rule evaluator over
+	// it (#569).
 	QuerySource eval.QuerySource
-	// LeaderWork is the alerting leader's work pass when there is no QuerySource (nil = idle);
+	// LeaderWork, with no QuerySource, replaces the rule evaluator as the alerting leader's work pass;
 	// LeaseRand replaces the lease's jitter source (nil = math/rand/v2); LeaseStore wraps the
 	// lease's store. Tests only; nil in production.
 	LeaderWork leader.WorkFunc
