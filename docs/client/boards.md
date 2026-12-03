@@ -221,7 +221,9 @@ A cold board sends at most two requests per line text (the coarse pass and the f
 page is quiet: the flanks wait until no panel query has fetched for 1 s, and the zoom-out ladder
 until the first press or zoom in a chart, a window key, or 5 s of quiet
 ([the context gate](range-store.md#the-context-gate-562), ADR-0075). A pan or zoom in those first
-seconds loads its window with the usual loading state instead of painting from held data.
+seconds, before its flanks are held, loads its window with the usual loading state instead of
+painting from held data. A panel scrolled out while its visible answer is already arriving lets it
+finish into the store, so scrolling back sends nothing again.
 
 ## Visible-only queries (T07-012 v1)
 

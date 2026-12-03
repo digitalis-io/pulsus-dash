@@ -152,7 +152,7 @@ their volume.
 | reserved slot | while startable non-interactive work waits and none runs, interactive holds at most N − 1; held context is not startable, so it reserves no slot |
 | preemption | an interactive job finding exactly N running, with ≥ 2 non-interactive of which ≥ 1 context, aborts the newest **context** job and requeues it at the head of its class. `refine`, the visible fine pass, is never preempted: at the cap a new interactive job waits for one response (refine holds at most L slots, so N − L stay free). Above N (after the caps dropped) it waits for running work to fall to N |
 | fetch priority | interactive `high`, refine `auto`, the rest `low` |
-| cancellation | `retain` cancels every job with no wanted bucket in the same call (HTTP/2 RST); a newer job for the same run cancels the older; no linger |
+| cancellation | `retain` cancels every job with no wanted bucket in the same call (HTTP/2 RST); a newer job for the same run cancels the older; no linger. On a `release`, a visible pass already answering is kept ([below](#the-context-gate-562)) |
 
 ### Limits by protocol
 
@@ -228,6 +228,7 @@ and fine) until the page is quiet.
 | gate | shut at creation: context jobs are queued, not started (`scheduler.hold(true)`). It opens `CONTEXT_QUIET_MS` (1 s) after the foreground went quiet, and shuts again as soon as a foreground query fetches (running context jobs finish) |
 | ladder | fetched only once **armed**. Arming gestures (`armOnGesture`, capture-phase passive listeners on the document): a pointer press inside a chart frame (`[data-chart-frame]`), a wheel inside one with Alt, Meta or Ctrl (a zoom), or a window key `[ ] - =` (INT-032, `windowKeyAction`). It also arms itself after the gate has stayed open `LADDER_IDLE_MS` (5 s); a busy period restarts that wait, and so does a view retained while open (a view served from held data sends no fetch). Arming advances every retained line view at once |
 | disarm | when the last owner is released (a route change), the ladder waits for the next gesture or idle period |
+| released while answering | when a panel is released (scrolled out, unmounted) while its coarse or fine pass is in flight, a pass whose response headers have arrived (`RangeRequest.onHeaders`: over DSF before the body, over JSON once the body is read) is kept: it finishes into the store under the usual write and eviction rules, and a returning panel waits on it or reads it held instead of sending it again. A pass with no response yet is aborted as before; a view change (a pan, a zoom) still cancels the passes it supersedes (PRF-030) |
 | refresh ticks | a flank or ladder job in flight (or queued) under the view's refresh epoch at an anchor at most `PREFETCH_MAX_AGE_MS` older covers its buckets (`prefetchCovering`, used by the flanks and the ladder only; the visible run keeps the strict `coveringJob`), so a tick neither resubmits nor cancels it. Refresh now moves the epoch, so it refetches as before |
 | attributes | `markContext` mirrors the gate on the root element: `data-range-context` `held` or `open`, `data-range-ladder` `off` or `armed` (read by `e2e:board-context` and the load measurement) |
 | eager | `createRangeStore` without `context` (unit tests, an injected store) is **eager**: always open and armed, today's behaviour; `setForeground` does nothing |
@@ -237,8 +238,9 @@ Limits and fallbacks:
 - A board that is always fetching (a short auto-refresh over slow queries) may never open the
   gate. Pans then fetch with the usual loading state. Panel queries are bounded by the request
   timeout, so a hung request cannot hold the gate for good.
-- In the first second or so after the last panel lands, a pan or zoom loads its window instead of
-  painting from held data.
+- Until a view's flank for the pan's direction is held (it starts 1 s after the last panel lands),
+  a pan or zoom loads its window instead of painting from held data. That flank being held is
+  what PRF-028's "fully refined" means on a board.
 - Explore's chart shares the store and the gate.
 
 ## Memory and bypass

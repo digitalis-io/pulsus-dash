@@ -427,8 +427,9 @@ query for the revealed range and shows full-resolution data in the first frame.
 
 *v1 note (#562, [ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)):* on a board
 (and in Explore) the pre-fetch begins once every on-screen panel has its data and the page has been
-quiet for 1 s; "fully refined" in the acceptance means that moment. A pan before it fetches the
-revealed range with the usual loading state.
+quiet for 1 s. "Fully refined" in the acceptance means that the view's flank data for the pan's
+direction has been fetched and is held, not merely that the pre-fetch has started. A pan before
+then fetches the revealed range with the usual loading state.
 
 #### PRF-029 — Approach pre-fetch
 **MUST** · M-UI2 · SRE, Platform, Engineer
@@ -664,4 +665,4 @@ a requestAnimationFrame loop.
 | 1.1-rc | 2026-11-19 | Decisions D7–D9 (roadmap Q13): PRF-008 (JS shell with sidebar and page header), PRF-009 (client core = initial JS + CSS + engine, ADR-0014 §8), PRF-022 (one canvas per viewport), PRF-033 (budgets per artefact class) and PRF-038 (mobile shell + engine) reworded in place with unchanged numbers; PRF-020 note: virtualised DOM list in M-UI1, else M-UI2 with the GPU log stream (#69); resolution 9 |
 | 1.2-rc | 2026-11-21 | #61 Part C (D-INP-interim; open questions Q4, Q5 of the plan): PRF-033 measures INP with scripted interactions on the DOM rooms, per page load (Event Timing, the data Lighthouse reads); a room above 200 ms fails the reference-lab gate, and shared CI runners report a warning until the lab exists (#68), as T05-006 requires; acceptance revised to match |
 | 1.3-rc | 2026-11-21 | PRF-016 restated for #68: CPU-derived column positions, per-draw Float32 value encoding from the exact span, GPU-resident decimation except the far-line CPU fallback and T2; acceptance unchanged |
-| 1.4-rc | 2026-12-03 | #562 ([ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)): PRF-028 v1 note: on a board the pre-fetch begins once every on-screen panel has its data and the page has been quiet for 1 s; "fully refined" means that moment |
+| 1.4-rc | 2026-12-03 | #562 ([ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)): PRF-028 v1 note: on a board the pre-fetch begins once every on-screen panel has its data and the page has been quiet for 1 s; "fully refined" means the flank data for the pan's direction is held |

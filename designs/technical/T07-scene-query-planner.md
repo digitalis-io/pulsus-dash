@@ -476,7 +476,9 @@ or Explore query is fetching, and start once none has for 1 s (a page-wide gate)
 fetched only once armed: a pointer press or zoom wheel inside a chart, a window key, or 5 s of an
 open gate. At most ⌊L / 2⌋ context requests are in flight (2 over HTTP/1.1, 5 at the HTTP/2
 default). Preemption takes only the newest context request; Refine (P3) is never preempted, so a new
-Interactive request at the cap waits for one response. Held context reserves no slot. A cold line
+Interactive request at the cap waits for one response. Held context reserves no slot. A panel
+released while its P2 or P3 response is already answering lets it finish into the store (a
+returning panel reuses it); one with no response yet is cancelled as before. A cold line
 text costs at most P2 + P3 until the page is quiet.
 
 ```

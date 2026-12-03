@@ -44,6 +44,12 @@ competed with the panels still loading.
    buckets, as `prefetchFresh` already keeps their data. The visible run keeps the strict rule
    (T04-018), and the write order of ADR-0038 §2 is unchanged, so a late answer at an older anchor
    never overwrites a newer bucket. Refresh now moves the epoch, so it refetches as before.
+6. **A released visible pass that is answering is kept** (review r1). When a panel is released
+   (scrolled out, unmounted) while its coarse or fine pass is in flight, a pass whose response
+   headers have arrived finishes into the store under the usual write and eviction rules, and a
+   returning panel reuses it (it waits on it, or reads it held) instead of sending it again. A pass
+   with no response yet is aborted as before (T04-013), and a view change (a pan, a zoom) still
+   cancels the passes it supersedes (PRF-030).
 
 Coarse and fine stay (PRF-027): a cold line text costs at most two requests until the page is
 quiet.
@@ -53,8 +59,9 @@ quiet.
 - A cold board's requests fall to the visible passes first; flanks follow 1 s after the last panel
   lands and the ladder on the first gesture or after 5 s.
 - A pan or zoom in the first second or so after the load fetches its window with the usual loading
-  state instead of painting from held data. PRF-028's "fully refined" means the moment the gate
-  opens.
+  state instead of painting from held data. PRF-028's "fully refined" means that the flank data
+  for the pan's direction is held (fetched after the gate opened), not merely that the gate is
+  open.
 - A board that is always fetching (a short auto-refresh over slow queries) may never open the gate;
   pans then load as without a store. Panel queries are bounded by the request timeout, so a hung
   request cannot hold it for good.
