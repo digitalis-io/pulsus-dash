@@ -1,11 +1,15 @@
 package redact
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
 // TestCardIBANBoundaries (review r1 #1): a card or IBAN next to other words or numbers is still
@@ -171,5 +175,84 @@ func TestCanonicalSize(t *testing.T) {
 	ve, ok := err.(*ValidationError)
 	if !ok || !ve.TooLarge() || len(d.Canonical()) <= MaxDocBytes {
 		t.Errorf("Validate = %v (canonical %d bytes); want redaction.size.exceeded", err, len(d.Canonical()))
+	}
+}
+
+// TestOverlappingIdentifiers (review r2 R1-1): a valid candidate starting earlier never hides a
+// later identifier's start; no identifier suffix survives.
+func TestOverlappingIdentifiers(t *testing.T) {
+	runCases(t, Default(), []applyCase{
+		{"", "AB25 GB82WEST12345698765432", "[redacted-iban]"},
+		{"", "4 4111111111111111", "[redacted-card]"},
+		{"", "x 4 4111111111111111 y", "x [redacted-card] y"},
+	})
+	for _, v := range []string{"AB25 GB82WEST12345698765432", "4 4111111111111111"} {
+		out, _ := Default().Apply("", v)
+		for _, leak := range []string{"698765432", "5432", "1111"} {
+			if strings.Contains(out, leak) {
+				t.Errorf("%q → %q keeps %q", v, out, leak)
+			}
+		}
+	}
+}
+
+// TestIPLeadingColon (review r2 R1-4): a single leading colon is a delimiter; a leading "::" is
+// part of the address.
+func TestIPLeadingColon(t *testing.T) {
+	d := DefaultDoc()
+	d.Detectors.IP = true
+	runCases(t, mustCompile(t, d), []applyCase{
+		{"", "host:2001:db8::1", "host:[redacted-ip]"},
+		{"", "loopback ::1 up", "loopback [redacted-ip] up"},
+		{"", "mapped ::ffff:10.0.0.1", "mapped [redacted-ip]"},
+	})
+}
+
+// TestParseExactKeys (review r2 R1-5): property names must match exactly and appear once, at
+// every level; a stored case variant fails closed.
+func TestParseExactKeys(t *testing.T) {
+	rule := `{"name":"a","match":"value","pattern":"x"}`
+	cases := map[string]string{
+		`{"schemaVersion":1,"rules":[` + rule + `],"RULES":null}`:                             "/RULES",
+		`{"schemaVersion":1,"Rules":null}`:                                                    "/Rules",
+		`{"schemaVersion":1,"rules":[],"rules":[]}`:                                           "/rules",
+		`{"SchemaVersion":1}`:                                                                 "/SchemaVersion",
+		`{"schemaVersion":1,"rules":[{"name":"a","Name":"b","match":"value","pattern":"x"}]}`: "/rules/0/Name",
+		`{"schemaVersion":1,"rules":[{"name":"a","name":"b","match":"value","pattern":"x"}]}`: "/rules/0/name",
+		`{"schemaVersion":1,"detectors":{"phone":true,"phone":false}}`:                        "/detectors/phone",
+	}
+	for doc, ptr := range cases {
+		if got := check(doc); len(got) != 1 || got[0] != (FieldError{ptr, "redaction.schema.invalid"}) {
+			t.Errorf("%s: %v, want [%s redaction.schema.invalid]", doc, got, ptr)
+		}
+	}
+	l := newTestLoader(t, 0)
+	_, err := l.PolicyFor(context.Background(), core.OrgID{9}, &fakeSource{answers: []answer{{2, `{"schemaVersion":1,"Rules":null}`, nil}}})
+	if !errors.Is(err, ErrPolicy) {
+		t.Errorf("stored case variant: %v, want ErrPolicy", err)
+	}
+}
+
+// TestPatternNUL (review r2 New 2): a pattern with a NUL is refused at its pointer (Postgres
+// jsonb could not store it).
+func TestPatternNUL(t *testing.T) {
+	got := check(`{"schemaVersion":1,"rules":[{"name":"a","match":"value","pattern":"x\u0000y"}]}`)
+	if len(got) != 1 || got[0] != (FieldError{"/rules/0/pattern", "redaction.pattern.invalid"}) {
+		t.Errorf("fields %v, want [/rules/0/pattern redaction.pattern.invalid]", got)
+	}
+}
+
+// TestParseStoredBound (review r2 R1-6): a stored document's text may exceed the request limit
+// (jsonb's spaces); its canonical size is what Validate checks.
+func TestParseStoredBound(t *testing.T) {
+	d := DefaultDoc()
+	d.ProtectedKeys = []string{"k"}
+	spaced := strings.Replace(string(d.Canonical()), ",", ","+strings.Repeat(" ", MaxDocBytes), 1)
+	if _, err := Parse([]byte(spaced)); err == nil {
+		t.Error("Parse accepted a request over the limit")
+	}
+	got, err := ParseStored([]byte(spaced))
+	if err != nil || got.Validate() != nil {
+		t.Errorf("ParseStored: %v", err)
 	}
 }

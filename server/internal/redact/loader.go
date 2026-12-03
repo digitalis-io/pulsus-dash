@@ -107,9 +107,9 @@ func (l *loader) PolicyFor(ctx context.Context, org core.OrgID, src Source) (Pol
 	return p, nil
 }
 
-// compileDoc parses and compiles a stored document.
+// compileDoc parses (under the stored bound) and compiles a stored document.
 func compileDoc(doc []byte) (Policy, error) {
-	d, err := Parse(doc)
+	d, err := ParseStored(doc)
 	if err != nil {
 		return nil, err
 	}

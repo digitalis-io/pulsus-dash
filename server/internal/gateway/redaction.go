@@ -37,6 +37,10 @@ const (
 	msgPolicyUnusable  = "the saved redaction policy is unusable"
 )
 
+// testShape is the /test request's property names.
+var testShape = &redact.Shape{Keys: map[string]*redact.Shape{"policy": nil,
+	"values": {Elem: &redact.Shape{Keys: map[string]*redact.Shape{"key": nil, "value": nil}}}}}
+
 // redactionIfMatch is a strong ETag of a version, 0 included (no row yet).
 var redactionIfMatch = regexp.MustCompile(`^"(0|[1-9][0-9]{0,18})"$`)
 
@@ -207,6 +211,11 @@ func (a *redactionRoutes) put(w http.ResponseWriter, r *http.Request) {
 // testRequest decodes a test body strictly; a refusal is one field error.
 func testRequest(body []byte) (redactionTestJSON, *reqError) {
 	var req redactionTestJSON
+	// Exact property names (encoding/json alone accepts any case and repeats); the draft
+	// policy's own names are checked by the service.
+	if fe := redact.ExactKeys(body, testShape); fe != nil {
+		return req, fieldError(fe.Pointer, fe.MessageKey, msgInvalidRequest)
+	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {

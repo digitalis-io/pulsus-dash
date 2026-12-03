@@ -113,9 +113,23 @@ var unknownField = regexp.MustCompile(`^json: unknown field "(.*)"$`)
 // (in the document or a rule), schemaVersion 1, and detectors named phone or ip only. Absent
 // detectors take their defaults; absent lists are empty. Its refusals are a *ValidationError;
 // the limits on keys and rules are Validate's.
-func Parse(raw []byte) (Doc, error) {
-	if len(raw) > MaxDocBytes {
+func Parse(raw []byte) (Doc, error) { return parse(raw, MaxDocBytes) }
+
+// MaxStoredBytes is the largest stored document text (the redaction_policies check): jsonb's text
+// of a canonical document of MaxDocBytes adds at most one space per separator.
+const MaxStoredBytes = 2 * MaxDocBytes
+
+// ParseStored decodes a stored document (doc::text) as strictly as Parse, under the database's
+// bound; Validate then checks its canonical size.
+func ParseStored(raw []byte) (Doc, error) { return parse(raw, MaxStoredBytes) }
+
+func parse(raw []byte, limit int) (Doc, error) {
+	if len(raw) > limit {
 		return Doc{}, invalid("", keySizeExceeded)
+	}
+	// Property names must match exactly: encoding/json alone accepts any case and repeats.
+	if fe := exactKeys(raw, docShape); fe != nil {
+		return Doc{}, &ValidationError{Fields: []FieldError{*fe}}
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -286,6 +300,10 @@ func checkPattern(p string) (int, string) {
 	if size > maxProgram {
 		return size, "redaction.pattern.too_complex"
 	}
+	if strings.ContainsRune(p, 0) {
+		// Postgres jsonb cannot store a NUL, and no rule needs one.
+		return size, "redaction.pattern.invalid"
+	}
 	c, err := regexp.Compile(p)
 	if err != nil {
 		return size, "redaction.pattern.invalid"
@@ -337,4 +355,81 @@ func (d Doc) canonicalized() Doc {
 	slices.Sort(out.ProtectedKeys)
 	out.ProtectedKeys = slices.Compact(out.ProtectedKeys)
 	return out
+}
+
+// Shape is the property names a JSON value may have, for exactKeys: Keys lists an object's
+// names (with the shape of each value; nil: any value), AnyKeys allows any names (each once),
+// and Elem is an array's element shape.
+type Shape struct {
+	Keys    map[string]*Shape
+	AnyKeys bool
+	Elem    *Shape
+}
+
+// docShape is the document's property names.
+var docShape = &Shape{Keys: map[string]*Shape{
+	"schemaVersion": nil,
+	"detectors":     {AnyKeys: true},
+	"protectedKeys": nil,
+	"rules":         {Elem: &Shape{Keys: map[string]*Shape{"name": nil, "match": nil, "pattern": nil}}},
+}}
+
+// ExactKeys reports the first property of raw whose name is not in sh exactly (case included) or
+// is repeated in its object, as a redaction.schema.invalid field. Malformed JSON is left to the
+// decoder (nil).
+func ExactKeys(raw []byte, sh *Shape) *FieldError { return exactKeys(raw, sh) }
+
+func exactKeys(raw []byte, sh *Shape) *FieldError {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	fe, _ := walkKeys(dec, sh, "")
+	return fe
+}
+
+// walkKeys reads one value from dec, checking object names against sh; err is a token error.
+func walkKeys(dec *json.Decoder, sh *Shape, ptr string) (*FieldError, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	d, ok := tok.(json.Delim)
+	if !ok {
+		return nil, nil
+	}
+	switch d {
+	case '{':
+		seen := map[string]bool{}
+		for dec.More() {
+			kt, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			k, _ := kt.(string)
+			p := ptr + "/" + escapePointer(k)
+			var child *Shape
+			if sh != nil {
+				c, known := sh.Keys[k]
+				if (!known && !sh.AnyKeys) || seen[k] {
+					return &FieldError{Pointer: p, MessageKey: keySchemaInvalid}, nil
+				}
+				child = c
+			}
+			seen[k] = true
+			if fe, err := walkKeys(dec, child, p); fe != nil || err != nil {
+				return fe, err
+			}
+		}
+	case '[':
+		var elem *Shape
+		if sh != nil {
+			elem = sh.Elem
+		}
+		for i := 0; dec.More(); i++ {
+			if fe, err := walkKeys(dec, elem, ptr+"/"+strconv.Itoa(i)); fe != nil || err != nil {
+				return fe, err
+			}
+		}
+	}
+	_, err = dec.Token() // the closing delimiter
+	return nil, err
 }

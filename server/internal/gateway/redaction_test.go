@@ -26,6 +26,19 @@ type fakeRedaction struct {
 	raw     []byte
 	draft   []byte
 	kv      []redact.KV
+	// validate makes Save and a draft Test parse and validate the document as the service does.
+	validate bool
+}
+
+func (f *fakeRedaction) check(raw []byte) error {
+	if !f.validate {
+		return nil
+	}
+	d, err := redact.Parse(raw)
+	if err == nil {
+		err = d.Validate()
+	}
+	return err
 }
 
 func (f *fakeRedaction) Get(context.Context, *core.RequestCtx) (redact.View, error) {
@@ -36,6 +49,9 @@ func (f *fakeRedaction) Get(context.Context, *core.RequestCtx) (redact.View, err
 func (f *fakeRedaction) Save(_ context.Context, _ *core.RequestCtx, ifMatch int64, raw []byte) (redact.SaveResult, error) {
 	f.calls = append(f.calls, "save")
 	f.ifMatch, f.raw = ifMatch, raw
+	if err := f.check(raw); err != nil {
+		return redact.SaveResult{}, err
+	}
 	if f.saveErr != nil {
 		return redact.SaveResult{}, f.saveErr
 	}
@@ -47,6 +63,11 @@ func (f *fakeRedaction) Save(_ context.Context, _ *core.RequestCtx, ifMatch int6
 func (f *fakeRedaction) Test(_ context.Context, _ *core.RequestCtx, draft []byte, kv []redact.KV) ([]redact.KV, error) {
 	f.calls = append(f.calls, "test")
 	f.draft, f.kv = draft, kv
+	if draft != nil {
+		if err := f.check(draft); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]redact.KV, len(kv))
 	for i, x := range kv {
 		out[i] = redact.KV{Key: x.Key, Value: "[redacted]"}
@@ -167,6 +188,30 @@ func TestRedactionRoutes(t *testing.T) {
 		r = doRedaction(t, f, http.MethodPost, redactionPath+"/test", `{"values":[{"key":null,"value":"x"}]}`, nil)
 		if fs := redactionFields(r); r.status != http.StatusBadRequest || len(fs) != 1 || fs[0] != "/values/0/key redaction.schema.invalid" {
 			t.Fatalf("null key: %d fields %v", r.status, fs)
+		}
+	})
+	t.Run("exact names and NUL 400", func(t *testing.T) {
+		nul := `{"schemaVersion":1,"rules":[{"name":"a","match":"value","pattern":"x\u0000"}]}`
+		variant := `{"schemaVersion":1,"rules":[],"RULES":null}`
+		for _, c := range []struct{ name, body, want string }{
+			{"PUT case variant", variant, "/RULES redaction.schema.invalid"},
+			{"PUT NUL", nul, "/rules/0/pattern redaction.pattern.invalid"},
+		} {
+			r := doRedaction(t, &fakeRedaction{validate: true}, http.MethodPut, redactionPath, c.body, map[string]string{"If-Match": `"0"`})
+			if fs := redactionFields(r); r.status != http.StatusBadRequest || len(fs) != 1 || fs[0] != c.want {
+				t.Errorf("%s: %d %v, want 400 [%s]", c.name, r.status, fs, c.want)
+			}
+		}
+		for _, c := range []struct{ name, body, want string }{
+			{"draft case variant", `{"policy":` + variant + `,"values":[{"key":"","value":"x"}]}`, "/policy/RULES redaction.schema.invalid"},
+			{"draft NUL", `{"policy":` + nul + `,"values":[{"key":"","value":"x"}]}`, "/policy/rules/0/pattern redaction.pattern.invalid"},
+			{"envelope case variant", `{"values":[{"key":"","value":"x"}],"Values":null}`, "/Values redaction.schema.invalid"},
+			{"value case variant", `{"values":[{"key":"","value":"x","Value":"y"}]}`, "/values/0/Value redaction.schema.invalid"},
+		} {
+			r := doRedaction(t, &fakeRedaction{validate: true}, http.MethodPost, redactionPath+"/test", c.body, nil)
+			if fs := redactionFields(r); r.status != http.StatusBadRequest || len(fs) != 1 || fs[0] != c.want {
+				t.Errorf("%s: %d %v, want 400 [%s]", c.name, r.status, fs, c.want)
+			}
 		}
 	})
 	t.Run("test 200 no-store", func(t *testing.T) {

@@ -21,8 +21,8 @@ The floor always applies; no document can turn any of it off.
 | the whole value of a label or annotation named `password`, `passwd`, `secret`, `token`, `api_key`, `apikey`, `authorization`, `cookie`, `session`, `private_key`, `ssn`, `credit_card` or `card_number` (any case) | `[redacted]` |
 | secret shapes: `AKIA` + 16 upper-case letters or digits; `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` + 36 to 255 letters or digits; `xoxb-`, `xoxp-`, `xoxa-`, `xoxs-` + 10 or more; a JWT (three base64url parts of at least 8, the first two starting `eyJ`); a PEM private key block | `[redacted-secret]` |
 | a value assigned to `key`, `token`, `secret`, `password`, `passwd`, `pwd`, `bearer` or `authorization` (any case; `=`, `:` or a space, optional quotes) of 12 or more `[A-Za-z0-9+/_.~=-]` with a Shannon entropy of at least 3.0 bits per character (only the value is masked) | `[redacted-secret]` |
-| a card number: 13 to 19 digits (spaces or dashes allowed between them) starting `4`, `51`–`55`, `22`–`27`, `34`, `37`, `6011` or `65`, with a valid Luhn sum. Inside a run of digit groups a card starts at a group and may end at any digit; the longest valid one is masked, so numbers before or after it (`4111 1111 1111 1111 22`) are kept | `[redacted-card]` |
-| an IBAN: two letters, two digits and 11 to 30 more letters or digits (single spaces allowed), 15 to 34 characters, passing the ISO 13616 mod-97 check. It starts at a group and may end at any character, the longest valid one is masked, so a following word (`GB82 WEST 1234 5698 7654 32 REF`) is kept | `[redacted-iban]` |
+| a card number: 13 to 19 digits (spaces or dashes allowed between them) starting `4`, `51`–`55`, `22`–`27`, `34`, `37`, `6011` or `65`, with a valid Luhn sum. Inside a run of digit groups a card starts at any group and may end at any digit; from every group start the longest valid one is masked, and overlapping ones merge, so numbers before or after a card (`4111 1111 1111 1111 22`, `4 4111111111111111`) never hide part of it | `[redacted-card]` |
+| an IBAN: two letters, two digits and 11 to 30 more letters or digits (single spaces allowed), 15 to 34 characters, passing the ISO 13616 mod-97 check. It starts at any group and may end at any character; from every group start the longest valid one is masked, and overlapping ones merge, so a word before or after it (`GB82 WEST 1234 5698 7654 32 REF`, `AB25 GB82WEST12345698765432`) never hides part of it | `[redacted-iban]` |
 | an e-mail address | `[redacted-email]` |
 
 So `ts=1733212345678123` (no card prefix), `4111111111111112` (bad Luhn) and
@@ -33,7 +33,7 @@ The optional detectors are on or off per document:
 | Detector | Default | Matches | Mask |
 |---|---|---|---|
 | `phone` | on | `+`, a digit 1–9, then 7 to 14 digits with optional single separators (space, `.`, `(`, `)`, `-`) | `[redacted-phone]` |
-| `ip` | off | an IPv4 or IPv6 address (`netip.ParseAddr` accepts it once a leading period and a trailing period or colon are trimmed, so `host 10.0.0.1.` keeps its period; brackets and commas are never part of it) | `[redacted-ip]` |
+| `ip` | off | an IPv4 or IPv6 address (`netip.ParseAddr` accepts it once a leading period or single colon and a trailing period or colon are trimmed, so `host 10.0.0.1.` keeps its period and `host:2001:db8::1` its colon, while a leading `::` stays part of the address; brackets and commas are never part of it) | `[redacted-ip]` |
 
 ## The document
 
@@ -63,7 +63,9 @@ An example:
   rule `\b` masks the value of every key with a letter, digit or underscore. (A `value` rule's zero-width matches mask nothing.)
 - Patterns are Go RE2 (no look-around or back-references), so matching is linear in the value.
 
-The stored form is canonical: protected keys lower-cased, deduplicated and sorted; rules in the
+A stored document is read with the same strict rules, under the database's bound on `doc::text`
+(131 072 bytes, since jsonb adds spaces), and its canonical size is then checked against
+65 536 bytes. The stored form is canonical: protected keys lower-cased, deduplicated and sorted; rules in the
 order given; both detectors written.
 
 ### Limits and refusals
@@ -74,7 +76,7 @@ A save, or a draft passed to `/test`, is refused with `400` and every failing fi
 | Check | Limit | Pointer | `message_key` |
 |---|---|---|---|
 | Document size, as sent and in its canonical (stored) form, which adds the default detectors and can be longer | ≤ 65 536 bytes; the refusal is `413` on `PUT` | `` | `redaction.size.exceeded` |
-| Not one JSON object, an unknown field, a wrong type, an explicit `null` anywhere (omit the field instead), `schemaVersion` absent or not 1 | — | the field, or `` | `redaction.schema.invalid` |
+| Not one JSON object, an unknown field, a property name in another case or repeated (names are exact, at every level), a wrong type, an explicit `null` anywhere (omit the field instead), `schemaVersion` absent or not 1 | — | the field, or `` | `redaction.schema.invalid` |
 | Unknown detector | `phone`, `ip` | `/detectors/<name>` | `redaction.detector.unknown` |
 | Too many protected keys | ≤ 256 | `/protectedKeys` | `redaction.keys.too_many` |
 | Key shape | `^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$` | `/protectedKeys/<i>` | `redaction.key.invalid` |
@@ -83,7 +85,7 @@ A save, or a draft passed to `/test`, is refused with `400` and every failing fi
 | Rule name | `^[a-z0-9][a-z0-9-]{0,39}$`, unique | `/rules/<i>/name` | `redaction.rule.name.invalid`, `redaction.rule.name.duplicate` |
 | Rule match | `value` or `key` | `/rules/<i>/match` | `redaction.rule.match.invalid` |
 | Pattern length | ≤ 512 bytes | `/rules/<i>/pattern` | `redaction.pattern.too_long` |
-| Pattern syntax | Go RE2 (Perl flags) | `/rules/<i>/pattern` | `redaction.pattern.invalid` |
+| Pattern syntax | Go RE2 (Perl flags), no NUL character | `/rules/<i>/pattern` | `redaction.pattern.invalid` |
 | Pattern program | ≤ 2 000 instructions (simplified, compiled) | `/rules/<i>/pattern` | `redaction.pattern.too_complex` |
 | Pattern matches the empty string | refused | `/rules/<i>/pattern` | `redaction.pattern.matches_empty` |
 | All rules' programs together | ≤ 40 000 instructions | `/rules` | `redaction.total.too_complex` |
@@ -177,6 +179,8 @@ never a pattern or a value. `reordered` names the kept rules whose position amon
 changed, because rule order picks the mask where two rules start at the same byte. An unchanged
 document writes nothing and answers `changed: false`; a stored document that is unusable is
 never unchanged, so a `PUT` of what `GET` shows repairs it with a new version and an event.
+`GET` of an unusable document shows it decoded leniently over the defaults, so a field it omits
+(the phone detector, for example) keeps its default through the repair.
 Two concurrent first saves give one `v1` and one `409`. `/test` is not audited and stores
 nothing.
 

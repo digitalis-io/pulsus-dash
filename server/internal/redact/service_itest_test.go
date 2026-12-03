@@ -330,7 +330,28 @@ func TestRedactionSaveSizes(t *testing.T) {
 				t.Fatalf("save at the limit: %v", err)
 			}
 			if n := storetest.QueryInt(t, e.db.SuperURL, "SELECT octet_length(doc::text) FROM redaction_policies WHERE org_id = $1", uuid.UUID(e.org)); n <= redact.MaxDocBytes {
-				t.Logf("jsonb text %d bytes (no margin needed here)", n)
+				t.Errorf("jsonb text %d bytes; the fixture must exceed the request limit when stored", n)
+			}
+			// The policy saved at the limit loads and applies (review r2 R1-6) ...
+			l, err := redact.NewLoader(redact.LoaderOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := e.policyFor(t, l)
+			if err != nil {
+				t.Fatalf("PolicyFor of the boundary policy: %v", err)
+			}
+			if out, _ := p.Apply("k000_"+strings.Repeat("x", 1), "v"); out != "v" {
+				t.Errorf("unprotected key masked: %q", out)
+			}
+			// ... the saved-policy test route runs it ...
+			kv, err := e.svc.Test(ctx, e.rc(), nil, []redact.KV{{Key: "", Value: "zzz q " + strings.Repeat("q", 500)}})
+			if err != nil || len(kv) != 1 || !strings.Contains(kv[0].Value, "[redacted-r0]") {
+				t.Errorf("saved /test = %+v, %v", kv, err)
+			}
+			// ... and an identical PUT is a no-op.
+			if res, err := e.svc.Save(ctx, e.rc(), 1, at); err != nil || res.Changed || res.View.Version != 1 {
+				t.Errorf("identical PUT = %+v, %v; want unchanged v1", res, err)
 			}
 			var d redact.Doc
 			if err := json.Unmarshal(at, &d); err != nil {
@@ -347,10 +368,52 @@ func TestRedactionSaveSizes(t *testing.T) {
 				Keys          []string      `json:"protectedKeys"`
 				Rules         []redact.Rule `json:"rules"`
 			}{1, keys, d.Rules})
-			_, err := e.svc.Save(ctx, e.rc(), 1, raw)
+			_, err = e.svc.Save(ctx, e.rc(), 1, raw)
 			var ve *redact.ValidationError
 			if len(raw) > redact.MaxDocBytes || !errors.As(err, &ve) || !ve.TooLarge() {
 				t.Errorf("request of %d bytes: %v, want redaction.size.exceeded from validation", len(raw), err)
+			}
+		})
+	}
+}
+
+// TestRedactionRepairKeepsDefaults (review r2 New 1): the repair view of an unusable row that
+// omits the detectors shows their defaults, so a PUT of it keeps phone masking on.
+func TestRedactionRepairKeepsDefaults(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			storetest.Exec(t, e.db.SuperURL, `INSERT INTO redaction_policies (org_id, version, schema_version, doc, updated_at, updated_by_kind)
+				VALUES ($1, 1, 1, '{"schemaVersion":1,"extra":1,"protectedKeys":["customer_id"]}', now(), 'local')`, uuid.UUID(e.org))
+			v, err := e.svc.Get(ctx, e.rc())
+			if err != nil || !v.Doc.Detectors.Phone || v.Doc.Detectors.IP {
+				t.Fatalf("Get = %+v, %v; want the default detectors", v, err)
+			}
+			shown, _ := json.Marshal(v.Doc)
+			if res, err := e.svc.Save(ctx, e.rc(), 1, shown); err != nil || !res.Changed || res.View.Version != 2 {
+				t.Fatalf("repair = %+v, %v", res, err)
+			}
+			l, err := redact.NewLoader(redact.LoaderOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := e.policyFor(t, l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out, _ := p.Apply("", "call +44 20 7946 0958"); out != "call [redacted-phone]" {
+				t.Errorf("after the repair %q, want the phone masked", out)
+			}
+			if out, _ := p.Apply("customer_id", "C-1"); out != "[redacted]" {
+				t.Errorf("customer_id → %q", out)
+			}
+			// A pattern with a NUL is refused by validation, not by the database.
+			_, err = e.svc.Save(ctx, e.rc(), 2, []byte(`{"schemaVersion":1,"rules":[{"name":"a","match":"value","pattern":"x\u0000"}]}`))
+			var ve *redact.ValidationError
+			if !errors.As(err, &ve) || len(ve.Fields) != 1 || ve.Fields[0].Pointer != "/rules/0/pattern" {
+				t.Errorf("NUL pattern: %v, want a field error at /rules/0/pattern", err)
 			}
 		})
 	}

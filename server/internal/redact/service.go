@@ -55,9 +55,11 @@ func NewService(db *store.Db, logger *slog.Logger) *Service {
 // or a hand edit) is shown as decoded, without the strict checks, so an admin can read its
 // version and replace it.
 func view(r store.RedactionPolicyRow) View {
-	d, err := Parse(r.Doc)
+	d, err := ParseStored(r.Doc)
 	if err != nil {
-		d = Doc{}
+		// Omitted fields keep the document defaults (phone on), as a strict parse would give
+		// them, so a PUT of this view does not turn a default off.
+		d = DefaultDoc()
 		_ = json.Unmarshal(r.Doc, &d)
 	}
 	at, by := r.UpdatedAt.UTC(), r.UpdatedBy
@@ -121,7 +123,7 @@ func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 		if found {
 			prev = r.Version
 			old = view(r).Doc
-			strict, err := Parse(r.Doc)
+			strict, err := ParseStored(r.Doc)
 			usable = err == nil && strict.Validate() == nil
 		}
 		if ifMatch != prev {
