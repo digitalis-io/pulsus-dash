@@ -17,8 +17,10 @@ SELECT (SELECT count(*) FROM members WHERE heartbeat > now() - sqlc.arg(liveness
   (current_setting('synchronous_standby_names') <> '')::bool AS sync_standby;
 
 -- StatusEvaluation counts the live rules (paused apart), their evaluation times, the instances,
--- and the rule_eval_stats rows of the current and the previous hour.
+-- and the rule_eval_stats rows of the current and the previous hour. The evaluator writes UTC hour
+-- buckets, so the cutoff is the previous UTC hour whatever the session's TimeZone; computed once.
 -- name: StatusEvaluation :one
+WITH c AS (SELECT pg_catalog.date_trunc('hour', now(), 'UTC') - interval '1 hour' AS since)
 SELECT
   (SELECT count(*) FROM alert_rules r WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL AND NOT r.paused)::bigint AS rules,
   (SELECT count(*) FROM alert_rules r WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL AND r.paused)::bigint AS paused,
@@ -28,12 +30,11 @@ SELECT
   (SELECT min(r.last_eval_at) FROM alert_rules r WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
      AND NOT r.paused)::timestamptz AS oldest_eval_at,
   (SELECT count(*) FROM alert_instances i WHERE i.org_id = sqlc.arg(org_id))::bigint AS instances,
-  (date_trunc('hour', now()) - interval '1 hour')::timestamptz AS since,
-  s.evals, s.errors, s.late, s.missed
-FROM (SELECT COALESCE(sum(evals), 0)::bigint AS evals, COALESCE(sum(errors), 0)::bigint AS errors,
-        COALESCE(sum(late), 0)::bigint AS late, COALESCE(sum(missed), 0)::bigint AS missed
-      FROM rule_eval_stats WHERE org_id = sqlc.arg(org_id) AND rclass = 30
-        AND hour >= date_trunc('hour', now()) - interval '1 hour') s;
+  c.since::timestamptz AS since,
+  COALESCE(sum(s.evals), 0)::bigint AS evals, COALESCE(sum(s.errors), 0)::bigint AS errors,
+  COALESCE(sum(s.late), 0)::bigint AS late, COALESCE(sum(s.missed), 0)::bigint AS missed
+FROM c LEFT JOIN rule_eval_stats s ON s.org_id = sqlc.arg(org_id) AND s.rclass = 30 AND s.hour >= c.since
+GROUP BY c.since;
 
 -- StatusContactPoints summarises each live contact point's notification jobs: the pending ones,
 -- those finished in the last hour, and the last delivery and failure kept.

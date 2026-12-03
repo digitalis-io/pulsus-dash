@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -127,5 +128,45 @@ func writeBatch(t *testing.T, d *Db, org core.OrgID, rule uuid.UUID, at time.Tim
 		return err
 	}); err != nil {
 		t.Fatalf("write batch: %v", err)
+	}
+}
+
+// TestAlertingStatusUTCHours (#580 code review r1 #3): under a half-hour-offset session time zone
+// the window still starts at the previous UTC hour and counts both UTC hour buckets the evaluator
+// wrote.
+func TestAlertingStatusUTCHours(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			storetest.Exec(t, db.SuperURL, `ALTER DATABASE "`+db.Name+`" SET timezone = 'Asia/Kolkata'`)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-tz")
+			rule := insertRule(t, db, org, "tz-1")
+			cur, err := time.Parse(time.RFC3339, storetest.QueryString(t, db.SuperURL,
+				`SELECT to_char(date_trunc('hour', now(), 'UTC') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			prev := cur.Add(-time.Hour)
+			if prev.Day() != cur.Day() { // the previous hour is yesterday's: its daily leaf
+				day := prev.Truncate(24 * time.Hour)
+				storetest.Exec(t, db.SuperURL, fmt.Sprintf(`CREATE TABLE IF NOT EXISTS rule_eval_stats_r30_%s PARTITION OF rule_eval_stats_r30
+					FOR VALUES FROM ('%s') TO ('%s')`, day.Format("2006_01_02"), day.Format(time.RFC3339), day.Add(24*time.Hour).Format(time.RFC3339)))
+			}
+			for i, h := range []time.Time{prev, cur} {
+				storetest.Exec(t, db.SuperURL, `INSERT INTO rule_eval_stats (org_id, rclass, hour, rule_id, evals, errors, late, missed, dur_sum_ms, dur_max_ms)
+					VALUES ($1, 30, $2, $3, $4, 1, 1, 1, 0, 0)`, uuid.UUID(org), h, rule, 10*(i+1))
+			}
+			st, err := d.AlertingStatus(itestCtx(t), org)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !st.Evaluation.Since.Equal(prev) {
+				t.Errorf("since %v, want the previous UTC hour %v", st.Evaluation.Since.UTC(), prev)
+			}
+			if ev := st.Evaluation; ev.Evals != 30 || ev.Errors != 2 || ev.Late != 2 || ev.Missed != 2 {
+				t.Errorf("window %+v, want both UTC buckets: 30 evals, 2 errors, 2 late, 2 missed", ev)
+			}
+		})
 	}
 }
