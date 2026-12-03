@@ -162,10 +162,13 @@ record. This is the observable alert until the self-telemetry exporter publishes
 `Db.Tx` binds the transaction with one statement:
 
 ```sql
-SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true)
+SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true),
+       set_config('pulsus.floor.alert_history', $3, true), set_config('pulsus.floor.eval_health', $4, true)
 ```
 
-`$2` is the current time minus 13 months, in UTC. The audit policy is
+`$2` and `$3` are the current time minus 13 months, `$4` minus 30 days, in UTC (the default classes
+of the `audit`, `alert_history` and `eval_health` domains; the last two floor `alert_transitions`
+and `rule_eval_stats`, [migration 9](#schema-migration-9)). The audit policy is
 `org_id = pulsus_org() AND at >= pulsus_floor('audit')` on `audit_events`, `audit_events_r13` and
 every leaf, so the app never sees an audit row older than the retention (T11-010). An unset floor
 hides every row. The chain head lives in `audit_chain_heads`, which has no floor, so the hash chain
@@ -357,7 +360,7 @@ coordination tables of the [alerting leader lease](alerting-leader.md):
 | Table | Columns | Seed and grants |
 |---|---|---|
 | `job_leases` | `job_key text PRIMARY KEY` (`^[a-z0-9._/-]{1,200}$`), `holder uuid`, `fencing bigint` (≥ 0), `acquired_at`, `renewed_at`, `expires_at` (`timestamptz`) | seeded `alerting/leader` and `alerting/watchdog`, each with the nil holder, token 0 and `-infinity` times (free); `pulsus_app` has `SELECT, UPDATE` only, so it can never insert or delete a lease: the rows come only from migrations |
-| `members` | `instance uuid PRIMARY KEY`, `name` (1 to 253 characters), `roles text[]`, `version` (1 to 64), `started_at`, `heartbeat` (`timestamptz`), `stats jsonb` (NULL for now) | `pulsus_app` has `SELECT, INSERT, UPDATE, DELETE` |
+| `members` | `instance uuid PRIMARY KEY`, `name` (1 to 253 characters), `roles text[]`, `version` (1 to 64), `started_at`, `heartbeat` (`timestamptz`), `stats jsonb` (NULL unless the process abdicated, [members](alerting-leader.md#members)) | `pulsus_app` has `SELECT, INSERT, UPDATE, DELETE` |
 
 Neither table has `org_id` or row-level security: they hold no organisation's data, only which
 process leads and which processes are alive (T11 §4.6). They are the only exceptions to the RLS
@@ -391,8 +394,64 @@ link rows and keeps its versions.
 `pulsus_app` holds `SELECT, INSERT, UPDATE` on `alert_rules` (soft delete only), `SELECT, INSERT`
 on `alert_rule_versions` (immutable, T11-006) and `SELECT, INSERT, UPDATE, DELETE` on
 `alert_rule_links` (derived rows). All three carry the RLS template below. The `(shard, org_id)`
-index and `rules_for_eval()` come with the evaluator loop. A binary at schema 7 never reads the
+index waits for sharding; `rules_for_eval()` came with the evaluator loop ([migration 9](#schema-migration-9)). A binary at schema 7 never reads the
 tables; a rule spec of a newer `schema_version` is refused with 503 and nothing is written.
+
+## Schema (migration 9)
+
+`server/migrations/00009_alert_eval.sql` (#569, T11 §4.6, §4.13.1) adds the state the
+[alert evaluator](alert-evaluator.md) writes. The tables are new and empty, so the migration
+rewrites and locks no existing table's data (T11-012, T11-013).
+
+| Table | Key | Columns beyond T11 |
+|---|---|---|
+| `alert_instances` | `(org_id, rule_id, labels_hash)`; `(org_id, rule_id)` references `alert_rules`; `fillfactor = 70` | `labels_hash` 8 bytes; `series_labels` (the series labels alone; `labels` adds the rule's); `state` one of the seven state names; `eval_state` (`jsonb`, the `alertcore.InstanceState` a new leader restores), `history_since` (the time of the instance's last transitions row), `is_placeholder` (the rule-level instance), `idle_since` (start of the absent-and-idle run). The API owns `flags` bit 0, `acked_by` and `acked_at` |
+| `alert_transitions` | `(org_id, rclass, at, id)`, `PARTITION BY LIST (rclass)`; class 13 is `alert_transitions_r13`, `PARTITION BY RANGE (at)` monthly | `data_status` (`ok`, `noData`, `error`); `id` is the deterministic UUIDv8 of the record; indexes `alert_transitions_instance`, `_incident`, `_entity`, `_overlap` |
+| `alert_events` | `(org_id, id)` (identity); unique `(org_id, idem_key)` | the outbox: `kind` (`transition`, `flag`, `heartbeat`, `meta`), `idem_key` 32 bytes (ADR-0073 §4), `fencing`, `body` (event body v1), `consumed_at`. The pending index comes with the dispatcher (#572), led by `org_id` |
+| `rule_eval_stats` | `(org_id, rclass, hour, rule_id)`, `PARTITION BY LIST (rclass)`; class 30 is `rule_eval_stats_r30`, `PARTITION BY RANGE (hour)` daily | `evals`, `errors`, `late`, `missed` (`int`), `dur_sum_ms` (`bigint`; a median cannot be merged by an upsert), `dur_max_ms`, `missed_ranges` (`jsonb`, one `{"first", "last", "n", "reason"}` per commit that skipped ticks, never truncated) |
+
+Every table and class parent carries the RLS template; `alert_transitions` adds the floor
+`at >= pulsus_floor('alert_history')` and `rule_eval_stats` adds `hour >= pulsus_floor('eval_health')`
+to `USING` (T11-010). `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE` on `alert_instances`,
+`SELECT, INSERT` on `alert_transitions` (immutable, T11-006) and `SELECT, INSERT, UPDATE` on
+`alert_events` and `rule_eval_stats`; it has no privilege on the class parents or the leaves.
+Leader writes run in fenced transactions (T11-011).
+
+**`rules_for_eval(n, k)`.** The alerting leader lists every live rule of every organisation (the
+rules with `shard % n = k`; `n = 1, k = 0` until sharding) through this `SECURITY DEFINER`
+function, owned by `pulsus_owner`, executable by `pulsus_app` only. It returns `org_id`, `rule_id`,
+`uid`, `head_version`, `paused`, `owner_sa_id`, `owner_team_id` and `last_eval_at`, never a spec:
+specs, instances and every write go through organisation-bound transactions. No policy reads
+`alert_rules` across organisations: the function binds each organisation in turn
+(`set_config('pulsus.org_id', …, true)`, as `Db.Tx` does), selects under `org_isolation`, and
+restores the caller's binding. Only the list of organisations has a policy of its own,
+`rules_for_eval` on `orgs` (`FOR SELECT TO pulsus_owner`), which holds while
+`pulsus.rules_for_eval` is `on`; the function sets it around that one read and clears it. A session
+that `SET ROLE`s to `pulsus_owner` therefore sees no other organisation's rules or organisations
+without setting that parameter deliberately, the same footing as `pulsus.org_id`
+(`TestOwnerRoleReadsNoOtherOrg`). A plain `SELECT` on `alert_rules` as `pulsus_app` with no
+organisation sees none (`TestRulesForEvalAcrossOrgs`).
+
+### Alerting partitions
+
+Two definer functions, built like the [audit ones](#audit-partitions) (same settings, an advisory
+lock of their own, leaf validation, the per-leaf RLS policy with its floor, no privilege on a leaf
+for `PUBLIC` or `pulsus_app`), keep the alerting leaves:
+
+| Parent | Leaf | Grain (UTC) | Created | Dropped when the whole range is older than |
+|---|---|---|---|---|
+| `alert_transitions_r13` | `alert_transitions_r13_YYYY_MM` | month | the current month and 3 ahead | 13 months |
+| `rule_eval_stats_r30` | `rule_eval_stats_r30_YYYY_MM_DD` | day | the current day and 7 ahead | 30 days |
+
+`pulsus_alerting_partitions_maintain()` returns `created` and `dropped`;
+`pulsus_alerting_leaf_state(parent, leaf, lo, hi)` returns `ok`, `absent` or `collision`. A relation
+with a leaf's name that is not the expected partition fails the call with
+`alerting_partition_collision` (SQLSTATE `PD001`). `migrate` calls it after the audit function
+(when the schema has it), and each `serve` maintenance run calls both: the run fails, is logged
+(`alerting_partitions_failed`) and is retried after an hour if either fails. A successful run logs
+`alerting partitions` with `created` and `dropped`. The `/readyz` check stays the audit one. A
+transition or stat whose leaf is missing fails its insert, and the tick is retried, never silently
+lost.
 
 ## Row-level security
 
@@ -419,8 +478,10 @@ lint). `Db.Tx(ctx, org, fn)` is the only way to get a transaction:
 4. It runs `fn`. An error or panic rolls back, and a panic is re-raised. Otherwise it commits.
 
 Cancelling `ctx` cancels the statement in flight. Outside `Tx`, the store runs only these
-statements, none of which reads a tenant row: `Ping`, `SchemaVersion`, `RoleBypassesRLS`,
-`InstallState`, `MaintainAuditPartitions` and `AuditPartitionHorizon`, and the lease statements on
+statements, none of which reads a tenant row except through a definer that returns no tenant
+content: `Ping`, `SchemaVersion`, `RoleBypassesRLS`, `InstallState`, `MaintainAuditPartitions`,
+`AuditPartitionHorizon`, `MaintainAlertingPartitions`, `RulesForEval` (`rules_for_eval`, ids and
+metadata only), `LISTEN dash_alerting_rules`, and the lease statements on
 `job_leases` and `members` (the lease connections' session check, acquire, renew, release,
 `NOTIFY`, `LISTEN`, backend termination, `clock_timestamp()` samples and the heartbeat).
 `Db.FencedTx(ctx, org, fence, fn)` is `Tx` behind the lease guard: the guard runs first, then the
@@ -540,7 +601,8 @@ against them, or `make itest-local ITEST_GOAL=itest-old-binary` for the old-bina
 
 T11-001, T11-002, T11-003, T11-006, T11-008, T11-010, T11-012, T11-013, T11-015, T11-016,
 T11-017, T11-021, T11-023, T11-026, T11-011 and §4.6 (the coordination tables) in [T11](../../designs/technical/T11-postgres-schema.md);
-§4.6 (the alert rule store, migration 8) and T11-024 in the same document;
+§4.6 (the alert rule store, migration 8) and T11-024 in the same document; §4.6, §4.13.1, T11-008,
+T11-009 and T11-010 for the evaluator's tables and partitions (migration 9);
 T24-029, T24-030 to T24-032, T24-038 and §6 (the board tags cache and the annotation entity) in
 [T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md); T19-006
 (the `audit_partitions` check) in [T19](../../designs/technical/T19-deployment.md); T06-016 in

@@ -180,6 +180,17 @@ func migrate(ctx context.Context, cfg *pgx.ConnConfig, ownerURL string, o Migrat
 	if _, err := db.ExecContext(ctx, "SELECT * FROM public.pulsus_audit_partitions_maintain($1)", migrateMonthsAhead); err != nil {
 		return res, fmt.Errorf("store: audit partitions: %w", err)
 	}
+	// The alerting leaves (#569), when the schema has the function (an older migration set, as the
+	// old-binary gates run, does not).
+	var alerting bool
+	if err := db.QueryRowContext(ctx, "SELECT to_regprocedure('public.pulsus_alerting_partitions_maintain()') IS NOT NULL").Scan(&alerting); err != nil {
+		return res, fmt.Errorf("store: alerting partitions: %w", err)
+	}
+	if alerting {
+		if _, err := db.ExecContext(ctx, "SELECT * FROM public.pulsus_alerting_partitions_maintain()"); err != nil {
+			return res, fmt.Errorf("store: alerting partitions: %w", err)
+		}
+	}
 
 	if !seeded {
 		org, wrote, err := seedBootstrap(ctx, ownerURL, seed)

@@ -173,6 +173,41 @@ func (d *Db) MaintainAuditPartitions(ctx context.Context, monthsAhead int) (Part
 	return r, nil
 }
 
+// MaintainAlertingPartitions runs public.pulsus_alerting_partitions_maintain (#569, T11-008): it
+// creates the class-13 alert_transitions leaves for the current UTC month and 3 months ahead and
+// the class-30 rule_eval_stats leaves for the current UTC day and 7 days ahead, and detaches and
+// drops leaves whose whole range is older than 13 months or 30 days. It runs outside Tx: the
+// definer reads no tenant row. A relation with a leaf's name that is not the expected partition
+// fails with SQLSTATE PD001 (alerting_partition_collision). Horizon is not reported (0).
+func (d *Db) MaintainAlertingPartitions(ctx context.Context) (PartitionReport, error) {
+	var r PartitionReport
+	err := d.pool.QueryRow(ctx, "SELECT created, dropped FROM public.pulsus_alerting_partitions_maintain()").Scan(&r.Created, &r.Dropped)
+	if err != nil {
+		return PartitionReport{}, scrub(fmt.Errorf("store: alerting partitions: %w", err), d.password)
+	}
+	return r, nil
+}
+
+// RulesForEval lists every live rule of every organisation (rules_for_eval(1, 0); sharding,
+// ADR-0073 §12, passes other n and k).
+func (d *Db) RulesForEval(ctx context.Context) ([]core.EvalRuleRef, error) {
+	rows, err := dbgen.New(d.pool).RulesForEval(ctx)
+	if err != nil {
+		return nil, scrub(fmt.Errorf("store: rules for eval: %w", err), d.password)
+	}
+	out := make([]core.EvalRuleRef, 0, len(rows))
+	for _, r := range rows {
+		ref := core.EvalRuleRef{Org: core.OrgID(r.OrgID.Bytes), ID: uuid.UUID(r.RuleID.Bytes), UID: r.Uid, Version: r.HeadVersion,
+			Paused: r.Paused, OwnerSA: uuid.UUID(r.OwnerSaID.Bytes), LastEval: pgTime(r.LastEvalAt)}
+		if r.OwnerTeamID.Valid {
+			team := uuid.UUID(r.OwnerTeamID.Bytes)
+			ref.OwnerTeam = &team
+		}
+		out = append(out, ref)
+	}
+	return out, nil
+}
+
 // AuditPartitionHorizon returns the whole months after the current UTC month covered by
 // consecutive valid leaves, or −1 when the current month's leaf is missing or not valid.
 func (d *Db) AuditPartitionHorizon(ctx context.Context) (int, error) {
@@ -231,12 +266,12 @@ func (d *Db) Terminate(ctx context.Context, pid int32) (bool, error) {
 }
 
 // Heartbeat upserts this process's members row and prunes rows silent for an hour, in one
-// transaction. stats is written as NULL for now.
+// transaction. m.Stats is written as members.stats (nil: NULL).
 func (d *Db) Heartbeat(ctx context.Context, m core.Member) error {
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		q := dbgen.New(tx)
 		if err := q.UpsertMember(ctx, dbgen.UpsertMemberParams{Instance: pgUUID(m.Instance), Name: m.Name, Roles: m.Roles,
-			Version: m.Version, StartedAt: pgtype.Timestamptz{Time: m.StartedAt, Valid: true}}); err != nil {
+			Version: m.Version, StartedAt: pgtype.Timestamptz{Time: m.StartedAt, Valid: true}, Stats: m.Stats}); err != nil {
 			return fmt.Errorf("store: heartbeat: %w", err)
 		}
 		if err := q.PruneMembers(ctx); err != nil {

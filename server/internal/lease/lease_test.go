@@ -906,3 +906,50 @@ func TestLeaseStateMachine(t *testing.T) {
 		})
 	})
 }
+
+// TestLeaseRefuse (#569): Refuse ends the term with reason refused, releases by holder once, and
+// stops candidacy for the process lifetime: no attempt even on a NOTIFY, and a later Release is a
+// no-op.
+func TestLeaseRefuse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		h := start(t, f, defaultParams, 0.5)
+		time.Sleep(2 * time.Second)
+		if _, ok := h.l.Current(); !ok {
+			t.Fatal("not leading")
+		}
+		rctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+		if err := h.l.Refuse(rctx, "query_source_wedged"); err != nil {
+			t.Errorf("Refuse: %v", err)
+		}
+		cancel()
+		synctest.Wait()
+		if _, _, end, ok := h.term(0); !ok || end != 2*time.Second {
+			t.Errorf("term ended at %v (%v), want at the refusal (2s)", end, ok)
+		}
+		if r := reasons(h); len(r) != 2 || r[1] != "refused" {
+			t.Errorf("reasons %v, want [acquired refused]", r)
+		}
+		if got := f.of("release"); !eqDur(got, secs(2)) {
+			t.Errorf("releases at %v, want one at 2s", got)
+		}
+		acquires := len(f.of("acquire"))
+		f.notify()
+		time.Sleep(30 * time.Second)
+		if n := len(f.of("acquire")); n != acquires {
+			t.Errorf("%d acquire attempts after the refusal, want 0", n-acquires)
+		}
+		if _, ok := h.l.Current(); ok || h.nTerms() != 1 {
+			t.Errorf("leading again after the refusal (%d terms)", h.nTerms())
+		}
+		rctx, cancel = context.WithTimeout(context.Background(), 1200*time.Millisecond)
+		if err := h.l.Release(rctx); err != nil {
+			t.Errorf("Release after Refuse: %v", err)
+		}
+		cancel()
+		if n := len(f.of("release")); n != 1 {
+			t.Errorf("%d releases, want 1 (Release after Refuse sends nothing)", n)
+		}
+		h.stop(t)
+	})
+}

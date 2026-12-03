@@ -64,11 +64,26 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, fn func(ctx context.Context
 	return nil
 }
 
+// The retention floors of the alerting domains' default classes (T11 Table 4.11a): 13 months of
+// alert history, 30 days of evaluation health.
+const (
+	alertHistoryMonths = 13
+	evalHealthDays     = 30
+)
+
 // bindOrg sets the organisation and the retention floors transaction-locally (T11-003,
-// T11-010): pulsus.floor.audit hides audit events older than the default class's 13 months.
+// T11-010): pulsus.floor.audit hides audit events older than the default class's 13 months,
+// pulsus.floor.alert_history transitions older than 13 months, pulsus.floor.eval_health
+// evaluation stats older than 30 days.
 func bindOrg(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
-	floor := time.Now().UTC().AddDate(0, -core.AuditRetentionMonths, 0).Format("2006-01-02T15:04:05.000000Z07:00")
-	if _, err := tx.Exec(ctx, "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true)", org.String(), floor); err != nil {
+	const layout = "2006-01-02T15:04:05.000000Z07:00"
+	now := time.Now().UTC()
+	floor := now.AddDate(0, -core.AuditRetentionMonths, 0).Format(layout)
+	history := now.AddDate(0, -alertHistoryMonths, 0).Format(layout)
+	health := now.AddDate(0, 0, -evalHealthDays).Format(layout)
+	if _, err := tx.Exec(ctx, "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true), "+
+		"set_config('pulsus.floor.alert_history', $3, true), set_config('pulsus.floor.eval_health', $4, true)",
+		org.String(), floor, history, health); err != nil {
 		return fmt.Errorf("store: bind organisation: %w", err)
 	}
 	return nil

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.7-rc · 2026-12-02 |
+| **Version** | 1.8-rc · 2026-12-02 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -284,10 +284,24 @@ newest due tick of a rule, at its scheduled timestamp; a tick started more than 
 MUST be counted **late**, and every older due tick MUST be recorded as **missed** in
 `rule_eval_stats` with its timestamp and MUST NOT be evaluated (no backfill).
 
+*Clarification (#569):* missed ticks are recorded as ranges on the tick grid (first, last, count),
+from which every missed timestamp is derived (`first + i·interval`, `i < count`); a range is never
+truncated. Each range carries why the ticks were missed: `notRun`, or `queryRunning` when the
+rule's previous query had not returned (§4.2, query deadline).
+
 **Ticks.** Each rule evaluates at `t = ⌊now/interval⌋·interval + offset(rule)`, where `offset` is
 a stable hash of the rule id within the interval (spreads load, keeps timestamps aligned and
 reproducible). Queries go through [T07](T07-scene-query-planner.md) with the budget class
 `alerting` (highest priority, never shed before interactive).
+
+**Query deadline (#569).** A rule's queries run with the deadline min(interval, 30 s,
+`alerting.evaluator.query_timeout`); expiry is a rule-level query error (Error after two, per
+policy), and the evaluation worker moves on. A rule whose previous call has not returned is not
+dispatched: its ticks are missed with reason `queryRunning`, and no other rule waits for it.
+`QuerySource` implementations MUST honour cancellation. If more than 4 × workers calls past their
+deadline have not returned, process-wide, the process abdicates: it releases the lease by holder,
+refuses candidacy for its lifetime (`members.stats.querySourceWedged`), keeps serving the API, and a
+standby leads (ADR-0073 §8).
 
 #### T16-010 — Alerting queries have top priority
 **MUST** — Evaluation queries MUST use the planner budget class `alerting`, which is never shed
@@ -351,6 +365,15 @@ pub struct Instance {
     incident: Option<IncidentId>, fence: u64,
 }
 ```
+
+**Instance identity and retention (#569).** An instance is identified by its series labels
+(`labels_hash` = xxh3 of the sorted series label set); the rule's labels are stored with it but are
+not part of the identity. The rule-level instance of an error or no-series answer (the placeholder)
+has its own domain-separated key (SHA-256 of `"placeholder\0"` and the rule id) and the flag
+`is_placeholder`, so a series without labels is never the placeholder. An instance absent from the
+answers is deleted only after 15 min fully idle (Normal, no flags, data not in error, no absence
+or error count, nothing held by damping), and never while acked; an absence rule's absent
+instances are kept, so its duration is reached.
 
 #### T16-007 — Transitions are durable before they notify
 **MUST** — Every state transition and flag change MUST be persisted **synchronously in one
@@ -1291,7 +1314,7 @@ credentials.
   | `itest:lease-fencing` | Two processes on one Postgres; A leads; A is paused (SIGSTOP) for 20 s | B acquires token f + 1 within 17 s; resumed A commits no row after B's acquisition (counted, not timestamped) and stops leading (`lost` at its local deadline or `fenced` at its guard, whichever runs first); with A's clock held (no local deadline), A's next transaction fails its guard, writes no row, and A reports `fenced`; a takeover `UPDATE` issued while A holds the guard's share lock waits until A's transaction ends |
   | `itest:lease-renew-keeps-token` | A leads for 60 s | Token unchanged across 12 renewals; a write started before a renewal commits after it |
   | `itest:lease-graceful-handover` | A leads, B standby; SIGTERM to A | A's pass is blocked inside a fenced transaction at SIGTERM: that transaction rolls back, A releases, and B acquires within 2 s of SIGTERM; no tick missed; A writes nothing after the release |
-  | `itest:leader-catchup` | Rule every 30 s; leader killed at t; Postgres writes paused for 70 s in a second run | Kill: one late tick, no missed tick. Pause: the newest due tick evaluated at its scheduled time, 1 missed tick in `rule_eval_stats`, no transition timestamped before the outage ended |
+  | `itest:leader-catchup` | Rule every 30 s; leader killed at t; Postgres writes paused for 70 s in a second run | Kill: one late tick, no missed tick. Pause: the newest due tick evaluated at its scheduled time, 1 missed tick in `rule_eval_stats`, no transition at a missed tick (the newest due tick is evaluated at its scheduled time, which falls inside the outage, ADR-0073 §6) |
   | `itest:outbox-idempotency` | The same tick's transaction committed twice (ambiguous commit simulated) | One `alert_events` row; one `nflog` row; one delivery job |
   | `itest:delivery-claim-expiry` | A worker claims a job, sends, and is killed before recording | The job is re-claimed with `claim_token + 1` and sent with the same `Idempotency-Key`; two attempt rows |
   | `chaos:pg-failover` | Three replicas, Postgres with a synchronous standby, primary killed | One leader afterwards; no duplicate at the fake receiver; every firing in the corpus notified once |
@@ -1380,6 +1403,7 @@ credentials.
 | 1.4-rc | 2026-12-01 | #543: §4.5 the evaluator and the backtest send no `rank`: a top-k evaluates per step (T07-032) |
 | 1.5-rc | 2026-12-02 | Owner direction (2026-12-02), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): §4.2 one fenced alerting leader replaces sharded leases (T16-006 revised: guard with a share lock, token increments on acquisition only); new T16-037 (late and missed ticks, no backfill, Postgres time), T16-038 (idempotent delivery: keyed jobs, claim tokens, keys sent to endpoints), T16-039 (status API and metrics); §4.2.1 sharding later on the same lease; T16-011 watchdog on its own lease off the leader; §4.3 outbox idempotency key, ack columns written unfenced by API replicas; §4.6 grouper and §4.8 dispatcher on the leader, groups rebuilt from persisted times, T16-013 one fenced transaction; §4.9 residual duplicates per endpoint; §5.1 status route; §6, §7, §9, §10 (lease gates), §11, §12 updated. Removed: `evaluator_members`, `rule_shard_leases`, `dispatch_leases`, dispatcher sharding, and §9's "keep evaluating in memory with Postgres down". #568 plan review: §4.2 offset from a prompt `clock_timestamp()` sample; §10 `itest:lease-fencing` (held-clock guard case, commit counts) and `itest:lease-graceful-handover` (blocked pass cancelled, ≤ 2 s from SIGTERM) |
 | 1.7-rc | 2026-12-02 | #567 (evaluator core): §4.4 wording, no MUST changed: policy *OK* is a false condition, the policies act from the first failure (only *alert* waits for two), absent policies are *alert*, damping holds every outbox event until two evaluations agree, `for: 0` is one Normal → Firing transition, *ignore* freezes the lifecycle clocks and *keep last* keeps Resolved, Acked comes from the API's ack columns, every instance carries a data status (Unknown health while data is missing or failing unless *OK*), a skipped tick still updates flags and data status; §4.16 fired count counts entries into Firing |
+| 1.8-rc | 2026-12-02 | #569 (evaluator loop): §4.2 query deadline min(interval, 30 s, `alerting.evaluator.query_timeout`), a rule whose call has not returned is not dispatched (missed, `queryRunning`), sources must honour cancellation, more than 4 × workers abandoned calls make the process abdicate; T16-037 clarification: missed ticks are grid ranges (first, last, count) with a reason, never truncated; §4.3 instance identity is the series labels, the placeholder has its own key and flag, absent instances are deleted only after 15 min fully idle and never when acked; §10 `itest:leader-catchup`: "no transition at a missed tick" replaces "no transition timestamped before the outage ended" (ADR-0073 §6 evaluates the newest due tick at its time) |
 | 1.6-rc | 2026-12-02 | #524 Part A (rule store and spec): §5.3 `AlertRuleSpec` gains optional `tenant` (a binding slug checked at save; absent = the default binding, resolved at evaluation), the validation passes and message keys, and the v1 kinds and conditions (others `…unsupported`); `RuleLinkStatus.state` and Table 4.17a gain `unverified` (saved, not yet checked; every link until #579) |
 
 **Changes versus the draft:**

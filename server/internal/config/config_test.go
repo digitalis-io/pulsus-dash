@@ -478,3 +478,23 @@ func TestAlertingLeaseBounds(t *testing.T) {
 		}
 	}
 }
+
+// TestAlertingEvaluatorQueryTimeout: alerting.evaluator.query_timeout defaults to 30 s and is
+// checked to 1 s to 30 s (#569).
+func TestAlertingEvaluatorQueryTimeout(t *testing.T) {
+	if c := mustLoad(t, ""); time.Duration(c.Alerting.Evaluator.QueryTimeout) != 30*time.Second {
+		t.Errorf("default %v, want 30s", time.Duration(c.Alerting.Evaluator.QueryTimeout))
+	}
+	if c := mustLoad(t, "", "PULSUS_DASH_ALERTING_EVALUATOR_QUERY_TIMEOUT=5s"); time.Duration(c.Alerting.Evaluator.QueryTimeout) != 5*time.Second {
+		t.Errorf("from env %v, want 5s", time.Duration(c.Alerting.Evaluator.QueryTimeout))
+	}
+	for _, v := range []string{"500ms", "31s"} {
+		_, err := load(t, "alerting:\n  evaluator:\n    query_timeout: "+v+"\n")
+		wantErr(t, err, "config: alerting.evaluator.query_timeout: must be between 1s and 30s")
+	}
+	for _, v := range []string{"1s", "30s"} {
+		if _, err := load(t, "alerting:\n  evaluator:\n    query_timeout: "+v+"\n"); err != nil {
+			t.Errorf("%s: %v", v, err)
+		}
+	}
+}

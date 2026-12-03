@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -9,8 +10,9 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
-// Audit partition maintenance in serve (plan #61 §4.4): until the worker's maintenance job
-// exists, serve keeps the class-13 leaves three months ahead and drops expired ones.
+// Partition maintenance in serve (plan #61 §4.4, #569): until the worker's maintenance job
+// exists, serve keeps the class-13 audit leaves three months ahead and the alerting leaves
+// (transitions 3 months, evaluation stats 7 days ahead), and drops expired ones.
 const (
 	auditMonthsAhead   = 3
 	auditEveryDefault  = 24 * time.Hour
@@ -22,11 +24,13 @@ const (
 type partitionMaintainer interface {
 	MaintainAuditPartitions(ctx context.Context, monthsAhead int) (store.PartitionReport, error)
 	AuditPartitionHorizon(ctx context.Context) (int, error)
+	MaintainAlertingPartitions(ctx context.Context) (store.PartitionReport, error)
 }
 
-// maintainOnce runs one maintenance, records its outcome in state and logs it. It returns the
-// maintenance error. When maintenance fails, the horizon is read on its own so that /readyz still
-// knows how far the valid leaves reach.
+// maintainOnce runs one maintenance of the audit and then the alerting leaves, records the audit
+// outcome in state (the /readyz audit_partitions check) and logs both. It returns the error of
+// either: the run fails if either does. When the audit maintenance fails, the horizon is read on
+// its own so that /readyz still knows how far the valid leaves reach.
 func maintainOnce(ctx context.Context, m partitionMaintainer, logger *slog.Logger, state *core.PartitionState) error {
 	runCtx, cancel := context.WithTimeout(ctx, auditMaintainLimit)
 	defer cancel()
@@ -47,7 +51,13 @@ func maintainOnce(ctx context.Context, m partitionMaintainer, logger *slog.Logge
 		}
 		logger.ErrorContext(ctx, "audit_partition_horizon_low", "state", check, "horizon_months", horizon, "failures", state.Failures())
 	}
-	return err
+	arep, aerr := m.MaintainAlertingPartitions(runCtx)
+	if aerr == nil {
+		logger.InfoContext(ctx, "alerting partitions", "created", arep.Created, "dropped", arep.Dropped)
+	} else {
+		logger.ErrorContext(ctx, "alerting_partitions_failed", "error", aerr.Error())
+	}
+	return errors.Join(err, aerr)
 }
 
 // maintainAuditPartitions runs maintainOnce now, then after every when a run succeeded and after

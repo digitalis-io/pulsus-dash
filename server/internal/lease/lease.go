@@ -110,13 +110,15 @@ func (s dbStore) Reserve(ctx context.Context) (Reserved, error) {
 // Reason is why a term began or ended (the reason of alerting_leadership).
 type Reason string
 
-// The reasons. Yielded is used by the PulsusDB-partition yield (#570).
+// The reasons. Yielded is used by the PulsusDB-partition yield (#570); Refused ends a term whose
+// process gave up candidacy (Refuse, #569).
 const (
 	ReasonAcquired Reason = "acquired"
 	ReasonLost     Reason = "lost"
 	ReasonReleased Reason = "released"
 	ReasonFenced   Reason = "fenced"
 	ReasonYielded  Reason = "yielded"
+	ReasonRefused  Reason = "refused"
 )
 
 // Term is one leadership term. Ctx is cancelled when the term ends and is never reused.
@@ -772,8 +774,24 @@ func (l *Lease) releaseOwn(ctx context.Context, why string, token int64) {
 // terminates that backend and waits until it is gone (≤ 300 ms), so the transaction cannot
 // commit later; then it releases by holder once and NOTIFYs. An unconfirmed termination is
 // logged and the release runs anyway (the lease then expires within its TTL).
-func (l *Lease) Release(ctx context.Context) error {
+func (l *Lease) Release(ctx context.Context) error { return l.release(ctx, ReasonReleased, false) }
+
+// Refuse ends candidacy for the process lifetime (#569): the evaluator's query source is wedged.
+// It ends the term with reason refused and releases by holder through the Release path (same
+// budget under ctx, termination of a lease statement in flight first), so a standby leads within
+// the release handover; the lease then never acquires again, not even on a NOTIFY, like the
+// session refusal. A later Release is a no-op.
+func (l *Lease) Refuse(ctx context.Context, reason string) error {
+	l.log.Error("alerting_lease_refused", "job", l.key, "reason", reason, "holder", l.holder.String())
+	return l.release(ctx, ReasonRefused, true)
+}
+
+// release stops the lease (Release, Refuse): r is the reason logged for the term it ends.
+func (l *Lease) release(ctx context.Context, r Reason, refuse bool) error {
 	l.mu.Lock()
+	if refuse {
+		l.refused = true
+	}
 	if l.stopping {
 		l.mu.Unlock()
 		return nil
@@ -782,16 +800,16 @@ func (l *Lease) Release(ctx context.Context) error {
 	if l.loopCancel != nil {
 		l.loopCancel()
 	}
-	conn, r, sent, t := l.conn, l.reserved, l.sent, l.cur
+	conn, res, sent, t := l.conn, l.reserved, l.sent, l.cur
 	l.reserved, l.cur, l.fenced = nil, nil, nil
 	l.mu.Unlock()
 	l.poke()
 	if t != nil {
 		t.cancel()
-		l.logLeadership(t.fence, ReasonReleased)
+		l.logLeadership(t.fence, r)
 	}
-	if r != nil {
-		defer r.Close()
+	if res != nil {
+		defer res.Close()
 	}
 	if !sent {
 		return nil // never sent a lease statement: nothing to release
@@ -799,7 +817,7 @@ func (l *Lease) Release(ctx context.Context) error {
 	if conn != nil {
 		if pid, inFlight := conn.InFlight(); inFlight {
 			tctx, cancel := context.WithTimeout(ctx, terminateBudget)
-			gone, err := l.terminate(tctx, r, pid)
+			gone, err := l.terminate(tctx, res, pid)
 			cancel()
 			if !gone {
 				msg := ""
@@ -811,8 +829,8 @@ func (l *Lease) Release(ctx context.Context) error {
 		}
 	}
 	var err error
-	if r != nil {
-		if _, err = r.Release(ctx, l.key, l.holder); err == nil {
+	if res != nil {
+		if _, err = res.Release(ctx, l.key, l.holder); err == nil {
 			return nil
 		}
 	}

@@ -1,0 +1,688 @@
+// Package eval is the alert evaluator loop (#569, T16 §4.2–§4.3, ADR-0073 §3–§7): the alerting
+// leader's work pass. Every candidate keeps a warm cache of compiled rules (Run); while leading,
+// each pass (Work) schedules due ticks on the Postgres-time grid, feeds a bounded worker pool that
+// queries the QuerySource and steps alertcore, and commits finished rule ticks per organisation in
+// fenced transactions. Memory advances only after a commit; a failed commit reloads the rule from
+// Postgres, so an ambiguous commit is never evaluated twice.
+package eval
+
+import (
+	"cmp"
+	"context"
+	"log/slog"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+)
+
+const (
+	defaultWorkers      = 64
+	defaultQueryTimeout = 30 * time.Second
+	defaultRefresh      = 60 * time.Second
+	// maxQueryTimeout caps every query deadline (with the interval and QueryTimeout).
+	maxQueryTimeout = 30 * time.Second
+	// abandonGrace: a worker waits this long past the query deadline before it abandons the call.
+	abandonGrace = 100 * time.Millisecond
+	// wedgeFactor: more than wedgeFactor × Workers abandoned calls wedge the process.
+	wedgeFactor = 4
+	// loadTimeout bounds one load or reload attempt; loadBackoff doubles to loadBackoffMax.
+	loadTimeout    = 10 * time.Second
+	loadBackoff    = time.Second
+	loadBackoffMax = 8 * time.Second
+	// reloaders is the number of background reloaders per term.
+	reloaders = 4
+	// retryAfterCommit: a rule whose commit failed is not dispatched again before this.
+	retryAfterCommit = time.Second
+	// abdicateBudget bounds OnWedged (the release handover).
+	abdicateBudget = 2 * time.Second
+)
+
+// Options configure an Evaluator.
+type Options struct {
+	DB           *store.Db
+	Source       QuerySource
+	Clock        func() time.Time // Postgres time (lease.PGClock.Now); default time.Now
+	Workers      int              // default 64
+	QueryTimeout time.Duration    // alerting.evaluator.query_timeout, default 30 s
+	Refresh      time.Duration    // full cache refresh, default 60 s
+	Logger       *slog.Logger
+	// OnCommit is called after each committed rule tick (tests and #591's bench).
+	OnCommit func(CommitInfo)
+	// OnWedged is called once when abandoned query calls exceed 4 × Workers (serve:
+	// Candidate.Abdicate).
+	OnWedged func(ctx context.Context)
+}
+
+// CommitInfo describes one committed rule tick: Started and Committed on the Postgres clock, TxDur
+// the duration of its fenced transaction.
+type CommitInfo struct {
+	Rule               uuid.UUID
+	Tick               time.Time
+	Started, Committed time.Time
+	TxDur              time.Duration
+}
+
+// runEntry is a rule's job in flight, process-wide: from dispatch until its result has been taken
+// by a pass (committed or discarded) and its query call has returned.
+type runEntry struct {
+	pendingResult bool
+	pendingQuery  bool
+	abandoned     bool
+}
+
+// Evaluator is the evaluator of one process: the cache (Run) and the leader's pass (Work).
+type Evaluator struct {
+	o   Options
+	rd  reader
+	log *slog.Logger
+
+	snap     atomic.Pointer[snapshot]
+	compiles atomic.Int64
+
+	// The cache's state, owned by refresh (one at a time).
+	cacheMu    sync.Mutex
+	compiled   map[verKey]*compiled
+	bad        map[verKey]string
+	skipLogged map[verKey]bool
+
+	// Process-wide, over every term.
+	runMu         sync.Mutex
+	running       map[uuid.UUID]*runEntry
+	abandonLogged map[uuid.UUID]bool
+	abandoned     atomic.Int64
+	wedged        atomic.Bool
+	abdicateOnce  sync.Once
+
+	// The current term, owned by Work (one pass at a time).
+	t *term
+}
+
+// New returns an evaluator over o.DB.
+func New(o Options) *Evaluator {
+	if o.Workers <= 0 {
+		o.Workers = defaultWorkers
+	}
+	if o.QueryTimeout <= 0 {
+		o.QueryTimeout = defaultQueryTimeout
+	}
+	if o.Refresh <= 0 {
+		o.Refresh = defaultRefresh
+	}
+	if o.Clock == nil {
+		o.Clock = time.Now
+	}
+	logger := o.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	e := &Evaluator{o: o, log: logger, compiled: map[verKey]*compiled{}, bad: map[verKey]string{}, skipLogged: map[verKey]bool{},
+		running: map[uuid.UUID]*runEntry{}, abandonLogged: map[uuid.UUID]bool{}}
+	if o.DB != nil {
+		e.rd = dbReader{o.DB}
+	}
+	return e
+}
+
+// Work is the leader's work pass (leader.WorkFunc).
+func (e *Evaluator) Work(ctx context.Context, w *leader.Writer) error {
+	return e.pass(ctx, leaderWriter{w})
+}
+
+// Wedged reports whether abandoned query calls exceeded the process-wide bound; it never clears.
+func (e *Evaluator) Wedged() bool { return e.wedged.Load() }
+
+// job is one rule tick dispatched to a worker. insts is the rule's map at dispatch, read-only.
+type job struct {
+	rule   *Rule
+	gen    uint64
+	tick   time.Time
+	missed *core.MissedRange
+	insts  map[instKey]*instance
+}
+
+// ruleState is a rule's state in a term.
+type ruleState struct {
+	org         core.OrgID
+	gen         uint64
+	lastDone    time.Time
+	insts       map[instKey]*instance
+	dirty       bool      // must be reloaded from Postgres before it is dispatched
+	queued      bool      // a reload is in flight
+	reloadAt    time.Time // not queued before (backoff)
+	reloadFails int
+	retryAt     time.Time // not dispatched before
+	held        bool      // held back by the running guard in the current gap
+}
+
+type reloadReq struct {
+	org  core.OrgID
+	ids  []uuid.UUID
+	gens map[uuid.UUID]uint64
+}
+
+type reloadRes struct {
+	req   reloadReq
+	marks map[uuid.UUID]time.Time
+	insts map[uuid.UUID]map[instKey]*instance
+	err   error
+}
+
+// term is the state of one leadership term (one fence). Nothing carries over between terms.
+type term struct {
+	fence  core.Fence
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup // workers
+
+	jobs chan *job
+	done chan *result
+	busy int // dispatched, not yet drained
+
+	loadCh chan map[uuid.UUID]*ruleState
+	ready  bool
+
+	rules map[uuid.UUID]*ruleState
+	gens  map[uuid.UUID]uint64
+	queue []*result
+
+	reloadQ    chan reloadReq
+	reloadDone chan reloadRes
+
+	commitFailing bool
+}
+
+// pass is one work pass (plan #569 §4.3). It never waits for a query, a load or a reload.
+func (e *Evaluator) pass(ctx context.Context, w writer) error {
+	if e.wedged.Load() {
+		e.abdicate(ctx)
+		return leader.ErrNotLeader
+	}
+	start := time.Now()
+	t := e.t
+	if f := w.Fence(); t == nil || t.fence != f {
+		if t != nil {
+			e.stopTerm(t)
+		}
+		e.t = e.newTerm(ctx, f)
+		return leader.ErrNoProgress
+	}
+	if !t.ready {
+		select {
+		case rules := <-t.loadCh:
+			t.rules, t.ready = rules, true
+			for id, rs := range rules {
+				t.gens[id] = rs.gen
+			}
+		default:
+			return leader.ErrNoProgress
+		}
+	}
+	e.drain(t)
+	// The snapshot first: a rule that left it loses its term state before anything commits, so
+	// a result that finished while it was being removed is discarded, never written.
+	snap := e.snap.Load()
+	e.syncSnapshot(t, snap)
+	if err := e.commit(ctx, t, w, start); err != nil {
+		return err
+	}
+	now := e.o.Clock()
+	e.reloads(t, now)
+	e.dispatch(t, snap, now)
+	if e.wedged.Load() {
+		e.abdicate(ctx)
+		return leader.ErrNotLeader
+	}
+	return nil
+}
+
+// newTerm starts a term's workers, reloaders and loader, on a context that ends with the term's.
+func (e *Evaluator) newTerm(ctx context.Context, f core.Fence) *term {
+	tctx, cancel := context.WithCancel(ctx)
+	t := &term{fence: f, ctx: tctx, cancel: cancel, jobs: make(chan *job, e.o.Workers), done: make(chan *result, e.o.Workers),
+		loadCh: make(chan map[uuid.UUID]*ruleState, 1), gens: map[uuid.UUID]uint64{}, rules: map[uuid.UUID]*ruleState{},
+		reloadQ: make(chan reloadReq, 256), reloadDone: make(chan reloadRes, 256)}
+	for range e.o.Workers {
+		t.wg.Add(1)
+		go e.worker(t)
+	}
+	for range reloaders {
+		go e.reloader(t)
+	}
+	go e.load(t)
+	return t
+}
+
+// stopTerm ends a term: its context is cancelled, and once its workers have left, every result
+// and job it still holds is discarded (taken), so the running guard clears.
+func (e *Evaluator) stopTerm(t *term) {
+	t.cancel()
+	queued := t.queue
+	t.queue = nil
+	go func() {
+		t.wg.Wait()
+		for _, r := range queued {
+			e.resultTaken(r.j.rule.ID)
+		}
+		for {
+			select {
+			case r := <-t.done:
+				e.resultTaken(r.j.rule.ID)
+			case j := <-t.jobs:
+				e.resultTaken(j.rule.ID)
+			default:
+				return
+			}
+		}
+	}()
+}
+
+// load reads the term's initial state: rules_for_eval (each rule's last tick), then each
+// organisation's instances, under a 10 s deadline per attempt, retried after 1, 2, 4 and 8 s.
+func (e *Evaluator) load(t *term) {
+	backoff := loadBackoff
+	for {
+		rules, err := e.loadOnce(t.ctx)
+		if err == nil {
+			t.loadCh <- rules
+			return
+		}
+		if t.ctx.Err() != nil {
+			return
+		}
+		e.log.Warn("alerting_load_failed", "token", t.fence.Token, "retry_in", backoff.String(), "error", err.Error())
+		if !sleepCtx(t.ctx, backoff) {
+			return
+		}
+		backoff = min(2*backoff, loadBackoffMax)
+	}
+}
+
+func (e *Evaluator) loadOnce(ctx context.Context) (map[uuid.UUID]*ruleState, error) {
+	ctx, cancel := context.WithTimeout(ctx, loadTimeout)
+	defer cancel()
+	refs, err := e.rd.RulesForEval(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rules := make(map[uuid.UUID]*ruleState, len(refs))
+	var orgs []core.OrgID
+	for _, r := range refs {
+		if !slices.Contains(orgs, r.Org) {
+			orgs = append(orgs, r.Org)
+		}
+		rules[r.ID] = &ruleState{org: r.Org, gen: 1, lastDone: utc(r.LastEval), insts: map[instKey]*instance{}}
+	}
+	for _, org := range orgs {
+		err := e.rd.ReadOrg(ctx, org, func(ctx context.Context, or orgReader) error {
+			return or.Instances(ctx, nil, func(row core.InstanceRow) error {
+				rs, ok := rules[row.Rule]
+				if !ok {
+					return nil // a deleted rule's rows (kept, not evaluated)
+				}
+				k, in, err := restore(row, rs.lastDone)
+				if err != nil {
+					e.log.Error("alerting_instance_unreadable", "rule", row.Rule.String(), "error", err.Error())
+					return nil
+				}
+				rs.insts[k] = in
+				return nil
+			})
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return rules, nil
+}
+
+// utc is t in UTC; the zero time stays zero.
+func utc(t time.Time) time.Time {
+	if t.IsZero() {
+		return time.Time{}
+	}
+	return t.UTC()
+}
+
+// reloader serves the term's dirty-rule reloads: per organisation one transaction reading the
+// rules' marks and instances under a 10 s deadline.
+func (e *Evaluator) reloader(t *term) {
+	for {
+		select {
+		case <-t.ctx.Done():
+			return
+		case req := <-t.reloadQ:
+			res := e.reload(t.ctx, req)
+			select {
+			case t.reloadDone <- res:
+			case <-t.ctx.Done():
+				return
+			}
+		}
+	}
+}
+
+func (e *Evaluator) reload(ctx context.Context, req reloadReq) reloadRes {
+	ctx, cancel := context.WithTimeout(ctx, loadTimeout)
+	defer cancel()
+	res := reloadRes{req: req, insts: make(map[uuid.UUID]map[instKey]*instance, len(req.ids))}
+	res.err = e.rd.ReadOrg(ctx, req.org, func(ctx context.Context, or orgReader) error {
+		marks, err := or.RuleEvalMarks(ctx, req.ids)
+		if err != nil {
+			return err
+		}
+		res.marks = marks
+		for _, id := range req.ids {
+			res.insts[id] = map[instKey]*instance{}
+		}
+		return or.Instances(ctx, req.ids, func(row core.InstanceRow) error {
+			m, ok := res.insts[row.Rule]
+			if !ok {
+				return nil
+			}
+			k, in, err := restore(row, utc(marks[row.Rule]))
+			if err != nil {
+				e.log.Error("alerting_instance_unreadable", "rule", row.Rule.String(), "error", err.Error())
+				return nil
+			}
+			m[k] = in
+			return nil
+		})
+	})
+	return res
+}
+
+// worker runs jobs until the term ends.
+func (e *Evaluator) worker(t *term) {
+	defer t.wg.Done()
+	for {
+		select {
+		case <-t.ctx.Done():
+			return
+		case j := <-t.jobs:
+			t.done <- e.runJob(t.ctx, j) // never blocks: at most Workers jobs are out
+		}
+	}
+}
+
+// runJob runs one rule tick (plan #569 §4.4 step 1): the query in its own goroutine under its
+// deadline, then the tick. At the deadline (plus 100 ms) the worker leaves with ErrQueryDeadline;
+// the call, if it has not returned, is abandoned and keeps only its rule out of dispatch.
+func (e *Evaluator) runJob(ctx context.Context, j *job) *result {
+	started := e.o.Clock()
+	var ans Answer
+	var qerr error
+	paused := j.rule.Paused
+	if !paused {
+		timeout := min(j.rule.Interval, maxQueryTimeout, e.o.QueryTimeout)
+		qctx, cancel := context.WithTimeout(ctx, timeout)
+		type answer struct {
+			a   Answer
+			err error
+		}
+		ch := make(chan answer, 1)
+		e.queryStarted(j.rule.ID)
+		go func() {
+			defer cancel()
+			a, err := e.o.Source.Eval(qctx, j.rule, j.tick)
+			// Returned before the answer is handed over, so a committed result never finds its
+			// call still counted as running.
+			e.queryReturned(j.rule.ID)
+			ch <- answer{a, err}
+		}()
+		timer := time.NewTimer(timeout + abandonGrace)
+		select {
+		case r := <-ch:
+			ans, qerr = r.a, r.err
+		case <-timer.C:
+			qerr = ErrQueryDeadline
+			e.markAbandoned(j)
+		}
+		timer.Stop()
+		cancel()
+	}
+	dur := e.o.Clock().Sub(started)
+	res, err := e.evalTick(j, ans, qerr, paused, started, dur)
+	if err == nil {
+		return res
+	}
+	// A tick that cannot be built is a rule-level error, never a crash of the loop.
+	e.log.Error("alerting_tick_failed", "rule", j.rule.ID.String(), "error", err.Error())
+	if res, err = e.evalTick(j, Answer{}, err, false, started, dur); err == nil {
+		return res
+	}
+	return &result{j: j, started: started, next: j.insts,
+		b: core.EvalBatch{Marks: []core.EvalMark{{Rule: j.rule.ID, At: j.tick, Status: statusError}}}}
+}
+
+// The running guard: process-wide, over every term.
+
+func (e *Evaluator) isRunning(id uuid.UUID) bool {
+	e.runMu.Lock()
+	defer e.runMu.Unlock()
+	_, ok := e.running[id]
+	return ok
+}
+
+func (e *Evaluator) setRunning(id uuid.UUID) {
+	e.runMu.Lock()
+	e.running[id] = &runEntry{pendingResult: true}
+	e.runMu.Unlock()
+}
+
+func (e *Evaluator) queryStarted(id uuid.UUID) {
+	e.runMu.Lock()
+	if ent := e.running[id]; ent != nil {
+		ent.pendingQuery = true
+	}
+	e.runMu.Unlock()
+}
+
+func (e *Evaluator) queryReturned(id uuid.UUID) {
+	e.runMu.Lock()
+	defer e.runMu.Unlock()
+	ent := e.running[id]
+	if ent == nil {
+		return
+	}
+	ent.pendingQuery = false
+	if ent.abandoned {
+		ent.abandoned = false
+		e.abandoned.Add(-1)
+	}
+	if !ent.pendingResult {
+		delete(e.running, id)
+	}
+}
+
+// resultTaken records that a pass took the rule's result (committed or discarded).
+func (e *Evaluator) resultTaken(id uuid.UUID) {
+	e.runMu.Lock()
+	defer e.runMu.Unlock()
+	ent := e.running[id]
+	if ent == nil {
+		return
+	}
+	ent.pendingResult = false
+	if !ent.pendingQuery {
+		delete(e.running, id)
+	}
+}
+
+// markAbandoned counts a call past its deadline that has not returned; above 4 × Workers the
+// evaluator is wedged for good (plan #569 §4.4 step 1).
+func (e *Evaluator) markAbandoned(j *job) {
+	e.runMu.Lock()
+	ent := e.running[j.rule.ID]
+	if ent == nil || !ent.pendingQuery || ent.abandoned {
+		e.runMu.Unlock()
+		return
+	}
+	ent.abandoned = true
+	n := e.abandoned.Add(1)
+	first := !e.abandonLogged[j.rule.ID]
+	e.abandonLogged[j.rule.ID] = true
+	e.runMu.Unlock()
+	if first {
+		e.log.Warn("alerting_query_abandoned", "rule", j.rule.ID.String(), "tick", j.tick.UnixMilli())
+	}
+	if n > int64(wedgeFactor*e.o.Workers) && e.wedged.CompareAndSwap(false, true) {
+		e.log.Error("alerting_query_source_wedged", "abandoned", n, "workers", e.o.Workers)
+		go e.abdicate(context.Background())
+	}
+}
+
+// abdicate calls OnWedged once, under its own deadline.
+func (e *Evaluator) abdicate(ctx context.Context) {
+	e.abdicateOnce.Do(func() {
+		if e.o.OnWedged == nil {
+			return
+		}
+		actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abdicateBudget)
+		defer cancel()
+		e.o.OnWedged(actx)
+	})
+}
+
+// drain moves the finished results into the commit queue (step 2).
+func (e *Evaluator) drain(t *term) {
+	for {
+		select {
+		case r := <-t.done:
+			t.busy--
+			t.queue = append(t.queue, r)
+		default:
+			return
+		}
+	}
+}
+
+// syncSnapshot keeps the term's rules in step with the snapshot (step 6): a rule gone loses its
+// term state (its rows stay); a rule in the snapshot without term state (new, or back) gets a new
+// generation and is dirty, so it is reloaded before it is dispatched.
+func (e *Evaluator) syncSnapshot(t *term, snap *snapshot) {
+	if snap == nil {
+		return
+	}
+	for id := range t.rules {
+		if _, ok := snap.rules[id]; !ok {
+			delete(t.rules, id)
+		}
+	}
+	for _, r := range snap.list {
+		if _, ok := t.rules[r.ID]; ok {
+			continue
+		}
+		g := t.gens[r.ID] + 1
+		t.gens[r.ID] = g
+		t.rules[r.ID] = &ruleState{org: r.Org, gen: g, dirty: true}
+	}
+}
+
+// reloads takes the finished reloads and hands the dirty rules not yet queued to the reloaders
+// (step 4). A failed reload leaves its rules dirty, queued again after 1, 2, 4, 8 s.
+func (e *Evaluator) reloads(t *term, now time.Time) {
+	for done := false; !done; {
+		select {
+		case rr := <-t.reloadDone:
+			e.applyReload(t, rr, now)
+		default:
+			done = true
+		}
+	}
+	byOrg := map[core.OrgID]*reloadReq{}
+	var orgs []core.OrgID
+	for id, rs := range t.rules {
+		if !rs.dirty || rs.queued || now.Before(rs.reloadAt) {
+			continue
+		}
+		req := byOrg[rs.org]
+		if req == nil {
+			req = &reloadReq{org: rs.org, gens: map[uuid.UUID]uint64{}}
+			byOrg[rs.org] = req
+			orgs = append(orgs, rs.org)
+		}
+		req.ids = append(req.ids, id)
+		req.gens[id] = rs.gen
+	}
+	for _, org := range orgs {
+		req := byOrg[org]
+		select {
+		case t.reloadQ <- *req:
+			for _, id := range req.ids {
+				t.rules[id].queued = true
+			}
+		default:
+			return // the reloaders are busy: a later pass queues the rest
+		}
+	}
+}
+
+func (e *Evaluator) applyReload(t *term, rr reloadRes, now time.Time) {
+	if rr.err != nil && t.ctx.Err() == nil {
+		e.log.Warn("alerting_reload_failed", "org", rr.req.org.String(), "rules", len(rr.req.ids), "error", rr.err.Error())
+	}
+	for _, id := range rr.req.ids {
+		rs := t.rules[id]
+		if rs == nil || rs.gen != rr.req.gens[id] || !rs.queued {
+			continue // left the snapshot meanwhile: a return reloads again
+		}
+		rs.queued = false
+		if rr.err != nil {
+			rs.reloadFails++
+			rs.reloadAt = now.Add(min(loadBackoff<<min(rs.reloadFails-1, 3), loadBackoffMax))
+			continue
+		}
+		rs.dirty, rs.reloadFails = false, 0
+		rs.lastDone, rs.insts = utc(rr.marks[id]), rr.insts[id]
+	}
+}
+
+// dispatch sends the due ticks to the workers in tick order while workers are free (step 5). A
+// rule whose previous job is still running is not dispatched; its ticks become missed with reason
+// queryRunning.
+func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
+	if snap == nil {
+		return
+	}
+	var due []*job
+	for _, r := range snap.list {
+		rs := t.rules[r.ID]
+		if rs == nil || rs.dirty || now.Before(rs.retryAt) {
+			continue
+		}
+		tick, missed := dueTick(now, r.Offset, r.Interval, rs.lastDone)
+		if tick.IsZero() {
+			continue
+		}
+		if e.isRunning(r.ID) {
+			rs.held = true
+			continue
+		}
+		if missed != nil {
+			missed.Reason = core.MissedNotRun
+			if rs.held {
+				missed.Reason = core.MissedQueryRunning
+			}
+		}
+		due = append(due, &job{rule: r, gen: rs.gen, tick: tick, missed: missed, insts: rs.insts})
+	}
+	slices.SortStableFunc(due, func(a, b *job) int { return cmp.Compare(a.tick.UnixMilli(), b.tick.UnixMilli()) })
+	for _, j := range due {
+		if t.busy >= e.o.Workers {
+			return
+		}
+		e.setRunning(j.rule.ID)
+		t.busy++
+		t.jobs <- j
+	}
+}

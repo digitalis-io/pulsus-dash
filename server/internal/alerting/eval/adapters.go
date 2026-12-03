@@ -1,0 +1,67 @@
+package eval
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+)
+
+// The pass reads and writes through two small interfaces, so the unit tests need no Postgres;
+// the adapters below implement them over *store.Db, *store.OrgTx and *leader.Writer.
+
+// reader is what the cache, the loader and the reloaders read.
+type reader interface {
+	RulesForEval(ctx context.Context) ([]core.EvalRuleRef, error)
+	// ReadOrg runs fn in one transaction bound to org.
+	ReadOrg(ctx context.Context, org core.OrgID, fn func(ctx context.Context, r orgReader) error) error
+	// ListenRules LISTENs on dash_alerting_rules (store.Db.ListenChannel's contract).
+	ListenRules(ctx context.Context, wake, ready chan<- struct{}) error
+}
+
+// orgReader reads one organisation in one transaction (*store.OrgTx).
+type orgReader interface {
+	TenantBindings(ctx context.Context) ([]core.TenantBinding, error)
+	RuleSpecsAt(ctx context.Context, refs []core.EvalRuleRef) ([]core.RuleVersion, error)
+	RuleEvalMarks(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error)
+	Instances(ctx context.Context, ids []uuid.UUID, fn func(core.InstanceRow) error) error
+}
+
+// writer is the term's fenced writer (*leader.Writer).
+type writer interface {
+	Fence() core.Fence
+	Write(ctx context.Context, org core.OrgID, fn func(ctx context.Context, tx evalTx) error) error
+}
+
+// evalTx is one fenced transaction (*store.OrgTx).
+type evalTx interface {
+	WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.InstanceKey, error)
+}
+
+// dbReader reads Postgres.
+type dbReader struct{ d *store.Db }
+
+func (r dbReader) RulesForEval(ctx context.Context) ([]core.EvalRuleRef, error) {
+	return r.d.RulesForEval(ctx)
+}
+
+func (r dbReader) ReadOrg(ctx context.Context, org core.OrgID, fn func(ctx context.Context, r orgReader) error) error {
+	return r.d.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error { return fn(ctx, tx) })
+}
+
+func (r dbReader) ListenRules(ctx context.Context, wake, ready chan<- struct{}) error {
+	return r.d.ListenChannel(ctx, core.NotifyAlertingRules, wake, ready)
+}
+
+// leaderWriter writes through the term's leader.Writer (fenced, T16-006).
+type leaderWriter struct{ w *leader.Writer }
+
+func (w leaderWriter) Fence() core.Fence { return w.w.Fence() }
+
+func (w leaderWriter) Write(ctx context.Context, org core.OrgID, fn func(ctx context.Context, tx evalTx) error) error {
+	return w.w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error { return fn(ctx, tx) })
+}

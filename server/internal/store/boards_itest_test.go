@@ -36,6 +36,11 @@ func (c *countingDBTX) QueryRow(ctx context.Context, sql string, args ...any) pg
 	return c.db.QueryRow(ctx, sql, args...)
 }
 
+func (c *countingDBTX) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	c.n.Add(int64(b.Len()))
+	return c.db.SendBatch(ctx, b)
+}
+
 // T24-029: the rows, the truncation and tagsStale of a list come from one statement, so they are
 // one snapshot even under READ COMMITTED.
 func TestListBoardsOneStatement(t *testing.T) {
