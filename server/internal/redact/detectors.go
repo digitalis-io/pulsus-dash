@@ -44,7 +44,7 @@ var (
 	alnumRun     = regexp.MustCompile(`[A-Z0-9](?: ?[A-Z0-9])*`)
 	phonePattern = regexp.MustCompile(`\+[1-9](?:[ .()-]?[0-9]){7,14}\b`)
 	ipv4Pattern  = regexp.MustCompile(`[0-9.]{7,16}`)
-	ipv6Pattern  = regexp.MustCompile(`[0-9A-Fa-f:.]{2,46}`)
+	ipv6Pattern  = regexp.MustCompile(`[0-9A-Fa-f:.]{2,}`)
 )
 
 // minEntropy is the Shannon entropy (bits per character) above which an assigned value is a secret.
@@ -234,9 +234,16 @@ func ibanValid(s string) bool {
 	return rem == 1
 }
 
-// ipSpans adds step 8's spans: candidates netip.ParseAddr accepts once the prose punctuation
-// around them is trimmed (a leading period or single colon, a sentence's final period, a trailing
-// colon), so "host 10.0.0.1." and "host:2001:db8::1" mask the address and keep the punctuation. Brackets and commas are outside the candidates already.
+// maxAddrText is the longest address text netip.ParseAddr accepts without a zone (an IPv4-mapped
+// IPv6 address written in full).
+const maxAddrText = 45
+
+// ipSpans adds step 8's spans. A candidate is a run of address characters with a leading period
+// and a trailing period or single colon trimmed ("host 10.0.0.1."). The address is the longest
+// valid suffix of the candidate, at most maxAddrText long, that starts at the candidate's start,
+// right after a colon, or at a "::": so a field name and its colon before it ("host:2001:db8::1",
+// "node:2001:db8:0:0:0:0:0:1", "host:::1", "a:::ffff:10.0.0.1") never hide it, and a leading
+// "::" stays part of it. Bounding the suffixes keeps a long run linear.
 func ipSpans(add adder, v string) {
 	for _, re := range []*regexp.Regexp{ipv4Pattern, ipv6Pattern} {
 		for _, m := range re.FindAllStringIndex(v, -1) {
@@ -244,30 +251,16 @@ func ipSpans(add adder, v string) {
 			for s < e && v[s] == '.' {
 				s++
 			}
-			// A single leading colon is a delimiter ("host:2001:db8::1"); a leading "::" is part
-			// of the address.
-			if s < e && v[s] == ':' && (s+1 >= e || v[s+1] != ':') {
-				s++
-			}
 			for e > s && (v[e-1] == '.' || (v[e-1] == ':' && (e-s < 2 || v[e-2] != ':'))) {
 				e--
 			}
-			if e <= s {
-				continue
-			}
-			if _, err := netip.ParseAddr(v[s:e]); err == nil {
-				add(s, e, classIP)
-				continue
-			}
-			// A field name ending in hex letters can lead the candidate ("node:2001:db8:…",
-			// "cafe:2001:…"): try the start after each single colon, keeping the longest
-			// valid suffix.
-			for i := s; i < e-1; i++ {
-				if v[i] != ':' || v[i+1] == ':' || (i > s && v[i-1] == ':') {
+			for i := max(s, e-maxAddrText); i < e; i++ {
+				start := i == s || v[i-1] == ':' || (v[i] == ':' && i+1 < e && v[i+1] == ':')
+				if !start {
 					continue
 				}
-				if _, err := netip.ParseAddr(v[i+1 : e]); err == nil {
-					add(i+1, e, classIP)
+				if _, err := netip.ParseAddr(v[i:e]); err == nil {
+					add(i, e, classIP)
 					break
 				}
 			}

@@ -310,3 +310,33 @@ func TestExactKeysDeepNesting(t *testing.T) {
 		t.Errorf("envelope: %v", fe)
 	}
 }
+
+// TestIPColonRuns (review r4 New 1): a delimiter colon directly before a "::" address does not
+// hide it.
+func TestIPColonRuns(t *testing.T) {
+	d := DefaultDoc()
+	d.Detectors.IP = true
+	runCases(t, mustCompile(t, d), []applyCase{
+		{"", "host:::1", "host:[redacted-ip]"},
+		{"", "::1", "[redacted-ip]"},
+		{"", "a:::ffff:10.0.0.1", "a:[redacted-ip]"},
+		{"", "up ::1, down :::2", "up [redacted-ip], down :[redacted-ip]"},
+	})
+}
+
+// TestLenientDocNulls (review r4 New 2): a null in the stored document is no setting, so the
+// default stands; an explicit false is kept.
+func TestLenientDocNulls(t *testing.T) {
+	d := lenientDoc([]byte(`{"schemaVersion":null,"detectors":{"phone":null,"ip":null},"protectedKeys":[null,"customer_id"],` +
+		`"rules":[{"name":"a","match":null,"pattern":"q"}],"x":1}`))
+	if !d.Detectors.Phone || d.Detectors.IP || d.SchemaVersion != 1 || !reflect.DeepEqual(d.ProtectedKeys, []string{"customer_id"}) ||
+		len(d.Rules) != 1 || d.Rules[0] != (Rule{Name: "a", Pattern: "q"}) {
+		t.Errorf("lenient view %+v", d)
+	}
+	if d := lenientDoc([]byte(`{"schemaVersion":1,"detectors":{"phone":false},"x":1}`)); d.Detectors.Phone {
+		t.Error("an explicit phone:false became true")
+	}
+	if d := lenientDoc([]byte(`{"schemaVersion":1,"detectors":{"phone":null,"phone":false},"x":1}`)); d.Detectors.Phone {
+		t.Error("phone:null then false became true")
+	}
+}

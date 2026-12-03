@@ -451,3 +451,46 @@ func TestRedactionRepairExactNames(t *testing.T) {
 		})
 	}
 }
+
+// TestRedactionRepairPhoneNull (review r4 New 2): a stored "phone": null is no setting, so a
+// GET → PUT repair keeps phone masking on; a stored explicit false stays off.
+func TestRedactionRepairPhoneNull(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			l, err := redact.NewLoader(redact.LoaderOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			repair := func(stored string, version int64) redact.Policy {
+				t.Helper()
+				storetest.Exec(t, e.db.SuperURL, `INSERT INTO redaction_policies (org_id, version, schema_version, doc, updated_at, updated_by_kind)
+					VALUES ($1, $2, 1, $3::jsonb, now(), 'local')
+					ON CONFLICT (org_id) DO UPDATE SET doc = EXCLUDED.doc, version = EXCLUDED.version`, uuid.UUID(e.org), version, stored)
+				v, err := e.svc.Get(ctx, e.rc())
+				if err != nil || v.Version != version {
+					t.Fatalf("Get = %+v, %v", v, err)
+				}
+				shown, _ := json.Marshal(v.Doc)
+				if res, err := e.svc.Save(ctx, e.rc(), version, shown); err != nil || !res.Changed {
+					t.Fatalf("repair = %+v, %v", res, err)
+				}
+				p, err := e.policyFor(t, l)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			p := repair(`{"schemaVersion":1,"detectors":{"phone":null},"protectedKeys":["customer_id"]}`, 1)
+			if out, _ := p.Apply("", "call +44 20 7946 0958"); out != "call [redacted-phone]" {
+				t.Errorf("after repairing phone:null %q, want the phone masked", out)
+			}
+			p = repair(`{"schemaVersion":1,"detectors":{"phone":false},"extra":1}`, 5)
+			if out, _ := p.Apply("", "call +44 20 7946 0958"); out != "call +44 20 7946 0958" {
+				t.Errorf("after repairing phone:false %q, want it kept off", out)
+			}
+		})
+	}
+}

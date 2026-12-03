@@ -332,8 +332,9 @@ func (s *Service) Test(ctx context.Context, rc *core.RequestCtx, draft []byte, k
 // the exact property names, at every level, starting from the document defaults (an omitted
 // field keeps its default, phone on). Where a name repeats, the view keeps the stricter result:
 // every protected key and rule of every occurrence, and a detector on if any occurrence, or the
-// default, has it on. Anything else (unknown or case-variant names, wrong types) is dropped, so
-// a PUT of the view never protects less than the stored document did.
+// default, has it on. A null is no setting (the default stands). Anything else (unknown or
+// case-variant names, wrong types) is dropped, and the schema version is the current one, so a
+// PUT of the view never protects less than the stored document did.
 func lenientDoc(raw []byte) Doc {
 	d := DefaultDoc()
 	d.Detectors.Phone, d.Detectors.IP = false, false
@@ -341,13 +342,16 @@ func lenientDoc(raw []byte) Doc {
 	for _, kv := range exactMembers(raw) {
 		switch kv.name {
 		case "schemaVersion":
-			_ = json.Unmarshal(kv.value, &d.SchemaVersion)
+			// The repair writes the current schema whatever the row says.
+			continue
 		case "detectors":
 			for _, det := range exactMembers(kv.value) {
-				var on bool
-				if json.Unmarshal(det.value, &on) != nil {
+				// A null (or a non-boolean) is no setting: the default stands.
+				var p *bool
+				if json.Unmarshal(det.value, &p) != nil || p == nil {
 					continue
 				}
+				on := *p
 				switch det.name {
 				case detectorPhone:
 					d.Detectors.Phone, phoneSet = d.Detectors.Phone || on, true
@@ -359,9 +363,9 @@ func lenientDoc(raw []byte) Doc {
 			var items []json.RawMessage
 			_ = json.Unmarshal(kv.value, &items)
 			for _, it := range items {
-				var k string
-				if json.Unmarshal(it, &k) == nil {
-					d.ProtectedKeys = append(d.ProtectedKeys, k)
+				var k *string
+				if json.Unmarshal(it, &k) == nil && k != nil {
+					d.ProtectedKeys = append(d.ProtectedKeys, *k)
 				}
 			}
 		case "rules":
@@ -369,14 +373,13 @@ func lenientDoc(raw []byte) Doc {
 			_ = json.Unmarshal(kv.value, &items)
 			for _, it := range items {
 				var r Rule
+				fields := map[string]*string{"name": &r.Name, "match": &r.Match, "pattern": &r.Pattern}
 				for _, f := range exactMembers(it) {
-					switch f.name {
-					case "name":
-						_ = json.Unmarshal(f.value, &r.Name)
-					case "match":
-						_ = json.Unmarshal(f.value, &r.Match)
-					case "pattern":
-						_ = json.Unmarshal(f.value, &r.Pattern)
+					// A null or non-string leaves the field empty, which a save refuses at its
+					// pointer: a repair never silently drops or weakens a rule.
+					var p *string
+					if dst := fields[f.name]; dst != nil && json.Unmarshal(f.value, &p) == nil && p != nil {
+						*dst = *p
 					}
 				}
 				d.Rules = append(d.Rules, r)

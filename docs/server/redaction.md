@@ -33,7 +33,7 @@ The optional detectors are on or off per document:
 | Detector | Default | Matches | Mask |
 |---|---|---|---|
 | `phone` | on | `+`, a digit 1–9, then 7 to 14 digits with optional single separators (space, `.`, `(`, `)`, `-`) | `[redacted-phone]` |
-| `ip` | off | an IPv4 or IPv6 address (`netip.ParseAddr` accepts it once a leading period or single colon and a trailing period or colon are trimmed, so `host 10.0.0.1.` keeps its period and `host:2001:db8::1` its colon, while a leading `::` stays part of the address; when a candidate does not parse, the address after each single colon is tried, so a field name ending in hex letters (`node:2001:db8:0:0:0:0:0:1`) does not hide it; brackets and commas are never part of it) | `[redacted-ip]` |
+| `ip` | off | an IPv4 or IPv6 address (`netip.ParseAddr` accepts it once a leading period or single colon and a trailing period or colon are trimmed, so `host 10.0.0.1.` keeps its period and `host:2001:db8::1` its colon, while a leading `::` stays part of the address; the address is the longest valid suffix (at most 45 characters) starting at the candidate's start, right after a colon or at a `::`, so a field name and its colon (`node:2001:db8:0:0:0:0:0:1`, `host:::1`) never hide it; brackets and commas are never part of it) | `[redacted-ip]` |
 
 ## The document
 
@@ -180,7 +180,7 @@ changed, because rule order picks the mask where two rules start at the same byt
 document writes nothing and answers `changed: false`; a stored document that is unusable is
 never unchanged, so a `PUT` of what `GET` shows repairs it with a new version and an event.
 `GET` of an unusable document shows a lenient view built from its exact property names only,
-over the defaults: a field it omits (the phone detector, for example) keeps its default, a
+over the defaults: a field it omits or sets to `null` (the phone detector, for example) keeps its default, a
 case-variant alias (`protectedkeys`) is ignored, and a repeated name keeps the stricter result
 (every protected key and rule, a detector on if any occurrence has it on). A `PUT` of the view
 never protects less than the stored document did.
