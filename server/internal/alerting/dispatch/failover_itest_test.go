@@ -1072,3 +1072,110 @@ func TestStalledGroupDoesNotStarve(t *testing.T) {
 		})
 	}
 }
+
+// TestStalledGroupsTakeTurns (code review r3 #1): A always times out; B times out once, then
+// recovers. The stalled groups are retried one per pass, in turn, after the healthy ones: B
+// enqueues exactly once, and A stays due at its original deadline.
+func TestStalledGroupsTakeTurns(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			ra, rb := e.rule(t, e.org, "ra", nil), e.rule(t, e.org, "rb", nil)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, ra, 1, "firing", t0, time.Time{})
+			e.emit(t, e.org, rb, 1, "firing", t0.Add(ms2(100)), time.Time{})
+			e.passAt(t, d, w, t0)
+			deadline := e.q("SELECT next_flush_at::text FROM notify_groups WHERE rule_id = $1", ra)
+			var bTries atomic.Int64
+			d.hooks.at = func(p hookPoint, gk string) error {
+				if p != hookFlushBeforeSnapshot {
+					return nil
+				}
+				if gk == GroupKey(ra) || (gk == GroupKey(rb) && bTries.Add(1) == 1) {
+					time.Sleep(2200 * time.Millisecond) // past the fenced transaction's 2 s budget
+				}
+				return nil
+			}
+			jobsOf := func(r uuid.UUID) int {
+				return e.n(t, "SELECT count(*) FROM delivery_jobs WHERE payload->'alerts'->0->>'ruleId' = $1", r.String())
+			}
+			for pass := 0; pass < 6 && jobsOf(rb) == 0; pass++ {
+				e.passAt(t, d, w, t0.Add(time.Second))
+			}
+			e.passAt(t, d, w, t0.Add(time.Second))
+			if n := jobsOf(rb); n != 1 {
+				t.Errorf("rb has %d jobs, want exactly one after its recovery (%d attempts)", n, bTries.Load())
+			}
+			if bTries.Load() < 2 {
+				t.Errorf("rb was tried %d times, want a timeout and then a retry", bTries.Load())
+			}
+			if n := jobsOf(ra); n != 0 {
+				t.Errorf("ra has %d jobs, want 0 while it times out", n)
+			}
+			if got := e.q("SELECT next_flush_at::text FROM notify_groups WHERE rule_id = $1", ra); got != deadline {
+				t.Errorf("ra's deadline moved from %s to %s", deadline, got)
+			}
+		})
+	}
+}
+
+// TestIngestSingletons (code review r3 #2): every batch larger than one event misses the ingest
+// share and a single event fits: the batch goes down to one, and each singleton commit advances
+// the oldest pending id by one event, until the firing behind the backlog enqueues.
+func TestIngestSingletons(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.passAt(t, d, w, t0)
+			y := uuid.New()
+			for i := range 5 {
+				e.emit(t, e.org, y, byte(i+1), "normal", t0, time.Time{})
+			}
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			d.hooks.at = func(p hookPoint, n string) error {
+				if k, _ := strconv.Atoi(n); p == hookIngestBeforeCommit && k > 1 {
+					time.Sleep(600 * time.Millisecond) // more than one event misses the 500 ms share
+				}
+				return nil
+			}
+			pending := func() (int, int) {
+				row, err := e.super.Rows("SELECT count(*)::text, coalesce(min(id), 0)::text FROM alert_events WHERE consumed_at IS NULL")
+				if err != nil {
+					t.Fatal(err)
+				}
+				n, _ := strconv.Atoi(row[0][0])
+				id, _ := strconv.Atoi(row[0][1])
+				return n, id
+			}
+			n0, id0 := pending()
+			advances := 0
+			for pass := 0; pass < 40 && n0 > 0; pass++ {
+				e.passAt(t, d, w, t0.Add(5*time.Second))
+				n, id := pending()
+				switch {
+				case n == n0:
+				case n == n0-1 && (id > id0 || n == 0):
+					advances++
+				default:
+					t.Fatalf("pass %d: pending %d (oldest %d) after %d (oldest %d), want one event per commit", pass, n, id, n0, id0)
+				}
+				n0, id0 = n, id
+			}
+			if n0 != 0 || advances != 6 {
+				t.Fatalf("%d events left after %d singleton commits", n0, advances)
+			}
+			e.passAt(t, d, w, t0.Add(5*time.Second))
+			if js := e.jobs(t, e.org); len(js) != 1 || js[0].Payload.Reason != "first" {
+				t.Errorf("jobs %s, want the firing behind the backlog to enqueue", jobReasons(js))
+			}
+		})
+	}
+}
