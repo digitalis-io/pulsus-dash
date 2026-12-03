@@ -42,7 +42,7 @@ func (q *Queries) AlertingOrgIDs(ctx context.Context) ([]pgtype.UUID, error) {
 const bumpAttempt = `-- name: BumpAttempt :one
 UPDATE delivery_jobs SET attempt = attempt + 1
 WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL
-  AND (kind <> 'test' OR expires_at > statement_timestamp())
+  AND (kind <> 'test' OR expires_at > clock_timestamp())
 RETURNING attempt
 `
 
@@ -53,8 +53,9 @@ type BumpAttemptParams struct {
 }
 
 // BumpAttempt counts a send started, under the claim's token; the row lock serialises the numbers.
-// A test job is never marked at or after its expires_at (#600): the guard is judged when the
-// statement runs.
+// A test job is never marked at or after its expires_at (#600): the guard reads the clock when
+// the row is evaluated (clock_timestamp, re-evaluated when a concurrent update made the statement
+// wait on the row), and the caller bounds the wait itself (lock_timeout and its context).
 func (q *Queries) BumpAttempt(ctx context.Context, arg BumpAttemptParams) (int64, error) {
 	row := q.db.QueryRow(ctx, bumpAttempt, arg.OrgID, arg.ID, arg.Token)
 	var attempt int64

@@ -57,12 +57,13 @@ UPDATE delivery_jobs SET body = sqlc.arg(body), body_hash = sqlc.arg(body_hash)
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND body IS NULL AND done_at IS NULL;
 
 -- BumpAttempt counts a send started, under the claim's token; the row lock serialises the numbers.
--- A test job is never marked at or after its expires_at (#600): the guard is judged when the
--- statement runs.
+-- A test job is never marked at or after its expires_at (#600): the guard reads the clock when
+-- the row is evaluated (clock_timestamp, re-evaluated when a concurrent update made the statement
+-- wait on the row), and the caller bounds the wait itself (lock_timeout and its context).
 -- name: BumpAttempt :one
 UPDATE delivery_jobs SET attempt = attempt + 1
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL
-  AND (kind <> 'test' OR expires_at > statement_timestamp())
+  AND (kind <> 'test' OR expires_at > clock_timestamp())
 RETURNING attempt;
 
 -- name: InsertDelivery :exec

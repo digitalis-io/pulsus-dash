@@ -657,6 +657,32 @@ func TestTestJobExpiry(t *testing.T) {
 				}
 			})
 		}
+		t.Run(c.Name+"/mark blocked across expiry", func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: 2 * time.Second})
+			exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
+			// Just before the mark, another transaction updates the job row and holds it until 1 s
+			// past expires_at: the mark's statement starts before expiry and waits on the row.
+			var once sync.Once
+			e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p == notify.HookBeforeMark && info.Job == id {
+					once.Do(func() {
+						commit := storetest.InTx(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET last_error = last_error WHERE id = $1", id)
+						time.AfterFunc(time.Until(exp.Add(time.Second)), commit)
+					})
+				}
+				return true
+			}})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			marks := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND attempt >= 1", id)
+			if j := e.job(t, id); rc.count() != 0 || j.status != "expired" || j.attempt != 0 || marks != 0 {
+				t.Errorf("%d requests, job %s attempt %d, %d marks; want 0, expired, 0, 0", rc.count(), j.status, j.attempt, marks)
+			}
+		})
 		t.Run(c.Name+"/send cut at expiry", func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, c)

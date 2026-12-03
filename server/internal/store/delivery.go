@@ -233,6 +233,16 @@ func (t *OrgTx) insertDelivery(ctx context.Context, attempt int64, a DeliveryAtt
 	return nil
 }
 
+// SetLockTimeout bounds every lock wait of the rest of the transaction to d (at least 1 ms):
+// lock_timeout, transaction-local.
+func (t *OrgTx) SetLockTimeout(ctx context.Context, d time.Duration) error {
+	ms := max(d.Milliseconds(), 1)
+	if _, err := t.tx.Exec(ctx, "SELECT set_config('lock_timeout', $1, true)", fmt.Sprintf("%dms", ms)); err != nil {
+		return fmt.Errorf("store: lock timeout: %w", err)
+	}
+	return nil
+}
+
 // MarkSendStarted writes the send mark: attempt + 1 under the claim token (the job row's lock
 // serialises the numbers), then the in_flight attempt row with that number. ok is false, writing
 // nothing, when the claim is no longer token's.

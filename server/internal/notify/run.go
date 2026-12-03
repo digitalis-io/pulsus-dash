@@ -175,21 +175,36 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	mark.PayloadHash = ph[:]
 	var attempt int64
 	var ok bool
-	err := w.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+	// A test job's mark runs under its expiry (#600 review r2): the pool acquire, the lock wait and
+	// the statement all end by then (its context and lock_timeout), and the statement re-checks
+	// expires_at against the clock.
+	mctx, cancelMark := ctx, context.CancelFunc(func() {})
+	if j.Kind == "test" {
+		mctx, cancelMark = context.WithDeadline(ctx, r.expiry())
+	}
+	err := w.o.DB.Tx(mctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+		if j.Kind == "test" {
+			if err := tx.SetLockTimeout(ctx, time.Until(r.expiry())); err != nil {
+				return err
+			}
+		}
 		var err error
 		attempt, ok, err = tx.MarkSendStarted(ctx, j.ID, j.ClaimToken, mark)
 		return err
 	})
+	expired := j.Kind == "test" && (mctx.Err() != nil || r.testExpired())
+	cancelMark()
 	if err != nil || !ok {
 		// A failed mark sends nothing; a fenced one means another worker holds the job. A test
-		// job's mark is refused at or after its expires_at (the statement's guard): it ends
-		// expired, unsent (FinishDeliveryJob is fenced, so a job another worker holds is left).
+		// job whose mark was refused or cut by its expiry ends expired, unsent: its secrets are
+		// zeroed first, then the fenced outcome is written (a job another worker holds is left).
 		r.releasePlains()
+		if j.Kind == "test" && (err == nil || expired) {
+			r.expire(ctx, msgNotSent)
+			return
+		}
 		if err != nil && ctx.Err() == nil {
 			w.logger.Warn("alerting_delivery_mark_failed", "org", org.String(), "job", j.ID.String(), "error", err.Error())
-		}
-		if err == nil && j.Kind == "test" {
-			r.expire(ctx, msgNotSent)
 		}
 		return
 	}
