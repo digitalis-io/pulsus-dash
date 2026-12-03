@@ -195,6 +195,11 @@ export type RenderToMain =
       readonly bad: number;
     }
   | { readonly t: 'spawn-pool'; readonly ptr: number }
+  /**
+   * #611: a panic's message and location, posted by the engine's panic hook (from the render worker
+   * or a pool worker) just before the trap it ends in.
+   */
+  | { readonly t: 'panic'; readonly message: string }
   /** Plan #68 D2 §3.1: bytes the pool has consumed of decode `req`. */
   | { readonly t: 'decode-credit'; readonly req: number; readonly bytes: number }
   /** A decoded range: the chunk's table id and epoch, the head, `ts` and `vs` (transferred). */

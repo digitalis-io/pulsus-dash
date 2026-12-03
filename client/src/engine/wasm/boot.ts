@@ -46,6 +46,8 @@ export interface RenderOptions {
   readonly onEvents: (json: string) => void;
   /** An uncaught error in the render worker (a trap). */
   readonly onError: (e: unknown) => void;
+  /** #611: a panic's message (the render worker's or a pool worker's), before its trap. */
+  readonly onPanic?: (message: string) => void;
   /** ST: the worker returned a batch (`input-ack`). */
   readonly onInputAck?: (m: Extract<RenderToMain, { t: 'input-ack' }>) => void;
   /** Plan #68 D2: the boot epoch the worker's chunk references carry (default 1). */
@@ -79,6 +81,12 @@ export interface RenderHandle {
   failure(): string;
   /** Ends the render and pool workers. */
   terminate(): void;
+}
+
+/** An error event's message, if it has one. */
+export function errorMessage(e: unknown): string | null {
+  const msg = (e as { message?: unknown } | null)?.message;
+  return typeof msg === 'string' && msg !== '' ? msg : null;
 }
 
 /** `clamp(hwc − 3 − clamp(⌊hwc/4⌋, 1, 3), 1, 6)`: the pool beside render, data and main. */
@@ -164,10 +172,21 @@ export function startRender(o: RenderOptions): RenderHandle {
       case 'chunk-stats':
         o.onDecode?.(m);
         return;
+      case 'panic':
+        o.onPanic?.(m.message);
+        return;
       case 'spawn-pool': {
         if (memory === null || st) return;
         const p = o.spawnPool();
         pools.push(p);
+        // #611: a pool thread's panic names the trap; its own error is logged with that name.
+        p.addEventListener('message', (e) => {
+          const pm = (e as MessageEvent<RenderToMain>).data;
+          if (pm.t === 'panic') o.onPanic?.(pm.message);
+        });
+        p.addEventListener('error', (e) => {
+          console.error(`pulsus engine: pool worker error: ${errorMessage(e) ?? 'unknown'}`);
+        });
         const msg: PoolMessage = { t: 'pool', module: o.module, memory, ptr: m.ptr };
         p.postMessage(msg);
         return;
@@ -195,8 +214,7 @@ export function startRender(o: RenderOptions): RenderHandle {
   worker.addEventListener('error', (e) => {
     clearTimeout(timer);
     // Before a status this is the boot's failure (a script that did not load, or a throw).
-    const msg = (e as { message?: unknown } | null)?.message;
-    why = `worker error: ${typeof msg === 'string' && msg !== '' ? msg : 'the script did not load or threw'}`;
+    why = `worker error: ${errorMessage(e) ?? 'the script did not load or threw'}`;
     settle(null);
     o.onError(e);
   });

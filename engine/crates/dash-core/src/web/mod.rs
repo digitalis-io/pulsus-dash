@@ -25,10 +25,14 @@
 //! Plan #68 D2 (§3.2, MT only): the DSF decode service (`crate::decode`) and its chunk table.
 //! `engine_decode_*` feed it; `engine_decode_take` (at tick start) returns its results for the
 //! worker to post; `frame_set_chunk_ref` makes a table chunk a frame's data, and
-//! `engine_chunk_release` drops a collected array's entry. While decodes run the loop keeps ticking.
+//! `engine_chunk_release` drops a collected array's entry. While decodes run the loop keeps ticking,
+//! also once the engine is dead (#611: after a fatal report its worker stays the page's decoder).
+//! A panic is logged and posted to the main thread before its trap (`panic.rs`), and a device
+//! loss names its reason in the console and in the `fatal` that may follow.
 
 mod control;
 mod gpu;
+mod panic;
 #[cfg(feature = "mt")]
 mod pool;
 
@@ -200,6 +204,7 @@ fn now() -> f64 {
 /// or failing that WebGL2 (status 2); neither is status 4.
 #[wasm_bindgen]
 pub async fn engine_start(force_t2: bool, caps_bits: u32, epoch: u32) -> BootStatus {
+    panic::install();
     let cb = Control::alloc();
     cb.write_header(caps_bits, epoch);
     let status = match Gpu::init(force_t2).await {
@@ -587,17 +592,19 @@ pub fn engine_tick(now_ms: f64) -> String {
 
 /// Whether another animation frame is needed (dirty, awaiting a read-back, events queued, or a
 /// device loss); otherwise the worker goes idle unless the input ring has records
-/// (`input::before_sleep`): then it ticks again.
+/// (`input::before_sleep`): then it ticks again. A dead engine wants one only while it decodes.
 #[wasm_bindgen]
 pub fn engine_wants_frame() -> bool {
     with(|e| {
-        if e.dead {
-            return false;
-        }
         #[cfg(feature = "mt")]
         let decoding = e.decode.busy();
         #[cfg(not(feature = "mt"))]
         let decoding = false;
+        if e.dead {
+            // #611: a dead engine's worker stays the page's DSF decoder: the loop runs (and posts
+            // the results at each tick start) while decodes do.
+            return decoding;
+        }
         let busy = decoding
             || !e.dirty.is_empty()
             || !e.batched.is_empty()
@@ -1076,7 +1083,10 @@ impl Engine {
             match self.losses.on_lost(now_ms) {
                 LossAction::Fatal => {
                     self.dead = true;
-                    out.push(events::fatal("device-lost"));
+                    out.push(events::fatal(&format!(
+                        "device-lost: {}",
+                        self.gpu.lost_why()
+                    )));
                     return;
                 }
                 LossAction::Restore => self.restore(),

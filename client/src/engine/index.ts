@@ -14,8 +14,9 @@
  * booted (or failed to boot) an engine, null before; `onEngineMode` subscribes (the ST banner).
  *
  * Plan #68 D2 (§3.3): when an MT engine boots, this file fills the API layer's range decoder slot
- * (`api/rangeDecoder.ts`) with the engine's DSF sessions and its chunk references; a failure for
- * the session clears it. ST, Canvas 2D and the queries before the first boot stay on JSON.
+ * (`api/rangeDecoder.ts`) with the engine's DSF sessions and its chunk references; it is cleared
+ * once no worker decodes (#611: a fatal report keeps its worker as the page's decoder). ST,
+ * Canvas 2D and the queries before the first boot stay on JSON.
  */
 import { createContext } from 'react';
 import { setRangeDecoder, streamDecoder, type DecodeSession } from '../api/rangeDecoder';
@@ -77,9 +78,13 @@ export function defaultChartEngine(): ChartEngine {
               forceT2: a.forceT2,
               mode: a.mode,
               markFailed: () => {
-                setRangeDecoder(null);
                 markSessionFailed('engine-trap');
                 setMode({ mode: 'canvas2d', reason: 'failed' });
+              },
+              // #611: a fatal report keeps its worker as the decoder; only a worker that is gone
+              // clears the slot.
+              onDecoderLost: () => {
+                setRangeDecoder(null);
               },
               ...(probe === undefined ? {} : { probe }),
             }),
