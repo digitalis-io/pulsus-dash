@@ -33,6 +33,13 @@ func TestWebhookValidate(t *testing.T) {
 		{"21 headers", `{` + url + `,"headers":[` + strings.Join(many, ",") + `]}`, "/headers", "contact.headers.invalid"},
 		{"bad PEM", `{` + url + `,"tls":{"caCertPem":` + mustJSON(testPEMBad) + `}}`, "/tls/caCertPem", "contact.tls.caCertPem.invalid"},
 		{"short secret", `{` + url + `,"signing":{"secret":{"value":"8bytes!!"}}}`, "/signing/secret", "contact.signing.secret.invalid"},
+		// Signing-header collisions (review r1 #6), case-insensitive.
+		{"signing headers equal", `{` + url + `,"signing":{"secret":{"value":"0123456789abcdef"},"header":"X-Sig","timestampHeader":"x-sig"}}`, "/signing/timestampHeader", "contact.signing.timestampHeader.invalid"},
+		{"signing header default timestamp", `{` + url + `,"signing":{"secret":{"value":"0123456789abcdef"},"header":"x-pulsus-timestamp"}}`, "/signing/timestampHeader", "contact.signing.timestampHeader.invalid"},
+		{"signing Idempotency-Key", `{` + url + `,"signing":{"secret":{"value":"0123456789abcdef"},"header":"idempotency-key"}}`, "/signing/header", "contact.signing.header.invalid"},
+		{"signing Authorization", `{` + url + `,"signing":{"secret":{"value":"0123456789abcdef"},"timestampHeader":"Authorization"}}`, "/signing/timestampHeader", "contact.signing.timestampHeader.invalid"},
+		{"signing Content-Type", `{` + url + `,"signing":{"secret":{"value":"0123456789abcdef"},"header":"CONTENT-TYPE"}}`, "/signing/header", "contact.signing.header.invalid"},
+		{"signing custom header", `{` + url + `,"headers":[{"name":"X-Team","value":"sre"}],"signing":{"secret":{"value":"0123456789abcdef"},"timestampHeader":"x-team"}}`, "/signing/timestampHeader", "contact.signing.timestampHeader.invalid"},
 	}
 	n := New(Options{})
 	for _, tc := range cases {

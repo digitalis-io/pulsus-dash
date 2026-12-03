@@ -215,6 +215,23 @@ func (n *Notifier) Validate(raw json.RawMessage) error {
 		if g.TimestampHeader != "" && !headerName.MatchString(g.TimestampHeader) {
 			v.add("/signing/timestampHeader")
 		}
+		// The signing headers must not collide with each other, a request header the webhook
+		// sets (Idempotency-Key, Content-Type, User-Agent, Authorization) or a custom header:
+		// Send would overwrite one with the other (case-insensitively).
+		custom := map[string]bool{}
+		for _, h := range s.Headers {
+			custom[strings.ToLower(h.Name)] = true
+		}
+		taken := func(name string) bool {
+			l := strings.ToLower(name)
+			return forbidden[l] || l == "authorization" || l == "user-agent" || strings.HasPrefix(l, "proxy-") || custom[l]
+		}
+		if taken(sig) {
+			v.add("/signing/header")
+		}
+		if taken(ts) || strings.EqualFold(sig, ts) {
+			v.add("/signing/timestampHeader")
+		}
 	}
 	if t := s.TLS; t != nil {
 		if t.CACertPEM != "" && !validPEM(t.CACertPEM) {
