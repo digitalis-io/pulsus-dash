@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"sort"
@@ -93,11 +94,13 @@ func (r *redactor) kv(m map[string]string) map[string]string {
 }
 
 // Render builds the body once per job (§3.6): every string the body carries from the
-// notification, the contact point or the configuration (label and annotation keys and values, groupKey,
+// notification, the contact point or the configuration (label and annotation keys and values,
 // status, receiver, externalURL, notificationReason, and each alert's status, generatorURL and
-// fingerprint) passes the redaction policy first (T16-019); only the constant version, the
-// formatted times, the counts and the idempotency key (hex of the job key) do not; any policy error fails
-// with redact.ErrPolicy, and nothing is rendered. Alerts are ordered firing first, then by
+// fingerprint) passes the redaction policy first (T16-019). The service-generated values do not:
+// the constant version, the formatted times, the counts, the idempotency key (hex of the job key)
+// and groupKey, which is the lowercase hex SHA-256 of the internal group key (stable per group;
+// the internal key embeds group label names and values, which a policy over the whole string
+// could not mask per key). Any policy error fails with redact.ErrPolicy, and nothing is rendered. Alerts are ordered firing first, then by
 // startsAt and fingerprint; maxAlerts keeps the first N and the 4 MiB limit drops from the end,
 // both counted in truncatedAlerts.
 func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCtx, policy redact.Policy) ([]byte, error) {
@@ -122,7 +125,8 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		alerts = alerts[:s.MaxAlerts]
 	}
 	r := &redactor{p: policy}
-	b := wireBody{Version: "4", GroupKey: r.value("", rn.GroupKey), Status: r.value("", rn.Status), Receiver: r.value("", dc.Receiver),
+	gk := sha256.Sum256([]byte(rn.GroupKey))
+	b := wireBody{Version: "4", GroupKey: hex.EncodeToString(gk[:]), Status: r.value("", rn.Status), Receiver: r.value("", dc.Receiver),
 		GroupLabels: r.kv(rn.GroupLabels), CommonLabels: r.kv(rn.CommonLabels), CommonAnnotations: r.kv(rn.CommonAnnotations),
 		ExternalURL: r.value("", dc.PublicURL), IdempotencyKey: hex.EncodeToString(dc.IdemKey[:]), NotificationReason: r.value("", rn.Reason),
 		Alerts: make([]wireAlert, 0, len(alerts))}

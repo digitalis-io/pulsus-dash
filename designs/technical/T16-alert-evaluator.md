@@ -858,10 +858,13 @@ title or push envelope. There MUST be no template function that bypasses it.
 *As built (#572):* the hook is `redact.Policy.Apply(key, value)`, passed to `Notifier.Render`.
 Every string the body carries from the notification, the contact point or the configuration
 (label and annotation keys and values, group and common label and annotation keys and values,
-the group key, the status, the receiver, the external URL, the notification reason, and each
-alert's status, `generatorURL` and fingerprint) passes it before the body is stored. Label and annotation keys pass the policy too (fail closed like values). Keys are taken in
-sorted original order; a redacted key equal to one already kept gets the first free suffix `#2`,
-`#3`, …, so both are kept and the rendering is deterministic.
+the status, the receiver, the external URL, the notification reason, and each alert's status,
+`generatorURL` and fingerprint) passes it before the body is stored. Keys fail closed like
+values; they are taken in sorted original order, and a redacted key equal to one already kept
+gets the first free suffix `#2`, `#3`, …, so both are kept and the rendering is deterministic.
+The webhook's `groupKey` is the lowercase hex SHA-256 of the internal group key, a
+service-generated value outside the policy: the internal key embeds group label names and
+values, which a policy over the whole string could not mask per key.
 
 - **Fail closed.** A policy load or apply error ends the job `failed` with
   `redaction policy failed`; nothing is stored or sent.

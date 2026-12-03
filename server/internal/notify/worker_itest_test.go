@@ -637,6 +637,8 @@ func redactionFixture() notify.Notification {
 	n.Reason = "first, escalated by lee@example.test"
 	n.Alerts[0].Labels["pager-sam@example.test"] = "on"
 	n.Alerts[0].Annotations["ask-joe@example.test"] = "why"
+	n.GroupKey = `{}:{token="C-998877"}`
+	n.GroupLabels = map[string]string{"token": "C-998877"}
 	return n
 }
 
@@ -656,7 +658,7 @@ func TestDeliveryRedactionApplied(t *testing.T) {
 				t.Fatalf("the receiver got %d requests; want one with the stored body", rc.count())
 			}
 			for _, leak := range []string{"ops@example.test", "ana@example.test", "abc123def456", "lee@example.test", "kim@example.test",
-				"sam@example.test", "joe@example.test"} {
+				"sam@example.test", "joe@example.test", "C-998877"} {
 				if bytes.Contains(stored, []byte(leak)) {
 					t.Errorf("the stored body contains %q", leak)
 				}

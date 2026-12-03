@@ -73,7 +73,7 @@ Rendered once per job by `Render` and stored; v4-compatible. Fields are in this 
 sorted by key:
 
 ```json
-{"version":"4","groupKey":"{}:{alertname=\"HighLatency\"}","truncatedAlerts":1,"status":"firing",
+{"version":"4","groupKey":"d4061866bc333de2…","truncatedAlerts":1,"status":"firing",
  "receiver":"SRE pager","groupLabels":{"alertname":"HighLatency"},
  "commonLabels":{"alertname":"HighLatency","team":"sre"},
  "commonAnnotations":{"summary":"p99 latency above 500 ms"},"externalURL":"https://dash.example.test",
@@ -92,11 +92,14 @@ sorted by key:
 - Alerts are ordered firing first, then by `startsAt`, then by fingerprint.
 - `maxAlerts` keeps the first N. A body over 4 MiB drops alerts from the end until it fits. Both
   are counted in `truncatedAlerts`.
+- `groupKey` is the lowercase hex SHA-256 of the internal group key: stable per aggregation
+  group, so a receiver can still group by it, but it never carries the group's label names or
+  values (a policy over the whole internal key could not mask them per key).
 - Every string taken from the notification, the contact point or the configuration (label and
-  annotation keys and values, `groupKey`, `status`, `receiver`, `externalURL`, `notificationReason`, and each
+  annotation keys and values, `status`, `receiver`, `externalURL`, `notificationReason`, and each
   alert's `status`, `generatorURL` and `fingerprint`) passes the
-  [redaction policy](alert-delivery.md#one-job) first. Only the constant `version`, the times,
-  the counts and `idempotencyKey` do not.
+  [redaction policy](alert-delivery.md#one-job) first. Only the service-generated values do not:
+  the constant `version`, the times, the counts, `idempotencyKey` and the hashed `groupKey`.
 - Label and annotation keys pass the policy too (fail closed like values). Keys are taken in
   sorted original order; a redacted key equal to one already kept gets the first free suffix `#2`,
   `#3`, …, so both are kept and the rendering is deterministic.

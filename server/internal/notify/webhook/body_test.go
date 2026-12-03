@@ -2,6 +2,8 @@ package webhook
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -130,6 +132,27 @@ func TestRenderRedactsDefault(t *testing.T) {
 		if strings.Contains(s, leak) {
 			t.Errorf("body contains %q", leak)
 		}
+	}
+}
+
+// TestRenderGroupKeyHashed: the body's groupKey is the hex SHA-256 of the internal group key, so
+// a group label value never leaves through it; the group label itself passes the policy
+// (#604 plan review).
+func TestRenderGroupKeyHashed(t *testing.T) {
+	const protected = "C-998877"
+	n := fixture("firing", "first", alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))
+	n.GroupKey = `{}:{token="` + protected + `"}`
+	n.GroupLabels = map[string]string{"token": protected}
+	body, err := New(Options{}).Render(n, renderCtx(0), redact.Default())
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if strings.Contains(string(body), protected) {
+		t.Errorf("body contains the protected value: %s", body)
+	}
+	sum := sha256.Sum256([]byte(n.GroupKey))
+	if !strings.Contains(string(body), `"groupKey":"`+hex.EncodeToString(sum[:])+`"`) {
+		t.Errorf("groupKey is not the hex SHA-256 of the internal group key: %s", body)
 	}
 }
 
