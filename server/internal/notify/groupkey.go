@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -89,17 +88,11 @@ func createGroupKey(ctx context.Context, sec *secrets.Store, tx *store.OrgTx, ow
 	if _, err := rand.Read(k[:]); err != nil {
 		return uuid.Nil, fmt.Errorf("notify: group key: %w", err)
 	}
-	raw, err := json.Marshal(map[string]string{"value": hex.EncodeToString(k[:])})
+	v := make([]byte, hex.EncodedLen(len(k)))
+	hex.Encode(v, k[:])
 	clear(k[:])
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("notify: group key: %w", err)
-	}
-	var in secrets.Input
-	err = json.Unmarshal(raw, &in)
-	clear(raw)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("notify: group key: %w", err)
-	}
+	// A system value: the row keeps no last4, so no part of the key is stored in clear.
+	in := secrets.SystemValue(v)
 	refs, err := sec.ApplyAll(ctx, tx, core.Actor{Kind: core.ActorSystem}, secrets.OwnerRow{Table: owner.Table, ID: owner.ID},
 		map[string]secrets.Input{owner.Field: in})
 	if err != nil {

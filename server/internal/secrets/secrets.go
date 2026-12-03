@@ -194,7 +194,7 @@ func (s *Store) ApplyAll(ctx context.Context, tx *store.OrgTx, actor core.Actor,
 		if err := checkOwner(Owner{Table: o.Table, ID: o.ID, Field: f}); err != nil {
 			return nil, err
 		}
-		if in.op > OpClear || (in.op == OpSet && len(in.value) == 0) {
+		if in.op > OpClear || (in.op == OpSet && (len(in.value) == 0 || len(in.value) > maxValue)) {
 			return nil, &InputError{Key: "secret.invalid_form"}
 		}
 		set = set || in.op == OpSet
@@ -251,7 +251,7 @@ func (s *Store) applyLocked(ctx context.Context, tx *store.OrgTx, actor core.Act
 			}
 			events = append(events, pending{"secret.delete", row.ID, diffOf(slot, row.Kind, row.DekID)})
 		case OpSet:
-			ref, inserted, dekID, err := s.seal(ctx, tx, slot, in.value)
+			ref, inserted, dekID, err := s.seal(ctx, tx, slot, in.value, !in.noLast4)
 			clear(in.value)
 			if err != nil {
 				return nil, err
@@ -281,7 +281,7 @@ func diffOf(o Owner, kind string, dekID uuid.UUID) auditDiff {
 
 // seal encrypts value for slot under the active DEK and upserts it; it returns the row's ref,
 // whether it was inserted, and the DEK id.
-func (s *Store) seal(ctx context.Context, tx *store.OrgTx, slot Owner, value []byte) (uuid.UUID, bool, uuid.UUID, error) {
+func (s *Store) seal(ctx context.Context, tx *store.OrgTx, slot Owner, value []byte, keepLast4 bool) (uuid.UUID, bool, uuid.UUID, error) {
 	dekID, dek, err := s.activeDEK(ctx, tx)
 	if err != nil {
 		return uuid.Nil, false, uuid.Nil, err
@@ -300,8 +300,12 @@ func (s *Store) seal(ctx context.Context, tx *store.OrgTx, slot Owner, value []b
 	if err != nil {
 		return uuid.Nil, false, uuid.Nil, fmt.Errorf("secrets: new id: %w", err)
 	}
+	var l4 *string
+	if keepLast4 {
+		l4 = last4(value)
+	}
 	ref, inserted, err := tx.UpsertSecret(ctx, store.SecretRow{ID: id, Kind: "inline", OwnerTable: slot.Table, OwnerID: slot.ID,
-		Field: slot.Field, Ciphertext: ct, Nonce: nonce, DekID: dekID, AAD: aadText(org, slot), Last4: last4(value),
+		Field: slot.Field, Ciphertext: ct, Nonce: nonce, DekID: dekID, AAD: aadText(org, slot), Last4: l4,
 		RotatedAt: s.now().UTC()})
 	if err != nil {
 		return uuid.Nil, false, uuid.Nil, err

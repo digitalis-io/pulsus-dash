@@ -57,6 +57,11 @@ A client can therefore send back what it read and change nothing. `last4` is the
 characters of a value of 16 characters or more, and absent for shorter values (a short value's
 last four would reveal most of it).
 
+**System values.** `secrets.SystemValue(v)` is a set made by the server itself, never decoded from
+JSON, for system-owned secrets such as an organisation's delivery
+[group key](webhook.md#the-body) (owner `orgs`, field `notify.group-key`). Its row keeps no
+`last4` (`NULL`), so no part of a key is stored in clear; user secrets keep `last4` as above.
+
 Invalid input is an `*InputError` whose `Error()` is `secrets: invalid input (<key>)` and never
 carries the value:
 

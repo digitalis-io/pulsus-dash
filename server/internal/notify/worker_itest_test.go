@@ -770,6 +770,17 @@ func TestDeliveryGroupKeyHMAC(t *testing.T) {
 					t.Error("the body carries the plain SHA-256 of the internal group key")
 				}
 			}
+			// The key's row keeps no last4 and no key material in any clear column (review r4).
+			for org := range bodies {
+				row := storetest.QueryRows(t, e.tdb.SuperURL, `SELECT coalesce(last4, 'NULL'), concat_ws('|', id, kind, owner_table, owner_id,
+					field, dek_id, ref, aad, last4, rotated_at, created_at) FROM secrets WHERE owner_table = 'orgs' AND owner_id = $1`, uuid.UUID(org))
+				if len(row) != 1 || row[0][0] != "NULL" {
+					t.Fatalf("group key rows %v, want one with last4 NULL", row)
+				}
+				key := e.orgKey(t, org)
+				secretstest.AssertAbsent(t, []byte(hex.EncodeToString(key)), []byte(row[0][1]))
+				secretstest.AssertAbsent(t, key, []byte(row[0][1]))
+			}
 			if bodyGroupKey(t, bodies[e.org]) == bodyGroupKey(t, bodies[other]) {
 				t.Error("two organisations send the same groupKey for one internal key")
 			}

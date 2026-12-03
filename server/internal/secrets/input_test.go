@@ -75,3 +75,16 @@ func TestInputDecode(t *testing.T) {
 		}
 	}
 }
+
+// TestSystemValue: a system value is a set whose row keeps no last4 (review r4 of #572); a decoded
+// user value keeps it.
+func TestSystemValue(t *testing.T) {
+	in := SystemValue([]byte("0123456789abcdef0123456789abcdef"))
+	if in.Op() != OpSet || !in.noLast4 || in.String() != "set([redacted])" {
+		t.Errorf("SystemValue = %v (noLast4 %v), want a set without last4", in, in.noLast4)
+	}
+	var user Input
+	if err := user.UnmarshalJSON([]byte(`{"value":"0123456789abcdef"}`)); err != nil || user.noLast4 {
+		t.Errorf("a user value: %v, noLast4 %v; want last4 kept", err, user.noLast4)
+	}
+}
