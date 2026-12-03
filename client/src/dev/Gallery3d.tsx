@@ -7,7 +7,8 @@
  * `&rightFirst=1` puts `line-multi`'s first series on a right axis with every 2nd sample dropped
  * (the reference times are a right-axis series' own, #583 H5), and a click on a line selects its
  * series (`data-selection-keys`). `&styles=1` shows the line style's pages instead (#410, T27
- * §4.3: smooth and step joins, a dash, a gradient fill, a stack). Absent: the pages as they are.
+ * §4.3: smooth and step joins, a dash, a gradient fill, a stack; points, a line with points, bars
+ * and stacked bars). Absent: the pages as they are.
  */
 import { useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
@@ -252,6 +253,30 @@ export function galleryStyleEntries(w: { fromMs: number; toMs: number }): Entry3
       'Stacked',
       { fill: { opacity: 45, gradient: 'none' }, stack: { mode: 'normal', group: 'A' } },
       lines(4, 30, 10),
+    ),
+    // #410 part 2: points' sprites, bars' boxes and a stack of bars with its group total.
+    page('line-points', 'Points', { ...none, draw: 'points', pointSize: 7 }, lines(5, 120, 40)),
+    page(
+      'line-line-points',
+      'Line and points',
+      { ...none, points: 'always', pointSize: 6, width: 1.5 },
+      lines(6, 120, 40),
+    ),
+    page(
+      'line-bars',
+      'Bars',
+      { ...none, draw: 'bars', bar: { width: 0.7, align: 'centre' } },
+      lines(7, 120, 40),
+    ),
+    page(
+      'line-bars-stacked',
+      'Stacked bars',
+      {
+        draw: 'bars',
+        fill: { opacity: 85, gradient: 'none' },
+        stack: { mode: 'normal', group: 'A' },
+      },
+      lines(8, 30, 10),
     ),
   ];
 }

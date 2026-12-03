@@ -62,6 +62,8 @@ export interface TestHooks {
     valueSlices: number;
     /** #410: 3D fill geometry bytes uploaded. */
     fillBytes: number;
+    /** #410 part 2: 3D marks geometry bytes uploaded (bars' boxes, points' sprites). */
+    marksBytes: number;
   }>;
   /** The frame's last View record: its camera (`engine/testHooks.ts`); null: none sent. */
   view(frameId: string): Promise<ViewRecord | null>;
