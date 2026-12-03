@@ -37,6 +37,10 @@ pub(super) struct Pipelines {
     /// written) and over the lanes behind them (tested `<` and written, front to back).
     pub(super) fill_under: wgpu::RenderPipeline,
     pub(super) fill_over: wgpu::RenderPipeline,
+    /// #410 r3: a fill fading in with its Line item (a comparison layer's crossfade): its settled
+    /// look (the fill over the scene) laid over the established fills at the fade's progress,
+    /// tested `<`, never written, so the picture moves from one to the other with the fade.
+    pub(super) fill_fading: wgpu::RenderPipeline,
     /// #410: a dashed lane's screen phases: each capsule's screen length (`dash_len.wgsl`, group 1
     /// its instances and path flags) and the segmented scan's passes (`dash_scan.wgsl`), into
     /// `Rg32Float`; None where that format cannot be rendered to.
@@ -415,7 +419,11 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         cache: None,
     });
     let fill3d_m = module(ctx, "fill3d.wgsl", FILL3D_WGSL);
-    let fill3d = |label: &str, vs: &str, write: bool, compare: wgpu::CompareFunction| {
+    let fill3d_with = |label: &str,
+                       vs: &str,
+                       fs: &str,
+                       write: bool,
+                       compare: wgpu::CompareFunction| {
         d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&render_layout),
@@ -440,7 +448,7 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &fill3d_m,
-                entry_point: Some("fs"),
+                entry_point: Some(fs),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
@@ -452,6 +460,9 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
             cache: None,
         })
     };
+    let fill3d = |label: &str, vs: &str, write: bool, compare: wgpu::CompareFunction| {
+        fill3d_with(label, vs, "fs", write, compare)
+    };
     let fill_under = fill3d(
         "fill3d under",
         "vs_under",
@@ -459,6 +470,13 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         wgpu::CompareFunction::LessEqual,
     );
     let fill_over = fill3d("fill3d over", "vs_over", true, wgpu::CompareFunction::Less);
+    let fill_fading = fill3d_with(
+        "fill3d fading",
+        "vs_fading",
+        "fs_fading",
+        false,
+        wgpu::CompareFunction::Less,
+    );
     let tex_u = wgpu::BindGroupLayoutEntry {
         binding: 0,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -538,6 +556,7 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         (None, None)
     };
     Pipelines {
+        fill_fading,
         dash_len,
         dash_scan,
         dash_len_bgl,

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.22-rc · 2026-12-03 |
+| **Version** | 1.23-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -544,3 +544,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.20-rc | 2026-12-03 | #410 (part 1): §4.3 notes on the 3D forms of the interpolation, dash, width and fill rows (the 2D marks' path per lane; the fill under the strokes at the morph's start and nearest-per-pixel over the lanes behind, softly occluding in the waterfall); points, bars and the stack's group total line follow |
 | 1.21-rc | 2026-12-03 | #410 (part 1, code review r1): §4.3 the dash and dots cut on screen by the renderer; the fills nearest first by the lanes as presented, uploaded once, within the buffer size, with the selection's dimming and the comparison layers; the area ribbon only where 2D draws the area; the pick on the drawn path |
 | 1.22-rc | 2026-12-03 | #410 (part 1, code review r2): §4.3 the dash's phases scanned on the GPU from resident geometry (no upload on a view frame), a segment crossing an empty window drawn with its hidden part's phase; the comparison layers drawn as the main lane's values are |
+| 1.23-rc | 2026-12-03 | #410 (part 1, code review r3): §4.3 notes unchanged in substance: a dashed piece after a gap restarts its pattern, a dotted piece ends with its dot; a comparison layer's fill fades in over the established fills |

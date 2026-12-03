@@ -27,9 +27,9 @@ struct Out {
   @location(8) @interpolate(flat) raw: vec3<f32>,
   @location(9) @interpolate(flat) yv: vec2<f32>,
   @location(10) @interpolate(flat) lane: u32,
-  // #410: the stroke's pattern: the path's screen length, CSS px, at `a`, and the way the capsule
-  // runs along the path (±1; 0: no pattern).
-  @location(11) @interpolate(flat) dash: vec2<f32>,
+  // #410: the stroke's pattern: the path's screen length, CSS px, at `a`, the way the capsule
+  // runs along the path (±1; 0: no pattern), and 1 when it ends its piece.
+  @location(11) @interpolate(flat) dash: vec3<f32>,
 };
 
 /// The capsule parameters [t0, t1] along a→b that `clip_rows` keeps (its cut ends).
@@ -77,15 +77,16 @@ fn clip_rows(a: vec2<f32>, b: vec2<f32>, m: f32) -> array<vec2<f32>, 2> {
 
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32, @location(0) col: u32, @location(1) va: f32, @location(2) vb: f32, @location(3) flags: u32, @location(4) ph: vec2<f32>) -> Out {
-  return stroke(vi, col, va, vb, flags, 0.0, vec2<f32>(ph.x, f32(ii)));
+  return stroke(vi, col, va, vb, flags, 0.0, vec3<f32>(ph.x, f32(ii), ph.y));
 }
 
 /// An instance's quad, its extrusion reaching `halo` device px past the stroke (the halo pass);
-/// `ph` its way along its path (`dash.rs`: ±1, 0 no pattern) and its index in the drawn batch.
-fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32, ph: vec2<f32>) -> Out {
+/// `ph` its way along its path (`dash.rs`: ±1, 0 no pattern), its index in the drawn batch and
+/// whether it ends its piece.
+fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32, ph: vec3<f32>) -> Out {
   var o: Out;
   o.halo = halo;
-  o.dash = vec2<f32>(0.0);
+  o.dash = vec3<f32>(0.0);
   let kind = (flags >> 4u) & 3u;
   let slot = flags & 15u;
   let lane = flags >> 16u;
@@ -197,7 +198,7 @@ fn stroke(vi: u32, col: u32, va: f32, vb: f32, flags: u32, halo: f32, ph: vec2<f
     let w = max(textureDimensions(dash_phase_tex).x, 1u);
     let through = textureLoad(dash_phase_tex, vec2<u32>(idx % w, idx / w), 0).x;
     let at_a = select(through - len0, through, ph.x < 0.0);
-    o.dash = vec2<f32>(at_a + ph.x * kept.x * len0, ph.x);
+    o.dash = vec3<f32>(at_a + ph.x * kept.x * len0, ph.x, ph.z);
   }
   let ab = b - a;
   let len = length(ab);
@@ -241,10 +242,12 @@ fn dot_dist(i: Out, p: vec2<f32>) -> f32 {
   let hi = max(s0, s1);
   let s = dash_s(i, p);
   var best = 1e9;
+  // Half-open, so a dot where two capsules meet is drawn once; a piece's last capsule holds the
+  // dot at its far end (2D `dot_centres`: every period up to the piece's length).
+  let closed = i.dash.z > 0.5 || len < 1e-6;
   for (var k = -1; k <= 1; k = k + 1) {
     let c = (floor(s / period) + f32(k)) * period;
-    // Half-open, so a dot where two capsules meet is drawn once.
-    if (c >= lo && (c < hi || (len < 1e-6 && c <= hi))) {
+    if (c >= lo && (c < hi || (closed && c <= hi + 1e-3))) {
       var centre = i.a;
       if (len > 1e-6) {
         centre = i.a + (ab / len) * ((c - s0) * i.dash.y * dpr);
@@ -429,7 +432,7 @@ fn vs_glow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32, @lo
   if (a < 0.01) {
     return none;
   }
-  var o = stroke(vi, col, va, vb, flags, view.scene.w, vec2<f32>(ph.x, f32(ii)));
+  var o = stroke(vi, col, va, vb, flags, view.scene.w, vec3<f32>(ph.x, f32(ii), ph.y));
   o.colour = vec4<f32>(o.colour.rgb, o.colour.a * a * view.scene.x);
   return o;
 }

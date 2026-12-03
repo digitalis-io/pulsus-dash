@@ -22,7 +22,7 @@
 
 use dash_scales::decimate::{INST_KIND_SHIFT, INST_LANE_SHIFT, LineInstance};
 
-/// Bytes of one capsule's way along its path (sign, 0).
+/// Bytes of one capsule's way along its path (sign, whether it ends its piece).
 pub(super) const PHASE_BYTES: u64 = 8;
 
 /// `common.wgsl` `lane_pos`: where `lane` is drawn while the front moves.
@@ -50,9 +50,13 @@ pub fn lane_pos(lane: u32, front_move: (u32, u32, f32)) -> f32 {
 }
 
 /// The capsules of a dashed item in path order, and per capsule its way along the path (sign: ±1;
-/// 0 a lone dot) and its path flags (sign, piece start, the start's phase, 1). `start_css` gives
-/// each series' first piece the phase its hidden part gives it; `series_of` maps a lane to its
-/// series.
+/// 0 a lone dot) with whether it ends its piece (1: the piece's last capsule, which holds a dot at
+/// its far end), and its path flags (sign, piece start, the start's phase, 1). A piece starts at
+/// a capsule whose path does not continue the open piece: a run with no segment into its column,
+/// a run after a gap inside a column, or a segment that does not leave the open piece's last
+/// column (its origin column, `col − dx`, is a sample after a gap that drew no capsule of its
+/// own). `start_css` gives each series' first piece the phase its hidden part gives it;
+/// `series_of` maps a lane to its series.
 pub fn path_order(
     insts: &[LineInstance],
     series_of: impl Fn(u32) -> usize,
@@ -61,8 +65,10 @@ pub fn path_order(
     let kind = |i: &LineInstance| (i.meta >> INST_KIND_SHIFT) & 3;
     let mut out = Vec::with_capacity(insts.len());
     let mut way = Vec::with_capacity(insts.len());
-    let mut path = Vec::with_capacity(insts.len());
+    let mut path: Vec<[f32; 4]> = Vec::with_capacity(insts.len());
+    // The series (lane) and column of the last group, and the open piece's (lane, last column).
     let mut at: Option<(u32, u32)> = None;
+    let mut open: Option<(u32, u32)> = None;
     let mut first_piece = true;
     let mut k = 0;
     while k < insts.len() {
@@ -75,6 +81,7 @@ pub fn path_order(
         }
         if at.is_none_or(|(l, c)| l != lane || col < c) {
             first_piece = true;
+            open = None;
         }
         let mut end = k;
         while end < insts.len()
@@ -97,8 +104,9 @@ pub fn path_order(
         let entered = join.map(|j| {
             out.push(insts[j]);
             way.push([1.0, 0.0]);
-            // A segment into a column continues its piece unless it is the series' first.
-            let fresh = at.is_none_or(|(l, c)| l != lane || col < c);
+            // The segment continues the open piece only from that piece's last column.
+            let origin = col.saturating_sub(insts[j].col >> 16);
+            let fresh = open != Some((lane, origin));
             let s = if fresh {
                 start_of(&mut first_piece)
             } else {
@@ -125,14 +133,22 @@ pub fn path_order(
             path.push([sign, f32::from(u8::from(!continues)), s, 1.0]);
             first_run = false;
         }
+        let mut dot = false;
         for j in (k..end).filter(|j| kind(&insts[*j]) == 2) {
             out.push(insts[j]);
             way.push([0.0, 0.0]);
             path.push([0.0, 1.0, 0.0, 1.0]);
             first_piece = false;
+            dot = true;
         }
+        open = (!dot).then_some((lane, col));
         at = Some((lane, col));
         k = end;
+    }
+    // A piece's last capsule: the next one starts a piece (or there is none).
+    for (i, w) in way.iter_mut().enumerate() {
+        let last = path.get(i + 1).is_none_or(|p| p[1] > 0.5);
+        w[1] = f32::from(u8::from(last && w[0] != 0.0));
     }
     (out, way, path)
 }
@@ -171,8 +187,20 @@ pub(super) struct DashKey {
     guides: Vec<u32>,
 }
 
-/// Row width of the scan's textures.
-const SCAN_WIDTH: u32 = 2048;
+/// The scan textures' row width and rows for `n` capsules under a device's
+/// `max_texture_dimension_2d`: rows of up to `max_dim` texels (a multiple of 64, so a row's bytes
+/// meet the copy alignment), as few rows as fit; None only when `n` exceeds the largest texture.
+pub fn scan_layout(n: u64, max_dim: u32) -> Option<(u32, u32)> {
+    let cap = (max_dim / 64) * 64;
+    if cap == 0 {
+        return None;
+    }
+    let width = (n.max(1).min(u64::from(cap)) as u32)
+        .next_multiple_of(64)
+        .min(cap);
+    let rows = n.max(1).div_ceil(u64::from(width));
+    (rows <= u64::from(max_dim)).then_some((width, rows as u32))
+}
 /// Bytes between the scan steps' uniforms (the dynamic offset alignment).
 const SCAN_STRIDE: u64 = 256;
 /// Dashed geometries kept beyond the ones drawn now.
@@ -188,11 +216,15 @@ impl super::gpu::Renderer {
         }
     }
 
-    /// Slot 0: a dashed item's resident capsules, else the instance buffer.
+    /// Slot 0: a dashed item's resident capsules, the resident guides, else the instance buffer.
     pub(super) fn instance_slice(&self, f: &super::gpu::Frame) -> wgpu::BufferSlice<'_> {
-        match f.dash_geom.and_then(|g| self.dash_geoms.get(g)) {
-            Some(g) => g.instances.slice(u64::from(f.dash_base) * 16..),
-            None => self.instances.buf.slice(..),
+        match (
+            f.dash_geom.and_then(|g| self.dash_geoms.get(g)),
+            &self.guide_cache,
+        ) {
+            (Some(g), _) => g.instances.slice(u64::from(f.dash_base) * 16..),
+            (None, Some((_, b))) if f.guides_resident => b.slice(..),
+            _ => self.instances.buf.slice(..),
         }
     }
 
@@ -266,12 +298,11 @@ impl super::gpu::Renderer {
         let mut path = vec![[0.0f32, 1.0, 0.0, 1.0]; guides.len()];
         path.extend(cpath);
         let n = insts.len() as u32;
-        let width = SCAN_WIDTH.min(n.max(1)).next_multiple_of(64);
-        let rows = n.div_ceil(width).max(1);
-        let lim = ctx.device.limits().max_texture_dimension_2d;
-        if width > lim || rows > lim {
+        let limits = ctx.device.limits();
+        if u64::from(n) * 16 > limits.max_buffer_size {
             return None;
         }
+        let (width, rows) = scan_layout(u64::from(n), limits.max_texture_dimension_2d)?;
         let dev = &ctx.device;
         let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
         let instances = super::gpu::create(
@@ -486,6 +517,33 @@ impl super::gpu::Renderer {
             {
                 self.dash_geoms.remove(k);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scan_layout;
+
+    #[test]
+    fn the_scan_layout_fills_the_device_texture() {
+        // #410 r3: nine million capsules on a 4 096-square device: one texture of 4 096 × 2 198
+        // (the old fixed 2 048 width needed 4 395 rows and fell back).
+        assert_eq!(scan_layout(9_000_000, 4096), Some((4096, 2198)));
+        assert_eq!(scan_layout(4096 * 4096, 4096), Some((4096, 4096)));
+        assert_eq!(scan_layout(4096 * 4096 + 1, 4096), None);
+        assert_eq!(scan_layout(1, 8192), Some((64, 1)));
+        assert_eq!(scan_layout(100, 8192), Some((128, 1)));
+        assert_eq!(scan_layout(20_000, 8192), Some((8192, 3)));
+        for (n, max) in [(9_000_000u64, 4096u32), (123_457, 2048), (64, 64)] {
+            let Some((w, r)) = scan_layout(n, max) else {
+                panic!("{n} on {max}")
+            };
+            assert!(
+                w <= max && r <= max && u64::from(w) * u64::from(r) >= n,
+                "{n}"
+            );
+            assert_eq!(w % 64, 0);
         }
     }
 }

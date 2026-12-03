@@ -218,7 +218,12 @@ starts and ends on the 2D picture (T27-011):
   or the dots' period, `3 × width + 1`, CSS px). The renderer keeps the item's geometry resident
   (`dash_marks::line::dash`): once per geometry change it decimates the capsules on the CPU, puts
   them in path order with their way along the path and where each piece starts, and uploads them
-  with the value guides as an instance buffer and two textures. Every draw then derives the
+  with the value guides as an instance buffer and two textures. A piece starts where the path
+  does not continue the open piece (a run with no segment into its column, a run after a gap in a
+  column, or a segment whose origin column is not the open piece's last: a sample after a gap that
+  drew no capsule of its own); a piece's last capsule holds the dot at its far end, as 2D's
+  `dot_centres` does. The scan's textures take rows as wide as the device's
+  `max_texture_dimension_2d` allows (`scan_layout`). Every draw then derives the
   phases on the GPU: `dash_len.wgsl` projects each capsule through the view exactly as the line
   shader places it, and `dash_scan.wgsl` sums the screen lengths along each piece (a segmented
   scan in `Rg32Float` targets, ⌈log₂ n⌉ passes). The line's vertex stage reads its capsule's sum
@@ -258,7 +263,10 @@ starts and ends on the 2D picture (T27-011):
   are drawn as its own values are (negated, their missing data, in the primary axis's scale) and
   get fills on their lanes, fading with them; a fill fragment that shows and hides nothing (a
   layer not faded in yet) writes no depth, so it never hides the main fill, which keeps its alpha
-  through the ribbon's crossfade. The value guides are drawn before the under pass, so an opaque
+  through the ribbon's crossfade. While a layer fades in its fill is not written either: its
+  settled look (the fill over the scene) is laid over the established fills at the fade's
+  progress, so the picture moves linearly to the settled one, where it is written again. The
+  guides drawn before the under pass come from a resident buffer (no upload on a view frame). The value guides are drawn before the under pass, so an opaque
   fill covers them as in 2D. The fill mesh is shared (`Arc`) between the cached layer and every
   presented list. Bars take the fill opacity as their own, so a bars style has no fill ribbon; `auto`
   keeps the ADR-0036 area ribbon exactly when 2D draws the area (`build::auto_area`: the plain

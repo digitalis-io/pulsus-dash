@@ -17,6 +17,8 @@
 //! - #410 r2: a dash across a window with no sample in it, a comparison layer's fill at its
 //!   crossfade's start from behind, no upload on a dashed lane's view frames, the dash's phases
 //!   whatever its batches, the value guides under an opaque fill at the front pose;
+//! - #410 r3: a piece after a gap starts its own pattern; a dotted piece ends with its dot; the
+//!   comparison crossfade keeps the main fill from behind at every progress;
 //! - `golden_3d_fill_colour_source`: under Series + thresholds in 3D a `hue` fill takes the
 //!   series' own colour below the threshold and the state colour above it, as a flat fill does
 //!   (T30-004: the gradient's hue is the series view's only).
@@ -435,30 +437,56 @@ fn golden_3d_comparison_fill_at_its_crossfade_start() {
             ))
         }),
     };
-    let render = |ready: bool| {
+    // `fade`: None loading (the ribbon), else the comparisons ready at that crossfade progress
+    // (1: settled).
+    let render = |fade: Option<f64>| {
         let mut scene = ok(
             Scene::new(chunk.clone(), style, y, Pose::Yaw(180.0)),
             "rear",
         );
+        let ready = fade.is_some();
         scene.viewport.view.comparison = std::sync::Arc::from([layer(1, ready), layer(7, ready)]);
-        scene.viewport.view.compare_fade = ready.then_some(0.0);
+        scene.viewport.view.compare_fade = fade;
         let list = scene.list();
         let (img, _) = render_with(&t1, &list, RendererOptions::default());
         (img, scene, list)
     };
-    let (before, scene, list) = render(false);
-    let (start, _, _) = render(true);
-    dash_golden::style3d::dump(&before, "crossfade-before");
-    dash_golden::style3d::dump(&start, "crossfade-start");
+    let (before, scene, list) = render(None);
+    let steps = [0.0, 0.1, 0.5, 1.0];
+    let imgs: Vec<_> = steps.iter().map(|k| render(Some(*k)).0).collect();
     for t in [150.0, 300.0, 450.0] {
         let Some(p) = scene.at(&list, t, 0.3, 1.0) else {
             panic!("off screen")
         };
-        let (a, b) = (rgb(&before, p), rgb(&start, p));
+        let at: Vec<[u8; 3]> = imgs.iter().map(|i| rgb(i, p)).collect();
+        let b = rgb(&before, p);
+        // At the crossfade's start the picture is the loading one.
         assert!(
-            a.iter().zip(&b).all(|(x, y)| x.abs_diff(*y) <= 3),
-            "t {t}: before {a:?}, at the crossfade's start {b:?}"
+            b.iter().zip(&at[0]).all(|(x, y)| x.abs_diff(*y) <= 3),
+            "t {t}: before {b:?}, at 0 {:?}",
+            at[0]
         );
+        // Through the handoff the pixel moves by at most its share of the whole change: no frame
+        // drops the main fill (r3: a faint comparison fill excluded it through depth).
+        let whole: u32 = (0..3)
+            .map(|c| u32::from(at[0][c].abs_diff(at[3][c])))
+            .max()
+            .unwrap_or(0);
+        for w in 0..3 {
+            let step = (0..3)
+                .map(|c| u32::from(at[w][c].abs_diff(at[w + 1][c])))
+                .max()
+                .unwrap_or(0);
+            let share = (steps[w + 1] - steps[w]) * f64::from(whole.max(20)) * 1.6 + 6.0;
+            assert!(
+                f64::from(step) <= share,
+                "t {t}: {:?} → {:?} between {} and {} (whole change {whole})",
+                at[w],
+                at[w + 1],
+                steps[w],
+                steps[w + 1]
+            );
+        }
     }
 }
 
@@ -476,9 +504,27 @@ fn golden_3d_dashed_frames_upload_nothing() {
             samples(120, |k| 40.0 + 20.0 * (k as f64 / 7.0).cos()),
         ],
     );
-    let style = r#"{"dash":[6,3],"width":2,"interpolation":"stepAfter"}"#;
+    // An explicit fill and the value guides (r3: the guides drawn before the fill's under pass
+    // stay resident too).
+    let style = r#"{"dash":[6,3],"width":2,"interpolation":"stepAfter","fill":{"opacity":30,"gradient":"none"}}"#;
     let scene = ok(Scene::new(chunk, style, y, Pose::Floor), "floor");
     let built = dash_scene::build_frame(&scene.viewport);
+    assert!(
+        built
+            .list
+            .items
+            .iter()
+            .any(|i| matches!(i, MarkItem::Guides { lines, .. } if !lines.is_empty())),
+        "visible guides"
+    );
+    assert!(
+        built
+            .list
+            .items
+            .iter()
+            .any(|i| matches!(i, MarkItem::Fill { lanes: Some(_), .. })),
+        "an explicit fill"
+    );
     let Some(info) = built.view3d else {
         panic!("no 3D info")
     };
@@ -595,5 +641,119 @@ fn golden_3d_guides_under_an_opaque_fill() {
                 "row {v}{dy:+}: 2D {x:?}, front pose {z:?}"
             );
         }
+    }
+}
+
+/// One sample per drawn column of `scene`'s plot, at `v(column)` (NaN: a gap).
+fn per_column(id: u64, columns: u32, v: impl Fn(u32) -> f64) -> dash_wire::Chunk {
+    let ts: Vec<f64> = (0..columns)
+        .map(|c| (f64::from(c) + 0.5) / f64::from(columns) * 600.0)
+        .collect();
+    let vs: Vec<f64> = (0..columns).map(v).collect();
+    chunk_of(id, &[(ts, vs)])
+}
+
+/// The plot's drawn columns of a scene on `y` at `pose`.
+fn columns_of(y: Range64) -> u32 {
+    let probe = ok(
+        Scene::new(
+            chunk_of(0x4110, &[samples(10, |_| 50.0)]),
+            "{}",
+            y,
+            Pose::FrontOrtho,
+        ),
+        "probe",
+    );
+    probe.plot.width.floor() as u32
+}
+
+/// #410 r3 (finding 1): a piece after a gap starts its own pattern: two horizontal pieces of one
+/// sample per column, the first ending inside an off interval (dash) or between dots, the second
+/// starting with a dash or a dot at its first column.
+#[test]
+fn golden_3d_a_piece_after_a_gap_starts_its_pattern() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let n = columns_of(y);
+    // Columns 100–108 (8 px: inside the dash's off 6–12), a gap, then 120–200.
+    let chunk = per_column(0x4111, n, |c| {
+        if (100..=108).contains(&c) || (120..=200).contains(&c) {
+            50.0
+        } else {
+            f64::NAN
+        }
+    });
+    let t = |c: u32| (f64::from(c) + 0.5) / f64::from(n) * 600.0;
+    for (style, dx) in [
+        (r#"{"dash":[6,6],"width":3}"#, 2.0),
+        (r#"{"dash":"dot","width":3}"#, 0.0),
+    ] {
+        for pose in [Pose::FrontOrtho, Pose::Default] {
+            let scene = ok(Scene::new(chunk.clone(), style, y, pose), style);
+            let mut list = scene.list();
+            plain(&mut list, &[WHITE], 3.0, false);
+            let (img, _) = render_with(&t1, &list, RendererOptions::default());
+            let (Some(a), Some(b)) = (
+                scene.at(&list, t(120), 50.0, 0.0),
+                scene.at(&list, t(121), 50.0, 0.0),
+            ) else {
+                panic!("off screen")
+            };
+            // `dx` CSS px into the piece along it (the screen's own scale in the waterfall).
+            let step = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+            let p = [
+                a[0] + (b[0] - a[0]) / step * dx,
+                a[1] + (b[1] - a[1]) / step * dx,
+            ];
+            assert!(
+                luma(&img, p) > 120.0,
+                "{style} {pose:?}: the second piece starts off its pattern ({:?})",
+                rgb(&img, p)
+            );
+        }
+    }
+}
+
+/// #410 r3 (finding 5): a dotted piece whose length is a whole number of periods ends with a dot,
+/// as 2D's `dot_centres` draws it.
+#[test]
+fn golden_3d_a_dotted_piece_ends_with_its_dot() {
+    let t1 = ctx(Tier::T1);
+    let y = Range64 { lo: 0.0, hi: 100.0 };
+    let n = columns_of(y);
+    // Columns 100–150: 50 px, five periods of 10 (width 3).
+    let chunk = per_column(0x4112, n, |c| {
+        if (100..=150).contains(&c) {
+            50.0
+        } else {
+            f64::NAN
+        }
+    });
+    let t = |c: u32| (f64::from(c) + 0.5) / f64::from(n) * 600.0;
+    let style = r#"{"dash":"dot","width":3}"#;
+    for pose in [Pose::Flat, Pose::FrontOrtho] {
+        let scene = ok(Scene::new(chunk.clone(), style, y, pose), style);
+        let mut list = scene.list();
+        if pose != Pose::Flat {
+            plain(&mut list, &[WHITE], 3.0, false);
+        }
+        let (img, _) = render_with(&t1, &list, RendererOptions::default());
+        let Some(end) = scene.at(&list, t(150), 50.0, 0.0) else {
+            panic!("off screen")
+        };
+        let (Some(mid), Some(gap)) = (
+            scene.at(&list, t(145), 50.0, 0.0),
+            scene.at(&list, t(140), 50.0, 0.0),
+        ) else {
+            panic!("off screen")
+        };
+        let bg = luma(&img, mid);
+        assert!(
+            luma(&img, end) > bg + 40.0 && luma(&img, gap) > bg + 40.0,
+            "{pose:?}: the last dot {:?} (a dot {:?}, between {:?})",
+            rgb(&img, end),
+            rgb(&img, gap),
+            rgb(&img, mid)
+        );
     }
 }

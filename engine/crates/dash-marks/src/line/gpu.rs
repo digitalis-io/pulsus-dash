@@ -457,6 +457,8 @@ pub(super) struct Frame<'a> {
     /// the drawn batch's first capsule.
     pub(super) dash_geom: Option<usize>,
     pub(super) dash_base: u32,
+    /// #410 r3: the guides being drawn are the resident `Renderer::guide_cache`'s.
+    pub(super) guides_resident: bool,
 }
 
 /// The line renderer. One per device; it owns the pipelines, the per-item buffers and the
@@ -513,6 +515,8 @@ pub struct Renderer {
     phase_none: wgpu::TextureView,
     /// Renders so far: when each 3D fill was drawn last (#410).
     fill_frame: u64,
+    /// The last guides drawn from a resident buffer, and that buffer (#410 r3).
+    pub(super) guide_cache: Option<(Vec<LineInstance>, wgpu::Buffer)>,
 }
 
 /// The fields of a `MarkItem::Line`.
@@ -707,6 +711,7 @@ impl Renderer {
                 })
                 .create_view(&Default::default()),
             fill_frame: 0,
+            guide_cache: None,
             view_buf,
             compute,
             instances,
@@ -783,6 +788,7 @@ impl Renderer {
             fill_alpha: 0.0,
             dash_geom: None,
             dash_base: 0,
+            guides_resident: false,
         };
         let complete = self.draw(ctx, &mut f, None);
         let drawn = (complete && !list.items.is_empty()).then_some(DrawnEvent {
@@ -831,6 +837,7 @@ impl Renderer {
                 fill_alpha: 0.0,
                 dash_geom: None,
                 dash_base: 0,
+                guides_resident: false,
             };
             let _ = self.draw(ctx, &mut f, Some(instances));
         }
@@ -959,7 +966,8 @@ impl Renderer {
             if let Some((vertices, lanes)) = fill3d.take()
                 && let Some(geom) = self.fill3d_geom(ctx, vertices, lanes, frame)
             {
-                // The guides before them first, as 2D draws them under its fill (#410 r2).
+                // The guides before them first, as 2D draws them under its fill (#410 r2), from
+                // a resident buffer (no upload on a view frame, r3).
                 let g = std::mem::take(&mut guides);
                 if !g.is_empty() {
                     self.write_view(
@@ -970,7 +978,7 @@ impl Renderer {
                         &Pass::all(0.0),
                         Paint::NONE,
                     );
-                    complete &= self.draw_list(ctx, f, &g);
+                    self.draw_guides_resident(ctx, f, &g);
                 }
                 let runs: Vec<usize> = (0..lanes.runs.len()).collect();
                 let keep = (f.line3d, f.ribbon, f.fill_alpha);
@@ -1012,30 +1020,40 @@ impl Renderer {
         // the eye first, each under its own Line item's view.
         if !fill3d_owners.is_empty() {
             let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom);
-            let mut order: Vec<(f32, usize, usize)> = Vec::new();
-            for (o, (item, geom, _)) in fill3d_owners.iter().enumerate() {
+            // (fading, depth, owner, run): the established fills nearest first, written; then
+            // the fills fading in with their Line items (a comparison crossfade, #410 r3)
+            // farthest first over them, unwritten, so a faint one never keeps a visible fill
+            // behind it from drawing; written again once settled.
+            let mut order: Vec<(bool, f32, usize, usize)> = Vec::new();
+            for (o, (item, geom, follow)) in fill3d_owners.iter().enumerate() {
                 let Some(line) = LineRef::of(item) else {
                     continue;
                 };
+                let fading = *follow && line.depth.alpha < 1.0;
                 for (r, run) in self.fill3d[*geom].runs.iter().enumerate() {
                     let d =
                         super::fill3d::lane_depth(f, line.plot, run.lane, line.depth.front_move);
-                    order.push((d, o, r));
+                    order.push((fading, if fading { -d } else { d }, o, r));
                 }
             }
-            order.sort_by(|a, b| a.0.total_cmp(&b.0));
+            order.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
             let mut k = 0;
             while k < order.len() {
-                let o = order[k].1;
+                let (fading, _, o, _) = order[k];
                 let mut runs = Vec::new();
-                while k < order.len() && order[k].1 == o {
-                    runs.push(order[k].2);
+                while k < order.len() && order[k].2 == o && order[k].0 == fading {
+                    runs.push(order[k].3);
                     k += 1;
                 }
                 let (item, geom, follow) = fill3d_owners[o];
                 if let Some(line) = LineRef::of(item) {
                     self.fill3d_view(ctx, f, &line, follow);
-                    self.fill3d_pass(ctx, f, geom, &runs, super::fill3d::FillPass::Over);
+                    let pass = if fading {
+                        super::fill3d::FillPass::Fading
+                    } else {
+                        super::fill3d::FillPass::Over
+                    };
+                    self.fill3d_pass(ctx, f, geom, &runs, pass);
                 }
             }
             (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom) = keep;
@@ -1649,6 +1667,29 @@ impl Renderer {
             self.counters.value_encodes += 1;
         }
         i
+    }
+
+    /// #410 r3: `guides` from a resident buffer, uploaded only when they change, drawn under the
+    /// view written last.
+    fn draw_guides_resident(&mut self, ctx: &GpuContext, f: &mut Frame, guides: &[LineInstance]) {
+        if self
+            .guide_cache
+            .as_ref()
+            .is_none_or(|(g, _)| g.as_slice() != guides)
+        {
+            let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
+            let bytes = INSTANCE_BYTES * guides.len() as u64;
+            let buf = create(ctx, "guides", usage, bytes, &mut self.counters);
+            ctx.queue
+                .write_buffer(&buf, 0, bytemuck::cast_slice(guides));
+            self.counters.instance_bytes += bytes;
+            self.guide_cache = Some((guides.to_vec(), buf));
+        }
+        f.guides_resident = true;
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        self.draw_pass(ctx, &mut enc, f, Draw::Direct(guides.len() as u32));
+        ctx.queue.submit([enc.finish()]);
+        f.guides_resident = false;
     }
 
     /// `resident_cpu`'s slot.

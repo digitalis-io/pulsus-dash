@@ -47,6 +47,8 @@ pub(super) enum FillPass {
     Under,
     /// After every Line item, nearest first.
     Over,
+    /// After the established fills, farthest first: a fill fading in (depth not written).
+    Fading,
 }
 
 impl Renderer {
@@ -194,6 +196,7 @@ impl Renderer {
             pass.set_pipeline(match which {
                 FillPass::Under => &self.p.fill_under,
                 FillPass::Over => &self.p.fill_over,
+                FillPass::Fading => &self.p.fill_fading,
             });
             let mut bound = usize::MAX;
             for &r in runs {

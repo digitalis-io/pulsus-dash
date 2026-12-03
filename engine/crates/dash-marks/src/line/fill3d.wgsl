@@ -140,3 +140,30 @@ fn fs(i: FOut) -> @location(0) vec4<f32> {
   let out_rgb = (rgb * a + bg * occ * (1.0 - a)) / max(out_a, 1e-6);
   return vec4<f32>(out_rgb, out_a);
 }
+
+/// #410 r3: a fill fading in with its Line item (a comparison layer's crossfade, `item_alpha` its
+/// progress k). Settled, it is drawn nearest first and written: the fills behind it are not drawn
+/// there. While it fades in it is not written; its settled look at a pixel, the fill over the
+/// scene (what the fills behind it leave), is laid over the established picture at k, so the
+/// pixel moves linearly from the one to the other and no frame drops a fill behind it.
+@vertex
+fn vs_fading(@location(0) p: vec2<f32>, @location(1) lane: u32, @location(2) c: vec4<f32>, @location(3) below: f32, @location(4) series: vec4<f32>) -> FOut {
+  let s = clamp(view.scene.x, 0.0, 1.0);
+  var o = fill_vertex(p, lane, c, below, series, FILL_PUSH, s, 0.0);
+  let fade = item_alpha(lane);
+  // The fill's own alpha (without the fade), and the fade by the scene's strength.
+  o.colour = vec4<f32>(o.colour.rgb, select(o.colour.a / max(fade, 1e-6), 0.0, fade <= 0.0));
+  o.occ = fade * s;
+  return o;
+}
+
+@fragment
+fn fs_fading(i: FOut) -> @location(0) vec4<f32> {
+  if (i.occ <= 1.0 / 512.0) {
+    discard;
+  }
+  let rgb = fill_rgb(i.colour.rgb, i.series, i.cy);
+  let a = i.colour.a;
+  let settled = rgb * a + scene_bg(i.pos.xy) * (1.0 - a);
+  return vec4<f32>(settled, i.occ);
+}
