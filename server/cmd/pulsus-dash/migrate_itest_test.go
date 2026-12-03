@@ -143,15 +143,15 @@ func TestNPlusOneAccepted(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db := storetest.NewDB(t, c)
-			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 10), Seed: staticSeed}); err != nil {
-				t.Fatalf("migrate to v10: %v", err)
+			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 11), Seed: staticSeed}); err != nil {
+				t.Fatalf("migrate to v11: %v", err)
 			}
 			cfg, env := dbConfig(t, db, seedYAML)
 			r := migrateCLI(t, cfg, env)
 			if r.code != 0 {
 				t.Fatalf("exit %d stderr %q", r.code, r.stderr)
 			}
-			wantLines(t, "migrate", r.stdout, "schema at version 10 (one ahead of this binary); nothing to apply")
+			wantLines(t, "migrate", r.stdout, "schema at version 11 (one ahead of this binary); nothing to apply")
 			s := startServe(t, cfg, env)
 			s.waitReady(t)
 			s.stop(t)
