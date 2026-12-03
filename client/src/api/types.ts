@@ -67,8 +67,7 @@ export interface RangeRequest {
   priority?: 'high' | 'auto' | 'low';
   /**
    * Called when the response's headers arrive (never in the body; #562): the range store keeps a
-   * released visible pass that is already answering. Over DSF that is before the body; over JSON
-   * once the body is read.
+   * released visible pass that is already answering. It fires before the body is read.
    */
   onHeaders?: () => void;
 }
