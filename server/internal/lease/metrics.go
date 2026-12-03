@@ -54,21 +54,25 @@ func NewMetrics(reg prometheus.Registerer) (*Metrics, error) {
 	return m, nil
 }
 
-// leadership records a term beginning (ReasonAcquired) or ending with r.
-func (m *Metrics) leadership(f core.Fence, r Reason) {
+// changed counts a term beginning (ReasonAcquired) or ending with r.
+func (m *Metrics) changed(r Reason) {
+	if m != nil {
+		m.changes.WithLabelValues(string(r)).Inc()
+	}
+}
+
+// leading sets the leader gauges for a term with token. It and notLeading run under the lease's
+// mutex, in the critical section that installs or clears the term, so a concurrent end can never
+// be overwritten by a late start (code review #580 r1).
+func (m *Metrics) leading(token int64) {
 	if m == nil {
 		return
 	}
-	m.changes.WithLabelValues(string(r)).Inc()
-	if r == ReasonAcquired {
-		m.leader.Set(1)
-		m.fencing.Set(float64(f.Token))
-		return
-	}
-	m.notLeading()
+	m.leader.Set(1)
+	m.fencing.Set(float64(token))
 }
 
-// notLeading zeroes the leader gauges.
+// notLeading zeroes the leader gauges (under the lease's mutex).
 func (m *Metrics) notLeading() {
 	if m == nil {
 		return

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -176,5 +177,68 @@ func TestLeaseMetrics(t *testing.T) {
 		if got := strings.Join(names, " "); got != want || n == 0 {
 			t.Errorf("registered %q (%d series), want %q", got, n, want)
 		}
+	})
+}
+
+// onAcquired is a slog handler that runs fn once, synchronously, when the lease logs its
+// acquisition: the moment between installing the term and the code after its log line.
+type onAcquired struct {
+	once sync.Once
+	fn   func()
+}
+
+func (h *onAcquired) Enabled(context.Context, slog.Level) bool { return true }
+func (h *onAcquired) Handle(_ context.Context, r slog.Record) error {
+	if r.Message != "alerting_leadership" {
+		return nil
+	}
+	acquired := false
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "reason" && a.Value.String() == string(ReasonAcquired) {
+			acquired = true
+		}
+		return true
+	})
+	if acquired {
+		h.once.Do(h.fn)
+	}
+	return nil
+}
+func (h *onAcquired) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *onAcquired) WithGroup(string) slog.Handler      { return h }
+
+// TestLeaseMetricsAcquireRefuseOverlap (#580 code review r1 #1): a refusal that lands between an
+// acquisition installing its term and the rest of that acquisition leaves both leader gauges at 0;
+// a late acquisition never sets them back.
+func TestLeaseMetricsAcquireRefuseOverlap(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		reg := prometheus.NewRegistry()
+		m, err := NewMetrics(reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := &onAcquired{}
+		l := New(f, testKey, testHolder, defaultParams, Options{Rand: func() float64 { return 0.5 }, Logger: slog.New(h), Metrics: m})
+		h.fn = func() {
+			rctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+			defer cancel()
+			_ = l.Refuse(rctx, "query_source_wedged")
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); l.Run(ctx) }()
+		time.Sleep(5 * time.Second)
+		if v := metricValue(t, reg, "dash_alerting_leader"); v != 0 {
+			t.Errorf("dash_alerting_leader = %v after the refusal, want 0", v)
+		}
+		if v := metricValue(t, reg, "dash_alerting_lease_fencing"); v != 0 {
+			t.Errorf("dash_alerting_lease_fencing = %v after the refusal, want 0", v)
+		}
+		if v := metricValue(t, reg, "dash_alerting_leader_changes_total", "reason", "refused"); v != 1 {
+			t.Errorf("changes{refused} = %v, want 1", v)
+		}
+		cancel()
+		<-done
 	})
 }

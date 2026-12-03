@@ -256,7 +256,7 @@ func (l *Lease) preempt() {
 
 func (l *Lease) logLeadership(f core.Fence, r Reason) {
 	l.log.Info("alerting_leadership", "job", l.key, "token", f.Token, "reason", string(r), "holder", l.holder.String())
-	l.o.Metrics.leadership(f, r)
+	l.o.Metrics.changed(r)
 }
 
 // stepDown ends the current term with reason r.
@@ -264,6 +264,7 @@ func (l *Lease) stepDown(r Reason) {
 	l.mu.Lock()
 	t := l.cur
 	l.cur, l.fenced = nil, nil
+	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	if t != nil {
 		t.cancel()
@@ -280,6 +281,7 @@ func (l *Lease) refuse() {
 	l.refused = true
 	t := l.cur
 	l.cur, l.fenced = nil, nil
+	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	if t != nil {
 		t.cancel()
@@ -342,10 +344,10 @@ func (l *Lease) stepDownQuiet() {
 	l.mu.Lock()
 	t := l.cur
 	l.cur = nil
+	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	if t != nil {
 		t.cancel()
-		l.o.Metrics.notLeading()
 	}
 }
 
@@ -647,6 +649,7 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		return true
 	}
 	l.cur = &term{fence: f, cancel: tcancel}
+	l.o.Metrics.leading(f.Token)
 	l.fenced = nil
 	l.wakePending = false
 	l.lastProgress = recv
@@ -669,7 +672,7 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		renewAt = recv
 		l.log.Info("alerting_leadership", "job", l.key, "token", f.Token, "reason", string(ReasonAcquired),
 			"holder", l.holder.String(), "adopted", true)
-		l.o.Metrics.leadership(f, ReasonAcquired)
+		l.o.Metrics.changed(ReasonAcquired)
 	} else {
 		l.logLeadership(f, ReasonAcquired)
 	}
@@ -808,6 +811,7 @@ func (l *Lease) release(ctx context.Context, r Reason, refuse bool) error {
 	}
 	conn, res, sent, t := l.conn, l.reserved, l.sent, l.cur
 	l.reserved, l.cur, l.fenced = nil, nil, nil
+	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	l.poke()
 	if t != nil {
