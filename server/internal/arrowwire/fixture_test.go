@@ -114,7 +114,7 @@ func buildCounter(t *testing.T) ([]byte, expectBody) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	rs, err := c.QueryRange(ctx, rc, pulsusdb.RangeQuery{Query: `sum by (job, instance) (rate(http_requests_total[5m]))`,
-		Start: time.UnixMilli(g.Start), End: time.UnixMilli(g.End), Step: time.Duration(g.Step) * time.Millisecond, Timeout: 30 * time.Second})
+		Start: time.UnixMilli(g.Start), End: time.UnixMilli(g.End), StepMs: g.Step, Timeout: 30 * time.Second})
 	mustOK(t, err)
 	defer func() { _ = rs.Close() }()
 

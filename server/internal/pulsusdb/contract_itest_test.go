@@ -129,7 +129,7 @@ func TestPulsusDBContract(t *testing.T) {
 		}
 	})
 	t.Run("QueryRange", func(t *testing.T) {
-		rs, err := c.QueryRange(ctx(), rc, RangeQuery{Query: "vector(1)", Start: from, End: now, Step: time.Minute, Timeout: 30 * time.Second})
+		rs, err := c.QueryRange(ctx(), rc, RangeQuery{Query: "vector(1)", Start: from, End: now, StepMs: 60_000, Timeout: 30 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,7 +156,7 @@ func TestPulsusDBContract(t *testing.T) {
 		if tm := rec.lastForm().Get("timeout"); !strings.HasSuffix(tm, "ms") || strings.TrimSuffix(tm, "ms") == "" {
 			t.Fatalf("instant sent timeout %q, want <n>ms", tm)
 		}
-		rs, err = c.QueryRange(ctx(), rc, RangeQuery{Query: "vector(1)", Start: from, End: now, Step: time.Minute, Timeout: 30 * time.Second})
+		rs, err = c.QueryRange(ctx(), rc, RangeQuery{Query: "vector(1)", Start: from, End: now, StepMs: 60_000, Timeout: 30 * time.Second})
 		if err != nil {
 			t.Fatalf("range: %v", err)
 		}
@@ -171,7 +171,7 @@ func TestPulsusDBContract(t *testing.T) {
 	// The grid's end is raised to the step, so it can lie after now.
 	t.Run("QueryRange end after now", func(t *testing.T) {
 		end := now.Add(5 * time.Minute)
-		rs, err := c.QueryRange(ctx(), rc, RangeQuery{Query: "vector(1)", Start: from, End: end, Step: time.Minute, Timeout: 30 * time.Second})
+		rs, err := c.QueryRange(ctx(), rc, RangeQuery{Query: "vector(1)", Start: from, End: end, StepMs: 60_000, Timeout: 30 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}

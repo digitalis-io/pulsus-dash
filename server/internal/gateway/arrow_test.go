@@ -451,7 +451,7 @@ func TestRangeArrowOutcomes(t *testing.T) {
 			t.Fatal(err)
 		}
 		rs, err := client.QueryRange(context.Background(), rc, pulsusdb.RangeQuery{Query: "up", Start: time.UnixMilli(g.Start), End: time.UnixMilli(g.End),
-			Step: time.Minute, Timeout: 10 * time.Second})
+			StepMs: 60_000, Timeout: 10 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}

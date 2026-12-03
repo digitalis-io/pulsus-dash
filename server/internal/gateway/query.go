@@ -268,7 +268,7 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 	}
 	read := func(p promplan.Planned) (*pulsusdb.ResultStream, error) {
 		return q.d.PulsusDB.QueryRange(ctx, pr.rc, pulsusdb.RangeQuery{Query: p.Query,
-			Start: time.UnixMilli(grid.Start), End: time.UnixMilli(grid.End), Step: time.Duration(grid.Step) * time.Millisecond, Timeout: timeout})
+			Start: time.UnixMilli(grid.Start), End: time.UnixMilli(grid.End), StepMs: grid.Step, Timeout: timeout})
 	}
 	rs, err := read(pr.planned)
 	if err != nil {
@@ -351,8 +351,10 @@ func rangeIf(bad bool, pointer, msg string) *reqError {
 // ("" = none, the PromQL body; "series", a LogQL metric result), the encoded planned object
 // (nil = none) and whether the PromQL types warning joins the completeness.
 type streamHead struct {
-	kind         string
-	planned      []byte
+	kind    string
+	planned []byte
+	// window is the rule preview's window member (#528 §3.6), written after planned; nil = none.
+	window       []byte
 	typesWarning bool
 }
 
@@ -375,6 +377,11 @@ func (q *dataRoutes) stream(w http.ResponseWriter, r *http.Request, rc *core.Req
 	if h.planned != nil {
 		buf = append(buf, `"planned":`...)
 		buf = append(buf, h.planned...)
+		buf = append(buf, ',')
+	}
+	if h.window != nil {
+		buf = append(buf, `"window":`...)
+		buf = append(buf, h.window...)
 		buf = append(buf, ',')
 	}
 	buf = append(buf, `"start":`...)

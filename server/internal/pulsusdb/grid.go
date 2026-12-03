@@ -100,7 +100,17 @@ func floorDiv(a, b int64) int64 {
 // points is the number of grid points.
 func (g Grid) points() int { return int((g.End-g.Start)/g.Step) + 1 }
 
-// ExactGrid is the grid at exactly stepMs (#528 §3.6): a stub until the preview route lands.
+// ExactGrid is the grid at exactly stepMs, any positive step (#528 §3.6: the rule preview runs on
+// the rule's own step grid, not a ladder): start is fromMs floored to the step and end is toMs
+// raised to it, as PromGrid aligns; more than 11 000 steps is ErrRangeTooLong. A step below 1 is
+// ErrRangeTooLong too (no grid has one).
 func ExactGrid(fromMs, toMs, stepMs int64) (Grid, error) {
-	return Grid{}, nil
+	if stepMs < 1 {
+		return Grid{}, ErrRangeTooLong
+	}
+	g := align(fromMs, toMs, stepMs)
+	if (g.End-g.Start)/g.Step > maxSteps {
+		return Grid{}, ErrRangeTooLong
+	}
+	return g, nil
 }
