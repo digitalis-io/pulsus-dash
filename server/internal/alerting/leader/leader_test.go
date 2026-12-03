@@ -409,3 +409,43 @@ func TestSequence(t *testing.T) {
 		t.Errorf("(c) err %v ran %v, want ErrNotLeader after the first", err, ran)
 	}
 }
+
+// TestTermEndHook (#601 code review r1 #7): a term that ends between passes (the lease is lost
+// at a renewal while the process keeps running) calls OnTermEnd, so the dispatcher's gauges are
+// zeroed on every exit path, not only on a fenced write.
+func TestTermEndHook(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		f.renew = func(n int) (bool, error) { return n < 2, nil }
+		log := &logs{}
+		var passes, ends int
+		var mu sync.Mutex
+		work := func(context.Context, *Writer) error {
+			mu.Lock()
+			passes++
+			mu.Unlock()
+			return nil
+		}
+		c, _ := newCandidate(f, log, work, nil)
+		c.d.OnTermEnd = func() {
+			mu.Lock()
+			ends++
+			mu.Unlock()
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); c.Run(ctx) }()
+		time.Sleep(12 * time.Second)
+		mu.Lock()
+		p, e := passes, ends
+		mu.Unlock()
+		if p == 0 || e < 1 {
+			t.Errorf("passes %d, OnTermEnd calls %d: want the lost term's end reported", p, e)
+		}
+		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = c.Shutdown(sctx)
+		scancel()
+		cancel()
+		<-done
+	})
+}

@@ -73,6 +73,9 @@ type Deps struct {
 	Self    core.Member
 	Now     func() time.Time
 	Logger  *slog.Logger
+	// OnTermEnd is called whenever a term this process led ends, on every exit path (the
+	// dispatcher zeroes its gauges, #601); nil does nothing.
+	OnTermEnd func()
 }
 
 // Candidate runs the term loop and the members heartbeat of one process.
@@ -151,6 +154,9 @@ func (c *Candidate) terms(ctx context.Context) {
 // term runs work passes every 500 ms while t lives. The Writer is bound to this term's fence and
 // context; it never reads the lease's current fence.
 func (c *Candidate) term(t lease.Term) {
+	if c.d.OnTermEnd != nil {
+		defer c.d.OnTermEnd()
+	}
 	passCtx, cancel := context.WithCancel(t.Ctx)
 	defer cancel()
 	c.mu.Lock()
