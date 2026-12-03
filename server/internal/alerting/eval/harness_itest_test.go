@@ -62,8 +62,15 @@ type ienv struct {
 	binding uuid.UUID
 }
 
-// base is the start of every itest's clock: 10 min into an hour, so short runs stay in one hour.
-var base = time.Date(2026, 12, 2, 10, 10, 0, 0, time.UTC)
+// base is the start of every itest's clock: 10:10 UTC on the day after the current UTC day, 10 min
+// into an hour so short runs stay in one hour. It follows the real date because the alerting
+// partitions are created from Postgres's real now() (today and 7 days ahead): a fixed date leaves
+// the commits without a partition once the date passes, and tomorrow stays inside the window
+// even when a run crosses midnight.
+var base = func() time.Time {
+	y, m, d := time.Now().UTC().Date()
+	return time.Date(y, m, d+1, 10, 10, 0, 0, time.UTC)
+}()
 
 func newIEnv(t *testing.T, c storetest.Cluster) *ienv {
 	t.Helper()
