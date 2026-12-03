@@ -188,10 +188,13 @@ attempt (`max_attempts` 1), an absolute `expires_at` (`NewDeliveryJob.ExpiresAt`
 deadline minus 50 ms, since `now()` in its transaction is the transaction's start), and the TEST
 payload of `notify.TestNotification`. The worker runs it like any job, with three differences:
 
-- After the claim, and again immediately before `MarkSendStarted`, a test job whose
-  `expires_at` has come ends `expired` (`not sent within delivery lifetime`) without a send. Its
-  clock is the claim's `db_now` plus the monotonic time since.
-- The send's deadline is `min(timeout_ms, expires_at)`, so a send is cut at `expires_at`.
+- After the claim, and again before `MarkSendStarted`, a test job whose `expires_at` has come
+  ends `expired` (`not sent within delivery lifetime`) without a send. One absolute instant is
+  used throughout: the claim's start plus `expires_at − db_now`, on the monotonic clock.
+- `BumpAttempt` refuses to mark a test job at or after `expires_at`
+  (`statement_timestamp()`); a refused mark ends the job `expired`. A job marked but past that
+  instant before dispatch ends `expired`, its attempt row too, with no send.
+- The send's deadline is `min(start + timeout_ms, expires_at)`, so a send is cut at `expires_at`.
 - Its final attempt row has status `test`; an unknown outcome is never resent (`test outcome
   unknown`).
 

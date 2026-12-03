@@ -26,6 +26,11 @@ them: `/url` always, `/headers/<i>/secretValue` for a header without a plain `va
 `/auth/password` for basic, `/auth/token` for bearer, and `/signing/secret` when `signing` is an
 object. A secret form anywhere else is refused with `secret.inactive`.
 
+`Validate` first checks member names exactly at every depth: a case variant (`Auth`, `URL`,
+`Value`), an unknown member or a duplicate is `contact.settings.unknown` at its pointer. Go's
+decoder matches names case-insensitively, so without this a variant could shadow the checked
+member while the unchecked one was stored.
+
 | Setting | Rule | Secret key |
 |---|---|---|
 | `url` | always a secret (ALR-062): absolute, `https` (or `http` with `egress.allow_http`), no user info, at most 2048 bytes | `url` |

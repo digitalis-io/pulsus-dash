@@ -66,6 +66,9 @@ Location: /api/dash/v1/alerting/contact-points/sre-pager
    "signing":{"secret":{"set":true,"last4":"0123","rotated_at":"…"}}}}]}
 ```
 
+`GET /{uid}` reads the row and its secrets' statuses in one `REPEATABLE READ` snapshot, so the
+ETag and the statuses always belong to the same version.
+
 The list (`GET`) shows `{uid, name, isDefault, version, updatedAt, integrations: [{uid, kind,
 disabled}]}` per contact point, ordered by name (case-insensitive) then uid, at most 1000, with
 `truncated: true` when there are more. It shows no settings and no secret status.
@@ -87,6 +90,10 @@ A slot is written as a `SecretInput`:
 | absent, `{"keep": true}` or an echoed status (`{"set": true, …}` or `{"set": false}`) | keeps the stored secret of the same integration uid and kind; with none stored, the slot stays empty |
 | `null` | clears the secret |
 
+In `api/openapi.yaml` a create's body is `ContactPointCreate` (each webhook needs `url`, and
+`signing.secret` when it signs); an update's is `ContactPointWrite`, where every slot, `url` and
+`signing.secret` included, may be omitted to keep its secret.
+
 A secret the request no longer has a slot for is cleared: a removed integration, a removed or
 renamed header, `signing` set to `null`, a changed auth kind, or a changed integration kind.
 
@@ -99,6 +106,12 @@ only `{"ref": "<uuid>"}` at each slot; no `ref` leaves the server.
 `updatedAt` are type-checked and ignored, and every status echo keeps its secret. Saving the
 unchanged GET body with its ETag is a no-op (`changed: false`, no version, no audit event).
 
+**Unsupported integrations.** A stored integration whose kind this server does not have (or
+whose settings cannot be shown safely) reads as `{uid, kind, disabled, unsupported: true}` with no
+`settings`, in GET, the list, a stale 409's `current` and the audit images, so no ref or status
+leaves. It cannot be echoed (its kind is refused); a save without it clears its secrets, found from
+the secret store's owner rows rather than from the unreadable settings.
+
 **Inactive secrets.** A secret form (`{value}`, `{keep}`, `{ref}` or a status) anywhere in the
 settings that is not a slot is refused with `secret.inactive` and removed before validation, for
 example `auth.token` with auth kind `basic`: it would be neither sealed nor sent.
@@ -109,7 +122,14 @@ input once sealed. Strings decoded from JSON cannot be zeroed; they are dropped 
 ## Body rules
 
 The body is decoded strictly; every failure is reported in one 422 with `fields[]`
-`{pointer, message_key}`, pointers from the body root.
+`{pointer, message_key}`, pointers from the body root, at most 100 fields, each pointer at most
+512 bytes. Before any rule runs, the body is refused as a whole at the first duplicate member
+(`contact.body.duplicate`), at a nesting depth over 16 or over 20 000 values
+(`contact.body.too_complex`). A string whose raw bytes are not UTF-8 is refused
+(`contact.body.not_utf8`, or `secret.not_utf8` at a secret slot) rather than decoded with
+replacement characters. Settings members must match their names exactly: a case variant or an
+unknown member is `contact.settings.unknown` at its pointer, so what is validated is exactly what
+is stored.
 
 | Pointer | Rule | `message_key` |
 |---|---|---|
@@ -152,7 +172,7 @@ A create or save runs in one transaction of the organisation, in the secret stor
 
 | Cause | Status | `code` | Body |
 |---|---|---|---|
-| body not a JSON object; malformed `If-Match` | 400 | `invalid` | envelope |
+| body not a JSON object; an empty, repeated, list or otherwise malformed `If-Match` (checked before any write) | 400 | `invalid` | envelope |
 | unknown or malformed uid or integration uid | 404 | `not_found` | envelope |
 | invalid members | 422 | `invalid` | envelope with `fields[]` |
 | stale `If-Match` | 409 | `conflict` | `ContactPointConflict {error, current}` (read under the lock) |
@@ -191,15 +211,20 @@ The call answers by its deadline `D = start + the contact point's timeoutSeconds
    be enabled (else 409 `integration_disabled`) and have no pending test (else 409
    `test_running`). A job is enqueued with `kind=test`, one attempt, `expires_at = D − 50 ms` and a
    send timeout of `(D − 50 ms) − now` (stored as at least 1 000 ms, the column's floor), and
-   `contact_point.test` is audited (`{integration, kind, job}`).
+   `contact_point.test` is audited (`{integration, kind, job}`). A pending test is judged at
+   that statement (`statement_timestamp()`), after the lock wait, so a job that expired meanwhile
+   does not block.
 3. One state word decides the answer at `D`. If the caller's deadline comes before the commit is
    issued, the transaction rolls back and the answer is 503 `test_timeout`: nothing exists and
    nothing is sent. Once the commit is issued, the answer at `D` is `pending` with the `job`,
    whether the commit landed, was delayed or was lost.
 4. After the commit, the job's outcome is read every 100 ms until `D`.
 
-The worker never sends a test job at or after its `expires_at` (checked after the claim and again
-just before the send mark), and cuts the send at `expires_at`. So a test sends at most once, never
+The worker never sends a test job at or after its `expires_at`: it checks after the claim and
+before the send mark, the mark statement itself refuses an expired test job, and a job marked but
+past `expires_at` before dispatch ends `expired` without a send. One absolute deadline (the
+claim's start plus the lifetime Postgres reported) is carried through the mark and the send, which
+is cut at `expires_at`. So a test sends at most once, never
 after the API answered. A test is pending while its job is unexpired or one of its sends is still
 in flight; only then is a second test of the integration refused.
 
@@ -223,7 +248,8 @@ Every result has `integration`, `kind` and `job`. `class` is one of the nine sen
 
 **Limits.** `expires_at` is computed on the server's clock and compared on the worker's and
 Postgres's: keep their clocks NTP-synchronised. The work goroutine of a test may outlive the call
-until `D` (the outcome reads), and an issued commit for at most 5 s more; every rollback is
+until `D` (the outcome reads), and an issued commit for at most 5 s more (the budget starts when
+COMMIT is issued, so a long lock wait with send time left still commits); every rollback is
 bounded at 5 s (`store.Db.TxWith`), so a stalled connection is dropped by then.
 
 ## Logs
