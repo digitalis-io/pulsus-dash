@@ -137,25 +137,28 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	// 7c. The delivery engine (#572): the metrics registry (#580 serves it), the egress client
 	// and the worker. Every serve process runs a worker; claims are per organisation. The
 	// contact-point API (#600) writes through the same secret store. With
-	// alerting.delivery.enabled false there is no worker and no dispatcher (#617): the outbox
-	// stays unconsumed and a test send answers 409.
+	// alerting.delivery.enabled false there is no worker and the dispatcher does not run (#617):
+	// the outbox stays unconsumed and a test send answers 409. Retention runs either way.
 	reg := prometheus.NewRegistry()
 	sec := secrets.New(db, ring, logger)
 	delivery := cfg.Alerting.Delivery.Enabled
 	// The dispatcher (#601) runs on the leader after the evaluator, on the lease's Postgres clock
-	// (pgClock, set once the lease exists); its retention runs on every replica.
+	// (pgClock, set once the lease exists), only with delivery enabled (dispRun); its retention
+	// runs on every replica whether delivery is enabled or not.
 	var worker *notify.Worker
-	var disp *dispatch.Dispatcher
+	var dispRun *dispatch.Dispatcher
 	pgClock := &clockRef{}
+	disp, err := dispatch.New(dispatch.Options{DB: db, Clock: pgClock.Now, PublicURL: cfg.Server.PublicURL,
+		JobLifetime: time.Duration(cfg.Alerting.Delivery.JobLifetime), Timing: dispatch.DefaultTiming, Logger: logger,
+		Registerer: reg})
+	if err != nil {
+		return fail(e, exitRuntime, err.Error())
+	}
 	if delivery {
 		if worker, err = newDeliveryWorker(cfg, db, sec, reg, logger); err != nil {
 			return fail(e, exitRuntime, err.Error())
 		}
-		if disp, err = dispatch.New(dispatch.Options{DB: db, Clock: pgClock.Now, PublicURL: cfg.Server.PublicURL,
-			JobLifetime: time.Duration(cfg.Alerting.Delivery.JobLifetime), Timing: dispatch.DefaultTiming, Logger: logger,
-			Registerer: reg}); err != nil {
-			return fail(e, exitRuntime, err.Error())
-		}
+		dispRun = disp
 	} else {
 		logger.Warn("alerting delivery disabled: no notification is enqueued or sent")
 	}
@@ -201,11 +204,10 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	maintCtx, stopMaint := context.WithCancel(ctx)
 	maintDone := make(chan struct{})
 	keepDone := time.Duration(cfg.Alerting.Delivery.KeepDone)
+	// Retention runs whether delivery is enabled or not: finished jobs and the dispatcher's expired
+	// state go; pending events stay for a later enablement.
 	prune := func(ctx context.Context) {
-		if worker == nil {
-			return
-		}
-		if n, err := worker.Prune(ctx, keepDone); err != nil {
+		if n, err := notify.PruneJobs(ctx, db, keepDone); err != nil {
 			logger.ErrorContext(ctx, "alerting_delivery_prune_failed", "error", err.Error())
 		} else {
 			logger.InfoContext(ctx, "delivery jobs pruned", "deleted", n)
@@ -249,7 +251,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		<-maintDone
 	}()
 	// 8c. The alerting leader candidate (ADR-0073, plan #568): every serve process is a candidate.
-	cand, err := startCandidate(ctx, e, cfg, db, install, roles, pdb, disp, pgClock, logger)
+	cand, err := startCandidate(ctx, e, cfg, db, install, roles, pdb, dispRun, pgClock, logger)
 	if err != nil {
 		_ = srv.Close()
 		return fail(e, exitRuntime, err.Error())
@@ -267,9 +269,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			if cand.stopEval != nil {
 				cand.stopEval()
 			}
-			if disp != nil {
-				disp.EndTerm()
-			}
+			disp.EndTerm()
 		})
 	}
 	defer func() {
@@ -404,7 +404,12 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 			work = leader.Sequence(ev.Work, disp.Work)
 		}
 	}
-	c = leader.New(leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger})
+	deps := leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger}
+	if disp != nil {
+		// A term that ends between passes zeroes the dispatcher's gauges (code review r1 #7).
+		deps.OnTermEnd = disp.EndTerm
+	}
+	c = leader.New(deps)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
