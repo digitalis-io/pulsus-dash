@@ -35,6 +35,9 @@ CREATE TABLE delivery_jobs (org_id uuid NOT NULL, id uuid NOT NULL,
   attempt bigint NOT NULL DEFAULT 0,
   max_attempts bigint NOT NULL CHECK (max_attempts BETWEEN 1 AND 11),
   lost_resends bigint NOT NULL DEFAULT 0,
+  -- an unknown outcome converted by a claim and not yet decided (resend or test failure): the
+  -- next claimant honours it even when the converting claimant died before deciding
+  unknown_pending boolean NOT NULL DEFAULT false,
   timeout_ms bigint NOT NULL CHECK (timeout_ms BETWEEN 1000 AND 30000), expires_at timestamptz NOT NULL,
   body bytea CHECK (octet_length(body) <= 4194304), body_hash bytea,
   claimed_by uuid, claim_token bigint NOT NULL DEFAULT 0, claim_expires_at timestamptz,

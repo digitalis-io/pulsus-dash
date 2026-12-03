@@ -33,8 +33,10 @@ type NewDeliveryJob struct {
 	Payload        []byte
 }
 
-// ClaimedJob is a job this worker claimed. Lost is true when the job's previous claim expired;
-// Marked when MarkLostUnknown then found that claim's send mark (an unknown outcome). DBNow is
+// ClaimedJob is a job this worker claimed. Lost is true when the job's previous claim expired.
+// Converted is true when this claim's MarkLostUnknown turned that claim's send mark into an unknown
+// row. Marked is true when an unknown outcome waits for its decision: converted now, or converted
+// by an earlier claimant that died before deciding (delivery_jobs.unknown_pending). DBNow is
 // Postgres's now() at the claim.
 type ClaimedJob struct {
 	ID             uuid.UUID
@@ -56,6 +58,7 @@ type ClaimedJob struct {
 	Payload        []byte
 	CreatedAt      time.Time
 	Lost, Marked   bool
+	Converted      bool
 	DBNow          time.Time
 }
 
@@ -156,14 +159,15 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) 
 			IntegrationIdx: r.IntegrationIdx, Kind: r.Kind, DueAt: r.DueAt.Time, Attempt: r.Attempt, MaxAttempts: r.MaxAttempts,
 			LostResends: r.LostResends, TimeoutMs: r.TimeoutMs, ExpiresAt: r.ExpiresAt.Time, Body: r.Body, BodyHash: r.BodyHash,
 			ClaimToken: r.ClaimToken, Fencing: r.Fencing, Payload: []byte(r.Payload), CreatedAt: r.CreatedAt.Time, Lost: r.Lost,
-			DBNow: r.DbNow.Time}
+			Marked: r.UnknownPending, DBNow: r.DbNow.Time}
 		copy(j.IdemKey[:], r.IdemKey)
 		if j.Lost {
-			if j.Marked, err = t.MarkLostUnknown(ctx, j.ID); err != nil {
+			if j.Converted, err = t.MarkLostUnknown(ctx, j.ID); err != nil {
 				return nil, err
 			}
-			if j.Marked {
+			if j.Converted {
 				j.LostResends++
+				j.Marked = true
 			}
 		}
 		out = append(out, j)
@@ -172,7 +176,8 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) 
 }
 
 // MarkLostUnknown turns the job's in_flight attempt row into unknown (class lost) and, when there
-// was one, counts a lost resend. It reports whether a row was converted.
+// was one, counts a lost resend and sets unknown_pending until a finaliser decides the job. It
+// reports whether a row was converted.
 func (t *OrgTx) MarkLostUnknown(ctx context.Context, job uuid.UUID) (bool, error) {
 	n, err := t.q.MarkLostUnknown(ctx, dbgen.MarkLostUnknownParams{OrgID: pgUUID(t.org), JobID: pgUUID(job)})
 	if err != nil {
@@ -240,6 +245,15 @@ func (t *OrgTx) MarkSendStarted(ctx context.Context, id uuid.UUID, token int64, 
 		return 0, false, err
 	}
 	return attempt, true, nil
+}
+
+// LockDeliveryJob locks the job row (FOR UPDATE): a finalise takes it before the attempt row, the
+// order of the claim, which locks the job and then converts its attempt row.
+func (t *OrgTx) LockDeliveryJob(ctx context.Context, id uuid.UUID) error {
+	if _, err := t.q.LockDeliveryJob(ctx, dbgen.LockDeliveryJobParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+		return fmt.Errorf("store: lock delivery job: %w", err)
+	}
+	return nil
 }
 
 // FinishAttempt writes an attempt's outcome on its in_flight or unknown row (a late result of a

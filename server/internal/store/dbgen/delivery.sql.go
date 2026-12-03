@@ -69,7 +69,7 @@ UPDATE delivery_jobs j SET claimed_by = $1::uuid, claim_token = j.claim_token + 
 FROM c WHERE j.org_id = $2 AND j.id = c.id
 RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration_idx, j.kind, j.due_at, j.attempt,
   j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
-  j.payload::text AS payload, j.created_at, c.lost::boolean AS lost, now()::timestamptz AS db_now
+  j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, now()::timestamptz AS db_now
 `
 
 type ClaimDeliveryJobsParams struct {
@@ -97,6 +97,7 @@ type ClaimDeliveryJobsRow struct {
 	Fencing        int64
 	Payload        string
 	CreatedAt      pgtype.Timestamptz
+	UnknownPending bool
 	Lost           bool
 	DbNow          pgtype.Timestamptz
 }
@@ -131,6 +132,7 @@ func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsPa
 			&i.Fencing,
 			&i.Payload,
 			&i.CreatedAt,
+			&i.UnknownPending,
 			&i.Lost,
 			&i.DbNow,
 		); err != nil {
@@ -191,7 +193,7 @@ func (q *Queries) ContactPointByID(ctx context.Context, arg ContactPointByIDPara
 }
 
 const countLostResend = `-- name: CountLostResend :exec
-UPDATE delivery_jobs SET lost_resends = lost_resends + 1 WHERE org_id = $1 AND id = $2
+UPDATE delivery_jobs SET lost_resends = lost_resends + 1, unknown_pending = true WHERE org_id = $1 AND id = $2
 `
 
 type CountLostResendParams struct {
@@ -355,7 +357,8 @@ func (q *Queries) FinishAttempt(ctx context.Context, arg FinishAttemptParams) (i
 }
 
 const finishDeliveryJob = `-- name: FinishDeliveryJob :execrows
-UPDATE delivery_jobs SET status = $1, done_at = now(), last_error = $2, claim_expires_at = NULL
+UPDATE delivery_jobs SET status = $1, done_at = now(), last_error = $2, claim_expires_at = NULL,
+  unknown_pending = false
 WHERE org_id = $3 AND id = $4 AND claim_token = $5 AND done_at IS NULL
 `
 
@@ -470,6 +473,25 @@ func (q *Queries) InsertDelivery(ctx context.Context, arg InsertDeliveryParams) 
 	return err
 }
 
+const lockDeliveryJob = `-- name: LockDeliveryJob :execrows
+SELECT 1 FROM delivery_jobs WHERE org_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockDeliveryJobParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// LockDeliveryJob takes the job row's lock first, so the finalise locks in the claim's order:
+// the job row, then its attempt row.
+func (q *Queries) LockDeliveryJob(ctx context.Context, arg LockDeliveryJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, lockDeliveryJob, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markLostUnknown = `-- name: MarkLostUnknown :execrows
 UPDATE notification_deliveries SET status = 'unknown', error_class = 'lost', error = 'claim expired; outcome unknown'
 WHERE org_id = $1 AND job_id = $2 AND status = 'in_flight'
@@ -537,7 +559,7 @@ func (q *Queries) ReleaseDeliveryJob(ctx context.Context, arg ReleaseDeliveryJob
 
 const retryDeliveryJob = `-- name: RetryDeliveryJob :execrows
 UPDATE delivery_jobs SET due_at = now() + make_interval(secs => $1::bigint / 1000.0),
-  last_error = $2, claim_expires_at = NULL
+  last_error = $2, claim_expires_at = NULL, unknown_pending = false
 WHERE org_id = $3 AND id = $4 AND claim_token = $5 AND done_at IS NULL
 `
 

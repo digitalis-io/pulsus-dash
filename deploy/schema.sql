@@ -776,6 +776,7 @@ CREATE TABLE public.delivery_jobs (
     attempt bigint DEFAULT 0 NOT NULL,
     max_attempts bigint NOT NULL,
     lost_resends bigint DEFAULT 0 NOT NULL,
+    unknown_pending boolean DEFAULT false NOT NULL,
     timeout_ms bigint NOT NULL,
     expires_at timestamp with time zone NOT NULL,
     body bytea,

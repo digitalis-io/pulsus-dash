@@ -40,14 +40,14 @@ UPDATE delivery_jobs j SET claimed_by = sqlc.arg(worker)::uuid, claim_token = j.
 FROM c WHERE j.org_id = sqlc.arg(org_id) AND j.id = c.id
 RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration_idx, j.kind, j.due_at, j.attempt,
   j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
-  j.payload::text AS payload, j.created_at, c.lost::boolean AS lost, now()::timestamptz AS db_now;
+  j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, now()::timestamptz AS db_now;
 
 -- name: MarkLostUnknown :execrows
 UPDATE notification_deliveries SET status = 'unknown', error_class = 'lost', error = 'claim expired; outcome unknown'
 WHERE org_id = $1 AND job_id = $2 AND status = 'in_flight';
 
 -- name: CountLostResend :exec
-UPDATE delivery_jobs SET lost_resends = lost_resends + 1 WHERE org_id = $1 AND id = $2;
+UPDATE delivery_jobs SET lost_resends = lost_resends + 1, unknown_pending = true WHERE org_id = $1 AND id = $2;
 
 -- name: SetDeliveryJobBody :execrows
 UPDATE delivery_jobs SET body = sqlc.arg(body), body_hash = sqlc.arg(body_hash)
@@ -66,6 +66,11 @@ VALUES (sqlc.arg(org_id), 13, now(), sqlc.arg(id), sqlc.arg(group_key), sqlc.arg
   sqlc.narg(contact_point_id), sqlc.narg(integration_idx), sqlc.narg(integration_kind), sqlc.arg(attempt), sqlc.arg(status),
   sqlc.narg(reason), sqlc.narg(payload_hash), sqlc.narg(error), sqlc.narg(error_class), sqlc.narg(job_id), sqlc.arg(fencing));
 
+-- LockDeliveryJob takes the job row's lock first, so the finalise locks in the claim's order:
+-- the job row, then its attempt row.
+-- name: LockDeliveryJob :execrows
+SELECT 1 FROM delivery_jobs WHERE org_id = $1 AND id = $2 FOR UPDATE;
+
 -- name: FinishAttempt :execrows
 UPDATE notification_deliveries SET status = sqlc.arg(status), response_code = sqlc.narg(response_code),
   response_content_type = sqlc.narg(response_content_type), response_length = sqlc.narg(response_length),
@@ -73,12 +78,13 @@ UPDATE notification_deliveries SET status = sqlc.arg(status), response_code = sq
 WHERE org_id = sqlc.arg(org_id) AND job_id = sqlc.arg(job_id) AND attempt = sqlc.arg(attempt) AND status IN ('in_flight', 'unknown');
 
 -- name: FinishDeliveryJob :execrows
-UPDATE delivery_jobs SET status = sqlc.arg(status), done_at = now(), last_error = sqlc.narg(last_error), claim_expires_at = NULL
+UPDATE delivery_jobs SET status = sqlc.arg(status), done_at = now(), last_error = sqlc.narg(last_error), claim_expires_at = NULL,
+  unknown_pending = false
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
 
 -- name: RetryDeliveryJob :execrows
 UPDATE delivery_jobs SET due_at = now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0),
-  last_error = sqlc.narg(last_error), claim_expires_at = NULL
+  last_error = sqlc.narg(last_error), claim_expires_at = NULL, unknown_pending = false
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
 
 -- name: ReleaseDeliveryJob :execrows
