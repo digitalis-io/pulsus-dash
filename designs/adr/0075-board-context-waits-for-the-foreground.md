@@ -51,7 +51,10 @@ competed with the panels still loading.
    with no response yet is aborted as before (T04-013), and the released panel's load stops
    instead of sending it again while the panel is away (it ends with its held coarse fill; the
    returning panel loads again). A view change (a pan, a zoom) still cancels
-   the passes it supersedes (PRF-030).
+   the passes it supersedes (PRF-030). A kept pass is aborted when its owner returns with another
+   view, when the last owner goes (the page left the board or Explore), and whenever a visible
+   request waits at a scheduler cap: it gives its slot first, before any preemption, and is never
+   requeued (review r2).
 
 Coarse and fine stay (PRF-027): a cold line text costs at most two requests until the page is
 quiet.
