@@ -372,7 +372,7 @@ paths:
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '422': { description: 'Invalid members (fields: pointer from the body root and message_key)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '500': { description: A stored secret cannot be read, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '503': { description: 'Configuration store unavailable, or a secret value given with no KEK configured (hint.reason secret_store_unconfigured)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store unavailable, or a secret value given with no KEK configured (hint.reason secret_store_unconfigured; only with alerting.delivery.enabled false, since delivery needs a KEK)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/contact-points/{uid}:
     get:
       operationId: getContactPoint
@@ -403,7 +403,7 @@ paths:
         '422': { description: 'Invalid members (fields: pointer from the body root and message_key)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '500': { description: A stored secret cannot be read, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '503': { description: 'Configuration store unavailable, or a secret value given with no KEK configured (hint.reason secret_store_unconfigured)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store unavailable, or a secret value given with no KEK configured (hint.reason secret_store_unconfigured; only with alerting.delivery.enabled false, since delivery needs a KEK)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
     delete:
       operationId: deleteContactPoint
       tags: [alerting]
@@ -431,9 +431,9 @@ paths:
       responses:
         '200': { description: The outcome (success, failed) or pending, content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointTestResult' } } } }
         '404': { description: Contact point or integration not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: 'A test of the integration is running (hint.reason test_running) or the integration is disabled (integration_disabled)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'A test of the integration is running (hint.reason test_running), the integration is disabled (integration_disabled), or delivery is disabled by alerting.delivery.enabled false (delivery_disabled)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '500': { description: A stored secret cannot be read, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '503': { description: 'Configuration store unavailable; nothing enqueued by the deadline (hint.reason test_timeout); the integration has secrets and no KEK is configured (secret_store_unconfigured)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store unavailable; nothing enqueued by the deadline (hint.reason test_timeout)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/query/promql/range:
     post:
       operationId: postPromqlRange

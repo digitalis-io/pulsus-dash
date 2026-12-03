@@ -3545,7 +3545,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Configuration store unavailable, or a secret value given with no KEK configured (hint.reason secret_store_unconfigured) */
+            /** @description Configuration store unavailable, or a secret value given with no KEK configured (hint.reason secret_store_unconfigured; only with alerting.delivery.enabled false, since delivery needs a KEK) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3689,7 +3689,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Configuration store unavailable, or a secret value given with no KEK configured (hint.reason secret_store_unconfigured) */
+            /** @description Configuration store unavailable, or a secret value given with no KEK configured (hint.reason secret_store_unconfigured; only with alerting.delivery.enabled false, since delivery needs a KEK) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3797,7 +3797,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description A test of the integration is running (hint.reason test_running) or the integration is disabled (integration_disabled) */
+            /** @description A test of the integration is running (hint.reason test_running), the integration is disabled (integration_disabled), or delivery is disabled by alerting.delivery.enabled false (delivery_disabled) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3815,7 +3815,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Configuration store unavailable; nothing enqueued by the deadline (hint.reason test_timeout); the integration has secrets and no KEK is configured (secret_store_unconfigured) */
+            /** @description Configuration store unavailable; nothing enqueued by the deadline (hint.reason test_timeout) */
             503: {
                 headers: {
                     [name: string]: unknown;
