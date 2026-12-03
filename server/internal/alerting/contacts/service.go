@@ -154,9 +154,9 @@ func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([
 	return out, truncated, nil
 }
 
-// GetContactPoint returns a live contact point's read view, or core.ErrNotFound. The row and its
-// secrets' statuses are read in one REPEATABLE READ snapshot, so the version and its statuses
-// always belong together (#600 review r1).
+// GetContactPoint returns a live contact point's read view, or core.ErrNotFound. The row, its
+// secrets' statuses and its health over the last hour (#615) are read in one REPEATABLE READ
+// snapshot, so the version and its statuses always belong together (#600 review r1).
 func (s *Service) GetContactPoint(ctx context.Context, rc *core.RequestCtx, uid string) (core.ContactPoint, error) {
 	var out core.ContactPoint
 	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
@@ -165,8 +165,15 @@ func (s *Service) GetContactPoint(ctx context.Context, rc *core.RequestCtx, uid 
 			return err
 		}
 		call(s.hooks.afterRowRead)
-		out, err = s.view(ctx, tx, row)
-		return err
+		if out, err = s.view(ctx, tx, row); err != nil {
+			return err
+		}
+		h, err := tx.ContactPointHealth(ctx, row.ID, s.now().Add(-core.ContactPointHealthWindow))
+		if err != nil {
+			return err
+		}
+		out.Health = &h
+		return nil
 	})
 	return out, mapErr(err)
 }

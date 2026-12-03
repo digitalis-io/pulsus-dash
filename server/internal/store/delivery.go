@@ -295,7 +295,7 @@ func (t *OrgTx) LockDeliveryJob(ctx context.Context, id uuid.UUID) error {
 // paused worker updates its own row).
 func (t *OrgTx) FinishAttempt(ctx context.Context, job uuid.UUID, attempt int64, o AttemptOutcome) (int64, error) {
 	p := dbgen.FinishAttemptParams{Status: o.Status, LatencyMs: pgtype.Int8{Int64: o.LatencyMs, Valid: !o.Unsent}, Error: optText(o.Error),
-		ErrorClass: optText(o.ErrorClass), OrgID: pgUUID(t.org), JobID: pgUUID(job), Attempt: attempt}
+		ErrorClass: optText(o.ErrorClass), Reason: optText(o.Refusal), OrgID: pgUUID(t.org), JobID: pgUUID(job), Attempt: attempt}
 	if o.Answered {
 		p.ResponseCode = pgtype.Int8{Int64: int64(o.ResponseCode), Valid: true}
 		p.ResponseContentType = optText(o.ContentType)
@@ -360,7 +360,23 @@ func (t *OrgTx) DeliveryOutcomeCounts(ctx context.Context, cp uuid.UUID, since t
 // ContactPointHealth is the contact point's health since since (T16-016, #615): the outcome counts
 // and, when the newest finished row carries a refusal reason, that reason and the row's time.
 func (t *OrgTx) ContactPointHealth(ctx context.Context, cp uuid.UUID, since time.Time) (core.ContactPointHealth, error) {
-	return core.ContactPointHealth{}, nil
+	counts, err := t.DeliveryOutcomeCounts(ctx, cp, since)
+	if err != nil {
+		return core.ContactPointHealth{}, err
+	}
+	h := core.ContactPointHealth{Outcomes: counts}
+	r, err := t.q.ContactPointLatest(ctx, dbgen.ContactPointLatestParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), At: ts(since)})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return h, nil
+	case err != nil:
+		return core.ContactPointHealth{}, fmt.Errorf("store: contact point latest delivery: %w", err)
+	}
+	if core.ValidRefusal(r.Reason) {
+		at := r.At.Time.UTC()
+		h.Reason, h.ReasonAt = core.DeliveryRefusal(r.Reason), &at
+	}
+	return h, nil
 }
 
 // ContactPointByID reads a live contact point; core.ErrNotFound when absent or deleted.

@@ -524,13 +524,18 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 		rc.Status, rc.Resp = 0, ResponseMeta{} // never keep a code outside 100-599
 	}
 	out := store.AttemptOutcome{Status: status, Answered: rc.Status != 0, ResponseCode: rc.Status, ContentType: string(rc.Resp.ContentType),
-		ResponseLength: rc.Resp.Length, LatencyMs: rc.Latency.Milliseconds(), Error: o.Error, ErrorClass: string(o.Class)}
+		ResponseLength: rc.Resp.Length, LatencyMs: rc.Latency.Milliseconds(), Error: o.Error, ErrorClass: string(o.Class), Refusal: o.Refusal}
 	if out.Answered && out.ContentType == "" {
 		out.ContentType = string(ContentNone)
 	}
 	if o.Kind != KindOK {
 		w.logger.Warn("alerting_delivery_failed", "org", r.org.String(), "contact_point", r.cp.UID, "kind", r.integ.Kind,
 			"attempt", attempt, "code", rc.Status, "class", string(o.Class), "error", o.Error, "content_type", string(rc.Resp.ContentType))
+	}
+	if o.Refusal != "" {
+		// The fixed reason only: never the URL or the address it resolved to (#615).
+		w.logger.Warn("alerting_delivery_refused", "org", r.org.String(), "contact_point", r.cp.UID, "integration", r.integ.UID,
+			"job", r.j.ID.String(), "attempt", attempt, "reason", o.Refusal)
 	}
 	var recorded bool
 	var rows int64

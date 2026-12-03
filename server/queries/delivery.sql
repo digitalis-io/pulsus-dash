@@ -88,7 +88,8 @@ SELECT 1 FROM delivery_jobs WHERE org_id = $1 AND id = $2 FOR UPDATE;
 -- name: FinishAttempt :execrows
 UPDATE notification_deliveries SET status = sqlc.arg(status), response_code = sqlc.narg(response_code),
   response_content_type = sqlc.narg(response_content_type), response_length = sqlc.narg(response_length),
-  latency_ms = sqlc.narg(latency_ms), error = sqlc.narg(error), error_class = sqlc.narg(error_class)
+  latency_ms = sqlc.narg(latency_ms), error = sqlc.narg(error), error_class = sqlc.narg(error_class),
+  reason = coalesce(sqlc.narg(reason), reason)
 WHERE org_id = sqlc.arg(org_id) AND job_id = sqlc.arg(job_id) AND attempt = sqlc.arg(attempt) AND status IN ('in_flight', 'unknown');
 
 -- name: FinishDeliveryJob :execrows
@@ -104,6 +105,13 @@ WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg
 -- name: ReleaseDeliveryJob :execrows
 UPDATE delivery_jobs SET claim_expires_at = NULL
 WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL;
+
+-- ContactPointLatest is the contact point's newest finished row since $3 (#615): its reason and
+-- time; the health reason when the reason is a refusal.
+-- name: ContactPointLatest :one
+SELECT coalesce(reason, '')::text AS reason, at FROM notification_deliveries
+WHERE org_id = $1 AND contact_point_id = $2 AND at >= $3 AND status <> 'in_flight'
+ORDER BY at DESC LIMIT 1;
 
 -- name: DeliveryOutcomeCounts :many
 SELECT status, count(*)::bigint AS n FROM notification_deliveries

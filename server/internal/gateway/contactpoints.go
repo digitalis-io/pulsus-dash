@@ -73,6 +73,13 @@ type (
 		UpdatedAt    time.Time                 `json:"updatedAt"`
 		Delivery     core.ContactPointDelivery `json:"delivery"`
 		Integrations []cpIntegrationJSON       `json:"integrations"`
+		Health       *cpHealthJSON             `json:"health,omitempty"`
+	}
+	cpHealthJSON struct {
+		WindowSeconds int64            `json:"windowSeconds"`
+		Outcomes      map[string]int64 `json:"outcomes"`
+		Reason        string           `json:"reason,omitempty"`
+		ReasonAt      *time.Time       `json:"reasonAt,omitempty"`
 	}
 	cpIntegrationSummaryJSON struct {
 		UID      string `json:"uid"`
@@ -119,6 +126,17 @@ func toCPJSON(c core.ContactPoint) cpJSON {
 	for _, i := range c.Integrations {
 		out.Integrations = append(out.Integrations, cpIntegrationJSON{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled, Settings: i.Settings,
 			Unsupported: i.Unsupported})
+	}
+	if h := c.Health; h != nil {
+		oc := h.Outcomes
+		if oc == nil {
+			oc = map[string]int64{}
+		}
+		out.Health = &cpHealthJSON{WindowSeconds: int64(core.ContactPointHealthWindow / time.Second), Outcomes: oc, Reason: string(h.Reason)}
+		if h.ReasonAt != nil {
+			at := h.ReasonAt.UTC()
+			out.Health.ReasonAt = &at
+		}
 	}
 	return out
 }

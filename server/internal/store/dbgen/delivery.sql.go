@@ -196,6 +196,32 @@ func (q *Queries) ContactPointByID(ctx context.Context, arg ContactPointByIDPara
 	return i, err
 }
 
+const contactPointLatest = `-- name: ContactPointLatest :one
+SELECT coalesce(reason, '')::text AS reason, at FROM notification_deliveries
+WHERE org_id = $1 AND contact_point_id = $2 AND at >= $3 AND status <> 'in_flight'
+ORDER BY at DESC LIMIT 1
+`
+
+type ContactPointLatestParams struct {
+	OrgID          pgtype.UUID
+	ContactPointID pgtype.UUID
+	At             pgtype.Timestamptz
+}
+
+type ContactPointLatestRow struct {
+	Reason string
+	At     pgtype.Timestamptz
+}
+
+// ContactPointLatest is the contact point's newest finished row since $3 (#615): its reason and
+// time; the health reason when the reason is a refusal.
+func (q *Queries) ContactPointLatest(ctx context.Context, arg ContactPointLatestParams) (ContactPointLatestRow, error) {
+	row := q.db.QueryRow(ctx, contactPointLatest, arg.OrgID, arg.ContactPointID, arg.At)
+	var i ContactPointLatestRow
+	err := row.Scan(&i.Reason, &i.At)
+	return i, err
+}
+
 const countLostResend = `-- name: CountLostResend :exec
 UPDATE delivery_jobs SET lost_resends = lost_resends + 1, unknown_pending = true WHERE org_id = $1 AND id = $2
 `
@@ -329,8 +355,9 @@ func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJo
 const finishAttempt = `-- name: FinishAttempt :execrows
 UPDATE notification_deliveries SET status = $1, response_code = $2,
   response_content_type = $3, response_length = $4,
-  latency_ms = $5, error = $6, error_class = $7
-WHERE org_id = $8 AND job_id = $9 AND attempt = $10 AND status IN ('in_flight', 'unknown')
+  latency_ms = $5, error = $6, error_class = $7,
+  reason = coalesce($8, reason)
+WHERE org_id = $9 AND job_id = $10 AND attempt = $11 AND status IN ('in_flight', 'unknown')
 `
 
 type FinishAttemptParams struct {
@@ -341,6 +368,7 @@ type FinishAttemptParams struct {
 	LatencyMs           pgtype.Int8
 	Error               pgtype.Text
 	ErrorClass          pgtype.Text
+	Reason              pgtype.Text
 	OrgID               pgtype.UUID
 	JobID               pgtype.UUID
 	Attempt             int64
@@ -355,6 +383,7 @@ func (q *Queries) FinishAttempt(ctx context.Context, arg FinishAttemptParams) (i
 		arg.LatencyMs,
 		arg.Error,
 		arg.ErrorClass,
+		arg.Reason,
 		arg.OrgID,
 		arg.JobID,
 		arg.Attempt,
