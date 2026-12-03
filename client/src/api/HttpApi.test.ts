@@ -1165,11 +1165,17 @@ describe('query range dsf (plan #68 D2 §4.1, §4.4)', () => {
         [() => dsfResponse([new Uint8Array(64)]).res, () => json(200, TWO_JSON)],
       );
       const before = { ...decodeStats.retriedBy };
+      const mark = vi.spyOn(performance, 'mark');
       const r = await t.api.queryRange('demo', R);
       expect(r.series).toHaveLength(2);
       expect(t.requests).toHaveLength(2);
       // #556: the probe counts the JSON retries by reason.
       expect(decodeStats.retriedBy).toEqual({ ...before, [reason]: before[reason] + 1 });
+      // #609: and the page's telemetry names the reason, in every build.
+      const marks = mark.mock.calls.filter((c) => c[0] === 'rum:dsf_declined');
+      expect(marks.map((c) => (c[1] as { detail: unknown }).detail)).toEqual([
+        { route: RANGE_ROUTE, reason },
+      ]);
       expect(accept(t.requests[0])).toBe(DSF_ACCEPT);
       expect(accept(t.requests[1])).not.toContain('dash-stream');
       expect(t.registered).toEqual([]);
