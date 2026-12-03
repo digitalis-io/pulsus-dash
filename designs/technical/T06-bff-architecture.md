@@ -710,7 +710,10 @@ Backpressure works at three layers. Each sheds the least valuable work first.
    most 50 ms and are then refused busy; and Alerting, `pulsusdb.alerting_concurrency` (32, the L
    sizing of 20 000 rules per minute at 50 ms with about 1.9× headroom), whose calls wait for a slot
    until their deadline and are never shed. Every other priority is Interactive. The retry budget
-   (T06-009) is kept per (cluster, class), so board retries never use up the alerting budget.
+   (T06-009) is kept per (cluster, class), so board retries never use up the alerting budget. Each
+   class has its own HTTP transport and connection pool (interactive at most 64 connections per
+   host; alerting uncapped per host, bounded by its lanes), so neither class can hold the other's
+   connections.
 2. **Planner-facing.** When a class's queue wait exceeds its slack (Interactive 50 ms, Refine
    300 ms), the planner gets `Overloaded{class}` and **degrades the plan** instead of queueing. It
    drops prefetch, skips the fine pass (coarse only), and widens steps ×2. The coverage meter shows

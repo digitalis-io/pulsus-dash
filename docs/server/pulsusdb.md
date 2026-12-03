@@ -874,9 +874,11 @@ For the range and instant routes, each attempt sends `timeout=<remaining − 100
 just before it is sent, so PulsusDB stops work the browser no longer waits for. An attempt with
 less than 100 ms left is not sent: 504 `upstream_timeout`.
 
-The transport dials and handshakes within 5 s each, keeps at most 64 connections per host, waits at
-most 125 s for response headers, and the client has an absolute 130 s backstop. A redirect is not
-followed: it is a protocol error.
+Each [priority class](#priority-classes) has its own transport, so the classes never share
+connection capacity: the interactive one keeps at most 64 connections per host, the alerting one
+has no per-host cap (its lanes bound it, `alerting_concurrency` per binding). Each dials and
+handshakes within 5 s and waits at most 125 s for response headers, and the client has an absolute
+130 s backstop. A redirect is not followed: it is a protocol error.
 
 ### Retries ([T06-009](../../designs/technical/T06-bff-architecture.md))
 
@@ -910,7 +912,9 @@ T06 §4.10). Each class has its own lane of slots per binding and its own retry 
 | interactive | the routes (boards, Explore, completion, metadata, the check) and any priority but alerting | `pulsusdb.tenant_concurrency` (16) | 50 ms, then `KindBusy` (429 `budget_exhausted`) | `scheme://host:port` + interactive |
 | alerting | alert rule ticks and the [alert query source](alert-query-source.md)'s metric types (`core.PriorityAlerting`) | `pulsusdb.alerting_concurrency` (32, 1 to 1024) | until the context ends, never shed; at the deadline `KindTimeout` | `scheme://host:port` + alerting |
 
-Board queries that hold every interactive slot never delay a tick, and board retries never use up
+The classes also have separate HTTP transports, each with its own connection pool: board queries
+hung across every binding of a host cannot hold the connections a tick needs, nor ticks the
+boards'. Board queries that hold every interactive slot never delay a tick, and board retries never use up
 the alerting budget. Every log record carries `class`.
 
 ## Range responses

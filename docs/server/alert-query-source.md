@@ -111,6 +111,7 @@ passes (`timeout`), and it is never abandoned
 | Slots per binding | `pulsusdb.tenant_concurrency` (16) | `pulsusdb.alerting_concurrency` (32), a separate channel |
 | Waiting for a slot | 50 ms, then 429 `budget_exhausted` | until the tick's context ends (never shed), then `timeout` |
 | Retry budget (10 % of the last 10 s) | per cluster and class | its own: board retries never use it up |
+| Connections | its own transport, at most 64 per host | its own transport, no per-host cap (the lanes bound it) |
 
 With every interactive slot held by hung board queries, a tick is still sent at once. Any priority
 other than alerting is served as interactive.

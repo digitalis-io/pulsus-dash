@@ -3,6 +3,7 @@ package pulsusdb
 import (
 	"context"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -152,4 +153,76 @@ func TestRetryBudgetPerClass(t *testing.T) {
 	if kindOf(err) != KindUnavailable || attempts != 3 {
 		t.Errorf("alerting 503 after the interactive budget ran out: %v after %d attempts; want KindUnavailable after 3", err, attempts)
 	}
+}
+
+// TestClassTransports (T16-010): each class has its own connection pool. With the interactive
+// class's per-host connections all held by hung board queries across bindings on one host, an
+// alerting query still completes; with more alerting queries hung than that cap, a board query
+// still completes.
+func TestClassTransports(t *testing.T) {
+	release := make(chan struct{})
+	// hung counts the hanging calls per phase: a call of the first phase still in flight never
+	// counts towards the second.
+	var hung [2]atomic.Int32
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if q := r.Form.Get("query"); strings.HasPrefix(q, "hang") {
+			hung[q[len(q)-1]-'0'].Add(1)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(vectorBody))
+	})
+	t.Cleanup(func() { close(release) })
+	ids := []byte{0x10, 0x11, 0x12, 0x13, 0x14}
+	binding := func(i int) core.TenantBinding {
+		b := testBinding(u.URL)
+		b.ID[15] = ids[i]
+		return b
+	}
+	at := time.UnixMilli(1767229200000)
+	run := func(c *Client, ctx context.Context, rc *core.RequestCtx, q string) error {
+		rs, err := c.Query(ctx, rc, InstantQuery{Query: q, At: at})
+		if err == nil {
+			_ = rs.Close()
+		}
+		return err
+	}
+	saturate := func(c *Client, n, bindings int, alerting bool, phase string) context.CancelFunc {
+		ctx, cancel := context.WithCancel(context.Background())
+		for i := range n {
+			rc := rcFor(binding(i % bindings))
+			if alerting {
+				rc.Priority = core.PriorityAlerting
+			}
+			go func() { _ = run(c, ctx, rc, "hang"+phase) }()
+		}
+		return cancel
+	}
+
+	// Board queries: 5 bindings × 16 slots = 80 calls for 64 connections.
+	c := New(Options{})
+	stop := saturate(c, 80, 5, false, "0")
+	waitUntil(t, func() bool { return hung[0].Load() == interactiveConnsPerHost })
+	time.Sleep(100 * time.Millisecond)
+	if n := hung[0].Load(); n != interactiveConnsPerHost {
+		t.Fatalf("%d board queries reached the upstream, want the %d-connection cap", n, interactiveConnsPerHost)
+	}
+	arc := rcFor(binding(0))
+	arc.Priority = core.PriorityAlerting
+	if err := run(c, ctxWithin(t, 2*time.Second), arc, "tick"); err != nil {
+		t.Errorf("alerting query with the board pool saturated: %v", err)
+	}
+	stop()
+
+	// Alerting queries: 3 bindings × 32 slots = 96 hung, more than the interactive cap.
+	c = New(Options{})
+	stop = saturate(c, 96, 3, true, "1")
+	waitUntil(t, func() bool { return hung[1].Load() == 96 })
+	if err := run(c, ctxWithin(t, 2*time.Second), rcFor(binding(0)), "board"); err != nil {
+		t.Errorf("board query with 96 alerting queries hung: %v", err)
+	}
+	stop()
 }

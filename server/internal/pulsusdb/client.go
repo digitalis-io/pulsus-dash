@@ -38,9 +38,13 @@ type Options struct {
 	Now                 func() time.Time                                 // nil = time.Now (retry budget and timeout clock)
 	Sleep               func(ctx context.Context, d time.Duration) error // nil = timer; returns ctx.Err() if cancelled
 	Jitter              func() float64                                   // nil = math/rand/v2 Float64; [0,1)
-	Transport           http.RoundTripper                                // nil = the pooled transport of newTransport
-	Limits              Limits                                           // zero fields = DefaultLimits
-	Timeouts            Timeouts                                         // zero fields = DefaultTimeouts
+	Transport           http.RoundTripper                                // nil = the pooled transport of newTransport (interactive class)
+	// AlertingTransport carries the alerting class's calls: its own connection pool, so neither
+	// class can use up the other's connections to a host. nil = newTransport without a per-host
+	// connection cap (the alerting lanes bound it: alerting_concurrency per binding).
+	AlertingTransport http.RoundTripper
+	Limits            Limits   // zero fields = DefaultLimits
+	Timeouts          Timeouts // zero fields = DefaultTimeouts
 }
 
 // Limits bound everything read from PulsusDB.
@@ -82,10 +86,11 @@ const (
 
 // Client calls PulsusDB. It is safe for concurrent use.
 type Client struct {
-	o       Options
-	http    *http.Client
-	limiter *tenantLimiter
-	budget  *retryBudget
+	o         Options
+	http      *http.Client // the interactive class
+	alertHTTP *http.Client // the alerting class: its own transport
+	limiter   *tenantLimiter
+	budget    *retryBudget
 }
 
 // New returns a client; zero options take their defaults.
@@ -109,7 +114,10 @@ func New(o Options) *Client {
 		o.Jitter = rand.Float64
 	}
 	if o.Transport == nil {
-		o.Transport = newTransport()
+		o.Transport = newTransport(interactiveConnsPerHost)
+	}
+	if o.AlertingTransport == nil {
+		o.AlertingTransport = newTransport(0)
 	}
 	o.Limits = withDefaults(o.Limits)
 	if o.Timeouts.Metadata <= 0 {
@@ -119,11 +127,11 @@ func New(o Options) *Client {
 		o.Timeouts.Check = DefaultTimeouts.Check
 	}
 	return &Client{
-		o: o,
-		http: &http.Client{Transport: o.Transport, Timeout: clientTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		limiter: &tenantLimiter{n: o.TenantConcurrency, alerting: o.AlertingConcurrency},
-		budget:  newRetryBudget(),
+		o:         o,
+		http:      httpClient(o.Transport),
+		alertHTTP: httpClient(o.AlertingTransport),
+		limiter:   &tenantLimiter{n: o.TenantConcurrency, alerting: o.AlertingConcurrency},
+		budget:    newRetryBudget(),
 	}
 }
 
@@ -153,14 +161,24 @@ func withDefaults(l Limits) Limits {
 	return l
 }
 
-// newTransport is the pooled transport of plan #62 §3.3.
-func newTransport() *http.Transport {
+// httpClient is a client over rt: the absolute backstop, no redirect followed.
+func httpClient(rt http.RoundTripper) *http.Client {
+	return &http.Client{Transport: rt, Timeout: clientTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// interactiveConnsPerHost caps the interactive class's connections per PulsusDB host.
+const interactiveConnsPerHost = 64
+
+// newTransport is the pooled transport of plan #62 §3.3 with at most maxConns connections per host
+// (0 = no cap); one per class, so the classes never share connection capacity (T16-010).
+func newTransport(maxConns int) *http.Transport {
 	return &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConnsPerHost:   64,
-		MaxConnsPerHost:       64,
+		MaxConnsPerHost:       maxConns,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: 125 * time.Second,
@@ -378,7 +396,11 @@ func (c *Client) attempts(ctx context.Context, rc *core.RequestCtx, cl call, cre
 		}
 		c.budget.record(cluster, c.o.Now(), n > 1)
 		// The target is the tenant binding's datasource URL, set by the operator (T06-006).
-		resp, err := c.http.Do(req) // #nosec G704 -- the binding's configured URL, not request input
+		hc := c.http
+		if classOf(rc.Priority) == classAlerting {
+			hc = c.alertHTTP
+		}
+		resp, err := hc.Do(req) // #nosec G704 -- the binding's configured URL, not request input
 		var last error
 		var hdr http.Header
 		switch {

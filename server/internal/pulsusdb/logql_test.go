@@ -474,7 +474,7 @@ func TestVolumeBuffered(t *testing.T) {
 		_, _ = io.WriteString(w, tail)
 	})
 	sb := &signalBody{n: len(head), wantMore: make(chan struct{})}
-	c := New(Options{Transport: &signalTransport{inner: newTransport(), body: sb}})
+	c := New(Options{Transport: &signalTransport{inner: newTransport(interactiveConnsPerHost), body: sb}})
 	type result struct {
 		ss  []*Series
 		err error
