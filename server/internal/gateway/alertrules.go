@@ -201,19 +201,10 @@ func ruleUID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return uid, true
 }
 
-// ruleIfMatch is the request's If-Match ETag, or false after a 428 (absent) or 400 (malformed).
-func ruleIfMatch(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	var v *string
-	if h, ok := r.Header["If-Match"]; ok && len(h) > 0 {
-		v = &h[0]
-	}
-	n, status, msg := parseIfMatch(v)
-	if status != 0 {
-		WriteError(w, status, api.Invalid, msg)
-		return 0, false
-	}
-	return n, true
-}
+// ruleIfMatch is the request's single strong If-Match ETag, checked as the contact points check
+// it (contactIfMatch): absent → 428; empty, repeated (two header lines or a list), * or malformed
+// → 400.
+func ruleIfMatch(w http.ResponseWriter, r *http.Request) (int64, bool) { return contactIfMatch(w, r) }
 
 // ruleBody reads an AlertRuleWrite body to its end (413 past the 2 MiB limit of bodyLimit),
 // checks it with CheckEnvelope (400 "invalid request" with fields) and returns its spec's bytes.

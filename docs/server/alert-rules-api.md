@@ -152,12 +152,13 @@ A rule reads:
 }
 ```
 
-**Saving.** `If-Match` takes the strong ETag from the last read (`"2"`), as boards do: absent → 428,
-weak, `*` or a list → 400. A stale ETag is `409` with `{error, current, submitted}`: the current
+**Saving.** `If-Match` takes exactly one strong ETag from the last read (`"2"`), checked as the
+contact points check it, before any service call: absent → 428; empty, weak, `*`, a list or two
+header lines → 400 (on `PUT`, `DELETE`, pause and resume). A stale ETag is `409` with `{error, current, submitted}`: the current
 rule and the spec that was sent. A uid off `^[a-z0-9-]{1,40}$` is 404.
 
 **Pausing (#616).** `POST …/pause` and `POST …/resume` take no body and the same `If-Match` as a
-save (absent → 428, weak, `*` or a list → 400, stale → 409 with `current` and no `submitted`).
+save (absent → 428; empty, weak, `*`, a list or two header lines → 400; stale → 409 with `current` and no `submitted`).
 They set the head's `paused` flag; no version is written, so `version` stays and the ETag moves
 by one. A rule already in that state answers 200 with `changed: false` and the unchanged ETag:
 nothing is written, audited or notified. Every rule and list item reads `paused`. While a rule is
@@ -258,7 +259,7 @@ ALR-060 to ALR-063):
 `unit:rule-spec-links`, `unit:rule-spec-raw`, `unit:rule-text-roundtrip` (Go
 `server/internal/alerting/spec/validate_test.go`, TS `client/src/alerts/spec.test.ts`);
 `unit:rule-query-hash` (`server/internal/alertlinks/hash_test.go`,
-`client/src/alerts/links/{hash,sha256}.test.ts`); `unit:rule-scope-gate`; `unit:rule-routes`, `TestRulePauseRoutes` and
+`client/src/alerts/links/{hash,sha256}.test.ts`); `unit:rule-scope-gate`; `unit:rule-routes`, `TestRulePauseRoutes`, `TestRuleIfMatchStrict` and
 `unit:rule-permission-declared` (`server/internal/gateway`); `itest:rule-store`
 (`server/internal/alerting/rules/rules_itest_test.go`, PostgreSQL 15 and 16) and
 `TestRulePauseResume` (`pause_itest_test.go`: the flag, the ETag, the audit events, the notifications,

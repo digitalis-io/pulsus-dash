@@ -391,3 +391,33 @@ func TestRulePauseRoutes(t *testing.T) {
 		t.Errorf("list: %s, want paused false on the item", r.raw)
 	}
 }
+
+// TestRuleIfMatchStrict (#632 review r1 #7): every mutating rule route takes one strong If-Match
+// as the contact points do: absent → 428; empty, two header lines, a list or * → 400; no service
+// call in any of these cases.
+func TestRuleIfMatchStrict(t *testing.T) {
+	body := validRuleBody(t)
+	routes := [][2]string{{http.MethodPut, rulesPath + "/r1"}, {http.MethodDelete, rulesPath + "/r1"},
+		{http.MethodPost, rulesPath + "/r1/pause"}, {http.MethodPost, rulesPath + "/r1/resume"}}
+	for _, rt := range routes {
+		for name, c := range map[string]struct {
+			values []string
+			want   int
+		}{
+			"absent": {nil, http.StatusPreconditionRequired}, "empty": {[]string{""}, http.StatusBadRequest},
+			"two lines": {[]string{`"3"`, `"4"`}, http.StatusBadRequest}, "list": {[]string{`"3", "4"`}, http.StatusBadRequest},
+			"star": {[]string{"*"}, http.StatusBadRequest},
+		} {
+			f := &fakeRules{rule: testRule()}
+			req := httptest.NewRequest(rt[0], rt[1], strings.NewReader(body))
+			for _, v := range c.values {
+				req.Header.Add("If-Match", v)
+			}
+			rec := httptest.NewRecorder()
+			ruleServer(f).ServeHTTP(rec, req)
+			if rec.Code != c.want || len(f.calls) != 0 {
+				t.Errorf("%s %s, If-Match %s: %d calls %v, want %d and no call", rt[0], rt[1], name, rec.Code, f.calls, c.want)
+			}
+		}
+	}
+}
