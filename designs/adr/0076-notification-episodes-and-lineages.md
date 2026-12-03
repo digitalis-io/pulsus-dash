@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2026-12-03); the owner accepts it with the pull request of #601 |
+| **Status** | Accepted (2026-12-03) |
 | **Amends** | [ADR-0073](0073-leader-elected-alert-evaluation.md) §4 (the notification decision's durable record and its keys) and §5 (takeover resumes the durable groups); [T16](../technical/T16-alert-evaluator.md) T16-013, T16-029 and §4.8 (the timers, the `GroupWait` contract); [T11](../technical/T11-postgres-schema.md) §4.6 and §4.11 |
 | **Applies** | [ADR-0012](0012-derived-state-in-postgres.md) (state in Postgres), [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery, unchanged) |
 | **Source** | #601 (the notification producer: nflog, the dispatcher on the leader, the default route and fenced enqueue) and #617 (delivery needs a KEK); its plan reviews r1 to r5 |
