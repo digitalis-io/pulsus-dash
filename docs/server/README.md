@@ -8,7 +8,8 @@ web client, and serves health, readiness, the version, the client's bootstrap, C
 the [annotations API](annotations-api.md) (the event markers boards draw on their time panels)
 and the [alert rules API](alert-rules-api.md) (versioned alert rules with optional board links).
 The [alert evaluator core](alert-core.md) is the pure state machine that the
-[alert evaluator loop](alert-evaluator.md) runs on the [alerting leader](alerting-leader.md).
+[alert evaluator loop](alert-evaluator.md) runs on the [alerting leader](alerting-leader.md). The
+[alert query source](alert-query-source.md) answers each rule tick from PulsusDB.
 It serves the PromQL query, completion and data-source check routes from PulsusDB through its one
 client ([the PulsusDB page](pulsusdb.md)); start-up and readiness never contact PulsusDB
 ([T06-026](../../designs/technical/T06-bff-architecture.md)). Authentication comes in a later issue.
@@ -140,6 +141,7 @@ its default.
 | `datasource.scope_org_id` | `""` | seed only: same pattern | — |
 | `datasource.credentials_ref` | `""` | seed only: `env:NAME` or `file:/path`, stored as the reference string. When it resolves, the secret must be `user:password` with a password of at least 8 characters that is not a number ([credentials](pulsusdb.md#credentials)) | — |
 | `pulsusdb.tenant_concurrency` | `16` | 1 to 1024: PulsusDB calls in flight per tenant binding ([tenant concurrency](pulsusdb.md#tenant-concurrency)) | `serve` |
+| `pulsusdb.alerting_concurrency` | `32` | 1 to 1024 (`must be between 1 and 1024`): alert rule queries in flight per tenant binding, in their own lane ([priority classes](pulsusdb.md#priority-classes), [sizing](alert-query-source.md#the-alerting-lane)) | `serve` |
 | `client.http2_in_flight` | `16` | 6 to 64 (`must be between 6 and 64`): board range requests in flight when the browser reaches the API over HTTP/2 or HTTP/3, sent in the [bootstrap](#bootstrap) | — |
 | `client.http2_low_in_flight` | `10` | at least 1 and less than `client.http2_in_flight` (`must be at least 1 and less than client.http2_in_flight`): of them non-interactive | — |
 | `alerting.lease.renew` | `5s` | 1 s to 10 s (`must be between 1s and 10s`) | — |

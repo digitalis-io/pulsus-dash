@@ -99,6 +99,7 @@ by `_`. The ones a deployment sets:
 | `server.public_url` | `PULSUS_DASH_SERVER_PUBLIC_URL` | optional | the URL users open, for the [proxy self-check](#tls-and-the-reverse-proxy) |
 | `log.level`, `log.format` | `PULSUS_DASH_LOG_LEVEL`, `PULSUS_DASH_LOG_FORMAT` | optional | `info` and `json` by default |
 | `client.http2_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT` | optional | board queries a browser runs at once when it reaches the server over HTTP/2 or HTTP/3: 6 to 64, default `16`. Over HTTP/1.1 the browser keeps 6 |
+| `pulsusdb.alerting_concurrency` | `PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY` | optional | alert rule queries in flight per tenant binding, in a lane of their own beside the board queries' `pulsusdb.tenant_concurrency`: 1 to 1024, default `32` ([sizing](../server/alert-query-source.md#the-alerting-lane)) |
 | `alerting.lease.dsn_ref` | `PULSUS_DASH_ALERTING_LEASE_DSN_REF` | behind a transaction-mode pooler | a secret reference to a direct or session-mode URL for the lease connections, as `pulsus_app` ([alerting leader](#alerting-leader-and-poolers)) |
 | `alerting.lease.ttl`, `.renew`, `.poll` | `PULSUS_DASH_ALERTING_LEASE_TTL`, … | optional | `15s`, `5s`, `2s` ([bounds](../server/alerting-leader.md#configuration)) |
 | `client.http2_low_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_LOW_IN_FLIGHT` | optional | of them, the non-interactive queries (refine, prefetch and background): at least 1 and less than `client.http2_in_flight`, default `10` |
@@ -169,7 +170,9 @@ Restart=on-failure
 
 Every replica is a candidate for the alerting leader lease, a row in Postgres
 ([alerting leader](../server/alerting-leader.md)); one leads, the others are hot standbys. Nothing
-needs configuring for one replica or many.
+needs configuring for one replica or many. The leader evaluates every alert rule against PulsusDB
+([alert evaluator](../server/alert-evaluator.md), [query source](../server/alert-query-source.md)):
+it only reads, through the instant query routes, so PulsusDB needs no write access for alerting.
 
 - **Postgres clock.** Lease expiry uses the Postgres clock only. Run NTP on the Postgres hosts: a
   clock jumping forward expires the lease early (one extra failover), one jumping back delays a

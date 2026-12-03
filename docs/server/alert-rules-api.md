@@ -78,7 +78,7 @@ A linked rule adds `links` (here made on panel `p-1` of board `checkout` at its 
 | `interval`, `for`, `keepFiringFor` | `^[1-9][0-9]{0,4}[smh]$` with `interval` at least 30 s; `for` and `keepFiringFor` may be `0` |
 | `severity` | `SEV1`–`SEV4`; `noData` and `error` are `alert`, `ignore`, `keepLast` or `ok` |
 | `labels`, `annotations` | at most 32 / 16 keys `^[A-Za-z_][A-Za-z0-9_]*$`, values at most 1 024 / 16 384 bytes |
-| `vars`, `filters`, `fanOut` | the bound variables (at most 32 names, 200 values of 200 bytes), the board filters in effect (at most 20) and one fan-out variable of `vars` with 1 to 200 values (T16-034; the matcher checks are #525) |
+| `vars`, `varAll`, `filters`, `fanOut` | the bound variables (at most 32 names, 200 values of 200 bytes), every value a literal (`$__all` included); `varAll` marks a variable whose board selection was All: a name of `vars` whose list is `[]`, with the regex the board sends (1 to 4 096 bytes); the board filters in effect (at most 20); one fan-out variable of `vars` with 1 to 200 literal values, or `[]` with `allValue` (the All regex, 1 to 4 096 bytes). The fan-out variable must be the whole value of a positive selector matcher (`l="$v"` or `l=~"$v"`) in every data query: `rule.fanout.partialUse` at `/queries/<i>/text` (T16-034; [what a tick sends](alert-query-source.md#variables-fan-out-and-all)) |
 | `sloRef` | refused (`rule.sloRef.unsupported`) |
 | `links` | at most 8; `board` and `panel` uids; `refs` 1 to 4 distinct refs of the rule; one `(board, panel)` per rule; at most one `origin: true`; `source.boardVersion` an integer from 1 to 2^53 − 1; `source.queryHash` `^sha256:[0-9a-f]{64}$`. Absent or `[]` is standalone |
 
@@ -90,7 +90,7 @@ any key or string (`rule.text.nul`; Postgres `jsonb` cannot store it), and an in
 written with `.`, `e` or `E` (`…notInteger`) or outside its bounds (`…outOfRange`) are refused, as
 is a second top-level `fanOut` (`rule.fanout.tooMany`). The rules pass then checks the table above
 in this order: title, ownerTeam, tenant, kind, queries, condition, interval, for, keepFiringFor,
-severity, noData, error, labels, annotations, vars, filters, fanOut, sloRef, links; lists by index,
+severity, noData, error, labels, annotations, vars, varAll, filters, fanOut, sloRef, links; lists by index,
 maps by byte-sorted key; at most 50 fields. Each pass stops the later ones.
 
 The client mirrors the three passes in `client/src/alerts/spec.ts` (`checkRuleSpecBytes`,
@@ -99,7 +99,10 @@ The client mirrors the three passes in `client/src/alerts/spec.ts` (`checkRuleSp
 
 **Canonical form.** A rule is stored as canonical JSON (sorted keys, empty optional members
 dropped, so `links: []` and `labels: {}` are not stored) at `schema_version` 1, with its SHA-256
-`content_hash`. A save whose canonical spec equals the head is unchanged.
+`content_hash`. A save whose canonical spec equals the head is unchanged. `varAll` and
+`fanOut.allValue` (#570) are optional: a spec without them keeps its canonical form and hash, and
+`schema_version` stays 1. There is no compatibility shim for `$__all`: rule specs shipped only in
+#585 and no release carried them, so a stored `$__all` value is a literal.
 
 ## Links
 

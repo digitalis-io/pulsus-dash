@@ -848,7 +848,7 @@ A Postgres constraint cannot check this: `tenant_bindings` stores the reference,
 | Method | PulsusDB request | Parameters |
 |---|---|---|
 | range | `POST /api/v1/query_range` (form) | `query` (byte for byte, T07-002), `start`, `end` (seconds, `.mmm` only when not whole), `step` (whole seconds), `timeout` |
-| instant | `POST /api/v1/query` (form) | `query`, `time`, `timeout` |
+| instant | `POST /api/v1/query` (form) | `query`, `time`, `timeout` (also an alert rule's PromQL tick) |
 | series | `POST /api/v1/series` (form) | `match[]` in order, `start`, `end` (whole seconds: start floored, end raised), `limit` |
 | labels | `POST /api/v1/labels` (form); on a 405 or a 400, the same request once as `GET` | `match[]`, `start`, `end` (whole seconds snapped to the minute: start floored, end raised, at least one minute apart), `limit` |
 | label values | `GET /api/v1/label/<name>/values` | as labels; a name that is not a legacy label name (`[a-zA-Z_][a-zA-Z0-9_]*`) is sent in its `U__` form |
@@ -887,8 +887,8 @@ followed: it is a protocol error.
 | `503` with `errorType: "timeout"` (504 `upstream_timeout`), another `503` (502 `upstream_unavailable`), `504`, `400`, `401`, `403`, `422`, `429` or any other status | no |
 
 A retry needs all of: fewer than 3 attempts so far; the cluster's retry budget, where the retries
-of the last 10 s (counted per `scheme://host:port`, including this one) stay within 10 % of its
-requests; and a backoff of 50 ms + random × 350 ms that, plus 100 ms, fits in the remaining
+of the last 10 s (counted per `scheme://host:port` and [priority class](#priority-classes),
+including this one) stay within 10 % of its requests; and a backoff of 50 ms + random × 350 ms that, plus 100 ms, fits in the remaining
 deadline. Requests are never sent twice in parallel. The data-source check makes one attempt.
 Go's HTTP transport also replays a `GET` by itself when a kept-alive connection turns out to be
 closed before the request was answered.
@@ -899,6 +899,19 @@ At most `pulsusdb.tenant_concurrency` calls (default 16, 1 to 1024) are in fligh
 binding ([T06 §4.10](../../designs/technical/T06-bff-architecture.md)). A call waits at most 50 ms
 for a slot, then fails with 429 `budget_exhausted`, `hint.reason: tenant_concurrency` and
 `Retry-After: 1`. A range stream holds its slot until the response is written or abandoned.
+
+### Priority classes
+
+Each call has the class of its request's priority ([T16-010](../../designs/technical/T16-alert-evaluator.md),
+T06 §4.10). Each class has its own lane of slots per binding and its own retry budget per cluster:
+
+| Class | Calls | Slots per binding | Waiting for a slot | Retry budget |
+|---|---|---|---|---|
+| interactive | the routes (boards, Explore, completion, metadata, the check) and any priority but alerting | `pulsusdb.tenant_concurrency` (16) | 50 ms, then `KindBusy` (429 `budget_exhausted`) | `scheme://host:port` + interactive |
+| alerting | alert rule ticks and the [alert query source](alert-query-source.md)'s metric types (`core.PriorityAlerting`) | `pulsusdb.alerting_concurrency` (32, 1 to 1024) | until the context ends, never shed; at the deadline `KindTimeout` | `scheme://host:port` + alerting |
+
+Board queries that hold every interactive slot never delay a tick, and board retries never use up
+the alerting budget. Every log record carries `class`.
 
 ## Range responses
 
@@ -1009,7 +1022,9 @@ series or metrics are cut and marked `truncated`.
 rest of the response is kept. Histogram samples next to float samples are dropped and the floats
 kept. A skipped series takes no grid space and does not count towards the points limit. Either
 way the completeness gets one warning,
-`pulsus-dash: native histogram samples skipped in N series`. `truncated` is not set.
+`pulsus-dash: native histogram samples skipped in N series`, and `Completeness.SkippedHistograms`
+is N. `truncated` is not set. The routes answer as before; an alert rule's tick fails instead
+([alert query source](alert-query-source.md#results)).
 
 ## Errors ([T06 §5.2](../../designs/technical/T06-bff-architecture.md))
 
@@ -1161,7 +1176,8 @@ Each PulsusDB call writes one record: at `warn` on failure, at `debug` on succes
 
 ```text
 msg=pulsusdb route=<query_range|query|series|labels|label_values|metadata|runtimeinfo|
-                    logs_query_range|logs_volume|logs_labels|logs_label_values|logs_series> tenant=<slug>
+                    logs_query_range|logs_query|logs_volume|logs_labels|logs_label_values|logs_series>
+  tenant=<slug> class=<interactive|alerting>
   kind=<ok|unreachable|timeout|…> status=<n> attempts=<n> duration_ms=<n>
   query_id_present=<bool> query_id_hash=<8 hex> request_id=<id> [page_request=<1..3>]
 ```
@@ -1190,7 +1206,8 @@ PulsusDB. The sidebar's data-source line shows the result ([client](../client/RE
 
 The client also calls PulsusDB's native LogQL routes under `/api/logs/v1/`
 ([T06-005](../../designs/technical/T06-bff-architecture.md)); the [LogQL routes](#logql-routes)
-of the BFF are their only callers. Every call goes through the same `do` as the PromQL methods,
+of the BFF and, for `LogQuery`, the [alert query source](alert-query-source.md) are their only
+callers. Every call goes through the same `do` as the PromQL methods,
 so it gets the same decoration, tenant slot, retries, deadline-derived `timeout`, redaction and log
 record (T06-006, T06-009).
 
@@ -1198,13 +1215,14 @@ record (T06-006, T06-009).
 |---|---|---|---|---|---|
 | `LogQueryRange` | `logs_query_range` | `GET /api/logs/v1/query_range` (query string), 1 to 3 times per page | `query` (byte for byte, T07-002), `start`, `end`, `step` (`<n>ms`), `limit`, `direction` | yes, per request | yes |
 | `LogVolume` | `logs_volume` | `GET /api/logs/v1/query_range` | `query` (the planned volume text below, byte for byte), `start` = grid start, `end` = grid end, `step` | yes | yes |
+| `LogQuery` | `logs_query` | `GET /api/logs/v1/query` (a POST form over 8 KiB) | `query` (byte for byte), `time` (ns), `limit=1000`, `direction=backward`; decoded whole: a vector or a scalar, anything else (a log query's `streams`) is `KindProtocol` | yes | yes |
 | `LogLabels` | `logs_labels` | `GET /api/logs/v1/labels` | `start`, `end`; `query` only when set | yes | no (10 s) |
 | `LogLabelValues` | `logs_label_values` | `GET /api/logs/v1/label/<name, path-escaped>/values` | as `LogLabels` | yes | no (10 s) |
 | `LogSeries` | `logs_series` | `GET /api/logs/v1/series` | `match[]` in order, `start`, `end` | yes | no (10 s) |
 
-- **Request shape.** `query_range` and `series` are sent as GET with a query string and `step`
-  in whole milliseconds with the unit (`5000ms`), the shape of the clients PulsusDB has been tested
-  with. A URL longer than 8 KiB is sent as a POST form instead (`maxGetQuery`).
+- **Request shape.** `query_range`, `query` and `series` are sent as GET with a query string, and
+  `step` in whole milliseconds with the unit (`5000ms`): the shape of the clients PulsusDB has been
+  tested with. A URL longer than 8 KiB is sent as a POST form instead (`maxGetQuery`).
 - **Timestamps are ns, written `%019d`.** PulsusDB reads a timestamp of ten characters or fewer as
   seconds, so every ns value is zero-padded to 19 digits (`0` is `0000000000000000000`, `-1` is
   `-000000000000000001`). Times up to 2262-04-11 fit.
