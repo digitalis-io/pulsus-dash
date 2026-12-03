@@ -79,7 +79,8 @@
     "gapAboveMs": "number",
     "target": "number",
     "bands": "bool",
-    "colourBy": "string"
+    "colourBy": "string",
+    "tooltip": "object"
   },
   "members": {
     "zones": ["tz", "label"],
@@ -87,7 +88,7 @@
   },
   "kinds": {
     "auto": ["reducer", "parts", "target"],
-    "line": ["fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle", "dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment", "lineInterpolation", "nulls", "connectBelowMs", "gapAboveMs", "colourBy"],
+    "line": ["fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle", "dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment", "lineInterpolation", "nulls", "connectBelowMs", "gapAboveMs", "colourBy", "tooltip"],
     "bars": [],
     "heatmap": [],
     "stat": ["reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"],
@@ -155,6 +156,10 @@
       "from": ["number", "optional"],
       "to": ["number", "optional"],
       "expr": ["string", "optional"]
+    },
+    "tooltip": {
+      "mode": ["string", "optional"],
+      "sort": ["string", "optional"]
     }
   },
   "cell": {

@@ -115,6 +115,8 @@ describe('unit:board-options', () => {
       'view',
       'columns',
       'filters',
+      // The tooltip version (#583, T27-016): a line's tooltip mode and sort.
+      'tooltip',
     ]);
     expect(f.kinds['geomap']).toEqual([
       'reducer',

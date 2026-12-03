@@ -31,7 +31,7 @@ import {
 } from 'react';
 import type { DataPanelSpec, DataVisKind, FieldError, QueryLang } from '../../api/types';
 import type { PanelPatch } from '../../boards/editorState';
-import { panelView } from '../../boards/panelRun';
+import { implicitNulls as implicitNullsOf, panelView } from '../../boards/panelRun';
 import {
   fieldMessage,
   INSTANT_V29_KINDS,
@@ -40,6 +40,7 @@ import {
   legendListRefused,
   logDisplayRefused,
   statInstantUnsupported,
+  styleUnsupported,
   unitsUnsupported,
 } from '../../boards/fieldMessages';
 import { PENDING_KINDS, withKind } from '../../boards/options';
@@ -52,7 +53,7 @@ import {
   type RunTexts,
 } from '../../boards/panelQueries';
 import { usePanelRuns } from '../../boards/usePanelRuns';
-import type { Unit, ValueRange, VisKind } from '../../engine/api';
+import type { Unit, ValueRange, VisKind, VisSpec } from '../../engine/api';
 import { unitLabel } from '../../i18n/format';
 import { useElementWidth } from '../../explore/useElementWidth';
 import { t, type MessageId } from '../../i18n/t';
@@ -80,6 +81,8 @@ import { LegendFormatField } from './LegendFormatField';
 import { LogDisplayField } from './LogDisplayField';
 import { StatOptionsField } from './StatOptionsField';
 import { StateOptionsField } from './StateOptionsField';
+import { StyleSection, type DrawnScale } from './StyleSection';
+import { usePreviewVis } from './usePreviewVis';
 import { UnitField } from './UnitField';
 
 const LANGS: readonly { id: QueryLang; label: MessageId }[] = [
@@ -103,6 +106,16 @@ const VIS_LABELS: Readonly<Record<VisKind, MessageId>> = {
 };
 
 const NO_UNIT: Unit = { kind: 'none' };
+
+type VisEdit = (next: DataPanelSpec['vis'], o?: { typing: true }) => void;
+
+/** The Scale option of the left axis a line spec draws (VIZ-014's auto log included). */
+function drawnScaleOf(spec: VisSpec): DrawnScale {
+  const s = spec.kind === 'line' ? spec.axes?.find((a) => a.side === 'left')?.scale : undefined;
+  if (s === undefined || s.kind === 'linear') return 'linear';
+  if (s.kind === 'log') return s.base === 2 ? 'log2' : 'log10';
+  return 'symlog';
+}
 
 /**
  * False in the task that mounts the editor, true from the next animation frame: the Thresholds and
@@ -198,6 +211,8 @@ const VisExtras = memo(function VisExtras({
   rateApplied,
   drawnKind,
   drawnScale,
+  implicitNulls,
+  drawnLeftScale,
   labels,
   refs,
   fields,
@@ -207,6 +222,10 @@ const VisExtras = memo(function VisExtras({
   onVis,
 }: {
   vis: DataPanelSpec['vis'];
+  /** The query's missing-data default from the preview's answer (#411 §4.2); null before one. */
+  implicitNulls: 'gap' | 'zero' | null;
+  /** The left axis's scale as the preview draws it: the Style section's Scale placeholder. */
+  drawnLeftScale: DrawnScale;
   /** The panel's primary language: the Query type's Instant is PromQL's (#551). */
   lang: QueryLang;
   /** A gauge's or bullet's scale as the preview resolved it: Min's and Max's placeholders. */
@@ -224,7 +243,7 @@ const VisExtras = memo(function VisExtras({
   fields: readonly FieldError[];
   pointer: string;
   readOnly: boolean;
-  onVis: (next: DataPanelSpec['vis']) => void;
+  onVis: VisEdit;
 }) {
   const errorAt = (suffix: string): string | null => {
     const f = fields.find((x) => x.pointer === `${pointer}${suffix}`);
@@ -232,6 +251,7 @@ const VisExtras = memo(function VisExtras({
     // An older server's refusal of the unit (#290 §4.4) or of a legend name (#204), as the board
     // shows it.
     if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
+    if (styleUnsupported(f)) return t('board.save.styleUnsupported');
     if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
     if (legendListRefused(vis, f)) return t('board.save.legendListUnsupported');
     if (logDisplayRefused(vis, f)) return t('board.save.logDisplayUnsupported');
@@ -261,6 +281,19 @@ const VisExtras = memo(function VisExtras({
             />
           </div>
         </AfterFirstFrame>
+      )}
+      {/* The Style section, after Unit, for line panels only (#411; bars gain it with #69). */}
+      {vis.kind === 'line' && (
+        <div className={cx(styles['editorWide'])}>
+          <StyleSection
+            vis={vis}
+            implicitNulls={implicitNulls}
+            drawnLeftScale={drawnLeftScale}
+            errorAt={(suffix) => errorAt(`/vis${suffix}`)}
+            readOnly={readOnly}
+            onVis={onVis}
+          />
+        </div>
       )}
       {/* A state timeline's states are its mappings', and a histogram has no thresholds (T21 §5). */}
       {vis.kind === 'stateTimeline' ? (
@@ -480,14 +513,31 @@ export function PanelEditor({
   const outcome = run.outcome;
   const visFields = useAfterFirstFrame();
   // The preview frame's unit, for the threshold label placeholders.
-  const { unit, drawnKind, drawnScale } = useMemo(() => {
+  const { unit, drawnKind, drawnScale, implicitNulls, drawnLeftScale } = useMemo(() => {
     const v = panelView(run, panel.vis, '', 'preview');
-    if (v.kind !== 'frame') return { unit: NO_UNIT, drawnKind: null, drawnScale: null };
+    if (v.kind !== 'frame') {
+      return {
+        unit: NO_UNIT,
+        drawnKind: null,
+        drawnScale: null,
+        implicitNulls: null,
+        drawnLeftScale: 'linear' as const,
+      };
+    }
     const sc = v.spec.kind === 'gauge' || v.spec.kind === 'bullet' ? v.spec.scale : null;
-    return { unit: v.spec.unit, drawnKind: v.vis, drawnScale: sc };
+    // The query's own missing-data default (#411 §4.2), never the stored `nulls`; and the left
+    // axis's scale as drawn, so the editor names VIZ-014's auto log.
+    return {
+      unit: v.spec.unit,
+      drawnKind: v.vis,
+      drawnScale: sc,
+      implicitNulls: implicitNullsOf(v.result),
+      drawnLeftScale: drawnScaleOf(v.spec),
+    };
   }, [run, panel.vis]);
   // Every vis edit: the next vis, built from `panel.vis` by spread.
   const patchVis = (next: DataPanelSpec['vis']): void => {
+    typing.current = false;
     onChange({ vis: next });
   };
   // Stable props for `VisExtras`: the latest `onChange`, the unit and the `/vis` errors by value.
@@ -495,9 +545,15 @@ export function PanelEditor({
   useLayoutEffect(() => {
     latestOnChange.current = onChange;
   });
-  const onVis = useCallback((next: DataPanelSpec['vis']) => {
+  // Whether the last vis edit was a keystroke in a text field: only then does the preview wait
+  // (`usePreviewVis`, #411 §4.1); the draft itself is written at once.
+  const typing = useRef(false);
+  const onVis = useCallback<VisEdit>((next, o) => {
+    typing.current = o?.typing === true;
     latestOnChange.current({ vis: next });
   }, []);
+  const previewVis = usePreviewVis(panel.vis, typing);
+  const previewPanel = useMemo(() => ({ ...panel, vis: previewVis }), [panel, previewVis]);
   const stableUnit = useStable(unit);
   const labels = useStable(
     useMemo(() => (outcome === null ? [] : resultLabelNames(outcome.result)), [outcome]),
@@ -560,7 +616,7 @@ export function PanelEditor({
           <div ref={mainColumn} className={cx(styles['editorMain'])}>
             <div className={cx(styles['editorPreview'])}>
               <PanelPreview
-                panel={panel}
+                panel={previewPanel}
                 run={run}
                 refs={refs}
                 ranks={ranks}
@@ -661,6 +717,8 @@ export function PanelEditor({
                 rateApplied={outcome?.planned.rateApplied === true}
                 drawnKind={drawnKind}
                 drawnScale={drawnScale}
+                implicitNulls={implicitNulls}
+                drawnLeftScale={drawnLeftScale}
                 labels={labels}
                 refs={refList}
                 fields={visErrors}

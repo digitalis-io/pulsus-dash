@@ -91,6 +91,7 @@ import { PanelTable } from '../../charts/PanelTable';
 import { useSelection } from '../../inspector/host';
 import { inTextField } from '../../kit/inTextField';
 import { issueCounts, worstIssue } from '../../vis/issues';
+import { styleSignature } from '../../vis/style';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
@@ -923,6 +924,14 @@ function noticesOf(run: PanelRun, view: PanelView) {
 }
 
 /**
+ * A line frame's `{style, axes}` as JSON (`styleSignature`), else no attribute: on the editor's
+ * preview and the board panel, so a test sees the preview draw what the saved spec draws (#411 §4.4).
+ */
+function styleAttr(view: PanelView): string | undefined {
+  return view.kind === 'frame' ? (styleSignature(view.spec) ?? undefined) : undefined;
+}
+
+/**
  * The editor's live preview (#90): the panel's header text and body, from the editor's run.
  * `bodyRef` measures the preview body (the run's width when the panel has none yet).
  */
@@ -985,6 +994,7 @@ export function PanelPreview({
       data-panel-preview=""
       data-panel-state={stateOf(view)}
       data-panel-vis={visOf(view)}
+      data-panel-style={styleAttr(view)}
       data-stat-state={health ?? undefined}
     >
       <div className={cx(styles['panelHeader'])}>
@@ -1325,6 +1335,7 @@ const DataPanelFrame = forwardRef<
       data-vis={panel.vis.kind}
       data-panel-state={stateOf(view)}
       data-panel-vis={visOf(view)}
+      data-panel-style={styleAttr(view)}
       data-selected={selected ? '' : undefined}
       data-stat-state={health ?? undefined}
       // #304 §4.2: `held` (the range store), `bypass` (today's single request) or `off`.

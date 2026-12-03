@@ -11,9 +11,10 @@ import { StubApi } from '../../api/StubApi';
 import type { DataPanelSpec, RangeRequest } from '../../api/types';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import type { RangeResult } from '../../data/decode';
-import { boardWith, engineWrapper, panelState } from '../../test/boardTestKit';
+import type { FrameData } from '../../engine/api';
+import { boardWith, engineWrapper, panelOf, panelState } from '../../test/boardTestKit';
 import { ABS24, ready, settledLanguage, show } from '../../test/boardPanelKit';
-import { fakeEngine } from '../../test/fakeEngine';
+import { fakeEngine, type FakeEngine } from '../../test/fakeEngine';
 import { fakeEditorSource } from '../../test/fakeEditor';
 import {
   installIntersectionObserver,
@@ -75,11 +76,43 @@ const RUN_RENDERS = 12;
 const RUN_REQUESTS = 8;
 /** How long the stub takes to answer (as e2e E8's `queryDelayMs`). */
 const DELAY_MS = 150;
+/**
+ * Every value of the new text's answer (#598): the stub's made-up values for the old text never
+ * equal it, so a frame of only this value is the new answer drawn, not the frame before the run.
+ */
+const NEW_VALUE = 4242;
 
-/** The board on the stub with the range store on (the default), each answer `DELAY_MS` late. */
+/** The new text's answer: the stub's, each sample `NEW_VALUE`. */
+function marked(r: RangeResult): RangeResult {
+  return {
+    ...r,
+    series: r.series.map((s) => ({
+      ...s,
+      values: new Float64Array(s.values.length).fill(NEW_VALUE),
+    })),
+  };
+}
+
+/**
+ * The finite values of the series the panel behind the editor last handed its live frame, or
+ * undefined before it has handed any.
+ */
+function drawnValues(engine: FakeEngine, title: string): number[] | undefined {
+  const p = panelOf(title);
+  const f = engine.frames.filter((x) => x.disposed === 0 && p.contains(x.canvas)).at(-1);
+  const d = f?.last('setData')?.[0] as FrameData | undefined;
+  if (d?.kind !== 'series') return undefined;
+  return d.series.flatMap((s) => [...s.values].filter((v) => Number.isFinite(v)));
+}
+
+/**
+ * The board on the stub with the range store on (the default), each answer `DELAY_MS` late and
+ * the new text's answer `marked`.
+ */
 async function openEditor() {
   const api = new StubApi(boardWith([panel]));
   const real = api.queryRange.bind(api);
+  const engine = fakeEngine();
   const range = vi
     .spyOn(api, 'queryRange')
     .mockImplementation(
@@ -90,9 +123,11 @@ async function openEditor() {
             clearTimeout(t);
             rej(new DOMException('aborted', 'AbortError'));
           });
-        }).then(() => real(tenant, req, signal)),
+        })
+          .then(() => real(tenant, req, signal))
+          .then((r) => (req.query === NEW ? marked(r) : r)),
     );
-  const t = renderApp(`/t/demo/board/b-1?${ABS24}`, { api, wrapper: engineWrapper(fakeEngine()) });
+  const t = renderApp(`/t/demo/board/b-1?${ABS24}`, { api, wrapper: engineWrapper(engine) });
   await ready('Rates');
   show('Rates');
   await settledLanguage();
@@ -106,7 +141,7 @@ async function openEditor() {
   await waitFor(() => {
     expect(range.mock.calls.length).toBeGreaterThan(0);
   });
-  return { t, d, range };
+  return { t, d, range, engine };
 }
 
 /** Lets timers and effects run for `ms`, inside `act`. */
@@ -119,8 +154,11 @@ async function idle(ms: number): Promise<void> {
 describe('a run with the panel editor open (#596)', () => {
   it('loads the new text once and renders the panel behind a bounded number of times', async () => {
     const errors = vi.spyOn(console, 'error');
-    const { t, d, range } = await openEditor();
+    const { t, d, range, engine } = await openEditor();
     await idle(4 * DELAY_MS);
+    // The frame before the run draws the old text's answer, which never has the new value.
+    expect(drawnValues(engine, 'Rates')?.length).toBeGreaterThan(0);
+    expect(drawnValues(engine, 'Rates')).not.toContain(NEW_VALUE);
     renders.clear();
     const before = range.mock.calls.length;
     const q = within(d).getByRole('textbox', { name: 'Query' });
@@ -140,9 +178,16 @@ describe('a run with the panel editor open (#596)', () => {
     const n = renders.get('Rates') ?? 0;
     expect(n).toBeGreaterThan(0);
     expect(n).toBeLessThanOrEqual(RUN_RENDERS);
-    // The answer is drawn.
+    // The new text's answer is drawn: the panel behind the editor shows a frame, and its live
+    // frame's data is the new answer only, not the frame drawn before the run.
     await waitFor(() => {
       expect(panelState('Rates')).toBe('frame');
+      const v = drawnValues(engine, 'Rates') ?? [];
+      expect(v.length).toBeGreaterThan(0);
+      expect(
+        v.every((x) => x === NEW_VALUE),
+        v.slice(0, 8).join(', '),
+      ).toBe(true);
     });
   });
 });

@@ -34,6 +34,7 @@ import { framePlan, type FramePlan } from '../vis/framePlan';
 import { statPlan, type StatPlan } from '../vis/stat';
 import { resolveStyle, ZERO_NULLS } from '../vis/style';
 import { resolveColourBy } from '../vis/colourBy';
+import { resolveTooltip } from '../vis/tooltip';
 import { bulletPlan, gaugePlan, type BulletPlan, type GaugePlan } from '../vis/gauge';
 import { thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
@@ -396,6 +397,15 @@ function spansDecades(data: Extract<FrameData, { kind: 'series' }>): boolean {
   return min !== Infinity && max > min * 10 ** AUTO_LOG_DECADES;
 }
 
+/**
+ * A line's missing-data default from its answer (T27-002, plan #411 §4.2): `zero` for a LogQL
+ * count of log lines, else `gap`. The renderer (`withStyle`) and the editor's Missing data read
+ * this one rule; a stored `nulls` always wins over it.
+ */
+export function implicitNulls(r: ExploreResult | undefined): 'gap' | 'zero' {
+  return r?.kind === 'series' && r.countLike === true ? 'zero' : 'gap';
+}
+
 export function withStyle(
   spec: VisSpec,
   panelVis: DataPanelSpec['vis'],
@@ -403,8 +413,7 @@ export function withStyle(
 ): VisSpec {
   if (spec.kind !== 'line') return spec;
   // A LogQL count of log lines: a step with no sample is 0 unless the panel sets `nulls` (T27-002).
-  const count = r?.kind === 'series' && r.countLike === true;
-  const style = resolveStyle(panelVis.options, count ? ZERO_NULLS : null);
+  const style = resolveStyle(panelVis.options, implicitNulls(r) === 'zero' ? ZERO_NULLS : null);
   const below = panelVis.thresholds?.direction === 'below';
   // T30-001: the colour source of each view (forced colours are the frame's, `ChartFrame`).
   const colourBy = resolveColourBy(
@@ -413,18 +422,21 @@ export function withStyle(
     spec.axes ?? [],
     false,
   );
+  // T27-016 (#583): the stored tooltip over its default; absent when nothing is stored.
+  const tooltip = resolveTooltip(panelVis.options);
   return {
     ...spec,
     style,
     ...(below ? { thresholdDirection: 'below' as const } : {}),
     colourBy,
+    ...(tooltip === null ? {} : { tooltip }),
   };
 }
 
 /**
- * The style members of `from` (a line's `style`, `thresholdDirection`, `colourBy`) on `spec`, with
- * its axes, series sides and field formats (#421), so an isolated series keeps its format, its
- * axis's unit and limits, and its side.
+ * The style members of `from` (a line's `style`, `thresholdDirection`, `colourBy`, `tooltip`) on
+ * `spec`, with its axes, series sides and field formats (#421), so an isolated series keeps its
+ * format, its axis's unit and limits, its side and its tooltip.
  */
 function sameStyle(spec: VisSpec, from: VisSpec): VisSpec {
   if (spec.kind !== 'line' || from.kind !== 'line' || from.style === undefined) return spec;
@@ -435,6 +447,7 @@ function sameStyle(spec: VisSpec, from: VisSpec): VisSpec {
     style: from.style,
     ...(dir === undefined ? {} : { thresholdDirection: dir }),
     ...(by === undefined ? {} : { colourBy: by }),
+    ...(from.tooltip === undefined ? {} : { tooltip: from.tooltip }),
     ...(from.fieldFormat === undefined ? {} : { fieldFormat: from.fieldFormat }),
     ...(from.axes === undefined ? {} : { axes: from.axes }),
     ...(from.seriesStyle === undefined ? {} : { seriesStyle: from.seriesStyle }),

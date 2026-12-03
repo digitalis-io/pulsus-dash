@@ -100,3 +100,10 @@
     color: HighlightText;
   }
 }
+
+/* An option with a glyph (#411): the picture before the label. */
+.withGlyph {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}

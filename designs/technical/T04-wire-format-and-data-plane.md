@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2026-12-02 |
+| **Version** | 1.14-rc · 2026-12-03 |
 | **Milestone** | M-UI0 (metric matrix, framing, cancel, R1 harness (A1 decode)) → M-UI1 (heatmap, IndexedDB, priorities, events) → M-UI2 (all signals) → M-UI3 (pyramids, compare, change feed) |
 | **Related ADRs** | [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T04-wire-format-and-data-plane.md (not tracked) |
@@ -565,6 +565,17 @@ JSON; a malformed or invalid body (T04-010) is an `internal` error, not retried.
 the queries before the first boot use JSON ([ADR-0034](../adr/0034-grid-part-joined-into-one-chunk.md);
 #281).
 
+*(2026-12-03, #556, #609.)* **A full decoder is not a JSON retry.** A DSF answer that arrives while
+both engine decodes are open waits on the main thread for a decode slot, in arrival order, read
+into memory meanwhile, one answer reading at a time. The waiting answers' bytes are bounded
+together (32 MiB). An answer whose next read would cross the bound holds that read, and the turn to
+read, until there is room or it gets its slot; the connection's flow control holds the rest. So the
+waiting answers hold at most the bound plus one read. It then decodes everything it read and is
+never fetched again as JSON, because the server has already answered it. An abort while waiting
+frees its bytes. The one JSON retry stays for a B3 limit, the engine's ids used up, an engine lost
+mid-decode, and an engine full with no decode of the client's own open. Each such retry is
+reported as the User Timing mark `rum:dsf_declined` `{route, reason}`.
+
 `QueryRequest` is JSON because it is small; the TS client builds it from the OpenAPI types and the Go
 BFF parses it.
 [T07](T07-scene-query-planner.md) owns the field semantics.
@@ -1043,3 +1054,4 @@ support in the BFF for one release.
 | 1.11-rc | 2026-11-27 | #68 Part D2 ([ADR-0034](../adr/0034-grid-part-joined-into-one-chunk.md)): T04-015 amended (a grid part's batch chunks joined into one chunk, one more exact-size copy on the pool; a single batch reused); §5.7 the join row; §5.2 the first client of DSF (the MT engine; limits, ids, busy and a lost engine retried once as JSON; invalid bodies `internal`) |
 | 1.12-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md), [ADR-0039](../adr/0039-data-crossfade-on-the-seam.md)): §6.1 the memory tier (buckets `step × 256`, keys `[tenant, scope_epoch]` with `scope_seq` order and a 5 min lease, freshness and hatching, write order, budgets and bypass, client-side ranks); §4.4, §5.2, §5.4 v1 notes (`step_ms`, `range_ms`, scope headers; the client scheduler, cap 6 with one reserved slot) |
 | 1.13-rc | 2026-12-02 | #554: §5.4 v1 note: the scheduler's caps rise from 6/4 to the bootstrap's `http2_limits` (default 16/10, config `client.http2_*`) when an API response came over `h2` or `h3`; the reserved slot and preemption hold at both sizes |
+| 1.14-rc | 2026-12-03 | #609 (with #556): §5.2 note: a DSF answer waits for a decode slot instead of a JSON retry, and at the waiting answers' 32 MiB bound pauses reading instead of being refetched; the JSON retry stays for `limit`, `ids`, `gone` and an engine full with none of the client's decodes; each retry marked `rum:dsf_declined` |

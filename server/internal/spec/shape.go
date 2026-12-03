@@ -172,7 +172,9 @@ var (
 		// Board spec v26 (#430, T22 §4.8.2): a bullet's target and a gauge's band ring.
 		{"target", false, tNumber}, {"bands", false, tBool},
 		// Board spec v27 (#484, T30 §6): what colours a line.
-		{"colourBy", false, tString}}
+		{"colourBy", false, tString},
+		// Board spec v32 (#583, T27-016): a line's tooltip, its mode and sort.
+		{"tooltip", false, valueType{kind: kObject, shape: tooltipShape}}}
 	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
 	// column's field, width, visibility, cell, alignment, wrap and footer; a cell's type and the
 	// members its type takes (the rules pass); a filter's field, operator and the operands its
@@ -203,11 +205,14 @@ var (
 	viewShape      = []field{{"lat", true, tNumber}, {"lon", true, tNumber}, {"zoom", true, tNumber}}
 	zoneShape      = []field{{"tz", true, tString}, {"label", true, tString}}
 	countdownShape = []field{{"to", true, tString}, {"label", true, tString}, {"after", true, tString}}
-	optionKinds    = map[string][]string{
+	// A line's tooltip (board spec v32, #583, T27-016; the client's OPTION_OBJECT_MEMBERS): both
+	// members optional; at least one is the rules pass's.
+	tooltipShape = []field{{"mode", false, tString}, {"sort", false, tString}}
+	optionKinds  = map[string][]string{
 		"auto": {"reducer", "parts", "target"},
 		"line": {"fillOpacity", "gradientMode", "stack", "stackGroup", "drawStyle", "lineWidth", "lineStyle",
 			"dash", "showPoints", "pointSize", "transform", "barWidth", "barAlignment",
-			"lineInterpolation", "nulls", "connectBelowMs", "gapAboveMs", "colourBy"},
+			"lineInterpolation", "nulls", "connectBelowMs", "gapAboveMs", "colourBy", "tooltip"},
 		"bars":          {},
 		"heatmap":       {},
 		"stat":          {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},

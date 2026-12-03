@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-11-23 |
+| **Version** | 1.17-rc · 2026-12-03 |
 | **Requirement area** | — (milestones; no requirements) |
 | **Source draft** | plans/12-roadmap-and-open-questions.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [05](05-visualisation-catalogue.md), [09](09-performance-contract.md), [15](15-estate-navigation.md), [designs README](../README.md), [ADR index](../adr/README.md) |
@@ -111,7 +111,7 @@ BFF serves a fixed local principal.
 | VIZ-010 Line, area and bar style options | M-UI1 | gaps, stacking (step 2, #58) | the other options |
 | VIZ-013 Axes are first-class objects | M-UI1 | one time axis and one value axis (step 2, #58) | multiple axes |
 | VIZ-069 Gallery is the vis test corpus | M-UI1 | interim gallery goldens (step 2, #58) | manifest, frame-time gate |
-| VIZ-057 Field configuration parity | M-UI1 | thresholds absolute with state steps drawn as lines, legend tables with mean, max and last and click to isolate, on board panels (step 8, #64 Part B) | percentage thresholds, areas, units catalogue, tooltip modes, shift-click multi-select, headless parity (list legends with bottom or right placement landed with #295) |
+| VIZ-057 Field configuration parity | M-UI1 | thresholds absolute with state steps drawn as lines, legend tables with mean, max and last and click to isolate, on board panels (step 8, #64 Part B); tooltip mode and sort on line panels (#583) | percentage thresholds, areas, units catalogue, shift-click multi-select, headless parity (list legends with bottom or right placement landed with #295) |
 | VIZ-011 Overlays on any time vis | M-UI1 | threshold lines on line and bars (step 8, #64 Part B); event markers on line, bars and heatmap (step 8, #64 Part C) | baseline and anomaly bands, regions, exemplars, forecast, annotation editing, cursor sync, other heatmap overlays |
 | INT-031 Events on the time axis | M-UI1 | deploy, config, feature flag and note markers as vertical lines with a label above the plot on board time panels, from Postgres annotations posted through the API (step 8, #64 Part C) | click-to-compare (INT-030), ranged regions, Explore, alert transitions (M-UI4), the change feed (R8), the Time Ribbon, a note UI |
 
@@ -236,3 +236,4 @@ product owner can confirm them at sign-off.
 | 1.14-rc | 2026-11-22 | #64 Part B: Table 2.1c adds the M-UI1 subsets of VIZ-057 (absolute thresholds drawn as lines, legend tables with mean, max and last and isolation, on board panels) and VIZ-011 (threshold lines on line and bars); milestones unchanged (D6) |
 | 1.15-rc | 2026-11-23 | #64 Part C: Table 2.1c VIZ-011 adds event markers (step 8); new INT-031 row with the M-UI1 subset (markers on board time panels from Postgres annotations) and the rest; milestones unchanged (D6) |
 | 1.16-rc | 2026-11-30 | AI observability track: milestones M-UI7 to M-UI9 added ([17](17-ai-observability.md), [17a](17a-ai-observability-quality-and-intelligence.md)), design only until the owner schedules them |
+| 1.17-rc | 2026-12-03 | #583: Table 2.1c VIZ-057 moves tooltip mode and sort on line panels (T27-016) to delivered; milestone unchanged (D6) |

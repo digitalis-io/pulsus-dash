@@ -3,12 +3,15 @@
  * in the providers' slot (so the initial bundle holds none of it) and wired there (§4.5): each
  * bootstrap observed once at its original receipt time (never a render's) and its HTTP/2 caps
  * handed to the scheduler (#554), a dropped tenant's
- * `['data', …]` outcomes removed, and the lease ticked every second.
+ * `['data', …]` outcomes removed, and the lease ticked every second. The page's store is gated
+ * (#562, ADR-0075): the foreground queries drive its context gate, a gesture arms the ladder, and the
+ * gate's state is marked on the root element.
  */
 import type { Query, QueryClient } from '@tanstack/react-query';
 import type { Api } from '../api/Api';
 import type { Session } from '../api/types';
 import { useRangeStoreSlot } from '../app/providers';
+import { armOnGesture, markContext, watchForeground } from './rangeContext';
 import { createRangeStore, type RangeStore } from './rangeStore';
 
 /** The lease's expiry is noticed within this long. */
@@ -48,14 +51,20 @@ function wire(store: RangeStore, qc: QueryClient): () => void {
   const tick = setInterval(() => {
     store.tick();
   }, LEASE_TICK_MS);
+  const unwatch = watchForeground(qc, store);
+  const unarm = armOnGesture(document, store);
+  const unmark = markContext(store, document.documentElement);
   return () => {
     unobserve();
     undrop();
     clearInterval(tick);
+    unwatch();
+    unarm();
+    unmark();
   };
 }
 
-const create = (api: Api): RangeStore => createRangeStore({ api });
+const create = (api: Api): RangeStore => createRangeStore({ api, context: 'gated' });
 
 /** The page's one range store and, through it, the board range scheduler. */
 export function useRangeStore(): RangeStore {

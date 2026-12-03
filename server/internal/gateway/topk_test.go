@@ -17,7 +17,7 @@ import (
 // 10 points and 3 points at 15 s for the cap and the collision.
 const (
 	podsWindow = `"from":1767225600000,"to":1767247200000,"width_px":1200,"step_ms":60000`
-	cappedSpan  = `"from":1767225600000,"to":1767225735000,"width_px":1200,"step_ms":15000`
+	cappedSpan = `"from":1767225600000,"to":1767225735000,"width_px":1200,"step_ms":15000`
 	tinyWindow = `"from":1767225600000,"to":1767225630000,"width_px":1200,"step_ms":15000`
 )
 

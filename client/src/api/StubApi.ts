@@ -632,6 +632,7 @@ export class StubApi implements Api {
       if (grid === null) throw new ApiError('queryInvalid', 'the range is too long for the width');
       return grid;
     }, signal);
+    req.onHeaders?.();
     const { planned, warn } = await this.plan(
       tenant,
       {

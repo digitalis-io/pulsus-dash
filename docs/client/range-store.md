@@ -15,9 +15,10 @@ and [ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md); the user's
 | `src/data/rangeStitch.ts` | stitching segment parts, slicing the visible grid, the completeness merge |
 | `src/data/rangeFill.ts` | the rank 0 fill from other steps (Part B) |
 | `src/data/rangeScheduler.ts` | the page's one scheduler of board range requests |
+| `src/data/rangeContext.ts` | the page's wiring of [the context gate](#the-context-gate-562): `watchForeground`, `armingEvent`, `armOnGesture`, `markContext` |
 | `src/boards/rangeView.ts` | `planRangeView`, `chunkable`, `usesRangeMacro`, `ladderOf`, `coarseStep` |
 | `src/boards/panelStore.ts` | the panel run's store helpers: `useStoreRun`, `outcomeOf`, the lease gate |
-| `src/data/useRangeStore.ts` | `useRangeStore`: the store made on first use in the providers' slot (`src/app/providers.tsx`, so none of it is in the initial bundle) and wired there: the session's scope epochs observed at their receipt time, a dropped tenant's queries removed, the lease ticked every second |
+| `src/data/useRangeStore.ts` | `useRangeStore`: the store made on first use in the providers' slot (`src/app/providers.tsx`, so none of it is in the initial bundle) and wired there: the session's scope epochs observed at their receipt time, a dropped tenant's queries removed, the lease ticked every second, and the context gate's watchers installed |
 
 ## Buckets and identities
 
@@ -145,12 +146,14 @@ their volume.
 
 | Rule | Value |
 |---|---|
-| classes | `interactive` (visible runs, `exec`) > `refine` (Part B's fine pass) > `prefetch` (flanks) > `background` (the ladder); FIFO within a class |
-| in flight | at most N; at most L non-interactive ([limits](#limits-by-protocol)) |
-| reserved slot | while non-interactive work waits and none runs, interactive holds at most N − 1 |
-| preemption | an interactive job finding exactly N running with ≥ 2 non-interactive aborts the newest of them and requeues it; above N (after the caps dropped) it waits for running work to fall to N |
+| classes | the **foreground**: `interactive` (visible runs, `exec`) > `refine` (Part B's fine pass); the **context** (`isContext`): `prefetch` (flanks) > `background` (the ladder); FIFO within a class |
+| in flight | at most N; at most L non-interactive ([limits](#limits-by-protocol)); at most `contextCap` = max(1, ⌊L / 2⌋) context jobs (2 on HTTP/1.1, 5 at the HTTP/2 default) |
+| disposable | `disposable(key, true)` marks a running job no view needs (a kept pass, [below](#the-context-gate-562)): when an interactive job finds N running, or refine finds no slot, the newest disposable job is aborted for good (`onDropped`) before any preemption |
+| hold | `hold(true)`: no context job starts (running ones finish); `hold(false)` pumps at once. The store holds while [the context gate](#the-context-gate-562) is shut. `stats()` reports `contextInFlight` and `held` |
+| reserved slot | while startable non-interactive work waits and none runs, interactive holds at most N − 1; held context is not startable, so it reserves no slot |
+| preemption | an interactive job finding exactly N running, with ≥ 2 non-interactive of which ≥ 1 context, aborts the newest **context** job and requeues it at the head of its class. `refine`, the visible fine pass, is never preempted: at the cap a new interactive job waits for one response (refine holds at most L slots, so N − L stay free). Above N (after the caps dropped) it waits for running work to fall to N |
 | fetch priority | interactive `high`, refine `auto`, the rest `low` |
-| cancellation | `retain` cancels every job with no wanted bucket in the same call (HTTP/2 RST); a newer job for the same run cancels the older; no linger |
+| cancellation | `retain` cancels every job with no wanted bucket in the same call (HTTP/2 RST); a newer job for the same run cancels the older; no linger. On a `release`, a visible pass already answering is kept ([below](#the-context-gate-562)) |
 
 ### Limits by protocol
 
@@ -187,7 +190,7 @@ N/L depend on how the browser reaches the API (#554):
 
 | Producer | When |
 |---|---|
-| the **zoom-out ladder** | after a line view's flanks are fresh (`prefetchFresh`): 3× and 9× the window about its centre, each at its own `promGrid` step (two points per CSS px), `background`; a level at the view's step or the previous level's is skipped; a relative refresh keeps its volatile head up to `PREFETCH_MAX_AGE_MS` |
+| the **zoom-out ladder** | once [armed](#the-context-gate-562), after a line view's flanks are fresh (`prefetchFresh`): 3× and 9× the window about its centre, each at its own `promGrid` step (two points per CSS px), `background`; a level at the view's step or the previous level's is skipped; a relative refresh keeps its volatile head up to `PREFETCH_MAX_AGE_MS` |
 | **coarse first** (PRF-027) | a cold line view (nothing held at its step, no fill covering it): a run at `coarseStep` (`promGrid` at a quarter of the sample width: half a point per CSS px) `interactive`, then the fine run `refine` once the view has been unchanged for 120 ms (T07-011); skipped when the coarse step equals the fine one. A failed coarse pass fails the load at once (its error is the panel's) |
 | the **fill** | `peekFilled`: missing visible buckets drawn from the family's other steps at their own sample times (never resampled), the step nearest the view's by ratio (a tie to the finer); a span nothing covers is a gap |
 
@@ -212,6 +215,35 @@ morph) is stored but never replaces it (`usePanelRun.test.tsx`, "the coarse plac
 Zooming out 3× about the centre lands on the 3× level's step and buckets: full resolution, no
 request.
 
+## The context gate (#562)
+
+The flanks and the zoom-out ladder are **context**: work that serves a later gesture, not what is
+on screen. On a cold board they used to compete with the panels still loading, and auto-refresh
+ticks resubmitted (and cancelled) them. The page's store is **gated** (`createRangeStore({
+context: 'gated' })` in `useRangeStore`), so a cold line panel sends at most two requests (coarse
+and fine) until the page is quiet.
+
+| Rule | Behaviour |
+|---|---|
+| foreground | `watchForeground` counts the queries `['data', 'panel', …]` and `['data', 'explore', …]` that are fetching (at most once per microtask after query-cache events) and calls `store.setForeground(n > 0)`. `['data', 'events', …]` never counts |
+| gate | shut at creation: context jobs are queued, not started (`scheduler.hold(true)`). It opens `CONTEXT_QUIET_MS` (1 s) after the foreground went quiet, and shuts again as soon as a foreground query fetches (running context jobs finish) |
+| ladder | fetched only once **armed**. Arming gestures (`armOnGesture`, capture-phase passive listeners on the document): a pointer press inside a chart frame (`[data-chart-frame]`), a wheel inside one with Alt, Meta or Ctrl (a zoom), or a window key `[ ] - =` (INT-032, `windowKeyAction`). It also arms itself after the gate has stayed open `LADDER_IDLE_MS` (5 s); a busy period restarts that wait, and so does a view retained while open (a view served from held data sends no fetch). Arming advances every retained line view at once |
+| disarm | when the last owner is released (a route change), the ladder waits for the next gesture or idle period |
+| released while answering | when a panel is released (scrolled out, unmounted) while its coarse or fine pass is in flight, a pass whose response headers have arrived (`RangeRequest.onHeaders`, before the body is read) is kept: it finishes into the store under the usual write and eviction rules, and a returning panel waits on it or reads it held instead of sending it again. A kept pass is aborted when its owner returns with another view (it is superseded), when the last owner goes (the page left the board or Explore), and by the scheduler when a visible request waits at a cap (it is `disposable`: the first to give its slot, before any preemption, and never requeued). A pass with no response yet is aborted as before, and the released panel's load (its owner id is tracked only until its loads settle) stops there instead of sending it again while the panel is away: it ends with what is held (the coarse fill, rank 0), and the returning panel, no longer fresh, loads again; a view change (a pan, a zoom) still cancels the passes it supersedes (PRF-030) |
+| refresh ticks | a flank or ladder job in flight (or queued) under the view's refresh epoch at an anchor at most `PREFETCH_MAX_AGE_MS` older covers its buckets (`prefetchCovering`, used by the flanks and the ladder only; the visible run keeps the strict `coveringJob`), so a tick neither resubmits nor cancels it. Refresh now moves the epoch, so it refetches as before |
+| attributes | `markContext` mirrors the gate on the root element: `data-range-context` `held` or `open`, `data-range-ladder` `off` or `armed` (read by `e2e:board-context` and the load measurement) |
+| eager | `createRangeStore` without `context` (unit tests, an injected store) is **eager**: always open and armed, today's behaviour; `setForeground` does nothing |
+
+Limits and fallbacks:
+
+- A board that is always fetching (a short auto-refresh over slow queries) may never open the
+  gate. Pans then fetch with the usual loading state. Panel queries are bounded by the request
+  timeout, so a hung request cannot hold the gate for good.
+- Until a view's flank for the pan's direction is held (it starts 1 s after the last panel lands),
+  a pan or zoom loads its window instead of painting from held data. That flank being held is
+  what PRF-028's "fully refined" means on a board.
+- Explore's chart shares the store and the gate.
+
 ## Memory and bypass
 
 | Holder | Bound |
@@ -234,15 +266,17 @@ single-request path use it.
 `unit:range-store` (`src/data/*.test.ts`, `src/boards/rangeView.test.ts`,
 `src/boards/usePanelRun.test.tsx`, the Explore case), `e2e:board-overscan` (O1–O6), the Go halves
 (`TestPromGridStep`, `TestRangeStepMs`, `TestRangeScopeHeaders`, `TestScopeEpoch`,
-`itest:scope-seq`) and the report-only `bench:range-stitch`
+`itest:scope-seq`), `e2e:board-context` (C1–C6, the context gate, with the fake transcripts
+`context-wave`, `context-slow` and `context-crawl`) and the report-only `bench:range-stitch`
 (`BENCH=1 npx vitest run src/data/rangeStore.bench.test.ts`).
 
 ## Design references
 
 - [ADR-0038](../../designs/adr/0038-page-range-store-and-scope-lease.md),
-  [ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md)
+  [ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md),
+  [ADR-0075](../../designs/adr/0075-board-context-waits-for-the-foreground.md) (the context gate)
 - [T04](../../designs/technical/T04-wire-format-and-data-plane.md) §6.1 (the memory tier), §4.4,
   §5.2, §5.4 v1 notes; T04-017, T04-018
-- [T07](../../designs/technical/T07-scene-query-planner.md) T07-012 v1, §4.6 v1 note
+- [T07](../../designs/technical/T07-scene-query-planner.md) T07-011, T07-012 v1, §4.6 v1 note
 - [T02](../../designs/technical/T02-vis-engine.md) §4.3 v1 note, T02-007
 - [09](../../designs/product/09-performance-contract.md) PRF-026, PRF-027, PRF-028, PRF-030

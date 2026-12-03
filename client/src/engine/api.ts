@@ -534,6 +534,16 @@ export interface HistogramSpec {
 /** How the 3D lane labels lie (owner decision 2026-11-30): along the lanes or facing the viewer. */
 export type LaneLabels = 'along' | 'facing';
 
+/** T27-016: which rows the crosshair tooltip's card shows. */
+export type TooltipMode = 'single' | 'all' | 'hidden';
+/** T27-016: the order of the card's rows, the keyboard's rows and the value text. */
+export type TooltipSort = 'none' | 'asc' | 'desc';
+/** T27-016: a line's tooltip, resolved (`vis/tooltip.ts`). */
+export interface TooltipSpec {
+  readonly mode: TooltipMode;
+  readonly sort: TooltipSort;
+}
+
 /** Validated data, never code. One axis per side; the time axis is the Context window. */
 export type VisSpec =
   | {
@@ -580,6 +590,11 @@ export type VisSpec =
       readonly colourDomain?: { readonly lo: number; readonly hi: number };
       /** T30-006: forced colours: each threshold band of the strokes in its pattern. */
       readonly bandPatterns?: boolean;
+      /**
+       * T27-016: the crosshair tooltip's mode and row order; absent = `{ mode: 'all', sort: 'desc' }`.
+       * Host only: `ChartFrame` never sends it to a renderer.
+       */
+      readonly tooltip?: TooltipSpec;
     }
   | {
       readonly kind: 'bars';
@@ -664,6 +679,12 @@ export interface TimeHoverEvent {
    * the keyboard and away from every line.
    */
   readonly lane?: string;
+  /**
+   * T27-016 (#583): of the rows with a finite drawn value, the key of the one drawn nearest the
+   * pointer's y, each on its own axis (the click's rule); ties to the earlier row. 2D line pointer
+   * hovers only.
+   */
+  readonly nearest?: string;
 }
 
 /** The hover of a geomap (ADR-0027): no time and no rows; `item` is the mark. */

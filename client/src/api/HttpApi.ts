@@ -62,6 +62,7 @@ import {
   EngineDeclined,
   decodeStats,
   rangeDecoder,
+  type DeclineReason,
   type DecodedRange,
   type RangeDecoder,
 } from './rangeDecoder';
@@ -82,6 +83,19 @@ function wireInvalid(message: string): ApiError {
     // The User Timing API is optional.
   }
   return new ApiError('internal', message);
+}
+
+/**
+ * #609: a DSF body the engine declined, about to be sent again as JSON: the User Timing mark
+ * `rum:dsf_declined` `{route, reason}` (every build; the probe's `decodes().retriedBy` counts the
+ * same retries in fault builds).
+ */
+function dsfDeclined(reason: DeclineReason): void {
+  try {
+    performance.mark('rum:dsf_declined', { detail: { route: RANGE_ROUTE, reason } });
+  } catch {
+    // The User Timing API is optional.
+  }
 }
 type WireBoard = components['schemas']['Board'];
 type WireSummary = components['schemas']['BoardSummary'];
@@ -554,8 +568,9 @@ export class HttpApi implements Api {
   /**
    * `POST …/query/promql/range` (plan #68 D2 §4.1): with a range decoder (an MT engine booted) it
    * asks for DSF and hands the body to the engine unparsed (a body waits in the decoder's queue
-   * while both engine decodes are open, #556); a declined body (`limit`, `ids`, `gone`, or `busy`
-   * when the queue's byte bound is reached) is retried once as JSON; an `error/1` row is its class's `ApiError`; a malformed
+   * while both engine decodes are open, #556, pausing at the queue's byte bound, #609); a declined
+   * body (`limit`, `ids`, `gone`, or `busy` with no decode of the decoder's own open) is retried
+   * once as JSON, marked `rum:dsf_declined`; an `error/1` row is its class's `ApiError`; a malformed
    * body is `internal`. Without a decoder, or on a JSON answer, the JSON decode.
    */
   async queryRange(tenant: string, req: RangeRequest, signal?: AbortSignal): Promise<RangeResult> {
@@ -570,6 +585,7 @@ export class HttpApi implements Api {
         ...rangeInit(req, signal),
       }),
     );
+    req.onHeaders?.();
     if (data === undefined || data === null) throw rangeError(response, error);
     const body = data as unknown as ReadableStream<Uint8Array>;
     const type = response.headers.get('Content-Type') ?? '';
@@ -591,6 +607,7 @@ export class HttpApi implements Api {
       if (e instanceof EngineDeclined) {
         decodeStats.retried++;
         decodeStats.retriedBy[e.reason]++;
+        dsfDeclined(e.reason);
         return this.rangeJson(tenant, req, signal);
       }
       if (e instanceof DecodeFailed) {
@@ -634,15 +651,25 @@ export class HttpApi implements Api {
     req: RangeRequest,
     signal?: AbortSignal,
   ): Promise<RangeResult> {
+    // Read as a stream, so `onHeaders` fires when the headers arrive, before the body (#562).
     const { data, error, response } = await send(() =>
       this.client.POST(RANGE_ROUTE, {
         params: { query: { tenant } },
         body: rangeBody(req),
+        parseAs: 'stream',
         ...rangeInit(req, signal),
       }),
     );
-    if (data === undefined) throw rangeError(response, error);
-    return scoped(decoded(decodeRange, data), response);
+    req.onHeaders?.();
+    if (data === undefined || data === null) throw rangeError(response, error);
+    let json: unknown;
+    try {
+      json = await new Response(data).json();
+    } catch (e) {
+      if (isAbort(e)) throw e;
+      throw new ApiError('badResponse', 'the range body is not JSON');
+    }
+    return scoped(decoded(decodeRange, json), response);
   }
 
   async queryInstant(

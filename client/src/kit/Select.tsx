@@ -48,7 +48,10 @@ function sectionsOf<K extends string>(options: readonly SelectOption<K>[]): Sect
 
 export interface SelectProps<K extends string> {
   label: string;
-  value: K;
+  /** The selected option; null selects none and shows `placeholder` (#411's Scale). */
+  value: K | null;
+  /** Shown while `value` is null. */
+  placeholder?: string;
   options: readonly SelectOption<K>[];
   onChange: (value: K) => void;
   isDisabled?: boolean;
@@ -63,6 +66,7 @@ export function Select<K extends string>({
   onChange,
   isDisabled = false,
   error,
+  placeholder,
 }: SelectProps<K>) {
   const invalid = error !== null && error !== undefined;
   const item = (o: SelectOption<K>) => (
@@ -78,6 +82,7 @@ export function Select<K extends string>({
     <AriaSelect
       value={value}
       onChange={onSelect}
+      {...(placeholder === undefined ? {} : { placeholder })}
       disabledKeys={options.filter((o) => o.disabled === true).map((o) => o.id)}
       isDisabled={isDisabled}
       isInvalid={invalid}

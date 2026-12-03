@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-02 |
+| **Version** | 1.19-rc · 2026-12-03 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -47,8 +47,9 @@ histogram and the state kinds ([T29](T29-3d-forms-of-the-metrics-kinds.md), #404
 | VIZ-148 | T27-008 | `e2e:board-cursor-sync` |
 | VIZ-003, VIZ-146 | T27-014 (the hover emphasis on both renderers, linked with the legend) | `unit:hover-emphasis`, `unit:hover-parity`, `golden:engine-hover`, `golden:interim-gallery`, `e2e:hover-emphasis` |
 | ALR-092, ALR-093 | T27-013 (with [T16](T16-alert-evaluator.md) §4.17) | `golden:panel-alert-overlays`, `e2e:panel-alert-overlays` |
-| VIZ-149 | §4.4 | `e2e:panel-style-editor`, `golden:panel-style-editor` |
+| VIZ-149 | §4.4 | `e2e:panel-style-editor`, `golden:panel-style-editor`, `e2e:panel-tooltip` |
 | PRF-001 | §7 | `bench:frame-line-1e8`, `bench:frame-style-stack` |
+| VIZ-057, INT-033 | T27-016 (the tooltip's mode and sort on `line`; `hidden` keeps the value text) | `unit:tooltip-options`, `unit:board-spec-style`, `unit:hover-parity`, `e2e:panel-tooltip`, `e2e:keyboard` (K8), `golden:panel-style-editor` |
 | SRF-079 | T27-015 (the ranked set's change on refresh, and the note; the selection is [T07](T07-scene-query-planner.md) T07-032) | `unit:rank-note`, `unit:rank-reducing`, `sameKeys` crossfade (`morph.test.ts`, `Canvas2DEngine.follow.test.ts`), `e2e:board-stable-topk`, `e2e:board-stable-topk-categorical` |
 
 ## 4. Design
@@ -212,8 +213,8 @@ row (table, list or compact legend; Explore's series table) is highlighted. A le
 pointer or holding focus emphasises its line the same way, and the keyboard crosshair's selected
 row does too. The pointer's own line wins over a legend row; an active selection that dims
 (T25-006) wins over every hover emphasis; the hover clears when the pointer leaves the plot or the
-line. The crosshair tooltip still lists every series at that time, the hovered row marked; its 20-row
-window still follows the pointer's height. The draw styles that replace the stroke (dashes, dots, bars) and a solid
+line. The crosshair tooltip in `all` mode (T27-016) lists every series at that time, the hovered row
+marked; its 20-row window follows the pointer's height. The draw styles that replace the stroke (dashes, dots, bars) and a solid
 line's points are not emphasised. On the engine no data is uploaded or decimated again: the
 emphasis is the Line item's passes and their uniforms, from the cached layer. Brush, zoom and the
 refresh glide are unchanged. In 3D the keyboard crosshair's selected row, stepped with ↑ and ↓,
@@ -233,6 +234,32 @@ names each ref (`A: …`), joined by ` · `. The note has the header badge's loo
 when it does not fit, and keeps its full text in its title and accessible name. A panel that reduces
 each series to one value (a bar chart, pie, bullet, gauge, bar gauge, a range stat or table; #549)
 shows the set ranked by its reducer (T07-032) and the same note, `Top 3 by last value`.
+
+#### T27-016 — Tooltip mode and sort
+**MUST** — #583 (VIZ-057, INT-033). A `line` panel's `vis.options.tooltip` sets its crosshair
+tooltip's **mode** (`single`, `all`, `hidden`; absent = `all`) and **sort** (`none`, `asc`, `desc`;
+absent = `desc`); every other kind keeps `all`, `desc`. The card by mode:
+
+| Mode | 2D pointer | 2D keyboard | 3D |
+|---|---|---|---|
+| `all` | every row in `sort` order, the 20-row window mirrored for `asc` | the window around the selected row, in `sort` order | the lane row, the time, up to 5 near lanes in `sort` order, "+N more" |
+| `single` | the time and one row, no stacked total or row range: the hovered line's (`lane`, T27-014), else `nearest`; neither: no card | the time and the selected row | the lane row and the time only |
+| `hidden` | no card | no card | no card |
+
+`desc` orders by value descending, `asc` ascending, both with a missing value last and equal values
+by name; `none` keeps the draw order (the legend's). One order serves the card, the keyboard's rows
+(↑/↓, Enter to Inspect), the slider's value text, the colour bar's caret and the 3D near lanes, so the
+keyboard steps every series in the order the card shows. `nearest` is, of the hover's rows with a
+finite drawn value (a stack's top, T27-004), the one drawn nearest the pointer's y, each series on
+its own axis (T27-006), ties to the earlier row; the click picks the same row (T25-005). Both
+renderers compute it with the same arithmetic (`unit:hover-parity`, T27-010): the engine's 2D pick
+holds the second axis group as drawn, and its 3D hover's rows are every drawn lane's (beyond the 2D
+cap and on a late axis group too) at the picked sample's time, each series at its sample within half
+its own step, the picked lane's always. In every mode the crosshair, the time pill, the emphasis
+(T27-014) and its legend link, the caret and the value text stay; `hidden` hides only the card, so
+the values are still announced (INT-033). The tooltip is the host's: a change of it never reaches
+the renderer and keeps the hover. Board cursor sync's `tooltip` (T27-008) opens each receiving panel's
+card in its own mode: none for `hidden`, its first row for `single`.
 
 ### 4.2 Pipeline
 
@@ -269,19 +296,39 @@ dot on non-default values:
 
 | Group | Controls |
 |---|---|
-| Graph | Draw style segmented (Line, Bars, Points) |
+| Graph | Draw style segmented (Line, Bars, Points); with Bars, Bar width stepper and Bar alignment segmented (Before, Centre, After); Negative Y checkbox |
 | Line | Interpolation segmented with glyphs; Width stepper; Style select (Solid, Dash with on/off, Dot) |
 | Fill | Opacity slider + number (blank = Auto); Gradient select |
 | Stack | segmented (None, Normal, 100 %); Group field |
 | Points | segmented (Auto, Always, Never); Size stepper |
 | Missing data | Gaps / Connect / Connect below [duration] / Zero; Break above [duration] |
-| Axes | per axis: Scale (Linear, Log 2/10, Symlog + threshold), Soft min/max, Min/max, Placement, Label, Decimals |
+| Axes | per axis: Scale (Linear, Log 2/10, Symlog + threshold), Soft min/max, Min/max, Placement, Label, Decimals; Add right axis, then an Axis choice (Left, Right) and Remove right axis while a right axis is stored |
+| Tooltip | Mode segmented (Single, All, Hidden); Sort segmented (None, Ascending, Descending), enabled in every mode (it orders the keyboard's rows); presets never touch it (T27-016) |
 | Thresholds | Show as (Lines, Areas, Lines and areas, Off) |
 | Regions | list of ≤ 8 (label, days, from, to) |
 
 Segmented controls are ARIA radio groups (arrows move, Space selects); every field is in tab order with a
 visible focus ring; invalid values show the T22 field message under the field and are not applied; the
-preview redraws in the next frame (number typing debounced 150 ms). Board settings gain Cursor sync.
+preview redraws in the next frame (number typing debounced 150 ms; the draft itself is written on every
+keystroke). Board settings gain Cursor sync.
+
+The presets write these keys and clear the other preset keys (`drawStyle`, `fillOpacity`, `gradientMode`,
+`stack`, `stackGroup`, `lineInterpolation`):
+
+| Preset | Keys |
+|---|---|
+| Line | none (the defaults) |
+| Area | `fillOpacity` 35, `gradientMode` `opacity` |
+| Stacked | `fillOpacity` 60, `stack` `normal` |
+| 100 % | `fillOpacity` 70, `stack` `percent` |
+| Bars | `drawStyle` `bars` |
+| Points | `drawStyle` `points` |
+| Step | `lineInterpolation` `stepAfter` |
+
+The section is for `line` panels; `bars` panels gain it when bars take the style keys (#69). With nothing
+stored, Missing data shows the query's own default (Gaps, or Zero for a LogQL count of log lines,
+T27-002) and Scale shows the scale drawn (`Auto (Log 10)` under VIZ-014's auto log), and Tooltip
+shows All and Descending. Thresholds' Show as and Regions arrive with I-5 (#409), Colour by with #486.
 
 ### 4.5 Import (VIZ-010, with T28, #158)
 
@@ -291,8 +338,10 @@ group, and the negative-Y transform go to the same-named `vis.options` keys; spa
 a duration) to `nulls` gap, connect, or connect with `connectBelowMs`; insert nulls to `gapAboveMs`;
 scale distribution, soft and hard limits, placement and label to `vis.axes.<side>` (per-field limits
 merged per axis, T28); thresholds style to `display` (dashed and solid both `lines`); time regions to
-`timeRegions`; the shared crosshair or tooltip to board `cursorSync`. A `scheme` gradient without a
-scheme imports as `opacity`, noted in the report.
+`timeRegions`; the shared crosshair or tooltip to board `cursorSync`; the tooltip's mode (single,
+multi, none) to `tooltip.mode` `single`, `all`, `hidden` and its sort (none, ascending, descending)
+to the same-named `tooltip.sort` (I-7b, #582). A `scheme` gradient without a scheme imports as
+`opacity`, noted in the report.
 
 ## 5. Interfaces
 
@@ -333,6 +382,9 @@ export interface RegionBand { readonly id: string; readonly label: string; reado
 //   group, left and right, draws in its own axis's scale units)
 //   thresholdDisplay?: 'lines' | 'areas' | 'linesAndAreas' | 'off'; thresholdDirection?: 'above' | 'below';
 //   regions?: readonly RegionBand[]; breach?: boolean;
+//   tooltip?: { mode: 'single' | 'all' | 'hidden'; sort: 'none' | 'asc' | 'desc' };  // T27-016,
+//     host only (ChartFrame never sends it to a renderer); absent = { mode: 'all', sort: 'desc' }
+// TimeHoverEvent gains nearest?: string (T27-016; a 2D line pointer hover's nearest row).
 //   alerts?: readonly AlertOverlay[];   // T27-013; absent = none. AlertOverlay = { ruleUid, severity,
 //     line: { op: 'above'|'below'|'inside'|'outside'; values: readonly number[]; chip: string } | null,
 //     spans: readonly { fromMs: number; toMs: number | null; state: 'pending'|'firing'|'silenced'|'nodata'|'error'|'wouldFire' }[] }
@@ -353,10 +405,13 @@ export function regionBands(regions: readonly TimeRegion[], window: TimeWindow, 
 ## 6. Data & storage
 
 Board spec, the **style version** (the next free one, [T24](T24-geo-schematic-and-widget-panels.md)
-§5.0; v16 at the time of writing; I-1 took v20, #405; I-2 took v22, #406; I-3 took v23, #407; I-4 took v24, #408). Each implementation issue that adds keys takes the next free
+§5.0; v16 at the time of writing; I-1 took v20, #405; I-2 took v22, #406; I-3 took v23, #407; I-4 took v24, #408; the tooltip took v32, #583). Each implementation issue that adds keys takes the next free
 version, with the identity upcast ([T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested))
 and a `vN-….json` fixture; an older server refuses the new keys with `board.json.unknownKey`, shown as
-"This server does not support these style options yet". The editor stores only non-defaults.
+"This server does not support these style options yet". The editor stores only non-defaults, except where
+the default depends on the data or the query: every axis choice (Linear, placement Auto) and every Missing
+data choice (Gaps, Zero) is stored as chosen, so a stored choice never changes with the data or the query;
+the group's Reset returns to the automatic default.
 
 | `vis.options` key | Values | Default | Kinds |
 |---|---|---|---|
@@ -372,6 +427,7 @@ and a `vN-….json` fixture; an older server refuses the new keys with `board.js
 | gapAboveMs | integer ms ≥ 1 | absent | line |
 | transform | `none` \| `negativeY` | `none` | line, bars |
 | barWidth, barAlignment | 0.1–1; `before` \| `centre` \| `after` | 0.8; `centre` | line (bars draw style), bars |
+| tooltip | `{ mode?: single \| all \| hidden, sort?: none \| asc \| desc }`, at least one member (`board.options.tooltip.invalid`) | absent (`all`, `desc`) | line |
 
 `vis.axes` (line, bars, heatmap's value axis: `scale` only): `{ left?: Axis, right?: Axis }`, `Axis` =
 `{ scale?: {kind:'linear'} | {kind:'log', base: 2|10} | {kind:'symlog', linearThreshold: number}, softMin?,
@@ -423,7 +479,8 @@ and the panel keeps its last good spec.
 | S10 | `e2e:board-cursor-sync` | Hover panel 1 of 4 (line, bars, heatmap, stateTimeline): crosshairs in the other three in the next frame; `tooltip` opens them; `off` none; pointer leave clears |
 | S11 | `golden:3d-style-forms`, `golden:3d-occlusion` | Front orthographic pose equals 2D within threshold for every S8 page; default pose of each §4.3 row matches its golden; a front lane occludes a back one, not after orbiting 180° |
 | S12 | `bench:morph-3d`, `e2e:morph-3d` | 2 000 lanes morph ≤ 300 ms ≥ 55 fps; reduced motion cuts in one frame; `T` mid-morph reverses; the URL reopens in 3D; Canvas 2D shows the disabled button |
-| S13 | `e2e:panel-style-editor`, `golden:panel-style-editor` | Keyboard only: Stacked preset, 100 %, Log 10, Areas; preview = saved spec; editor goldens in both themes |
+| S13 | `e2e:panel-style-editor`, `golden:panel-style-editor` | Keyboard only: Stacked preset, 100 %, Log 10 (the threshold Areas step joins with I-5, #409); preview = saved spec; editor goldens in both themes |
+| S14 | `unit:tooltip-options`, `unit:hover-parity`, `e2e:panel-tooltip` | a = 10, b = 30, c = 20: `desc` b, c, a; `asc` a, c, b; `none` the legend's order; `single` the hovered line's row, 12 px off it the nearest row unemphasised; `hidden` no card while the time pill shows and End, ↓ read b then c; a right-axis series first: the engine's pill, rows, single row and click equal Canvas 2D's; v32 round-trips with one hash |
 
 ## 11. Rollout
 
@@ -438,7 +495,8 @@ Filed with this design, in build order. Each issue ships its gallery pages, its 
 | I-4 (#408) | Axes: log/symlog, soft and hard limits, right axis, label, decimals | I-1 | VIZ-013, VIZ-014, VIZ-019 | S4, S6, S8 |
 | I-5 (#409) | Threshold areas, breach emphasis, time regions, ranged events, cursor sync | I-1 | VIZ-011, VIZ-022, VIZ-145, VIZ-148 | S5, S9, S10 |
 | I-6 (#410) | 3D forms and the morph for every style and overlay | #94, I-1–I-5 | VIZ-147, VIZ-085, VIZ-086 | S11, S12 |
-| I-7 (#411) | Panel editor Style section and import of the style keys | I-1 (grows with each) | VIZ-149, VIZ-010 | S13 |
+| I-7 (#411) | Panel editor Style section for line panels; import of the style keys is I-7b (#582) | I-1 (grows with each) | VIZ-149, VIZ-010 | S13 |
+| #583 | Tooltip mode and sort on line panels, board spec v32, the editor's Tooltip group | I-7 | VIZ-057, INT-033, VIZ-149 | S14 |
 
 I-6 (#410) is delivered by #69 (Parts 1, 2, 4 and 5: the GPU engine's 3D forms, the morph and the
 overlay and axis forms of §4.3) and is closed against it. I-4 (#408) and I-5 (#409) keep only the
@@ -481,3 +539,5 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.15-rc | 2026-12-01 | #549 (owner scope follow-up 2026-12-01): T27-015 the reducing kinds show the set their reducer ranks, with the note; Satisfies row adds `unit:rank-reducing` and `e2e:board-stable-topk-categorical` |
 | 1.16-rc | 2026-12-01 | Owner decision: §4.3 the 3D pan (Shift + drag, right or middle drag, two fingers, Shift + arrows) in the Perspective look, clamped to keep 20 % of the box in view and cleared by the reset; none in the Waterfall look, which says its view is fixed |
 | 1.17-rc | 2026-12-02 | #421: T27-006 each axis's unit is its first visible field's (ADR-0071), field min/max bound the scale of every field on it (hidden fields on the left), the left band hides when no left field is visible, auto-right by unit dimension with the mixed-units note, `0.00 s` ticks with decimals |
+| 1.18-rc | 2026-12-02 | #411 (I-7): §4.4 Graph lists Negative Y and, with Bars, Bar width and Bar alignment; the preset → keys table; the section is for `line` (bars with #69); Add and Remove right axis; Missing data and Scale show the automatic default while nothing is stored. §6: every axis and Missing data choice is stored as chosen, Reset returns to the automatic default. §10 S13 and §11 I-7: the threshold Areas step joins with I-5 (#409); import is I-7b (#582), the tooltip #583 |
+| 1.19-rc | 2026-12-03 | #583: new T27-016 (the tooltip's mode and sort on `line`: the card by mode, one sort order for card, keyboard, value text, caret and 3D near lanes; `nearest` per drawn axis on both renderers; `hidden` keeps the value text); T27-014 lists every series in `all` mode; §4.4 the Tooltip group; §4.5 the tooltip's import; §5 the `tooltip` and `nearest` members; §6 v32 and the `tooltip` row; §10 S14; §11 #583 |

@@ -601,7 +601,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(80);
+    expect(OPTION_ORDER).toHaveLength(81);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -2074,3 +2074,70 @@ describe('unit:board-spec-fields (TS)', () => {
 
 /** The SHA-256 of `v31-fields.json`'s canonical form (the Go `v31CanonicalSHA256`). */
 const V31_SHA256 = '5c3060558ca8557a2c1c1127ae588e2144f5962acce92d0f7d81fe7f6ede2fcc';
+
+/** The SHA-256 of `v32-tooltip.json`'s canonical form (the Go `v32CanonicalSHA256`). */
+const V32_SHA256 = '2aafb662730c80065956fea6ff01950b590ca188aad4075a3fea1f03c30dd84a';
+
+// unit:board-spec-style (#583; T27-016, T27 §6, T11-016): board spec v32, the tooltip version: a
+// line's `vis.options.tooltip`.
+describe('unit:board-spec-tooltip (TS)', () => {
+  it("the v32 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v32-tooltip.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (tooltip_test.go v32CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(V32_SHA256);
+    expect(x.panels.map((p) => p.vis.options?.tooltip)).toEqual([
+      { mode: 'single' },
+      { sort: 'asc' },
+      { mode: 'hidden', sort: 'none' },
+    ]);
+    // The itest's first field error: the first panel's first option is tooltip.
+    expect(Object.keys(x.panels[0]?.vis.options ?? {})[0]).toBe('tooltip');
+    expect(checkBoardSpec(fixture('v31-fields.json') as BoardSpec)).toEqual([]);
+  });
+
+  it('tooltip rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('tooltip-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'tooltip-null',
+      'tooltip-type',
+      'tooltip-member-null',
+      'tooltip-member-type',
+      'tooltip-unknown-member',
+      'tooltip-empty',
+      'tooltip-mode-unknown',
+      'tooltip-sort-unknown',
+      'tooltip-on-bars',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('a kind change keeps tooltip only on a line', () => {
+    const o: VisOptions = { tooltip: { mode: 'single', sort: 'asc' } };
+    expect(keepOptions('line', o)).toEqual(o);
+    expect(keepOptions('bars', o)).toBeUndefined();
+    expect(keepOptions('stat', o)).toBeUndefined();
+    expect(keepOptions('line', { tooltip: { mode: 'multi' } } as unknown as VisOptions)).toBe(
+      undefined,
+    );
+  });
+
+  it('the save text: an old server refuses tooltip', () => {
+    const spec = fixture('v32-tooltip.json') as BoardSpec;
+    expect(
+      saveFieldMessage(spec, {
+        pointer: '/panels/0/vis/options/tooltip',
+        messageKey: 'board.json.unknownKey',
+      }),
+    ).toBe('This server does not support these style options yet');
+  });
+});

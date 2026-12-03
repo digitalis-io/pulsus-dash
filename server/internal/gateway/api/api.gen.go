@@ -1675,16 +1675,16 @@ func (e TableFilterOp) Valid() bool {
 
 // Defines values for TableSortKeyDir.
 const (
-	Asc  TableSortKeyDir = "asc"
-	Desc TableSortKeyDir = "desc"
+	TableSortKeyDirAsc  TableSortKeyDir = "asc"
+	TableSortKeyDirDesc TableSortKeyDir = "desc"
 )
 
 // Valid indicates whether the value is a known member of the TableSortKeyDir enum.
 func (e TableSortKeyDir) Valid() bool {
 	switch e {
-	case Asc:
+	case TableSortKeyDirAsc:
 		return true
-	case Desc:
+	case TableSortKeyDirDesc:
 		return true
 	default:
 		return false
@@ -1724,6 +1724,48 @@ func (e ThresholdsDirection) Valid() bool {
 	case ThresholdsDirectionAbove:
 		return true
 	case ThresholdsDirectionBelow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TooltipOptionsMode.
+const (
+	TooltipOptionsModeAll    TooltipOptionsMode = "all"
+	TooltipOptionsModeHidden TooltipOptionsMode = "hidden"
+	TooltipOptionsModeSingle TooltipOptionsMode = "single"
+)
+
+// Valid indicates whether the value is a known member of the TooltipOptionsMode enum.
+func (e TooltipOptionsMode) Valid() bool {
+	switch e {
+	case TooltipOptionsModeAll:
+		return true
+	case TooltipOptionsModeHidden:
+		return true
+	case TooltipOptionsModeSingle:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TooltipOptionsSort.
+const (
+	TooltipOptionsSortAsc  TooltipOptionsSort = "asc"
+	TooltipOptionsSortDesc TooltipOptionsSort = "desc"
+	TooltipOptionsSortNone TooltipOptionsSort = "none"
+)
+
+// Valid indicates whether the value is a known member of the TooltipOptionsSort enum.
+func (e TooltipOptionsSort) Valid() bool {
+	switch e {
+	case TooltipOptionsSortAsc:
+		return true
+	case TooltipOptionsSortDesc:
+		return true
+	case TooltipOptionsSortNone:
 		return true
 	default:
 		return false
@@ -2050,16 +2092,16 @@ func (e VisOptionsDrawStyle) Valid() bool {
 
 // Defines values for VisOptionsFooterScope.
 const (
-	All      VisOptionsFooterScope = "all"
-	Filtered VisOptionsFooterScope = "filtered"
+	VisOptionsFooterScopeAll      VisOptionsFooterScope = "all"
+	VisOptionsFooterScopeFiltered VisOptionsFooterScope = "filtered"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsFooterScope enum.
 func (e VisOptionsFooterScope) Valid() bool {
 	switch e {
-	case All:
+	case VisOptionsFooterScopeAll:
 		return true
-	case Filtered:
+	case VisOptionsFooterScopeFiltered:
 		return true
 	default:
 		return false
@@ -3896,6 +3938,18 @@ type TimedValue struct {
 	Value FrameValue `json:"value"`
 }
 
+// TooltipOptions defines model for TooltipOptions.
+type TooltipOptions struct {
+	Mode *TooltipOptionsMode `json:"mode,omitempty"`
+	Sort *TooltipOptionsSort `json:"sort,omitempty"`
+}
+
+// TooltipOptionsMode defines model for TooltipOptions.Mode.
+type TooltipOptionsMode string
+
+// TooltipOptionsSort defines model for TooltipOptions.Sort.
+type TooltipOptionsSort string
+
 // ValueMapping defines model for ValueMapping.
 type ValueMapping struct {
 	Colour MappedColour `json:"colour"`
@@ -4054,6 +4108,7 @@ type VisOptions struct {
 	Tag               *AnnotationTag               `json:"tag,omitempty"`
 	Target            *float64                     `json:"target,omitempty"`
 	TextMode          *VisOptionsTextMode          `json:"textMode,omitempty"`
+	Tooltip           *TooltipOptions              `json:"tooltip,omitempty"`
 	Track             *bool                        `json:"track,omitempty"`
 	Transform         *VisOptionsTransform         `json:"transform,omitempty"`
 	ValueLabels       *bool                        `json:"valueLabels,omitempty"`

@@ -784,6 +784,73 @@ The gallery pages are `line-log` (rates five decades apart, two zeros not shown)
 - An axis label is drawn level, not turned along the axis: the engine's text has no rotation.
 - The heatmap and bars kinds store their axes, but draw them once bars are on the engine (#69).
 
+#### The editor's Style section (#411)
+
+The panel editor's **Style** section edits a `line` panel's `vis.options` style keys and `vis.axes`
+(T27 §4.4, VIZ-149; user guide: [Styling line panels](../user/boards.md#styling-line-panels)). It
+mounts after Unit, inside `VisExtras`, so it opens a frame after the editor.
+
+**Model** (`boards/styleEditor.ts`, pure):
+
+- `PRESETS` and `applyPreset`: each Shape writes its keys of `PRESET_KEYS` (`drawStyle`,
+  `fillOpacity`, `gradientMode`, `stack`, `stackGroup`, `lineInterpolation`) and removes the others;
+  `presetOf` finds the preset whose projection matches. The section keeps the chosen chip until any
+  other edit.
+- `withOptions` patches the options and stores **non-defaults only**: it drops `LINE_DEFAULTS`
+  values (the T27 §6 defaults; `lineWidth` 1.5 is the `chart-line` token), `dash` without
+  `lineStyle: 'dash'`, `gradientMode` without `fillOpacity`, and `stackGroup` without `stack`.
+- Missing data is the exception: `withNulls` always stores the choice, and `nullsChoice` shows the
+  stored choice, else the query's default. That default is `implicitNulls(result)` in
+  `boards/panelRun.ts`: `zero` for a LogQL count of log lines (`countLike`), else `gap`. `withStyle`
+  calls the same function, so the editor and the renderer cannot disagree.
+- Axes are the other exception: `withAxis` stores every choice as made (`scale: {kind: 'linear'}`,
+  `placement: 'auto'`), so a stored Linear left axis beats VIZ-014's auto log (`withAxes` only
+  adds the auto log with no left axis stored). An emptied left axis is removed; a right axis stays,
+  even `{}`, until `removeRightAxis`.
+- `groupModified` and `resetGroup` drive each group's dot and Reset; `parseSpan` and `formatSpan`
+  are the duration grammar (`<int><unit>` parts, units `ms s m h d`).
+
+**Validation.** `newStyleErrors(prev, next)` runs `checkBoardSpec` on a one-panel probe board and
+returns the errors under `/vis/options` or `/vis/axes` that `next` adds. A control applies its
+edit only when there are none; otherwise it shows the first error's T22 field message under itself.
+The rules are the validator's, so they cannot drift from the save.
+
+**Draft and preview.** A valid edit goes to the board draft synchronously, on every keystroke, so
+the save shortcut and a closing View-mode save always see it. Only the preview waits:
+`usePreviewVis` gives the preview the draft's vis in the same render, except after a keystroke in
+a text field (`onVis(next, {typing: true})`), when it shows the draft 150 ms after the last key. The
+run and `implicitNulls` use the draft.
+
+**Test signature.** The editor's preview section and each board panel carry
+`data-panel-style={styleSignature(spec)}`, the JSON of a line frame spec's `{style, axes}`, so an
+e2e can check that the preview draws what the saved spec draws (`e2e:panel-style-editor`).
+
+**Controls → keys:**
+
+| Group | Control | Keys |
+|---|---|---|
+| Graph | Draw style; Bar width, Bar alignment; Negative Y | `drawStyle`; `barWidth`, `barAlignment`; `transform` |
+| Line | Interpolation; Width; Line style; Dash, Gap | `lineInterpolation`; `lineWidth`; `lineStyle`; `dash` |
+| Fill | Fill opacity (stepper and slider); Gradient | `fillOpacity`; `gradientMode` |
+| Stack | Stacking; Stack group | `stack`; `stackGroup` |
+| Points | Show points; Point size | `showPoints`; `pointSize` |
+| Missing data | Missing values; Connect below; Break above | `nulls`, `connectBelowMs`; `gapAboveMs` |
+| Axes | Scale, Symlog threshold, Soft min/max, Min/Max, Placement, Axis label, Decimals | `axes.<side>.*` |
+
+**Slots.** `STYLE_GROUPS` is the render order. Colour by (#486) goes first; threshold Show as and
+Regions (#409) and the tooltip (#583) add their groups to it.
+
+**Kit parts.** `kit/Stepper` (a text field with − and + out of the tab order; every keystroke
+commits, typed text is never clamped, the arrows step and clamp), `kit/Slider` (a native range
+input with its own keys, "Auto" while unset), `SegmentedOption.glyph` (the Interpolation glyphs,
+`StyleGlyphs.tsx`), `SegmentedControl`'s `onReselect` (pressing the shown Missing values or
+Placement choice stores it) and `Select`'s `placeholder` (the Scale's `Auto (<drawn>)`).
+
+**Limits.** No Style section on `bars` panels until bars take the style keys (#69). The right
+axis can be stored but no series can bind to it before field overrides (#421). An older server
+that refuses the keys shows "This server does not support these style options yet" once under the
+section's header.
+
 ### Threshold lines (ADR-0022, #64 Part B)
 
 On line and bars, after the series and before the value-label chips (`engine/canvas2d/thresholdMark.ts`):
@@ -893,7 +960,8 @@ tests `selection_parity` and `selection_passes` read it; `unit:engine-fixtures` 
 
 **One rule set, two engines (#68 Part C2b).** The hover and click rules live in
 `canvas2d/pick.ts` (`hoverAt`: the keyboard crosshair or the pointer's nearest sample, and
-`hoverRows`), `canvas2d/select.ts` (`pickItem`, line: the hover row nearest the pointer's y) and
+`hoverRows`; `nearestRow`, #583), `canvas2d/select.ts` (`pickItem`, line: the hover row nearest the
+pointer's y, `nearestRow`) and
 `data/frames.ts` (`seriesName`). The WASM engine's render worker uses a Rust port of the line
 rules (`dash-scene::hover`: `hover_at`, `pick_item`, `series_name`, with `nearest_index`), with the
 same arithmetic in the same order so every number is bit-equal. `npm run engine-fixtures`
@@ -937,9 +1005,11 @@ hovered: by the time the lock runs, the hovered render has already laid the lege
 keeps Last (its hover rows are buckets, not series).
 
 The card shows the time and the rows sorted by value
-(descending, then name), 20 at a time with "Rows a–b of n". With the pointer, the 20-row window
+(descending, then name; a line panel's tooltip sort can change that, [below](#tooltip-mode-and-sort-t27-016)),
+20 at a time with "Rows a–b of n". With the pointer, the 20-row window
 follows the pointer's height over the plot: the top of the plot shows rows 1–20, the bottom the last
-20, so every series can be reached. With the keyboard, the window is centred on the selected row.
+20, so every series can be reached (mirrored for an ascending sort). With the keyboard, the window
+is centred on the selected row.
 
 ## Hover emphasis and the legend (#535)
 
@@ -981,6 +1051,61 @@ stands out, and its legend row with it.
   hairline ring), and `onRowHover` reports a row's pointer and focus (`rowHover`, shared by the
   table, the list legend and the compact legend). Brush, zoom, the refresh glide and isolation
   are unchanged. Heatmap, bars and the other kinds have no emphasis.
+
+## Tooltip mode and sort (T27-016)
+
+#583, [T27-016](../../designs/technical/T27-time-series-style-axes-and-overlays.md#t27-016--tooltip-mode-and-sort).
+A line panel's `vis.options.tooltip` ([board spec v32](../server/boards-api.md#line-tooltip-v32))
+chooses what the crosshair tooltip's card shows and in which order. `withStyle`
+(`boards/panelRun.ts`) resolves it over the default (`vis/tooltip.ts` `resolveTooltip`; absent =
+`{ mode: 'all', sort: 'desc' }`, `TOOLTIP_DEFAULT`) onto the line `VisSpec` as `tooltip`, and
+isolation keeps it. Every other kind, Explore and the alert previews read the default
+(`tooltipOf`).
+
+| Mode | 2D pointer | 2D keyboard | 3D (`lanes3d`) |
+|---|---|---|---|
+| `all` | every row in `sort` order; the 20-row window follows the pointer, mirrored for `asc` | the window around the selected row, in `sort` order | the lane row, the time, up to 5 near lanes in `sort` order, "+N more" |
+| `single` | the time and `singleRow`: the hovered line's row (`lane`), else the `nearest` row; no stacked total, no row range; neither: no card | the time and the selected row | the lane row and the time only |
+| `hidden` | no card | no card | no card |
+
+- **One order.** `sortedRows(rows, sort)` (`chartText.ts`): `desc` by value descending, `asc`
+  ascending (both with a missing value last and equal values by name), `none` the rows' draw order
+  (the legend's). The card, the keyboard's ↑/↓ and Enter, the slider's value text
+  (`crosshairText` reads `tooltipOf(spec)`), the emphasis (`emphasisKey`), the colour bar's caret
+  and the 3D near lanes (`nearestLanes`) all use it, so the keyboard steps every series in the
+  order the card shows. A pointer hover with a `lane` selects that row's index in the order.
+- **No card.** `hasCard` decides; with none `useReadout` gets a null anchor (the popover closes and
+  the card is `hidden`). The crosshair, the time pill, the emphasis and its legend link, the caret,
+  `aria-valuetext`, ↑/↓ and Enter stay in every mode: `hidden` hides the card only, and the card is
+  always `aria-hidden` (the value text is the accessible reading, INT-033).
+- **`nearest`.** A 2D line pointer hover's row drawn nearest the pointer's y
+  (`TimeHoverEvent.nearest`): of the rows with a finite drawn value (`drawn ?? value`, a stack's
+  top), the smallest |y − pointer y|, a tie to the earlier row; a value the axis cannot place is
+  never nearest. Canvas 2D measures each series on its own axis because its pick holds each axis
+  group mapped onto the primary scale (`scaledFrame`); the engine's 2D pick (`PickSnap`) holds the
+  second axis group as drawn (`second`: its chunk, axis, own values and source indices, absent when
+  late) and merges both groups' rows in source order, the reference times being source series
+  0's. `dash-scene::hover::nearest_row` is the port, and the click (`pickItem`, `pick_item`) picks
+  the same row; `unit:hover-parity` checks both on `hover.json`'s H1–H5 (a tie, a stack, two axis
+  groups, a right-axis series first).
+- **3D rows.** The engine's 3D hover takes the picked sample's time, and its rows are every drawn
+  lane's (beyond the 2D cap and on a late axis group too, `rows_at_3d`), each at its sample nearest
+  that time within half its own mean step, the picked lane's always; the keyboard's 3D hover keeps
+  the 2D rows.
+- **Not a layout input.** `ChartFrame` strips `tooltip` from the spec it sends the renderer
+  (`withoutTooltip`), so a tooltip change keeps the engine spec's identity, the hover and a held
+  follow.
+- **The editor.** The Style section's last group, Tooltip: Mode (Single, All, Hidden) and Sort
+  (None, Ascending, Descending), ARIA radio groups; `withTooltip` (`boards/styleEditor.ts`) stores
+  only a non-default member and removes an empty tooltip; Reset removes it; presets never touch
+  it.
+- **Dev.** The 3D gallery takes `&tooltip=single|all|hidden` (every line page's mode) and
+  `&rightFirst=1` (`line-multi`'s first series on a right axis with every second sample dropped,
+  and a click selects its series) for `e2e:panel-tooltip`'s engine leg.
+
+Gates: `unit:tooltip-options`, `unit:board-spec-style`, `unit:hover-parity`, `e2e:panel-tooltip`
+(Chromium: the Canvas 2D board and the engine leg on lavapipe), `e2e:keyboard` (K8),
+`golden:panel-style-editor`.
 
 ## Zoom and pan: the 2D camera (#93)
 

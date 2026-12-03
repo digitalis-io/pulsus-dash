@@ -436,8 +436,14 @@ export function boardSteps(s: Script) {
           await expect(editor).toBeVisible();
           // The preview's crosshair (#90), named after the panel: End sets it, Escape clears it.
           await editor.locator('[data-preview-host] > *').first().waitFor();
-          if ((await editor.getByRole('slider').count()) > 0) {
-            await s.focus(`slider "Crosshair: ${title}"`);
+          const crosshair = editor.getByRole('slider', {
+            name: `Crosshair: ${title}`,
+            exact: true,
+          });
+          if ((await crosshair.count()) > 0) {
+            // A line panel's Style section (#411) adds about 60 tab stops, and a Fill opacity
+            // slider, to the dialog.
+            await s.focus(`slider "Crosshair: ${title}"`, { max: 90 });
             await press('End');
             await press('Escape');
             await expect(editor).toBeVisible();

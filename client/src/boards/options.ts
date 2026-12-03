@@ -8,7 +8,8 @@
  * a line's interpolation and missing data by v23, #407, T27 §6; the gauge and bullet keys by v26,
  * the gauge version, #430; a line's colourBy by v27, #484, T30 §6; the bar chart's, pie's, bar
  * gauge's and histogram's queryType by v29, the instant-kinds version, #551, T22-020; the bar
- * chart's groupBy and groupMode by v30, the grouped-bars version, #434, T22 §4.9.2): the
+ * chart's groupBy and groupMode by v30, the grouped-bars version, #434, T22 §4.9.2; a line's
+ * tooltip by v32, the tooltip version, #583, T27-016): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -115,6 +116,8 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'bands',
   // The colour-by version (#484, T30 §6).
   'colourBy',
+  // The tooltip version (#583, T27-016).
+  'tooltip',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -201,6 +204,7 @@ export const OPTION_TYPES: Readonly<
   target: 'number',
   bands: 'bool',
   colourBy: 'string',
+  tooltip: 'object',
 });
 
 /**
@@ -216,8 +220,8 @@ export const OPTION_MEMBERS = Object.freeze({
 export const OPTION_NULLABLE: readonly OptionKey[] = Object.freeze(['groupBy', 'view'] as const);
 
 /**
- * The geomap's object keys (board spec v7; the Go `locationShape`, `sizeShape`, `viewShape`): each
- * member's JSON type and whether it is required.
+ * The object keys (board spec v7's geomap keys, the Go `locationShape`, `sizeShape`, `viewShape`;
+ * the table's; v32's tooltip, `tooltipShape`): each member's JSON type and whether it is required.
  */
 export const OPTION_OBJECT_MEMBERS = Object.freeze({
   location: {
@@ -251,6 +255,8 @@ export const OPTION_OBJECT_MEMBERS = Object.freeze({
     to: ['number', 'optional'],
     expr: ['string', 'optional'],
   },
+  // The tooltip version (#583, T27-016): a line's tooltip mode and sort (the Go `tooltipShape`).
+  tooltip: { mode: ['string', 'optional'], sort: ['string', 'optional'] },
 } as const satisfies Partial<Record<OptionKey, Record<string, readonly [MemberType, Presence]>>>);
 
 type MemberType = 'string' | 'number' | 'bool' | 'object';
@@ -298,6 +304,7 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'connectBelowMs',
     'gapAboveMs',
     'colourBy',
+    'tooltip',
   ],
   bars: [],
   heatmap: [],
@@ -502,6 +509,9 @@ export const OPTION_VALUES = Object.freeze({
   lineInterpolation: ['linear', 'smooth', 'stepBefore', 'stepAfter'],
   nulls: ['gap', 'connect', 'zero'],
   colourBy: ['auto', 'series', 'value', 'thresholds'],
+  // A line's tooltip (the tooltip version, #583, T27-016; the Go `tooltipModes`, `tooltipSorts`).
+  tooltipMode: ['single', 'all', 'hidden'],
+  tooltipSort: ['none', 'asc', 'desc'],
 } as const satisfies Record<string, readonly string[]>);
 
 /** A line's stack group (board spec v20, T27 §6; the Go `stackGroupPattern`): 1 to 40 characters. */

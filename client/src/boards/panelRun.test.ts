@@ -27,8 +27,11 @@ import {
   PANEL_KEY_HEAD,
   sameExceptWindow,
   sameKey,
+  implicitNulls,
   withAxes,
+  withStyle,
 } from './panelRun';
+import { nullsOf as drawnNulls } from '../vis/interpolation';
 import type { PanelRun } from './usePanelRun';
 
 const W = { fromMs: 1, toMs: 2 };
@@ -456,6 +459,24 @@ describe('unit:panel-view LogQL counts (T27-002, owner decision 2026-12-01)', ()
   });
 });
 
+describe('implicitNulls (plan #411 §4.2, U9)', () => {
+  it('zero for a LogQL count of log lines, else gap; withStyle reads the same rule', () => {
+    const count = fromRange({ ...SER, countLike: true });
+    expect(implicitNulls(count)).toBe('zero');
+    expect(implicitNulls(fromRange(SER))).toBe('gap');
+    expect(implicitNulls(undefined)).toBe('gap');
+    const line = { kind: 'line', title: 'T', unit: { kind: 'none' } } as const;
+    const zero = withStyle(line, { kind: 'line' }, count);
+    expect(zero.kind === 'line' && zero.style ? drawnNulls(zero.style) : null).toEqual({
+      mode: 'zero',
+    });
+    const gap = withStyle(line, { kind: 'line', options: { nulls: 'gap' } }, count);
+    expect(gap.kind === 'line' && gap.style ? drawnNulls(gap.style) : null).toEqual({
+      mode: 'gap',
+    });
+  });
+});
+
 describe('barchart boundary (#173 Part 2)', () => {
   it('a board `auto` panel with a reducer over 5 range series stays a line', () => {
     const five: RangeResult = {
@@ -857,6 +878,17 @@ describe('withAxes (T27-006, VIZ-014)', () => {
     const stored = withAxes(line, { kind: 'line', axes: { left: { min: 0 } } }, data([1, 2000]));
     expect(stored.kind === 'line' ? stored.axes?.[0]?.scale : null).toEqual({ kind: 'linear' });
   });
+
+  it('U10: a stored linear left axis beats the auto log (plan #411 r2 #5)', () => {
+    const spec = withAxes(
+      line,
+      { kind: 'line', axes: { left: { scale: { kind: 'linear' } } } },
+      data([1, 50, 100_000]),
+    );
+    const axes = spec.kind === 'line' ? (spec.axes ?? []) : [];
+    expect(axes).toHaveLength(1);
+    expect(axes[0]?.scale).toEqual({ kind: 'linear' });
+  });
 });
 
 // unit:panel-view-gauge (#431; T22-031 to T22-033): a saved gauge or bullet is a frame view on its
@@ -922,6 +954,51 @@ describe('unit:panel-view-gauge', () => {
     expect(panelView(run, { kind: 'auto' }, 'T', 'preview')).toMatchObject({
       kind: 'frame',
       vis: 'stat',
+    });
+  });
+});
+
+// unit:tooltip-options (#583, T27-016): the stored tooltip on the line spec, kept on isolation.
+describe('withStyle carries tooltip; isolation keeps it', () => {
+  it('sets the resolved tooltip when stored, nothing when unset', () => {
+    const line = { kind: 'line', title: 'T', unit: { kind: 'none' } } as const;
+    const set = withStyle(line, { kind: 'line', options: { tooltip: { mode: 'single' } } });
+    expect(set.kind === 'line' ? set.tooltip : null).toEqual({ mode: 'single', sort: 'desc' });
+    const unset = withStyle(line, { kind: 'line' });
+    expect(unset).not.toHaveProperty('tooltip');
+  });
+
+  it('isolation keeps the tooltip', () => {
+    const T0 = R_A.series[0]?.timestamps[0] ?? 0;
+    const lineOf = (values: readonly number[], instance: string): SeriesFrame => {
+      const labels = { __name__: 'up', instance };
+      return {
+        key: keyHash(labels),
+        labels,
+        timestamps: Float64Array.from(values.map((_, i) => T0 + i * 5_000)),
+        values: Float64Array.from(values),
+      };
+    };
+    const frameOf = (v: ReturnType<typeof panelView>) => {
+      if (v.kind !== 'frame') throw new Error(`not a frame: ${v.kind}`);
+      return v;
+    };
+    const r: RangeResult = { ...R_A, series: [lineOf([1, 2, 3], 'a'), lineOf([4, 5, 6], 'b')] };
+    const line = frameOf(
+      panelView(
+        { ...BASE, outcome: outcome(r) },
+        { kind: 'line', options: { tooltip: { mode: 'single', sort: 'asc' } } },
+        'T',
+      ),
+    );
+    expect(line.spec.kind === 'line' ? line.spec.tooltip : null).toEqual({
+      mode: 'single',
+      sort: 'asc',
+    });
+    const iso = panelFrame(line, r.series[1]?.key ?? '');
+    expect(iso.spec.kind === 'line' ? iso.spec.tooltip : null).toEqual({
+      mode: 'single',
+      sort: 'asc',
     });
   });
 });

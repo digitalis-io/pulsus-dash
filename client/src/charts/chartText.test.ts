@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { FrameSummary, HoverEvent, HoverRow, VisSpec } from '../engine/api';
+import type { FrameSummary, HoverEvent, HoverRow, TimeHoverEvent, VisSpec } from '../engine/api';
 import { stackedTotal } from './ChartTooltip';
-import { crosshairText, emphasisKey, rowValueText, sortedRows, summaryLabel } from './chartText';
+import {
+  crosshairText,
+  emphasisKey,
+  nearestLanes,
+  pointerWindowStart,
+  rowValueText,
+  singleRow,
+  sortedRows,
+  summaryLabel,
+} from './chartText';
 
 const FROM = Date.UTC(2026, 10, 19, 12);
 const SUMMARY: FrameSummary = {
@@ -98,5 +107,81 @@ describe('emphasisKey (#535)', () => {
     expect(emphasisKey(at('keyboard'), 1)).toBe('a');
     expect(emphasisKey(at('keyboard'), 5)).toBeNull();
     expect(emphasisKey(null, 0)).toBeNull();
+  });
+});
+
+// unit:tooltip-options (#583, T27-016): one sort order for the card, the keyboard rows, the value
+// text and the 3D near lanes; the single row.
+describe('unit:tooltip-options chartText', () => {
+  const row = (key: string, value: number): HoverRow => ({
+    key,
+    name: key,
+    colourIndex: 0,
+    value,
+  });
+  /** Draw order a = 10, b = 30, c = 20, d = NaN. */
+  const R: HoverRow[] = [row('a', 10), row('b', 30), row('c', 20), row('d', NaN)];
+  const keys = (rows: readonly HoverRow[]): string[] => rows.map((r) => r.key);
+  const PLOT = { x: 0, y: 0, width: 100, height: 100 };
+  const at = (o: Partial<TimeHoverEvent>): TimeHoverEvent => ({
+    source: 'pointer',
+    tMs: FROM,
+    xCss: 10,
+    yCss: 10,
+    rows: R,
+    ...o,
+  });
+
+  it('sortedRows orders by the tooltip sort', () => {
+    expect(keys(sortedRows(R))).toEqual(['b', 'c', 'a', 'd']);
+    expect(keys(sortedRows(R, 'desc'))).toEqual(['b', 'c', 'a', 'd']);
+    expect(keys(sortedRows(R, 'asc'))).toEqual(['a', 'c', 'b', 'd']);
+    expect(keys(sortedRows(R, 'none'))).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('ties sort by name in both directions', () => {
+    const tie = [row('y', 5), row('x', 5)];
+    expect(keys(sortedRows(tie, 'asc'))).toEqual(['x', 'y']);
+    expect(keys(sortedRows(tie, 'desc'))).toEqual(['x', 'y']);
+  });
+
+  it('pointerWindowStart mirrors for ascending', () => {
+    expect(pointerWindowStart(40, 0, PLOT)).toBe(0);
+    expect(pointerWindowStart(40, 0, PLOT, 'desc')).toBe(0);
+    expect(pointerWindowStart(40, 0, PLOT, 'asc')).toBe(20);
+    expect(pointerWindowStart(40, 0, PLOT, 'none')).toBe(0);
+    expect(pointerWindowStart(40, 100, PLOT, 'desc')).toBe(20);
+    expect(pointerWindowStart(40, 100, PLOT, 'asc')).toBe(0);
+  });
+
+  it('singleRow picks lane, then nearest, then none', () => {
+    const desc = sortedRows(R, 'desc');
+    expect(singleRow(at({ lane: 'c', nearest: 'b' }), desc, 0)?.key).toBe('c');
+    expect(singleRow(at({ nearest: 'b' }), desc, 0)?.key).toBe('b');
+    expect(singleRow(at({ source: 'keyboard' }), sortedRows(R, 'asc'), 1)?.key).toBe('c');
+    expect(singleRow(at({}), desc, 0)).toBeNull();
+  });
+
+  it("crosshairText and emphasisKey follow the spec's sort", () => {
+    const spec: VisSpec = {
+      kind: 'line',
+      title: 'T',
+      unit: { kind: 'none' },
+      tooltip: { mode: 'all', sort: 'asc' },
+    };
+    const h = at({ source: 'keyboard' });
+    const text = crosshairText(spec, h, 'UTC', 0);
+    expect(text).toContain(': a 10');
+    expect(text).toContain('1 of 4');
+    expect(emphasisKey(h, 0, 'asc')).toBe('a');
+    expect(emphasisKey(h, 0)).toBe('b');
+  });
+
+  it('nearestLanes orders near lanes by sort', () => {
+    const live = R.slice(0, 3);
+    expect(keys(nearestLanes(live, 'b')?.near ?? [])).toEqual(['c', 'a']);
+    expect(keys(nearestLanes(live, 'b', 'desc')?.near ?? [])).toEqual(['c', 'a']);
+    expect(keys(nearestLanes(live, 'b', 'asc')?.near ?? [])).toEqual(['a', 'c']);
+    expect(keys(nearestLanes(live, 'b', 'none')?.near ?? [])).toEqual(['a', 'c']);
   });
 });
