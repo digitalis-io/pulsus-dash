@@ -32,6 +32,8 @@ type Config struct {
 type PulsusDB struct {
 	// TenantConcurrency bounds the PulsusDB calls in flight per tenant binding (T06 §4.10).
 	TenantConcurrency int32 `yaml:"tenant_concurrency"`
+	// AlertingConcurrency bounds the alerting lane's calls in flight per tenant binding.
+	AlertingConcurrency int32 `yaml:"alerting_concurrency"`
 }
 
 // Alerting holds the alerting settings (T06 §4.9).

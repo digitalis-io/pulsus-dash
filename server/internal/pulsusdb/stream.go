@@ -46,6 +46,9 @@ type Completeness struct {
 	ReadCache          string   // hit | miss | bypass | other | "" (absent)
 	ReadCacheThroughMs int64    // -1 when absent
 	NewestSampleMs     int64    // newest present sample (range only); -1 = none
+	// SkippedHistograms counts the series whose native-histogram samples were skipped (range and
+	// instant); 0 = none. The warning text is unchanged.
+	SkippedHistograms int
 }
 
 // compBuilder collects the completeness of one response.

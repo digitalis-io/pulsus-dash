@@ -38,6 +38,8 @@ type Kind int
 const (
 	KindRange Kind = iota + 1
 	KindVolume
+	// KindInstant is an alert rule's instant query: planned as KindRange.
+	KindInstant
 )
 
 // Inputs are what a route hands the planner: the raw text and the request members.
@@ -50,6 +52,8 @@ type Inputs struct {
 	RangeMs int64
 	// Filters are the label filters (#193): every stream selector gains each as an equality matcher.
 	Filters []labelfilter.Filter
+	// RegexVars are the variables an alert rule fans out over (T16-034); panels never set it.
+	RegexVars []string
 }
 
 // Planned is a plan: the text sent to PulsusDB and what the client reads of it.
@@ -390,3 +394,9 @@ func Plan(in Inputs) (Planned, *PlanError) {
 	}
 	return p.Plan(in.StepMs)
 }
+
+// VarUse is one reference of a variable in a query text.
+type VarUse = vars.Use
+
+// VarUses lists each reference of variable name in raw.
+func VarUses(raw, name string) []VarUse { return nil }

@@ -30,6 +30,14 @@ type Value struct {
 	Legacy bool     // decoded from a JSON string
 }
 
+// Use is one reference of a variable in a query text (prom.VarUses, logs.VarUses): its byte offset
+// in the text and whether it is the whole value of a positive selector matcher, `l="$v"` or
+// `l=~"$v"` inside a selector's braces (T16-034).
+type Use struct {
+	Offset int
+	Whole  bool
+}
+
 // Literal is a legacy plain string value.
 func Literal(s string) Value { return Value{Text: s, Legacy: true} }
 

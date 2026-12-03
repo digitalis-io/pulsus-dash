@@ -380,6 +380,20 @@ func TestTenantConcurrency(t *testing.T) {
 	wantErr(t, err, `config: unknown key "pulsusdb.tenant_concurency" (line 2)`)
 }
 
+// unit:config-strict (extended, T06-019; #570): pulsusdb.alerting_concurrency.
+func TestAlertingConcurrency(t *testing.T) {
+	if c := mustLoad(t, ""); c.Pulsusdb.AlertingConcurrency != 32 {
+		t.Errorf("pulsusdb.alerting_concurrency = %d, want 32", c.Pulsusdb.AlertingConcurrency)
+	}
+	if c := mustLoad(t, "pulsusdb:\n  alerting_concurrency: 1024\n"); c.Pulsusdb.AlertingConcurrency != 1024 {
+		t.Errorf("alerting_concurrency = %d, want 1024", c.Pulsusdb.AlertingConcurrency)
+	}
+	for _, v := range []string{"0", "1025", "-1"} {
+		_, err := load(t, "", "PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY="+v)
+		wantErr(t, err, "config: pulsusdb.alerting_concurrency: must be between 1 and 1024")
+	}
+}
+
 // unit:config-strict (extended, T06-019; #554): client.http2_in_flight and client.http2_low_in_flight.
 func TestClientHTTP2Limits(t *testing.T) {
 	c := mustLoad(t, "")

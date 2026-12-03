@@ -31,15 +31,16 @@ import (
 
 // Options configure a Client.
 type Options struct {
-	TenantConcurrency int                                              // per binding ID; 1..1024; config pulsusdb.tenant_concurrency (0 = 16)
-	Secrets           func(ref string) (string, error)                 // resolves TenantBinding.CredentialsRef
-	Logger            *slog.Logger                                     // nil = discard
-	Now               func() time.Time                                 // nil = time.Now (retry budget and timeout clock)
-	Sleep             func(ctx context.Context, d time.Duration) error // nil = timer; returns ctx.Err() if cancelled
-	Jitter            func() float64                                   // nil = math/rand/v2 Float64; [0,1)
-	Transport         http.RoundTripper                                // nil = the pooled transport of newTransport
-	Limits            Limits                                           // zero fields = DefaultLimits
-	Timeouts          Timeouts                                         // zero fields = DefaultTimeouts
+	TenantConcurrency   int                                              // per binding ID; 1..1024; config pulsusdb.tenant_concurrency (0 = 16)
+	AlertingConcurrency int                                              // alerting lane per binding ID; 1..1024; config pulsusdb.alerting_concurrency (0 = 32)
+	Secrets             func(ref string) (string, error)                 // resolves TenantBinding.CredentialsRef
+	Logger              *slog.Logger                                     // nil = discard
+	Now                 func() time.Time                                 // nil = time.Now (retry budget and timeout clock)
+	Sleep               func(ctx context.Context, d time.Duration) error // nil = timer; returns ctx.Err() if cancelled
+	Jitter              func() float64                                   // nil = math/rand/v2 Float64; [0,1)
+	Transport           http.RoundTripper                                // nil = the pooled transport of newTransport
+	Limits              Limits                                           // zero fields = DefaultLimits
+	Timeouts            Timeouts                                         // zero fields = DefaultTimeouts
 }
 
 // Limits bound everything read from PulsusDB.

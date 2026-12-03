@@ -54,6 +54,8 @@ type Inputs struct {
 	// Rank is the statistic of a stable top-k (SRF-079, T07-032), range only; RankNone ranks per
 	// step (today's behaviour).
 	Rank RankBy
+	// RegexVars are the variables an alert rule fans out over (T16-034); panels never set it.
+	RegexVars []string
 }
 
 // Planned is a plan: the text sent to PulsusDB and the facts the client reads.
@@ -497,3 +499,9 @@ func Plan(in Inputs, types MetricTypes) (Planned, *PlanError) {
 	}
 	return p.Plan(FloorStep(in.StepMs, p.Class().FloorMs), types)
 }
+
+// VarUse is one reference of a variable in a query text.
+type VarUse = vars.Use
+
+// VarUses lists each reference of variable name in raw.
+func VarUses(raw, name string) []VarUse { return nil }

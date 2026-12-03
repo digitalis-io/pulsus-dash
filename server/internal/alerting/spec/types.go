@@ -46,6 +46,7 @@ type Rule struct {
 	Labels        map[string]string   `json:"labels,omitempty"`
 	Annotations   map[string]string   `json:"annotations,omitempty"`
 	Vars          map[string][]string `json:"vars,omitempty"`
+	VarAll        map[string]string   `json:"varAll,omitempty"`
 	Filters       []Filter            `json:"filters,omitempty"`
 	FanOut        *FanOut             `json:"fanOut,omitempty"`
 	SloRef        *string             `json:"sloRef,omitempty"`
@@ -87,6 +88,7 @@ type FanOut struct {
 	Variable string   `json:"variable"`
 	Label    string   `json:"label"`
 	Values   []string `json:"values"`
+	AllValue *string  `json:"allValue,omitempty"`
 }
 
 // Link is RuleLink: the rule's link to one board panel.

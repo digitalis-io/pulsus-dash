@@ -301,6 +301,17 @@ func (c *Client) LogVolume(ctx context.Context, rc *core.RequestCtx, q VolumeQue
 	return out, rs.Completeness(), nil
 }
 
+// LogInstantQuery is a LogQL instant query (an alert rule's tick).
+type LogInstantQuery struct {
+	Query string    // sent byte for byte (T07-002)
+	At    time.Time // the evaluation time; sent in ns
+}
+
+// LogQuery runs a LogQL instant query.
+func (c *Client) LogQuery(ctx context.Context, rc *core.RequestCtx, q LogInstantQuery) (*ResultStream, error) {
+	return nil, protocolError()
+}
+
 // LogMatchQuery is a log completion query (labels, label values).
 type LogMatchQuery struct {
 	Query          string // "" = none; sent as query

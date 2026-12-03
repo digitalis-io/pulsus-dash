@@ -51,5 +51,6 @@ type Rule struct {
 	Interval  time.Duration
 	Offset    time.Duration // xxh3(ID) mod Interval, whole ms (ADR-0073 §6)
 	Binding   uuid.UUID     // spec.tenant's binding, else the organisation's first by slug
-	Notify    bool          // spec.notify, default true
+	Tenant    core.TenantBinding
+	Notify    bool // spec.notify, default true
 }

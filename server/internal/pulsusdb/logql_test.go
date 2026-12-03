@@ -3,6 +3,7 @@ package pulsusdb
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusfake/fakeharness"
 )
 
 func lbl(kv ...string) []Label {
@@ -518,5 +520,60 @@ func TestVolumeBuffered(t *testing.T) {
 	wantLevelSeries(t, r.ss[1], "info", map[int]float64{0: 5, 1: 1})
 	if !sb.closed.Load() || slotsHeld(c) != 0 {
 		t.Errorf("after return: body closed %v, slots held %d", sb.closed.Load(), slotsHeld(c))
+	}
+}
+
+// TestLogQuery (#570): the instant LogQL route of a rule tick: GET /api/logs/v1/query with the
+// query byte for byte, time in ns, limit 1000 and direction backward; a vector decodes; a streams
+// result is KindProtocol; a query over the GET limit is sent as a POST form.
+func TestLogQuery(t *testing.T) {
+	f, url := fakeharness.Start(t)
+	c := New(Options{})
+	b := testBinding(url)
+	at := time.UnixMilli(1767229200000)
+	q := `sum by (service) (count_over_time({app="checkout"} |= "error" [5m]))`
+	rs, err := c.LogQuery(ctxWithin(t, 10*time.Second), rcFor(b), LogInstantQuery{Query: q, At: at})
+	if err != nil {
+		t.Fatalf("vector: %v", err)
+	}
+	if rs.Type() != ResultVector {
+		t.Errorf("type %s, want vector", rs.Type())
+	}
+	var got []string
+	for {
+		s, err := rs.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, s.Labels[0].Value+"="+strconv.FormatFloat(s.Values[0], 'g', -1, 64))
+	}
+	_ = rs.Close()
+	if !slices.Equal(got, []string{"checkout=12", "cart=3"}) {
+		t.Errorf("series %v, want [checkout=12 cart=3]", got)
+	}
+	recs := f.Requests()
+	if len(recs) != 1 {
+		t.Fatalf("%d requests, want 1", len(recs))
+	}
+	r := recs[0]
+	if r.Method != http.MethodGet || r.Path != "/api/logs/v1/query" || r.Form.Get("query") != q || r.Form.Get("time") != "1767229200000000000" ||
+		r.Form.Get("limit") != "1000" || r.Form.Get("direction") != "backward" {
+		t.Errorf("request %s %s %v", r.Method, r.Path, r.Form)
+	}
+	if _, err := c.LogQuery(ctxWithin(t, 10*time.Second), rcFor(b), LogInstantQuery{Query: `{app="checkout"} |= "error"`, At: at}); kindOf(err) != KindProtocol {
+		t.Errorf("streams: %v, want KindProtocol", err)
+	}
+	u := newUpstream(t, answer(200, `{"status":"success","data":{"resultType":"vector","result":[]}}`))
+	long := `sum(count_over_time({app="` + strings.Repeat("x", 9<<10) + `"}[5m]))`
+	rs, err = c.LogQuery(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), LogInstantQuery{Query: long, At: at})
+	if err != nil {
+		t.Fatalf("long: %v", err)
+	}
+	_ = rs.Close()
+	if reqs := u.requests(); len(reqs) != 1 || reqs[0].Method != http.MethodPost || reqs[0].Form.Get("query") != long {
+		t.Errorf("9 KiB query: %d requests, method %v; want one POST", len(reqs), reqs)
 	}
 }
