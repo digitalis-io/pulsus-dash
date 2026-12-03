@@ -48,6 +48,9 @@ func TestInputDecode(t *testing.T) {
 	}{
 		{[]byte(`{"value":"x","keep":true}`), "secret.invalid_form"},
 		{[]byte(`{"set":"yes"}`), "secret.invalid_form"},
+		{[]byte(`{"set":null}`), "secret.invalid_form"},
+		{[]byte(`{"set":null,"last4":"ab12"}`), "secret.invalid_form"},
+		{[]byte(`{"set":true,"last4":null}`), "secret.invalid_form"},
 		{[]byte(`{"value":""}`), "secret.empty"},
 		{long, "secret.too_long"},
 		{badUTF8, "secret.not_utf8"},

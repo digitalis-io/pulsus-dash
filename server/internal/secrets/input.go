@@ -98,8 +98,9 @@ func (in *Input) UnmarshalJSON(b []byte) error {
 // statusEcho reports whether obj is a SecretStatus: set (boolean, required), last4 (1 to 4
 // characters) and rotated_at (RFC 3339), nothing else.
 func statusEcho(obj map[string]json.RawMessage) bool {
+	// json.Unmarshal accepts null for a bool, so the literal is checked first.
 	var set bool
-	if raw, ok := obj["set"]; !ok || json.Unmarshal(raw, &set) != nil {
+	if raw, ok := obj["set"]; !ok || string(bytes.TrimSpace(raw)) == "null" || json.Unmarshal(raw, &set) != nil {
 		return false
 	}
 	for k, raw := range obj {
