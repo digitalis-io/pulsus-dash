@@ -85,7 +85,7 @@ func TestVersion(t *testing.T) {
 		t.Errorf("keys = %v, want exactly commit, go, schema, version", keys)
 	}
 	if m["schema"] != float64(14) {
-		t.Errorf("schema = %v, want 13", m["schema"])
+		t.Errorf("schema = %v, want 14", m["schema"])
 	}
 	if m["go"] != runtime.Version() {
 		t.Errorf("go = %v, want %s", m["go"], runtime.Version())
