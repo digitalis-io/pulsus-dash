@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// The built-in detectors of the floor (T18-024, plan #604 §3.5 steps 3 to 8). Each finds spans on
-// the original value; Apply merges them.
+// The built-in detectors of the floor (T18-024, plan #604 §3.5 steps 3 to 8). Each adds its
+// spans on the original value to the value's union; Apply then writes the merged masks.
 
 // emailPattern matches an e-mail address anywhere in a value (#572's pattern).
 var emailPattern = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
@@ -36,17 +36,21 @@ var (
 	// secretAssign is a secret-named assignment; its value (group 2) is masked when its entropy
 	// is at least minEntropy bits per character.
 	secretAssign = regexp.MustCompile(`(?i)\b(key|token|secret|password|passwd|pwd|bearer|authorization)["']?\s*[:= ]\s*["']?([A-Za-z0-9+/_.~=-]{12,})`)
-	cardPattern  = regexp.MustCompile(`\b(?:\d[ -]?){12,18}\d\b`)
-	ibanPattern  = regexp.MustCompile(`\b[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]){11,30}\b`)
+	// digitRun is a maximal run of digits with single space or dash separators: the card
+	// detector looks for cards inside it.
+	digitRun = regexp.MustCompile(`[0-9](?:[ -]?[0-9])*`)
+	// alnumRun is a maximal run of upper-case letters and digits with single spaces: the IBAN
+	// detector looks for IBANs inside it.
+	alnumRun     = regexp.MustCompile(`[A-Z0-9](?: ?[A-Z0-9])*`)
 	phonePattern = regexp.MustCompile(`\+[1-9](?:[ .()-]?[0-9]){7,14}\b`)
-	ipv4Pattern  = regexp.MustCompile(`[0-9.]{7,15}`)
-	ipv6Pattern  = regexp.MustCompile(`[0-9A-Fa-f:]{2,39}`)
+	ipv4Pattern  = regexp.MustCompile(`[0-9.]{7,16}`)
+	ipv6Pattern  = regexp.MustCompile(`[0-9A-Fa-f:.]{2,46}`)
 )
 
 // minEntropy is the Shannon entropy (bits per character) above which an assigned value is a secret.
 const minEntropy = 3.0
 
-// The span classes, in step order (§3.5).
+// The span classes, in step order (§3.5); a value rule's class is classRule + its index.
 const (
 	classSecret = iota
 	classCard
@@ -54,38 +58,39 @@ const (
 	classEmail
 	classPhone
 	classIP
-	classRule // + rule index
+	classRule
 )
 
-// span is a masked range of the original value; priority is its class (step, then rule index):
-// it orders spans at one start and names the mask.
-type span struct {
-	start, end int
-	priority   int
-}
+// adder records one span [start, end) of class on the value's union.
+type adder func(start, end, class int)
 
-// appendMatches appends re's matches in v; an empty match (a tenant pattern such as \b, which
-// Validate's empty-string check cannot see) masks nothing and is skipped.
-func appendMatches(out []span, re *regexp.Regexp, v string, class int) []span {
-	for _, m := range re.FindAllStringIndex(v, -1) {
-		if m[1] > m[0] {
-			out = append(out, span{start: m[0], end: m[1], priority: class})
-		}
+// addMatches adds re's matches in v. An empty match (a value rule such as \b, which Validate's
+// empty-string check cannot see) masks nothing and is skipped. The matches of one pattern are
+// held only while they are added (at most one per byte of the value).
+func addMatches(add adder, re *regexp.Regexp, v string, class int) {
+	ms := re.FindAllStringIndex(v, -1)
+	if retainHook != nil {
+		retainHook(len(ms) * matchBytes)
 	}
-	return out
+	for _, m := range ms {
+		add(m[0], m[1], class)
+	}
 }
 
-// secretSpans finds step 3's spans.
-func secretSpans(out []span, v string) []span {
+// matchBytes is the size of one match FindAllStringIndex returns (a slice header and two ints),
+// for the retention test hook.
+const matchBytes = 24 + 16
+
+// secretSpans adds step 3's spans.
+func secretSpans(add adder, v string) {
 	for _, re := range secretPatterns {
-		out = appendMatches(out, re, v, classSecret)
+		addMatches(add, re, v, classSecret)
 	}
 	for _, m := range secretAssign.FindAllStringSubmatchIndex(v, -1) {
 		if entropy(v[m[4]:m[5]]) >= minEntropy {
-			out = append(out, span{start: m[4], end: m[5], priority: classSecret})
+			add(m[4], m[5], classSecret)
 		}
 	}
-	return out
 }
 
 // entropy is the Shannon entropy of s in bits per byte.
@@ -105,20 +110,45 @@ func entropy(s string) float64 {
 	return h
 }
 
-// cardSpans finds step 4's spans: 13 to 19 digits with a card IIN prefix and a valid Luhn sum.
-func cardSpans(out []span, v string) []span {
-	for _, m := range cardPattern.FindAllStringIndex(v, -1) {
-		digits := strings.Map(func(r rune) rune {
-			if r >= '0' && r <= '9' {
-				return r
+// The card and IBAN length limits.
+const (
+	cardMin, cardMax = 13, 19
+	ibanMin, ibanMax = 15, 34
+)
+
+// cardSpans adds step 4's spans. Inside each run of digits (single space or dash separators)
+// a card starts at a digit group's start and ends at any digit: the longest candidate of 13 to
+// 19 digits with a card IIN prefix and a valid Luhn sum is masked, and the search goes on after
+// it. So a card followed or preceded by other numbers ("4111 1111 1111 1111 22") is still found,
+// and the numbers around it are kept.
+func cardSpans(add adder, v string) {
+	for _, r := range digitRun.FindAllStringIndex(v, -1) {
+		var digits [cardMax]byte
+		var ends [cardMax]int
+		for s := r[0]; s < r[1]; s++ {
+			if s > r[0] && v[s-1] >= '0' && v[s-1] <= '9' {
+				continue // not a group start
 			}
-			return -1
-		}, v[m[0]:m[1]])
-		if len(digits) >= 13 && len(digits) <= 19 && cardPrefix(digits) && luhn(digits) {
-			out = append(out, span{start: m[0], end: m[1], priority: classCard})
+			if v[s] < '0' || v[s] > '9' {
+				continue
+			}
+			n := 0
+			for i := s; i < r[1] && n < cardMax; i++ {
+				if c := v[i]; c >= '0' && c <= '9' {
+					digits[n], ends[n] = c, i+1
+					n++
+				}
+			}
+			for k := n; k >= cardMin; k-- {
+				d := string(digits[:k])
+				if cardPrefix(d) && luhn(d) {
+					add(s, ends[k-1], classCard)
+					s = ends[k-1] - 1
+					break
+				}
+			}
 		}
 	}
-	return out
 }
 
 func cardPrefix(d string) bool {
@@ -150,17 +180,42 @@ func luhn(d string) bool {
 	return sum%10 == 0
 }
 
-// ibanSpans finds step 5's spans: 15 to 34 characters (spaces removed) whose ISO 13616 check
-// (mod 97) is 1.
-func ibanSpans(out []span, v string) []span {
-	for _, m := range ibanPattern.FindAllStringIndex(v, -1) {
-		s := strings.ReplaceAll(v[m[0]:m[1]], " ", "")
-		if len(s) >= 15 && len(s) <= 34 && ibanValid(s) {
-			out = append(out, span{start: m[0], end: m[1], priority: classIBAN})
+// ibanSpans adds step 5's spans. Inside each run of upper-case letters and digits (single
+// spaces) an IBAN starts at a group start with two letters and two digits and ends at any
+// character: the longest candidate of 15 to 34 characters (spaces removed) whose ISO 13616 check
+// (mod 97) is 1 is masked, and the search goes on after it. So an IBAN followed by a word or a
+// number ("GB82 WEST 1234 5698 7654 32 REF") is still found, and the word is kept.
+func ibanSpans(add adder, v string) {
+	for _, r := range alnumRun.FindAllStringIndex(v, -1) {
+		var chars [ibanMax]byte
+		var ends [ibanMax]int
+		for s := r[0]; s+4 <= r[1]; s++ {
+			if s > r[0] && v[s-1] != ' ' {
+				continue // not a group start
+			}
+			if !isUpper(v[s]) || !isUpper(v[s+1]) || !isDigit(v[s+2]) || !isDigit(v[s+3]) {
+				continue
+			}
+			n := 0
+			for i := s; i < r[1] && n < ibanMax; i++ {
+				if v[i] != ' ' {
+					chars[n], ends[n] = v[i], i+1
+					n++
+				}
+			}
+			for k := n; k >= ibanMin; k-- {
+				if ibanValid(string(chars[:k])) {
+					add(s, ends[k-1], classIBAN)
+					s = ends[k-1] - 1
+					break
+				}
+			}
 		}
 	}
-	return out
 }
+
+func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 func ibanValid(s string) bool {
 	r := s[4:] + s[:4]
@@ -179,14 +234,24 @@ func ibanValid(s string) bool {
 	return rem == 1
 }
 
-// ipSpans finds step 8's spans: candidates netip.ParseAddr accepts.
-func ipSpans(out []span, v string) []span {
+// ipSpans adds step 8's spans: candidates netip.ParseAddr accepts once the prose punctuation
+// around them is trimmed (a sentence's final period, a trailing colon), so "host 10.0.0.1." masks
+// the address and keeps the period. Brackets and commas are outside the candidates already.
+func ipSpans(add adder, v string) {
 	for _, re := range []*regexp.Regexp{ipv4Pattern, ipv6Pattern} {
 		for _, m := range re.FindAllStringIndex(v, -1) {
-			if _, err := netip.ParseAddr(v[m[0]:m[1]]); err == nil {
-				out = append(out, span{start: m[0], end: m[1], priority: classIP})
+			s, e := m[0], m[1]
+			for s < e && v[s] == '.' {
+				s++
+			}
+			for e > s && (v[e-1] == '.' || (v[e-1] == ':' && (e-s < 2 || v[e-2] != ':'))) {
+				e--
+			}
+			if e > s {
+				if _, err := netip.ParseAddr(v[s:e]); err == nil {
+					add(s, e, classIP)
+				}
 			}
 		}
 	}
-	return out
 }

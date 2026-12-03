@@ -1,10 +1,8 @@
 package redact
 
 import (
-	"cmp"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -32,6 +30,10 @@ var applyHook func(key, value string)
 
 // peakHook, when set (tests), receives the largest output length an Apply reached.
 var peakHook func(n int)
+
+// retainHook, when set (tests), receives the bytes Apply holds for its union and for one
+// pattern's matches.
+var retainHook func(n int)
 
 // valueRule is a compiled match: value rule and its mask.
 type valueRule struct {
@@ -92,12 +94,17 @@ func mustDefault() Policy {
 func Default() Policy { return defaultPolicy }
 
 // Apply masks value (plan #604 §3.5). A value over MaxValueBytes is [redacted-oversize]. A
-// built-in or protected key, or a key a key rule matches (lower-cased), masks the whole value as
-// [redacted]. Otherwise the detectors (secret, card, IBAN, e-mail, phone and ip when on) and the
-// value rules all match the original value; their spans are merged where they overlap or touch,
-// each merged span takes the mask of its first span (by start, then step and rule order), and
-// the text between is kept. Past MaxValueBytes of output the value is [redacted-oversize]. A
-// panic is ErrPolicy (counted, never logged with the value).
+// built-in or protected key, or a key a key rule matches (lower-cased; a zero-width match such
+// as \b counts, so the whole value is masked), masks the whole value as [redacted]. Otherwise the
+// detectors (secret, card, IBAN, e-mail, phone and ip when on) and the value rules all match the
+// original value; their spans are merged where they overlap or touch, each merged span takes the
+// mask of its first span (by start, then step and rule order), and the text between is kept. An
+// empty value-rule match masks nothing. Past MaxValueBytes of output the value is
+// [redacted-oversize]. A panic is ErrPolicy (counted, never logged with the value).
+//
+// Memory is bounded by the value's length, whatever the number of rules and matches: spans go
+// into a union of one end and one class per start byte as they are found, and the matches of
+// one pattern are released before the next.
 func (p *compiled) Apply(key, value string) (out string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -120,51 +127,74 @@ func (p *compiled) Apply(key, value string) (out string, err error) {
 			return MaskValue, nil
 		}
 	}
-	spans := p.spans(value)
-	if len(spans) == 0 {
+	u := &union{}
+	p.spans(u, value)
+	if u.end == nil {
 		if peakHook != nil {
 			peakHook(len(value))
 		}
 		return value, nil
 	}
-	return p.mask(value, spans), nil
+	return p.mask(value, u), nil
 }
 
-// spans are every detector's and value rule's non-empty matches on v, sorted by start and
-// priority.
-func (p *compiled) spans(v string) []span {
-	s := make([]span, 0, 8)
-	s = secretSpans(s, v)
-	s = cardSpans(s, v)
-	s = ibanSpans(s, v)
-	s = appendMatches(s, emailPattern, v, classEmail)
+// union is the merged spans of one value: for each start byte, the furthest end of a span
+// starting there (0: none) and the lowest class among them. 5 bytes per byte of the value.
+type union struct {
+	end   []int32
+	class []uint8
+}
+
+func (u *union) adder(n int) adder {
+	return func(s, e, class int) {
+		if e <= s {
+			return
+		}
+		if u.end == nil {
+			u.end, u.class = make([]int32, n), make([]uint8, n)
+			if retainHook != nil {
+				retainHook(5 * n)
+			}
+		}
+		// Classes are below 256: six detector classes and at most maxRules rules.
+		c := uint8(class) // #nosec G115 -- class < classRule + maxRules
+		if u.end[s] == 0 {
+			u.end[s], u.class[s] = int32(e), c // #nosec G115 -- e ≤ MaxValueBytes
+			return
+		}
+		u.end[s] = max(u.end[s], int32(e)) // #nosec G115 -- e ≤ MaxValueBytes
+		u.class[s] = min(u.class[s], c)
+	}
+}
+
+// spans adds every detector's and value rule's non-empty matches on v to u.
+func (p *compiled) spans(u *union, v string) {
+	add := u.adder(len(v))
+	secretSpans(add, v)
+	cardSpans(add, v)
+	ibanSpans(add, v)
+	addMatches(add, emailPattern, v, classEmail)
 	if p.phone {
-		s = appendMatches(s, phonePattern, v, classPhone)
+		addMatches(add, phonePattern, v, classPhone)
 	}
 	if p.ip {
-		s = ipSpans(s, v)
+		ipSpans(add, v)
 	}
 	for i, r := range p.valueRules {
-		s = appendMatches(s, r.re, v, classRule+i)
+		addMatches(add, r.re, v, classRule+i)
 	}
-	slices.SortFunc(s, func(a, b span) int {
-		if c := cmp.Compare(a.start, b.start); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.priority, b.priority)
-	})
-	return s
 }
 
-func (p *compiled) maskOf(priority int) string {
-	if priority >= classRule {
-		return p.valueRules[priority-classRule].mask
+func (p *compiled) maskOf(class uint8) string {
+	if int(class) >= classRule {
+		return p.valueRules[int(class)-classRule].mask
 	}
-	return classMasks[priority]
+	return classMasks[class]
 }
 
-// mask writes v with its merged spans masked, within the output budget.
-func (p *compiled) mask(v string, spans []span) string {
+// mask writes v with its merged spans masked, within the output budget: a run of spans that
+// overlap or touch is one mask, the mask of the run's first start (its lowest class there).
+func (p *compiled) mask(v string, u *union) string {
 	var b strings.Builder
 	peak := 0
 	defer func() {
@@ -181,20 +211,22 @@ func (p *compiled) mask(v string, spans []span) string {
 		return true
 	}
 	pos := 0
-	for i := 0; i < len(spans); {
-		first := spans[i]
-		end := first.end
-		j := i + 1
-		for j < len(spans) && spans[j].start <= end {
-			end = max(end, spans[j].end)
-			j++
+	for i := 0; i < len(v); {
+		if u.end[i] == 0 {
+			i++
+			continue
 		}
-		// Spans are sorted by start, and pos is the end of the previous merged span, which no
-		// later span starts before.
-		if !emit(v[pos:first.start]) || !emit(p.maskOf(first.priority)) {
+		start, end := i, int(u.end[i])
+		// Spans starting inside the run or at its end (touching) extend it.
+		for j := i + 1; j <= end && j < len(v); j++ {
+			if u.end[j] > 0 {
+				end = max(end, int(u.end[j]))
+			}
+		}
+		if !emit(v[pos:start]) || !emit(p.maskOf(u.class[start])) {
 			return MaskOversize
 		}
-		pos, i = end, j
+		pos, i = end, end
 	}
 	if !emit(v[pos:]) {
 		return MaskOversize
