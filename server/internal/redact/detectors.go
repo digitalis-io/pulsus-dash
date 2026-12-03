@@ -239,11 +239,15 @@ func ibanValid(s string) bool {
 const maxAddrText = 45
 
 // ipSpans adds step 8's spans. A candidate is a run of address characters with a leading period
-// and a trailing period or single colon trimmed ("host 10.0.0.1."). The address is the longest
-// valid suffix of the candidate, at most maxAddrText long, that starts at the candidate's start,
-// right after a colon, or at a "::": so a field name and its colon before it ("host:2001:db8::1",
-// "node:2001:db8:0:0:0:0:0:1", "host:::1", "a:::ffff:10.0.0.1") never hide it, and a leading
-// "::" stays part of it. Bounding the suffixes keeps a long run linear.
+// and a trailing period or single colon trimmed ("host 10.0.0.1."). Inside it, an address may
+// start at the candidate's start, right after a colon, or at a "::", and end at the candidate's
+// end or just before a period or colon. The address that ends last (the earliest valid start for
+// that end, at most maxAddrText long) is masked; the search then repeats on the text before it.
+// So a field name and its colon before an address ("host:2001:db8::1",
+// "node:2001:db8:0:0:0:0:0:1", "host:::1", "a:::ffff:10.0.0.1") and a port after it
+// ("192.0.2.1.443", "2001:db8::1.443", "10.0.0.1:8080") never hide it, a leading "::" stays part
+// of it, and the text around it is kept. Each address found costs at most maxAddrText parses
+// per end tried, so a long run stays near linear.
 func ipSpans(add adder, v string) {
 	for _, re := range []*regexp.Regexp{ipv4Pattern, ipv6Pattern} {
 		for _, m := range re.FindAllStringIndex(v, -1) {
@@ -251,19 +255,37 @@ func ipSpans(add adder, v string) {
 			for s < e && v[s] == '.' {
 				s++
 			}
-			for e > s && (v[e-1] == '.' || (v[e-1] == ':' && (e-s < 2 || v[e-2] != ':'))) {
-				e--
-			}
-			for i := max(s, e-maxAddrText); i < e; i++ {
-				start := i == s || v[i-1] == ':' || (v[i] == ':' && i+1 < e && v[i+1] == ':')
-				if !start {
-					continue
+			for {
+				for e > s && (v[e-1] == '.' || (v[e-1] == ':' && (e-s < 2 || v[e-2] != ':'))) {
+					e--
 				}
-				if _, err := netip.ParseAddr(v[i:e]); err == nil {
-					add(i, e, classIP)
+				i, j := lastAddr(v, s, e)
+				if j < 0 {
 					break
 				}
+				add(i, j, classIP)
+				e = i
 			}
 		}
 	}
+}
+
+// lastAddr finds, in v[s:e], the valid address with the latest end (the candidate's end, or just
+// before a period or colon) and, for that end, the earliest start (s, right after a colon, or a
+// "::"); j < 0 when there is none.
+func lastAddr(v string, s, e int) (int, int) {
+	for j := e; j > s; j-- {
+		if j != e && v[j] != '.' && v[j] != ':' {
+			continue
+		}
+		for i := max(s, j-maxAddrText); i < j; i++ {
+			if i != s && v[i-1] != ':' && (v[i] != ':' || i+1 >= j || v[i+1] != ':') {
+				continue
+			}
+			if _, err := netip.ParseAddr(v[i:j]); err == nil {
+				return i, j
+			}
+		}
+	}
+	return -1, -1
 }

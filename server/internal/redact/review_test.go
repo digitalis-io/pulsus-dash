@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
@@ -338,5 +339,40 @@ func TestLenientDocNulls(t *testing.T) {
 	}
 	if d := lenientDoc([]byte(`{"schemaVersion":1,"detectors":{"phone":null,"phone":false},"x":1}`)); d.Detectors.Phone {
 		t.Error("phone:null then false became true")
+	}
+}
+
+// TestIPPorts (review r5): a port after the address, dotted or with a colon, does not hide it.
+func TestIPPorts(t *testing.T) {
+	d := DefaultDoc()
+	d.Detectors.IP = true
+	runCases(t, mustCompile(t, d), []applyCase{
+		{"", "192.0.2.1.443", "[redacted-ip].443"},
+		{"", "2001:db8::1.443", "[redacted-ip].443"},
+		{"", "10.0.0.1:8080", "[redacted-ip]:8080"},
+		{"", "to 192.168.100.200.8443 now", "to [redacted-ip].8443 now"},
+		{"", "via ::ffff:10.0.0.1.", "via [redacted-ip]."},
+		{"", "mapped ::ffff:10.0.0.1:53", "mapped [redacted-ip]:53"},
+		{"", "a:::ffff:10.0.0.1", "a:[redacted-ip]"},
+		{"", "at 12:30:45", "at 12:30:45"},
+		{"", "version 1.2.3", "version 1.2.3"},
+	})
+}
+
+// TestIPLongRuns (review r5): long address-like runs stay near linear (each position is tried as
+// an end once, with at most maxAddrText starts).
+func TestIPLongRuns(t *testing.T) {
+	d := DefaultDoc()
+	d.Detectors.IP = true
+	p := mustCompile(t, d)
+	for _, v := range []string{strings.Repeat(":", MaxValueBytes), strings.Repeat("1:", MaxValueBytes/2), strings.Repeat("a.", MaxValueBytes/2),
+		strings.Repeat("::1.", MaxValueBytes/4)} {
+		start := time.Now()
+		if _, err := p.Apply("", v); err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%.8q…: %v", v, d)
+		}
 	}
 }

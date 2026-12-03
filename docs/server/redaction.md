@@ -33,7 +33,7 @@ The optional detectors are on or off per document:
 | Detector | Default | Matches | Mask |
 |---|---|---|---|
 | `phone` | on | `+`, a digit 1–9, then 7 to 14 digits with optional single separators (space, `.`, `(`, `)`, `-`) | `[redacted-phone]` |
-| `ip` | off | an IPv4 or IPv6 address (`netip.ParseAddr` accepts it once a leading period or single colon and a trailing period or colon are trimmed, so `host 10.0.0.1.` keeps its period and `host:2001:db8::1` its colon, while a leading `::` stays part of the address; the address is the longest valid suffix (at most 45 characters) starting at the candidate's start, right after a colon or at a `::`, so a field name and its colon (`node:2001:db8:0:0:0:0:0:1`, `host:::1`) never hide it; brackets and commas are never part of it) | `[redacted-ip]` |
+| `ip` | off | an IPv4 or IPv6 address (`netip.ParseAddr` accepts it once a leading period or single colon and a trailing period or colon are trimmed, so `host 10.0.0.1.` keeps its period and `host:2001:db8::1` its colon, while a leading `::` stays part of the address; an address starts at the candidate's start, right after a colon or at a `::`, and ends at the candidate's end or just before a period or colon; the one ending last (earliest start, at most 45 characters) is masked and the search repeats on the text before it, so a field name and its colon (`node:2001:db8:0:0:0:0:0:1`, `host:::1`) and a port (`192.0.2.1.443`, `10.0.0.1:8080`) never hide it; brackets and commas are never part of it) | `[redacted-ip]` |
 
 ## The document
 
