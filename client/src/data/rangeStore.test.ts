@@ -11,7 +11,7 @@ import {
   type ScriptedRange,
 } from '../test/rangeApi';
 import { bucketLastMs, bucketStartMs } from './buckets';
-import { createScheduler } from './rangeScheduler';
+import { createScheduler, fixedLimits, type Limits } from './rangeScheduler';
 import {
   ASSEMBLY_BYTES,
   CONTEXT_QUIET_MS,
@@ -526,12 +526,12 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     };
   }
 
-  function setupB(context: 'eager' | 'gated' = 'eager') {
+  function setupB(context: 'eager' | 'gated' = 'eager', limits?: Limits) {
     const api = scriptedRange();
     const t = timers();
     const store: RangeStore = createRangeStore({
       api,
-      scheduler: createScheduler(),
+      scheduler: createScheduler(limits === undefined ? undefined : fixedLimits(limits)),
       now: () => 1_000_000,
       timers: t,
       context,
@@ -895,9 +895,12 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     expect(store.context().ladder).toBe(true);
   });
   // A released visible pass (#562 review r1): answering → kept and reused; not answered → aborted.
-  async function fineInFlight() {
-    const b = setupB();
+  /** Another panel stays on screen (a release of the last owner is a page change). */
+  const OTHER = { fromMs: 900 * B, toMs: 900 * B + H };
+  async function fineInFlight(limits?: Limits) {
+    const b = setupB('eager', limits);
     const v = view(SIX);
+    b.store.retain('other', view(OTHER));
     b.store.retain('o', v);
     const p = b.store.load('o', v).catch(() => null);
     await drain();
@@ -980,6 +983,42 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     expect(b.api.calls.filter((c) => c.req.stepMs === STEP && c.req.fromMs < 200 * B)).toHaveLength(
       2,
     );
+  });
+
+  it('a kept pass is aborted when its owner returns with another view', async () => {
+    const { store, fineCall } = await fineInFlight();
+    fineCall.headers();
+    store.release('o');
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(false);
+    store.retain('o', view({ fromMs: 500 * B, toMs: 500 * B + 6 * H, line: true }));
+    expect(fineCall.signal?.aborted).toBe(true);
+  });
+
+  it('a kept pass is aborted when the page leaves (the last owner goes)', async () => {
+    const { store, fineCall } = await fineInFlight();
+    fineCall.headers();
+    store.release('o');
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(false);
+    store.release('other');
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(true);
+  });
+
+  it('a kept pass gives its slot to a waiting visible request', async () => {
+    const { api, store, fineCall } = await fineInFlight({ inFlight: 1, lowInFlight: 1 });
+    fineCall.headers();
+    store.release('o');
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(false);
+    const n = api.calls.length;
+    const w = view({ fromMs: 300 * B, toMs: 300 * B + H });
+    store.retain('x', w);
+    void store.load('x', w).catch(() => undefined);
+    await drain();
+    expect(fineCall.signal?.aborted).toBe(true);
+    expect(api.calls.slice(n).map((c) => c.req.fromMs)).toEqual([bucketStartMs(300, STEP)]);
   });
 
   it('a view change still cancels an answering visible pass (PRF-030)', async () => {

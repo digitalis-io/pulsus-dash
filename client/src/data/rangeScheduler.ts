@@ -197,6 +197,8 @@ export interface Job {
   readonly key: string;
   cls: RangeClass;
   readonly run: (signal: AbortSignal, priority: FetchPriority) => Promise<void>;
+  /** Called when the scheduler aborts it for good as `disposable` (not requeued). */
+  readonly onDropped?: () => void;
 }
 
 export interface Scheduler {
@@ -206,6 +208,12 @@ export interface Scheduler {
   upgrade(key: string, cls: RangeClass): void;
   /** Queued: dropped; running: aborted. */
   cancel(key: string): void;
+  /**
+   * Marks a running job that no view needs (a kept pass, #562) as disposable, or not again: while
+   * visible work (interactive, refine) waits and nothing can start, the newest disposable job is
+   * aborted for good (`onDropped`), before any other rule applies.
+   */
+  disposable(key: string, on: boolean): void;
   has(key: string): boolean;
   /**
    * A single request (bypass, ineligible, a LogQL frame and its volume): an `interactive` job;
@@ -245,6 +253,7 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
   };
   const queued = new Map<string, Job>();
   const running = new Map<string, Running>();
+  const disposables = new Set<string>();
   let seq = 0;
   let execSeq = 0;
   let held = false;
@@ -274,7 +283,10 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
     const r: Running = { job, ctrl, seq: ++seq };
     running.set(job.key, r);
     const done = (): void => {
-      if (running.get(job.key) === r) running.delete(job.key);
+      if (running.get(job.key) === r) {
+        running.delete(job.key);
+        disposables.delete(job.key);
+      }
       schedule();
     };
     let p: Promise<void>;
@@ -333,6 +345,8 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
         // the job waits for running work to fall to the cap like any other. One non-interactive
         // job always keeps running (the reserved slot's progress); only a context job is taken,
         // never `refine` (#562).
+        // A kept pass no view needs gives its slot first (#562), before any preemption.
+        if (inFlight >= maxInFlight && dropDisposable(false)) continue;
         if (inFlight === maxInFlight && low >= 2 && ctx >= 1) {
           let newest: Running | null = null;
           for (const r of running.values()) {
@@ -363,8 +377,29 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
           continue;
         }
       }
+      // Nothing could start: a disposable job gives its slot to refine waiting at a cap (#562).
+      const refineWaits = queues.refine.length > 0 && queues.interactive.length === 0;
+      if (refineWaits && inFlight >= maxInFlight && dropDisposable(false)) continue;
+      // Refine held at the non-interactive cap: only a non-interactive slot helps.
+      if (refineWaits && low >= maxLowInFlight && dropDisposable(true)) continue;
       return;
     }
+  };
+
+  /** Aborts the newest running disposable job (`lowOnly`: non-interactive) for good; false if none. */
+  const dropDisposable = (lowOnly: boolean): boolean => {
+    let newest: Running | null = null;
+    for (const key of disposables) {
+      const r = running.get(key);
+      if (r === undefined || (lowOnly && r.job.cls === 'interactive')) continue;
+      if (newest === null || r.seq > newest.seq) newest = r;
+    }
+    if (newest === null) return false;
+    running.delete(newest.job.key);
+    disposables.delete(newest.job.key);
+    newest.ctrl.abort(abortError());
+    newest.job.onDropped?.();
+    return true;
   };
 
   const schedule = (): void => {
@@ -409,9 +444,19 @@ export function createScheduler(limits: LimitsSource = connectionLimits()): Sche
       const r = running.get(key);
       if (r !== undefined) {
         running.delete(key);
+        disposables.delete(key);
         r.ctrl.abort(abortError());
         schedule();
       }
+    },
+    disposable(key, on) {
+      if (!on) {
+        disposables.delete(key);
+        return;
+      }
+      if (!running.has(key)) return;
+      disposables.add(key);
+      schedule();
     },
     has: (key) => queued.has(key) || running.has(key),
     exec(signal, f) {

@@ -269,8 +269,12 @@ interface JobState {
   cancelled: boolean;
   /** Its response's headers arrived (#562): a released visible pass is then kept, not aborted. */
   answering: boolean;
-  /** Kept on a release while answering: no later `cancelUnwanted` aborts it. */
-  kept: boolean;
+  /**
+   * Kept on a release while answering (#562): the releasing owner and its view's key. It is
+   * cancelled when that owner retains another view, when the last owner goes (the page left the
+   * board or Explore), or by the scheduler when visible work needs its slot (`disposable`).
+   */
+  keptBy: { readonly owner: string; readonly vk: string } | null;
   /** Set when it settles. */
   outcome: Outcome | null;
   readonly done: Promise<Outcome>;
@@ -538,24 +542,40 @@ export function createRangeStore(d: StoreDeps): RangeStore {
    * reuses it instead of sending it again. A pass with no response yet is aborted as before, and a
    * view change (a pan, a zoom) still cancels its superseded passes (PRF-030).
    */
-  const cancelUnwanted = (onRelease = false): void => {
+  const cancelUnwanted = (
+    released: { readonly owner: string; readonly vk: string } | null = null,
+  ): void => {
     const wanted = wantedAll();
+    // No owner left: the page left the board or Explore, so nothing is kept (#562).
+    const none = owners.size === 0;
     for (const j of [...jobs.values()]) {
       const w = wanted.get(j.ident.idKey);
       let keep = false;
       if (w !== undefined) for (let k = j.run.k0; k < j.run.k1 && !keep; k++) keep = w.has(k);
       if (keep) {
         // Wanted again (the panel returned): a later view change may cancel it as usual.
-        j.kept = false;
+        unkeep(j);
         continue;
       }
-      if (j.kept) continue;
-      if (onRelease && j.answering && (j.purpose === 'visible' || j.purpose === 'coarse')) {
-        j.kept = true;
+      if (j.keptBy !== null && !none) continue;
+      if (
+        released !== null &&
+        !none &&
+        j.answering &&
+        (j.purpose === 'visible' || j.purpose === 'coarse')
+      ) {
+        j.keptBy = released;
+        scheduler.disposable(j.key, true);
         continue;
       }
       cancelJob(j);
     }
+  };
+
+  const unkeep = (j: JobState): void => {
+    if (j.keptBy === null) return;
+    j.keptBy = null;
+    scheduler.disposable(j.key, false);
   };
 
   const pinned = (): Set<Segment> => {
@@ -728,7 +748,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       purpose,
       cancelled: false,
       answering: false,
-      kept: false,
+      keptBy: null,
       outcome: null,
       done,
       settle: (o) => {
@@ -741,6 +761,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     scheduler.submit({
       key,
       cls,
+      // A kept pass dropped for visible work (#562): settled as aborted.
+      onDropped: () => {
+        cancelJob(j);
+      },
       run: async (signal, priority) => {
         // `gen` is taken when the job starts (§4.2).
         const g = ++gen;
@@ -1306,6 +1330,11 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         const i = idents.get(v.idKey);
         if (i !== undefined && prev.idKey !== v.idKey) i.flanksStopped = false;
       }
+      // A pass kept for this owner's earlier view is superseded by another view (#562).
+      const vk = viewKey(v);
+      for (const j of jobs.values()) {
+        if (j.keptBy?.owner === owner && j.keptBy.vk !== vk) unkeep(j);
+      }
       cancelUnwanted();
       // A view served from held data sends no fetch, so no close and open would start the timer.
       if (gated && open) startIdle();
@@ -1318,11 +1347,12 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       queueMicrotask(() => {
         if (!releasing.has(owner)) return;
         releasing.delete(owner);
+        const was = owners.get(owner);
         owners.delete(owner);
         released.add(owner);
         clearFine(owner);
         if (owners.size === 0) disarm();
-        cancelUnwanted(true);
+        cancelUnwanted(was === undefined ? null : { owner, vk: viewKey(was) });
         gcAssemblies();
       });
     },

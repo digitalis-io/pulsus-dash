@@ -184,6 +184,43 @@ describe.each([
     expect(h.probes.get(newest)?.started).toBe(2);
   });
 
+  it('a disposable job gives its slot to waiting visible work only', async () => {
+    const h = harness(L);
+    let dropped = 0;
+    h.s.submit({
+      key: 'kept',
+      cls: 'refine',
+      onDropped: () => {
+        dropped++;
+      },
+      run: (signal) =>
+        new Promise<void>((resolve) => {
+          h.running.add('kept');
+          signal.addEventListener('abort', () => {
+            h.running.delete('kept');
+            resolve();
+          });
+        }),
+    });
+    await flush();
+    h.s.disposable('kept', true);
+    // Context work waiting at no cap: the kept job stays.
+    h.add('p0', 'prefetch');
+    await flush();
+    expect(dropped).toBe(0);
+    for (let i = 0; i < MAX_IN_FLIGHT - 2; i++) h.add(`a${String(i)}`, 'interactive');
+    await flush();
+    expect(h.running.size).toBe(MAX_IN_FLIGHT);
+    expect(dropped).toBe(0);
+    // A visible request at the cap: the kept job is aborted for good, never requeued.
+    h.add('c', 'interactive');
+    await flush();
+    expect(dropped).toBe(1);
+    expect(h.running.has('kept')).toBe(false);
+    expect(h.running.has('c')).toBe(true);
+    expect(h.s.has('kept')).toBe(false);
+  });
+
   it('S5 held context does not reserve a slot', async () => {
     const h = harness(L);
     h.s.hold(true);
