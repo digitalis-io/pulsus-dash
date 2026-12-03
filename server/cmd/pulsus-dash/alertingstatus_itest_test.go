@@ -53,11 +53,11 @@ type statusJSON struct {
 func httpGet(t *testing.T, url string) (int, []byte) {
 	t.Helper()
 	c := http.Client{Timeout: 5 * time.Second}
-	res, err := c.Get(url) //nolint:noctx // a test request with a client timeout
+	res, err := c.Get(url)
 	if err != nil {
 		t.Fatalf("GET %s: %v", url, err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(res.Body)
 	return res.StatusCode, b
 }

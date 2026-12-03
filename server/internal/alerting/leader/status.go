@@ -18,7 +18,7 @@ const syncHint = "run Postgres with a synchronous standby (synchronous_standby_n
 // live members and org's alerting health, with this replica's instance id and clock offset. Any
 // replica answers it, leader or not.
 func (c *Candidate) Status(ctx context.Context, org core.OrgID) (core.AlertingStatus, error) {
-	var db StatusDB = c.d.Status
+	db := c.d.Status
 	if db == nil {
 		if c.d.DB == nil {
 			return core.AlertingStatus{}, errNoStatus

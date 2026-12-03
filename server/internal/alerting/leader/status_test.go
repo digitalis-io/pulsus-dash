@@ -3,6 +3,7 @@ package leader
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -74,10 +75,9 @@ func TestSyncStandbyWarning(t *testing.T) {
 				f := newFake()
 				log := &logs{}
 				cand, _ := newCandidate(f, log, nil, nil)
-				calls := 0
+				var calls atomic.Int64
 				cand.d.SyncStandby = func(context.Context) (int64, bool, error) {
-					n := c.live[min(calls, len(c.live)-1)]
-					calls++
+					n := c.live[min(int(calls.Add(1))-1, len(c.live)-1)]
 					return n, c.sync, nil
 				}
 				ctx, cancel := context.WithCancel(context.Background())
@@ -87,7 +87,7 @@ func TestSyncStandbyWarning(t *testing.T) {
 				if n := log.count("alerting_sync_standby_missing"); n != c.warns {
 					t.Errorf("%d alerting_sync_standby_missing logs, want %d", n, c.warns)
 				}
-				if calls == 0 {
+				if calls.Load() == 0 {
 					t.Error("the check never ran")
 				}
 				cancel()
