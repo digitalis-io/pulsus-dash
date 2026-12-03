@@ -27,7 +27,7 @@ var corpusCaseNames = func() []string {
 		"nodata-keeplast", "nodata-ignore", "nodata-ok", "ignore-freezes-for",
 		"firing-marks-fired-count", "ignore-flap-window-expires", "ignore-silence-maintenance",
 		"error-alert", "error-keeplast", "error-ok", "absence", "range", "change",
-		"flags-silence-maintenance", "paused", "pause-resume-window", "flapping-8m",
+		"flags-silence-maintenance", "paused", "pause-resume-window", "resume-nodata-ignore", "resume-error-first", "flapping-8m",
 		"flapping-8m-damped", "flapping-1m-damped", "flapping-damped-flip-back", "flapping-damped-skip",
 		"flapping-clears",
 	}

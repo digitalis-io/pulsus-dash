@@ -47,13 +47,19 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 	out := classify(in, rule, &s)
 	data := dataOf(in.Result, rule)
 	to := from
-	if out == outSkip {
+	switch {
+	case out == outSkip && from == Paused:
+		// A resume always leaves Paused for Normal, even when its first result is skipped (no
+		// series under ignore, a first error under alert): the instance is no longer paused, and
+		// the record tells the dispatcher so (#616). A Paused instance has no timers to freeze.
+		to = Normal
+	case out == outSkip:
 		// Only the lifecycle timers freeze; flags and the data status still update.
 		d := in.T - prev.LastEval
 		shift(&s.ActiveAt, d)
 		shift(&s.KeepFiringSince, d)
 		shift(&s.ResolvedAt, d)
-	} else {
+	default:
 		to = apply(out, base(from, in.Result.Kind, rule), &s, in.T, rule)
 	}
 	s.LastEval = in.T
