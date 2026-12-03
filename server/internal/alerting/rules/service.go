@@ -443,3 +443,8 @@ func (s *Service) GetVersion(ctx context.Context, rc *core.RequestCtx, uid strin
 	out.SchemaVersion = rulespec.SchemaVersion
 	return out, nil
 }
+
+// SetPaused pauses or resumes a rule (#616).
+func (s *Service) SetPaused(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, p core.Pause) (core.RuleSaveResult, error) {
+	return core.RuleSaveResult{}, errors.New("rules: not implemented")
+}

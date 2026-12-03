@@ -70,7 +70,7 @@ func TestPermissionDeclared(t *testing.T) {
 	}
 }
 
-// unit:rule-permission-declared (T06-023 declaration): the seven alert rule operations declare
+// unit:rule-permission-declared (T06-023 declaration): the nine alert rule operations declare
 // their x-permission (plan #524 §3.6).
 func TestRulePermissionDeclared(t *testing.T) {
 	b, err := os.ReadFile("../../../api/openapi.yaml")
@@ -90,6 +90,7 @@ func TestRulePermissionDeclared(t *testing.T) {
 		"listAlertRules": "alert.rule.read", "createAlertRule": "alert.rule.write", "getAlertRule": "alert.rule.read",
 		"updateAlertRule": "alert.rule.write", "deleteAlertRule": "alert.rule.write",
 		"listAlertRuleVersions": "alert.rule.read", "getAlertRuleVersion": "alert.rule.read",
+		"pauseAlertRule": "alert.rule.write", "resumeAlertRule": "alert.rule.write",
 	}
 	found := map[string]bool{}
 	for path, ops := range spec.Paths {

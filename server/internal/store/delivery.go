@@ -100,6 +100,7 @@ type AttemptOutcome struct {
 	LatencyMs      int64
 	Error          string
 	ErrorClass     string
+	Refusal        string // the refusal reason, kept in the row's reason (#615); "" for none
 }
 
 // ContactPointRow is a contact_points row. Integrations and Delivery are JSON.
@@ -354,6 +355,12 @@ func (t *OrgTx) DeliveryOutcomeCounts(ctx context.Context, cp uuid.UUID, since t
 		out[r.Status] = r.N
 	}
 	return out, nil
+}
+
+// ContactPointHealth is the contact point's health since since (T16-016, #615): the outcome counts
+// and, when the newest finished row carries a refusal reason, that reason and the row's time.
+func (t *OrgTx) ContactPointHealth(ctx context.Context, cp uuid.UUID, since time.Time) (core.ContactPointHealth, error) {
+	return core.ContactPointHealth{}, nil
 }
 
 // ContactPointByID reads a live contact point; core.ErrNotFound when absent or deleted.

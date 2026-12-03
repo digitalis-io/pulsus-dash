@@ -31,6 +31,7 @@ type Outcome struct {
 	RetryAfter time.Duration
 	RetryNow   bool
 	Error      string
+	Refusal    string // the delivery refusal reason (core.DeliveryRefusals), "" when not refused (#615)
 }
 
 // RetryAfterBeyond is the Retry-After of a value too large to represent: beyond any lifetime.

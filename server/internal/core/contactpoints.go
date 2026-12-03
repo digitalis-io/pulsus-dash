@@ -31,6 +31,48 @@ type ContactPointIntegration struct {
 	Unsupported bool
 }
 
+// DeliveryRefusal is the fixed, non-secret reason a delivery was refused before or instead of
+// reaching its receiver (#615): it names the rule that refused, never the URL or the address.
+type DeliveryRefusal string
+
+// The refusal reasons. The first five are the egress policy's (docs/server/egress.md); redirect
+// is a 3xx answer, never followed.
+const (
+	RefusalMode        DeliveryRefusal = "mode"         // egress.mode deny
+	RefusalScheme      DeliveryRefusal = "scheme"       // not https (or http without allow_http)
+	RefusalHost        DeliveryRefusal = "host"         // not in egress.allow_hosts
+	RefusalDeniedCIDR  DeliveryRefusal = "denied_cidr"  // in the fixed deny list, no exception covers it
+	RefusalClusterCIDR DeliveryRefusal = "cluster_cidr" // in alerting.delivery.egress.cluster_cidrs
+	RefusalRedirect    DeliveryRefusal = "redirect"     // the receiver answered 3xx
+)
+
+// DeliveryRefusals are every refusal reason, in a fixed order.
+func DeliveryRefusals() []DeliveryRefusal {
+	return []DeliveryRefusal{RefusalMode, RefusalScheme, RefusalHost, RefusalDeniedCIDR, RefusalClusterCIDR, RefusalRedirect}
+}
+
+// ValidRefusal reports whether s is one of DeliveryRefusals.
+func ValidRefusal(s string) bool {
+	for _, r := range DeliveryRefusals() {
+		if string(r) == s {
+			return true
+		}
+	}
+	return false
+}
+
+// ContactPointHealthWindow is the window of a contact point's health (T16-016: the last hour).
+const ContactPointHealthWindow = time.Hour
+
+// ContactPointHealth is a contact point's delivery health over ContactPointHealthWindow (T16-016):
+// the row counts by final status (in_flight excluded) and, when the newest finished row was
+// refused, its reason and time.
+type ContactPointHealth struct {
+	Outcomes map[string]int64
+	Reason   DeliveryRefusal
+	ReasonAt *time.Time
+}
+
 // ContactPoint is a contact point's read view. ETag is Version.
 type ContactPoint struct {
 	UID          string
@@ -41,6 +83,7 @@ type ContactPoint struct {
 	UpdatedAt    time.Time
 	Delivery     ContactPointDelivery
 	Integrations []ContactPointIntegration
+	Health       *ContactPointHealth // GET only
 }
 
 // ContactPointIntegrationSummary is an integration as the list shows it (no settings).

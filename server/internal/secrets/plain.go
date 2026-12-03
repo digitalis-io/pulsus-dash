@@ -145,6 +145,7 @@ type SendError struct {
 	Status     int           // http_status only
 	RetryAfter time.Duration // http_status only
 	Detail     string        // fixed per class, never derived from fn's error text
+	Refusal    string        // internal only: the egress refusal reason (#615), a fixed token
 	stack      string        // panics only: "function file:line" lines
 	sentinels  sentinel      // which sentinel errors fn's error matched
 }

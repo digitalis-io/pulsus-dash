@@ -60,8 +60,11 @@ func wantDenied(t *testing.T, err error, reason string) {
 	if !errors.As(err, &de) {
 		t.Fatalf("error %v, want *DeniedError{%s}", err, reason)
 	}
-	if de.Reason != reason {
-		t.Fatalf("denied reason %q, want %q", de.Reason, reason)
+	if de.Reason != reason || de.Refusal() != reason {
+		t.Fatalf("denied reason %q (refusal %q), want %q", de.Reason, de.Refusal(), reason)
+	}
+	if !core.ValidRefusal(de.Refusal()) {
+		t.Fatalf("refusal %q is not one of core.DeliveryRefusals", de.Refusal())
 	}
 }
 
@@ -105,7 +108,7 @@ func TestEgressDenies(t *testing.T) {
 	o := org(t)
 	for _, host := range []string{"127.0.0.2", "localhost", "10.1.2.3", "169.254.169.254", "[::1]", "[::ffff:127.0.0.2]", "100.64.0.1"} {
 		_, err := c.Do(ctx(t), Request{Org: o, Method: http.MethodPost, URL: "https://" + host + ":8443/hook", Timeout: 2 * time.Second})
-		wantDenied(t, err, "address")
+		wantDenied(t, err, "denied_cidr")
 	}
 	_, err := c.Do(ctx(t), Request{Org: o, Method: http.MethodPost, URL: "http://hook.example.test/x", Timeout: 2 * time.Second})
 	wantDenied(t, err, "scheme")
@@ -126,7 +129,7 @@ func TestEgressExceptionIsPerOrg(t *testing.T) {
 	}
 	before := srv.conns.Load()
 	_, err = c.Do(ctx(t), Request{Org: b, Method: http.MethodPost, URL: srv.URL + "/b", Timeout: 2 * time.Second})
-	wantDenied(t, err, "address")
+	wantDenied(t, err, "denied_cidr")
 	if got := srv.conns.Load(); got != before {
 		t.Errorf("connections %d after B, want %d (none accepted for B)", got, before)
 	}
@@ -141,7 +144,7 @@ func TestEgressClusterCIDR(t *testing.T) {
 	res := fakeResolver{"hook.example.test": {netip.MustParseAddr("203.0.113.5")}}
 	c := New(Policy{Mode: ModeOpen, ClusterCIDRs: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}}, Options{Resolver: res, onDial: dc.hook})
 	_, err := c.Do(ctx(t), Request{Org: org(t), Method: http.MethodPost, URL: "https://hook.example.test/x", Timeout: 2 * time.Second})
-	wantDenied(t, err, "address")
+	wantDenied(t, err, "cluster_cidr")
 	if n := dc.count(); n != 0 {
 		t.Errorf("%d dials, want 0", n)
 	}
@@ -149,7 +152,7 @@ func TestEgressClusterCIDR(t *testing.T) {
 	c = New(Policy{Mode: ModeOpen, AllowHTTP: true, ClusterCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/24")},
 		Exceptions: map[core.OrgID][]netip.Prefix{a: {netip.MustParsePrefix("127.0.0.0/8")}}}, Options{onDial: dc.hook})
 	_, err = c.Do(ctx(t), Request{Org: a, Method: http.MethodPost, URL: "http://127.0.0.2:9/x", Timeout: 2 * time.Second})
-	wantDenied(t, err, "address")
+	wantDenied(t, err, "cluster_cidr")
 	if n := dc.count(); n != 0 {
 		t.Errorf("%d dials, want 0", n)
 	}
@@ -312,5 +315,32 @@ func TestEgressNoTransportReplay(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if n := reqs.Load(); n != 2 {
 		t.Errorf("the receiver read %d requests, want 2 (no transport replay)", n)
+	}
+}
+
+// TestEgressRefusalReasons (#615): a host whose answers are all refused carries the first refused
+// address's reason; the error text names the reason only, never the host or the address.
+func TestEgressRefusalReasons(t *testing.T) {
+	res := fakeResolver{
+		"private.example.test": {netip.MustParseAddr("10.20.30.40")},
+		"cluster.example.test": {netip.MustParseAddr("203.0.113.7"), netip.MustParseAddr("10.20.30.41")},
+		"mixed.example.test":   {netip.MustParseAddr("10.20.30.42"), netip.MustParseAddr("203.0.113.8")},
+	}
+	var denied []string
+	c := New(Policy{Mode: ModeOpen, ClusterCIDRs: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}},
+		Options{Resolver: res, Denied: func(r string) { denied = append(denied, r) }})
+	for host, want := range map[string]string{"private.example.test": "denied_cidr", "cluster.example.test": "cluster_cidr",
+		"mixed.example.test": "denied_cidr"} {
+		denied = nil
+		_, err := c.Do(ctx(t), Request{Org: org(t), Method: http.MethodPost, URL: "https://" + host + "/p?token=x", Timeout: 2 * time.Second})
+		wantDenied(t, err, want)
+		for _, s := range []string{host, "10.20.30", "203.0.113", "token"} {
+			if strings.Contains(err.Error(), s) {
+				t.Errorf("%s: error %q names %q", host, err.Error(), s)
+			}
+		}
+		if len(denied) != 1 || denied[0] != want {
+			t.Errorf("%s: Denied called with %v, want [%s]", host, denied, want)
+		}
 	}
 }

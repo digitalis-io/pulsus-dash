@@ -77,6 +77,9 @@ type DeniedError struct{ Reason string }
 
 func (e *DeniedError) Error() string { return "egress: request denied (" + e.Reason + ")" }
 
+// Refusal is the reason as the delivery records it (#615): one of core.DeliveryRefusals.
+func (e *DeniedError) Refusal() string { return e.Reason }
+
 // Resolver resolves host names (net.DefaultResolver in production).
 type Resolver interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
@@ -107,6 +110,9 @@ const (
 	ReasonHost    = "host"
 	ReasonAddress = "address"
 	ReasonMode    = "mode"
+	// ReasonDeniedCIDR and ReasonClusterCIDR split the address rule (#615).
+	ReasonDeniedCIDR  = string(core.RefusalDeniedCIDR)
+	ReasonClusterCIDR = string(core.RefusalClusterCIDR)
 )
 
 // fixedDenied are the ranges no delivery reaches unless the request's organisation has an
