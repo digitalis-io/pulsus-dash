@@ -33,6 +33,11 @@ func TestWebhookValidate(t *testing.T) {
 		{"21 headers", `{` + url + `,"headers":[` + strings.Join(many, ",") + `]}`, "/headers", "contact.headers.invalid"},
 		{"bad PEM", `{` + url + `,"tls":{"caCertPem":` + mustJSON(testPEMBad) + `}}`, "/tls/caCertPem", "contact.tls.caCertPem.invalid"},
 		{"short secret", `{` + url + `,"signing":{"secret":{"value":"8bytes!!"}}}`, "/signing/secret", "contact.signing.secret.invalid"},
+		// Secret-bearing fields the auth kind does not use (#600 plan review).
+		{"inactive token, kind none", `{` + url + `,"auth":{"kind":"none","token":{"value":"t0123456789"}}}`, "/auth/token", "contact.auth.token.invalid"},
+		{"inactive token, kind basic", `{` + url + `,"auth":{"kind":"basic","username":"u","password":{"value":"pw"},"token":{"value":"t0123456789"}}}`, "/auth/token", "contact.auth.token.invalid"},
+		{"inactive password, kind none", `{` + url + `,"auth":{"kind":"none","password":{"value":"pw"}}}`, "/auth/password", "contact.auth.password.invalid"},
+		{"inactive password, kind bearer", `{` + url + `,"auth":{"kind":"bearer","token":{"value":"t0123456789"},"password":{"ref":"01890000-0000-7000-8000-0000000000a2"}}}`, "/auth/password", "contact.auth.password.invalid"},
 		// Signing-header collisions (review r1 #6), case-insensitive.
 		{"signing headers equal", `{` + url + `,"signing":{"secret":{"value":"0123456789abcdef"},"header":"X-Sig","timestampHeader":"x-sig"}}`, "/signing/timestampHeader", "contact.signing.timestampHeader.invalid"},
 		{"signing header default timestamp", `{` + url + `,"signing":{"secret":{"value":"0123456789abcdef"},"header":"x-pulsus-timestamp"}}`, "/signing/timestampHeader", "contact.signing.timestampHeader.invalid"},

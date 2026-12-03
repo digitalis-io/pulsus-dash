@@ -24,7 +24,7 @@ An integration in `contact_points.integrations` is `{"uid", "kind": "webhook", "
 | `method` | `POST` (default) or `PUT` | — |
 | `maxAlerts` | 0 to 1000; 0 sends every alert | — |
 | `headers` | at most 20 `{name, value}` or `{name, secretValue}`, exactly one of the two | `header.<lower-case name>` |
-| `auth` | `{kind: none \| basic \| bearer}`: basic has `username` (no `:`) and `password`; bearer has `token` | `auth.password`, `auth.token` |
+| `auth` | `{kind: none \| basic \| bearer}`: basic has `username` (no `:`) and `password`; bearer has `token`. A `password` or `token` the kind does not use is refused (it would be neither sealed nor sent) | `auth.password`, `auth.token` |
 | `signing` | null, or `{secret, header, timestampHeader}`: the secret at least 16 bytes; the headers default to `X-Pulsus-Signature` and `X-Pulsus-Timestamp`. The two names must differ, and neither may be (ignoring case) `Idempotency-Key`, `Authorization`, `Content-Type`, `User-Agent`, another header the custom headers may not set, or a custom header's name | `signing.secret` |
 | `tls` | null, or `{caCertPem, serverName}`: the PEM at most 64 KiB, all certificates parsing; extra trusted CAs | — |
 
@@ -92,7 +92,11 @@ sorted by key:
 - Alerts are ordered firing first, then by `startsAt`, then by fingerprint.
 - `maxAlerts` keeps the first N. A body over 4 MiB drops alerts from the end until it fits. Both
   are counted in `truncatedAlerts`.
-- Every value passes the [redaction policy](alert-delivery.md#one-job) first.
+- Every string taken from the notification, the contact point or the configuration (label and
+  annotation values, `groupKey`, `status`, `receiver`, `externalURL`, `notificationReason`, and each
+  alert's `status`, `generatorURL` and `fingerprint`) passes the
+  [redaction policy](alert-delivery.md#one-job) first. Only the constant `version`, the times,
+  the counts and `idempotencyKey` do not.
 
 The golden bodies are `server/internal/notify/webhook/testdata/firing.json` and `resolved.json`.
 

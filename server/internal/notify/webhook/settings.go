@@ -206,6 +206,14 @@ func (n *Notifier) Validate(raw json.RawMessage) error {
 		default:
 			v.add("/auth/kind")
 		}
+		// A secret-bearing field the kind does not use would be neither sealed nor listed by
+		// SecretRefs: it is refused, never stored or ignored.
+		if a.Password != nil && a.Kind != "basic" {
+			v.add("/auth/password")
+		}
+		if a.Token != nil && a.Kind != "bearer" {
+			v.add("/auth/token")
+		}
 	}
 	if g := s.Signing; g != nil {
 		v.secret("/signing/secret", &g.Secret, true, func(x string) bool { return len(x) >= minSigning })
