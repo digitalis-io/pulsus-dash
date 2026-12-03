@@ -948,6 +948,31 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     expect(fineCall.signal?.aborted).toBe(true);
   });
 
+  it('a released load stops: its aborted pass is not sent again while the panel is away', async () => {
+    const b = setupB();
+    const v = view(SIX);
+    b.store.retain('o', v);
+    let outcome: unknown = null;
+    const p = b.store.load('o', v).then(
+      () => 'resolved',
+      (e: unknown) => (e instanceof DOMException ? e.name : 'other'),
+    );
+    await drain();
+    b.api.calls[0]?.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    b.t.advance(COARSE_DEBOUNCE);
+    await drain();
+    expect(b.api.calls.filter((c) => c.req.stepMs === STEP)).toHaveLength(1);
+    b.store.release('o');
+    // Another panel's retain runs `cancelUnwanted` again.
+    b.store.retain('x', view({ fromMs: 700 * B, toMs: 700 * B + H }));
+    outcome = await p;
+    await drain(12);
+    expect(outcome).toBe('AbortError');
+    expect(b.api.calls.filter((c) => c.req.stepMs === STEP && c.req.fromMs < 200 * B)).toHaveLength(
+      1,
+    );
+  });
+
   it('a view change still cancels an answering visible pass (PRF-030)', async () => {
     const { store, fineCall } = await fineInFlight();
     fineCall.headers();

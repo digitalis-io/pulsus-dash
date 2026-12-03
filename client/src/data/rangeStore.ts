@@ -340,6 +340,8 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   const fills = new Map<string, { readonly sig: string; readonly a: Assembled }>();
   const fines = new Map<string, PendingFine>();
   const releasing = new Set<string>();
+  /** Owners released and not retained since: their loads stop retrying aborted runs (#562). */
+  const released = new Set<string>();
   const dropListeners = new Set<(tenant: string) => void>();
   let bytes = 0;
   let assemblyBytes = 0;
@@ -1191,6 +1193,9 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       if (outcomes.some((o) => o.kind === 'aborted')) {
         const mine = owners.get(owner);
         if (mine !== undefined && viewKey(mine) !== viewKey(v)) throw abortError();
+        // Released (scrolled out, unmounted): its aborted run is not sent again for nobody; a
+        // returning panel loads anew (#562).
+        if (mine === undefined && released.has(owner)) throw abortError();
       }
       forced = false;
     }
@@ -1288,6 +1293,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     load,
     retain(owner, v) {
       releasing.delete(owner);
+      released.delete(owner);
       const prev = owners.get(owner);
       owners.set(owner, v);
       if (prev !== undefined && viewKey(prev) !== viewKey(v)) {
@@ -1308,6 +1314,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         if (!releasing.has(owner)) return;
         releasing.delete(owner);
         owners.delete(owner);
+        released.add(owner);
         clearFine(owner);
         if (owners.size === 0) disarm();
         cancelUnwanted(true);
