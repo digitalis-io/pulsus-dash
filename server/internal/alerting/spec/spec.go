@@ -1,7 +1,9 @@
 package spec
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	boardspec "github.com/digitalis-io/pulsus-dash/server/internal/spec"
@@ -69,7 +71,83 @@ func ContentHash(canon []byte) [32]byte { return boardspec.ContentHash(canon) }
 // conversion, exported for internal/alertcore.
 func DurationSeconds(d string) int64 { return seconds(d) }
 
-// ParsePreview is a stub until #528's preview route lands.
+// previewPlaceholders are the members a preview draft lacks (#528 §3.6 step 2): fixed values the
+// rules pass accepts, so every other check runs on the draft as a save would.
+const previewPlaceholders = `"title":"preview","ownerTeam":"preview","severity":"SEV4","for":"0"`
+
+// ParsePreview validates the draft of a rule preview (OpenAPI AlertRulePreviewDraft, #528 §3.6
+// step 2) and returns it as a rule: the raw pass on the draft's bytes, the shape pass of the
+// closed draft (kind, queries, condition {ref}, interval; optional tenant, vars, varAll, filters,
+// fanOut), then the draft's members in document order with the placeholders and the condition
+// written as the tick's (`threshold` above 0 on the ref; an `absence` kind `noData` over 1m)
+// through Parse with all its passes. Pointers are relative to the draft; a *ValidationError
+// otherwise.
 func ParsePreview(raw []byte) (Rule, error) {
-	return Rule{}, &ValidationError{Fields: []FieldError{{Pointer: "", MessageKey: keyInvalid}}}
+	if f := checkRaw(raw); f != nil {
+		return Rule{}, &ValidationError{Fields: f}
+	}
+	if f := checkShape(raw, tPreviewDraft); f != nil {
+		return Rule{}, &ValidationError{Fields: f}
+	}
+	doc, err := previewDocument(raw)
+	if err != nil {
+		// The shape pass admits only what this walk reads; this is a defect, not the caller's error.
+		return Rule{}, fmt.Errorf("rulespec: preview draft after the shape pass: %w", err)
+	}
+	return Parse(doc)
+}
+
+// previewDocument is the rule spec of a shape-clean draft: its members in document order, the
+// condition replaced, then the placeholders.
+func previewDocument(raw []byte) ([]byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if _, err := dec.Token(); err != nil { // '{'
+		return nil, err
+	}
+	var kind string
+	var ref json.RawMessage
+	out := []byte{'{'}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, ok := tok.(string)
+		if !ok {
+			return nil, errors.New("rulespec: a key that is not a string")
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, err
+		}
+		switch key {
+		case "kind":
+			if err := json.Unmarshal(v, &kind); err != nil {
+				return nil, err
+			}
+		case "condition":
+			var c struct {
+				Ref json.RawMessage `json:"ref"`
+			}
+			if err := json.Unmarshal(v, &c); err != nil {
+				return nil, err
+			}
+			ref = c.Ref
+			continue
+		}
+		k, err := json.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		out = append(append(append(append(out, k...), ':'), v...), ',')
+	}
+	cond := `{"type":"threshold","ref":` + string(ref) + `,"op":"above","value":0}`
+	if kind == "absence" {
+		cond = `{"type":"noData","ref":` + string(ref) + `,"over":"1m"}`
+	}
+	out = append(out, `"condition":`...)
+	out = append(out, cond...)
+	out = append(out, ',')
+	out = append(out, previewPlaceholders...)
+	return append(out, '}'), nil
 }

@@ -206,7 +206,8 @@ func TestRulePreviewPriority(t *testing.T) {
 	c := pulsusdb.New(pulsusdb.Options{Logger: slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))})
 	// nil types: the gateway's own cold cache over the metadata route.
 	h := panelGateway(u.URL, c, nil)
-	s := spec("promql", `http_requests_total`)
+	// A bare selector without the _total suffix: its plan reads the metric types.
+	s := spec("promql", `http_requests`)
 	if got := postPreview(t, h, s); got.status != http.StatusOK {
 		t.Fatalf("preview: %d %v", got.status, got.keys)
 	}

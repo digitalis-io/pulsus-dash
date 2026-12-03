@@ -90,7 +90,13 @@ var (
 		{"fanOut", false, valueType{kind: kObject, shape: fanOutShape}},
 		{"sloRef", false, tString},
 		{"links", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: linkShape}}}}
-	tRule     = valueType{kind: kObject, shape: ruleShape}
+	tRule = valueType{kind: kObject, shape: ruleShape}
+	// tPreviewDraft is the closed AlertRulePreviewDraft (#528 §3.6): the members of the rule
+	// shape a preview plans with, and a condition of its ref alone.
+	tPreviewDraft = valueType{kind: kObject, shape: []field{
+		ruleField("tenant"), ruleField("kind"), ruleField("queries"),
+		{"condition", true, valueType{kind: kObject, shape: []field{{"ref", true, tString}}}},
+		ruleField("interval"), ruleField("vars"), ruleField("varAll"), ruleField("filters"), ruleField("fanOut")}}
 	tEnvelope = valueType{kind: kObject, shape: []field{{"spec", true, valueType{kind: kAny}}}}
 )
 
@@ -286,6 +292,12 @@ func (c *shapeChecker) mapObject(pointer string, elem valueType) error {
 	}
 	_, err := c.token() // '}'
 	return err
+}
+
+// ruleField is the field of the rule shape named name.
+func ruleField(name string) field {
+	f, _ := lookup(ruleShape, name)
+	return f
 }
 
 func lookup(shape []field, key string) (field, bool) {

@@ -250,6 +250,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/rules/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Plans the draft's condition ref as the evaluator's tick does (the same planner: expansion, rate, the fan-out regex, filters, step = the ref's planStepMs or the interval; in the interactive class) and runs that exact text as a range query over [from, to] on the rule's own step grid (#528 Part A, T16 §5.1). No verdict: the backtest is #627. Every refusal before the run makes no PulsusDB call: the body (at most 256 KiB, exactly draft, from and to, integers), the draft (every check of a save; fields at /draft pointers), the window (0 ≤ from < to; to at most the PromQL or LogQL bound), the step (at most 7 d, rule.preview.stepTooLarge) and the grid (at most 11 000 steps, range.too_long), the tenant binding of the organisation (rule.tenant.unknown) and the data scope (T16-036). A planner refusal is at /draft/queries/<i>/text with its key; a LogQL query that answers log lines is rule.preview.notMetric. Hand-written handler; excluded from server generation. */
+        post: operations["previewAlertRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/rules/{uid}": {
         parameters: {
             query?: never;
@@ -1765,6 +1782,84 @@ export interface components {
                 board?: string;
             };
         };
+        /** @description The members of a rule a preview plans with (#528 §3.6); no title, owner, severity, for, labels or links. The condition is its ref alone: the preview plans the ref as a tick of the saved rule would. */
+        AlertRulePreviewDraft: {
+            tenant?: string;
+            /** @enum {string} */
+            kind: "threshold" | "sloBurn" | "entityTemplate" | "anomaly" | "absence" | "journey" | "composite";
+            queries: components["schemas"]["RuleQuery"][];
+            condition: {
+                /** @enum {string} */
+                ref: "A" | "B" | "C" | "D";
+            };
+            interval: string;
+            vars?: {
+                [key: string]: string[];
+            };
+            varAll?: {
+                [key: string]: string;
+            };
+            filters?: {
+                label: string;
+                value: string;
+            }[];
+            fanOut?: components["schemas"]["RuleFanOut"];
+        };
+        AlertRulePreviewRequest: {
+            draft: components["schemas"]["AlertRulePreviewDraft"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+        };
+        PromPreviewPlanned: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            language: "promql";
+            /** @description The text sent to PulsusDB */
+            query: string;
+            /** @description The substituted text before the rate rewrite */
+            expanded: string;
+            /**
+             * Format: int64
+             * @description The planned step (the grid's)
+             */
+            stepMs: number;
+            rateApplied: boolean;
+            bytes: number;
+        };
+        LogPreviewPlanned: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            language: "logql";
+            query: string;
+            expanded: string;
+            /** Format: int64 */
+            stepMs: number;
+            bytes: number;
+        };
+        RulePreview: {
+            planned: components["schemas"]["PromPreviewPlanned"] | components["schemas"]["LogPreviewPlanned"];
+            /** @description The window asked for */
+            window: {
+                /** Format: int64 */
+                from: number;
+                /** Format: int64 */
+                to: number;
+            };
+            /** Format: int64 */
+            start: number;
+            /** Format: int64 */
+            end: number;
+            /** Format: int64 */
+            step: number;
+            frames: components["schemas"]["SeriesFrame"][];
+            completeness: components["schemas"]["Completeness"];
+        };
         AlertRuleSaveResult: {
             rule: components["schemas"]["AlertRule"];
             changed: boolean;
@@ -3262,6 +3357,75 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    previewAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertRulePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The planned query and its frames on the rule's step grid */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulePreview"];
+                };
+            };
+            /** @description An invalid body, draft, window, step or tenant (fields: body pointers, or /draft pointers relative to the draft) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The data scope does not cover the draft's queries */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body over 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The tenant's interactive queries are at their limit (Retry-After) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The configuration store */
             503: {
                 headers: {
                     [name: string]: unknown;

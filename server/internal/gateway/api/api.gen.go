@@ -35,6 +35,63 @@ func (e AlertRuleListAppliedLink) Valid() bool {
 	}
 }
 
+// Defines values for AlertRulePreviewDraftConditionRef.
+const (
+	AlertRulePreviewDraftConditionRefA AlertRulePreviewDraftConditionRef = "A"
+	AlertRulePreviewDraftConditionRefB AlertRulePreviewDraftConditionRef = "B"
+	AlertRulePreviewDraftConditionRefC AlertRulePreviewDraftConditionRef = "C"
+	AlertRulePreviewDraftConditionRefD AlertRulePreviewDraftConditionRef = "D"
+)
+
+// Valid indicates whether the value is a known member of the AlertRulePreviewDraftConditionRef enum.
+func (e AlertRulePreviewDraftConditionRef) Valid() bool {
+	switch e {
+	case AlertRulePreviewDraftConditionRefA:
+		return true
+	case AlertRulePreviewDraftConditionRefB:
+		return true
+	case AlertRulePreviewDraftConditionRefC:
+		return true
+	case AlertRulePreviewDraftConditionRefD:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRulePreviewDraftKind.
+const (
+	AlertRulePreviewDraftKindAbsence        AlertRulePreviewDraftKind = "absence"
+	AlertRulePreviewDraftKindAnomaly        AlertRulePreviewDraftKind = "anomaly"
+	AlertRulePreviewDraftKindComposite      AlertRulePreviewDraftKind = "composite"
+	AlertRulePreviewDraftKindEntityTemplate AlertRulePreviewDraftKind = "entityTemplate"
+	AlertRulePreviewDraftKindJourney        AlertRulePreviewDraftKind = "journey"
+	AlertRulePreviewDraftKindSloBurn        AlertRulePreviewDraftKind = "sloBurn"
+	AlertRulePreviewDraftKindThreshold      AlertRulePreviewDraftKind = "threshold"
+)
+
+// Valid indicates whether the value is a known member of the AlertRulePreviewDraftKind enum.
+func (e AlertRulePreviewDraftKind) Valid() bool {
+	switch e {
+	case AlertRulePreviewDraftKindAbsence:
+		return true
+	case AlertRulePreviewDraftKindAnomaly:
+		return true
+	case AlertRulePreviewDraftKindComposite:
+		return true
+	case AlertRulePreviewDraftKindEntityTemplate:
+		return true
+	case AlertRulePreviewDraftKindJourney:
+		return true
+	case AlertRulePreviewDraftKindSloBurn:
+		return true
+	case AlertRulePreviewDraftKindThreshold:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertRuleSpecError.
 const (
 	AlertRuleSpecErrorAlert    AlertRuleSpecError = "alert"
@@ -779,6 +836,21 @@ func (e LogLevel) Valid() bool {
 	}
 }
 
+// Defines values for LogPreviewPlannedLanguage.
+const (
+	LogPreviewPlannedLanguageLogql LogPreviewPlannedLanguage = "logql"
+)
+
+// Valid indicates whether the value is a known member of the LogPreviewPlannedLanguage enum.
+func (e LogPreviewPlannedLanguage) Valid() bool {
+	switch e {
+	case LogPreviewPlannedLanguageLogql:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogqlSeriesResponseKind.
 const (
 	LogqlSeriesResponseKindSeries LogqlSeriesResponseKind = "series"
@@ -1028,6 +1100,21 @@ func (e PromInstantResponseResultType) Valid() bool {
 	case PromInstantResponseResultTypeString:
 		return true
 	case PromInstantResponseResultTypeVector:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PromPreviewPlannedLanguage.
+const (
+	PromPreviewPlannedLanguagePromql PromPreviewPlannedLanguage = "promql"
+)
+
+// Valid indicates whether the value is a known member of the PromPreviewPlannedLanguage enum.
+func (e PromPreviewPlannedLanguage) Valid() bool {
+	switch e {
+	case PromPreviewPlannedLanguagePromql:
 		return true
 	default:
 		return false
@@ -2831,6 +2918,38 @@ type AlertRuleList struct {
 // AlertRuleListAppliedLink defines model for AlertRuleList.Applied.Link.
 type AlertRuleListAppliedLink string
 
+// AlertRulePreviewDraft The members of a rule a preview plans with (#528 §3.6); no title, owner, severity, for, labels or links. The condition is its ref alone: the preview plans the ref as a tick of the saved rule would.
+type AlertRulePreviewDraft struct {
+	Condition struct {
+		Ref AlertRulePreviewDraftConditionRef `json:"ref"`
+	} `json:"condition"`
+	FanOut  *RuleFanOut `json:"fanOut,omitempty"`
+	Filters *[]struct {
+		Label string `json:"label"`
+		Value string `json:"value"`
+	} `json:"filters,omitempty"`
+	Interval string                    `json:"interval"`
+	Kind     AlertRulePreviewDraftKind `json:"kind"`
+	Queries  []RuleQuery               `json:"queries"`
+	Tenant   *string                   `json:"tenant,omitempty"`
+	VarAll   *map[string]string        `json:"varAll,omitempty"`
+	Vars     *map[string][]string      `json:"vars,omitempty"`
+}
+
+// AlertRulePreviewDraftConditionRef defines model for AlertRulePreviewDraft.Condition.Ref.
+type AlertRulePreviewDraftConditionRef string
+
+// AlertRulePreviewDraftKind defines model for AlertRulePreviewDraft.Kind.
+type AlertRulePreviewDraftKind string
+
+// AlertRulePreviewRequest defines model for AlertRulePreviewRequest.
+type AlertRulePreviewRequest struct {
+	// Draft The members of a rule a preview plans with (#528 §3.6); no title, owner, severity, for, labels or links. The condition is its ref alone: the preview plans the ref as a tick of the saved rule would.
+	Draft AlertRulePreviewDraft `json:"draft"`
+	From  int64                 `json:"from"`
+	To    int64                 `json:"to"`
+}
+
 // AlertRuleSaveResult defines model for AlertRuleSaveResult.
 type AlertRuleSaveResult struct {
 	Changed bool      `json:"changed"`
@@ -3715,6 +3834,18 @@ type LogEntry struct {
 // LogLevel defines model for LogLevel.
 type LogLevel string
 
+// LogPreviewPlanned defines model for LogPreviewPlanned.
+type LogPreviewPlanned struct {
+	Bytes    int                       `json:"bytes"`
+	Expanded string                    `json:"expanded"`
+	Language LogPreviewPlannedLanguage `json:"language"`
+	Query    string                    `json:"query"`
+	StepMs   int64                     `json:"stepMs"`
+}
+
+// LogPreviewPlannedLanguage defines model for LogPreviewPlanned.Language.
+type LogPreviewPlannedLanguage string
+
 // LogStream defines model for LogStream.
 type LogStream struct {
 	Entries []LogEntry        `json:"entries"`
@@ -3956,6 +4087,25 @@ type PromMetadataResponse struct {
 	Completeness Completeness                `json:"completeness"`
 	Metrics      map[string][]MetricMetadata `json:"metrics"`
 }
+
+// PromPreviewPlanned defines model for PromPreviewPlanned.
+type PromPreviewPlanned struct {
+	Bytes int `json:"bytes"`
+
+	// Expanded The substituted text before the rate rewrite
+	Expanded string                     `json:"expanded"`
+	Language PromPreviewPlannedLanguage `json:"language"`
+
+	// Query The text sent to PulsusDB
+	Query       string `json:"query"`
+	RateApplied bool   `json:"rateApplied"`
+
+	// StepMs The planned step (the grid's)
+	StepMs int64 `json:"stepMs"`
+}
+
+// PromPreviewPlannedLanguage defines model for PromPreviewPlanned.Language.
+type PromPreviewPlannedLanguage string
 
 // PromRangeRequest defines model for PromRangeRequest.
 type PromRangeRequest struct {
@@ -4208,6 +4358,27 @@ type RuleLinkStatusReason string
 
 // RuleLinkStatusState unverified: saved, not yet checked against its board (every link until #579)
 type RuleLinkStatusState string
+
+// RulePreview defines model for RulePreview.
+type RulePreview struct {
+	Completeness Completeness        `json:"completeness"`
+	End          int64               `json:"end"`
+	Frames       []SeriesFrame       `json:"frames"`
+	Planned      RulePreview_Planned `json:"planned"`
+	Start        int64               `json:"start"`
+	Step         int64               `json:"step"`
+
+	// Window The window asked for
+	Window struct {
+		From int64 `json:"from"`
+		To   int64 `json:"to"`
+	} `json:"window"`
+}
+
+// RulePreview_Planned defines model for RulePreview.Planned.
+type RulePreview_Planned struct {
+	union json.RawMessage
+}
 
 // RuleQuery defines model for RuleQuery.
 type RuleQuery struct {
@@ -5226,6 +5397,107 @@ func (t QueryVars_AdditionalProperties) MarshalJSON() ([]byte, error) {
 }
 
 func (t *QueryVars_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPromPreviewPlanned returns the union data inside the RulePreview_Planned as a PromPreviewPlanned
+func (t RulePreview_Planned) AsPromPreviewPlanned() (PromPreviewPlanned, error) {
+	var body PromPreviewPlanned
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPromPreviewPlanned overwrites any union data inside the RulePreview_Planned as the provided PromPreviewPlanned
+func (t *RulePreview_Planned) FromPromPreviewPlanned(v PromPreviewPlanned) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"language":"promql"}`))
+	t.union = b
+	return err
+}
+
+// MergePromPreviewPlanned performs a merge with any union data inside the RulePreview_Planned, using the provided PromPreviewPlanned
+func (t *RulePreview_Planned) MergePromPreviewPlanned(v PromPreviewPlanned) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"language":"promql"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsLogPreviewPlanned returns the union data inside the RulePreview_Planned as a LogPreviewPlanned
+func (t RulePreview_Planned) AsLogPreviewPlanned() (LogPreviewPlanned, error) {
+	var body LogPreviewPlanned
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromLogPreviewPlanned overwrites any union data inside the RulePreview_Planned as the provided LogPreviewPlanned
+func (t *RulePreview_Planned) FromLogPreviewPlanned(v LogPreviewPlanned) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"language":"logql"}`))
+	t.union = b
+	return err
+}
+
+// MergeLogPreviewPlanned performs a merge with any union data inside the RulePreview_Planned, using the provided LogPreviewPlanned
+func (t *RulePreview_Planned) MergeLogPreviewPlanned(v LogPreviewPlanned) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"language":"logql"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t RulePreview_Planned) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"language"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t RulePreview_Planned) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "logql":
+		return t.AsLogPreviewPlanned()
+	case "promql":
+		return t.AsPromPreviewPlanned()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t RulePreview_Planned) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *RulePreview_Planned) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

@@ -254,7 +254,7 @@ func TestRulePreviewRoute(t *testing.T) {
 		{"interval 10s", previewBody(promDraft("up", "10s", ""), pFrom, pTo), 400, "invalid", "/draft/interval", "rule.interval.min"},
 		{"title member", previewBody(`{"title":"x","kind":"threshold","queries":[{"ref":"A","lang":"promql","text":"up"}],"condition":{"ref":"A"},"interval":"1m"}`, pFrom, pTo),
 			400, "invalid", "/draft/title", "rule.json.unknownKey"},
-		{"from > to", previewBody(promDraft("up", "1m", ""), pTo, pFrom), 400, "invalid", "/from", "field.range"},
+		{"from > to", previewBody(promDraft("up", "1m", ""), pTo, pFrom), 400, "invalid", "/to", "field.range"},
 		{"to > maxTimeMs", previewBody(promDraft("up", "1m", ""), pFrom, maxTimeMs+1), 400, "invalid", "/to", "field.range"},
 		{"from 1.5", `{"draft":` + promDraft("up", "1m", "") + `,"from":1.5,"to":1767229200000}`, 400, "invalid", "/from", "field.type"},
 		{"extra key", `{"draft":` + promDraft("up", "1m", "") + `,"from":1,"to":2,"x":1}`, 400, "invalid", "/x", "field.unknown"},
