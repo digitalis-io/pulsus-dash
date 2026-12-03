@@ -526,7 +526,7 @@ means the built-in default.
 
 | Table | Key | Columns and checks |
 |---|---|---|
-| `redaction_policies` | `org_id`, referencing `orgs` | `version` (≥ 1, the policy's ETag), `schema_version` (≥ 1; 1 today), `doc` (`jsonb`, the canonical document, at most 65 536 bytes as text), `updated_at`, `updated_by_kind`, `updated_by` |
+| `redaction_policies` | `org_id`, referencing `orgs` | `version` (≥ 1, the policy's ETag), `schema_version` (≥ 1; 1 today), `doc` (`jsonb`, the canonical document; the server keeps it to 65 536 bytes, and the check allows 131 072 bytes of `doc::text` for the spaces jsonb adds), `updated_at`, `updated_by_kind`, `updated_by` |
 
 It carries the RLS template. `pulsus_app` holds `SELECT, INSERT, UPDATE` on it (a policy is
 replaced, never deleted). The migration also grants `UPDATE (at)` on `notification_deliveries`:

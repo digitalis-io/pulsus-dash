@@ -21,8 +21,8 @@ The floor always applies; no document can turn any of it off.
 | the whole value of a label or annotation named `password`, `passwd`, `secret`, `token`, `api_key`, `apikey`, `authorization`, `cookie`, `session`, `private_key`, `ssn`, `credit_card` or `card_number` (any case) | `[redacted]` |
 | secret shapes: `AKIA` + 16 upper-case letters or digits; `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` + 36 to 255 letters or digits; `xoxb-`, `xoxp-`, `xoxa-`, `xoxs-` + 10 or more; a JWT (three base64url parts of at least 8, the first two starting `eyJ`); a PEM private key block | `[redacted-secret]` |
 | a value assigned to `key`, `token`, `secret`, `password`, `passwd`, `pwd`, `bearer` or `authorization` (any case; `=`, `:` or a space, optional quotes) of 12 or more `[A-Za-z0-9+/_.~=-]` with a Shannon entropy of at least 3.0 bits per character (only the value is masked) | `[redacted-secret]` |
-| a card number: 13 to 19 digits (spaces or dashes allowed between them) starting `4`, `51`–`55`, `22`–`27`, `34`, `37`, `6011` or `65`, with a valid Luhn sum | `[redacted-card]` |
-| an IBAN: two letters, two digits and 11 to 30 more letters or digits (single spaces allowed), 15 to 34 characters, passing the ISO 13616 mod-97 check | `[redacted-iban]` |
+| a card number: 13 to 19 digits (spaces or dashes allowed between them) starting `4`, `51`–`55`, `22`–`27`, `34`, `37`, `6011` or `65`, with a valid Luhn sum. Inside a run of digit groups a card starts at a group and may end at any digit; the longest valid one is masked, so numbers before or after it (`4111 1111 1111 1111 22`) are kept | `[redacted-card]` |
+| an IBAN: two letters, two digits and 11 to 30 more letters or digits (single spaces allowed), 15 to 34 characters, passing the ISO 13616 mod-97 check. It starts at a group and may end at any character, the longest valid one is masked, so a following word (`GB82 WEST 1234 5698 7654 32 REF`) is kept | `[redacted-iban]` |
 | an e-mail address | `[redacted-email]` |
 
 So `ts=1733212345678123` (no card prefix), `4111111111111112` (bad Luhn) and
@@ -33,7 +33,7 @@ The optional detectors are on or off per document:
 | Detector | Default | Matches | Mask |
 |---|---|---|---|
 | `phone` | on | `+`, a digit 1–9, then 7 to 14 digits with optional single separators (space, `.`, `(`, `)`, `-`) | `[redacted-phone]` |
-| `ip` | off | an IPv4 or IPv6 address (`netip.ParseAddr` accepts it) | `[redacted-ip]` |
+| `ip` | off | an IPv4 or IPv6 address (`netip.ParseAddr` accepts it once a leading period and a trailing period or colon are trimmed, so `host 10.0.0.1.` keeps its period; brackets and commas are never part of it) | `[redacted-ip]` |
 
 ## The document
 
@@ -59,7 +59,8 @@ An example:
   `[redacted]`. Repeating a built-in key is allowed and changes nothing.
 - A `value` rule masks each match inside any value with `[redacted-<name>]`.
 - A `key` rule masks the whole value (`[redacted]`) of every key it matches; it is matched against
-  the lower-cased key, with no implicit anchors.
+  the lower-cased key, with no implicit anchors. Any match counts, a zero-width one too: a key
+  rule `\b` masks the value of every key with a letter, digit or underscore. (A `value` rule's zero-width matches mask nothing.)
 - Patterns are Go RE2 (no look-around or back-references), so matching is linear in the value.
 
 The stored form is canonical: protected keys lower-cased, deduplicated and sorted; rules in the
@@ -72,8 +73,8 @@ A save, or a draft passed to `/test`, is refused with `400` and every failing fi
 
 | Check | Limit | Pointer | `message_key` |
 |---|---|---|---|
-| Document size | ≤ 65 536 bytes (a `PUT` body over it is `413` first) | `` | `redaction.size.exceeded` |
-| Not one JSON object, an unknown field, a wrong type, `schemaVersion` absent or not 1 | — | the field, or `` | `redaction.schema.invalid` |
+| Document size, as sent and in its canonical (stored) form, which adds the default detectors and can be longer | ≤ 65 536 bytes; the refusal is `413` on `PUT` | `` | `redaction.size.exceeded` |
+| Not one JSON object, an unknown field, a wrong type, an explicit `null` anywhere (omit the field instead), `schemaVersion` absent or not 1 | — | the field, or `` | `redaction.schema.invalid` |
 | Unknown detector | `phone`, `ip` | `/detectors/<name>` | `redaction.detector.unknown` |
 | Too many protected keys | ≤ 256 | `/protectedKeys` | `redaction.keys.too_many` |
 | Key shape | `^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$` | `/protectedKeys/<i>` | `redaction.key.invalid` |
@@ -100,7 +101,10 @@ A save, or a draft passed to `/test`, is refused with `400` and every failing fi
    span; the text between spans is kept. So a short rule cannot hide part of a longer later match:
    with rules `first` (`CUST`) and `cust-id` (`CUST-[0-9]{6}`), `id CUST-123456 x` becomes
    `id [redacted-first] x`.
-4. The output is built within 65 536 bytes: when the next piece would pass that, the whole value
+4. Memory is bounded by the value's length whatever the number of rules: spans go into a union
+   that keeps, per start byte, the furthest end and the first class, as each pattern's matches are
+   found; one pattern's matches are released before the next.
+5. The output is built within 65 536 bytes: when the next piece would pass that, the whole value
    becomes `[redacted-oversize]` (not an error).
 
 A policy is immutable and safe for concurrent use. A panic inside `Apply` is recovered as
@@ -150,8 +154,8 @@ Organisation-scoped (the local principal until authentication, D12); the permiss
 | Route | Request | Responses |
 |---|---|---|
 | `GET /api/dash/v1/redaction-policy` | — | `200` `RedactionPolicy` with `ETag: "<version>"` (`"0"` without a saved policy); `503` |
-| `PUT /api/dash/v1/redaction-policy` | `If-Match: "<version>"` (`"0"` for the first save); the document as the body | `200` `{policy, changed}` with the new `ETag`; `400` with `fields`, or for an `If-Match` that is not a strong ETag (`W/"1"`); `409` `{error, current}`; `413` over 65 536 bytes; `428` without `If-Match`; `503` |
-| `POST /api/dash/v1/redaction-policy/test` | `{"policy"?: document, "values": [{"key", "value"}]}`: 1 to 100 values, each value at most 65 536 bytes, the body at most 1 MiB | `200` `{"values": [{"key", "value"}]}` with `Cache-Control: no-store`; `400` (`/values` `redaction.test.too_many`, `/values/<i>/value` `redaction.size.exceeded`, or a draft's fields under `/policy`); `413`; `503` (also when the saved policy is unusable) |
+| `PUT /api/dash/v1/redaction-policy` | `If-Match: "<version>"` (`"0"` for the first save); the document as the body | `200` `{policy, changed}` with the new `ETag`; `400` with `fields`, or for an `If-Match` that is not a strong ETag (`W/"1"`); `409` `{error, current}`; `413` over 65 536 bytes, as sent or in canonical form (with `fields`); `428` without `If-Match`; `503` |
+| `POST /api/dash/v1/redaction-policy/test` | `{"policy"?: document, "values": [{"key", "value"}]}`: 1 to 100 values, each value at most 65 536 bytes, the body at most 1 MiB | `200` `{"values": [{"key", "value"}]}` with `Cache-Control: no-store`; `400` (`/values` `redaction.test.too_many`, `/policy` for `"policy": null`, a `null` key or value, `/values/<i>/value` `redaction.size.exceeded`, or a draft's fields under `/policy`); `413`; `503` (also when the saved policy is unusable) |
 
 `RedactionPolicy` is `{policy, version, etag, updatedAt?, updatedBy?, builtIn}`; `builtIn` lists
 the 13 floor keys and the floor detectors (`secret`, `card`, `iban`, `email`).
@@ -168,8 +172,11 @@ curl -s -X POST "$PULSUS_DASH_URL"/api/dash/v1/redaction-policy/test \
 **Audit (T11-017).** A save that changes the document appends `redaction_policy.create` or
 `redaction_policy.update` (resource `redaction_policy`, the organisation's id) in the same
 transaction, with the diff `{"from", "to", "protectedKeys": {"added", "removed"}, "rules":
-{"added", "removed", "changed"}, "detectors": {"<name>": [old, new]}}`: versions and names only,
-never a pattern or a value. An unchanged document writes nothing and answers `changed: false`.
+{"added", "removed", "changed", "reordered"}, "detectors": {"<name>": [old, new]}}`: versions and names only,
+never a pattern or a value. `reordered` names the kept rules whose position among the kept rules
+changed, because rule order picks the mask where two rules start at the same byte. An unchanged
+document writes nothing and answers `changed: false`; a stored document that is unusable is
+never unchanged, so a `PUT` of what `GET` shows repairs it with a new version and an event.
 Two concurrent first saves give one `v1` and one `409`. `/test` is not audited and stores
 nothing.
 

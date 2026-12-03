@@ -734,7 +734,7 @@ CREATE TABLE ai_settings (org_id uuid PRIMARY KEY, provider jsonb, api_key_ref u
 CREATE TABLE redaction_policies (org_id uuid PRIMARY KEY REFERENCES orgs (id),   -- T18-024 (#604, migration 12)
   version bigint NOT NULL CHECK (version >= 1),                                -- the policy's ETag
   schema_version bigint NOT NULL CHECK (schema_version >= 1),
-  doc jsonb NOT NULL CHECK (octet_length(doc::text) <= 65536),                  -- the canonical document
+  doc jsonb NOT NULL CHECK (octet_length(doc::text) <= 131072),                 -- canonical ≤ 64 KiB; jsonb adds spaces
   updated_at timestamptz NOT NULL, updated_by_kind text NOT NULL, updated_by uuid);
   -- pulsus_app: SELECT, INSERT, UPDATE (never deleted); no row = the built-in default.
   -- Migration 12 also grants UPDATE (at) on notification_deliveries (a job's redaction_unavailable row).
