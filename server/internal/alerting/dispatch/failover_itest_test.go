@@ -586,7 +586,7 @@ func (e *henv) startNode(t *testing.T, o pnodeOpts) *pnode {
 		t.Fatal(err)
 	}
 	if o.hook != nil {
-		n.d.hooks.at = func(p hookPoint, reason string) error { return o.hook(n, p, reason) }
+		n.d.hooks.at = func(_ context.Context, p hookPoint, reason string) error { return o.hook(n, p, reason) }
 	}
 	work := leader.Sequence(ev.Work, func(ctx context.Context, w *leader.Writer) error {
 		err := n.d.Work(ctx, w)
@@ -909,7 +909,7 @@ func TestSlowIngestStillFlushes(t *testing.T) {
 			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
 			e.passAt(t, d, w, t0)
 			e.burst(t, e.org, uuid.New(), 1500)
-			d.hooks.at = func(p hookPoint, _ string) error {
+			d.hooks.at = func(ctx context.Context, p hookPoint, _ string) error {
 				if p == hookIngestBeforeCommit {
 					time.Sleep(1600 * time.Millisecond) // a slow batch, past the 1.5 s pass budget
 				}
@@ -1005,7 +1005,7 @@ func TestIngestShrinksToFit(t *testing.T) {
 				e.emit(t, e.org, y, byte(i+1), "normal", t0, time.Time{})
 			}
 			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
-			d.hooks.at = func(p hookPoint, n string) error {
+			d.hooks.at = func(ctx context.Context, p hookPoint, n string) error {
 				if p == hookIngestBeforeCommit {
 					k, _ := strconv.Atoi(n)
 					time.Sleep(time.Duration(k) * 60 * time.Millisecond)
@@ -1045,9 +1045,9 @@ func TestStalledGroupDoesNotStarve(t *testing.T) {
 			e.emit(t, e.org, rb, 1, "firing", t0.Add(ms2(100)), time.Time{})
 			e.passAt(t, d, w, t0)
 			deadline := e.q("SELECT next_flush_at::text FROM notify_groups WHERE rule_id = $1", ra)
-			d.hooks.at = func(p hookPoint, gk string) error {
+			d.hooks.at = func(ctx context.Context, p hookPoint, gk string) error {
 				if p == hookFlushBeforeSnapshot && gk == GroupKey(ra) {
-					time.Sleep(2200 * time.Millisecond) // past the fenced transaction's 2 s budget
+					return stall(ctx, 2200*time.Millisecond) // past the fenced transaction's 2 s budget
 				}
 				return nil
 			}
@@ -1090,12 +1090,12 @@ func TestStalledGroupsTakeTurns(t *testing.T) {
 			e.passAt(t, d, w, t0)
 			deadline := e.q("SELECT next_flush_at::text FROM notify_groups WHERE rule_id = $1", ra)
 			var bTries atomic.Int64
-			d.hooks.at = func(p hookPoint, gk string) error {
+			d.hooks.at = func(ctx context.Context, p hookPoint, gk string) error {
 				if p != hookFlushBeforeSnapshot {
 					return nil
 				}
 				if gk == GroupKey(ra) || (gk == GroupKey(rb) && bTries.Add(1) == 1) {
-					time.Sleep(2200 * time.Millisecond) // past the fenced transaction's 2 s budget
+					return stall(ctx, 2200*time.Millisecond) // past the fenced transaction's 2 s budget
 				}
 				return nil
 			}
@@ -1140,7 +1140,7 @@ func TestIngestSingletons(t *testing.T) {
 				e.emit(t, e.org, y, byte(i+1), "normal", t0, time.Time{})
 			}
 			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
-			d.hooks.at = func(p hookPoint, n string) error {
+			d.hooks.at = func(ctx context.Context, p hookPoint, n string) error {
 				if k, _ := strconv.Atoi(n); p == hookIngestBeforeCommit && k > 1 {
 					time.Sleep(600 * time.Millisecond) // more than one event misses the 500 ms share
 				}
@@ -1177,5 +1177,86 @@ func TestIngestSingletons(t *testing.T) {
 				t.Errorf("jobs %s, want the firing behind the backlog to enqueue", jobReasons(js))
 			}
 		})
+	}
+}
+
+// TestRecoveredGroupUnderLoad (code review r4): five healthy groups stay due on every pass and
+// their flushes (300 ms each) use the whole flush budget; B times out once, then recovers. B's
+// stalled turn comes first in the next pass, so it enqueues exactly once, while the healthy
+// groups keep progressing.
+func TestRecoveredGroupUnderLoad(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			rb := e.rule(t, e.org, "rb", nil)
+			healthy := map[string]uuid.UUID{}
+			for i := range 5 {
+				r := e.rule(t, e.org, "h"+strconv.Itoa(i), nil)
+				healthy[GroupKey(r)] = r
+			}
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, rb, 1, "firing", t0, time.Time{})
+			for _, r := range healthy {
+				e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			}
+			e.passAt(t, d, w, t0)
+			var bTries atomic.Int64
+			d.hooks.at = func(ctx context.Context, p hookPoint, gk string) error {
+				if p != hookFlushBeforeSnapshot {
+					return nil
+				}
+				if _, ok := healthy[gk]; ok {
+					return stall(ctx, 300*time.Millisecond) // five of these exceed the flush budget
+				}
+				if gk == GroupKey(rb) && bTries.Add(1) == 1 {
+					return stall(ctx, 2200*time.Millisecond) // the one timeout
+				}
+				return nil
+			}
+			jobsOf := func(r uuid.UUID) int {
+				return e.n(t, "SELECT count(*) FROM delivery_jobs WHERE payload->'alerts'->0->>'ruleId' = $1", r.String())
+			}
+			healthyDone := func() int {
+				n := 0
+				for _, r := range healthy {
+					if jobsOf(r) > 0 {
+						n++
+					}
+				}
+				return n
+			}
+			// Every pass is a group interval later, so every healthy group is due again.
+			const passes = 6
+			var progress []int
+			for k := range passes {
+				e.passAt(t, d, w, t0.Add(ms2(200)+time.Duration(k)*time.Second))
+				progress = append(progress, healthyDone())
+			}
+			if n := jobsOf(rb); n != 1 {
+				t.Errorf("rb has %d jobs after %d passes, want exactly one (%d attempts)", n, passes, bTries.Load())
+			}
+			if bTries.Load() < 2 {
+				t.Errorf("rb was tried %d times, want its timeout and a retry", bTries.Load())
+			}
+			if progress[len(progress)-1] != len(healthy) {
+				t.Errorf("healthy groups with their first, per pass: %v, want all 5 progressing", progress)
+			}
+		})
+	}
+}
+
+// stall holds a transaction for d as a stalled statement would: it returns early with the
+// context's error when the transaction's deadline passes first.
+func stall(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }

@@ -69,7 +69,7 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 		if err := tx.ConsumeEvents(ctx, ids, now); err != nil {
 			return err
 		}
-		if err := d.hooks.call(hookIngestBeforeCommit, strconv.Itoa(len(evs))); err != nil {
+		if err := d.hooks.call(ctx, hookIngestBeforeCommit, strconv.Itoa(len(evs))); err != nil {
 			return err
 		}
 		folded = len(evs)
@@ -86,7 +86,7 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 		d.batch[org] = min(size*2, ingestBatch)
 	}
 	if folded > 0 {
-		_ = d.hooks.call(hookIngestCommitted, "")
+		_ = d.hooks.call(ctx, hookIngestCommitted, "")
 	}
 	return nil
 }

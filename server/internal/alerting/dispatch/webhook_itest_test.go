@@ -672,7 +672,7 @@ func TestNotifyOffThenNewDefault(t *testing.T) {
 			e.passAt(t, d, w, t0.Add(ms2(200)))
 			e.rc.Wait(t, 1, 15*time.Second)
 			var once sync.Once
-			d.hooks.at = func(p hookPoint, _ string) error {
+			d.hooks.at = func(_ context.Context, p hookPoint, _ string) error {
 				if p == hookFlushBeforeSnapshot {
 					once.Do(func() {
 						e.oldRuleVersion(t, e.org, r, map[string]any{"notify": false})

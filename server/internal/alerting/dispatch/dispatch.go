@@ -120,7 +120,9 @@ func (d *Dispatcher) stalledOf(org core.OrgID) [][32]byte {
 }
 
 // nextStalled is the organisation's stalled group whose turn it is: the first after the cursor
-// in group-hash order, wrapping; the cursor moves to it.
+// in group-hash order, wrapping; the cursor moves to it. The caller calls it only when it starts
+// the attempt, once per organisation and pass, so with an unchanged stalled set every stalled
+// group gets a turn within as many passes as there are stalled groups.
 func (d *Dispatcher) nextStalled(org core.OrgID) ([32]byte, bool) {
 	list := d.stalledOf(org)
 	if len(list) == 0 {
@@ -153,14 +155,14 @@ const (
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.
 type hooks struct {
-	at func(p hookPoint, reason string) error
+	at func(ctx context.Context, p hookPoint, reason string) error
 }
 
-func (h hooks) call(p hookPoint, reason string) error {
+func (h hooks) call(ctx context.Context, p hookPoint, reason string) error {
 	if h.at == nil {
 		return nil
 	}
-	return h.at(p, reason)
+	return h.at(ctx, p, reason)
 }
 
 // New returns a dispatcher over o.DB, registering its metrics on o.Registerer (none when nil).
@@ -251,19 +253,66 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 	// Flush: the rest of the budget, and never less than its two thirds, round-robin over the
 	// organisations, at most dueBatch groups per organisation and round, each through at most
 	// maxDeadlines deadlines; the budget is checked before every deadline. Groups whose last
-	// attempt failed (stalled) wait until the organisation has no other due group in this pass;
-	// then one of them is retried, the stalled groups taking turns across passes, so neither a
-	// healthy group nor another stalled one is starved by a group that keeps timing out. A stalled
-	// group keeps its deadline.
+	// attempt failed (stalled) are kept out of the healthy rounds. Each organisation's flush phase
+	// starts with exactly one stalled group, the next in turn (nextStalled), bounded by half of
+	// what is left of the flush budget, so a group that keeps timing out never takes more than
+	// half and the healthy groups keep progressing; with an unchanged stalled set every stalled
+	// group gets a turn within as many passes as there are stalled groups, however busy the
+	// healthy groups are. When no healthy group is left and budget remains, one more stalled
+	// group is retried with the rest. A stalled group keeps its deadline.
 	flushEnd := time.Now().Add(max(time.Until(start.Add(d.o.Budget)), d.o.Budget*2/3))
 	inBudget := func() bool { return time.Now().Before(flushEnd) }
 	skip := make(map[core.OrgID][][32]byte, len(order))
-	retried := map[core.OrgID]bool{}
+	started := map[core.OrgID]bool{} // the organisation's leading stalled turn was taken
+	tail := map[core.OrgID]bool{}    // the organisation's trailing stalled retry was taken
+	// run flushes one group through its due deadlines; limit > 0 bounds each attempt.
+	run := func(org core.OrgID, gh [32]byte, limit time.Duration) error {
+		skip[org] = append(skip[org], gh)
+		ref := groupRef{org, gh}
+		for range maxDeadlines {
+			if !inBudget() {
+				return nil
+			}
+			fctx, cancel := ctx, context.CancelFunc(func() {})
+			if limit > 0 {
+				fctx, cancel = context.WithTimeout(ctx, limit)
+			}
+			again, err := d.flush(fctx, w, org, gh)
+			cancel()
+			if err != nil {
+				if fatal(ctx, err) {
+					return err
+				}
+				d.failed("flush", org, err)
+				d.stalled[ref] = true
+				return nil
+			}
+			delete(d.stalled, ref)
+			if !again {
+				return nil
+			}
+		}
+		return nil
+	}
 	for more := true; more && inBudget(); {
 		more = false
 		for _, org := range order {
 			if !inBudget() {
 				break
+			}
+			if !started[org] {
+				// The leading stalled turn: one stalled group, before any healthy one, bounded to
+				// half of what is left of the flush budget. The cursor moves as it starts.
+				started[org] = true
+				if gh, ok := d.nextStalled(org); ok {
+					more = true
+					if err := run(org, gh, time.Until(flushEnd)/2); err != nil {
+						return d.stop(err)
+					}
+					if !inBudget() {
+						break
+					}
+				}
 			}
 			excl := append(append([][32]byte(nil), skip[org]...), d.stalledOf(org)...)
 			due, err := d.due(ctx, org, excl)
@@ -274,34 +323,17 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 				d.failed("due", org, err)
 				continue
 			}
-			if len(due) == 0 && !retried[org] {
-				// No healthy due group left: this pass's one stalled retry, in turn.
-				retried[org] = true
-				if gh, ok := d.nextStalled(org); ok {
+			if len(due) == 0 && !tail[org] {
+				// No healthy due group left: one more stalled group, in turn, with the rest.
+				tail[org] = true
+				if gh, ok := d.nextStalled(org); ok && !slices.Contains(skip[org], gh) {
 					due = [][32]byte{gh}
 				}
 			}
 			for _, gh := range due {
-				skip[org] = append(skip[org], gh)
 				more = true
-				ref := groupRef{org, gh}
-				for range maxDeadlines {
-					if !inBudget() {
-						break
-					}
-					again, err := d.flush(ctx, w, org, gh)
-					if err != nil {
-						if fatal(ctx, err) {
-							return d.stop(err)
-						}
-						d.failed("flush", org, err)
-						d.stalled[ref] = true
-						break
-					}
-					delete(d.stalled, ref)
-					if !again {
-						break
-					}
+				if err := run(org, gh, 0); err != nil {
+					return d.stop(err)
 				}
 			}
 		}

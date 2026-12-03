@@ -115,7 +115,7 @@ func (d *Dispatcher) flush(ctx context.Context, w writer, org core.OrgID, gh [32
 		}
 	}
 	for _, r := range out.rows {
-		_ = d.hooks.call(hookFlushCommitted, r)
+		_ = d.hooks.call(ctx, hookFlushCommitted, r)
 	}
 	return out.again, nil
 }
@@ -174,7 +174,7 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 		}
 		eps = append(eps, e)
 	}
-	if err := d.hooks.call(hookFlushBeforeSnapshot, g.GroupKey); err != nil {
+	if err := d.hooks.call(ctx, hookFlushBeforeSnapshot, g.GroupKey); err != nil {
 		return err
 	}
 	// The rule's notify settings and the default route come from one statement, one snapshot: a
@@ -332,7 +332,7 @@ func (f *flusher) row(l *store.Lineage, receiver uuid.UUID, reason string, firin
 	if err != nil {
 		return nil, [32]byte{}, err
 	}
-	if err := f.d.hooks.call(hookFlushAfterNflog, reason); err != nil {
+	if err := f.d.hooks.call(f.ctx(), hookFlushAfterNflog, reason); err != nil {
 		return nil, [32]byte{}, err
 	}
 	f.out.rows = append(f.out.rows, reason)
