@@ -154,7 +154,7 @@ A test job's final row is `test`.
   `retry-after beyond delivery lifetime`.
 
 **Status codes.** A receiver code outside 100–599 is not kept: the webhook fails the send
-(class `internal`, retried as a permanent failure would be: not at all) and the row has no
+(class `internal`, not retried) and the row has no
 `response_code`.
 
 **The response record (T16-016).** A row keeps the status code, the content type as a class
