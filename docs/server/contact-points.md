@@ -69,7 +69,8 @@ Location: /api/dash/v1/alerting/contact-points/sre-pager
 `GET /{uid}` reads the row and its secrets' statuses in one `REPEATABLE READ` snapshot, so the
 ETag and the statuses always belong to the same version.
 
-The list (`GET`) shows `{uid, name, isDefault, version, updatedAt, integrations: [{uid, kind,
+The list (`GET`) is projected in SQL: each integration's `uid`, `kind` and `disabled`, in order,
+so no settings reach the server process for a list. It shows `{uid, name, isDefault, version, updatedAt, integrations: [{uid, kind,
 disabled}]}` per contact point, ordered by name (case-insensitive) then uid, at most 1000, with
 `truncated: true` when there are more. It shows no settings and no secret status.
 
@@ -129,7 +130,10 @@ The body is decoded strictly; every failure is reported in one 422 with `fields[
 (`contact.body.not_utf8`, or `secret.not_utf8` at a secret slot) rather than decoded with
 replacement characters. Settings members must match their names exactly: a case variant or an
 unknown member is `contact.settings.unknown` at its pointer, so what is validated is exactly what
-is stored.
+is stored. That structural check ([webhook](webhook.md#settings)) runs before any slot is
+discovered: explicit `null`s where none is allowed, wrong types, missing required members
+(`auth.kind`, a header's `name`) and more than 20 headers are refused at their parent, and
+nothing below an unknown member is visited.
 
 | Pointer | Rule | `message_key` |
 |---|---|---|

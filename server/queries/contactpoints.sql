@@ -2,11 +2,14 @@
 -- transaction (RLS) and names org_id explicitly (T11-002). Deleted contact points are kept with
 -- deleted_at set, so their uids stay reserved.
 
+-- ListContactPoints projects each integration to (uid, kind, disabled) in its order: the settings
+-- never leave Postgres on a list (#600 review r2).
 -- name: ListContactPoints :many
-SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,
-  managed_by, created_at, updated_at
-FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL
-ORDER BY lower(name), uid LIMIT 1001;
+SELECT c.uid, c.name, c.is_default, c.version, c.updated_at,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('uid', e->'uid', 'kind', e->'kind', 'disabled', e->'disabled') ORDER BY x.n)
+    FROM jsonb_array_elements(c.integrations) WITH ORDINALITY AS x(e, n)), '[]'::jsonb)::text AS integrations
+FROM contact_points c WHERE c.org_id = $1 AND c.deleted_at IS NULL
+ORDER BY lower(c.name), c.uid LIMIT 1001;
 
 -- name: LockContactPoint :one
 SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,

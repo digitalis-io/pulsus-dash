@@ -124,7 +124,7 @@ func (s *Service) stale(ctx context.Context, tx *store.OrgTx, row store.ContactP
 // ListContactPoints returns at most 1000 live contact points by lower(name), uid, and whether
 // there were more.
 func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([]core.ContactPointSummary, bool, error) {
-	var rows []store.ContactPointRow
+	var rows []store.ContactPointSummaryRow
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		rows, err = tx.ListContactPoints(ctx)
@@ -139,9 +139,10 @@ func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([
 	}
 	out := make([]core.ContactPointSummary, 0, len(rows))
 	for _, r := range rows {
-		sum, err := summaryOf(r)
-		if err != nil {
-			return nil, false, err
+		sum := core.ContactPointSummary{UID: r.UID, Name: r.Name, IsDefault: r.IsDefault, Version: r.Version, UpdatedAt: r.UpdatedAt.UTC(),
+			Integrations: make([]core.ContactPointIntegrationSummary, 0, len(r.Integrations))}
+		for _, i := range r.Integrations {
+			sum.Integrations = append(sum.Integrations, core.ContactPointIntegrationSummary{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled})
 		}
 		out = append(out, sum)
 	}

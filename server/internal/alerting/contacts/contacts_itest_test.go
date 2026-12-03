@@ -667,3 +667,61 @@ func TestContactPointReadSnapshot(t *testing.T) {
 		})
 	}
 }
+
+// TestContactPointListProjection (#600 review r2): the list carries (uid, kind, disabled) per
+// integration in order, projected in SQL: large settings do not inflate it.
+func TestContactPointListProjection(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			headers := make([]any, 20)
+			for i := range headers {
+				headers[i] = map[string]any{"name": "X-H" + strconv.Itoa(i), "value": strings.Repeat("v", 4000)}
+			}
+			big := map[string]any{"url": value("https://hook.example.test/x"), "headers": headers}
+			x := cp{UID: "pager", Name: "SRE pager", Integrations: []map[string]any{hook("b1", big), hook("a1", big)}}
+			x.Integrations[1]["disabled"] = true
+			e.create(t, x)
+			l := e.do(t, http.MethodGet, cpRoute, "")
+			if l.status != http.StatusOK || len(l.raw) > 1024 {
+				t.Fatalf("list: %d, %d bytes", l.status, len(l.raw))
+			}
+			items := l.body["items"].([]any)
+			integs := items[0].(map[string]any)["integrations"].([]any)
+			b, _ := json.Marshal(integs)
+			if string(b) != `[{"disabled":false,"kind":"webhook","uid":"b1"},{"disabled":true,"kind":"webhook","uid":"a1"}]` {
+				t.Errorf("integrations %s", b)
+			}
+		})
+	}
+}
+
+// TestContactPointExplicitNulls (#600 review r2): create and update with method:null,
+// maxAlerts:null or auth:{} answer 422 at the member and write nothing; omitting them is fine.
+func TestContactPointExplicitNulls(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			bad := map[string]any{"method": nil, "maxAlerts": nil, "auth": map[string]any{}}
+			ptr := map[string]string{"method": "/method contact.method.invalid", "maxAlerts": "/maxAlerts contact.maxAlerts.invalid",
+				"auth": "/auth/kind contact.auth.kind.invalid"}
+			for k, v := range bad {
+				r := e.do(t, http.MethodPost, cpRoute, newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/x"), k: v}).json(t))
+				if r.status != http.StatusUnprocessableEntity || !contains(fields(r), "/integrations/0/settings"+ptr[k]) {
+					t.Errorf("create %s: %d %v", k, r.status, fields(r))
+				}
+			}
+			noWrites(t, e)
+			e.create(t, newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/x")}))
+			for k, v := range bad {
+				r := e.do(t, http.MethodPut, cpRoute+"/pager", newCP("pager", 10, map[string]any{"url": map[string]any{"set": true}, k: v}).json(t), "If-Match", `"1"`)
+				if r.status != http.StatusUnprocessableEntity || !contains(fields(r), "/integrations/0/settings"+ptr[k]) {
+					t.Errorf("update %s: %d %v", k, r.status, fields(r))
+				}
+			}
+			if e.count(t, "SELECT version FROM contact_points") != 1 {
+				t.Error("a refused update wrote")
+			}
+		})
+	}
+}

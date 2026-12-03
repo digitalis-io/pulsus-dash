@@ -26,10 +26,15 @@ them: `/url` always, `/headers/<i>/secretValue` for a header without a plain `va
 `/auth/password` for basic, `/auth/token` for bearer, and `/signing/secret` when `signing` is an
 object. A secret form anywhere else is refused with `secret.inactive`.
 
-`Validate` first checks member names exactly at every depth: a case variant (`Auth`, `URL`,
-`Value`), an unknown member or a duplicate is `contact.settings.unknown` at its pointer. Go's
-decoder matches names case-insensitively, so without this a variant could shadow the checked
-member while the unchecked one was stored.
+`CheckShape` (`notify.ShapeChecker`), run by the API before any slot is discovered and first in
+`Validate`, checks the exact structure: a case variant (`Auth`, `URL`, `Value`) or an unknown
+member is `contact.settings.unknown` at its pointer and is not descended into; an explicit `null`
+where none is allowed (`method`, `maxAlerts`, `auth`, `headers` and every string; `signing`,
+`tls` and secret slots may be `null`) or a wrong type is `contact.<path>.invalid`; a present
+`auth` needs `kind` and a header needs `name`; more than 20 headers is
+`contact.headers.invalid`; a secret form where no secret belongs is `secret.inactive`. Omitted
+optional members are fine. Go's decoder matches names case-insensitively and turns `null` into a
+zero value, so without this a variant could shadow the checked member, or a `null` be stored.
 
 | Setting | Rule | Secret key |
 |---|---|---|

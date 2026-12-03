@@ -122,20 +122,6 @@ func readView(row store.ContactPointRow, statuses map[string]secrets.Status) (co
 	return out, nil
 }
 
-// summaryOf is the list image of a stored row.
-func summaryOf(row store.ContactPointRow) (core.ContactPointSummary, error) {
-	stored, err := decodeStored(row.Integrations)
-	if err != nil {
-		return core.ContactPointSummary{}, err
-	}
-	out := core.ContactPointSummary{UID: row.UID, Name: row.Name, IsDefault: row.IsDefault, Version: row.Version, UpdatedAt: row.UpdatedAt.UTC(),
-		Integrations: make([]core.ContactPointIntegrationSummary, 0, len(stored))}
-	for _, s := range stored {
-		out.Integrations = append(out.Integrations, core.ContactPointIntegrationSummary{UID: s.UID, Kind: s.Kind, Disabled: s.Disabled})
-	}
-	return out, nil
-}
-
 // errValueLeft: a resolved row still holds a secret value or a ref that is not the field's.
 var errValueLeft = errors.New("contacts: a resolved setting is not a sealed reference")
 

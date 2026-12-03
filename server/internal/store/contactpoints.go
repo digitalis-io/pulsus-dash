@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -64,16 +66,37 @@ func contactPointRow(r contactPointCols) ContactPointRow {
 	return out
 }
 
+// ContactPointSummaryRow is a live contact point as the list reads it: no settings or delivery.
+type ContactPointSummaryRow struct {
+	UID          string
+	Name         string
+	IsDefault    bool
+	Version      int64
+	UpdatedAt    time.Time
+	Integrations []IntegrationSummary
+}
+
+// IntegrationSummary is one integration of a list row.
+type IntegrationSummary struct {
+	UID      string `json:"uid"`
+	Kind     string `json:"kind"`
+	Disabled bool   `json:"disabled"`
+}
+
 // ListContactPoints returns the live contact points ordered by lower(name), uid, at most
-// ContactPointListLimit.
-func (t *OrgTx) ListContactPoints(ctx context.Context) ([]ContactPointRow, error) {
+// ContactPointListLimit, each integration projected in SQL to (uid, kind, disabled).
+func (t *OrgTx) ListContactPoints(ctx context.Context) ([]ContactPointSummaryRow, error) {
 	rows, err := t.q.ListContactPoints(ctx, pgUUID(t.org))
 	if err != nil {
 		return nil, fmt.Errorf("store: list contact points: %w", err)
 	}
-	out := make([]ContactPointRow, 0, len(rows))
+	out := make([]ContactPointSummaryRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, contactPointRow(contactPointCols(r)))
+		row := ContactPointSummaryRow{UID: r.Uid, Name: r.Name, IsDefault: r.IsDefault, Version: r.Version, UpdatedAt: r.UpdatedAt.Time}
+		if err := json.Unmarshal([]byte(r.Integrations), &row.Integrations); err != nil {
+			return nil, fmt.Errorf("store: list contact points: integrations of %s: %w", r.Uid, err)
+		}
+		out = append(out, row)
 	}
 	return out, nil
 }
