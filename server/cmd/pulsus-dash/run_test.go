@@ -49,11 +49,16 @@ const (
 	deliveryOn  = "PULSUS_DASH_ALERTING_DELIVERY_ENABLED=true"
 )
 
-// runCLI runs the CLI in-process with only the given environment (after deliveryOff).
+// adminOff disables the admin listener (server.admin_listen "", #580): the CLI tests run many
+// servers at once, which must not contend for the default admin port. A test that wants the
+// listener appends its own PULSUS_DASH_SERVER_ADMIN_LISTEN.
+const adminOff = "PULSUS_DASH_SERVER_ADMIN_LISTEN="
+
+// runCLI runs the CLI in-process with only the given environment (after deliveryOff and adminOff).
 func runCLI(t *testing.T, ctx context.Context, env []string, args ...string) result {
 	t.Helper()
 	var out, errb lockedBuffer
-	code := run(ctx, runEnv{Args: args, Environ: append([]string{deliveryOff}, env...), Stdout: &out, Stderr: &errb})
+	code := run(ctx, runEnv{Args: args, Environ: append([]string{deliveryOff, adminOff}, env...), Stdout: &out, Stderr: &errb})
 	return result{code, out.String(), errb.String()}
 }
 
@@ -248,7 +253,7 @@ func serveUnit(t *testing.T, e runEnv) (result, bool) {
 	var out, errb lockedBuffer
 	ready := make(chan string, 1)
 	e.Stdout, e.Stderr, e.Ready = &out, &errb, ready
-	e.Environ = append([]string{deliveryOff}, e.Environ...)
+	e.Environ = append([]string{deliveryOff, adminOff}, e.Environ...)
 	code := run(context.Background(), e)
 	select {
 	case <-ready:

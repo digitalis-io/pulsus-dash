@@ -132,6 +132,8 @@ type Options struct {
 	Now    func() time.Time
 	Rand   func() float64
 	Logger *slog.Logger
+	// Metrics receives the lease metrics (ADR-0073 §11); nil records none.
+	Metrics *Metrics
 }
 
 // term is the current term's state.

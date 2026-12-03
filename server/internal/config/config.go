@@ -114,8 +114,10 @@ type Client struct {
 
 // Server holds process settings.
 type Server struct {
-	Roles         []string `yaml:"roles"`
-	Listen        string   `yaml:"listen"`
+	Roles  []string `yaml:"roles"`
+	Listen string   `yaml:"listen"`
+	// AdminListen is the admin listener's address (T19-018): /metrics only; "" disables it.
+	AdminListen   string   `yaml:"admin_listen"`
 	ShutdownGrace Duration `yaml:"shutdown_grace"`
 	// PublicURL is the externally visible base URL for the start-up self-check (T19-002); ""
 	// disables the check.

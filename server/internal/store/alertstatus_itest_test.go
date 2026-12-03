@@ -1,0 +1,131 @@
+//go:build itest
+
+package store
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// TestAlertingStatusSnapshot (#580, T16-039, T19-019, T11-003): the lease (null leader until a
+// live lease), the live members only, the synchronous-standby flag, and the requesting
+// organisation's evaluation, outbox, delivery and contact-point health; another organisation's
+// rows never count.
+func TestAlertingStatusSnapshot(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			a, b := newOrg(t, db, "org-a"), newOrg(t, db, "org-b")
+
+			st, err := d.AlertingStatus(itestCtx(t), a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.Lease.Live || st.Lease.Fencing != 0 || st.Now.IsZero() {
+				t.Errorf("fresh lease %+v now %v, want not live, token 0, a Postgres now", st.Lease, st.Now)
+			}
+			if len(st.Members) != 0 || st.SyncStandby || st.Evaluation.Rules != 0 || st.Outbox.Pending != 0 ||
+				st.Delivery.Pending != 0 || len(st.ContactPoints) != 0 {
+				t.Errorf("fresh status %+v, want empty", st)
+			}
+
+			// Lease and members.
+			holder := uuid.New()
+			storetest.Exec(t, db.SuperURL, "UPDATE job_leases SET holder = $1, fencing = 3, acquired_at = now(), expires_at = now() + interval '1 minute' WHERE job_key = 'alerting/leader'", holder)
+			live, stale := core.Member{Instance: holder, Name: "host-a", Version: "1.0.0", Roles: []string{"all"}, StartedAt: time.Now()},
+				core.Member{Instance: uuid.New(), Name: "host-b", Version: "1.0.0", Roles: []string{"all"}, StartedAt: time.Now()}
+			for _, m := range []core.Member{live, stale} {
+				if err := d.Heartbeat(itestCtx(t), m); err != nil {
+					t.Fatal(err)
+				}
+			}
+			storetest.Exec(t, db.SuperURL, "UPDATE members SET heartbeat = now() - interval '1 minute' WHERE instance = $1", stale.Instance)
+
+			// Organisation A: a-1 evaluated with one instance, one pending event and a stats row with
+			// two missed ticks; a-2 paused; a-3 never evaluated; a-4 deleted.
+			at := time.Now().UTC().Add(-30 * time.Second).Truncate(time.Millisecond)
+			a1 := insertRule(t, db, a, "a-1")
+			storetest.Exec(t, db.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", insertRule(t, db, a, "a-2"))
+			insertRule(t, db, a, "a-3")
+			storetest.Exec(t, db.SuperURL, "UPDATE alert_rules SET deleted_at = now(), last_eval_at = now() - interval '1 day' WHERE id = $1", insertRule(t, db, a, "a-4"))
+			writeBatch(t, d, a, a1, at)
+			// Organisation B: more of everything, none of it A's.
+			writeBatch(t, d, b, insertRule(t, db, b, "b-1"), at)
+			insertRule(t, db, b, "b-2")
+			insertRule(t, db, b, "b-3")
+			cpA := seedContactPoint(t, d, a, "cp-a")
+			ids := enqueue(t, d, a, cpA, 3)
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET status = 'delivered', done_at = now() - interval '10 minutes' WHERE id = $1", ids[0])
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET status = 'failed', done_at = now() - interval '5 minutes' WHERE id = $1", ids[1])
+			enqueue(t, d, b, seedContactPoint(t, d, b, "cp-b"), 5)
+
+			st, err = d.AlertingStatus(itestCtx(t), a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !st.Lease.Live || st.Lease.Holder != holder || st.Lease.Fencing != 3 || !st.Lease.ExpiresAt.After(st.Now) {
+				t.Errorf("lease %+v, want live, held by %v, token 3", st.Lease, holder)
+			}
+			if len(st.Members) != 1 || st.Members[0].Instance != holder || st.Members[0].Name != "host-a" || st.Members[0].Heartbeat.IsZero() {
+				t.Errorf("members %+v, want only the live host-a", st.Members)
+			}
+			ev := st.Evaluation
+			if ev.Rules != 2 || ev.Paused != 1 || ev.NeverEvaluated != 1 || ev.Instances != 1 {
+				t.Errorf("evaluation counts %+v, want rules 2, paused 1, never 1, instances 1", ev)
+			}
+			if !ev.LastEvalAt.Equal(at) || !ev.OldestEvalAt.Equal(at) {
+				t.Errorf("last %v oldest %v, want both %v (the deleted rule's older time not counted)", ev.LastEvalAt, ev.OldestEvalAt, at)
+			}
+			if ev.Evals != 1 || ev.Missed != 2 || ev.Late != 0 || ev.Errors != 0 || ev.Since.IsZero() || ev.Since.After(at) {
+				t.Errorf("evaluation window %+v, want 1 eval, 2 missed since before %v", ev, at)
+			}
+			if st.Outbox.Pending != 1 || st.Outbox.Oldest.IsZero() {
+				t.Errorf("outbox %+v, want 1 pending with its time", st.Outbox)
+			}
+			if st.Delivery.Pending != 1 || st.Delivery.Oldest.IsZero() {
+				t.Errorf("delivery %+v, want A's 1 pending job only", st.Delivery)
+			}
+			if len(st.ContactPoints) != 1 {
+				t.Fatalf("contact points %+v, want A's cp-a only", st.ContactPoints)
+			}
+			cp := st.ContactPoints[0]
+			if cp.UID != "cp-a" || cp.Pending != 1 || cp.Delivered1h != 1 || cp.Failed1h != 1 || cp.LastDelivered.IsZero() ||
+				!cp.LastFailed.After(cp.LastDelivered) || cp.Health() != core.HealthFailing || st.Truncated {
+				t.Errorf("cp-a %+v (health %s), want 1 pending, 1 delivered, 1 failed after it: failing", cp, cp.Health())
+			}
+
+			sb, err := d.AlertingStatus(itestCtx(t), b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sb.Evaluation.Rules != 3 || sb.Evaluation.NeverEvaluated != 2 || sb.Evaluation.Instances != 1 || sb.Delivery.Pending != 5 ||
+				len(sb.ContactPoints) != 1 || sb.ContactPoints[0].UID != "cp-b" || sb.ContactPoints[0].Health() != core.HealthUnknown ||
+				sb.Outbox.Pending != 1 {
+				t.Errorf("org B status %+v, want its own 3 rules (2 never evaluated), 1 instance, 1 event, 5 jobs, cp-b unknown", sb)
+			}
+
+			n, sync, err := d.SyncStandby(itestCtx(t))
+			if err != nil || n != 1 || sync {
+				t.Errorf("SyncStandby = %d, %v, %v; want 1 live member, no synchronous standby", n, sync, err)
+			}
+		})
+	}
+}
+
+// writeBatch writes evalBatch for rule at in org through the app role.
+func writeBatch(t *testing.T, d *Db, org core.OrgID, rule uuid.UUID, at time.Time) {
+	t.Helper()
+	if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+		_, _, err := tx.WriteEvalBatch(ctx, evalBatch(rule, at))
+		return err
+	}); err != nil {
+		t.Fatalf("write batch: %v", err)
+	}
+}

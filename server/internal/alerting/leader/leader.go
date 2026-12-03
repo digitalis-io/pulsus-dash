@@ -76,6 +76,16 @@ type Deps struct {
 	// OnTermEnd is called whenever a term this process led ends, on every exit path (the
 	// dispatcher zeroes its gauges, #601); nil does nothing.
 	OnTermEnd func()
+	// SyncStandby reads the live members and whether Postgres has a synchronous standby (T19-019,
+	// store.Db.SyncStandby); nil skips the check.
+	SyncStandby func(ctx context.Context) (live int64, sync bool, err error)
+	// Status reads the alerting status of an organisation (store.Db.AlertingStatus); nil is DB's.
+	Status StatusDB
+}
+
+// StatusDB reads the alerting status from Postgres (store.Db).
+type StatusDB interface {
+	AlertingStatus(ctx context.Context, org core.OrgID) (core.AlertingStatus, error)
 }
 
 // Candidate runs the term loop and the members heartbeat of one process.
