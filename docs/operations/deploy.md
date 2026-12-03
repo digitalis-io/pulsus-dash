@@ -101,6 +101,7 @@ by `_`. The ones a deployment sets:
 | `client.http2_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT` | optional | board queries a browser runs at once when it reaches the server over HTTP/2 or HTTP/3: 6 to 64, default `16`. Over HTTP/1.1 the browser keeps 6 |
 | `pulsusdb.alerting_concurrency` | `PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY` | optional | alert rule queries in flight per tenant binding, in a lane of their own beside the board queries' `pulsusdb.tenant_concurrency`: 1 to 1024, default `32` ([sizing](../server/alert-query-source.md#the-alerting-lane)) |
 | `alerting.lease.dsn_ref` | `PULSUS_DASH_ALERTING_LEASE_DSN_REF` | behind a transaction-mode pooler | a secret reference to a direct or session-mode URL for the lease connections, as `pulsus_app` ([alerting leader](#alerting-leader-and-poolers)) |
+| `kek.provider`, `kek.key_ref`, `kek.extra_key_refs` | `PULSUS_DASH_KEK_PROVIDER`, `PULSUS_DASH_KEK_KEY_REF`, `PULSUS_DASH_KEK_EXTRA_KEY_REFS` | contact point secrets | `file` and a reference to the key-encryption key; unset, the secret store is disabled ([KEK runbook](secrets-kek.md)) |
 | `alerting.lease.ttl`, `.renew`, `.poll` | `PULSUS_DASH_ALERTING_LEASE_TTL`, … | optional | `15s`, `5s`, `2s` ([bounds](../server/alerting-leader.md#configuration)) |
 | `client.http2_low_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_LOW_IN_FLIGHT` | optional | of them, the non-interactive queries (refine, prefetch and background): at least 1 and less than `client.http2_in_flight`, default `10` |
 
@@ -254,6 +255,9 @@ To restore, recreate the roles (`roles.sql`) and an empty database owned by `pul
 `pg_restore --no-owner --role=pulsus_owner -d pulsus_dash pulsus_dash.dump` as a superuser, and run
 `pulsus-dash migrate`. The dump keeps the audit partitions and the migration record, so `migrate`
 applies nothing and only tops up the partitions.
+
+A dump holds contact point secrets only as ciphertext and wrapped keys: restoring it needs the
+same key-encryption key. Back the KEK up separately from the database ([KEK runbook](secrets-kek.md#backing-up-the-kek)).
 
 ## The DDL: schema.sql and roles.sql
 

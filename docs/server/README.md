@@ -92,6 +92,10 @@ embedded in the binary.
    migrate` or `database schema version 4 is newer than this binary supports (latest 2, window +1)`.
    A database at version 2 or 3 is accepted.
 8. The first-run seed must exist: `database is not initialised; run pulsus-dash migrate`.
+   Then load the [secret store's KEK](../operations/secrets-kek.md#start-up): an unreadable or
+   malformed key exits 2 with its `config: kek.…` message; without a `kek` block it logs
+   `secret store disabled: kek.key_ref is not set` at `warn`; otherwise
+   `kek primary=<id> extra=[<ids>]` at `info`. The core-dump limit is set to 0 at step 3.
 9. Listen on `server.listen`, then log `msg=listening addr=…`. If `server.public_url` is set,
    start the [public-URL self-check](#public-url-self-check).
 10. Start the [alerting leader candidate](alerting-leader.md): the lease, the term loop and the
@@ -115,7 +119,8 @@ embedded in the binary.
 | Database more than one version ahead | `database schema version 4 is ahead of this binary (latest 2); refusing to migrate outside the N+1 window` (exit 1) |
 
 **`config check`** runs the same loading and validation as the command named by `--for`. It also
-resolves every set Postgres reference (and `alerting.lease.dsn_ref` when set) and checks the roles for `serve`. It never connects to
+resolves every set Postgres reference (and `alerting.lease.dsn_ref` when set) and checks the roles
+and decodes the [KEK](../operations/secrets-kek.md) for `serve`. It never connects to
 anything. With `--for migrate` it also checks the seed settings and prints problems as
 `warning: <message> (used only to seed a new database)` without failing, because they matter only
 when `migrate` meets an empty database.
@@ -149,6 +154,9 @@ its default.
 | `alerting.lease.dsn_ref` | `""` | optional secret reference for the lease connections (default: `postgres.app_url_ref`); direct or session-mode only ([lease connections](alerting-leader.md#lease-connections)) | — |
 | `alerting.lease.ttl` | `15s` | at least 3 × `renew` and `renew` + 5 s; `ttl` + `poll` + 3 s at most 30 s ([alerting leader](alerting-leader.md#configuration)) | — |
 | `alerting.evaluator.query_timeout` | `30s` | 1 s to 30 s (`must be between 1s and 30s`): a rule's query deadline is the least of this, its interval and 30 s ([alert evaluator](alert-evaluator.md#queries-and-the-deadline)) | — |
+| `kek.provider` | `""` | `""` (the [secret store](secrets.md) is disabled) or `file` (`only file is supported in this release`) | — |
+| `kek.key_ref` | `""` | secret reference to the base64 of 32 bytes; required with provider `file` (`is required when kek.provider is file`), refused without it (`needs kek.provider: file`); wraps new data keys ([KEK runbook](../operations/secrets-kek.md)) | `serve` with a KEK |
+| `kek.extra_key_refs` | `[]` | at most 4 secret references (`at most 4 references`), unwrap only; `PULSUS_DASH_KEK_EXTRA_KEY_REFS` is comma-separated | — |
 | `bootstrap.org_slug` | `default` | seed only: `^[a-z0-9-]{1,40}$` | — |
 | `bootstrap.org_name` | `Default organisation` | seed only: 1 to 200 characters | — |
 | `log.level` | `info` | `debug`, `info`, `warn`, `error` | — |
@@ -444,6 +452,10 @@ record with `method`, `route` (the route pattern, never the raw path or query; `
 header was written is logged with `status=499`. PulsusDB calls add one `msg=pulsusdb` record each
 ([logs](pulsusdb.md#logs)).
 
+Every record passes a scrub handler first (T18-030): URL credentials, bearer tokens,
+`password=`/`token:`-style values and chat webhook paths in the message and in string, error and
+`Stringer` attributes become `[redacted]` ([log scrubbing](secrets.md#log-scrubbing)).
+
 ## Code layout
 
 | Package | Role |
@@ -467,12 +479,14 @@ header was written is logged with `status=499`. PulsusDB calls add one `msg=puls
 | `internal/lease` | the alerting leader lease: state machine, release protocol, Postgres clock ([alerting leader](alerting-leader.md)) |
 | `internal/alerting/leader` | the leader candidate: term loop with fenced `Writer`s, `members` heartbeat, shutdown order |
 | `internal/alerting/eval` | the alert evaluator loop: rule cache, tick grid, workers, fenced commits ([alert evaluator](alert-evaluator.md)); `evaltest/` holds the fake query source |
-| `internal/telemetry` | the logger |
+| `internal/secrets` | the write-only secret store: envelope encryption, `ApplyAll`, `Statuses`, `GetForUse`, `Plain` and `SendError` ([secret store](secrets.md)); `secretstest/` holds `AssertAbsent` |
+| `internal/telemetry` | the logger and its scrub handler |
 
 Lint rules (`server/.golangci.yml`) keep `pgx`, `goose` and the sqlc output inside
 `internal/store` (T11-023), `chi` and the generated server inside `internal/gateway` (T06-001),
 outbound HTTP inside `internal/pulsusdb` (`pulsusdb-only`, T06-005), and upstream body decoding
-to decoders that yield strings only through the redactor (`pulsusdb-decoder`). A self-test with failing fixtures proves these rules are
+to decoders that yield strings only through the redactor (`pulsusdb-decoder`), and goroutine
+dumps (`debug.Stack`, `runtime.Stack`) out of `internal/secrets` (`secrets-stack`, T18-030). A self-test with failing fixtures proves these rules are
 enforced
 ([build and CI](../development/build-and-ci.md#make-targets)).
 
@@ -481,7 +495,7 @@ enforced
 T06-001, T06-003, T06-016, T06-019, T06-021 (CSP report limits and the 2 MiB body limit, also on the
 query routes), T06-024 and T06-026 in
 [T06](../../designs/technical/T06-bff-architecture.md); T18-001, T18-002, T18-003, T18-006 and
-T18-007 and T18-026 (`ci:go-licenses`) in [T18](../../designs/technical/T18-security.md); T19-002, T19-003, T19-005, T19-006,
+T18-007, T18-026 (`ci:go-licenses`) and T18-030 (log scrubbing, core dumps) in [T18](../../designs/technical/T18-security.md); T19-002, T19-003, T19-005, T19-006,
 T19-007, T19-008 and T19-010 in [T19](../../designs/technical/T19-deployment.md); T03-022 in
 [T03](../../designs/technical/T03-browser-runtime.md);
 [ADR-0014](../../designs/adr/0014-typescript-react-web-client.md) §6 and §9,
