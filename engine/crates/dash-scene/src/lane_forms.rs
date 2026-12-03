@@ -48,11 +48,10 @@ pub struct LaneFrame {
 /// Whether a Line item over the data draws `style`'s 2D stroke itself: a solid stroke with
 /// linear joins. A dash or dots need the path's pieces, cut at the window with the phase their
 /// hidden part gives them (the decimation keeps no sample outside the window); bars and points
-/// draw their own marks (their lanes keep the line for now).
+/// draw no stroke (their marks are `lane_marks`'s), so their lanes' chunk is all gaps.
 pub fn plain_stroke(style: &LineStyle) -> bool {
-    style.draw != DrawStyle::Line
-        || (style.interpolation == crate::interpolation::Interpolation::Linear
-            && matches!(stroke_of(style), Stroke::Solid { .. }))
+    style.interpolation == crate::interpolation::Interpolation::Linear
+        && matches!(stroke_of(style), Stroke::Solid { .. })
 }
 
 /// The lanes' stroke pattern on screen (T27-001, T27 §4.3): a dash's on and off, or the dots'
@@ -246,6 +245,8 @@ fn lane_id(source: ChunkId, style: &LineStyle, f: &LaneFrame, shown: usize, tag:
         Dash::Dash { on, off } => (2, on, off),
     };
     eat(dash);
+    // A bars or points style draws no stroke: never the same chunk as a line's (#410 part 2).
+    eat(style.draw as u64);
     eat(f64::to_bits(on));
     eat(f64::to_bits(off));
     eat(style.interpolation as u64);

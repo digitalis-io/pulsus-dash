@@ -819,6 +819,7 @@ pub fn engine_probe_counters(id: u32) -> String {
                 "rangesBuilds": c.ranges_builds,
                 "valueSlices": c.value_slices_submitted,
                 "fillBytes": c.fill_bytes,
+                "marksBytes": c.marks_bytes,
                 "markWrites": r.mark_writes(),
             })
             .to_string()
@@ -992,6 +993,7 @@ impl Engine {
     fn renderer_options() -> RendererOptions {
         RendererOptions {
             max_fill_buffer: None,
+            max_marks_buffer: None,
             max_instances: None,
             sync: Sync::Defer,
         }

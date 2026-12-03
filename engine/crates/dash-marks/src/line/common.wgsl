@@ -1,6 +1,6 @@
 // Shared by `line.wgsl` and `area.wgsl` (#282 Part 2b §3.4): the view uniform and the CSS px →
 // device px mapping. `pipeline.rs` prepends it to each module. Colour slots: 0–7 series, 8
-// `chart-grid`, 9 `chart-axis`; `area_alpha` is the area pass's top alpha (ADR-0036).
+// `chart-grid`, 9 `chart-axis`, 10 `text-muted` (#410: the 3D stack's group total); `area_alpha` is the area pass's top alpha (ADR-0036).
 
 struct View {
   view_proj: mat4x4<f32>,
@@ -12,7 +12,7 @@ struct View {
   ou: f32,
   lane_z0: f32,
   lane_dz: f32,
-  colours: array<vec4<f32>, 10>,
+  colours: array<vec4<f32>, 11>,
   lane_only: u32,
   guides: u32,
   use_colour: u32,

@@ -70,6 +70,9 @@ pub struct RendererOptions {
     pub sync: Sync,
     /// Test hook: the largest 3D fill vertex buffer, bytes, below the device limit (#410).
     pub max_fill_buffer: Option<u64>,
+    /// Test hook: the largest 3D marks instance buffer (boxes, sprites), bytes, below the device
+    /// limit (#410).
+    pub max_marks_buffer: Option<u64>,
 }
 
 /// The state of a deferred status read-back (`Sync::Defer`).
@@ -114,6 +117,9 @@ pub struct DebugCounters {
     /// Bytes written to the shared instance buffer (decimated batches and guides drawn by the
     /// CPU, #410's accounting of a frame's instance uploads).
     pub instance_bytes: u64,
+    /// 3D marks geometry bytes uploaded (#410: bars' boxes, points' sprites): only when a Marks
+    /// item's geometry is new.
+    pub marks_bytes: u64,
 }
 
 /// The P1–P5 uniform.
@@ -148,7 +154,7 @@ struct ViewU {
     ou: f32,
     lane_z0: f32,
     lane_dz: f32,
-    colours: [[f32; 4]; 10],
+    colours: [[f32; 4]; crate::desc::PALETTE_SLOTS],
     lane_only: u32,
     guides: u32,
     use_colour: u32,
@@ -508,6 +514,8 @@ pub struct Renderer {
     pub(crate) planes: crate::planes::PlanePass,
     /// The 3D fills' GPU geometry, by fill id (#410, `fill3d.rs`).
     pub(super) fill3d: Vec<super::fill3d::FillGeom>,
+    /// The 3D marks' GPU geometry, by marks id (#410 part 2, `marks3d.rs`).
+    pub(super) marks3d: Vec<super::marks3d::MarksGeom>,
     /// The drawn instances' screen dash phases (#410, `dash.rs`) and its capacity in instances.
     pub(super) dash_geoms: Vec<super::dash::DashGeom>,
     /// The phase texture the line pipelines read (a dashed item's scan, else a 1 × 1 stand-in).
@@ -691,6 +699,7 @@ impl Renderer {
             text: crate::text::TextPass::new(ctx, format),
             planes: crate::planes::PlanePass::new(ctx, format),
             fill3d: Vec::new(),
+            marks3d: Vec::new(),
             dash_geoms: Vec::new(),
             phase_current: None,
             phase_none: ctx
@@ -855,6 +864,11 @@ impl Renderer {
         let mut fill3d: Option<(&[crate::desc::FillVertex], &crate::desc::LaneFill)> = None;
         // Each drawn fill: its Line item, its geometry and whether it follows the item's alpha.
         let mut fill3d_owners: Vec<(&MarkItem, usize, bool)> = Vec::new();
+        // The draw style's marks in 3D (#410 part 2): the Line item drawn last (the marks are
+        // drawn with it), and each drawn marks' Line item, geometry and whether it follows the
+        // item's alpha.
+        let mut last_line: Option<&MarkItem> = None;
+        let mut marks_owners: Vec<(&MarkItem, usize, bool)> = Vec::new();
         self.fill_frame += 1;
         let frame = self.fill_frame;
         for item in &list.items {
@@ -910,6 +924,28 @@ impl Renderer {
                 self.fill.draw(ctx, t, vertices, *reveal_x_css, *ramp);
                 continue;
             }
+            // A line's draw-style marks in 3D (#410 part 2): with the Line item before them, the
+            // 2D shapes in their lanes' planes now, their boxes and sprites after every Line item.
+            if let MarkItem::Marks {
+                shapes,
+                lanes: Some(lanes),
+                ..
+            } = item
+                && f.depth.is_some()
+            {
+                if let Some(owner) = last_line
+                    && let Some(line) = LineRef::of(owner)
+                    && let Some(geom) = self.marks3d_geom(ctx, shapes, lanes, frame)
+                {
+                    let runs: Vec<usize> = (0..lanes.runs.len()).collect();
+                    let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom);
+                    self.fill3d_view(ctx, f, &line, lanes.follow_item);
+                    self.marks3d_pass(ctx, f, geom, &runs, super::marks3d::MarksPass::Under);
+                    (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom) = keep;
+                    marks_owners.push((owner, geom, lanes.follow_item));
+                }
+                continue;
+            }
             // A line's draw-style shapes (#406): in item order, through the shape pipeline,
             // scissored to the plot.
             if let MarkItem::Marks {
@@ -948,6 +984,7 @@ impl Renderer {
             let Some(line) = LineRef::of(item) else {
                 continue;
             };
+            last_line = Some(item);
             f.dash_geom = None;
             f.line3d = line.depth;
             f.ribbon = if f.depth.is_none() {
@@ -988,6 +1025,23 @@ impl Renderer {
                 fill3d_owners.push((item, geom, lanes.follow_item));
             }
             let g = std::mem::take(&mut guides);
+            // A strokeless Line item (#410 part 2: bars or points only, its lane chunk all gaps)
+            // draws nothing of its own: no decimation, no instance or value upload. It keeps its
+            // view for its marks, and its guides are drawn from the resident buffer.
+            if replace.is_none() && line.chunk.finite.is_none() {
+                if !g.is_empty() {
+                    self.write_view(
+                        ctx,
+                        f,
+                        guides_plot,
+                        (0.0, 0.0),
+                        &Pass::all(0.0),
+                        Paint::NONE,
+                    );
+                    self.draw_guides_resident(ctx, f, &g);
+                }
+                continue;
+            }
             complete &= match replace {
                 Some(raw) => {
                     let mut all = g;
@@ -1015,6 +1069,50 @@ impl Renderer {
                 Paint::NONE,
             );
             complete &= self.draw_list(ctx, f, &guides);
+        }
+        // The draw style's boxes and sprites (#410 part 2): every run of every marks item, the
+        // lanes farthest from the eye first, each under its own Line item's view, before the fills
+        // over them (a fill in front tints a mark behind it, as it does a stroke).
+        if !marks_owners.is_empty() {
+            let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom);
+            // (fading, depth, owner, run), all farthest first: a nearer mark is laid over the
+            // ones behind it, whether they are established or fading in with their Line items (a
+            // comparison crossfade); a fading mark is tested but not written, so a faint one never
+            // keeps a later draw behind it from drawing, and the picture moves linearly from the
+            // fade's start to its settled order.
+            let mut order: Vec<(bool, f32, usize, usize)> = Vec::new();
+            for (o, (item, geom, follow)) in marks_owners.iter().enumerate() {
+                let Some(line) = LineRef::of(item) else {
+                    continue;
+                };
+                let fading = *follow && line.depth.alpha < 1.0;
+                for (r, run) in self.marks3d[*geom].runs.iter().enumerate() {
+                    let d =
+                        super::fill3d::lane_depth(f, line.plot, run.lane, line.depth.front_move);
+                    order.push((fading, d, o, r));
+                }
+            }
+            order.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let mut k = 0;
+            while k < order.len() {
+                let (fading, _, o, _) = order[k];
+                let mut runs = Vec::new();
+                while k < order.len() && order[k].2 == o && order[k].0 == fading {
+                    runs.push(order[k].3);
+                    k += 1;
+                }
+                let (item, geom, follow) = marks_owners[o];
+                if let Some(line) = LineRef::of(item) {
+                    self.fill3d_view(ctx, f, &line, follow);
+                    let pass = if fading {
+                        super::marks3d::MarksPass::Fading
+                    } else {
+                        super::marks3d::MarksPass::Over
+                    };
+                    self.marks3d_pass(ctx, f, geom, &runs, pass);
+                }
+            }
+            (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom) = keep;
         }
         // The lanes' fills over the lanes behind them (#410): every run of every fill, nearest to
         // the eye first, each under its own Line item's view.
@@ -1059,6 +1157,7 @@ impl Renderer {
             (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom) = keep;
         }
         self.fill3d_trim(frame);
+        self.marks3d_trim(frame);
         self.dash_trim(frame);
         // The overlay, text and planes over the lines, unclipped, in item order (plan #68 C2b
         // §3.2; #69 Part 1: the layer's planes and labels, then the hover's overlay last).
@@ -1873,6 +1972,15 @@ impl Renderer {
     /// Test hook: the GPU error that ended the last render early (the frame was not drawn).
     pub fn last_error(&self) -> Option<&dash_gpu::GpuError> {
         self.error.as_ref()
+    }
+
+    /// Test hook (#410 part 2): per 3D marks run of the geometry drawn last, how many instance
+    /// buffers it spans.
+    pub fn debug_marks_runs(&self) -> Vec<usize> {
+        self.marks3d
+            .last()
+            .map(super::marks3d::MarksGeom::run_buffers)
+            .unwrap_or_default()
     }
 
     pub fn debug_counters(&self) -> DebugCounters {

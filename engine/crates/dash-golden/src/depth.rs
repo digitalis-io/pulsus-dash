@@ -49,13 +49,18 @@ pub const PAGES_3D: [&str; 10] = [
 ];
 
 /// The pages of `golden:3d-style-forms` (#410; T27 §4.3, T27-011): the line style's forms per
-/// lane, each in both looks.
-pub const STYLE_PAGES_3D: [&str; 5] = [
+/// lane, each in both looks; part 2 the points' sprites (alone and over a line), the bars' boxes
+/// and a stack of bars with its group total.
+pub const STYLE_PAGES_3D: [&str; 9] = [
     "style-smooth",
     "style-step",
     "style-dash",
     "style-fill-gradient",
     "style-stacked",
+    "style-points",
+    "style-line-points",
+    "style-bars",
+    "style-bars-stacked",
 ];
 
 /// The looks of `golden:3d-style-forms`: the waterfall and the perspective floor.
@@ -257,13 +262,27 @@ fn page(id: &str) -> Result<(LineSpec, Chunk, Vec<f64>, ViewInputs), String> {
             series(82, 2, 120.0, 40.0, 0.0)
         }
         // #410: the line style's forms per lane (48 samples, so the joins show).
-        "style-smooth" | "style-step" | "style-dash" | "style-fill-gradient" | "style-stacked" => {
+        "style-smooth"
+        | "style-step"
+        | "style-dash"
+        | "style-fill-gradient"
+        | "style-stacked"
+        | "style-points"
+        | "style-line-points"
+        | "style-bars"
+        | "style-bars-stacked" => {
             let style = match id {
                 "style-smooth" => r#"{"interpolation":"smooth","width":2}"#,
                 "style-step" => r#"{"interpolation":"stepAfter","width":1.5}"#,
                 "style-dash" => r#"{"dash":[8,4],"width":1.5}"#,
                 "style-fill-gradient" => {
                     r#"{"fill":{"opacity":35,"gradient":"opacity"},"interpolation":"smooth"}"#
+                }
+                "style-points" => r#"{"draw":"points","pointSize":7}"#,
+                "style-line-points" => r#"{"points":"always","pointSize":6,"width":1.5}"#,
+                "style-bars" => r#"{"draw":"bars","bar":{"width":0.7,"align":"centre"}}"#,
+                "style-bars-stacked" => {
+                    r#"{"draw":"bars","fill":{"opacity":85,"gradient":"none"},"stack":{"mode":"normal","group":"A"}}"#
                 }
                 _ => {
                     r#"{"fill":{"opacity":45,"gradient":"none"},"stack":{"mode":"normal","group":"A"}}"#
@@ -273,7 +292,11 @@ fn page(id: &str) -> Result<(LineSpec, Chunk, Vec<f64>, ViewInputs), String> {
             // As a board panel sets it (#410 r1): the area under the plain line, never under a
             // styled fill or a step, smooth or dashed one.
             spec.area = true;
-            let base = if id == "style-stacked" { 30.0 } else { 120.0 };
+            let base = if id.ends_with("-stacked") {
+                30.0
+            } else {
+                120.0
+            };
             series_of(90, 4, base, base / 3.0, 0.0, 48)
         }
         "line-thresholds" => {

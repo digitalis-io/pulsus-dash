@@ -282,10 +282,27 @@ pub struct Stacked {
     pub bases: Vec<Option<Vec<f64>>>,
     pub raw: Arc<[f64]>,
     pub percent: bool,
+    /// Each series' axis group it was stacked in (T27-004: a stack per group and axis; empty: one
+    /// axis), a cache key.
+    pub axes: Vec<u8>,
+    /// How many series it stacks (the first `shown`: the spec's cap), a cache key.
+    pub shown: usize,
 }
 
 impl Stacked {
-    /// Whether this was built from `source` under `style`'s value transforms (a cache hit).
+    /// Whether this was built from `source` under `style`'s value transforms, on the axis groups
+    /// `axes` and for the first `shown` series (a cache hit: the members, their shares and bases).
+    pub fn built_for_axes(
+        &self,
+        source: ChunkId,
+        style: &LineStyle,
+        axes: &[u8],
+        shown: usize,
+    ) -> bool {
+        self.built_for(source, style) && self.axes == axes && self.shown == shown
+    }
+
+    /// Whether this was built from `source` under `style`'s value transforms on one axis.
     pub fn built_for(&self, source: ChunkId, style: &LineStyle) -> bool {
         self.source == source
             && self.style == style.stack
@@ -313,6 +330,19 @@ pub fn transforms_values(style: &LineStyle) -> bool {
 /// sample's own value (a zeroed NaN stays NaN). None when `style` transforms no value, or a series
 /// cannot be rebuilt.
 pub fn stack_chunk(c: &Chunk, shown: usize, style: &LineStyle, id: ChunkId) -> Option<Stacked> {
+    stack_chunk_in(c, shown, style, id, &[])
+}
+
+/// [`stack_chunk`] with each series' axis group (`axes[s]`, absent: 0): the series of each axis
+/// stack apart (T27-004: a stack per group and axis), so a `percent` stack's shares and every
+/// base are its axis's own.
+pub fn stack_chunk_in(
+    c: &Chunk,
+    shown: usize,
+    style: &LineStyle,
+    id: ChunkId,
+    axes: &[u8],
+) -> Option<Stacked> {
     if !transforms_values(style) {
         return None;
     }
@@ -330,7 +360,15 @@ pub fn stack_chunk(c: &Chunk, shown: usize, style: &LineStyle, id: ChunkId) -> O
             } else {
                 v
             };
-            (times_of(c, s), v, st.clone().filter(|_| s < shown))
+            // A second axis's series stack in a group of their own.
+            let own = st.clone().filter(|_| s < shown).map(|g| match axes.get(s) {
+                Some(&a) if a > 0 => StackStyle {
+                    group: format!("{}\u{1f}axis{a}", g.group),
+                    ..g
+                },
+                _ => g,
+            });
+            (times_of(c, s), v, own)
         })
         .collect();
     let stacked = stack_series(&input);
@@ -372,6 +410,8 @@ pub fn stack_chunk(c: &Chunk, shown: usize, style: &LineStyle, id: ChunkId) -> O
         chunk: Arc::new(b.finish()),
         bases,
         raw: Arc::from(raw),
+        axes: axes.to_vec(),
+        shown,
     })
 }
 

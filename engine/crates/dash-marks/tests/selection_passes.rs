@@ -354,6 +354,7 @@ fn selection_passes() {
         let all = r.last_total().unwrap_or(0) + lines as u64;
         let opts = RendererOptions {
             max_fill_buffer: None,
+            max_marks_buffer: None,
             max_instances: Some(all.div_ceil(3)),
             ..RendererOptions::default()
         };

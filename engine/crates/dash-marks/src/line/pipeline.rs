@@ -48,6 +48,16 @@ pub(super) struct Pipelines {
     pub(super) dash_scan: Option<wgpu::RenderPipeline>,
     pub(super) dash_len_bgl: wgpu::BindGroupLayout,
     pub(super) dash_scan_bgl: wgpu::BindGroupLayout,
+    /// The draw style's marks in 3D (#410 part 2, `marks3d.wgsl`): the 2D shapes in their lanes'
+    /// planes under the strokes' order (never tested or written), then the bars' boxes (back faces
+    /// culled) and the points' sprites, tested `≤` and written, the lanes farthest first.
+    pub(super) marks_under: wgpu::RenderPipeline,
+    pub(super) marks_box: wgpu::RenderPipeline,
+    pub(super) marks_sprite: wgpu::RenderPipeline,
+    /// A comparison layer's marks fading in with its Line item: tested `≤`, never written, after
+    /// the established marks, so a faint one never keeps a mark behind it from drawing.
+    pub(super) marks_box_fading: wgpu::RenderPipeline,
+    pub(super) marks_sprite_fading: wgpu::RenderPipeline,
     pub(super) depth_format: wgpu::TextureFormat,
 }
 
@@ -72,6 +82,23 @@ pub const DASH_LEN_WGSL: &str = concat!(include_str!("common.wgsl"), include_str
 /// `fill3d.wgsl` after the shared view and mapping (`common.wgsl`).
 pub const FILL3D_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("fill3d.wgsl"));
 
+/// `marks3d.wgsl` after the shared view and mapping (`common.wgsl`).
+pub const MARKS3D_WGSL: &str = concat!(include_str!("common.wgsl"), include_str!("marks3d.wgsl"));
+
+/// One mark of the 3D marks (`marks3d.wgsl`, #410 part 2): a 2D rect (x0, y0, x1, y1) or disc
+/// (cx, cy, r, 0), CSS px; its 2D straight-alpha colour; its lane; its kind (0 a box, 1 a sprite,
+/// 2 none); its series' own colour and the 2D view's multiplier; its value row, CSS px.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct Mark3dInstance {
+    pub(super) geom: [f32; 4],
+    pub(super) colour: [f32; 4],
+    pub(super) lane: u32,
+    pub(super) kind: u32,
+    pub(super) series: [u8; 4],
+    pub(super) row: f32,
+}
+
 /// One vertex of the 3D fill (`fill3d.wgsl`): CSS px, its lane, its straight-alpha colour and how
 /// far below its line it lies.
 #[repr(C)]
@@ -85,6 +112,11 @@ pub(super) struct Fill3dVertex {
     /// Its series' own colour and the 2D view's alpha multiplier (`LaneFill::series`).
     pub(super) series: [u8; 4],
 }
+
+/// The winding of a 3D mark's front faces (`marks3d.wgsl` `vs_box` winds each face about its
+/// outward normal in CSS x, y down, lanes back; the view maps that frame to clip space with one
+/// fixed handedness in every pose).
+const MARKS_FRONT_FACE: wgpu::FrontFace = wgpu::FrontFace::Ccw;
 
 /// The dim layer's format (plan #68 C2c2 §3.3).
 pub(super) const DIM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -477,6 +509,87 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         false,
         wgpu::CompareFunction::Less,
     );
+    let marks_m = module(ctx, "marks3d.wgsl", MARKS3D_WGSL);
+    let marks = |label: &str,
+                 vs: &str,
+                 write: bool,
+                 compare: wgpu::CompareFunction,
+                 cull: Option<wgpu::Face>| {
+        d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&render_layout),
+            vertex: wgpu::VertexState {
+                module: &marks_m,
+                entry_point: Some(vs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Mark3dInstance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Uint32, 3 => Uint32, 4 => Unorm8x4, 5 => Float32],
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: cull,
+                front_face: MARKS_FRONT_FACE,
+                ..wgpu::PrimitiveState::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: zfmt,
+                depth_write_enabled: Some(write),
+                depth_compare: Some(compare),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &marks_m,
+                entry_point: Some("fs"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    let marks_under = marks(
+        "marks3d under",
+        "vs_under",
+        false,
+        wgpu::CompareFunction::Always,
+        None,
+    );
+    let marks_box = marks(
+        "marks3d box",
+        "vs_box",
+        true,
+        wgpu::CompareFunction::LessEqual,
+        Some(wgpu::Face::Back),
+    );
+    let marks_sprite = marks(
+        "marks3d sprite",
+        "vs_sprite",
+        true,
+        wgpu::CompareFunction::LessEqual,
+        None,
+    );
+    let marks_box_fading = marks(
+        "marks3d box fading",
+        "vs_box",
+        false,
+        wgpu::CompareFunction::LessEqual,
+        Some(wgpu::Face::Back),
+    );
+    let marks_sprite_fading = marks(
+        "marks3d sprite fading",
+        "vs_sprite",
+        false,
+        wgpu::CompareFunction::LessEqual,
+        None,
+    );
     let tex_u = wgpu::BindGroupLayoutEntry {
         binding: 0,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -556,6 +669,11 @@ pub(super) fn pipelines(ctx: &GpuContext, format: wgpu::TextureFormat) -> Pipeli
         (None, None)
     };
     Pipelines {
+        marks_under,
+        marks_box,
+        marks_sprite,
+        marks_box_fading,
+        marks_sprite_fading,
         fill_fading,
         dash_len,
         dash_scan,

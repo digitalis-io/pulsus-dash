@@ -532,7 +532,7 @@ pub fn line_list(
         css,
         dpr,
         view_proj: m.to_cols_array_2d().map(|c| c.map(|x| x as f32)),
-        palette: [WHITE; 10],
+        palette: [WHITE; dash_marks::PALETTE_SLOTS],
         clip: clip.then(|| plot.map(|x| x as f32)),
         items,
         depth: dash_marks::DepthMode::Off,

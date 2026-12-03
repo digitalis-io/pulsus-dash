@@ -15,8 +15,9 @@ pub struct DrawList {
     pub dpr: f32,
     /// Reduced from the camera's f64 `DMat4` (column-major).
     pub view_proj: [[f32; 4]; 4],
-    /// Slots 0–7 series, 8 `chart-grid`, 9 `chart-axis` (the baseline).
-    pub palette: [Rgba8; 10],
+    /// Slots 0–7 series, 8 `chart-grid`, 9 `chart-axis` (the baseline), 10 `text-muted` (the 3D
+    /// stack's group total, #410: [`MUTED_SLOT`]).
+    pub palette: [Rgba8; PALETTE_SLOTS],
     /// Plot rect in CSS px; manual axis only.
     pub clip: Option<[f32; 4]>,
     pub items: Vec<MarkItem>,
@@ -25,6 +26,12 @@ pub struct DrawList {
     /// What a morph changes (plan §3.1): the only per-frame inputs besides `view_proj`.
     pub view: View3d,
 }
+
+/// The palette's slots ([`DrawList::palette`]).
+pub const PALETTE_SLOTS: usize = 11;
+
+/// The palette slot of `text-muted` (#410; T27 §4.3: the stack's group total in 3D).
+pub const MUTED_SLOT: u8 = 10;
 
 /// How a draw list is drawn (#69 Part 1, plan §3.3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -441,11 +448,45 @@ pub enum MarkItem {
     /// many series it draws in place of a Line item's strokes (0 for points over a line).
     Marks {
         series: u32,
-        shapes: Vec<OverlayShape>,
+        /// Shared, immutable: a presented list's copy is a reference count (#410).
+        shapes: Arc<[OverlayShape]>,
         clip: [f32; 4],
         reveal_x_css: Option<f32>,
+        /// The marks' 3D form (T27 §4.3 "bars", "points"; #410); None: the 2D shapes. In a
+        /// depth-tested list the item is drawn with the Line item before it, its rects as M11 boxes
+        /// and its discs as M4 sprites in their lanes; at a flat list it is the 2D shapes.
+        lanes: Option<LaneMarks>,
     },
 }
+
+/// A draw style's marks in 3D (#410; T27 §4.3: "bars: an M11 box per sample at its lane, its 2D
+/// base and height", "points: M4 sprites at (t, v, lane)"): the lane of each run of a Marks item's
+/// shapes. A rect is a box `MARK_BOX_DEPTH` lanes deep centred on its lane, a disc a sprite of its
+/// radius in CSS px on screen at its centre in its lane's plane; both are the 2D shapes in their
+/// lanes' planes at the morph's 2D end.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneMarks {
+    /// Identifies the geometry and its baked paint (a hash of the runs, shapes and colours): the
+    /// renderer keeps its GPU copy while the id is drawn, so a view change uploads nothing.
+    pub id: u64,
+    /// (lane, shape count) per run, in the shapes' order (the 2D order); a run holds one kind.
+    pub runs: Vec<(u16, u32)>,
+    /// Per run: its series' own colour (no colour source; the sources' input, T30-004) and, in the
+    /// alpha byte, the 2D view's multiplier of its shapes' alpha (a selection's `opacity.dimmed` on
+    /// an unmatched series), which the 3D look lifts to 1.
+    pub series: Vec<[u8; 4]>,
+    /// The marks fade with their Line item (a comparison layer's); false: they keep their own
+    /// alpha whichever item they are drawn with.
+    pub follow_item: bool,
+}
+
+/// How deep a bar's M11 box is, lanes, centred on its lane (#410): its front face lies half of it
+/// before the lane, so a box never reaches the next lane.
+pub const MARK_BOX_DEPTH: f32 = 0.6;
+
+/// How far toward the eye an M4 sprite lies from its lane's plane, lanes (#410): over its own
+/// lane's stroke from any side, never near the next lane.
+pub const MARK_SPRITE_PUSH: f32 = 0.02;
 
 /// The most bands a Line item carries: one more than the thresholds a spec keeps (8).
 pub const MAX_LINE_BANDS: usize = 9;

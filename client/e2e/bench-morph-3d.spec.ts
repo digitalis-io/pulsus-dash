@@ -10,7 +10,10 @@
  *   during them (0);
  * - #410: a filled smooth page (`&styles=1`, `line-fill-gradient`) morphs in and out four times:
  *   its fill geometry is uploaded once, with the first 3D layer, and no later morph uploads any;
- *   leaving 3D uploads no values, entering it at most the lanes' smooth curve.
+ *   leaving 3D uploads no values, entering it at most the lanes' smooth curve;
+ * - #410 part 2: the bars and points pages (`line-bars`, `line-points`) morph in and out four
+ *   times each: their marks (boxes, sprites) are uploaded once, with the first 3D layer, and no
+ *   later morph uploads any; no morph uploads values beyond the lanes' strokeless chunk on entry.
  *
  * The results go to `test-results/bench/morph-3d.json`.
  */
@@ -124,9 +127,31 @@ test('bench:morph-3d, bench:input-photon, bench:long-tasks (Part 1, report only)
       fillBytes: after.fillBytes - before.fillBytes,
     });
   }
+  // #410 part 2: the bars and points pages.
+  const marked: { id: string; ms: number; uploads: number; marksBytes: number }[] = [];
+  for (const id of ['line-bars', 'line-points']) {
+    const mid = await frameIdOf(page, id);
+    await chart(page, id).scrollIntoViewIfNeeded();
+    await expect.poll(async () => counters(page, mid), { timeout: 60_000 }).not.toBeNull();
+    for (let k = 0; k < 4; k++) {
+      const before = await counters(page, mid);
+      const t0 = Date.now();
+      await button3d(page, id).click();
+      await expect(chart(page, id)).toHaveAttribute('data-view-p', k % 2 === 0 ? '1' : '0');
+      const after = await counters(page, mid);
+      marked.push({
+        id,
+        ms: Date.now() - t0,
+        uploads:
+          after.valueEncodes - before.valueEncodes + (after.valueSlices - before.valueSlices),
+        marksBytes: after.marksBytes - before.marksBytes,
+      });
+    }
+  }
   const result = {
     morph: morphs,
     filledMorph: filled,
+    marksMorph: marked,
     inputPhoton: { medianFrames: quantile(latencies, 0.5), p99Frames: quantile(latencies, 0.99) },
     longTasks: long.length,
   };
@@ -145,5 +170,13 @@ test('bench:morph-3d, bench:input-photon, bench:long-tasks (Part 1, report only)
     if (k % 2 === 1) expect.soft(m.uploads, 'value uploads leaving 3D').toBe(0);
     else expect.soft(m.uploads, 'value uploads entering 3D').toBeLessThanOrEqual(1);
     if (k > 0) expect.soft(m.fillBytes, 'fill geometry uploads during the morph').toBe(0);
+  }
+  for (const [k, m] of marked.entries()) {
+    // The marks are uploaded with each page's first 3D layer only. Leaving 3D uploads no values;
+    // entering it at most the lanes' strokeless chunk (it leaves with the 3D layer).
+    if (k % 4 === 0) expect.soft(m.marksBytes, `${m.id}: marks uploaded`).toBeGreaterThan(0);
+    else expect.soft(m.marksBytes, `${m.id}: marks uploads during the morph`).toBe(0);
+    if (k % 2 === 1) expect.soft(m.uploads, `${m.id}: value uploads leaving 3D`).toBe(0);
+    else expect.soft(m.uploads, `${m.id}: value uploads entering 3D`).toBeLessThanOrEqual(1);
   }
 });

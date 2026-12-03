@@ -178,6 +178,13 @@ pub struct Lines3d<'a> {
     pub compare_fill: &'a dyn Fn(&Arc<Chunk>, u16) -> Option<MarkItem>,
     /// ADR-0036's area as the 2D view draws it (`build::auto_area`): the lanes' fill ribbon.
     pub area: Option<Area>,
+    /// The draw style's marks on the lanes (#410 part 2: bars' boxes, points' sprites), drawn
+    /// with the item before them: the left lanes', or a single series' main line.
+    pub marks: Option<MarkItem>,
+    /// A comparison layer's marks on its lane (#410 part 2), fading with it.
+    pub compare_marks: &'a dyn Fn(&Arc<Chunk>, u16) -> Option<MarkItem>,
+    /// The stack's group totals (#410 part 2: one per axis group), last.
+    pub totals: Vec<MarkItem>,
 }
 
 /// A Line item maker (`build`'s `line_of`).
@@ -226,13 +233,19 @@ pub fn comparison_mode(view: &ViewInputs) -> (bool, Vec<(u16, Arc<Chunk>)>) {
 
 /// Pushes the 3D Line items (§4.5, §4.5a, §4.6), `fill` (the lanes' styled fill, #410) before the
 /// item it is drawn with: the left lanes', or a single series' main line (its ribbon while that
-/// shows, past the middle of the crossfade its plain line).
+/// shows, past the middle of the crossfade its plain line); the marks (#410 part 2) right after
+/// that item, a comparison layer's after its own; the stack's group total last.
 pub fn push_lines_3d(
     list: &mut DrawList,
     l: &Lines3d,
     line_of: &impl LineOf,
     fill: Option<MarkItem>,
 ) {
+    push_lanes_3d(list, l, line_of, fill);
+    list.items.extend(l.totals.iter().cloned());
+}
+
+fn push_lanes_3d(list: &mut DrawList, l: &Lines3d, line_of: &impl LineOf, fill: Option<MarkItem>) {
     let mut fill = fill;
     let left_n = l.left.series.len().min(l.plan.lanes.len());
     // The area as the 2D view draws it (ADR-0036), so the front pose is the 2D picture (T27-011).
@@ -291,6 +304,8 @@ pub fn push_lines_3d(
                 plain,
             ));
         }
+        // The main series' marks with its last item (they keep their own alpha).
+        list.items.extend(l.marks.clone());
         for (lane, chunk) in ready {
             let n = chunk.series.len().min(1);
             if n == 0 {
@@ -318,6 +333,7 @@ pub fn push_lines_3d(
                     compare_lane: 1,
                 },
             ));
+            list.items.extend((l.compare_marks)(&chunk, lane));
         }
         return;
     }
@@ -342,6 +358,7 @@ pub fn push_lines_3d(
         Some(l.plan.lanes[..left_n].to_vec()),
         depth,
     ));
+    list.items.extend(l.marks.clone());
     if let (Some(rc), Some(ra)) = (l.right, l.right_axis) {
         let lanes = l.plan.lanes[left_n..].to_vec();
         list.items

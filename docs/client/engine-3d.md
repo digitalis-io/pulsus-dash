@@ -278,8 +278,87 @@ starts and ends on the 2D picture (T27-011):
   line, 1–4 series, no selection), so a panel with `area` and a styled fill gets one ribbon, the
   fill.
 
-Not yet in 3D (the second part of #410): points (M4 sprites), bars (M11 boxes) and the stack's
-group total line; until then their lanes draw the series as a line.
+- **Bars and points** (#410 part 2; T27 §4.3 rows "bars" and "points",
+  `dash_scene::lane_marks`, `dash_marks::line::marks3d`). A bars or points style, or points over
+  a line (`showPoints` `always`, or `auto` where 2D shows them), draws the 2D build's own shapes in
+  each series' lane: its rects (a dense series' one-column bars included) or discs, with their
+  colours, the bars' opacity, a colour source's colour at the shape's row and a selection's
+  dimming. The Marks item carries their lanes (`MarkItem::Marks { lanes: Some(LaneMarks) }`): an
+  id (a hash of the shapes and baked paint), one run per series in the 2D order with its lane,
+  its series' own colour and the 2D view's multiplier, and whether the marks fade with their Line
+  item. It follows the Line item it is drawn with (the lanes', a single series' main line, or a
+  comparison layer's), whose lanes then draw no stroke for bars and points only (an all-gap lane
+  chunk). The marks are built from the data as 2D draws it: under a hard limit its values are
+  kept (not dropped as the lanes' are), so a bar past the limit is clipped to the plot, as in 2D.
+  Such a strokeless Line item is not decimated: it uploads no values or instances, its guides
+  come from the resident buffer, and it only lends its view to its marks. A flat list draws the shapes as 2D. In a depth-tested list the renderer keeps their
+  geometry on the GPU by id (uploaded once; `marks_bytes`), one 48-byte instance per shape, split
+  over vertex buffers within `max_buffer_size`, and draws it in two passes:
+  - *under*, right after the Line item's strokes: each rect and disc in its lane's plane, in the
+    2D order, not depth-tested, at (1 − s) of its alpha with the 2D shapes' coverage, so the
+    morph's 2D end and the front pose are the 2D picture;
+  - *over*, after every Line item and before the fills' over pass: a rect is an M11 box 0.6 lanes
+    deep (`MARK_BOX_DEPTH`) centred on its lane, its 2D base and height; a disc an M4 sprite of
+    its radius in CSS px on screen, 0.02 lanes toward the eye from its lane's plane (over its own
+    stroke) and clipped to the plot in that plane. The lanes go farthest from the eye first (by
+    the lanes as presented, the front's move and an orbit behind them included), tested ≤ and
+    written, the boxes' back faces culled, so a nearer box or sprite is laid over the one behind
+    it. A box's faces are lit by their facing: the front and back faces the bar's colour, the top
+    mixed 18 % toward white, the sides at 0.78 and the bottom at 0.62. Both take the lane's style
+    and fades (the waterfall's back-lane opacity, the perspective's depth fade, the lanes past the
+    2D cap), the hover's emphasis and dimming, and the 2D multiplier lifted to 1 as the look comes
+    in. A fill in front then tints a mark behind it, as it does a stroke. A comparison layer's
+    marks fading in with their Line item keep the same farthest-first order, tested but not
+    written, so a faint one never keeps a later draw behind it from drawing and the picture moves
+    linearly to its settled look.
+  The view's depth range reaches 0.3 of the box's depth before the front lane and past the back
+  one (`camera::MARKS_REACH`), so no box is cut by the near or far plane. The 3D click and hover
+  hit the marks as presented (`hover::PickMarks`, `hover::pick_3d`), the lanes at the morph's
+  spacing, each lane only while its item's fades show it at the morph's linear progress p (the
+  presentation's own `p`: the lanes past the 2D cap and a comparison layer's from the middle on,
+  a comparison layer as it crossfades and as the view leaves the front pose), a mark of alpha 0
+  never. The pick sees the presentation (`hover::PickView`: the morph's linear p, the lane
+  emphasis presented, the DPR). A mark counts in a pass only where that pass draws its fragment:
+  its alpha there (the bar's or point's, lifted from the selection's dimming by the scene, its
+  lane's style in the look, its fades, the pass's weight 1 − s or s, in the look the emphasis's
+  dimming of the other lanes) times its pixel's coverage (the 2D rect's per-axis overlap, the
+  disc's edge; a box's faces are not anti-aliased) above the shaders' 1/512. The pick follows the
+  draw list's order: each Line item's strokes, depth-tested, where their capsule covers the pixel
+  (half the lane's presented width, its look's styling and the emphasis included, and the
+  anti-aliased half pixel, however wide; a lone sample between gaps as the renderer's dot of the
+  stroke's full width; only a pixel half covered writes depth, as the prepass does; a stroke
+  near but not over the pixel is a candidate only where nothing is drawn); then its marks' 2D
+  shapes (over what is drawn before them, a later one over an earlier one, a stroke drawn after
+  them over them where it covers); after every Line item the boxes' and sprites' pass, drawn
+  over them (a later instance over an earlier one at the same depth, as `LessEqual` draws it), where a box covers inside its projected faces
+  (the nearest face's depth competing with the strokes') and a sprite within its radius or 4 px
+  of it (`PICK_SPRITE_PX`), at its 0.02-lane offset and inside the plot in its lane's plane. A hit
+  reads the sample its mark stands for (a bar's own sample, a point's nearest finite one by time):
+  its time and its own value (a stack's raw value, the value before negative-Y). The hover keeps
+  the hit's lane and row: its tooltip row is the mark's own value (a bar past a hard limit reads
+  its 120, a comparison layer's row is named for its offset, `−1d`), and the emphasis and the
+  crosshair stand on the hit's lane (`HoverOut::hit_lane`), a comparison layer's included.
+  Known limitations of this CPU pick (a GPU id-buffer pick is to replace it): during a morph into
+  the Perspective look the 2D rect's coverage is taken on the screen parallelogram of three of its
+  corners, not the shader's perspective-correct plane coordinates, so near the far corner of a
+  faint, wide bar a pixel the shader discards can be picked (or one it draws missed); and a dashed
+  or dotted stroke is picked as solid, its gaps included (the shader's pattern is not replayed). The bars kind is not drawn by the engine (#69), so only the draw style has
+  this form.
+- **The stack's group totals** (T27 §4.3 "stack"; T27-004 per group and axis). A stack is built per
+  axis group (`style::stack_chunk_in`, `LineSpec::axis_groups`): a right-axis series stacks with the
+  right axis's series only, so a `percent` stack's shares and every base are its axis's own;
+  a split chart's bars and fills stand on their own series' bases (remapped with the group's
+  series). The stack's cache and chunk id are keyed on the axis groups and the whole member count
+  (the spec's cap), and the whole axis partition (an unmasked hash of each series' group). Each axis group of
+  two or more stacked series gets a Line item of its own after the lanes: on the union of its
+  members' drawn times (each member's own after its missing-data handling; a member without a
+  value at a time adds 0, and the total breaks where every member does) the sum of their drawn
+  values (each band's top less its base, summed in data units and drawn in the group's axis's
+  scale; a `percent` stack's shares), along the stack's joins, `chart-line` wide and dashed [6, 4] on screen, in
+  `text-muted` (palette slot 10, `MUTED_SLOT`): the primary group's on the front lane whichever
+  series moves there, a second axis's on its own first lane behind the gap.
+  It is angular (shown only as the view leaves the front pose), so the morph's 2D end stays the 2D
+  picture; it is no pick target and not counted among the drawn series.
 
 ## The scene
 
@@ -513,7 +592,8 @@ source's colour bar.
 `line-threshold-areas`, `line-colour-auto` (series colours in 2D, Series + thresholds in 3D), `line-ranged-events`,
 `line-two-axes`, `axes-3l1r`, `line-labels`, `text-fallback` and a kind swap (line ↔ geomap).
 `&styles=1` shows the line style's pages instead (#410): `line-smooth`, `line-step`, `line-dash`,
-`line-fill-gradient` and `line-stacked`; add `&workspace=1` to open them in the 3D workspace.
+`line-fill-gradient`, `line-stacked`, `line-points`, `line-line-points`, `line-bars` and
+`line-bars-stacked`; add `&workspace=1` to open them in the 3D workspace.
 
 ## Tests
 
@@ -521,12 +601,18 @@ source's colour bar.
 `unit:lanes-2000`, `unit:comparison-layers`, `golden:3d-forms`, `golden:3d-occlusion` (with the
 fill check: a lane's fill hides the lane behind it, never its own stroke), `unit:lane-forms`
 (`lane_forms.rs`: each lane's curve is the 2D marks' shapes; each lane's fill is its 2D band),
-`golden:3d-style-forms` (smooth, step, dash, gradient fill and stack pages with the panels' `area`
-flag: the front pose equals the 2D picture, the waterfall and perspective looks against their
-goldens, T1 = T2), `golden_style3d.rs` (a dash's open gaps at width 10 and its period on screen
-in every look, the fills' nearest-first order from behind and while the front moves, 2 000 filled
-lanes under a tiny buffer limit, no fill upload on a view change, a negative stack's occlusion, a
-`hue` fill under Series + thresholds),
+`unit:lane-marks` (`lane_marks.rs`: the 3D bars and points are the 2D shapes in their lanes after a
+strokeless lane, a selection's dimming, a stable id, the comparison layers' marks, the group total
+of a normal and a percent stack, the pick on a box or a sprite reading its sample),
+`golden:3d-style-forms` (smooth, step, dash, gradient fill, stack, points, line and points, bars
+and stacked bars pages with the panels' `area` flag: the front pose equals the 2D picture, the
+waterfall and perspective looks against their goldens, T1 = T2), `golden_style3d.rs` (a dash's
+open gaps at width 10 and its period on screen in every look, the fills' nearest-first order from
+behind and while the front moves, 2 000 filled lanes under a tiny buffer limit, no fill upload on
+a view change, a negative stack's occlusion, a `hue` fill under Series + thresholds),
+`golden_marks3d.rs` (no marks upload on a view or morph frame, 2 000 lanes of bars and points
+under a tiny buffer limit, a front box over the one behind it and the reverse from behind, the 2D
+order at the front pose, a sprite's size on screen on the near and far lanes),
 `e2e:morph-3d` (with `-single`, `-overlays`, `-2000`), `unit:colour-by-3d`, `golden:engine-colour-by`
 (the 3D pages `3d-colour-value-waterfall`, `3d-colour-thresholds-perspective` and
 `3d-colour-series-thresholds-perspective`, each front pose equal to its 2D page where both views take

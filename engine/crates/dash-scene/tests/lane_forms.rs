@@ -767,14 +767,28 @@ fn the_pick_hits_the_drawn_step_and_reads_the_data() {
     let mid = T0 + STEP_MS * 19.5;
     // The plateau as drawn: a hit on the step lane.
     let p = at(mid, 10.0);
-    let hit = dash_scene::hover::pick_item_3d(&pick, &cam, v_css(), p.x, p.y);
+    let hit = dash_scene::hover::pick_item_3d(
+        &pick,
+        &cam,
+        &dash_scene::hover::PickView::at(1.0),
+        v_css(),
+        p.x,
+        p.y,
+    );
     let Some(dash_scene::hover::HoverItem::Point { key, .. }) = hit else {
         panic!("the plateau misses: {hit:?}")
     };
     assert_eq!(key, format!("{:016x}", 0x4300));
     // The straight join that is not drawn: no hit.
     let p = at(mid, 50.0);
-    let miss = dash_scene::hover::pick_item_3d(&pick, &cam, v_css(), p.x, p.y);
+    let miss = dash_scene::hover::pick_item_3d(
+        &pick,
+        &cam,
+        &dash_scene::hover::PickView::at(1.0),
+        v_css(),
+        p.x,
+        p.y,
+    );
     assert!(miss.is_none(), "the undrawn diagonal hits: {miss:?}");
 }
 

@@ -288,7 +288,7 @@ fn marks(v: &Viewport) -> (u32, Vec<OverlayShape>) {
         .items
         .into_iter()
         .find_map(|i| match i {
-            dash_marks::MarkItem::Marks { series, shapes, .. } => Some((series, shapes)),
+            dash_marks::MarkItem::Marks { series, shapes, .. } => Some((series, shapes.to_vec())),
             _ => None,
         })
         .unwrap_or_default()

@@ -39,8 +39,8 @@ use std::sync::Arc;
 use dash_marks::{DrawList, MarkItem};
 use dash_scene::forms::{Info3d, apply_view};
 use dash_scene::hover::{
-    HoverAt, HoverOut, PickSnap, crosshair_3d, hover_at, hover_at_3d, key_on, overlay_item,
-    pick_item, pick_item_3d,
+    HoverAt, HoverOut, PickSnap, PickView, crosshair_3d, hover_at, hover_at_3d, key_on,
+    overlay_item, pick_item, pick_item_3d,
 };
 use dash_scene::{
     Band, Camera, Comparison, DepthPlan, EventMark, FADE_MS, Fade, MorphCamera, OrbitCamera,
@@ -54,7 +54,7 @@ use crate::CoreError;
 use crate::events;
 use crate::input::{Decoded, Record};
 use dash_scene::reveal::REVEAL_MS;
-use dash_scene::style::{Stacked, stack_chunk};
+use dash_scene::style::{Stacked, stack_chunk_in};
 
 /// How a frame's next data replaces the data drawn (`frame_crossfade`'s mode).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,13 +165,16 @@ fn relabel_3d(f: &mut Frame, camera: Camera, css: Size64) {
     let Some(p3) = pick.three_d.as_ref() else {
         return;
     };
-    let hovered = f
-        .last_hover
-        .as_ref()
-        .and_then(|h| h.lane.clone())
-        .or_else(|| f.emphasis.clone())
-        .and_then(|k| hovered_lane(p3, &k))
-        .and_then(|l| u16::try_from(l).ok());
+    // The pointer's own lane (#410 part 2: a comparison layer's is not its series'), else the
+    // emphasised series'.
+    let hovered = f.last_hover.as_ref().and_then(|h| h.hit_lane).or_else(|| {
+        f.last_hover
+            .as_ref()
+            .and_then(|h| h.lane.clone())
+            .or_else(|| f.emphasis.clone())
+            .and_then(|k| hovered_lane(p3, &k))
+            .and_then(|l| u16::try_from(l).ok())
+    });
     let key = (end, css, hovered);
     if f.placed == Some(key) {
         return;
@@ -328,6 +331,12 @@ pub struct Presented {
     pub pick: Option<Arc<PickSnap>>,
     /// The camera the list is presented under (#69 Part 1: a click in 3D picks through it).
     pub camera: Option<Camera>,
+    /// The morph's linear progress it is presented at (#410 part 2: the lanes' fades a pick
+    /// follows); 0 in 2D, 1 in 3D.
+    pub p: f64,
+    /// The lane emphasis it is presented with (`View3d::hover`): the lanes a pick sees dimmed or
+    /// thickened.
+    pub hover: Option<(u32, f32)>,
 }
 
 /// A Resize as applied: CSS px, DPR and device px.
@@ -385,7 +394,9 @@ struct Frame {
     /// What the presentation on screen picks on: set when one completes.
     onscreen: Option<Arc<PickSnap>>,
     /// The camera and CSS size of the presentation on screen (#69 Part 1: the 3D click).
-    onscreen_view: Option<(Camera, Size64)>,
+    onscreen_view: Option<(Camera, PickView, Size64)>,
+    /// The lane emphasis of the list built last (`View3d::hover`), for its presentation's pick.
+    presented_hover: Option<(u32, f32)>,
     /// The line's auto-fit window (#304 §A.3): a layer input.
     fit: Option<Range64>,
     /// A data crossfade (ADR-0039) or the range morph's reveal: the previous chunk, when it
@@ -453,6 +464,7 @@ impl Frame {
             last_hover: None,
             onscreen: None,
             onscreen_view: None,
+            presented_hover: None,
             fit: None,
             fade: None,
             view: ViewIn::Flat,
@@ -490,11 +502,16 @@ fn stack_cached(
     if !dash_scene::style::transforms_values(&spec.style) {
         return None;
     }
-    if let Some(c) = cache.as_ref().filter(|c| c.built_for(data.id, &spec.style)) {
+    // A stack per axis group (T27-004, T27-006) of the spec's members (its cap).
+    let axes = spec.axis_groups(data);
+    let shown = spec.stack_members(data);
+    if let Some(c) = cache
+        .as_ref()
+        .filter(|c| c.built_for_axes(data.id, &spec.style, &axes, shown))
+    {
         return Some(c.clone());
     }
-    let shown = data.series.len().min(spec.max_series as usize);
-    let built = stack_chunk(data, shown, &spec.style, ids.next()?).map(Arc::new);
+    let built = stack_chunk_in(data, shown, &spec.style, ids.next()?, &axes).map(Arc::new);
     cache.clone_from(&built);
     built
 }
@@ -559,6 +576,12 @@ pub fn series_of(list: &DrawList) -> u32 {
     list.items
         .iter()
         .map(|i| match i {
+            // The 3D stack's group total (#410 part 2) is no series of the data.
+            MarkItem::Line { colour_slots, .. }
+                if colour_slots.iter().all(|c| *c == dash_marks::MUTED_SLOT) =>
+            {
+                0
+            }
             MarkItem::Line { series, .. } => series.end.saturating_sub(series.start),
             MarkItem::Marks { series, .. } => *series,
             MarkItem::Guides { .. }
@@ -722,7 +745,7 @@ impl Frames {
                 } else if let Some(s) = f.onscreen.as_deref() {
                     // In 3D the click picks on the lanes as presented (#69 Part 1).
                     let item = match (s.three_d.as_ref(), f.onscreen_view) {
-                        (Some(_), Some((cam, css))) => pick_item_3d(s, &cam, css, x, y),
+                        (Some(_), Some((cam, pv, css))) => pick_item_3d(s, &cam, &pv, css, x, y),
                         _ => pick_item(s, x, y),
                     };
                     self.events.push(events::select(frame, item.as_ref()));
@@ -768,6 +791,15 @@ impl Frames {
                     })
                     .0
             }),
+            hover: f.presented_hover,
+            p: f.camera.map_or(0.0, |c| {
+                f.view
+                    .camera(PlotCamera {
+                        x: c.view,
+                        y: c.value.map_or(YRange::Auto, YRange::Manual),
+                    })
+                    .1
+            }),
         })
     }
 
@@ -787,6 +819,11 @@ impl Frames {
         f.onscreen_view = p.camera.map(|c| {
             (
                 c,
+                PickView {
+                    p: p.p,
+                    hover: p.hover,
+                    dpr: f64::from(p.dpr),
+                },
                 Size64 {
                     w: f64::from(p.css.0),
                     h: f64::from(p.css.1),
@@ -1324,7 +1361,7 @@ impl Frames {
             f.last_hover = f.pick.as_deref().and_then(|p| {
                 let at = key_on(p, f.overlay.hover);
                 match (three_d, onscreen) {
-                    (true, Some((cam, css))) => hover_at_3d(p, &cam, css, at),
+                    (true, Some((cam, pv, css))) => hover_at_3d(p, &cam, &pv, css, at),
                     _ => hover_at(p, at),
                 }
             });
@@ -1372,10 +1409,17 @@ impl Frames {
         if !three_d || emphasis.is_none() {
             f.hover_lane = None;
         }
+        f.presented_hover = None;
         // The emphasised lane (owner decision 2026-11-30; the keyboard's and a legend row's too,
         // #535): only a uniform changes.
         if let (Some(p3), true) = (f.pick.as_deref().and_then(|p| p.three_d.as_ref()), three_d) {
-            let lane = emphasis.as_deref().and_then(|k| hovered_lane(p3, k));
+            // The pointer's own lane (#410 part 2), else the emphasised series'.
+            let lane = f
+                .last_hover
+                .as_ref()
+                .and_then(|h| h.hit_lane)
+                .map(u32::from)
+                .or_else(|| emphasis.as_deref().and_then(|k| hovered_lane(p3, k)));
             f.hover_lane = match (lane, f.hover_lane) {
                 (Some(l), Some((was, t0))) if l == was => Some((was, t0)),
                 (Some(l), _) => Some((l, now)),
@@ -1389,6 +1433,7 @@ impl Frames {
                 };
                 (l, k as f32)
             });
+            f.presented_hover = list.view.hover;
         }
         // The 3D crosshair: the emphasised lane's marker and the time slice on the floor.
         if let (Some(p), Some(h), true) = (f.pick.as_deref(), f.last_hover.as_ref(), three_d) {
@@ -1540,4 +1585,52 @@ fn f1c_chunk(series: u32, points: u32) -> Option<Chunk> {
         present: None,
         finite,
     })
+}
+
+#[cfg(test)]
+mod stack_cache_tests {
+    use std::sync::Arc;
+
+    use dash_scene::VisSpec;
+    use dash_wire::{ChunkBuilder, ChunkId, IdAlloc, IdSpace, SeriesMeta};
+
+    use super::stack_cached;
+
+    /// #410 part 2 (code review r3, finding New 2): the frame's stack cache is keyed on the stack's
+    /// members, so a spec whose cap admits a second series stacks it, though the data and style
+    /// are the same: two equal members of a percent stack share 50/50.
+    #[test]
+    fn a_new_series_cap_restacks_the_frames_cached_stack() {
+        let mut b = ChunkBuilder::explicit(ChunkId(7));
+        for k in 0..2u64 {
+            let meta = SeriesMeta {
+                key_hash: k,
+                labels: vec![("pod".to_owned(), format!("p{k}"))].into(),
+            };
+            if let Err(e) = b.push_series(meta, Some(&[0.0, 1000.0]), &[5.0, 5.0]) {
+                panic!("{e}");
+            }
+        }
+        let data = Arc::new(b.finish());
+        let json = r#"{"kind":"line","title":"T","unit":{"kind":"none"},"style":{"fill":null,"stack":{"mode":"percent","group":"A"}}}"#;
+        let spec = |cap: u32| match VisSpec::from_json(json) {
+            Ok(VisSpec::Line(mut l)) => {
+                l.max_series = cap;
+                VisSpec::Line(l)
+            }
+            other => panic!("{other:?}"),
+        };
+        let mut cache = None;
+        let mut ids = IdAlloc::new(IdSpace::Local);
+        let one = stack_cached(&mut cache, &spec(1), Some(&data), &mut ids);
+        let tops = |st: &dash_scene::style::Stacked, s: usize| st.chunk.series_values(s).to_vec();
+        let Some(one) = one else { panic!("no stack") };
+        assert_eq!(tops(&one, 0), vec![100.0, 100.0], "one member: all of it");
+        let Some(two) = stack_cached(&mut cache, &spec(2), Some(&data), &mut ids) else {
+            panic!("no stack")
+        };
+        assert_eq!(tops(&two, 0), vec![50.0, 50.0], "two members: 50/50");
+        assert_eq!(tops(&two, 1), vec![100.0, 100.0]);
+        assert_ne!(one.chunk.id, two.chunk.id, "another stack, another chunk");
+    }
 }

@@ -282,6 +282,23 @@ fn box_corners(a: f64, depth: f64) -> [glam::DVec3; 8] {
     out
 }
 
+/// How far before the front lane and past the back lane, of the box's depth, the depth range
+/// reaches (#410 part 2): a bar's M11 box is `MARK_BOX_DEPTH` lanes deep centred on its lane, and a
+/// lane is at most the box's depth from the next, so no box is cut by the near or far plane.
+const MARKS_REACH: f64 = 0.3;
+
+/// The box's corners with the marks' reach in depth ([`MARKS_REACH`]): the depth range's.
+fn reach_corners(a: f64, depth: f64) -> [glam::DVec3; 8] {
+    box_corners(a, depth).map(|mut c| {
+        c.z = if c.z > 0.0 {
+            depth * (1.0 + MARKS_REACH)
+        } else {
+            -depth * MARKS_REACH
+        };
+        c
+    })
+}
+
 /// A camera pose (plan §3.2): rotation, centre, half-height at the centre, projection.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pose {
@@ -393,7 +410,7 @@ fn pose_matrix(p: &Pose, a: f64, depth: f64) -> glam::DMat4 {
     let m = pose_matrix_unsheared(
         p,
         a,
-        box_corners(a, depth).map(|k| shear.transform_point3(k)),
+        reach_corners(a, depth).map(|k| shear.transform_point3(k)),
     );
     if sheared { m * shear } else { m }
 }

@@ -65,6 +65,7 @@ fn renderer(ctx: &GpuContext, max_instances: Option<u64>, sync: Sync) -> Rendere
         wgpu::TextureFormat::Rgba8Unorm,
         RendererOptions {
             max_fill_buffer: None,
+            max_marks_buffer: None,
             max_instances,
             sync,
         },
