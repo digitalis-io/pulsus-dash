@@ -259,6 +259,24 @@ func (q *Queries) RuleEvalMarks(ctx context.Context, arg RuleEvalMarksParams) ([
 	return items, nil
 }
 
+const rulePausedNow = `-- name: RulePausedNow :one
+SELECT coalesce((SELECT paused FROM alert_rules WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL), false)::boolean AS paused
+`
+
+type RulePausedNowParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// RulePausedNow is a live rule's pause flag as a tick starts (#616): the tick does not trust the
+// cached rule, whose refresh is debounced. No row (deleted) reads as false.
+func (q *Queries) RulePausedNow(ctx context.Context, arg RulePausedNowParams) (bool, error) {
+	row := q.db.QueryRow(ctx, rulePausedNow, arg.OrgID, arg.ID)
+	var paused bool
+	err := row.Scan(&paused)
+	return paused, err
+}
+
 const ruleSpecsAt = `-- name: RuleSpecsAt :many
 SELECT v.rule_id, v.version, v.spec, v.schema_version
 FROM alert_rule_versions v

@@ -421,7 +421,7 @@ func (e *Evaluator) runJob(ctx context.Context, j *job) *result {
 	started := e.o.Clock()
 	var ans Answer
 	var qerr error
-	paused := j.rule.Paused
+	paused := e.pausedNow(ctx, j.rule)
 	if !paused {
 		timeout := min(j.rule.Interval, maxQueryTimeout, e.o.QueryTimeout)
 		qctx, cancel := context.WithTimeout(ctx, timeout)
@@ -462,6 +462,34 @@ func (e *Evaluator) runJob(ctx context.Context, j *job) *result {
 	}
 	return &result{j: j, started: started, next: j.insts,
 		b: core.EvalBatch{Marks: []core.EvalMark{{Rule: j.rule.ID, At: j.tick, Status: statusError}}}}
+}
+
+// pauseReadLimit bounds a tick's read of its rule's pause flag.
+const pauseReadLimit = 2 * time.Second
+
+// pausedNow is the rule's pause flag as the tick starts, read in the tick's own short transaction
+// (#616): the cached rule's flag can be up to a debounced refresh old, so a pause or resume
+// committed before the tick would otherwise be missed. A failed read keeps the cached flag and is
+// logged; the tick's commit, on the same database, fails too if Postgres is gone.
+func (e *Evaluator) pausedNow(ctx context.Context, r *Rule) bool {
+	if e.rd == nil {
+		return r.Paused
+	}
+	rctx, cancel := context.WithTimeout(ctx, pauseReadLimit)
+	defer cancel()
+	var paused bool
+	err := e.rd.ReadOrg(rctx, r.Org, func(ctx context.Context, or orgReader) error {
+		var err error
+		paused, err = or.RulePaused(ctx, r.ID)
+		return err
+	})
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log.Warn("alerting_pause_read_failed", "rule", r.ID.String(), "error", err.Error())
+		}
+		return r.Paused
+	}
+	return paused
 }
 
 // The running guard: process-wide, over every term.

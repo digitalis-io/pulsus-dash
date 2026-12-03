@@ -161,6 +161,12 @@ func (o fakeOrg) RuleSpecsAt(ctx context.Context, refs []core.EvalRuleRef) ([]co
 	return out, nil
 }
 
+func (o fakeOrg) RulePaused(ctx context.Context, id uuid.UUID) (bool, error) {
+	o.f.mu.Lock()
+	defer o.f.mu.Unlock()
+	return o.f.refs[id].Paused, nil
+}
+
 func (o fakeOrg) RuleEvalMarks(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error) {
 	o.f.mu.Lock()
 	o.f.nMarks++

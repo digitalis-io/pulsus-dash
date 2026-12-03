@@ -166,14 +166,18 @@ A paused rule runs no query: every known instance gets `paused`. Each instance i
 ## Pause and resume
 
 `POST …/rules/{uid}/pause` and `…/resume` ([rules API](alert-rules-api.md), #616) set
-`alert_rules.paused` and notify `dash_alerting_rules` at commit. The next cache refresh gives the
-rule a fresh `Rule` with the new flag (no new version, no reload of its state), so:
+`alert_rules.paused` and notify `dash_alerting_rules` at commit. The cache refresh gives the rule
+a fresh `Rule` with the new flag (no new version, no reload of its state), but a tick does not wait
+for it: each tick reads the rule's flag itself as it starts, in its own short organisation-bound
+transaction (`RulePaused`, at most 2 s), so a pause or resume committed before a due tick is
+honoured even while the debounced refresh is still pending, and so is a tick queued with an older
+snapshot. A failed read keeps the cached flag and logs `alerting_pause_read_failed`. So:
 
 | Tick | What happens |
 |---|---|
 | first tick after the pause | no query; every known instance gets the `paused` result and moves to Paused (07 Table 3.2): one transition each, its outbox event `to: "paused"`. Timers, the error count and the absence run are cleared; flags are still recomputed |
 | later paused ticks | no query; a Paused instance stays Paused and writes no transition. The tick is still committed (`last_eval_at`, `rule_eval_stats`), so a paused rule is never "not evaluating" |
-| first tick after the resume | the query runs; each Paused instance starts again from Normal (the core's base state for a Paused instance), so a true condition gives Pending, or Firing with `for` 0, and its event reads `from: "paused"` |
+| first tick after the resume | the query runs; each Paused instance starts again from Normal (the core's base state for a Paused instance), so a true condition gives Pending, or Firing with `for` 0, and its event reads `from: "paused"`. A skipped first result (no series under `ignore`, a first error under `alert`) still moves it to Normal, with a transition ([core](alert-core.md#one-tick)) |
 
 A paused rule with no instance creates none. The [dispatcher](alert-dispatcher.md#paused-rules)
 sends nothing while the rule is paused, and a resume into the state the instance had before the
@@ -266,6 +270,7 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 | `msg` | Level | Fields |
 |---|---|---|
 | `alerting_rule_skipped` | warn | `rule`, `version`, `reason`, `error` |
+| `alerting_pause_read_failed` | warn | `rule`, `error`; the tick used the cached pause flag |
 | `alerting_rules_refresh_failed` | error | `error` (and `org`) |
 | `alerting_rules_listen_failed` | error | `error`; the cache still refreshes every 60 s |
 | `alerting_load_failed` | warn | `token`, `retry_in`, `error` |

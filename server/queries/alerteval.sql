@@ -17,6 +17,11 @@ JOIN ROWS FROM (
     unnest(sqlc.arg(vers)::bigint[])) AS u(id, ver) ON v.rule_id = u.id AND v.version = u.ver
 WHERE v.org_id = sqlc.arg(org_id);
 
+-- RulePausedNow is a live rule's pause flag as a tick starts (#616): the tick does not trust the
+-- cached rule, whose refresh is debounced. No row (deleted) reads as false.
+-- name: RulePausedNow :one
+SELECT coalesce((SELECT paused FROM alert_rules WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL), false)::boolean AS paused;
+
 -- name: RuleEvalMarks :many
 SELECT id, last_eval_at FROM alert_rules WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::uuid[]);
 
