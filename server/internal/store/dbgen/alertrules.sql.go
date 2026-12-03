@@ -26,7 +26,7 @@ func (q *Queries) DeleteRuleLinks(ctx context.Context, arg DeleteRuleLinksParams
 }
 
 const getRuleHead = `-- name: GetRuleHead :one
-SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, v.spec, v.schema_version, v.content_hash, v.created_at,
+SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, r.paused, v.spec, v.schema_version, v.content_hash, v.created_at,
        v.author_kind, v.author_id,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
@@ -45,6 +45,7 @@ type GetRuleHeadRow struct {
 	Kind          string
 	HeadVersion   int64
 	Etag          int64
+	Paused        bool
 	Spec          []byte
 	SchemaVersion int64
 	ContentHash   []byte
@@ -64,6 +65,7 @@ func (q *Queries) GetRuleHead(ctx context.Context, arg GetRuleHeadParams) (GetRu
 		&i.Kind,
 		&i.HeadVersion,
 		&i.Etag,
+		&i.Paused,
 		&i.Spec,
 		&i.SchemaVersion,
 		&i.ContentHash,
@@ -312,7 +314,7 @@ func (q *Queries) ListRuleVersions(ctx context.Context, arg ListRuleVersionsPara
 }
 
 const listRules = `-- name: ListRules :many
-SELECT r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, v.created_at,
+SELECT r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
        v.author_kind, v.author_id,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
@@ -350,6 +352,7 @@ type ListRulesRow struct {
 	Kind        string
 	Severity    string
 	HeadVersion int64
+	Paused      bool
 	CreatedAt   pgtype.Timestamptz
 	AuthorKind  string
 	AuthorID    pgtype.UUID
@@ -383,6 +386,7 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 			&i.Kind,
 			&i.Severity,
 			&i.HeadVersion,
+			&i.Paused,
 			&i.CreatedAt,
 			&i.AuthorKind,
 			&i.AuthorID,
@@ -506,6 +510,22 @@ func (q *Queries) RuleIDByUID(ctx context.Context, arg RuleIDByUIDParams) (pgtyp
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const setRulePaused = `-- name: SetRulePaused :exec
+UPDATE alert_rules SET paused = $3, etag = etag + 1 WHERE org_id = $1 AND id = $2
+`
+
+type SetRulePausedParams struct {
+	OrgID  pgtype.UUID
+	ID     pgtype.UUID
+	Paused bool
+}
+
+// #616: no new version; the ETag moves, so a client holding the old one must read again.
+func (q *Queries) SetRulePaused(ctx context.Context, arg SetRulePausedParams) error {
+	_, err := q.db.Exec(ctx, setRulePaused, arg.OrgID, arg.ID, arg.Paused)
+	return err
 }
 
 const softDeleteRule = `-- name: SoftDeleteRule :exec

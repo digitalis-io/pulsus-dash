@@ -309,6 +309,38 @@ paths:
         '200': { description: The version, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleVersion' } } } }
         '404': { description: Rule or version not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable or a rule saved by a newer server version, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}/pause:
+    post:
+      operationId: pauseAlertRule
+      tags: [alerting]
+      description: 'Pauses the rule when If-Match equals its ETag (#616): no new version; the ETag moves, an alert_rule.pause audit event and a dash_alerting_rules notification at commit. The evaluator''s next tick runs no query and moves every instance to Paused; no notification is sent while paused. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.write
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: 'Changed, or unchanged when the rule is already in that state (changed false: nothing written)', headers: { ETag: { description: Strong entity tag of the rule head, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleSaveResult' } } } }
+        '400': { description: Invalid If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Rule not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: Rule changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleConflict' } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable or a rule saved by a newer server version, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}/resume:
+    post:
+      operationId: resumeAlertRule
+      tags: [alerting]
+      description: 'Resumes a paused rule when If-Match equals its ETag (#616): no new version; the ETag moves, an alert_rule.resume audit event and a dash_alerting_rules notification at commit. The evaluator''s next tick evaluates again from Normal; an alert still firing is not notified again. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.write
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: 'Changed, or unchanged when the rule is already in that state (changed false: nothing written)', headers: { ETag: { description: Strong entity tag of the rule head, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleSaveResult' } } } }
+        '400': { description: Invalid If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Rule not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: Rule changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleConflict' } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable or a rule saved by a newer server version, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/redaction-policy:
     get:
       operationId: getRedactionPolicy
@@ -1751,7 +1783,7 @@ components:
     AlertRuleSummary:
       type: object
       additionalProperties: false
-      required: [uid, title, kind, severity, version, updatedAt, updatedBy, links]
+      required: [uid, title, kind, severity, version, updatedAt, updatedBy, links, paused]
       properties:
         uid: { type: string }
         title: { type: string }
@@ -1761,10 +1793,11 @@ components:
         updatedAt: { type: string, format: date-time }
         updatedBy: { $ref: '#/components/schemas/Author' }
         links: { type: object, additionalProperties: false, required: [count], properties: { count: { type: integer, format: int64 } } }
+        paused: { type: boolean, description: 'The rule is paused (#616): no query runs and no notification is sent; set by POST …/pause and …/resume' }
     AlertRule:
       type: object
       additionalProperties: false
-      required: [uid, title, kind, severity, version, updatedAt, updatedBy, links, etag, schemaVersion, spec, linkStatus]
+      required: [uid, title, kind, severity, version, updatedAt, updatedBy, links, paused, etag, schemaVersion, spec, linkStatus]
       properties:
         uid: { type: string }
         title: { type: string }
@@ -1774,6 +1807,7 @@ components:
         updatedAt: { type: string, format: date-time }
         updatedBy: { $ref: '#/components/schemas/Author' }
         links: { type: object, additionalProperties: false, required: [count], properties: { count: { type: integer, format: int64 } } }
+        paused: { type: boolean, description: 'The rule is paused (#616): no query runs and no notification is sent; set by POST …/pause and …/resume' }
         etag: { type: string }
         schemaVersion: { type: integer, format: int64 }
         spec: { $ref: '#/components/schemas/AlertRuleSpec' }
@@ -2007,7 +2041,7 @@ components:
       type: object
       additionalProperties: false
       required: [name, integrations]
-      description: A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt and updatedAt are type-checked and ignored, so a GET body is a valid PUT body.
+      description: A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt and health are type-checked and ignored, so a GET body is a valid PUT body.
       properties:
         uid: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
         name: { type: string, minLength: 1, maxLength: 100 }
@@ -2018,6 +2052,7 @@ components:
         etag: { type: string, readOnly: true }
         createdAt: { type: string, format: date-time, readOnly: true }
         updatedAt: { type: string, format: date-time, readOnly: true }
+        health: { type: object, readOnly: true, description: The read health; ignored }
     ContactPointCreate:
       type: object
       additionalProperties: false
@@ -2033,6 +2068,7 @@ components:
         etag: { type: string, readOnly: true }
         createdAt: { type: string, format: date-time, readOnly: true }
         updatedAt: { type: string, format: date-time, readOnly: true }
+        health: { type: object, readOnly: true, description: The read health; ignored }
     ContactPoint:
       type: object
       additionalProperties: false
@@ -2047,6 +2083,17 @@ components:
         updatedAt: { type: string, format: date-time }
         delivery: { $ref: '#/components/schemas/ContactPointDelivery' }
         integrations: { type: array, items: { $ref: '#/components/schemas/Integration' } }
+        health: { $ref: '#/components/schemas/ContactPointHealth' }
+    ContactPointHealth:
+      type: object
+      additionalProperties: false
+      required: [windowSeconds, outcomes]
+      description: 'The delivery health over the last windowSeconds (T16-016; GET only, read-only): the delivery rows by final status (in_flight excluded) and, when the newest finished row was refused (#615), its reason and time. The reason is a fixed token, never the URL or the address.'
+      properties:
+        windowSeconds: { type: integer, format: int64 }
+        outcomes: { type: object, additionalProperties: { type: integer, format: int64 } }
+        reason: { type: string, x-go-type: string, enum: [mode, scheme, host, denied_cidr, cluster_cidr, redirect] }
+        reasonAt: { type: string, format: date-time }
     IntegrationSummary:
       type: object
       additionalProperties: false

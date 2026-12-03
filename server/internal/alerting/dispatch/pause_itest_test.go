@@ -74,8 +74,10 @@ func TestPauseResumeEvaluator(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c)
 			e.cp(t, e.org, "cp-a", true)
+			// The evaluator's clock is held and moved one tick at a time; it starts 5 minutes back,
+			// so every tick it runs is in the past of the dispatcher's wall clock.
 			ev := &clock{}
-			ev.Set(time.Now().UTC())
+			ev.Set(time.Now().UTC().Add(-5 * time.Minute))
 			e.clock.Real()
 			src := &switchSource{firing: map[uuid.UUID]bool{}, n: 1}
 			fs := &evaltest.FakeSource{Fn: src.fn}

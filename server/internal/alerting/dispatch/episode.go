@@ -50,7 +50,7 @@ type eventBody struct {
 
 // parseEvent reads a transition or flag event of a fingerprint; ok is false for the others
 // (heartbeat, meta), which carry none. An event is active in s when it moves to s ∈ {firing,
-// nodata, error} without the silenced or maintenance flag.
+// nodata, error} without the silenced or maintenance flag. A move to paused is a hold (#616).
 func parseEvent(e store.DispatchEvent) (Event, bool, error) {
 	if !e.HasRule || (e.Kind != "transition" && e.Kind != "flag") {
 		return Event{}, false, nil
@@ -70,6 +70,8 @@ func parseEvent(e store.DispatchEvent) (Event, bool, error) {
 		ev.Labels = map[string]string{}
 	}
 	switch b.To {
+	case string(alertcore.Paused):
+		ev.Hold = true
 	case stateFiring, stateNoData, stateError:
 		if b.Flags&(alertcore.FlagSilenced|alertcore.FlagMaintenance) == 0 {
 			ev.State = b.To
@@ -96,10 +98,21 @@ func clone(eps []Episode) []Episode {
 // replay). With an open latest episode: active in its state updates the labels; active in
 // another state ends it at the event's time and opens the new state's; inactive ends it. With
 // none, or an ended one: active opens an episode (older ones are untouched); inactive changes
-// nothing.
+// nothing. A hold (a move to paused) changes nothing but the open episode's event id.
 func Fold(eps []Episode, ev Event) []Episode {
 	if n := len(eps); n > 0 && ev.ID <= eps[n-1].EventID {
 		return eps
+	}
+	if ev.Hold {
+		// A pause neither ends nor opens an episode (#616): an open one stays open, marked with the
+		// event, so a resume into the same state is the same identity and is not sent again.
+		n := len(eps)
+		if n == 0 || eps[n-1].End != nil {
+			return eps
+		}
+		out := clone(eps)
+		out[n-1].EventID = ev.ID
+		return out
 	}
 	out := clone(eps)
 	n := len(out)

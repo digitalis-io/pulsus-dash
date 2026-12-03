@@ -99,13 +99,13 @@ DELETE FROM notify_groups WHERE org_id = $1 AND group_hash = $2;
 
 -- RouteSnapshot reads, in one statement and so one snapshot, the route revision, the live default
 -- contact point and the group's rule with its head spec's title, severity, annotations and notify
--- (default true): a default switch and a rule edit are seen whole or not at all, and in their
+-- (default true), and its pause flag (#616): a default switch and a rule edit are seen whole or not at all, and in their
 -- commit order. found and rule_found are false when there is no default or no rule.
 -- name: RouteSnapshot :one
 WITH s AS (SELECT r.revision FROM notify_route_state r WHERE r.org_id = $1),
   c AS (SELECT p.id, p.name, p.delivery, p.integrations FROM contact_points p
         WHERE p.org_id = $1 AND p.is_default AND p.deleted_at IS NULL),
-  h AS (SELECT a.uid, a.title, a.deleted_at, a.notify_revision, v.spec FROM alert_rules a
+  h AS (SELECT a.uid, a.title, a.deleted_at, a.notify_revision, a.paused, v.spec FROM alert_rules a
         JOIN alert_rule_versions v ON v.org_id = a.org_id AND v.rule_id = a.id AND v.version = a.head_version
         WHERE a.org_id = $1 AND a.id = sqlc.arg(rule_id)::uuid)
 SELECT coalesce((SELECT revision FROM s), 0)::bigint AS revision, (c.id IS NOT NULL)::boolean AS found,
@@ -114,7 +114,7 @@ SELECT coalesce((SELECT revision FROM s), 0)::bigint AS revision, (c.id IS NOT N
   (h.uid IS NOT NULL)::boolean AS rule_found, coalesce(h.uid, '')::text AS rule_uid, coalesce(h.title, '')::text AS rule_title,
   h.deleted_at AS rule_deleted_at, coalesce(h.notify_revision, 0)::bigint AS notify_revision,
   coalesce(h.spec->>'severity', '')::text AS severity, coalesce(h.spec->'annotations', '{}'::jsonb)::text AS annotations,
-  coalesce((h.spec->>'notify')::boolean, true)::boolean AS notify
+  coalesce((h.spec->>'notify')::boolean, true)::boolean AS notify, coalesce(h.paused, false)::boolean AS paused
 FROM (SELECT 1) AS one LEFT JOIN c ON true LEFT JOIN h ON true;
 
 -- name: OpenLineage :one

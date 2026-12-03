@@ -17,7 +17,7 @@ SELECT id, etag FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at I
 SELECT id FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL;
 
 -- name: GetRuleHead :one
-SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, v.spec, v.schema_version, v.content_hash, v.created_at,
+SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, r.paused, v.spec, v.schema_version, v.content_hash, v.created_at,
        v.author_kind, v.author_id,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
@@ -25,6 +25,10 @@ WHERE r.org_id = $1 AND r.uid = $2 AND r.deleted_at IS NULL;
 
 -- name: MoveRuleHead :exec
 UPDATE alert_rules SET head_version = $3, etag = etag + 1, title = $4, kind = $5 WHERE org_id = $1 AND id = $2;
+
+-- name: SetRulePaused :exec
+-- #616: no new version; the ETag moves, so a client holding the old one must read again.
+UPDATE alert_rules SET paused = $3, etag = etag + 1 WHERE org_id = $1 AND id = $2;
 
 -- name: SoftDeleteRule :exec
 UPDATE alert_rules SET deleted_at = now(), etag = etag + 1 WHERE org_id = $1 AND id = $2;
@@ -48,7 +52,7 @@ WHERE l.org_id = $1 AND l.rule_id = $2 ORDER BY l.board_uid, l.panel_id;
 -- or a label value; strpos: % and _ are literal), board (a link row with the uid) and link
 -- (linked: at least one stored row; standalone: none); "" is absent. Keyset: newest head first,
 -- then uid ascending, strictly after the cursor.
-SELECT r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, v.created_at,
+SELECT r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
        v.author_kind, v.author_id,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version

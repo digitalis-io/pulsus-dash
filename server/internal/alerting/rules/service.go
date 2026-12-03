@@ -75,7 +75,7 @@ func toRule(h store.RuleHead, links []core.RuleLinkStatus) (core.AlertRule, erro
 	}
 	return core.AlertRule{
 		RuleSummary: core.RuleSummary{UID: h.UID, Title: h.Title, Kind: h.Kind, Severity: r.Severity, Version: h.Version,
-			UpdatedAt: h.UpdatedAt, UpdatedBy: h.Author, Links: h.Links},
+			UpdatedAt: h.UpdatedAt, UpdatedBy: h.Author, Links: h.Links, Paused: h.Paused},
 		ETag: h.ETag, SchemaVersion: rulespec.SchemaVersion, Spec: canon, LinkStatus: links,
 	}, nil
 }
@@ -444,7 +444,65 @@ func (s *Service) GetVersion(ctx context.Context, rc *core.RequestCtx, uid strin
 	return out, nil
 }
 
-// SetPaused pauses or resumes a rule (#616).
+// SetPaused pauses (core.PauseOn) or resumes (core.PauseOff) a rule when ifMatch equals its ETag
+// (#616, T11-005). No version is written: the head's paused flag changes, the ETag moves, an
+// alert_rule.pause or alert_rule.resume audit event records the replace of /paused, and the
+// alerting leader is notified at commit, so the evaluator's next tick is Paused (no query) or
+// evaluates again from Normal. A rule already in that state is unchanged (Changed false, nothing
+// written or notified); a stale ifMatch is a *core.RuleConflictError with the current head.
 func (s *Service) SetPaused(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, p core.Pause) (core.RuleSaveResult, error) {
-	return core.RuleSaveResult{}, errors.New("rules: not implemented")
+	paused := p == core.PauseOn
+	action := "alert_rule.resume"
+	if paused {
+		action = "alert_rule.pause"
+	}
+	var res core.RuleSaveResult
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		id, etag, err := tx.LockRule(ctx, uid)
+		if err != nil {
+			return err
+		}
+		if etag != ifMatch {
+			cur, err := readBack(ctx, tx, uid)
+			if err != nil {
+				return err
+			}
+			return &core.RuleConflictError{Current: cur}
+		}
+		head, err := tx.RuleHead(ctx, uid)
+		if err != nil {
+			return err
+		}
+		if head.Paused == paused {
+			res.Rule, err = readBack(ctx, tx, uid)
+			return err
+		}
+		diff, err := spec.Diff([]byte(fmt.Sprintf(`{"paused":%t}`, head.Paused)), []byte(fmt.Sprintf(`{"paused":%t}`, paused)))
+		if err != nil {
+			return err
+		}
+		if err := tx.SetRulePaused(ctx, id, paused); err != nil {
+			return err
+		}
+		ev, err := s.event(rc, action, uid, diff)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.AppendAudit(ctx, ev); err != nil {
+			return err
+		}
+		if err := tx.NotifyRules(ctx, id); err != nil {
+			return err
+		}
+		res.Rule, err = readBack(ctx, tx, uid)
+		res.Changed = true
+		return err
+	})
+	if err != nil {
+		return core.RuleSaveResult{}, err
+	}
+	if res.Changed {
+		s.logger.InfoContext(ctx, "alert rule paused", "op", action, "rule", uid, "paused", paused, "request_id", rc.RequestID)
+	}
+	return res, nil
 }

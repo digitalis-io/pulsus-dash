@@ -2791,6 +2791,9 @@ type AlertRule struct {
 	Links      struct {
 		Count int64 `json:"count"`
 	} `json:"links"`
+
+	// Paused The rule is paused (#616): no query runs and no notification is sent; set by POST …/pause and …/resume
+	Paused        bool          `json:"paused"`
 	SchemaVersion int64         `json:"schemaVersion"`
 	Severity      string        `json:"severity"`
 	Spec          AlertRuleSpec `json:"spec"`
@@ -2885,6 +2888,9 @@ type AlertRuleSummary struct {
 	Links struct {
 		Count int64 `json:"count"`
 	} `json:"links"`
+
+	// Paused The rule is paused (#616): no query runs and no notification is sent; set by POST …/pause and …/resume
+	Paused    bool      `json:"paused"`
 	Severity  string    `json:"severity"`
 	Title     string    `json:"title"`
 	Uid       string    `json:"uid"`
@@ -3217,15 +3223,18 @@ type CompletenessReadCache string
 
 // ContactPoint defines model for ContactPoint.
 type ContactPoint struct {
-	CreatedAt    time.Time            `json:"createdAt"`
-	Delivery     ContactPointDelivery `json:"delivery"`
-	Etag         string               `json:"etag"`
-	Integrations []Integration        `json:"integrations"`
-	IsDefault    bool                 `json:"isDefault"`
-	Name         string               `json:"name"`
-	Uid          string               `json:"uid"`
-	UpdatedAt    time.Time            `json:"updatedAt"`
-	Version      int64                `json:"version"`
+	CreatedAt time.Time            `json:"createdAt"`
+	Delivery  ContactPointDelivery `json:"delivery"`
+	Etag      string               `json:"etag"`
+
+	// Health The delivery health over the last windowSeconds (T16-016; GET only, read-only): the delivery rows by final status (in_flight excluded) and, when the newest finished row was refused (#615), its reason and time. The reason is a fixed token, never the URL or the address.
+	Health       *ContactPointHealth `json:"health,omitempty"`
+	Integrations []Integration       `json:"integrations"`
+	IsDefault    bool                `json:"isDefault"`
+	Name         string              `json:"name"`
+	Uid          string              `json:"uid"`
+	UpdatedAt    time.Time           `json:"updatedAt"`
+	Version      int64               `json:"version"`
 }
 
 // ContactPointConflict A stale If-Match; current is the contact point as it is now.
@@ -3236,15 +3245,18 @@ type ContactPointConflict struct {
 
 // ContactPointCreate A contact point as created (uid absent = generated). As ContactPointWrite, with each integration's required secrets.
 type ContactPointCreate struct {
-	CreatedAt    *time.Time            `json:"createdAt,omitempty"`
-	Delivery     *ContactPointDelivery `json:"delivery,omitempty"`
-	Etag         *string               `json:"etag,omitempty"`
-	Integrations []IntegrationCreate   `json:"integrations"`
-	IsDefault    *bool                 `json:"isDefault,omitempty"`
-	Name         string                `json:"name"`
-	Uid          *string               `json:"uid,omitempty"`
-	UpdatedAt    *time.Time            `json:"updatedAt,omitempty"`
-	Version      *int64                `json:"version,omitempty"`
+	CreatedAt *time.Time            `json:"createdAt,omitempty"`
+	Delivery  *ContactPointDelivery `json:"delivery,omitempty"`
+	Etag      *string               `json:"etag,omitempty"`
+
+	// Health The read health; ignored
+	Health       *map[string]interface{} `json:"health,omitempty"`
+	Integrations []IntegrationCreate     `json:"integrations"`
+	IsDefault    *bool                   `json:"isDefault,omitempty"`
+	Name         string                  `json:"name"`
+	Uid          *string                 `json:"uid,omitempty"`
+	UpdatedAt    *time.Time              `json:"updatedAt,omitempty"`
+	Version      *int64                  `json:"version,omitempty"`
 }
 
 // ContactPointDelivery defines model for ContactPointDelivery.
@@ -3252,6 +3264,14 @@ type ContactPointDelivery struct {
 	Retries        *int  `json:"retries,omitempty"`
 	SendResolved   *bool `json:"sendResolved,omitempty"`
 	TimeoutSeconds *int  `json:"timeoutSeconds,omitempty"`
+}
+
+// ContactPointHealth The delivery health over the last windowSeconds (T16-016; GET only, read-only): the delivery rows by final status (in_flight excluded) and, when the newest finished row was refused (#615), its reason and time. The reason is a fixed token, never the URL or the address.
+type ContactPointHealth struct {
+	Outcomes      map[string]int64 `json:"outcomes"`
+	Reason        *string          `json:"reason,omitempty"`
+	ReasonAt      *time.Time       `json:"reasonAt,omitempty"`
+	WindowSeconds int64            `json:"windowSeconds"`
 }
 
 // ContactPointList defines model for ContactPointList.
@@ -3290,17 +3310,20 @@ type ContactPointTestResult struct {
 	Status         *int               `json:"status,omitempty"`
 }
 
-// ContactPointWrite A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt and updatedAt are type-checked and ignored, so a GET body is a valid PUT body.
+// ContactPointWrite A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt and health are type-checked and ignored, so a GET body is a valid PUT body.
 type ContactPointWrite struct {
-	CreatedAt    *time.Time            `json:"createdAt,omitempty"`
-	Delivery     *ContactPointDelivery `json:"delivery,omitempty"`
-	Etag         *string               `json:"etag,omitempty"`
-	Integrations []IntegrationWrite    `json:"integrations"`
-	IsDefault    *bool                 `json:"isDefault,omitempty"`
-	Name         string                `json:"name"`
-	Uid          *string               `json:"uid,omitempty"`
-	UpdatedAt    *time.Time            `json:"updatedAt,omitempty"`
-	Version      *int64                `json:"version,omitempty"`
+	CreatedAt *time.Time            `json:"createdAt,omitempty"`
+	Delivery  *ContactPointDelivery `json:"delivery,omitempty"`
+	Etag      *string               `json:"etag,omitempty"`
+
+	// Health The read health; ignored
+	Health       *map[string]interface{} `json:"health,omitempty"`
+	Integrations []IntegrationWrite      `json:"integrations"`
+	IsDefault    *bool                   `json:"isDefault,omitempty"`
+	Name         string                  `json:"name"`
+	Uid          *string                 `json:"uid,omitempty"`
+	UpdatedAt    *time.Time              `json:"updatedAt,omitempty"`
+	Version      *int64                  `json:"version,omitempty"`
 }
 
 // DatasourceStatus defines model for DatasourceStatus.

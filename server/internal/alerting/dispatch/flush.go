@@ -214,6 +214,10 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 		g.Receiver = &snap.Receiver
 	}
 
+	// A paused rule's deadlines decide nothing (#616): no send, no lineage change; the open
+	// lineage's firing members are kept for the cleanup, so what was sent before the pause is
+	// still known at the first deadline after the resume.
+	held := rule.Found && rule.Paused && rule.DeletedAt == nil
 	var open *store.Lineage
 	var latest []Member
 	switch {
@@ -238,6 +242,9 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 			}
 		}
 		latest = last.Firing
+		if held {
+			break
+		}
 		win := WindowAt(eps, last, wd)
 		dec := Decide(last, win, wd, d.o.Timing, rt.sendResolved)
 		if dec.Send {
@@ -258,7 +265,7 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 				out.skipped = "no_integration"
 			}
 		}
-	case !snap.Found && notifyOn:
+	case !snap.Found && notifyOn && !held:
 		// A deadline that would have sent (something active, no lineage to compare with) but has
 		// no default contact point: counted per deadline while the group has something active.
 		if Decide(Last{}, WindowAt(eps, Last{}, wd), wd, d.o.Timing, true).Send {

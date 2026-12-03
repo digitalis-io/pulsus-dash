@@ -29,6 +29,7 @@ type RuleHead struct {
 	UpdatedAt                    time.Time
 	Author                       core.Actor
 	Links                        int64
+	Paused                       bool
 }
 
 // NewRuleVersion is one immutable rule version, written with source 'ui'.
@@ -101,13 +102,21 @@ func (t *OrgTx) RuleHead(ctx context.Context, uid string) (RuleHead, error) {
 	}
 	return RuleHead{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Title: r.Title, Kind: r.Kind, Version: r.HeadVersion, ETag: r.Etag,
 		SchemaVersion: r.SchemaVersion, Spec: r.Spec, ContentHash: r.ContentHash, UpdatedAt: r.CreatedAt.Time,
-		Author: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links}, nil
+		Author: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links, Paused: r.Paused}, nil
 }
 
 // MoveRuleHead points the rule at version, sets its title and kind, and increments its ETag.
 func (t *OrgTx) MoveRuleHead(ctx context.Context, id uuid.UUID, version int64, title, kind string) error {
 	if err := t.q.MoveRuleHead(ctx, dbgen.MoveRuleHeadParams{OrgID: pgUUID(t.org), ID: pgUUID(id), HeadVersion: version, Title: title, Kind: kind}); err != nil {
 		return fmt.Errorf("store: move rule head: %w", err)
+	}
+	return nil
+}
+
+// SetRulePaused sets the rule's pause flag and increments its ETag; no version is written (#616).
+func (t *OrgTx) SetRulePaused(ctx context.Context, id uuid.UUID, paused bool) error {
+	if err := t.q.SetRulePaused(ctx, dbgen.SetRulePausedParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Paused: paused}); err != nil {
+		return fmt.Errorf("store: set rule paused: %w", err)
 	}
 	return nil
 }
@@ -176,7 +185,7 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleSu
 	out := make([]core.RuleSummary, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, core.RuleSummary{UID: r.Uid, Title: r.Title, Kind: r.Kind, Severity: r.Severity, Version: r.HeadVersion,
-			UpdatedAt: r.CreatedAt.Time, UpdatedBy: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links})
+			UpdatedAt: r.CreatedAt.Time, UpdatedBy: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links, Paused: r.Paused})
 	}
 	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board})
 	if err != nil {

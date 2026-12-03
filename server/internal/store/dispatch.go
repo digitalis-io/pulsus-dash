@@ -71,6 +71,7 @@ type GroupRule struct {
 	Severity       string
 	Annotations    []byte
 	Notify         bool
+	Paused         bool // alert_rules.paused (#616): the dispatcher holds the group's decisions
 }
 
 // RouteSnapshot is the route revision, the live default contact point and the group's rule, read
@@ -397,7 +398,8 @@ func (t *OrgTx) RouteSnapshot(ctx context.Context, rule uuid.UUID) (RouteSnapsho
 		Delivery: []byte(r.Delivery), Integrations: []byte(r.Integrations)}
 	if r.RuleFound {
 		out.Rule = GroupRule{Found: true, UID: r.RuleUid, Title: r.RuleTitle, DeletedAt: stampPtr(r.RuleDeletedAt),
-			NotifyRevision: r.NotifyRevision, Severity: r.Severity, Annotations: []byte(r.Annotations), Notify: r.Notify}
+			NotifyRevision: r.NotifyRevision, Severity: r.Severity, Annotations: []byte(r.Annotations), Notify: r.Notify,
+			Paused: r.Paused}
 	}
 	return out, nil
 }
