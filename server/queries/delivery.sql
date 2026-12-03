@@ -5,11 +5,13 @@
 -- name: AlertingOrgIDs :many
 SELECT x::uuid AS id FROM public.alerting_org_ids() AS x;
 
+-- EnqueueDeliveryJobs: expires_at is the absolute expires_ats element when not NULL (a test job's
+-- deadline, #600), else now() + its lifetime.
 -- name: EnqueueDeliveryJobs :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at,
   max_attempts, timeout_ms, expires_at, fencing, payload)
 SELECT sqlc.arg(org_id)::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.kind, now(), u.max_attempts, u.timeout_ms,
-  now() + make_interval(secs => u.lifetime_ms / 1000.0), u.fencing, u.payload::jsonb
+  COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)), u.fencing, u.payload::jsonb
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
     unnest(sqlc.arg(idem_keys)::bytea[]),
@@ -20,9 +22,10 @@ FROM ROWS FROM (
     unnest(sqlc.arg(max_attempts)::bigint[]),
     unnest(sqlc.arg(timeouts_ms)::bigint[]),
     unnest(sqlc.arg(lifetimes_ms)::bigint[]),
+    unnest(sqlc.arg(expires_ats)::timestamptz[]),
     unnest(sqlc.arg(fencings)::bigint[]),
     unnest(sqlc.arg(payloads)::text[]))
-  AS u(id, idem_key, cp, iuid, iidx, kind, max_attempts, timeout_ms, lifetime_ms, fencing, payload)
+  AS u(id, idem_key, cp, iuid, iidx, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload)
 ON CONFLICT (org_id, idem_key) DO NOTHING;
 
 -- name: NotifyDeliveryJobs :exec
@@ -54,9 +57,13 @@ UPDATE delivery_jobs SET body = sqlc.arg(body), body_hash = sqlc.arg(body_hash)
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND body IS NULL AND done_at IS NULL;
 
 -- BumpAttempt counts a send started, under the claim's token; the row lock serialises the numbers.
+-- A test job is never marked at or after its expires_at (#600): the guard reads the clock when
+-- the row is evaluated (clock_timestamp, re-evaluated when a concurrent update made the statement
+-- wait on the row), and the caller bounds the wait itself (lock_timeout and its context).
 -- name: BumpAttempt :one
 UPDATE delivery_jobs SET attempt = attempt + 1
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL
+  AND (kind <> 'test' OR expires_at > clock_timestamp())
 RETURNING attempt;
 
 -- name: InsertDelivery :exec
@@ -65,6 +72,13 @@ INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id
 VALUES (sqlc.arg(org_id), 13, now(), sqlc.arg(id), sqlc.arg(group_key), sqlc.arg(route_id), sqlc.arg(route_path)::text[],
   sqlc.narg(contact_point_id), sqlc.narg(integration_idx), sqlc.narg(integration_kind), sqlc.arg(attempt), sqlc.arg(status),
   sqlc.narg(reason), sqlc.narg(payload_hash), sqlc.narg(error), sqlc.narg(error_class), sqlc.narg(job_id), sqlc.arg(fencing));
+
+-- InFlightAttempt is the claim's in_flight attempt row of a job, if a mark committed (an
+-- ambiguous mark's reconciliation, #600).
+-- name: InFlightAttempt :one
+SELECT attempt FROM notification_deliveries
+WHERE org_id = $1 AND job_id = $2 AND fencing = $3 AND status = 'in_flight'
+ORDER BY attempt DESC LIMIT 1;
 
 -- LockDeliveryJob takes the job row's lock first, so the finalise locks in the claim's order:
 -- the job row, then its attempt row.

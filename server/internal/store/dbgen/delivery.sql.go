@@ -42,6 +42,7 @@ func (q *Queries) AlertingOrgIDs(ctx context.Context) ([]pgtype.UUID, error) {
 const bumpAttempt = `-- name: BumpAttempt :one
 UPDATE delivery_jobs SET attempt = attempt + 1
 WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL
+  AND (kind <> 'test' OR expires_at > clock_timestamp())
 RETURNING attempt
 `
 
@@ -52,6 +53,9 @@ type BumpAttemptParams struct {
 }
 
 // BumpAttempt counts a send started, under the claim's token; the row lock serialises the numbers.
+// A test job is never marked at or after its expires_at (#600): the guard reads the clock when
+// the row is evaluated (clock_timestamp, re-evaluated when a concurrent update made the statement
+// wait on the row), and the caller bounds the wait itself (lock_timeout and its context).
 func (q *Queries) BumpAttempt(ctx context.Context, arg BumpAttemptParams) (int64, error) {
 	row := q.db.QueryRow(ctx, bumpAttempt, arg.OrgID, arg.ID, arg.Token)
 	var attempt int64
@@ -264,7 +268,7 @@ const enqueueDeliveryJobs = `-- name: EnqueueDeliveryJobs :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at,
   max_attempts, timeout_ms, expires_at, fencing, payload)
 SELECT $1::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.kind, now(), u.max_attempts, u.timeout_ms,
-  now() + make_interval(secs => u.lifetime_ms / 1000.0), u.fencing, u.payload::jsonb
+  COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)), u.fencing, u.payload::jsonb
 FROM ROWS FROM (
     unnest($2::uuid[]),
     unnest($3::bytea[]),
@@ -275,9 +279,10 @@ FROM ROWS FROM (
     unnest($8::bigint[]),
     unnest($9::bigint[]),
     unnest($10::bigint[]),
-    unnest($11::bigint[]),
-    unnest($12::text[]))
-  AS u(id, idem_key, cp, iuid, iidx, kind, max_attempts, timeout_ms, lifetime_ms, fencing, payload)
+    unnest($11::timestamptz[]),
+    unnest($12::bigint[]),
+    unnest($13::text[]))
+  AS u(id, idem_key, cp, iuid, iidx, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload)
 ON CONFLICT (org_id, idem_key) DO NOTHING
 `
 
@@ -292,10 +297,13 @@ type EnqueueDeliveryJobsParams struct {
 	MaxAttempts     []int64
 	TimeoutsMs      []int64
 	LifetimesMs     []int64
+	ExpiresAts      []pgtype.Timestamptz
 	Fencings        []int64
 	Payloads        []string
 }
 
+// EnqueueDeliveryJobs: expires_at is the absolute expires_ats element when not NULL (a test job's
+// deadline, #600), else now() + its lifetime.
 func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJobsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueDeliveryJobs,
 		arg.OrgID,
@@ -308,6 +316,7 @@ func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJo
 		arg.MaxAttempts,
 		arg.TimeoutsMs,
 		arg.LifetimesMs,
+		arg.ExpiresAts,
 		arg.Fencings,
 		arg.Payloads,
 	)
@@ -382,6 +391,27 @@ func (q *Queries) FinishDeliveryJob(ctx context.Context, arg FinishDeliveryJobPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const inFlightAttempt = `-- name: InFlightAttempt :one
+SELECT attempt FROM notification_deliveries
+WHERE org_id = $1 AND job_id = $2 AND fencing = $3 AND status = 'in_flight'
+ORDER BY attempt DESC LIMIT 1
+`
+
+type InFlightAttemptParams struct {
+	OrgID   pgtype.UUID
+	JobID   pgtype.UUID
+	Fencing int64
+}
+
+// InFlightAttempt is the claim's in_flight attempt row of a job, if a mark committed (an
+// ambiguous mark's reconciliation, #600).
+func (q *Queries) InFlightAttempt(ctx context.Context, arg InFlightAttemptParams) (int64, error) {
+	row := q.db.QueryRow(ctx, inFlightAttempt, arg.OrgID, arg.JobID, arg.Fencing)
+	var attempt int64
+	err := row.Scan(&attempt)
+	return attempt, err
 }
 
 const insertContactPoint = `-- name: InsertContactPoint :exec

@@ -1,0 +1,334 @@
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+)
+
+// The contact-point routes (#600 §3.1): hand-written so that the raw body reaches the service's
+// strict decode and secret resolution; described in api/openapi.yaml and excluded from the
+// generated server. Organisation-scoped; the local principal holds every permission (D12).
+const (
+	contactsRoute       = "/api/dash/v1/alerting/contact-points"
+	msgNoContactPoint   = "contact point not found"
+	msgInvalidContact   = "invalid contact point"
+	msgContactConflict  = "contact point conflict"
+	msgSecretUnreadable = "the secret cannot be read; re-enter it"
+	msgSecretStoreOff   = "the secret store is not configured"
+	msgTestTimeout      = "the test send did not start within its timeout"
+)
+
+var integrationUIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,19}$`)
+
+// contactRoutes serves the six contact-point routes over Deps.ContactPoints.
+type contactRoutes struct{ d Deps }
+
+func (a *contactRoutes) mount(r chi.Router) {
+	r.Get(contactsRoute, a.list)
+	r.Post(contactsRoute, a.create)
+	r.Get(contactsRoute+"/{uid}", a.get)
+	r.Put(contactsRoute+"/{uid}", a.update)
+	r.Delete(contactsRoute+"/{uid}", a.remove)
+	r.Post(contactsRoute+"/{uid}/integrations/{integration}/test", a.test)
+}
+
+// available writes 503 and returns false without a service or an organisation.
+func (a *contactRoutes) available(w http.ResponseWriter) bool {
+	if a.d.ContactPoints != nil && !a.d.Org.IsZero() {
+		return true
+	}
+	WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
+	return false
+}
+
+// The JSON images of the §3.1 schemas.
+type (
+	cpIntegrationJSON struct {
+		UID         string          `json:"uid"`
+		Kind        string          `json:"kind"`
+		Disabled    bool            `json:"disabled"`
+		Settings    json.RawMessage `json:"settings,omitempty"`
+		Unsupported bool            `json:"unsupported,omitempty"`
+	}
+	cpJSON struct {
+		UID          string                    `json:"uid"`
+		Name         string                    `json:"name"`
+		IsDefault    bool                      `json:"isDefault"`
+		Version      int64                     `json:"version"`
+		ETag         string                    `json:"etag"`
+		CreatedAt    time.Time                 `json:"createdAt"`
+		UpdatedAt    time.Time                 `json:"updatedAt"`
+		Delivery     core.ContactPointDelivery `json:"delivery"`
+		Integrations []cpIntegrationJSON       `json:"integrations"`
+	}
+	cpIntegrationSummaryJSON struct {
+		UID      string `json:"uid"`
+		Kind     string `json:"kind"`
+		Disabled bool   `json:"disabled"`
+	}
+	cpSummaryJSON struct {
+		UID          string                     `json:"uid"`
+		Name         string                     `json:"name"`
+		IsDefault    bool                       `json:"isDefault"`
+		Version      int64                      `json:"version"`
+		UpdatedAt    time.Time                  `json:"updatedAt"`
+		Integrations []cpIntegrationSummaryJSON `json:"integrations"`
+	}
+	cpListJSON struct {
+		Items     []cpSummaryJSON `json:"items"`
+		Truncated bool            `json:"truncated"`
+	}
+	cpSaveResultJSON struct {
+		ContactPoint cpJSON `json:"contactPoint"`
+		Changed      bool   `json:"changed"`
+	}
+	cpConflictJSON struct {
+		Error   api.ErrorBody `json:"error"`
+		Current cpJSON        `json:"current"`
+	}
+	cpTestJSON struct {
+		Outcome        string  `json:"outcome"`
+		Integration    string  `json:"integration"`
+		Kind           string  `json:"kind"`
+		Job            string  `json:"job"`
+		LatencyMs      *int64  `json:"latencyMs,omitempty"`
+		Status         *int64  `json:"status,omitempty"`
+		ContentKind    *string `json:"contentKind,omitempty"`
+		ResponseLength *int64  `json:"responseLength,omitempty"`
+		Class          *string `json:"class,omitempty"`
+		Reason         *string `json:"reason,omitempty"`
+	}
+)
+
+func toCPJSON(c core.ContactPoint) cpJSON {
+	out := cpJSON{UID: c.UID, Name: c.Name, IsDefault: c.IsDefault, Version: c.Version, ETag: strconv.FormatInt(c.Version, 10),
+		CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(), Delivery: c.Delivery, Integrations: make([]cpIntegrationJSON, 0, len(c.Integrations))}
+	for _, i := range c.Integrations {
+		out.Integrations = append(out.Integrations, cpIntegrationJSON{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled, Settings: i.Settings,
+			Unsupported: i.Unsupported})
+	}
+	return out
+}
+
+// fail answers a service error (§3.1). Only a stale save or delete carries the current contact
+// point; no answer carries the submitted body.
+func (a *contactRoutes) fail(ctx context.Context, w http.ResponseWriter, op string, err error) {
+	var fe *core.FieldsError
+	var ce *core.ContactPointConflictError
+	switch {
+	case errors.As(err, &fe):
+		fields := make([]api.FieldError, 0, len(fe.Fields))
+		for _, f := range fe.Fields {
+			fields = append(fields, api.FieldError{Pointer: f.Pointer, MessageKey: f.Key})
+		}
+		WriteErrorBody(w, http.StatusUnprocessableEntity, api.ErrorBody{Code: api.Invalid, Message: msgInvalidContact, Fields: &fields})
+	case errors.As(err, &ce) && ce.Reason == core.ConflictStale && ce.Current != nil:
+		writeJSON(w, http.StatusConflict, cpConflictJSON{Error: api.ErrorBody{Code: api.Conflict, Message: "contact point changed since it was read"},
+			Current: toCPJSON(*ce.Current)})
+	case errors.As(err, &ce):
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgContactConflict, Hint: hint("reason", ce.Reason)})
+	case errors.Is(err, core.ErrNotFound):
+		WriteError(w, http.StatusNotFound, api.NotFound, msgNoContactPoint)
+	case errors.Is(err, core.ErrSecretStoreUnconfigured):
+		WriteErrorBody(w, http.StatusServiceUnavailable, api.ErrorBody{Code: api.Unavailable, Message: msgSecretStoreOff,
+			Hint: hint("reason", "secret_store_unconfigured")})
+	case errors.Is(err, core.ErrTestTimeout):
+		WriteErrorBody(w, http.StatusServiceUnavailable, api.ErrorBody{Code: api.Unavailable, Message: msgTestTimeout, Hint: hint("reason", "test_timeout")})
+	case errors.Is(err, core.ErrSecretUnreadable):
+		WriteError(w, http.StatusInternalServerError, api.Internal, msgSecretUnreadable)
+	default:
+		if !errors.Is(err, context.Canceled) {
+			// The store's error text never carries a secret value (bodies are never logged).
+			a.d.Logger.ErrorContext(ctx, "contact points", "op", op, "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
+		}
+		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
+	}
+}
+
+// contactUID is the path's uid, or false (after a 404) when no contact point can have it.
+func contactUID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	uid := chi.URLParam(r, "uid")
+	if !uidPattern.MatchString(uid) {
+		WriteError(w, http.StatusNotFound, api.NotFound, msgNoContactPoint)
+		return "", false
+	}
+	return uid, true
+}
+
+// contactIfMatch is the request's single strong If-Match ETag, checked before any service call:
+// absent → 428; empty, repeated (two header lines or a list) or malformed → 400.
+func contactIfMatch(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	vs, present := r.Header["If-Match"]
+	if !present || len(vs) == 0 {
+		WriteError(w, http.StatusPreconditionRequired, api.Invalid, msgIfMatchNeeded)
+		return 0, false
+	}
+	if len(vs) != 1 || vs[0] == "" {
+		WriteError(w, http.StatusBadRequest, api.Invalid, msgIfMatchBad)
+		return 0, false
+	}
+	n, status, msg := parseIfMatch(&vs[0])
+	if status != 0 {
+		WriteError(w, status, api.Invalid, msg)
+		return 0, false
+	}
+	return n, true
+}
+
+// contactBody reads a body to its end (413 past the 2 MiB limit of bodyLimit) and refuses one
+// that is not a JSON object (400).
+func contactBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(r.Body)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		WriteError(w, http.StatusRequestEntityTooLarge, api.Invalid, "request body too large")
+		return nil, false
+	case err != nil:
+		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
+		return nil, false
+	}
+	if t := bytes.TrimSpace(body); len(t) == 0 || t[0] != '{' || !json.Valid(t) {
+		clear(body)
+		WriteError(w, http.StatusBadRequest, api.Invalid, msgInvalidRequest)
+		return nil, false
+	}
+	return body, true
+}
+
+func (a *contactRoutes) list(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	items, truncated, err := a.d.ContactPoints.ListContactPoints(r.Context(), annotationRC(r.Context()))
+	if err != nil {
+		a.fail(r.Context(), w, "list", err)
+		return
+	}
+	out := cpListJSON{Items: make([]cpSummaryJSON, 0, len(items)), Truncated: truncated}
+	for _, s := range items {
+		integs := make([]cpIntegrationSummaryJSON, 0, len(s.Integrations))
+		for _, i := range s.Integrations {
+			integs = append(integs, cpIntegrationSummaryJSON{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled})
+		}
+		out.Items = append(out.Items, cpSummaryJSON{UID: s.UID, Name: s.Name, IsDefault: s.IsDefault, Version: s.Version,
+			UpdatedAt: s.UpdatedAt.UTC(), Integrations: integs})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *contactRoutes) create(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	body, ok := contactBody(w, r)
+	if !ok {
+		return
+	}
+	cp, err := a.d.ContactPoints.CreateContactPoint(r.Context(), annotationRC(r.Context()), body)
+	clear(body) // the plaintext of any secret value (the service's copies are zeroed once sealed)
+	if err != nil {
+		a.fail(r.Context(), w, "create", err)
+		return
+	}
+	w.Header().Set("ETag", etag(cp.Version))
+	w.Header().Set("Location", contactsRoute+"/"+cp.UID)
+	writeJSON(w, http.StatusCreated, toCPJSON(cp))
+}
+
+func (a *contactRoutes) get(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	uid, ok := contactUID(w, r)
+	if !ok {
+		return
+	}
+	cp, err := a.d.ContactPoints.GetContactPoint(r.Context(), annotationRC(r.Context()), uid)
+	if err != nil {
+		a.fail(r.Context(), w, "get", err)
+		return
+	}
+	w.Header().Set("ETag", etag(cp.Version))
+	writeJSON(w, http.StatusOK, toCPJSON(cp))
+}
+
+func (a *contactRoutes) update(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	uid, ok := contactUID(w, r)
+	if !ok {
+		return
+	}
+	ifMatch, ok := contactIfMatch(w, r)
+	if !ok {
+		return
+	}
+	body, ok := contactBody(w, r)
+	if !ok {
+		return
+	}
+	res, err := a.d.ContactPoints.SaveContactPoint(r.Context(), annotationRC(r.Context()), uid, ifMatch, body)
+	clear(body)
+	if err != nil {
+		a.fail(r.Context(), w, "save", err)
+		return
+	}
+	w.Header().Set("ETag", etag(res.ContactPoint.Version))
+	writeJSON(w, http.StatusOK, cpSaveResultJSON{ContactPoint: toCPJSON(res.ContactPoint), Changed: res.Changed})
+}
+
+func (a *contactRoutes) remove(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	uid, ok := contactUID(w, r)
+	if !ok {
+		return
+	}
+	ifMatch, ok := contactIfMatch(w, r)
+	if !ok {
+		return
+	}
+	if err := a.d.ContactPoints.DeleteContactPoint(r.Context(), annotationRC(r.Context()), uid, ifMatch); err != nil {
+		a.fail(r.Context(), w, "delete", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *contactRoutes) test(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	uid, ok := contactUID(w, r)
+	if !ok {
+		return
+	}
+	integration := chi.URLParam(r, "integration")
+	if !integrationUIDPattern.MatchString(integration) {
+		WriteError(w, http.StatusNotFound, api.NotFound, msgNoContactPoint)
+		return
+	}
+	res, err := a.d.ContactPoints.TestIntegration(r.Context(), annotationRC(r.Context()), uid, integration)
+	if err != nil {
+		a.fail(r.Context(), w, "test", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, cpTestJSON{Outcome: res.Outcome, Integration: res.Integration, Kind: res.Kind, Job: res.Job.String(),
+		LatencyMs: res.LatencyMs, Status: res.Status, ContentKind: res.ContentKind, ResponseLength: res.ResponseLength, Class: res.Class,
+		Reason: res.Reason})
+}

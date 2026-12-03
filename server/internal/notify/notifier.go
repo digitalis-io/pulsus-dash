@@ -66,6 +66,24 @@ type SecretFields interface {
 	SecretRefs(settings json.RawMessage) (map[string]uuid.UUID, error)
 }
 
+// SecretSlot is one secret setting: its RFC 6901 pointer in the settings and its stable key (the
+// DeliveryCtx.Secrets key; the secret's owner field is "<integration uid>.<Key>").
+type SecretSlot struct{ Pointer, Key string }
+
+// SecretLayout is required of every SecretFields notifier (#600): the secret slots the shape of
+// raw implies, whether or not a slot holds anything. It never reads a slot's content.
+type SecretLayout interface {
+	SecretSlots(raw json.RawMessage) ([]SecretSlot, error)
+}
+
+// ShapeChecker is implemented by a notifier whose settings have a fixed structure: CheckShape
+// reports, before any slot is discovered or walked, every member outside it (unknown or
+// case-variant names, wrong types, nulls where none is allowed, missing required members, arrays
+// over their cap, secret forms where no secret belongs), at its parent level (#600).
+type ShapeChecker interface {
+	CheckShape(raw json.RawMessage) []FieldError
+}
+
 // ContentTypeClass is the receiver's content type as a fixed class, never the header's text.
 type ContentTypeClass string
 
@@ -85,6 +103,10 @@ type ResponseMeta struct {
 	ContentType ContentTypeClass
 	Length      int64
 }
+
+// ValidStatus reports whether code is an HTTP status a receipt may keep: 100 to 599. Any other
+// three-digit code a receiver sends is a failed response without a kept status (#600).
+func ValidStatus(code int) bool { return code >= 100 && code <= 599 }
 
 // Receipt is the outcome of one send. Status is 0 when no answer arrived.
 type Receipt struct {
@@ -122,6 +144,18 @@ func Register(n Notifier) {
 	registryMu.Lock()
 	defer registryMu.Unlock()
 	registry[n.Kind()] = n
+}
+
+// Kinds returns the registered kinds, sorted.
+func Kinds() []string {
+	registryMu.RLock()
+	defer registryMu.RUnlock()
+	out := make([]string, 0, len(registry))
+	for k := range registry {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Lookup returns the notifier of kind.

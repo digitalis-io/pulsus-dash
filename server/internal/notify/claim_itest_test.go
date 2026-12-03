@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -597,6 +600,259 @@ func TestDeliveryFinaliseReclaimOverlap(t *testing.T) {
 			}
 			if bytes.Contains(e.logs.Bytes(), []byte("alerting_delivery_finalise_failed")) {
 				t.Error("a finalise failed (deadlock)")
+			}
+		})
+	}
+}
+
+// TestTestJobExpiry (#600 §4, T16-028): a test job is never sent at or after its expires_at,
+// its send is cancelled at expires_at, and no second test of the integration is admitted while
+// its attempt row is in flight.
+func TestTestJobExpiry(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name+"/claimed late", func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Second})
+			e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p == notify.HookClaimed && info.Job == id {
+					time.Sleep(1500 * time.Millisecond)
+				}
+				return true
+			}})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			if j := e.job(t, id); rc.count() != 0 || j.status != "expired" {
+				t.Errorf("%d requests, job %s; want 0 and expired", rc.count(), j.status)
+			}
+		})
+		for _, at := range []notify.HookPoint{notify.HookBeforeMark, notify.HookAfterMark} {
+			t.Run(c.Name+"/"+map[notify.HookPoint]string{notify.HookBeforeMark: "mark", notify.HookAfterMark: "dispatch"}[at]+" delayed across expiry", func(t *testing.T) {
+				t.Parallel()
+				e := newEnv(t, c)
+				rc := newReceiver(t, status(200))
+				cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+				id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
+					MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Second})
+				exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
+				e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+					if p == at && info.Job == id {
+						time.Sleep(time.Until(exp.Add(200 * time.Millisecond)))
+					}
+					return true
+				}})
+				waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+				rows := e.rows(t, id)
+				// One expired row: the decision row of the unmarked job, or the marked attempt ended
+				// expired.
+				want := []string{"expired"}
+				if j := e.job(t, id); rc.count() != 0 || j.status != "expired" || j.lastErr != "not sent within delivery lifetime" || !equal(statuses(rows), want...) {
+					t.Errorf("%d requests, job %s %q, rows %v; want 0, expired, %v", rc.count(), j.status, j.lastErr, statuses(rows), want)
+				}
+				if at == notify.HookAfterMark && (len(rows) != 1 || rows[0].attempt != 1) {
+					t.Errorf("rows %+v, want the attempt-1 row ended expired", rows)
+				}
+			})
+		}
+		t.Run(c.Name+"/mark blocked across expiry", func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: 2 * time.Second})
+			exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
+			// Just before the mark, another transaction updates the job row and holds it until 1 s
+			// past expires_at: the mark's statement starts before expiry and waits on the row.
+			var once sync.Once
+			e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p == notify.HookBeforeMark && info.Job == id {
+					once.Do(func() {
+						commit := storetest.InTx(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET last_error = last_error WHERE id = $1", id)
+						time.AfterFunc(time.Until(exp.Add(time.Second)), commit)
+					})
+				}
+				return true
+			}})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			marks := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND attempt >= 1", id)
+			if j := e.job(t, id); rc.count() != 0 || j.status != "expired" || j.attempt != 0 || marks != 0 {
+				t.Errorf("%d requests, job %s attempt %d, %d marks; want 0, expired, 0, 0", rc.count(), j.status, j.attempt, marks)
+			}
+		})
+		t.Run(c.Name+"/mark ack lost", func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: 2 * time.Second})
+			exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
+			// The worker's pool goes through a proxy; once the mark is written, every reply (the
+			// mark's COMMIT acknowledgement first) is held until 1 s past expires_at, so the mark
+			// commits but the worker's deadline passes first.
+			px := newHoldProxy(t, e.tdb.AppURL)
+			db, err := store.Open(itestCtx(t), px.url, 8)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			e.start(t, wopts{db: db, at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p == notify.HookInMark && info.Job == id {
+					px.hold(exp.Add(time.Second))
+				}
+				return true
+			}})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			rows := e.rows(t, id)
+			inFlight := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND status = 'in_flight'", id)
+			if j := e.job(t, id); rc.count() != 0 || j.status != "expired" || inFlight != 0 || !equal(statuses(rows), "expired") {
+				t.Errorf("%d requests, job %s, rows %v, %d in flight; want 0, expired, [expired], 0", rc.count(), j.status, statuses(rows), inFlight)
+			}
+			if len(rows) == 1 && rows[0].attempt != 1 {
+				t.Errorf("row attempt %d, want the committed mark (attempt 1) closed expired", rows[0].attempt)
+			}
+		})
+		t.Run(c.Name+"/mark connection dropped", func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: 10 * time.Second})
+			// The worker's connections are dropped inside the mark transaction, long before
+			// expires_at: the mark fails, nothing is sent, and the job is the mark's failure.
+			px := newHoldProxy(t, e.tdb.AppURL)
+			db, err := store.Open(itestCtx(t), px.url, 1) // one connection: the mark's is the one dropped
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			var once sync.Once
+			e.start(t, wopts{workers: 1, db: db, at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p == notify.HookInMark && info.Job == id {
+					once.Do(px.drop)
+				}
+				return true
+			}})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			inFlight := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND status = 'in_flight'", id)
+			j := e.job(t, id)
+			if rc.count() != 0 || j.status != "failed" || j.lastErr != "mark failed" || inFlight != 0 {
+				t.Errorf("%d requests, job %s %q, %d in flight; want 0, failed \"mark failed\", 0", rc.count(), j.status, j.lastErr, inFlight)
+			}
+			if r := notify.TestReason(j.lastErr); r != "internal" {
+				t.Errorf("reason %q, want internal (never expired before expires_at)", r)
+			}
+			for _, row := range e.rows(t, id) {
+				if row.status != "failed" || row.class != "internal" {
+					t.Errorf("row %+v, want a committed mark closed failed, class internal", row)
+				}
+			}
+		})
+		t.Run(c.Name+"/send cut at expiry", func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			var mu sync.Mutex
+			var cancelled time.Time
+			rc := newReceiver(t, func(_ int, w http.ResponseWriter, r *http.Request) {
+				select {
+				case <-r.Context().Done():
+					mu.Lock()
+					if cancelled.IsZero() {
+						cancelled = time.Now()
+					}
+					mu.Unlock()
+				case <-time.After(10 * time.Second):
+					w.WriteHeader(http.StatusOK)
+				}
+			})
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			uid := storetest.QueryString(t, e.tdb.SuperURL, "SELECT uid FROM contact_points WHERE id = $1", cp)
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification(uid, uid, time.Now()), Kind: "test",
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Second})
+			exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
+			svc := contacts.New(e.db, e.sec, e.logger)
+			rcx := &core.RequestCtx{Org: e.org, Actor: core.LocalActor()}
+			running := func(what string) {
+				t.Helper()
+				_, err := svc.TestIntegration(itestCtx(t), rcx, uid, "hook")
+				var ce *core.ContactPointConflictError
+				if !errors.As(err, &ce) || ce.Reason != core.ConflictTestRunning {
+					t.Errorf("%s: second test = %v, want test_running", what, err)
+				}
+			}
+			running("before the send")
+			// The first run's finalise is held until released, so its attempt row stays in flight
+			// past expires_at.
+			release := make(chan struct{})
+			e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p == notify.HookAfterSend && info.Job == id {
+					<-release
+				}
+				return true
+			}})
+			inFlight := func() bool {
+				return storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND status = 'in_flight'", id) == 1
+			}
+			waitFor(t, 10*time.Second, "the send to start", inFlight)
+			waitFor(t, 5*time.Second, "expires_at to pass", func() bool { return time.Now().After(exp.Add(100 * time.Millisecond)) })
+			if !inFlight() {
+				t.Fatal("the attempt row left in_flight while its finalise was held")
+			}
+			running("past expires_at, in flight")
+			close(release)
+			waitFor(t, 10*time.Second, "the job to finish", e.done(t, id))
+			mu.Lock()
+			at := cancelled
+			mu.Unlock()
+			if d := at.Sub(exp); at.IsZero() || d < -20*time.Millisecond || d > 20*time.Millisecond {
+				t.Errorf("request cancelled %v from expires_at, want within 20 ms", d)
+			}
+			if _, err := svc.TestIntegration(itestCtx(t), rcx, uid, "hook"); err != nil {
+				t.Errorf("a test after the attempt ended: %v", err)
+			}
+		})
+	}
+}
+
+// TestTestJobClaimWait (#600 review r5): the wait for a connection before the claim is not charged
+// against a test job's lifetime: with the worker's only connection held 700 ms, a job with time
+// left after the claim is still sent and delivered.
+func TestTestJobClaimWait(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			db, err := store.Open(itestCtx(t), e.tdb.AppURL, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			e.start(t, wopts{workers: 1, db: db})
+			// A first job warms the organisation's keys and the worker's organisation cache.
+			warm, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1)})
+			waitFor(t, 30*time.Second, "the warm-up job", e.done(t, warm))
+			held := make(chan struct{})
+			go func() {
+				_ = db.Tx(context.Background(), e.org, func(context.Context, *store.OrgTx) error {
+					close(held)
+					time.Sleep(700 * time.Millisecond)
+					return nil
+				})
+			}()
+			<-held
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: 1300 * time.Millisecond})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			if j := e.job(t, id); j.status != "delivered" || rc.count() != 2 {
+				t.Errorf("job %s %q, %d requests; want delivered and one request besides the warm-up", j.status, j.lastErr, rc.count())
 			}
 		})
 	}

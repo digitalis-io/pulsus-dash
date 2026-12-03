@@ -338,6 +338,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/contact-points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The organisation's live contact points ordered by name (case-insensitive) then uid, at most 1000; truncated when there are more (#600). No settings and no secret status. Hand-written handler; excluded from server generation. */
+        get: operations["listContactPoints"];
+        put?: never;
+        /** @description Creates a contact point at version 1. Secret settings are SecretInput (write-only, ALR-062); they are sealed in the secret store and the row keeps references only; secret.set audit events precede contact_point.create. Hand-written handler; excluded from server generation. */
+        post: operations["createContactPoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/contact-points/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The contact point; each secret setting is its SecretStatus. The body is a valid PUT body (its read-only members are ignored). Hand-written handler; excluded from server generation. */
+        get: operations["getContactPoint"];
+        /** @description Saves the contact point at version + 1 when If-Match equals its ETag. A secret echoed as its status or absent keeps the stored value, value sets it, null clears it; a slot removed from the body is cleared. A save that changes nothing writes nothing (changed false). Hand-written handler; excluded from server generation. */
+        put: operations["updateContactPoint"];
+        post?: never;
+        /** @description Soft-deletes the contact point when If-Match equals its ETag; its secrets are deleted (secret.delete each, then contact_point.delete), its uid stays reserved and its pending jobs fail. Hand-written handler; excluded from server generation. */
+        delete: operations["deleteContactPoint"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends a TEST notification through the delivery worker (a kind=test job, T16-028) and answers by start + the contact point's timeout with enums and numbers only, never receiver text. pending with the job when the outcome is not known by then; 503 test_timeout when nothing was enqueued. One test per integration at a time. Hand-written handler; excluded from server generation. */
+        post: operations["testContactPointIntegration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/query/promql/range": {
         parameters: {
             query?: never;
@@ -1732,6 +1786,219 @@ export interface components {
         };
         AlertRuleVersionList: {
             items: components["schemas"]["AlertRuleVersionInfo"][];
+        };
+        ContactPointDelivery: {
+            /** @default 5 */
+            retries: number;
+            /** @default 10 */
+            timeoutSeconds: number;
+            /** @default true */
+            sendResolved: boolean;
+        };
+        IntegrationUid: string;
+        /** @description Exactly one of value (plain) or secretValue. */
+        WebhookHeader: {
+            name: string;
+            value?: string;
+            secretValue?: components["schemas"]["SecretStatus"];
+        };
+        /** @description Exactly one of value (plain) or secretValue. */
+        WebhookHeaderWrite: {
+            name: string;
+            value?: string;
+            secretValue?: components["schemas"]["SecretInput"];
+        };
+        WebhookAuth: {
+            /** @enum {string} */
+            kind: "none" | "basic" | "bearer";
+            username?: string;
+            password?: components["schemas"]["SecretStatus"];
+            token?: components["schemas"]["SecretStatus"];
+        };
+        /** @description password only with basic, token only with bearer (else secret.inactive). */
+        WebhookAuthWrite: {
+            /** @enum {string} */
+            kind: "none" | "basic" | "bearer";
+            username?: string;
+            password?: components["schemas"]["SecretInput"];
+            token?: components["schemas"]["SecretInput"];
+        };
+        WebhookSigning: {
+            secret: components["schemas"]["SecretStatus"];
+            /** @default X-Pulsus-Signature */
+            header: string;
+            /** @default X-Pulsus-Timestamp */
+            timestampHeader: string;
+        };
+        /** @description On update, secret may be omitted to keep the stored one. */
+        WebhookSigningWrite: {
+            secret?: components["schemas"]["SecretInput"];
+            /** @default X-Pulsus-Signature */
+            header: string;
+            /** @default X-Pulsus-Timestamp */
+            timestampHeader: string;
+        };
+        WebhookSigningCreate: {
+            secret: components["schemas"]["SecretInput"];
+            /** @default X-Pulsus-Signature */
+            header: string;
+            /** @default X-Pulsus-Timestamp */
+            timestampHeader: string;
+        };
+        WebhookTLS: {
+            caCertPem?: string;
+            serverName?: string;
+        };
+        /** @description A webhook's settings as read; every secret slot is a SecretStatus (T18-020). */
+        WebhookSettings: {
+            url?: components["schemas"]["SecretStatus"];
+            /** @enum {string} */
+            method?: "POST" | "PUT";
+            maxAlerts?: number;
+            headers?: components["schemas"]["WebhookHeader"][];
+            auth?: components["schemas"]["WebhookAuth"];
+            signing?: components["schemas"]["WebhookSigning"] | null;
+            tls?: components["schemas"]["WebhookTLS"] | null;
+        };
+        /** @description A webhook's settings as written on update (#572 §3.6); every secret slot is a SecretInput, and an omitted slot keeps its stored secret (url and signing.secret included). A secret form anywhere else is refused (secret.inactive). */
+        WebhookSettingsWrite: {
+            url?: components["schemas"]["SecretInput"];
+            /** @enum {string} */
+            method?: "POST" | "PUT";
+            maxAlerts?: number;
+            headers?: components["schemas"]["WebhookHeaderWrite"][];
+            auth?: components["schemas"]["WebhookAuthWrite"];
+            signing?: components["schemas"]["WebhookSigningWrite"] | null;
+            tls?: components["schemas"]["WebhookTLS"] | null;
+        };
+        /** @description A webhook's settings as written on create; url and, with signing, signing.secret are required. */
+        WebhookSettingsCreate: {
+            url: components["schemas"]["SecretInput"];
+            /** @enum {string} */
+            method?: "POST" | "PUT";
+            maxAlerts?: number;
+            headers?: components["schemas"]["WebhookHeaderWrite"][];
+            auth?: components["schemas"]["WebhookAuthWrite"];
+            signing?: components["schemas"]["WebhookSigningCreate"] | null;
+            tls?: components["schemas"]["WebhookTLS"] | null;
+        };
+        IntegrationWrite: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /** @enum {string} */
+            kind: "webhook";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["WebhookSettingsWrite"];
+        };
+        IntegrationCreate: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /** @enum {string} */
+            kind: "webhook";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["WebhookSettingsCreate"];
+        };
+        /** @description settings is absent, and unsupported true, for a stored integration whose kind this server cannot show (no secret status or reference ever leaves); such an integration can only be removed. */
+        Integration: {
+            uid: components["schemas"]["IntegrationUid"];
+            kind: string;
+            disabled: boolean;
+            settings?: components["schemas"]["WebhookSettings"];
+            unsupported?: boolean;
+        };
+        /** @description A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt and updatedAt are type-checked and ignored, so a GET body is a valid PUT body. */
+        ContactPointWrite: {
+            uid?: string;
+            name: string;
+            /** @default false */
+            isDefault: boolean;
+            delivery?: components["schemas"]["ContactPointDelivery"];
+            integrations: components["schemas"]["IntegrationWrite"][];
+            /** Format: int64 */
+            readonly version?: number;
+            readonly etag?: string;
+            /** Format: date-time */
+            readonly createdAt?: string;
+            /** Format: date-time */
+            readonly updatedAt?: string;
+        };
+        /** @description A contact point as created (uid absent = generated). As ContactPointWrite, with each integration's required secrets. */
+        ContactPointCreate: {
+            uid?: string;
+            name: string;
+            /** @default false */
+            isDefault: boolean;
+            delivery?: components["schemas"]["ContactPointDelivery"];
+            integrations: components["schemas"]["IntegrationCreate"][];
+            /** Format: int64 */
+            readonly version?: number;
+            readonly etag?: string;
+            /** Format: date-time */
+            readonly createdAt?: string;
+            /** Format: date-time */
+            readonly updatedAt?: string;
+        };
+        ContactPoint: {
+            uid: string;
+            name: string;
+            isDefault: boolean;
+            /** Format: int64 */
+            version: number;
+            etag: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            delivery: components["schemas"]["ContactPointDelivery"];
+            integrations: components["schemas"]["Integration"][];
+        };
+        IntegrationSummary: {
+            uid: components["schemas"]["IntegrationUid"];
+            kind: string;
+            disabled: boolean;
+        };
+        ContactPointSummary: {
+            uid: string;
+            name: string;
+            isDefault: boolean;
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            updatedAt: string;
+            integrations: components["schemas"]["IntegrationSummary"][];
+        };
+        ContactPointList: {
+            items: components["schemas"]["ContactPointSummary"][];
+            truncated: boolean;
+        };
+        ContactPointSaveResult: {
+            contactPoint: components["schemas"]["ContactPoint"];
+            changed: boolean;
+        };
+        /** @description A stale If-Match; current is the contact point as it is now. */
+        ContactPointConflict: {
+            error: components["schemas"]["ErrorBody"];
+            current: components["schemas"]["ContactPoint"];
+        };
+        /** @description The answer of a test send (T16-028); enums and numbers only, never receiver text. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent or the outcome is unknown. */
+        ContactPointTestResult: {
+            /** @enum {string} */
+            outcome: "success" | "failed" | "pending";
+            integration: components["schemas"]["IntegrationUid"];
+            kind: string;
+            /** Format: uuid */
+            job: string;
+            /** Format: int64 */
+            latencyMs?: number;
+            status?: number;
+            /** @enum {string} */
+            contentKind?: "json" | "text" | "html" | "xml" | "other" | "none";
+            /** Format: int64 */
+            responseLength?: number;
+            /** @enum {string} */
+            class?: "http_status" | "body_too_large" | "canceled" | "timeout" | "dns" | "connect_refused" | "connection_reset" | "tls" | "internal" | "not_sent" | "unknown";
+            /** @enum {string} */
+            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal";
         };
     };
     responses: {
@@ -3168,6 +3435,387 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listContactPoints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contact points of the organisation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactPointList"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createContactPoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactPointCreate"];
+            };
+        };
+        responses: {
+            /** @description Contact point created */
+            201: {
+                headers: {
+                    /** @description Strong entity tag (the version) */
+                    ETag?: string;
+                    /** @description URL of the new contact point */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactPoint"];
+                };
+            };
+            /** @description The body is not a JSON object */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The uid is taken (hint.reason uid_taken; a deleted uid stays reserved) or another contact point is the default (default_taken) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Invalid members (fields: pointer from the body root and message_key) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A stored secret cannot be read */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable, or a secret value given with no KEK configured (hint.reason secret_store_unconfigured) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getContactPoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contact point */
+            200: {
+                headers: {
+                    /** @description Strong entity tag (the version) */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactPoint"];
+                };
+            };
+            /** @description Contact point not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateContactPoint: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactPointWrite"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    /** @description Strong entity tag (the version) */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactPointSaveResult"];
+                };
+            };
+            /** @description The body is not a JSON object */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Contact point not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Changed since it was read (ContactPointConflict with current), or default_taken (ErrorEnvelope with hint.reason) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactPointConflict"] | components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Invalid members (fields: pointer from the body root and message_key) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A stored secret cannot be read */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable, or a secret value given with no KEK configured (hint.reason secret_store_unconfigured) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteContactPoint: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Contact point not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Changed since it was read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactPointConflict"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    testContactPointIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                integration: components["schemas"]["IntegrationUid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The outcome (success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactPointTestResult"];
+                };
+            };
+            /** @description Contact point or integration not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A test of the integration is running (hint.reason test_running) or the integration is disabled (integration_disabled) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A stored secret cannot be read */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable; nothing enqueued by the deadline (hint.reason test_timeout); the integration has secrets and no KEK is configured (secret_store_unconfigured) */
             503: {
                 headers: {
                     [name: string]: unknown;

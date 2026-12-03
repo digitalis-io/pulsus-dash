@@ -376,8 +376,18 @@ and a fixed error text; the receiver's answer is never logged or stored.
 | `internal` | an egress denial, a URL that fails the checks at send time, or a fault | no |
 
 The contact-point health badge and the meta-alert on a failing contact point are
-[#577](https://github.com/digitalis-io/pulsus-dash/issues/577) and
-[#600](https://github.com/digitalis-io/pulsus-dash/issues/600).
+[#577](https://github.com/digitalis-io/pulsus-dash/issues/577).
+
+**Test sends.** `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`
+enqueues a test job and answers by the contact point's timeout
+([contact points API](../server/contact-points.md#test-send)). It needs a running delivery worker
+(every replica runs one) to send; with the workers saturated it answers `pending` and the job
+expires unsent. A `503 test_timeout` means nothing was enqueued in time: Postgres was slow, its
+pool exhausted, or the contact point's row locked by another write. A test needs the KEK when
+the integration has secrets (`503 secret_store_unconfigured` otherwise). The test job's
+`expires_at` is set from the server's clock and checked on the workers' and Postgres's, so keep
+the clocks NTP-synchronised. Logs: `contact point test` (`contact_point`, `integration`, `job`,
+`outcome`, `elapsed_ms`).
 
 ### Egress denied
 

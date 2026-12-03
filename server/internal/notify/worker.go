@@ -50,6 +50,7 @@ const (
 	hookAfterMark                    // after the mark, before the send
 	hookAfterSend                    // after the send, before the finalise
 	hookFinalise                     // inside the finalise transaction, with the job and attempt rows locked
+	hookInMark                       // inside the mark transaction, after the mark, before COMMIT
 )
 
 // HookInfo describes the run at a hook point.

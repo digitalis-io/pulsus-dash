@@ -153,6 +153,10 @@ A test job's final row is `test`.
 - **Lifetime.** If a wait would pass `expires_at`, the job ends `expired`, with a decision row
   `retry-after beyond delivery lifetime`.
 
+**Status codes.** A receiver code outside 100–599 is not kept: the webhook fails the send
+(class `internal`, not retried) and the row has no
+`response_code`.
+
 **The response record (T16-016).** A row keeps the status code, the content type as a class
 (`json`, `text`, `html`, `xml`, `other`, `none`: `secrets.ContentKindOf`, never the header's
 text), the length drained (at most 10 MiB) and the latency. It also keeps the class and the fixed
@@ -180,6 +184,40 @@ Each secret setting is stored as `{"ref": "<uuid>"}`, owned by
 own `recover` logs `alerting_delivery_panic` with the job id, the text `internal error` and
 `secrets.Frames()`, then ends the job `failed`. Neither logs the panic value or a goroutine dump.
 `forbidigo` refuses `debug.Stack` and `runtime.Stack` in `internal/notify` and `internal/egress`.
+
+## Test jobs
+
+The [contact points API](contact-points.md#test-send) enqueues a `kind=test` job (#600): one
+attempt (`max_attempts` 1), an absolute `expires_at` (`NewDeliveryJob.ExpiresAt`, the API's
+deadline minus 50 ms, since `now()` in its transaction is the transaction's start), and the TEST
+payload of `notify.TestNotification`. The worker runs it like any job, with three differences:
+
+- After the claim, and again before `MarkSendStarted`, a test job whose `expires_at` has come
+  ends `expired` (`not sent within delivery lifetime`) without a send. One absolute instant is
+  used throughout: `expires_at − db_now` (the time Postgres reported left at the claim) from the
+  local monotonic instant taken inside the claim transaction when its rows arrived, so a wait for
+  a connection before the claim is never charged.
+- The mark transaction runs under the job's expiry: its context ends at that instant (the pool
+  acquire included) and `lock_timeout` is set to the time left, so a lock wait cannot carry it
+  past expiry. `BumpAttempt` also refuses a test job unless `expires_at > clock_timestamp()`. A
+  refused mark zeroes the job's secrets and then ends the job `expired` (fenced). A mark
+  transaction that returns an error is ambiguous (its COMMIT may have landed with the answer
+  lost): after zeroing the secrets, one transaction under the job row's lock and the claim token
+  closes this claim's `in_flight` attempt row if one committed and finishes the job, with no
+  retry. Past `expires_at` both end `expired` (`not sent within delivery lifetime`, with the
+  unsent decision row when no mark committed); before it, both end `failed` with `mark failed`,
+  class `internal`, so the API never reports an early expiry. No `in_flight` row outlives it,
+  and an attempt closed without its send keeps no latency (`latency_ms` NULL): latency is kept
+  only for a started send. A job marked but past that
+  instant before dispatch ends `expired`, its attempt row too, with no send.
+- The send's deadline is `min(start + timeout_ms, expires_at)`, so a send is cut at `expires_at`.
+- Its final attempt row has status `test`; an unknown outcome is never resent (`test outcome
+  unknown`).
+
+So a test sends at most once and never after the API answered. `notify.TestReason` maps a job's
+fixed `last_error` to the API's `reason` (`secret_unusable`, `expired`, …). Expired test jobs
+write `expired` decision rows like any job: the health badge and meta-alert (T16 §4.9 row 13,
+#577) must leave `kind=test` jobs out.
 
 ## Shutdown and failures
 

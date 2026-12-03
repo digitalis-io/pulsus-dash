@@ -1,8 +1,11 @@
+//go:build itest
+
 package notify
 
 import "time"
 
-// Test access to the worker's hooks (worker_itest_test.go, claim_itest_test.go).
+// Itest access to the worker's hooks (this package's itests and the contact-point itests);
+// compiled only with -tags itest.
 
 // HookPoint is a point of a run where the test hook is called.
 type HookPoint = hookPoint
@@ -15,6 +18,7 @@ const (
 	HookAfterMark   = hookAfterMark
 	HookAfterSend   = hookAfterSend
 	HookFinalise    = hookFinalise
+	HookInMark      = hookInMark
 )
 
 // SetHooks installs the test hooks on o.

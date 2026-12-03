@@ -14,6 +14,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
@@ -128,9 +129,11 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		return fail(e, code, msg)
 	}
 	// 7c. The delivery engine (#572): the metrics registry (#580 serves it), the egress client
-	// and the worker. Every serve process runs a worker; claims are per organisation.
+	// and the worker. Every serve process runs a worker; claims are per organisation. The
+	// contact-point API (#600) writes through the same secret store.
 	reg := prometheus.NewRegistry()
-	worker, err := newDeliveryWorker(cfg, db, secrets.New(db, ring, logger), reg, logger)
+	sec := secrets.New(db, ring, logger)
+	worker, err := newDeliveryWorker(cfg, db, sec, reg, logger)
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
@@ -158,7 +161,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Logger: logger, Probe: db, SchemaLatest: store.SchemaLatest(),
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
-			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: rules.New(db, logger), Redaction: redact.NewService(db, logger), Org: install.BootstrapOrg, AuditPartitions: partitions,
+			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: rules.New(db, logger), Redaction: redact.NewService(db, logger),
+			ContactPoints: contacts.New(db, sec, logger), Org: install.BootstrapOrg, AuditPartitions: partitions,
 			HTTP2Limits: gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

@@ -58,6 +58,9 @@ type Deps struct {
 	// Redaction is the redaction policy service; nil (or a zero Org) answers every redaction
 	// policy route with 503.
 	Redaction RedactionPolicies
+	// ContactPoints is the contact-point service; nil (or a zero Org) answers every contact-point
+	// route with 503.
+	ContactPoints core.ContactPoints
 	// Org is the organisation of every request until authentication lands (D12).
 	Org core.OrgID
 	// AuditPartitions is the audit partition health for /readyz; nil reports unknown.
@@ -105,6 +108,7 @@ func New(d Deps) http.Handler {
 	(&annotationRoutes{d: d}).mount(r)
 	(&ruleRoutes{d: d}).mount(r)
 	(&redactionRoutes{d: d}).mount(r)
+	(&contactRoutes{d: d}).mount(r)
 	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusMethodNotAllowed, api.Invalid, "method not allowed")
 	})

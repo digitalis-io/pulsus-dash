@@ -2,7 +2,8 @@
 
 This page is the developer's entry to alerting in the Pulsus Dash server (`pulsus-dash serve`). It
 lists the alerting pages in reading order, shows how a rule becomes a notification, and summarises
-the data model. It covers alerting as built through the delivery engine (#572). The user's view is
+the data model. It covers alerting as built through the delivery engine (#572) and the contact
+points API (#600). The user's view is
 [Alerting](../user/alerting.md); the operator's is [Operating alerting](../operations/alerting.md).
 
 Design: [07](../../designs/product/07-alerting.md),
@@ -23,6 +24,7 @@ Design: [07](../../designs/product/07-alerting.md),
 | 4 | [Alert evaluator loop](alert-evaluator.md) | the leader's pass, the tick grid, late and missed ticks, the query deadline, the rule cache, what a tick writes, the outbox event | `internal/alerting/eval` |
 | 5 | [Alert query source](alert-query-source.md) | what a tick sends to PulsusDB, variables and fan-out, result mapping, the alerting lane | `internal/alerting/pdbsource` |
 | 6 | [Secret store](secrets.md) | the write-only store of contact point secrets: KEK, DEKs, `ApplyAll`, `GetForUse`, `UseAll`, `SendError` | `internal/secrets` |
+| 6a | [Contact points API](contact-points.md) | contact points, write-only secret slots, the six routes, the test send and its deadline | `internal/alerting/contacts`, `internal/gateway` |
 | 7 | [Alert delivery](alert-delivery.md) | the delivery engine: claims, send marks, stored bodies, redaction, retries, metrics | `internal/notify`, `internal/redact` |
 | 8 | [Generic webhook](webhook.md) | the first integration: settings, request, signature, body | `internal/notify/webhook` |
 | 9 | [Egress](egress.md) | the outbound HTTP client of deliveries and its address rules | `internal/egress` |
@@ -111,7 +113,6 @@ and with their exact rules in the [server configuration table](README.md#configu
 
 | Part | Issue |
 |---|---|
-| Contact points API and test send | [#600](https://github.com/digitalis-io/pulsus-dash/issues/600) |
 | Dispatcher, `nflog`, default route, fenced enqueue | [#601](https://github.com/digitalis-io/pulsus-dash/issues/601) |
 | Template engine | [#573](https://github.com/digitalis-io/pulsus-dash/issues/573) |
 | Slack and email | [#574](https://github.com/digitalis-io/pulsus-dash/issues/574) |
