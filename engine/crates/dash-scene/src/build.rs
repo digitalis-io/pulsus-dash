@@ -793,6 +793,8 @@ pub fn build_frame(v: &Viewport) -> Built {
         // without any emphasis of its own.
         let mut always: Vec<u16> = plan.lanes.first().map(|_| 0u16).into_iter().collect();
         always.extend(crate::lane_labels::breaching(&items, spec));
+        let texts: std::sync::Arc<[crate::lane_labels::LaneLabel]> =
+            crate::lane_labels::lane_texts(&items, &spec.lane_names).into();
         let labels = crate::lane_labels::place(&crate::lane_labels::LabelsIn {
             items: &items,
             camera: &end,
@@ -802,6 +804,9 @@ pub fn build_frame(v: &Viewport) -> Built {
             always: &always,
             names: &spec.lane_names,
             orientation: spec.lane_labels,
+            hovered: None,
+            prev: &[],
+            texts: Some(&texts),
         });
         layer.runs.extend(crate::lane_labels::runs(
             &labels,
@@ -816,6 +821,8 @@ pub fn build_frame(v: &Viewport) -> Built {
             plot,
             view: window,
             labels: labels.labels,
+            always,
+            texts,
             names: std::sync::Arc::new(spec.lane_names.clone()),
             orientation: spec.lane_labels,
         });

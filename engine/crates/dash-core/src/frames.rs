@@ -151,6 +151,45 @@ impl OverlayIn {
 /// How long a hovered 3D lane's emphasis takes to come in, ms (owner decision 2026-11-30).
 pub const HOVER_EMPHASIS_MS: f64 = 120.0;
 
+/// Places `f`'s 3D lane labels again for `camera` at `css` when either or the hovered lane changed
+/// since they were last placed ([`dash_scene::lane_labels::relabel`]): the label runs of its cached
+/// layer and the labels its pick picks on.
+fn relabel_3d(f: &mut Frame, camera: Camera, css: Size64) {
+    let end = match camera {
+        Camera::Morph(m) => Camera::Orbit3D(m.to),
+        c => c,
+    };
+    let Some(pick) = f.pick.as_ref() else {
+        return;
+    };
+    let Some(p3) = pick.three_d.as_ref() else {
+        return;
+    };
+    let hovered = f
+        .last_hover
+        .as_ref()
+        .and_then(|h| h.lane.clone())
+        .or_else(|| f.emphasis.clone())
+        .and_then(|k| hovered_lane(p3, &k))
+        .and_then(|l| u16::try_from(l).ok());
+    let key = (end, css, hovered);
+    if f.placed == Some(key) {
+        return;
+    }
+    f.placed = Some(key);
+    let labels = dash_scene::lane_labels::relabel(p3, &end, css, hovered);
+    if let Some(layer) = f.layer.as_mut() {
+        dash_scene::lane_labels::swap_runs(layer, &labels, &p3.plot, f.theme, p3.orientation);
+    }
+    if labels.labels != p3.labels {
+        let mut snap = PickSnap::clone(pick);
+        if let Some(t) = snap.three_d.as_mut() {
+            t.labels = labels.labels;
+        }
+        f.pick = Some(Arc::new(snap));
+    }
+}
+
 /// The lane (in the front order) of the series with key `hex` in the 3D layout; None when not drawn.
 fn hovered_lane(p3: &dash_scene::hover::Pick3d, hex: &str) -> Option<u32> {
     let key = u64::from_str_radix(hex, 16).ok()?;
@@ -372,6 +411,9 @@ struct Frame {
     motion_cut: bool,
     /// The hovered 3D lane and when its emphasis started (owner decision 2026-11-30).
     hover_lane: Option<(u32, f64)>,
+    /// What the 3D lane labels in `layer` and `pick` were last placed for (owner bug 2026-12-03):
+    /// the camera (a morph's end pose), the CSS size and the hovered lane; None after a build.
+    placed: Option<(Camera, Size64, Option<u16>)>,
     /// The host's emphasised series (#535): a legend row under the pointer or the keyboard
     /// crosshair's row; the key as the host sent it. The pointer's own hovered line wins.
     emphasis: Option<String>,
@@ -407,6 +449,7 @@ impl Frame {
             overlay_dirty: false,
             layer_dirty: true,
             layer: None,
+            placed: None,
             last_hover: None,
             onscreen: None,
             onscreen_view: None,
@@ -1269,6 +1312,7 @@ impl Frames {
                 _ => None,
             };
             f.layer = Some(built.list);
+            f.placed = None;
             f.layer_3d = three_d;
             f.layer_dirty = f.fade.is_some() || f.compare_fade.is_some() || f.front_move.is_some();
         }
@@ -1288,6 +1332,13 @@ impl Frames {
         } else {
             None
         };
+        // The 3D lane labels follow the camera (owner bug 2026-12-03): placed again for a new pose
+        // (a morph's end pose), size or hovered lane, each region thinned only as much as it needs
+        // there and the labels shown so far keeping their places until they touch. Only the label
+        // runs of the cached layer and the pick's labels change.
+        if three_d {
+            relabel_3d(f, camera, css);
+        }
         let mut list = f.layer.clone()?;
         // A new view moves only the uniforms (plan §3.1): the same items, another view.
         if let Some(info) = f.info.as_ref() {
