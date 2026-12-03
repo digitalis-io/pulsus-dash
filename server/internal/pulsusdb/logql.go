@@ -307,9 +307,44 @@ type LogInstantQuery struct {
 	At    time.Time // the evaluation time; sent in ns
 }
 
-// LogQuery runs a LogQL instant query.
+// logInstantLimit is the limit of an instant log query: a metric query ignores it, as the
+// reference clients send it.
+const logInstantLimit = 1000
+
+// LogQuery runs a LogQL instant query (an alert rule's tick, #570): GET /api/logs/v1/query with
+// the query byte for byte, time in ns, limit 1000 and direction backward, sent as a POST form when
+// the URL would pass the GET limit; retried and timed out as the PromQL instant query. The body is
+// decoded completely before LogQuery returns; a result other than a vector or a scalar (a log
+// query's streams) is KindProtocol.
 func (c *Client) LogQuery(ctx context.Context, rc *core.RequestCtx, q LogInstantQuery) (*ResultStream, error) {
-	return nil, protocolError()
+	start := time.Now()
+	cl := call{route: "logs_query", method: http.MethodGet, path: "/api/logs/v1/query", query: q.Query,
+		form: url.Values{"query": {q.Query}, "time": {nsParam(q.At.UnixNano())}, "limit": {strconv.Itoa(logInstantLimit)},
+			"direction": {Backward.String()}},
+		inputs: []guardInput{{"query", q.Query}}, limit: c.o.Limits.DataBody, retry: true, timeout: true, postOver: true}
+	resp, err := c.do(ctx, rc, cl)
+	if err != nil {
+		c.logCall(ctx, rc, cl.route, start, resp, err)
+		return nil, err
+	}
+	comp := newComp(resp.hdr, c.o.Limits)
+	src, err := newSource(resp, comp, c.o.Limits)
+	var res instantResult
+	if err == nil {
+		res, err = src.readInstant()
+	}
+	if err == nil && res.typ != ResultVector && res.typ != ResultScalar {
+		err = protocolError()
+	}
+	if err != nil {
+		err = readError(ctx, err)
+		resp.close()
+		c.logCall(ctx, rc, cl.route, start, resp, err)
+		return nil, err
+	}
+	rs := newInstantStream(ctx, src, resp, c.o.Limits, comp, res)
+	c.logCall(ctx, rc, cl.route, start, resp, nil)
+	return rs, nil
 }
 
 // LogMatchQuery is a log completion query (labels, label values).

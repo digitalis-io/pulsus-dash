@@ -93,6 +93,9 @@ func New(o Options) *Client {
 	if o.TenantConcurrency < 1 {
 		o.TenantConcurrency = 16
 	}
+	if o.AlertingConcurrency < 1 {
+		o.AlertingConcurrency = 32
+	}
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)
 	}
@@ -119,7 +122,7 @@ func New(o Options) *Client {
 		o: o,
 		http: &http.Client{Transport: o.Transport, Timeout: clientTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		limiter: &tenantLimiter{n: o.TenantConcurrency},
+		limiter: &tenantLimiter{n: o.TenantConcurrency, alerting: o.AlertingConcurrency},
 		budget:  newRetryBudget(),
 	}
 }
@@ -256,7 +259,7 @@ func (c *Client) do(ctx context.Context, rc *core.RequestCtx, cl call) (*respons
 		return nil, err
 	}
 	red := newRedactor(b, cred)
-	release, err := c.limiter.acquire(ctx, b.ID)
+	release, err := c.limiter.acquire(ctx, b.ID, classOf(rc.Priority))
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctxError(ctx)
@@ -334,7 +337,7 @@ func (c *Client) remaining(ctx context.Context) time.Duration {
 	return d.Sub(c.o.Now())
 }
 
-// clusterKey is scheme://host:port of the binding, the retry budget's key.
+// clusterKey is scheme://host:port of the binding: with the class, the retry budget's key.
 func clusterKey(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -354,7 +357,7 @@ func clusterKey(raw string) string {
 // 503, or the error of the last attempt with the headers of its response, if it had one.
 func (c *Client) attempts(ctx context.Context, rc *core.RequestCtx, cl call, cred string, red redactor) (*http.Response, int, http.Header, error) {
 	b := rc.Tenant.Binding
-	cluster := clusterKey(b.DatasourceURL)
+	cluster := budgetKey(clusterKey(b.DatasourceURL), classOf(rc.Priority))
 	limit := maxAttempts
 	if !cl.retry {
 		limit = 1
@@ -561,6 +564,10 @@ var hmacKey = sync.OnceValue(func() []byte {
 	return k
 })
 
+// QueryIDHash is the log form of a query id (the alert source's alerting_query_failed): an HMAC
+// prefix under this process's key, never the id itself; "" for none.
+func QueryIDHash(id string) string { return queryIDHash(id) }
+
 func queryIDHash(raw string) string {
 	if raw == "" {
 		return ""
@@ -574,7 +581,7 @@ func queryIDHash(raw string) string {
 // an upstream value or text, the URL, credentials or the query (§4.4).
 // extra are further key-value attributes (a log page's page_request).
 func (c *Client) logCall(ctx context.Context, rc *core.RequestCtx, route string, start time.Time, r *response, err error, extra ...any) {
-	attrs := []any{"route", route, "tenant", rc.Tenant.Binding.Slug}
+	attrs := []any{"route", route, "tenant", rc.Tenant.Binding.Slug, "class", classOf(rc.Priority).String()}
 	status, attempts, rawID, cache := 0, 0, "", ""
 	if r != nil {
 		status, attempts, rawID, cache = r.status, r.attempts, r.rawID, r.hdr.ReadCache

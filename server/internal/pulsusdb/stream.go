@@ -121,6 +121,7 @@ func (b *compBuilder) finish() Completeness {
 	if b.omittedI > 0 {
 		b.c.Infos = append(b.c.Infos, fmt.Sprintf("pulsus-dash: %d more infos omitted", b.omittedI))
 	}
+	b.c.SkippedHistograms += b.histSkipped
 	if b.histSkipped > 0 {
 		b.c.Warnings = append(b.c.Warnings, fmt.Sprintf("pulsus-dash: native histogram samples skipped in %d series", b.histSkipped))
 	}
