@@ -537,7 +537,11 @@ disabled in containers.
   `other`) and the SMTP client's local stops (`starttls_unavailable`, `auth_unavailable`,
   `size_exceeded`, `reply_too_large`). Any other value is dropped inside `UseAll`. SMTP replies are
   read through a bounded reader (4096 bytes a reply, 1024 a line, before and after STARTTLS: over
-  it the connection is closed) and only their three-digit codes are kept. Goroutine dumps
+  it the connection is closed) and only their three-digit codes are kept. An SMTP password is bound
+  to the relay identity it was set for (host, port, security, TLS server name, CAs): an edit that
+  keeps it while that identity changes is refused (`contact.secret.rebind_required`), so a retained
+  credential is never sent to a newly configured peer; credential lines are written from one buffer
+  zeroed on every outcome. Goroutine dumps
   (`debug.Stack`, `runtime.Stack`) are banned by lint in secret-using paths. Every log record
   passes a scrub handler (URL credentials, bearer tokens, `key=value` credentials, chat webhook
   paths). `serve` sets `RLIMIT_CORE` to 0.

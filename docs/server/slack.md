@@ -57,8 +57,11 @@ order:
   - Lines are packed greedily into sections, joined by `\n`. A line that does not fit alone is cut
     at its last atom boundary within 2999 characters and `…` is added; its rest starts the next
     section.
-  - At most ten sections: text left over cuts the tenth the same way (it ends in `…`). An empty
-    text is one section, `_No details_`.
+  - At most ten sections: text left over cuts the tenth the same way (it ends in `…`), and
+    nothing after it is read. An empty text is one section, `_No details_`.
+  - The text is tokenised in one linear pass (an unmatched `<` or backtick never rescans the
+    line), atoms are produced only as the packing needs them, and the render's context ends the
+    work (`TestSlackSectionsLinear`).
 - Every field is on a closed list (`TestSlackFieldsClosed`): `text` and the section texts are the
   template engine's outputs; `color` and the two `type` members are fixed values. Nothing else of
   the notification reaches the body, so nothing passes the policy again here.
@@ -118,5 +121,5 @@ was removed or its channel archived: create a new incoming webhook and replace t
 ## Tests
 
 `TestSlackBodyGolden`, `TestSlackChunksExact`, `TestSlackFieldsClosed`, `TestSlackSettings`,
-`TestSlackReason` (`server/internal/notify/slack`); `TestSlackDelivery` (`itest:slack-delivery`)
+`TestSlackReason`, `TestSlackSectionsLinear` (`server/internal/notify/slack`); `TestSlackDelivery` (`itest:slack-delivery`)
 and `TestTestSendSlackAndEmail` (`contract:test-notification`).

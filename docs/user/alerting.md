@@ -370,7 +370,10 @@ The email integration sends to your SMTP relay (your mail server or a provider's
   operator allows SMTP without TLS; then no `auth`).
 - `from`, `to` (1 to 50) and `cc` (up to 50). You may write names (`On-call <oncall@example.test>`),
   but **names are never sent**: only the addresses appear in the message.
-- `auth` (the password is a secret) and `tls` (an extra CA, a server name) are optional.
+- `auth` (the password is a secret) and `tls` (an extra CA, a server name) are optional. The
+  password stays tied to the relay it was entered for: changing the host, port, security or TLS
+  settings while keeping the password is refused (`contact.secret.rebind_required`); enter it
+  again, or remove `auth`.
 
 Each message has the title as its subject, a plain-text and an HTML part, and replies to the
 first message of the same alert group: a group's firing, updates and resolution form one

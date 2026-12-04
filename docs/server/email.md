@@ -56,6 +56,15 @@ Every invalid setting is one field error, `contact.<path>.invalid` at its pointe
 only inside the send's `UseAll`; `SecretSlots` lists `/auth/password` only when `auth` is an
 object. A uid keeps its kind: see [contact points](contact-points.md#kinds).
 
+**The password is bound to its relay.** When a save sets the password, the server records the
+relay identity it was given for in `auth.relay` (the hex SHA-256 of the host, the effective port
+and security mode, the TLS server name and the extra CAs; a value sent by a client is ignored). A
+save that keeps the password while any part of that identity changes is refused with
+`contact.secret.rebind_required` at `/integrations/<i>/settings/auth/password`: supply the
+password again, or drop `auth`, so a stored credential never follows an edit to another host. A
+test send of settings whose binding no longer matches (edited outside the API) answers the same
+422, and the worker never authenticates to them: the send fails `internal` before any connection.
+
 ## The stored body
 
 `Render` writes an **envelope frame** and the **message**:
@@ -144,9 +153,13 @@ malformed one gives no `In-Reply-To`, a warning `alerting_email_thread_invalid` 
 | 5 | `auth` (over TLS only): `AUTH PLAIN`, then after 334 the base64 credentials on their own line (never on the command line); else `AUTH LOGIN`; else `auth_unavailable` | the reply's code (535 fails) |
 | 6 | `SIZE n` advertised with `n > 0` and a larger message: `size_exceeded`, nothing sent; a bare `SIZE` or `SIZE 0` is no limit | — |
 | 7 | `MAIL FROM`, then one `RCPT TO` per mailbox; the first non-2xx stops | the reply's code |
-| 8 | `DATA` (354), the message dot-stuffed, the final reply | the reply's code; a lost reply is a network class |
+| 8 | `DATA` (354), the message dot-stuffed, the final reply: only a complete, CRLF-terminated `250` is delivered | another code is that reply; a reply lost or cut (even after `250 `) is `connection_reset`, an unknown outcome retried with the same bytes |
 | 9 | `QUIT` | ignored; the receipt is the final code (250) |
 
+- **Complete replies.** Every reply line must end in CRLF. A line cut by the end of the connection
+  is never read as a shorter reply: it is `connection_reset`, retried.
+- **Credentials** are base64-encoded into one buffer with room for the CRLF, written straight to
+  the connection, and zeroed on every outcome.
 - **Bounded replies.** A reply over 4096 bytes, or a line over 1024, closes the connection with
   the local reason `reply_too_large` (permanent), before and after STARTTLS. Only the three-digit
   code of a reply is kept; its text is dropped as it is read.
@@ -159,7 +172,8 @@ malformed one gives no `In-Reply-To`, a warning `alerting_email_thread_invalid` 
   is the context's (`canceled` for a drain, `timeout` for the deadline), else the transport's.
 - **TLS errors**: a handshake timeout (the 5 s cap included), a cancellation or a reset keep their
   retryable classes; certificate verification, an unknown authority, a host name mismatch, a
-  record-header error and an alert (a protocol version) are the permanent class `tls`.
+  record-header error and an alert (a protocol version the relay refuses, also when it arrives over
+  TCP as a remote error) are the permanent class `tls`.
 
 ## Outcomes
 
@@ -197,9 +211,11 @@ show such duplicates once).
 
 `TestEmailMessageGolden`, `TestEmailContract`, `TestEmailFieldsClosed`,
 `TestEmailDisplayNameDropped`, `TestMailboxAndDomain`, `TestSubjectEncoding`, `TestEmailSettings`,
-`TestSMTPBounded`, `TestSMTPReplies`, `TestEmailFrame` (`server/internal/notify/email`, against
+`TestSMTPBounded`, `TestSMTPReplies`, `TestEmailFrame`, `TestSMTPFinalReplyComplete`,
+`TestSMTPAuthBufferZeroed`, `TestSMTPTLSVersionAlert`, `TestEmailRelayBinding` (`server/internal/notify/email`, against
 `notifytest.SMTPServer`, a scripted relay that also builds without the `itest` tag);
 `TestEmailDelivery` (`itest:email-delivery`), `TestEmailTLSTransient`,
 `TestEmailUnknownOutcomeSameMessageID`, `TestEmailRefusals`, `TestKindEditBetweenAttempts`,
-`TestKindBackfillUIDReuse`, `TestEmailTitleInjection` (`server/internal/notify`),
-`TestLineageMsgDomain` (dispatcher) and `TestTestSendSlackAndEmail`.
+`TestKindBackfillUIDReuse`, `TestEmailTitleInjection`, `TestEmailPartialFinalReplyResends` (`server/internal/notify`),
+`TestLineageMsgDomain` (dispatcher), `TestTestSendSlackAndEmail` and `TestEmailPasswordRebind`
+(contact points).

@@ -352,7 +352,7 @@ and goroutine dumps are never logged.
 
 | Path | What |
 |---|---|
-| `server/internal/notify/notifier.go` | `Notifier`, `SecretFields`, `DeliveryCtx`, `Receipt`, the registry |
+| `server/internal/notify/notifier.go` | `Notifier`, `SecretFields`, `SecretBinder` (a secret bound to part of the settings: email's password and its relay), `DeliveryCtx` (with the render's `Ctx`), `Receipt`, the registry |
 | `server/internal/notify/notification.go`, `keys.go`, `model/` | the job payload, `Renderer`, `AlertSelector`, `JobKey` |
 | `server/internal/notify/templates/`, `server/internal/gotmpl/` | the [templates](templates.md) |
 | `server/internal/notify/worker.go`, `run.go` | the claim loop, the drain, one job's run |

@@ -122,6 +122,7 @@ its OpenAPI response schema.
 | `/integrations/<i>/uid` | `^[a-z0-9][a-z0-9-]{0,19}$`, unique; absent: 8 random `[0-9a-z]` | `contact.integrations.uid.invalid` |
 | `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`) | `contact.integrations.kind.invalid` |
 | `/integrations/<i>/kind` | the stored kind of the uid, when the uid is stored ([kinds](#kinds)) | `contact.integrations.kind.immutable` |
+| `/integrations/<i>/settings/auth/password` | email: a kept password needs the relay identity it was set for ([email](email.md#settings)) | `contact.secret.rebind_required` |
 | `/integrations/<i>/settings` | an object | `contact.settings.invalid` |
 | a slot | a valid `SecretInput` | `secret.invalid_form`, `secret.empty`, `secret.too_long`, `secret.not_utf8`, `secret.value.nul` |
 | a secret form outside the slots | refused | `secret.inactive` |
@@ -225,7 +226,9 @@ delivery worker's path (T16-022, T16-028): the API never decrypts a secret. The 
 firing alert `alertname=TEST`, `contact_point=<uid>`, summary "TEST notification", group key
 `test:<uid>`, reason `test`; the webhook sends it as its usual body with `notificationReason:
 "test"`, Slack and email as their usual message with `[TEST] ` before the title (Slack's `text`,
-the email's Subject) and the text.
+the email's Subject) and the text. An email integration whose stored password is no longer bound to
+its relay (settings edited outside the API) is not tested: 422 `contact.secret.rebind_required`
+at `/integrations/<i>/settings/auth/password`.
 
 With `alerting.delivery.enabled: false` it answers `409 delivery_disabled` at once and enqueues
 nothing (#617). Otherwise the call answers by its deadline `D = start + the contact point's

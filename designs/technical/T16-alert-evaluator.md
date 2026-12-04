@@ -793,7 +793,12 @@ type DeliveryError struct {
     (`In-Reply-To`, `References`) to `JobKey(thread, integration)`, the lineage's first message. The
     in-house client bounds every reply (4096 bytes, 1024 per line), keeps only the three-digit code
     (`SMTPReply`, class `smtp_reply`), caps a TLS handshake at 5 s, sends credentials only after
-    `334` and over TLS, and keeps the first definitive reply through a 1 s cleanup.
+    `334` and over TLS, and keeps the first definitive reply through a 1 s cleanup. Only a complete,
+    CRLF-terminated `250` after DATA is delivered; a cut or lost final reply is an unknown outcome,
+    retried with the same bytes. The password is bound to the relay identity (host, port, security,
+    TLS server name, CAs) recorded when it was set (`auth.relay`): keeping it across an identity
+    change is `contact.secret.rebind_required`, a test send of an unbound one is refused the same
+    way, and the worker never authenticates to an unbound relay.
   - *Kind binding.* `delivery_jobs.integration_kind` records the kind at enqueue; a job whose uid
     now has another kind fails `integration kind changed` before render or send, and the API refuses
     a stored uid under another kind (`contact.integrations.kind.immutable`).
