@@ -728,7 +728,8 @@ CREATE TABLE notification_policies (org_id uuid NOT NULL REFERENCES orgs (id),
 ALTER TABLE dispatch_state ADD COLUMN policy_version bigint NOT NULL DEFAULT 0, ADD COLUMN switched_at timestamptz;
 ALTER TABLE notify_groups ALTER COLUMN rule_id DROP NOT NULL,       -- NULL for routed groups
   ADD COLUMN receiver_ref text, ADD COLUMN group_labels jsonb, ADD COLUMN receiver_revision bigint,
-  ADD COLUMN cutoff_holds uuid[], ADD COLUMN decided boolean NOT NULL DEFAULT true;
+  ADD COLUMN cutoff_holds uuid[], ADD COLUMN cutoff_deadline timestamptz,
+  ADD COLUMN decided boolean NOT NULL DEFAULT true;
 ALTER TABLE notify_alerts ADD COLUMN route_ids text[];
 ALTER TABLE notify_alerts ADD CONSTRAINT notify_alerts_route_ids_check
   CHECK (route_ids IS NULL OR cardinality(route_ids) >= 1) NOT VALID;  -- validated by migrate (T11-013 note)

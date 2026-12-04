@@ -101,13 +101,14 @@ ORDER BY next_flush_at LIMIT sqlc.arg(n)::int;
 
 -- name: LockNotifyGroup :one
 SELECT group_hash, route_id, group_key, rule_id, next_flush_at, cutoff_event_id, receiver, notify_revision, route_revision,
-  created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, decided
+  created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, cutoff_deadline, decided
 FROM notify_groups WHERE org_id = $1 AND group_hash = $2 FOR UPDATE;
 
 -- name: UpdateNotifyGroup :exec
 UPDATE notify_groups SET next_flush_at = sqlc.arg(next_flush_at), cutoff_event_id = sqlc.narg(cutoff_event_id),
   receiver = sqlc.narg(receiver), notify_revision = sqlc.narg(notify_revision), route_revision = sqlc.narg(route_revision),
   fencing = sqlc.arg(fencing), receiver_revision = sqlc.narg(receiver_revision), cutoff_holds = sqlc.narg(cutoff_holds)::uuid[],
+  cutoff_deadline = sqlc.narg(cutoff_deadline),
   decided = sqlc.arg(decided)
 WHERE org_id = sqlc.arg(org_id) AND group_hash = sqlc.arg(group_hash);
 
@@ -271,8 +272,8 @@ SELECT enabled_at, policy_version FROM dispatch_state WHERE org_id = $1 FOR UPDA
 SELECT group_hash FROM notify_groups WHERE org_id = $1 ORDER BY group_hash FOR UPDATE;
 
 -- name: ClearCutoffs :exec
-UPDATE notify_groups SET cutoff_event_id = NULL, cutoff_holds = NULL
-WHERE org_id = $1 AND (cutoff_event_id IS NOT NULL OR cutoff_holds IS NOT NULL);
+UPDATE notify_groups SET cutoff_event_id = NULL, cutoff_holds = NULL, cutoff_deadline = NULL
+WHERE org_id = $1 AND (cutoff_event_id IS NOT NULL OR cutoff_holds IS NOT NULL OR cutoff_deadline IS NOT NULL);
 
 -- name: SwitchPolicy :exec
 INSERT INTO dispatch_state (org_id, enabled_at, policy_version, switched_at)

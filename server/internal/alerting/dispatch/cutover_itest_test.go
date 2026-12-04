@@ -728,3 +728,56 @@ func TestGuardRetentionDeletes(t *testing.T) {
 		})
 	}
 }
+
+// TestDeferredDeadlineKept (review r3 #12): a deadline W1 deferred for its cutoff is persisted with
+// it; after a takeover the retry decides W1 (nothing due) before the next deadline W2, even though
+// W2 is past and a repeat would be due there, while A's resolution (after W1, before W2) is still
+// queued: no stale repeat is sent, and the resolution follows at W2.
+func TestDeferredDeadlineKept(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			a, b := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"groupBy":["team"],"groupInterval":"1m","repeatInterval":"2m","routes":[]}`)
+			x := map[string]string{"team": "x"}
+			e.emitL(t, e.org, a, 1, "firing", t0, x)
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			f := t0.Add(10 * time.Second)
+			w1, w2 := f.Add(time.Minute), f.Add(2*time.Minute)
+			// An event committed after the ingest of the pass at W1 defers W1 (its cutoff covers it).
+			e.emitL(t, e.org, b, 1, "firing", w1.Add(-time.Second), map[string]string{"team": "y"})
+			once := false
+			d.withHook(func(_ context.Context, p hookPoint, _ string) error {
+				if p == hookIngestCommitted && !once {
+					once = true
+					e.emitL(t, e.org, b, 2, "firing", w1, map[string]string{"team": "y"})
+				}
+				return nil
+			})
+			e.passAt(t, d, w, w1)
+			if s := e.q(`SELECT (cutoff_deadline IS NOT NULL)::text FROM notify_groups WHERE org_id = $1 AND group_key = $2`, e.org, `r1|@default|{team="x"}`); s != "true" {
+				t.Fatalf("W1 was not deferred with its deadline (%s)", s)
+			}
+			e.emitL(t, e.org, a, 1, "resolved", w1.Add(30*time.Second), x)
+			d2, _ := e.dispatcher(t, tt)
+			d2.batch[e.org] = 1 // the takeover's first ingest folds the deferring event only
+			w2r := e.leader(t)
+			e.passAt(t, d2, w2r, w2.Add(30*time.Second))
+			e.passAt(t, d2, w2r, w2.Add(31*time.Second))
+			e.passAt(t, d2, w2r, w2.Add(32*time.Second))
+			var gotA []string
+			for _, j := range e.sent(t, e.org) {
+				if j.N.GroupKey == `r1|@default|{team="x"}` {
+					gotA = append(gotA, j.N.Reason)
+				}
+			}
+			if strings.Join(gotA, ",") != "first,all_resolved" {
+				t.Errorf("group A got %v, want first,all_resolved (no stale repeat at W2)", gotA)
+			}
+		})
+	}
+}

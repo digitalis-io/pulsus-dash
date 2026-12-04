@@ -219,3 +219,44 @@ func TestStaleIdentityReleasesGroup(t *testing.T) {
 		})
 	}
 }
+
+// TestWithdrawnPausedReleasesGroup (review r3 #13): a group whose sole sent alert is paused and
+// then switched away has no copies left: it is not held by the paused rule named in its latest
+// row; its lineage closes with no resolution job and its receiver can be deleted while the rule is
+// still paused.
+func TestWithdrawnPausedReleasesGroup(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			x := e.cp(t, e.org, "cp-x", false)
+			e.cp(t, e.org, "cp-d", true)
+			a := e.ruleT(t, e.org, "a", "A")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"receiver":"cp-x","routes":[]}`)
+			e.emitL(t, e.org, a, 1, "firing", t0, map[string]string{})
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			f := t0.Add(10 * time.Second)
+			e.pauseAt(t, a, f.Add(time.Minute))
+			e.emitL(t, e.org, a, 1, "paused", f.Add(time.Minute), map[string]string{})
+			e.clock.Set(f.Add(2 * time.Minute))
+			e.route(t, d, w, e.org, `{"routes":[]}`)
+			e.passTimes(t, d, w, f, 5*time.Minute, 10*time.Minute)
+			if got := summary(to(e.sent(t, e.org), "cp-x")); got != "first@cp-x["+fp(a, 1)+"|]" {
+				t.Errorf("cp-x got %s, want only the first (no resolution)", got)
+			}
+			if n := e.n(t, "SELECT count(*) FROM notify_groups WHERE org_id = $1 AND receiver_ref = 'cp-x'", e.org); n != 0 {
+				t.Errorf("%d cp-x groups left, want the withdrawn group closed", n)
+			}
+			if n := e.n(t, `SELECT count(*) FROM nflog_lineages l JOIN contact_points p ON p.org_id = l.org_id AND p.id = l.receiver
+				WHERE l.org_id = $1 AND p.uid = 'cp-x' AND l.closed_at IS NULL`, e.org); n != 0 {
+				t.Errorf("%d open cp-x lineages, want closed", n)
+			}
+			if e.q("SELECT paused::text FROM alert_rules WHERE id = $1", a) != "true" {
+				t.Fatal("the rule is no longer paused")
+			}
+			e.oldCP(t, e.org, oldSoftDeleteContactPoint, uuid.UUID(e.org), x)
+		})
+	}
+}

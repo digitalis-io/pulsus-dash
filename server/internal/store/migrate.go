@@ -58,6 +58,9 @@ type MigrateOptions struct {
 	Out io.Writer
 	// AfterLock runs right after the lock is taken. Tests only; nil in production.
 	AfterLock func()
+	// SkipFollowUps leaves out the follow-up index build and constraint validation that run after
+	// the migrations (an itest knob: the state right after a migration).
+	SkipFollowUps bool
 }
 
 // MigrateResult reports what Migrate did, or in a dry run what it would do.
@@ -191,8 +194,10 @@ func migrate(ctx context.Context, cfg *pgx.ConnConfig, ownerURL string, o Migrat
 			return res, fmt.Errorf("store: alerting partitions: %w", err)
 		}
 	}
-	if err := ensureFollowUpIndexes(ctx, db); err != nil {
-		return res, err
+	if !o.SkipFollowUps {
+		if err := ensureFollowUpIndexes(ctx, db); err != nil {
+			return res, err
+		}
 	}
 
 	if !seeded {

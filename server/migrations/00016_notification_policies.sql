@@ -31,13 +31,15 @@ GRANT SELECT, INSERT, DELETE ON notification_policies TO pulsus_app;
 ALTER TABLE dispatch_state ADD COLUMN policy_version bigint NOT NULL DEFAULT 0, ADD COLUMN switched_at timestamptz;
 -- A routed group: rule_id NULL, its receiver reference (a contact point uid, or @default; NULL on
 -- a legacy group reads @default), its group labels, the explicit receiver's revision of its last
--- decision, the held rules when its cutoff was taken, and decided = false until its first decision.
+-- decision, the held rules when its cutoff was taken, the deadline that cutoff was taken for (a
+-- deferred deadline is decided before the next is computed), and decided = false until its first
+-- decision.
 -- Dropping NOT NULL breaks no client: a schema-15 binary only writes rule_id, and the guard
 -- refuses its writes to a routed organisation, the only one with NULLs.
 -- squawk-ignore ban-drop-not-null
 ALTER TABLE notify_groups ALTER COLUMN rule_id DROP NOT NULL,
   ADD COLUMN receiver_ref text, ADD COLUMN group_labels jsonb, ADD COLUMN receiver_revision bigint,
-  ADD COLUMN cutoff_holds uuid[], ADD COLUMN decided boolean NOT NULL DEFAULT true;
+  ADD COLUMN cutoff_holds uuid[], ADD COLUMN cutoff_deadline timestamptz, ADD COLUMN decided boolean NOT NULL DEFAULT true;
 -- Every route of the routed version placing this copy (R3-1); NULL on a legacy copy. The CHECK is
 -- added NOT VALID (no scan under this transaction's locks) and enforced on new writes at once;
 -- `migrate` validates it afterwards in its own transaction (SHARE UPDATE EXCLUSIVE).

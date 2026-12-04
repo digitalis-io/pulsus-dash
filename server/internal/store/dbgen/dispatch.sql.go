@@ -28,8 +28,8 @@ func (q *Queries) BumpLineage(ctx context.Context, arg BumpLineageParams) (int64
 }
 
 const clearCutoffs = `-- name: ClearCutoffs :exec
-UPDATE notify_groups SET cutoff_event_id = NULL, cutoff_holds = NULL
-WHERE org_id = $1 AND (cutoff_event_id IS NOT NULL OR cutoff_holds IS NOT NULL)
+UPDATE notify_groups SET cutoff_event_id = NULL, cutoff_holds = NULL, cutoff_deadline = NULL
+WHERE org_id = $1 AND (cutoff_event_id IS NOT NULL OR cutoff_holds IS NOT NULL OR cutoff_deadline IS NOT NULL)
 `
 
 func (q *Queries) ClearCutoffs(ctx context.Context, orgID pgtype.UUID) error {
@@ -569,7 +569,7 @@ func (q *Queries) LockDispatchState(ctx context.Context, orgID pgtype.UUID) (Loc
 
 const lockNotifyGroup = `-- name: LockNotifyGroup :one
 SELECT group_hash, route_id, group_key, rule_id, next_flush_at, cutoff_event_id, receiver, notify_revision, route_revision,
-  created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, decided
+  created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, cutoff_deadline, decided
 FROM notify_groups WHERE org_id = $1 AND group_hash = $2 FOR UPDATE
 `
 
@@ -593,6 +593,7 @@ type LockNotifyGroupRow struct {
 	GroupLabels      string
 	ReceiverRevision pgtype.Int8
 	CutoffHolds      []pgtype.UUID
+	CutoffDeadline   pgtype.Timestamptz
 	Decided          bool
 }
 
@@ -614,6 +615,7 @@ func (q *Queries) LockNotifyGroup(ctx context.Context, arg LockNotifyGroupParams
 		&i.GroupLabels,
 		&i.ReceiverRevision,
 		&i.CutoffHolds,
+		&i.CutoffDeadline,
 		&i.Decided,
 	)
 	return i, err
@@ -1368,8 +1370,9 @@ const updateNotifyGroup = `-- name: UpdateNotifyGroup :exec
 UPDATE notify_groups SET next_flush_at = $1, cutoff_event_id = $2,
   receiver = $3, notify_revision = $4, route_revision = $5,
   fencing = $6, receiver_revision = $7, cutoff_holds = $8::uuid[],
-  decided = $9
-WHERE org_id = $10 AND group_hash = $11
+  cutoff_deadline = $9,
+  decided = $10
+WHERE org_id = $11 AND group_hash = $12
 `
 
 type UpdateNotifyGroupParams struct {
@@ -1381,6 +1384,7 @@ type UpdateNotifyGroupParams struct {
 	Fencing          int64
 	ReceiverRevision pgtype.Int8
 	CutoffHolds      []pgtype.UUID
+	CutoffDeadline   pgtype.Timestamptz
 	Decided          bool
 	OrgID            pgtype.UUID
 	GroupHash        []byte
@@ -1396,6 +1400,7 @@ func (q *Queries) UpdateNotifyGroup(ctx context.Context, arg UpdateNotifyGroupPa
 		arg.Fencing,
 		arg.ReceiverRevision,
 		arg.CutoffHolds,
+		arg.CutoffDeadline,
 		arg.Decided,
 		arg.OrgID,
 		arg.GroupHash,

@@ -89,6 +89,7 @@ func TestSimulateRawTypes(t *testing.T) {
 		`{"labels":{"team":1}}`:                      "/labels/team",
 		`{"labels":{"team":"a"},"version":"latest"}`: "/version",
 		`{"labels":{}}`:                              "/labels",
+		`{"Labels":{"team":"a"}}`:                    "/Labels",
 	} {
 		r := doRule(t, h, "POST", "/api/dash/v1/alerting/routing/simulate", body, nil)
 		if _, _, fields := errorOf(r); r.status != 400 || !slices.Equal(fields, []string{ptr + " policy.schema.invalid"}) {

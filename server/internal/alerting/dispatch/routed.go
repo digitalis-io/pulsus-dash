@@ -66,6 +66,21 @@ func catchUp(next, now time.Time, gi time.Duration, c *cut) time.Time {
 	return next.Add(time.Duration(k) * gi)
 }
 
+// allHeld reports whether the group has copies and every rule with a copy is held. A group without
+// copies (its members withdrawn) is never held: it goes to cleanup, whatever rules its latest row
+// names (#575 review r3).
+func allHeld(present, held map[uuid.UUID]bool) bool {
+	if len(present) == 0 {
+		return false
+	}
+	for r := range present {
+		if !held[r] {
+			return false
+		}
+	}
+	return true
+}
+
 func sortedUUIDs(m map[uuid.UUID]bool) []uuid.UUID {
 	out := make([]uuid.UUID, 0, len(m))
 	for id := range m {
@@ -112,14 +127,21 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	}
 	tm := routedTiming(comp, rows)
 	w := catchUp(g.NextFlushAt, now, tm.GroupInterval, c)
+	if g.Cutoff != nil && g.CutoffDeadline != nil {
+		// A deadline deferred for its cutoff is decided first, by this leader or the next: the
+		// catch-up never skips past it while its cutoff is pending (#575 review r3).
+		w = g.CutoffDeadline.UTC()
+	}
 	out.lag = now.Sub(w)
 	ref := policy.DefaultRef
 	if g.ReceiverRef != nil {
 		ref = *g.ReceiverRef
 	}
 	contributing := map[uuid.UUID]bool{}
+	present := map[uuid.UUID]bool{} // the rules of the group's copies
 	for _, e := range eps {
 		contributing[ruleOf(e.Key)] = true
+		present[ruleOf(e.Key)] = true
 	}
 	if g.Receiver != nil {
 		if l, ok, err := tx.OpenLineage(ctx, *g.Receiver, g.Hash); err != nil {
@@ -156,7 +178,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 			held[r] = true
 		}
 	}
-	if len(rules) > 0 && len(held) == len(rules) {
+	if allHeld(present, held) {
 		return hold()
 	}
 	heldList := sortedUUIDs(held)
@@ -178,7 +200,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 			max = &eb
 		}
 		if max != nil {
-			g.Cutoff, g.CutoffHolds = max, heldList
+			g.Cutoff, g.CutoffHolds, g.CutoffDeadline = max, heldList, &w
 			if err := tx.UpdateNotifyGroup(ctx, g); err != nil {
 				return err
 			}
@@ -211,7 +233,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 			held[r] = true
 		}
 	}
-	if len(rules) > 0 && len(held) == len(rules) {
+	if allHeld(present, held) {
 		return hold()
 	}
 	// A deleted (or gone) rule's open episodes end at max(start, deleted_at) (W* when gone).

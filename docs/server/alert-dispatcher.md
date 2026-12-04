@@ -272,11 +272,15 @@ in one fenced transaction:
    while a cut is pending; skipped deadlines are subsumed and repeats coalesce. The same W* drives
    the hold, the decision and the next deadline (W* + GroupInterval).
 2. **Contributing rules** are the rules of the group's copies and of the latest row's members.
-   **Held** are those with a pause span holding W* (`RulePauseHolds`, #616); when all are held,
-   nothing is decided and the cutoff is cleared.
+   **Held** are those with a pause span holding W* (`RulePauseHolds`, #616); when every rule with a
+   copy in the group is held, nothing is decided and the cutoff is cleared. A group with no copies
+   left (its members withdrawn) is never held, whatever rules its latest row names: it goes to
+   cleanup.
 3. **Cutoff.** A routed group's is organisation-wide (its newest pending event; a legacy group's:
-   its rule's), at most E_B during a cut, stored with `cutoff_holds` and re-taken when the held
-   rules change; while an event up to it is pending, the deadline is deferred.
+   its rule's), at most E_B during a cut, stored with `cutoff_holds` and with the deadline it was
+   taken for (`cutoff_deadline`), and re-taken when the held rules change; while an event up to it
+   is pending, the deadline is deferred. A deferred deadline is decided first, by this leader or the
+   next, before the catch-up computes a later one.
 4. **`RoutedSnapshot`**, one statement: the reference's contact point (the live default for
    `@default`, else the live contact point of that uid) with its `receiver_revision`, the
    organisation's route revision, and the rules' heads. A rule the snapshot shows paused is held

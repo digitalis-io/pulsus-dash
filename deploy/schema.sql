@@ -1254,6 +1254,7 @@ CREATE TABLE public.notify_groups (
     group_labels jsonb,
     receiver_revision bigint,
     cutoff_holds uuid[],
+    cutoff_deadline timestamp with time zone,
     decided boolean DEFAULT true NOT NULL,
     CONSTRAINT notify_groups_group_hash_check CHECK ((octet_length(group_hash) = 32))
 );

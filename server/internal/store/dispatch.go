@@ -71,7 +71,10 @@ type NotifyGroupRow struct {
 	GroupLabels      []byte
 	ReceiverRevision *int64
 	CutoffHolds      []uuid.UUID
-	Decided          bool
+	// CutoffDeadline is the deadline a routed group's cutoff was taken for: until the cutoff is
+	// cleared, that deadline is the one decided (#575 review r3).
+	CutoffDeadline *time.Time
+	Decided        bool
 }
 
 // GroupRule is a group's rule with its head spec's fields. Found is false when the rule is gone.
@@ -405,7 +408,7 @@ func (t *OrgTx) LockNotifyGroup(ctx context.Context, group [32]byte) (NotifyGrou
 	}
 	g := NotifyGroupRow{RouteID: r.RouteID, GroupKey: r.GroupKey, Rule: uuid.UUID(r.RuleID.Bytes), NextFlushAt: r.NextFlushAt.Time,
 		Cutoff: int8Ptr(r.CutoffEventID), NotifyRevision: int8Ptr(r.NotifyRevision), RouteRevision: int8Ptr(r.RouteRevision),
-		CreatedAt: r.CreatedAt.Time, ReceiverRevision: int8Ptr(r.ReceiverRevision), Decided: r.Decided}
+		CreatedAt: r.CreatedAt.Time, ReceiverRevision: int8Ptr(r.ReceiverRevision), CutoffDeadline: stampPtr(r.CutoffDeadline), Decided: r.Decided}
 	if r.ReceiverRef.Valid {
 		ref := r.ReceiverRef.String
 		g.ReceiverRef = &ref
@@ -428,6 +431,10 @@ func (t *OrgTx) LockNotifyGroup(ctx context.Context, group [32]byte) (NotifyGrou
 // revisions, decided flag and fencing.
 func (t *OrgTx) UpdateNotifyGroup(ctx context.Context, g NotifyGroupRow) error {
 	var holds []pgtype.UUID
+	deadline := nullStamp(g.CutoffDeadline)
+	if g.Cutoff == nil { // the deadline goes with its cutoff
+		deadline = pgtype.Timestamptz{}
+	}
 	if g.CutoffHolds != nil {
 		holds = make([]pgtype.UUID, 0, len(g.CutoffHolds))
 		for _, h := range g.CutoffHolds {
@@ -436,7 +443,7 @@ func (t *OrgTx) UpdateNotifyGroup(ctx context.Context, g NotifyGroupRow) error {
 	}
 	err := t.q.UpdateNotifyGroup(ctx, dbgen.UpdateNotifyGroupParams{NextFlushAt: stamp(g.NextFlushAt), CutoffEventID: optInt8(g.Cutoff),
 		Receiver: optUUID(g.Receiver), NotifyRevision: optInt8(g.NotifyRevision), RouteRevision: optInt8(g.RouteRevision),
-		Fencing: g.Fencing, ReceiverRevision: optInt8(g.ReceiverRevision), CutoffHolds: holds, Decided: g.Decided || g.ReceiverRef == nil,
+		Fencing: g.Fencing, ReceiverRevision: optInt8(g.ReceiverRevision), CutoffHolds: holds, CutoffDeadline: deadline, Decided: g.Decided || g.ReceiverRef == nil,
 		OrgID: pgUUID(t.org), GroupHash: g.Hash[:]})
 	if err != nil {
 		return fmt.Errorf("store: update notify group: %w", err)

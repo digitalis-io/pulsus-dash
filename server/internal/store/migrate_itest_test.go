@@ -212,9 +212,8 @@ func TestFollowUpIndex(t *testing.T) {
 	}
 }
 
-// TestFollowUpConstraint (review r2 #4): migration 16 adds the route_ids CHECK NOT VALID, which
-// enforces new writes at once; migrate validates it afterwards in its own transaction, and again
-// whenever it finds it not validated.
+// TestFollowUpConstraint (review r2 #4, r3 #14): right after migration 16 the route_ids CHECK is
+// NOT VALID and already refuses a new empty route_ids; the follow-up step then validates it.
 func TestFollowUpConstraint(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -225,9 +224,9 @@ func TestFollowUpConstraint(t *testing.T) {
 				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
 					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
 			}
-			migrate := func() {
+			migrate := func(skip bool) {
 				t.Helper()
-				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed, SkipFollowUps: skip}); err != nil {
 					t.Fatalf("migrate: %v", err)
 				}
 			}
@@ -235,20 +234,19 @@ func TestFollowUpConstraint(t *testing.T) {
 				return storetest.QueryString(t, db.SuperURL, `SELECT convalidated::text FROM pg_constraint
 					WHERE conname = 'notify_alerts_route_ids_check' AND conrelid = 'public.notify_alerts'::regclass`)
 			}
-			migrate()
-			if got := validated(); got != "true" {
-				t.Fatalf("after migrate the CHECK is validated %s", got)
+			migrate(true)
+			if got := validated(); got != "false" {
+				t.Fatalf("right after migration 16 the CHECK is validated %s, want false (no scan in the migration)", got)
 			}
-			storetest.Exec(t, db.SuperURL, `UPDATE pg_constraint SET convalidated = false WHERE conname = 'notify_alerts_route_ids_check'`)
 			code := storetest.ExecCode(t, db.SuperURL, `INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels,
 				event_id, origin, route_ids) SELECT bootstrap_org_id, sha256('g'::bytea), substring(sha512('k'::bytea) from 1 for 24), now(), 'firing',
 				gen_random_uuid(), '{}', 1, now(), '{}' FROM install_state`)
 			if code != "23514" {
 				t.Errorf("an empty route_ids under the NOT VALID CHECK = %q, want 23514", code)
 			}
-			migrate()
+			migrate(false)
 			if got := validated(); got != "true" {
-				t.Errorf("migrate left the CHECK validated %s", got)
+				t.Errorf("after the follow-up step the CHECK is validated %s, want true", got)
 			}
 		})
 	}
