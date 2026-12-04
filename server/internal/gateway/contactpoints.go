@@ -75,11 +75,18 @@ type (
 		Integrations []cpIntegrationJSON       `json:"integrations"`
 		Health       *cpHealthJSON             `json:"health,omitempty"`
 	}
+	// cpHealthJSON is ContactPointHealth: the alerting status's health fields (core.DeliveryHealth
+	// over the same rows) plus the refusal reason (#615).
 	cpHealthJSON struct {
-		WindowSeconds int64            `json:"windowSeconds"`
-		Outcomes      map[string]int64 `json:"outcomes"`
-		Reason        string           `json:"reason,omitempty"`
-		ReasonAt      *time.Time       `json:"reasonAt,omitempty"`
+		WindowSeconds   int64    `json:"windowSeconds"`
+		State           string   `json:"state"`
+		SuccessRatio    *float64 `json:"successRatio"`
+		Delivered       int64    `json:"delivered"`
+		Failed          int64    `json:"failed"`
+		LastDeliveredAt *int64   `json:"lastDeliveredAt"`
+		LastFailedAt    *int64   `json:"lastFailedAt"`
+		Reason          string   `json:"reason,omitempty"`
+		ReasonAt        *int64   `json:"reasonAt,omitempty"`
 	}
 	cpIntegrationSummaryJSON struct {
 		UID      string `json:"uid"`
@@ -128,14 +135,12 @@ func toCPJSON(c core.ContactPoint) cpJSON {
 			Unsupported: i.Unsupported})
 	}
 	if h := c.Health; h != nil {
-		oc := h.Outcomes
-		if oc == nil {
-			oc = map[string]int64{}
-		}
-		out.Health = &cpHealthJSON{WindowSeconds: int64(core.ContactPointHealthWindow / time.Second), Outcomes: oc, Reason: string(h.Reason)}
+		state, ratio, delivered, failed, lastDelivered, lastFailed := core.DeliveryHealth(h.Outcomes)
+		out.Health = &cpHealthJSON{WindowSeconds: int64(core.DeliveryHealthWindow / time.Second), State: string(state),
+			SuccessRatio: ratio, Delivered: delivered, Failed: failed, LastDeliveredAt: epochOrNil(lastDelivered),
+			LastFailedAt: epochOrNil(lastFailed), Reason: string(h.Reason)}
 		if h.ReasonAt != nil {
-			at := h.ReasonAt.UTC()
-			out.Health.ReasonAt = &at
+			out.Health.ReasonAt = epochOrNil(*h.ReasonAt)
 		}
 	}
 	return out

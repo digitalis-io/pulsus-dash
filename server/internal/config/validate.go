@@ -57,6 +57,9 @@ func (c *Config) validate() error {
 	if !validListen(c.Server.Listen) {
 		return &Error{Key: "server.listen", Msg: errListen}
 	}
+	if c.Server.AdminListen != "" && !validListen(c.Server.AdminListen) {
+		return &Error{Key: "server.admin_listen", Msg: errListen}
+	}
 	if g := time.Duration(c.Server.ShutdownGrace); g < time.Second || g > 30*time.Second {
 		return &Error{Key: "server.shutdown_grace", Msg: errGrace}
 	}

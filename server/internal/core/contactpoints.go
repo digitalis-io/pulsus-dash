@@ -61,14 +61,12 @@ func ValidRefusal(s string) bool {
 	return false
 }
 
-// ContactPointHealthWindow is the window of a contact point's health (T16-016: the last hour).
-const ContactPointHealthWindow = time.Hour
-
-// ContactPointHealth is a contact point's delivery health over ContactPointHealthWindow (T16-016):
-// the row counts by final status (in_flight excluded) and, when the newest finished row was
-// refused, its reason and time.
+// ContactPointHealth is a contact point's delivery health over DeliveryHealthWindow (T16-016):
+// its rows from the shared outcome query (DeliveryHealth reads Outcomes.Sends, as the alerting
+// status does, so both surfaces agree) and, when the newest finished notification row was
+// refused, its reason and time (#615).
 type ContactPointHealth struct {
-	Outcomes map[string]int64
+	Outcomes DeliveryOutcomes
 	Reason   DeliveryRefusal
 	ReasonAt *time.Time
 }

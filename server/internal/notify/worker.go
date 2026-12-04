@@ -37,7 +37,6 @@ type Options struct {
 	Rand func() float64
 
 	hooks        hooks
-	statsEvery   time.Duration // the stats loop's interval (tests; 0 = 15 s)
 	pauseRecheck time.Duration // how long a paused rule's job is deferred (tests; 0 = 30 s)
 }
 
@@ -72,8 +71,7 @@ type hooks struct {
 const (
 	maxClaim      = 32               // jobs claimed per organisation and pass
 	orgCacheTTL   = 10 * time.Second // the organisation list's cache
-	statsDefault  = 15 * time.Second
-	finaliseLimit = 5 * time.Second // the finalise transaction's budget, past cancellation
+	finaliseLimit = 5 * time.Second  // the finalise transaction's budget, past cancellation
 	claimLimit    = 10 * time.Second
 )
 
@@ -156,16 +154,12 @@ func (w *Worker) Run(ctx context.Context) {
 	w.mu.Unlock()
 	bg, stopBG := context.WithCancel(ctx)
 	var bgDone sync.WaitGroup
-	bgDone.Add(2)
+	bgDone.Add(1)
 	go func() {
 		defer bgDone.Done()
 		if err := w.o.DB.ListenChannel(bg, core.NotifyDeliveryJobs, w.wake, w.wake); err != nil {
 			w.logger.Warn("alerting_delivery_listen_failed", "error", err.Error())
 		}
-	}()
-	go func() {
-		defer bgDone.Done()
-		w.statsLoop(bg)
 	}()
 	w.claimLoop(ctx, runCtx)
 	stopBG()
@@ -311,50 +305,6 @@ func (w *Worker) orgIDs(ctx context.Context) ([]core.OrgID, error) {
 	}
 	w.orgs, w.orgsAt = ids, time.Now()
 	return ids, nil
-}
-
-// statsLoop sums the organisations' pending jobs into the gauges every 15 s.
-func (w *Worker) statsLoop(ctx context.Context) {
-	every := w.o.statsEvery
-	if every <= 0 {
-		every = statsDefault
-	}
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		orgs, err := w.orgIDs(ctx)
-		if err != nil {
-			continue
-		}
-		var pending int64
-		var oldest *time.Time
-		failed := false
-		for _, org := range orgs {
-			err := w.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
-				n, due, err := tx.DeliveryJobsStats(ctx)
-				pending += n
-				if due != nil && (oldest == nil || due.Before(*oldest)) {
-					oldest = due
-				}
-				return err
-			})
-			failed = failed || err != nil
-		}
-		if failed {
-			continue
-		}
-		w.m.pending.Set(float64(pending))
-		age := 0.0
-		if oldest != nil {
-			age = max(0, time.Since(*oldest).Seconds())
-		}
-		w.m.oldestDue.Set(age)
-	}
 }
 
 // Prune deletes, per organisation, at most 10 000 jobs finished more than keep ago (serve's

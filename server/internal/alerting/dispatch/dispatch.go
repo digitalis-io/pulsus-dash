@@ -407,8 +407,6 @@ func (d *Dispatcher) endTermLocked() {
 	clear(d.stalled)
 	clear(d.stallCursor)
 	clear(d.stallTries)
-	d.m.pending.Set(0)
-	d.m.oldest.Set(0)
 	d.m.groups.Set(0)
 }
 
@@ -443,26 +441,20 @@ func (d *Dispatcher) failed(stage string, org core.OrgID, err error) {
 	d.log.Warn("alerting_dispatch_failed", "stage", stage, "org", org.String(), "error", err.Error())
 }
 
-// refreshGauges reads every organisation's pending events and groups, at most every 15 s.
+// refreshGauges reads every organisation's groups, at most every 15 s.
 func (d *Dispatcher) refreshGauges(ctx context.Context, orgs []core.OrgID) {
 	if !d.gaugesAt.IsZero() && time.Since(d.gaugesAt) < gaugesEvery {
 		return
 	}
 	d.gaugesAt = time.Now()
-	var pending, groups int64
-	var oldest time.Duration
-	now := d.o.Clock()
+	var groups int64
 	for _, org := range orgs {
 		err := d.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 			p, err := tx.DispatchProbe(ctx)
 			if err != nil {
 				return err
 			}
-			pending += p.Pending
 			groups += p.Groups
-			if p.Oldest != nil {
-				oldest = max(oldest, now.Sub(*p.Oldest))
-			}
 			return nil
 		})
 		if err != nil {
@@ -472,8 +464,6 @@ func (d *Dispatcher) refreshGauges(ctx context.Context, orgs []core.OrgID) {
 			return
 		}
 	}
-	d.m.pending.Set(float64(pending))
-	d.m.oldest.Set(oldest.Seconds())
 	d.m.groups.Set(float64(groups))
 }
 

@@ -257,25 +257,29 @@ func TestContactPointRoutes(t *testing.T) {
 	}
 }
 
-// TestContactPointHealthJSON (#615): GET carries the health over the last hour, with the refusal
-// reason of the newest finished row; a write's answer carries none.
+// TestContactPointHealthJSON (#615): GET carries the health over the last hour as the alerting
+// status derives it (core.DeliveryHealth over the sends; test sends left out), with the refusal
+// reason of the newest finished notification row; a write's answer carries none.
 func TestContactPointHealthJSON(t *testing.T) {
 	cp := testContactPoint()
 	at := time.Date(2026, 12, 3, 12, 30, 0, 0, time.UTC)
-	cp.Health = &core.ContactPointHealth{Outcomes: map[string]int64{"failed": 2, "delivered": 1}, Reason: core.RefusalDeniedCIDR, ReasonAt: &at}
+	cp.Health = &core.ContactPointHealth{Outcomes: core.DeliveryOutcomes{
+		Sends: map[string]core.OutcomeCount{"failed": {N: 1, Last: at}, "delivered": {N: 3, Last: at.Add(-time.Minute)}},
+		Tests: map[string]core.OutcomeCount{"test": {N: 5, Last: at}}}, Reason: core.RefusalDeniedCIDR, ReasonAt: &at}
 	f := &fakeContacts{cp: cp}
 	r := doRule(t, contactServer(f), http.MethodGet, cpPath+"/pager", "", nil)
 	h, _ := r.body["health"].(map[string]any)
-	oc, _ := h["outcomes"].(map[string]any)
-	if r.status != http.StatusOK || h["windowSeconds"] != float64(3600) || h["reason"] != "denied_cidr" || h["reasonAt"] != "2026-12-03T12:30:00Z" ||
-		oc["failed"] != float64(2) || oc["delivered"] != float64(1) {
-		t.Fatalf("GET: %d %s, want health with reason denied_cidr", r.status, r.raw)
+	if r.status != http.StatusOK || h["windowSeconds"] != float64(3600) || h["state"] != "failing" || h["successRatio"] != 0.75 ||
+		h["delivered"] != float64(3) || h["failed"] != float64(1) || h["lastFailedAt"] != float64(at.UnixMilli()) ||
+		h["reason"] != "denied_cidr" || h["reasonAt"] != float64(at.UnixMilli()) {
+		t.Fatalf("GET: %d %s, want failing 0.75 with reason denied_cidr", r.status, r.raw)
 	}
-	cp.Health = &core.ContactPointHealth{Outcomes: map[string]int64{}}
+	cp.Health = &core.ContactPointHealth{}
 	f.cp = cp
 	r = doRule(t, contactServer(f), http.MethodGet, cpPath+"/pager", "", nil)
-	if h, _ := r.body["health"].(map[string]any); h == nil || h["reason"] != nil || h["reasonAt"] != nil {
-		t.Fatalf("GET without a refusal: %s, want health without reason", r.raw)
+	if h, _ := r.body["health"].(map[string]any); h == nil || h["state"] != "unknown" || h["successRatio"] != nil || h["reason"] != nil ||
+		h["reasonAt"] != nil {
+		t.Fatalf("GET without rows: %s, want unknown health without reason", r.raw)
 	}
 	cp.Health = nil
 	f.cp = cp

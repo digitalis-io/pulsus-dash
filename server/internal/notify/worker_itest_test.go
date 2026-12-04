@@ -81,7 +81,7 @@ func TestDeliveryMetrics(t *testing.T) {
 			rc := newReceiver(t, codes(500, 500, 200))
 			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 5, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
 			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1)})
-			w := e.start(t, wopts{statsEvery: 200 * time.Millisecond})
+			w := e.start(t, wopts{})
 			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
 			const name = "dash_alerting_delivery_attempts_total"
 			waitFor(t, 5*time.Second, "the counters", func() bool {
@@ -90,17 +90,13 @@ func TestDeliveryMetrics(t *testing.T) {
 			if r, d := metric(t, w.reg, name, map[string]string{"outcome": "retrying", "integration": "webhook"}), metric(t, w.reg, name, map[string]string{"outcome": "delivered", "integration": "webhook"}); r != 2 || d != 1 {
 				t.Errorf("attempts retrying %v delivered %v, want 2 and 1", r, d)
 			}
-			time.Sleep(500 * time.Millisecond)
-			if p := metric(t, w.reg, "dash_alerting_delivery_jobs_pending", nil); p != 0 {
-				t.Errorf("pending %v, want 0", p)
-			}
 			mfs, _ := w.reg.Gather()
 			names := map[string]bool{}
 			for _, mf := range mfs {
 				names[mf.GetName()] = true
 			}
-			for _, n := range []string{name, "dash_alerting_delivery_duration_seconds", "dash_alerting_delivery_jobs_pending",
-				"dash_alerting_delivery_oldest_due_seconds", "dash_alerting_delivery_in_flight"} {
+			// The job backlog gauges are internal/alerting/backlog's (#580).
+			for _, n := range []string{name, "dash_alerting_delivery_duration_seconds", "dash_alerting_delivery_in_flight"} {
 				if !names[n] {
 					t.Errorf("metric %s is not registered", n)
 				}

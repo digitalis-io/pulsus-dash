@@ -15,6 +15,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/backlog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/dispatch"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
@@ -134,12 +135,12 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if code != exitOK {
 		return fail(e, code, msg)
 	}
-	// 7c. The delivery engine (#572): the metrics registry (#580 serves it), the egress client
-	// and the worker. Every serve process runs a worker; claims are per organisation. The
+	// 7c. The delivery engine (#572): the metrics registry (the admin listener serves it, #580),
+	// the egress client and the worker. Every serve process runs a worker; claims are per organisation. The
 	// contact-point API (#600) writes through the same secret store. With
 	// alerting.delivery.enabled false there is no worker and the dispatcher does not run (#617):
 	// the outbox stays unconsumed and a test send answers 409. Retention runs either way.
-	reg := prometheus.NewRegistry()
+	reg := telemetry.NewRegistry()
 	sec := secrets.New(db, ring, logger)
 	delivery := cfg.Alerting.Delivery.Enabled
 	// The dispatcher (#601) runs on the leader after the evaluator, on the lease's Postgres clock
@@ -157,6 +158,21 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
+	// The backlog gauges (#580): every process, delivery enabled or not, leader or not.
+	bl, err := backlog.New(backlog.Options{DB: db, Every: e.BacklogEvery, Registerer: reg, Logger: logger})
+	if err != nil {
+		return fail(e, exitRuntime, err.Error())
+	}
+	blCtx, stopBacklog := context.WithCancel(context.WithoutCancel(ctx))
+	blDone := make(chan struct{})
+	go func() {
+		defer close(blDone)
+		bl.Run(blCtx)
+	}()
+	defer func() {
+		stopBacklog()
+		<-blDone
+	}()
 	if delivery {
 		if worker, err = newDeliveryWorker(cfg, db, sec, reg, logger); err != nil {
 			return fail(e, exitRuntime, err.Error())
@@ -184,6 +200,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		},
 	})
 	partitions := &core.PartitionState{}
+	// The status route (T16-039) answers 503 until the candidate exists (step 8c).
+	status := &statusRef{}
 	srv := &http.Server{
 		Handler: gateway.New(gateway.Deps{
 			Logger: logger, Probe: db, SchemaLatest: store.SchemaLatest(),
@@ -191,7 +209,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: rules.New(db, logger), Redaction: redact.NewService(db, logger),
 			ContactPoints: contacts.New(db, sec, logger, delivery), Org: install.BootstrapOrg, AuditPartitions: partitions,
-			HTTP2Limits: gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
+			AlertingStatus: status.Status,
+			HTTP2Limits:    gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -199,6 +218,14 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	addr := ln.Addr().String()
+	// 8e. The admin listener (T19-018): GET /metrics only, on its own address; never the public
+	// listener. A failed bind refuses to start, as for server.listen.
+	admin, err := startAdmin(ctx, cfg.Server.AdminListen, reg, logger)
+	if err != nil {
+		_ = ln.Close()
+		return fail(e, exitRuntime, err.Error())
+	}
+	defer admin.close()
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 	logger.Info("listening", "addr", addr)
@@ -254,11 +281,12 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		<-maintDone
 	}()
 	// 8c. The alerting leader candidate (ADR-0073, plan #568): every serve process is a candidate.
-	cand, err := startCandidate(ctx, e, cfg, db, install, roles, pdb, dispRun, pgClock, logger)
+	cand, err := startCandidate(ctx, e, cfg, db, install, roles, pdb, dispRun, pgClock, reg, logger)
 	if err != nil {
 		_ = srv.Close()
 		return fail(e, exitRuntime, err.Error())
 	}
+	status.c.Store(cand.c)
 	var candOnce sync.Once
 	stopCandidate := func(sctx context.Context) {
 		candOnce.Do(func() {
@@ -376,9 +404,14 @@ type candidate struct {
 // does not cancel (Shutdown ends them after the release).
 func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store.Db,
 	install store.InstallState, roles []string, pdb *pulsusdb.Client, disp *dispatch.Dispatcher, pgClock *clockRef,
-	logger *slog.Logger) (*candidate, error) {
+	reg prometheus.Registerer, logger *slog.Logger) (*candidate, error) {
 	lc := cfg.Alerting.Lease
 	self, err := selfMember(roles)
+	if err != nil {
+		return nil, err
+	}
+	// The lease metrics (ADR-0073 §11) on the admin listener's registry.
+	lm, err := lease.NewMetrics(reg)
 	if err != nil {
 		return nil, err
 	}
@@ -388,7 +421,7 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 	}
 	l := lease.New(st, core.JobAlertingLeader, self.Instance,
 		lease.Params{TTL: time.Duration(lc.TTL), Renew: time.Duration(lc.Renew), Poll: time.Duration(lc.Poll)},
-		lease.Options{Rand: e.LeaseRand, Logger: logger})
+		lease.Options{Rand: e.LeaseRand, Logger: logger, Metrics: lm})
 	work := e.LeaderWork
 	var c *leader.Candidate
 	var stopEval context.CancelFunc
@@ -399,10 +432,14 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 		source = pdbsource.New(pdbsource.Options{PulsusDB: pdb, Logger: logger})
 	}
 	if source != nil {
+		em, err := eval.NewMetrics(reg)
+		if err != nil {
+			return nil, err
+		}
 		// The rule evaluator (#569): its cache runs for the process lifetime on every candidate;
 		// its pass is the leader's work. A wedged query source abdicates this process (§4.4).
 		ev := eval.New(eval.Options{DB: db, Source: source, Clock: l.Clock().Now,
-			QueryTimeout: time.Duration(cfg.Alerting.Evaluator.QueryTimeout), Logger: logger,
+			QueryTimeout: time.Duration(cfg.Alerting.Evaluator.QueryTimeout), Logger: logger, Metrics: em,
 			OnWedged: func(ctx context.Context) {
 				if err := c.Abdicate(ctx, leader.AbdicateQuerySourceWedged); err != nil {
 					logger.Warn("alerting_abdicate_failed", "error", err.Error())
@@ -418,7 +455,8 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 			work = leader.Sequence(ev.Work, disp.Work)
 		}
 	}
-	deps := leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger}
+	deps := leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger,
+		SyncStandby: db.SyncStandby}
 	if disp != nil {
 		// A term that ends between passes zeroes the dispatcher's gauges (code review r1 #7).
 		deps.OnTermEnd = disp.EndTerm
@@ -568,4 +606,76 @@ func (c *clockRef) Now() time.Time {
 		return (*f)()
 	}
 	return time.Now()
+}
+
+// statusRef is the status route's dependency: the candidate once it exists (Status before then is
+// an error, which the route answers 503).
+type statusRef struct {
+	c atomic.Pointer[leader.Candidate]
+}
+
+// errAlertingStarting is the status before the candidate exists.
+var errAlertingStarting = errors.New("alerting is starting")
+
+// Status is gateway.Deps.AlertingStatus.
+func (r *statusRef) Status(ctx context.Context, org core.OrgID) (core.AlertingStatus, error) {
+	c := r.c.Load()
+	if c == nil {
+		return core.AlertingStatus{}, errAlertingStarting
+	}
+	return c.Status(ctx, org)
+}
+
+// adminServer is the running admin listener (nil srv when disabled).
+type adminServer struct {
+	srv  *http.Server
+	done chan struct{}
+}
+
+// adminShutdown bounds the admin listener's close at process exit.
+const adminShutdown = 2 * time.Second
+
+// startAdmin opens the admin listener on addr ("" disables it) and serves reg's metrics on it
+// (T19-018). It logs "admin listening" with the bound address, or "admin listener disabled".
+func startAdmin(ctx context.Context, addr string, reg *prometheus.Registry, logger *slog.Logger) (*adminServer, error) {
+	if addr == "" {
+		logger.Info("admin listener disabled", "key", "server.admin_listen")
+		return &adminServer{}, nil
+	}
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("admin listen: %w", err)
+	}
+	a := &adminServer{done: make(chan struct{}), srv: &http.Server{
+		Handler:           telemetry.AdminHandler(reg),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+	}}
+	go func() {
+		defer close(a.done)
+		if err := a.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("admin_listener_failed", "error", err.Error())
+		}
+	}()
+	logger.Info("admin listening", "addr", ln.Addr().String())
+	return a, nil
+}
+
+// close shuts the admin listener down within adminShutdown, last of all, so the metrics stay
+// readable through the drain.
+func (a *adminServer) close() {
+	if a.srv == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), adminShutdown)
+	defer cancel()
+	if err := a.srv.Shutdown(ctx); err != nil {
+		_ = a.srv.Close()
+	}
+	<-a.done
 }

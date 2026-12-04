@@ -691,3 +691,22 @@ func TestDeliveryKEK(t *testing.T) {
 		t.Errorf("with a KEK provider: %v", err)
 	}
 }
+
+// TestAdminListen (#580, T19-018): server.admin_listen defaults to the IPv4 loopback on port 9090,
+// "" disables the admin listener, and anything else must be host:port.
+func TestAdminListen(t *testing.T) {
+	if got := mustLoad(t, "").Server.AdminListen; got != "127.0.0.1:9090" {
+		t.Errorf("default server.admin_listen = %q, want 127.0.0.1:9090", got)
+	}
+	if got := mustLoad(t, "server:\n  admin_listen: \"\"\n").Server.AdminListen; got != "" {
+		t.Errorf("server.admin_listen \"\" = %q, want \"\" (disabled)", got)
+	}
+	if got := mustLoad(t, "", "PULSUS_DASH_SERVER_ADMIN_LISTEN=").Server.AdminListen; got != "" {
+		t.Errorf("PULSUS_DASH_SERVER_ADMIN_LISTEN= gives %q, want \"\" (disabled)", got)
+	}
+	if got := mustLoad(t, "server:\n  admin_listen: 0.0.0.0:9191\n").Server.AdminListen; got != "0.0.0.0:9191" {
+		t.Errorf("server.admin_listen = %q, want 0.0.0.0:9191", got)
+	}
+	_, err := load(t, "server:\n  admin_listen: x\n")
+	wantErr(t, err, "config: server.admin_listen: must be host:port")
+}

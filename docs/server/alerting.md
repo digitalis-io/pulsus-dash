@@ -31,6 +31,7 @@ Design: [07](../../designs/product/07-alerting.md),
 | 8 | [Generic webhook](webhook.md) | the first integration: settings, request, signature, body | `internal/notify/webhook` |
 | 9 | [Egress](egress.md) | the outbound HTTP client of deliveries and its address rules | `internal/egress` |
 | 10 | [Redaction policy](redaction.md) | the built-in floor, the organisation's document, `Apply`, the version-checked loader, the policy routes and their audit | `internal/redact`, `internal/gateway` |
+| 11 | [Alerting status and metrics](alerting-status.md) | `GET /api/dash/v1/alerting/status`, the admin listener and its `/metrics`, the lease and tick metrics, the synchronous-standby warning | `internal/gateway`, `internal/alerting/leader`, `internal/telemetry`, `internal/lease` |
 
 Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
 and [Deploying Pulsus Dash](../operations/deploy.md#alerting-leader-and-poolers). The tables are in
@@ -131,7 +132,6 @@ and with their exact rules in the [server configuration table](README.md#configu
 | Watchdog, heartbeat, meta-alerts | [#577](https://github.com/digitalis-io/pulsus-dash/issues/577) |
 | Backtest and the TS core twin | [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
 | Link states, drift and re-sync | [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
-| Status route, metrics listener, synchronous-standby warning | [#580](https://github.com/digitalis-io/pulsus-dash/issues/580) |
 | Leader-kill chaos gate and capacity bench | [#591](https://github.com/digitalis-io/pulsus-dash/issues/591) |
 | Leader yield on a PulsusDB partition | [#593](https://github.com/digitalis-io/pulsus-dash/issues/593) |
 | Webhook mTLS and OAuth2 | [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |

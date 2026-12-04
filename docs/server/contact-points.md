@@ -71,71 +71,25 @@ snapshot, so the ETag and the statuses always belong to the same version.
 
 ### Health
 
-`GET /{uid}` (only) adds `health` (#615, T16-016): the contact point's delivery rows over the
-last hour by final status (`in_flight` excluded; test sends included) and, when the newest
-finished row was refused, the refusal reason and that row's time:
+`GET /{uid}` (only) adds `health` (#615, T16-016): the contact point's delivery health over the
+last hour, derived exactly as the [alerting status](alerting-status.md) derives it
+(`core.DeliveryHealth` over the same `DeliveryOutcomes` rows, test sends not counted), so both
+surfaces agree; and, when the newest finished notification row was refused, the refusal reason and
+that row's time:
 
 ```json
-"health": {"windowSeconds": 3600, "outcomes": {"failed": 2, "delivered": 5},
-           "reason": "denied_cidr", "reasonAt": "2026-12-03T12:30:00.123456Z"}
+"health": {"windowSeconds": 3600, "state": "failing", "successRatio": 0.75, "delivered": 3,
+           "failed": 1, "lastDeliveredAt": 1796299740000, "lastFailedAt": 1796299800000,
+           "reason": "denied_cidr", "reasonAt": 1796299800000}
 ```
 
-`reason` is one of `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` (the egress policy
-refused the receiver) or `redirect` (the receiver answered 3xx, which is never followed); it names
-the rule, never the URL or the address ([refusals](alert-delivery.md#refusals)). A later
-delivery, or a failure of another kind, clears it. `health` is read-only: a PUT body may carry it
-(an object), and it is ignored, so a GET body is still a valid PUT body.
-
-The list (`GET`) is projected in SQL: each integration's `uid`, `kind` and `disabled`, in order,
-so no settings reach the server process for a list. It shows `{uid, name, isDefault, version, updatedAt, integrations: [{uid, kind,
-disabled}]}` per contact point, ordered by name (case-insensitive) then uid, at most 1000, with
-`truncated: true` when there are more. It shows no settings and no secret status.
-
-## Secrets are write-only
-
-Every secret setting of an integration is a **slot** (T18-020). The notifier names its slots from
-the settings' shape (`notify.SecretLayout`); for the webhook they are `/url` (always),
-`/headers/<i>/secretValue` (a header without a plain `value`), `/auth/password` (basic),
-`/auth/token` (bearer) and `/signing/secret` (when `signing` is an object). Each slot's secret is
-stored in the [secret store](secrets.md) under the owner field `"<integration uid>.<key>"`, for
-example `hook.url` or `hook.header.x-key`; the field never contains an array index.
-
-A slot is written as a `SecretInput`:
-
-| Written | Effect |
-|---|---|
-| `{"value": "…"}` | sets or replaces the secret (a replace keeps its id and moves `rotated_at`) |
-| absent, `{"keep": true}` or an echoed status (`{"set": true, …}` or `{"set": false}`) | keeps the stored secret of the same integration uid and kind; with none stored, the slot stays empty |
-| `null` | clears the secret |
-
-In `api/openapi.yaml` a create's body is `ContactPointCreate` (each webhook needs `url`, and
-`signing.secret` when it signs); an update's is `ContactPointWrite`, where every slot, `url` and
-`signing.secret` included, may be omitted to keep its secret.
-
-A secret the request no longer has a slot for is cleared: a removed integration, a removed or
-renamed header, `signing` set to `null`, a changed auth kind, or a changed integration kind.
-
-A read shows each present slot as its `SecretStatus`: `{"set": true, "rotated_at": …}`, plus
-`last4` for values of 16 or more characters. A slot whose secret row is gone reads
-`{"set": false}`. No response, log line, audit event or error carries a value, and the row keeps
-only `{"ref": "<uuid>"}` at each slot; no `ref` leaves the server.
-
-**Echo round trip.** The GET body is a valid PUT body: `version`, `etag`, `createdAt` and
-`updatedAt` are type-checked and ignored, and every status echo keeps its secret. Saving the
-unchanged GET body with its ETag is a no-op (`changed: false`, no version, no audit event).
-
-**Unsupported integrations.** A stored integration whose kind this server does not have (or
-whose settings cannot be shown safely) reads as `{uid, kind, disabled, unsupported: true}` with no
-`settings`, in GET, the list, a stale 409's `current` and the audit images, so no ref or status
-leaves. It cannot be echoed (its kind is refused); a save without it clears its secrets, found from
-the secret store's owner rows rather than from the unreadable settings.
-
-**Inactive secrets.** A secret form (`{value}`, `{keep}`, `{ref}` or a status) anywhere in the
-settings that is not a slot is refused with `secret.inactive` and removed before validation, for
-example `auth.token` with auth kind `basic`: it would be neither sealed nor sent.
-
-**Plaintext.** The handler zeroes its copy of the body after the call, and `ApplyAll` zeroes each
-input once sealed. Strings decoded from JSON cannot be zeroed; they are dropped with the request.
+`state` is `healthy`, `degraded`, `failing` or `unknown` (no counted row; `successRatio` is then
+null). `reason` is one of `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` (the egress
+policy refused the receiver) or `redirect` (the receiver answered 3xx, which is never followed);
+it names the rule, never the URL or the address ([refusals](alert-delivery.md#refusals)). A later
+delivery, or a failure of another kind, clears it. Times are ms since the epoch. `health` is
+read-only: a PUT body may carry it (an object), and it is ignored, so a GET body is still a valid
+PUT body.
 
 ## Body rules
 

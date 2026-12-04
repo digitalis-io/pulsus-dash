@@ -197,9 +197,11 @@ func (q *Queries) ContactPointByID(ctx context.Context, arg ContactPointByIDPara
 }
 
 const contactPointLatest = `-- name: ContactPointLatest :one
-SELECT coalesce(reason, '')::text AS reason, at FROM notification_deliveries
-WHERE org_id = $1 AND contact_point_id = $2 AND at >= $3 AND status <> 'in_flight'
-ORDER BY at DESC LIMIT 1
+SELECT coalesce(d.reason, '')::text AS reason, d.at FROM notification_deliveries d
+LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
+WHERE d.org_id = $1 AND d.contact_point_id = $2::uuid AND d.at >= $3
+  AND d.status NOT IN ('in_flight', 'test') AND NOT coalesce(j.kind = 'test', false)
+ORDER BY d.at DESC LIMIT 1
 `
 
 type ContactPointLatestParams struct {
@@ -213,8 +215,9 @@ type ContactPointLatestRow struct {
 	At     pgtype.Timestamptz
 }
 
-// ContactPointLatest is the contact point's newest finished row since $3 (#615): its reason and
-// time; the health reason when the reason is a refusal.
+// ContactPointLatest is the contact point's newest finished notification row since at (#615),
+// test sends left out as in DeliveryOutcomes: its reason and time; the health reason when the
+// reason is a refusal.
 func (q *Queries) ContactPointLatest(ctx context.Context, arg ContactPointLatestParams) (ContactPointLatestRow, error) {
 	row := q.db.QueryRow(ctx, contactPointLatest, arg.OrgID, arg.ContactPointID, arg.At)
 	var i ContactPointLatestRow
@@ -253,33 +256,52 @@ func (q *Queries) DeliveryJobsStats(ctx context.Context, orgID pgtype.UUID) (Del
 	return i, err
 }
 
-const deliveryOutcomeCounts = `-- name: DeliveryOutcomeCounts :many
-SELECT status, count(*)::bigint AS n FROM notification_deliveries
-WHERE org_id = $1 AND contact_point_id = $2 AND at >= $3 AND status <> 'in_flight'
-GROUP BY status
+const deliveryOutcomes = `-- name: DeliveryOutcomes :many
+SELECT d.contact_point_id::uuid AS contact_point_id, d.status,
+  (d.status = 'test' OR coalesce(j.kind = 'test', false))::bool AS test,
+  count(*)::bigint AS n, max(d.at)::timestamptz AS last_at
+FROM notification_deliveries d
+LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
+WHERE d.org_id = $1 AND d.at >= $2 AND d.status <> 'in_flight' AND d.contact_point_id IS NOT NULL
+  AND ($3::uuid IS NULL OR d.contact_point_id = $3::uuid)
+GROUP BY 1, 2, 3
 `
 
-type DeliveryOutcomeCountsParams struct {
+type DeliveryOutcomesParams struct {
 	OrgID          pgtype.UUID
-	ContactPointID pgtype.UUID
 	At             pgtype.Timestamptz
+	ContactPointID pgtype.UUID
 }
 
-type DeliveryOutcomeCountsRow struct {
-	Status string
-	N      int64
+type DeliveryOutcomesRow struct {
+	ContactPointID pgtype.UUID
+	Status         string
+	Test           bool
+	N              int64
+	LastAt         pgtype.Timestamptz
 }
 
-func (q *Queries) DeliveryOutcomeCounts(ctx context.Context, arg DeliveryOutcomeCountsParams) ([]DeliveryOutcomeCountsRow, error) {
-	rows, err := q.db.Query(ctx, deliveryOutcomeCounts, arg.OrgID, arg.ContactPointID, arg.At)
+// DeliveryOutcomes is the one contact-point health query (T16-016, #580 code review r1, r2): the rows
+// since at by contact point, final status (in_flight excluded) and whether they belong to a test
+// send (a test row, or any row of a kind=test job, such as the expiry of an unsent test), with the
+// newest row's time; one contact point, or every one when contact_point_id is NULL. A row whose job
+// was already pruned counts as a notification unless its status is test.
+func (q *Queries) DeliveryOutcomes(ctx context.Context, arg DeliveryOutcomesParams) ([]DeliveryOutcomesRow, error) {
+	rows, err := q.db.Query(ctx, deliveryOutcomes, arg.OrgID, arg.At, arg.ContactPointID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []DeliveryOutcomeCountsRow
+	var items []DeliveryOutcomesRow
 	for rows.Next() {
-		var i DeliveryOutcomeCountsRow
-		if err := rows.Scan(&i.Status, &i.N); err != nil {
+		var i DeliveryOutcomesRow
+		if err := rows.Scan(
+			&i.ContactPointID,
+			&i.Status,
+			&i.Test,
+			&i.N,
+			&i.LastAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -55,6 +55,8 @@ type Options struct {
 	Logger       *slog.Logger
 	// OnCommit is called after each committed rule tick (tests and #591's bench).
 	OnCommit func(CommitInfo)
+	// Metrics receives the tick metrics (NewMetrics, #580); nil records none.
+	Metrics *Metrics
 	// OnWedged is called once when abandoned query calls exceed 4 × Workers (serve:
 	// Candidate.Abdicate).
 	OnWedged func(ctx context.Context)

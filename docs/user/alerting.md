@@ -277,9 +277,10 @@ organisation ([egress](../server/egress.md)), and redirects are never followed.
 
 ### When a contact point is refused
 
-Reading a contact point (`GET …/contact-points/{uid}`) shows its **health** over the last hour:
-how many notifications were delivered, failed or are retrying, and, when the latest one was
-refused before it reached your receiver, why
+Reading a contact point (`GET …/contact-points/{uid}`) shows its **health** over the last hour,
+the same health the alerting status shows (`healthy`, `degraded`, `failing` or `unknown`, with how
+many notifications were delivered and failed), and, when the latest one was refused before it
+reached your receiver, why
 ([contact points API](../server/contact-points.md#health)):
 
 | `health.reason` | Meaning | What to do |

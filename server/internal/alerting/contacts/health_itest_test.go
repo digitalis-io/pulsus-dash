@@ -20,7 +20,8 @@ func TestContactPointHealthReason(t *testing.T) {
 			e := newEnv(t, c, envOpts{})
 			e.create(t, newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/pager")}))
 			g := e.do(t, http.MethodGet, cpRoute+"/pager", "")
-			if h, _ := g.body["health"].(map[string]any); g.status != http.StatusOK || h == nil || h["reason"] != nil || h["windowSeconds"] != float64(3600) {
+			if h, _ := g.body["health"].(map[string]any); g.status != http.StatusOK || h == nil || h["reason"] != nil || h["windowSeconds"] != float64(3600) ||
+				h["state"] != "unknown" {
 				t.Fatalf("GET before any delivery: %d %s, want health without a reason", g.status, g.raw)
 			}
 			id := storetest.QueryString(t, e.tdb.SuperURL, "SELECT id::text FROM contact_points WHERE uid = 'pager'")
@@ -30,8 +31,7 @@ func TestContactPointHealthReason(t *testing.T) {
 				uuid.UUID(e.org), uuid.New(), id)
 			g = e.do(t, http.MethodGet, cpRoute+"/pager", "")
 			h, _ := g.body["health"].(map[string]any)
-			oc, _ := h["outcomes"].(map[string]any)
-			if h["reason"] != "denied_cidr" || h["reasonAt"] == nil || oc["failed"] != float64(1) {
+			if h["reason"] != "denied_cidr" || h["reasonAt"] == nil || h["failed"] != float64(1) || h["state"] != "failing" {
 				t.Fatalf("GET after a refusal: %s, want health reason denied_cidr", g.raw)
 			}
 			p := e.do(t, http.MethodPut, cpRoute+"/pager", string(g.raw), "If-Match", `"1"`)

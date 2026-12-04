@@ -188,9 +188,10 @@ error is kept. The worker logs one `alerting_delivery_refused` line per refused 
 the organisation, the contact point and integration uids, the job, the attempt and the reason.
 The URL, its host and the address it resolved to are never logged or stored.
 
-**Health.** `OrgTx.ContactPointHealth(cp, since)` returns the outcome counts of
-`DeliveryOutcomeCounts` and, when the contact point's newest finished row since `since` carries a
-refusal reason, that reason and the row's time. A later delivered (or otherwise failed) row
+**Health.** `OrgTx.ContactPointHealth(cp, since)` returns the contact point's rows from the shared
+`DeliveryOutcomes` query (which `core.DeliveryHealth` reads, as the alerting status does) and,
+when its newest finished notification row since `since` (test sends left out) carries a refusal
+reason, that reason and the row's time. A later delivered (or otherwise failed) row
 clears it. The [contact-point API](contact-points.md#health) serves it over the last hour.
 
 **Status codes.** A receiver code outside 100–599 is not kept: the webhook fails the send
@@ -277,13 +278,15 @@ write `expired` decision rows like any job: the health badge and meta-alert (T16
 
 ## Metrics
 
-They are registered on `serve`'s Prometheus registry; the metrics endpoint is #580.
+They are registered on `serve`'s Prometheus registry and served on the [admin listener](alerting-status.md#the-admin-listener).
+The job backlog gauges (`dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds`)
+are measured on every process by the [backlog refresher](alerting-status.md#the-backlog-gauges),
+also with delivery disabled.
 
 | Metric | Type and labels |
 |---|---|
 | `dash_alerting_delivery_attempts_total` | counter; `integration`, `outcome` = `delivered`, `retrying`, `rate_limited`, `failed`, `unknown`, `expired`, `test`. `unknown` has an empty `integration` |
 | `dash_alerting_delivery_duration_seconds` | histogram 0.05–30 s; `integration` |
-| `dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds` | gauges over every organisation, every 15 s |
 | `dash_alerting_delivery_in_flight` | gauge |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` = `true`, `false` |
 | `dash_egress_denied_total` | counter; `reason` = `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` |

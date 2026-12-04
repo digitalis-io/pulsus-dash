@@ -344,27 +344,64 @@ func (t *OrgTx) InsertDeliveryDecision(ctx context.Context, d DeliveryAttempt) e
 }
 
 // DeliveryOutcomeCounts counts a contact point's rows since by their final status (in_flight
-// excluded): the health signal's input.
+// excluded), test sends included: the raw counts of the shared DeliveryOutcomes query.
 func (t *OrgTx) DeliveryOutcomeCounts(ctx context.Context, cp uuid.UUID, since time.Time) (map[string]int64, error) {
-	rows, err := t.q.DeliveryOutcomeCounts(ctx, dbgen.DeliveryOutcomeCountsParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), At: ts(since)})
+	all, err := t.deliveryOutcomes(ctx, &cp, since)
 	if err != nil {
-		return nil, fmt.Errorf("store: delivery outcome counts: %w", err)
+		return nil, err
 	}
-	out := make(map[string]int64, len(rows))
-	for _, r := range rows {
-		out[r.Status] = r.N
+	o := all[cp]
+	out := make(map[string]int64, len(o.Sends)+len(o.Tests))
+	for _, m := range []map[string]core.OutcomeCount{o.Sends, o.Tests} {
+		for st, c := range m {
+			out[st] += c.N
+		}
 	}
 	return out, nil
 }
 
-// ContactPointHealth is the contact point's health since since (T16-016, #615): the outcome counts
-// and, when the newest finished row carries a refusal reason, that reason and the row's time.
+// DeliveryOutcomes reads every contact point's rows since by final status (in_flight excluded),
+// with the newest row's time: core.DeliveryHealth's input (T16-016). Contact points with no row
+// are absent.
+func (t *OrgTx) DeliveryOutcomes(ctx context.Context, since time.Time) (map[uuid.UUID]core.DeliveryOutcomes, error) {
+	return t.deliveryOutcomes(ctx, nil, since)
+}
+
+func (t *OrgTx) deliveryOutcomes(ctx context.Context, cp *uuid.UUID, since time.Time) (map[uuid.UUID]core.DeliveryOutcomes, error) {
+	p := dbgen.DeliveryOutcomesParams{OrgID: pgUUID(t.org), At: ts(since)}
+	if cp != nil {
+		p.ContactPointID = pgUUID(*cp)
+	}
+	rows, err := t.q.DeliveryOutcomes(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: delivery outcomes: %w", err)
+	}
+	out := map[uuid.UUID]core.DeliveryOutcomes{}
+	for _, r := range rows {
+		id := uuid.UUID(r.ContactPointID.Bytes)
+		o := out[id]
+		m := &o.Sends
+		if r.Test {
+			m = &o.Tests
+		}
+		if *m == nil {
+			*m = map[string]core.OutcomeCount{}
+		}
+		(*m)[r.Status] = core.OutcomeCount{N: r.N, Last: pgTime(r.LastAt)}
+		out[id] = o
+	}
+	return out, nil
+}
+
+// ContactPointHealth is the contact point's health since since (T16-016, #615): its rows from the
+// shared DeliveryOutcomes query and, when its newest finished notification row (test sends left
+// out) carries a refusal reason, that reason and the row's time.
 func (t *OrgTx) ContactPointHealth(ctx context.Context, cp uuid.UUID, since time.Time) (core.ContactPointHealth, error) {
-	counts, err := t.DeliveryOutcomeCounts(ctx, cp, since)
+	all, err := t.deliveryOutcomes(ctx, &cp, since)
 	if err != nil {
 		return core.ContactPointHealth{}, err
 	}
-	h := core.ContactPointHealth{Outcomes: counts}
+	h := core.ContactPointHealth{Outcomes: all[cp]}
 	r, err := t.q.ContactPointLatest(ctx, dbgen.ContactPointLatestParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), At: ts(since)})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):

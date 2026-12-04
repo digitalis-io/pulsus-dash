@@ -86,10 +86,10 @@ func TestDeliveryEgressRefusalReason(t *testing.T) {
 				var h core.ContactPointHealth
 				err := e.db.Tx(context.Background(), e.org, func(ctx context.Context, tx *store.OrgTx) error {
 					var err error
-					h, err = tx.ContactPointHealth(ctx, cp, time.Now().Add(-core.ContactPointHealthWindow))
+					h, err = tx.ContactPointHealth(ctx, cp, time.Now().Add(-core.DeliveryHealthWindow))
 					return err
 				})
-				if err != nil || string(h.Reason) != tc.reason || h.ReasonAt == nil || h.Outcomes["failed"] != 1 {
+				if err != nil || string(h.Reason) != tc.reason || h.ReasonAt == nil || h.Outcomes.Sends["failed"].N != 1 {
 					t.Errorf("%s: health %+v, %v; want reason %s with one failure", tc.reason, h, err, tc.reason)
 				}
 				for i, hay := range e.dump(t) {
@@ -117,14 +117,14 @@ func TestContactPointHealthReasonClears(t *testing.T) {
 				var h core.ContactPointHealth
 				if err := e.db.Tx(context.Background(), e.org, func(ctx context.Context, tx *store.OrgTx) error {
 					var err error
-					h, err = tx.ContactPointHealth(ctx, cp, time.Now().Add(-core.ContactPointHealthWindow))
+					h, err = tx.ContactPointHealth(ctx, cp, time.Now().Add(-core.DeliveryHealthWindow))
 					return err
 				}); err != nil {
 					t.Fatal(err)
 				}
 				return h
 			}
-			if h := health(); h.Reason != "" || len(h.Outcomes) != 0 {
+			if h := health(); h.Reason != "" || len(h.Outcomes.Sends) != 0 {
 				t.Fatalf("no rows: health %+v, want empty", h)
 			}
 			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path,
@@ -137,7 +137,7 @@ func TestContactPointHealthReasonClears(t *testing.T) {
 			e.start(t, wopts{})
 			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1)})
 			waitFor(t, 30*time.Second, "the delivery", e.done(t, id))
-			if h := health(); h.Reason != "" || h.Outcomes["delivered"] != 1 || h.Outcomes["failed"] != 1 {
+			if h := health(); h.Reason != "" || h.Outcomes.Sends["delivered"].N != 1 || h.Outcomes.Sends["failed"].N != 1 {
 				t.Fatalf("after a delivery: health %+v, want no reason, one delivered and one failed", h)
 			}
 			if strings.Contains(string(e.logs.Bytes()), "alerting_delivery_refused") {

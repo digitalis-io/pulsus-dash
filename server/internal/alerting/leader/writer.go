@@ -39,7 +39,7 @@ func (w *Writer) Write(ctx context.Context, org core.OrgID, fn func(context.Cont
 	defer stop()
 	err := w.db.FencedTx(wctx, org, w.fence, fn)
 	if errors.Is(err, core.ErrFenced) {
-		w.lease.Fenced(w.fence)
+		w.lease.RejectedWrite(w.fence)
 	}
 	return err
 }

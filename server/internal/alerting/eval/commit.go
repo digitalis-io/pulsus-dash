@@ -123,6 +123,7 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 			rs.lastDone, rs.held = r.j.tick, false
 		}
 		e.resultTaken(id)
+		e.o.Metrics.observe(r.j.tick, r.started, r.j.missed)
 		if e.o.OnCommit != nil {
 			e.o.OnCommit(CommitInfo{Rule: id, Tick: r.j.tick, Started: r.started, Committed: committed, TxDur: txDur})
 		}

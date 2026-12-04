@@ -26,8 +26,5 @@ func SetHooks(o *Options, at func(HookPoint, *HookInfo) bool, finalised func(*Ho
 	o.hooks = hooks{at: at, finalised: finalised}
 }
 
-// SetStatsEvery sets the stats loop's interval on o.
-func SetStatsEvery(o *Options, d time.Duration) { o.statsEvery = d }
-
 // SetPauseRecheck sets how long a job of a paused rule is deferred on o.
 func SetPauseRecheck(o *Options, d time.Duration) { o.pauseRecheck = d }

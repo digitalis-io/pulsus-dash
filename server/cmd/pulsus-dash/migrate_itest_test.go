@@ -27,7 +27,7 @@ func itestCtx(t *testing.T) context.Context {
 func dbConfig(t *testing.T, db *storetest.TestDB, extra string) (string, []string) {
 	t.Helper()
 	yml := "postgres:\n  owner_url_ref: env:PG_OWNER\n  app_url_ref: env:PG_APP\n" + extra
-	return writeConfig(t, yml), []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + db.AppURL, deliveryOff}
+	return writeConfig(t, yml), []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + db.AppURL, deliveryOff, adminOff}
 }
 
 const seedYAML = "datasource:\n  url: http://localhost:9\n"

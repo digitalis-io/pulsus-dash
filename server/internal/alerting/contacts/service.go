@@ -168,7 +168,7 @@ func (s *Service) GetContactPoint(ctx context.Context, rc *core.RequestCtx, uid 
 		if out, err = s.view(ctx, tx, row); err != nil {
 			return err
 		}
-		h, err := tx.ContactPointHealth(ctx, row.ID, s.now().Add(-core.ContactPointHealthWindow))
+		h, err := tx.ContactPointHealth(ctx, row.ID, s.now().Add(-core.DeliveryHealthWindow))
 		if err != nil {
 			return err
 		}
