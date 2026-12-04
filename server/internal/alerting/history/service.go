@@ -345,26 +345,36 @@ func (s *Service) Instances(ctx context.Context, rc *core.RequestCtx, q core.Ins
 		var page budget
 		if len(hits) > 0 {
 			keys := make([]core.InstanceKey, len(hits))
-			var ruleIDs []uuid.UUID
 			for i, h := range hits {
 				keys[i] = h.key
-				if !slices.Contains(ruleIDs, h.key.Rule) {
-					ruleIDs = append(ruleIDs, h.key.Rule)
-				}
 			}
 			recs, err := rd.tx.InstancesByKeys(ctx, keys)
 			if err != nil {
 				return err
 			}
-			heads, err := rd.tx.RuleDisplays(ctx, ruleIDs)
-			if err != nil {
-				return err
+			// Rule heads are read and redacted as the page reaches them, once each (review r3
+			// R3-1): a page the budget cuts reads none past its last item.
+			type head struct {
+				severity string
+				ann      map[string]string
 			}
-			anns := make(map[uuid.UUID]map[string]string, len(heads))
-			for id, h := range heads {
-				if anns[id], err = redactMap(rd.pol, h.Annotations); err != nil {
-					return err
+			heads := map[uuid.UUID]head{}
+			headOf := func(rule uuid.UUID) (head, error) {
+				if h, ok := heads[rule]; ok {
+					return h, nil
 				}
+				rows, err := rd.tx.RuleDisplays(ctx, []uuid.UUID{rule})
+				if err != nil {
+					return head{}, err
+				}
+				d := rows[rule]
+				ann, err := redactMap(rd.pol, d.Annotations)
+				if err != nil {
+					return head{}, err
+				}
+				h := head{severity: d.Severity, ann: ann}
+				heads[rule] = h
+				return h, nil
 			}
 			var last []byte
 			for _, h := range hits {
@@ -372,7 +382,11 @@ func (s *Service) Instances(ctx context.Context, rc *core.RequestCtx, q core.Ins
 				if !ok {
 					continue // one snapshot: a row the scan saw is there
 				}
-				b, err := EncodeInstance(rd.instance(r, h.labels, heads[h.key.Rule].Severity, anns[h.key.Rule]))
+				hd, err := headOf(h.key.Rule)
+				if err != nil {
+					return err
+				}
+				b, err := EncodeInstance(rd.instance(r, h.labels, hd.severity, hd.ann))
 				if err != nil {
 					return err
 				}

@@ -341,3 +341,74 @@ func TestDensePageBudget(t *testing.T) {
 		})
 	}
 }
+
+// TestManyRulesPageBudget (#576 review r3 R3-1): 500 rules, one firing instance each, every head
+// carrying 16 annotations of 16 KiB. A page reads and redacts the heads as it reaches them and
+// stops at the byte budget, so the first page and a continuation each allocate a bounded amount
+// (not the 500 heads, 125 MiB of values); the pages together hold every instance once.
+func TestManyRulesPageBudget(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newHEnv(t, c)
+			id, _ := e.createRule(t, spec("many"))
+			big := map[string]string{}
+			for i := range 16 {
+				big[fmt.Sprintf("note%02d", i)] = strings.Repeat("disk filling up ", 1024)
+			}
+			ann, _ := json.Marshal(big)
+			super := e.tdb.SuperURL
+			storetest.Exec(t, super, `UPDATE alert_rule_versions v SET spec = jsonb_set(v.spec, '{annotations}', $2::jsonb)
+				FROM alert_rules r WHERE r.id = $1 AND v.rule_id = r.id AND v.version = r.head_version`, id, string(ann))
+			storetest.Exec(t, super, `WITH src AS (SELECT * FROM alert_rules WHERE id = $1),
+				n AS (INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard)
+				  SELECT s.org_id, gen_random_uuid(), 'many-' || k, s.folder_id, s.owner_sa_id, s.title || ' ' || k, s.kind, 1, 1, s.shard
+				  FROM src s, generate_series(1, 499) AS k RETURNING org_id, id)
+				INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, author_id, source)
+				SELECT n.org_id, n.id, 1, v.spec, v.schema_version, v.content_hash, v.author_kind, v.author_id, v.source
+				FROM n, alert_rule_versions v, src s WHERE v.rule_id = s.id AND v.version = s.head_version`, id)
+			storetest.Exec(t, super, `INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since,
+				fencing, eval_state, history_since)
+				SELECT org_id, id, int8send(1), jsonb_build_object('job', uid), '{}', 'firing', now(), 1, '{}', now() FROM alert_rules`)
+			if n := storetest.QueryInt(t, super, "SELECT count(*) FROM alert_instances"); n != 500 {
+				t.Fatalf("%d instances, want 500", n)
+			}
+			path := instancesRoute + "?limit=500"
+			get(t, e.h, instancesRoute+"?limit=1")
+			measure := func(p string) (resp, uint64) {
+				runtime.GC()
+				var before, after runtime.MemStats
+				runtime.ReadMemStats(&before)
+				r := get(t, e.h, p)
+				runtime.ReadMemStats(&after)
+				return r, after.TotalAlloc - before.TotalAlloc
+			}
+			limit := uint64(96<<20) * allocFactor
+			first, alloc := measure(path)
+			n := len(first.items())
+			if first.status != http.StatusOK || n < 2 || n >= 500 || first.next() == "" {
+				t.Fatalf("first page: %d with %d items, cursor %q; want a budget-cut page with a cursor", first.status, n, first.next())
+			}
+			t.Logf("first page: %d items, %d bytes, %d MiB allocated", n, len(first.raw), alloc>>20)
+			if alloc > limit {
+				t.Errorf("the first page allocated %d MiB, want under %d MiB", alloc>>20, limit>>20)
+			}
+			second, alloc := measure(path + "&cursor=" + first.next())
+			t.Logf("continuation: %d items, %d MiB allocated", len(second.items()), alloc>>20)
+			if second.status != http.StatusOK || len(second.items()) == 0 || alloc > limit {
+				t.Errorf("continuation: %d with %d items, %d MiB allocated; want a bounded page", second.status, len(second.items()), alloc>>20)
+			}
+			seen := map[string]int{}
+			for _, it := range pages(t, e.h, path) {
+				seen[fmt.Sprint(it["rule"])]++
+			}
+			if len(seen) != 500 {
+				t.Errorf("the pages hold instances of %d rules, want 500", len(seen))
+			}
+			for r, k := range seen {
+				if k != 1 {
+					t.Errorf("rule %s seen %d times", r, k)
+				}
+			}
+		})
+	}
+}

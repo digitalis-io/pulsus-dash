@@ -78,8 +78,10 @@ Every route runs, in order:
    key again, so a key that can no longer be opened is `503` at once).
 4. Filtered pages are scanned in bounded batches. The instance list reads only keys and labels,
    200 rows a statement (`InstanceKeys`), runs the `labels` matchers on the redacted labels, and
-   reads the display fields of the matching rows only (`InstancesByKeys`), with each rule's
-   severity and annotations once per rule (`RuleDisplay`); a page scans at most 10 × `limit` rows
+   reads the display fields of the matching rows only (`InstancesByKeys`); each rule's severity
+   and annotations are read and redacted once, when the page reaches its first instance
+   (`RuleDisplay`), so a page the byte budget cuts reads no head past its last item and a
+   continuation reads only its own page's heads; a page scans at most 10 × `limit` rows
    when filtered (`limit` otherwise). The history's `kind` filter works the same way over the
    transitions (no index has `kind`): batches of 200 rows, at most 10 × `limit` scanned. A short
    page carries a `nextCursor` at the last row scanned, so clients follow the cursor until there
