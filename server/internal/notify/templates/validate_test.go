@@ -113,3 +113,19 @@ func TestPreview(t *testing.T) {
 		t.Errorf("policy failure: %+v %v, want ErrPolicy and no preview", res, err)
 	}
 }
+
+// TestPreviewMatchesRender (#573 review r3 #2): the plain SMS output of a Slack override is
+// accounted apart, so the preview's text and fallback are exactly the worker's render.
+func TestPreviewMatchesRender(t *testing.T) {
+	e := New()
+	o := model.TemplateOverrides{Text: ptr("{{ range 22000 }}x{{ end }}")}
+	out, err := e.Render(context.Background(), model.RenderInput{Kind: "slack", N: Sample(), Receiver: "Preview", ExternalURL: SampleURL, Overrides: o},
+		redact.Default())
+	if err != nil || out.Fallback != "" || out.Text != strings.Repeat("x", 22000) {
+		t.Fatalf("render: fallback %q, %d bytes, %v", out.Fallback, len(out.Text), err)
+	}
+	res, err := e.Preview(context.Background(), "slack", o, redact.Default())
+	if err != nil || !res.OK || res.Fallback != "" || res.Outputs.Text != out.Text || res.Outputs.SMS != strings.Repeat("x", 159)+"…" {
+		t.Errorf("preview: ok %v fallback %q, text %d bytes, sms %q, %v", res.OK, res.Fallback, len(res.Outputs.Text), res.Outputs.SMS, err)
+	}
+}

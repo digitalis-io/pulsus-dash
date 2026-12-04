@@ -16,9 +16,10 @@ const (
 // output is the result under construction: every write charges ⌈len/1024⌉ steps and the output
 // budget before it is copied.
 type output struct {
-	c   *Call
-	lim int
-	b   []byte
+	c    *Call
+	lim  int
+	b    []byte
+	lost bool // a second output that overflowed its own budget
 }
 
 func (o *output) WriteString(s string) (int, error) {

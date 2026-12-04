@@ -152,11 +152,11 @@ func (e *Engine) Preview(ctx context.Context, kind string, o model.TemplateOverr
 	}
 	// SMS: plain text, finished at 160. A kind whose text is plain reuses the text's execution;
 	// for chat markup the override's own evaluation also gave its plain output, and without an
-	// override (or when it fell back) the plain default runs.
+	// override (or when it fell back, or its plain output overflowed) the plain default runs.
 	sms := runs[1].raw
 	if specOf(kind).mode != gotmpl.ModeText {
 		sms = runs[1].plain
-		if o.Text == nil || runs[1].failed != nil {
+		if o.Text == nil || runs[1].failed != nil || sms == "" {
 			if sms, _, err = e.exec(rctx, slot{def: "pulsus.text", mode: gotmpl.ModeText, limit: SMSLimit}, d, p); err != nil {
 				return PreviewResult{}, err
 			}

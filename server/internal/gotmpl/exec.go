@@ -63,22 +63,35 @@ func (s *Set) Execute(ctx context.Context, name string, data any, o Options) (st
 }
 
 // ExecuteBoth runs the template once and returns its output escaped in o.Mode and, from the same
-// evaluation (the same values through the same hook calls), escaped in second. Each output has
-// the output budget.
-func (s *Set) ExecuteBoth(ctx context.Context, name string, data any, o Options, second Mode) (string, string, error) {
-	return s.execute(ctx, name, data, o, &second)
+// evaluation (the same values through the same hook calls, charged once), escaped in second. The
+// second output has its own output budget and write counter, which never touch the primary
+// execution's: if it overflows, only it is lost (ok false), and the primary result is exactly
+// Execute's.
+func (s *Set) ExecuteBoth(ctx context.Context, name string, data any, o Options, second Mode) (out, alt string, ok bool, err error) {
+	var st *state
+	out, alt, st, err = s.run(ctx, name, data, o, &second)
+	if err != nil {
+		return "", "", false, err
+	}
+	return out, alt, !st.alt.lost, nil
 }
 
-func (s *Set) execute(ctx context.Context, name string, data any, o Options, second *Mode) (out, alt string, err error) {
+func (s *Set) execute(ctx context.Context, name string, data any, o Options, second *Mode) (string, string, error) {
+	out, alt, _, err := s.run(ctx, name, data, o, second)
+	return out, alt, err
+}
+
+func (s *Set) run(ctx context.Context, name string, data any, o Options, second *Mode) (out, alt string, st *state, err error) {
 	o.Limits = o.Limits.withDefaults()
 	t := s.trees[name]
 	if t == nil || t.Root == nil {
-		return "", "", &Error{Code: CodeExec, Loc: name}
+		return "", "", nil, &Error{Code: CodeExec, Loc: name}
 	}
 	c := newCall(ctx, o.Limits)
-	st := &state{set: s, tree: t, c: c, out: &output{c: c, lim: o.Limits.Output}, o: &o, vars: []variable{{"$", data}}}
+	st = &state{set: s, tree: t, c: c, out: &output{c: c, lim: o.Limits.Output}, o: &o, vars: []variable{{"$", data}}}
 	if second != nil {
-		st.alt, st.altMode = &output{c: c, lim: o.Limits.Output}, *second
+		// Its own counter: the second output's writes are charged there, never on c.
+		st.alt, st.altMode = &output{c: newCall(context.Background(), o.Limits), lim: o.Limits.Output}, *second
 	}
 	defer func() {
 		if p := recover(); p != nil {
@@ -86,18 +99,18 @@ func (s *Set) execute(ctx context.Context, name string, data any, o Options, sec
 		}
 	}()
 	if err := c.Check(); err != nil {
-		return "", "", st.result(st.fail(err))
+		return "", "", st, st.result(st.fail(err))
 	}
 	if err := st.walk(data, t.Root); err != nil {
-		return "", "", st.result(err)
+		return "", "", st, st.result(err)
 	}
 	if err := c.Check(); err != nil {
-		return "", "", st.result(st.fail(err))
+		return "", "", st, st.result(st.fail(err))
 	}
-	if st.alt != nil {
+	if st.alt != nil && !st.alt.lost {
 		alt = string(st.alt.b)
 	}
-	return string(st.out.b), alt, nil
+	return string(st.out.b), alt, st, nil
 }
 
 // result turns a walk's error into the API's.
@@ -201,9 +214,9 @@ func (s *state) walk(dot any, node parse.Node) error {
 		if _, err := s.out.Write(n.Text); err != nil {
 			return s.fail(err)
 		}
-		if s.alt != nil {
+		if s.alt != nil && !s.alt.lost {
 			if _, err := s.alt.Write(n.Text); err != nil {
-				return s.fail(err)
+				s.alt.lost = true
 			}
 		}
 		return nil
@@ -669,13 +682,14 @@ func (s *state) printValue(n parse.Node, v any) error {
 	if err := escapeTo(s.out, m, str); err != nil {
 		return s.fail(err)
 	}
-	if s.alt != nil {
+	if s.alt != nil && !s.alt.lost {
 		am := s.altMode
 		if safe && am == ModeHTML {
 			am = ModeText
 		}
+		// The second output's failure loses only it.
 		if err := escapeTo(s.alt, am, str); err != nil {
-			return s.fail(err)
+			s.alt.lost = true
 		}
 	}
 	return nil

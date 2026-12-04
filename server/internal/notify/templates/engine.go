@@ -161,14 +161,19 @@ func (e *Engine) exec(ctx context.Context, s slot, d *Data, p redact.Policy) (ou
 }
 
 // execPlain is exec that, for a slot asking for it, also returns the override's output escaped
-// as plain text from the same evaluation ("" when the override fell back or there is none).
+// as plain text from the same evaluation ("" when the override fell back, there is none, or the
+// plain output overflowed its own budget).
 func (e *Engine) execPlain(ctx context.Context, s slot, d *Data, p redact.Policy) (out, plain string, failed *gotmpl.Error, err error) {
 	o := gotmpl.Options{Mode: s.mode, Limits: gotmpl.DefaultLimits, Hook: hook(p)}
 	if s.override != nil {
 		var set *gotmpl.Set
 		if set, err = e.set.With(s.name, *s.override); err == nil {
 			if s.plain {
-				out, plain, err = set.ExecuteBoth(ctx, s.name, d, o, gotmpl.ModeText)
+				var ok bool
+				// The plain output has its own budget: when it overflows, only it is lost ("").
+				if out, plain, ok, err = set.ExecuteBoth(ctx, s.name, d, o, gotmpl.ModeText); !ok {
+					plain = ""
+				}
 			} else {
 				out, err = set.Execute(ctx, s.name, d, o)
 			}
