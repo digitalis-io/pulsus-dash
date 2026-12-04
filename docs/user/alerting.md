@@ -236,8 +236,8 @@ same way. Leaving with unsaved changes asks **Discard unsaved changes?** first.
 A saved rule with no unsaved changes can be pinned to a chart: **Pin to a board…**, choose the
 board and the chart. Each chart says whether it shows the same query; a chart in another language
 or without the condition's query is shown but cannot be chosen. Pinning saves the rule as the next
-version with only its links changed; **Detach** removes one link the same way, and a rule with no
-link is standalone again. A rule can be pinned to at most 8 charts. With unsaved changes, Pin and
+version with only its links changed; **Detach** removes one link the same way, **Detach all** every link in one save, and a rule
+with no link is standalone again. While a pin, detach or create is saving, the rule cannot be edited. A rule can be pinned to at most 8 charts. With unsaved changes, Pin and
 Detach say **Save your changes first**.
 
 ### When someone else saved first
@@ -251,9 +251,10 @@ impossible, the card says why and offers **Pin again** or **Detach again**.
 ### When the answer is lost
 
 If creating a rule fails without an answer (the network dropped, or the server failed), the rule
-may have been created. The draft is kept and nothing is retried: **Check Rules list** looks for
-rules with exactly this title saved in the last minute and lists them with **Open**; **Create
-anyway** creates it again.
+may have been created. The draft is kept and nothing is retried (Save rule waits): **Check Rules
+list** looks for rules with exactly this title saved in the last minute and lists them with
+**Open**; a long search stops with "Search incomplete" and **Continue**. **Create anyway** creates
+it again once the search has finished.
 
 ## Contact points and notifications
 

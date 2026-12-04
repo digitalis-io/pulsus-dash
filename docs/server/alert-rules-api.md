@@ -222,8 +222,8 @@ A draft needs no title, owner, severity, `for`, labels or links.
 `planned` is `{"language":"promql","query","expanded","stepMs","rateApplied","bytes"}` or
 `{"language":"logql","query","expanded","stepMs","bytes"}`; `window` is the window asked for.
 PulsusDB failures are answered as on the query routes: 429 `budget_exhausted` with `Retry-After`
-when the tenant's interactive queries are at their limit, 503 when PulsusDB or the metric types are
-unavailable.
+when the tenant's interactive queries are at their limit, also when that refusal came while reading
+the metric types the plan needs; 503 when PulsusDB or the metric types are otherwise unavailable.
 
 ## Errors
 

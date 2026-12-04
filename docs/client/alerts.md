@@ -54,8 +54,9 @@ planStepMs?}` in the rule's one language; the condition's numbers (`value`, `low
 stay text. Members the editor does not edit (`vars`, `varAll`, `filters`, `fanOut`) are kept
 verbatim in `keep`. `present` records which optional members (`keepFiringFor`, `noData`, `error`,
 `notify`, `damping`) the loaded spec had, so `specFromDraft(draftFromSpec(s))` equals `s` for every
-valid fixture; a default member is otherwise omitted. Rows without a name or without a value are
-empty and dropped.
+valid fixture; a default member is otherwise omitted. A row without a name is dropped, and so is a
+new rule's Summary, Description or Runbook URL row (`placeholder`) left without a value; a loaded
+label or annotation keeps its value, the empty string included.
 
 A new draft is query A in PromQL, above on A, every `1m` for `5m`, keep firing `0`, SEV3, the
 `alert` policies, notifications on and the Summary, Description and Runbook URL rows; its `tenant`
@@ -105,7 +106,7 @@ default; there is no placeholder across keys, so a tenant switch never shows the
 series. The client plans nothing: the server plans the condition ref as a tick and answers the
 planned text and step (`decodeRulePreview`). The card draws it with `framePlan('line', …)` and
 `ChartFrame`, adds `previewThresholds` to the line's `thresholds` (T27-013, until #526), and shows
-"Step ‹1m 30s› (the rule's)". It runs once every query has run a text, and not while the window
+"Step ‹1m 30s› (the rule's)". It runs once every query has run a text (a removed or re-added ref forgets its last run), and not while the window
 needs more than 11 000 steps at the rule's step (`fitsPreview`; those window presets are
 disabled). Field errors of the answer are shown at their targets (the pointer without `/draft`) and
 in the card.
@@ -116,13 +117,20 @@ in the card.
 |---|---|---|
 | Save (new) | `createAlertRule(spec)` | the URL becomes `alerts/rules/{uid}` (replace) and "Rule saved as version 1" is announced; a 400 fills the summary; 403 "Your data scope does not cover these queries"; a lost answer (`network`, `unavailable`, `unknown`, any other failure but 400, 403, 404, 429) is **outcome unknown** |
 | Save (edit) | `saveAlertRule(uid, etag, spec)` | a new head; `changed: false` is "No changes to save"; a `RuleConflictError` opens the conflict dialog |
-| Pin, Detach | `saveAlertRule(uid, etag, applyIntent(head.spec, intent, board))` | only `links` change; a 409 makes the current rule the head and the draft, then the intent is applied to it again (the board refetched) and saved on its etag, at most three more rounds |
+| Pin, Detach, Detach all | `saveAlertRule(uid, etag, applyIntent(head.spec, intent, board))` | only `links` change (Detach all removes the key in one save); a 409 makes the current rule the head and the draft, then the intent is applied to it again (the board refetched) and saved on its etag, at most three more rounds; after the last, "The link change was not saved" with Pin again or Detach again |
 | Delete | `deleteAlertRule(uid, etag)` | back to Rules; a 409 is "This rule was changed; reload to delete it" |
 
-**Outcome unknown.** The draft is kept and nothing is retried. **Check Rules list** lists with
-`q` = the title's first 100 code points (the route's limit), follows `nextCursor` until the items
+**Outcome unknown.** The draft is kept and nothing is retried: Save rule and Mod+S are disabled
+until the page is left or the rule is created. **Check Rules list** lists with `q` = the title's
+first 100 code points (the route's limit), follows `nextCursor` until it is exhausted or the items
 predate the attempt by more than 60 s, and lists the rules whose title is exactly the draft's with
-**Open**. **Create anyway** is the only way to post again. An `Idempotency-Key` is
+**Open**. One check reads at most 50 pages: past that it says "Search incomplete" and **Continue**
+reads on from the cursor. **Create anyway** is the only way to post again; it runs the draft's
+checks first and waits while a search is running or incomplete.
+
+**While a save replaces the draft.** A create, pin, detach or detach all answers with a new draft
+(or a new page), so while one is in flight the cards are `inert`, edits are refused and the footer
+says "Saving… the rule cannot be edited until the save finishes". An `Idempotency-Key` is
 [#629](https://github.com/digitalis-io/pulsus-dash/issues/629).
 
 **Conflict.** "Version ‹n› was saved by ‹who›. Your changes are kept." **Load their version** makes
@@ -133,8 +141,10 @@ current etag (a new conflict reopens the dialog).
 no closure of the condition ref (`missingRef`), linked already (`alreadyPinned`), else the source
 `{boardVersion, queryHash(panel queries, [condition.ref])}` and `same` when that equals the rule's
 own hash. `applyIntent` changes only `links`: a pin adds `{board, panel, refs: [condition.ref],
-origin: false, source}` (`tooMany` at 8 links), a detach removes its link, detach all removes the
-key, and `done` means nothing is left to change. Pin and Detach need a saved, clean rule ("Save
+origin: false, source}` (`tooMany` at 8 links; `panelGone` when the chart left the board before
+the pin), a detach removes its link, detach all removes the key, and `done` means nothing is left
+to change. Pin to a board lists the organisation's boards; when that list is cut at 1 000, a
+**Find a board** search asks the server (`listBoards` with `q`). Pin and Detach need a saved, clean rule ("Save
 your changes first"). The Boards card compares each linked panel's query hash with the rule's:
 "= Same query", "≠ Different query", or "Not yet checked" while the board cannot be read; link
 states are #579.
