@@ -74,8 +74,12 @@ test.describe('e2e:engine-recovery', () => {
     await leg(info, async () => {
       const url = `${GALLERY_URL}${tier.query}&fault=trap2`;
       await open(page, url);
+      // Two boots and two first draws of every line frame come first (on lavapipe about 4 s
+      // alone, more on a loaded host): the boot allowance of `framesReady` (#613).
       for (const id of LINE_IDS) {
-        await expect(liveCanvas(page, id)).toHaveAttribute('data-engine', 'canvas2d');
+        await expect(liveCanvas(page, id)).toHaveAttribute('data-engine', 'canvas2d', {
+          timeout: 30_000,
+        });
       }
       await framesReady(page);
       expect(await page.evaluate(() => sessionStorage.getItem('pulsus-dash.engine-failed'))).toBe(
