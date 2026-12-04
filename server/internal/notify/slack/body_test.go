@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -84,7 +85,7 @@ func TestSlackBodyGolden(t *testing.T) {
 	colours := map[string]bool{}
 	for name, n := range cases {
 		got := render(t, n)
-		want, err := os.ReadFile(filepath.Join("testdata", name))
+		want, err := os.ReadFile(filepath.Join("testdata", name)) //nolint:gosec // the test's own golden file
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -170,7 +171,7 @@ func short(ss []string) []string {
 	for i, s := range ss {
 		r := []rune(s)
 		if len(r) > 40 {
-			out[i] = string(r[:20]) + "…(" + string(rune('0'+len(r)/1000)) + "k)…" + string(r[len(r)-20:])
+			out[i] = string(r[:20]) + "…(" + strconv.Itoa(len(r)) + " runes)…" + string(r[len(r)-20:])
 		} else {
 			out[i] = s
 		}
