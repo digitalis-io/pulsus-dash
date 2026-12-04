@@ -194,3 +194,49 @@ func firstHealth(st core.AlertingStatus) core.ContactPointHealthState {
 	state, _, _, _, _, _ := core.DeliveryHealth(st.ContactPoints[0].Outcomes)
 	return state
 }
+
+// TestContactPointHealthTestJobs (#580 code review r2 #1): every row of a kind=test job, an unsent
+// test's expiry included, stays out of health; an expired notification still counts. The raw
+// counts (DeliveryOutcomeCounts) keep both.
+func TestContactPointHealthTestJobs(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-tests")
+			cp := seedContactPoint(t, d, org, "cp-t")
+			ids := enqueue(t, d, org, cp, 3) // notification, test, notification
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET kind = 'test' WHERE id = $1", ids[1])
+			row := func(job uuid.UUID, ago, status string) {
+				storetest.Exec(t, db.SuperURL, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path,
+					contact_point_id, attempt, status, job_id, fencing)
+					VALUES ($1, 13, now() - $2::interval, gen_random_uuid(), '\x00', 'default', '{}', $3, 0, $4, $5, 1)`, uuid.UUID(org), ago, cp, status, job)
+			}
+			health := func() (core.ContactPointHealthState, *float64, int64, int64) {
+				st, err := d.AlertingStatus(itestCtx(t), org)
+				if err != nil || len(st.ContactPoints) != 1 {
+					t.Fatalf("status: %v, %+v", err, st.ContactPoints)
+				}
+				state, ratio, delivered, failed, _, _ := core.DeliveryHealth(st.ContactPoints[0].Outcomes)
+				return state, ratio, delivered, failed
+			}
+			row(ids[0], "20 minutes", "delivered")
+			row(ids[1], "5 minutes", "expired") // the unsent test expired
+			if state, ratio, delivered, failed := health(); state != core.HealthHealthy || ratio == nil || *ratio != 1 || delivered != 1 || failed != 0 {
+				t.Errorf("delivered notification + expired test: %s ratio %v, %d delivered, %d failed; want healthy, 1, 1, 0", state, ratio, delivered, failed)
+			}
+			var raw map[string]int64
+			if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+				var err error
+				raw, err = tx.DeliveryOutcomeCounts(ctx, cp, time.Now().Add(-time.Hour))
+				return err
+			}); err != nil || raw["delivered"] != 1 || raw["expired"] != 1 {
+				t.Errorf("raw counts %v (%v), want delivered 1 and the test's expired 1", raw, err)
+			}
+			row(ids[2], "1 minute", "expired") // an expired notification
+			if state, ratio, _, failed := health(); state != core.HealthFailing || ratio == nil || *ratio != 0.5 || failed != 1 {
+				t.Errorf("then an expired notification: %s ratio %v, %d failed; want failing, 0.5, 1", state, ratio, failed)
+			}
+		})
+	}
+}

@@ -67,8 +67,11 @@ type OutcomeCount struct {
 }
 
 // DeliveryOutcomes are a contact point's rows in the window by final status (in_flight excluded),
-// from the one shared outcome query (store: OrgTx.DeliveryOutcomes).
-type DeliveryOutcomes map[string]OutcomeCount
+// from the one shared outcome query (store: OrgTx.DeliveryOutcomes): Sends of notification jobs,
+// Tests of test sends (every row of a kind=test job). Health reads Sends only.
+type DeliveryOutcomes struct {
+	Sends, Tests map[string]OutcomeCount
+}
 
 // ContactPointHealthState is a contact point's delivery health.
 type ContactPointHealthState string
@@ -83,17 +86,17 @@ const (
 
 // healthFailures are the statuses that count against health (T16-016: expired with the failures;
 // T16-019: a redaction_unavailable retry is a retrying row whose time is refreshed). in_flight is
-// never counted; decisions that are not sends (coalesced, muted, silenced, inhibited) and test
-// sends are left out.
+// never counted; decisions that are not sends (coalesced, muted, silenced, inhibited) are left out,
+// and test sends are never read (DeliveryOutcomes.Tests).
 var healthFailures = map[string]bool{"failed": true, "expired": true, "retrying": true, "rate_limited": true, "unknown": true}
 
 // DeliveryHealth is the T16-016 health of outcomes: the success ratio (delivered over delivered
 // and failures; nil without a counted row), the counts, the newest delivery and failure, and the
 // state. Every surface that shows contact-point health derives it here.
 func DeliveryHealth(o DeliveryOutcomes) (state ContactPointHealthState, ratio *float64, delivered, failed int64, lastDelivered, lastFailed time.Time) {
-	d := o["delivered"]
+	d := o.Sends["delivered"]
 	delivered, lastDelivered = d.N, d.Last
-	for st, c := range o {
+	for st, c := range o.Sends {
 		if healthFailures[st] {
 			failed += c.N
 			if c.Last.After(lastFailed) {

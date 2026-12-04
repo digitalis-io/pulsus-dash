@@ -40,8 +40,9 @@ func liveStatus() core.AlertingStatus {
 		Outbox:   core.QueueStatus{Pending: 2, Oldest: statusNow.Add(-5 * time.Second)},
 		Delivery: core.QueueStatus{Pending: 1, Oldest: statusNow.Add(time.Minute)},
 		ContactPoints: []core.ContactPointStatus{
-			{UID: "ops", Name: "Ops", IsDefault: true, Pending: 1, Outcomes: core.DeliveryOutcomes{
-				"delivered": {N: 3, Last: statusTick}, "retrying": {N: 1, Last: statusTick.Add(-time.Minute)}}},
+			{UID: "ops", Name: "Ops", IsDefault: true, Pending: 1, Outcomes: core.DeliveryOutcomes{Sends: map[string]core.OutcomeCount{
+				"delivered": {N: 3, Last: statusTick}, "retrying": {N: 1, Last: statusTick.Add(-time.Minute)}},
+				Tests: map[string]core.OutcomeCount{"expired": {N: 4, Last: statusTick}}}},
 		},
 		Self:        memberB,
 		ClockOffset: 1500 * time.Microsecond,

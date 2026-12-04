@@ -65,16 +65,16 @@ type (
 		OldestAgeMs *int64 `json:"oldestAgeMs"`
 	}
 	alertingContactPointJSON struct {
-		UID             string `json:"uid"`
-		Name            string `json:"name"`
-		IsDefault       bool   `json:"isDefault"`
+		UID             string   `json:"uid"`
+		Name            string   `json:"name"`
+		IsDefault       bool     `json:"isDefault"`
 		Health          string   `json:"health"`
 		SuccessRatio    *float64 `json:"successRatio"`
 		Pending         int64    `json:"pending"`
-		Delivered1h     int64  `json:"delivered1h"`
-		Failed1h        int64  `json:"failed1h"`
-		LastDeliveredAt *int64 `json:"lastDeliveredAt"`
-		LastFailedAt    *int64 `json:"lastFailedAt"`
+		Delivered1h     int64    `json:"delivered1h"`
+		Failed1h        int64    `json:"failed1h"`
+		LastDeliveredAt *int64   `json:"lastDeliveredAt"`
+		LastFailedAt    *int64   `json:"lastFailedAt"`
 	}
 	alertingPostgresJSON struct {
 		SynchronousStandby bool `json:"synchronousStandby"`

@@ -343,15 +343,18 @@ func (t *OrgTx) InsertDeliveryDecision(ctx context.Context, d DeliveryAttempt) e
 }
 
 // DeliveryOutcomeCounts counts a contact point's rows since by their final status (in_flight
-// excluded): the health signal's input, from the shared DeliveryOutcomes query.
+// excluded), test sends included: the raw counts of the shared DeliveryOutcomes query.
 func (t *OrgTx) DeliveryOutcomeCounts(ctx context.Context, cp uuid.UUID, since time.Time) (map[string]int64, error) {
 	all, err := t.deliveryOutcomes(ctx, &cp, since)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]int64, len(all[cp]))
-	for st, c := range all[cp] {
-		out[st] = c.N
+	o := all[cp]
+	out := make(map[string]int64, len(o.Sends)+len(o.Tests))
+	for _, m := range []map[string]core.OutcomeCount{o.Sends, o.Tests} {
+		for st, c := range m {
+			out[st] += c.N
+		}
 	}
 	return out, nil
 }
@@ -375,10 +378,16 @@ func (t *OrgTx) deliveryOutcomes(ctx context.Context, cp *uuid.UUID, since time.
 	out := map[uuid.UUID]core.DeliveryOutcomes{}
 	for _, r := range rows {
 		id := uuid.UUID(r.ContactPointID.Bytes)
-		if out[id] == nil {
-			out[id] = core.DeliveryOutcomes{}
+		o := out[id]
+		m := &o.Sends
+		if r.Test {
+			m = &o.Tests
 		}
-		out[id][r.Status] = core.OutcomeCount{N: r.N, Last: pgTime(r.LastAt)}
+		if *m == nil {
+			*m = map[string]core.OutcomeCount{}
+		}
+		(*m)[r.Status] = core.OutcomeCount{N: r.N, Last: pgTime(r.LastAt)}
+		out[id] = o
 	}
 	return out, nil
 }
