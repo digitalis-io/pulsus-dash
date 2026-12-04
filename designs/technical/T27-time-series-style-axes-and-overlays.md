@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.32-rc · 2026-12-03 |
+| **Version** | 1.33-rc · 2026-12-04 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -199,7 +199,9 @@ the plot behind the series at `opacity.alert-span`; (d) in edit mode (ALR-095) t
 would-have-fired intervals hatched in the lane and the line's notch the drag handle (VIZ-059). Display
 threshold lines stay dashed (T27-007), so in greyscale and forced colours the alert line is the only
 solid horizontal line. In 3D the alert line is a plane edge at full alpha and the lanes lie on the
-floor's front edge with the breach ribbon.
+floor's front edge with the breach ribbon. Until the overlay layer ships (#526), the standalone rule
+editor's preview (#528, not a panel) draws its draft condition as `ThresholdLine`s on its own line
+`VisSpec`, in the severity's state; linked overlays on panels still never use `vis.thresholds`.
 
 #### T27-014 — Hover emphasis, linked with the legend
 **MUST** — Owner request 2026-11-30 (#535). On a 2D line chart (boards, Explore, the panel editor's
@@ -554,3 +556,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.30-rc | 2026-12-03 | #410 (part 2, code review r3): §4.3 the pick follows the draw list's order (strokes, then a Line item's marks' 2D shapes, the boxes' pass last) and each pass's alpha cut-off; a split chart's bars on their own stack bases; the stack keyed on its members |
 | 1.31-rc | 2026-12-03 | #410 (part 2, code review r4): §4.3 the pick sees the presented emphasis and each fragment's coverage, a stroke covers by its presented width, a later mark over an earlier one at one depth; a split chart's fills on their own stack bases |
 | 1.32-rc | 2026-12-03 | #410 (part 2, code review r5, orchestrator decision at the round limit): §4.3 the stack keyed on its whole axis partition; a stroke covers out to its presented radius, a lone sample as its dot; the CPU pick's known limitations (Perspective coverage near a faint wide bar's far corner, dash gaps picked as solid) |
+| 1.33-rc | 2026-12-04 | #528 (Part A): T27-013 the standalone rule editor's preview draws the draft condition as `ThresholdLine`s on its own line `VisSpec` until #526; panel overlays still never use `vis.thresholds` |

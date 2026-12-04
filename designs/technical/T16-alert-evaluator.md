@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-04 |
+| **Version** | 1.17-rc · 2026-12-04 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -161,7 +161,7 @@ SCN-007).
 | [ALR-096](../product/07-alerting.md#alr-096--the-rule-keeps-its-own-query-drift-is-shown-and-re-sync-is-versioned) | T16-031, T16-032; `…/drift`, `…/resync` | `itest:rule-link-lifecycle`; `e2e:rule-drift-resync`; `unit:rule-query-hash` |
 | [ALR-097](../product/07-alerting.md#alr-097--deleting-or-duplicating-panels-and-boards-never-loses-or-copies-rules) | T16-032, T16-033 | `itest:rule-link-lifecycle` |
 | [ALR-098](../product/07-alerting.md#alr-098--board-variables-are-bound-or-fanned-out-on-request) | T16-034 | `itest:rule-variables-bind-fanout`; `itest:rule-query-exec` (`TestRuleFanOutEquality`, `TestRuleFanOutAllNewValue`, `TestRuleLiteralAll`); `unit:plan-parity` (rule vars cases) |
-| [ALR-099](../product/07-alerting.md#alr-099--new-rule-from-queries-with-no-board) | §5.3 spec without links; §4.5 backtest | `e2e:standalone-rule-editor` |
+| [ALR-099](../product/07-alerting.md#alr-099--new-rule-from-queries-with-no-board) | §5.3 spec without links; §5.1 rule preview; §4.5 backtest | `e2e:standalone-rule-editor`; `itest:rule-preview` |
 | [ALR-100](../product/07-alerting.md#alr-100--condition-builder) | §5.3 `RuleCondition` → §4.1 kinds | `itest:rule-conditions`; `e2e:standalone-rule-editor` |
 | [ALR-101](../product/07-alerting.md#alr-101--pin-a-rule-to-boards-and-detach-it) | §4.17 Table 4.17b; §5.3 `…/links`; T16-030 | `itest:rule-link-lifecycle`; `e2e:standalone-rule-editor` |
 | [ALR-102](../product/07-alerting.md#alr-102--rule-list-search-and-link-filters) | §5.3 list with `link` facets; [T11](T11-postgres-schema.md) §4.6 `alert_rule_links` | `itest:rule-list-filters` |
@@ -1181,6 +1181,11 @@ and a typed `condition`. Nothing is added to the board spec.
 | Board restored / panel restored | Unchanged | Recomputed | Unchanged |
 | Panel or board duplicated | Unchanged | No new row (new panel ids) | Unchanged |
 
+Until #579's link routes (`POST …/rules/{uid}/links`, `DELETE …/links/{board}/{panel}`), the client
+pins and detaches by saving the spec with only `links` changed (`PUT …/rules/{uid}` with
+`If-Match`; #528): the same versioning, and the same T16-030 effect (no evaluation change, state
+kept). A stale ETag re-applies the pin or detach to the current version, never the old spec.
+
 #### T16-030 — Links are not evaluation input
 **MUST** — The evaluator, backtest, router and notifier MUST load the rule spec without `links`.
 A version whose canonical spec differs from its predecessor only in `links`, `title` or
@@ -1255,6 +1260,7 @@ creates all or none.
 |---|---|
 | `GET/POST/PUT /api/dash/v1/alerting/rules`, `…/rules/{id}/versions` | CRUD, versions (JSON; T11 versioning) |
 | `POST /api/dash/v1/alerting/rules/prefill` | `{viewport query, entity, context, source?: {board, panel, refs, vars, filters}, promote?: {ref, steps}}` → draft rule (one per step when promoting) with kind (SLO burn if the entity has an SLO), suggested threshold from the visible data, route from owner, runbook and, with `source`, the link of §4.17 |
+| `POST /api/dash/v1/alerting/rules/preview` | `{draft, from, to}` → the draft's condition ref planned as a tick of the saved rule (the evaluator's planner, `PlanWith`, in the interactive class) and run as a range query on the exact grid of the planned step (`planned`, `window`, range frames). No verdict; the backtest is `…/alerting/backtest`. `alert.rule.write`; at most 256 KiB, 7 d steps and 11 000 steps; every refusal before the run makes no PulsusDB call (#528) |
 | `POST /api/dash/v1/alerting/rules/blast-radius` | Template → instantiation count + currently-breaching list |
 | `POST /api/dash/v1/alerting/backtest` | `{rule, window, versions?}` → Arrow series stream + incidents JSON |
 | `POST /api/dash/v1/alerting/preview` | `{rule, firing_ref, contact_point}` → rendered payload per integration (#573 part B) |
@@ -1626,6 +1632,7 @@ credentials.
 | 1.14-rc | 2026-12-03 | #601, #617, [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) (Proposed): §4.8 the dispatcher folds the outbox into durable episodes and decides each deadline as of its time; the `GroupWait` contract (from the evaluator's pre-COMMIT `visible_at` stamp; a stall between stamp and COMMIT shortens it); cutoffs; empty groups restart from a future episode; the interim default route; T16-013 sent identities, random-id lineages, outbox consumed at ingest, one fenced transaction per deadline; T16-029 `notify` off retires the lineage, back on sends a fresh `first`, through `notify_revision`; §4.3 and §9 a new leader resumes the durable groups (no rebuild); §4.9 the labels on the wire (`pulsus_state`); new T16-040 (delivery needs a KEK); §10 `itest:dispatch-webhook`, `itest:alert-ha-failover` (dispatch part), `itest:outbox-idempotency` per integration |
 | 1.15-rc | 2026-12-03 | #580: T16-039 the status route's statistics are the requesting organisation's, read from Postgres under row-level security (evaluation, outbox and delivery backlog, per-contact-point health) instead of the leader's cross-organisation stats; tick lag p99 is the `dash_alerting_tick_lag_seconds` metric; the route also reports `postgres.synchronousStandby`; ADR-0073 §11 amended to match (the `refused` change reason, the tenant-scoped statistics) |
 | 1.16-rc | 2026-12-04 | #573 part A: §4.11 as built (packages, the narrowed `printf`, injection into the stored body, overrides and their save check, the template preview route, the defaults); T16-019 the three redaction passes and the finishing order with the exempt `[TEST] ` marker; T16-020 the budgets, total charging and the stored fallback flag; T16-027 the chat, email and webhook defaults (push deferred to #630); §5.1 the template preview route |
+| 1.17-rc | 2026-12-04 | #528 (Part A): §5.1 `POST …/alerting/rules/preview` (a draft's condition ref planned as a tick, run on the exact grid of its step); §4.17 under Table 4.17b, pin and detach as saves of `links` until #579's link routes; Satisfies ALR-099 adds `itest:rule-preview` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to
