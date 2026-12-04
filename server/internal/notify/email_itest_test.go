@@ -397,9 +397,9 @@ func TestKindBackfillUIDReuse(t *testing.T) {
 				id := uuid.New()
 				storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind,
 					due_at, max_attempts, timeout_ms, expires_at, fencing, payload)
-					VALUES ($1, $2, sha256($2::text::bytea), $3, 'hook', 0, 'notification', now() + interval '1 hour', 4, 10000, now() + interval '1 day', 1,
+					VALUES ($1, $2, sha256(convert_to($4::text, 'UTF8')), $3, 'hook', 0, 'notification', now() + interval '1 hour', 4, 10000, now() + interval '1 day', 1,
 					'{"v":1,"groupKey":"g","status":"firing","routeId":"r","reason":"first","routePath":["r"],"groupLabels":{},"commonLabels":{},"commonAnnotations":{},"alerts":[]}'::jsonb)`,
-					uuid.UUID(x.org), id, x.cp)
+					uuid.UUID(x.org), id, x.cp, id.String())
 				ids = append(ids, id)
 			}
 			if _, err := e.migrate(t); err != nil {
