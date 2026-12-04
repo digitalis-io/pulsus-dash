@@ -3,7 +3,6 @@
 package history_test
 
 import (
-	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -107,26 +105,8 @@ func (e *henv) explain(t *testing.T, name string, args map[string]any) planStats
 		}
 		vals[i] = v
 	}
-	ctx := itestCtx(t)
-	conn, err := pgx.Connect(ctx, e.tdb.AppURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close(context.Background()) }()
-	tx, err := conn.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
-	floor := time.Now().UTC().AddDate(0, -13, 0).Format("2006-01-02T15:04:05.000000Z07:00")
-	if _, err := tx.Exec(ctx, "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.alert_history', $2, true)",
-		uuid.UUID(e.org).String(), floor); err != nil {
-		t.Fatal(err)
-	}
-	var raw string
-	if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+sql, vals...).Scan(&raw); err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
+	floor := time.Now().UTC().AddDate(0, -13, 0)
+	raw := storetest.OrgQueryString(t, e.tdb.AppURL, e.org, floor, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+sql, vals...)
 	var plans []map[string]any
 	if err := json.Unmarshal([]byte(raw), &plans); err != nil {
 		t.Fatal(err)
@@ -222,7 +202,7 @@ func TestHistoryLoadBounds(t *testing.T) {
 					"before_at": to, "before_id": uuid.Nil, "lim": 201}},
 				{"InstanceTransitions", 201, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": lhBytes(7), "from_at": from, "to_at": to,
 					"kind": "all", "before_at": to, "before_id": uuid.Nil, "lim": 201}},
-				{"RuleNotifications", 51, 0, map[string]any{"org_id": e.org, "rule_id": rule, "from_at": from, "to_at": to, "labels_hash": nil,
+				{"RuleNotifications", 51, 0, map[string]any{"org_id": e.org, "rule_id": rule, "from_at": from, "to_at": to,
 					"before_at": to, "before_job": uuid.Nil, "before_hash": []byte{}, "before_starts": to, "lim": 51}},
 				{"LastInstanceNotification", 1, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": lhBytes(3)}},
 				{"JobAttempts", 51, 0, map[string]any{"org_id": e.org, "job_id": job, "job_at": jobAt, "after_at": jobAt, "after_id": uuid.Nil, "lim": 51}},

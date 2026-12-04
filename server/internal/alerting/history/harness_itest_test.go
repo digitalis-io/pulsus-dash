@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -444,6 +443,3 @@ func answer(v float64, sets ...string) eval.Answer {
 	}
 	return out
 }
-
-// discard keeps io imported for the helpers that drain bodies.
-var _ = io.Discard

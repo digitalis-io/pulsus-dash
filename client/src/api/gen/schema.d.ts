@@ -239,7 +239,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's live alert rules matching q, link and board, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching q and board (ALR-102, plan */
+        /** @description The organisation's live alert rules matching q, link, board and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching q and board (ALR-102, plan */
         get: operations["listAlertRules"];
         put?: never;
         /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are */
@@ -452,6 +452,91 @@ export interface paths {
         };
         /** @description Alerting health from Postgres, answered by any replica, leader or not (T16-039, #580): the leader lease, the live serve processes (heartbeat within 15 s), whether Postgres has a synchronous standby (T19-019), the answering replica's clock offset, and the organisation's evaluation, outbox, delivery and contact-point health under row-level security. Reads one READ ONLY snapshot; writes nothing. Hand-written handler; excluded from server generation. */
         get: operations["getAlertingStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/instances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The current alert instances of the organisation's live rules (#576 part A, ALR-102, T16 §5.1), keyset on rule id then labels_hash. Labels and annotations are redacted for display (T16-019); the label filters act on the redacted values, scanning at most 10 × limit rows a page (a short page carries a nextCursor). Instance ids and cursors are opaque under the organisation's instance key. A weak ETag over the whole response; If-None-Match answers 304. Hand-written handler; excluded from server generation. */
+        get: operations["listAlertInstances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/{uid}/instances/{instance}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One instance of a live rule with its last notification (#576 part A). 404 for a deleted rule, and for an instance id unknown or of another rule or organisation. Hand-written handler; excluded from server generation. */
+        get: operations["getAlertInstance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/{uid}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A rule's transitions in [from, to) (default the last 24 h, resolved once on the first page; the cursor carries the window), newest first, with the window's summary on the first page (ALR-045, ALR-047, #576 part A). Deleted rules are served by uid with rule.deleted. Hand-written handler; excluded from server generation. */
+        get: operations["getAlertRuleHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/{uid}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What was sent for a rule's alerts in [from, to): one row per alert actually in each frozen notification body, with the job's integration and outcome (ALR-068, #576 part A), newest first. Test sends are never listed. Hand-written handler; excluded from server generation. */
+        get: operations["listAlertNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/jobs/{job}/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The sends of a frozen notification job (attempt ≥ 1), oldest first (T16-016, #576 part A). 404 unless the job has a history log row: test sends and jobs never frozen have none. Hand-written handler; excluded from server generation. */
+        get: operations["listJobAttempts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1801,7 +1886,7 @@ export interface components {
             linkStatus: components["schemas"]["RuleLinkStatus"][];
         };
         AlertRuleList: {
-            items: components["schemas"]["AlertRuleSummary"][];
+            items: components["schemas"]["AlertRuleListItem"][];
             /** @description The cursor of the next page; absent on the last */
             nextCursor?: string;
             facets: {
@@ -1816,6 +1901,201 @@ export interface components {
                 link?: "linked" | "standalone";
                 board?: string;
             };
+        };
+        /** @description A rule of the list (#576 §4.6): its summary with its state, the non-normal instance counts per state and its last evaluation. The rule read and the mutation answers stay AlertRule. */
+        AlertRuleListItem: {
+            uid: string;
+            title: string;
+            kind: string;
+            severity: string;
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            updatedAt: string;
+            updatedBy: components["schemas"]["Author"];
+            links: {
+                /** Format: int64 */
+                count: number;
+            };
+            paused: boolean;
+            state: components["schemas"]["RuleState"];
+            counts: components["schemas"]["InstanceCounts"];
+            lastEvalAt?: components["schemas"]["EpochMs"];
+            /** @enum {string} */
+            lastEvalStatus?: "ok" | "error" | "noData";
+        };
+        /**
+         * @description paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal
+         * @enum {string}
+         */
+        RuleState: "normal" | "pending" | "firing" | "resolved" | "nodata" | "error" | "paused";
+        /**
+         * @description The instance states of T16 Table 3.2
+         * @enum {string}
+         */
+        InstanceState: "normal" | "pending" | "firing" | "resolved" | "nodata" | "error" | "paused";
+        /** @description The rule's instances per non-normal state */
+        InstanceCounts: {
+            /** Format: int64 */
+            pending: number;
+            /** Format: int64 */
+            firing: number;
+            /** Format: int64 */
+            resolved: number;
+            /** Format: int64 */
+            nodata: number;
+            /** Format: int64 */
+            error: number;
+            /** Format: int64 */
+            paused: number;
+        };
+        /** @enum {string} */
+        InstanceFlag: "acked" | "silenced" | "maintenance" | "flapping" | "stale";
+        AlertRuleRef: {
+            uid: string;
+            /** @description Redacted for display */
+            title: string;
+            paused: boolean;
+            deleted: boolean;
+        };
+        /** @description One alert instance (#576 part A). instance is an opaque id (32 hex) under the organisation's instance key. Labels and annotations are redacted for display: masking hides values on screen, not what can be inferred. */
+        AlertInstance: {
+            /** @description The rule uid */
+            rule: string;
+            instance: string;
+            /** @description The rule-level instance of an error or no-series answer */
+            isPlaceholder: boolean;
+            state: components["schemas"]["InstanceState"];
+            since: components["schemas"]["EpochMs"];
+            activeAt?: components["schemas"]["EpochMs"];
+            firedAt?: components["schemas"]["EpochMs"];
+            resolvedAt?: components["schemas"]["EpochMs"];
+            lastEvalAt?: components["schemas"]["EpochMs"];
+            /** @description The last sample (shortest decimal, e.g. "0.125"); absent when it was not a finite number */
+            value?: string;
+            flags: components["schemas"]["InstanceFlag"][];
+            /** @enum {string} */
+            dataStatus: "ok" | "noData" | "error";
+            severity: string;
+            /** Format: uuid */
+            entityId?: string;
+            /** Format: uuid */
+            ackedBy?: string;
+            ackedAt?: components["schemas"]["EpochMs"];
+            labels: {
+                [key: string]: string;
+            };
+            annotations: {
+                [key: string]: string;
+            };
+            lastNotification?: components["schemas"]["AlertNotification"];
+        };
+        AlertInstancePage: {
+            items: components["schemas"]["AlertInstance"][];
+            nextCursor?: string;
+        };
+        AlertTransition: {
+            at: components["schemas"]["EpochMs"];
+            /** @enum {string} */
+            kind: "state" | "flag";
+            from?: components["schemas"]["InstanceState"];
+            to: components["schemas"]["InstanceState"];
+            flagsBefore: components["schemas"]["InstanceFlag"][];
+            flagsAfter: components["schemas"]["InstanceFlag"][];
+            instance: string;
+            /** Format: int64 */
+            ruleVersion: number;
+            severity: string;
+            /** @enum {string} */
+            dataStatus: "ok" | "noData" | "error";
+            value?: string;
+            threshold?: string;
+            /** Format: uuid */
+            entityId?: string;
+            actor?: {
+                kind: string;
+                /** Format: uuid */
+                id: string;
+            };
+            labels: {
+                [key: string]: string;
+            };
+        };
+        AlertHistorySummary: {
+            /**
+             * Format: int64
+             * @description State rows entering firing in the window
+             */
+            fired: number;
+            /**
+             * Format: int64
+             * @description Flap onsets (the flapping flag set) in the window
+             */
+            flaps: number;
+            lastEvalAt?: components["schemas"]["EpochMs"];
+            /** @enum {string} */
+            lastEvalStatus?: "ok" | "error" | "noData";
+        };
+        AlertHistoryPage: {
+            rule: components["schemas"]["AlertRuleRef"];
+            items: components["schemas"]["AlertTransition"][];
+            summary?: components["schemas"]["AlertHistorySummary"];
+            nextCursor?: string;
+        };
+        AlertNotification: {
+            /** Format: uuid */
+            job: string;
+            at: components["schemas"]["EpochMs"];
+            instance: string;
+            /** @enum {string} */
+            sentAs: "firing" | "resolved";
+            /** @enum {string} */
+            alertState: "firing" | "nodata" | "error";
+            /** @description The notification reason (first, new_alerts, some_resolved, all_resolved, repeat, reset) */
+            reason: string;
+            contactPoint: {
+                uid: string;
+                /** @description Redacted for display */
+                name: string;
+                deleted: boolean;
+            };
+            integration: {
+                uid: string;
+                kind: string;
+            };
+            routeId: string;
+            /** @enum {string} */
+            outcome: "retrying" | "delivered" | "failed" | "expired";
+            /** Format: int64 */
+            attempts: number;
+            finishedAt?: components["schemas"]["EpochMs"];
+            /**
+             * Format: int64
+             * @description The job's alerts its body dropped (maxAlerts or the size limit)
+             */
+            truncated: number;
+        };
+        AlertNotificationPage: {
+            rule: components["schemas"]["AlertRuleRef"];
+            items: components["schemas"]["AlertNotification"][];
+            nextCursor?: string;
+        };
+        Attempt: {
+            /** Format: int64 */
+            attempt: number;
+            at: components["schemas"]["EpochMs"];
+            status: string;
+            /** Format: int64 */
+            responseCode?: number;
+            /** Format: int64 */
+            latencyMs?: number;
+            errorClass?: string;
+            /** @description Redacted for display */
+            reason?: string;
+        };
+        AttemptPage: {
+            items: components["schemas"]["Attempt"][];
+            nextCursor?: string;
         };
         /** @description The members of a rule a preview plans with (#528 §3.6); no title, owner, severity, for, labels or links. The condition is its ref alone: the preview plans the ref as a tick of the saved rule would. */
         AlertRulePreviewDraft: {
@@ -3561,6 +3841,8 @@ export interface operations {
                 link?: "linked" | "standalone";
                 /** @description A linked board uid */
                 board?: string;
+                /** @description Comma-separated rule states (#576 §4.6): the rules whose state is one of them. The facets ignore it */
+                state?: string;
                 limit?: number;
                 /** @description The nextCursor of the previous page */
                 cursor?: string;
@@ -3580,7 +3862,7 @@ export interface operations {
                     "application/json": components["schemas"]["AlertRuleList"];
                 };
             };
-            /** @description Invalid q, link, board, limit or cursor (rules.<name>.invalid) */
+            /** @description Invalid q, link, board, state, limit or cursor (rules.<name>.invalid) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4737,6 +5019,350 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listAlertInstances: {
+        parameters: {
+            query?: {
+                /** @description A rule uid; repeatable up to 50 */
+                rule?: string[];
+                /** @description Comma-separated instance states (normal, pending, firing, resolved, nodata, error, paused); default every state but normal */
+                state?: string;
+                /** @description name=value or name!=value on the redacted labels; repeatable up to 20 */
+                labels?: string[];
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of instances */
+            200: {
+                headers: {
+                    /** @description Weak entity tag of the response */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertInstancePage"];
+                };
+            };
+            /** @description Not modified (If-None-Match) */
+            304: {
+                headers: {
+                    /** @description Weak entity tag */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid rule, state, labels, limit (alerts.query.<param>.invalid) or cursor (history.cursor.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A restricted data scope (scope_denied, hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAlertInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                instance: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The instance */
+            200: {
+                headers: {
+                    /** @description Weak entity tag of the response */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertInstance"];
+                };
+            };
+            /** @description Not modified (If-None-Match) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A restricted data scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown rule or instance */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAlertRuleHistory: {
+        parameters: {
+            query?: {
+                from?: components["schemas"]["EpochMs"];
+                to?: components["schemas"]["EpochMs"];
+                /** @description An opaque instance id */
+                instance?: string;
+                kind?: "state" | "flag" | "all";
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of transitions */
+            200: {
+                headers: {
+                    /** @description Weak entity tag of the response */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertHistoryPage"];
+                };
+            };
+            /** @description Not modified (If-None-Match) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid parameter (alerts.query.<param>.invalid), history.window.invalid (from ≥ to, or to past now + 1 min), history.window.tooLong (over 400 days) or history.cursor.invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A restricted data scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown rule or instance */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listAlertNotifications: {
+        parameters: {
+            query?: {
+                from?: components["schemas"]["EpochMs"];
+                to?: components["schemas"]["EpochMs"];
+                instance?: string;
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of notifications */
+            200: {
+                headers: {
+                    /** @description Weak entity tag of the response */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertNotificationPage"];
+                };
+            };
+            /** @description Not modified (If-None-Match) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid parameter, window or cursor, as for the history */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A restricted data scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown rule or instance */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listJobAttempts: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of attempts */
+            200: {
+                headers: {
+                    /** @description Weak entity tag of the response */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptPage"];
+                };
+            };
+            /** @description Not modified (If-None-Match) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid limit or cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A restricted data scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

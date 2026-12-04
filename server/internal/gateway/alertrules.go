@@ -106,11 +106,29 @@ type (
 		Link  *string `json:"link,omitempty"`
 		Board *string `json:"board,omitempty"`
 	}
+	// ruleCountsJSON is InstanceCounts: the rule's instances per non-normal state.
+	ruleCountsJSON struct {
+		Pending  int64 `json:"pending"`
+		Firing   int64 `json:"firing"`
+		Resolved int64 `json:"resolved"`
+		NoData   int64 `json:"nodata"`
+		Error    int64 `json:"error"`
+		Paused   int64 `json:"paused"`
+	}
+	// ruleListItemJSON is AlertRuleListItem (#576 §4.6): the summary with the rule's state, its
+	// counts and its last evaluation. The rule read and the mutations answer ruleJSON (AlertRule).
+	ruleListItemJSON struct {
+		ruleSummaryJSON
+		State          string         `json:"state"`
+		Counts         ruleCountsJSON `json:"counts"`
+		LastEvalAt     *int64         `json:"lastEvalAt,omitempty"`
+		LastEvalStatus *string        `json:"lastEvalStatus,omitempty"`
+	}
 	ruleListJSON struct {
-		Items      []ruleSummaryJSON `json:"items"`
-		NextCursor *string           `json:"nextCursor,omitempty"`
-		Facets     ruleFacetsJSON    `json:"facets"`
-		Applied    ruleAppliedJSON   `json:"applied"`
+		Items      []ruleListItemJSON `json:"items"`
+		NextCursor *string            `json:"nextCursor,omitempty"`
+		Facets     ruleFacetsJSON     `json:"facets"`
+		Applied    ruleAppliedJSON    `json:"applied"`
 	}
 	ruleSaveResultJSON struct {
 		Rule    ruleJSON `json:"rule"`
@@ -140,6 +158,14 @@ type (
 func toRuleSummaryJSON(s core.RuleSummary) ruleSummaryJSON {
 	return ruleSummaryJSON{UID: s.UID, Title: s.Title, Kind: s.Kind, Severity: s.Severity, Version: s.Version,
 		UpdatedAt: s.UpdatedAt.UTC(), UpdatedBy: author(s.UpdatedBy), Links: ruleLinkCountJSON{Count: s.Links}, Paused: s.Paused}
+}
+
+func toRuleListItemJSON(s core.RuleListItem) ruleListItemJSON {
+	c := s.Counts
+	return ruleListItemJSON{ruleSummaryJSON: toRuleSummaryJSON(s.RuleSummary), State: s.State,
+		Counts: ruleCountsJSON{Pending: c[core.StatePending], Firing: c[core.StateFiring], Resolved: c[core.StateResolved],
+			NoData: c[core.StateNoData], Error: c[core.StateError], Paused: c[core.StatePaused]},
+		LastEvalAt: msPtr(s.LastEvalAt), LastEvalStatus: strPtr(s.LastEvalStatus)}
 }
 
 func toRuleJSON(r core.AlertRule) ruleJSON {
@@ -268,8 +294,8 @@ func ruleLimit(q map[string][]string) (int, bool) {
 	return n, true
 }
 
-// listRuleParams validates q, link, board, limit and cursor in that order; the first failure is
-// returned, with one field.
+// listRuleParams validates q, link, board, state (#576), limit and cursor in that order; the first
+// failure is returned, with one field.
 func listRuleParams(r *http.Request) (core.RuleFilter, ruleAppliedJSON, *reqError) {
 	q := r.URL.Query()
 	var f core.RuleFilter
@@ -294,6 +320,13 @@ func listRuleParams(r *http.Request) (core.RuleFilter, ruleAppliedJSON, *reqErro
 			return fail("board")
 		}
 		f.Board, applied.Board = s, &s
+	}
+	if s, has, ok := single(q, "state"); has {
+		st, valid := statesParam(s, core.RuleStates)
+		if !ok || !valid {
+			return fail("state")
+		}
+		f.States = st
 	}
 	n, ok := ruleLimit(q)
 	if !ok {
@@ -324,10 +357,10 @@ func (a *ruleRoutes) list(w http.ResponseWriter, r *http.Request) {
 		a.fail(r.Context(), w, "list", err, nil)
 		return
 	}
-	out := ruleListJSON{Items: make([]ruleSummaryJSON, 0, len(items)), Applied: applied,
+	out := ruleListJSON{Items: make([]ruleListItemJSON, 0, len(items)), Applied: applied,
 		Facets: ruleFacetsJSON{Linked: facets.Linked, Standalone: facets.Standalone}}
 	for _, s := range items {
-		out.Items = append(out.Items, toRuleSummaryJSON(s.RuleSummary))
+		out.Items = append(out.Items, toRuleListItemJSON(s))
 	}
 	if next != nil {
 		c := encodeRuleCursor(*next)

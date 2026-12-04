@@ -63,14 +63,13 @@ func TestInstancesList(t *testing.T) {
 				uid   string
 				count int
 			}{{r1, u1, 12}, {r2, u2, 10}, {r3, u3, 8}} {
-				for i := range r.count {
+				for range r.count {
 					n++
 					st := core.InstanceStates[n%len(core.InstanceStates)]
 					env := []string{"prod", "dev"}[n%2]
 					job := fmt.Sprintf("j%02d", n)
 					e.insertInstance(t, instanceRow{rule: r.id, hash: lh(uint64(1000 + n)), labels: map[string]string{"job": job, "env": env}, state: st})
 					all = append(all, inst{r.uid, job, st, env})
-					_ = i
 				}
 			}
 			e.setPaused(t, u2, core.PauseOn)
@@ -152,7 +151,12 @@ func TestNonFiniteValue(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newHEnv(t, c)
-			id, uid := e.createRule(t, spec("values"))
+			// Above 0.5: NaN is not above it, +Inf fires, 0.125 resolves. Each step changes the
+			// instance, so each is written with its value.
+			s := spec("values")
+			half := 0.5
+			s.Condition.Value = &half
+			id, uid := e.createRule(t, s)
 			var v atomic.Value
 			v.Store(math.NaN())
 			src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {

@@ -427,7 +427,13 @@ func TestRuleIfMatchStrict(t *testing.T) {
 // its own closed schema, so neither carries the other's fields.
 func TestRuleListWireTypes(t *testing.T) {
 	at := time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC)
-	f := &fakeRules{rule: testRule(), items: []core.RuleListItem{{RuleSummary: testRule().RuleSummary, State: core.StateFiring,
+	spec, err := os.ReadFile("../../../wire/fixtures/alert-rule-spec/valid-standalone.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := testRule()
+	rule.Spec = bytes.TrimSpace(spec)
+	f := &fakeRules{rule: rule, items: []core.RuleListItem{{RuleSummary: testRule().RuleSummary, State: core.StateFiring,
 		Counts: map[string]int64{core.StateFiring: 3, core.StatePending: 1}, LastEvalAt: &at, LastEvalStatus: "ok"}}}
 	r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"?state=firing", "", nil)
 	if r.status != http.StatusOK {

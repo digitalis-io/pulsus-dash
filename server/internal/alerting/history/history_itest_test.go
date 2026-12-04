@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -152,7 +150,7 @@ func TestRuleHistory(t *testing.T) {
 			if inst["a"] == "" || inst["b"] == "" {
 				t.Fatalf("instances %v, want a and b", inst)
 			}
-			window := "&from=" + ms(base.Add(-time.Hour)) + "&to=" + ms(base.Add(10*time.Minute))
+			window := "&from=" + ms(base.Add(-time.Hour)) + "&to=" + ms(e.clock.Now().Add(time.Minute))
 			want := storetest.QueryRows(t, e.tdb.SuperURL, `SELECT (extract(epoch FROM at) * 1000)::bigint::text, kind, coalesce(from_state, ''), to_state,
 				labels->>'job' FROM alert_transitions WHERE rule_id = $1 ORDER BY at DESC, id DESC`, id)
 			row := func(it map[string]any) []string {
@@ -249,7 +247,6 @@ func TestFlapCount(t *testing.T) {
 			if len(onset) != 1 || onset[0]["kind"] != "state" {
 				t.Errorf("onset rows %v, want one state row", onset)
 			}
-			_ = uuid.Nil
 		})
 	}
 }

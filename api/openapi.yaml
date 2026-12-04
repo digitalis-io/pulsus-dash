@@ -207,17 +207,18 @@ paths:
     get:
       operationId: listAlertRules
       tags: [alerting]
-      description: The organisation's live alert rules matching q, link and board, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching q and board (ALR-102, plan #524 Part A). The drifted and unlinked filters come with link states (#579). Hand-written handler; excluded from server generation.
+      description: The organisation's live alert rules matching q, link, board and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching q and board (ALR-102, plan #524 Part A). The drifted and unlinked filters come with link states (#579). Hand-written handler; excluded from server generation.
       x-permission: alert.rule.read
       parameters:
         - { name: q, in: query, required: false, description: 'A substring of the title, a query text, a label key or a label value, ASCII case-insensitive; 1–100 characters, no Cc', schema: { type: string, minLength: 1, maxLength: 100 } }
         - { name: link, in: query, required: false, schema: { type: string, enum: [linked, standalone] } }
         - { name: board, in: query, required: false, description: A linked board uid, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: state, in: query, required: false, description: 'Comma-separated rule states (#576 §4.6): the rules whose state is one of them. The facets ignore it', schema: { type: string } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, required: false, description: The nextCursor of the previous page, schema: { type: string } }
       responses:
         '200': { description: Rules of the organisation, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleList' } } } }
-        '400': { description: 'Invalid q, link, board, limit or cursor (rules.<name>.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'Invalid q, link, board, state, limit or cursor (rules.<name>.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
     post:
       operationId: createAlertRule
@@ -490,6 +491,97 @@ paths:
       responses:
         '200': { description: The status, content: { application/json: { schema: { $ref: '#/components/schemas/AlertingStatus' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/instances:
+    get:
+      operationId: listAlertInstances
+      tags: [alerting]
+      description: 'The current alert instances of the organisation''s live rules (#576 part A, ALR-102, T16 §5.1), keyset on rule id then labels_hash. Labels and annotations are redacted for display (T16-019); the label filters act on the redacted values, scanning at most 10 × limit rows a page (a short page carries a nextCursor). Instance ids and cursors are opaque under the organisation''s instance key. A weak ETag over the whole response; If-None-Match answers 304. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: rule, in: query, required: false, description: A rule uid; repeatable up to 50, schema: { type: array, maxItems: 50, items: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }, style: form, explode: true }
+        - { name: state, in: query, required: false, description: 'Comma-separated instance states (normal, pending, firing, resolved, nodata, error, paused); default every state but normal', schema: { type: string } }
+        - { name: labels, in: query, required: false, description: 'name=value or name!=value on the redacted labels; repeatable up to 20', schema: { type: array, maxItems: 20, items: { type: string } }, style: form, explode: true }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: A page of instances, headers: { ETag: { description: Weak entity tag of the response, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertInstancePage' } } } }
+        '304': { description: Not modified (If-None-Match), headers: { ETag: { description: Weak entity tag, schema: { type: string } } } }
+        '400': { description: 'Invalid rule, state, labels, limit (alerts.query.<param>.invalid) or cursor (history.cursor.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'A restricted data scope (scope_denied, hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}/instances/{instance}:
+    get:
+      operationId: getAlertInstance
+      tags: [alerting]
+      description: 'One instance of a live rule with its last notification (#576 part A). 404 for a deleted rule, and for an instance id unknown or of another rule or organisation. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: instance, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The instance, headers: { ETag: { description: Weak entity tag of the response, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertInstance' } } } }
+        '304': { description: Not modified (If-None-Match) }
+        '403': { description: A restricted data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Unknown rule or instance, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}/history:
+    get:
+      operationId: getAlertRuleHistory
+      tags: [alerting]
+      description: 'A rule''s transitions in [from, to) (default the last 24 h, resolved once on the first page; the cursor carries the window), newest first, with the window''s summary on the first page (ALR-045, ALR-047, #576 part A). Deleted rules are served by uid with rule.deleted. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: from, in: query, required: false, schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: to, in: query, required: false, schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: instance, in: query, required: false, description: An opaque instance id, schema: { type: string, pattern: '^[0-9a-f]{32}$' } }
+        - { name: kind, in: query, required: false, schema: { type: string, enum: [state, flag, all], default: all } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 200 } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: A page of transitions, headers: { ETag: { description: Weak entity tag of the response, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertHistoryPage' } } } }
+        '304': { description: Not modified (If-None-Match) }
+        '400': { description: 'Invalid parameter (alerts.query.<param>.invalid), history.window.invalid (from ≥ to, or to past now + 1 min), history.window.tooLong (over 400 days) or history.cursor.invalid', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: A restricted data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Unknown rule or instance, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}/notifications:
+    get:
+      operationId: listAlertNotifications
+      tags: [alerting]
+      description: 'What was sent for a rule''s alerts in [from, to): one row per alert actually in each frozen notification body, with the job''s integration and outcome (ALR-068, #576 part A), newest first. Test sends are never listed. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: from, in: query, required: false, schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: to, in: query, required: false, schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: instance, in: query, required: false, schema: { type: string, pattern: '^[0-9a-f]{32}$' } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: A page of notifications, headers: { ETag: { description: Weak entity tag of the response, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertNotificationPage' } } } }
+        '304': { description: Not modified (If-None-Match) }
+        '400': { description: 'Invalid parameter, window or cursor, as for the history', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: A restricted data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Unknown rule or instance, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/jobs/{job}/attempts:
+    get:
+      operationId: listJobAttempts
+      tags: [alerting]
+      description: 'The sends of a frozen notification job (attempt ≥ 1), oldest first (T16-016, #576 part A). 404 unless the job has a history log row: test sends and jobs never frozen have none. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: job, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: A page of attempts, headers: { ETag: { description: Weak entity tag of the response, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AttemptPage' } } } }
+        '304': { description: Not modified (If-None-Match) }
+        '400': { description: 'Invalid limit or cursor', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: A restricted data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Unknown job, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/templates/preview:
     post:
       operationId: previewTemplates
@@ -1890,10 +1982,168 @@ components:
       additionalProperties: false
       required: [items, facets, applied]
       properties:
-        items: { type: array, items: { $ref: '#/components/schemas/AlertRuleSummary' } }
+        items: { type: array, items: { $ref: '#/components/schemas/AlertRuleListItem' } }
         nextCursor: { type: string, description: 'The cursor of the next page; absent on the last' }
         facets: { type: object, additionalProperties: false, required: [linked, standalone], properties: { linked: { type: integer, format: int64 }, standalone: { type: integer, format: int64 } } }
         applied: { type: object, additionalProperties: false, properties: { q: { type: string }, link: { type: string, enum: [linked, standalone] }, board: { type: string } } }
+    AlertRuleListItem:
+      type: object
+      additionalProperties: false
+      description: 'A rule of the list (#576 §4.6): its summary with its state, the non-normal instance counts per state and its last evaluation. The rule read and the mutation answers stay AlertRule.'
+      required: [uid, title, kind, severity, version, updatedAt, updatedBy, links, paused, state, counts]
+      properties:
+        uid: { type: string }
+        title: { type: string }
+        kind: { type: string }
+        severity: { type: string }
+        version: { type: integer, format: int64 }
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { $ref: '#/components/schemas/Author' }
+        links: { type: object, additionalProperties: false, required: [count], properties: { count: { type: integer, format: int64 } } }
+        paused: { type: boolean }
+        state: { $ref: '#/components/schemas/RuleState' }
+        counts: { $ref: '#/components/schemas/InstanceCounts' }
+        lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
+        lastEvalStatus: { type: string, enum: [ok, error, noData] }
+    RuleState: { type: string, enum: [normal, pending, firing, resolved, nodata, error, paused], description: 'paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal' }
+    InstanceState: { type: string, enum: [normal, pending, firing, resolved, nodata, error, paused], description: The instance states of T16 Table 3.2 }
+    InstanceCounts:
+      type: object
+      additionalProperties: false
+      description: The rule's instances per non-normal state
+      required: [pending, firing, resolved, nodata, error, paused]
+      properties:
+        pending: { type: integer, format: int64 }
+        firing: { type: integer, format: int64 }
+        resolved: { type: integer, format: int64 }
+        nodata: { type: integer, format: int64 }
+        error: { type: integer, format: int64 }
+        paused: { type: integer, format: int64 }
+    InstanceFlag: { type: string, enum: [acked, silenced, maintenance, flapping, stale] }
+    AlertRuleRef:
+      type: object
+      additionalProperties: false
+      required: [uid, title, paused, deleted]
+      properties:
+        uid: { type: string }
+        title: { type: string, description: Redacted for display }
+        paused: { type: boolean }
+        deleted: { type: boolean }
+    AlertInstance:
+      type: object
+      additionalProperties: false
+      description: 'One alert instance (#576 part A). instance is an opaque id (32 hex) under the organisation''s instance key. Labels and annotations are redacted for display: masking hides values on screen, not what can be inferred.'
+      required: [rule, instance, isPlaceholder, state, since, flags, dataStatus, severity, labels, annotations]
+      properties:
+        rule: { type: string, description: The rule uid }
+        instance: { type: string, pattern: '^[0-9a-f]{32}$' }
+        isPlaceholder: { type: boolean, description: 'The rule-level instance of an error or no-series answer' }
+        state: { $ref: '#/components/schemas/InstanceState' }
+        since: { $ref: '#/components/schemas/EpochMs' }
+        activeAt: { $ref: '#/components/schemas/EpochMs' }
+        firedAt: { $ref: '#/components/schemas/EpochMs' }
+        resolvedAt: { $ref: '#/components/schemas/EpochMs' }
+        lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
+        value: { type: string, description: 'The last sample (shortest decimal, e.g. "0.125"); absent when it was not a finite number' }
+        flags: { type: array, items: { $ref: '#/components/schemas/InstanceFlag' } }
+        dataStatus: { type: string, enum: [ok, noData, error] }
+        severity: { type: string }
+        entityId: { type: string, format: uuid }
+        ackedBy: { type: string, format: uuid }
+        ackedAt: { $ref: '#/components/schemas/EpochMs' }
+        labels: { type: object, additionalProperties: { type: string } }
+        annotations: { type: object, additionalProperties: { type: string } }
+        lastNotification: { $ref: '#/components/schemas/AlertNotification' }
+    AlertInstancePage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AlertInstance' } }
+        nextCursor: { type: string }
+    AlertTransition:
+      type: object
+      additionalProperties: false
+      required: [at, kind, to, flagsBefore, flagsAfter, instance, ruleVersion, severity, dataStatus, labels]
+      properties:
+        at: { $ref: '#/components/schemas/EpochMs' }
+        kind: { type: string, enum: [state, flag] }
+        from: { $ref: '#/components/schemas/InstanceState' }
+        to: { $ref: '#/components/schemas/InstanceState' }
+        flagsBefore: { type: array, items: { $ref: '#/components/schemas/InstanceFlag' } }
+        flagsAfter: { type: array, items: { $ref: '#/components/schemas/InstanceFlag' } }
+        instance: { type: string, pattern: '^[0-9a-f]{32}$' }
+        ruleVersion: { type: integer, format: int64 }
+        severity: { type: string }
+        dataStatus: { type: string, enum: [ok, noData, error] }
+        value: { type: string }
+        threshold: { type: string }
+        entityId: { type: string, format: uuid }
+        actor: { type: object, additionalProperties: false, required: [kind, id], properties: { kind: { type: string }, id: { type: string, format: uuid } } }
+        labels: { type: object, additionalProperties: { type: string } }
+    AlertHistorySummary:
+      type: object
+      additionalProperties: false
+      required: [fired, flaps]
+      properties:
+        fired: { type: integer, format: int64, description: State rows entering firing in the window }
+        flaps: { type: integer, format: int64, description: Flap onsets (the flapping flag set) in the window }
+        lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
+        lastEvalStatus: { type: string, enum: [ok, error, noData] }
+    AlertHistoryPage:
+      type: object
+      additionalProperties: false
+      required: [rule, items]
+      properties:
+        rule: { $ref: '#/components/schemas/AlertRuleRef' }
+        items: { type: array, items: { $ref: '#/components/schemas/AlertTransition' } }
+        summary: { $ref: '#/components/schemas/AlertHistorySummary' }
+        nextCursor: { type: string }
+    AlertNotification:
+      type: object
+      additionalProperties: false
+      required: [job, at, instance, sentAs, alertState, reason, contactPoint, integration, routeId, outcome, attempts, truncated]
+      properties:
+        job: { type: string, format: uuid }
+        at: { $ref: '#/components/schemas/EpochMs' }
+        instance: { type: string, pattern: '^[0-9a-f]{32}$' }
+        sentAs: { type: string, enum: [firing, resolved] }
+        alertState: { type: string, enum: [firing, nodata, error] }
+        reason: { type: string, description: 'The notification reason (first, new_alerts, some_resolved, all_resolved, repeat, reset)' }
+        contactPoint: { type: object, additionalProperties: false, required: [uid, name, deleted], properties: { uid: { type: string }, name: { type: string, description: Redacted for display }, deleted: { type: boolean } } }
+        integration: { type: object, additionalProperties: false, required: [uid, kind], properties: { uid: { type: string }, kind: { type: string } } }
+        routeId: { type: string }
+        outcome: { type: string, enum: [retrying, delivered, failed, expired] }
+        attempts: { type: integer, format: int64 }
+        finishedAt: { $ref: '#/components/schemas/EpochMs' }
+        truncated: { type: integer, format: int64, description: The job's alerts its body dropped (maxAlerts or the size limit) }
+    AlertNotificationPage:
+      type: object
+      additionalProperties: false
+      required: [rule, items]
+      properties:
+        rule: { $ref: '#/components/schemas/AlertRuleRef' }
+        items: { type: array, items: { $ref: '#/components/schemas/AlertNotification' } }
+        nextCursor: { type: string }
+    Attempt:
+      type: object
+      additionalProperties: false
+      required: [attempt, at, status]
+      properties:
+        attempt: { type: integer, format: int64 }
+        at: { $ref: '#/components/schemas/EpochMs' }
+        status: { type: string }
+        responseCode: { type: integer, format: int64 }
+        latencyMs: { type: integer, format: int64 }
+        errorClass: { type: string }
+        reason: { type: string, description: Redacted for display }
+    AttemptPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Attempt' } }
+        nextCursor: { type: string }
     AlertRulePreviewDraft:
       type: object
       additionalProperties: false
