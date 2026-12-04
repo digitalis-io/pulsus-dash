@@ -70,6 +70,8 @@ test.describe('e2e:engine-recovery', () => {
   test('trap2: every engine frame falls back; a reload retries and traps again, counted', async ({
     page,
   }, info) => {
+    // Two page loads, each with two boots and two first draws of every line frame.
+    test.setTimeout(90_000);
     const tier = tierOf(info);
     await leg(info, async () => {
       const url = `${GALLERY_URL}${tier.query}&fault=trap2`;
