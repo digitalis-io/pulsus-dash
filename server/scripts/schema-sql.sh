@@ -70,7 +70,8 @@ VERSION=$(sed -n 's/^schema at version \([0-9]*\).*/\1/p' "$T/migrate.log" | tai
 dump() {
   "$DOCKER" exec "$NAME" pg_dump -U postgres -d pulsus_dash --schema-only --no-owner \
     --exclude-table='public.audit_events_r13_*' --exclude-table='public.alert_transitions_r13_*' \
-    --exclude-table='public.rule_eval_stats_r30_*' --exclude-table='public.notification_deliveries_r13_*' "$@" \
+    --exclude-table='public.rule_eval_stats_r30_*' --exclude-table='public.notification_deliveries_r13_*' \
+    --exclude-table='public.notification_job_log_r13_*' --exclude-table='public.alert_notifications_r13_*' "$@" \
     | grep -v -E '^\\(un)?restrict '
 }
 dump --no-privileges > "$T/dump.sql"
