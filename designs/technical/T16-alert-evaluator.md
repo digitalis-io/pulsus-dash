@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-12-03 |
+| **Version** | 1.16-rc · 2026-12-04 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -130,9 +130,9 @@ SCN-007).
 | [ALR-061](../product/07-alerting.md#alr-061--test-notification) | §4.9 T16-028 test send, response inline | `contract:test-notification` |
 | [ALR-062](../product/07-alerting.md#alr-062--secrets-are-write-only) | §8 secrets via `SecretStore` ([T18](T18-security.md) §4.8) | `itest:secret-write-only` |
 | [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree | `itest:contact-point-used-by` |
-| [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160 | `golden:gotmpl-differential` |
-| [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body | `golden:default-templates-rca` |
-| [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy` |
+| [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160 | `golden:gotmpl-differential`, `itest:template-delivery`, `itest:template-preview` |
+| [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body (push: #630) | `golden:default-templates-rca` |
+| [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy`, `fuzz:gotmpl-sandbox` |
 | [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.9 T16-016; T11 `notification_deliveries` | `itest:delivery-attempt-record` |
 | [ALR-069](../product/07-alerting.md#alr-069--meta-alert-to-a-fallback-route) | §4.9 T16-017 | `itest:meta-alert-fallback` |
 | [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.9 T16-018 Watchdog through evaluate → route → deliver | `chaos:heartbeat-stops` (evaluator, router, Postgres each stopped → no heartbeat in 2 min) |
@@ -897,6 +897,38 @@ plus `.Incident` and `.RCA` (sentence, impact, origin, change, evidence links, c
 **Preview** (ALR-064) renders the same template for each target format: Slack blocks, Teams
 Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `…` marker.
 
+*As built (#573 part A):*
+
+- **Packages.** `internal/gotmpl` executes `text/template/parse` trees in-house: the standard
+  executor's semantics with `missingkey=zero`, node by node; a closed function set (the standard
+  ones, the reference alerting set, `lensLink`, `causalSentence`, `truncate`, `chartImage`); no
+  reflection, clock, file, network or environment access (depguard `gotmpl-sandbox`); time zones
+  from an embedded copy and `toDate` in UTC, so a render is the same on every host. `now`, `since`
+  and `call` parse and are refused (`forbidden`). `printf` is narrowed at parse: a literal format,
+  the verbs `s d f v q x`, the flags `-` and `0`, a literal width and precision of at most 4096.
+  `internal/notify/templates` holds the data model (adding `.FiringCount`, `.ResolvedCount`,
+  `.Incident`, `.RCA`, `.Test`), the embedded defaults and the `Engine` that the delivery worker,
+  the preview and the contact points' save check share. The differential corpus is written
+  in-house (`golden:gotmpl-differential`), not taken from another system.
+- **Injection.** The worker renders once, from the alerts the integration will send (its selection
+  and `maxAlerts` first), into the stored body (ADR-0074); a retry or a schema-13 body is sent as
+  stored. The webhook carries the title and text as `title` and `message`. A body over 4 MiB drops
+  alerts and renders again over the alerts kept, at most seven rounds, then takes the longest
+  prefix that fits with the worst-case title and message (round 8).
+- **Overrides.** A contact point's `templates` (`{"title"?, "text"?}`, 1 to 16 384 bytes each) are
+  checked at save (parse, forbidden forms, execution on a sample notification:
+  `contact.templates.<member>.invalid` or `.budget`). At send, an override that fails falls back to
+  the default and records its code in `delivery_jobs.template_fallback` and every row of the job.
+- **Preview.** `POST /api/dash/v1/alerting/templates/preview` renders a fixed sample (one firing,
+  one NoData, one resolved alert) for `email`, `slack` or `webhook` under the organisation's
+  policy, with the SMS cut at 160 characters and each override's error (code, line, column, at
+  most 80 bytes of template source, never data). The rule and past-firing preview (§5.1) and the
+  template library are #573 part B.
+- **Defaults.** Title `● Firing (N): <alertname> · <severity>`; text: the RCA card when present,
+  then at most ten alerts with glyph, summary, times and `lensLink`, then `… and N more`; Slack
+  text in chat markup with `<url|Open in Alert Lens>`; email HTML with the card and the alerts as
+  tables. The push default (T16-027's 178 characters) is the push follow-up (#630).
+
 #### T16-019 — Redaction at output time
 **MUST** — Every interpolated value, including AI-generated text in `.RCA`, MUST pass the org's
 redaction pipeline ([T18](T18-security.md) §4.10) before it reaches any outbound payload, chart
@@ -933,11 +965,34 @@ closed.
   refreshes, so the contact point's health counts it while reads fail; a later successful render
   marks it `redaction policy recovered`. Nothing is sent until a render succeeds, and the
   delivery lifetime still expires the job.
+- **Templates** (#573). Redaction runs three times: over the data model (label and annotation
+  keys and values, the receiver, the external URL, the reason and each generator URL; statuses,
+  fingerprints and times exempt), over every action's value (the executor's output hook, before
+  escaping), and over each finished output. A hook failure is the policy's failure, never a
+  template fallback. The finishing order per output (limit `L`: 250 characters for the title, 160
+  for the SMS preview, 256 KiB for the text and HTML; `P` = `[TEST] ` on a test send): normalise a
+  title's line breaks; cut to `L − |P|`; add `P`; redact; if longer than `L`, replace with the
+  redacted `P + [redacted-oversize]` (a failure or a result still over `L` fails closed); if `P`
+  was lost, add it back (over `L`: `test marker could not be preserved`). `P` is exempt service
+  text; every other stored byte is a policy result. The webhook's `title` and `message` are on its
+  closed lists as rendered fields.
 
 #### T16-020 — Template budgets
 **MUST** — A template execution MUST be bounded (10⁵ steps, 256 KiB output by default); exceeding
 the budget fails the render with a position, and the dispatcher falls back to the default template
 for that target, flagged in the delivery row.
+
+*As built (#573):* each execution has one budget whose failures are their own codes: `steps`
+(10⁵: one per node, iteration and visited element, plus ⌈len/1024⌉ per write), `output` (256 KiB),
+`memory` (4 MiB cumulative, a 256 KiB cap on any one value, 10 000 visited elements), `depth` (64
+template calls, 32 levels of a walked value) and `deadline` (1 s backstop; 2 s for a render's
+executions). **Total charging:** no built-in, data-model field, escaper or collection method
+allocates except through the budget, charged before it allocates: copies charge a visit and the
+element's deep size per element (a self-sharing list costs as if unshared), `printf` counts its
+exact output before it writes it (with a 9 KiB scratch charged once), case mappers charge 3 bytes
+per byte, `reReplaceAll` its worst case. The fallback is the worker's (no dispatcher change): the
+code is stored with the body in `delivery_jobs.template_fallback` and copied to every attempt row;
+a default that fails fails the job (`notification could not be rendered`).
 
 #### T16-027 — Default templates carry the RCA card
 **MUST** — Default templates MUST include impact, ⊕ probable origin, the change, the causal
@@ -945,6 +1000,12 @@ sentence when present, a deep link into the Alert Lens carrying entity and windo
 (`lensLink`), and ack/silence buttons where the endpoint supports them. The default push body MUST
 be ≤ 178 characters (ALR-065) and the default chat first line SHOULD fit a lock-screen preview
 (SCN-007).
+
+*As built (#573 part A):* the chat (webhook, Slack), email and webhook defaults carry the causal
+sentence, impact, `⊕` origin and change when present, and each alert's `lensLink` with its window
+(start − 1 h to end + 15 min, or `now`); the title starts with the state glyph and the firing
+count. Ack and silence buttons come with the interactive integrations; the push default and its
+178-character body come with the push integration (#630).
 
 ### 4.12 Server-side chart images
 
@@ -1195,7 +1256,8 @@ creates all or none.
 | `POST /api/dash/v1/alerting/rules/prefill` | `{viewport query, entity, context, source?: {board, panel, refs, vars, filters}, promote?: {ref, steps}}` → draft rule (one per step when promoting) with kind (SLO burn if the entity has an SLO), suggested threshold from the visible data, route from owner, runbook and, with `source`, the link of §4.17 |
 | `POST /api/dash/v1/alerting/rules/blast-radius` | Template → instantiation count + currently-breaching list |
 | `POST /api/dash/v1/alerting/backtest` | `{rule, window, versions?}` → Arrow series stream + incidents JSON |
-| `POST /api/dash/v1/alerting/preview` | `{rule, firing_ref, contact_point}` → rendered payload per integration |
+| `POST /api/dash/v1/alerting/preview` | `{rule, firing_ref, contact_point}` → rendered payload per integration (#573 part B) |
+| `POST /api/dash/v1/alerting/templates/preview` | `{kind, templates}` → the sample notification rendered for the kind under the organisation's policy: title, text, HTML, a 160-character SMS cut, and each override's error with its position (#573) |
 | `POST /api/dash/v1/alerting/routing/simulate` | Route simulator |
 | `GET /api/dash/v1/alerting/instances?…`, WS `alerts.subscribe {context, filter}` | Live alert-set feed (§4.15) |
 | `GET /api/dash/v1/alerting/status` | T16-039: leader, members, lease, clock offset, tick and outbox health; any replica, from Postgres |
@@ -1476,6 +1538,10 @@ credentials.
   PulsusDB query log contains neither request.
 - Template differential corpus (`golden:gotmpl-differential`); endpoint contract tests against
   recorded provider responses (`contract:endpoints-v1`, v2 at M-UI5).
+- Templates (#573): the defaults with and without the RCA card (`golden:default-templates-rca`),
+  the sandbox fuzz target (`fuzz:gotmpl-sandbox`), rendering into the stored body, fallbacks,
+  `[TEST]`, `maxAlerts` and the 4 MiB rounds (`itest:template-delivery`), the preview
+  (`itest:template-preview`), and `bench:template-render` (report-only).
 - **Authoring and links** (§4.17, ALR-088 to ALR-104):
 
   | Gate | Setup | Asserts |
@@ -1558,6 +1624,7 @@ credentials.
 | 1.12-rc | 2026-12-03 | #604: T16-019 the coverage rule with closed applied and exempt lists per integration; the organisation's policy at the render's version; an unusable policy fails the job with a `redaction` decision row, a failed read retries it with one refreshed `redaction_unavailable` row |
 | 1.14-rc | 2026-12-03 | #601, #617, [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) (Proposed): §4.8 the dispatcher folds the outbox into durable episodes and decides each deadline as of its time; the `GroupWait` contract (from the evaluator's pre-COMMIT `visible_at` stamp; a stall between stamp and COMMIT shortens it); cutoffs; empty groups restart from a future episode; the interim default route; T16-013 sent identities, random-id lineages, outbox consumed at ingest, one fenced transaction per deadline; T16-029 `notify` off retires the lineage, back on sends a fresh `first`, through `notify_revision`; §4.3 and §9 a new leader resumes the durable groups (no rebuild); §4.9 the labels on the wire (`pulsus_state`); new T16-040 (delivery needs a KEK); §10 `itest:dispatch-webhook`, `itest:alert-ha-failover` (dispatch part), `itest:outbox-idempotency` per integration |
 | 1.15-rc | 2026-12-03 | #580: T16-039 the status route's statistics are the requesting organisation's, read from Postgres under row-level security (evaluation, outbox and delivery backlog, per-contact-point health) instead of the leader's cross-organisation stats; tick lag p99 is the `dash_alerting_tick_lag_seconds` metric; the route also reports `postgres.synchronousStandby`; ADR-0073 §11 amended to match (the `refused` change reason, the tenant-scoped statistics) |
+| 1.16-rc | 2026-12-04 | #573 part A: §4.11 as built (packages, the narrowed `printf`, injection into the stored body, overrides and their save check, the template preview route, the defaults); T16-019 the three redaction passes and the finishing order with the exempt `[TEST] ` marker; T16-020 the budgets, total charging and the stored fallback flag; T16-027 the chat, email and webhook defaults (push deferred to #630); §5.1 the template preview route |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

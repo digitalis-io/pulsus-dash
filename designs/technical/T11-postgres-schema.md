@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-12-03 |
+| **Version** | 1.19-rc · 2026-12-04 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -610,6 +610,7 @@ CREATE TABLE contact_points (org_id uuid, id uuid, uid text, name text, integrat
   delivery jsonb NOT NULL,                    -- retries 5, timeout 10 s, send_resolved (rate limit later)
   is_default bool NOT NULL DEFAULT false, is_fallback bool NOT NULL DEFAULT false, version bigint,
   managed_by text, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz,
+  templates jsonb,                             -- #573: {"title"?, "text"?} overrides; NULL = defaults
   PRIMARY KEY (org_id, id), UNIQUE (org_id, uid));
 CREATE TABLE notification_policies (org_id uuid, version int, tree jsonb NOT NULL, created_by uuid,
   created_at timestamptz, PRIMARY KEY (org_id, version));   -- whole tree versioned, like Alertmanager
@@ -661,6 +662,7 @@ CREATE TABLE delivery_jobs (org_id uuid, id uuid, idem_key bytea NOT NULL, due_a
   unknown_pending bool NOT NULL DEFAULT false, -- an unknown outcome converted, not yet decided
   expires_at timestamptz NOT NULL,             -- the delivery lifetime
   body bytea, body_hash bytea,                 -- rendered once, sent byte-identical
+  template_fallback text,                      -- #573: the override that fell back for the stored body
   claimed_by uuid, claim_token bigint NOT NULL DEFAULT 0,
   claim_expires_at timestamptz, status text NOT NULL DEFAULT 'pending', done_at timestamptz,
   last_error text, fencing bigint NOT NULL, payload jsonb NOT NULL,
@@ -695,6 +697,14 @@ partial unique index `contact_points_default`. `alerting_org_ids()` is the deliv
 of organisations. It is a `SECURITY DEFINER` function that returns ids only, gated like
 `rules_for_eval` by `pulsus.rules_for_eval` around its one read of `orgs`. Claims and every other
 statement run in organisation-bound transactions. `nflog` comes with the dispatcher (#601).
+
+**#573 templates** (migration 14): `contact_points.templates jsonb` (the title and text
+overrides, canonical `{"title"?, "text"?}`, NULL for the defaults), `delivery_jobs.template_fallback
+text` (the code of the override that fell back to its default for the stored body, set with the
+body) and `notification_deliveries.template_fallback text` (copied from the job by every row's
+insert). Three nullable columns without a default: metadata only, no rewrite, no new grant
+(T11-012); a schema-13 binary ignores them and leaves them NULL. The template library
+(`notification_templates`) is #573 part B.
 
 **#601 dispatcher** (migration 13, [ADR-0076](../adr/0076-notification-episodes-and-lineages.md)):
 `notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes),
@@ -1602,3 +1612,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.16-rc | 2026-12-03 | #604 (migration 12): §4.7 `redaction_policies` (one versioned document per organisation, RLS, never deleted), superseding `ai_settings.redaction_rules`; `UPDATE (at)` on `notification_deliveries` for the delivery worker's `redaction_unavailable` row |
 | 1.17-rc | 2026-12-03 | #600 (no migration): §4.6 the `integrations[]` shape, secrets owned by `"<integration uid>.<key>"`, create with `'[]'` then refs, soft delete keeps the uid reserved, a test job's absolute `expires_at`; §4.13.2 test attempt rows read by job id, an `in_flight` row keeps a test pending |
 | 1.18-rc | 2026-12-03 | #601 (migration 13), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) (Proposed): §4.6 `notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes), `nflog_lineages` and `nflog` (random-id lineages, `(lineage, seq)` keys, sent identities) replace the earlier `nflog` sketch; `alert_rules.notify_revision` and `alert_events.visible_at`; the notify and route revision triggers; `alert_events_pending`; §4.11 lineage retention; T11-013 note on the plain `alert_events_pending` build |
+| 1.19-rc | 2026-12-04 | #573 (migration 14): §4.6 `contact_points.templates`, `delivery_jobs.template_fallback` and `notification_deliveries.template_fallback`, nullable without a default |
