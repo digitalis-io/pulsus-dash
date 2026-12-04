@@ -467,9 +467,10 @@ func arith(c *Call, args []any, sign int64) (any, error) {
 func fnAdd(c *Call, args []any) (any, error) { return arith(c, args, 1) }
 func fnSub(c *Call, args []any) (any, error) { return arith(c, args, -1) }
 
-// compile compiles an RE2 pattern of at most 1 KiB, at most 32 per execution. The parsed pattern
-// is sized before anything is compiled: its node count with counted repetitions expanded (what
-// Simplify and the compiler would build) must be at most 2 000, and that size is charged.
+// compile compiles an RE2 pattern of at most 1 KiB, at most 32 per execution, whose program has
+// at most 2 000 instructions. A cheap bound taken from the parsed pattern first refuses what is
+// over the cap before anything is compiled; then the simplified pattern is compiled by regexp/syntax and its
+// exact instruction count checked and charged before regexp.Compile builds the matcher.
 func compile(c *Call, pattern string) (*regexp.Regexp, int, error) {
 	if err := c.Regexp(pattern); err != nil {
 		return nil, 0, err
@@ -478,7 +479,18 @@ func compile(c *Call, pattern string) (*regexp.Regexp, int, error) {
 	if err != nil {
 		return nil, 0, errExec
 	}
-	n := expandedNodes(tree) + 1 // and the match instruction
+	b := regexBound(tree)
+	if b.nodes+2*b.captures+2*b.copies > maxRegexNodes {
+		return nil, 0, c.fail(CodeMemory)
+	}
+	if err := c.Alloc(instSize * (b.nodes + b.captures + b.copies + 1)); err != nil {
+		return nil, 0, err
+	}
+	prog, err := syntax.Compile(tree.Simplify())
+	if err != nil {
+		return nil, 0, errExec
+	}
+	n := len(prog.Inst)
 	if n > maxRegexNodes {
 		return nil, 0, c.fail(CodeMemory)
 	}
@@ -495,41 +507,53 @@ func compile(c *Call, pattern string) (*regexp.Regexp, int, error) {
 	return re, n, nil
 }
 
-// expandedNodes is a conservative bound on the compiled program of a parsed pattern, before
-// anything is compiled: one node per literal rune and per other leaf (empty-width ops included),
-// one more per alternation, capture and repeat wrapper, and a counted repetition's body times
-// its expanded count; saturating past the cap.
-func expandedNodes(re *syntax.Regexp) int {
-	const over = maxRegexNodes + 1
-	subs := 0
-	for _, s := range re.Sub {
-		subs += expandedNodes(s)
-		if subs > maxRegexNodes {
-			return over
-		}
+// bound is a parsed pattern's expanded size: nodes (one per literal rune and per other node),
+// capture groups (two instructions each) and optional repetition copies (a split each), each
+// multiplied out through counted repetitions and saturating. It approximates the program from
+// above but for its two fixed instructions: a pattern over the cap by it is refused before
+// anything is compiled, and the exact count decides the rest.
+type bound struct{ nodes, captures, copies int }
+
+const boundOver = 3*maxRegexNodes + 1
+
+func satAdd(a, b int) int { return min(a+b, boundOver) }
+
+func satMul(a, b int) int {
+	if a != 0 && b > boundOver/a {
+		return boundOver
 	}
-	var n int
+	return min(a*b, boundOver)
+}
+
+func regexBound(re *syntax.Regexp) bound {
+	var b bound
+	for _, s := range re.Sub {
+		x := regexBound(s)
+		b.nodes, b.captures, b.copies = satAdd(b.nodes, x.nodes), satAdd(b.captures, x.captures), satAdd(b.copies, x.copies)
+	}
 	switch re.Op {
 	case syntax.OpLiteral:
-		n = max(len(re.Rune), 1)
-	case syntax.OpAlternate:
-		n = subs + len(re.Sub) // a split per alternative
-	case syntax.OpCapture, syntax.OpStar, syntax.OpPlus, syntax.OpQuest:
-		n = subs + 1
+		b.nodes = satAdd(b.nodes, max(len(re.Rune), 1))
+	case syntax.OpCapture:
+		b.nodes, b.captures = satAdd(b.nodes, 1), satAdd(b.captures, 1)
 	case syntax.OpRepeat:
 		count := re.Max
 		if count < 0 {
 			count = re.Min + 1
 		}
 		count = max(count, 1)
-		if subs > over/count {
-			return over
+		optional := count - re.Min
+		if re.Max < 0 {
+			optional = 1
 		}
-		n = count*subs + 1
+		b.nodes, b.captures = satMul(b.nodes, count), satMul(b.captures, count)
+		b.copies = satAdd(satMul(b.copies, count), optional)
+	case syntax.OpStar, syntax.OpPlus, syntax.OpQuest:
+		b.nodes, b.copies = satAdd(b.nodes, 1), satAdd(b.copies, 1)
 	default:
-		n = 1 + subs
+		b.nodes = satAdd(b.nodes, 1)
 	}
-	return min(n, over)
+	return b
 }
 
 // matchWork charges a match of a pattern of n nodes over an input as steps: (len + 1) × n /

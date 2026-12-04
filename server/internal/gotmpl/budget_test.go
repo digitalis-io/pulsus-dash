@@ -179,6 +179,15 @@ func TestRegexBudget(t *testing.T) {
 	if d := after.TotalAlloc - before.TotalAlloc; d > 256<<10 {
 		t.Errorf("the refused multi-rune pattern allocated %d bytes: it was compiled", d)
 	}
+	// Captures and optional copies are counted exactly: Go compiles these to 2 102 and 2 003
+	// instructions, over the cap.
+	for _, p := range []string{"(a){700}", "ab{0,1000}"} {
+		out, err = run(t, `{{ match "`+p+`" "x" }}`, nil, gotmpl.Options{})
+		wantCode(t, p, out, err, gotmpl.CodeMemory)
+	}
+	if out, err := run(t, `{{ match "a{999}b{990}" "x" }}`, nil, gotmpl.Options{}); err != nil || out != "false" {
+		t.Errorf("a pattern just under the cap: %q %v", out, err)
+	}
 	if out, err := run(t, `{{ match "a{600}b{600}" "x" }}`, nil, gotmpl.Options{}); err != nil || out != "false" {
 		t.Errorf("a pattern under the cap: %q %v", out, err)
 	}
