@@ -90,6 +90,7 @@ type ContactPoint struct {
 	UID          string
 	Name         string
 	IsDefault    bool
+	IsFallback   bool
 	Version      int64
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
@@ -111,6 +112,7 @@ type ContactPointSummary struct {
 	UID          string
 	Name         string
 	IsDefault    bool
+	IsFallback   bool
 	Version      int64
 	UpdatedAt    time.Time
 	Integrations []ContactPointIntegrationSummary
@@ -154,6 +156,7 @@ const (
 	ConflictStale               = "stale"
 	ConflictUIDTaken            = "uid_taken"
 	ConflictDefaultTaken        = "default_taken"
+	ConflictFallbackTaken       = "fallback_taken"
 	ConflictTestRunning         = "test_running"
 	ConflictIntegrationDisabled = "integration_disabled"
 	// ConflictInUse: a notification policy version in [routed, head] or a group's receiver

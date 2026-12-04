@@ -41,6 +41,24 @@ const (
 // 15 minutes (at > now − 15 min) number at least one and fewer than half were delivered. There is
 // no minimum number of outcomes (ALR-069).
 func IntegrationVerdict(consecutive int64, outcomes []IntegrationOutcome, now time.Time) (failing bool, why string) {
+	if consecutive >= IntegrationConsecutive {
+		return true, "consecutive"
+	}
+	cut := now.Add(-IntegrationWindow)
+	var total, delivered int
+	for _, o := range outcomes {
+		if !o.At.After(cut) {
+			continue
+		}
+		total++
+		if o.Delivered {
+			delivered++
+		}
+	}
+	// delivered/total < 0.5, in integers.
+	if total >= 1 && 2*delivered < total {
+		return true, "ratio"
+	}
 	return false, ""
 }
 

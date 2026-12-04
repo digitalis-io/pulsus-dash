@@ -5,7 +5,7 @@
 -- ListContactPoints projects each integration to (uid, kind, disabled) in its order: the settings
 -- never leave Postgres on a list (#600 review r2).
 -- name: ListContactPoints :many
-SELECT c.uid, c.name, c.is_default, c.version, c.updated_at,
+SELECT c.uid, c.name, c.is_default, c.is_fallback, c.version, c.updated_at,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('uid', e->'uid', 'kind', e->'kind', 'disabled', e->'disabled') ORDER BY x.n)
     FROM jsonb_array_elements(c.integrations) WITH ORDINALITY AS x(e, n)), '[]'::jsonb)::text AS integrations
 FROM contact_points c WHERE c.org_id = $1 AND c.deleted_at IS NULL
@@ -23,12 +23,12 @@ FROM contact_points WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL;
 
 -- CreateContactPoint inserts at version 1 with no integrations (they are set once the secrets
 -- are sealed, so no plaintext is ever written). A taken uid inserts nothing; a second default
--- raises 23505 on contact_points_default.
+-- raises 23505 on contact_points_default, a second fallback on contact_points_fallback (#577).
 -- name: CreateContactPoint :execrows
 INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, created_at, updated_at,
   templates)
 VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid), sqlc.arg(name), '[]'::jsonb, sqlc.arg(delivery)::jsonb,
-  sqlc.arg(is_default), false, 1, now(), now(), sqlc.narg(templates)::jsonb)
+  sqlc.arg(is_default), sqlc.arg(is_fallback), 1, now(), now(), sqlc.narg(templates)::jsonb)
 ON CONFLICT (org_id, uid) DO NOTHING;
 
 -- name: SetContactPointIntegrations :exec
@@ -37,9 +37,19 @@ WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL;
 
 -- name: UpdateContactPoint :exec
 UPDATE contact_points SET name = sqlc.arg(name), integrations = sqlc.arg(integrations)::jsonb,
-  delivery = sqlc.arg(delivery)::jsonb, is_default = sqlc.arg(is_default), templates = sqlc.narg(templates)::jsonb,
+  delivery = sqlc.arg(delivery)::jsonb, is_default = sqlc.arg(is_default), is_fallback = sqlc.arg(is_fallback), templates = sqlc.narg(templates)::jsonb,
   version = version + 1, updated_at = now()
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL;
+
+-- LockContactPointFlags serialises the writers of the organisation's contact-point flags (#577:
+-- the fallback): a transaction-scoped advisory lock on 'pulsus.cpflags:' ‖ org.
+-- name: LockContactPointFlags :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.cpflags:' || sqlc.arg(org_id)::uuid::text, 0));
+
+-- OtherFallback reports whether another live contact point than id is the fallback.
+-- name: OtherFallback :one
+SELECT EXISTS (SELECT 1 FROM contact_points WHERE org_id = sqlc.arg(org_id) AND is_fallback AND deleted_at IS NULL
+  AND id <> sqlc.arg(id))::boolean AS taken;
 
 -- name: SoftDeleteContactPoint :exec
 UPDATE contact_points SET deleted_at = now(), is_default = false, version = version + 1, updated_at = now()
