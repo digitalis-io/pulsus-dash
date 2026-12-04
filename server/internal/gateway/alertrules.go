@@ -327,7 +327,7 @@ func (a *ruleRoutes) list(w http.ResponseWriter, r *http.Request) {
 	out := ruleListJSON{Items: make([]ruleSummaryJSON, 0, len(items)), Applied: applied,
 		Facets: ruleFacetsJSON{Linked: facets.Linked, Standalone: facets.Standalone}}
 	for _, s := range items {
-		out.Items = append(out.Items, toRuleSummaryJSON(s))
+		out.Items = append(out.Items, toRuleSummaryJSON(s.RuleSummary))
 	}
 	if next != nil {
 		c := encodeRuleCursor(*next)

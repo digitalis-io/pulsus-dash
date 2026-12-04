@@ -51,6 +51,10 @@ type Alert struct {
 	// is paused (a routed decision's H, #575): a worker of an earlier release pause-checks RuleID
 	// and so does not hold the job back on it. No renderer reads either field.
 	HeldRuleID *uuid.UUID `json:"heldRuleId,omitempty"`
+	// Key is the hex of the episode's 24-byte alert key (rule id ‖ labels_hash), set by the
+	// dispatcher (#576 §4.3): the job payload only, never emitted by an integration. The worker
+	// records the alerts of a frozen body by it; a payload without it records none.
+	Key string `json:"key,omitempty"`
 }
 
 // TemplateOverrides are a contact point's own title and text templates (nil: the default).

@@ -174,8 +174,8 @@ func linkRows(r rulespec.Rule) ([]store.RuleLinkRow, error) {
 
 // ListRules returns a page of the organisation's live rules matching f, the cursor of the next
 // page (nil on the last), and the link facets over the rules matching f.Q and f.Board.
-func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.RuleFilter) ([]core.RuleSummary, *core.RuleCursor, core.RuleFacets, error) {
-	var items []core.RuleSummary
+func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.RuleFilter) ([]core.RuleListItem, *core.RuleCursor, core.RuleFacets, error) {
+	var items []core.RuleListItem
 	var more bool
 	var facets core.RuleFacets
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {

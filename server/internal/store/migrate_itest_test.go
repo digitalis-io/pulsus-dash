@@ -251,3 +251,76 @@ func TestFollowUpConstraint(t *testing.T) {
 		})
 	}
 }
+
+// TestFollowUpIndexes (T11-013, #576 §3.4): migrate builds the follow-up indexes concurrently
+// after the migrations. On a schema-16 database with an INVALID alert_instances_active (of another
+// definition) and an unattached index planted on a transitions leaf, migrate rebuilds both: the
+// partial index of the live instances, and alert_transitions_rule with every leaf's index attached,
+// all valid. A second run changes nothing; a leaf created later inherits the index.
+func TestFollowUpIndexes(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 16), Seed: seed}); err != nil {
+				t.Fatalf("migrate to 16: %v", err)
+			}
+			leaf := "alert_transitions_r13_" + time.Now().UTC().Format("2006_01")
+			storetest.Exec(t, db.SuperURL, "CREATE INDEX alert_instances_active ON public.alert_instances (org_id)")
+			storetest.Exec(t, db.SuperURL, "UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'public.alert_instances_active'::regclass")
+			storetest.Exec(t, db.SuperURL, "CREATE INDEX "+leaf+"_rule_idx ON public."+leaf+" (org_id, rule_id, at, id)")
+			planted := storetest.QueryString(t, db.SuperURL, "SELECT 'public."+leaf+"_rule_idx'::regclass::oid::text")
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatalf("migrate: %v", err)
+			}
+			state := func() string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT
+					coalesce((SELECT i.indisvalid::text || ' ' || pg_get_indexdef(i.indexrelid) FROM pg_index i
+					          WHERE i.indexrelid = to_regclass('public.alert_instances_active')), 'missing') || ' | ' ||
+					coalesce((SELECT i.indisvalid::text FROM pg_index i WHERE i.indexrelid = to_regclass('public.alert_transitions_rule')), 'missing') || ' | ' ||
+					coalesce((SELECT i.indisvalid::text FROM pg_index i WHERE i.indexrelid = to_regclass('public.alert_transitions_r13_rule')), 'missing')`)
+			}
+			want := "true CREATE INDEX alert_instances_active ON public.alert_instances USING btree (org_id, rule_id, labels_hash) WHERE (state <> 'normal'::text) | true | true"
+			if got := state(); got != want {
+				t.Fatalf("after migrate: %s\nwant %s", got, want)
+			}
+			// Every leaf of the transitions has a valid index attached under alert_transitions_r13_rule.
+			unattached := func() int64 {
+				return storetest.QueryInt(t, db.SuperURL, `SELECT count(*) FROM pg_inherits l
+					WHERE l.inhparent = 'public.alert_transitions_r13'::regclass AND NOT EXISTS (
+					  SELECT 1 FROM pg_inherits x JOIN pg_index i ON i.indexrelid = x.inhrelid
+					  WHERE x.inhparent = 'public.alert_transitions_r13_rule'::regclass AND i.indrelid = l.inhrelid AND i.indisvalid)`)
+			}
+			if n := unattached(); n != 0 {
+				t.Errorf("%d leaves without a valid attached rule index", n)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, "SELECT coalesce(to_regclass('public."+leaf+"_rule_idx')::oid::text, 'missing')"); got == planted {
+				t.Error("the planted unattached leaf index was kept, want it replaced")
+			}
+			oids := func() string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT string_agg(c.oid::text, ',' ORDER BY c.relname) FROM pg_class c
+					WHERE c.relkind IN ('i', 'I') AND (c.relname IN ('alert_instances_active', 'alert_transitions_rule', 'alert_transitions_r13_rule')
+					  OR c.relname LIKE 'alert\_transitions\_r13\_%\_rule\_idx')`)
+			}
+			before := oids()
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatalf("second migrate: %v", err)
+			}
+			if after := oids(); after != before || state() != want {
+				t.Errorf("a second migrate rebuilt an index: %s → %s", before, after)
+			}
+			later := time.Now().UTC().AddDate(0, 8, 0)
+			lo := time.Date(later.Year(), later.Month(), 1, 0, 0, 0, 0, time.UTC)
+			storetest.Exec(t, db.SuperURL, "CREATE TABLE public.alert_transitions_r13_"+lo.Format("2006_01")+" PARTITION OF public.alert_transitions_r13 FOR VALUES FROM ('"+
+				lo.Format(time.RFC3339)+"') TO ('"+lo.AddDate(0, 1, 0).Format(time.RFC3339)+"')")
+			if n := unattached(); n != 0 || state() != want {
+				t.Errorf("a later leaf: %d leaves without the index, state %s", n, state())
+			}
+		})
+	}
+}

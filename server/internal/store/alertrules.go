@@ -222,7 +222,7 @@ func (t *OrgTx) RuleLinks(ctx context.Context, rule uuid.UUID) ([]core.RuleLinkS
 
 // ListRules returns at most f.Limit (1…200) live rules matching f, newest head first then uid,
 // whether more matched, and the link facets over the rules matching f.Q and f.Board.
-func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleSummary, bool, core.RuleFacets, error) {
+func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleListItem, bool, core.RuleFacets, error) {
 	limit := min(max(f.Limit, 1), listRulesMax)
 	p := dbgen.ListRulesParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, Link: string(f.Link), Lim: int32(limit + 1)} //nolint:gosec // clamped to 2…201
 	if f.After != nil {
@@ -237,10 +237,10 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleSu
 	if more {
 		rows = rows[:limit]
 	}
-	out := make([]core.RuleSummary, 0, len(rows))
+	out := make([]core.RuleListItem, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, core.RuleSummary{UID: r.Uid, Title: r.Title, Kind: r.Kind, Severity: r.Severity, Version: r.HeadVersion,
-			UpdatedAt: r.CreatedAt.Time, UpdatedBy: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links, Paused: r.Paused})
+		out = append(out, core.RuleListItem{RuleSummary: core.RuleSummary{UID: r.Uid, Title: r.Title, Kind: r.Kind, Severity: r.Severity,
+			Version: r.HeadVersion, UpdatedAt: r.CreatedAt.Time, UpdatedBy: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links, Paused: r.Paused}})
 	}
 	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board})
 	if err != nil {

@@ -286,9 +286,15 @@ func TestRenderFieldsClosed(t *testing.T) {
 	}
 	n := fixture("firing", "first", alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))
 	n.Title, n.Body = "finished title", "finished message"
+	// The payload's alert key (#576) is the worker's, never the body's.
+	const key = "0a0b0c0d0e0f101112131415161718190000000000000000"
+	n.Alerts[0].Key = key
 	body, err := render(n, renderCtx(0), wrapPolicy{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(string(body), key) || strings.Contains(string(body), `"key"`) {
+		t.Errorf("the body carries the payload's alert key: %s", body)
 	}
 	var b map[string]any
 	if err := json.Unmarshal(body, &b); err != nil {
@@ -445,5 +451,49 @@ func TestRenderSizeHTMLCharacters(t *testing.T) {
 	bound := (maxBody - reserveTitle - reserveMessage - env + 1) / (w + 1)
 	if k == 0 || k != bound || body.TruncatedAlerts != n-k || len(b) > maxBody {
 		t.Errorf("%d alerts kept (bound %d), truncated %d, %d bytes", k, bound, body.TruncatedAlerts, len(b))
+	}
+}
+
+// TestRenderKept (#576 §4.3): Kept is the number of the rendered notification's alerts the body
+// carries, after maxAlerts (the selection) and after the 4 MiB limit dropped alerts from the end.
+func TestRenderKept(t *testing.T) {
+	nt := New(Options{})
+	var as []notify.Alert
+	for i := range 5 {
+		as = append(as, alert("firing", fmt.Sprintf("a%d", i), "2026-12-03T12:00:00Z", nil, fmt.Sprintf("%016x", i+1)))
+	}
+	n := fixture("firing", "first", as...)
+	rn := *n
+	rn.Alerts, rn.Truncated = nt.SelectAlerts(&n.Notification, renderCtx(2))
+	res, err := nt.Render(&rn, renderCtx(2), redact.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept != 2 {
+		t.Errorf("maxAlerts 2: Kept %d, want 2", res.Kept)
+	}
+	// 20 values of 60 KB (under the policy's 64 KiB cap) per alert: 1.2 MB each, 6 MB in all.
+	big := strings.Repeat("slow disk ", 6_000)
+	for i := range as {
+		as[i].Annotations = map[string]string{}
+		for j := range 20 {
+			as[i].Annotations[fmt.Sprintf("note%d", j)] = big
+		}
+	}
+	n = fixture("firing", "first", as...)
+	rn = *n
+	rn.Alerts, rn.Truncated = nt.SelectAlerts(&n.Notification, renderCtx(0))
+	res, err = nt.Render(&rn, renderCtx(0), redact.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b struct {
+		Alerts []any `json:"alerts"`
+	}
+	if err := json.Unmarshal(res.Body, &b); err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept != len(b.Alerts) || res.Kept >= 5 || res.Kept == 0 {
+		t.Errorf("size limit: Kept %d, body alerts %d, want equal and fewer than 5", res.Kept, len(b.Alerts))
 	}
 }

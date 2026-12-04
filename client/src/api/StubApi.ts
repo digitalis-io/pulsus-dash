@@ -1064,6 +1064,11 @@ export class StubApi implements Api {
     return this.rulesStore;
   }
 
+  /** Sets a stub rule's evaluated state (tests and the demo; stub). */
+  setStubRuleState(_uid: string, _s: unknown): void {
+    // Not implemented yet.
+  }
+
   async listAlertRules(req: RuleListRequest, signal?: AbortSignal): Promise<RulePage> {
     const r = await this.rules();
     return settle(() => r.list(req), signal);

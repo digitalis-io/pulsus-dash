@@ -1,0 +1,255 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// The alert state and history read API (#576 part A, T16 §5.1): current instance state, the
+// transition history and the per-alert notification history, read over the evaluator's tables and
+// the two derived tables of migration alert_history. Every value a user controls (label and
+// annotation keys and values, the rule title, the contact point name, an attempt's reason) is
+// redacted for display (T16-019); instance ids and cursors are opaque under the organisation's
+// instance key.
+
+// The instance states (T16 Table 3.2) as the API names them.
+const (
+	StateNormal   = "normal"
+	StatePending  = "pending"
+	StateFiring   = "firing"
+	StateResolved = "resolved"
+	StateNoData   = "nodata"
+	StateError    = "error"
+	StatePaused   = "paused"
+)
+
+// InstanceStates are the seven instance states, in the API's order.
+var InstanceStates = []string{StateNormal, StatePending, StateFiring, StateResolved, StateNoData, StateError, StatePaused}
+
+// InstanceFlags are the names of the alert_instances.flags bits 0 to 4.
+var InstanceFlags = []string{"acked", "silenced", "maintenance", "flapping", "stale"}
+
+// HistoryKind selects the transition rows of a history page.
+type HistoryKind string
+
+// The history kinds: state rows, flag rows, or both.
+const (
+	HistoryAll   HistoryKind = "all"
+	HistoryState HistoryKind = "state"
+	HistoryFlag  HistoryKind = "flag"
+)
+
+// LabelMatcher is one `labels` filter of the instance list: Name=Value, or Name!=Value when
+// Negate. It acts on the redacted labels.
+type LabelMatcher struct {
+	Name, Value string
+	Negate      bool
+}
+
+// InstanceQuery is GET /alerting/instances: rule uids (none: every live rule), states (nil: every
+// state but normal), label matchers, the page size and the cursor ("" for the first page).
+type InstanceQuery struct {
+	Rules  []string
+	States []string
+	Labels []LabelMatcher
+	Limit  int
+	Cursor string
+}
+
+// HistoryQuery is a history or notification page of one rule. From and To are set on a first
+// page (the gateway resolves the default window); on a continuation they are nil or must equal the
+// cursor's. Instance is an opaque instance id ("" for every instance); Kind is the transitions'
+// kind filter (ignored by notifications).
+type HistoryQuery struct {
+	RuleUID  string
+	From, To *time.Time
+	Instance string
+	Kind     HistoryKind
+	Limit    int
+	Cursor   string
+}
+
+// RuleRef names the rule of a history page: the title is redacted.
+type RuleRef struct {
+	UID, Title      string
+	Paused, Deleted bool
+}
+
+// AlertInstance is one alert instance as the API shows it. Instance is the opaque id; Value is
+// nil when the last sample was not a finite number. Labels and Annotations (the head's) are
+// redacted.
+type AlertInstance struct {
+	Rule, Instance         string
+	IsPlaceholder          bool
+	State                  string
+	Since                  time.Time
+	ActiveAt, FiredAt      *time.Time
+	ResolvedAt, LastEvalAt *time.Time
+	Value                  *float64
+	Flags                  []string
+	DataStatus             string
+	Severity               string
+	EntityID, AckedBy      *uuid.UUID
+	AckedAt                *time.Time
+	Labels, Annotations    map[string]string
+	LastNotification       *AlertNotification // the single-instance read only
+}
+
+// TransitionActor is who caused a transition (an ack, in part B); nil for the evaluator's rows.
+type TransitionActor struct {
+	Kind string
+	ID   uuid.UUID
+}
+
+// AlertTransition is one alert_transitions row: a state change, or a flag change (Kind flag).
+type AlertTransition struct {
+	At                      time.Time
+	Kind                    string
+	From                    *string
+	To                      string
+	FlagsBefore, FlagsAfter []string
+	Instance                string
+	RuleVersion             int64
+	Severity, DataStatus    string
+	Value, Threshold        *float64
+	EntityID                *uuid.UUID
+	Actor                   *TransitionActor
+	Labels                  map[string]string
+}
+
+// HistorySummary is the first page's summary of a rule's window: state rows that entered firing,
+// flap onsets (flag bit 3 set where it was clear, on either kind of row) and the rule's last
+// evaluation.
+type HistorySummary struct {
+	Fired, Flaps   int64
+	LastEvalAt     *time.Time
+	LastEvalStatus string
+}
+
+// ContactPointRef is the contact point of a notification; Name is redacted.
+type ContactPointRef struct {
+	UID, Name string
+	Deleted   bool
+}
+
+// AlertNotification is one alert's membership in one frozen notification job: what was sent for
+// it, through which integration, and the job's outcome (kept current by the delivery_jobs
+// trigger).
+type AlertNotification struct {
+	Job                uuid.UUID
+	At                 time.Time
+	Instance           string
+	SentAs, AlertState string
+	Reason             string
+	ContactPoint       ContactPointRef
+	IntegrationUID     string
+	IntegrationKind    string
+	RouteID            string
+	Outcome            string
+	Attempts           int64
+	FinishedAt         *time.Time
+	Truncated          int64
+}
+
+// Attempt is one send of a notification job (notification_deliveries, attempt ≥ 1); Reason is
+// redacted.
+type Attempt struct {
+	Attempt      int64
+	At           time.Time
+	Status       string
+	ResponseCode *int64
+	LatencyMs    *int64
+	ErrorClass   string
+	Reason       string
+}
+
+// Page is the paging of a history read: NextCursor is the opaque cursor ("" on the last page) and
+// CursorTag its logical position and window ("end" on the last page), which the ETag hashes in
+// place of the cursor so fresh nonces do not move it.
+type Page struct {
+	NextCursor string
+	CursorTag  string
+}
+
+// InstancePage is a page of the instance list.
+type InstancePage struct {
+	Items []AlertInstance
+	Page
+}
+
+// TransitionPage is a page of a rule's transition history; Summary is set on the first page only.
+type TransitionPage struct {
+	Rule    RuleRef
+	Items   []AlertTransition
+	Summary *HistorySummary
+	Page
+}
+
+// NotificationPage is a page of a rule's notification history.
+type NotificationPage struct {
+	Rule  RuleRef
+	Items []AlertNotification
+	Page
+}
+
+// AttemptPage is a page of a job's attempts.
+type AttemptPage struct {
+	Items []Attempt
+	Page
+}
+
+// AlertHistory is the read side of the alert state and history API (internal/alerting/history).
+// Errors: ErrNotFound (an unknown rule, instance or job), ErrScopeDenied (a restricted scope),
+// ErrCursorInvalid, *HistoryUnavailable (503 with its reason), or a store error.
+type AlertHistory interface {
+	Instances(ctx context.Context, rc *RequestCtx, q InstanceQuery) (InstancePage, error)
+	Instance(ctx context.Context, rc *RequestCtx, ruleUID, instance string) (AlertInstance, error)
+	Transitions(ctx context.Context, rc *RequestCtx, q HistoryQuery) (TransitionPage, error)
+	Notifications(ctx context.Context, rc *RequestCtx, q HistoryQuery) (NotificationPage, error)
+	Attempts(ctx context.Context, rc *RequestCtx, job uuid.UUID, cursor string, limit int) (AttemptPage, error)
+}
+
+// ErrCursorInvalid is a cursor that is forged, of another route or filter, or whose window differs
+// from the request's from and to (400 history.cursor.invalid).
+var ErrCursorInvalid = errors.New("history: cursor invalid")
+
+// The reasons of a HistoryUnavailable (503 hint.reason).
+const (
+	ReasonRedactionFailed  = "redaction_policy_failed"
+	ReasonSecretStore      = "secret_store_unconfigured"
+	ReasonQueryTimeout     = "query_timeout"
+	ReasonStoreUnavailable = "store_unavailable"
+)
+
+// HistoryUnavailable is a read that cannot be answered now: Reason is one of the Reason*
+// constants. Err is the cause, for the logs only.
+type HistoryUnavailable struct {
+	Reason string
+	Err    error
+}
+
+func (e *HistoryUnavailable) Error() string {
+	if e.Err == nil {
+		return "history unavailable: " + e.Reason
+	}
+	return "history unavailable: " + e.Reason + ": " + e.Err.Error()
+}
+
+func (e *HistoryUnavailable) Unwrap() error { return e.Err }
+
+// RuleStates are the seven states of a rule in the rule list (#576 §4.6), in the API's order:
+// paused, or the worst instance state, or normal.
+var RuleStates = []string{StateNormal, StatePending, StateFiring, StateResolved, StateNoData, StateError, StatePaused}
+
+// RuleListItem is a rule of the rule list with its state (#576 §4.6): the worst instance state,
+// the non-normal instance counts per state, and the rule's last evaluation.
+type RuleListItem struct {
+	RuleSummary
+	State          string
+	Counts         map[string]int64
+	LastEvalAt     *time.Time
+	LastEvalStatus string
+}

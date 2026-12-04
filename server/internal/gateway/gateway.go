@@ -56,6 +56,9 @@ type Deps struct {
 	Annotations core.Annotations
 	// AlertRules is the alert rule store; nil (or a zero Org) answers every rule route with 503.
 	AlertRules core.AlertRules
+	// AlertHistory is the alert state and history read side (#576); nil (or a zero Org) answers
+	// every state and history route with 503.
+	AlertHistory core.AlertHistory
 	// Redaction is the redaction policy service; nil (or a zero Org) answers every redaction
 	// policy route with 503.
 	Redaction RedactionPolicies

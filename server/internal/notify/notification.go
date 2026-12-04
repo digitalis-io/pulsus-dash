@@ -31,10 +31,13 @@ type RenderedNotification struct {
 	Rerender  func(kept []Alert) (title, text, fallback string, err error)
 }
 
-// RenderResult is a body an integration built and the fallback code of the render it encodes.
+// RenderResult is a body an integration built, the fallback code of the render it encodes, and
+// Kept: how many of the rendered notification's alerts (a prefix of its Alerts) the body carries
+// (#576 §4.3).
 type RenderResult struct {
 	Body     []byte
 	Fallback string
+	Kept     int
 }
 
 // Renderer renders a notification's title and text under the organisation's policy (#573;

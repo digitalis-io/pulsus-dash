@@ -1,0 +1,301 @@
+//go:build itest
+
+package history_test
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// The load bounds (#576 §5, §7): each page statement of queries/alerthistory.sql runs, as the app
+// role under RLS, over a large fixture with EXPLAIN ANALYZE: the big tables are reached by index
+// only, the rows visited stay within twice the page plus the scan cap, and each runs in at most
+// 5 s. The statements are read from the query file, so the plans measured are the ones served.
+
+// statement returns the SQL of the named query with each sqlc.arg/narg replaced by $n (in order of
+// first use) and the argument names in that order.
+func statement(t *testing.T, name string) (string, []string) {
+	t.Helper()
+	b, err := os.ReadFile("../../../queries/alerthistory.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := regexp.MustCompile(`(?m)^-- name: `).Split(string(b), -1)
+	for _, p := range parts[1:] {
+		head, body, _ := strings.Cut(p, "\n")
+		if strings.Fields(head)[0] != name {
+			continue
+		}
+		var lines []string
+		for _, l := range strings.Split(body, "\n") {
+			if !strings.HasPrefix(strings.TrimSpace(l), "--") {
+				lines = append(lines, l)
+			}
+		}
+		sql := strings.TrimSuffix(strings.TrimSpace(strings.Join(lines, "\n")), ";")
+		var names []string
+		sql = regexp.MustCompile(`sqlc\.n?arg\((\w+)\)`).ReplaceAllStringFunc(sql, func(m string) string {
+			n := regexp.MustCompile(`\((\w+)\)`).FindStringSubmatch(m)[1]
+			for i, x := range names {
+				if x == n {
+					return fmt.Sprintf("$%d", i+1)
+				}
+			}
+			names = append(names, n)
+			return fmt.Sprintf("$%d", len(names))
+		})
+		return sql, names
+	}
+	t.Fatalf("no statement %s", name)
+	return "", nil
+}
+
+// planStats are the figures of one EXPLAIN ANALYZE: rows visited in the big tables, the scans that
+// read them, and the execution time.
+type planStats struct {
+	visited float64
+	scans   []string
+	seqRows float64 // rows read by sequential scans of the big tables
+	leaves  int     // big-table leaves scanned
+	ms      float64
+}
+
+var bigTables = regexp.MustCompile(`^(alert_instances|alert_transitions|alert_notifications|notification_job_log|notification_deliveries)`)
+
+func walk(n map[string]any, s *planStats) {
+	if rel, ok := n["Relation Name"].(string); ok && bigTables.MatchString(rel) {
+		loops, _ := n["Actual Loops"].(float64)
+		rows, _ := n["Actual Rows"].(float64)
+		removed, _ := n["Rows Removed by Filter"].(float64)
+		recheck, _ := n["Rows Removed by Index Recheck"].(float64)
+		v := (rows + removed + recheck) * max(loops, 1)
+		s.visited += v
+		s.leaves++
+		s.scans = append(s.scans, fmt.Sprint(n["Node Type"], " ", rel, " ", v))
+		if n["Node Type"] == "Seq Scan" {
+			s.seqRows += v
+		}
+	}
+	if kids, ok := n["Plans"].([]any); ok {
+		for _, k := range kids {
+			walk(k.(map[string]any), s)
+		}
+	}
+}
+
+// explain runs EXPLAIN ANALYZE of the named statement as the app role, bound to org.
+func (e *henv) explain(t *testing.T, name string, args map[string]any) planStats {
+	t.Helper()
+	sql, names := statement(t, name)
+	vals := make([]any, len(names))
+	for i, n := range names {
+		v, ok := args[n]
+		if !ok {
+			t.Fatalf("%s: no value for %s", name, n)
+		}
+		vals[i] = v
+	}
+	ctx := itestCtx(t)
+	conn, err := pgx.Connect(ctx, e.tdb.AppURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	floor := time.Now().UTC().AddDate(0, -13, 0).Format("2006-01-02T15:04:05.000000Z07:00")
+	if _, err := tx.Exec(ctx, "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.alert_history', $2, true)",
+		uuid.UUID(e.org).String(), floor); err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+sql, vals...).Scan(&raw); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	var plans []map[string]any
+	if err := json.Unmarshal([]byte(raw), &plans); err != nil {
+		t.Fatal(err)
+	}
+	var s planStats
+	walk(plans[0]["Plan"].(map[string]any), &s)
+	s.ms, _ = plans[0]["Execution Time"].(float64)
+	return s
+}
+
+// monthLeaves creates the class-13 leaves of the months back from this one under parent, owned by
+// pulsus_owner as the maintenance creates them.
+func (e *henv) monthLeaves(t *testing.T, parent string, back int) {
+	t.Helper()
+	now := time.Now().UTC()
+	for k := 1; k <= back; k++ {
+		lo := time.Date(now.Year(), now.Month()-time.Month(k), 1, 0, 0, 0, 0, time.UTC)
+		hi := lo.AddDate(0, 1, 0)
+		leaf := parent + "_" + lo.Format("2006_01")
+		storetest.Exec(t, e.tdb.SuperURL, fmt.Sprintf("CREATE TABLE IF NOT EXISTS public.%s PARTITION OF public.%s FOR VALUES FROM ('%s') TO ('%s')",
+			leaf, parent, lo.Format(time.RFC3339), hi.Format(time.RFC3339)))
+		storetest.Exec(t, e.tdb.SuperURL, "ALTER TABLE public."+leaf+" OWNER TO pulsus_owner")
+	}
+}
+
+// TestHistoryLoadBounds (#576 §5): 100 000 instances (10 % active) over 100 rules, 200 000
+// transitions over 13 months, 20 000 notification members. Every page statement uses indexes on
+// the big tables, visits at most 2 × page + scan cap rows there (page: the rows a page fetches,
+// its limit + 1; a merge over leaves adds one primed row per leaf), and runs in at most 5 s.
+func TestHistoryLoadBounds(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newHEnv(t, c)
+			e.monthLeaves(t, "alert_transitions_r13", 13)
+			ids := make([]uuid.UUID, 100)
+			for i := range ids {
+				ids[i], _ = e.createRule(t, spec(fmt.Sprintf("load-%03d", i)))
+			}
+			rule := ids[37]
+			super := e.tdb.SuperURL
+			storetest.Exec(t, super, `INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since,
+				last_eval_at, fencing, eval_state, history_since)
+				SELECT r.org_id, r.id, int8send(k), jsonb_build_object('job', 'j' || k), '{}', CASE WHEN k % 10 = 0 THEN 'firing' ELSE 'normal' END,
+				  now(), now(), 1, '{}', now()
+				FROM (SELECT org_id, id, row_number() OVER (ORDER BY id) - 1 AS n FROM alert_rules) r, generate_series(1, 1000) AS g(i),
+				  LATERAL (SELECT (r.n * 1000 + g.i)::bigint AS k) x`)
+			storetest.Exec(t, super, `INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state,
+				from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status)
+				SELECT r.org_id, 13, now() - make_interval(secs => (k * 165 % 33000000)::double precision), gen_random_uuid(), r.id, 1, int8send(k % 1000),
+				  CASE WHEN k % 5 = 0 THEN 'flag' ELSE 'state' END, 'normal', 'firing', now(), 0, 0, 'SEV2',
+				  (SELECT b.id FROM tenant_bindings b LIMIT 1), '{"job":"x"}', 1, 'ok'
+				FROM (SELECT org_id, id, row_number() OVER (ORDER BY id) - 1 AS n FROM alert_rules) r, generate_series(1, 2000) AS g(i),
+				  LATERAL (SELECT (r.n * 2000 + g.i)::bigint AS k) x`)
+			storetest.Exec(t, super, `INSERT INTO notification_job_log (org_id, rclass, at, job_id, contact_point_id, integration_uid, integration_kind,
+				route_id, reason, alerts, truncated, outcome, attempts, frozen_at, finished_at)
+				SELECT bootstrap_org_id, 13, now() - make_interval(secs => j * 60), md5('job' || j)::uuid, gen_random_uuid(), 'hook', 'webhook',
+				  'default', 'first', 10, 0, 'delivered', 1, now(), now()
+				FROM install_state, generate_series(1, 2000) AS j`)
+			storetest.Exec(t, super, `INSERT INTO alert_notifications (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at, sent_as, alert_state)
+				SELECT l.org_id, 13, l.at, l.job_id, (SELECT id FROM alert_rules ORDER BY id OFFSET (j % 100) LIMIT 1), int8send(m), l.at, 'firing', 'firing'
+				FROM generate_series(1, 2000) AS j, generate_series(1, 10) AS m,
+				  LATERAL (SELECT * FROM notification_job_log WHERE job_id = md5('job' || j)::uuid) l`)
+			storetest.Exec(t, super, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, attempt, status, job_id, fencing)
+				SELECT l.org_id, 13, l.at + make_interval(secs => a), gen_random_uuid(), '\x00', 'default', '{default}', a, 'delivered', l.job_id, 1
+				FROM notification_job_log l, generate_series(1, 3) AS a`)
+			for _, tbl := range []string{"alert_instances", "alert_transitions", "alert_notifications", "notification_job_log", "notification_deliveries", "alert_rules", "alert_rule_versions"} {
+				storetest.Exec(t, super, "ANALYZE "+tbl)
+			}
+			if n := storetest.QueryInt(t, super, "SELECT count(*) FROM alert_notifications"); n != 20000 {
+				t.Fatalf("%d members, want 20000", n)
+			}
+			now := time.Now().UTC()
+			from, to := now.AddDate(0, -13, 0), now.Add(time.Minute)
+			job := uuid.MustParse(storetest.QueryString(t, super, "SELECT md5('job1')::uuid::text"))
+			jobAt := time.UnixMicro(storetest.QueryInt(t, super, "SELECT (extract(epoch FROM at) * 1000000)::bigint FROM notification_job_log WHERE job_id = $1", job)).UTC()
+			someHash, err := hex.DecodeString(storetest.QueryString(t, super, "SELECT encode(labels_hash, 'hex') FROM alert_instances WHERE rule_id = $1 LIMIT 1", rule))
+			if err != nil {
+				t.Fatal(err)
+			}
+			first := map[string]any{"after_rule": uuid.Nil, "after_hash": []byte{}}
+			cases := []struct {
+				name string
+				page int
+				cap  int
+				args map[string]any
+			}{
+				{"ListActiveInstances", 101, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "lim": 101})},
+				{"ListInstances", 101, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "states": []string{"firing"}, "lim": 101})},
+				// A label filter scans up to 10 × limit rows: the cap.
+				{"ListActiveInstances", 1, 1000, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "lim": 1001})},
+				{"GetInstance", 1, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": someHash}},
+				{"RuleTransitions", 201, 0, map[string]any{"org_id": e.org, "rule_id": rule, "from_at": from, "to_at": to, "kind": "all",
+					"before_at": to, "before_id": uuid.Nil, "lim": 201}},
+				{"InstanceTransitions", 201, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": lhBytes(7), "from_at": from, "to_at": to,
+					"kind": "all", "before_at": to, "before_id": uuid.Nil, "lim": 201}},
+				{"RuleNotifications", 51, 0, map[string]any{"org_id": e.org, "rule_id": rule, "from_at": from, "to_at": to, "labels_hash": nil,
+					"before_at": to, "before_job": uuid.Nil, "before_hash": []byte{}, "before_starts": to, "lim": 51}},
+				{"LastInstanceNotification", 1, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": lhBytes(3)}},
+				{"JobAttempts", 51, 0, map[string]any{"org_id": e.org, "job_id": job, "job_at": jobAt, "after_at": jobAt, "after_id": uuid.Nil, "lim": 51}},
+			}
+			for _, cs := range cases {
+				s := e.explain(t, cs.name, cs.args)
+				t.Logf("%s (page %d): %.0f rows visited, %.1f ms, %v", cs.name, cs.page, s.visited, s.ms, s.scans)
+				// An empty leaf may be read sequentially (0 rows); a leaf with rows only by index.
+				if s.seqRows > 0 {
+					t.Errorf("%s: %.0f rows read by sequential scans: %v", cs.name, s.seqRows, s.scans)
+				}
+				// A newest-first read over monthly leaves merges them: the merge primes one row per
+				// leaf before the page, so the leaves read are added to the bound.
+				if limit := float64(2*cs.page + cs.cap + s.leaves); s.visited > limit {
+					t.Errorf("%s: %.0f rows visited, want at most %.0f", cs.name, s.visited, limit)
+				}
+				if s.ms > 5000 {
+					t.Errorf("%s: %.0f ms, want at most 5 s", cs.name, s.ms)
+				}
+			}
+		})
+	}
+}
+
+// TestHistorySummaryLoad (#576 §3.3): one rule's 30 days of 200 000 transitions with 4 000 entries
+// into firing and 250 flap onsets (half on state rows, half on flag rows): the summary counts
+// exactly those, within 1.5 s (logged).
+func TestHistorySummaryLoad(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newHEnv(t, c)
+			e.monthLeaves(t, "alert_transitions_r13", 2)
+			id, uid := e.createRule(t, spec("summary-load"))
+			// k % 50 = 0 enters firing (4 000); k % 800 = 1 sets the flapping bit (250), on a state row
+			// when k % 1600 = 1, else on a flag row.
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state,
+				from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status)
+				SELECT r.org_id, 13, now() - make_interval(secs => k * 12), gen_random_uuid(), r.id, 1, int8send(k % 500),
+				  CASE WHEN k % 50 = 0 OR k % 1600 = 1 THEN 'state' WHEN k % 800 = 1 THEN 'flag' WHEN k % 3 = 0 THEN 'flag' ELSE 'state' END,
+				  CASE WHEN k % 50 = 0 THEN 'pending' WHEN k % 3 = 0 THEN 'firing' ELSE 'normal' END,
+				  CASE WHEN k % 50 = 0 THEN 'firing' WHEN k % 3 = 0 THEN 'firing' ELSE 'pending' END,
+				  now(), CASE WHEN k % 800 = 1 THEN 0 ELSE 8 * (k % 2) END, CASE WHEN k % 800 = 1 THEN 8 ELSE 8 * (k % 2) END,
+				  'SEV2', (SELECT b.id FROM tenant_bindings b LIMIT 1), '{}', 1, 'ok'
+				FROM alert_rules r, generate_series(1, 200000) AS k WHERE r.id = $1`, id)
+			storetest.Exec(t, e.tdb.SuperURL, "ANALYZE alert_transitions")
+			e.clock.Set(time.Now().UTC().Add(time.Minute))
+			now := e.clock.Now()
+			start := time.Now()
+			r := get(t, e.h, rulesRoute+"/"+uid+"/history?limit=1&from="+ms(now.Add(-30*24*time.Hour))+"&to="+ms(now))
+			took := time.Since(start)
+			sum, _ := r.body["summary"].(map[string]any)
+			if r.status != 200 || sum["fired"] != 4000.0 || sum["flaps"] != 250.0 {
+				t.Fatalf("%d summary %v, want fired 4000 and flaps 250", r.status, sum)
+			}
+			s := e.explain(t, "RuleHistorySummary", map[string]any{"org_id": e.org, "rule_id": id, "from_at": now.Add(-30 * 24 * time.Hour),
+				"to_at": now, "labels_hash": nil})
+			t.Logf("history page with summary: %v; summary statement %.1f ms, %v", took, s.ms, s.scans)
+			if s.ms > 1500 {
+				t.Errorf("summary statement %.0f ms, want at most 1.5 s", s.ms)
+			}
+		})
+	}
+}
+
+func merge(a, b map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range a {
+		out[k] = v
+	}
+	for k, v := range b {
+		out[k] = v
+	}
+	return out
+}
+
+func lhBytes(n uint64) []byte { h := lh(n); return h[:] }
