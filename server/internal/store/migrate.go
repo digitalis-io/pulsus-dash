@@ -299,8 +299,17 @@ func isSeeded(ctx context.Context, conn *sql.Conn) (bool, error) {
 // the migration that needs it stays metadata only, within the previous binary's N+1 window.
 // Queries are correct without them, only slower. An INVALID leftover of a failed build is dropped
 // and built again; a valid one is left alone. notify_alerts_key (#575) is built once the schema
-// has notification policies, and migration 17's NOT VALID route_ids CHECK is validated.
+// has notification policies, and migration 17's NOT VALID route_ids CHECK is validated. Then the
+// pipeline watchdog's unique fallback index (#577, ensurePipelineFollowUps).
 func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
+	if err := ensureRoutingFollowUps(ctx, db); err != nil {
+		return err
+	}
+	return ensurePipelineFollowUps(ctx, db)
+}
+
+// ensureRoutingFollowUps is #575's step: notify_alerts_key and the route_ids CHECK.
+func ensureRoutingFollowUps(ctx context.Context, db *sql.DB) error {
 	var routing bool
 	if err := db.QueryRowContext(ctx, "SELECT to_regclass('public.notification_policies') IS NOT NULL").Scan(&routing); err != nil {
 		return fmt.Errorf("store: follow-up indexes: %w", err)
@@ -349,4 +358,88 @@ func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+// The pipeline watchdog's follow-up index (#577): the steps below share the follow-up helpers.
+const (
+	followUpLockTimeout      = "1min"
+	followUpStatementTimeout = "30min"
+)
+
+// ensurePipelineFollowUps runs the pipeline watchdog's follow-up steps on one connection of db,
+// under the follow-up lock and statement timeouts.
+func ensurePipelineFollowUps(ctx context.Context, db *sql.DB) error {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("store: follow-up indexes: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	for _, q := range []string{"SET lock_timeout = '" + followUpLockTimeout + "'", "SET statement_timeout = '" + followUpStatementTimeout + "'"} {
+		if _, err := conn.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("store: follow-up indexes: %w", err)
+		}
+	}
+	defer func() {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), "RESET lock_timeout")
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), "RESET statement_timeout")
+	}()
+	return ensureContactFallback(ctx, conn)
+}
+
+// relExists reports whether public.<name> exists.
+func relExists(ctx context.Context, conn *sql.Conn, name string) (bool, error) {
+	var ok bool
+	if err := conn.QueryRowContext(ctx, "SELECT to_regclass($1) IS NOT NULL", "public."+name).Scan(&ok); err != nil {
+		return false, fmt.Errorf("store: follow-up indexes: %w", err)
+	}
+	return ok, nil
+}
+
+// indexState is an index's validity and definition; found is false when public.<name> is absent.
+func indexState(ctx context.Context, conn *sql.Conn, name string) (found, valid bool, def string, err error) {
+	err = conn.QueryRowContext(ctx, `SELECT i.indisvalid, pg_catalog.pg_get_indexdef(i.indexrelid) FROM pg_catalog.pg_index i
+		WHERE i.indexrelid = to_regclass($1)`, "public."+name).Scan(&valid, &def)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, false, "", nil
+	case err != nil:
+		return false, false, "", fmt.Errorf("store: follow-up index %s: %w", name, err)
+	}
+	return true, valid, def, nil
+}
+
+// ensurePlainIndex keeps one concurrently built index: create is its CREATE [UNIQUE] INDEX
+// CONCURRENTLY IF NOT EXISTS statement and want its pg_get_indexdef.
+func ensurePlainIndex(ctx context.Context, conn *sql.Conn, name, create, want string) error {
+	found, valid, def, err := indexState(ctx, conn, name)
+	if err != nil || (found && valid && def == want) {
+		return err
+	}
+	if found {
+		if _, err := conn.ExecContext(ctx, "DROP INDEX CONCURRENTLY IF EXISTS public."+name); err != nil {
+			return fmt.Errorf("store: follow-up index %s: %w", name, err)
+		}
+	}
+	if _, err := conn.ExecContext(ctx, create); err != nil {
+		return fmt.Errorf("store: follow-up index %s: %w", name, err)
+	}
+	if found, valid, def, err = indexState(ctx, conn, name); err != nil {
+		return err
+	}
+	if !found || !valid || def != want {
+		return fmt.Errorf("store: follow-up index %s is not valid after its build", name)
+	}
+	return nil
+}
+
+// ensureContactFallback: one live fallback contact point per organisation (#577, T16-017), once the
+// schema has the pipeline watchdog. The API checks it under the organisation's contact-point flag
+// lock; this index is the database's guarantee (a 23505 maps to fallback_taken).
+func ensureContactFallback(ctx context.Context, conn *sql.Conn) error {
+	if ok, err := relExists(ctx, conn, "pipeline_lanes"); err != nil || !ok {
+		return err
+	}
+	return ensurePlainIndex(ctx, conn, "contact_points_fallback",
+		"CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS contact_points_fallback ON public.contact_points (org_id) WHERE is_fallback AND deleted_at IS NULL",
+		"CREATE UNIQUE INDEX contact_points_fallback ON public.contact_points USING btree (org_id) WHERE (is_fallback AND (deleted_at IS NULL))")
 }

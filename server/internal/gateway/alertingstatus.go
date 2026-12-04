@@ -79,6 +79,27 @@ type (
 	alertingPostgresJSON struct {
 		SynchronousStandby bool `json:"synchronousStandby"`
 	}
+	alertingFallbackJSON struct {
+		UID    string `json:"uid"`
+		Usable bool   `json:"usable"`
+	}
+	alertingPipelineAlertJSON struct {
+		Kind       string            `json:"kind"`
+		Subject    string            `json:"subject"`
+		State      string            `json:"state"`
+		Since      int64             `json:"since"`
+		ResolvedAt *int64            `json:"resolvedAt"`
+		Delivered  map[string]string `json:"delivered"`
+		Detail     map[string]string `json:"detail"`
+	}
+	alertingPipelineJSON struct {
+		LastPassAt      *int64                      `json:"lastPassAt"`
+		LeaderGapMs     int64                       `json:"leaderGapMs"`
+		Fallback        *alertingFallbackJSON       `json:"fallback"`
+		Blocked         *string                     `json:"blocked"`
+		Alerts          []alertingPipelineAlertJSON `json:"alerts"`
+		AlertsTruncated bool                        `json:"alertsTruncated"`
+	}
 	alertingStatusJSON struct {
 		Mode                   string                     `json:"mode"`
 		Shards                 int                        `json:"shards"`
@@ -92,6 +113,7 @@ type (
 		Delivery               alertingQueueJSON          `json:"delivery"`
 		ContactPoints          []alertingContactPointJSON `json:"contactPoints"`
 		ContactPointsTruncated bool                       `json:"contactPointsTruncated"`
+		Pipeline               alertingPipelineJSON       `json:"pipeline"`
 	}
 )
 
@@ -149,6 +171,33 @@ func toStatusJSON(st core.AlertingStatus) alertingStatusJSON {
 		out.ContactPoints = append(out.ContactPoints, alertingContactPointJSON{UID: c.UID, Name: c.Name, IsDefault: c.IsDefault,
 			Health: string(state), SuccessRatio: ratio, Pending: c.Pending, Delivered1h: delivered, Failed1h: failed,
 			LastDeliveredAt: epochOrNil(lastDelivered), LastFailedAt: epochOrNil(lastFailed)})
+	}
+	out.Pipeline = pipelineJSON(st.Pipeline)
+	return out
+}
+
+// pipelineJSON maps the pipeline member (#577): the last pass and resolved times in ms or null,
+// the gap in ms, the fallback or null, the block reason or null.
+func pipelineJSON(p core.PipelineStatus) alertingPipelineJSON {
+	out := alertingPipelineJSON{LastPassAt: epochOrNil(p.LastPassAt), LeaderGapMs: max(p.LeaderGap, 0).Milliseconds(),
+		Alerts: make([]alertingPipelineAlertJSON, 0, len(p.Alerts)), AlertsTruncated: p.Truncated}
+	if p.Fallback != nil {
+		out.Fallback = &alertingFallbackJSON{UID: p.Fallback.UID, Usable: p.Fallback.Usable}
+	}
+	if p.Blocked != "" {
+		b := p.Blocked
+		out.Blocked = &b
+	}
+	for _, a := range p.Alerts {
+		delivered, detail := a.Delivered, a.Detail
+		if delivered == nil {
+			delivered = map[string]string{}
+		}
+		if detail == nil {
+			detail = map[string]string{}
+		}
+		out.Alerts = append(out.Alerts, alertingPipelineAlertJSON{Kind: string(a.Kind), Subject: a.Subject, State: a.State,
+			Since: a.Since.UnixMilli(), ResolvedAt: epochOrNil(a.ResolvedAt), Delivered: delivered, Detail: detail})
 	}
 	return out
 }

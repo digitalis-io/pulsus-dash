@@ -61,23 +61,24 @@ const createContactPoint = `-- name: CreateContactPoint :execrows
 INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, created_at, updated_at,
   templates)
 VALUES ($1, $2, $3, $4, '[]'::jsonb, $5::jsonb,
-  $6, false, 1, now(), now(), $7::jsonb)
+  $6, $7, 1, now(), now(), $8::jsonb)
 ON CONFLICT (org_id, uid) DO NOTHING
 `
 
 type CreateContactPointParams struct {
-	OrgID     pgtype.UUID
-	ID        pgtype.UUID
-	Uid       string
-	Name      string
-	Delivery  []byte
-	IsDefault bool
-	Templates []byte
+	OrgID      pgtype.UUID
+	ID         pgtype.UUID
+	Uid        string
+	Name       string
+	Delivery   []byte
+	IsDefault  bool
+	IsFallback bool
+	Templates  []byte
 }
 
 // CreateContactPoint inserts at version 1 with no integrations (they are set once the secrets
 // are sealed, so no plaintext is ever written). A taken uid inserts nothing; a second default
-// raises 23505 on contact_points_default.
+// raises 23505 on contact_points_default, a second fallback on contact_points_fallback (#577).
 func (q *Queries) CreateContactPoint(ctx context.Context, arg CreateContactPointParams) (int64, error) {
 	result, err := q.db.Exec(ctx, createContactPoint,
 		arg.OrgID,
@@ -86,6 +87,7 @@ func (q *Queries) CreateContactPoint(ctx context.Context, arg CreateContactPoint
 		arg.Name,
 		arg.Delivery,
 		arg.IsDefault,
+		arg.IsFallback,
 		arg.Templates,
 	)
 	if err != nil {
@@ -153,7 +155,7 @@ func (q *Queries) DeliveryTestJob(ctx context.Context, arg DeliveryTestJobParams
 
 const listContactPoints = `-- name: ListContactPoints :many
 
-SELECT c.uid, c.name, c.is_default, c.version, c.updated_at,
+SELECT c.uid, c.name, c.is_default, c.is_fallback, c.version, c.updated_at,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('uid', e->'uid', 'kind', e->'kind', 'disabled', e->'disabled') ORDER BY x.n)
     FROM jsonb_array_elements(c.integrations) WITH ORDINALITY AS x(e, n)), '[]'::jsonb)::text AS integrations
 FROM contact_points c WHERE c.org_id = $1 AND c.deleted_at IS NULL
@@ -164,6 +166,7 @@ type ListContactPointsRow struct {
 	Uid          string
 	Name         string
 	IsDefault    bool
+	IsFallback   bool
 	Version      int64
 	UpdatedAt    pgtype.Timestamptz
 	Integrations string
@@ -187,6 +190,7 @@ func (q *Queries) ListContactPoints(ctx context.Context, orgID pgtype.UUID) ([]L
 			&i.Uid,
 			&i.Name,
 			&i.IsDefault,
+			&i.IsFallback,
 			&i.Version,
 			&i.UpdatedAt,
 			&i.Integrations,
@@ -247,6 +251,35 @@ func (q *Queries) LockContactPoint(ctx context.Context, arg LockContactPointPara
 	return i, err
 }
 
+const lockContactPointFlags = `-- name: LockContactPointFlags :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.cpflags:' || $1::uuid::text, 0))
+`
+
+// LockContactPointFlags serialises the writers of the organisation's contact-point flags (#577:
+// the fallback): a transaction-scoped advisory lock on 'pulsus.cpflags:' ‖ org.
+func (q *Queries) LockContactPointFlags(ctx context.Context, orgID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockContactPointFlags, orgID)
+	return err
+}
+
+const otherFallback = `-- name: OtherFallback :one
+SELECT EXISTS (SELECT 1 FROM contact_points WHERE org_id = $1 AND is_fallback AND deleted_at IS NULL
+  AND id <> $2)::boolean AS taken
+`
+
+type OtherFallbackParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// OtherFallback reports whether another live contact point than id is the fallback.
+func (q *Queries) OtherFallback(ctx context.Context, arg OtherFallbackParams) (bool, error) {
+	row := q.db.QueryRow(ctx, otherFallback, arg.OrgID, arg.ID)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
+}
+
 const pendingTestJob = `-- name: PendingTestJob :one
 SELECT EXISTS (SELECT 1 FROM delivery_jobs j
   WHERE j.org_id = $1 AND j.contact_point_id = $2 AND j.integration_uid = $3
@@ -304,9 +337,9 @@ func (q *Queries) SoftDeleteContactPoint(ctx context.Context, arg SoftDeleteCont
 
 const updateContactPoint = `-- name: UpdateContactPoint :exec
 UPDATE contact_points SET name = $1, integrations = $2::jsonb,
-  delivery = $3::jsonb, is_default = $4, templates = $5::jsonb,
+  delivery = $3::jsonb, is_default = $4, is_fallback = $5, templates = $6::jsonb,
   version = version + 1, updated_at = now()
-WHERE org_id = $6 AND id = $7 AND deleted_at IS NULL
+WHERE org_id = $7 AND id = $8 AND deleted_at IS NULL
 `
 
 type UpdateContactPointParams struct {
@@ -314,6 +347,7 @@ type UpdateContactPointParams struct {
 	Integrations []byte
 	Delivery     []byte
 	IsDefault    bool
+	IsFallback   bool
 	Templates    []byte
 	OrgID        pgtype.UUID
 	ID           pgtype.UUID
@@ -325,6 +359,7 @@ func (q *Queries) UpdateContactPoint(ctx context.Context, arg UpdateContactPoint
 		arg.Integrations,
 		arg.Delivery,
 		arg.IsDefault,
+		arg.IsFallback,
 		arg.Templates,
 		arg.OrgID,
 		arg.ID,

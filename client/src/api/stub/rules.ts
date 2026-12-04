@@ -25,13 +25,14 @@ import {
 
 const PAGE = 50;
 
-/** The stub's contact points: one default. */
+/** The stub's contact points: one default, no fallback (#577). */
 const STUB_CONTACT_POINTS: ContactPointPage = {
   items: [
     {
       uid: 'ops-webhook',
       name: 'Ops webhook',
       isDefault: true,
+      isFallback: false,
       version: 1,
       updatedAt: '2026-11-18T09:30:00.000Z',
       integrations: [],
