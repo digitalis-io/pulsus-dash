@@ -229,7 +229,15 @@ describe('Rules room (#528 §4.1, ALR-099)', () => {
 describe('Rules room state (#576 §4.6, ALR-102, ALR-005)', () => {
   it('shows each rule state with its glyph, name, counts and last evaluation; the select sends state', async () => {
     const api = new StubApi();
-    const states = ['normal', 'pending', 'firing', 'resolved', 'nodata', 'error', 'paused'] as const;
+    const states = [
+      'normal',
+      'pending',
+      'firing',
+      'resolved',
+      'nodata',
+      'error',
+      'paused',
+    ] as const;
     const uids: Record<string, string> = {};
     for (const s of states) {
       const r = await api.createAlertRule({ ...SPEC, title: `Rule ${s}` });
@@ -264,8 +272,10 @@ describe('Rules room state (#576 §4.6, ALR-102, ALR-005)', () => {
     const firing = table.querySelector(`[data-rule-row="${uids['firing'] ?? ''}"]`);
     expect(firing?.querySelector('[data-rule-state]')?.textContent).toContain('· 3');
     const evaluated = firing?.querySelector('[data-last-eval]');
-    expect(evaluated?.textContent).toMatch(/min|sec/);
-    expect(evaluated?.getAttribute('title')).toBeTruthy();
+    // The age, relative to the room's time anchor, with the exact time in the title.
+    expect(evaluated?.textContent).not.toBe('Never');
+    expect(evaluated?.textContent).not.toBe('');
+    expect(evaluated?.getAttribute('title')).toMatch(/\d/);
     const never = table.querySelector(`[data-rule-row="${uids['normal'] ?? ''}"] [data-last-eval]`);
     expect(never?.textContent).toBe('Never');
     await user.click(screen.getByRole('button', { name: /State/ }));

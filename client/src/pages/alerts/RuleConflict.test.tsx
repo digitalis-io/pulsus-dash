@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../../api/StubApi';
-import type { AlertRuleSummary, RulePage } from '../../api/types';
+import type { AlertRuleListItem, RulePage } from '../../api/types';
 import { ApiContext } from '../../app/providers';
 import { UncertainCreate } from './RuleConflict';
 
@@ -16,7 +16,7 @@ afterEach(() => {
 
 const NOW = Date.UTC(2026, 11, 4, 10);
 
-const summary = (uid: string, title: string): AlertRuleSummary => ({
+const summary = (uid: string, title: string): AlertRuleListItem => ({
   uid,
   title,
   kind: 'threshold',
@@ -26,6 +26,8 @@ const summary = (uid: string, title: string): AlertRuleSummary => ({
   updatedBy: { kind: 'local', name: 'Local user' },
   links: { count: 0 },
   paused: false,
+  state: 'normal',
+  counts: { pending: 0, firing: 0, resolved: 0, nodata: 0, error: 0, paused: 0 },
 });
 
 /** Pages of recent rules titled `other`, the last holding `title` (uid r-target). */

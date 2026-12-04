@@ -38,7 +38,7 @@
  * this hook out.
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
-import type { StubRules } from './stub/rules';
+import type { StubRuleState, StubRules } from './stub/rules';
 import type { Api } from './Api';
 import { RECENT_LIMIT } from '../boards/queries';
 import {
@@ -1064,9 +1064,14 @@ export class StubApi implements Api {
     return this.rulesStore;
   }
 
-  /** Sets a stub rule's evaluated state (tests and the demo; stub). */
-  setStubRuleState(_uid: string, _s: unknown): void {
-    // Not implemented yet.
+  /**
+   * Sets a stub rule's evaluated state (#576 §4.6): what the evaluator would have left, for tests
+   * and the demo. The rule store loads on first use; this waits for it.
+   */
+  setStubRuleState(uid: string, s: StubRuleState): void {
+    void this.rules().then((r) => {
+      r.setState(uid, s);
+    });
   }
 
   async listAlertRules(req: RuleListRequest, signal?: AbortSignal): Promise<RulePage> {
