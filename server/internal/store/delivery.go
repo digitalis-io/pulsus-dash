@@ -27,13 +27,16 @@ type NewDeliveryJob struct {
 	ContactPointID uuid.UUID
 	IntegrationUID string
 	IntegrationIdx int16
-	Kind           string // notification | test
-	MaxAttempts    int64
-	TimeoutMs      int64
-	Lifetime       time.Duration
-	ExpiresAt      time.Time
-	Fencing        int64
-	Payload        []byte
+	// IntegrationKind is the integration's kind at enqueue (#574): a job is never sent by another
+	// kind's notifier.
+	IntegrationKind string
+	Kind            string // notification | test
+	MaxAttempts     int64
+	TimeoutMs       int64
+	Lifetime        time.Duration
+	ExpiresAt       time.Time
+	Fencing         int64
+	Payload         []byte
 }
 
 // ClaimedJob is a job this worker claimed. Lost is true when the job's previous claim expired.
@@ -47,22 +50,25 @@ type ClaimedJob struct {
 	ContactPointID uuid.UUID
 	IntegrationUID string
 	IntegrationIdx int16
-	Kind           string
-	DueAt          time.Time
-	Attempt        int64
-	MaxAttempts    int64
-	LostResends    int64
-	TimeoutMs      int64
-	ExpiresAt      time.Time
-	Body           []byte
-	BodyHash       []byte
-	ClaimToken     int64
-	Fencing        int64
-	Payload        []byte
-	CreatedAt      time.Time
-	Lost, Marked   bool
-	Converted      bool
-	DBNow          time.Time
+	// IntegrationKind is the kind the job was enqueued for ("webhook" for a row an older writer
+	// enqueued, the column's default).
+	IntegrationKind string
+	Kind            string
+	DueAt           time.Time
+	Attempt         int64
+	MaxAttempts     int64
+	LostResends     int64
+	TimeoutMs       int64
+	ExpiresAt       time.Time
+	Body            []byte
+	BodyHash        []byte
+	ClaimToken      int64
+	Fencing         int64
+	Payload         []byte
+	CreatedAt       time.Time
+	Lost, Marked    bool
+	Converted       bool
+	DBNow           time.Time
 	// Local is the local monotonic instant taken when the claim's rows arrived, inside the claim
 	// transaction: the anchor of every local deadline derived from expires_at − DBNow (#600).
 	Local time.Time

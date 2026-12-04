@@ -120,19 +120,30 @@ type Receipt struct {
 // DeliveryCtx is one delivery's context. Secrets (key → plaintext) is valid only during Send,
 // inside UseAll. Body is the stored body, sent verbatim.
 type DeliveryCtx struct {
-	Org       core.OrgID
-	IdemKey   [32]byte
-	Attempt   int64
-	Test      bool
-	Timeout   time.Duration
-	Receiver  string
-	Settings  json.RawMessage
-	Body      []byte
-	Secrets   map[string][]byte
-	Egress    *egress.Client
-	PublicURL string
-	Version   string
-	Now       func() time.Time
+	Org core.OrgID
+	// Job is the delivery job's id (logs only); Integration is its integration_idx, the index
+	// whose job key a thread's parent is (#574).
+	Job         uuid.UUID
+	Integration int
+	IdemKey     [32]byte
+	Attempt     int64
+	Test        bool
+	Timeout     time.Duration
+	Receiver    string
+	Settings    json.RawMessage
+	Body        []byte
+	Secrets     map[string][]byte
+	Egress      *egress.Client
+	PublicURL   string
+	Version     string
+	Now         func() time.Time
+}
+
+// WirePayload is implemented by a notifier whose payload on the wire is not the whole stored body
+// (email stores an envelope frame before the message, #574): the attempt's payload_hash is the
+// SHA-256 of Wire(body); body_hash stays the stored bytes'.
+type WirePayload interface {
+	Wire(body []byte) []byte
 }
 
 var (

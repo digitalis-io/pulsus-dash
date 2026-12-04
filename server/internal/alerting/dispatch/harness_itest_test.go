@@ -28,6 +28,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -131,7 +132,14 @@ type henv struct {
 
 func newEnv(t *testing.T, c storetest.Cluster) *henv {
 	t.Helper()
-	registerOnce.Do(func() { notify.Register(webhook.New(webhook.Options{AllowHTTP: true})) })
+	registerOnce.Do(func() {
+		notify.Register(webhook.New(webhook.Options{AllowHTTP: true}))
+		em, err := email.New(email.Options{AllowPlainSMTP: true})
+		if err != nil {
+			panic(err)
+		}
+		notify.Register(em)
+	})
 	tdb := storetest.NewDB(t, c)
 	seed := func() (core.BootstrapSeed, error) {
 		return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",

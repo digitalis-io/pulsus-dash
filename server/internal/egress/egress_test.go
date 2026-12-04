@@ -3,6 +3,7 @@ package egress
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
@@ -342,5 +343,102 @@ func TestEgressRefusalReasons(t *testing.T) {
 		if len(denied) != 1 || denied[0] != want {
 			t.Errorf("%s: Denied called with %v, want [%s]", host, denied, want)
 		}
+	}
+}
+
+// TestDialPolicy (#574, T18-021): Dial applies Do's policy to a TCP connection: mode deny, an
+// allowlist miss, link-local, loopback without and with the organisation's exception, and a
+// cluster CIDR, each with its reason and no dial when refused; an allowed address connects.
+func TestDialPolicy(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	p := uint16(ln.Addr().(*net.TCPAddr).Port) //nolint:gosec // a listener port
+	a := org(t)
+	exc := map[core.OrgID][]netip.Prefix{a: {netip.MustParsePrefix("127.0.0.0/8")}}
+	res := fakeResolver{"relay.example.test": {netip.MustParseAddr("127.0.0.1")}, "meta.example.test": {netip.MustParseAddr("169.254.169.254")},
+		"cluster.example.test": {netip.MustParseAddr("203.0.113.9")}}
+	cluster := []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}
+	cases := []struct {
+		name   string
+		policy Policy
+		org    core.OrgID
+		host   string
+		reason string
+	}{
+		{"deny", Policy{Mode: ModeDeny, Exceptions: exc}, a, "relay.example.test", ReasonMode},
+		{"allowlist miss", Policy{Mode: ModeAllowlist, AllowHosts: []string{"other.example.test"}, Exceptions: exc}, a, "relay.example.test", ReasonHost},
+		{"link-local", Policy{Mode: ModeOpen, Exceptions: exc}, a, "meta.example.test", ReasonDeniedCIDR},
+		{"loopback without an exception", Policy{Mode: ModeOpen, Exceptions: exc}, org(t), "relay.example.test", ReasonDeniedCIDR},
+		{"loopback literal without an exception", Policy{Mode: ModeOpen}, a, "127.0.0.1", ReasonDeniedCIDR},
+		{"cluster", Policy{Mode: ModeOpen, ClusterCIDRs: cluster, Exceptions: exc}, a, "cluster.example.test", ReasonClusterCIDR},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var dc dialCounter
+			c := New(tc.policy, Options{Resolver: res, onDial: dc.hook})
+			conn, err := c.Dial(ctx(t), DialRequest{Org: tc.org, Host: tc.host, Port: p})
+			if conn != nil {
+				_ = conn.Close()
+			}
+			wantDenied(t, err, tc.reason)
+			if dc.count() != 0 {
+				t.Errorf("%d dials, want none", dc.count())
+			}
+			if strings.Contains(err.Error(), tc.host) || strings.Contains(err.Error(), "127.0.0") {
+				t.Errorf("error %q names the host or the address", err.Error())
+			}
+		})
+	}
+	for _, host := range []string{"relay.example.test", "127.0.0.1"} {
+		var dc dialCounter
+		c := New(Policy{Mode: ModeAllowlist, AllowHosts: []string{"relay.example.test", "127.0.0.1"}, Exceptions: exc}, Options{Resolver: res, onDial: dc.hook})
+		conn, err := c.Dial(ctx(t), DialRequest{Org: a, Host: host, Port: p})
+		if err != nil {
+			t.Fatalf("%s: dial with the exception: %v", host, err)
+		}
+		_ = conn.Close()
+		if dc.count() != 1 {
+			t.Errorf("%s: %d dials, want 1", host, dc.count())
+		}
+	}
+	cfg, err := New(Policy{}, Options{}).TLSConfig("relay.example.test", &TLSOptions{ServerName: "mail.example.test"})
+	if err != nil || cfg.MinVersion != tls.VersionTLS12 || cfg.ServerName != "mail.example.test" {
+		t.Errorf("TLSConfig = %+v, %v; want TLS 1.2+ and the configured server name", cfg, err)
+	}
+	if cfg, err := New(Policy{}, Options{}).TLSConfig("relay.example.test", nil); err != nil || cfg.ServerName != "relay.example.test" {
+		t.Errorf("TLSConfig without options: %+v, %v; want the host as the server name", cfg, err)
+	}
+}
+
+// TestPeek (#574): Peek keeps the first bytes of the body; Length still counts every byte drained.
+func TestPeek(t *testing.T) {
+	a := org(t)
+	srv := newCountingServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(strings.Repeat("p", 64) + strings.Repeat("x", 1<<20-64)))
+	})
+	c := New(Policy{Mode: ModeOpen, AllowHTTP: true, Exceptions: map[core.OrgID][]netip.Prefix{a: {netip.MustParsePrefix("127.0.0.0/8")}}}, Options{})
+	resp, err := c.Do(ctx(t), Request{Org: a, Method: http.MethodPost, URL: srv.URL, Timeout: 5 * time.Second, Peek: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(resp.Peek) != strings.Repeat("p", 64) || resp.Length != 1<<20 || resp.Truncated {
+		t.Errorf("peek %d bytes, length %d, truncated %v; want 64 bytes of p and 1 MiB", len(resp.Peek), resp.Length, resp.Truncated)
+	}
+	resp, err = c.Do(ctx(t), Request{Org: a, Method: http.MethodPost, URL: srv.URL, Timeout: 5 * time.Second})
+	if err != nil || resp.Peek != nil || resp.Length != 1<<20 {
+		t.Errorf("no peek: %v, %d bytes kept, length %d", err, len(resp.Peek), resp.Length)
 	}
 }

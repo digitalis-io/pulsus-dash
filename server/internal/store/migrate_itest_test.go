@@ -4,8 +4,15 @@ package store_test
 
 import (
 	"context"
+	"io/fs"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/migrations"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -29,9 +36,11 @@ func TestMigration15(t *testing.T) {
 				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
 					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
 			}
+			// The migration set up to 15: a later migration would make 15 a missing one.
+			fsys := storetest.AheadFS(t, 15)
 			migrate := func() {
 				t.Helper()
-				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed, FS: fsys}); err != nil {
 					t.Fatalf("migrate: %v", err)
 				}
 			}
@@ -58,6 +67,97 @@ func TestMigration15(t *testing.T) {
 			check(true)
 			if v := storetest.QueryInt(t, db.SuperURL, "SELECT max(version_id) FROM goose_db_version WHERE is_applied"); v != 15 {
 				t.Errorf("version %d, want 15", v)
+			}
+		})
+	}
+}
+
+// TestMigration16 (T11-012, T11-014, #574 §3.6), as the production owner role (pulsus_owner,
+// NOBYPASSRLS): delivery_jobs.integration_kind is NOT NULL with the constant default webhook (no
+// rewrite), nflog_lineages.msgid_domain is nullable without a default, and the route revision
+// trigger counts a kind change of a live default's integration; the documented reverse (the
+// schema-13 trigger function, the two columns dropped) leaves a schema migration 16 applies to
+// again.
+func TestMigration16(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			if r := storetest.QueryString(t, db.SuperURL, "SELECT rolbypassrls::text FROM pg_roles WHERE rolname = 'pulsus_owner'"); r != "false" {
+				t.Fatalf("pulsus_owner bypasses RLS: %s", r)
+			}
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			migrate := func() {
+				t.Helper()
+				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+					t.Fatalf("migrate: %v", err)
+				}
+			}
+			column := func(table, col string) string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT coalesce(max(is_nullable || ' ' || coalesce(column_default, 'NULL')), 'absent')
+					FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2`, table, col)
+			}
+			check := func(present bool) {
+				t.Helper()
+				want := map[[2]string]string{{"delivery_jobs", "integration_kind"}: "NO 'webhook'::text", {"nflog_lineages", "msgid_domain"}: "YES NULL"}
+				for k, w := range want {
+					if !present {
+						w = "absent"
+					}
+					if got := column(k[0], k[1]); got != w {
+						t.Errorf("%s.%s: %q, want %q", k[0], k[1], got, w)
+					}
+				}
+			}
+			migrate()
+			check(true)
+			// The trigger: a kind change in place on the live default bumps the revision.
+			org, err := uuid.Parse(storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cp := uuid.New()
+			storetest.OrgExec(t, db.AppURL, org, `INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, version,
+				created_at, updated_at) VALUES ($1, $2, 'm', 'm', '[{"uid":"a","kind":"webhook","disabled":false,"settings":{}}]', '{}', true, 1, now(), now())`,
+				org, cp)
+			rev := func() int64 {
+				return storetest.QueryInt(t, db.SuperURL, "SELECT revision FROM notify_route_state WHERE org_id = $1", org)
+			}
+			r0 := rev()
+			storetest.OrgExec(t, db.AppURL, org, `UPDATE contact_points SET integrations = jsonb_set(integrations, '{0,kind}', '"email"') WHERE id = $1`, cp)
+			if r := rev(); r != r0+1 {
+				t.Errorf("revision %d after a kind change, want %d", r, r0+1)
+			}
+			storetest.OrgExec(t, db.AppURL, org, `UPDATE contact_points SET integrations = jsonb_set(integrations, '{0,settings}', '{"host":"x"}') WHERE id = $1`, cp)
+			if r := rev(); r != r0+1 {
+				t.Errorf("revision %d after a settings change, want %d", r, r0+1)
+			}
+			// The documented reverse, as the owner.
+			b, err := fs.ReadFile(migrations.FS, "00013_notify_dispatch.sql")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fn := regexp.MustCompile(`(?s)CREATE FUNCTION pulsus_route_revision\(\).*?END \$\$;`).Find(b)
+			if fn == nil {
+				t.Fatal("no schema-13 pulsus_route_revision")
+			}
+			storetest.Exec(t, db.OwnerURL, strings.Replace(string(fn), "CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", 1))
+			storetest.Exec(t, db.OwnerURL, "ALTER TABLE nflog_lineages DROP COLUMN msgid_domain")
+			storetest.Exec(t, db.OwnerURL, "ALTER TABLE delivery_jobs DROP COLUMN integration_kind")
+			storetest.Exec(t, db.SuperURL, "DELETE FROM goose_db_version WHERE version_id = 16")
+			check(false)
+			storetest.OrgExec(t, db.AppURL, org, `UPDATE contact_points SET integrations = jsonb_set(integrations, '{0,kind}', '"webhook"') WHERE id = $1`, cp)
+			if r := rev(); r != r0+1 {
+				t.Errorf("revision %d after a kind change under the schema-13 trigger, want %d", r, r0+1)
+			}
+			migrate()
+			check(true)
+			if v := storetest.QueryInt(t, db.SuperURL, "SELECT max(version_id) FROM goose_db_version WHERE is_applied"); v != 16 {
+				t.Errorf("version %d, want 16", v)
 			}
 		})
 	}

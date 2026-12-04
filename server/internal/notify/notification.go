@@ -23,10 +23,12 @@ type Alert = model.Alert
 type RenderedNotification struct {
 	Notification
 	Title, Body string
-	GroupID     string
-	Fallback    string
-	Truncated   int
-	Rerender    func(kept []Alert) (title, text, fallback string, err error)
+	// HTML is the email kind's HTML fragment (#573's RenderOutput.HTML), "" for other kinds.
+	HTML      string
+	GroupID   string
+	Fallback  string
+	Truncated int
+	Rerender  func(kept []Alert) (title, text, fallback string, err error)
 }
 
 // RenderResult is a body an integration built and the fallback code of the render it encodes.

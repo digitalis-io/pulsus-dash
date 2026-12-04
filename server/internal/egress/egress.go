@@ -58,6 +58,8 @@ type Request struct {
 	Body    []byte
 	Timeout time.Duration
 	TLS     *TLSOptions
+	// Peek (0 to MaxPeek) is how many leading body bytes the response keeps in Response.Peek.
+	Peek int
 }
 
 // Response is the answer: the status, the headers, the number of body bytes drained (at most
@@ -69,6 +71,31 @@ type Response struct {
 	Length    int64
 	Latency   time.Duration
 	Truncated bool
+	// Peek is the first Request.Peek body bytes (the caller clears them when done).
+	Peek []byte
+}
+
+// MaxPeek is the most body bytes a response keeps (Request.Peek).
+const MaxPeek = 64
+
+// DialRequest is one outbound TCP connection (an SMTP relay, #574): the organisation, the host
+// (a name or an IP literal) and the port.
+type DialRequest struct {
+	Org  core.OrgID
+	Host string
+	Port uint16
+}
+
+// Dial opens a TCP connection under the policy: Do's mode, allowlist, resolver and address rule,
+// and the 5 s connect timeout; a refusal is the same DeniedError.
+func (c *Client) Dial(ctx context.Context, r DialRequest) (net.Conn, error) {
+	return nil, errors.New("egress: Dial is not implemented")
+}
+
+// TLSConfig is the TLS configuration Do uses for host: TLS 1.2 or later, the system pool plus
+// o's CAs, and o's server name (else host).
+func (c *Client) TLSConfig(host string, o *TLSOptions) (*tls.Config, error) {
+	return nil, errors.New("egress: TLSConfig is not implemented")
 }
 
 // DeniedError is a request the policy refused. Reason is scheme, host, mode, denied_cidr or

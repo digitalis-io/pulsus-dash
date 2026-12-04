@@ -8,8 +8,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"io"
+	"mime"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/mail"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +25,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets/secretstest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -723,6 +731,88 @@ func TestTestSendMarkAckLost(t *testing.T) {
 			}
 			if rc.count() != 0 {
 				t.Errorf("%d requests, want 0", rc.count())
+			}
+		})
+	}
+}
+
+// TestTestSendSlackAndEmail (contract:test-notification, ALR-061, T16-028, #574): a Slack and an
+// email test send succeed with [TEST] in Slack's text and the email's Subject and text; a Slack 403
+// invalid_token fails http_status 403 and an email 550 fails smtp_reply 550.
+func TestTestSendSlackAndEmail(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			eg := egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true, Exceptions: map[core.OrgID][]netip.Prefix{e.org: {netip.MustParsePrefix("127.0.0.0/8")}}},
+				egress.Options{})
+			e.workerWith(t, e.db, 4, nil, eg)
+			var mu sync.Mutex
+			var slackBodies [][]byte
+			chat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				mu.Lock()
+				slackBodies = append(slackBodies, b)
+				mu.Unlock()
+				if strings.HasSuffix(r.URL.Path, "/revoked") {
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = w.Write([]byte("invalid_token"))
+					return
+				}
+				_, _ = w.Write([]byte("ok"))
+			}))
+			t.Cleanup(chat.Close)
+			relay := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPStartTLS})
+			refusing := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPStartTLS, On: func(_ int, at string) notifytest.SMTPStep {
+				if at == "RCPT" {
+					return notifytest.SMTPStep{Reply: "550 5.1.1 no such mailbox"}
+				}
+				return notifytest.SMTPStep{}
+			}})
+			mailTo := func(srv *notifytest.SMTPServer) map[string]any {
+				return map[string]any{"host": "127.0.0.1", "port": int(srv.Port), "from": "alerts@example.test", "to": []any{"ops@example.test"},
+					"tls": map[string]any{"caCertPem": srv.CAPEM}}
+			}
+			integ := func(kind string, settings map[string]any) []map[string]any {
+				return []map[string]any{{"uid": "a1", "kind": kind, "settings": settings}}
+			}
+			e.create(t, cp{UID: "chat", Name: "Chat", Delivery: map[string]any{"timeoutSeconds": 5}, Integrations: integ("slack", map[string]any{"url": value(chat.URL + "/services/ok")})})
+			e.create(t, cp{UID: "chat-revoked", Name: "Chat revoked", Delivery: map[string]any{"timeoutSeconds": 5},
+				Integrations: integ("slack", map[string]any{"url": value(chat.URL + "/services/revoked")})})
+			e.create(t, cp{UID: "mail", Name: "Mail", Delivery: map[string]any{"timeoutSeconds": 5}, Integrations: integ("email", mailTo(relay))})
+			e.create(t, cp{UID: "mail-refused", Name: "Mail refused", Delivery: map[string]any{"timeoutSeconds": 5}, Integrations: integ("email", mailTo(refusing))})
+
+			if r := e.test(t, "chat", "a1"); r.body["outcome"] != "success" || r.body["kind"] != "slack" || num(r.body["status"]) != 200 {
+				t.Errorf("slack: %s", r.raw)
+			}
+			mu.Lock()
+			first := slackBodies[0]
+			mu.Unlock()
+			var sb struct {
+				Text string `json:"text"`
+			}
+			if err := json.Unmarshal(first, &sb); err != nil || !strings.HasPrefix(sb.Text, "[TEST] ") {
+				t.Errorf("slack text %q (%v), want the [TEST] prefix", sb.Text, err)
+			}
+			if r := e.test(t, "chat-revoked", "a1"); r.body["outcome"] != "failed" || num(r.body["status"]) != 403 || r.body["class"] != "http_status" {
+				t.Errorf("slack 403: %s", r.raw)
+			}
+			if r := e.test(t, "mail", "a1"); r.body["outcome"] != "success" || r.body["kind"] != "email" || num(r.body["status"]) != 250 {
+				t.Errorf("email: %s", r.raw)
+			}
+			d := relay.Data()
+			if len(d) != 1 {
+				t.Fatalf("%d messages", len(d))
+			}
+			msg, err := mail.ReadMessage(bytes.NewReader(d[0]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			subj, _ := new(mime.WordDecoder).DecodeHeader(msg.Header.Get("Subject"))
+			if !strings.HasPrefix(subj, "[TEST] ") || !bytes.Contains(d[0], []byte("\r\n\r\n[TEST] ")) {
+				t.Errorf("email subject %q or text lack the [TEST] prefix", subj)
+			}
+			if r := e.test(t, "mail-refused", "a1"); r.body["outcome"] != "failed" || num(r.body["status"]) != 550 || r.body["class"] != "smtp_reply" {
+				t.Errorf("email 550: %s", r.raw)
 			}
 		})
 	}

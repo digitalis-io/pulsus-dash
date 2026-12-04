@@ -865,3 +865,30 @@ func TestContactPointTemplates(t *testing.T) {
 		})
 	}
 }
+
+// TestKindImmutable (itest:contact-point-crud, #574 §4.2): a save that keeps an integration's uid
+// with another kind is refused at /integrations/<i>/kind (change kind = remove + new uid); the
+// stored contact point is unchanged.
+func TestKindImmutable(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			mail := map[string]any{"host": "smtp.example.test", "from": "alerts@example.test", "to": []any{"ops@example.test"}}
+			e.create(t, cp{UID: "kinds", Name: "Kinds", Integrations: []map[string]any{{"uid": "m", "kind": "email", "settings": mail}}})
+			before := e.stored(t, "kinds")
+			body := cp{UID: "kinds", Name: "Kinds", Integrations: []map[string]any{hook("m", map[string]any{"url": value("https://hooks.example.test/x")})}}
+			r := e.do(t, http.MethodPut, cpRoute+"/kinds", body.json(t), "If-Match", `"1"`)
+			if r.status != http.StatusUnprocessableEntity || !contains(fields(r), "/integrations/0/kind contact.integrations.kind.immutable") {
+				t.Errorf("kind change: %d %s, want 422 at /integrations/0/kind", r.status, r.raw)
+			}
+			if after := e.stored(t, "kinds"); after != before {
+				t.Errorf("stored integrations changed: %s", after)
+			}
+			// Remove and add under a new uid: accepted.
+			body.Integrations = []map[string]any{hook("w", map[string]any{"url": value("https://hooks.example.test/x")})}
+			if r := e.do(t, http.MethodPut, cpRoute+"/kinds", body.json(t), "If-Match", `"1"`); r.status != http.StatusOK {
+				t.Errorf("a new uid: %d %s", r.status, r.raw)
+			}
+		})
+	}
+}

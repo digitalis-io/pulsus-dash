@@ -121,7 +121,14 @@ const (
 	ClassConnectionReset SendClass = "connection_reset"
 	ClassTLS             SendClass = "tls"
 	ClassInternal        SendClass = "internal"
+	// ClassSMTPReply is an SMTP reply that failed a step, or a send the SMTP client stopped
+	// locally (#574): Status is the reply code, 0 for a local stop.
+	ClassSMTPReply SendClass = "smtp_reply"
 )
+
+// ReceiverReason is a fixed token naming why a receiver refused a send (#574, T18-030): a Slack
+// error token or a local SMTP stop. classify keeps it only when it is one of receiverReasons.
+type ReceiverReason string
 
 // details are the fixed texts of the classes (http_status adds the status number).
 var details = map[SendClass]string{
@@ -163,6 +170,7 @@ type SendError struct {
 	RetryAfter time.Duration // http_status only
 	Detail     string        // fixed per class, never derived from fn's error text
 	Refusal    string        // internal only: the egress refusal reason (#615), one of core.DeliveryRefusals
+	Reason     ReceiverReason
 	stack      string        // panics only: "function file:line" lines
 	sentinels  sentinel      // which sentinel errors fn's error matched
 }
@@ -235,9 +243,19 @@ func (e *SendError) Format(f fmt.State, verb rune) {
 type HTTPStatus struct {
 	Code       int
 	RetryAfter time.Duration
+	Reason     ReceiverReason
 }
 
 func (h *HTTPStatus) Error() string { return "receiver answered HTTP " + strconv.Itoa(h.Code) }
+
+// SMTPReply is what fn returns for an SMTP reply that failed a step (Code, the reply's three
+// digits) or a send the client stopped itself (Code 0 and Reason): numbers and a token only.
+type SMTPReply struct {
+	Code   int
+	Reason ReceiverReason
+}
+
+func (r *SMTPReply) Error() string { return "receiver answered SMTP " + strconv.Itoa(r.Code) }
 
 // ErrBodyTooLarge is what fn returns for a response body over its limit.
 var ErrBodyTooLarge = errors.New("secrets: response body too large")

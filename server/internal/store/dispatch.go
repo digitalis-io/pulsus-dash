@@ -91,6 +91,8 @@ type RouteSnapshot struct {
 type Lineage struct {
 	ID      uuid.UUID
 	LastSeq int64
+	// MsgDomain is the lineage's msgid_domain (#574), "" when an older writer opened it.
+	MsgDomain string
 }
 
 // LastNflog is a lineage's latest row.
