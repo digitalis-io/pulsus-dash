@@ -239,6 +239,49 @@ describe('uncertain create (#528 §4.3)', () => {
     expect(await screen.findByText(/The rule may have been created/)).toBeTruthy();
     expect(((await field('Title')) as HTMLInputElement).value).toBe('Checkout 5xx ratio');
     expect(create).toHaveBeenCalledTimes(1);
+    // Neither Save nor Mod+S posts again while the outcome is unknown (review r1 #1).
+    const saveButton = screen.getByRole('button', { name: /^Save rule/ });
+    expect(
+      saveButton.hasAttribute('disabled') || saveButton.getAttribute('aria-disabled') === 'true',
+    ).toBe(true);
+    await user.click(saveButton);
+    await user.keyboard('{Control>}s{/Control}');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    // Create anyway checks the draft first: a cleared title posts nothing.
+    await user.clear(await field('Title'));
+    await user.click(screen.getByRole('button', { name: 'Create anyway' }));
+    expect(await screen.findByRole('alert', { name: /problem/ })).toBeTruthy();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets the last run of a removed query (review r1 #4)', async () => {
+    const api = new StubApi();
+    const preview = vi.spyOn(api, 'previewAlertRule');
+    const { user } = open(NEW, api);
+    await paste(user, await field('Query A'), A);
+    await user.click(screen.getByRole('button', { name: 'Add query' }));
+    await paste(user, await field('Query B'), B);
+    await user.click(await field('Title'));
+    await waitFor(() => {
+      expect(preview.mock.calls.some((c) => c[0].draft.queries.some((q) => q.text === B))).toBe(
+        true,
+      );
+    });
+    await user.click(screen.getByRole('button', { name: 'Remove B' }));
+    await user.click(screen.getByRole('button', { name: 'Add query' }));
+    expect(((await field('Query B')) as HTMLTextAreaElement).value).toBe('');
+    const calls = preview.mock.calls.length;
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    // The blank B has run nothing: no preview of the removed B's text, and nothing drawn.
+    expect(
+      preview.mock.calls.slice(calls).some((c) => c[0].draft.queries.some((q) => q.ref === 'B')),
+    ).toBe(false);
+    expect(screen.getByText('Write the condition’s query to preview it')).toBeTruthy();
   });
 
   it('finds the rule by its title across pages; only Create anyway posts again', async () => {

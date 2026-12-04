@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryHash } from '../../alerts/links/hash';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { StubApi } from '../../api/StubApi';
-import type { DataPanelSpec } from '../../api/types';
+import { RuleConflictError, type DataPanelSpec } from '../../api/types';
 import { defaultSeed } from '../../api/stubData';
 import { engineWrapper, stubBoard } from '../../test/boardTestKit';
 import { fakeEngine } from '../../test/fakeEngine';
@@ -203,10 +203,130 @@ describe('pin and detach (#528, ALR-101)', () => {
     });
     await user.click(
       await screen.findByRole('button', {
-        name: /^Detach Checkout overview › Error ratio|^Detach/,
+        name: 'Detach Checkout overview › Error ratio',
       }),
     );
     await screen.findByText(/^v3 ·/);
     expect((await api.getAlertRule(r.uid)).spec.links).toEqual([link('p-2', latency)]);
+  });
+
+  const linkOf = (panel: string, p: DataPanelSpec) => ({
+    board: 'checkout',
+    panel,
+    refs: ['C'],
+    origin: false,
+    source: { boardVersion: 1, queryHash: queryHash(p.queries ?? [], ['C']) },
+  });
+
+  it('detaches from every board in one save (review r1 #5)', async () => {
+    const api = stub();
+    const spec: AlertRuleSpec = {
+      ...SPEC,
+      labels: { team: 'payments' },
+      links: [linkOf('p-1', ratio), linkOf('p-2', latency)],
+    };
+    const r = await api.createAlertRule(spec);
+    const save = vi.spyOn(api, 'saveAlertRule');
+    const { user } = open(api, r.uid);
+    await loaded();
+    await user.click(await screen.findByRole('button', { name: 'Detach all' }));
+    await screen.findByText(/^v2 ·/);
+    expect(save).toHaveBeenCalledTimes(1);
+    const sent = save.mock.calls[0]?.[2];
+    expect(sent).toEqual({ ...SPEC, labels: { team: 'payments' } });
+    expect(sent).not.toHaveProperty('links');
+  });
+
+  it('refuses edits while a pin is in flight and keeps the ones after it (review r1 #3)', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const real = api.saveAlertRule.bind(api);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((res) => {
+      release = res;
+    });
+    vi.spyOn(api, 'saveAlertRule').mockImplementation(async (...args) => {
+      await gate;
+      return real(...args);
+    });
+    const { user } = open(api, r.uid);
+    const title = await loaded();
+    const dialog = await pickBoard(user);
+    await user.click(await within(dialog).findByRole('radio', { name: /Error ratio/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Pin' }));
+    await waitFor(() => {
+      expect(title.closest('[inert]')).not.toBeNull();
+    });
+    expect(screen.getByText(/cannot be edited until the save finishes/)).toBeTruthy();
+    await user.type(title, ' lost');
+    expect((title as HTMLInputElement).value).toBe(SPEC.title);
+    release();
+    await screen.findByText(/^v2 ·/);
+    await waitFor(() => {
+      expect(title.closest('[inert]')).toBeNull();
+    });
+    await user.type(title, ' kept');
+    expect((title as HTMLInputElement).value).toBe(`${SPEC.title} kept`);
+  });
+
+  it('says so when every round met a newer version (review r1 #8)', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const save = vi.spyOn(api, 'saveAlertRule').mockImplementation(async () => {
+      throw new RuleConflictError(await api.getAlertRule(r.uid), null);
+    });
+    const { user } = open(api, r.uid);
+    await loaded();
+    const dialog = await pickBoard(user);
+    await user.click(await within(dialog).findByRole('radio', { name: /Error ratio/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Pin' }));
+    expect(
+      await screen.findByText('The link change was not saved: the rule kept changing'),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Pin again' })).toBeTruthy();
+    expect(save).toHaveBeenCalledTimes(4);
+  });
+
+  it('says the chart is gone when it left the board (review r1 #8)', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const realBoard = api.getBoard.bind(api);
+    const { user } = open(api, r.uid);
+    await loaded();
+    const dialog = await pickBoard(user);
+    await user.click(await within(dialog).findByRole('radio', { name: /Error ratio/ }));
+    // The board saved elsewhere without the chart before Pin reads it again.
+    vi.spyOn(api, 'getBoard').mockImplementation(async (...args) => {
+      const b = await realBoard(...args);
+      return { ...b, spec: { ...b.spec, panels: b.spec.panels.filter((x) => x.id !== 'p-1') } };
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Pin' }));
+    expect(await screen.findByText('the chart is no longer on the board')).toBeTruthy();
+    expect((await api.getAlertRule(r.uid)).version).toBe(1);
+  });
+
+  it('searches the server for a board past the first 1 000 (review r1 #9)', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const realList = api.listBoards.bind(api);
+    const list = vi.spyOn(api, 'listBoards').mockImplementation(async (tenant, signal, f) => {
+      const page = await realList(tenant, signal, f);
+      // The first page stops before the checkout board; a search finds it.
+      if (f?.q === undefined) {
+        return { ...page, items: page.items.filter((b) => b.uid !== 'checkout'), truncated: true };
+      }
+      return page;
+    });
+    const { user } = open(api, r.uid);
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Pin to a board…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Pin to a board' });
+    await user.type(within(dialog).getByRole('searchbox', { name: 'Find a board' }), 'Checkout');
+    await waitFor(() => {
+      expect(list.mock.calls.some((c) => c[2]?.q === 'Checkout')).toBe(true);
+    });
+    await user.click(within(dialog).getByRole('button', { name: /Board/ }));
+    await user.click(await screen.findByRole('option', { name: 'Checkout overview' }));
+    expect(await within(dialog).findByRole('radio', { name: /Error ratio/ })).toBeTruthy();
   });
 });

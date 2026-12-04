@@ -152,6 +152,16 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   );
   const picked = useRef(initial !== null);
   const [saving, setSaving] = useState(false);
+  /**
+   * A pin, detach or create in flight: its answer replaces the draft (or leaves the page), so the
+   * draft controls are inert and edits are refused until it settles (review r1 #3).
+   */
+  const [locked, setLocked] = useState(false);
+  const lockedRef = useRef(false);
+  const lock = (on: boolean): void => {
+    lockedRef.current = on;
+    setLocked(on);
+  };
   const [submitted, setSubmitted] = useState(false);
   const [serverErrors, setServerErrors] = useState<readonly FieldError[]>([]);
   const [summaryTick, setSummaryTick] = useState(0);
@@ -211,12 +221,28 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     if (summaryTick > 0) summaryRef.current?.focus();
   }, [summaryTick]);
 
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
   const update = useCallback((patch: Partial<RuleDraft>) => {
+    if (lockedRef.current) return;
+    if (patch.queries !== undefined) {
+      // A removed ref, or a ref added again, has run nothing: its last text goes (review r1 #4).
+      const before = new Set(draftRef.current.queries.map((q) => q.ref));
+      const after = new Set(patch.queries.map((q) => q.ref));
+      const gone = new Set([
+        ...[...before].filter((r) => !after.has(r)),
+        ...[...after].filter((r) => !before.has(r)),
+      ]);
+      if (gone.size > 0) {
+        setRunTexts((rt) =>
+          Object.fromEntries(Object.entries(rt).filter(([r]) => !gone.has(r as QueryRef))),
+        );
+      }
+    }
     setDraft((d) => {
       const next = { ...d, ...patch };
-      if (patch.condition !== undefined && patch.condition.ref !== d.condition.ref) {
-        picked.current = true;
-      }
       const refs = next.queries.map((q) => q.ref);
       const last = refs.at(-1) ?? 'A';
       if (!refs.includes(next.condition.ref) || (!picked.current && next.condition.ref !== last)) {
@@ -227,6 +253,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   }, []);
   const onTenant = useCallback(
     (slug: string) => {
+      if (lockedRef.current) return;
       setDraft((d) => {
         const rest: RuleDraft = { ...d };
         delete (rest as { tenant?: string }).tenant;
@@ -236,6 +263,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     [session.defaultTenant],
   );
   const onRun = useCallback((ref: QueryRef, text: string) => {
+    if (lockedRef.current) return;
     setRunTexts((r) => ({ ...r, [ref]: text }));
   }, []);
 
@@ -314,6 +342,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     const spec = specFromDraft(d);
     const attemptAt = Date.now();
     setSaving(true);
+    lock(true);
     setUncertain(null);
     try {
       const r = await api.createAlertRule(spec);
@@ -333,21 +362,32 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       failed(e, { attemptAt, title: spec.title });
     } finally {
       setSaving(false);
+      lock(false);
     }
   };
 
-  const save = (): void => {
-    if (saving) return;
-    setMessage(null);
+  /** The client's checks of the draft; false (and the summary focused) when they refuse. */
+  const checked = (): boolean => {
     const client = clientChecks(draft);
-    if (client.length > 0) {
-      setSubmitted(true);
-      setServerErrors([]);
-      setSummaryTick((n) => n + 1);
-      return;
-    }
+    if (client.length === 0) return true;
+    setSubmitted(true);
+    setServerErrors([]);
+    setSummaryTick((n) => n + 1);
+    return false;
+  };
+
+  const save = (): void => {
+    // While a create's outcome is unknown only Create anyway posts again (§4.3, review r1 #1).
+    if (saving || uncertain !== null) return;
+    setMessage(null);
+    if (!checked()) return;
     if (head === null) void create(draft);
     else void saveEdit(head, head.etag, draft);
+  };
+  const createAnyway = (): void => {
+    if (saving) return;
+    setMessage(null);
+    if (checked()) void create(draft);
   };
   const saveRef = useRef(save);
   useEffect(() => {
@@ -396,6 +436,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   const runIntent = async (intent: LinkIntent, boardTitle: string): Promise<void> => {
     if (head === null || dirty || saving) return;
     setSaving(true);
+    lock(true);
     setLinkNotice(null);
     let cur = head;
     try {
@@ -429,12 +470,15 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           accept(cur, true);
         }
       }
+      // Every round met a newer version: nothing was saved (review r1 #8).
+      setLinkNotice({ text: ta('alerts.boards.notSaved'), again: intent });
     } catch (e) {
       setLinkNotice({
         text: ta('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
       });
     } finally {
       setSaving(false);
+      lock(false);
     }
   };
 
@@ -510,12 +554,15 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           tenant={tenant}
           search={location.search}
           busy={saving}
-          onCreateAnyway={() => {
-            void create(draft);
-          }}
+          onCreateAnyway={createAnyway}
         />
       )}
-      <div className={cx(styles['editorGrid'])}>
+      <div
+        className={cx(styles['editorGrid'])}
+        inert={locked}
+        aria-busy={locked}
+        data-locked={locked ? '' : undefined}
+      >
         <div className={cx(styles['mainCol'])}>
           <RuleQueriesField
             draft={draft}
@@ -551,6 +598,9 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
             }}
             onDetach={(board, panel, where) => {
               void runIntent({ kind: 'detach', board, panel }, where.split(' › ')[0] ?? board);
+            }}
+            onDetachAll={() => {
+              void runIntent({ kind: 'detachAll' }, '');
             }}
             notice={
               linkNotice === null ? null : (
@@ -590,20 +640,22 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       <footer className={cx(styles['footer'])} data-rule-footer="">
         <p className={cx(styles['footerMessage'])} role="status">
           {message ??
-            (saving
-              ? ta('alerts.editor.saving')
-              : head === null
-                ? ta('alerts.editor.draftNew')
-                : dirty
-                  ? ta('alerts.editor.draftDirty')
-                  : ta('alerts.editor.draftClean', { n: head.version }))}
+            (locked
+              ? ta('alerts.editor.locked')
+              : saving
+                ? ta('alerts.editor.saving')
+                : head === null
+                  ? ta('alerts.editor.draftNew')
+                  : dirty
+                    ? ta('alerts.editor.draftDirty')
+                    : ta('alerts.editor.draftClean', { n: head.version }))}
         </p>
         <Link to={rulesPath} className={cx(styles['secondaryLink'])}>
           {ta('alerts.editor.cancel')}
         </Link>
         <Button
           variant="primary"
-          isDisabled={saving}
+          isDisabled={saving || uncertain !== null}
           onPress={save}
           aria-keyshortcuts={isApplePlatform(navigator) ? 'Meta+S' : 'Control+S'}
         >

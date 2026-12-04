@@ -125,9 +125,10 @@ describe('pin candidates (#528 §3.4, ALR-101)', () => {
       ok: false,
       reason: 'otherLanguage',
     });
+    // A chart removed from the board after it was chosen (review r1 #8).
     expect(applyIntent(spec, { kind: 'pin', board: 'checkout', panel: 'p-9' }, board)).toEqual({
       ok: false,
-      reason: 'done',
+      reason: 'panelGone',
     });
   });
 

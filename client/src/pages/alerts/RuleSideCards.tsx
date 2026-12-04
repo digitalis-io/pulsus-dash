@@ -355,6 +355,8 @@ export function BoardsCard(p: {
   readonly busy: boolean;
   readonly onPin: () => void;
   readonly onDetach: (board: string, panel: string, where: string) => void;
+  /** One save that removes every link (ALR-101, §4.3). */
+  readonly onDetachAll: () => void;
   readonly notice: ReactNode;
   readonly errorOf: ErrorOf;
 }): JSX.Element {
@@ -432,6 +434,11 @@ export function BoardsCard(p: {
         <Button isDisabled={disabled} onPress={p.onPin} {...described}>
           {ta('alerts.boards.pin')}
         </Button>
+        {views.length > 0 && (
+          <Button variant="ghost" isDisabled={disabled} onPress={p.onDetachAll} {...described}>
+            {ta('alerts.boards.detachAll')}
+          </Button>
+        )}
         {p.blocked !== null && (
           <span id={blockedId} className={cx(styles['hint'])}>
             {p.blocked}

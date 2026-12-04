@@ -31,7 +31,8 @@ export type LinkIntent =
   | { readonly kind: 'pin' | 'detach'; readonly board: string; readonly panel: string }
   | { readonly kind: 'detachAll' };
 
-export type IntentRefusal = 'done' | 'tooMany' | Extract<PinCandidate, { ok: false }>['reason'];
+export type IntentRefusal =
+  'done' | 'tooMany' | 'panelGone' | Extract<PinCandidate, { ok: false }>['reason'];
 
 /** At most this many links on a rule (T16 §5.3). */
 export const MAX_LINKS = 8;
@@ -96,7 +97,7 @@ function withLinks(spec: AlertRuleSpec, links: readonly RuleLink[]): AlertRuleSp
 /**
  * `spec` with the intent applied to its links only: a pin re-checks the (refetched) board, a
  * detach removes its link, detach all removes the key. `done` when there is nothing to change (the
- * link is there already, or gone, or the panel is gone).
+ * link is there already, or gone); `panelGone` when the chart left the board before the pin.
  */
 export function applyIntent(
   spec: AlertRuleSpec,
@@ -124,7 +125,7 @@ export function applyIntent(
   }
   if (has || board === null) return { ok: false, reason: 'done' };
   const panel = panelOf(board, i.panel);
-  if (panel === undefined) return { ok: false, reason: 'done' };
+  if (panel === undefined) return { ok: false, reason: 'panelGone' };
   if (links.length >= MAX_LINKS) return { ok: false, reason: 'tooMany' };
   const c = pinCandidate(spec, board, panel);
   if (!c.ok) return { ok: false, reason: c.reason };
