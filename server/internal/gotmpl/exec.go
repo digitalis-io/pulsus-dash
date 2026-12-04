@@ -154,13 +154,16 @@ func (s *state) mark() int            { return len(s.vars) }
 func (s *state) pop(m int)            { s.vars = s.vars[:m] }
 func (s *state) push(n string, v any) { s.vars = append(s.vars, variable{n, v}) }
 
-func (s *state) setVar(name string, v any) {
+// setVar assigns to a declared variable; an undefined one is an exec error at the current node,
+// as in the standard executor.
+func (s *state) setVar(name string, v any) error {
 	for i := len(s.vars) - 1; i >= 0; i-- {
 		if s.vars[i].name == name {
 			s.vars[i].value = v
-			return
+			return nil
 		}
 	}
+	return s.fail(errExec)
 }
 
 func (s *state) setTopVar(n int, v any) { s.vars[len(s.vars)-n].value = v }
@@ -257,9 +260,11 @@ func (s *state) walkRange(dot any, r *parse.RangeNode) error {
 		if len(r.Pipe.Decl) > 0 {
 			if r.Pipe.IsAssign {
 				if len(r.Pipe.Decl) > 1 {
-					s.setVar(r.Pipe.Decl[0].Ident[0], index)
-				} else {
-					s.setVar(r.Pipe.Decl[0].Ident[0], elem)
+					if err := s.setVar(r.Pipe.Decl[0].Ident[0], index); err != nil {
+						return false, err
+					}
+				} else if err := s.setVar(r.Pipe.Decl[0].Ident[0], elem); err != nil {
+					return false, err
 				}
 			} else {
 				s.setTopVar(1, elem)
@@ -267,7 +272,9 @@ func (s *state) walkRange(dot any, r *parse.RangeNode) error {
 		}
 		if len(r.Pipe.Decl) > 1 {
 			if r.Pipe.IsAssign {
-				s.setVar(r.Pipe.Decl[1].Ident[0], elem)
+				if err := s.setVar(r.Pipe.Decl[1].Ident[0], elem); err != nil {
+					return false, err
+				}
 			} else {
 				s.setTopVar(2, index)
 			}
@@ -375,7 +382,9 @@ func (s *state) evalPipeline(dot any, pipe *parse.PipeNode) (any, error) {
 	}
 	for _, d := range pipe.Decl {
 		if pipe.IsAssign {
-			s.setVar(d.Ident[0], v)
+			if err := s.setVar(d.Ident[0], v); err != nil {
+				return nil, err
+			}
 		} else {
 			s.push(d.Ident[0], v)
 		}

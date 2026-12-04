@@ -76,3 +76,19 @@ func TestArithmeticRange(t *testing.T) {
 		}
 	}
 }
+
+// TestUndefinedAssignment (#573 review r5 #3): assigning to a variable never declared is an exec
+// error, in a plain assignment and in a range's.
+func TestUndefinedAssignment(t *testing.T) {
+	for _, src := range []string{`{{ $missing = "x" }}ok`, `{{ range $i = .L }}{{ end }}ok`, `{{ range $i, $e = .L }}{{ end }}ok`} {
+		s, err := gotmpl.Parse(map[string]string{"t": src}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := s.Execute(context.Background(), "t", map[string]any{"L": []string{"a"}}, gotmpl.Options{})
+		var te *gotmpl.Error
+		if !errors.As(err, &te) || te.Code != gotmpl.CodeExec || out != "" {
+			t.Errorf("%s: %q %v, want exec and no output", src, out, err)
+		}
+	}
+}
