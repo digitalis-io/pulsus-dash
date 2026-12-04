@@ -503,6 +503,22 @@ impl RendererPipelines {
     pub fn format(&self) -> wgpu::TextureFormat {
         self.format
     }
+
+    /// The set for `format` among a device's `sets`, made on first use.
+    pub fn for_format<'a>(
+        sets: &'a mut Vec<RendererPipelines>,
+        ctx: &GpuContext,
+        format: wgpu::TextureFormat,
+    ) -> &'a RendererPipelines {
+        let at = match sets.iter().position(|p| p.format == format) {
+            Some(i) => i,
+            None => {
+                sets.push(RendererPipelines::new(ctx, format));
+                sets.len() - 1
+            }
+        };
+        &sets[at]
+    }
 }
 
 /// The line renderer. One per frame; it owns the per-item buffers and the resident encoded
@@ -704,6 +720,28 @@ impl Renderer {
     /// A renderer with a pipeline set of its own (tests, tools; the render worker shares one).
     pub fn new(ctx: &GpuContext, format: wgpu::TextureFormat, opts: RendererOptions) -> Self {
         Self::with_pipelines(ctx, &RendererPipelines::new(ctx, format), opts)
+    }
+
+    /// The renderer in `slot` for a target in `format` (#613): kept when it draws to that format;
+    /// else (none yet, or a surface configured again in another format) a new one on the
+    /// device's set for `format`, passed to `init` once.
+    pub fn ensure<'a>(
+        slot: &'a mut Option<Renderer>,
+        sets: &mut Vec<RendererPipelines>,
+        ctx: &GpuContext,
+        format: wgpu::TextureFormat,
+        opts: RendererOptions,
+        init: impl FnOnce(&mut Renderer),
+    ) -> &'a mut Renderer {
+        if slot.as_ref().is_some_and(|r| r.format != format) {
+            *slot = None;
+        }
+        slot.get_or_insert_with(|| {
+            let p = RendererPipelines::for_format(sets, ctx, format);
+            let mut r = Renderer::with_pipelines(ctx, p, opts);
+            init(&mut r);
+            r
+        })
     }
 
     /// Test hook: both renderers draw with the same pipelines (one `RendererPipelines`).

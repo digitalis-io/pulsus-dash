@@ -3,11 +3,13 @@
 //! own surface on its transferred `OffscreenCanvas`; on T2 every frame draws on one shared GL
 //! surface at its own size and the result is transferred to the frame's `bitmaprenderer`.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use dash_gpu::{FrameTarget, GpuContext, Tier};
 use wasm_bindgen::JsCast;
+
+use crate::recovery::LostReason;
 
 /// Why the GPU could not start.
 #[derive(Debug, thiserror::Error)]
@@ -29,8 +31,9 @@ pub(crate) struct Gpu {
     pub(crate) shared: Option<Shared>,
     /// Set by the device-lost callback.
     pub(crate) lost: Arc<AtomicBool>,
-    /// The last loss's reason and message, as the callback reported them (#611).
-    pub(crate) lost_why: Arc<Mutex<String>>,
+    /// The last loss's reason (#611): `LostReason::code`, 0 before any loss. An atomic, so the
+    /// callback never blocks the render loop (T03-008).
+    pub(crate) lost_why: Arc<AtomicU8>,
 }
 
 impl std::fmt::Debug for Gpu {
@@ -81,27 +84,47 @@ pub(crate) fn format(caps: &wgpu::SurfaceCapabilities) -> Option<wgpu::TextureFo
     .find(|f| caps.formats.contains(f))
 }
 
-/// The device's loss flag and its last reason (`{reason:?}: {message}`).
-type Watch = (Arc<AtomicBool>, Arc<Mutex<String>>);
+/// The device's loss flag and its last reason code.
+type Watch = (Arc<AtomicBool>, Arc<AtomicU8>);
+
+/// wgpu's reason as the engine's category.
+fn lost_reason(r: wgpu::DeviceLostReason) -> LostReason {
+    match r {
+        wgpu::DeviceLostReason::Destroyed => LostReason::Destroyed,
+        wgpu::DeviceLostReason::Unknown => LostReason::Unknown,
+    }
+}
 
 fn watch(device: &wgpu::Device) -> Watch {
     let lost = Arc::new(AtomicBool::new(false));
-    let why = Arc::new(Mutex::new(String::new()));
+    let why = Arc::new(AtomicU8::new(0));
     let (l, w) = (lost.clone(), why.clone());
     device.set_device_lost_callback(move |reason, message| {
-        // #611: the reason is logged, and named by a `fatal` that follows.
-        let text = format!("{reason:?}: {message}");
-        web_sys::console::warn_1(&format!("pulsus engine: device lost ({text})").into());
-        if let Ok(mut g) = w.lock() {
-            *g = text;
+        // #611 (T05-013): only the category is logged and reported; the driver's message, which
+        // may hold labels or paths, only in a debug build.
+        let r = lost_reason(reason);
+        w.store(r.code(), Ordering::Release);
+        let what = crate::recovery::FatalCategory::DeviceLost(r).as_str();
+        web_sys::console::warn_1(&format!("pulsus engine: {what}").into());
+        if cfg!(debug_assertions) {
+            web_sys::console::debug_1(&format!("pulsus engine: device lost: {message}").into());
         }
         l.store(true, Ordering::Release);
         // The frame loop may be idle: a tick handles the loss (review r1 #2).
         super::wake();
     });
     // Validation errors are logged, never a panic: a frame that fails reports `failed`.
+    // #611: its category only; the text (labels, shader source) in a debug build.
     device.on_uncaptured_error(Arc::new(|e: wgpu::Error| {
-        web_sys::console::warn_1(&format!("pulsus engine: {e}").into());
+        let what = match &e {
+            wgpu::Error::OutOfMemory { .. } => "oom",
+            wgpu::Error::Validation { .. } => "validation",
+            wgpu::Error::Internal { .. } => "internal",
+        };
+        web_sys::console::warn_1(&format!("pulsus engine: gpu error: {what}").into());
+        if cfg!(debug_assertions) {
+            web_sys::console::debug_1(&format!("pulsus engine: {e}").into());
+        }
     }));
     (lost, why)
 }
@@ -196,9 +219,9 @@ impl Gpu {
         webgl2().await
     }
 
-    /// Why the device was lost last (`{reason:?}: {message}`), empty before any loss.
-    pub(crate) fn lost_why(&self) -> String {
-        self.lost_why.lock().map(|g| g.clone()).unwrap_or_default()
+    /// Why the device was lost last (`Unknown` before any loss).
+    pub(crate) fn lost_reason(&self) -> LostReason {
+        LostReason::from_code(self.lost_why.load(Ordering::Acquire))
     }
 
     /// The adapter as `<html data-dash-adapter>` shows it.

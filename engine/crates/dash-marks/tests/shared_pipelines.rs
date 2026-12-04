@@ -76,3 +76,40 @@ fn a_shared_set_draws_what_an_own_set_draws() {
         }
     }
 }
+
+#[test]
+fn a_surface_in_another_format_gets_a_new_renderer() {
+    // A frame's surface configured again (surface lost or outdated) may land on another format on
+    // the same device: its renderer is replaced, on the device's set for that format.
+    for tier in [Tier::T1, Tier::T2] {
+        let ctx = ctx(tier);
+        let mut sets: Vec<RendererPipelines> = Vec::new();
+        let mut slot: Option<Renderer> = None;
+        let mut made = 0;
+        let opts = RendererOptions::default();
+        Renderer::ensure(&mut slot, &mut sets, &ctx, FORMAT, opts, |_| made += 1);
+        Renderer::ensure(&mut slot, &mut sets, &ctx, FORMAT, opts, |_| made += 1);
+        assert_eq!(made, 1, "{tier:?}: the same format keeps the renderer");
+        let bgra = wgpu::TextureFormat::Bgra8Unorm;
+        let r = Renderer::ensure(&mut slot, &mut sets, &ctx, bgra, opts, |_| made += 1);
+        assert_eq!(
+            r.format(),
+            bgra,
+            "{tier:?}: the new renderer draws to the new format"
+        );
+        assert_eq!(made, 2, "{tier:?}: another format makes a new renderer");
+        assert_eq!(
+            sets.iter()
+                .map(RendererPipelines::format)
+                .collect::<Vec<_>>(),
+            [FORMAT, bgra],
+            "{tier:?}: one set per format"
+        );
+        let other = Renderer::with_pipelines(&ctx, &sets[0], opts);
+        assert!(
+            !slot
+                .as_ref()
+                .is_some_and(|r| r.shares_pipelines_with(&other))
+        );
+    }
+}

@@ -10,6 +10,51 @@ use crate::events::{self, FailReason};
 /// A second device loss within this window is fatal.
 pub const LOST_AGAIN_MS: f64 = 60_000.0;
 
+/// Why a device was lost, as wgpu's `DeviceLostReason` says (#611): a category, never its message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LostReason {
+    Unknown,
+    Destroyed,
+}
+
+impl LostReason {
+    /// The code a device-lost callback hands to the render loop (an atomic; 0 = no loss yet).
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Unknown => 1,
+            Self::Destroyed => 2,
+        }
+    }
+
+    /// The reason of a `code` (an unset or unknown code is `Unknown`).
+    pub const fn from_code(code: u8) -> Self {
+        match code {
+            2 => Self::Destroyed,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// The allowlisted reason a `fatal` event carries (#611, T05-013): a category code, never a
+/// payload, a message or a path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FatalCategory {
+    /// A second loss within 60 s.
+    DeviceLost(LostReason),
+    /// A restore that found no device.
+    RestoreFailed,
+}
+
+impl FatalCategory {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::DeviceLost(LostReason::Unknown) => "device-lost:unknown",
+            Self::DeviceLost(LostReason::Destroyed) => "device-lost:destroyed",
+            Self::RestoreFailed => "restore-failed",
+        }
+    }
+}
+
 /// What a device loss leads to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LossAction {
@@ -65,6 +110,6 @@ pub fn restore_events(ids: &[u32], outcome: Restored, adapter: &str) -> Vec<Stri
         Restored::TierChanged(t) => std::iter::once(events::tier(t, adapter))
             .chain(ids.iter().map(|id| events::failed(*id, FailReason::Tier)))
             .collect(),
-        Restored::Failed => vec![events::fatal("device-lost")],
+        Restored::Failed => vec![events::fatal(FatalCategory::RestoreFailed.as_str())],
     }
 }

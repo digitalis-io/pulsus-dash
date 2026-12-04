@@ -1,6 +1,8 @@
 //! unit:engine-recovery-policy (plan #68 C1 §4.3, review r1 #2, #3): device loss while idle,
 //! repeated loss within 60 s, a failed restore and a restore on another tier.
-use dash_core::recovery::{LossAction, LossPolicy, Restored, restore_events, restored};
+use dash_core::recovery::{
+    FatalCategory, LossAction, LossPolicy, LostReason, Restored, restore_events, restored,
+};
 use dash_gpu::Tier;
 use serde_json::{Value, json};
 
@@ -30,8 +32,31 @@ fn a_failed_restore_is_fatal() {
     assert_eq!(restored(Tier::T1, None), Restored::Failed);
     assert_eq!(
         parse(&restore_events(&[1, 2], Restored::Failed, "")),
-        [json!({"t": "fatal", "reason": "device-lost"})]
+        [json!({"t": "fatal", "reason": "restore-failed"})],
+        "#611: a failed restore has its own category"
     );
+}
+
+#[test]
+fn fatal_categories_are_allowlisted_codes() {
+    // #611 (T05-013): the reason is a code, never a message.
+    for (c, want) in [
+        (
+            FatalCategory::DeviceLost(LostReason::Unknown),
+            "device-lost:unknown",
+        ),
+        (
+            FatalCategory::DeviceLost(LostReason::Destroyed),
+            "device-lost:destroyed",
+        ),
+        (FatalCategory::RestoreFailed, "restore-failed"),
+    ] {
+        assert_eq!(c.as_str(), want);
+    }
+    for r in [LostReason::Unknown, LostReason::Destroyed] {
+        assert_eq!(LostReason::from_code(r.code()), r);
+    }
+    assert_eq!(LostReason::from_code(0), LostReason::Unknown);
 }
 
 #[test]

@@ -28,7 +28,8 @@
 //! `engine_chunk_release` drops a collected array's entry. While decodes run the loop keeps ticking,
 //! also once the engine is dead (#611: after a fatal report its worker stays the page's decoder).
 //! A panic is logged and posted to the main thread before its trap (`panic.rs`), and a device
-//! loss names its reason in the console and in the `fatal` that may follow.
+//! loss names its category (`recovery::FatalCategory`) in the console and in the `fatal` that may
+//! follow; never a payload or message (T05-013).
 
 mod control;
 mod gpu;
@@ -138,22 +139,6 @@ struct Engine {
     /// #613: the device's pipeline sets, one per target format, shared by every frame's renderer
     /// (a frame compiles none of its own); dropped with the device on a restore.
     pipelines: Vec<RendererPipelines>,
-}
-
-/// The device's pipeline set for `format`, made on first use (#613).
-fn pipelines_for<'a>(
-    sets: &'a mut Vec<RendererPipelines>,
-    ctx: &dash_gpu::GpuContext,
-    format: wgpu::TextureFormat,
-) -> &'a RendererPipelines {
-    let at = match sets.iter().position(|p| p.format() == format) {
-        Some(i) => i,
-        None => {
-            sets.push(RendererPipelines::new(ctx, format));
-            sets.len() - 1
-        }
-    };
-    &sets[at]
 }
 
 thread_local! {
@@ -1083,10 +1068,9 @@ impl Engine {
             match self.losses.on_lost(now_ms) {
                 LossAction::Fatal => {
                     self.dead = true;
-                    out.push(events::fatal(&format!(
-                        "device-lost: {}",
-                        self.gpu.lost_why()
-                    )));
+                    out.push(events::fatal(
+                        crate::recovery::FatalCategory::DeviceLost(self.gpu.lost_reason()).as_str(),
+                    ));
                     return;
                 }
                 LossAction::Restore => self.restore(),
@@ -1231,13 +1215,15 @@ impl Engine {
                     _ => return Err(Skip::Retry),
                 };
                 let text = self.text.clone();
-                let pipes = &mut self.pipelines;
-                let r = fg.renderer.get_or_insert_with(|| {
-                    let p = pipelines_for(pipes, ctx, format);
-                    let mut r = Renderer::with_pipelines(ctx, p, Self::renderer_options());
-                    r.set_text(Some(text));
-                    r
-                });
+                // #613: a surface configured again in another format gets a new renderer.
+                let r = Renderer::ensure(
+                    &mut fg.renderer,
+                    &mut self.pipelines,
+                    ctx,
+                    format,
+                    Self::renderer_options(),
+                    |r| r.set_text(Some(text)),
+                );
                 let mut target = SurfaceTarget {
                     texture,
                     format,
@@ -1269,13 +1255,15 @@ impl Engine {
                 };
                 let format = shared.config.format;
                 let text = self.text.clone();
-                let pipes = &mut self.pipelines;
-                let r = fg.renderer.get_or_insert_with(|| {
-                    let p = pipelines_for(pipes, ctx, format);
-                    let mut r = Renderer::with_pipelines(ctx, p, Self::renderer_options());
-                    r.set_text(Some(text));
-                    r
-                });
+                // #613: a surface configured again in another format gets a new renderer.
+                let r = Renderer::ensure(
+                    &mut fg.renderer,
+                    &mut self.pipelines,
+                    ctx,
+                    format,
+                    Self::renderer_options(),
+                    |r| r.set_text(Some(text)),
+                );
                 let mut target = SurfaceTarget {
                     texture,
                     format,
