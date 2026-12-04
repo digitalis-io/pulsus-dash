@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -199,13 +200,9 @@ func relayIdentity(s *Settings) string {
 	default:
 		port = 587
 	}
-	// The name the certificate is verified against: the override, else the relay host.
-	host := strings.ToLower(strings.TrimSuffix(s.Host, "."))
-	serverName, ca := host, ""
+	host := strings.ToLower(s.Host)
+	serverName, ca := verifyName(s), ""
 	if s.TLS != nil {
-		if s.TLS.ServerName != "" {
-			serverName = strings.ToLower(strings.TrimSuffix(s.TLS.ServerName, "."))
-		}
 		if s.TLS.CACertPEM != "" {
 			h := sha256.Sum256([]byte(s.TLS.CACertPEM))
 			ca = hex.EncodeToString(h[:])
@@ -217,6 +214,28 @@ func relayIdentity(s *Settings) string {
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// verifyName is the name the relay's certificate is verified against: the tls.serverName
+// override as stored (Validate admits only its canonical form), else the relay host in lower
+// case. It is the one source of that name: the relay binding hashes it and the TLS handshake
+// verifies against it (an IP literal against an IP subject alternative name, any other name
+// against a DNS one), so the two never disagree.
+func verifyName(s *Settings) string {
+	if s.TLS != nil && s.TLS.ServerName != "" {
+		return s.TLS.ServerName
+	}
+	return strings.ToLower(s.Host)
+}
+
+// canonicalServerName reports whether a tls.serverName override is in the only form stored: an
+// LDH name in lower case or an IP literal, without a trailing dot, so that verifyName needs no
+// normalising and a different string always means a different verification.
+func canonicalServerName(n string) bool {
+	if a, err := netip.ParseAddr(n); err == nil {
+		return a.Zone() == "" && a.String() == n
+	}
+	return ldh(n) && strings.ToLower(n) == n
 }
 
 // settingsOfTree decodes a settings tree (any secret form) for relayIdentity.

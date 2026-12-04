@@ -436,3 +436,72 @@ func TestSMTPTLSVersionAlert(t *testing.T) {
 		t.Errorf("outcome %+v, want permanent tls", o)
 	}
 }
+
+// TestEmailVerifyNameOneSource (#574 review r3 #8): the TLS verification name comes from one
+// function, used by both the relay binding and the handshake. A tls.serverName override that
+// would verify differently once normalised (a dotted IPv4 literal, a trailing dot, upper case, a
+// non-canonical IPv6) is refused at save with contact.settings.invalid, so a stored name is
+// canonical. Against a relay whose certificate holds only the IP 127.0.0.1 and one whose
+// certificate holds only a DNS name, the name the binding hashed is exactly the one verified.
+func TestEmailVerifyNameOneSource(t *testing.T) {
+	nt := newNotifier(t)
+	for _, bad := range []string{"127.0.0.1.", "smtp.example.test.", "SMTP.example.test", "2001:DB8::1", "2001:db8:0::1"} {
+		f := problems(t, nt, with("tls", map[string]any{"serverName": bad}))
+		if len(f) != 1 || f[0] != (notify.FieldError{Pointer: "/tls/serverName", MessageKey: "contact.settings.invalid"}) {
+			t.Errorf("serverName %q: %+v, want contact.settings.invalid at /tls/serverName", bad, f)
+		}
+	}
+	for _, good := range []string{"127.0.0.1", "smtp.example.test", "2001:db8::1"} {
+		if f := problems(t, nt, with("tls", map[string]any{"serverName": good})); f != nil {
+			t.Errorf("serverName %q: %+v, want valid", good, f)
+		}
+	}
+
+	ipOnly := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS, CertIPs: []net.IP{net.IPv4(127, 0, 0, 1)}})
+	dnsOnly := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS, CertDNS: []string{notifytest.SMTPName}})
+	at := func(srv *notifytest.SMTPServer, host, override string) map[string]any {
+		s := relaySettings(srv, "tls")
+		s["host"] = host
+		tlsSet := map[string]any{"caCertPem": srv.CAPEM}
+		if override != "" {
+			tlsSet["serverName"] = override
+		}
+		s["tls"] = tlsSet
+		return s
+	}
+	identity := func(s map[string]any) string {
+		id, err := RelayIdentity(raw(t, s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	cases := []struct {
+		name string
+		s    map[string]any
+		ok   bool
+	}{
+		{"IP literal, IP certificate", at(ipOnly, "127.0.0.1", ""), true},
+		{"IP override, IP certificate", at(ipOnly, notifytest.SMTPName, "127.0.0.1"), true},
+		{"DNS override, IP certificate", at(ipOnly, "127.0.0.1", notifytest.SMTPName), false},
+		{"DNS name, DNS certificate", at(dnsOnly, notifytest.SMTPName, ""), true},
+		{"IP literal, DNS certificate", at(dnsOnly, "127.0.0.1", ""), false},
+		{"DNS override, DNS certificate", at(dnsOnly, "127.0.0.1", notifytest.SMTPName), true},
+	}
+	for _, tc := range cases {
+		_, _, err := send(t, nt, tc.s, firing(""), nil)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: %v, want delivered %v", tc.name, err, tc.ok)
+		}
+		if !tc.ok && notify.Classify(err, false).Class != secrets.ClassTLS {
+			t.Errorf("%s: class %s, want tls", tc.name, notify.Classify(err, false).Class)
+		}
+	}
+	// Settings that verify against the same name hash alike; a different name never does.
+	if identity(at(ipOnly, "127.0.0.1", "")) != identity(at(ipOnly, "127.0.0.1", "127.0.0.1")) {
+		t.Error("the implicit and the explicit IP verification name hash differently")
+	}
+	if identity(at(ipOnly, "127.0.0.1", "127.0.0.1")) == identity(at(ipOnly, "127.0.0.1", notifytest.SMTPName)) {
+		t.Error("an IP and a DNS verification name hash alike")
+	}
+}

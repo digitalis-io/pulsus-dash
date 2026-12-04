@@ -248,10 +248,16 @@ func (n *Notifier) Validate(raw json.RawMessage) error {
 		}
 	}
 	if s.TLS != nil {
-		if plain {
+		switch {
+		case plain:
 			v.Add("/tls")
-		} else {
+		default:
 			form.CheckTLS(v, "/tls", s.TLS)
+			if s.TLS.ServerName != "" && len(s.TLS.ServerName) <= form.MaxServerName && !canonicalServerName(s.TLS.ServerName) {
+				// A trailing dot, upper case or a non-canonical IP literal would verify differently
+				// from the name the relay binding records: refused, so stored names are canonical.
+				v.Fields = append(v.Fields, notify.FieldError{Pointer: "/tls/serverName", MessageKey: "contact.settings.invalid"})
+			}
 		}
 	}
 	if s.Helo != "" && !ldh(s.Helo) {
@@ -271,6 +277,7 @@ type config struct {
 	to, cc   []mailbox
 	auth     *Auth
 	tls      *form.TLS
+	verify   string // verifyName: the TLS verification name, also in the relay binding
 }
 
 // errSettings is stored settings that fail Validate at send or render time (class internal).
@@ -286,7 +293,7 @@ func (n *Notifier) configOf(raw json.RawMessage) (*config, error) {
 	if err != nil {
 		return nil, errSettings
 	}
-	c := &config{host: s.Host, security: s.Security, helo: s.Helo, auth: s.Auth, tls: s.TLS}
+	c := &config{host: s.Host, security: s.Security, helo: s.Helo, auth: s.Auth, tls: s.TLS, verify: verifyName(s)}
 	if c.security == "" {
 		c.security = secStartTLS
 	}

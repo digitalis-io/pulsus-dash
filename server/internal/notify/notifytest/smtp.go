@@ -74,7 +74,11 @@ func (s SMTPSession) Commands() []string {
 type SMTPOptions struct {
 	Mode SMTPMode
 	// MaxTLS, when set, is the highest TLS version the server offers (and its lowest is TLS 1.0).
-	MaxTLS  uint16
+	MaxTLS uint16
+	// CertDNS and CertIPs, when either is set, are the server certificate's only subject
+	// alternative names (default: SMTPName and 127.0.0.1).
+	CertDNS []string
+	CertIPs []net.IP
 	Ext     []string
 	On      func(conn int, at string) SMTPStep
 	MaxLine int
@@ -100,7 +104,11 @@ func NewSMTPServer(t testing.TB, o SMTPOptions) *SMTPServer {
 	if o.MaxLine == 0 {
 		o.MaxLine = 512
 	}
-	cert, caPEM, err := smtpCert()
+	dns, ips := o.CertDNS, o.CertIPs
+	if dns == nil && ips == nil {
+		dns, ips = []string{SMTPName}, []net.IP{net.IPv4(127, 0, 0, 1)}
+	}
+	cert, caPEM, err := smtpCert(dns, ips)
 	if err != nil {
 		t.Fatalf("smtp certificate: %v", err)
 	}
@@ -424,8 +432,8 @@ func (x *smtpConn) data() bool {
 	return x.reply("DOT", "250 2.0.0 queued")
 }
 
-// smtpCert makes a CA and a server certificate for SMTPName and 127.0.0.1.
-func smtpCert() (tls.Certificate, string, error) {
+// smtpCert makes a CA and a server certificate for the names and addresses given.
+func smtpCert(dns []string, ips []net.IP) (tls.Certificate, string, error) {
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return tls.Certificate{}, "", err
@@ -446,7 +454,7 @@ func smtpCert() (tls.Certificate, string, error) {
 		return tls.Certificate{}, "", err
 	}
 	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: SMTPName}, NotBefore: now.Add(-time.Hour),
-		NotAfter: now.Add(24 * time.Hour), DNSNames: []string{SMTPName}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
+		NotAfter: now.Add(24 * time.Hour), DNSNames: dns, IPAddresses: ips,
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, caCert, &key.PublicKey, caKey)
 	if err != nil {

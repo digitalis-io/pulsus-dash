@@ -282,9 +282,10 @@ func (n *Notifier) Send(ctx context.Context, _ *notify.RenderedNotification, dc 
 func (n *Notifier) deliver(ctx context.Context, dc *notify.DeliveryCtx, c *config, from mailbox, rcpts []mailbox, mime []byte) (int, error) {
 	var tlsCfg *tls.Config
 	if c.security != secNone {
-		var o *egress.TLSOptions
+		// The verification name is verifyName's, the same value the relay binding hashed.
+		o := &egress.TLSOptions{ServerName: c.verify}
 		if c.tls != nil {
-			o = &egress.TLSOptions{RootCAsPEM: []byte(c.tls.CACertPEM), ServerName: c.tls.ServerName}
+			o.RootCAsPEM = []byte(c.tls.CACertPEM)
 		}
 		var err error
 		if tlsCfg, err = dc.Egress.TLSConfig(c.host, o); err != nil {

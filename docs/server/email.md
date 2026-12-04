@@ -58,8 +58,13 @@ object. A uid keeps its kind: see [contact points](contact-points.md#kinds).
 
 **The password is bound to its relay.** When a save sets the password, the server records the
 relay identity it was given for in `auth.relay` (the hex SHA-256 of the host, the effective port
-and security mode, the effective TLS verification name (`tls.serverName`, else the host, so naming
-the host explicitly changes nothing) and the extra CAs; a value sent by a client is ignored). A
+and security mode, the effective TLS verification name (`tls.serverName`, else the host in lower
+case, so naming the host explicitly changes nothing) and the extra CAs; a value sent by a client is
+ignored). One function derives that verification name, and the handshake verifies against the
+same value (an IP literal against an IP subject alternative name, a name against a DNS one). A
+`tls.serverName` that is not in its canonical form (a trailing dot, upper case, a non-canonical
+IP literal such as `192.0.2.1.`) is refused with `contact.settings.invalid` at `/tls/serverName`,
+so a stored name never verifies differently from the name the binding recorded. A
 save that keeps the password while any part of that identity changes is refused with
 `contact.secret.rebind_required` at `/integrations/<i>/settings/auth/password`: supply the
 password again, or drop `auth`, so a stored credential never follows an edit to another host. A
@@ -216,7 +221,8 @@ show such duplicates once).
 `TestEmailMessageGolden`, `TestEmailContract`, `TestEmailFieldsClosed`,
 `TestEmailDisplayNameDropped`, `TestMailboxAndDomain`, `TestSubjectEncoding`, `TestEmailSettings`,
 `TestSMTPBounded`, `TestSMTPReplies`, `TestEmailFrame`, `TestSMTPFinalReplyComplete`,
-`TestSMTPAuthBufferZeroed`, `TestSMTPTLSVersionAlert`, `TestEmailRelayBinding` (`server/internal/notify/email`, against
+`TestSMTPAuthBufferZeroed`, `TestSMTPTLSVersionAlert`, `TestEmailRelayBinding`,
+`TestEmailVerifyNameOneSource` (`server/internal/notify/email`, against
 `notifytest.SMTPServer`, a scripted relay that also builds without the `itest` tag);
 `TestEmailDelivery` (`itest:email-delivery`), `TestEmailTLSTransient`,
 `TestEmailUnknownOutcomeSameMessageID`, `TestEmailRefusals`, `TestKindEditBetweenAttempts`,
