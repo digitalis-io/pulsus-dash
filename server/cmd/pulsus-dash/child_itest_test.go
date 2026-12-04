@@ -88,8 +88,9 @@ func probeWork() leader.WorkFunc {
 	}
 }
 
-// stallStore stalls the clock sampler (mode sample) or the first acquire after the stall file
-// appears (mode acquire); each blocks on its context and logs itest_stalled once.
+// stallStore stalls the clock sampler (mode sample), the first acquire after the stall file
+// appears (mode acquire) or every acquire from then on (mode acquire-all); each blocks on its
+// context and logs itest_stalled.
 type stallStore struct {
 	lease.Store
 	mode, file string
@@ -107,7 +108,7 @@ func (s *stallStore) ClockSample(ctx context.Context) (time.Time, time.Time, tim
 
 func (s *stallStore) OpenLeaseConn(ctx context.Context) (lease.LeaseConn, error) {
 	c, err := s.Store.OpenLeaseConn(ctx)
-	if err != nil || s.mode != "acquire" {
+	if err != nil || (s.mode != "acquire" && s.mode != "acquire-all") {
 		return c, err
 	}
 	return &stallConn{LeaseConn: c, s: s}, nil
@@ -121,7 +122,11 @@ type stallConn struct {
 func (c *stallConn) TryAcquire(ctx context.Context, key string, holder uuid.UUID, ttl time.Duration) (res core.AcquireResult, err error) {
 	stall := false
 	if _, statErr := os.Stat(c.s.file); statErr == nil {
-		c.s.once.Do(func() { stall = true })
+		if c.s.mode == "acquire-all" {
+			stall = true // every acquire from the file on (#577: no replica can lead)
+		} else {
+			c.s.once.Do(func() { stall = true })
+		}
 	}
 	if !stall {
 		return c.LeaseConn.TryAcquire(ctx, key, holder, ttl)
