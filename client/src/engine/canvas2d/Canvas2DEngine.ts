@@ -818,13 +818,12 @@ class Canvas2DFrame implements ChartFrame {
         this.geoPending = null;
         this.attachGeo(mod);
       },
-      (e: unknown) => {
+      () => {
         if (gen !== this.geoGen) return;
         // The frame stays blank with no `drawn`; the next geomap spec imports again.
         this.geoPending = null;
-        console.warn(
-          `pulsus map renderer unavailable: ${e instanceof Error ? e.message : String(e)}`,
-        );
+        // #611: no error text (an import's message names its URL).
+        console.warn('pulsus map renderer unavailable');
         // The producer contract (plan #234 Part 3 §4.4a): one summary with no geo part tells the
         // host the renderer could not load, only for the live geomap of this generation.
         if (this.disposed || this.spec?.kind !== 'geomap') return;

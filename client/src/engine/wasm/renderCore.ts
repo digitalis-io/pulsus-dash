@@ -180,13 +180,12 @@ export function runRender(b: RenderBindings): void {
   /** ST: the batch buffers whose records are queued, not yet applied by a tick. */
   const held: ArrayBuffer[] = [];
 
-  function logOnce(what: string, id: number, e: unknown): void {
+  /** #611: the frame and the step only; the error's text never leaves the worker. */
+  function logOnce(what: string, id: number): void {
     const key = `${what}:${String(id)}`;
     if (logged.has(key)) return;
     logged.add(key);
-    console.error(
-      `pulsus engine: frame ${String(id)} ${what}: ${e instanceof Error ? e.message : String(e)}`,
-    );
+    console.error(`pulsus engine: frame ${String(id)} ${what}: error`);
   }
 
   /** ST: the engine's `INPUT_BAD` (its own memory, this thread). */
@@ -349,8 +348,8 @@ export function runRender(b: RenderBindings): void {
         }
         try {
           b.frame_create(m.id, m.canvas, m.frameId);
-        } catch (e) {
-          logOnce('create', m.id, e);
+        } catch {
+          logOnce('create', m.id);
           scope.postMessage({
             t: 'events',
             json: JSON.stringify([{ t: 'failed', id: m.id, reason: 'surface' }]),
@@ -360,8 +359,8 @@ export function runRender(b: RenderBindings): void {
       case 'spec':
         try {
           b.frame_set_spec(m.id, m.json);
-        } catch (e) {
-          logOnce('spec', m.id, e);
+        } catch {
+          logOnce('spec', m.id);
         }
         break;
       case 'fit':
@@ -379,8 +378,8 @@ export function runRender(b: RenderBindings): void {
             b.frame_data_series(m.id, s.key, [...s.names], [...s.values], s.t, s.v);
           }
           b.frame_data_end(m.id);
-        } catch (e) {
-          logOnce('data', m.id, e);
+        } catch {
+          logOnce('data', m.id);
           b.frame_data_clear(m.id);
         }
         break;
@@ -421,17 +420,15 @@ export function runRender(b: RenderBindings): void {
       case 'atlas':
         try {
           b.engine_text_atlas?.(m.json, [...m.pages]);
-        } catch (e) {
-          console.warn(`pulsus engine: atlas: ${e instanceof Error ? e.message : String(e)}`);
+        } catch {
+          console.warn('pulsus engine: atlas: error');
         }
         break;
       case 'face':
         try {
           b.engine_text_face?.(m.file, m.bytes);
-        } catch (e) {
-          console.warn(
-            `pulsus engine: face ${m.file}: ${e instanceof Error ? e.message : String(e)}`,
-          );
+        } catch {
+          console.warn('pulsus engine: face: error');
         }
         break;
       case 'face-failed':
@@ -567,12 +564,12 @@ export function runRender(b: RenderBindings): void {
   scope.addEventListener('message', (e) => {
     const m = e.data;
     if (m.t === 'boot') {
-      boot(m).catch((e: unknown) => {
-        // A throw before the status (the engine's start, its instantiation): Failed, with why, at
-        // once rather than at the boot timeout. A later throw is the engine's (a trap).
-        if (statusPosted) throw e;
-        const reason = e instanceof Error ? e.message : String(e);
-        scope.postMessage({ t: 'status', status: 4, adapter: '', cb: 0, reason });
+      boot(m).catch(() => {
+        // #611: only a category leaves the worker, never the error's text. A throw before the
+        // status (the engine's start, its instantiation) is status 4 at once rather than at the
+        // boot timeout; one after it (the pool's start) fails the worker set (`startup-failed`).
+        if (statusPosted) scope.postMessage({ t: 'startup-failed' });
+        else scope.postMessage({ t: 'status', status: 4, adapter: '', cb: 0 });
       });
       return;
     }

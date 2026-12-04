@@ -14,14 +14,15 @@
  * booted (or failed to boot) an engine, null before; `onEngineMode` subscribes (the ST banner).
  *
  * Plan #68 D2 (§3.3): when an MT engine boots, this file fills the API layer's range decoder slot
- * (`api/rangeDecoder.ts`) with the engine's DSF sessions and its chunk references; a failure for
- * the session clears it. ST, Canvas 2D and the queries before the first boot stay on JSON.
+ * (`api/rangeDecoder.ts`) with the engine's DSF sessions and its chunk references; it is cleared
+ * once no worker decodes (#611: a fatal report keeps its worker as the page's decoder). ST,
+ * Canvas 2D and the queries before the first boot stay on JSON.
  */
 import { createContext } from 'react';
 import { setRangeDecoder, streamDecoder, type DecodeSession } from '../api/rangeDecoder';
 import type { ChartEngine } from './api';
 import { Canvas2DEngine } from './canvas2d/Canvas2DEngine';
-import { attemptsFor, bootChain } from './bootChain';
+import { attemptsFor, bootChain, eagerLoader, safeBootError, safeLoader } from './bootChain';
 import {
   asRetry,
   bootPolicy,
@@ -77,9 +78,13 @@ export function defaultChartEngine(): ChartEngine {
               forceT2: a.forceT2,
               mode: a.mode,
               markFailed: () => {
-                setRangeDecoder(null);
                 markSessionFailed('engine-trap');
                 setMode({ mode: 'canvas2d', reason: 'failed' });
+              },
+              // #611: a fatal report keeps its worker as the decoder; only a worker that is gone
+              // clears the slot.
+              onDecoderLost: () => {
+                setRangeDecoder(null);
               },
               ...(probe === undefined ? {} : { probe }),
             }),
@@ -95,13 +100,21 @@ export function defaultChartEngine(): ChartEngine {
             fillDecoder(b);
             // The test build's hooks (#69 Part 1 §5); absent from every other build.
             if (import.meta.env.VITE_ENGINE_PROBE === '1') {
-              void import('./testHooks').then((h) => {
-                h.installTestHooks(b);
-              });
+              void import('./testHooks').then(
+                (h) => {
+                  h.installTestHooks(b);
+                },
+                () => {
+                  // #611: no error text in the console.
+                  console.warn('pulsus engine: test hooks: error');
+                },
+              );
             }
             return b;
           },
-          (e: unknown) => {
+          (err: unknown) => {
+            // #611: only categories go on (the route's log and reason, the session flag).
+            const e = safeBootError(err);
             setMode(
               countsAsFailure(e) ? { mode: 'canvas2d', reason: 'failed' } : { mode: 'canvas2d' },
             );
@@ -115,14 +128,23 @@ export function defaultChartEngine(): ChartEngine {
     ) {
       // Fault builds, `?probe=1`: `__dashProbe` shares the page's engine (plan #68 C2a1 §3.4).
       const search = location.search;
-      const probed = import('../dev/engineProbe').then((p) => p.installProbe(load, search));
+      // #611: the probe installs eagerly, and its import's failure (its message names a URL) is
+      // handled as it starts: a category when a frame asks, never an unhandled rejection.
+      const probed = eagerLoader(
+        import('../dev/engineProbe').then((p) => p.installProbe(load, search)),
+      );
+      engine = new RoutingEngine(markOnFailure(asRetry(policy, probed)), canvas2d, routing);
+    } else {
       engine = new RoutingEngine(
-        markOnFailure(asRetry(policy, () => probed.then((get) => get()))),
+        markOnFailure(
+          asRetry(
+            policy,
+            safeLoader(() => load()),
+          ),
+        ),
         canvas2d,
         routing,
       );
-    } else {
-      engine = new RoutingEngine(markOnFailure(asRetry(policy, () => load())), canvas2d, routing);
     }
   } else if (
     import.meta.env.VITE_ENGINE_FAULTS === '1' &&

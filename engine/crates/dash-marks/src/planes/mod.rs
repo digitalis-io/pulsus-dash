@@ -56,7 +56,16 @@ fn buffer(ctx: &GpuContext, n: u64) -> wgpu::Buffer {
     })
 }
 
-impl PlanePass {
+/// The plane pipelines (depth-tested and flat) and their bind group layout for one target format
+/// (#613: shared by every renderer of the device).
+#[derive(Clone, Debug)]
+pub(crate) struct PlanesPipe {
+    bgl: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+    pipeline_flat: wgpu::RenderPipeline,
+}
+
+impl PlanesPipe {
     pub(crate) fn new(ctx: &GpuContext, format: wgpu::TextureFormat) -> Self {
         let d = &ctx.device;
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -121,6 +130,18 @@ impl PlanePass {
         };
         let pipeline = make(Some(crate::line::depth_format(ctx.tier)));
         let pipeline_flat = make(None);
+        Self {
+            bgl,
+            pipeline,
+            pipeline_flat,
+        }
+    }
+}
+
+impl PlanePass {
+    /// The plane pass's buffers on shared pipelines.
+    pub(crate) fn new(ctx: &GpuContext, pipe: &PlanesPipe) -> Self {
+        let d = &ctx.device;
         let uniform = d.create_buffer(&wgpu::BufferDescriptor {
             label: Some("planes uniform"),
             size: std::mem::size_of::<U>() as u64,
@@ -129,15 +150,15 @@ impl PlanePass {
         });
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("planes"),
-            layout: &bgl,
+            layout: &pipe.bgl,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: uniform.as_entire_binding(),
             }],
         });
         Self {
-            pipeline,
-            pipeline_flat,
+            pipeline: pipe.pipeline.clone(),
+            pipeline_flat: pipe.pipeline_flat.clone(),
             bind,
             uniform,
             instances: buffer(ctx, 64),

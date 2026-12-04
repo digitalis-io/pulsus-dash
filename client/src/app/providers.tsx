@@ -96,6 +96,15 @@ function createRangeStoreSlot(
     ensure(create, wire) {
       store ??= create(api);
       unwire ??= wire(store, qc);
+      // Fault builds with `?probe=1` (#613): the e2e suite drops the store's data to check that the
+      // engine releases every chunk (a release build has neither this block nor the global).
+      if (
+        import.meta.env.VITE_ENGINE_FAULTS === '1' &&
+        typeof location !== 'undefined' &&
+        new URLSearchParams(location.search).get('probe') === '1'
+      ) {
+        (globalThis as { __dashProbeRangeStore?: unknown }).__dashProbeRangeStore = store;
+      }
       return store;
     },
     dispose() {

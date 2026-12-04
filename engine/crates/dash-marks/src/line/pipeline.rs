@@ -8,7 +8,7 @@ use dash_gpu::GpuContext;
 
 use super::gpu::INSTANCE_BYTES;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Pipelines {
     pub(super) view_bgl: wgpu::BindGroupLayout,
     pub(super) line: wgpu::RenderPipeline,
@@ -122,7 +122,7 @@ const MARKS_FRONT_FACE: wgpu::FrontFace = wgpu::FrontFace::Ccw;
 pub(super) const DIM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// The T1 decimation passes P1–P5 (never created on T2, which has no compute).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct ComputePipelines {
     pub(super) pass_bgl: wgpu::BindGroupLayout,
     pub(super) data_bgl: wgpu::BindGroupLayout,

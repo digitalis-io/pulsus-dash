@@ -46,6 +46,8 @@ export interface RenderOptions {
   readonly onEvents: (json: string) => void;
   /** An uncaught error in the render worker (a trap). */
   readonly onError: (e: unknown) => void;
+  /** #611: the render worker or a pool worker panicked (its trap follows, or never comes). */
+  readonly onPanic?: () => void;
   /** ST: the worker returned a batch (`input-ack`). */
   readonly onInputAck?: (m: Extract<RenderToMain, { t: 'input-ack' }>) => void;
   /** Plan #68 D2: the boot epoch the worker's chunk references carry (default 1). */
@@ -75,11 +77,17 @@ export interface RenderHandle {
   readonly worker: WorkerLike;
   /** The first status, or null when none came in time. */
   readonly status: Promise<Status | null>;
-  /** Why `status` is null: `timeout`, `worker load timeout` or `worker error: …`. */
-  failure(): string;
+  /**
+   * Why `status` is null, as a category (#611: never the error's text): `timeout`,
+   * `load-timeout` or `worker-error`.
+   */
+  failure(): BootFailure;
   /** Ends the render and pool workers. */
   terminate(): void;
 }
+
+/** Why a boot found no status (#611): a category, never the error's text. */
+export type BootFailure = 'timeout' | 'load-timeout' | 'worker-error';
 
 /** `clamp(hwc − 3 − clamp(⌊hwc/4⌋, 1, 3), 1, 6)`: the pool beside render, data and main. */
 export function poolSize(hwc: number): number {
@@ -129,16 +137,28 @@ export function startRender(o: RenderOptions): RenderHandle {
   const status = new Promise<Status | null>((resolve) => {
     settle = resolve;
   });
-  let why = 'timeout';
+  let why: BootFailure = 'timeout';
   // The boot timeout runs from the worker's `loaded`, not its spawn: fetching the worker's script
   // (on a dev server, its whole module graph) over a slow network is not a slow boot (T03 §9.3).
   // The load itself has its own, longer, ceiling.
   let loaded = false;
+  /**
+   * #611: set before the workers are ended; from then on every message and error of this handle's
+   * workers (a late `spawn-pool`, a probe reply, a credit) is dropped at the listener.
+   */
+  let retired = false;
   let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
-    why = 'worker load timeout';
+    why = 'load-timeout';
     settle(null);
   }, o.loadTimeoutMs ?? LOAD_TIMEOUT_MS);
+  const end = (): void => {
+    retired = true;
+    clearTimeout(timer);
+    worker.terminate();
+    for (const p of pools.splice(0)) p.terminate();
+  };
   worker.addEventListener('message', (e) => {
+    if (retired) return;
     const m = (e as MessageEvent<RenderToMain>).data;
     switch (m.t) {
       case 'loaded':
@@ -164,12 +184,39 @@ export function startRender(o: RenderOptions): RenderHandle {
       case 'chunk-stats':
         o.onDecode?.(m);
         return;
+      case 'panic':
+        o.onPanic?.();
+        return;
+      case 'startup-failed':
+        // #611: a step after the status threw (the pool's start): the worker set has failed.
+        o.onError(m);
+        return;
+      case 'pool-error':
+        return;
       case 'spawn-pool': {
         if (memory === null || st) return;
-        const p = o.spawnPool();
-        pools.push(p);
         const msg: PoolMessage = { t: 'pool', module: o.module, memory, ptr: m.ptr };
-        p.postMessage(msg);
+        try {
+          const p = o.spawnPool();
+          pools.push(p);
+          // #611: a pool thread's panic or failure fails the worker set, as a render trap does
+          // (a pool that dies never returns its work). The host handles one failure per boot.
+          p.addEventListener('message', (pe) => {
+            if (retired) return;
+            const pm = (pe as MessageEvent<RenderToMain>).data;
+            if (pm.t === 'panic') o.onPanic?.();
+            else if (pm.t === 'pool-error') o.onError(pm);
+          });
+          p.addEventListener('error', (pe) => {
+            // #611: cancelled first, so the browser never reports its message or file.
+            (pe as { preventDefault?: () => void } | null)?.preventDefault?.();
+            if (!retired) o.onError(pe);
+          });
+          p.postMessage(msg);
+        } catch (err) {
+          // A pool that cannot be made or started fails the worker set too.
+          o.onError(err);
+        }
         return;
       }
       case 'events':
@@ -193,10 +240,13 @@ export function startRender(o: RenderOptions): RenderHandle {
     }
   });
   worker.addEventListener('error', (e) => {
+    // #611: cancelled first, so the browser never reports its message or file; a live worker's
+    // error then goes to recovery as a category.
+    (e as { preventDefault?: () => void } | null)?.preventDefault?.();
+    if (retired) return;
     clearTimeout(timer);
     // Before a status this is the boot's failure (a script that did not load, or a throw).
-    const msg = (e as { message?: unknown } | null)?.message;
-    why = `worker error: ${typeof msg === 'string' && msg !== '' ? msg : 'the script did not load or threw'}`;
+    why = 'worker-error';
     settle(null);
     o.onError(e);
   });
@@ -216,16 +266,18 @@ export function startRender(o: RenderOptions): RenderHandle {
     ...(o.fault === undefined ? {} : { fault: o.fault }),
     ...(o.ringStart === undefined || st ? {} : { ringStart: o.ringStart }),
   };
-  worker.postMessage(boot);
+  try {
+    worker.postMessage(boot);
+  } catch (err) {
+    // The boot post threw: nothing of this start outlives it (#611).
+    end();
+    throw err;
+  }
   return {
     worker,
     status,
     failure: () => why,
-    terminate() {
-      clearTimeout(timer);
-      worker.terminate();
-      for (const p of pools.splice(0)) p.terminate();
-    },
+    terminate: end,
   };
 }
 

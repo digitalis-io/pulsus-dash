@@ -181,8 +181,6 @@ export type RenderToMain =
       readonly cb: number;
       /** The shared memory (MT); the ST engine's memory is its own. */
       readonly memory?: WebAssembly.Memory;
-      /** Status 4 from a throw in the worker's boot: what threw. */
-      readonly reason?: string;
     }
   /**
    * ST (plan #68 C2d2 §3.2): a batch's buffer back after the tick that applied it; `depth` is the
@@ -195,6 +193,15 @@ export type RenderToMain =
       readonly bad: number;
     }
   | { readonly t: 'spawn-pool'; readonly ptr: number }
+  /**
+   * #611: the engine's panic hook ran (render worker or pool worker), just before its trap; no
+   * payload (T05-013).
+   */
+  | { readonly t: 'panic' }
+  /** #611: a pool worker's thread ended with an error (posted by `pool.worker.ts`). */
+  | { readonly t: 'pool-error' }
+  /** #611: a startup step after the status (the pool's start) threw; no payload. */
+  | { readonly t: 'startup-failed' }
   /** Plan #68 D2 §3.1: bytes the pool has consumed of decode `req`. */
   | { readonly t: 'decode-credit'; readonly req: number; readonly bytes: number }
   /** A decoded range: the chunk's table id and epoch, the head, `ts` and `vs` (transferred). */

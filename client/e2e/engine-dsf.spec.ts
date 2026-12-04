@@ -61,6 +61,7 @@ declare global {
       clear(): void;
     };
     __bodyReads: string[];
+    __dashProbeRangeStore?: { dropTenant(tenant: string): void };
   }
 }
 
@@ -522,12 +523,15 @@ test.describe('e2e:engine-dsf', () => {
     }
     const sent = new Map<Request, Sent>();
     let tracking = false;
-    // The view's DSF answers since the board opened (the cold load's included).
+    // Every DSF answer of the page (#613): the boot board's too, whose chunks the page-wide range
+    // store may still hold after its board closed.
     let dsfAnswers = 0;
     const answered = (): number => dsfAnswers;
     page.on('response', (r) => {
-      const b = new URL(r.url()).pathname === RANGE ? bodyOf(r.request()) : null;
-      if (b?.query === 'dsf_slow' && (r.headers()['content-type'] ?? '').startsWith(DSF)) {
+      if (
+        new URL(r.url()).pathname === RANGE &&
+        (r.headers()['content-type'] ?? '').startsWith(DSF)
+      ) {
         dsfAnswers++;
       }
     });
@@ -621,7 +625,8 @@ test.describe('e2e:engine-dsf', () => {
         .toBe(rs.filter((x) => x.end === 'failed').length);
       await expect(panel(page, 's').locator('[data-frame-ready="true"]')).toHaveCount(1);
       // The query cache dropped and collected: the table keeps at most one chunk per answered DSF
-      // request (the frame's and the range store's segments), none of a cancelled one.
+      // request (the frame's and the range store's segments), none of a cancelled one. Both are
+      // read in the same poll (#613): the range store's ladder may answer more meanwhile.
       const cdp = await page.context().newCDPSession(page);
       await page.evaluate(() => window.__dashProbeQueries?.clear());
       await expect
@@ -629,11 +634,34 @@ test.describe('e2e:engine-dsf', () => {
           async () => {
             await cdp.send('HeapProfiler.collectGarbage');
             await page.evaluate(() => new Promise((r) => setTimeout(r, 100)));
-            return (await chunkStats(page))?.count ?? -1;
+            const count = (await chunkStats(page))?.count ?? -1;
+            const n = answered();
+            return count >= 0 && count <= n
+              ? 'within'
+              : `${String(count)} chunks, ${String(n)} answers`;
           },
           { timeout: 30_000 },
         )
-        .toBeLessThanOrEqual(answered());
+        .toBe('within');
+      // Every owner dropped (#613 review): the frames (a page without charts), the query cache and
+      // the range store. Each chunk's array is collected and released: the table returns to its
+      // baseline, empty. A broken `chunk-release` keeps them.
+      await navigate(page, `/t/demo/boards?refresh=off${ENGINE}`);
+      await expect(page.locator('[data-chart-frame]')).toHaveCount(0);
+      await page.evaluate(() => {
+        window.__dashProbeRangeStore?.dropTenant('demo');
+        window.__dashProbeQueries?.clear();
+      });
+      await expect
+        .poll(
+          async () => {
+            await cdp.send('HeapProfiler.collectGarbage');
+            await page.evaluate(() => new Promise((r) => setTimeout(r, 100)));
+            return (await chunkStats(page))?.count ?? -1;
+          },
+          { message: 'the table empties once every owner is gone', timeout: 30_000 },
+        )
+        .toBe(0);
     });
   });
 

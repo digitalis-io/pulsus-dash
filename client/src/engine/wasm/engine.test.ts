@@ -5,157 +5,27 @@
  * gate`, `dispose`, `restart`): every status gets a new input ring on its memory; a frame's
  * records wait for its `created` and are dropped by its dispose.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeEngine } from '../../test/fakeEngine';
-import { CB, KIND_CAMERA, KIND_OVERLAY, KIND_RESIZE, memory, RingView } from '../../test/ringView';
-import type { ChartEngine, FrameData, VisSpec } from '../api';
-import { RoutingEngine } from '../route';
-import { loadBackend, type Backend, type WorkerLike } from './engine';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  canvases,
+  D,
+  FakeWorker,
+  flush,
+  KEY,
+  MODULE,
+  notices,
+  page,
+  S,
+  transferred,
+  installEngineHost,
+  W,
+  type Msg,
+  type Page,
+} from '../../test/engineHostKit';
+import { CB, KIND_CAMERA, KIND_OVERLAY, KIND_RESIZE } from '../../test/ringView';
+import { loadBackend, type Backend } from './engine';
 
-const S: VisSpec = { kind: 'line', title: 'T', unit: { kind: 'none' } };
-const D: FrameData = {
-  kind: 'series',
-  series: [
-    {
-      key: '00000000000000aa',
-      labels: { job: 'api' },
-      timestamps: new Float64Array([1, 2]),
-      values: new Float64Array([3, 4]),
-    },
-  ],
-};
-const W = { fromMs: 0, toMs: 10 };
-const KEY = 'pulsus-dash.engine-failed';
-const MODULE = { tag: 'module' } as unknown as WebAssembly.Module;
-
-interface Msg {
-  readonly t: string;
-  readonly [k: string]: unknown;
-}
-
-class FakeWorker implements WorkerLike {
-  readonly sent: Msg[] = [];
-  /** The worker's engine memory: the control block at `CB`, idle at boot (T03 §4.3). */
-  readonly memory = memory();
-  readonly ring = new RingView(this.memory);
-  constructor() {
-    this.ring.setIdle(1);
-  }
-  terminated = false;
-  private readonly listeners = new Map<string, ((e: unknown) => void)[]>();
-  postMessage(msg: unknown): void {
-    this.sent.push(msg as Msg);
-  }
-  terminate(): void {
-    this.terminated = true;
-  }
-  addEventListener(type: string, cb: (e: unknown) => void): void {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), cb]);
-  }
-  emit(type: string, e: unknown): void {
-    for (const cb of this.listeners.get(type) ?? []) cb(e);
-  }
-  message(data: unknown): void {
-    this.emit('message', { data });
-  }
-  status(status = 1): void {
-    this.message({ t: 'status', status, adapter: 'swiftshader', cb: CB, memory: this.memory });
-    this.message({ t: 'spawn-pool', ptr: 8 });
-  }
-  drawn(id: number): void {
-    const ev = { cssWidth: 300, cssHeight: 150, dpr: 1 };
-    this.message({
-      t: 'events',
-      json: JSON.stringify([{ t: 'drawn', id, ev, startMs: 1, endMs: 2, series: 1 }]),
-    });
-  }
-  trap(): void {
-    this.emit('error', { message: 'unreachable' });
-  }
-  created(...ids: number[]): void {
-    this.message({ t: 'events', json: JSON.stringify(ids.map((id) => ({ t: 'created', id }))) });
-  }
-  inputs(): number {
-    return this.sent.filter((m) => m.t === 'input').length;
-  }
-}
-
-const flush = async (): Promise<void> => {
-  for (let i = 0; i < 10; i++) await Promise.resolve();
-};
-
-interface Page {
-  readonly render: FakeWorker[];
-  readonly pools: FakeWorker[];
-  readonly c2d: ReturnType<typeof fakeEngine>;
-  readonly host: HTMLElement;
-  readonly engine: ChartEngine;
-}
-
-async function page(markFailed: () => void, status = 1): Promise<Page> {
-  const render: FakeWorker[] = [];
-  const pools: FakeWorker[] = [];
-  const c2d = fakeEngine();
-  const engine = new RoutingEngine(
-    () =>
-      loadBackend({
-        forceT2: false,
-        markFailed,
-        compile: () => Promise.resolve(MODULE),
-        spawnRender: () => {
-          const w = new FakeWorker();
-          render.push(w);
-          return w;
-        },
-        spawnPool: () => {
-          const w = new FakeWorker();
-          pools.push(w);
-          return w;
-        },
-        timeoutMs: 10_000,
-      }),
-    c2d,
-  );
-  const host = document.createElement('div');
-  const canvas = document.createElement('canvas');
-  host.append(canvas);
-  document.body.append(host);
-  const f = engine.createFrame(canvas, { timeZone: 'UTC', keyTarget: null, id: 'f1' });
-  f.setSpec(S);
-  f.setData(D);
-  f.setTimeWindow(W);
-  f.setTheme('dark');
-  f.resize(300, 150, 1);
-  await flush();
-  render[0]?.status(status);
-  await flush();
-  return { render, pools, c2d, host, engine };
-}
-
-const canvases = (h: HTMLElement): HTMLCanvasElement[] => [...h.querySelectorAll('canvas')];
-const notices = (h: HTMLElement): number => h.querySelectorAll('[data-engine-notice]').length;
-
-let transferred: unknown[] = [];
-beforeEach(async () => {
-  sessionStorage.clear();
-  // #69 Part 1: the routing frames read the session flag (`gpuUsable`); a test that ended the
-  // engine set it in module memory too.
-  (await import('../failFlag')).clearSessionFailed();
-  transferred = [];
-  Object.defineProperty(HTMLCanvasElement.prototype, 'transferControlToOffscreen', {
-    configurable: true,
-    value(this: HTMLCanvasElement) {
-      const off = { from: this } as unknown as OffscreenCanvas;
-      transferred.push(off);
-      return off;
-    },
-  });
-});
-afterEach(() => {
-  Reflect.deleteProperty(HTMLCanvasElement.prototype, 'transferControlToOffscreen');
-  document.body.replaceChildren();
-  vi.restoreAllMocks();
-});
+installEngineHost();
 
 /** (a) up to the restart: #2 booted with the frame replayed. */
 async function restarted(p: Page): Promise<FakeWorker> {
@@ -176,8 +46,8 @@ async function restarted(p: Page): Promise<FakeWorker> {
   // Plan #68 C2c1: the replayed events (none) go too; C2c2: and the replayed selection (none).
   expect(after.map((m) => m.t)).toEqual(['create', 'spec', 'data', 'theme', 'events', 'selection']);
   expect(after[0]).toMatchObject({ t: 'create', id: 1, frameId: 'f1' });
-  expect(after[0]?.['canvas']).toBe(transferred[1]);
-  expect(transferred[1]).not.toBe(transferred[0]);
+  expect(after[0]?.['canvas']).toBe(transferred()[1]);
+  expect(transferred()[1]).not.toBe(transferred()[0]);
   expect(after[3]).toEqual({ t: 'theme', id: 1, theme: 0 });
   expect(after[4]).toEqual({ t: 'events', id: 1, atMs: new Float64Array([]) });
   // A new ring on the new worker's memory: the frame's camera, overlay (plan #68 C2b) and size
@@ -326,7 +196,9 @@ describe('engine restart policy (T03 §9.2)', () => {
     await flush();
     expect(canvases(p.host)[1]?.dataset['engine']).toBe('canvas2d');
     expect(p.render).toHaveLength(1);
-    expect(p.render[0]?.terminated).toBe(true);
+    // #611: the worker runs on as the page's DSF decoder; its frames are disposed there.
+    expect(p.render[0]?.terminated).toBe(false);
+    expect(p.render[0]?.sent.filter((m) => m.t === 'dispose')).toEqual([{ t: 'dispose', id: 1 }]);
     expect(sessionStorage.getItem(KEY)).toBe('1');
   });
 });

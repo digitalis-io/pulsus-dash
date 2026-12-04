@@ -4,21 +4,15 @@
 //! surface at its own size and the result is transferred to the frame's `bitmaprenderer`.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use dash_gpu::{FrameTarget, GpuContext, Tier};
 use wasm_bindgen::JsCast;
 
-/// Why the GPU could not start.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum InitError {
-    #[error("no adapter")]
-    NoAdapter,
-    #[error("device: {0}")]
-    Device(String),
-    #[error("surface: {0}")]
-    Surface(String),
-}
+use crate::recovery::{GpuErrorKind, LostReason, lines};
+
+/// Why the GPU could not start: a category only (#611).
+pub(crate) type InitError = crate::recovery::InitFailure;
 
 /// The device and what made it.
 pub(crate) struct Gpu {
@@ -29,6 +23,9 @@ pub(crate) struct Gpu {
     pub(crate) shared: Option<Shared>,
     /// Set by the device-lost callback.
     pub(crate) lost: Arc<AtomicBool>,
+    /// The last loss's reason (#611): `LostReason::code`, 0 before any loss. An atomic, so the
+    /// callback never blocks the render loop (T03-008).
+    pub(crate) lost_why: Arc<AtomicU8>,
 }
 
 impl std::fmt::Debug for Gpu {
@@ -66,7 +63,7 @@ async fn device(
     adapter
         .request_device(&desc)
         .await
-        .map_err(|e| InitError::Device(e.to_string()))
+        .map_err(InitError::device)
 }
 
 /// The surface format: `Bgra8Unorm` or `Rgba8Unorm`, never sRGB (D-BLEND).
@@ -79,19 +76,42 @@ pub(crate) fn format(caps: &wgpu::SurfaceCapabilities) -> Option<wgpu::TextureFo
     .find(|f| caps.formats.contains(f))
 }
 
-fn watch(device: &wgpu::Device) -> Arc<AtomicBool> {
+/// The device's loss flag and its last reason code.
+type Watch = (Arc<AtomicBool>, Arc<AtomicU8>);
+
+/// wgpu's reason as the engine's category.
+fn lost_reason(r: wgpu::DeviceLostReason) -> LostReason {
+    match r {
+        wgpu::DeviceLostReason::Destroyed => LostReason::Destroyed,
+        wgpu::DeviceLostReason::Unknown => LostReason::Unknown,
+    }
+}
+
+fn watch(device: &wgpu::Device) -> Watch {
     let lost = Arc::new(AtomicBool::new(false));
-    let l = lost.clone();
-    device.set_device_lost_callback(move |_reason, _message| {
+    let why = Arc::new(AtomicU8::new(0));
+    let (l, w) = (lost.clone(), why.clone());
+    // #611 (T05-013): only the category is logged and reported, in every build; the driver's
+    // message, which may hold labels or paths, never.
+    device.set_device_lost_callback(move |reason, _message| {
+        let r = lost_reason(reason);
+        w.store(r.code(), Ordering::Release);
+        web_sys::console::warn_1(&lines::lost(r).into());
         l.store(true, Ordering::Release);
         // The frame loop may be idle: a tick handles the loss (review r1 #2).
         super::wake();
     });
-    // Validation errors are logged, never a panic: a frame that fails reports `failed`.
+    // Validation errors are logged (their kind only), never a panic: a frame that fails reports
+    // `failed`.
     device.on_uncaptured_error(Arc::new(|e: wgpu::Error| {
-        web_sys::console::warn_1(&format!("pulsus engine: {e}").into());
+        let k = match e {
+            wgpu::Error::OutOfMemory { .. } => GpuErrorKind::OutOfMemory,
+            wgpu::Error::Validation { .. } => GpuErrorKind::Validation,
+            wgpu::Error::Internal { .. } => GpuErrorKind::Internal,
+        };
+        web_sys::console::warn_1(&lines::gpu_error(k).into());
     }));
-    lost
+    (lost, why)
 }
 
 /// T1: WebGPU with the adapter's buffer limits (the instance buffer may be as large as allowed).
@@ -106,7 +126,7 @@ async fn webgpu() -> Result<Gpu, InitError> {
     // Clamped to the adapter: a limit above it fails `requestDevice` (an adapter below a default).
     let limits = dash_gpu::requested_limits(Tier::T1, &adapter.limits());
     let (device, queue) = device(&adapter, limits).await?;
-    let lost = watch(&device);
+    let (lost, lost_why) = watch(&device);
     let ctx = GpuContext::from_device(device, queue, Tier::T1, adapter.get_info());
     Ok(Gpu {
         ctx,
@@ -114,17 +134,17 @@ async fn webgpu() -> Result<Gpu, InitError> {
         instance,
         shared: None,
         lost,
+        lost_why,
     })
 }
 
 /// T2: WebGL2 on one shared `OffscreenCanvas` (a GL adapter needs a surface).
 async fn webgl2() -> Result<Gpu, InitError> {
     let instance = wgpu::Instance::new(instance(wgpu::Backends::GL));
-    let canvas = web_sys::OffscreenCanvas::new(1, 1)
-        .map_err(|_| InitError::Surface("OffscreenCanvas".into()))?;
+    let canvas = web_sys::OffscreenCanvas::new(1, 1).map_err(InitError::surface)?;
     let surface = instance
         .create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas.clone()))
-        .map_err(|e| InitError::Surface(e.to_string()))?;
+        .map_err(InitError::surface)?;
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
             compatible_surface: Some(&surface),
@@ -135,7 +155,7 @@ async fn webgl2() -> Result<Gpu, InitError> {
     let limits = dash_gpu::requested_limits(Tier::T2, &adapter.limits());
     let (device, queue) = device(&adapter, limits).await?;
     let caps = surface.get_capabilities(&adapter);
-    let format = format(&caps).ok_or_else(|| InitError::Surface("no unorm format".into()))?;
+    let format = format(&caps).ok_or(InitError::Surface)?;
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         format,
@@ -148,7 +168,7 @@ async fn webgl2() -> Result<Gpu, InitError> {
         color_space: wgpu::SurfaceColorSpace::Auto,
     };
     surface.configure(&device, &config);
-    let lost = watch(&device);
+    let (lost, lost_why) = watch(&device);
     let mut ctx = GpuContext::from_device(device, queue, Tier::T2, adapter.get_info());
     // #410: the dashed lanes' phase scan renders to `Rg32Float` (EXT_color_buffer_float).
     ctx.float_targets = adapter
@@ -165,6 +185,7 @@ async fn webgl2() -> Result<Gpu, InitError> {
             config,
         }),
         lost,
+        lost_why,
     })
 }
 
@@ -174,12 +195,15 @@ impl Gpu {
         if !force_t2 {
             match webgpu().await {
                 Ok(g) => return Ok(g),
-                Err(e) => web_sys::console::warn_1(
-                    &format!("pulsus engine: WebGPU unavailable ({e}); trying WebGL2").into(),
-                ),
+                Err(e) => web_sys::console::warn_1(&crate::recovery::lines::webgpu_retry(e).into()),
             }
         }
         webgl2().await
+    }
+
+    /// Why the device was lost last (`Unknown` before any loss).
+    pub(crate) fn lost_reason(&self) -> LostReason {
+        LostReason::from_code(self.lost_why.load(Ordering::Acquire))
     }
 
     /// The adapter as `<html data-dash-adapter>` shows it.

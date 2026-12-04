@@ -30,14 +30,14 @@ use dash_scales::{ColumnRanges, column_ranges};
 use dash_wire::{Chunk, ChunkId};
 
 use super::defer::{Readback, TotalKey};
-use super::passes::{Composite, DimLayer, Pass, PassKind, Target, lanes_of};
-use super::pipeline::{Pipelines, pipelines};
+use super::passes::{Composite, CompositePipe, DimLayer, Pass, PassKind, Target, lanes_of};
+use super::pipeline::{ComputePipelines, Pipelines, compute_pipelines, pipelines};
 use super::t1::Compute;
 use crate::desc::{
     ColourMode, ColourMorph, DrawList, DrawnEvent, LineBand, MAX_LINE_BANDS, MarkItem, RampRows,
 };
-use crate::fill::{Fill, FillTarget};
-use crate::overlay::Overlay;
+use crate::fill::{Fill, FillPipe, FillTarget};
+use crate::overlay::{Overlay, OverlayPipe};
 
 /// The L2 staging slab: 16 MiB of encoded values.
 pub(super) const STAGING_WORDS: usize = (16 << 20) / 4;
@@ -467,8 +467,62 @@ pub(super) struct Frame<'a> {
     pub(super) guides_resident: bool,
 }
 
-/// The line renderer. One per device; it owns the pipelines, the per-item buffers and the
-/// resident encoded values.
+/// Every pipeline a renderer draws with, for one device and target format (#613). Built once and
+/// shared by every renderer of the device (`Renderer::with_pipelines`): its handles are
+/// reference-counted clones, so a page of frames compiles each pipeline once instead of once per
+/// frame. A new device needs a new set.
+#[derive(Clone, Debug)]
+pub struct RendererPipelines {
+    format: wgpu::TextureFormat,
+    line: Pipelines,
+    /// T1's compute passes; `None` on T2.
+    compute: Option<ComputePipelines>,
+    overlay: OverlayPipe,
+    fill: FillPipe,
+    composite: CompositePipe,
+    text: crate::text::TextPipe,
+    planes: crate::planes::PlanesPipe,
+}
+
+impl RendererPipelines {
+    /// Every pipeline for `format` on `ctx`'s device.
+    pub fn new(ctx: &GpuContext, format: wgpu::TextureFormat) -> Self {
+        Self {
+            format,
+            line: pipelines(ctx, format),
+            compute: (ctx.tier == Tier::T1).then(|| compute_pipelines(ctx)),
+            overlay: OverlayPipe::new(ctx, format),
+            fill: FillPipe::new(ctx, format),
+            composite: CompositePipe::new(ctx, format),
+            text: crate::text::TextPipe::new(ctx, format),
+            planes: crate::planes::PlanesPipe::new(ctx, format),
+        }
+    }
+
+    /// The target format the set draws to.
+    pub fn format(&self) -> wgpu::TextureFormat {
+        self.format
+    }
+
+    /// The set for `format` among a device's `sets`, made on first use.
+    pub fn for_format<'a>(
+        sets: &'a mut Vec<RendererPipelines>,
+        ctx: &GpuContext,
+        format: wgpu::TextureFormat,
+    ) -> &'a RendererPipelines {
+        let at = match sets.iter().position(|p| p.format == format) {
+            Some(i) => i,
+            None => {
+                sets.push(RendererPipelines::new(ctx, format));
+                sets.len() - 1
+            }
+        };
+        &sets[at]
+    }
+}
+
+/// The line renderer. One per frame; it owns the per-item buffers and the resident encoded
+/// values, and draws with its device's shared pipelines (`RendererPipelines`).
 #[derive(Debug)]
 pub struct Renderer {
     format: wgpu::TextureFormat,
@@ -663,16 +717,54 @@ fn scissor(clip: [f32; 4], dpr: f32, (w, h): (u32, u32)) -> (u32, u32, u32, u32)
 }
 
 impl Renderer {
+    /// A renderer with a pipeline set of its own (tests, tools; the render worker shares one).
     pub fn new(ctx: &GpuContext, format: wgpu::TextureFormat, opts: RendererOptions) -> Self {
+        Self::with_pipelines(ctx, &RendererPipelines::new(ctx, format), opts)
+    }
+
+    /// The renderer in `slot` for a target in `format` (#613): kept when it draws to that format;
+    /// else (none yet, or a surface configured again in another format) a new one on the
+    /// device's set for `format`, passed to `init` once.
+    pub fn ensure<'a>(
+        slot: &'a mut Option<Renderer>,
+        sets: &mut Vec<RendererPipelines>,
+        ctx: &GpuContext,
+        format: wgpu::TextureFormat,
+        opts: RendererOptions,
+        init: impl FnOnce(&mut Renderer),
+    ) -> &'a mut Renderer {
+        if slot.as_ref().is_some_and(|r| r.format != format) {
+            *slot = None;
+        }
+        slot.get_or_insert_with(|| {
+            let p = RendererPipelines::for_format(sets, ctx, format);
+            let mut r = Renderer::with_pipelines(ctx, p, opts);
+            init(&mut r);
+            r
+        })
+    }
+
+    /// Test hook: both renderers draw with the same pipelines (one `RendererPipelines`).
+    pub fn shares_pipelines_with(&self, other: &Renderer) -> bool {
+        self.p.line == other.p.line
+    }
+
+    /// A renderer on the device's shared pipeline set `p` (#613): only its buffers are new.
+    pub fn with_pipelines(ctx: &GpuContext, p: &RendererPipelines, opts: RendererOptions) -> Self {
         use wgpu::BufferUsages as U;
+        let format = p.format;
         let cap = MIN_INSTANCES.min(opts.max_instances.unwrap_or(ctx.max_instances).max(1));
         let uniform = U::UNIFORM | U::COPY_DST;
         let mut counters = DebugCounters::default();
         let (compute, instance_usage) = match ctx.tier {
-            Tier::T1 => (
-                Some(Compute::new(ctx, &mut counters)),
-                U::STORAGE | U::COPY_DST | U::COPY_SRC | U::VERTEX,
-            ),
+            Tier::T1 => {
+                // A set made on T2 has none: this renderer compiles its own.
+                let cp = p.compute.clone().unwrap_or_else(|| compute_pipelines(ctx));
+                (
+                    Some(Compute::new(ctx, &cp, &mut counters)),
+                    U::STORAGE | U::COPY_DST | U::COPY_SRC | U::VERTEX,
+                )
+            }
             Tier::T2 => (None, U::VERTEX | U::COPY_DST),
         };
         let view_bytes = std::mem::size_of::<ViewU>() as u64;
@@ -688,16 +780,16 @@ impl Renderer {
         Self {
             format,
             opts,
-            p: pipelines(ctx, format),
-            overlay: Overlay::new(ctx, format),
-            fill: Fill::new(ctx, format, &ramp),
+            p: p.line.clone(),
+            overlay: Overlay::new(ctx, &p.overlay),
+            fill: Fill::new(ctx, &p.fill, &ramp),
             ramp,
             dim: None,
-            composite: Composite::new(ctx, format),
+            composite: Composite::new(ctx, &p.composite),
             passes: Vec::new(),
             depth_target: None,
-            text: crate::text::TextPass::new(ctx, format),
-            planes: crate::planes::PlanePass::new(ctx, format),
+            text: crate::text::TextPass::new(ctx, &p.text),
+            planes: crate::planes::PlanePass::new(ctx, &p.planes),
             fill3d: Vec::new(),
             marks3d: Vec::new(),
             dash_geoms: Vec::new(),

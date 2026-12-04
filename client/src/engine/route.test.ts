@@ -204,7 +204,8 @@ describe('RoutingEngine (D-ROUTE)', () => {
     expect(c2d.frames).toHaveLength(2);
     expect(load).toHaveBeenCalledTimes(1);
     expect(transfers).toBe(0);
-    expect(info.mock.calls).toEqual([['pulsus engine: failed: no engine']]);
+    // #611: a reason outside the allowlist is logged as `error`, never its text.
+    expect(info.mock.calls).toEqual([['pulsus engine: failed: error']]);
     info.mockRestore();
   });
 

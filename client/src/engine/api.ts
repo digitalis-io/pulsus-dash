@@ -1104,3 +1104,6 @@ export interface ChartFrame {
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void;
   dispose(): void;
 }
+
+// #611: the failure-reason allowlist, for the adapter too (it imports only this seam, T03-001).
+export { engineReason, type EngineReason } from './reason';

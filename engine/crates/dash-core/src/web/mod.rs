@@ -25,10 +25,15 @@
 //! Plan #68 D2 (§3.2, MT only): the DSF decode service (`crate::decode`) and its chunk table.
 //! `engine_decode_*` feed it; `engine_decode_take` (at tick start) returns its results for the
 //! worker to post; `frame_set_chunk_ref` makes a table chunk a frame's data, and
-//! `engine_chunk_release` drops a collected array's entry. While decodes run the loop keeps ticking.
+//! `engine_chunk_release` drops a collected array's entry. While decodes run the loop keeps ticking,
+//! also once the engine is dead (#611: after a fatal report its worker stays the page's decoder).
+//! A panic is logged and posted to the main thread before its trap (`panic.rs`), and a device
+//! loss names its category (`recovery::FatalCategory`) in the console and in the `fatal` that may
+//! follow; never a payload or message (T05-013).
 
 mod control;
 mod gpu;
+mod panic;
 #[cfg(feature = "mt")]
 mod pool;
 
@@ -38,7 +43,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
 use dash_gpu::Tier;
-use dash_marks::line::{Pending, Renderer, RendererOptions, Sync};
+use dash_marks::line::{Pending, Renderer, RendererOptions, RendererPipelines, Sync};
 use dash_marks::{DrawList, DrawnEvent};
 use dash_protocol::{Status, caps, off};
 use dash_scene::Theme;
@@ -131,6 +136,9 @@ struct Engine {
     devices: u32,
     /// Comparison layers being sent (`frame_comparison_*`).
     comparing: BTreeMap<u32, Vec<dash_scene::Comparison>>,
+    /// #613: the device's pipeline sets, one per target format, shared by every frame's renderer
+    /// (a frame compiles none of its own); dropped with the device on a restore.
+    pipelines: Vec<RendererPipelines>,
 }
 
 thread_local! {
@@ -181,6 +189,7 @@ fn now() -> f64 {
 /// or failing that WebGL2 (status 2); neither is status 4.
 #[wasm_bindgen]
 pub async fn engine_start(force_t2: bool, caps_bits: u32, epoch: u32) -> BootStatus {
+    panic::install();
     let cb = Control::alloc();
     cb.write_header(caps_bits, epoch);
     let status = match Gpu::init(force_t2).await {
@@ -222,6 +231,7 @@ pub async fn engine_start(force_t2: bool, caps_bits: u32, epoch: u32) -> BootSta
                     text: Rc::new(RefCell::new(dash_marks::text::SharedText::default())),
                     devices: 1,
                     comparing: BTreeMap::new(),
+                    pipelines: Vec::new(),
                 });
             });
             cb.set_status(status);
@@ -232,7 +242,7 @@ pub async fn engine_start(force_t2: bool, caps_bits: u32, epoch: u32) -> BootSta
             };
         }
         Err(e) => {
-            web_sys::console::warn_1(&format!("pulsus engine: no GPU ({e})").into());
+            web_sys::console::warn_1(&crate::recovery::lines::no_gpu(e).into());
             Status::Failed
         }
     };
@@ -567,17 +577,19 @@ pub fn engine_tick(now_ms: f64) -> String {
 
 /// Whether another animation frame is needed (dirty, awaiting a read-back, events queued, or a
 /// device loss); otherwise the worker goes idle unless the input ring has records
-/// (`input::before_sleep`): then it ticks again.
+/// (`input::before_sleep`): then it ticks again. A dead engine wants one only while it decodes.
 #[wasm_bindgen]
 pub fn engine_wants_frame() -> bool {
     with(|e| {
-        if e.dead {
-            return false;
-        }
         #[cfg(feature = "mt")]
         let decoding = e.decode.busy();
         #[cfg(not(feature = "mt"))]
         let decoding = false;
+        if e.dead {
+            // #611: a dead engine's worker stays the page's DSF decoder: the loop runs (and posts
+            // the results at each tick start) while decodes do.
+            return decoding;
+        }
         let busy = decoding
             || !e.dirty.is_empty()
             || !e.batched.is_empty()
@@ -953,8 +965,16 @@ impl Engine {
             {
                 Ok(s) => (Some(s), None),
                 Err(err) => {
-                    web_sys::console::warn_1(&format!("pulsus engine: surface ({err})").into());
-                    self.fail(id, FailReason::Surface);
+                    // #611: queues the frame's failed{surface}; the category only, never the
+                    // exception's text.
+                    let line = crate::recovery::surface_failed(
+                        &mut self.failed,
+                        &mut self.queued,
+                        id,
+                        err,
+                    );
+                    web_sys::console::warn_1(&line.into());
+                    self.forget(id);
                     return;
                 }
             },
@@ -982,9 +1002,12 @@ impl Engine {
 
     /// The frame falls back: `failed` is reported once and it is drawn no more.
     fn fail(&mut self, id: u32, reason: FailReason) {
-        if self.failed.insert(id) {
-            self.queued.push(events::failed(id, reason));
-        }
+        crate::recovery::queue_failure(&mut self.failed, &mut self.queued, id, reason);
+        self.forget(id);
+    }
+
+    /// A failed frame's GPU side and pending work go.
+    fn forget(&mut self, id: u32) {
         self.gpus.remove(&id);
         self.dirty.remove(&id);
         self.awaiting.remove(&id);
@@ -1056,7 +1079,9 @@ impl Engine {
             match self.losses.on_lost(now_ms) {
                 LossAction::Fatal => {
                     self.dead = true;
-                    out.push(events::fatal("device-lost"));
+                    out.push(events::fatal(
+                        crate::recovery::FatalCategory::DeviceLost(self.gpu.lost_reason()).as_str(),
+                    ));
                     return;
                 }
                 LossAction::Restore => self.restore(),
@@ -1201,11 +1226,15 @@ impl Engine {
                     _ => return Err(Skip::Retry),
                 };
                 let text = self.text.clone();
-                let r = fg.renderer.get_or_insert_with(|| {
-                    let mut r = Renderer::new(ctx, format, Self::renderer_options());
-                    r.set_text(Some(text));
-                    r
-                });
+                // #613: a surface configured again in another format gets a new renderer.
+                let r = Renderer::ensure(
+                    &mut fg.renderer,
+                    &mut self.pipelines,
+                    ctx,
+                    format,
+                    Self::renderer_options(),
+                    |r| r.set_text(Some(text)),
+                );
                 let mut target = SurfaceTarget {
                     texture,
                     format,
@@ -1237,11 +1266,15 @@ impl Engine {
                 };
                 let format = shared.config.format;
                 let text = self.text.clone();
-                let r = fg.renderer.get_or_insert_with(|| {
-                    let mut r = Renderer::new(ctx, format, Self::renderer_options());
-                    r.set_text(Some(text));
-                    r
-                });
+                // #613: a surface configured again in another format gets a new renderer.
+                let r = Renderer::ensure(
+                    &mut fg.renderer,
+                    &mut self.pipelines,
+                    ctx,
+                    format,
+                    Self::renderer_options(),
+                    |r| r.set_text(Some(text)),
+                );
                 let mut target = SurfaceTarget {
                     texture,
                     format,
@@ -1285,6 +1318,7 @@ impl Engine {
                 match (outcome, gpu) {
                     (Restored::Same, Ok(g)) => {
                         e.gpu = g;
+                        e.pipelines.clear();
                         e.devices += 1;
                         e.text.borrow_mut().reset_gpu();
                         for fg in e.gpus.values_mut() {
@@ -1306,6 +1340,7 @@ impl Engine {
                     (Restored::TierChanged(_), Ok(g)) => {
                         // `restore_events` reported each frame failed: drop their GPU side.
                         e.gpu = g;
+                        e.pipelines.clear();
                         e.devices += 1;
                         e.text.borrow_mut().reset_gpu();
                         for id in ids {

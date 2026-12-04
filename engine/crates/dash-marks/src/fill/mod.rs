@@ -61,8 +61,16 @@ fn vertex_buffer(ctx: &GpuContext, n: u64) -> wgpu::Buffer {
     })
 }
 
-impl Fill {
-    pub(crate) fn new(ctx: &GpuContext, format: wgpu::TextureFormat, ramp: &Ramp) -> Self {
+/// The fill's pipeline and bind group layout for one target format (#613: shared by every
+/// renderer of the device).
+#[derive(Clone, Debug)]
+pub(crate) struct FillPipe {
+    bgl: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl FillPipe {
+    pub(crate) fn new(ctx: &GpuContext, format: wgpu::TextureFormat) -> Self {
         let d = &ctx.device;
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fill.wgsl"),
@@ -121,6 +129,14 @@ impl Fill {
             multiview_mask: None,
             cache: None,
         });
+        Self { bgl, pipeline }
+    }
+}
+
+impl Fill {
+    /// The fill's buffers on a shared pipeline, bound to this renderer's ramp.
+    pub(crate) fn new(ctx: &GpuContext, pipe: &FillPipe, ramp: &Ramp) -> Self {
+        let d = &ctx.device;
         let uniform = d.create_buffer(&wgpu::BufferDescriptor {
             label: Some("fill uniform"),
             size: std::mem::size_of::<FillU>() as u64,
@@ -129,7 +145,7 @@ impl Fill {
         });
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fill"),
-            layout: &bgl,
+            layout: &pipe.bgl,
             entries: &{
                 let [t, s] = ramp.entries(1);
                 [
@@ -143,7 +159,7 @@ impl Fill {
             },
         });
         Self {
-            pipeline,
+            pipeline: pipe.pipeline.clone(),
             bind,
             uniform,
             vertices: vertex_buffer(ctx, MIN_VERTS),

@@ -8,6 +8,7 @@
  * #270) and three engine failures in a row this session (T03-025; `failFlag.ts` `bootPolicy`: a
  * page after fewer retries the engine) are Canvas 2D.
  */
+import { engineReason } from './reason';
 export interface Probe {
   /** `location.search`. */
   readonly search: string;
@@ -96,6 +97,6 @@ export function canvas2dReason(p: Probe, failed: string | null): string {
   const flag = q.get('engine') ?? p.buildFlag;
   const mode = q.get('mode');
   if (flag === 'canvas2d' || (mode !== null && CANVAS_MODES.has(mode))) return 'forced';
-  if (p.failedThisSession) return `boot-failed:${failed ?? 'earlier'}`;
+  if (p.failedThisSession) return `boot-failed:${engineReason(failed ?? 'earlier')}`;
   return 'unsupported-browser';
 }

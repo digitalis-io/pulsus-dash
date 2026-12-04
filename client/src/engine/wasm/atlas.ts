@@ -36,7 +36,8 @@ function isFont(path: string, file: string): boolean {
 
 /**
  * Each source's font in the manifest (by its stem, hashed or not) has the source's hash; else the
- * first stale font, warned once (`pulsus engine atlas stale: <file>`). Without a manifest (a dev
+ * first stale font, warned once (`pulsus engine: atlas-stale`; #611: the category only, never the
+ * file's name). Without a manifest (a dev
  * server) there is nothing to compare.
  */
 export function verifyAtlas(
@@ -50,7 +51,7 @@ export function verifyAtlas(
     if (entry === undefined || entry.sha384 !== src.sha384) {
       if (!warned.has(src.file)) {
         warned.add(src.file);
-        warn(`pulsus engine atlas stale: ${src.file}`);
+        warn('pulsus engine: atlas-stale');
       }
       return { ok: false, file: src.file };
     }
@@ -134,7 +135,7 @@ export async function loadText(): Promise<TextResources> {
   const check = verifyAtlas(manifest, sources, (m) => {
     console.warn(m);
   });
-  if (!check.ok) throw new AtlasStale(`atlas stale: ${check.file}`);
+  if (!check.ok) throw new AtlasStale('atlas-stale');
   const faces: { file: string; bytes: Uint8Array }[] = [];
   for (const src of sources) {
     const url = byName(UI_FONT_URLS, src.file);

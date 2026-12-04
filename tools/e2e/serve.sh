@@ -27,6 +27,8 @@ export PULSUS_DASH_POSTGRES_OWNER_URL_REF=env:E2E_PG_OWNER_URL
 export PULSUS_DASH_DATASOURCE_URL=http://localhost:4190
 export PULSUS_DASH_DATASOURCE_SLUG=demo
 export PULSUS_DASH_SERVER_LISTEN=localhost:$port
+# No admin listener: the e2e BFFs run side by side, and each would bind its default port 9090 (#631).
+export PULSUS_DASH_SERVER_ADMIN_LISTEN=
 export PULSUS_DASH_LOG_FORMAT=text
 # No KEK here: alerting delivery off (it needs one, #617).
 export PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false

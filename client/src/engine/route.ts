@@ -45,6 +45,7 @@ import type {
 } from './api';
 import { ControlledFrame } from './controlled';
 import { sessionFailed } from './failFlag';
+import { engineReason } from './reason';
 import styles from './route.module.css';
 import { engineFlagCanvas2d } from './select';
 import type { EngineFrame } from './wasm/frame';
@@ -60,6 +61,11 @@ export const ENGINE_KINDS: ReadonlySet<VisKind> = new Set<VisKind>(['line']);
  */
 export interface WasmBackend {
   readonly tier: 't1' | 't2';
+  /**
+   * #611: `cb` runs once when the backend becomes terminal, whether or not a frame is mounted
+   * (at once when it already is), so later frames go to Canvas 2D.
+   */
+  onDead?(cb: () => void): void;
   createFrame(
     canvas: OffscreenCanvas,
     init: FrameInit,
@@ -166,11 +172,15 @@ export class RoutingEngine implements ChartEngine {
     this.backend ??= this.load().then(
       (b) => {
         this.booted = b;
+        b.onDead?.(() => {
+          this.kill();
+        });
         console.info(`pulsus engine: ready on ${engineName(b)}`);
         return b;
       },
       (e: unknown) => {
-        this.bootFailure = e instanceof Error ? e.message : String(e);
+        // #611: the log and `data-engine-reason` name a category only.
+        this.bootFailure = engineReason(e instanceof Error ? e.message : String(e));
         console.info(`pulsus engine: failed: ${this.bootFailure}`);
         return null;
       },
@@ -514,7 +524,7 @@ class RoutingFrame implements ChartFrame {
     if (this.mode === 'unbound' || (this.mode === 'bound' && !this.on2d)) return null;
     if (!this.engineKind(this.state.spec)) return 'unsupported-kind';
     if (engineFlagCanvas2d()) return 'forced';
-    if (this.frameFailed) return `failed:${this.failReason}`;
+    if (this.frameFailed) return `failed:${engineReason(this.failReason)}`;
     const why = this.engine.bootFailed();
     if (why !== null) return `boot-failed:${why}`;
     if (this.engine.isDead()) return 'failed:engine';
@@ -531,9 +541,9 @@ class RoutingFrame implements ChartFrame {
     canvas.dataset['engine'] = 'canvas2d';
     try {
       this.attach(this.engine.fallback.createFrame(canvas, this.init));
-    } catch (e) {
+    } catch {
       this.mode = 'bound';
-      console.warn(`pulsus chart: ${e instanceof Error ? e.message : String(e)}`);
+      console.warn('pulsus chart: the basic renderer could not make the frame');
     }
   }
 
