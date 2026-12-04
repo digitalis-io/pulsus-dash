@@ -59,6 +59,7 @@ type fakeDB struct {
 	nInstances   int
 	writeHook    func(n int) (apply bool, err error)
 	instanceHook func(ctx context.Context, ids []uuid.UUID) error
+	pauseErr     error // RulePaused fails with it when set
 }
 
 func newFakeDB() *fakeDB {
@@ -164,6 +165,9 @@ func (o fakeOrg) RuleSpecsAt(ctx context.Context, refs []core.EvalRuleRef) ([]co
 func (o fakeOrg) RulePaused(ctx context.Context, id uuid.UUID) (bool, error) {
 	o.f.mu.Lock()
 	defer o.f.mu.Unlock()
+	if o.f.pauseErr != nil {
+		return false, o.f.pauseErr
+	}
 	return o.f.refs[id].Paused, nil
 }
 

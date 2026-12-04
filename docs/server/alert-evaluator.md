@@ -171,7 +171,8 @@ a fresh `Rule` with the new flag (no new version, no reload of its state), but a
 for it: each tick reads the rule's flag itself as it starts, in its own short organisation-bound
 transaction (`RulePaused`, at most 2 s), so a pause or resume committed before a due tick is
 honoured even while the debounced refresh is still pending, and so is a tick queued with an older
-snapshot. A failed read keeps the cached flag and logs `alerting_pause_read_failed`. So:
+snapshot. A failed read skips the tick: no query runs, nothing is written, the tick stays due and
+runs again on a pass at least 1 s later (`alerting_pause_read_failed`). So:
 
 | Tick | What happens |
 |---|---|
@@ -270,7 +271,7 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 | `msg` | Level | Fields |
 |---|---|---|
 | `alerting_rule_skipped` | warn | `rule`, `version`, `reason`, `error` |
-| `alerting_pause_read_failed` | warn | `rule`, `error`; the tick used the cached pause flag |
+| `alerting_pause_read_failed` | warn | `rule`, `error`; the tick was skipped and runs again |
 | `alerting_rules_refresh_failed` | error | `error` (and `org`) |
 | `alerting_rules_listen_failed` | error | `error`; the cache still refreshes every 60 s |
 | `alerting_load_failed` | warn | `token`, `retry_in`, `error` |

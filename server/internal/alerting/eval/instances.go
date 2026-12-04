@@ -65,6 +65,7 @@ type result struct {
 	deletes map[[8]byte]instKey   // instances in the batch's deletes
 	b       core.EvalBatch        // this rule tick's rows (Fencing set at commit)
 	rows    int
+	skip    bool // the tick could not read its rule's pause flag: nothing ran, nothing is written (#616)
 }
 
 func hash8(h uint64) [8]byte {
