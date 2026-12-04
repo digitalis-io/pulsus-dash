@@ -456,7 +456,7 @@ ORDER BY n.window_start DESC LIMIT 20;
 | a group whose `next_flush_at` is in the past and does not move; `dash_alerting_dispatch_deferred_total` grows | the rule's events up to the cutoff are not ingested yet: the dispatcher is behind | check `alerting_dispatch_failed` and the outbox backlog; the group flushes once they are ingested |
 | no group for the rule | the rule has `notify: false`, or its firing resolved within the first 10 s (`GroupWait`), or the dispatcher never saw an event | check the rule; an episode born and ended inside `GroupWait` is never sent |
 | the group's deadlines pass with no `nflog` row; the rule's instances are `paused` | the rule is paused (`SELECT uid, paused FROM alert_rules`), or was resumed and its first resumed evaluation is not folded yet: nothing is decided until then | resume it (`POST …/rules/{uid}/resume`) if that was not intended; after a resume, check that the rule is evaluated (no leader, evaluation behind) |
-| jobs pending with `last_error` `rule paused`; `alerting_delivery_held` | the notification's rule is paused: the worker holds it, rechecking every 30 s (or at its expiry, if sooner) | expected; it is sent after the resume, or expires |
+| jobs pending with `last_error` `rule paused`; `alerting_delivery_held` | the notification's rule is paused: the worker holds it, rechecking every 30 s (or at its expiry, if sooner) | expected; the resume makes it due at once, or it expires at its `expires_at` |
 | `nflog` rows with `jobs` 0 | the decision was `all_resolved` with `sendResolved: false`, or a `reset` | expected |
 | no `nflog` row while firing, `dash_alerting_dispatch_skipped_total{reason="no_integration"}` | every integration of the default is disabled | enable one |
 | `nflog` rows with jobs, nothing received | the delivery side | see [deliveries expiring](#deliveries-expiring) and [receiver unhealthy](#receiver-unhealthy) |
@@ -596,9 +596,9 @@ WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unav
 ## Upgrading to schema 14
 
 Migration 14 grants `UPDATE (reason)` on `notification_deliveries` to the application, so the
-delivery worker can record a refusal reason on an attempt row (#615), and adds three nullable
-columns to `alert_rules` (`paused_at`, `resumed_at`, `resume_eval_at`) for pausing rules (#616).
-Metadata only: no rewrite and no lock on the tables' data. Run `pulsus-dash migrate` with the new
+delivery worker can record a refusal reason on an attempt row (#615), and adds the new, empty
+table `rule_pause_spans` for pausing rules (#616). No backfill and no lock on an existing table's
+data. Run `pulsus-dash migrate` with the new
 binary, then roll the replicas; replicas on schema 13 keep serving and never use the new columns.
 
 ## Upgrading to schema 13

@@ -38,14 +38,11 @@ const (
 	msgNotSent        = "not sent within delivery lifetime"
 	msgInternal       = "internal error"
 	msgMarkFailed     = "mark failed"
-	msgRulePaused     = "rule paused"
+	msgRulePaused     = core.DeliveryHeldRulePaused
 )
 
 // pauseRecheckDefault is how long a job of a paused rule is deferred before it is looked at again.
 const pauseRecheckDefault = 30 * time.Second
-
-// errRulePaused ends a mark transaction whose job's rule is paused: nothing is marked or sent.
-var errRulePaused = errors.New("notify: rule paused")
 
 // maxBody is the largest stored body (delivery_jobs.body).
 const maxBody = 4 << 20
@@ -191,7 +188,8 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	ph := sha256.Sum256(r.body)
 	mark.PayloadHash = ph[:]
 	var attempt int64
-	var ok bool
+	var ok, held bool
+	var heldRows int64
 	// A test job's mark runs under its expiry (#600 review r2): the pool acquire, the lock wait and
 	// the statement all end by then (its context and lock_timeout), and the statement re-checks
 	// expires_at against the clock.
@@ -215,7 +213,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 				return err
 			}
 			if paused {
-				return errRulePaused
+				// Deferred in this transaction, under the rule's KEY SHARE: a resume (FOR UPDATE)
+				// waits for it and then wakes the job, so no deferral lands after a resume.
+				held = true
+				heldRows, err = tx.HoldDeliveryJob(ctx, j.ID, j.ClaimToken, r.pauseRecheck(), msgRulePaused)
+				return err
 			}
 		}
 		var err error
@@ -226,9 +228,9 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		return err
 	})
 	cancelMark()
-	if errors.Is(err, errRulePaused) {
+	if err == nil && held {
 		r.releasePlains()
-		r.holdPaused(ctx)
+		r.holdPaused(ctx, heldRows)
 		return
 	}
 	if err != nil || !ok {
@@ -761,24 +763,26 @@ func (r *job) rules() []uuid.UUID {
 	return out
 }
 
-// holdPaused defers the job of a paused rule (#616): no attempt is marked or counted, and the job
-// is due again after min(recheck interval, the lifetime left), so it stays pending until its
-// actual expires_at and a resume during the last partial interval still sends it. A job with no
-// lifetime left ends expired with nothing sent.
-func (r *job) holdPaused(ctx context.Context) {
-	wait := r.w.o.pauseRecheck
-	if wait <= 0 {
-		wait = pauseRecheckDefault
+// pauseRecheck is how long a paused rule's job is deferred before it is looked at again.
+func (r *job) pauseRecheck() time.Duration {
+	if r.w.o.pauseRecheck > 0 {
+		return r.w.o.pauseRecheck
 	}
-	left := r.remaining()
-	if left <= 0 {
+	return pauseRecheckDefault
+}
+
+// holdPaused finishes the run of a job whose rule is paused (#616). The mark transaction deferred
+// it (rows 1): no attempt was marked or counted, and it is due again after min(recheck, the time
+// to its expires_at), or at once when the rule is resumed. With rows 0 it was at or past its
+// expires_at on the database clock (or another worker holds it): it ends expired, unsent (fenced).
+func (r *job) holdPaused(ctx context.Context, rows int64) {
+	if rows == 0 {
 		r.expire(ctx, msgNotSent)
 		return
 	}
-	wait = min(wait, left)
 	r.w.logger.Info("alerting_delivery_held", "org", r.org.String(), "job", r.j.ID.String(), "contact_point", r.cp.UID,
-		"retry_in", wait.String())
-	r.retry(ctx, wait, msgRulePaused)
+		"retry_in", r.pauseRecheck().String())
+	r.hookFinalised(rows)
 }
 
 // releaseClaim ends the claim without an attempt: the job is due again at once.

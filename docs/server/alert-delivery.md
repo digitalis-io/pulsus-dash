@@ -98,11 +98,15 @@ unknown outcome alike. The mark transaction reads the rule's `paused` flag with 
 held until it commits. `SetPaused` locks the rule `FOR UPDATE`, so the two serialise: a pause
 issued while a mark is in flight commits after it (that attempt was decided before the pause and
 is sent), and a mark that starts while a pause holds the rule waits, then reads `paused`. The lock
-does not conflict with the evaluator's updates of the rule. When the flag is set, the secrets are
-released, no attempt is marked or counted, no row is written, and the job is due again after
-`min(30 s, the lifetime left)` with `last_error` `rule paused` (logged `alerting_delivery_held`). So
-it stays pending until its actual `expires_at`: a resume before then sends it with its key and
-stored body; a pause through it ends the job `expired`, unsent. Test jobs have no rule and are
+does not conflict with the evaluator's updates of the rule. When the flag is set, the same
+transaction defers the job (`HoldDeliveryJob`): no attempt is marked or counted, no row is
+written, `last_error` is `rule paused` (logged `alerting_delivery_held`), and the job is due again
+after 30 s, but never after its `expires_at`. The decision is taken on the database clock: a job
+at or past `expires_at` is not deferred but ends `expired`, unsent, so an early expiry cannot come
+from a slow claim. A resume makes the rule's held jobs due at once in its own transaction; because
+the deferral happens under the rule's `KEY SHARE`, which the resume's `FOR UPDATE` waits for, no
+deferral can land after a resume. So a held job is sent after a resume within its lifetime, and
+a pause through its `expires_at` ends it `expired`, never earlier. Test jobs have no rule and are
 never held.
 
 **Stored bodies.** The body is rendered once and stored in `delivery_jobs.body` (at most 4 MiB).
@@ -347,7 +351,8 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
 - `TestDeliveryHeldWhilePaused` (#616): a rate-limited notification whose retry falls due after its
   rule is paused sends nothing while paused and is delivered once after the resume.
   `TestPauseSerialisesWithMark` the commit order of a pause and an in-flight mark, both ways;
-  `TestPausedJobUntilExpiry` a held job pending to its `expires_at`, and one resumed before it.
+  `TestPausedJobUntilExpiry` a held job pending to its `expires_at` (4 s lifetime, 10 s recheck),
+  and one woken by the resume; `TestHeldJobExpiryOnDatabaseClock` a delayed claim.
 - Others cover stale sends, fenced marks, crashes before and after the mark, expiry, frozen
   bodies, redirects, every send error class, echoed secrets, panics, redaction and the drain.
 

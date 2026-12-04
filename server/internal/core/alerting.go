@@ -180,7 +180,9 @@ type EvalMark struct {
 	Rule   uuid.UUID
 	At     time.Time
 	Status string
-	Live   bool // the tick ran unpaused (#616: the first live tick after a resume sets resume_eval_at)
+	// Settle reports that the tick ran unpaused and left no instance Paused or awaiting damping
+	// confirmation: it settles the rule's resumed pause spans (#616).
+	Settle bool
 }
 
 // The reasons of a missed range: the rule was not run, or its previous query had not returned.

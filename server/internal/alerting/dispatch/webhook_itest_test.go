@@ -650,6 +650,31 @@ func TestNoDefaultAndDeletedRule(t *testing.T) {
 			if a := alertsOf(bs[1]); len(a) != 1 || a[0]["endsAt"] != rfc(t0.Add(ms2(1500))) {
 				t.Errorf("deleted rule's resolved alert %v, want endsAt at the delete", a)
 			}
+
+			// #632 review r3 R3-2: a paused rule with a Paused instance, then deleted: its pause
+			// span no longer holds, and the firing is resolved at the delete.
+			r2 := e.rule(t, e.org, "r2", nil)
+			e.emit(t, e.org, r2, 1, "firing", t0.Add(ms2(2500)), time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(2700)))
+			e.rc.Wait(t, 3, 15*time.Second)
+			e.pauseAt(t, r2, t0.Add(ms2(3000)))
+			e.emit(t, e.org, r2, 1, "paused", t0.Add(ms2(3100)), time.Time{})
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state,
+				state_since, fencing, eval_state, history_since) VALUES ($1, $2, $3, '{}', '{}', 'paused', now(), 1,
+				'{"state":"paused","notified":"paused"}', now())`, uuid.UUID(e.org), r2, lhBytes(1))
+			e.passAt(t, d, w, t0.Add(ms2(3700)))
+			deletedAt := t0.Add(ms2(4000))
+			e.super.String("UPDATE alert_rules SET deleted_at = $2 WHERE id = $1 RETURNING 1", r2, deletedAt)
+			e.passAt(t, d, w, t0.Add(ms2(4700)))
+			ps = e.rc.Wait(t, 4, 15*time.Second)
+			e.quiet(t, 4, 500*time.Millisecond)
+			last := posted(t, ps[3:])[0]
+			if last["notificationReason"] != "all_resolved" {
+				t.Fatalf("paused, deleted rule: %v, want all_resolved", last["notificationReason"])
+			}
+			if a := alertsOf(last); len(a) != 1 || a[0]["endsAt"] != rfc(deletedAt) {
+				t.Errorf("paused, deleted rule's resolved alert %v, want endsAt %s", a, rfc(deletedAt))
+			}
 		})
 	}
 }

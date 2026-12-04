@@ -549,9 +549,6 @@ CREATE TABLE public.alert_rules (
     last_eval_status text,
     deleted_at timestamp with time zone,
     notify_revision bigint DEFAULT 0 NOT NULL,
-    paused_at timestamp with time zone,
-    resumed_at timestamp with time zone,
-    resume_eval_at timestamp with time zone,
     CONSTRAINT alert_rules_etag_check CHECK ((etag >= 1)),
     CONSTRAINT alert_rules_head_version_check CHECK ((head_version >= 1)),
     CONSTRAINT alert_rules_kind_check CHECK ((kind = ANY (ARRAY['threshold'::text, 'sloBurn'::text, 'entityTemplate'::text, 'anomaly'::text, 'absence'::text, 'journey'::text, 'composite'::text]))),
@@ -1251,6 +1248,25 @@ ALTER TABLE ONLY public.rule_eval_stats_r30 FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: rule_pause_spans; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.rule_pause_spans (
+    org_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    span_id uuid NOT NULL,
+    paused_at timestamp with time zone NOT NULL,
+    resumed_at timestamp with time zone,
+    settled_at timestamp with time zone,
+    CONSTRAINT rule_pause_spans_check CHECK ((resumed_at >= paused_at)),
+    CONSTRAINT rule_pause_spans_check1 CHECK ((settled_at >= resumed_at)),
+    CONSTRAINT rule_pause_spans_check2 CHECK (((settled_at IS NULL) OR (resumed_at IS NOT NULL)))
+);
+
+ALTER TABLE ONLY public.rule_pause_spans FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: secrets; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1711,6 +1727,14 @@ ALTER TABLE ONLY public.rule_eval_stats_r30
 
 
 --
+-- Name: rule_pause_spans rule_pause_spans_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rule_pause_spans
+    ADD CONSTRAINT rule_pause_spans_pkey PRIMARY KEY (org_id, rule_id, span_id);
+
+
+--
 -- Name: secrets secrets_org_id_owner_table_owner_id_field_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1983,6 +2007,13 @@ CREATE INDEX recent_views_by_time ON public.recent_views USING btree (org_id, us
 
 
 --
+-- Name: rule_pause_spans_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX rule_pause_spans_open ON public.rule_pause_spans USING btree (org_id, rule_id) WHERE (resumed_at IS NULL);
+
+
+--
 -- Name: secrets_dek; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2233,6 +2264,14 @@ ALTER TABLE ONLY public.recent_views
 
 ALTER TABLE ONLY public.redaction_policies
     ADD CONSTRAINT redaction_policies_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.orgs(id);
+
+
+--
+-- Name: rule_pause_spans rule_pause_spans_org_id_rule_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rule_pause_spans
+    ADD CONSTRAINT rule_pause_spans_org_id_rule_id_fkey FOREIGN KEY (org_id, rule_id) REFERENCES public.alert_rules(org_id, id);
 
 
 --
@@ -2628,6 +2667,13 @@ CREATE POLICY org_isolation ON public.rule_eval_stats_r30 USING (((org_id = publ
 
 
 --
+-- Name: rule_pause_spans org_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY org_isolation ON public.rule_pause_spans USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
+
+
+--
 -- Name: secrets org_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -2677,6 +2723,12 @@ ALTER TABLE public.rule_eval_stats ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.rule_eval_stats_r30 ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: rule_pause_spans; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.rule_pause_spans ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: orgs rules_for_eval; Type: POLICY; Schema: public; Owner: -
@@ -2773,6 +2825,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.orgs TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.recent_views TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.redaction_policies TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.rule_eval_stats TO pulsus_app;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.rule_pause_spans TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.secrets TO pulsus_app;
 GRANT SELECT,INSERT,DELETE ON TABLE public.stars TO pulsus_app;
 GRANT USAGE ON SEQUENCE public.tenant_binding_scope_seq TO pulsus_app;

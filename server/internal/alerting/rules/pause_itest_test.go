@@ -40,9 +40,9 @@ func TestRulePauseResume(t *testing.T) {
 			if s := storetest.QueryString(t, e.db.SuperURL, "SELECT paused::text || '/' || etag || '/' || head_version FROM alert_rules WHERE uid = $1", uid); s != "true/2/1" {
 				t.Fatalf("row paused/etag/version %s, want true/2/1", s)
 			}
-			if s := storetest.QueryString(t, e.db.SuperURL, `SELECT (paused_at IS NOT NULL)::text || '/' || (resumed_at IS NULL)::text
-				FROM alert_rules WHERE uid = $1`, uid); s != "true/true" {
-				t.Fatalf("paused_at set / resumed_at unset: %s, want true/true", s)
+			if s := storetest.QueryString(t, e.db.SuperURL, `SELECT count(*)::text || '/' || count(*) FILTER (WHERE resumed_at IS NULL)::text
+				FROM rule_pause_spans s JOIN alert_rules a ON a.id = s.rule_id WHERE a.uid = $1`, uid); s != "1/1" {
+				t.Fatalf("pause spans total/open %s, want 1/1", s)
 			}
 			r = do(t, h, http.MethodPost, rulesPath+"/"+uid+"/pause", nil, `"2"`)
 			if rule, _ := r.body["rule"].(map[string]any); r.status != http.StatusOK || r.body["changed"] != false || rule["etag"] != "2" {
@@ -70,9 +70,9 @@ func TestRulePauseResume(t *testing.T) {
 			if p := l.Next(t, 5*time.Second); p != want {
 				t.Fatalf("resume NOTIFY %q", p)
 			}
-			if s := storetest.QueryString(t, e.db.SuperURL, `SELECT (resumed_at >= paused_at)::text || '/' || (resume_eval_at IS NULL)::text
-				FROM alert_rules WHERE uid = $1`, uid); s != "true/true" {
-				t.Fatalf("resumed_at after paused_at / resume_eval_at cleared: %s, want true/true", s)
+			if s := storetest.QueryString(t, e.db.SuperURL, `SELECT count(*)::text || '/' || bool_and(s.resumed_at >= s.paused_at AND s.settled_at IS NULL)::text
+				FROM rule_pause_spans s JOIN alert_rules a ON a.id = s.rule_id WHERE a.uid = $1`, uid); s != "1/true" {
+				t.Fatalf("pause span after resume %s, want 1/true (resumed, not settled)", s)
 			}
 			// A save after a resume needs the moved ETag, and versions only count spec changes.
 			if r := do(t, h, http.MethodPut, rulesPath+"/"+uid, envelope(specMap(t, func(m map[string]any) { m["severity"] = "SEV1" })), `"3"`); r.status != http.StatusOK {

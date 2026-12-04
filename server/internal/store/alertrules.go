@@ -123,13 +123,42 @@ func (t *OrgTx) RulePausedForMark(ctx context.Context, id uuid.UUID) (bool, erro
 	return len(rows) > 0 && rows[0], nil
 }
 
-// SetRulePaused sets the rule's pause flag and its pause or resume time, and increments its ETag;
-// no version is written (#616).
+// SetRulePaused sets the rule's pause flag and increments its ETag; no version is written (#616).
 func (t *OrgTx) SetRulePaused(ctx context.Context, id uuid.UUID, paused bool) error {
 	if err := t.q.SetRulePaused(ctx, dbgen.SetRulePausedParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Paused: paused}); err != nil {
 		return fmt.Errorf("store: set rule paused: %w", err)
 	}
 	return nil
+}
+
+// OpenPauseSpan opens the rule's pause span at now() (#616).
+func (t *OrgTx) OpenPauseSpan(ctx context.Context, rule uuid.UUID) error {
+	id, err := core.NewID()
+	if err != nil {
+		return fmt.Errorf("store: pause span id: %w", err)
+	}
+	if err := t.q.OpenPauseSpan(ctx, dbgen.OpenPauseSpanParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), SpanID: pgUUID(id)}); err != nil {
+		return fmt.Errorf("store: open pause span: %w", err)
+	}
+	return nil
+}
+
+// ClosePauseSpan records the resume on the rule's open pause span (#616).
+func (t *OrgTx) ClosePauseSpan(ctx context.Context, rule uuid.UUID) error {
+	if err := t.q.ClosePauseSpan(ctx, dbgen.ClosePauseSpanParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)}); err != nil {
+		return fmt.Errorf("store: close pause span: %w", err)
+	}
+	return nil
+}
+
+// WakeHeldJobs makes the rule's notification jobs held for its pause (last_error held) due now
+// (#616), and returns how many.
+func (t *OrgTx) WakeHeldJobs(ctx context.Context, rule uuid.UUID, held string) (int64, error) {
+	n, err := t.q.WakeHeldJobs(ctx, dbgen.WakeHeldJobsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), Held: held})
+	if err != nil {
+		return 0, fmt.Errorf("store: wake held jobs: %w", err)
+	}
+	return n, nil
 }
 
 // SoftDeleteRule marks the rule deleted and increments its ETag; its versions are kept.

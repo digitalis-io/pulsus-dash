@@ -444,6 +444,38 @@ func (q *Queries) FinishDeliveryJob(ctx context.Context, arg FinishDeliveryJobPa
 	return result.RowsAffected(), nil
 }
 
+const holdDeliveryJob = `-- name: HoldDeliveryJob :execrows
+UPDATE delivery_jobs SET due_at = least(now() + make_interval(secs => $1::bigint / 1000.0), expires_at),
+  last_error = $2, claim_expires_at = NULL, unknown_pending = false
+WHERE org_id = $3 AND id = $4 AND claim_token = $5 AND done_at IS NULL
+  AND expires_at > now()
+`
+
+type HoldDeliveryJobParams struct {
+	WaitMs    int64
+	LastError pgtype.Text
+	OrgID     pgtype.UUID
+	ID        pgtype.UUID
+	Token     int64
+}
+
+// HoldDeliveryJob (#616) defers a claimed job whose rule is paused, in the mark transaction that
+// read the rule FOR KEY SHARE: due again after wait, never later than its expires_at. Decided on
+// the database clock: a job at or past expires_at is not held (0 rows), and the worker expires it.
+func (q *Queries) HoldDeliveryJob(ctx context.Context, arg HoldDeliveryJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, holdDeliveryJob,
+		arg.WaitMs,
+		arg.LastError,
+		arg.OrgID,
+		arg.ID,
+		arg.Token,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const inFlightAttempt = `-- name: InFlightAttempt :one
 SELECT attempt FROM notification_deliveries
 WHERE org_id = $1 AND job_id = $2 AND fencing = $3 AND status = 'in_flight'

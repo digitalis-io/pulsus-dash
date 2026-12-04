@@ -115,7 +115,6 @@ func (t *OrgTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.In
 		mp.Ids = append(mp.Ids, pgUUID(m.Rule))
 		mp.Ats = append(mp.Ats, stamp(m.At))
 		mp.Sts = append(mp.Sts, m.Status)
-		mp.Lives = append(mp.Lives, m.Live)
 	}
 	moved, err := t.q.MarkEvaluated(ctx, mp)
 	if err != nil {
@@ -130,6 +129,17 @@ func (t *OrgTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.In
 	}
 	if err := t.upsertInstances(ctx, b, in); err != nil {
 		return nil, nil, err
+	}
+	var sp dbgen.SettlePauseSpansParams
+	for _, m := range b.Marks {
+		if m.Settle && in[m.Rule] {
+			sp.Ids, sp.Ats = append(sp.Ids, pgUUID(m.Rule)), append(sp.Ats, stamp(m.At))
+		}
+	}
+	if len(sp.Ids) > 0 {
+		if err := t.q.SettlePauseSpans(ctx, sp); err != nil {
+			return nil, nil, fmt.Errorf("store: settle pause spans: %w", err)
+		}
 	}
 	deleted, err := t.deleteInstances(ctx, b, in)
 	if err != nil {

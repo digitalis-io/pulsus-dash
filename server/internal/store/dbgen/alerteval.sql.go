@@ -188,35 +188,25 @@ func (q *Queries) InsertTransitions(ctx context.Context, arg InsertTransitionsPa
 }
 
 const markEvaluated = `-- name: MarkEvaluated :many
-UPDATE alert_rules r SET last_eval_at = u.at, last_eval_status = u.st,
-  resume_eval_at = coalesce(r.resume_eval_at,
-    CASE WHEN u.live AND r.resumed_at IS NOT NULL AND u.at > r.resumed_at THEN u.at END)
+UPDATE alert_rules r SET last_eval_at = u.at, last_eval_status = u.st
 FROM ROWS FROM (
     unnest($1::uuid[]),
     unnest($2::timestamptz[]),
-    unnest($3::text[]),
-    unnest($4::boolean[])) AS u(id, at, st, live)
+    unnest($3::text[])) AS u(id, at, st)
 WHERE r.org_id = pulsus_org() AND r.id = u.id AND (r.last_eval_at IS NULL OR r.last_eval_at < u.at)
 RETURNING r.id
 `
 
 type MarkEvaluatedParams struct {
-	Ids   []pgtype.UUID
-	Ats   []pgtype.Timestamptz
-	Sts   []string
-	Lives []bool
+	Ids []pgtype.UUID
+	Ats []pgtype.Timestamptz
+	Sts []string
 }
 
 // MarkEvaluated moves each rule's mark forward only; the rules it returns are the ones whose
 // other rows the batch writes (a batch committed twice writes nothing the second time).
-// resume_eval_at (#616) is set once, by the first tick after resumed_at that ran unpaused (live).
 func (q *Queries) MarkEvaluated(ctx context.Context, arg MarkEvaluatedParams) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, markEvaluated,
-		arg.Ids,
-		arg.Ats,
-		arg.Sts,
-		arg.Lives,
-	)
+	rows, err := q.db.Query(ctx, markEvaluated, arg.Ids, arg.Ats, arg.Sts)
 	if err != nil {
 		return nil, err
 	}
@@ -386,6 +376,26 @@ func (q *Queries) RulesForEval(ctx context.Context) ([]RulesForEvalRow, error) {
 	return items, nil
 }
 
+const settlePauseSpans = `-- name: SettlePauseSpans :exec
+UPDATE rule_pause_spans s SET settled_at = u.at
+FROM ROWS FROM (unnest($1::uuid[]), unnest($2::timestamptz[])) AS u(id, at)
+WHERE s.org_id = pulsus_org() AND s.rule_id = u.id AND s.settled_at IS NULL AND s.resumed_at IS NOT NULL AND s.resumed_at < u.at
+`
+
+type SettlePauseSpansParams struct {
+	Ids []pgtype.UUID
+	Ats []pgtype.Timestamptz
+}
+
+// UpsertInstances writes the leader's columns; it never writes acked_by, acked_at, incident_id or
+// entity_id, and keeps the API's ack bit (T16 §4.3). flap_ring comes as a JSON array of unix ms.
+// SettlePauseSpans (#616) settles each given rule's resumed, unsettled pause spans at its tick: the
+// tick ran unpaused after the resume and left no instance Paused or awaiting damping confirmation.
+func (q *Queries) SettlePauseSpans(ctx context.Context, arg SettlePauseSpansParams) error {
+	_, err := q.db.Exec(ctx, settlePauseSpans, arg.Ids, arg.Ats)
+	return err
+}
+
 const stampEventsVisible = `-- name: StampEventsVisible :exec
 UPDATE alert_events SET visible_at = clock_timestamp() WHERE org_id = $1 AND id = ANY($2::bigint[])
 `
@@ -462,8 +472,6 @@ type UpsertInstancesParams struct {
 	IdleSinces    []pgtype.Timestamptz
 }
 
-// UpsertInstances writes the leader's columns; it never writes acked_by, acked_at, incident_id or
-// entity_id, and keeps the API's ack bit (T16 §4.3). flap_ring comes as a JSON array of unix ms.
 func (q *Queries) UpsertInstances(ctx context.Context, arg UpsertInstancesParams) error {
 	_, err := q.db.Exec(ctx, upsertInstances,
 		arg.Fencing,

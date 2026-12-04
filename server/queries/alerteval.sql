@@ -28,20 +28,23 @@ SELECT id, last_eval_at FROM alert_rules WHERE org_id = sqlc.arg(org_id) AND id 
 -- MarkEvaluated moves each rule's mark forward only; the rules it returns are the ones whose
 -- other rows the batch writes (a batch committed twice writes nothing the second time).
 -- name: MarkEvaluated :many
--- resume_eval_at (#616) is set once, by the first tick after resumed_at that ran unpaused (live).
-UPDATE alert_rules r SET last_eval_at = u.at, last_eval_status = u.st,
-  resume_eval_at = coalesce(r.resume_eval_at,
-    CASE WHEN u.live AND r.resumed_at IS NOT NULL AND u.at > r.resumed_at THEN u.at END)
+UPDATE alert_rules r SET last_eval_at = u.at, last_eval_status = u.st
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
     unnest(sqlc.arg(ats)::timestamptz[]),
-    unnest(sqlc.arg(sts)::text[]),
-    unnest(sqlc.arg(lives)::boolean[])) AS u(id, at, st, live)
+    unnest(sqlc.arg(sts)::text[])) AS u(id, at, st)
 WHERE r.org_id = pulsus_org() AND r.id = u.id AND (r.last_eval_at IS NULL OR r.last_eval_at < u.at)
 RETURNING r.id;
 
 -- UpsertInstances writes the leader's columns; it never writes acked_by, acked_at, incident_id or
 -- entity_id, and keeps the API's ack bit (T16 §4.3). flap_ring comes as a JSON array of unix ms.
+-- SettlePauseSpans (#616) settles each given rule's resumed, unsettled pause spans at its tick: the
+-- tick ran unpaused after the resume and left no instance Paused or awaiting damping confirmation.
+-- name: SettlePauseSpans :exec
+UPDATE rule_pause_spans s SET settled_at = u.at
+FROM ROWS FROM (unnest(sqlc.arg(ids)::uuid[]), unnest(sqlc.arg(ats)::timestamptz[])) AS u(id, at)
+WHERE s.org_id = pulsus_org() AND s.rule_id = u.id AND s.settled_at IS NULL AND s.resumed_at IS NOT NULL AND s.resumed_at < u.at;
+
 -- name: UpsertInstances :exec
 INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, is_placeholder, state, state_since, active_at,
   last_eval_at, last_value, fired_at, resolved_at, flags, flap_ring, fencing, eval_state, history_since, idle_since)

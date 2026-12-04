@@ -68,6 +68,35 @@ type result struct {
 	skip    bool // the tick could not read its rule's pause flag: nothing ran, nothing is written (#616)
 }
 
+// settles reports whether a rule's instances after an unpaused tick settle its resumed pause
+// spans (#616): none is Paused, and none awaits damping confirmation (its last notified state,
+// flags and data are its current ones), so every instance's last outbox record reflects an
+// evaluation after the pause.
+func settles(insts map[instKey]*instance) bool {
+	for _, in := range insts {
+		st := in.st
+		if stateOf(st.State) == alertcore.Paused || stateOf(st.Notified) != stateOf(st.State) || st.NotifiedFlags != st.Flags ||
+			dataOf(st.NotifiedData) != dataOf(st.Data) {
+			return false
+		}
+	}
+	return true
+}
+
+func stateOf(s alertcore.State) alertcore.State {
+	if s == "" {
+		return alertcore.Normal
+	}
+	return s
+}
+
+func dataOf(d alertcore.DataStatus) alertcore.DataStatus {
+	if d == "" {
+		return alertcore.DataOK
+	}
+	return d
+}
+
 func hash8(h uint64) [8]byte {
 	var b [8]byte
 	binary.BigEndian.PutUint64(b[:], h)
@@ -265,7 +294,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 			return nil, err
 		}
 	}
-	out.b.Marks = []core.EvalMark{{Rule: r.ID, At: tick, Status: status, Live: !paused}}
+	out.b.Marks = []core.EvalMark{{Rule: r.ID, At: tick, Status: status, Settle: !paused && settles(out.next)}}
 	out.b.Stats = []core.EvalStat{{Rule: r.ID, Hour: tick.UTC().Truncate(time.Hour), Err: qerr != nil,
 		Late: started.Sub(tick) > lateAfter || j.missed != nil, Missed: j.missed, DurMs: dur.Milliseconds()}}
 	out.rows = len(out.b.Upserts) + len(out.b.Deletes) + len(out.b.Transitions) + len(out.b.Events)

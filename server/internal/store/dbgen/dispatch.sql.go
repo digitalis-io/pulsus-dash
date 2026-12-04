@@ -668,6 +668,27 @@ func (q *Queries) PruneOrphanEpisodes(ctx context.Context, arg PruneOrphanEpisod
 	return result.RowsAffected(), nil
 }
 
+const prunePauseSpans = `-- name: PrunePauseSpans :execrows
+DELETE FROM rule_pause_spans s
+WHERE s.org_id = $1 AND s.settled_at IS NOT NULL AND s.settled_at < now() - make_interval(secs => $2::bigint)
+  AND NOT EXISTS (SELECT 1 FROM notify_groups g WHERE g.org_id = s.org_id AND g.rule_id = s.rule_id AND g.next_flush_at < s.settled_at)
+`
+
+type PrunePauseSpansParams struct {
+	OrgID pgtype.UUID
+	KeepS int64
+}
+
+// PrunePauseSpans (#616) deletes settled spans older than keep that no group deadline of their rule
+// can still reach (no group of the rule is due before settled_at).
+func (q *Queries) PrunePauseSpans(ctx context.Context, arg PrunePauseSpansParams) (int64, error) {
+	result, err := q.db.Exec(ctx, prunePauseSpans, arg.OrgID, arg.KeepS)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const routeSnapshot = `-- name: RouteSnapshot :one
 WITH s AS (SELECT r.revision FROM notify_route_state r WHERE r.org_id = $1),
   c AS (SELECT p.id, p.name, p.delivery, p.integrations FROM contact_points p
@@ -751,38 +772,43 @@ func (q *Queries) RuleMaxPending(ctx context.Context, arg RuleMaxPendingParams) 
 	return id, err
 }
 
-const rulePauseHold = `-- name: RulePauseHold :one
-SELECT coalesce(a.paused, false)::boolean AS paused, a.paused_at, a.resume_eval_at,
-  EXISTS (SELECT 1 FROM alert_instances i WHERE i.org_id = $1 AND i.rule_id = $2::uuid
-          AND (i.state = 'paused' OR i.eval_state->>'notified' = 'paused'))::boolean AS instance_paused
-FROM (SELECT 1) one LEFT JOIN alert_rules a ON a.org_id = $1 AND a.id = $2::uuid AND a.deleted_at IS NULL
+const rulePauseSpans = `-- name: RulePauseSpans :many
+SELECT s.paused_at, s.settled_at FROM rule_pause_spans s
+JOIN alert_rules a ON a.org_id = s.org_id AND a.id = s.rule_id AND a.deleted_at IS NULL
+WHERE s.org_id = $1 AND s.rule_id = $2::uuid AND (s.settled_at IS NULL OR s.settled_at > $3::timestamptz)
 `
 
-type RulePauseHoldParams struct {
+type RulePauseSpansParams struct {
 	OrgID  pgtype.UUID
 	RuleID pgtype.UUID
+	W      pgtype.Timestamptz
 }
 
-type RulePauseHoldRow struct {
-	Paused         bool
-	PausedAt       pgtype.Timestamptz
-	ResumeEvalAt   pgtype.Timestamptz
-	InstancePaused bool
+type RulePauseSpansRow struct {
+	PausedAt  pgtype.Timestamptz
+	SettledAt pgtype.Timestamptz
 }
 
-// RulePauseHold (#616) reads, in one statement, what decides whether a deadline of the rule is
-// held: the pause flag, paused_at and resume_eval_at, and whether an instance is still Paused or
-// last notified as Paused (its resumed evaluation not committed, or held back by damping).
-func (q *Queries) RulePauseHold(ctx context.Context, arg RulePauseHoldParams) (RulePauseHoldRow, error) {
-	row := q.db.QueryRow(ctx, rulePauseHold, arg.OrgID, arg.RuleID)
-	var i RulePauseHoldRow
-	err := row.Scan(
-		&i.Paused,
-		&i.PausedAt,
-		&i.ResumeEvalAt,
-		&i.InstancePaused,
-	)
-	return i, err
+// RulePauseSpans (#616) are the live rule's pause spans that can still hold a deadline at or after
+// w: unsettled, or settled after w. A deleted rule has none (its episodes are ended instead).
+func (q *Queries) RulePauseSpans(ctx context.Context, arg RulePauseSpansParams) ([]RulePauseSpansRow, error) {
+	rows, err := q.db.Query(ctx, rulePauseSpans, arg.OrgID, arg.RuleID, arg.W)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RulePauseSpansRow
+	for rows.Next() {
+		var i RulePauseSpansRow
+		if err := rows.Scan(&i.PausedAt, &i.SettledAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const rulePendingThrough = `-- name: RulePendingThrough :one

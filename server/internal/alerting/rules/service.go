@@ -484,6 +484,21 @@ func (s *Service) SetPaused(ctx context.Context, rc *core.RequestCtx, uid string
 		if err := tx.SetRulePaused(ctx, id, paused); err != nil {
 			return err
 		}
+		// The rule's pause span, under this transaction's FOR UPDATE on the rule (#616): a pause
+		// opens it, a resume records resumed_at (the evaluator settles it) and makes the rule's
+		// held notification jobs due now, so they are sent within their lifetime.
+		if paused {
+			if err := tx.OpenPauseSpan(ctx, id); err != nil {
+				return err
+			}
+		} else {
+			if err := tx.ClosePauseSpan(ctx, id); err != nil {
+				return err
+			}
+			if _, err := tx.WakeHeldJobs(ctx, id, core.DeliveryHeldRulePaused); err != nil {
+				return err
+			}
+		}
 		ev, err := s.event(rc, action, uid, diff)
 		if err != nil {
 			return err

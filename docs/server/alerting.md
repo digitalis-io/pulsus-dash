@@ -81,7 +81,8 @@ History tables add a retention floor to `USING`.
 |---|---|---|---|---|
 | `job_leases` | 7 | the `alerting/leader` lease (and the seeded, unused `alerting/watchdog`) | the lease statements | none: no organisation data |
 | `members` | 7 | one row per live `serve` process | the heartbeat | none |
-| `alert_rules` | 8, 13, 14 | the rule head: uid, title, kind, head version, ETag, `paused`, `shard`, `last_eval_at`, `last_eval_status`, `notify_revision` (13), `paused_at`, `resumed_at`, `resume_eval_at` (14) | rules API (and pause, resume); the evaluator writes `last_eval_*` and `resume_eval_at`; a trigger bumps `notify_revision` | template |
+| `alert_rules` | 8, 13 | the rule head: uid, title, kind, head version, ETag, `paused`, `shard`, `last_eval_at`, `last_eval_status`, `notify_revision` (13) | rules API; the evaluator writes `last_eval_*`; a trigger bumps `notify_revision` | template |
+| `rule_pause_spans` | 14 | one row per pause of a rule: `paused_at`, `resumed_at`, `settled_at` | the pause and resume routes; the evaluator settles; the dispatcher's retention prunes | template |
 | `alert_rule_versions` | 8 | every version's canonical spec and hash (immutable) | rules API | template |
 | `alert_rule_links` | 8 | the links derived from the head spec | rules API | template |
 | `alert_instances` | 9 | live state per rule × series label set, with `eval_state` for takeover | evaluator (fenced); the ack columns are the API's (#576) | template |

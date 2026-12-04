@@ -122,6 +122,7 @@ type NflogRow struct {
 // PruneDispatchCounts are the rows one retention run deleted.
 type PruneDispatchCounts struct {
 	Events, Nflog, Lineages, Episodes int64
+	PauseSpans                        int64 // settled rule pause spans no deadline can reach (#616)
 }
 
 func optInt8(p *int64) pgtype.Int8 {
@@ -387,37 +388,49 @@ func (t *OrgTx) DeleteNotifyGroup(ctx context.Context, group [32]byte) error {
 	return nil
 }
 
-// PauseHold is what decides whether a deadline of a rule is held (#616): the pause flag,
-// paused_at, resume_eval_at (the first unpaused tick after the last resume) and whether an
-// instance is still Paused or last notified as Paused.
-type PauseHold struct {
-	Paused               bool
-	PausedAt, ResumeEval *time.Time
-	InstancePaused       bool
+// PauseSpan is one pause of a rule (#616): from PausedAt until SettledAt, nil while the rule is
+// paused or its resumed evaluation has not settled yet.
+type PauseSpan struct {
+	PausedAt  time.Time
+	SettledAt *time.Time
 }
 
-// Holds reports whether the deadline W decides nothing: the rule is paused, an instance is still
-// (notified as) Paused, or W lies in [paused_at, resume_eval_at), resume_eval_at being unset
-// until the first resumed evaluation.
+// PauseHold is the live rule's spans that can still hold a deadline.
+type PauseHold []PauseSpan
+
+// Holds reports whether the deadline w decides nothing: a span has paused_at <= w and is
+// unsettled or settled after w.
 func (h PauseHold) Holds(w time.Time) bool {
-	if h.Paused || h.InstancePaused {
-		return true
+	for _, s := range h {
+		if !w.Before(s.PausedAt) && (s.SettledAt == nil || w.Before(*s.SettledAt)) {
+			return true
+		}
 	}
-	if h.PausedAt == nil || w.Before(*h.PausedAt) {
-		return false
-	}
-	return h.ResumeEval == nil || w.Before(*h.ResumeEval)
+	return false
 }
 
-// RulePauseHold reads the rule's pause hold in one statement (#616). A deleted or missing rule
-// holds nothing.
-func (t *OrgTx) RulePauseHold(ctx context.Context, rule uuid.UUID) (PauseHold, error) {
-	r, err := t.q.RulePauseHold(ctx, dbgen.RulePauseHoldParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)})
+// RulePauseHold reads the live rule's pause spans unsettled or settled after w, in one statement
+// (#616). A deleted or missing rule has none.
+func (t *OrgTx) RulePauseHold(ctx context.Context, rule uuid.UUID, w time.Time) (PauseHold, error) {
+	rows, err := t.q.RulePauseSpans(ctx, dbgen.RulePauseSpansParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), W: ts(w)})
 	if err != nil {
-		return PauseHold{}, fmt.Errorf("store: rule pause hold: %w", err)
+		return nil, fmt.Errorf("store: rule pause spans: %w", err)
 	}
-	return PauseHold{Paused: r.Paused, PausedAt: stampPtr(r.PausedAt), ResumeEval: stampPtr(r.ResumeEvalAt),
-		InstancePaused: r.InstancePaused}, nil
+	out := make(PauseHold, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, PauseSpan{PausedAt: r.PausedAt.Time.UTC(), SettledAt: stampPtr(r.SettledAt)})
+	}
+	return out, nil
+}
+
+// PrunePauseSpans deletes the settled pause spans older than keep that no group deadline of their
+// rule can reach any more (#616).
+func (t *OrgTx) PrunePauseSpans(ctx context.Context, keep time.Duration) (int64, error) {
+	n, err := t.q.PrunePauseSpans(ctx, dbgen.PrunePauseSpansParams{OrgID: pgUUID(t.org), KeepS: int64(keep / time.Second)})
+	if err != nil {
+		return 0, fmt.Errorf("store: prune pause spans: %w", err)
+	}
+	return n, nil
 }
 
 // RouteSnapshot reads the route revision, the default contact point and the group's rule with its

@@ -46,6 +46,10 @@ const (
 	RefusalRedirect    DeliveryRefusal = "redirect"     // the receiver answered 3xx
 )
 
+// DeliveryHeldRulePaused is the last_error of a notification job the delivery worker holds while
+// its rule is paused (#616); the resume route wakes the jobs that carry it.
+const DeliveryHeldRulePaused = "rule paused"
+
 // DeliveryRefusals are every refusal reason, in a fixed order.
 func DeliveryRefusals() []DeliveryRefusal {
 	return []DeliveryRefusal{RefusalMode, RefusalScheme, RefusalHost, RefusalDeniedCIDR, RefusalClusterCIDR, RefusalRedirect}

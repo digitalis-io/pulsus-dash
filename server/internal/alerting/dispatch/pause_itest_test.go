@@ -44,7 +44,7 @@ func TestPausedRuleHoldsNotifications(t *testing.T) {
 			e.rc.Wait(t, 1, 15*time.Second) // delivered before the pause (a paused rule's jobs are held)
 			// Series 2 resolves; the pause lands before the next deadline could send it.
 			e.emit(t, e.org, r, 2, "resolved", t0.Add(ms2(500)), time.Time{})
-			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", r)
+			e.pauseAt(t, r, t0.Add(ms2(550)))
 			e.emit(t, e.org, r, 1, "paused", t0.Add(ms2(600)), time.Time{})
 			for s := 1; s <= 6; s++ { // past several deadlines and the repeat interval
 				e.passAt(t, d, w, t0.Add(time.Duration(s)*time.Second+ms2(200)))
@@ -55,8 +55,9 @@ func TestPausedRuleHoldsNotifications(t *testing.T) {
 			if n := e.n(t, "SELECT count(*) FROM notify_alerts WHERE ends_at IS NULL"); n != 1 {
 				t.Fatalf("%d open episodes while paused, want 1 (series 1 held)", n)
 			}
-			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = false WHERE id = $1", r)
+			e.resumeAt(t, r, t0.Add(ms2(6900)))
 			e.emit(t, e.org, r, 1, "firing", t0.Add(ms2(7000)), time.Time{})
+			e.settleAt(t, r, t0.Add(ms2(7000))) // the resumed tick settles the span
 			e.passAt(t, d, w, t0.Add(ms2(7200)))
 			rows := e.nflog(t, e.org)
 			if got := reasons(rows, true); got != "first,some_resolved" {
@@ -157,10 +158,10 @@ func TestPauseResumeEvaluator(t *testing.T) {
 			if got := events("body->>'from' = 'paused' AND body->>'to' = 'firing'"); got != 1 {
 				t.Fatalf("%d paused→firing events, want 1", got)
 			}
-			if got := e.q(`SELECT (resume_eval_at = last_eval_at AND resume_eval_at > resumed_at AND paused_at < resumed_at)::text
-				FROM alert_rules WHERE id = $1`, r); got != "true" {
-				t.Fatalf("resume_eval_at is not the first resumed tick: %s", e.q(`SELECT paused_at::text || ' ' || resumed_at::text || ' ' ||
-					coalesce(resume_eval_at::text, 'NULL') || ' ' || last_eval_at::text FROM alert_rules WHERE id = $1`, r))
+			if got := e.q(`SELECT (s.settled_at = a.last_eval_at AND s.settled_at > s.resumed_at AND s.paused_at < s.resumed_at)::text
+				FROM rule_pause_spans s JOIN alert_rules a ON a.id = s.rule_id WHERE s.rule_id = $1`, r); got != "true" {
+				t.Fatalf("the span is not settled at the first resumed tick: %s", e.q(`SELECT paused_at::text || ' ' || resumed_at::text || ' ' ||
+					coalesce(settled_at::text, 'NULL') FROM rule_pause_spans WHERE rule_id = $1`, r))
 			}
 			n.waitPasses(t, 2)
 			time.Sleep(1500 * time.Millisecond)
@@ -198,7 +199,7 @@ func TestPauseKeepsReceiverAndLineage(t *testing.T) {
 			t0 := e.clock.Now()
 			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
 			e.passAt(t, d, w, t0.Add(ms2(200)))
-			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", r)
+			e.pauseAt(t, r, t0.Add(ms2(450)))
 			e.emit(t, e.org, r, 1, "paused", t0.Add(ms2(500)), time.Time{})
 			e.setDefault(t, e.org, a, false)
 			e.setDefault(t, e.org, b, true)
@@ -213,7 +214,8 @@ func TestPauseKeepsReceiverAndLineage(t *testing.T) {
 			if got := e.q("SELECT receiver::text || '/' || coalesce(route_revision::text, 'NULL') FROM notify_groups WHERE rule_id = $1", r); got != a.String()+"/"+rev {
 				t.Fatalf("group receiver/revision %s, want %s/%s (kept while paused)", got, a, rev)
 			}
-			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = false WHERE id = $1", r)
+			e.resumeAt(t, r, t0.Add(ms2(4900)))
+			e.settleAt(t, r, t0.Add(ms2(5000)))
 			e.passAt(t, d, w, t0.Add(ms2(5200)))
 			rows = e.nflog(t, e.org)
 			got := map[string]int{}
@@ -291,17 +293,25 @@ func TestResumeNoStaleRepeat(t *testing.T) {
 	}
 }
 
-// setPauseTimes writes the rule's pause columns as the routes and the evaluator would (zero: NULL).
-func (e *henv) setPauseTimes(t *testing.T, r uuid.UUID, paused bool, pausedAt, resumedAt, resumeEval time.Time) {
+// pauseAt opens a pause span of r at at and sets its flag, as the pause route does.
+func (e *henv) pauseAt(t *testing.T, r uuid.UUID, at time.Time) {
 	t.Helper()
-	ts := func(v time.Time) any {
-		if v.IsZero() {
-			return nil
-		}
-		return v
-	}
-	storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_rules SET paused = $2, paused_at = $3::timestamptz, resumed_at = $4::timestamptz,
-		resume_eval_at = $5::timestamptz WHERE id = $1`, r, paused, ts(pausedAt), ts(resumedAt), ts(resumeEval))
+	storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", r)
+	storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO rule_pause_spans (org_id, rule_id, span_id, paused_at)
+		SELECT org_id, id, gen_random_uuid(), $2 FROM alert_rules WHERE id = $1`, r, at)
+}
+
+// resumeAt records the resume on r's open span and clears its flag, as the resume route does.
+func (e *henv) resumeAt(t *testing.T, r uuid.UUID, at time.Time) {
+	t.Helper()
+	storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = false WHERE id = $1", r)
+	storetest.Exec(t, e.tdb.SuperURL, "UPDATE rule_pause_spans SET resumed_at = $2 WHERE rule_id = $1 AND resumed_at IS NULL", r, at)
+}
+
+// settleAt settles r's resumed spans at at, as the evaluator's settling tick does.
+func (e *henv) settleAt(t *testing.T, r uuid.UUID, at time.Time) {
+	t.Helper()
+	storetest.Exec(t, e.tdb.SuperURL, "UPDATE rule_pause_spans SET settled_at = $2 WHERE rule_id = $1 AND resumed_at IS NOT NULL AND settled_at IS NULL", r, at)
 }
 
 // TestResumeCatchUpNoStaleRepeat (#632 review r2 R1-5): the dispatcher stops before a repeat is due
@@ -321,11 +331,11 @@ func TestResumeCatchUpNoStaleRepeat(t *testing.T) {
 			e.passAt(t, d, w, t0.Add(ms2(200)))
 			e.rc.Wait(t, 1, 15*time.Second)
 			// The dispatcher stops; the rule is paused, resumed, and its resumed tick resolves.
-			e.setPauseTimes(t, r, true, t0.Add(ms2(500)), time.Time{}, time.Time{})
+			e.pauseAt(t, r, t0.Add(ms2(500)))
 			e.emit(t, e.org, r, 1, "paused", t0.Add(ms2(600)), time.Time{})
-			e.setPauseTimes(t, r, false, t0.Add(ms2(500)), t0.Add(5*time.Second), time.Time{})
+			e.resumeAt(t, r, t0.Add(5*time.Second))
 			e.emit(t, e.org, r, 1, "normal", t0.Add(6*time.Second), time.Time{})
-			e.setPauseTimes(t, r, false, t0.Add(ms2(500)), t0.Add(5*time.Second), t0.Add(6*time.Second))
+			e.settleAt(t, r, t0.Add(6*time.Second))
 			// It restarts at +9 s: the overdue deadlines from +1.2 s are caught up.
 			for range 4 {
 				e.passAt(t, d, w, t0.Add(9*time.Second))
@@ -354,14 +364,15 @@ func TestResumeWithoutTickHeld(t *testing.T) {
 			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
 			e.passAt(t, d, w, t0.Add(ms2(200)))
 			e.rc.Wait(t, 1, 15*time.Second)
-			e.setPauseTimes(t, r, false, t0.Add(ms2(500)), t0.Add(ms2(800)), time.Time{}) // no tick in between
+			e.pauseAt(t, r, t0.Add(ms2(500)))
+			e.resumeAt(t, r, t0.Add(ms2(800))) // no tick in between
 			for s := 1; s <= 5; s++ {
 				e.passAt(t, d, w, t0.Add(time.Duration(s)*time.Second+ms2(200)))
 			}
 			if got := reasons(e.nflog(t, e.org), true); got != "first" {
 				t.Fatalf("nflog before the first resumed evaluation: %s, want first only", got)
 			}
-			e.setPauseTimes(t, r, false, t0.Add(ms2(500)), t0.Add(ms2(800)), t0.Add(ms2(5500))) // still firing: no event
+			e.settleAt(t, r, t0.Add(ms2(5500))) // the first resumed tick, still firing: no event
 			e.passAt(t, d, w, t0.Add(ms2(6200)))
 			if got := reasons(e.nflog(t, e.org), true); got != "first,repeat" {
 				t.Fatalf("nflog after the first resumed evaluation: %s, want first,repeat", got)
@@ -370,41 +381,118 @@ func TestResumeWithoutTickHeld(t *testing.T) {
 	}
 }
 
-// TestResumeDampedHeld (#632 review r2 N1): a damped resume leaves Paused with a history record
-// only, so no event out of Paused reaches the dispatcher; while the instance's last notified state
-// is still Paused the group decides nothing (no stale repeat), and the damped outbox record that
-// follows (paused → normal) is sent as the resolution.
-func TestResumeDampedHeld(t *testing.T) {
+// TestResumeDampedOfflineUntilConfirmation (#632 review r3 N1): a damped resume settles only when
+// its confirmation commits (the outbox record paused → normal); the dispatcher is offline from
+// before the repeat falls due until after the confirmation, and its catch-up sends only the
+// resolution.
+func TestResumeDampedOfflineUntilConfirmation(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c)
 			e.cp(t, e.org, "cp-a", true)
 			r := e.rule(t, e.org, "r", nil)
-			d, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: time.Second, RepeatInterval: 2 * time.Second})
+			d, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: time.Second, RepeatInterval: time.Second})
 			w := e.leader(t)
 			t0 := e.clock.Now()
 			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
 			e.passAt(t, d, w, t0.Add(ms2(200)))
 			e.rc.Wait(t, 1, 15*time.Second)
-			e.setPauseTimes(t, r, true, t0.Add(ms2(500)), time.Time{}, time.Time{})
+			// Offline from here. The pause, the resume, the damped resumed tick at +1.5 s (history
+			// only: no event) and the confirmation at +7 s, which settles the span.
+			e.pauseAt(t, r, t0.Add(ms2(500)))
 			e.emit(t, e.org, r, 1, "paused", t0.Add(ms2(600)), time.Time{})
-			// The resumed tick at +1.5 s: Normal, damped (history only), last notified Paused.
-			e.setPauseTimes(t, r, false, t0.Add(ms2(500)), t0.Add(ms2(1000)), t0.Add(ms2(1500)))
-			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state,
-				state_since, fencing, eval_state, history_since) VALUES ($1, $2, $3, '{}', '{}', 'normal', now(), 1,
-				'{"state":"normal","notified":"paused"}', now())`, uuid.UUID(e.org), r, lhBytes(1))
-			for s := 2; s <= 6; s++ {
+			e.resumeAt(t, r, t0.Add(ms2(1000)))
+			e.emit(t, e.org, r, 1, "normal", t0.Add(7*time.Second), time.Time{})
+			e.settleAt(t, r, t0.Add(7*time.Second))
+			for range 4 {
+				e.passAt(t, d, w, t0.Add(9*time.Second))
+			}
+			if got := reasons(e.nflog(t, e.org), false); got != "first,all_resolved" {
+				t.Fatalf("nflog %s, want first,all_resolved", got)
+			}
+			e.rc.Wait(t, 2, 15*time.Second)
+			e.quiet(t, 2, 500*time.Millisecond)
+		})
+	}
+}
+
+// TestFlappingPauseHistoryOnly (#632 review r3 N1): a flapping, damped instance whose only pause
+// tick wrote history and no outbox record: the dispatcher never sees a pause event, yet its
+// deadlines from the pause until the confirmation decide nothing; the receiver gets only the
+// resolution after the first notification.
+func TestFlappingPauseHistoryOnly(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: time.Second, RepeatInterval: time.Second})
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			e.rc.Wait(t, 1, 15*time.Second)
+			e.pauseAt(t, r, t0.Add(ms2(500))) // the pause tick at +0.6 s writes history only
+			for s := 1; s <= 3; s++ {
 				e.passAt(t, d, w, t0.Add(time.Duration(s)*time.Second+ms2(200)))
 			}
-			if got := reasons(e.nflog(t, e.org), true); got != "first" {
-				t.Fatalf("nflog while the damped resume is unconfirmed: %s, want first only", got)
+			e.resumeAt(t, r, t0.Add(ms2(3500)))
+			for s := 4; s <= 6; s++ { // resumed, still damped
+				e.passAt(t, d, w, t0.Add(time.Duration(s)*time.Second+ms2(200)))
 			}
-			// The agreeing tick at +7 s emits the net outbox record.
-			storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_instances SET eval_state = '{"state":"normal","notified":"normal"}' WHERE rule_id = $1`, r)
 			e.emit(t, e.org, r, 1, "normal", t0.Add(7*time.Second), time.Time{})
+			e.settleAt(t, r, t0.Add(7*time.Second))
 			e.passAt(t, d, w, t0.Add(ms2(7200)))
 			if got := reasons(e.nflog(t, e.org), false); got != "first,all_resolved" {
 				t.Fatalf("nflog %s, want first,all_resolved", got)
+			}
+			e.rc.Wait(t, 2, 15*time.Second)
+			e.quiet(t, 2, 500*time.Millisecond)
+		})
+	}
+}
+
+// TestTwoPausesOneOutage (#632 review r3 R3-1): two pause/resume cycles while the dispatcher is
+// offline; its catch-up decides nothing at the deadlines inside either span (no repeat from either
+// pause), a repeat between the spans is the rule's own, and the resolution follows the second.
+func TestTwoPausesOneOutage(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: time.Second, RepeatInterval: time.Second})
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			e.rc.Wait(t, 1, 15*time.Second)
+			// Offline. Span 1: [+0.5 s, settled +2.5 s), resumed into the same firing; span 2:
+			// [+4 s, settled +7 s), resumed into normal.
+			e.pauseAt(t, r, t0.Add(ms2(500)))
+			e.emit(t, e.org, r, 1, "paused", t0.Add(ms2(600)), time.Time{})
+			e.resumeAt(t, r, t0.Add(2*time.Second))
+			e.emit(t, e.org, r, 1, "firing", t0.Add(ms2(2500)), time.Time{})
+			e.settleAt(t, r, t0.Add(ms2(2500)))
+			e.pauseAt(t, r, t0.Add(4*time.Second))
+			e.emit(t, e.org, r, 1, "paused", t0.Add(ms2(4100)), time.Time{})
+			e.resumeAt(t, r, t0.Add(6*time.Second))
+			e.emit(t, e.org, r, 1, "normal", t0.Add(7*time.Second), time.Time{})
+			e.settleAt(t, r, t0.Add(7*time.Second))
+			for range 4 {
+				e.passAt(t, d, w, t0.Add(9*time.Second))
+			}
+			rows := e.nflog(t, e.org)
+			for _, x := range rows {
+				ws := x.WindowStart
+				in1 := !ws.Before(t0.Add(ms2(500))) && ws.Before(t0.Add(ms2(2500)))
+				in2 := !ws.Before(t0.Add(4*time.Second)) && ws.Before(t0.Add(7*time.Second))
+				if in1 || in2 {
+					t.Errorf("row %s at %v is inside a pause span", x.Reason, ws.Sub(t0))
+				}
+			}
+			if got := reasons(rows, false); got != "first,repeat,all_resolved" {
+				t.Fatalf("nflog %s, want first, the repeat at +3.2 s between the spans, all_resolved\n%s", got, fmtRows(rows))
 			}
 		})
 	}

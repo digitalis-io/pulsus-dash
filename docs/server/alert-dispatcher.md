@@ -102,8 +102,8 @@ a first enablement: the backlog is replayed with its original deadlines.
 A due group's deadline W is decided as of W in one fenced transaction, in this order:
 
 1. Lock the group; stop if it is gone or not due.
-2. **Hold** the deadline of a paused rule, or one from the pause up to the first resumed
-   evaluation: nothing below runs ([paused rules](#paused-rules)).
+2. **Hold** a deadline inside a pause span of the rule: nothing below runs
+   ([paused rules](#paused-rules)).
 3. **Cutoff.** The first try of a deadline records the rule's newest pending event id
    (`cutoff_event_id`). While an event of the rule at or below it is unconsumed, the deadline is
    deferred (`dash_alerting_dispatch_deferred_total`); newer events never hold it. A rule that
@@ -166,21 +166,25 @@ A rule paused through the [rules API](alert-rules-api.md) (#616) sends nothing u
   open episode stays open across the pause, so a resume into the same state is the same identity
   (`New` stays empty) and is not sent again. A resume into another state, Pending (a rule with a
   `for`) or Normal folds as any event: the episode ends at the resume tick.
-- **Deadlines are held.** Before the cutoff is taken, one statement (`RulePauseHold`) reads the
-  rule's `paused`, `paused_at` and `resume_eval_at`, and whether an instance of the rule is still
-  Paused or last notified as Paused. A deadline W decides nothing when the rule is paused, when
-  `paused_at ≤ W` and W is before `resume_eval_at` (unset until the first resumed evaluation),
-  or when such an instance exists: no row, no job, no `repeat`, no `skipped`, no retirement and no
-  cleanup. The group keeps its episodes and its recorded receiver, route revision and notify
-  revision; its next deadline is W + GroupInterval, with no cutoff.
-- **Durable timing.** `paused_at` and `resumed_at` are written by the pause and resume routes,
-  and `resume_eval_at` by the evaluator in the first tick transaction after `resumed_at` that ran
-  unpaused (written even when the tick changes nothing). So the hold does not depend on a
-  `from: "paused"` event: it covers a pause and resume with no tick in between, a damped resume
-  (which leaves Paused with a history record only, until the agreeing tick emits the outbox
-  record), and deadlines from the pause caught up late after the resumed evaluation was folded.
-- **Folded before decided.** The hold is read before the cutoff, so once a deadline passes it the
-  resumed evaluation has committed and the cutoff covers its events: they are folded first.
+- **Pause spans.** Every pause of a rule is a row of `rule_pause_spans`: `paused_at`, written by
+  the pause route; `resumed_at`, written by the resume route on the open span (both in the route's
+  transaction, under its `FOR UPDATE` on the rule); and `settled_at`, written by the evaluator in
+  the tick transaction of the first tick after `resumed_at` that ran unpaused and left no instance
+  Paused or awaiting damping confirmation (an instance whose last notified state, flags or data
+  differ from its current ones). So a damped resume settles only when its confirmation commits,
+  and a pause tick that wrote history only, with no outbox record, is held all the same.
+- **Deadlines are held.** Before the cutoff is taken, one statement (`RulePauseSpans`) reads the
+  live rule's spans that are unsettled or settled after W. A deadline W decides nothing when a span
+  has `paused_at ≤ W` and is unsettled or `W < settled_at`: no row, no job, no `repeat`, no
+  `skipped`, no retirement and no cleanup, for every span, so a catch-up across several pauses
+  never sends from any of them. The group keeps its episodes and its recorded receiver, route
+  revision and notify revision; its next deadline is W + GroupInterval, with no cutoff.
+- **Folded before decided.** The spans are read before the cutoff, so once a deadline passes them
+  the settling tick has committed and the cutoff covers its events: they are folded first.
+- **A deleted rule** has no spans (the statement joins the live rule): its episodes end at
+  `deleted_at` as for any deleted rule, Paused instances or not.
+- **Retention.** The daily retention run deletes settled spans older than 2 × RepeatInterval that
+  no group of the rule can still reach (no group due before `settled_at`).
 - **The first eligible deadline reconciles.** A receiver, route or notify change made during the
   pause retires the old lineage then (a `reset` row), and the new default gets a `first`. An
   episode that ended before or during the pause is sent as resolved then.
@@ -342,7 +346,9 @@ duplicate, the resolution held until the resume), `TestPauseKeepsReceiverAndLine
 switch during the pause reconciled only after the resume), `TestResumeNoStaleRepeat` (no stale
 repeat between the resume and the resumed evaluation), `TestResumeCatchUpNoStaleRepeat` (deadlines
 from the pause caught up after the resumed evaluation), `TestResumeWithoutTickHeld` (no tick in
-between), `TestResumeDampedHeld` (a damped resume) and `TestPauseResumeEvaluator` (the routes'
+between), `TestResumeDampedOfflineUntilConfirmation` (offline until a damped confirmation),
+`TestFlappingPauseHistoryOnly` (a pause tick with history only), `TestTwoPausesOneOutage` (two
+pauses in one outage), `TestNoDefaultAndDeletedRule` (a paused rule deleted) and `TestPauseResumeEvaluator` (the routes'
 service on the real evaluator) cover pausing (#616); the unit tests `TestFoldPaused` and
 `TestParseEventPaused` the fold.
 `TestRouteSnapshotOneStatement` (store), `TestServeFiringReachesWebhook`,

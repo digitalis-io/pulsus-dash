@@ -329,6 +329,18 @@ func (t *OrgTx) RetryDeliveryJob(ctx context.Context, id uuid.UUID, token int64,
 	return n, nil
 }
 
+// HoldDeliveryJob defers a claimed job of a paused rule (#616): due after wait, but never after its
+// expires_at; 0 rows when the token no longer matches or the job is at or past expires_at on the
+// database clock.
+func (t *OrgTx) HoldDeliveryJob(ctx context.Context, id uuid.UUID, token int64, wait time.Duration, lastErr string) (int64, error) {
+	n, err := t.q.HoldDeliveryJob(ctx, dbgen.HoldDeliveryJobParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token,
+		WaitMs: wait.Milliseconds(), LastError: optText(lastErr)})
+	if err != nil {
+		return 0, fmt.Errorf("store: hold delivery job: %w", err)
+	}
+	return n, nil
+}
+
 // ReleaseDeliveryJob ends the claim without an attempt (the job is due again at once).
 func (t *OrgTx) ReleaseDeliveryJob(ctx context.Context, id uuid.UUID, token int64) (int64, error) {
 	n, err := t.q.ReleaseDeliveryJob(ctx, dbgen.ReleaseDeliveryJobParams{OrgID: pgUUID(t.org), ID: pgUUID(id), ClaimToken: token})

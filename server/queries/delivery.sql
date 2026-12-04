@@ -102,6 +102,15 @@ UPDATE delivery_jobs SET due_at = now() + make_interval(secs => sqlc.arg(wait_ms
   last_error = sqlc.narg(last_error), claim_expires_at = NULL, unknown_pending = false
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
 
+-- HoldDeliveryJob (#616) defers a claimed job whose rule is paused, in the mark transaction that
+-- read the rule FOR KEY SHARE: due again after wait, never later than its expires_at. Decided on
+-- the database clock: a job at or past expires_at is not held (0 rows), and the worker expires it.
+-- name: HoldDeliveryJob :execrows
+UPDATE delivery_jobs SET due_at = least(now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0), expires_at),
+  last_error = sqlc.narg(last_error), claim_expires_at = NULL, unknown_pending = false
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL
+  AND expires_at > now();
+
 -- name: ReleaseDeliveryJob :execrows
 UPDATE delivery_jobs SET claim_expires_at = NULL
 WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL;

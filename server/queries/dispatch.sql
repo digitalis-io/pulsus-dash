@@ -117,14 +117,19 @@ SELECT coalesce((SELECT revision FROM s), 0)::bigint AS revision, (c.id IS NOT N
   coalesce((h.spec->>'notify')::boolean, true)::boolean AS notify, coalesce(h.paused, false)::boolean AS paused
 FROM (SELECT 1) AS one LEFT JOIN c ON true LEFT JOIN h ON true;
 
--- RulePauseHold (#616) reads, in one statement, what decides whether a deadline of the rule is
--- held: the pause flag, paused_at and resume_eval_at, and whether an instance is still Paused or
--- last notified as Paused (its resumed evaluation not committed, or held back by damping).
--- name: RulePauseHold :one
-SELECT coalesce(a.paused, false)::boolean AS paused, a.paused_at, a.resume_eval_at,
-  EXISTS (SELECT 1 FROM alert_instances i WHERE i.org_id = $1 AND i.rule_id = sqlc.arg(rule_id)::uuid
-          AND (i.state = 'paused' OR i.eval_state->>'notified' = 'paused'))::boolean AS instance_paused
-FROM (SELECT 1) one LEFT JOIN alert_rules a ON a.org_id = $1 AND a.id = sqlc.arg(rule_id)::uuid AND a.deleted_at IS NULL;
+-- RulePauseSpans (#616) are the live rule's pause spans that can still hold a deadline at or after
+-- w: unsettled, or settled after w. A deleted rule has none (its episodes are ended instead).
+-- name: RulePauseSpans :many
+SELECT s.paused_at, s.settled_at FROM rule_pause_spans s
+JOIN alert_rules a ON a.org_id = s.org_id AND a.id = s.rule_id AND a.deleted_at IS NULL
+WHERE s.org_id = $1 AND s.rule_id = sqlc.arg(rule_id)::uuid AND (s.settled_at IS NULL OR s.settled_at > sqlc.arg(w)::timestamptz);
+
+-- PrunePauseSpans (#616) deletes settled spans older than keep that no group deadline of their rule
+-- can still reach (no group of the rule is due before settled_at).
+-- name: PrunePauseSpans :execrows
+DELETE FROM rule_pause_spans s
+WHERE s.org_id = $1 AND s.settled_at IS NOT NULL AND s.settled_at < now() - make_interval(secs => sqlc.arg(keep_s)::bigint)
+  AND NOT EXISTS (SELECT 1 FROM notify_groups g WHERE g.org_id = s.org_id AND g.rule_id = s.rule_id AND g.next_flush_at < s.settled_at);
 
 -- name: OpenLineage :one
 SELECT id, last_seq FROM nflog_lineages

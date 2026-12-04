@@ -190,7 +190,7 @@ One rule tick writes these rows in its chunk's fenced transaction (T16-006, T16-
 
 | Row | When |
 |---|---|
-| `alert_rules.last_eval_at`, `last_eval_status` (`ok`, `error`, `noData`) | always; it moves forward only, and the other rows are written only for the rules whose mark moved. The same statement sets `resume_eval_at` once, at the first tick after `resumed_at` that ran unpaused (#616) |
+| `alert_rules.last_eval_at`, `last_eval_status` (`ok`, `error`, `noData`) | always; it moves forward only, and the other rows are written only for the rules whose mark moved. A tick that ran unpaused and left no instance Paused or awaiting damping confirmation settles the rule's resumed pause spans (`rule_pause_spans.settled_at`, #616) |
 | `alert_instances` upsert | the instance has a record, any state field other than `lastEval` changed, it is new, its `idle_since` moved, or this is its checkpoint tick |
 | `alert_transitions` | each record with `History`: kind `state` when from ≠ to, else `flag`; `from_since` is the instance's last transitions row time |
 | `alert_events` | each record with `Outbox`: kind `transition` when from ≠ to, else `flag`; `ON CONFLICT (org_id, idem_key) DO NOTHING` |

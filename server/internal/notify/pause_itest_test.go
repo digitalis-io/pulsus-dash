@@ -17,6 +17,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -170,10 +171,59 @@ func TestPauseSerialisesWithMark(t *testing.T) {
 	}
 }
 
-// TestPausedJobUntilExpiry (#632 review r2 N2): a paused rule's job stays pending until its actual
-// expires_at, even when the recheck interval is longer than the lifetime left, and then expires
-// unsent; a resume before expiry sends it.
+// TestPausedJobUntilExpiry (#632 review r2 N2, r3 N2): with a 4 s lifetime and a 10 s recheck, a
+// held job is deferred to its expires_at. Paused through it, it ends expired, never before its
+// expires_at; resumed before it, the resume route wakes the job and it is delivered once.
 func TestPausedJobUntilExpiry(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			rule := e.seedRule(t)
+			uid := storetest.QueryString(t, e.tdb.SuperURL, "SELECT uid FROM alert_rules WHERE id = $1", rule)
+			svc := rules.New(e.db, nil)
+			rctx := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), RequestID: "itest-expiry", Principal: core.LocalPrincipal, Scope: core.FullTenantScope()}
+			res, err := svc.SetPaused(context.Background(), rctx, uid, 1, core.PauseOn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 3, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			n := notifytest.Fixture(1)
+			n.Alerts[0].RuleID = rule
+			e.start(t, wopts{pauseRecheck: 10 * time.Second})
+
+			// Paused through expiry.
+			idB, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, Lifetime: 4 * time.Second})
+			waitFor(t, 10*time.Second, "job B to be held", func() bool { return e.job(t, idB).lastErr == core.DeliveryHeldRulePaused })
+			if js := e.job(t, idB); js.status != "pending" {
+				t.Fatalf("job B %+v, want pending", js)
+			}
+			waitFor(t, 30*time.Second, "job B to expire", e.done(t, idB))
+			if js := e.job(t, idB); js.status != "expired" {
+				t.Fatalf("job B %+v, want expired", js)
+			}
+			if early := storetest.QueryString(t, e.tdb.SuperURL, "SELECT (done_at < expires_at)::text FROM delivery_jobs WHERE id = $1", idB); early != "false" {
+				t.Fatal("job B ended before its expires_at")
+			}
+
+			// Resumed before expiry: the resume wakes the job deferred to its expires_at.
+			idA, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, Lifetime: 4 * time.Second})
+			waitFor(t, 10*time.Second, "job A to be held", func() bool { return e.job(t, idA).lastErr == core.DeliveryHeldRulePaused })
+			if _, err := svc.SetPaused(context.Background(), rctx, uid, res.Rule.ETag, core.PauseOff); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, 10*time.Second, "job A to finish", e.done(t, idA))
+			if js := e.job(t, idA); js.status != "delivered" || rc.count() != 1 {
+				t.Fatalf("job A %+v with %d requests, want delivered once", js, rc.count())
+			}
+		})
+	}
+}
+
+// TestHeldJobExpiryOnDatabaseClock (#632 review r3 R3-3): a claim whose connection is delayed
+// (replies held for 2.5 s) does not make a held job's lifetime look spent: the expiry is decided on
+// the database clock, so the job ends expired no earlier than its expires_at.
+func TestHeldJobExpiryOnDatabaseClock(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c)
@@ -183,31 +233,21 @@ func TestPausedJobUntilExpiry(t *testing.T) {
 			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 3, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
 			n := notifytest.Fixture(1)
 			n.Alerts[0].RuleID = rule
-
-			// Paused through expiry, with a recheck (10 s) longer than the lifetime (4 s).
-			idB, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, Lifetime: 4 * time.Second})
-			w := e.start(t, wopts{pauseRecheck: 10 * time.Second})
-			time.Sleep(2 * time.Second)
-			if js := e.job(t, idB); js.status != "pending" || js.lastErr != "rule paused" {
-				t.Fatalf("job 2 s into a 4 s lifetime: %+v, want pending and held", js)
+			px := newHoldProxy(t, e.tdb.AppURL)
+			db, err := store.Open(context.Background(), px.url, 4)
+			if err != nil {
+				t.Fatal(err)
 			}
-			waitFor(t, 30*time.Second, "the held job to expire", e.done(t, idB))
-			if js := e.job(t, idB); js.status != "expired" {
-				t.Fatalf("job %+v, want expired", js)
+			t.Cleanup(db.Close)
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, Lifetime: 6 * time.Second})
+			px.hold(time.Now().Add(2500 * time.Millisecond))
+			e.start(t, wopts{db: db, pauseRecheck: 10 * time.Second})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			if js := e.job(t, id); js.status != "expired" || rc.count() != 0 {
+				t.Fatalf("job %+v with %d requests, want expired, unsent", js, rc.count())
 			}
-			if early := storetest.QueryString(t, e.tdb.SuperURL, "SELECT (done_at < expires_at)::text FROM delivery_jobs WHERE id = $1", idB); early != "false" {
+			if early := storetest.QueryString(t, e.tdb.SuperURL, "SELECT (done_at < expires_at)::text FROM delivery_jobs WHERE id = $1", id); early != "false" {
 				t.Fatal("the held job ended before its expires_at")
-			}
-			w.stop()
-
-			// Resumed before expiry: sent.
-			idA, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, Lifetime: 6 * time.Second})
-			e.start(t, wopts{pauseRecheck: 500 * time.Millisecond})
-			waitFor(t, 10*time.Second, "the job to be held", func() bool { return e.job(t, idA).lastErr == "rule paused" })
-			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = false WHERE id = $1", rule)
-			waitFor(t, 30*time.Second, "the resumed job to finish", e.done(t, idA))
-			if js := e.job(t, idA); js.status != "delivered" || rc.count() != 1 {
-				t.Fatalf("job %+v with %d requests, want delivered once", js, rc.count())
 			}
 		})
 	}

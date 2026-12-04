@@ -131,15 +131,16 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	wd := g.NextFlushAt
 	out.lag = now.Sub(wd)
 	g.Fencing = fence.Token
-	// A paused rule's deadlines decide nothing (#616), and neither does any deadline W from
-	// paused_at to the first resumed evaluation (resume_eval_at), nor one while an instance is
-	// still, or still notified as, Paused: no row, no job, no retirement, no cleanup, also for a
-	// deadline caught up late. The group keeps its recorded receiver and revisions and its
-	// episodes; the next deadline is W + GroupInterval, with no cutoff. This check runs before
-	// the cutoff is taken, so once it passes the resumed evaluation has committed and the cutoff
-	// covers its events: they are folded before the deadline is decided. The first eligible
-	// deadline reconciles a receiver, route or notify change made meanwhile.
-	hold, err := tx.RulePauseHold(ctx, g.Rule)
+	// A deadline inside a pause span of the rule decides nothing (#616): from paused_at until the
+	// span is settled (the first resumed evaluation with no instance Paused or awaiting damping
+	// confirmation), for every span, also when deadlines are caught up late across several pauses:
+	// no row, no job, no retirement, no cleanup. The group keeps its recorded receiver and
+	// revisions and its episodes; the next deadline is W + GroupInterval, with no cutoff. The spans
+	// are read before the cutoff is taken, so once a deadline passes them the settling tick has
+	// committed and the cutoff covers its events: they are folded before the deadline is decided.
+	// The first eligible deadline reconciles a receiver, route or notify change made meanwhile. A
+	// deleted rule has no spans: closeDeleted ends its episodes.
+	hold, err := tx.RulePauseHold(ctx, g.Rule, wd)
 	if err != nil {
 		return err
 	}

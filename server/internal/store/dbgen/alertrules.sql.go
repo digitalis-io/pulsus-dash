@@ -11,6 +11,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const closePauseSpan = `-- name: ClosePauseSpan :exec
+UPDATE rule_pause_spans SET resumed_at = now() WHERE org_id = $1 AND rule_id = $2 AND resumed_at IS NULL
+`
+
+type ClosePauseSpanParams struct {
+	OrgID  pgtype.UUID
+	RuleID pgtype.UUID
+}
+
+// #616: a resume records resumed_at on the open span; the evaluator settles it later.
+func (q *Queries) ClosePauseSpan(ctx context.Context, arg ClosePauseSpanParams) error {
+	_, err := q.db.Exec(ctx, closePauseSpan, arg.OrgID, arg.RuleID)
+	return err
+}
+
 const deleteRuleLinks = `-- name: DeleteRuleLinks :exec
 DELETE FROM alert_rule_links WHERE org_id = $1 AND rule_id = $2
 `
@@ -461,6 +476,22 @@ func (q *Queries) NotifyRules(ctx context.Context, arg NotifyRulesParams) error 
 	return err
 }
 
+const openPauseSpan = `-- name: OpenPauseSpan :exec
+INSERT INTO rule_pause_spans (org_id, rule_id, span_id, paused_at) VALUES ($1, $2, $3, now())
+`
+
+type OpenPauseSpanParams struct {
+	OrgID  pgtype.UUID
+	RuleID pgtype.UUID
+	SpanID pgtype.UUID
+}
+
+// #616: a pause opens the rule's span (in SetPaused's transaction, under its FOR UPDATE).
+func (q *Queries) OpenPauseSpan(ctx context.Context, arg OpenPauseSpanParams) error {
+	_, err := q.db.Exec(ctx, openPauseSpan, arg.OrgID, arg.RuleID, arg.SpanID)
+	return err
+}
+
 const ruleFacets = `-- name: RuleFacets :one
 SELECT count(*) FILTER (WHERE x.linked)::bigint AS linked, count(*) FILTER (WHERE NOT x.linked)::bigint AS standalone
 FROM (SELECT EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) AS linked
@@ -546,24 +577,18 @@ func (q *Queries) RulePausedForMark(ctx context.Context, arg RulePausedForMarkPa
 }
 
 const setRulePaused = `-- name: SetRulePaused :exec
-UPDATE alert_rules SET paused = $1::boolean, etag = etag + 1,
-  paused_at = CASE WHEN $1::boolean THEN now() ELSE paused_at END,
-  resumed_at = CASE WHEN $1::boolean THEN resumed_at ELSE now() END,
-  resume_eval_at = CASE WHEN $1::boolean THEN resume_eval_at ELSE NULL END
-WHERE org_id = $2 AND id = $3
+UPDATE alert_rules SET paused = $3, etag = etag + 1 WHERE org_id = $1 AND id = $2
 `
 
 type SetRulePausedParams struct {
-	Paused bool
 	OrgID  pgtype.UUID
 	ID     pgtype.UUID
+	Paused bool
 }
 
-// #616: no new version; the ETag moves, so a client holding the old one must read again. A pause
-// records paused_at; a resume records resumed_at and clears resume_eval_at, which the evaluator
-// sets at its first unpaused tick after resumed_at.
+// #616: no new version; the ETag moves, so a client holding the old one must read again.
 func (q *Queries) SetRulePaused(ctx context.Context, arg SetRulePausedParams) error {
-	_, err := q.db.Exec(ctx, setRulePaused, arg.Paused, arg.OrgID, arg.ID)
+	_, err := q.db.Exec(ctx, setRulePaused, arg.OrgID, arg.ID, arg.Paused)
 	return err
 }
 
@@ -595,4 +620,27 @@ func (q *Queries) TenantBindingExists(ctx context.Context, arg TenantBindingExis
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const wakeHeldJobs = `-- name: WakeHeldJobs :execrows
+UPDATE delivery_jobs SET due_at = now()
+WHERE org_id = $1 AND done_at IS NULL AND last_error = $2::text AND due_at > now()
+  AND payload->'alerts' @> jsonb_build_array(jsonb_build_object('ruleId', $3::uuid::text))
+`
+
+type WakeHeldJobsParams struct {
+	OrgID  pgtype.UUID
+	Held   string
+	RuleID pgtype.UUID
+}
+
+// #616: a resume makes the rule's held notification jobs due now, so a job deferred to its
+// expires_at is sent before it. The worker defers a job in the transaction that read the rule FOR
+// KEY SHARE, which this resume's FOR UPDATE waited for: no deferral can land after this.
+func (q *Queries) WakeHeldJobs(ctx context.Context, arg WakeHeldJobsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, wakeHeldJobs, arg.OrgID, arg.Held, arg.RuleID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
