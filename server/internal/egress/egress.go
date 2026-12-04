@@ -86,16 +86,47 @@ type DialRequest struct {
 	Port uint16
 }
 
-// Dial opens a TCP connection under the policy: Do's mode, allowlist, resolver and address rule,
-// and the 5 s connect timeout; a refusal is the same DeniedError.
+// Dial opens a TCP connection under the policy (T18-021, #574): Do's mode, allowlist, resolver
+// and address rule, and the 5 s connect timeout; a refusal is the same DeniedError, before any
+// dial, and the error names no host or address. No proxy is used.
 func (c *Client) Dial(ctx context.Context, r DialRequest) (net.Conn, error) {
-	return nil, errors.New("egress: Dial is not implemented")
+	if c.p.Mode == ModeDeny || (c.p.Mode != ModeOpen && c.p.Mode != ModeAllowlist) {
+		return nil, c.deny(ReasonMode)
+	}
+	if r.Host == "" || r.Port == 0 {
+		return nil, errors.New("egress: no host or port to dial")
+	}
+	if !c.hostAllowed(r.Host) {
+		return nil, c.deny(ReasonHost)
+	}
+	conn, err := c.dial(r.Org)(ctx, "tcp", net.JoinHostPort(r.Host, strconv.Itoa(int(r.Port))))
+	if err != nil {
+		return nil, c.unwrap(err)
+	}
+	return conn, nil
 }
 
-// TLSConfig is the TLS configuration Do uses for host: TLS 1.2 or later, the system pool plus
-// o's CAs, and o's server name (else host).
+// TLSConfig is the TLS configuration Do uses for host (#574): TLS 1.2 or later, the system pool
+// plus o's CAs, and o's server name (else host).
 func (c *Client) TLSConfig(host string, o *TLSOptions) (*tls.Config, error) {
-	return nil, errors.New("egress: TLSConfig is not implemented")
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}
+	if o == nil {
+		return cfg, nil
+	}
+	if o.ServerName != "" {
+		cfg.ServerName = o.ServerName
+	}
+	if len(o.RootCAsPEM) > 0 {
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(o.RootCAsPEM) {
+			return nil, errors.New("egress: no certificate in the CA PEM")
+		}
+		cfg.RootCAs = pool
+	}
+	return cfg, nil
 }
 
 // DeniedError is a request the policy refused. Reason is scheme, host, mode, denied_cidr or
@@ -407,9 +438,19 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	// A body that fails mid-read keeps the status and headers already received (a 2xx is
-	// delivered; a 429 keeps its Retry-After).
-	n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, MaxDrain))
-	return &Response{Status: resp.StatusCode, Header: resp.Header, Length: n, Latency: time.Since(start), Truncated: err != nil}, nil
+	// delivered; a 429 keeps its Retry-After). The first Peek bytes are kept for the caller.
+	var peek []byte
+	var n int64
+	if p := min(max(r.Peek, 0), MaxPeek); p > 0 {
+		buf := make([]byte, p)
+		k, perr := io.ReadFull(resp.Body, buf)
+		peek, n = buf[:k], int64(k)
+		if perr != nil && !errors.Is(perr, io.EOF) && !errors.Is(perr, io.ErrUnexpectedEOF) {
+			return &Response{Status: resp.StatusCode, Header: resp.Header, Length: n, Latency: time.Since(start), Truncated: true, Peek: peek}, nil
+		}
+	}
+	m, err := io.Copy(io.Discard, io.LimitReader(resp.Body, MaxDrain-n))
+	return &Response{Status: resp.StatusCode, Header: resp.Header, Length: n + m, Latency: time.Since(start), Truncated: err != nil, Peek: peek}, nil
 }
 
 // unwrap drops the *url.Error wrapper (it holds the URL) and maps a refused address to a
