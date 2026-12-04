@@ -46,8 +46,9 @@ alert** navigates to `alerts/rules/new` with the time Context only (its filter p
 `state: {prefill: {lang, query, rate, filters}}`, where `filters` are Explore's active label filters
 as `{label, value}`. The editor reads the state once into ref A and `keep.filters`, then replaces
 the history entry with `state: null`, so Back, a reload or a copied link never carries the query.
-The Rules search box writes `q` 250 ms after typing stops (replace); a `q` that navigation brings
-back (Back, Forward, a link) is copied into the box and drops any write still waiting.
+The Rules search box writes `q` 250 ms after typing stops (replace); any location the page did not
+make itself (Back, Forward, a link, the time picker; told apart by the location's key, so an entry
+with the same `q` counts) copies its `q` into the box and drops any write still waiting.
 
 ## Draft and checks
 
@@ -124,7 +125,7 @@ in the card.
 | Save (new) | `createAlertRule(spec)` | the rule is cached; if the editor is still open (not left, not discarded) the URL becomes `alerts/rules/{uid}` (replace) and "Rule saved as version 1" is announced; a 400 fills the summary; 403 "Your data scope does not cover these queries"; a lost answer (`network`, `unavailable`, `unknown`, any other failure but 400, 403, 404, 429) is **outcome unknown** |
 | Save (edit) | `saveAlertRule(uid, etag, spec)` | a new head; `changed: false` is "No changes to save"; a `RuleConflictError` opens the conflict dialog |
 | Pin, Detach, Detach all | `saveAlertRule(uid, etag, applyIntent(head.spec, intent, board))` | only `links` change (Detach all removes the key in one save); a 409 makes the current rule the head and the draft, then the intent is applied to it again (the board refetched) and saved on its etag, at most three more rounds; after the last, "The link change was not saved" with Pin again or Detach again |
-| Delete | `deleteAlertRule(uid, etag)` | back to Rules; a 409 is "This rule was changed; reload to delete it" |
+| Delete | `deleteAlertRule(uid, etag)` | the rule leaves the cache; back to Rules if the editor is still open; a 409 is "This rule was changed; reload to delete it" |
 
 **Outcome unknown.** The draft is kept and nothing is retried: Save rule and Mod+S are disabled
 until the page is left or the rule is created, and the title is read-only ("The title is locked until
