@@ -30,7 +30,7 @@ describe('unit:atlas-font-hash (boot)', () => {
     expect(warned).toEqual([]);
   });
 
-  it('a different font keeps the engine off and warns once, naming it', () => {
+  it('a different font keeps the engine off and warns once, its category only (#611)', () => {
     const warned: string[] = [];
     const warn = (m: string): void => {
       warned.push(m);
@@ -41,7 +41,16 @@ describe('unit:atlas-font-hash (boot)', () => {
     ];
     expect(verifyAtlas(MANIFEST, sources, warn)).toEqual({ ok: false, file: MONO });
     expect(verifyAtlas(MANIFEST, sources, warn)).toEqual({ ok: false, file: MONO });
-    expect(warned).toEqual([`pulsus engine atlas stale: ${MONO}`]);
+    expect(warned).toEqual(['pulsus engine: atlas-stale']);
+  });
+
+  it('an unknown lowercase name is never in the warning (#611 r5)', () => {
+    const warned: string[] = [];
+    const r = verifyAtlas(MANIFEST, [{ file: 'private-tenant-12345', sha384: 'x' }], (m) => {
+      warned.push(m);
+    });
+    expect(r.ok).toBe(false);
+    expect(warned).toEqual(['pulsus engine: atlas-stale']);
   });
 
   it('a font the manifest does not list is stale too', () => {

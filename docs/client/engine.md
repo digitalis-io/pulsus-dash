@@ -1666,7 +1666,10 @@ reason an older build stored is replaced and its count kept), each frame host's
 `error`. Both engine loaders, the probe build's `engineProbe` import included, go through
 `safeLoader` before `markOnFailure`. A GPU that does not start logs `pulsus engine: webgpu
 unavailable (<no-adapter | device | surface>); trying webgl2` and `pulsus engine: no gpu (<…>)`
-(`recovery::InitFailure`, which drops the error where it is made). The probe build's requests
+(`recovery::InitFailure`, which drops the error where it is made); a frame whose surface
+cannot be made logs `pulsus engine: surface` (`recovery::surface_failed`) and falls back. A stale
+atlas is the fixed `atlas-stale`, never the font's name. The probe build's `engineProbe` import
+starts eagerly with its rejection handled at once (`eagerLoader`), so it never escapes unhandled. The probe build's requests
 (`inputLog`, `chunks`, `synth`, `chunk`, test hooks) to a worker that is no longer the current,
 ready one settle at once. The boot path is reduced the same way before anything is
 logged or stored in the session flag: a boot without a status is `engine status timeout`,

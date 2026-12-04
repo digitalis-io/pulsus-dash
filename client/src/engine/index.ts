@@ -22,7 +22,7 @@ import { createContext } from 'react';
 import { setRangeDecoder, streamDecoder, type DecodeSession } from '../api/rangeDecoder';
 import type { ChartEngine } from './api';
 import { Canvas2DEngine } from './canvas2d/Canvas2DEngine';
-import { attemptsFor, bootChain, safeBootError, safeLoader } from './bootChain';
+import { attemptsFor, bootChain, eagerLoader, safeBootError, safeLoader } from './bootChain';
 import {
   asRetry,
   bootPolicy,
@@ -100,9 +100,15 @@ export function defaultChartEngine(): ChartEngine {
             fillDecoder(b);
             // The test build's hooks (#69 Part 1 §5); absent from every other build.
             if (import.meta.env.VITE_ENGINE_PROBE === '1') {
-              void import('./testHooks').then((h) => {
-                h.installTestHooks(b);
-              });
+              void import('./testHooks').then(
+                (h) => {
+                  h.installTestHooks(b);
+                },
+                () => {
+                  // #611: no error text in the console.
+                  console.warn('pulsus engine: test hooks: error');
+                },
+              );
             }
             return b;
           },
@@ -122,18 +128,12 @@ export function defaultChartEngine(): ChartEngine {
     ) {
       // Fault builds, `?probe=1`: `__dashProbe` shares the page's engine (plan #68 C2a1 §3.4).
       const search = location.search;
-      const probed = import('../dev/engineProbe').then((p) => p.installProbe(load, search));
-      engine = new RoutingEngine(
-        // #611: the probe's import failing (its message names a URL) is a category too.
-        markOnFailure(
-          asRetry(
-            policy,
-            safeLoader(() => probed.then((get) => get())),
-          ),
-        ),
-        canvas2d,
-        routing,
+      // #611: the probe installs eagerly, and its import's failure (its message names a URL) is
+      // handled as it starts: a category when a frame asks, never an unhandled rejection.
+      const probed = eagerLoader(
+        import('../dev/engineProbe').then((p) => p.installProbe(load, search)),
       );
+      engine = new RoutingEngine(markOnFailure(asRetry(policy, probed)), canvas2d, routing);
     } else {
       engine = new RoutingEngine(
         markOnFailure(

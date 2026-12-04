@@ -21,6 +21,7 @@ const CODES: ReadonlySet<string> = new Set([
   'engine-trap',
   'engine_integrity_failed',
   'the engine is not in this build',
+  'atlas-stale',
   'earlier',
   // A frame's own failure (`onFail`).
   'surface',
@@ -32,13 +33,11 @@ const CODES: ReadonlySet<string> = new Set([
 
 /** A boot that ended without a ready status: its category, or the failed status's number. */
 const BOOT = /^engine status (?:timeout|load-timeout|worker-error|[0-9])$/;
-/** A stale atlas names its font file (a bundled asset name). */
-const ATLAS = /^atlas stale: [a-z0-9][a-z0-9._-]{0,63}$/;
 /** The boot chain's tiers. */
 const TIER = /^(?:mt|mt-webgl2|st|st-webgl2): /;
 
 function one(x: string): boolean {
-  return CODES.has(x) || BOOT.test(x) || ATLAS.test(x);
+  return CODES.has(x) || BOOT.test(x);
 }
 
 /**

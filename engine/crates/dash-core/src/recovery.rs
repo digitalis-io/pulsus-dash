@@ -106,6 +106,9 @@ pub mod lines {
     /// A panic, before its trap.
     pub const PANIC: &str = "pulsus engine: panic";
 
+    /// A frame whose surface could not be made.
+    pub const SURFACE: &str = "pulsus engine: surface";
+
     /// A device loss.
     pub fn lost(r: LostReason) -> String {
         format!("pulsus engine: {}", FatalCategory::DeviceLost(r).as_str())
@@ -119,6 +122,13 @@ pub mod lines {
             GpuErrorKind::Internal => "pulsus engine: gpu error: internal",
         }
     }
+}
+
+/// A frame whose surface could not be made (#611 r5): the warning (`lines::SURFACE`) and the
+/// frame's `failed{surface}`, which moves it to Canvas 2D. The error, which may carry the browser's
+/// exception text, is dropped here.
+pub fn surface_failed<E>(id: u32, _error: E) -> (&'static str, String) {
+    (lines::SURFACE, events::failed(id, FailReason::Surface))
 }
 
 /// What a device loss leads to.

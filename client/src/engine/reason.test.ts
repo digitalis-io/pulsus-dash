@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeEngine } from '../test/fakeEngine';
-import { safeLoader } from './bootChain';
+import { eagerLoader } from './bootChain';
 import { engineReason } from './reason';
 import { RoutingEngine } from './route';
 import { canvas2dReason, type Probe } from './select';
@@ -115,26 +115,66 @@ describe('a legacy stored reason (#611 r4)', () => {
   });
 });
 
-describe('a failed engine or probe import (#611 r4)', () => {
-  it('a rejected probe import with a URL reaches the log, the frame and the flag as startup-error', async () => {
+describe('a failed engine or probe import (#611 r4, r5)', () => {
+  it('a rejected probe import with a URL, the frame a turn later: no unhandled rejection; startup-error everywhere', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
-    const f = await failFlag();
-    const url = 'https://dash.invalid/assets/SENTINEL_TOKEN_s3cr3t/engineProbe-abc.js';
-    const probed = Promise.reject<() => Promise<never>>(
-      new TypeError(`Failed to fetch dynamically imported module: ${url}`),
-    );
-    probed.catch(() => undefined);
-    const load = f.markOnFailure(safeLoader(() => probed.then((get) => get())));
-    const reason = await frameReason(load);
-    expect(reason).toBe('boot-failed:startup-error');
-    expect(info.mock.calls).toEqual([['pulsus engine: failed: startup-error']]);
-    expect(sessionStorage.getItem(REASON_KEY)).toBe('startup-error');
-    const out = [
-      ...info.mock.calls.flat().map(String),
-      reason ?? '',
-      sessionStorage.getItem(REASON_KEY) ?? '',
-    ].join('\n');
-    expect(out).not.toContain('SENTINEL');
-    expect(out).not.toContain('dash.invalid');
+    const escaped: unknown[] = [];
+    const onUnhandled = (e: unknown): void => {
+      escaped.push(e);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const f = await failFlag();
+      const url = 'https://dash.invalid/assets/SENTINEL_TOKEN_s3cr3t/engineProbe-abc.js';
+      // The import starts (and fails) as the engine context is made, as in index.ts.
+      const load = f.markOnFailure(
+        eagerLoader(
+          Promise.reject<() => Promise<never>>(
+            new TypeError(`Failed to fetch dynamically imported module: ${url}`),
+          ),
+        ),
+      );
+      // The first frame comes one event-loop turn later.
+      await new Promise((r) => {
+        setTimeout(r, 0);
+      });
+      const reason = await frameReason(load);
+      await new Promise((r) => {
+        setTimeout(r, 0);
+      });
+      expect(escaped).toEqual([]);
+      expect(reason).toBe('boot-failed:startup-error');
+      expect(info.mock.calls).toEqual([['pulsus engine: failed: startup-error']]);
+      expect(sessionStorage.getItem(REASON_KEY)).toBe('startup-error');
+      const out = [
+        ...info.mock.calls.flat().map(String),
+        reason ?? '',
+        sessionStorage.getItem(REASON_KEY) ?? '',
+      ].join('\n');
+      expect(out).not.toContain('SENTINEL');
+      expect(out).not.toContain('dash.invalid');
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+});
+
+describe('a stale atlas (#611 r5)', () => {
+  it('an unknown lowercase identifier in a stored reason is replaced at counts 1 and 3', async () => {
+    for (const n of ['1', '3']) {
+      sessionStorage.clear();
+      sessionStorage.setItem(KEY, n);
+      sessionStorage.setItem(REASON_KEY, 'atlas stale: private-tenant-12345');
+      const f = await failFlag();
+      const policy = f.bootPolicy();
+      const shown =
+        policy.kind === 'retry'
+          ? f.retryingReason(policy)
+          : canvas2dReason(PAGE, policy.kind === 'off' ? policy.reason : null);
+      expect(shown).toBe(n === '1' ? 'retrying:1:error' : 'boot-failed:error');
+      expect(sessionStorage.getItem(REASON_KEY)).toBe('error');
+      expect(sessionStorage.getItem(KEY)).toBe(n);
+    }
+    expect(engineReason('atlas-stale')).toBe('atlas-stale');
   });
 });

@@ -28,6 +28,19 @@ export function safeLoader<A extends unknown[], T>(
     });
 }
 
+/**
+ * A loader on an import started now (#611): its rejection is handled at once, so it never escapes
+ * as an unhandled rejection, and comes back as a category (`safeBootError`) when the loader runs.
+ */
+export function eagerLoader<T>(start: Promise<() => Promise<T>>): () => Promise<T> {
+  const settled: Promise<{ readonly get: () => Promise<T> } | { readonly error: Error }> =
+    start.then(
+      (get) => ({ get }),
+      (e: unknown) => ({ error: safeBootError(e) }),
+    );
+  return () => settled.then((r) => ('error' in r ? Promise.reject(r.error) : safeLoader(r.get)()));
+}
+
 /** One boot: the engine mode and whether WebGL2 is forced. */
 export interface Attempt {
   readonly mode: 'mt' | 'st';

@@ -965,7 +965,9 @@ impl Engine {
             {
                 Ok(s) => (Some(s), None),
                 Err(err) => {
-                    web_sys::console::warn_1(&format!("pulsus engine: surface ({err})").into());
+                    // #611: the category only, never the exception's text.
+                    let (line, _) = crate::recovery::surface_failed(id, err);
+                    web_sys::console::warn_1(&line.into());
                     self.fail(id, FailReason::Surface);
                     return;
                 }

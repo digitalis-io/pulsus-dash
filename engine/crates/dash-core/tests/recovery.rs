@@ -2,7 +2,7 @@
 //! repeated loss within 60 s, a failed restore and a restore on another tier.
 use dash_core::recovery::{
     FatalCategory, GpuErrorKind, InitFailure, LossAction, LossPolicy, LostReason, Restored, lines,
-    restore_events, restored,
+    restore_events, restored, surface_failed,
 };
 use dash_gpu::Tier;
 use serde_json::{Value, json};
@@ -124,4 +124,20 @@ fn a_gpu_start_failure_logs_its_category_only() {
     for line in [lines::webgpu_retry(device), lines::no_gpu(surface)] {
         assert!(!line.contains("SENTINEL"), "{line}");
     }
+}
+
+#[test]
+fn a_frame_surface_failure_logs_surface_and_falls_back() {
+    // #611 r5: a getContext() that throws carries the browser's exception text; the warning is the
+    // fixed line and the frame reports failed{surface}, which moves it to Canvas 2D.
+    let (line, event) = surface_failed(
+        7,
+        "SENTINEL_LABEL_job=checkout SENTINEL_TOKEN_s3cr3t /src/SENTINEL/path.rs".to_owned(),
+    );
+    assert_eq!(line, "pulsus engine: surface");
+    assert_eq!(lines::SURFACE, line);
+    assert_eq!(
+        parse(&[event]),
+        [json!({"t": "failed", "id": 7, "reason": "surface"})]
+    );
 }
