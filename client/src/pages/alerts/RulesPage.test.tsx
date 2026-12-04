@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../../api/StubApi';
 import type { AlertRuleSpec } from '../../alerts/spec';
@@ -67,5 +67,38 @@ describe('Rules room (#528 §4.1, ALR-099)', () => {
     await waitFor(() => {
       expect(locationOf(router)).toMatch(/^\/t\/demo\/alerts\/rules\/new/);
     });
+  });
+
+  it('Back restores the earlier search in the box and the URL (review r5 R5-2)', async () => {
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    const { user, router } = renderApp('/t/demo/alerts/rules?q=alpha', { api });
+    const box = await screen.findByRole<HTMLInputElement>('searchbox', { name: 'Search rules' });
+    expect(box.value).toBe('alpha');
+    const facets = await screen.findByRole('radiogroup', { name: 'Links' });
+    await user.click(await within(facets).findByRole('radio', { name: /^Standalone/ }));
+    await waitFor(() => {
+      expect(locationOf(router)).toContain('link=standalone');
+    });
+    await user.clear(box);
+    await user.type(box, 'bravo');
+    await waitFor(() => {
+      expect(new URLSearchParams(router.state.location.search).get('q')).toBe('bravo');
+    });
+    // Back while a write could still be waiting: type once more, then go Back at once.
+    await user.type(box, 'x');
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitFor(() => {
+      expect(new URLSearchParams(router.state.location.search).get('q')).toBe('alpha');
+    });
+    // After the debounce would have fired, both still say alpha.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    expect(new URLSearchParams(router.state.location.search).get('q')).toBe('alpha');
+    expect(new URLSearchParams(router.state.location.search).get('link')).toBeNull();
+    expect(box.value).toBe('alpha');
   });
 });

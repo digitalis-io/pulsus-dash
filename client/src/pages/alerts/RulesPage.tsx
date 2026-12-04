@@ -94,15 +94,33 @@ export function RulesPage(): JSX.Element {
   }, []);
 
   // The search goes to the URL a moment after typing stops.
+  const written = useRef(q);
+  const pending = useRef<number | null>(null);
   useEffect(() => {
     if (text === q) return undefined;
     const id = window.setTimeout(() => {
-      set({ q: Array.from(text.trim()).slice(0, 100).join('') }, { replace: true });
+      pending.current = null;
+      const next = Array.from(text.trim()).slice(0, 100).join('');
+      written.current = next;
+      set({ q: next }, { replace: true });
     }, 250);
+    pending.current = id;
     return () => {
       window.clearTimeout(id);
+      if (pending.current === id) pending.current = null;
     };
   }, [text, q, set]);
+  // A `q` this page did not write (Back, Forward, a link) wins over the input: the input shows
+  // it and a write still waiting from the previous entry is dropped (review r5 R5-2).
+  useEffect(() => {
+    if (q === written.current) return;
+    written.current = q;
+    if (pending.current !== null) {
+      window.clearTimeout(pending.current);
+      pending.current = null;
+    }
+    setText(q);
+  }, [q]);
 
   const req: RuleListRequest = {
     ...(q === '' ? {} : { q }),
