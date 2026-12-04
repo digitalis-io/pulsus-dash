@@ -3355,9 +3355,12 @@ type ContactPoint struct {
 	Integrations []Integration       `json:"integrations"`
 	IsDefault    bool                `json:"isDefault"`
 	Name         string              `json:"name"`
-	Uid          string              `json:"uid"`
-	UpdatedAt    time.Time           `json:"updatedAt"`
-	Version      int64               `json:"version"`
+
+	// Templates A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget.
+	Templates ContactPointTemplates `json:"templates"`
+	Uid       string                `json:"uid"`
+	UpdatedAt time.Time             `json:"updatedAt"`
+	Version   int64                 `json:"version"`
 }
 
 // ContactPointConflict A stale If-Match; current is the contact point as it is now.
@@ -3377,9 +3380,12 @@ type ContactPointCreate struct {
 	Integrations []IntegrationCreate     `json:"integrations"`
 	IsDefault    *bool                   `json:"isDefault,omitempty"`
 	Name         string                  `json:"name"`
-	Uid          *string                 `json:"uid,omitempty"`
-	UpdatedAt    *time.Time              `json:"updatedAt,omitempty"`
-	Version      *int64                  `json:"version,omitempty"`
+
+	// Templates The template overrides; absent, null or {} = the defaults
+	Templates *ContactPointTemplates `json:"templates,omitempty"`
+	Uid       *string                `json:"uid,omitempty"`
+	UpdatedAt *time.Time             `json:"updatedAt,omitempty"`
+	Version   *int64                 `json:"version,omitempty"`
 }
 
 // ContactPointDelivery defines model for ContactPointDelivery.
@@ -3432,6 +3438,15 @@ type ContactPointSummary struct {
 	Version      int64                `json:"version"`
 }
 
+// ContactPointTemplates A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget.
+type ContactPointTemplates struct {
+	// Text The text template; finished to at most 256 KiB
+	Text *string `json:"text,omitempty"`
+
+	// Title The title template; finished to at most 250 characters
+	Title *string `json:"title,omitempty"`
+}
+
 // ContactPointTestResult The answer of a test send (T16-028); enums and numbers only, never receiver text. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent or the outcome is unknown.
 type ContactPointTestResult struct {
 	Class          *string            `json:"class,omitempty"`
@@ -3457,9 +3472,12 @@ type ContactPointWrite struct {
 	Integrations []IntegrationWrite      `json:"integrations"`
 	IsDefault    *bool                   `json:"isDefault,omitempty"`
 	Name         string                  `json:"name"`
-	Uid          *string                 `json:"uid,omitempty"`
-	UpdatedAt    *time.Time              `json:"updatedAt,omitempty"`
-	Version      *int64                  `json:"version,omitempty"`
+
+	// Templates The template overrides; absent, null or {} = the defaults
+	Templates *ContactPointTemplates `json:"templates,omitempty"`
+	Uid       *string                `json:"uid,omitempty"`
+	UpdatedAt *time.Time             `json:"updatedAt,omitempty"`
+	Version   *int64                 `json:"version,omitempty"`
 }
 
 // DatasourceStatus defines model for DatasourceStatus.
@@ -4316,6 +4334,42 @@ type TableSortKey struct {
 
 // TableSortKeyDir defines model for TableSortKey.Dir.
 type TableSortKeyDir string
+
+// TemplateErrorCode defines model for TemplateErrorCode.
+type TemplateErrorCode = string
+
+// TemplatePreview defines model for TemplatePreview.
+type TemplatePreview struct {
+	Errors []TemplatePreviewError `json:"errors"`
+
+	// Fallback The first failed override's code (its default was rendered)
+	Fallback *TemplateErrorCode `json:"fallback"`
+	Ok       bool               `json:"ok"`
+
+	// Outputs The finished outputs; html is empty for a kind without one (only email has one).
+	Outputs struct {
+		Html  string `json:"html"`
+		Sms   string `json:"sms"`
+		Text  string `json:"text"`
+		Title string `json:"title"`
+	} `json:"outputs"`
+}
+
+// TemplatePreviewError One override's failure. line and col are 1-based where known (a syntax error has a line only, col 0); context is at most 80 bytes of the template source.
+type TemplatePreviewError struct {
+	Code     TemplateErrorCode `json:"code"`
+	Col      int               `json:"col"`
+	Context  string            `json:"context"`
+	Line     int               `json:"line"`
+	Template string            `json:"template"`
+}
+
+// TemplatePreviewRequest defines model for TemplatePreviewRequest.
+type TemplatePreviewRequest struct {
+	// Kind The integration kind whose outputs and escaping are previewed
+	Kind      string                 `json:"kind"`
+	Templates *ContactPointTemplates `json:"templates,omitempty"`
+}
 
 // TenantInfo defines model for TenantInfo.
 type TenantInfo struct {

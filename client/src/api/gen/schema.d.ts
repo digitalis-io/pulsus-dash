@@ -443,6 +443,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/templates/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Renders the sample notification (rule Checkout error rate: one firing, one NoData and one resolved alert) for an integration kind with the given title and text overrides, under the organisation's redaction policy, as the delivery worker would (#573, ALR-064). An override that fails is listed in errors (its code, line, column and at most 80 bytes of the template source, never data) and the outputs are the defaults'; ok is then false and fallback the first failed code. outputs.sms is the plain text cut at 160 characters. Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation. */
+        post: operations["previewTemplates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/query/promql/range": {
         parameters: {
             query?: never;
@@ -1961,6 +1978,45 @@ export interface components {
             settings?: components["schemas"]["WebhookSettings"];
             unsupported?: boolean;
         };
+        /** @description A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget. */
+        ContactPointTemplates: {
+            /** @description The title template; finished to at most 250 characters */
+            title?: string;
+            /** @description The text template; finished to at most 256 KiB */
+            text?: string;
+        };
+        TemplatePreviewRequest: {
+            /**
+             * @description The integration kind whose outputs and escaping are previewed
+             * @enum {string}
+             */
+            kind: "email" | "slack" | "webhook";
+            templates?: components["schemas"]["ContactPointTemplates"] | null;
+        };
+        /** @description One override's failure. line and col are 1-based where known (a syntax error has a line only, col 0); context is at most 80 bytes of the template source. */
+        TemplatePreviewError: {
+            /** @enum {string} */
+            template: "title" | "text";
+            code: components["schemas"]["TemplateErrorCode"];
+            line: number;
+            col: number;
+            context: string;
+        };
+        /** @enum {string} */
+        TemplateErrorCode: "parse" | "forbidden" | "exec" | "steps" | "output" | "memory" | "depth" | "deadline";
+        TemplatePreview: {
+            ok: boolean;
+            /** @description The first failed override's code (its default was rendered) */
+            fallback: components["schemas"]["TemplateErrorCode"] | null;
+            /** @description The finished outputs; html is empty for a kind without one (only email has one). */
+            outputs: {
+                title: string;
+                text: string;
+                html: string;
+                sms: string;
+            };
+            errors: components["schemas"]["TemplatePreviewError"][];
+        };
         /** @description A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt and health are type-checked and ignored, so a GET body is a valid PUT body. */
         ContactPointWrite: {
             uid?: string;
@@ -1968,6 +2024,8 @@ export interface components {
             /** @default false */
             isDefault: boolean;
             delivery?: components["schemas"]["ContactPointDelivery"];
+            /** @description The template overrides; absent, null or {} = the defaults */
+            templates?: components["schemas"]["ContactPointTemplates"] | null;
             integrations: components["schemas"]["IntegrationWrite"][];
             /** Format: int64 */
             readonly version?: number;
@@ -1986,6 +2044,8 @@ export interface components {
             /** @default false */
             isDefault: boolean;
             delivery?: components["schemas"]["ContactPointDelivery"];
+            /** @description The template overrides; absent, null or {} = the defaults */
+            templates?: components["schemas"]["ContactPointTemplates"] | null;
             integrations: components["schemas"]["IntegrationCreate"][];
             /** Format: int64 */
             readonly version?: number;
@@ -2009,6 +2069,7 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             delivery: components["schemas"]["ContactPointDelivery"];
+            templates: components["schemas"]["ContactPointTemplates"];
             integrations: components["schemas"]["Integration"][];
             health?: components["schemas"]["ContactPointHealth"];
         };
@@ -4203,6 +4264,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlertingStatus"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    previewTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplatePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The rendered outputs and the overrides' errors */
+            200: {
+                headers: {
+                    /** @description no-store */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplatePreview"];
+                };
+            };
+            /** @description The body is not a TemplatePreviewRequest (malformed JSON */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body over 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description An unknown kind (templates.preview.kind.invalid) or an override outside 1 to 16 384 bytes (contact.templates.<member>.invalid) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description Configuration store unavailable */

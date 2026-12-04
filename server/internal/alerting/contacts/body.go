@@ -17,7 +17,9 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
+	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 )
 
 // The body rules (#600 §3.4) and steps 2 and 3 of a write (§4): a ContactPointWrite body is
@@ -67,9 +69,11 @@ type prepared struct {
 	IsDefault    bool
 	Delivery     core.ContactPointDelivery
 	Integrations []integ
-	Inputs       map[string]secrets.Input
-	sets         []setSlot
-	storedRefs   map[string]uuid.UUID
+	// Templates are the overrides (#573); nil members are the defaults.
+	Templates  core.ContactPointTemplates
+	Inputs     map[string]secrets.Input
+	sets       []setSlot
+	storedRefs map[string]uuid.UUID
 	// storedFields are the owner fields that hold a secret before the write: the stored refs and,
 	// from the secret store's owner metadata, any other row of the owner (clearFields).
 	storedFields map[string]bool
@@ -269,6 +273,8 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 			p.IsDefault = b
 		case "delivery":
 			decodeDelivery(v, &p.Delivery, is)
+		case "templates":
+			decodeTemplates(v, &p.Templates, is)
 		case "integrations":
 			arr, ok := v.([]any)
 			if !ok || len(arr) > maxIntegrations {
@@ -322,6 +328,61 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 		return nil, err
 	}
 	return p, nil
+}
+
+// decodeTemplates checks the templates object (#573 §3.3): null or an object whose members
+// title and text are absent, null or strings of 1 to 16384 bytes. Their templates are checked by
+// the engine afterwards (Service.checkTemplates).
+func decodeTemplates(v any, t *core.ContactPointTemplates, is *issues) {
+	if v == nil {
+		return
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		is.add("/templates", "contact.templates.invalid")
+		return
+	}
+	for k, x := range m {
+		ptr := pointerOf([]string{"templates", k})
+		switch k {
+		case "title", "text":
+			if x == nil {
+				continue
+			}
+			str, ok := x.(string)
+			if !ok || len(str) < 1 || len(str) > templates.MaxTemplateBytes {
+				is.add(ptr, "contact.templates."+k+".invalid")
+				continue
+			}
+			if k == "title" {
+				t.Title = &str
+			} else {
+				t.Text = &str
+			}
+		default:
+			is.add(ptr, "contact.body.unknown")
+		}
+	}
+}
+
+// templatesJSON is the stored form of overrides: canonical JSON, nil when none is set.
+func templatesJSON(t core.ContactPointTemplates) ([]byte, error) {
+	if t.IsZero() {
+		return nil, nil
+	}
+	return spec.Canonical(t)
+}
+
+// storedTemplates decodes a stored templates column (nil: none).
+func storedTemplates(raw []byte) (core.ContactPointTemplates, error) {
+	var t core.ContactPointTemplates
+	if len(raw) == 0 {
+		return t, nil
+	}
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return t, fmt.Errorf("contacts: stored templates: %w", err)
+	}
+	return t, nil
 }
 
 // decodeDelivery checks the delivery object and fills d over its defaults.
