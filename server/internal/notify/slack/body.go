@@ -2,6 +2,7 @@ package slack
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 
@@ -64,7 +65,14 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	if strings.TrimSpace(title) == "" {
 		title = fallbackTitle
 	}
-	secs := sections(rn.Body)
+	ctx := dc.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	secs, err := sections(ctx, rn.Body)
+	if err != nil {
+		return notify.RenderResult{}, err
+	}
 	blocks := make([]wireBlock, 0, len(secs))
 	for _, s := range secs {
 		blocks = append(blocks, wireBlock{Type: "section", Text: wireText{Type: "mrkdwn", Text: s}})
@@ -114,61 +122,102 @@ type atom []rune
 var (
 	newline  = atom{'\n'}
 	ellipsis = atom{'…'}
-	entities = []string{"&amp;", "&lt;", "&gt;"}
+	linkOnly = atom("[link]")
+	entities = [][]rune{[]rune("&amp;"), []rune("&lt;"), []rune("&gt;")}
 )
 
-// tokenize splits a line into atoms: a link to the next > on the line, an entity, a code span to
-// the next backtick on the line, else one rune. With entitiesOnly only entities are atoms (the
-// inner text of a degraded code span).
-func tokenize(line []rune, entitiesOnly bool) []atom {
-	var out []atom
-	for i := 0; i < len(line); {
-		end := i + 1
-		switch r := line[i]; {
-		case r == '<' && !entitiesOnly:
-			if j := indexRune(line[i+1:], '>'); j >= 0 {
-				end = i + 1 + j + 1
+// ctxCheckEvery is how many atoms are produced between two checks of the render's context.
+const ctxCheckEvery = 4096
+
+// tokenizer yields a line's atoms in one linear pass: a link to the next > on the line, an
+// entity, a code span to the next backtick on the line, else one rune (with entitiesOnly, only
+// entities: a degraded code span's inner text). The next > and backtick are found by forward
+// pointers that never move back, so an unmatched < or backtick costs one scan of the line in all,
+// not one per occurrence. An atom over 2999 runes is degraded: a link to its label after | (or
+// [link]), a code span to its inner text; their atoms are produced by a nested tokenizer.
+type tokenizer struct {
+	line         []rune
+	i            int
+	entitiesOnly bool
+	gt, tick     int // the next > and backtick at or after the scan point; -1 none left
+	gtAt, tickAt int // where the scans for them stand
+	sub          *tokenizer
+	pending      atom // [link], emitted once
+}
+
+func newTokenizer(line []rune, entitiesOnly bool) *tokenizer {
+	return &tokenizer{line: line, entitiesOnly: entitiesOnly, gt: -2, tick: -2}
+}
+
+// nextIndex returns the first index ≥ from of r, advancing the pointer (pos, at) monotonically.
+func (t *tokenizer) nextIndex(r rune, pos, at *int, from int) int {
+	if *pos == -1 || (*pos >= from) {
+		return *pos
+	}
+	k := max(*at, from)
+	for ; k < len(t.line) && t.line[k] != r; k++ {
+	}
+	*at = k
+	if k == len(t.line) {
+		*pos = -1
+	} else {
+		*pos = k
+	}
+	return *pos
+}
+
+// next returns the next atom, or nil at the end of the line.
+func (t *tokenizer) next() atom {
+	for {
+		if t.pending != nil {
+			a := t.pending
+			t.pending = nil
+			return a
+		}
+		if t.sub != nil {
+			if a := t.sub.next(); a != nil {
+				return a
 			}
-		case r == '`' && !entitiesOnly:
-			if j := indexRune(line[i+1:], '`'); j >= 0 {
-				end = i + 1 + j + 1
+			t.sub = nil
+		}
+		if t.i >= len(t.line) {
+			return nil
+		}
+		i := t.i
+		end := i + 1
+		switch r := t.line[i]; {
+		case r == '<' && !t.entitiesOnly:
+			if j := t.nextIndex('>', &t.gt, &t.gtAt, i+1); j >= 0 {
+				end = j + 1
+			}
+		case r == '`' && !t.entitiesOnly:
+			if j := t.nextIndex('`', &t.tick, &t.tickAt, i+1); j >= 0 {
+				end = j + 1
 			}
 		case r == '&':
 			for _, e := range entities {
-				if hasPrefix(line[i:], e) {
+				if hasPrefix(t.line[i:], e) {
 					end = i + len(e)
 				}
 			}
 		}
-		out = append(out, atom(line[i:end]))
-		i = end
-	}
-	return out
-}
-
-// atomsOf tokenizes a line and degrades every atom over 2999 runes: a link to its label after |
-// (tokenized again), or [link] without one; a code span to its inner text, tokenized for
-// entities.
-func atomsOf(line []rune) []atom {
-	var out []atom
-	for _, a := range tokenize(line, false) {
+		t.i = end
+		a := atom(t.line[i:end])
 		if len(a) <= maxCut {
-			out = append(out, a)
-			continue
+			return a
 		}
 		inner := a[1 : len(a)-1]
 		switch a[0] {
 		case '<':
 			if j := indexRune(inner, '|'); j >= 0 {
-				out = append(out, atomsOf(inner[j+1:])...)
+				t.sub = newTokenizer(inner[j+1:], false)
 			} else {
-				out = append(out, tokenize([]rune("[link]"), true)...)
+				t.pending = linkOnly
 			}
 		case '`':
-			out = append(out, tokenize(inner, true)...)
+			t.sub = newTokenizer(inner, true)
 		}
 	}
-	return out
 }
 
 // section is one section's atoms, its rune count, and whether it ends in a cut.
@@ -185,26 +234,64 @@ func (s *section) add(as ...atom) {
 	}
 }
 
-// cutAt returns s's longest atom prefix of at most maxCut runes followed by …, and the rest.
-func cutAt(as []atom) (section, []atom) {
-	var s section
-	k := 0
-	for ; k < len(as) && s.n+len(as[k]) <= maxCut; k++ {
-		s.add(as[k])
+// stream buffers a line's atoms ahead of the packer: only as many as a decision needs.
+type stream struct {
+	ctx      context.Context
+	tok      *tokenizer
+	buf      []atom
+	n        int // runes in buf
+	done     bool
+	produced int
+}
+
+// fill pulls atoms until buf holds more than limit runes or the line ends.
+func (s *stream) fill(limit int) error {
+	for !s.done && s.n <= limit {
+		a := s.tok.next()
+		if a == nil {
+			s.done = true
+			break
+		}
+		s.buf = append(s.buf, a)
+		s.n += len(a)
+		if s.produced++; s.produced%ctxCheckEvery == 0 {
+			if err := s.ctx.Err(); err != nil {
+				return err
+			}
+		}
 	}
-	s.add(ellipsis)
-	s.cut = true
-	return s, as[k:]
+	return nil
+}
+
+// cut takes the longest atom prefix of at most maxCut runes, followed by …, off the buffer.
+func (s *stream) cut() section {
+	var sec section
+	k := 0
+	for ; k < len(s.buf) && sec.n+len(s.buf[k]) <= maxCut; k++ {
+		sec.add(s.buf[k])
+	}
+	sec.add(ellipsis)
+	sec.cut = true
+	s.buf = s.buf[k:]
+	s.n -= sec.n - 1
+	return sec
+}
+
+// cutAt returns the longest atom prefix of as of at most maxCut runes followed by ….
+func cutAt(as []atom) section {
+	s := &stream{buf: as, done: true}
+	return s.cut()
 }
 
 // sections cuts the mrkdwn text into at most ten sections of at most 3000 runes (§3.2): lines
 // packed greedily, joined by \n; a line that does not fit alone is cut at its last atom boundary
 // within 2999 runes plus …, its rest starting the next section; text left after the tenth cuts
-// the tenth the same way. An empty text is one section, _No details_.
-func sections(text string) []string {
+// the tenth the same way, and nothing after that is read. An empty text is one section,
+// _No details_. The work is linear in the text read; ctx ends it.
+func sections(ctx context.Context, text string) ([]string, error) {
 	text = strings.TrimRight(text, "\n")
 	if strings.TrimSpace(text) == "" {
-		return []string{noDetails}
+		return []string{noDetails}, nil
 	}
 	var secs []section
 	var cur section
@@ -213,17 +300,22 @@ func sections(text string) []string {
 		secs = append(secs, cur)
 		cur, started = section{}, false
 	}
+	rest := text
 lines:
-	for _, line := range strings.Split(text, "\n") {
-		as := atomsOf([]rune(line))
+	for more := true; more; {
+		var line string
+		line, rest, more = strings.Cut(rest, "\n")
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		st := &stream{ctx: ctx, tok: newTokenizer([]rune(line), false)}
 		for {
-			n := 0
-			for _, a := range as {
-				n += len(a)
+			if err := st.fill(maxSection); err != nil {
+				return nil, err
 			}
-			if started && cur.n+1+n <= maxSection {
+			if started && st.done && cur.n+1+st.n <= maxSection {
 				cur.add(newline)
-				cur.add(as...)
+				cur.add(st.buf...)
 				break
 			}
 			if started {
@@ -233,14 +325,17 @@ lines:
 				leftover = true
 				break lines
 			}
-			if n <= maxSection {
+			if st.done && st.n <= maxSection {
 				cur, started = section{}, true
-				cur.add(as...)
+				cur.add(st.buf...)
 				break
 			}
-			cur, as = cutAt(as)
+			cur = st.cut()
 			emit()
-			if len(as) == 0 {
+			if err := st.fill(0); err != nil {
+				return nil, err
+			}
+			if st.done && len(st.buf) == 0 {
 				break
 			}
 		}
@@ -254,7 +349,7 @@ lines:
 				last.add(ellipsis)
 				last.cut = true
 			} else {
-				*last, _ = cutAt(last.atoms)
+				*last = cutAt(last.atoms)
 			}
 		}
 	}
@@ -269,9 +364,9 @@ lines:
 		}
 	}
 	if len(out) == 0 {
-		return []string{noDetails}
+		return []string{noDetails}, nil
 	}
-	return out
+	return out, nil
 }
 
 func indexRune(rs []rune, r rune) int {
@@ -283,13 +378,12 @@ func indexRune(rs []rune, r rune) int {
 	return -1
 }
 
-func hasPrefix(rs []rune, p string) bool {
-	pr := []rune(p)
-	if len(rs) < len(pr) {
+func hasPrefix(rs []rune, p []rune) bool {
+	if len(rs) < len(p) {
 		return false
 	}
-	for i := range pr {
-		if rs[i] != pr[i] {
+	for i := range p {
+		if rs[i] != p[i] {
 			return false
 		}
 	}

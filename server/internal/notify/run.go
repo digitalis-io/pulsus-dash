@@ -449,6 +449,7 @@ func (r *job) render(ctx context.Context, policy redact.Policy, groupID string) 
 	// one job's policy results are memoised, so megabytes of values are redacted once.
 	policy = &memoPolicy{p: policy, m: map[[2]string]string{}}
 	dc := r.ctx(0)
+	dc.Ctx = ctx
 	sel := r.n
 	trunc := 0
 	if s, ok := r.nt.(AlertSelector); ok {

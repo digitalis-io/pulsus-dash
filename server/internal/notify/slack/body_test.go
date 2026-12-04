@@ -2,6 +2,7 @@ package slack
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -148,7 +149,10 @@ func TestSlackChunksExact(t *testing.T) {
 			if tc.name == "g" && len([]rune(tc.text)) != 3100 {
 				t.Fatal("fixture (g): the code span is not 3100 runes")
 			}
-			got := sections(tc.text)
+			got, err := sections(context.Background(), tc.text)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(got) != len(tc.want) {
 				t.Fatalf("%d sections, want %d: %q", len(got), len(tc.want), short(got))
 			}
@@ -177,4 +181,28 @@ func short(ss []string) []string {
 		}
 	}
 	return out
+}
+
+// TestSlackSectionsLinear (#574 review r1 #4): a 256 KiB line of unmatched < and backticks is cut
+// in linear time (well under a second), stops once the ten sections are fixed, and a cancelled
+// context stops the work.
+func TestSlackSectionsLinear(t *testing.T) {
+	line := strings.Repeat("<a`", 256<<10/3)
+	start := time.Now()
+	got, err := sections(context.Background(), line+"\n"+line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if el := time.Since(start); el > time.Second {
+		t.Errorf("sections took %v for %d runes", el, 2*len(line))
+	}
+	if len(got) != 10 || !strings.HasSuffix(got[9], "…") {
+		t.Errorf("%d sections, the last %q; want ten ending in …", len(got), short(got[len(got)-1:]))
+	}
+	valid(t, schema(t), render(t, rn("firing", "t", line, alert("firing", "firing"))))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := sections(ctx, line); err == nil {
+		t.Error("a cancelled context did not stop the sections")
+	}
 }
