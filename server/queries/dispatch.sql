@@ -14,7 +14,7 @@ SELECT (SELECT count(*) FROM alert_events e WHERE e.org_id = sqlc.arg(org_id) AN
 -- visibility stamp, or created_at for an event no stamp reached.
 -- name: PendingEvents :many
 SELECT id, rule_id, labels_hash, kind, body::text AS body, coalesce(visible_at, created_at)::timestamptz AS visible
-FROM alert_events WHERE org_id = sqlc.arg(org_id) AND consumed_at IS NULL
+FROM alert_events WHERE org_id = sqlc.arg(org_id) AND consumed_at IS NULL AND id <= sqlc.arg(through)::bigint
 ORDER BY id LIMIT sqlc.arg(n)::int FOR UPDATE;
 
 -- name: RuleMaxPending :one
@@ -28,7 +28,7 @@ SELECT EXISTS (SELECT 1 FROM alert_events WHERE org_id = sqlc.arg(org_id) AND ru
 UPDATE alert_events SET consumed_at = sqlc.arg(at) WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- name: DispatchState :one
-SELECT enabled_at FROM dispatch_state WHERE org_id = $1;
+SELECT enabled_at, policy_version FROM dispatch_state WHERE org_id = $1;
 
 -- name: CreateDispatchState :exec
 INSERT INTO dispatch_state (org_id, enabled_at) VALUES ($1, $2);
@@ -42,15 +42,17 @@ WHERE a.org_id = sqlc.arg(org_id)
 ORDER BY a.alert_key, a.starts_at FOR UPDATE OF a;
 
 -- name: GroupEpisodes :many
-SELECT group_hash, alert_key, starts_at, state, rule_id, labels::text AS labels, ends_at, event_id, origin
+SELECT group_hash, alert_key, starts_at, state, rule_id, labels::text AS labels, ends_at, event_id, origin,
+  coalesce(array_to_string(route_ids, ','), '')::text AS route_ids
 FROM notify_alerts WHERE org_id = $1 AND group_hash = $2
 ORDER BY alert_key, starts_at FOR UPDATE;
 
 -- UpsertEpisodes writes new episodes and the changed columns of existing ones; origin is the
 -- opening event's and never changes.
+-- route_ids are the copy's routes joined by "," ("" for a legacy copy, NULL).
 -- name: UpsertEpisodes :exec
-INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, ends_at, event_id, origin)
-SELECT sqlc.arg(org_id)::uuid, u.g, u.k, u.s, u.st, u.r, u.l::jsonb, u.e, u.ev, u.o
+INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, ends_at, event_id, origin, route_ids)
+SELECT sqlc.arg(org_id)::uuid, u.g, u.k, u.s, u.st, u.r, u.l::jsonb, u.e, u.ev, u.o, string_to_array(nullif(u.ri, ''), ',')
 FROM ROWS FROM (
     unnest(sqlc.arg(group_hashes)::bytea[]),
     unnest(sqlc.arg(alert_keys)::bytea[]),
@@ -60,9 +62,10 @@ FROM ROWS FROM (
     unnest(sqlc.arg(labels)::text[]),
     unnest(sqlc.arg(ends)::timestamptz[]),
     unnest(sqlc.arg(event_ids)::bigint[]),
-    unnest(sqlc.arg(origins)::timestamptz[])) AS u(g, k, s, st, r, l, e, ev, o)
+    unnest(sqlc.arg(origins)::timestamptz[]),
+    unnest(sqlc.arg(route_ids)::text[])) AS u(g, k, s, st, r, l, e, ev, o, ri)
 ON CONFLICT (org_id, group_hash, alert_key, starts_at) DO UPDATE SET state = EXCLUDED.state, labels = EXCLUDED.labels,
-  ends_at = EXCLUDED.ends_at, event_id = EXCLUDED.event_id;
+  ends_at = EXCLUDED.ends_at, event_id = EXCLUDED.event_id, route_ids = EXCLUDED.route_ids;
 
 -- name: DeleteEpisodes :exec
 DELETE FROM notify_alerts a
@@ -73,25 +76,39 @@ WHERE a.org_id = sqlc.arg(org_id) AND a.group_hash = sqlc.arg(group_hash) AND a.
 -- deadline.
 -- name: EnsureNotifyGroup :exec
 INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, rule_id, next_flush_at, receiver, notify_revision,
-  route_revision, created_at, fencing)
-VALUES (sqlc.arg(org_id), sqlc.arg(group_hash), sqlc.arg(route_id), sqlc.arg(group_key), sqlc.arg(rule_id), sqlc.arg(next_flush_at),
-  sqlc.narg(receiver), sqlc.narg(notify_revision), sqlc.narg(route_revision), sqlc.arg(created_at), sqlc.arg(fencing))
+  route_revision, created_at, fencing, receiver_ref, group_labels, decided)
+VALUES (sqlc.arg(org_id), sqlc.arg(group_hash), sqlc.arg(route_id), sqlc.arg(group_key), sqlc.narg(rule_id), sqlc.arg(next_flush_at),
+  sqlc.narg(receiver), sqlc.narg(notify_revision), sqlc.narg(route_revision), sqlc.arg(created_at), sqlc.arg(fencing),
+  sqlc.narg(receiver_ref), sqlc.narg(group_labels)::text::jsonb, sqlc.arg(decided))
 ON CONFLICT (org_id, group_hash) DO NOTHING;
 
+-- PlaceGroup creates a routed group with its first deadline, or lowers the deadline of an
+-- undecided one to it (N4); a decided group keeps its deadline.
+-- name: PlaceGroup :exec
+INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, next_flush_at, created_at, fencing, receiver_ref,
+  group_labels, decided)
+VALUES (sqlc.arg(org_id), sqlc.arg(group_hash), sqlc.arg(route_id), sqlc.arg(group_key), sqlc.arg(next_flush_at), sqlc.arg(created_at),
+  sqlc.arg(fencing), sqlc.arg(receiver_ref), sqlc.arg(group_labels)::text::jsonb, false)
+ON CONFLICT (org_id, group_hash) DO UPDATE SET next_flush_at = least(notify_groups.next_flush_at, EXCLUDED.next_flush_at)
+WHERE NOT notify_groups.decided;
+
+-- DueNotifyGroups: due at now and, while a cut is pending, before its boundary B.
 -- name: DueNotifyGroups :many
 SELECT group_hash FROM notify_groups
-WHERE org_id = sqlc.arg(org_id) AND next_flush_at <= sqlc.arg(now) AND NOT (group_hash = ANY(sqlc.arg(skip)::bytea[]))
+WHERE org_id = sqlc.arg(org_id) AND next_flush_at <= sqlc.arg(now) AND next_flush_at < sqlc.arg(before)
+  AND NOT (group_hash = ANY(sqlc.arg(skip)::bytea[]))
 ORDER BY next_flush_at LIMIT sqlc.arg(n)::int;
 
 -- name: LockNotifyGroup :one
 SELECT group_hash, route_id, group_key, rule_id, next_flush_at, cutoff_event_id, receiver, notify_revision, route_revision,
-  created_at
+  created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, decided
 FROM notify_groups WHERE org_id = $1 AND group_hash = $2 FOR UPDATE;
 
 -- name: UpdateNotifyGroup :exec
 UPDATE notify_groups SET next_flush_at = sqlc.arg(next_flush_at), cutoff_event_id = sqlc.narg(cutoff_event_id),
   receiver = sqlc.narg(receiver), notify_revision = sqlc.narg(notify_revision), route_revision = sqlc.narg(route_revision),
-  fencing = sqlc.arg(fencing)
+  fencing = sqlc.arg(fencing), receiver_revision = sqlc.narg(receiver_revision), cutoff_holds = sqlc.narg(cutoff_holds)::uuid[],
+  decided = sqlc.arg(decided)
 WHERE org_id = sqlc.arg(org_id) AND group_hash = sqlc.arg(group_hash);
 
 -- name: DeleteNotifyGroup :exec
@@ -205,3 +222,98 @@ DELETE FROM notify_alerts d WHERE d.org_id = $1 AND (d.group_hash, d.alert_key, 
   SELECT a.group_hash, a.alert_key, a.starts_at FROM notify_alerts a WHERE a.org_id = $1
     AND NOT EXISTS (SELECT 1 FROM notify_groups g WHERE g.org_id = a.org_id AND g.group_hash = a.group_hash)
   LIMIT sqlc.arg(n)::int);
+
+-- MarkDispatcher marks the transaction as this release's dispatcher: the guard trigger lets its
+-- writes to a routed organisation's state through (#575, N2).
+-- name: MarkDispatcher :exec
+SELECT set_config('pulsus.dispatcher', '2', true);
+
+-- OrgPolicyState is the routed version and the head of the organisation's policy.
+-- name: OrgPolicyState :one
+SELECT coalesce((SELECT s.policy_version FROM dispatch_state s WHERE s.org_id = $1), 0)::bigint AS routed,
+  coalesce((SELECT max(p.version) FROM notification_policies p WHERE p.org_id = $1), 0)::bigint AS head;
+
+-- name: OrgMaxEventID :one
+SELECT coalesce(max(id), 0)::bigint AS id FROM alert_events WHERE org_id = $1;
+
+-- name: OrgMaxPending :one
+SELECT id FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL ORDER BY id DESC LIMIT 1;
+
+-- name: OrgPendingThrough :one
+SELECT EXISTS (SELECT 1 FROM alert_events WHERE org_id = sqlc.arg(org_id) AND consumed_at IS NULL
+  AND id <= sqlc.arg(through)::bigint)::boolean AS pending;
+
+-- name: OrgDueBefore :one
+SELECT EXISTS (SELECT 1 FROM notify_groups WHERE org_id = sqlc.arg(org_id) AND next_flush_at < sqlc.arg(before))::boolean AS due;
+
+-- EpisodesByAlertKeys locks every copy of the fingerprints, with its group's receiver reference
+-- (NULL on a legacy group: @default); copies of deleted groups are not read.
+-- name: EpisodesByAlertKeys :many
+SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
+  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
+FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
+WHERE a.org_id = sqlc.arg(org_id) AND a.alert_key = ANY(sqlc.arg(alert_keys)::bytea[])
+ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a;
+
+-- OrgOpenEpisodes locks every open copy of the organisation, in alert-key order.
+-- name: OrgOpenEpisodes :many
+SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
+  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
+FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
+WHERE a.org_id = $1 AND a.ends_at IS NULL
+ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a;
+
+-- name: LockDispatchState :one
+SELECT enabled_at, policy_version FROM dispatch_state WHERE org_id = $1 FOR UPDATE;
+
+-- OrgGroups locks every group of the organisation in group-hash order (the switch).
+-- name: OrgGroups :many
+SELECT group_hash FROM notify_groups WHERE org_id = $1 ORDER BY group_hash FOR UPDATE;
+
+-- name: ClearCutoffs :exec
+UPDATE notify_groups SET cutoff_event_id = NULL, cutoff_holds = NULL
+WHERE org_id = $1 AND (cutoff_event_id IS NOT NULL OR cutoff_holds IS NOT NULL);
+
+-- name: SwitchPolicy :exec
+INSERT INTO dispatch_state (org_id, enabled_at, policy_version, switched_at)
+VALUES (sqlc.arg(org_id), sqlc.arg(enabled_at), sqlc.arg(policy_version), sqlc.arg(switched_at))
+ON CONFLICT (org_id) DO UPDATE SET policy_version = EXCLUDED.policy_version, switched_at = EXCLUDED.switched_at;
+
+-- DeleteCopies deletes copies of one episode (alert key, start) from the given groups.
+-- name: DeleteCopies :exec
+DELETE FROM notify_alerts WHERE org_id = sqlc.arg(org_id) AND alert_key = sqlc.arg(alert_key) AND starts_at = sqlc.arg(starts_at)
+  AND group_hash = ANY(sqlc.arg(group_hashes)::bytea[]);
+
+-- RuleHeads are the rules' head fields that routing labels need, with their deletion.
+-- name: RuleHeads :many
+SELECT a.id, a.uid, a.title, a.deleted_at, coalesce(v.spec->>'severity', '')::text AS severity
+FROM alert_rules a JOIN alert_rule_versions v ON v.org_id = a.org_id AND v.rule_id = a.id AND v.version = a.head_version
+WHERE a.org_id = $1 AND a.id = ANY(sqlc.arg(rule_ids)::uuid[]);
+
+-- RulePauseHolds (#616, #575) are the pause spans of the rules that can still hold a deadline at
+-- or after w, with each rule's deleted_at.
+-- name: RulePauseHolds :many
+SELECT s.rule_id, s.paused_at, s.resumed_at, s.settled_at, a.deleted_at FROM rule_pause_spans s
+JOIN alert_rules a ON a.org_id = s.org_id AND a.id = s.rule_id
+WHERE s.org_id = $1 AND s.rule_id = ANY(sqlc.arg(rule_ids)::uuid[]) AND (s.settled_at IS NULL OR s.settled_at > sqlc.arg(w)::timestamptz);
+
+-- RoutedSnapshot reads, in one statement and so one snapshot (§3.5): the receiver reference's
+-- contact point (the live default for @default, else the live contact point of that uid) with its
+-- receiver revision, the organisation's route revision, and the heads of the rules (notify,
+-- notify_revision, paused, deleted_at, title, severity, annotations) as a JSON array.
+-- name: RoutedSnapshot :one
+WITH s AS (SELECT r.revision FROM notify_route_state r WHERE r.org_id = $1),
+  c AS (SELECT p.id, p.uid, p.name, p.delivery, p.integrations, p.receiver_revision FROM contact_points p
+        WHERE p.org_id = $1 AND p.deleted_at IS NULL
+          AND CASE WHEN sqlc.arg(ref)::text = '@default' THEN p.is_default ELSE p.uid = sqlc.arg(ref)::text END),
+  h AS (SELECT coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'uid', a.uid, 'title', a.title, 'deletedAt', a.deleted_at,
+          'notifyRevision', a.notify_revision, 'paused', a.paused, 'severity', coalesce(v.spec->>'severity', ''),
+          'annotations', coalesce(v.spec->'annotations', '{}'::jsonb), 'notify', coalesce((v.spec->>'notify')::boolean, true))), '[]'::jsonb) AS rules
+        FROM alert_rules a JOIN alert_rule_versions v ON v.org_id = a.org_id AND v.rule_id = a.id AND v.version = a.head_version
+        WHERE a.org_id = $1 AND a.id = ANY(sqlc.arg(rule_ids)::uuid[]))
+SELECT coalesce((SELECT revision FROM s), 0)::bigint AS route_revision, (c.id IS NOT NULL)::boolean AS found,
+  coalesce(c.id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS receiver, coalesce(c.uid, '')::text AS uid,
+  coalesce(c.name, '')::text AS name, coalesce(c.delivery::text, '{}')::text AS delivery,
+  coalesce(c.integrations::text, '[]')::text AS integrations, coalesce(c.receiver_revision, 0)::bigint AS receiver_revision,
+  (SELECT rules FROM h)::text AS rules
+FROM (SELECT 1) AS one LEFT JOIN c ON true;

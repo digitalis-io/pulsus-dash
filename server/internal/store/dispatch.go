@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,7 +35,9 @@ type DispatchEvent struct {
 	Visible    time.Time // coalesce(visible_at, created_at)
 }
 
-// EpisodeRow is a notify_alerts row. Key is rule id ‖ labels_hash.
+// EpisodeRow is a notify_alerts row (an episode's copy in one group). Key is rule id ‖
+// labels_hash. RouteIDs are the routes placing a routed copy (nil on a legacy copy); Ref is the
+// group's receiver reference, read with the copies of a fingerprint (#575).
 type EpisodeRow struct {
 	GroupHash [32]byte
 	Key       [24]byte
@@ -45,21 +48,30 @@ type EpisodeRow struct {
 	End       *time.Time
 	EventID   int64
 	Origin    time.Time
+	RouteIDs  []string
+	Ref       string
 }
 
 // NotifyGroupRow is a notify_groups row. Cutoff, Receiver and the revisions are nil until set.
+// Rule is uuid.Nil on a routed group (#575), which has a receiver reference (ReceiverRef nil on a
+// legacy group reads @default) and its group labels; Decided is false until its first decision.
 type NotifyGroupRow struct {
-	Hash           [32]byte
-	RouteID        string
-	GroupKey       string
-	Rule           uuid.UUID
-	NextFlushAt    time.Time
-	Cutoff         *int64
-	Receiver       *uuid.UUID
-	NotifyRevision *int64
-	RouteRevision  *int64
-	CreatedAt      time.Time
-	Fencing        int64
+	Hash             [32]byte
+	RouteID          string
+	GroupKey         string
+	Rule             uuid.UUID
+	NextFlushAt      time.Time
+	Cutoff           *int64
+	Receiver         *uuid.UUID
+	NotifyRevision   *int64
+	RouteRevision    *int64
+	CreatedAt        time.Time
+	Fencing          int64
+	ReceiverRef      *string
+	GroupLabels      []byte
+	ReceiverRevision *int64
+	CutoffHolds      []uuid.UUID
+	Decided          bool
 }
 
 // GroupRule is a group's rule with its head spec's fields. Found is false when the rule is gone.
@@ -134,6 +146,13 @@ func optInt8(p *int64) pgtype.Int8 {
 	return pgtype.Int8{Int64: *p, Valid: true}
 }
 
+func optTextPtr(p *string) pgtype.Text {
+	if p == nil {
+		return pgtype.Text{}
+	}
+	return pgtype.Text{String: *p, Valid: true}
+}
+
 func optUUID(p *uuid.UUID) pgtype.UUID {
 	if p == nil {
 		return pgtype.UUID{}
@@ -166,9 +185,10 @@ func (t *OrgTx) DispatchProbe(ctx context.Context) (DispatchProbe, error) {
 	return DispatchProbe{Pending: r.Pending, Oldest: stampPtr(r.Oldest), Groups: r.Groups}, nil
 }
 
-// PendingEvents locks and returns the oldest n unconsumed events in id order.
-func (t *OrgTx) PendingEvents(ctx context.Context, n int) ([]DispatchEvent, error) {
-	rows, err := t.q.PendingEvents(ctx, dbgen.PendingEventsParams{OrgID: pgUUID(t.org), N: int32(min(max(n, 0), 1<<20))}) // #nosec G115 -- bounded
+// PendingEvents locks and returns the oldest n unconsumed events with id at most through, in id
+// order.
+func (t *OrgTx) PendingEvents(ctx context.Context, n int, through int64) ([]DispatchEvent, error) {
+	rows, err := t.q.PendingEvents(ctx, dbgen.PendingEventsParams{OrgID: pgUUID(t.org), Through: through, N: int32(min(max(n, 0), 1<<20))}) // #nosec G115 -- bounded
 	if err != nil {
 		return nil, fmt.Errorf("store: pending events: %w", err)
 	}
@@ -213,16 +233,17 @@ func (t *OrgTx) ConsumeEvents(ctx context.Context, ids []int64, at time.Time) er
 	return nil
 }
 
-// DispatchState returns the organisation's enablement time, or false when it has none.
-func (t *OrgTx) DispatchState(ctx context.Context) (time.Time, bool, error) {
+// DispatchState returns the organisation's enablement time and routed policy version, or false
+// when it has no row.
+func (t *OrgTx) DispatchState(ctx context.Context) (time.Time, int64, bool, error) {
 	v, err := t.q.DispatchState(ctx, pgUUID(t.org))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return time.Time{}, false, nil
+		return time.Time{}, 0, false, nil
 	}
 	if err != nil {
-		return time.Time{}, false, fmt.Errorf("store: dispatch state: %w", err)
+		return time.Time{}, 0, false, fmt.Errorf("store: dispatch state: %w", err)
 	}
-	return v.Time, true, nil
+	return v.EnabledAt.Time, v.PolicyVersion, true, nil
 }
 
 // CreateDispatchState records the organisation's first enablement.
@@ -231,6 +252,14 @@ func (t *OrgTx) CreateDispatchState(ctx context.Context, enabledAt time.Time) er
 		return fmt.Errorf("store: create dispatch state: %w", err)
 	}
 	return nil
+}
+
+// routeIDs reads a copy's route ids joined by "," ("" for a legacy copy).
+func routeIDs(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, ",")
 }
 
 func episodeOf(gh, key []byte, start pgtype.Timestamptz, state string, rule pgtype.UUID, labels string, end pgtype.Timestamptz,
@@ -277,12 +306,15 @@ func (t *OrgTx) GroupEpisodes(ctx context.Context, group [32]byte) ([]EpisodeRow
 	}
 	out := make([]EpisodeRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin))
+		e := episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin)
+		e.RouteIDs = routeIDs(r.RouteIds)
+		out = append(out, e)
 	}
 	return out, nil
 }
 
-// UpsertEpisodes writes new episodes and the state, labels, end and event of existing ones.
+// UpsertEpisodes writes new episodes and the state, labels, end, event and route ids of existing
+// ones.
 func (t *OrgTx) UpsertEpisodes(ctx context.Context, eps []EpisodeRow) error {
 	if len(eps) == 0 {
 		return nil
@@ -299,6 +331,7 @@ func (t *OrgTx) UpsertEpisodes(ctx context.Context, eps []EpisodeRow) error {
 		p.Ends = append(p.Ends, nullStamp(e.End))
 		p.EventIds = append(p.EventIds, e.EventID)
 		p.Origins = append(p.Origins, stamp(e.Origin))
+		p.RouteIds = append(p.RouteIds, strings.Join(e.RouteIDs, ","))
 	}
 	if err := t.q.UpsertEpisodes(ctx, p); err != nil {
 		return fmt.Errorf("store: upsert episodes: %w", err)
@@ -324,22 +357,32 @@ func (t *OrgTx) DeleteEpisodes(ctx context.Context, group [32]byte, eps []Episod
 
 // EnsureNotifyGroup inserts the group unless it exists (an existing group keeps its deadline).
 func (t *OrgTx) EnsureNotifyGroup(ctx context.Context, g NotifyGroupRow) error {
+	rule := pgUUID(g.Rule)
+	if g.Rule == uuid.Nil {
+		rule = pgtype.UUID{}
+	}
+	labels := pgtype.Text{}
+	if g.GroupLabels != nil {
+		labels = pgtype.Text{String: string(g.GroupLabels), Valid: true}
+	}
 	err := t.q.EnsureNotifyGroup(ctx, dbgen.EnsureNotifyGroupParams{OrgID: pgUUID(t.org), GroupHash: g.Hash[:], RouteID: g.RouteID,
-		GroupKey: g.GroupKey, RuleID: pgUUID(g.Rule), NextFlushAt: stamp(g.NextFlushAt), Receiver: optUUID(g.Receiver),
-		NotifyRevision: optInt8(g.NotifyRevision), RouteRevision: optInt8(g.RouteRevision), CreatedAt: stamp(g.CreatedAt), Fencing: g.Fencing})
+		GroupKey: g.GroupKey, RuleID: rule, NextFlushAt: stamp(g.NextFlushAt), Receiver: optUUID(g.Receiver),
+		NotifyRevision: optInt8(g.NotifyRevision), RouteRevision: optInt8(g.RouteRevision), CreatedAt: stamp(g.CreatedAt), Fencing: g.Fencing,
+		ReceiverRef: optTextPtr(g.ReceiverRef), GroupLabels: labels, Decided: g.Decided || g.ReceiverRef == nil})
 	if err != nil {
 		return fmt.Errorf("store: ensure notify group: %w", err)
 	}
 	return nil
 }
 
-// DueNotifyGroups returns at most n groups due at now, earliest first, except those in skip.
-func (t *OrgTx) DueNotifyGroups(ctx context.Context, now time.Time, n int, skip [][32]byte) ([][32]byte, error) {
+// DueNotifyGroups returns at most n groups due at now and before before, earliest first, except
+// those in skip.
+func (t *OrgTx) DueNotifyGroups(ctx context.Context, now, before time.Time, n int, skip [][32]byte) ([][32]byte, error) {
 	sk := make([][]byte, 0, len(skip))
 	for i := range skip {
 		sk = append(sk, skip[i][:])
 	}
-	rows, err := t.q.DueNotifyGroups(ctx, dbgen.DueNotifyGroupsParams{OrgID: pgUUID(t.org), Now: stamp(now), Skip: sk,
+	rows, err := t.q.DueNotifyGroups(ctx, dbgen.DueNotifyGroupsParams{OrgID: pgUUID(t.org), Now: stamp(now), Before: stamp(before), Skip: sk,
 		N: int32(min(max(n, 0), 1<<20))}) // #nosec G115 -- bounded
 	if err != nil {
 		return nil, fmt.Errorf("store: due notify groups: %w", err)
@@ -362,7 +405,17 @@ func (t *OrgTx) LockNotifyGroup(ctx context.Context, group [32]byte) (NotifyGrou
 	}
 	g := NotifyGroupRow{RouteID: r.RouteID, GroupKey: r.GroupKey, Rule: uuid.UUID(r.RuleID.Bytes), NextFlushAt: r.NextFlushAt.Time,
 		Cutoff: int8Ptr(r.CutoffEventID), NotifyRevision: int8Ptr(r.NotifyRevision), RouteRevision: int8Ptr(r.RouteRevision),
-		CreatedAt: r.CreatedAt.Time}
+		CreatedAt: r.CreatedAt.Time, ReceiverRevision: int8Ptr(r.ReceiverRevision), Decided: r.Decided}
+	if r.ReceiverRef.Valid {
+		ref := r.ReceiverRef.String
+		g.ReceiverRef = &ref
+	}
+	if r.GroupLabels != "" {
+		g.GroupLabels = []byte(r.GroupLabels)
+	}
+	for _, h := range r.CutoffHolds {
+		g.CutoffHolds = append(g.CutoffHolds, uuid.UUID(h.Bytes))
+	}
 	copy(g.Hash[:], r.GroupHash)
 	if r.Receiver.Valid {
 		id := uuid.UUID(r.Receiver.Bytes)
@@ -371,11 +424,20 @@ func (t *OrgTx) LockNotifyGroup(ctx context.Context, group [32]byte) (NotifyGrou
 	return g, true, nil
 }
 
-// UpdateNotifyGroup writes the group's deadline, cutoff, receiver, revisions and fencing.
+// UpdateNotifyGroup writes the group's deadline, cutoff (with its held rules), receiver,
+// revisions, decided flag and fencing.
 func (t *OrgTx) UpdateNotifyGroup(ctx context.Context, g NotifyGroupRow) error {
+	var holds []pgtype.UUID
+	if g.CutoffHolds != nil {
+		holds = make([]pgtype.UUID, 0, len(g.CutoffHolds))
+		for _, h := range g.CutoffHolds {
+			holds = append(holds, pgUUID(h))
+		}
+	}
 	err := t.q.UpdateNotifyGroup(ctx, dbgen.UpdateNotifyGroupParams{NextFlushAt: stamp(g.NextFlushAt), CutoffEventID: optInt8(g.Cutoff),
 		Receiver: optUUID(g.Receiver), NotifyRevision: optInt8(g.NotifyRevision), RouteRevision: optInt8(g.RouteRevision),
-		Fencing: g.Fencing, OrgID: pgUUID(t.org), GroupHash: g.Hash[:]})
+		Fencing: g.Fencing, ReceiverRevision: optInt8(g.ReceiverRevision), CutoffHolds: holds, Decided: g.Decided || g.ReceiverRef == nil,
+		OrgID: pgUUID(t.org), GroupHash: g.Hash[:]})
 	if err != nil {
 		return fmt.Errorf("store: update notify group: %w", err)
 	}
