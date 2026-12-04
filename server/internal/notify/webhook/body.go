@@ -176,7 +176,7 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		excess := len(out) - maxBody
 		drop := 0
 		for i := len(b.Alerts) - 1; i >= 0 && excess > 0; i-- {
-			ab, err := json.Marshal(b.Alerts[i])
+			ab, err := encodeAlert(&b.Alerts[i])
 			if err != nil {
 				return notify.RenderResult{}, err
 			}
@@ -199,7 +199,7 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	total := len(eb) + reserveTitle + reserveMessage
 	k := 0
 	for ; k < len(b.Alerts); k++ {
-		ab, err := json.Marshal(b.Alerts[k])
+		ab, err := encodeAlert(&b.Alerts[k])
 		if err != nil {
 			return notify.RenderResult{}, err
 		}
@@ -225,6 +225,17 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		return notify.RenderResult{}, errTooLarge
 	}
 	return notify.RenderResult{Body: out, Fallback: fallback}, nil
+}
+
+// encodeAlert is one alert as the body encodes it (no HTML escaping), for the size estimates.
+func encodeAlert(a *wireAlert) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(a); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
 // encode marshals without HTML escaping and without the encoder's trailing newline.

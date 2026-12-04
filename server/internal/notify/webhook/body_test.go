@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -391,5 +392,58 @@ func TestRenderedBodyHasTitleAndMessage(t *testing.T) {
 	n.Title, n.Body = "", ""
 	if b, err = render(n, renderCtx(0), redact.Default()); err != nil || !strings.HasSuffix(string(b), `,"title":"","message":""}`) {
 		t.Errorf("empty title and message are not written: %s %v", b, err)
+	}
+}
+
+// TestRenderSizeHTMLCharacters (#573 review r1 #6): the size rounds measure alerts as the body
+// encodes them (no HTML escaping), so alerts full of & < > keep the round-8 bound prefix.
+func TestRenderSizeHTMLCharacters(t *testing.T) {
+	const n, w = 1100, 3816
+	var alerts []notify.Alert
+	for i := range n {
+		a := alert("firing", fmt.Sprintf("i-%04d", i), "2026-12-03T12:00:00Z", nil, fmt.Sprintf("%016x", i))
+		a.GeneratorURL = "https://dash.example.test/r?a=1&b=<2>"
+		a.Annotations = map[string]string{"pad": ""}
+		wa := wireAlert{Status: a.Status, Labels: a.Labels, Annotations: a.Annotations, StartsAt: stamp(a.StartsAt), EndsAt: zeroTime,
+			GeneratorURL: a.GeneratorURL, Fingerprint: a.Fingerprint}
+		base, err := encodeAlert(&wa)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Annotations["pad"] = strings.Repeat("<&>", (w-len(base))/3) + strings.Repeat("&", (w-len(base))%3)
+		alerts = append(alerts, a)
+	}
+	rn := fixture("firing", "first", alerts...)
+	// The message grows by the size of the alerts dropped while few are, so rounds 1–7 never fit.
+	rn.Title, rn.Body = "t", ""
+	rn.Rerender = func(kept []notify.Alert) (string, string, string, error) {
+		if d := n - len(kept); d <= 40 {
+			return "t", strings.Repeat(" ", d*w), "", nil
+		}
+		return "t", "", "", nil
+	}
+	b, err := render(rn, renderCtx(0), redact.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Alerts          []json.RawMessage `json:"alerts"`
+		TruncatedAlerts int               `json:"truncatedAlerts"`
+		Message         string            `json:"message"`
+	}
+	if err := json.Unmarshal(b, &body); err != nil {
+		t.Fatal(err)
+	}
+	k := len(body.Alerts)
+	for _, a := range body.Alerts {
+		var buf bytes.Buffer
+		if err := json.Compact(&buf, a); err != nil || buf.Len() != w {
+			t.Fatalf("an alert encodes to %d bytes, want %d", buf.Len(), w)
+		}
+	}
+	env := len(b) - (k*w + max(k-1, 0)) - len(body.Message) - len("t") - len(fmt.Sprint(n-k)) + len(fmt.Sprint(n))
+	bound := (maxBody - reserveTitle - reserveMessage - env + 1) / (w + 1)
+	if k == 0 || k != bound || body.TruncatedAlerts != n-k || len(b) > maxBody {
+		t.Errorf("%d alerts kept (bound %d), truncated %d, %d bytes", k, bound, body.TruncatedAlerts, len(b))
 	}
 }
