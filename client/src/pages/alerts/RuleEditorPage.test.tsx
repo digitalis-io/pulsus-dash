@@ -4,6 +4,7 @@
  */
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { routeModules } from '../../app/routeModules';
 import { StubApi } from '../../api/StubApi';
 import { ApiError, type AlertRule } from '../../api/types';
 import type { AlertRuleSpec } from '../../alerts/spec';
@@ -405,7 +406,8 @@ describe('uncertain create (#528 §4.3)', () => {
     expect(queryClient.getQueryData(['alertRule', r.uid])).toBeTruthy();
   });
 
-  it('a delete that answers after the author left does not take them back (review r6 R6-1)', async () => {
+  /** A saved rule open in the editor, its DELETE held until `release`. */
+  async function heldDelete() {
     const api = new StubApi();
     const saved = await api.createAlertRule(SPEC);
     const real = api.deleteAlertRule.bind(api);
@@ -417,25 +419,69 @@ describe('uncertain create (#528 §4.3)', () => {
       await gate;
       return real(...args);
     });
-    const { user, router, queryClient } = open(`/t/demo/alerts/rules/${saved.uid}`, api);
-    await waitFor(async () => {
-      expect(((await field('Title')) as HTMLInputElement).value).toBe(SPEC.title);
-    });
-    await user.click(await screen.findByRole('button', { name: 'Rule actions' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete rule…' }));
+    const t = open(`/t/demo/alerts/rules/${saved.uid}`, api);
+    expect(await screen.findByDisplayValue(SPEC.title)).toBeTruthy();
+    await t.user.click(await screen.findByRole('button', { name: 'Rule actions' }));
+    await t.user.click(await screen.findByRole('menuitem', { name: 'Delete rule…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete this rule?' });
-    await user.click(within(dialog).getByRole('button', { name: 'Delete rule' }));
+    await t.user.click(await within(dialog).findByRole('button', { name: 'Delete rule' }));
     await waitFor(() => {
       expect(del).toHaveBeenCalledTimes(1);
     });
-    await user.click(await within(dialog).findByRole('button', { name: 'Cancel' }));
+    await t.user.click(await within(dialog).findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Delete this rule?' })).toBeNull();
+    });
+    return { ...t, saved, release };
+  }
+
+  it('a delete that answers after the author left does not take them back (review r6 R6-1)', async () => {
+    const { user, router, queryClient, saved, release } = await heldDelete();
     await user.click(await screen.findByRole('link', { name: 'Boards' }));
+    // The editor is gone and Boards is the page before the DELETE answers.
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/t/demo/boards');
+      expect(router.state.navigation.state).toBe('idle');
+    });
+    await waitFor(() => {
+      expect(screen.queryByDisplayValue(SPEC.title)).toBeNull();
     });
     release();
     await waitFor(() => {
       expect(queryClient.getQueryData(['alertRule', saved.uid])).toBeUndefined();
+    });
+    await act(async () => {
+      await new Promise((res) => setTimeout(res, 100));
+    });
+    expect(router.state.location.pathname).toBe('/t/demo/boards');
+  });
+
+  it('a delete that answers while Boards is still loading leaves the author on Boards (review r7 R6-1)', async () => {
+    const realBoards = routeModules.boards;
+    let openBoards: () => void = () => undefined;
+    const boardsGate = new Promise<void>((res) => {
+      openBoards = res;
+    });
+    vi.spyOn(routeModules, 'boards').mockImplementation(async () => {
+      await boardsGate;
+      return realBoards();
+    });
+    const { user, router, queryClient, saved, release } = await heldDelete();
+    await user.click(await screen.findByRole('link', { name: 'Boards' }));
+    await waitFor(() => {
+      expect(router.state.navigation.state).toBe('loading');
+    });
+    // The DELETE answers while the Boards route is still loading.
+    release();
+    await waitFor(() => {
+      expect(queryClient.getQueryData(['alertRule', saved.uid])).toBeUndefined();
+    });
+    await act(async () => {
+      await new Promise((res) => setTimeout(res, 50));
+    });
+    openBoards();
+    await waitFor(() => {
+      expect(router.state.navigation.state).toBe('idle');
     });
     await act(async () => {
       await new Promise((res) => setTimeout(res, 100));

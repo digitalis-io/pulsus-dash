@@ -45,6 +45,7 @@ import { Popover } from '../../kit/Popover';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { useTimeContext } from '../../state/useTimeContext';
+import { useLeaving } from '../../state/useLeaving';
 import { isApplePlatform } from '../../theme/platform';
 import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
@@ -192,6 +193,13 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       alive.current = false;
     };
   }, []);
+  /** A navigation away is under way (review r7): it wins over a late answer's redirect. */
+  const leaving = useLeaving();
+  const leavingRef = useRef(false);
+  useEffect(() => {
+    leavingRef.current = leaving;
+  }, [leaving]);
+  const mayRedirect = (): boolean => alive.current && !leavingRef.current;
 
   // The prefill and the saved version are read once; the history entry drops them (§3.5).
   useEffect(() => {
@@ -378,7 +386,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       }
       queryClient.setQueryData(['alertRule', r.uid], r);
       void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
-      if (!alive.current) return;
+      if (!mayRedirect()) return;
       allowNav.current = true;
       void navigate(
         { pathname: `/t/${tenant}/alerts/rules/${r.uid}`, search: location.search },
@@ -516,7 +524,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       queryClient.removeQueries({ queryKey: ['alertRule', head.uid] });
       void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
       // Left while the delete was in flight: the author's destination stands (review r6 R6-1).
-      if (!alive.current) return;
+      if (!mayRedirect()) return;
       allowNav.current = true;
       void navigate(rulesPath);
     } catch (e) {

@@ -25,6 +25,7 @@ import { SegmentedControl } from '../../kit/SegmentedControl';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
+import { useLeaving } from '../../state/useLeaving';
 import { useRuleListParams } from '../../state/useRuleListParams';
 import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding } from '../../theme/stateEncoding';
@@ -105,8 +106,11 @@ export function RulesPage(): JSX.Element {
     [set],
   );
   const pending = useRef<number | null>(null);
+  // On the way to another page no search is written: the timer's cleanup cancels a waiting one
+  // (review r7 R7-1).
+  const leaving = useLeaving();
   useEffect(() => {
-    if (text === q) return undefined;
+    if (text === q || leaving) return undefined;
     const id = window.setTimeout(() => {
       pending.current = null;
       ownSet({ q: Array.from(text.trim()).slice(0, 100).join('') }, { replace: true });
@@ -116,7 +120,7 @@ export function RulesPage(): JSX.Element {
       window.clearTimeout(id);
       if (pending.current === id) pending.current = null;
     };
-  }, [text, q, ownSet]);
+  }, [text, q, ownSet, leaving]);
   // Any location this page did not make (Back, Forward, a link, the time picker) is the URL's to
   // say: the input shows its `q` and a write still waiting from the previous entry is dropped,
   // even when both entries have the same `q` (review r5 R5-2). Keyed on the location's key.

@@ -1,5 +1,6 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { routeModules } from '../../app/routeModules';
 import { StubApi } from '../../api/StubApi';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { locationOf, renderApp } from '../../test/renderApp';
@@ -124,5 +125,39 @@ describe('Rules room (#528 §4.1, ALR-099)', () => {
     expect(params.get('q')).toBe('alpha');
     expect(params.get('link')).toBeNull();
     expect(box.value).toBe('alpha');
+  });
+
+  it('a search typed just before leaving does not hold the author back (review r7 R7-1)', async () => {
+    const realBoards = routeModules.boards;
+    let openBoards: () => void = () => undefined;
+    const boardsGate = new Promise<void>((res) => {
+      openBoards = res;
+    });
+    vi.spyOn(routeModules, 'boards').mockImplementation(async () => {
+      await boardsGate;
+      return realBoards();
+    });
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    const { user, router } = renderApp('/t/demo/alerts/rules', { api });
+    const box = await screen.findByRole<HTMLInputElement>('searchbox', { name: 'Search rules' });
+    await user.type(box, 'bravo');
+    await user.click(await screen.findByRole('link', { name: 'Boards' }));
+    await waitFor(() => {
+      expect(router.state.navigation.state).toBe('loading');
+    });
+    // Longer than the 250 ms debounce while Boards still loads: no search is written.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    expect(new URLSearchParams(router.state.location.search).get('q')).toBeNull();
+    openBoards();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/t/demo/boards');
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect(router.state.location.pathname).toBe('/t/demo/boards');
   });
 });

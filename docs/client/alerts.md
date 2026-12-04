@@ -29,6 +29,7 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | the rule, contact-point and preview methods; the stub's rule store and preview, loaded on first use (the stub is in the initial bundle, the rule validator is not) |
 | `src/data/decode.ts` | `decodeRulePreview` |
 | `src/state/useRuleListParams.ts` | the Rules room's `q` and `link` URL keys |
+| `src/state/useLeaving.ts` | `useLeaving()`: a router navigation to another page is under way |
 | `src/pages/alerts/` | `RulesPage`, `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `RulePreview`, `RuleSideCards`, `PinDialog`, `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
 | `src/i18n/messages.alerts.ts`, `src/alerts/t.ts` | the `alerts.*` strings and `ta()`, their own catalogue so they load with the alerts route chunks (the sidebar's and Explore's few are in `messages.en-GB.ts`) |
 
@@ -48,7 +49,8 @@ as `{label, value}`. The editor reads the state once into ref A and `keep.filter
 the history entry with `state: null`, so Back, a reload or a copied link never carries the query.
 The Rules search box writes `q` 250 ms after typing stops (replace); any location the page did not
 make itself (Back, Forward, a link, the time picker; told apart by the location's key, so an entry
-with the same `q` counts) copies its `q` into the box and drops any write still waiting.
+with the same `q` counts) copies its `q` into the box and drops any write still waiting. While a navigation to another page is
+under way (`useLeaving`), no search is written and a waiting write is cancelled.
 
 ## Draft and checks
 
@@ -122,10 +124,10 @@ in the card.
 
 | Action | Request | Then |
 |---|---|---|
-| Save (new) | `createAlertRule(spec)` | the rule is cached; if the editor is still open (not left, not discarded) the URL becomes `alerts/rules/{uid}` (replace) and "Rule saved as version 1" is announced; a 400 fills the summary; 403 "Your data scope does not cover these queries"; a lost answer (`network`, `unavailable`, `unknown`, any other failure but 400, 403, 404, 429) is **outcome unknown** |
+| Save (new) | `createAlertRule(spec)` | the rule is cached; if the editor is still open (not left, not discarded, no navigation away under way) the URL becomes `alerts/rules/{uid}` (replace) and "Rule saved as version 1" is announced; a 400 fills the summary; 403 "Your data scope does not cover these queries"; a lost answer (`network`, `unavailable`, `unknown`, any other failure but 400, 403, 404, 429) is **outcome unknown** |
 | Save (edit) | `saveAlertRule(uid, etag, spec)` | a new head; `changed: false` is "No changes to save"; a `RuleConflictError` opens the conflict dialog |
 | Pin, Detach, Detach all | `saveAlertRule(uid, etag, applyIntent(head.spec, intent, board))` | only `links` change (Detach all removes the key in one save); a 409 makes the current rule the head and the draft, then the intent is applied to it again (the board refetched) and saved on its etag, at most three more rounds; after the last, "The link change was not saved" with Pin again or Detach again |
-| Delete | `deleteAlertRule(uid, etag)` | the rule leaves the cache; back to Rules if the editor is still open; a 409 is "This rule was changed; reload to delete it" |
+| Delete | `deleteAlertRule(uid, etag)` | the rule leaves the cache; back to Rules if the editor is still open and no navigation away is under way (`useLeaving`); a 409 is "This rule was changed; reload to delete it" |
 
 **Outcome unknown.** The draft is kept and nothing is retried: Save rule and Mod+S are disabled
 until the page is left or the rule is created, and the title is read-only ("The title is locked until
