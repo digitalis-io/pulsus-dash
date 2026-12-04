@@ -515,6 +515,8 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       await api.deleteAlertRule(head.uid, head.etag);
       queryClient.removeQueries({ queryKey: ['alertRule', head.uid] });
       void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
+      // Left while the delete was in flight: the author's destination stands (review r6 R6-1).
+      if (!alive.current) return;
       allowNav.current = true;
       void navigate(rulesPath);
     } catch (e) {

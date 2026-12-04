@@ -405,6 +405,44 @@ describe('uncertain create (#528 §4.3)', () => {
     expect(queryClient.getQueryData(['alertRule', r.uid])).toBeTruthy();
   });
 
+  it('a delete that answers after the author left does not take them back (review r6 R6-1)', async () => {
+    const api = new StubApi();
+    const saved = await api.createAlertRule(SPEC);
+    const real = api.deleteAlertRule.bind(api);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((res) => {
+      release = res;
+    });
+    const del = vi.spyOn(api, 'deleteAlertRule').mockImplementation(async (...args) => {
+      await gate;
+      return real(...args);
+    });
+    const { user, router, queryClient } = open(`/t/demo/alerts/rules/${saved.uid}`, api);
+    await waitFor(async () => {
+      expect(((await field('Title')) as HTMLInputElement).value).toBe(SPEC.title);
+    });
+    await user.click(screen.getByRole('button', { name: 'Rule actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete rule…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete this rule?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete rule' }));
+    await waitFor(() => {
+      expect(del).toHaveBeenCalledTimes(1);
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('link', { name: 'Boards' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/t/demo/boards');
+    });
+    release();
+    await waitFor(() => {
+      expect(queryClient.getQueryData(['alertRule', saved.uid])).toBeUndefined();
+    });
+    await act(async () => {
+      await new Promise((res) => setTimeout(res, 100));
+    });
+    expect(router.state.location.pathname).toBe('/t/demo/boards');
+  });
+
   it('no search while Create anyway is in flight (review r4 R4-1)', async () => {
     const api = new StubApi();
     const real = api.createAlertRule.bind(api);
