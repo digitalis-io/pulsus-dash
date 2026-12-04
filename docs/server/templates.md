@@ -35,7 +35,7 @@ node, and the differential corpus holds it to that byte for byte.
 | Collections | `stringSlice list append dict toJson` |
 | Times | `date tz toDate humanizeDuration` |
 | Numbers | `add sub` |
-| Patterns | `match reReplaceAll` (RE2: at most 1 KiB, 32 per execution, and 2 000 nodes once counted repetitions are expanded, checked before compiling; matching charges input bytes × nodes / 1024 steps) |
+| Patterns | `match reReplaceAll` (RE2: at most 1 KiB, 32 per execution, and 2 000 nodes, a bound on the compiled program taken from the parsed pattern before compiling: one per literal rune and leaf, one more per alternative, capture and repeat wrapper, counted repetitions multiplied out; matching charges input bytes × that bound / 1024 steps) |
 | Web | `safeUrl urlUnescape safeHtml` |
 | Notifications | `lensLink causalSentence chartImage` |
 
@@ -51,8 +51,11 @@ Argument order puts the subject last, so pipelines read naturally: `contains sub
   only the zone database embedded in the binary, so a render is the same on every host.
 - `add` and `sub` keep integers integers (overflow is an error) and make a float from any float
   (an infinite result is an error).
-- `slice` takes up to three indexes with the standard bounds (`i ≤ j ≤ k`); a string takes at most
-  two.
+- `slice` takes up to three indexes with the standard bounds: every index at most the capacity,
+  `i ≤ j ≤ k`, the result's capacity `k − i`, so a slice can be resliced up to the capacity it was
+  given; the model's lists start with capacity equal to length. A string takes at most two.
+- `eq` and `ne` compare the comparable model values (`.Incident`, a label pair) field by field; an
+  alert, a label set or the RCA card cannot be compared (an error, as in Go).
 - `humanizeDuration` takes seconds: `1d 2h 3m 4s` (leading zero units dropped), `1.5s` under a
   minute (four significant digits), and `ms`, `µs` or `ns` under a second.
 - The only methods on a time are `Format`, `Unix`, `UnixMilli`, `UTC` and `IsZero`.
@@ -206,7 +209,9 @@ none), and a change counts as a change of the contact point (a new version and a
 `alert.contact.write`) renders the sample notification for `kind` (`email`, `slack` or `webhook`)
 with the given `templates`, under the organisation's saved policy, as the worker would (not a test
 send). Each template runs once: the errors are those of the execution whose output is returned,
-and a policy failure answers 503 with no preview. Member names are exact (`Title` is a 400); a
+and a policy failure answers 503 with no preview. The SMS is always plain text: for Slack, the
+same evaluation of the text override yields both its chat markup and its plain form, and without
+an override, or when it fell back, the SMS is the plain default `pulsus.text`. Member names are exact (`Title` is a 400); a
 `null` member renders the default.
 
 ```json
