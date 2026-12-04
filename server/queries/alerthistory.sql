@@ -1,0 +1,193 @@
+-- The alert state and history read side (#576 part A, T11 §4.13.6, T16 §5.1). Every statement
+-- runs in an organisation-bound transaction (RLS, the alert_history floor) and names org_id
+-- explicitly (T11-002). The reads run in one READ ONLY snapshot; FreezeJobLog and FreezeMembers run
+-- in the delivery worker's freeze transaction.
+
+-- name: RuleAnyByUID :one
+-- A rule by uid, deleted or not (uids are never reused): the history routes serve deleted rules.
+SELECT id, uid, title, paused, (deleted_at IS NOT NULL)::boolean AS deleted, last_eval_at, coalesce(last_eval_status, '')::text AS last_eval_status
+FROM alert_rules WHERE org_id = $1 AND uid = $2;
+
+-- InstanceKeys is one batch of the instance list's scan (#576 review r1 #4): only the keys and the
+-- labels (the matchers' input) of the live rules' instances (every uid when rule_uids is empty)
+-- whose state is in states, keyset on (rule_id, labels_hash) ascending, strictly after the
+-- cursor. The display fields are read for the matching rows only (InstancesByKeys, RuleDisplay).
+-- name: InstanceKeys :many
+SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
+FROM alert_instances i
+JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
+WHERE i.org_id = sqlc.arg(org_id)
+  AND (cardinality(sqlc.arg(rule_uids)::text[]) = 0 OR r.uid = ANY(sqlc.arg(rule_uids)::text[]))
+  AND i.state = ANY(sqlc.arg(states)::text[])
+  AND (i.rule_id, i.labels_hash) > (sqlc.arg(after_rule)::uuid, sqlc.arg(after_hash)::bytea)
+ORDER BY i.rule_id, i.labels_hash
+LIMIT sqlc.arg(lim);
+
+-- ActiveInstanceKeys is InstanceKeys under the default state filter (every state but normal),
+-- served by the partial index alert_instances_active.
+-- name: ActiveInstanceKeys :many
+SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
+FROM alert_instances i
+JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
+WHERE i.org_id = sqlc.arg(org_id) AND i.state <> 'normal'
+  AND (cardinality(sqlc.arg(rule_uids)::text[]) = 0 OR r.uid = ANY(sqlc.arg(rule_uids)::text[]))
+  AND (i.rule_id, i.labels_hash) > (sqlc.arg(after_rule)::uuid, sqlc.arg(after_hash)::bytea)
+ORDER BY i.rule_id, i.labels_hash
+LIMIT sqlc.arg(lim);
+
+-- InstancesByKeys reads the display fields of the given instances of live rules (their labels,
+-- severity and annotations are read elsewhere: the scan's labels, the rule's head once).
+-- name: InstancesByKeys :many
+SELECT r.uid, i.rule_id, i.labels_hash, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at, i.resolved_at,
+       i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id, i.acked_by, i.acked_at
+FROM alert_instances i
+JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
+JOIN ROWS FROM (unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashes)::bytea[])) AS u(rule_id, labels_hash)
+  ON i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
+WHERE i.org_id = sqlc.arg(org_id);
+
+-- RuleDisplay is the head severity and annotations of the given rules, read once per rule.
+-- name: RuleDisplay :many
+SELECT r.id, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE r.org_id = sqlc.arg(org_id) AND r.id = ANY(sqlc.arg(rule_ids)::uuid[]);
+
+-- name: GetInstance :one
+SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
+       i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
+       i.acked_by, i.acked_at, coalesce(v.spec->>'severity', '')::text AS severity,
+       coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
+FROM alert_instances i
+JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE i.org_id = sqlc.arg(org_id) AND i.rule_id = sqlc.arg(rule_id) AND i.labels_hash = sqlc.arg(labels_hash);
+
+-- RuleTransitions is a rule's transitions in [from, to), newest first, strictly before the cursor
+-- (at, id). Served by alert_transitions_rule. A kind filter is applied by the service on bounded
+-- batches of these rows (#576 review r1 #5): no index has kind, so a sparse kind is never a scan of
+-- the whole window.
+-- name: RuleTransitions :many
+SELECT t.at, t.id, t.labels_hash, t.kind, t.from_state, t.to_state, t.flags_before, t.flags_after, t.rule_version, t.severity,
+       t.data_status, t.value, t.threshold, t.entity_id, t.actor_kind, t.actor_id, t.labels::text AS labels
+FROM alert_transitions t
+WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id)
+  AND t.at >= sqlc.arg(from_at) AND t.at < sqlc.arg(to_at)
+  AND (t.at, t.id) < (sqlc.arg(before_at)::timestamptz, sqlc.arg(before_id)::uuid)
+ORDER BY t.at DESC, t.id DESC
+LIMIT sqlc.arg(lim);
+
+-- InstanceTransitions is RuleTransitions of one instance, served by alert_transitions_instance.
+-- name: InstanceTransitions :many
+SELECT t.at, t.id, t.labels_hash, t.kind, t.from_state, t.to_state, t.flags_before, t.flags_after, t.rule_version, t.severity,
+       t.data_status, t.value, t.threshold, t.entity_id, t.actor_kind, t.actor_id, t.labels::text AS labels
+FROM alert_transitions t
+WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels_hash = sqlc.arg(labels_hash)
+  AND t.at >= sqlc.arg(from_at) AND t.at < sqlc.arg(to_at)
+  AND (t.at, t.id) < (sqlc.arg(before_at)::timestamptz, sqlc.arg(before_id)::uuid)
+ORDER BY t.at DESC, t.id DESC
+LIMIT sqlc.arg(lim);
+
+-- RuleHistorySummary counts, over the window (and one instance when labels_hash is set), the state
+-- rows that entered firing and the flap onsets: bit 3 (flapping) set where it was clear, on either
+-- kind of row (T16 §4.16).
+-- name: RuleHistorySummary :one
+SELECT count(*) FILTER (WHERE t.kind = 'state' AND t.to_state = 'firing' AND t.from_state IS DISTINCT FROM 'firing')::bigint AS fired,
+       count(*) FILTER (WHERE t.flags_before & 8 = 0 AND t.flags_after & 8 <> 0)::bigint AS flaps
+FROM alert_transitions t
+WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id)
+  AND t.at >= sqlc.arg(from_at) AND t.at < sqlc.arg(to_at)
+  AND (sqlc.narg(labels_hash)::bytea IS NULL OR t.labels_hash = sqlc.narg(labels_hash)::bytea);
+
+-- RuleNotifications is a rule's alert notifications in [from, to), newest first, keyset on the
+-- primary key (rule_id is fixed), with each one's job log row by its primary key and contact
+-- point: the page is cut first, then each row reads its own log row (one leaf, by index; the
+-- LIMIT keeps the lateral read a per-row lookup the planner cannot turn into a join of the log).
+-- name: RuleNotifications :many
+SELECT n.at, n.job_id, n.labels_hash, n.starts_at, n.sent_as, n.alert_state, j.reason, j.route_id, j.integration_uid,
+       j.integration_kind, j.outcome, j.attempts, j.finished_at, j.truncated, coalesce(c.uid, '')::text AS cp_uid,
+       coalesce(c.name, '')::text AS cp_name, (c.id IS NULL OR c.deleted_at IS NOT NULL)::boolean AS cp_deleted
+FROM (SELECT x.org_id, x.rclass, x.at, x.job_id, x.labels_hash, x.starts_at, x.sent_as, x.alert_state FROM alert_notifications x
+      WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = sqlc.arg(rule_id) AND x.at >= sqlc.arg(from_at) AND x.at < sqlc.arg(to_at)
+        AND (x.at, x.job_id, x.labels_hash, x.starts_at)
+            < (sqlc.arg(before_at)::timestamptz, sqlc.arg(before_job)::uuid, sqlc.arg(before_hash)::bytea, sqlc.arg(before_starts)::timestamptz)
+      ORDER BY x.at DESC, x.job_id DESC, x.labels_hash DESC, x.starts_at DESC LIMIT sqlc.arg(lim)) n
+CROSS JOIN LATERAL (SELECT l.reason, l.route_id, l.integration_uid, l.integration_kind, l.outcome, l.attempts, l.finished_at, l.truncated,
+    l.contact_point_id FROM notification_job_log l
+  WHERE l.org_id = n.org_id AND l.rclass = n.rclass AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+LEFT JOIN contact_points c ON c.org_id = n.org_id AND c.id = j.contact_point_id
+ORDER BY n.at DESC, n.job_id DESC, n.labels_hash DESC, n.starts_at DESC;
+
+-- InstanceNotifications is RuleNotifications of one instance, served by
+-- alert_notifications_instance.
+-- name: InstanceNotifications :many
+SELECT n.at, n.job_id, n.labels_hash, n.starts_at, n.sent_as, n.alert_state, j.reason, j.route_id, j.integration_uid,
+       j.integration_kind, j.outcome, j.attempts, j.finished_at, j.truncated, coalesce(c.uid, '')::text AS cp_uid,
+       coalesce(c.name, '')::text AS cp_name, (c.id IS NULL OR c.deleted_at IS NOT NULL)::boolean AS cp_deleted
+FROM (SELECT x.org_id, x.rclass, x.at, x.job_id, x.labels_hash, x.starts_at, x.sent_as, x.alert_state FROM alert_notifications x
+      WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = sqlc.arg(rule_id) AND x.labels_hash = sqlc.arg(labels_hash)
+        AND x.at >= sqlc.arg(from_at) AND x.at < sqlc.arg(to_at)
+        AND (x.at, x.job_id, x.labels_hash, x.starts_at)
+            < (sqlc.arg(before_at)::timestamptz, sqlc.arg(before_job)::uuid, sqlc.arg(before_hash)::bytea, sqlc.arg(before_starts)::timestamptz)
+      ORDER BY x.at DESC, x.job_id DESC, x.labels_hash DESC, x.starts_at DESC LIMIT sqlc.arg(lim)) n
+CROSS JOIN LATERAL (SELECT l.reason, l.route_id, l.integration_uid, l.integration_kind, l.outcome, l.attempts, l.finished_at, l.truncated,
+    l.contact_point_id FROM notification_job_log l
+  WHERE l.org_id = n.org_id AND l.rclass = n.rclass AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+LEFT JOIN contact_points c ON c.org_id = n.org_id AND c.id = j.contact_point_id
+ORDER BY n.at DESC, n.job_id DESC, n.labels_hash DESC, n.starts_at DESC;
+
+-- LastInstanceNotification is an instance's newest alert notification, with its job's log row.
+-- name: LastInstanceNotification :many
+SELECT n.at, n.job_id, n.labels_hash, n.starts_at, n.sent_as, n.alert_state, j.reason, j.route_id, j.integration_uid,
+       j.integration_kind, j.outcome, j.attempts, j.finished_at, j.truncated, coalesce(c.uid, '')::text AS cp_uid,
+       coalesce(c.name, '')::text AS cp_name, (c.id IS NULL OR c.deleted_at IS NOT NULL)::boolean AS cp_deleted
+FROM (SELECT x.org_id, x.rclass, x.at, x.job_id, x.labels_hash, x.starts_at, x.sent_as, x.alert_state FROM alert_notifications x
+      WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = sqlc.arg(rule_id) AND x.labels_hash = sqlc.arg(labels_hash)
+      ORDER BY x.at DESC, x.job_id DESC, x.starts_at DESC LIMIT 1) n
+CROSS JOIN LATERAL (SELECT l.reason, l.route_id, l.integration_uid, l.integration_kind, l.outcome, l.attempts, l.finished_at, l.truncated,
+    l.contact_point_id FROM notification_job_log l
+  WHERE l.org_id = n.org_id AND l.rclass = n.rclass AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+LEFT JOIN contact_points c ON c.org_id = n.org_id AND c.id = j.contact_point_id
+ORDER BY n.at DESC, n.job_id DESC, n.labels_hash DESC, n.starts_at DESC;
+
+-- name: JobLogAt :many
+-- The log row of a notification job: only frozen notification jobs have one.
+SELECT at FROM notification_job_log WHERE org_id = $1 AND job_id = $2 LIMIT 1;
+
+-- JobAttempts is a job's sends (attempt ≥ 1; the decision rows, attempt 0, are left out) from its
+-- log row's time on, oldest first, strictly after the cursor (at, id).
+-- name: JobAttempts :many
+SELECT d.at, d.id, d.attempt, d.status, d.response_code, d.latency_ms, coalesce(d.error_class, '')::text AS error_class,
+       coalesce(d.reason, '')::text AS reason
+FROM notification_deliveries d
+WHERE d.org_id = sqlc.arg(org_id) AND d.job_id = sqlc.arg(job_id) AND d.attempt > 0 AND d.at >= sqlc.arg(job_at)
+  AND (d.at, d.id) > (sqlc.arg(after_at)::timestamptz, sqlc.arg(after_id)::uuid)
+ORDER BY d.at, d.id
+LIMIT sqlc.arg(lim);
+
+-- FreezeJobLog writes a notification job's log row in the transaction that freezes its body:
+-- the outcome and attempts as the job has them now (a pending job reads retrying, as the trigger
+-- maps it), at its created_at. A test job writes nothing.
+-- name: FreezeJobLog :execrows
+INSERT INTO notification_job_log (org_id, rclass, at, job_id, contact_point_id, integration_uid, integration_kind, route_id,
+  reason, alerts, truncated, outcome, attempts, frozen_at, finished_at)
+SELECT j.org_id, 13, j.created_at, j.id, j.contact_point_id, j.integration_uid, sqlc.arg(integration_kind)::text,
+  sqlc.arg(route_id)::text, sqlc.arg(reason)::text, sqlc.arg(alerts)::bigint, sqlc.arg(truncated)::bigint,
+  CASE j.status WHEN 'pending' THEN 'retrying' ELSE j.status END, j.attempt, now(), j.done_at
+FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.id = sqlc.arg(job_id) AND j.kind = 'notification'
+ON CONFLICT DO NOTHING;
+
+-- FreezeMembers writes one chunk of a frozen job's members at its log row's time.
+-- name: FreezeMembers :execrows
+INSERT INTO alert_notifications (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at, sent_as, alert_state)
+SELECT j.org_id, 13, j.created_at, j.id, u.rule_id, u.labels_hash, u.starts_at, u.sent_as, u.alert_state
+FROM delivery_jobs j, ROWS FROM (
+    unnest(sqlc.arg(rule_ids)::uuid[]),
+    unnest(sqlc.arg(labels_hashes)::bytea[]),
+    unnest(sqlc.arg(starts_ats)::timestamptz[]),
+    unnest(sqlc.arg(sent_as)::text[]),
+    unnest(sqlc.arg(alert_states)::text[])) AS u(rule_id, labels_hash, starts_at, sent_as, alert_state)
+WHERE j.org_id = sqlc.arg(org_id) AND j.id = sqlc.arg(job_id) AND j.kind = 'notification'
+ON CONFLICT DO NOTHING;
+
+-- name: SetStatementTimeout :exec
+SELECT set_config('statement_timeout', sqlc.arg(timeout)::text, true);

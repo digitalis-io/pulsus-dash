@@ -5,6 +5,7 @@ package dispatch
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
 // The routing itests' helpers (#575): policies saved through the service, events with chosen
@@ -308,4 +310,77 @@ func mustCompileTree(t *testing.T, e *henv, org core.OrgID) *policy.Compiled {
 		t.Fatalf("compile: %v", fe)
 	}
 	return c
+}
+
+// TestMembershipRouted (#576 §4.3, with #575): in a routed group, A and B fire together, then A is
+// paused (held: carried firing with heldRuleId and an empty ruleId) while B resolves. Each
+// delivered body's alerts are exactly the members the worker recorded for its job: the first
+// sends A and B firing; some_resolved sends A firing (held, recorded under its own rule from the
+// payload's key) and B resolved. Nothing of #575's tables is read for it.
+func TestMembershipRouted(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			a, b := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"groupBy":["team"],"routes":[]}`)
+			x := map[string]string{"team": "x"}
+			e.emitL(t, e.org, a, 1, "firing", t0, x)
+			e.emitL(t, e.org, b, 1, "firing", t0, x)
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			e.rc.Wait(t, 1, 15*time.Second)
+			f := t0.Add(10 * time.Second)
+			e.pauseAt(t, a, f.Add(time.Minute))
+			e.emitL(t, e.org, a, 1, "paused", f.Add(time.Minute), x)
+			e.emitL(t, e.org, b, 1, "resolved", f.Add(2*time.Minute), x)
+			e.passAt(t, d, w, f.Add(5*time.Minute))
+			ps := e.rc.Wait(t, 2, 15*time.Second)
+			e.quiet(t, 2, time.Second)
+			if held := e.q(`SELECT coalesce(string_agg(al->>'heldRuleId', ','), '-') FROM delivery_jobs, jsonb_array_elements(payload->'alerts') al
+				WHERE org_id = $1 AND payload->>'reason' = 'some_resolved'`, e.org); held != a.String() {
+				t.Fatalf("the some_resolved payload holds %s, want A held", held)
+			}
+			sorted := func(xs ...string) string { sort.Strings(xs); return strings.Join(xs, ",") }
+			want := map[string]string{
+				"first":         sorted(fp(a, 1)+":firing:firing", fp(b, 1)+":firing:firing"),
+				"some_resolved": sorted(fp(a, 1)+":firing:firing", fp(b, 1)+":resolved:firing"),
+			}
+			for _, body := range posted(t, ps) {
+				reason, _ := body["notificationReason"].(string)
+				var got []string
+				for _, al := range alertsOf(body) {
+					got = append(got, fmt.Sprintf("%v:%v:%s", al["fingerprint"], al["status"], label(al, "pulsus_state")))
+				}
+				sort.Strings(got)
+				var members []string
+				rows := e.q(`SELECT coalesce(string_agg(m.rule_id::text || '/' || encode(m.labels_hash, 'hex') || '/' || m.sent_as || '/' || m.alert_state, ','), '')
+					FROM alert_notifications m JOIN notification_job_log l ON l.org_id = m.org_id AND l.job_id = m.job_id
+					WHERE m.org_id = $1 AND l.reason = $2`, e.org, reason)
+				for _, r := range strings.Split(rows, ",") {
+					parts := strings.Split(r, "/")
+					if len(parts) != 4 {
+						t.Fatalf("%s: member rows %q", reason, rows)
+					}
+					var lh [8]byte
+					raw, err := hex.DecodeString(parts[1])
+					if err != nil || len(raw) != 8 {
+						t.Fatalf("%s: labels hash %q", reason, parts[1])
+					}
+					copy(lh[:], raw)
+					members = append(members, policy.Fingerprint(uuid.MustParse(parts[0]), lh)+":"+parts[2]+":"+parts[3])
+				}
+				sort.Strings(members)
+				if strings.Join(got, ",") != want[reason] || strings.Join(members, ",") != want[reason] {
+					t.Errorf("%s: body %v, members %v, want %s", reason, got, members, want[reason])
+				}
+				if log := e.q(`SELECT alerts || '/' || truncated || '/' || integration_kind FROM notification_job_log WHERE org_id = $1 AND reason = $2`,
+					e.org, reason); log != "2/0/webhook" {
+					t.Errorf("%s: job log %s, want 2 alerts, none truncated, webhook", reason, log)
+				}
+			}
+		})
+	}
 }

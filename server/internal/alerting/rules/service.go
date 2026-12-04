@@ -23,6 +23,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alertlinks"
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
@@ -43,6 +44,8 @@ type Service struct {
 	now    func() time.Time
 	newUID func() (string, error)
 	logger *slog.Logger
+	// pol is the redaction policy loader of the list's displayed titles (#576 review r1 #2).
+	pol redact.Loader
 }
 
 var _ core.AlertRules = (*Service)(nil)
@@ -56,8 +59,21 @@ func NewWithScope(db *store.Db, logger *slog.Logger, s RuleScope) *Service {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: db, scope: s, now: time.Now, newUID: boards.NewUID, logger: logger}
+	// A loader of its own until serve shares the process's (SetRedaction); it registers no metric.
+	pol, _ := redact.NewLoader(redact.LoaderOptions{Logger: logger})
+	return &Service{db: db, scope: s, now: time.Now, newUID: boards.NewUID, logger: logger, pol: pol}
 }
+
+// SetRedaction makes the list redact its titles with the process's policy loader (one per
+// process, #604).
+func (s *Service) SetRedaction(l redact.Loader) {
+	if l != nil {
+		s.pol = l
+	}
+}
+
+// listStatementTimeout bounds each statement of the rule list (#576 §4.1).
+const listStatementTimeout = 5 * time.Second
 
 // toRule converts a head and its link rows into the API's rule: the spec decoded at its schema
 // version (ErrSchemaTooNew past this build's) and in canonical form.
@@ -173,15 +189,41 @@ func linkRows(r rulespec.Rule) ([]store.RuleLinkRow, error) {
 }
 
 // ListRules returns a page of the organisation's live rules matching f, the cursor of the next
-// page (nil on the last), and the link facets over the rules matching f.Q and f.Board.
-func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.RuleFilter) ([]core.RuleSummary, *core.RuleCursor, core.RuleFacets, error) {
-	var items []core.RuleSummary
+// page (nil on the last), and the link facets over the rules matching f.Q and f.Board. The rules
+// carry their instance counts, so a restricted data scope is refused first (T16-023). The page,
+// its facets and the redaction policy are read in one READ ONLY snapshot with a 5 s statement
+// timeout, and each title is redacted for display; an unusable policy fails closed (503
+// redaction_policy_failed, #576 review r1 #2).
+func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.RuleFilter) ([]core.RuleListItem, *core.RuleCursor, core.RuleFacets, error) {
+	full, _, err := rc.Scope.AnnotationScope()
+	if err != nil || !full {
+		return nil, nil, core.RuleFacets{}, core.ErrScopeDenied
+	}
+	var items []core.RuleListItem
 	var more bool
 	var facets core.RuleFacets
-	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		var err error
-		items, more, facets, err = tx.ListRules(ctx, f)
-		return err
+	err = s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := tx.SetStatementTimeout(ctx, listStatementTimeout); err != nil {
+			return err
+		}
+		pol, err := s.pol.PolicyFor(ctx, rc.Org, tx)
+		switch {
+		case errors.Is(err, redact.ErrPolicy):
+			return &core.HistoryUnavailable{Reason: core.ReasonRedactionFailed, Err: err}
+		case err != nil:
+			return err
+		}
+		if items, more, facets, err = tx.ListRules(ctx, f); err != nil {
+			return err
+		}
+		for i := range items {
+			title, err := pol.Apply("", items[i].Title)
+			if err != nil {
+				return &core.HistoryUnavailable{Reason: core.ReasonRedactionFailed, Err: redact.ErrPolicy}
+			}
+			items[i].Title = title
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, nil, core.RuleFacets{}, err

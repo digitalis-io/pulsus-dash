@@ -1,15 +1,16 @@
 /**
- * Alerts › Rules (#528 §3.5, §4.1; ALR-099, a subset of ALR-102): the organisation's rules, newest
- * first, with the search (`q`), the link facets (`link`: All, Linked, Standalone, each with its
- * count) and New rule. Both filters live in the URL; `/` focuses the search. Pages follow the
- * cursor on Show more. Each row names its condition kind, severity (glyph and text, never colour
- * alone), whether it is standalone or linked, its version and when it was saved.
+ * Alerts › Rules (#528 §3.5, §4.1; ALR-099, ALR-102): the organisation's rules, newest first, with
+ * the search (`q`), the link facets (`link`: All, Linked, Standalone, each with its count), the
+ * state select (`state`, #576 §4.6) and New rule. The filters live in the URL; `/` focuses the
+ * search. Pages follow the cursor on Show more. Each row names its state (glyph, name and the count
+ * of instances in it, never colour alone), when it was last evaluated, its condition kind, severity
+ * (glyph and text), whether it is standalone or linked, its version and when it was saved.
  */
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { Input, SearchField } from 'react-aria-components';
 import { Link, useLocation } from 'react-router';
-import type { AlertRuleSummary, RuleListRequest } from '../../api/types';
+import type { AlertRuleListItem, RuleListRequest, RuleState } from '../../api/types';
 import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
 import { severityState } from '../../alerts/condition';
@@ -22,13 +23,14 @@ import { EmptyState } from '../../kit/EmptyState';
 import { Icon } from '../../kit/Icon';
 import { inTextField } from '../../kit/inTextField';
 import { SegmentedControl } from '../../kit/SegmentedControl';
+import { Select } from '../../kit/Select';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
 import { stillOn, useRouterInstance } from '../../state/useLeaving';
-import { useRuleListParams } from '../../state/useRuleListParams';
+import { RULE_STATES, useRuleListParams } from '../../state/useRuleListParams';
 import { useTimeContext } from '../../state/useTimeContext';
-import { StateEncoding } from '../../theme/stateEncoding';
+import { StateEncoding, type State } from '../../theme/stateEncoding';
 import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
 
@@ -67,6 +69,45 @@ export function LinkChip({ count }: { readonly count: number }): JSX.Element {
   );
 }
 
+/** The health encoding of a rule state (T02-004): its glyph and colour, never colour alone. */
+const RULE_STATE_HEALTH: Readonly<Record<RuleState, State>> = {
+  normal: 'ok',
+  pending: 'watch',
+  firing: 'failing',
+  resolved: 'ok',
+  nodata: 'unknown',
+  error: 'degraded',
+  paused: 'unknown',
+};
+
+/**
+ * A rule's state as a glyph, its name and the count of its instances in it (`■ firing · 3`). A
+ * list item of a previous release's replica has no state: it is shown as unavailable (`—`).
+ */
+export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JSX.Element {
+  const state = RULE_STATES.find((s) => s === rule.state);
+  if (state === undefined) {
+    return (
+      <span
+        className={cx(styles['stateTag'])}
+        data-rule-state=""
+        title={ta('alerts.rules.stateUnavailable')}
+      >
+        —
+      </span>
+    );
+  }
+  const e = StateEncoding[RULE_STATE_HEALTH[state]];
+  const name = ta(`alerts.state.${state}`);
+  const n = state === 'normal' ? 0 : (rule.counts?.[state] ?? 0);
+  return (
+    <span className={cx(styles['stateTag'], e.className)} data-rule-state={state}>
+      <span aria-hidden="true">{e.glyph}</span>
+      {n > 0 ? ta('alerts.rules.stateCount', { name, n }) : name}
+    </span>
+  );
+}
+
 function kindLabel(kind: string): string {
   return kind === 'absence' ? ta('alerts.kind.absence') : ta('alerts.kind.threshold');
 }
@@ -77,7 +118,7 @@ export function RulesPage(): JSX.Element {
   const { tenant } = useShellRoute();
   const { search, rest, timeZone, anchorMs } = useTimeContext();
   const { params, set } = useRuleListParams();
-  const { q, link } = params;
+  const { q, link, state } = params;
   const [text, setText] = useState(q);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -146,6 +187,7 @@ export function RulesPage(): JSX.Element {
   const req: RuleListRequest = {
     ...(q === '' ? {} : { q }),
     ...(link === 'all' ? {} : { link }),
+    ...(state === 'all' ? {} : { state: [state] }),
   };
   const rules = useInfiniteQuery({
     queryKey: ['alertRules', req],
@@ -157,11 +199,11 @@ export function RulesPage(): JSX.Element {
     placeholderData: keepPreviousData,
   });
   const facets = rules.data?.pages[0]?.facets ?? null;
-  const items: AlertRuleSummary[] = rules.data?.pages.flatMap((p) => p.items) ?? [];
+  const items: AlertRuleListItem[] = rules.data?.pages.flatMap((p) => p.items) ?? [];
   const n = (v: number | undefined): string => (v === undefined ? '' : String(v));
   const editorSearch = contextSearchString(
     search,
-    rest.filter(([k]) => k !== 'q' && k !== 'link'),
+    rest.filter(([k]) => k !== 'q' && k !== 'link' && k !== 'state'),
   );
 
   let body: JSX.Element;
@@ -180,7 +222,7 @@ export function RulesPage(): JSX.Element {
     );
   } else if (items.length === 0) {
     body =
-      q === '' && link === 'all' ? (
+      q === '' && link === 'all' && state === 'all' ? (
         <EmptyState title={ta('alerts.rules.empty')}>
           <p className={cx(pages['muted'])}>{ta('alerts.rules.emptyBody')}</p>
         </EmptyState>
@@ -195,6 +237,8 @@ export function RulesPage(): JSX.Element {
             <th scope="col" className={cx(styles['colTitle'])}>
               {ta('alerts.rules.columns.title')}
             </th>
+            <th scope="col">{ta('alerts.rules.columns.state')}</th>
+            <th scope="col">{ta('alerts.rules.columns.evaluated')}</th>
             <th scope="col">{ta('alerts.rules.columns.kind')}</th>
             <th scope="col">{ta('alerts.rules.columns.severity')}</th>
             <th scope="col">{ta('alerts.rules.columns.links')}</th>
@@ -222,6 +266,22 @@ export function RulesPage(): JSX.Element {
                     {r.title}
                   </Link>
                 </td>
+                <td>
+                  <RuleStateTag rule={r} />
+                </td>
+                {r.lastEvalAt === undefined || r.state === undefined ? (
+                  <td className={cx(styles['meta'])} data-last-eval="">
+                    {r.state === undefined ? '—' : ta('alerts.rules.never')}
+                  </td>
+                ) : (
+                  <td
+                    className={cx(styles['meta'])}
+                    data-last-eval=""
+                    title={`${formatDate(r.lastEvalAt, timeZone)}, ${formatTime(r.lastEvalAt, timeZone)}`}
+                  >
+                    {relativeTime(r.lastEvalAt, anchorMs, timeZone)}
+                  </td>
+                )}
                 <td className={cx(styles['meta'])}>{kindLabel(r.kind)}</td>
                 <td>
                   <SeverityTag severity={r.severity} />
@@ -278,6 +338,19 @@ export function RulesPage(): JSX.Element {
             ownSet({ link: v }, { replace: false });
           }}
         />
+        <div className={cx(styles['stateSelect'])}>
+          <Select<'all' | RuleState>
+            label={ta('alerts.rules.stateFilter')}
+            value={state}
+            options={[
+              { id: 'all', label: ta('alerts.rules.stateOption.all') },
+              ...RULE_STATES.map((s) => ({ id: s, label: ta(`alerts.rules.stateOption.${s}`) })),
+            ]}
+            onChange={(v) => {
+              ownSet({ state: v }, { replace: false });
+            }}
+          />
+        </div>
         <span className={cx(styles['spacer'])} />
         <Link
           to={{ pathname: `/t/${tenant}/alerts/rules/new`, search: editorSearch }}

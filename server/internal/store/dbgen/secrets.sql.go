@@ -140,6 +140,59 @@ func (q *Queries) InsertDataKey(ctx context.Context, arg InsertDataKeyParams) (i
 	return result.RowsAffected(), nil
 }
 
+const insertSecretIfAbsent = `-- name: InsertSecretIfAbsent :many
+INSERT INTO secrets (org_id, id, kind, owner_table, owner_id, field, ciphertext, nonce, dek_id, aad, rotated_at)
+VALUES ($1, $2, 'inline', $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT (org_id, owner_table, owner_id, field) DO NOTHING
+RETURNING id
+`
+
+type InsertSecretIfAbsentParams struct {
+	OrgID      pgtype.UUID
+	ID         pgtype.UUID
+	OwnerTable string
+	OwnerID    pgtype.UUID
+	Field      string
+	Ciphertext []byte
+	Nonce      []byte
+	DekID      pgtype.UUID
+	Aad        string
+	RotatedAt  pgtype.Timestamptz
+}
+
+// An organisation's system key (#576): inserted only when its slot is empty, so concurrent first
+// uses keep one value; no row returned means another writer's value is kept.
+func (q *Queries) InsertSecretIfAbsent(ctx context.Context, arg InsertSecretIfAbsentParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, insertSecretIfAbsent,
+		arg.OrgID,
+		arg.ID,
+		arg.OwnerTable,
+		arg.OwnerID,
+		arg.Field,
+		arg.Ciphertext,
+		arg.Nonce,
+		arg.DekID,
+		arg.Aad,
+		arg.RotatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSecretSlot = `-- name: LockSecretSlot :exec
 SELECT pg_advisory_xact_lock($1::bigint)
 `

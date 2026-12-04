@@ -727,3 +727,96 @@ func TestRuleStoreList(t *testing.T) {
 		})
 	}
 }
+
+// itest:rule-list-filters (TestRuleListState, ALR-102, #576 §4.6): seven rules, one per rule
+// state. Each list item carries its state (paused, else the worst instance state firing > error >
+// nodata > pending > resolved, else normal), the non-normal instance counts and its last
+// evaluation; each of the seven state filters returns exactly its rule, and the facets ignore it.
+func TestRuleListState(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			h := handler(e.svc, e.org)
+			// rule state → the instance states it has.
+			fixture := map[string][]string{
+				core.StateNormal:   {"normal"},
+				core.StatePending:  {"pending", "resolved", "normal"},
+				core.StateFiring:   {"firing", "error", "pending", "firing"},
+				core.StateResolved: {"resolved"},
+				core.StateNoData:   {"nodata", "pending"},
+				core.StateError:    {"error", "nodata"},
+				core.StatePaused:   {"firing"},
+			}
+			uids := map[string]string{}
+			for _, st := range core.RuleStates {
+				uid := uidOf(create(t, h, specMap(t, func(m map[string]any) { m["title"] = "state " + st })))
+				uids[st] = uid
+				for i, is := range fixture[st] {
+					storetest.Exec(t, e.db.SuperURL, `INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since,
+						fencing, eval_state, history_since) SELECT org_id, id, int8send($2), '{}', '{}', $3, now(), 1, '{}', now() FROM alert_rules WHERE uid = $1`,
+						uid, int64(i+1), is)
+				}
+			}
+			etag := storetest.QueryString(t, e.db.SuperURL, "SELECT etag::text FROM alert_rules WHERE uid = $1", uids[core.StatePaused])
+			if r := do(t, h, http.MethodPost, rulesPath+"/"+uids[core.StatePaused]+"/pause", nil, `"`+etag+`"`); r.status != http.StatusOK {
+				t.Fatalf("pause: %d %s", r.status, r.raw)
+			}
+			evalAt := time.Date(2026, 12, 4, 10, 0, 30, 0, time.UTC)
+			storetest.Exec(t, e.db.SuperURL, "UPDATE alert_rules SET last_eval_at = $2, last_eval_status = 'error' WHERE uid = $1", uids[core.StateError], evalAt)
+			r := do(t, h, http.MethodGet, rulesPath+"?limit=200", nil, "")
+			if r.status != http.StatusOK {
+				t.Fatalf("list: %d %s", r.status, r.raw)
+			}
+			items, _ := r.body["items"].([]any)
+			if len(items) != 7 {
+				t.Fatalf("%d rules, want 7", len(items))
+			}
+			for _, x := range items {
+				it := x.(map[string]any)
+				title := it["title"].(string)
+				want := strings.TrimPrefix(title, "state ")
+				if it["state"] != want {
+					t.Errorf("%s: state %v, want %s", title, it["state"], want)
+				}
+				counts, _ := it["counts"].(map[string]any)
+				exp := map[string]float64{}
+				for _, is := range fixture[want] {
+					if is != core.StateNormal {
+						exp[is]++
+					}
+				}
+				for _, st := range core.RuleStates {
+					if st == core.StateNormal {
+						continue
+					}
+					if got, _ := counts[st].(float64); got != exp[st] {
+						t.Errorf("%s: counts[%s] = %v, want %v", title, st, counts[st], exp[st])
+					}
+				}
+				_, hasAt := it["lastEvalAt"]
+				if want == core.StateError {
+					if it["lastEvalAt"] != float64(evalAt.UnixMilli()) || it["lastEvalStatus"] != "error" {
+						t.Errorf("%s: lastEvalAt %v status %v", title, it["lastEvalAt"], it["lastEvalStatus"])
+					}
+				} else if hasAt {
+					t.Errorf("%s: lastEvalAt %v, want none (never evaluated)", title, it["lastEvalAt"])
+				}
+			}
+			for _, st := range core.RuleStates {
+				f := do(t, h, http.MethodGet, rulesPath+"?state="+st, nil, "")
+				got, _ := f.body["items"].([]any)
+				if f.status != http.StatusOK || len(got) != 1 || got[0].(map[string]any)["uid"] != uids[st] {
+					t.Errorf("state=%s: %d %v, want only %s", st, f.status, got, uids[st])
+				}
+				facets, _ := f.body["facets"].(map[string]any)
+				if facets["linked"].(float64)+facets["standalone"].(float64) != 7 {
+					t.Errorf("state=%s: facets %v, want all 7 rules (the facets ignore state)", st, facets)
+				}
+			}
+			both := do(t, h, http.MethodGet, rulesPath+"?state=firing,paused", nil, "")
+			if got, _ := both.body["items"].([]any); len(got) != 2 {
+				t.Errorf("state=firing,paused: %d rules, want 2", len(got))
+			}
+		})
+	}
+}

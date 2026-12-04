@@ -460,3 +460,54 @@ func TestOpenAPIIntegrationOneOf(t *testing.T) {
 		t.Error("ContactPointTestResult does not take class smtp_reply")
 	}
 }
+
+// TestHistoryPermissionDeclared (T06-023 declaration, #576 §3.2): the five state and history
+// operations are GETs under /api/dash/v1/alerting that declare alert.rule.read, and their
+// handlers are hand-written (excluded from server generation).
+func TestHistoryPermissionDeclared(t *testing.T) {
+	b, err := os.ReadFile("../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]struct {
+			OperationID string `yaml:"operationId"`
+			Permission  string `yaml:"x-permission"`
+		} `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(b, &spec); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"listAlertInstances":     "/api/dash/v1/alerting/instances",
+		"getAlertInstance":       "/api/dash/v1/alerting/rules/{uid}/instances/{instance}",
+		"getAlertRuleHistory":    "/api/dash/v1/alerting/rules/{uid}/history",
+		"listAlertNotifications": "/api/dash/v1/alerting/rules/{uid}/notifications",
+		"listJobAttempts":        "/api/dash/v1/alerting/jobs/{job}/attempts",
+	}
+	found := map[string]bool{}
+	for path, ops := range spec.Paths {
+		for method, op := range ops {
+			p, ok := want[op.OperationID]
+			if !ok {
+				continue
+			}
+			found[op.OperationID] = true
+			if method != "get" || path != p || op.Permission != "alert.rule.read" {
+				t.Errorf("%s: %s %s x-permission %q, want get %s alert.rule.read", op.OperationID, method, path, op.Permission, p)
+			}
+		}
+	}
+	gen, err := os.ReadFile("../../oapi-codegen.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id := range want {
+		if !found[id] {
+			t.Errorf("operation %s is not in the spec", id)
+		}
+		if !strings.Contains(string(gen), id) {
+			t.Errorf("operation %s is not excluded from server generation", id)
+		}
+	}
+}

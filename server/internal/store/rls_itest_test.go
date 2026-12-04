@@ -74,12 +74,14 @@ var fixtures = map[string]rlsFixture{
 	// The tenant redaction policy (#604).
 	"redaction_policies": {"org_id", "INSERT INTO redaction_policies (org_id, version, schema_version, doc, updated_at, updated_by_kind) SELECT $1, 1, 1, jsonb_build_object('schemaVersion', 1, 'protectedKeys', jsonb_build_array($3::text)), now(), 'local' WHERE $2::uuid IS NOT NULL"},
 	// The dispatcher (#601).
-	"notify_route_state": {"org_id", "INSERT INTO notify_route_state (org_id, revision) SELECT $1, 1 WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
-	"dispatch_state":     {"org_id", "INSERT INTO dispatch_state (org_id, enabled_at) SELECT $1, now() WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
-	"notify_groups":      {"org_id", "INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, rule_id, next_flush_at, created_at, fencing) SELECT $1, sha256($3::text::bytea), 'default', $3, $2, now(), now(), 1"},
-	"notify_alerts":      {"org_id", "INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, event_id, origin) SELECT $1, sha256($3::text::bytea), substring(sha512($3::text::bytea) from 1 for 24), now(), 'firing', $2, '{}', 1, now()"},
-	"rule_pause_spans":   {"org_id", "INSERT INTO rule_pause_spans (org_id, rule_id, span_id, paused_at) SELECT $1, r.id, $2, now() FROM alert_rules r WHERE r.org_id = $1 AND $3::text <> ''"},
-	"nflog_lineages":     {"org_id", "INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq) VALUES ($1, $2, $2, sha256($3::text::bytea), 1)"},
+	"notify_route_state":   {"org_id", "INSERT INTO notify_route_state (org_id, revision) SELECT $1, 1 WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
+	"dispatch_state":       {"org_id", "INSERT INTO dispatch_state (org_id, enabled_at) SELECT $1, now() WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
+	"notify_groups":        {"org_id", "INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, rule_id, next_flush_at, created_at, fencing) SELECT $1, sha256($3::text::bytea), 'default', $3, $2, now(), now(), 1"},
+	"notify_alerts":        {"org_id", "INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, event_id, origin) SELECT $1, sha256($3::text::bytea), substring(sha512($3::text::bytea) from 1 for 24), now(), 'firing', $2, '{}', 1, now()"},
+	"rule_pause_spans":     {"org_id", "INSERT INTO rule_pause_spans (org_id, rule_id, span_id, paused_at) SELECT $1, r.id, $2, now() FROM alert_rules r WHERE r.org_id = $1 AND $3::text <> ''"},
+	"nflog_lineages":       {"org_id", "INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq) VALUES ($1, $2, $2, sha256($3::text::bytea), 1)"},
+	"notification_job_log": {"org_id", "INSERT INTO notification_job_log (org_id, rclass, at, job_id, contact_point_id, integration_uid, integration_kind, route_id, reason, alerts, truncated, outcome, attempts, frozen_at) VALUES ($1, 13, now(), $2, $2, 'hook', 'webhook', 'default', $3, 1, 0, 'delivered', 1, now())"},
+	"alert_notifications":  {"org_id", "INSERT INTO alert_notifications (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at, sent_as, alert_state) VALUES ($1, 13, now(), $2, $2, substring(sha256($3::text::bytea) from 1 for 8), now(), 'firing', 'firing')"},
 	// Notification policies (#575); inserted last: once an organisation has one, the dispatch guard
 	// refuses writes to its dispatcher tables outside the dispatcher.
 	"notification_policies": {"org_id", "INSERT INTO notification_policies (org_id, version, tree, created_by_kind) SELECT $1, 1, jsonb_build_object('groupBy', jsonb_build_array($3::text)), 'local' WHERE $2::uuid IS NOT NULL"},
@@ -90,7 +92,7 @@ var fixtures = map[string]rlsFixture{
 var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
 	"alert_instances", "alert_transitions", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
 	"notification_deliveries", "redaction_policies", "notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog", "rule_pause_spans",
-	"notification_policies"}
+	"notification_job_log", "alert_notifications", "notification_policies"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).

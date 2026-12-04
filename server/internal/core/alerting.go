@@ -80,8 +80,11 @@ type RuleCursor struct {
 type RuleFilter struct {
 	Q, Board string
 	Link     LinkFilter
-	Limit    int
-	After    *RuleCursor
+	// States keeps the rules whose state (RuleListItem.State) is one of them; nil keeps every
+	// rule. The facets ignore it (#576 §4.6).
+	States []string
+	Limit  int
+	After  *RuleCursor
 }
 
 // RuleVersionInfo is one immutable version of a rule (ALR-046).
@@ -119,7 +122,7 @@ func (e *RuleConflictError) Error() string { return "alert rule changed since it
 // commit (ADR-0073). A rule whose queries the caller's data scope does not cover is refused with
 // ErrScopeDenied before any write (T16-036).
 type AlertRules interface {
-	ListRules(ctx context.Context, rc *RequestCtx, f RuleFilter) ([]RuleSummary, *RuleCursor, RuleFacets, error)
+	ListRules(ctx context.Context, rc *RequestCtx, f RuleFilter) ([]RuleListItem, *RuleCursor, RuleFacets, error)
 	GetRule(ctx context.Context, rc *RequestCtx, uid string) (AlertRule, error)
 	CreateRule(ctx context.Context, rc *RequestCtx, spec []byte) (AlertRule, error)
 	SaveRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, spec []byte) (RuleSaveResult, error)

@@ -678,6 +678,36 @@ refused.
   with a `first` when they next change, alerts that resolved meanwhile send no resolution, and the
   organisation's `nflog` history is gone (the delivery record, `notification_deliveries`, is kept).
 
+## Schema (migration 18)
+
+`server/migrations/00018_alert_history.sql` (#576 part A, T11 §4.13.6,
+[alert state and history API](alert-history-api.md#tables)) adds two class-13 tables, partitioned
+by `LIST (rclass)` with `_r13` parents partitioned monthly by `RANGE (at)`, one invoker trigger on
+`delivery_jobs`, and replaces `pulsus_alerting_leaf_state` and
+`pulsus_alerting_partitions_maintain` with the same signatures so the maintenance keeps both new
+parents (monthly, 3 ahead, 13 months, the same validation and PD001). New, empty tables, a trigger
+and two replaced functions: metadata only, under a 5 s lock timeout (T11-012, T11-013). A schema-17
+binary serves schema 18: it never reads the tables, and its job updates fire the trigger
+(`TestHistoryOldBinary`, `make itest-old-binary`). There is no Down section (T11-012); the reverse
+is dropping the trigger, its function and the two tables.
+
+| Object | What it is |
+|---|---|
+| `notification_job_log` | key `(org_id, rclass, at, job_id)`, `at` the job's `created_at`; `contact_point_id`, `integration_uid`, `integration_kind`, `route_id`, `reason`, `alerts`, `truncated`, `outcome` (`retrying`, `delivered`, `failed`, `expired`), `attempts`, `frozen_at`, `finished_at`; index `(org_id, job_id)` |
+| `alert_notifications` | key `(org_id, rclass, at, job_id, rule_id, labels_hash, starts_at)`; `sent_as` (`firing`, `resolved`), `alert_state` (`firing`, `nodata`, `error`), `labels_hash` 8 bytes; indexes `(org_id, rule_id, labels_hash, at)` and `(org_id, rule_id, at, job_id, labels_hash, starts_at)` |
+| RLS | the template with the `alert_history` floor on both parents and both `_r13`; the leaves get theirs from the maintenance and are revoked from `pulsus_app` |
+| Grants | `pulsus_app`: `SELECT, INSERT` on both, `UPDATE (outcome, attempts, finished_at)` on `notification_job_log` |
+| `delivery_jobs_job_log` | `AFTER UPDATE OF status, attempt, done_at ON delivery_jobs FOR EACH ROW WHEN` one of them changed `AND NEW.kind = 'notification'`, function `pulsus_notification_job_log()` (invoker, `search_path pg_catalog, public`): sets the log row's `outcome` (`pending` reads `retrying`), `attempts` and `finished_at` |
+
+**Follow-up indexes (T11-013).** After the migrations and the partition maintenance, every
+`migrate` runs `ensureFollowUpIndexes` (`internal/store/migrate.go`) on one connection with a
+1-minute lock timeout: `alert_instances_active (org_id, rule_id, labels_hash) WHERE state <>
+'normal'`, built concurrently (an `INVALID` one or one of another definition is dropped
+concurrently and built again), and `alert_transitions_rule (org_id, rule_id, at, id)`, created `ON
+ONLY` `alert_transitions` and `alert_transitions_r13`, built concurrently on each leaf without an
+attached index (`<leaf>_rule_idx`, an unattached one replaced) and attached. `migrate` fails unless
+both end valid; a leaf created later inherits the index (`TestFollowUpIndexes`).
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

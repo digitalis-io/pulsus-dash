@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.19-rc · 2026-12-04 |
+| **Version** | 1.20-rc · 2026-12-04 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -114,9 +114,9 @@ SCN-007).
 | [ALR-042](../product/07-alerting.md#alr-042--global-incident-counter) | §4.15 `my_unacked_incidents` counter | `e2e:global-incident-counter` |
 | [ALR-043](../product/07-alerting.md#alr-043--noc-wall-alerts) | §4.15 incident queue with salience inputs (unowned age) | `e2e:noc-wall-queue` |
 | [ALR-044](../product/07-alerting.md#alr-044--mobile-alert-handling) | §4.10 PWA push v1; §5.1 ack/silence/escalate API used by T20 (draft) | `e2e:mobile-ack-propagation` |
-| [ALR-045](../product/07-alerting.md#alr-045--rule-history-view) | §4.16 rule history + summary line | `itest:rule-history-summary` |
+| [ALR-045](../product/07-alerting.md#alr-045--rule-history-view) | §4.16 rule history + summary line; §5.1 `…/rules/{uid}/history` (#576 part A) | `itest:rule-history-summary` |
 | [ALR-046](../product/07-alerting.md#alr-046--rule-versions-and-beforeafter-backtest) | §4.5 before/after backtest of two versions | `itest:before-after-backtest` |
-| [ALR-047](../product/07-alerting.md#alr-047--per-instance-breakdown-and-evaluation-health) | §4.2 T16-011 missed-evaluation watchdog, T16-037 late and missed ticks; §4.16 per-instance grid | `chaos:rule-not-evaluating` (3 skipped intervals → alert); `itest:leader-catchup` |
+| [ALR-047](../product/07-alerting.md#alr-047--per-instance-breakdown-and-evaluation-health) | §4.2 T16-011 missed-evaluation watchdog, T16-037 late and missed ticks; §4.16 per-instance grid; §5.1 per-instance history and the instance routes (#576 part A) | `chaos:rule-not-evaluating` (3 skipped intervals → alert); `itest:leader-catchup`; `itest:rule-history-summary` |
 | [ALR-048](../product/07-alerting.md#alr-048--calendar-heatmap-of-incidents) | §4.16 calendar aggregation over `incidents` | `itest:incident-calendar-counts` |
 | [ALR-049](../product/07-alerting.md#alr-049--transition-explorer) | §4.7 transition stream; §4.16 top flapping panel | `bench:transition-explorer-1e6` |
 | [ALR-050](../product/07-alerting.md#alr-050--segment-trends) | §4.16 incident-hours per segment | `itest:segment-trends-reference` |
@@ -133,7 +133,7 @@ SCN-007).
 | [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160 | `golden:gotmpl-differential`, `itest:template-delivery`, `itest:template-preview` |
 | [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body (push: #630) | `golden:default-templates-rca` |
 | [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy`, `fuzz:gotmpl-sandbox` |
-| [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.9 T16-016; T11 `notification_deliveries` | `itest:delivery-attempt-record` |
+| [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.9 T16-016; T11 `notification_deliveries`; §4.7 membership at freeze and the per-alert notification route (#576 part A) | `itest:delivery-attempt-record` |
 | [ALR-069](../product/07-alerting.md#alr-069--meta-alert-to-a-fallback-route) | §4.9 T16-017 | `itest:meta-alert-fallback` |
 | [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.9 T16-018 Watchdog through evaluate → route → deliver | `chaos:heartbeat-stops` (evaluator, router, Postgres each stopped → no heartbeat in 2 min) |
 | [ALR-071](../product/07-alerting.md#alr-071--policy-tree-editor-with-traffic-sankey) | §4.8 Sankey over `notification_deliveries` route paths | `itest:sankey-vs-deliveries` |
@@ -147,7 +147,7 @@ SCN-007).
 | [ALR-080](../product/07-alerting.md#alr-080--actions-run-through-the-action-framework) | §4.10 automation endpoints via [T18](T18-security.md) §4.7; v1 generic webhook | `itest:action-framework-webhook` |
 | [ALR-082](../product/07-alerting.md#alr-082--monthly-noise-report) | §4.16 monthly noise report job (M-UI5) | `itest:noise-report-sections` |
 | [ALR-083](../product/07-alerting.md#alr-083--one-click-hygiene-fixes) | §4.16 fixes open the editor with a before/after backtest | `e2e:hygiene-fix-add-for` |
-| [ALR-084](../product/07-alerting.md#alr-084--alert-history-in-postgres) | §4.7 T16-009 transitions and deliveries in Postgres only | `itest:retention-drop`; `itest:no-pulsusdb-writes` |
+| [ALR-084](../product/07-alerting.md#alr-084--alert-history-in-postgres) | §4.7 T16-009 transitions, deliveries and notification history in Postgres only (#576 part A) | `itest:retention-drop`; `itest:no-pulsusdb-writes` |
 | [ALR-085](../product/07-alerting.md#alr-085--history-queryable-as-telemetry) | §4.7 virtual series and event stream, resolved in the BFF | `itest:virtual-source-alerts` (PulsusDB query log empty) |
 | [ALR-087](../product/07-alerting.md#alr-087--alerting-survives-without-pulsusdb-ingest) | §4.7, T16-008: no ingest anywhere in the alerting path | `itest:alerting-no-ingest` |
 | [ALR-088](../product/07-alerting.md#alr-088--one-rule-model-with-optional-links) | §4.17, §5.3 one spec with optional `links`; T16-030 | `itest:rule-links-not-evaluated`; `unit:rule-spec-links`; `itest:rule-query-exec` (`TestPanelRuleEqualsQueryRule`) |
@@ -164,7 +164,7 @@ SCN-007).
 | [ALR-099](../product/07-alerting.md#alr-099--new-rule-from-queries-with-no-board) | §5.3 spec without links; §5.1 rule preview; §4.5 backtest | `e2e:standalone-rule-editor`; `itest:rule-preview` |
 | [ALR-100](../product/07-alerting.md#alr-100--condition-builder) | §5.3 `RuleCondition` → §4.1 kinds | `itest:rule-conditions`; `e2e:standalone-rule-editor` |
 | [ALR-101](../product/07-alerting.md#alr-101--pin-a-rule-to-boards-and-detach-it) | §4.17 Table 4.17b; §5.3 `…/links`; T16-030 | `itest:rule-link-lifecycle`; `e2e:standalone-rule-editor` |
-| [ALR-102](../product/07-alerting.md#alr-102--rule-list-search-and-link-filters) | §5.3 list with `link` facets; [T11](T11-postgres-schema.md) §4.6 `alert_rule_links` | `itest:rule-list-filters` |
+| [ALR-102](../product/07-alerting.md#alr-102--rule-list-search-and-link-filters) | §5.3 list with `link` facets; [T11](T11-postgres-schema.md) §4.6 `alert_rule_links`; the list's state, counts, last evaluation and `state` filter (#576 part A) | `itest:rule-list-filters` |
 | [ALR-103](../product/07-alerting.md#alr-103--rules-as-code-one-format-for-both) | §5.3 export and import; [T11](T11-postgres-schema.md) §4.9, T11-019 | `itest:rule-yaml-roundtrip` |
 | [ALR-104](../product/07-alerting.md#alr-104--permissions-to-create-edit-and-link-rules) | §8 T16-036, T16-023 | `itest:rule-link-rbac` |
 | [AI-001](../product/06-ai-copilot.md#ai-001--rca-triggers) | §4.6 one `incident.created` per incident triggers auto-RCA (co-satisfies with T15 (draft)) | `e2e:one-rca-per-incident` |
@@ -587,9 +587,22 @@ protocol (OTLP, remote write, Rules API).
 | State transition, flag change (silence, maintenance, flapping) | `alert_transitions` | Alerting leader, in the T16-007 transaction |
 | Ack, unack | `alert_transitions` | The API replica that took the action (unfenced; ack columns only) |
 | Delivery attempt, retry, failure | `notification_deliveries` (`attempt ≥ 1`) | Delivery worker, after each attempt |
+| What a frozen notification carried, per alert, and the job's outcome | `notification_job_log`, `alert_notifications` | Delivery worker, in the transaction that freezes the body; the outcome kept by the `delivery_jobs` trigger (#576) |
 | Suppression decision (muted, silenced, inhibited, coalesced) | `notification_deliveries` (`attempt = 0`) | Dispatcher |
 | Evaluation health, late and missed ticks | `rule_eval_stats` (hourly) | Alerting leader |
 | Evaluator self-telemetry (latency, queue depth) | Self-telemetry only ([T19](T19-deployment.md) §4.10) | — |
+
+**Membership at freeze, outcome by trigger (#576 part A).** When the delivery worker freezes a
+notification job's body ([ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md)), the
+same transaction writes the job's `notification_job_log` row and one `alert_notifications` row per
+alert the body actually carries: the prefix of the integration's selected alerts kept by
+`maxAlerts` and the body limit (the rest counted in `truncated`). Membership is never decided at
+enqueue: a routed body's held and active alerts are members exactly when the body carried them. The
+payload carries each alert's 24-byte key for this (`key`, never emitted by an integration). A test
+job, a job never frozen and a job of an older dispatcher or worker write no rows. The log's
+`outcome` (`retrying` while pending, then the job's final status), `attempts` and `finished_at`
+follow the job through an invoker trigger on `delivery_jobs`, so any binary that retries, finishes
+or prunes it keeps the log current ([T11](T11-postgres-schema.md) §4.13.6).
 
 **Virtual series, not stored series.** `ALERTS` and `ALERTS_FOR_STATE` are **not written
 anywhere**. The planner ([T07](T07-scene-query-planner.md)) resolves them, and the event streams,
@@ -1178,7 +1191,7 @@ computations are testable.
 | MTTA | Per incident: first ack − `opened_at`; per rule: first ack − `fired_at` |
 | MTTR | Per incident: `resolved_at − opened_at` |
 | No-action firing | A firing episode that resolved with no ack, no action, no timeline note and no silence |
-| Flap count | Number of `flapping` on-flags in the window |
+| Flap count | Flap onsets in the window: rows of either kind that set the `flapping` flag (bit 3) where it was clear (`flags_before & 8 = 0 AND flags_after & 8 <> 0`); the sixth change of a flapping run is usually a state row, so state rows count (#576) |
 | Last evaluation | `alert_rules.last_eval_at` and status; missed ticks from `rule_eval_stats` |
 | Pages per on-call shift | Delivered pages to paging integrations per shift; shifts from the synced paging schedule, else per calendar day |
 | Out-of-hours pages | Pages outside the team's `working_hours` |
@@ -1329,15 +1342,20 @@ creates all or none.
 | `POST /api/dash/v1/alerting/preview` | `{rule, firing_ref, contact_point}` → rendered payload per integration (#573 part B) |
 | `POST /api/dash/v1/alerting/templates/preview` | `{kind, templates}` → the sample notification rendered for the kind under the organisation's policy: title, text, HTML, a 160-character SMS cut, and each override's error with its position (#573) |
 | `POST /api/dash/v1/alerting/routing/simulate` | Route simulator |
-| `GET /api/dash/v1/alerting/instances?…`, WS `alerts.subscribe {context, filter}` | Live alert-set feed (§4.15) |
+| `GET /api/dash/v1/alerting/instances?rule&state&labels&limit&cursor` | The current instances of live rules (#576 part A): state, flags, data status, value, redacted labels; opaque instance ids and encrypted cursors under the organisation's instance key; label filters on the redacted labels; weak ETag |
+| `GET /api/dash/v1/alerting/rules/{uid}/instances/{instance}` | One instance with its last notification (#576 part A) |
+| WS `alerts.subscribe {context, filter}` | Live alert-set feed (§4.15; #576 part B) |
 | `GET /api/dash/v1/alerting/status` | T16-039: leader, members, lease, clock offset, tick and outbox health; any replica, from Postgres |
-| `GET /api/dash/v1/alerting/state-at?t=` | Historical snapshot |
+| `GET /api/dash/v1/alerting/state-at?t=` | Historical snapshot (#576 part B) |
 | `POST /api/dash/v1/alerting/incidents/{id}/{ack,unack,assign,merge,split,escalate}`, bulk variants | List and mobile actions |
 | `POST /api/dash/v1/alerting/silences` (`?preview=true`), `/maintenance`, `/mute-timings`, `/escalation-chains` | |
 | `GET /api/dash/v1/alerting/maintenance/occurrences` | Expanded windows for charts |
 | `GET/POST /api/dash/v1/alerting/contact-points`, `GET/PUT/DELETE …/contact-points/{uid}` | Contact point CRUD (#600): write-only secret slots (`SecretInput` in, `SecretStatus` out), `If-Match` on save and delete, soft delete with the uid kept reserved |
 | `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`, `GET …/{uid}/used-by` | Real test send (T16-028); blast radius |
-| `GET /api/dash/v1/alerting/rules/{id}/history`, `/alerting/ops-metrics`, `/alerting/noise-report` | §4.16 |
+| `GET /api/dash/v1/alerting/rules/{uid}/history?from&to&instance&kind&limit&cursor` | A rule's transitions newest first in a window (default 24 h, at most 400 d, carried in the cursor), the window's summary (fired, flaps, last evaluation) on the first page; deleted rules by uid with `rule.deleted` (#576 part A, ALR-045, ALR-047) |
+| `GET /api/dash/v1/alerting/rules/{uid}/notifications?from&to&instance&limit&cursor` | What was sent per alert: the frozen jobs' members with their integration and outcome (#576 part A, ALR-068) |
+| `GET /api/dash/v1/alerting/jobs/{job}/attempts?limit&cursor` | A frozen notification job's sends (attempt ≥ 1), oldest first (#576 part A, T16-016) |
+| `GET /api/dash/v1/alerting/ops-metrics`, `/alerting/noise-report` | §4.16 |
 | `/api/dash/v1/prom/api/v1/*` | Prometheus-compatible read of virtual series (ALR-086) |
 | `/hooks/slack/*`, `/hooks/teams/*`, `/hooks/pagerduty`, `/hooks/jsm`, `/hooks/incidentio`, `/hooks/servicenow`, `/hooks/jira`, `/hooks/alertmanager` | Inbound callbacks |
 | Bus out | `alert.transition`, `alert.flag`, `incident.created/updated` (T15, T17, T12 health) |
@@ -1500,7 +1518,7 @@ The rule paths above take `{uid}`, like boards; the §5.1 rows that say `{id}` m
 | Rules (versioned, with optional links), `alert_rule_links` (derived, §4.17), SLOs, contact points, routes, inhibition rules, silences, maintenance windows, mute timings, templates, escalation chains | Postgres |
 | `alert_instances` (current state); `job_leases` rows `alerting/leader` and `alerting/watchdog`, `members` ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)); shard leases only after §4.2.1 | Postgres |
 | `alert_events` outbox, `delivery_jobs`, `nflog`, `escalation_timers` | Postgres (outbox rows pruned 7 d after consumption) |
-| `alert_transitions`, `notification_deliveries` | Postgres, monthly partitions, 13-month default retention |
+| `alert_transitions`, `notification_deliveries`, `notification_job_log`, `alert_notifications` | Postgres, monthly partitions, 13-month default retention |
 | `rule_eval_stats`, `noise_reports`, incidents | Postgres |
 | `ALERTS`, `ALERTS_FOR_STATE` | **Nowhere**: computed on read by the planner from the two history tables |
 | Chart images | Artefacts (object storage or Postgres), 7 d |
@@ -1699,6 +1717,7 @@ credentials.
 | 1.17-rc | 2026-12-04 | #528 (Part A): §5.1 `POST …/alerting/rules/preview` (a draft's condition ref planned as a tick, run on the exact grid of its step); §4.17 under Table 4.17b, pin and detach as saves of `links` until #579's link routes; Satisfies ALR-099 adds `itest:rule-preview` |
 | 1.18-rc | 2026-12-04 | #574 part A: §4.9 the Slack (incoming webhook) and email (SMTP relay) notifiers as built, the kind binding of jobs; T16-014 SMTP replies (4xx retried, 5xx and local stops permanent); T16-019 `TestSlackFieldsClosed` and `TestEmailFieldsClosed`, only mailbox addresses exempt, display names never sent |
 | 1.19-rc | 2026-12-04 | #575 part A, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) (Proposed): §4.8 routing (groups by receiver reference and label set, copies, placement at open and switch, the dispatcher-assigned boundary, merged timings, catch-up, per-rule notify and holds); T16-013 the boundary; T16-025 defaults only for unset root timings, durations at most 365 days; T16-029 per rule in a shared group; §3 and §10 `itest:routing-parity` |
+| 1.20-rc | 2026-12-04 | #576 part A: §4.7 membership at freeze (the alerts each frozen body carries, the payload's alert `key`) and the job outcome kept by a `delivery_jobs` trigger, `notification_job_log` and `alert_notifications` in the T16-009 table; §4.16 the flap count is flap onsets on either kind of row; §5.1 the instance, instance list, history, notification and attempt routes (`state-at` and the live feed are part B); §6 the two tables |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

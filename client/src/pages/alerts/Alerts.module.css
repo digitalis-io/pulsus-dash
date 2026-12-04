@@ -156,6 +156,23 @@
   font-weight: var(--font-weight-semibold);
 }
 
+.stateTag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--state-text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+/* The state select sits in the toolbar beside the link facets (#576 §4.6). */
+.stateSelect {
+  display: flex;
+  align-items: center;
+  min-width: 10rem;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;

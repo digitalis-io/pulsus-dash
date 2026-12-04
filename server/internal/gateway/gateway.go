@@ -56,6 +56,9 @@ type Deps struct {
 	Annotations core.Annotations
 	// AlertRules is the alert rule store; nil (or a zero Org) answers every rule route with 503.
 	AlertRules core.AlertRules
+	// AlertHistory is the alert state and history read side (#576); nil (or a zero Org) answers
+	// every state and history route with 503.
+	AlertHistory core.AlertHistory
 	// Redaction is the redaction policy service; nil (or a zero Org) answers every redaction
 	// policy route with 503.
 	Redaction RedactionPolicies
@@ -75,6 +78,10 @@ type Deps struct {
 	Policies NotificationPolicies
 	// Org is the organisation of every request until authentication lands (D12).
 	Org core.OrgID
+	// Scope is the data scope of a principal, built once per request into its RequestCtx; nil is
+	// D12's: the local principal sees the full tenant. The alert rule and history routes carry it
+	// unchanged to their services (tests set a restricted one).
+	Scope func(core.Principal) core.DataScope
 	// AuditPartitions is the audit partition health for /readyz; nil reports unknown.
 	AuditPartitions interface{ Check() string }
 	// HTTP2Limits are the board range scheduler's caps over HTTP/2 or HTTP/3, sent in the
@@ -122,6 +129,7 @@ func New(d Deps) http.Handler {
 	r.Method(http.MethodPost, cspReportPath, newCSPReport(d))
 	(&annotationRoutes{d: d}).mount(r)
 	(&ruleRoutes{d: d}).mount(r)
+	(&historyRoutes{d: d}).mount(r)
 	(&previewRoutes{q: q, src: d.RuleSource}).mount(r)
 	(&redactionRoutes{d: d}).mount(r)
 	(&contactRoutes{d: d}).mount(r)

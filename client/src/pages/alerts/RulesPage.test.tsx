@@ -1,7 +1,11 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeModules } from '../../app/routeModules';
 import { StubApi } from '../../api/StubApi';
+import type { RulePage } from '../../api/types';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { locationOf, renderApp } from '../../test/renderApp';
 
@@ -223,5 +227,98 @@ describe('Rules room (#528 §4.1, ALR-099)', () => {
       'true',
     );
     expect(box.value).toBe('');
+  });
+});
+
+describe('Rules room state (#576 §4.6, ALR-102, ALR-005)', () => {
+  it('shows each rule state with its glyph, name, counts and last evaluation; the select sends state', async () => {
+    const api = new StubApi();
+    const states = [
+      'normal',
+      'pending',
+      'firing',
+      'resolved',
+      'nodata',
+      'error',
+      'paused',
+    ] as const;
+    const uids: Record<string, string> = {};
+    for (const s of states) {
+      const r = await api.createAlertRule({ ...SPEC, title: `Rule ${s}` });
+      uids[s] = r.uid;
+    }
+    const evalAt = Date.now() - 90_000;
+    api.setStubRuleState(uids['firing'] ?? '', {
+      state: 'firing',
+      counts: { firing: 3, pending: 1 },
+      lastEvalAt: evalAt,
+      lastEvalStatus: 'ok',
+    });
+    for (const s of states) {
+      if (s === 'firing' || s === 'normal') continue;
+      api.setStubRuleState(uids[s] ?? '', { state: s, counts: s === 'paused' ? {} : { [s]: 1 } });
+    }
+    const spy = vi.spyOn(api, 'listAlertRules');
+    const { user, router } = renderApp('/t/demo/alerts/rules', { api });
+    await screen.findByRole('link', { name: 'Rule firing' });
+    const table = screen.getByRole('table', { name: 'Rules' });
+    expect(within(table).getByRole('columnheader', { name: 'State' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: 'Last evaluated' })).toBeTruthy();
+    for (const s of states) {
+      const row = table.querySelector(`[data-rule-row="${uids[s] ?? ''}"]`);
+      expect(row).not.toBeNull();
+      const cell = row?.querySelector('[data-rule-state]');
+      expect(cell?.getAttribute('data-rule-state')).toBe(s);
+      // A glyph and the state's name: never colour alone.
+      expect(cell?.querySelector('[aria-hidden="true"]')?.textContent).toMatch(/^[●◐◉■○]$/);
+      expect(cell?.textContent).toContain(s === 'nodata' ? 'no data' : s);
+    }
+    const firing = table.querySelector(`[data-rule-row="${uids['firing'] ?? ''}"]`);
+    expect(firing?.querySelector('[data-rule-state]')?.textContent).toContain('· 3');
+    const evaluated = firing?.querySelector('[data-last-eval]');
+    // The age, relative to the room's time anchor, with the exact time in the title.
+    expect(evaluated?.textContent).not.toBe('Never');
+    expect(evaluated?.textContent).not.toBe('');
+    expect(evaluated?.getAttribute('title')).toMatch(/\d/);
+    const never = table.querySelector(`[data-rule-row="${uids['normal'] ?? ''}"] [data-last-eval]`);
+    expect(never?.textContent).toBe('Never');
+    await user.click(screen.getByRole('button', { name: /State/ }));
+    await user.click(await screen.findByRole('option', { name: 'Firing' }));
+    await waitFor(() => {
+      expect(locationOf(router)).toContain('state=firing');
+    });
+    await waitFor(() => {
+      expect(spy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ state: ['firing'] }),
+        expect.anything(),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'Rule pending' })).toBeNull();
+    });
+    expect(screen.getByRole('link', { name: 'Rule firing' })).toBeTruthy();
+  });
+});
+
+describe('Rules room during a rolling upgrade (#576 review r1 #3)', () => {
+  it('shows the previous release list items with the state unavailable', async () => {
+    const recorded = JSON.parse(
+      readFileSync(
+        join(process.cwd(), 'src', 'api', 'testdata', 'rule-list-schema15.json'),
+        'utf8',
+      ),
+    ) as { items: RulePage['items']; facets: RulePage['facets'] };
+    const api = new StubApi();
+    vi.spyOn(api, 'listAlertRules').mockResolvedValue({
+      items: recorded.items,
+      nextCursor: null,
+      facets: recorded.facets,
+    });
+    renderApp('/t/demo/alerts/rules', { api });
+    expect(await screen.findByRole('link', { name: 'Checkout 5xx ratio' })).toBeTruthy();
+    const table = screen.getByRole('table', { name: 'Rules' });
+    const row = table.querySelector('[data-rule-row="k3v9q2x7m1p0ab"]');
+    expect(row?.querySelector('[data-rule-state]')?.textContent).toBe('—');
+    expect(row?.querySelector('[data-last-eval]')?.textContent).toBe('—');
   });
 });

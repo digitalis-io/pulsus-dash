@@ -197,11 +197,20 @@ with its links changed.
 
 ## Writing a rule in the app
 
-**Alerts › Rules** in the sidebar lists the organisation's rules, newest first: the title, the
-condition kind, the severity (its glyph and name), whether the rule is **Standalone** or
-**Linked** to a chart, its version and when it was saved. Search matches a title, a query text or
-a label; **All**, **Linked** and **Standalone** filter by links and show how many rules each has.
-`/` focuses the search. **New rule** opens the editor.
+**Alerts › Rules** in the sidebar lists the organisation's rules, newest first: the title, its
+**state**, when it was **last evaluated**, the condition kind, the severity (its glyph and name),
+whether the rule is **Standalone** or **Linked** to a chart, its version and when it was saved.
+Search matches a title, a query text or a label; **All**, **Linked** and **Standalone** filter by
+links and show how many rules each has; the **State** select keeps the rules in one state. `/`
+focuses the search. **New rule** opens the editor.
+
+A rule's state is **paused** when it is paused, otherwise the worst state of its alerts, in the
+order **firing**, **error**, **no data**, **pending**, **resolved**, otherwise **normal**. It is
+shown as a glyph and its name, with the number of alerts in that state (`■ firing · 3`): never by
+colour alone. **Last evaluated** is the age of the rule's last evaluation (the exact time in its
+tooltip), or **Never**. During an upgrade a server of the previous version shows the state as
+**—**. Rule titles in the list are masked by the organisation's redaction policy, like the
+history.
 
 From Explore, **Create alert** (beside Run) opens a new rule with the query you ran as query A,
 with the rate chip's choice (rate off is kept) and Explore's label filters. Nothing of the query
@@ -576,6 +585,40 @@ the last four characters ([secret store](../server/secrets.md#wire-contract)). T
 Saving a contact point exactly as you read it changes nothing. A secret where the settings do not
 use one (for example a token with basic authentication) is refused rather than stored.
 
+## Alert state and history
+
+The state and history of alerts are read through the API (#576 part A); the history views in the
+app come later. Every read needs `alert.rule.read`
+([alert state and history API](../server/alert-history-api.md)).
+
+- **Current alerts.** `GET /api/dash/v1/alerting/instances` lists the alerts of the organisation's
+  live rules: each alert's state, since when, its flags (`acked`, `silenced`, `maintenance`,
+  `flapping`, `stale`), its data status, its last value and evaluation, and its labels. By default
+  it shows every state but **normal**; filter by rule, by state, and by label (`labels=env=prod`
+  or `labels=env!=prod`). An alert has an opaque `instance` id, stable for the rule; one alert,
+  with the last notification sent for it, is `GET …/rules/{uid}/instances/{instance}`.
+- **History.** `GET …/rules/{uid}/history` lists a rule's state changes and flag changes, newest
+  first, over a window (the last 24 hours unless `from` and `to` are given, at most 400 days), for
+  the whole rule or one alert, with a summary on the first page: how many times it **fired**
+  (entered firing), how many times it started **flapping**, and its last evaluation. History stays
+  readable after a rule is deleted. It is kept 13 months.
+- **What was sent.** `GET …/rules/{uid}/notifications` lists, for each alert, every notification
+  that actually carried it: sent as firing or resolved, through which contact point and
+  integration, and the outcome (`retrying`, `delivered`, `failed` or `expired`) with the number of
+  attempts. An alert dropped by an integration's `maxAlerts` or by the body size limit is not
+  listed for that notification. Test sends are never listed. The attempts of one notification are
+  `GET …/alerting/jobs/{job}/attempts`.
+
+Pages are cut by an opaque `nextCursor`: follow it until there is none (a page can be short when a
+label filter matches few alerts). After a pause, an alert shows **paused** from the rule's next
+evaluation; after a resume, the first evaluation decides its state again.
+
+**Masking is for display only.** Labels, annotations, the rule title, contact point names and
+attempt reasons are masked by the organisation's [redaction policy](#redaction-what-is-masked)
+before they are shown, and the label filters compare the masks. Masking hides values on screen; it
+does not stop someone who can read the rule from inferring a masked value, for example from the
+order alerts are listed in or by trying values against the filter.
+
 ## Test sends
 
 A test send of an integration sends a real notification marked as a test (`alertname` `TEST`,
@@ -610,7 +653,9 @@ contact point editor.
 | The Slack app (threads, buttons) | designed (ALR-057), not yet scheduled |
 | Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
 | Inhibition, the policy's used-by view and import, the policy editor screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
-| Alert state and history API, acknowledgement | coming, [#576](https://github.com/digitalis-io/pulsus-dash/issues/576) |
+| Alert state and history API: current alerts, history with its summary, what was sent per alert, attempts; the rule list's state and last evaluation | available ([alert state and history](#alert-state-and-history)) |
+| Acknowledgement, the live alert feed, MTTA and historical replay | coming, [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) |
+| History views in the app (rule history, per-instance grid, transition explorer) | coming, [#13](https://github.com/digitalis-io/pulsus-dash/issues/13) |
 | Evaluation watchdog, heartbeat, contact-point meta-alert | coming, [#577](https://github.com/digitalis-io/pulsus-dash/issues/577) |
 | Backtest | coming, [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
 | Link states, drift and re-sync | coming, [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |

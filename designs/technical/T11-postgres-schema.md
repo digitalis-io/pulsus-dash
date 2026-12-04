@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-12-04 |
+| **Version** | 1.22-rc · 2026-12-04 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -68,7 +68,7 @@ conventions of §4.0.
 | [ALR-021](../product/07-alerting.md#alr-021--historical-replay-of-every-view) | §4.13.1 interval-closing transition rows, §5.3 state-at-time query | `itest:alert-replay-at-t` (state at 03:12 equals the transition log) |
 | [ALR-026](../product/07-alerting.md#alr-026--perspective-default-segmentations) | §4.3 `perspectives.spec` default segmentation; §4.4 `saved_views` | `itest:saved-views-store` |
 | [ALR-038](../product/07-alerting.md#alr-038--saved-alert-views) | §4.4 `saved_views` (surface `alerts`), shipped rows seeded by provisioning | `itest:saved-views-store` |
-| [ALR-045](../product/07-alerting.md#alr-045--rule-history-view) | §4.13.1 transitions + §4.13.2 deliveries + §4.3 rule versions, indexed per rule | `itest:rule-history-summary` (summary values equal reference computation) |
+| [ALR-045](../product/07-alerting.md#alr-045--rule-history-view) | §4.13.1 transitions + §4.13.2 deliveries + §4.13.6 notification history + §4.3 rule versions, indexed per rule (#576 part A) | `itest:rule-history-summary` (summary values equal reference computation) |
 | [ALR-046](../product/07-alerting.md#alr-046--rule-versions-and-beforeafter-backtest) | §4.6 `alert_rule_versions` immutable | `itest:versions-diff-restore` |
 | [ALR-047](../product/07-alerting.md#alr-047--per-instance-breakdown-and-evaluation-health) | §4.6 `rule_eval_stats` (duration, errors, missed ticks) | `itest:rule-eval-health` |
 | [ALR-048](../product/07-alerting.md#alr-048--calendar-heatmap-of-incidents) | §4.5 `incidents (org_id, owner_team_id, opened_at)` index | `itest:incident-calendar-counts` |
@@ -80,12 +80,12 @@ conventions of §4.0.
 | [ALR-059](../product/07-alerting.md#alr-059--existing-contact-point-import) | §4.10 alerting importer: contact points 1:1, report | `itest:dashboard-import-corpus` |
 | [ALR-062](../product/07-alerting.md#alr-062--secrets-are-write-only) | §4.0 secrets only via `secret_ref`; §4.7 `secrets` | `itest:secret-write-only` |
 | [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §4.6 `rule_routes` / contact-point references indexed both ways | `itest:contact-point-used-by` |
-| [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.13.2 `notification_deliveries` per attempt | `itest:delivery-attempt-record` |
+| [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.13.2 `notification_deliveries` per attempt; §4.13.6 `notification_job_log` and `alert_notifications` (#576 part A) | `itest:delivery-attempt-record` |
 | [ALR-071](../product/07-alerting.md#alr-071--policy-tree-editor-with-traffic-sankey) | §4.13.2 `route_id` on each delivery; 7-day aggregate (§7) | `itest:sankey-vs-deliveries` (within 1 %) |
 | [ALR-077](../product/07-alerting.md#alr-077--silences-with-preview-reason-and-audit) | §4.6 `silences` require `reason`; audit (§4.7) | `itest:silence-reason-audit` |
 | [ALR-078](../product/07-alerting.md#alr-078--maintenance-windows) | §4.6 `maintenance_windows` with RRULE and scope | `itest:maintenance-rrule` |
 | [ALR-082](../product/07-alerting.md#alr-082--monthly-noise-report) | §4.6 `noise_reports`, inputs from §4.13 | `itest:noise-report-sections` |
-| [ALR-084](../product/07-alerting.md#alr-084--alert-history-in-postgres) | §4.13.1–§4.13.2 monthly partitions, retention class 13 months, drop (§4.11) | `itest:retention-drop` (14 months seeded → oldest queryable is 13 months); `itest:no-pulsusdb-writes` |
+| [ALR-084](../product/07-alerting.md#alr-084--alert-history-in-postgres) | §4.13.1–§4.13.2 and §4.13.6 (#576 part A) monthly partitions, retention class 13 months, drop (§4.11) | `itest:retention-drop` (14 months seeded → oldest queryable is 13 months); `itest:no-pulsusdb-writes` |
 | [ALR-085](../product/07-alerting.md#alr-085--history-queryable-as-telemetry) | §4.13 indexes for the virtual sources; §5.3 read contracts | `itest:virtual-source-alerts` (query matches transition table; PulsusDB query log empty) |
 | [ALR-087](../product/07-alerting.md#alr-087--alerting-survives-without-pulsusdb-ingest) | §4.13 all alert history in Postgres; nothing on the ingest path | `itest:alerting-no-ingest` |
 | [AI-013](../product/06-ai-copilot.md#ai-013--how-i-got-here-and-cost) | §4.7 `ai_sessions` tokens/cost, `tool_call_log` timings | `itest:ai-cost-ledger` |
@@ -947,6 +947,17 @@ without the index, only slower, until it exists. The same step validates a `CHEC
 `notify_alerts_key` and `notify_alerts_route_ids_check` are handled this way
 (the leader runs as `pulsus_app`, which cannot create an index, so it is `migrate`, run as the owner).
 
+*Note (#576, extends the #575 note):* an index on a table that already holds rows is not built by a migration either: `migrate`
+builds it after the migrations, outside any transaction (`ensureFollowUpIndexes`, `CREATE INDEX
+CONCURRENTLY`), so the migration stays metadata only within the previous binary's N+1 window. An
+`INVALID` leftover of a failed build, or one whose `pg_get_indexdef` differs, is dropped
+concurrently and built again; a valid one is left alone. On a partitioned table the index is
+created `ON ONLY` the parent and the class parent, built concurrently on each leaf (replacing an
+invalid or unattached one) and attached; the step fails unless every index ends valid, and a leaf
+created later inherits it. Queries are correct without these indexes, only slower. #575's and #576's steps run in one list on one connection; #576's indexes are
+`alert_instances_active (org_id, rule_id, labels_hash) WHERE state <> 'normal'` and
+`alert_transitions_rule (org_id, rule_id, at, id)`.
+
 #### T11-014 — Backfills are jobs
 **MUST** — Data backfills MUST be idempotent, batched jobs (`backfills` table with a cursor), not
 migrations, so a 10⁷-row backfill never holds a migration lock.
@@ -1099,7 +1110,7 @@ CREATE TABLE alert_transitions_r13_2026_11 PARTITION OF alert_transitions_r13
 
 | Domain | Tables | Partition grain | Classes offered | Default |
 |---|---|---|---|---|
-| `alert_history` | `alert_transitions`, `notification_deliveries` | Month | 3, 6, **13**, 25, 37 months | 13 months ([07](../product/07-alerting.md) ALR-084) |
+| `alert_history` | `alert_transitions`, `notification_deliveries`, `notification_job_log`, `alert_notifications` | Month | 3, 6, **13**, 25, 37 months | 13 months ([07](../product/07-alerting.md) ALR-084) |
 | `anomaly` | `anomaly_scores`, `anomaly_baselines` | Day | 7, 14, **30**, 90 days | 30 days ([11](../product/11-enterprise.md) Table 6.2) |
 | `pyramids` | `pyramid_tiles` | Day | 3, **7**, 14 days | 7 days, regenerated on demand |
 | `change_events` | `entity_change_events` | Week | 30, **90**, 180, 400 days | 90 days |
@@ -1187,8 +1198,9 @@ otherwise `ok`. Operators alert on `audit_partitions != ok`.
 ### 4.13 Dash-derived state (ADR-0012)
 
 #### T11-007 — Derived state only in Postgres
-**MUST** — Alert transitions, notification deliveries, anomaly baselines and scores, entity change
-events and fallback pyramid tiles MUST be stored only in the tables of this section. No code path in
+**MUST** — Alert transitions, notification deliveries, notification job logs and per-alert
+notification rows, anomaly baselines and scores, entity change events and fallback pyramid tiles
+MUST be stored only in the tables of this section. No code path in
 Dash MAY write them to PulsusDB ([ADR-0012](../adr/0012-derived-state-in-postgres.md)); the only
 PulsusDB writes are self-telemetry and the optional audit export ([T19](T19-deployment.md) §4.10).
 
@@ -1360,6 +1372,49 @@ ALTER TABLE pyramid_tiles ALTER COLUMN arrow SET STORAGE EXTERNAL;   -- already 
 
 A lookup takes the newest `built_at` per `(entity, signal, level, tile_start)`; rebuilding a tile
 inserts a new row, and the superseded one expires with its partition.
+
+#### 4.13.6 `notification_job_log` and `alert_notifications`
+
+What was sent for each alert (#576 part A, ALR-068): one log row per frozen notification job and
+one row per alert its frozen body actually carries, written by the delivery worker in the
+transaction that freezes the body ([ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md)).
+Same retention domain as the transitions (`alert_history`, 13 months).
+
+```sql
+CREATE TABLE notification_job_log (org_id uuid NOT NULL, rclass bigint NOT NULL,
+  at timestamptz NOT NULL,                            -- delivery_jobs.created_at
+  job_id uuid NOT NULL, contact_point_id uuid NOT NULL, integration_uid text NOT NULL,
+  integration_kind text NOT NULL, route_id text NOT NULL, reason text NOT NULL,
+  alerts bigint NOT NULL, truncated bigint NOT NULL,  -- payload alerts; dropped by maxAlerts or size
+  outcome text NOT NULL CHECK (outcome IN ('retrying','delivered','failed','expired')),
+  attempts bigint NOT NULL, frozen_at timestamptz NOT NULL, finished_at timestamptz,
+  PRIMARY KEY (org_id, rclass, at, job_id)) PARTITION BY LIST (rclass);   -- each class: RANGE (at), monthly
+CREATE INDEX ON notification_job_log (org_id, job_id);                    -- the attempts route
+CREATE TABLE alert_notifications (org_id uuid NOT NULL, rclass bigint NOT NULL, at timestamptz NOT NULL,
+  job_id uuid NOT NULL, rule_id uuid NOT NULL, labels_hash bytea NOT NULL,
+  starts_at timestamptz NOT NULL,                     -- the episode's start
+  sent_as text NOT NULL CHECK (sent_as IN ('firing','resolved')),
+  alert_state text NOT NULL CHECK (alert_state IN ('firing','nodata','error')),
+  PRIMARY KEY (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at)) PARTITION BY LIST (rclass);
+CREATE INDEX ON alert_notifications (org_id, rule_id, labels_hash, at);  -- an instance's notifications
+CREATE INDEX ON alert_notifications (org_id, rule_id, at, job_id, labels_hash, starts_at);  -- a rule's notifications
+```
+
+- **Membership at freeze.** The members are the prefix of the integration's selected alerts the
+  body carries: alerts dropped by `maxAlerts` or the 4 MiB body limit are counted in `truncated`
+  and are not members. A test job, a job never frozen, a payload without alert keys (an older
+  dispatcher) and a job frozen by an older worker write no rows (a rollout gap).
+- **Outcome by trigger.** `delivery_jobs_job_log` (`AFTER UPDATE OF status, attempt, done_at`, when
+  one of them changes, `kind = 'notification'`) runs `pulsus_notification_job_log()` as the
+  invoker under RLS: `outcome` is the job's status with `pending` read as `retrying`, `attempts`
+  its `attempt`, `finished_at` its `done_at`. Whichever binary retries, finishes or prunes the job,
+  the log is final before the job can be pruned; the prune never touches it.
+- **Partitions.** A member's `at` is its log row's, so a job's rows share a leaf and drop
+  together. Both `_r13` parents are kept by `pulsus_alerting_partitions_maintain()` (monthly, 3
+  ahead, 13 months, the same validation and PD001). RLS with the `alert_history` floor on the
+  parents and `_r13`; the leaves are revoked from `pulsus_app`.
+- **Grants.** `pulsus_app`: `SELECT, INSERT` on both, and `UPDATE (outcome, attempts,
+  finished_at)` on `notification_job_log` (the trigger runs as the writer).
 
 ### 4.14 Interaction with the virtual query sources
 
@@ -1671,3 +1726,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.19-rc | 2026-12-04 | #573 (migration 15): §4.6 `contact_points.templates`, `delivery_jobs.template_fallback` and `notification_deliveries.template_fallback`, nullable without a default, and the trigger copying the job's flag to its delivery rows |
 | 1.20-rc | 2026-12-04 | #574 (migration 16): §4.6 `delivery_jobs.integration_kind` (constant default `webhook`) and `nflog_lineages.msgid_domain`; the route revision trigger compares each integration's kind; the payload's `thread` and `msgDomain` |
 | 1.21-rc | 2026-12-04 | #575 (migration 17), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) (Proposed): §4.6 `notification_policies`; `dispatch_state.policy_version`, `switched_at`; `notify_groups` routed columns and nullable `rule_id`; `notify_alerts.route_ids` and `notify_alerts_key`; `contact_points.receiver_revision`; the receiver revision, in-use and dispatch guard triggers |
+| 1.22-rc | 2026-12-04 | #576 part A (migration 18): §4.13.6 `notification_job_log` (one row per frozen notification job, its outcome kept by the `delivery_jobs_job_log` trigger) and `alert_notifications` (one row per alert in the frozen body); Table 4.11a adds both to `alert_history`; T11-007 names them; T11-013 note on the follow-up indexes built concurrently by `migrate` (`alert_instances_active`, `alert_transitions_rule`) |

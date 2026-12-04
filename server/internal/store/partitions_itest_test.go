@@ -3,8 +3,11 @@
 package store
 
 import (
+	"context"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -80,6 +83,88 @@ func TestPartitionsMaintainDeliveries(t *testing.T) {
 			}
 			if code := storetest.ExecCode(t, db.AppURL, "SELECT count(*) FROM public."+rows[0][0]); code != "42501" {
 				t.Errorf("app SELECT on a leaf = SQLSTATE %q, want 42501", code)
+			}
+		})
+	}
+}
+
+// historyParents are the four monthly class-13 parents (#576 §4.4).
+var historyParents = []string{"alert_transitions_r13", "notification_deliveries_r13", "notification_job_log_r13", "alert_notifications_r13"}
+
+// itest:retention-drop (TestRetentionDrop, ALR-084, T11-008, T11-010, T11-021): under each of the
+// four monthly parents, an owner's leaf of month −14 is dropped and one of month −12 kept; rows
+// below the 13-month floor are invisible before the drop; a relation planted where a leaf belongs
+// fails the maintenance with PD001.
+func TestRetentionDrop(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := bootstrapOrg(t, db)
+			now := time.Now().UTC()
+			month := func(k int) (string, time.Time, time.Time) {
+				lo := time.Date(now.Year(), now.Month()+time.Month(k), 1, 0, 0, 0, 0, time.UTC)
+				return lo.Format("2006_01"), lo, lo.AddDate(0, 1, 0)
+			}
+			for _, p := range historyParents {
+				for _, k := range []int{-14, -12} {
+					sfx, lo, hi := month(k)
+					storetest.Exec(t, db.SuperURL, "CREATE TABLE public."+p+"_"+sfx+" PARTITION OF public."+p+" FOR VALUES FROM ('"+
+						lo.Format(time.RFC3339)+"') TO ('"+hi.Format(time.RFC3339)+"')")
+					storetest.Exec(t, db.SuperURL, "ALTER TABLE public."+p+"_"+sfx+" OWNER TO pulsus_owner")
+				}
+			}
+			_, old, _ := month(-14)
+			old = old.Add(24 * time.Hour)
+			inserts := []string{
+				`INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state, from_since,
+				  flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status)
+				  VALUES ($1, 13, $2, gen_random_uuid(), gen_random_uuid(), 1, '\x0102030405060708', 'state', 'normal', 'firing', $2, 0, 0, 'SEV2',
+				  gen_random_uuid(), '{}', 1, 'ok')`,
+				`INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, attempt, status, fencing)
+				  VALUES ($1, 13, $2, gen_random_uuid(), '\x00', 'default', '{default}', 1, 'delivered', 1)`,
+				`INSERT INTO notification_job_log (org_id, rclass, at, job_id, contact_point_id, integration_uid, integration_kind, route_id, reason,
+				  alerts, truncated, outcome, attempts, frozen_at) VALUES ($1, 13, $2, gen_random_uuid(), gen_random_uuid(), 'hook', 'webhook', 'default',
+				  'first', 1, 0, 'delivered', 1, $2)`,
+				`INSERT INTO alert_notifications (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at, sent_as, alert_state)
+				  VALUES ($1, 13, $2, gen_random_uuid(), gen_random_uuid(), '\x0102030405060708', $2, 'firing', 'firing')`,
+			}
+			for _, q := range inserts {
+				storetest.Exec(t, db.SuperURL, q, uuid.UUID(org), old)
+			}
+			for _, table := range []string{"alert_transitions", "notification_deliveries", "notification_job_log", "alert_notifications"} {
+				var n int64
+				err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					var err error
+					n, err = tx.QueryIntForTest(ctx, "SELECT count(*) FROM "+table)
+					return err
+				})
+				if err != nil || n != 0 {
+					t.Errorf("%s: %d rows below the floor visible (%v), want 0", table, n, err)
+				}
+			}
+			if _, err := d.MaintainAlertingPartitions(itestCtx(t)); err != nil {
+				t.Fatalf("maintenance: %v", err)
+			}
+			for _, p := range historyParents {
+				for _, k := range []int{-14, -12} {
+					sfx, _, _ := month(k)
+					exists := storetest.QueryString(t, db.SuperURL, "SELECT (to_regclass('public."+p+"_"+sfx+"') IS NOT NULL)::text")
+					if want := map[int]string{-14: "false", -12: "true"}[k]; exists != want {
+						t.Errorf("%s_%s exists %s, want %s", p, sfx, exists, want)
+					}
+				}
+				ahead, _, _ := month(3)
+				if storetest.QueryString(t, db.SuperURL, "SELECT (to_regclass('public."+p+"_"+ahead+"') IS NOT NULL)::text") != "true" {
+					t.Errorf("%s_%s (3 months ahead) is missing", p, ahead)
+				}
+			}
+			ahead, _, _ := month(3)
+			planted := "notification_job_log_r13_" + ahead
+			storetest.Exec(t, db.SuperURL, "DROP TABLE public."+planted)
+			storetest.Exec(t, db.SuperURL, "CREATE TABLE public."+planted+" (x int)")
+			if _, err := d.MaintainAlertingPartitions(itestCtx(t)); storetest.Code(err) != "PD001" {
+				t.Errorf("maintenance with a planted %s = %v, want SQLSTATE PD001", planted, err)
 			}
 		})
 	}

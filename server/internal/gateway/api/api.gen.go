@@ -17,6 +17,111 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AlertHistorySummaryLastEvalStatus.
+const (
+	AlertHistorySummaryLastEvalStatusError  AlertHistorySummaryLastEvalStatus = "error"
+	AlertHistorySummaryLastEvalStatusNoData AlertHistorySummaryLastEvalStatus = "noData"
+	AlertHistorySummaryLastEvalStatusOk     AlertHistorySummaryLastEvalStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the AlertHistorySummaryLastEvalStatus enum.
+func (e AlertHistorySummaryLastEvalStatus) Valid() bool {
+	switch e {
+	case AlertHistorySummaryLastEvalStatusError:
+		return true
+	case AlertHistorySummaryLastEvalStatusNoData:
+		return true
+	case AlertHistorySummaryLastEvalStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertInstanceDataStatus.
+const (
+	AlertInstanceDataStatusError  AlertInstanceDataStatus = "error"
+	AlertInstanceDataStatusNoData AlertInstanceDataStatus = "noData"
+	AlertInstanceDataStatusOk     AlertInstanceDataStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the AlertInstanceDataStatus enum.
+func (e AlertInstanceDataStatus) Valid() bool {
+	switch e {
+	case AlertInstanceDataStatusError:
+		return true
+	case AlertInstanceDataStatusNoData:
+		return true
+	case AlertInstanceDataStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertNotificationAlertState.
+const (
+	AlertNotificationAlertStateError  AlertNotificationAlertState = "error"
+	AlertNotificationAlertStateFiring AlertNotificationAlertState = "firing"
+	AlertNotificationAlertStateNodata AlertNotificationAlertState = "nodata"
+)
+
+// Valid indicates whether the value is a known member of the AlertNotificationAlertState enum.
+func (e AlertNotificationAlertState) Valid() bool {
+	switch e {
+	case AlertNotificationAlertStateError:
+		return true
+	case AlertNotificationAlertStateFiring:
+		return true
+	case AlertNotificationAlertStateNodata:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertNotificationOutcome.
+const (
+	Delivered AlertNotificationOutcome = "delivered"
+	Expired   AlertNotificationOutcome = "expired"
+	Failed    AlertNotificationOutcome = "failed"
+	Retrying  AlertNotificationOutcome = "retrying"
+)
+
+// Valid indicates whether the value is a known member of the AlertNotificationOutcome enum.
+func (e AlertNotificationOutcome) Valid() bool {
+	switch e {
+	case Delivered:
+		return true
+	case Expired:
+		return true
+	case Failed:
+		return true
+	case Retrying:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertNotificationSentAs.
+const (
+	AlertNotificationSentAsFiring   AlertNotificationSentAs = "firing"
+	AlertNotificationSentAsResolved AlertNotificationSentAs = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the AlertNotificationSentAs enum.
+func (e AlertNotificationSentAs) Valid() bool {
+	switch e {
+	case AlertNotificationSentAsFiring:
+		return true
+	case AlertNotificationSentAsResolved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertRuleListAppliedLink.
 const (
 	Linked     AlertRuleListAppliedLink = "linked"
@@ -29,6 +134,27 @@ func (e AlertRuleListAppliedLink) Valid() bool {
 	case Linked:
 		return true
 	case Standalone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleListItemLastEvalStatus.
+const (
+	AlertRuleListItemLastEvalStatusError  AlertRuleListItemLastEvalStatus = "error"
+	AlertRuleListItemLastEvalStatusNoData AlertRuleListItemLastEvalStatus = "noData"
+	AlertRuleListItemLastEvalStatusOk     AlertRuleListItemLastEvalStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleListItemLastEvalStatus enum.
+func (e AlertRuleListItemLastEvalStatus) Valid() bool {
+	switch e {
+	case AlertRuleListItemLastEvalStatusError:
+		return true
+	case AlertRuleListItemLastEvalStatusNoData:
+		return true
+	case AlertRuleListItemLastEvalStatusOk:
 		return true
 	default:
 		return false
@@ -263,6 +389,45 @@ func (e AlertRuleVersionInfoSource) Valid() bool {
 	case AlertRuleVersionInfoSourceTerraform:
 		return true
 	case AlertRuleVersionInfoSourceUi:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertTransitionDataStatus.
+const (
+	AlertTransitionDataStatusError  AlertTransitionDataStatus = "error"
+	AlertTransitionDataStatusNoData AlertTransitionDataStatus = "noData"
+	AlertTransitionDataStatusOk     AlertTransitionDataStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the AlertTransitionDataStatus enum.
+func (e AlertTransitionDataStatus) Valid() bool {
+	switch e {
+	case AlertTransitionDataStatusError:
+		return true
+	case AlertTransitionDataStatusNoData:
+		return true
+	case AlertTransitionDataStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertTransitionKind.
+const (
+	AlertTransitionKindFlag  AlertTransitionKind = "flag"
+	AlertTransitionKindState AlertTransitionKind = "state"
+)
+
+// Valid indicates whether the value is a known member of the AlertTransitionKind enum.
+func (e AlertTransitionKind) Valid() bool {
+	switch e {
+	case AlertTransitionKindFlag:
+		return true
+	case AlertTransitionKindState:
 		return true
 	default:
 		return false
@@ -767,6 +932,66 @@ const (
 func (e HealthStatus) Valid() bool {
 	switch e {
 	case HealthStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceFlag.
+const (
+	Acked       InstanceFlag = "acked"
+	Flapping    InstanceFlag = "flapping"
+	Maintenance InstanceFlag = "maintenance"
+	Silenced    InstanceFlag = "silenced"
+	Stale       InstanceFlag = "stale"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFlag enum.
+func (e InstanceFlag) Valid() bool {
+	switch e {
+	case Acked:
+		return true
+	case Flapping:
+		return true
+	case Maintenance:
+		return true
+	case Silenced:
+		return true
+	case Stale:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceState.
+const (
+	InstanceStateError    InstanceState = "error"
+	InstanceStateFiring   InstanceState = "firing"
+	InstanceStateNodata   InstanceState = "nodata"
+	InstanceStateNormal   InstanceState = "normal"
+	InstanceStatePaused   InstanceState = "paused"
+	InstanceStatePending  InstanceState = "pending"
+	InstanceStateResolved InstanceState = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the InstanceState enum.
+func (e InstanceState) Valid() bool {
+	switch e {
+	case InstanceStateError:
+		return true
+	case InstanceStateFiring:
+		return true
+	case InstanceStateNodata:
+		return true
+	case InstanceStateNormal:
+		return true
+	case InstanceStatePaused:
+		return true
+	case InstanceStatePending:
+		return true
+	case InstanceStateResolved:
 		return true
 	default:
 		return false
@@ -1658,6 +1883,39 @@ func (e RuleQueryRef) Valid() bool {
 	case RuleQueryRefC:
 		return true
 	case RuleQueryRefD:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RuleState.
+const (
+	RuleStateError    RuleState = "error"
+	RuleStateFiring   RuleState = "firing"
+	RuleStateNodata   RuleState = "nodata"
+	RuleStateNormal   RuleState = "normal"
+	RuleStatePaused   RuleState = "paused"
+	RuleStatePending  RuleState = "pending"
+	RuleStateResolved RuleState = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the RuleState enum.
+func (e RuleState) Valid() bool {
+	switch e {
+	case RuleStateError:
+		return true
+	case RuleStateFiring:
+		return true
+	case RuleStateNodata:
+		return true
+	case RuleStateNormal:
+		return true
+	case RuleStatePaused:
+		return true
+	case RuleStatePending:
+		return true
+	case RuleStateResolved:
 		return true
 	default:
 		return false
@@ -3062,6 +3320,131 @@ func (e WebhookIntegrationWriteKind) Valid() bool {
 	}
 }
 
+// AlertHistoryPage defines model for AlertHistoryPage.
+type AlertHistoryPage struct {
+	Items      []AlertTransition    `json:"items"`
+	NextCursor *string              `json:"nextCursor,omitempty"`
+	Rule       AlertRuleRef         `json:"rule"`
+	Summary    *AlertHistorySummary `json:"summary,omitempty"`
+}
+
+// AlertHistorySummary defines model for AlertHistorySummary.
+type AlertHistorySummary struct {
+	// Fired State rows entering firing in the window
+	Fired int64 `json:"fired"`
+
+	// Flaps Flap onsets (the flapping flag set) in the window
+	Flaps int64 `json:"flaps"`
+
+	// LastEvalAt ms since the Unix epoch
+	LastEvalAt     *EpochMs                           `json:"lastEvalAt,omitempty"`
+	LastEvalStatus *AlertHistorySummaryLastEvalStatus `json:"lastEvalStatus,omitempty"`
+}
+
+// AlertHistorySummaryLastEvalStatus defines model for AlertHistorySummary.LastEvalStatus.
+type AlertHistorySummaryLastEvalStatus string
+
+// AlertInstance One alert instance (#576 part A). instance is an opaque id (32 hex) under the organisation's instance key. Labels and annotations are redacted for display: masking hides values on screen, not what can be inferred.
+type AlertInstance struct {
+	// AckedAt ms since the Unix epoch
+	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
+	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
+
+	// ActiveAt ms since the Unix epoch
+	ActiveAt    *EpochMs                `json:"activeAt,omitempty"`
+	Annotations map[string]string       `json:"annotations"`
+	DataStatus  AlertInstanceDataStatus `json:"dataStatus"`
+	EntityId    *openapi_types.UUID     `json:"entityId,omitempty"`
+
+	// FiredAt ms since the Unix epoch
+	FiredAt  *EpochMs       `json:"firedAt,omitempty"`
+	Flags    []InstanceFlag `json:"flags"`
+	Instance string         `json:"instance"`
+
+	// IsPlaceholder The rule-level instance of an error or no-series answer
+	IsPlaceholder bool              `json:"isPlaceholder"`
+	Labels        map[string]string `json:"labels"`
+
+	// LastEvalAt ms since the Unix epoch
+	LastEvalAt       *EpochMs           `json:"lastEvalAt,omitempty"`
+	LastNotification *AlertNotification `json:"lastNotification,omitempty"`
+
+	// ResolvedAt ms since the Unix epoch
+	ResolvedAt *EpochMs `json:"resolvedAt,omitempty"`
+
+	// Rule The rule uid
+	Rule     string `json:"rule"`
+	Severity string `json:"severity"`
+
+	// Since ms since the Unix epoch
+	Since EpochMs `json:"since"`
+
+	// State The instance states of T16 Table 3.2
+	State InstanceState `json:"state"`
+
+	// Value The last sample (shortest decimal, e.g. "0.125"); absent when it was not a finite number
+	Value *string `json:"value,omitempty"`
+}
+
+// AlertInstanceDataStatus defines model for AlertInstance.DataStatus.
+type AlertInstanceDataStatus string
+
+// AlertInstancePage defines model for AlertInstancePage.
+type AlertInstancePage struct {
+	Items      []AlertInstance `json:"items"`
+	NextCursor *string         `json:"nextCursor,omitempty"`
+}
+
+// AlertNotification defines model for AlertNotification.
+type AlertNotification struct {
+	AlertState AlertNotificationAlertState `json:"alertState"`
+
+	// At ms since the Unix epoch
+	At           EpochMs `json:"at"`
+	Attempts     int64   `json:"attempts"`
+	ContactPoint struct {
+		Deleted bool `json:"deleted"`
+
+		// Name Redacted for display
+		Name string `json:"name"`
+		Uid  string `json:"uid"`
+	} `json:"contactPoint"`
+
+	// FinishedAt ms since the Unix epoch
+	FinishedAt  *EpochMs `json:"finishedAt,omitempty"`
+	Instance    string   `json:"instance"`
+	Integration struct {
+		Kind string `json:"kind"`
+		Uid  string `json:"uid"`
+	} `json:"integration"`
+	Job     openapi_types.UUID       `json:"job"`
+	Outcome AlertNotificationOutcome `json:"outcome"`
+
+	// Reason The notification reason (first, new_alerts, some_resolved, all_resolved, repeat, reset)
+	Reason  string                  `json:"reason"`
+	RouteId string                  `json:"routeId"`
+	SentAs  AlertNotificationSentAs `json:"sentAs"`
+
+	// Truncated The job's alerts its body dropped (maxAlerts or the size limit)
+	Truncated int64 `json:"truncated"`
+}
+
+// AlertNotificationAlertState defines model for AlertNotification.AlertState.
+type AlertNotificationAlertState string
+
+// AlertNotificationOutcome defines model for AlertNotification.Outcome.
+type AlertNotificationOutcome string
+
+// AlertNotificationSentAs defines model for AlertNotification.SentAs.
+type AlertNotificationSentAs string
+
+// AlertNotificationPage defines model for AlertNotificationPage.
+type AlertNotificationPage struct {
+	Items      []AlertNotification `json:"items"`
+	NextCursor *string             `json:"nextCursor,omitempty"`
+	Rule       AlertRuleRef        `json:"rule"`
+}
+
 // AlertRule defines model for AlertRule.
 type AlertRule struct {
 	Etag       string           `json:"etag"`
@@ -3101,7 +3484,7 @@ type AlertRuleList struct {
 		Linked     int64 `json:"linked"`
 		Standalone int64 `json:"standalone"`
 	} `json:"facets"`
-	Items []AlertRuleSummary `json:"items"`
+	Items []AlertRuleListItem `json:"items"`
 
 	// NextCursor The cursor of the next page; absent on the last
 	NextCursor *string `json:"nextCursor,omitempty"`
@@ -3109,6 +3492,33 @@ type AlertRuleList struct {
 
 // AlertRuleListAppliedLink defines model for AlertRuleList.Applied.Link.
 type AlertRuleListAppliedLink string
+
+// AlertRuleListItem A rule of the list (#576 §4.6): its summary with its state, the non-normal instance counts per state and its last evaluation. The rule read and the mutation answers stay AlertRule.
+type AlertRuleListItem struct {
+	// Counts The rule's instances per non-normal state
+	Counts InstanceCounts `json:"counts"`
+	Kind   string         `json:"kind"`
+
+	// LastEvalAt ms since the Unix epoch
+	LastEvalAt     *EpochMs                         `json:"lastEvalAt,omitempty"`
+	LastEvalStatus *AlertRuleListItemLastEvalStatus `json:"lastEvalStatus,omitempty"`
+	Links          struct {
+		Count int64 `json:"count"`
+	} `json:"links"`
+	Paused   bool   `json:"paused"`
+	Severity string `json:"severity"`
+
+	// State paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal
+	State     RuleState `json:"state"`
+	Title     string    `json:"title"`
+	Uid       string    `json:"uid"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	UpdatedBy Author    `json:"updatedBy"`
+	Version   int64     `json:"version"`
+}
+
+// AlertRuleListItemLastEvalStatus defines model for AlertRuleListItem.LastEvalStatus.
+type AlertRuleListItemLastEvalStatus string
 
 // AlertRulePreviewDraft The members of a rule a preview plans with (#528 §3.6); no title, owner, severity, for, labels or links. The condition is its ref alone: the preview plans the ref as a tick of the saved rule would.
 type AlertRulePreviewDraft struct {
@@ -3140,6 +3550,16 @@ type AlertRulePreviewRequest struct {
 	Draft AlertRulePreviewDraft `json:"draft"`
 	From  int64                 `json:"from"`
 	To    int64                 `json:"to"`
+}
+
+// AlertRuleRef defines model for AlertRuleRef.
+type AlertRuleRef struct {
+	Deleted bool `json:"deleted"`
+	Paused  bool `json:"paused"`
+
+	// Title Redacted for display
+	Title string `json:"title"`
+	Uid   string `json:"uid"`
 }
 
 // AlertRuleSaveResult defines model for AlertRuleSaveResult.
@@ -3243,6 +3663,40 @@ type AlertRuleVersionList struct {
 type AlertRuleWrite struct {
 	Spec AlertRuleSpec `json:"spec"`
 }
+
+// AlertTransition defines model for AlertTransition.
+type AlertTransition struct {
+	Actor *struct {
+		Id   openapi_types.UUID `json:"id"`
+		Kind string             `json:"kind"`
+	} `json:"actor,omitempty"`
+
+	// At ms since the Unix epoch
+	At          EpochMs                   `json:"at"`
+	DataStatus  AlertTransitionDataStatus `json:"dataStatus"`
+	EntityId    *openapi_types.UUID       `json:"entityId,omitempty"`
+	FlagsAfter  []InstanceFlag            `json:"flagsAfter"`
+	FlagsBefore []InstanceFlag            `json:"flagsBefore"`
+
+	// From The instance states of T16 Table 3.2
+	From        *InstanceState      `json:"from,omitempty"`
+	Instance    string              `json:"instance"`
+	Kind        AlertTransitionKind `json:"kind"`
+	Labels      map[string]string   `json:"labels"`
+	RuleVersion int64               `json:"ruleVersion"`
+	Severity    string              `json:"severity"`
+	Threshold   *string             `json:"threshold,omitempty"`
+
+	// To The instance states of T16 Table 3.2
+	To    InstanceState `json:"to"`
+	Value *string       `json:"value,omitempty"`
+}
+
+// AlertTransitionDataStatus defines model for AlertTransition.DataStatus.
+type AlertTransitionDataStatus string
+
+// AlertTransitionKind defines model for AlertTransition.Kind.
+type AlertTransitionKind string
 
 // AlertingContactPointHealth A contact point's delivery health over the last hour (T16-016), from its notification_deliveries rows: delivered against failures (failed, expired, retrying, rate_limited, unknown; a redaction_unavailable retry is a retrying row); in_flight rows, decisions that are not sends (coalesced, muted, silenced, inhibited) and every row of a test send (a test row, or any row of a kind=test job, such as an unsent test's expiry) are not counted. health: unknown with no counted row; failing when the newest counted row is a failure or the success ratio is below 0.5; degraded when the newest delivered but the ratio is below 1; else healthy. pending counts the unfinished notification jobs, apart from health.
 type AlertingContactPointHealth struct {
@@ -3457,6 +3911,26 @@ type AnnotationListApplied struct {
 
 // AnnotationTag defines model for AnnotationTag.
 type AnnotationTag = string
+
+// Attempt defines model for Attempt.
+type Attempt struct {
+	// At ms since the Unix epoch
+	At         EpochMs `json:"at"`
+	Attempt    int64   `json:"attempt"`
+	ErrorClass *string `json:"errorClass,omitempty"`
+	LatencyMs  *int64  `json:"latencyMs,omitempty"`
+
+	// Reason Redacted for display
+	Reason       *string `json:"reason,omitempty"`
+	ResponseCode *int64  `json:"responseCode,omitempty"`
+	Status       string  `json:"status"`
+}
+
+// AttemptPage defines model for AttemptPage.
+type AttemptPage struct {
+	Items      []Attempt `json:"items"`
+	NextCursor *string   `json:"nextCursor,omitempty"`
+}
 
 // Author defines model for Author.
 type Author struct {
@@ -4054,6 +4528,22 @@ type Http2Limits struct {
 	InFlight    int32 `json:"in_flight"`
 	LowInFlight int32 `json:"low_in_flight"`
 }
+
+// InstanceCounts The rule's instances per non-normal state
+type InstanceCounts struct {
+	Error    int64 `json:"error"`
+	Firing   int64 `json:"firing"`
+	Nodata   int64 `json:"nodata"`
+	Paused   int64 `json:"paused"`
+	Pending  int64 `json:"pending"`
+	Resolved int64 `json:"resolved"`
+}
+
+// InstanceFlag defines model for InstanceFlag.
+type InstanceFlag string
+
+// InstanceState The instance states of T16 Table 3.2
+type InstanceState string
 
 // Integration One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration.
 type Integration struct {
@@ -4816,6 +5306,9 @@ type RuleQueryLang string
 
 // RuleQueryRef defines model for RuleQuery.Ref.
 type RuleQueryRef string
+
+// RuleState paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal
+type RuleState string
 
 // SecretInput Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 type SecretInput struct {

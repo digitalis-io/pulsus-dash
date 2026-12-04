@@ -1,0 +1,17 @@
+{
+  "items": [
+    {
+      "uid": "k3v9q2x7m1p0ab",
+      "title": "Checkout 5xx ratio",
+      "kind": "threshold",
+      "severity": "SEV2",
+      "version": 2,
+      "updatedAt": "2026-12-02T10:00:00.123456Z",
+      "updatedBy": { "kind": "local", "name": "Local user" },
+      "links": { "count": 0 },
+      "paused": false
+    }
+  ],
+  "facets": { "linked": 0, "standalone": 1 },
+  "applied": {}
+}

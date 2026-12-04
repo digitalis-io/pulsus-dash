@@ -80,14 +80,27 @@ WHERE l.org_id = $1 AND l.rule_id = $2 ORDER BY l.board_uid, l.panel_id;
 
 -- name: ListRules :many
 -- Live rules matching q (a substring, folded ASCII-only, of the title, a query text, a label key
--- or a label value; strpos: % and _ are literal), board (a link row with the uid) and link
--- (linked: at least one stored row; standalone: none); "" is absent. Keyset: newest head first,
--- then uid ascending, strictly after the cursor.
+-- or a label value; strpos: % and _ are literal), board (a link row with the uid), link (linked:
+-- at least one stored row; standalone: none) and states (the rule state, #576 §4.6; empty keeps
+-- every rule); "" is absent. Each row carries its non-normal instance counts and its state:
+-- paused, else the worst instance state firing > error > nodata > pending > resolved, else
+-- normal. Keyset: newest head first, then uid ascending, strictly after the cursor.
 SELECT r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
        v.author_kind, v.author_id,
-       (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
+       (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
+       st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
+       r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+CROSS JOIN LATERAL (
+  SELECT count(*) FILTER (WHERE i.state = 'pending')::bigint AS pending, count(*) FILTER (WHERE i.state = 'firing')::bigint AS firing,
+         count(*) FILTER (WHERE i.state = 'resolved')::bigint AS resolved, count(*) FILTER (WHERE i.state = 'nodata')::bigint AS nodata,
+         count(*) FILTER (WHERE i.state = 'error')::bigint AS error, count(*) FILTER (WHERE i.state = 'paused')::bigint AS paused
+  FROM alert_instances i WHERE i.org_id = r.org_id AND i.rule_id = r.id AND i.state <> 'normal') c
+CROSS JOIN LATERAL (
+  SELECT CASE WHEN r.paused THEN 'paused' WHEN c.firing > 0 THEN 'firing' WHEN c.error > 0 THEN 'error' WHEN c.nodata > 0 THEN 'nodata'
+              WHEN c.pending > 0 THEN 'pending' WHEN c.resolved > 0 THEN 'resolved' ELSE 'normal' END AS state) st
 WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
+  AND (cardinality(sqlc.arg(states)::text[]) = 0 OR st.state = ANY(sqlc.arg(states)::text[]))
   AND (sqlc.arg(q)::text = ''
        OR strpos(lower(r.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq

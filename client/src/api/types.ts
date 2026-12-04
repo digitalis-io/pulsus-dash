@@ -409,11 +409,20 @@ export function isApiError(e: unknown, kind?: ApiErrorKind): e is ApiError {
 /** An alert rule head (#528 §3.1): the route's `AlertRule` with the client's spec type. */
 export type AlertRule = Omit<S['AlertRule'], 'spec'> & { readonly spec: AlertRuleSpec };
 export type AlertRuleSummary = S['AlertRuleSummary'];
+/**
+ * A rule of the list with its state, counts and last evaluation (#576 §4.6). The four fields are
+ * optional at the client boundary: during a rolling upgrade a replica of the previous release
+ * answers the list with `AlertRuleSummary` items, which have none of them (review r1 #3); the
+ * Rules room then shows the state as unavailable.
+ */
+export type AlertRuleListItem = AlertRuleSummary &
+  Partial<Pick<S['AlertRuleListItem'], 'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus'>>;
+export type RuleState = S['RuleState'];
 export type ContactPointSummary = S['ContactPointSummary'];
 
 /** One page of `GET /alerting/rules`: `nextCursor` null on the last page. */
 export interface RulePage {
-  readonly items: readonly AlertRuleSummary[];
+  readonly items: readonly AlertRuleListItem[];
   readonly nextCursor: string | null;
   readonly facets: { readonly linked: number; readonly standalone: number };
 }
@@ -422,6 +431,8 @@ export interface RulePage {
 export interface RuleListRequest {
   readonly q?: string;
   readonly link?: 'linked' | 'standalone';
+  /** The rule states to keep (sent comma-separated); absent keeps every rule. */
+  readonly state?: readonly RuleState[];
   readonly cursor?: string;
 }
 

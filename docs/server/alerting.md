@@ -3,7 +3,8 @@
 This page is the developer's entry to alerting in the Pulsus Dash server (`pulsus-dash serve`). It
 lists the alerting pages in reading order, shows how a rule becomes a notification, and summarises
 the data model. It covers alerting as built through the dispatcher and the default route (#601),
-the delivery engine (#572), the contact points API (#600) and notification templates (#573 part A). The user's view is
+the delivery engine (#572), the contact points API (#600), notification templates (#573 part A) and the
+alert state and history API (#576 part A). The user's view is
 [Alerting](../user/alerting.md); the operator's is [Operating alerting](../operations/alerting.md).
 
 Design: [07](../../designs/product/07-alerting.md),
@@ -35,11 +36,12 @@ Design: [07](../../designs/product/07-alerting.md),
 | 8b | [Email](email.md) | the email integration: settings and mailboxes, the stored frame and message, threading, the bounded SMTP client | `internal/notify/email` |
 | 9 | [Egress](egress.md) | the outbound client of deliveries (HTTP `Do`, TCP `Dial`) and its address rules | `internal/egress` |
 | 10 | [Redaction policy](redaction.md) | the built-in floor, the organisation's document, `Apply`, the version-checked loader, the policy routes and their audit | `internal/redact`, `internal/gateway` |
+| 10a | [Alert state and history API](alert-history-api.md) | the instance, history, notification and attempt routes; opaque ids and cursors under the organisation's instance key; display redaction; the ETag; membership at freeze and the outcome trigger | `internal/alerting/history`, `internal/gateway`, `internal/store`, `internal/notify` |
 | 11 | [Alerting status and metrics](alerting-status.md) | `GET /api/dash/v1/alerting/status`, the admin listener and its `/metrics`, the lease and tick metrics, the synchronous-standby warning | `internal/gateway`, `internal/alerting/leader`, `internal/telemetry`, `internal/lease` |
 
 Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
 and [Deploying Pulsus Dash](../operations/deploy.md#alerting-leader-and-poolers). The tables are in
-[Server database](database.md), migrations 7 to 17.
+[Server database](database.md), migrations 7 to 18.
 
 ## From a rule to a webhook
 
@@ -104,6 +106,8 @@ History tables add a retention floor to `USING`.
 | `notify_groups` | 13 | one aggregation group per rule: next deadline, cutoff, receiver and revisions | dispatcher (fenced) | template |
 | `notify_alerts` | 13 | episodes: one run of a fingerprint in one state | dispatcher (fenced) | template |
 | `nflog_lineages`, `nflog` | 13, 16 | each receiver's lineage per group (`msgid_domain`, 16: its emails' Message-ID domain) and its numbered rows | dispatcher (fenced); retention on every replica | template |
+| `notification_job_log` | 17 | one row per frozen notification job: integration, route, reason, alerts, `truncated`, `outcome`, `attempts`, `finished_at`; monthly partitions, 13 months | delivery workers, in the freeze transaction; the `delivery_jobs_job_log` trigger keeps the outcome | template + `alert_history` floor |
+| `alert_notifications` | 17 | one row per alert a frozen body carries: rule, `labels_hash`, `starts_at`, `sent_as`, `alert_state`; monthly partitions, 13 months | delivery workers, in the freeze transaction | template + `alert_history` floor |
 
 **Cross-organisation reads.** Two `SECURITY DEFINER` functions, executable by `pulsus_app` only,
 return ids and metadata and never tenant content: `rules_for_eval(n, k)` (the live rules of every
@@ -136,7 +140,8 @@ and with their exact rules in the [server configuration table](README.md#configu
 | Per-receiver rate limits and the email digest | [#633](https://github.com/digitalis-io/pulsus-dash/issues/633) |
 | The Slack app (buttons, threads) | ALR-057 |
 | Routing, grouping and per-route timings | [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
-| Alert state and history API, acks | [#576](https://github.com/digitalis-io/pulsus-dash/issues/576) |
+| Acks, the live feed, MTTA and replay (`state-at`) | [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) (#576 part B) |
+| Per-organisation retention classes | [#641](https://github.com/digitalis-io/pulsus-dash/issues/641) |
 | Watchdog, heartbeat, meta-alerts | [#577](https://github.com/digitalis-io/pulsus-dash/issues/577) |
 | Backtest and the TS core twin | [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
 | Link states, drift and re-sync | [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |

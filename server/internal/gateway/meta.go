@@ -40,10 +40,12 @@ func (m *meta) GetBootstrap(ctx context.Context, _ api.GetBootstrapRequestObject
 		m.deps.Logger.WarnContext(ctx, "bootstrap", "error", "no tenant binding")
 		return unavailable("no tenant binding"), nil
 	}
+	// The epoch of the request's own principal and scope (requestCtx), as the data routes send it.
+	rc := rcFrom(ctx)
 	tenants := make([]api.TenantInfo, 0, len(view.Bindings))
 	for _, b := range view.Bindings {
 		tenants = append(tenants, api.TenantInfo{Slug: b.Slug, Name: b.Slug, Datasource: api.DatasourceStatus{State: api.DatasourceStatusStateNotChecked},
-			ScopeEpoch: core.ScopeEpoch(core.LocalPrincipal.ID, b, dataScope()), ScopeSeq: b.ScopeSeq})
+			ScopeEpoch: core.ScopeEpoch(rc.Principal.ID, b, rc.Scope), ScopeSeq: b.ScopeSeq})
 	}
 	var limits *api.Http2Limits
 	if l := m.deps.HTTP2Limits; l != (HTTP2Limits{}) {

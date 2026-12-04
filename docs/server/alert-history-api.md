@@ -1,0 +1,231 @@
+# Alert state and history API
+
+The read side of alert state and history (#576 part A): the current state of alert instances, a
+rule's transition history with its summary, what was sent for each alert, and the sends of a
+notification job. Every route is a hand-written `GET` in `internal/gateway/alerthistory.go` over
+`internal/alerting/history`; the rule list's state fields are in [Alert rules API](alert-rules-api.md).
+Acknowledgements, the live feed and historical replay (`state-at`) are part B.
+
+Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.7, §4.16 and §5.1,
+[T11](../../designs/technical/T11-postgres-schema.md) §4.13.6,
+[ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md),
+[ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md),
+[ADR-0076](../../designs/adr/0076-notification-episodes-and-lineages.md). Requirements ALR-045,
+ALR-047, ALR-068, ALR-084, ALR-102 ([07](../../designs/product/07-alerting.md)).
+
+## Routes
+
+All routes need `alert.rule.read` (the local principal holds it, D12) and a full-tenant data
+scope: a restricted scope is `403 scope_denied` with `hint.reason` `scope.restricted` and no data
+(T16-023, until T10). The gateway builds each request's scope once, from its principal
+(`Deps.Scope`; D12's local principal sees the full tenant), and carries it unchanged to the
+services, which check it; the data routes, the annotation routes and the bootstrap's scope epoch
+use the same scope. Times are ms since the Unix epoch.
+
+| Route | Query | 200 body |
+|---|---|---|
+| `GET /api/dash/v1/alerting/instances` | `rule` (uid, repeatable, ≤ 50), `state` (comma-separated instance states; default every state but `normal`), `labels` (repeatable `name=value` or `name!=value`, ≤ 20), `limit` 1–500 (100), `cursor` | `AlertInstancePage`: `{items, nextCursor?}` |
+| `GET …/alerting/rules/{uid}/instances/{instance}` | — | `AlertInstance` with `lastNotification?` |
+| `GET …/alerting/rules/{uid}/history` | `from`, `to` (default the last 24 h; at most 400 days), `instance?`, `kind` = `state`, `flag` or `all`, `limit` 1–1000 (200), `cursor` | `AlertHistoryPage`: `{rule, items, summary?, nextCursor?}`; `summary` on the first page only |
+| `GET …/alerting/rules/{uid}/notifications` | `from`, `to`, `instance?`, `limit` 1–200 (50), `cursor` | `AlertNotificationPage`: `{rule, items, nextCursor?}` |
+| `GET …/alerting/jobs/{job}/attempts` | `limit` 1–100 (50), `cursor` | `AttemptPage`: `{items, nextCursor?}` |
+
+The schemas are in `api/openapi.yaml`. An instance is `{rule, instance, isPlaceholder, state, since,
+activeAt?, firedAt?, resolvedAt?, lastEvalAt?, value?, flags, dataStatus, severity, entityId?,
+ackedBy?, ackedAt?, labels, annotations}`: `value` is the last sample as its shortest decimal text
+(`"0.125"`), absent when the sample was not a finite number (the evaluator stores NaN and ±Inf as
+NULL); `flags` names the bits `acked`, `silenced`, `maintenance`, `flapping`, `stale`; `severity`
+and `annotations` are the rule head's. A transition is `{at, kind, from?, to, flagsBefore,
+flagsAfter, instance, ruleVersion, severity, dataStatus, value?, threshold?, entityId?, actor?,
+labels}`. A notification is `{job, at, instance, sentAs, alertState, reason, contactPoint: {uid,
+name, deleted}, integration: {uid, kind}, routeId, outcome, attempts, finishedAt?, truncated}`. An
+attempt is `{attempt, at, status, responseCode?, latencyMs?, errorClass?, reason?}`.
+
+### Which rules
+
+The state routes (instances, one instance) serve live rules only: a deleted rule is `404`, and
+its instances are not listed. The history routes serve a rule by uid whether it is deleted or not
+(uids are never reused), with `rule.deleted`. A paused rule shows `rule.paused` at once; its
+instances become `paused` at its next tick, and the first evaluation after a resume is persisted
+from `paused` (`normal`, `pending`, `firing`, `nodata` or `error`).
+
+### Errors
+
+| Status | When |
+|---|---|
+| 304 | `If-None-Match` is `*` or holds the response's ETag |
+| 400 | `alerts.query.<param>.invalid` (`rule`, `state`, `labels`, `limit`, `from`, `to`, `kind`, `instance`); `history.window.invalid` (`from ≥ to`, or `to` more than 1 min after now); `history.window.tooLong` (over 400 days); `history.cursor.invalid` |
+| 403 | A restricted data scope |
+| 404 | An unknown rule (a deleted one on the state routes); an instance id unknown or of another rule or organisation; an unknown job, a test send or a job never frozen |
+| 503 | `hint.reason` `redaction_policy_failed`, `secret_store_unconfigured`, `query_timeout` (the 5 s statement timeout) or `store_unavailable` |
+
+## The read path
+
+Every route runs, in order:
+
+1. Validate the query (the gateway) and require a full-tenant scope.
+2. Make sure the organisation's instance key exists: if this replica has not seen it yet,
+   `notify.EnsureOrgKey` runs in its own write transaction. It seals 32 random bytes, inserts the
+   secret `orgs/<org>/alerting.instance-key` with `ON CONFLICT DO NOTHING` and audits
+   `secret.create` only when its insert won, so concurrent first reads on several replicas keep one
+   key. The rule list skips this step.
+3. One organisation-bound `READ ONLY`, `REPEATABLE READ` transaction (`Db.TxWith` with `Snapshot`):
+   RLS and the retention floors, `statement_timeout` 5 s. The policy, the rows and the summary are
+   read in that one snapshot, so a stricter policy and a row it protects never meet in a response
+   unmasked. In it: resolve the uid, read the redaction policy, run the statements, redact, then
+   read the key with `GetForUse` and build the ids and cursors inside `Plain.Use`. The key and every
+   key derived from it are zeroed before `Use` returns; nothing is cached (a later request reads the
+   key again, so a key that can no longer be opened is `503` at once).
+4. Pages are built as they are scanned, in batches of 50 rows. The instance list reads only keys
+   and labels a statement at a time (`InstanceKeys`) and runs the `labels` matchers on the
+   redacted labels; a row that does not match is dropped at once. The batch's matching rows get
+   their display fields (`InstancesByKeys`), and each rule's severity and annotations are read and
+   redacted once, when the page reaches its first instance (`RuleDisplay`). Each match is then
+   encoded and charged to the byte budget before the next batch is read, so a page holds at most
+   one batch of label data beyond the items it returns. The history works the same way over the
+   transitions: a row of another `kind` is dropped at once (no index has `kind`), a kept row is
+   redacted, encoded and charged at once. A page scans at most 10 × `limit` rows when filtered
+   (`limit` otherwise).
+5. Each item is encoded once, under a **byte budget**: the page stops at the last item that keeps
+   its encoded items within 4 MiB (an item over the budget alone is still sent). Finding the cut
+   takes a **one-item lookahead**: the first item left out is read and encoded, and when it is the
+   first instance of a new rule, that rule's head is read and redacted too. The continuation
+   starts after the last item sent, so it reads that item, and its rule head, again. The ETag is
+   hashed over the sent bytes and the `200` body is written from them; nothing is marshalled
+   twice and a `304` writes nothing.
+6. Where a page ends, its `nextCursor` points:
+   - `limit` items: at the last item;
+   - the byte budget: at the last item sent;
+   - the scan cap of a filtered page (a short page): at the last row scanned.
+   Clients follow the cursor until there is none.
+
+## Ids and cursors
+
+Both are opaque under the organisation's instance key K (never rotated here; #603).
+
+- **Instance id.** `Kr = HMAC-SHA256(K, "inst1" ‖ rule UUID)`; the id is the lowercase hex of
+  `AES-256_Kr(labels_hash ‖ 0x00×8)`, one block, 32 hex. It is stable, differs per organisation
+  and per rule, and is reversed by decrypting under the rule's key: non-zero padding (an id of
+  another rule or organisation, or a forged one) is not found (false accept 2⁻⁶⁴).
+- **Cursor.** `base64url(nonce ‖ AES-256-GCM_{HMAC(K, "cur1")}(1 ‖ route ‖ filter hash ‖ from µs ‖
+  to µs ‖ position))`. A forged cursor, one of another route or filter, or a `from` or `to` that
+  differs from the cursor's is `history.cursor.invalid`. The window travels in the cursor: the
+  default window is resolved once, on the first page, and a continuation reuses it (an absent
+  `from` and `to` take the cursor's).
+
+| Route | Position | Order |
+|---|---|---|
+| instances | rule id ‖ `labels_hash` | ascending |
+| history | `at` ‖ id | newest first |
+| notifications | `at` ‖ `job_id` ‖ `labels_hash` ‖ `starts_at` | newest first |
+| attempts | `at` ‖ id | oldest first |
+
+## Redaction
+
+Display redaction uses the organisation's notification policy (T16-019, [Redaction
+policy](redaction.md)): label and annotation keys and values (`redact.Map`), the rule title, the
+contact point name and an attempt's `reason` pass `Apply`. Uids, states, times, counts, opaque ids,
+`routeId`, `errorClass` and `outcome` are exempt; no error text, response body or secret is read.
+An unusable policy or an `Apply` error answers `503 redaction_policy_failed`.
+
+**Masking is display-only.** A rule reader can still infer masked values: the order of rows
+(instances are ordered by `labels_hash`), and by trying values against the `labels` filter, which
+compares masks. Masking protects what is displayed, not what can be inferred.
+
+## ETag
+
+Weak: `W/"` + the first 16 hex of SHA-256 over the response's bytes (`{"items":[…]`, then
+`rule` and `summary` where the route has them, then `nextCursor`, the items being the encoded
+bytes the body is written from), with `nextCursor` replaced by its plaintext logical position and
+window (or `end`) + `"`; the single instance's tag is over its bytes. A fresh
+cursor nonce does not move it; any visible change does: an item, the rule (a rename, a pause), the
+summary (an advancing `lastEvalAt`) or the policy.
+
+## Tables
+
+Migration 18 (`server/migrations/00018_alert_history.sql`) adds two class-13 tables, kept 13
+months like the transitions (ALR-084): monthly leaves under `notification_job_log_r13` and
+`alert_notifications_r13`, created 3 months ahead and dropped whole by
+`pulsus_alerting_partitions_maintain()` (T11-008, T11-021), with the `alert_history` floor in their
+RLS policies (T11-010).
+
+| Table | One row per | Written by |
+|---|---|---|
+| `notification_job_log` | frozen notification job: contact point, integration, route, reason, payload alerts, `truncated`, `outcome`, `attempts`, `frozen_at`, `finished_at`; `at` is the job's `created_at` | the delivery worker, in the transaction that freezes the body |
+| `alert_notifications` | (job, alert) actually in the frozen body: rule, `labels_hash`, `starts_at`, `sent_as` (`firing`/`resolved`), `alert_state` (`firing`/`nodata`/`error`) | the same transaction |
+
+A member's `at` is its log row's, so a job's rows share a leaf and are dropped together.
+
+**Membership at freeze.** After `SetDeliveryJobBody`, the worker writes the log row and one member
+per alert in the prefix of the selected alerts the body carries (`RenderResult.Kept`): alerts
+dropped by the integration's `maxAlerts` or by the 4 MiB body limit are not members, and the log's
+`truncated` counts them. A routed send's held and active alerts are members exactly when the body
+carried them: a held alert's payload has an empty `ruleId` and its rule in `heldRuleId`, and its
+member is recorded under its rule from the alert's `key` (`TestMembershipRouted`). A test job, a job never frozen (a redaction failure, expired unrendered), a payload
+whose alerts carry no `key` (an older dispatcher) and a job frozen by an older worker write no rows.
+
+**Outcome by trigger.** `delivery_jobs_job_log` (`AFTER UPDATE OF status, attempt, done_at`, only
+when one of them changes, notification jobs only) runs `pulsus_notification_job_log()` as the
+invoker under RLS: `outcome` = the job's status with `pending` read as `retrying`, `attempts` =
+`attempt`, `finished_at` = `done_at`. Any binary that retries, finishes or prunes the job keeps the
+log current: the log is final before the job can be pruned, and the prune never touches it. An
+`unknown` attempt awaiting its resend reads `retrying`.
+
+Indexes: `alert_notifications (org_id, rule_id, labels_hash, at)` (an instance's) and `(org_id,
+rule_id, at, job_id, labels_hash, starts_at)` (a rule's, the whole keyset, so a page reads no row
+past it), `notification_job_log (org_id, job_id)` (the attempts route). Two follow-up indexes are
+built by `migrate` after the migrations, concurrently (`ensureFollowUpIndexes`, T11-013):
+`alert_instances_active (org_id, rule_id, labels_hash) WHERE state <> 'normal'` (the default
+instance list) and `alert_transitions_rule (org_id, rule_id, at, id)` (the rule history), built per
+leaf and attached. Queries are correct without them, only slower.
+
+## Statements
+
+`server/queries/alerthistory.sql`; each names `org_id` (T11-002).
+
+| Statement | Shape |
+|---|---|
+| `ActiveInstanceKeys`, `InstanceKeys` | one scan batch of the live rules' instance keys and labels, `state` filter (the default by `alert_instances_active`), keyset `(rule_id, labels_hash)` |
+| `InstancesByKeys`, `RuleDisplay` | the display fields of the matching instances; a rule head's severity and annotations, once per rule |
+| `GetInstance`, `LastInstanceNotification` | one instance; its newest notification |
+| `RuleTransitions`, `InstanceTransitions` | `at` in `[from, to)`, keyset `(at, id)` newest first; one batch of a `kind`-filtered scan |
+| `RuleHistorySummary` | fired: state rows into `firing` from another state; flaps: rows setting bit 3 where it was clear, on either kind |
+| `RuleNotifications`, `InstanceNotifications` | members in the window (one instance's, by `alert_notifications_instance`), the page cut first, then each one's log row by its primary key and its contact point; keyset on the primary key |
+| `JobLogAt`, `JobAttempts` | the job's log row; its sends (`attempt > 0`, the decision rows left out) from the log's `at`, keyset `(at, id)` |
+| `FreezeJobLog`, `FreezeMembers` | the freeze (members in chunks of 1 000) |
+
+## Limits and sizing
+
+- A notification page lists no attempts (only their count); the attempts are their own route.
+- Every statement reaches the big tables by index and visits about twice the rows it fetches
+  (a page, or a scan batch of 51, plus one row per monthly leaf merged); a filtered page scans at
+  most 10 × `limit` rows, a batch at a time, and reads annotations only for the rows it returns
+  and the one-item lookahead, within the 5 s statement timeout (`TestHistoryLoadBounds`); the first page's summary over 30 days of 200 000 transitions
+  stays within 1.5 s (`TestHistorySummaryLoad`).
+- Rows with very large labels (32 names of 8 KiB each, as a rule's labels allow) page by bytes:
+  about 15 items a 4 MiB page, with a page and its continuation each allocating about 60 MiB on
+  the server for 500 such instances or transitions (`TestLargeLabelsPaging`).
+- About 0.1 KB per member row and 0.3 KB per log row.
+
+## Rollout gaps
+
+During a rolling upgrade, jobs frozen by a worker of the previous release have no log row or
+members (they are not in the history), and payloads built by the previous dispatcher carry no
+alert keys. Jobs frozen by this release stay correct whichever binary retries, finishes or prunes
+them (`itest:history-old-binary`).
+
+## Tests
+
+`TestParseQueries`, `TestCursorOpaque`, `TestInstanceIDs`, `TestRuleListWireTypes`,
+`TestHistoryPermissionDeclared`, `TestRenderKept` (unit); `TestDefaultWindowPaging`,
+`TestInstanceKeyProvisioning`, `TestKeyNotCached`, `TestSnapshotRead`, `TestResponsesRedacted`,
+`TestETag`, `TestInstancesList`, `TestNonFiniteValue`, `TestResumeFirstEvaluation`,
+`itest:rule-history-summary` (`TestRuleHistory`), `TestFlapCount`, `itest:delivery-attempt-record`
+(`TestNotificationHistory`), `TestAttemptsBounded`, `TestHistoryLoadBounds`,
+`TestHistorySummaryLoad` (`internal/alerting/history`); `TestFirstFreeze`,
+`TestGroupKeyFirstUseOneConn`, `TestMembershipActual`, `TestOutcomeDurable` (`internal/notify`);
+`TestMembershipRouted` (`internal/alerting/dispatch`); `TestLargeLabelsPaging`
+(`internal/alerting/history`);
+`itest:rule-list-filters` (`TestRuleListState`); `itest:retention-drop` (`TestRetentionDrop`),
+`TestFollowUpIndexes` (`internal/store`); `itest:history-old-binary` (`TestHistoryOldBinary`,
+`make itest-old-binary`).

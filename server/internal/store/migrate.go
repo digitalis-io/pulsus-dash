@@ -294,59 +294,234 @@ func isSeeded(ctx context.Context, conn *sql.Conn) (bool, error) {
 	return seeded, nil
 }
 
-// ensureFollowUpIndexes builds the indexes a migration leaves to migrate's maintenance (T11-013,
-// note of 2026-12-04): built CONCURRENTLY, outside any transaction, so no writer is blocked and
-// the migration that needs it stays metadata only, within the previous binary's N+1 window.
-// Queries are correct without them, only slower. An INVALID leftover of a failed build is dropped
-// and built again; a valid one is left alone. notify_alerts_key (#575) is built once the schema
-// has notification policies, and migration 17's NOT VALID route_ids CHECK is validated.
+// Follow-up indexes (T11-013, notes of #575 and #576): the indexes a migration leaves to migrate
+// because their table may already hold rows, and the NOT VALID constraints it leaves to validate. They are built CONCURRENTLY, outside any transaction, after
+// the migrations and the partition maintenance, so no writer is blocked and the migration stays
+// metadata only within the previous binary's N+1 window. Queries are correct without them, only
+// slower. Each step is idempotent: a valid index of the expected definition is left alone, and
+// an INVALID leftover of a failed build (or one of another definition) is dropped and built again.
+// A step whose table is absent (an older migration set) does nothing. MigrateOptions.SkipFollowUps
+// leaves them all out.
+const (
+	followUpLockTimeout      = "1min"
+	followUpStatementTimeout = "30min"
+)
+
+// followUps are the steps, in order.
+var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteIDs, ensureNotifyAlertsKey, ensureInstancesActive, ensureTransitionsRule}
+
+// ensureFollowUpIndexes runs every follow-up step on one connection of db.
 func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
-	var routing bool
-	if err := db.QueryRowContext(ctx, "SELECT to_regclass('public.notification_policies') IS NOT NULL").Scan(&routing); err != nil {
-		return fmt.Errorf("store: follow-up indexes: %w", err)
-	}
-	if !routing {
-		return nil
-	}
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return fmt.Errorf("store: follow-up indexes: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
-	var valid sql.NullBool
-	err = conn.QueryRowContext(ctx, `SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-		JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'notify_alerts_key'`).Scan(&valid)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("store: follow-up indexes: %w", err)
+	for _, q := range []string{"SET lock_timeout = '" + followUpLockTimeout + "'", "SET statement_timeout = '" + followUpStatementTimeout + "'"} {
+		if _, err := conn.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("store: follow-up indexes: %w", err)
+		}
 	}
-	// The route_ids CHECK added NOT VALID by migration 17: validated in its own transaction (a
-	// scan under SHARE UPDATE EXCLUSIVE, which blocks no writer); validating twice is harmless.
+	defer func() {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), "RESET lock_timeout")
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), "RESET statement_timeout")
+	}()
+	for _, step := range followUps {
+		if err := step(ctx, conn); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// relExists reports whether public.<name> exists.
+func relExists(ctx context.Context, conn *sql.Conn, name string) (bool, error) {
+	var ok bool
+	if err := conn.QueryRowContext(ctx, "SELECT to_regclass($1) IS NOT NULL", "public."+name).Scan(&ok); err != nil {
+		return false, fmt.Errorf("store: follow-up indexes: %w", err)
+	}
+	return ok, nil
+}
+
+// indexState is an index's validity and definition; found is false when public.<name> is absent.
+func indexState(ctx context.Context, conn *sql.Conn, name string) (found, valid bool, def string, err error) {
+	err = conn.QueryRowContext(ctx, `SELECT i.indisvalid, pg_catalog.pg_get_indexdef(i.indexrelid) FROM pg_catalog.pg_index i
+		WHERE i.indexrelid = to_regclass($1)`, "public."+name).Scan(&valid, &def)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, false, "", nil
+	case err != nil:
+		return false, false, "", fmt.Errorf("store: follow-up index %s: %w", name, err)
+	}
+	return true, valid, def, nil
+}
+
+// ensurePlainIndex keeps one concurrently built index: create is its CREATE INDEX CONCURRENTLY IF
+// NOT EXISTS statement and want its pg_get_indexdef.
+func ensurePlainIndex(ctx context.Context, conn *sql.Conn, name, create, want string) error {
+	found, valid, def, err := indexState(ctx, conn, name)
+	if err != nil || (found && valid && def == want) {
+		return err
+	}
+	if found {
+		if _, err := conn.ExecContext(ctx, "DROP INDEX CONCURRENTLY IF EXISTS public."+name); err != nil {
+			return fmt.Errorf("store: follow-up index %s: %w", name, err)
+		}
+	}
+	if _, err := conn.ExecContext(ctx, create); err != nil {
+		return fmt.Errorf("store: follow-up index %s: %w", name, err)
+	}
+	if found, valid, def, err = indexState(ctx, conn, name); err != nil {
+		return err
+	}
+	if !found || !valid || def != want {
+		return fmt.Errorf("store: follow-up index %s is not valid after its build", name)
+	}
+	return nil
+}
+
+// validateRouteIDs validates the route_ids CHECK migration 17 adds NOT VALID (#575): a scan under
+// SHARE UPDATE EXCLUSIVE, which blocks no writer; validating twice is harmless.
+func validateRouteIDs(ctx context.Context, conn *sql.Conn) error {
+	if ok, err := relExists(ctx, conn, "notification_policies"); err != nil || !ok {
+		return err
+	}
 	var pending bool
 	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'notify_alerts_route_ids_check'
 		AND conrelid = 'public.notify_alerts'::regclass AND NOT convalidated)`).Scan(&pending); err != nil {
 		return fmt.Errorf("store: follow-up constraint: %w", err)
 	}
-	if pending {
-		for _, q := range []string{"SET lock_timeout = '1min'", "ALTER TABLE public.notify_alerts VALIDATE CONSTRAINT notify_alerts_route_ids_check",
-			"RESET lock_timeout"} {
-			if _, err := conn.ExecContext(ctx, q); err != nil {
-				return fmt.Errorf("store: follow-up constraint notify_alerts_route_ids_check: %w", err)
-			}
-		}
-	}
-	if valid.Valid && valid.Bool {
+	if !pending {
 		return nil
 	}
-	stmts := []string{"SET lock_timeout = '1min'", "SET statement_timeout = '30min'"}
-	if valid.Valid { // an INVALID leftover
-		stmts = append(stmts, "DROP INDEX CONCURRENTLY IF EXISTS public.notify_alerts_key")
-	}
-	stmts = append(stmts, "CREATE INDEX CONCURRENTLY IF NOT EXISTS notify_alerts_key ON public.notify_alerts (org_id, alert_key)",
-		"RESET statement_timeout", "RESET lock_timeout")
-	for _, q := range stmts {
-		if _, err := conn.ExecContext(ctx, q); err != nil {
-			return fmt.Errorf("store: follow-up index notify_alerts_key: %w", err)
-		}
+	if _, err := conn.ExecContext(ctx, "ALTER TABLE public.notify_alerts VALIDATE CONSTRAINT notify_alerts_route_ids_check"); err != nil {
+		return fmt.Errorf("store: follow-up constraint notify_alerts_route_ids_check: %w", err)
 	}
 	return nil
+}
+
+// ensureNotifyAlertsKey: the routed dispatcher's alert-key index (#575), once the schema has
+// notification policies.
+func ensureNotifyAlertsKey(ctx context.Context, conn *sql.Conn) error {
+	if ok, err := relExists(ctx, conn, "notification_policies"); err != nil || !ok {
+		return err
+	}
+	return ensurePlainIndex(ctx, conn, "notify_alerts_key",
+		"CREATE INDEX CONCURRENTLY IF NOT EXISTS notify_alerts_key ON public.notify_alerts (org_id, alert_key)",
+		"CREATE INDEX notify_alerts_key ON public.notify_alerts USING btree (org_id, alert_key)")
+}
+
+// ensureInstancesActive: the default instance list's partial index (#576).
+func ensureInstancesActive(ctx context.Context, conn *sql.Conn) error {
+	if ok, err := relExists(ctx, conn, "alert_instances"); err != nil || !ok {
+		return err
+	}
+	return ensurePlainIndex(ctx, conn, "alert_instances_active",
+		"CREATE INDEX CONCURRENTLY IF NOT EXISTS alert_instances_active ON public.alert_instances (org_id, rule_id, labels_hash) WHERE state <> 'normal'",
+		"CREATE INDEX alert_instances_active ON public.alert_instances USING btree (org_id, rule_id, labels_hash) WHERE (state <> 'normal'::text)")
+}
+
+// The rule history's index (#576): ON ONLY the parent and the class parent, built concurrently on
+// each leaf and attached.
+const (
+	transitionsRuleCols   = "(org_id, rule_id, at, id)"
+	transitionsRuleParent = "alert_transitions_rule"
+	transitionsRuleClass  = "alert_transitions_r13_rule"
+)
+
+// ensureTransitionsRule keeps alert_transitions_rule: the parent and class-parent indexes are
+// created ON ONLY (metadata), each leaf without an attached index gets one built concurrently
+// (an existing unattached or invalid one of that name is replaced) and attached, and the step fails
+// unless the parent index ends valid. A leaf created later inherits the index.
+func ensureTransitionsRule(ctx context.Context, conn *sql.Conn) error {
+	if ok, err := relExists(ctx, conn, "alert_transitions_r13"); err != nil || !ok {
+		return err
+	}
+	wantParent := "CREATE INDEX " + transitionsRuleParent + " ON ONLY public.alert_transitions USING btree " + transitionsRuleCols
+	found, valid, def, err := indexState(ctx, conn, transitionsRuleParent)
+	if err != nil || (found && valid && def == wantParent) {
+		return err
+	}
+	if found && def != wantParent {
+		// Another definition under the name: dropped with its attached children.
+		if _, err := conn.ExecContext(ctx, "DROP INDEX IF EXISTS public."+transitionsRuleParent); err != nil {
+			return fmt.Errorf("store: follow-up index %s: %w", transitionsRuleParent, err)
+		}
+	}
+	for _, q := range []string{
+		"CREATE INDEX IF NOT EXISTS " + transitionsRuleParent + " ON ONLY public.alert_transitions " + transitionsRuleCols,
+		"CREATE INDEX IF NOT EXISTS " + transitionsRuleClass + " ON ONLY public.alert_transitions_r13 " + transitionsRuleCols,
+	} {
+		if _, err := conn.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("store: follow-up index %s: %w", transitionsRuleParent, err)
+		}
+	}
+	if err := attachIndex(ctx, conn, transitionsRuleParent, transitionsRuleClass); err != nil {
+		return err
+	}
+	leaves, err := unindexedLeaves(ctx, conn)
+	if err != nil {
+		return err
+	}
+	for _, leaf := range leaves {
+		idx := leaf + "_rule_idx"
+		if len(idx) > 63 {
+			return fmt.Errorf("store: follow-up index on %s: the name %s is too long", leaf, idx)
+		}
+		for _, q := range []string{"DROP INDEX CONCURRENTLY IF EXISTS public." + idx,
+			"CREATE INDEX CONCURRENTLY " + idx + " ON public." + leaf + " " + transitionsRuleCols} {
+			if _, err := conn.ExecContext(ctx, q); err != nil {
+				return fmt.Errorf("store: follow-up index %s: %w", idx, err)
+			}
+		}
+		if err := attachIndex(ctx, conn, transitionsRuleClass, idx); err != nil {
+			return err
+		}
+	}
+	if _, valid, _, err = indexState(ctx, conn, transitionsRuleParent); err != nil {
+		return err
+	}
+	if !valid {
+		return fmt.Errorf("store: follow-up index %s is not valid after its build", transitionsRuleParent)
+	}
+	return nil
+}
+
+// attachIndex attaches public.child to public.parent unless it is attached already.
+func attachIndex(ctx context.Context, conn *sql.Conn, parent, child string) error {
+	var attached bool
+	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits
+		WHERE inhrelid = to_regclass($1) AND inhparent = to_regclass($2))`, "public."+child, "public."+parent).Scan(&attached); err != nil {
+		return fmt.Errorf("store: follow-up index %s: %w", child, err)
+	}
+	if attached {
+		return nil
+	}
+	if _, err := conn.ExecContext(ctx, "ALTER INDEX public."+parent+" ATTACH PARTITION public."+child); err != nil {
+		return fmt.Errorf("store: follow-up index %s: %w", child, err)
+	}
+	return nil
+}
+
+// unindexedLeaves lists the leaves of alert_transitions_r13 with no index attached under
+// alert_transitions_r13_rule.
+func unindexedLeaves(ctx context.Context, conn *sql.Conn) ([]string, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT c.relname FROM pg_catalog.pg_inherits l JOIN pg_catalog.pg_class c ON c.oid = l.inhrelid
+		WHERE l.inhparent = 'public.alert_transitions_r13'::regclass AND NOT EXISTS (
+		  SELECT 1 FROM pg_catalog.pg_inherits x JOIN pg_catalog.pg_index i ON i.indexrelid = x.inhrelid
+		  WHERE x.inhparent = to_regclass('public.`+transitionsRuleClass+`') AND i.indrelid = l.inhrelid)
+		ORDER BY 1`)
+	if err != nil {
+		return nil, fmt.Errorf("store: follow-up index leaves: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, fmt.Errorf("store: follow-up index leaves: %w", err)
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
 }

@@ -967,6 +967,7 @@ export class HttpApi implements Api {
     const query = {
       ...(req.q !== undefined && req.q !== '' ? { q: req.q } : {}),
       ...(req.link === undefined ? {} : { link: req.link }),
+      ...(req.state === undefined || req.state.length === 0 ? {} : { state: req.state.join(',') }),
       ...(req.cursor === undefined ? {} : { cursor: req.cursor }),
     };
     const list = await callRule(

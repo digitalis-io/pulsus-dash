@@ -19,6 +19,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/dispatch"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/history"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
@@ -179,8 +180,15 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		stopBacklog()
 		<-blDone
 	}()
+	// One redaction policy cache per process (#604): the delivery worker's renders and the alert
+	// history's display redaction (#576) read each organisation's policy version inside their own
+	// transaction.
+	loader, err := redact.NewLoader(redact.LoaderOptions{Registerer: reg, Logger: logger})
+	if err != nil {
+		return fail(e, exitRuntime, "redaction policy loader: "+err.Error())
+	}
 	if delivery {
-		if worker, err = newDeliveryWorker(cfg, db, sec, tpl, reg, logger); err != nil {
+		if worker, err = newDeliveryWorker(cfg, db, sec, loader, tpl, reg, logger); err != nil {
 			return fail(e, exitRuntime, err.Error())
 		}
 		dispRun = disp
@@ -209,14 +217,16 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	// The status route (T16-039) answers 503 until the candidate exists (step 8c).
 	status := &statusRef{}
 	cps := contacts.New(db, sec, logger, delivery, tpl)
+	ruleSvc := rules.New(db, logger)
+	ruleSvc.SetRedaction(loader)
 	srv := &http.Server{
 		Handler: gateway.New(gateway.Deps{
 			Logger: logger, Probe: db, SchemaLatest: store.SchemaLatest(),
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
-			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: rules.New(db, logger), Redaction: redact.NewService(db, logger),
+			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger}),
-			Org: install.BootstrapOrg, AuditPartitions: partitions,
+			AlertHistory: history.New(db, loader, sec), Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status,
 			HTTP2Limits:    gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),
@@ -386,7 +396,7 @@ func registerIntegrations(cfg *config.Config, reg prometheus.Registerer, logger 
 // newDeliveryWorker builds the delivery worker (#572): the egress client under the configured
 // policy (denials counted on reg) and the worker on db and the secret
 // store.
-func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, tpl *templates.Engine, reg prometheus.Registerer,
+func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, loader redact.Loader, tpl *templates.Engine, reg prometheus.Registerer,
 	logger *slog.Logger) (*notify.Worker, error) {
 	policy, err := cfg.EgressPolicy()
 	if err != nil {
@@ -395,12 +405,6 @@ func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, tpl
 	denied, err := notify.EgressDenied(reg)
 	if err != nil {
 		return nil, fmt.Errorf("delivery metrics: %w", err)
-	}
-	// One redaction policy cache per process (#604): it reads each organisation's policy version
-	// inside the render's transaction.
-	loader, err := redact.NewLoader(redact.LoaderOptions{Registerer: reg, Logger: logger})
-	if err != nil {
-		return nil, fmt.Errorf("redaction policy loader: %w", err)
 	}
 	d := cfg.Alerting.Delivery
 	return notify.NewWorker(notify.Options{DB: db, Secrets: sec, Egress: egress.New(policy, egress.Options{Denied: denied}),

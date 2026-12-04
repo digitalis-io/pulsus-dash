@@ -22,7 +22,7 @@ type fakeRules struct {
 	calls   []string
 	err     error
 	rule    core.AlertRule
-	items   []core.RuleSummary
+	items   []core.RuleListItem
 	next    *core.RuleCursor
 	facets  core.RuleFacets
 	filter  core.RuleFilter
@@ -40,7 +40,7 @@ func (f *fakeRules) record(call string, rc *core.RequestCtx) {
 	f.rc = rc
 }
 
-func (f *fakeRules) ListRules(_ context.Context, rc *core.RequestCtx, filter core.RuleFilter) ([]core.RuleSummary, *core.RuleCursor, core.RuleFacets, error) {
+func (f *fakeRules) ListRules(_ context.Context, rc *core.RequestCtx, filter core.RuleFilter) ([]core.RuleListItem, *core.RuleCursor, core.RuleFacets, error) {
 	f.record("list", rc)
 	f.filter = filter
 	return f.items, f.next, f.facets, f.err
@@ -278,7 +278,7 @@ func TestRuleRoutes(t *testing.T) {
 	})
 	t.Run("list and cursor", func(t *testing.T) {
 		at := time.Date(2026, 12, 1, 10, 0, 0, 123456000, time.UTC)
-		f := &fakeRules{items: []core.RuleSummary{testRule().RuleSummary}, next: &core.RuleCursor{At: at, UID: "r1"},
+		f := &fakeRules{items: []core.RuleListItem{{RuleSummary: testRule().RuleSummary, State: core.StateNormal}}, next: &core.RuleCursor{At: at, UID: "r1"},
 			facets: core.RuleFacets{Linked: 3, Standalone: 2}}
 		r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"?q=http&link=linked&board=checkout&limit=2", "", nil)
 		if r.status != http.StatusOK {
@@ -381,7 +381,7 @@ func TestRulePauseRoutes(t *testing.T) {
 			t.Errorf("%s missing: %d, want 404", op, r.status)
 		}
 	}
-	f := &fakeRules{rule: testRule(), items: []core.RuleSummary{testRule().RuleSummary}}
+	f := &fakeRules{rule: testRule(), items: []core.RuleListItem{{RuleSummary: testRule().RuleSummary, State: core.StateNormal}}}
 	f.rule.Paused = true
 	if r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"/r1", "", nil); r.body["paused"] != true {
 		t.Errorf("GET: %s, want paused true", r.raw)
@@ -419,5 +419,47 @@ func TestRuleIfMatchStrict(t *testing.T) {
 				t.Errorf("%s %s, If-Match %s: %d calls %v, want %d and no call", rt[0], rt[1], name, rec.Code, f.calls, c.want)
 			}
 		}
+	}
+}
+
+// TestRuleListWireTypes (#576 review r5 #2): a list item is an AlertRuleListItem (the summary with
+// state, counts and the last evaluation), the rule read stays an AlertRule; each validates against
+// its own closed schema, so neither carries the other's fields.
+func TestRuleListWireTypes(t *testing.T) {
+	at := time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC)
+	spec, err := os.ReadFile("../../../wire/fixtures/alert-rule-spec/valid-standalone.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := testRule()
+	rule.Spec = bytes.TrimSpace(spec)
+	f := &fakeRules{rule: rule, items: []core.RuleListItem{{RuleSummary: testRule().RuleSummary, State: core.StateFiring,
+		Counts: map[string]int64{core.StateFiring: 3, core.StatePending: 1}, LastEvalAt: &at, LastEvalStatus: "ok"}}}
+	r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"?state=firing", "", nil)
+	if r.status != http.StatusOK {
+		t.Fatalf("list %d %s", r.status, r.raw)
+	}
+	validAgainst(t, "AlertRuleList", r.raw)
+	items, _ := r.body["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("items %v", r.body["items"])
+	}
+	item, _ := json.Marshal(items[0])
+	validAgainst(t, "AlertRuleListItem", item)
+	m := items[0].(map[string]any)
+	counts, _ := m["counts"].(map[string]any)
+	if m["state"] != "firing" || counts["firing"] != 3.0 || counts["pending"] != 1.0 || m["lastEvalAt"] != float64(at.UnixMilli()) || m["lastEvalStatus"] != "ok" {
+		t.Errorf("item %s, want state firing, counts, lastEvalAt and lastEvalStatus", item)
+	}
+	if len(f.filter.States) != 1 || f.filter.States[0] != "firing" {
+		t.Errorf("filter states %v, want [firing]", f.filter.States)
+	}
+	g := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"/r1", "", nil)
+	if g.status != http.StatusOK {
+		t.Fatalf("get %d %s", g.status, g.raw)
+	}
+	validAgainst(t, "AlertRule", g.raw)
+	if _, ok := g.body["state"]; ok {
+		t.Errorf("the rule read carries the list's state: %s", g.raw)
 	}
 }

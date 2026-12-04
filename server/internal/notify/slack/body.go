@@ -69,22 +69,92 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	secs, err := sections(ctx, rn.Body)
+	secs, left, err := sectionsLeft(ctx, rn.Body)
 	if err != nil {
 		return notify.RenderResult{}, err
+	}
+	// The section limit dropped the text's tail: the message is rendered again over the longest
+	// prefix of the alerts whose text fits (fittingPrefix), so every alert the message names is a
+	// member of it and none beyond (#576 review r2 R2-3: Kept is what the body carries).
+	kept, fallback := len(rn.Alerts), rn.Fallback
+	if left && rn.Rerender != nil {
+		k, t, ss, fb, err := fittingPrefix(ctx, rn)
+		if err != nil {
+			return notify.RenderResult{}, err
+		}
+		kept, fallback, secs = k, fb, ss
+		if title = t; strings.TrimSpace(title) == "" {
+			title = fallbackTitle
+		}
 	}
 	blocks := make([]wireBlock, 0, len(secs))
 	for _, s := range secs {
 		blocks = append(blocks, wireBlock{Type: "section", Text: wireText{Type: "mrkdwn", Text: s}})
 	}
-	b := wireBody{Text: escape(title), Attachments: []wireAttachment{{Color: colourOf(rn), Blocks: blocks}}}
+	shown := *rn
+	shown.Alerts = rn.Alerts[:kept]
+	b := wireBody{Text: escape(title), Attachments: []wireAttachment{{Color: colourOf(&shown), Blocks: blocks}}}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(&b); err != nil {
 		return notify.RenderResult{}, err
 	}
-	return notify.RenderResult{Body: bytes.TrimSuffix(buf.Bytes(), []byte("\n")), Fallback: rn.Fallback}, nil
+	return notify.RenderResult{Body: bytes.TrimSuffix(buf.Bytes(), []byte("\n")), Fallback: fallback, Kept: kept}, nil
+}
+
+// maxPrefixTries bounds the downward search of fittingPrefix (each try is one render within the
+// template budgets).
+const maxPrefixTries = 64
+
+// fittingPrefix renders the message over the longest prefix of rn.Alerts whose text fits in the
+// ten sections (review r3 R3-2): it tries n−1, n−2, … downward and takes the first that fits, so
+// a template that depends on the number of alerts (len .Alerts) is honoured. Past
+// maxPrefixTries renders it falls back to a binary search over the shorter prefixes left, which
+// assumes a longer prefix never fits where a shorter one does not: best-effort for such
+// templates over more than 64 alerts. When not even the empty prefix fits, the empty render's text
+// is cut as sections cuts it. It returns the prefix length, the title, the sections and the
+// fallback code of that render.
+func fittingPrefix(ctx context.Context, rn *notify.RenderedNotification) (int, string, []string, string, error) {
+	try := func(k int) (bool, string, []string, string, error) {
+		t, x, fb, err := rn.Rerender(rn.Alerts[:k])
+		if err != nil {
+			return false, "", nil, "", err
+		}
+		ss, left, err := sectionsLeft(ctx, x)
+		return !left, t, ss, fb, err
+	}
+	n := len(rn.Alerts)
+	low := max(n-1-maxPrefixTries, -1) // the downward search tries n−1 … low+1
+	for k := n - 1; k > low; k-- {
+		ok, t, ss, fb, err := try(k)
+		if err != nil {
+			return 0, "", nil, "", err
+		}
+		if ok {
+			return k, t, ss, fb, nil
+		}
+	}
+	// Best-effort past the cap: the largest k in [0, low] that fits by binary search.
+	best, bt, bss, bfb := -1, "", []string(nil), ""
+	for lo, hi := 0, low; lo <= hi; {
+		k := (lo + hi) / 2
+		ok, t, ss, fb, err := try(k)
+		if err != nil {
+			return 0, "", nil, "", err
+		}
+		if ok {
+			best, bt, bss, bfb, lo = k, t, ss, fb, k+1
+		} else {
+			hi = k - 1
+		}
+	}
+	if best >= 0 {
+		return best, bt, bss, bfb, nil
+	}
+	// No prefix fits: the empty render, cut.
+	_, t, ss, fb, err := try(0)
+	return 0, t, ss, fb, err
 }
 
 // escape escapes Slack's three control characters.
@@ -289,9 +359,16 @@ func cutAt(as []atom) section {
 // the tenth the same way, and nothing after that is read. An empty text is one section,
 // _No details_. The work is linear in the text read; ctx ends it.
 func sections(ctx context.Context, text string) ([]string, error) {
+	out, _, err := sectionsLeft(ctx, text)
+	return out, err
+}
+
+// sectionsLeft is sections, and reports whether the section limit left text out (the tail
+// after the tenth section).
+func sectionsLeft(ctx context.Context, text string) ([]string, bool, error) {
 	text = strings.TrimRight(text, "\n")
 	if strings.TrimSpace(text) == "" {
-		return []string{noDetails}, nil
+		return []string{noDetails}, false, nil
 	}
 	var secs []section
 	var cur section
@@ -306,12 +383,12 @@ lines:
 		var line string
 		line, rest, more = strings.Cut(rest, "\n")
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		st := &stream{ctx: ctx, tok: newTokenizer([]rune(line), false)}
 		for {
 			if err := st.fill(maxSection); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			if started && st.done && cur.n+1+st.n <= maxSection {
 				cur.add(newline)
@@ -333,7 +410,7 @@ lines:
 			cur = st.cut()
 			emit()
 			if err := st.fill(0); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			if st.done && len(st.buf) == 0 {
 				break
@@ -364,9 +441,9 @@ lines:
 		}
 	}
 	if len(out) == 0 {
-		return []string{noDetails}, nil
+		return []string{noDetails}, leftover, nil
 	}
-	return out, nil
+	return out, leftover, nil
 }
 
 func indexRune(rs []rune, r rune) int {

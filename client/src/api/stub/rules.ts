@@ -3,8 +3,9 @@
  * as the rules API does (`docs/server/alert-rules-api.md`): specs checked by `checkRuleSpec` with
  * the server's keys, the tenant checked against the session's (`/tenant rule.tenant.unknown`),
  * uids `r-1`, `r-2`, …, etags, 409 with the current rule, unchanged saves (`changed: false`),
- * soft delete, the list's `q` and `link` filters, its facets and a cursor every 50 rules; links are
- * `unverified`. One default contact point, "Ops webhook".
+ * soft delete, the list's `q`, `link` and `state` filters, its facets and a cursor every 50 rules;
+ * links are `unverified`. A rule's state is `normal` (never evaluated) until a test or the demo sets
+ * it (#576 §4.6). One default contact point, "Ops webhook".
  */
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { checkRuleSpec } from '../../alerts/spec';
@@ -15,13 +16,25 @@ import {
   ApiError,
   RuleConflictError,
   type AlertRule,
+  type AlertRuleListItem,
   type AlertRuleSummary,
   type ContactPointPage,
   type PreviewDraft,
   type RuleListRequest,
   type RulePage,
   type RulePreview,
+  type RuleState,
 } from '../types';
+
+/** A stub rule's evaluated state (#576 §4.6): what the evaluator would have left. */
+export interface StubRuleState {
+  readonly state: RuleState;
+  readonly counts?: Partial<Record<Exclude<RuleState, 'normal'>, number>>;
+  readonly lastEvalAt?: number;
+  readonly lastEvalStatus?: 'ok' | 'error' | 'noData';
+}
+
+const NO_COUNTS = { pending: 0, firing: 0, resolved: 0, nodata: 0, error: 0, paused: 0 };
 
 const PAGE = 50;
 
@@ -130,6 +143,7 @@ const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase())
 
 export class StubRules {
   private readonly rules = new Map<string, Stored>();
+  private readonly states = new Map<string, StubRuleState>();
   private next = 1;
   private last = 0;
 
@@ -169,6 +183,23 @@ export class StubRules {
       // The stub has no pause route; every rule runs (#632).
       paused: false,
     };
+  }
+
+  private listItem(r: Stored): AlertRuleListItem {
+    const st = this.states.get(r.uid);
+    return {
+      ...this.summary(r),
+      state: st?.state ?? 'normal',
+      counts: { ...NO_COUNTS, ...st?.counts },
+      ...(st?.lastEvalAt === undefined ? {} : { lastEvalAt: st.lastEvalAt }),
+      ...(st?.lastEvalStatus === undefined ? {} : { lastEvalStatus: st.lastEvalStatus }),
+    };
+  }
+
+  /** Sets a rule's evaluated state (tests and the demo). */
+  setState(uid: string, s: StubRuleState): void {
+    this.head(uid);
+    this.states.set(uid, s);
   }
 
   private rule(r: Stored): AlertRule {
@@ -230,6 +261,7 @@ export class StubRules {
     const head = this.head(uid);
     if (etag !== String(head.version)) throw new RuleConflictError(this.rule(head), null);
     this.rules.delete(uid);
+    this.states.delete(uid);
   }
 
   private matches(r: Stored, q: string | undefined): boolean {
@@ -253,8 +285,12 @@ export class StubRules {
       linked: all.filter(linked).length,
       standalone: all.filter((r) => !linked(r)).length,
     };
-    const shown =
-      req.link === undefined ? all : all.filter((r) => linked(r) === (req.link === 'linked'));
+    const wanted = req.state ?? [];
+    const shown = all
+      .filter((r) => req.link === undefined || linked(r) === (req.link === 'linked'))
+      .filter(
+        (r) => wanted.length === 0 || wanted.includes(this.states.get(r.uid)?.state ?? 'normal'),
+      );
     const from = req.cursor === undefined ? 0 : Number(/^o(\d+)$/.exec(req.cursor)?.[1] ?? NaN);
     if (!Number.isSafeInteger(from)) {
       throw new ApiError('invalid', 'invalid request', {
@@ -263,7 +299,7 @@ export class StubRules {
     }
     const page = shown.slice(from, from + PAGE);
     return {
-      items: page.map((r) => this.summary(r)),
+      items: page.map((r) => this.listItem(r)),
       nextCursor: from + PAGE < shown.length ? `o${String(from + PAGE)}` : null,
       facets,
     };

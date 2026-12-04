@@ -130,7 +130,7 @@ which lands before any screen shows a link state.
 
 | Route | Answer |
 |---|---|
-| `GET /api/dash/v1/alerting/rules?q&link&board&limit&cursor` | 200 `AlertRuleList` |
+| `GET /api/dash/v1/alerting/rules?q&link&board&state&limit&cursor` | 200 `AlertRuleList` (items are `AlertRuleListItem`) |
 | `POST /api/dash/v1/alerting/rules` | 201 `AlertRule` with `ETag` and `Location` |
 | `GET …/rules/{uid}` | 200 `AlertRule` with `ETag` |
 | `PUT …/rules/{uid}` with `If-Match` | 200 `{rule, changed}` with `ETag` |
@@ -177,6 +177,23 @@ is `linked` (at least one link row) or `standalone` (none); `drifted` and `unlin
 (absent on the last page) is the unpadded base64url of `0x01`, the head time in microseconds
 (big-endian int64) and the uid. `facets` counts `linked` and `standalone` over the rules matching
 `q` and `board`, ignoring `link`. `applied` echoes the filters given.
+
+**State (#576 part A).** Each list item is an `AlertRuleListItem`: the summary plus `state`,
+`counts`, `lastEvalAt` and `lastEvalStatus`. `state` is `paused` when the rule is paused, else the
+worst state of its instances in the order `firing`, `error`, `nodata`, `pending`, `resolved`, else
+`normal`; `counts` holds the number of its instances in each non-normal state (`pending`,
+`firing`, `resolved`, `nodata`, `error`, `paused`); `lastEvalAt` (ms since the epoch) and
+`lastEvalStatus` (`ok`, `error`, `noData`) are the rule's last evaluation, absent when it was never
+evaluated. `state` filters by a comma-separated list of those seven values (`rules.state.invalid`
+otherwise); the facets ignore it. Because the items carry instance counts, the list needs a
+full-tenant data scope (`403 scope_denied`, `hint.reason` `scope.restricted` otherwise). The
+page, its facets and the redaction policy are read in one `READ ONLY` snapshot with a 5 s
+statement timeout, and each displayed title passes the organisation's redaction policy (masking
+is display-only; `q` searches the stored titles); an unusable policy answers `503` with
+`hint.reason` `redaction_policy_failed`. A replica of the previous release answers with
+`AlertRuleSummary` items without these fields: the Rules room shows their state as unavailable. The rule read (`AlertRule`) and the mutation answers carry none
+of these fields. The instances themselves, a rule's history and what was sent are in the
+[alert state and history API](alert-history-api.md).
 
 ## Rule preview
 
