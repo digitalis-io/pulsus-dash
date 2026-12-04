@@ -179,7 +179,7 @@ export function startRender(o: RenderOptions): RenderHandle {
         if (memory === null || st) return;
         const p = o.spawnPool();
         pools.push(p);
-        // #611: a pool thread's panic names the trap; its own error is logged with that name.
+        // #611: a pool thread's panic names the trap that follows; its error event is logged.
         p.addEventListener('message', (e) => {
           const pm = (e as MessageEvent<RenderToMain>).data;
           if (pm.t === 'panic') o.onPanic?.(pm.message);
