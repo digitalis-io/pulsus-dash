@@ -23,6 +23,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/watchdog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/annotations"
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
@@ -178,6 +179,23 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	defer func() {
 		stopBacklog()
 		<-blDone
+	}()
+	// The pipeline watchdog (#577, ADR-0078): every replica, lease-free, delivery enabled or not
+	// (without delivery it detects and records, and enqueues nothing).
+	wd, err := watchdog.New(watchdog.Options{DB: db, Bootstrap: install.BootstrapOrg, DeliveryEnabled: delivery,
+		PublicURL: cfg.Server.PublicURL, Logger: logger, Registerer: reg})
+	if err != nil {
+		return fail(e, exitRuntime, err.Error())
+	}
+	wdCtx, stopWatchdog := context.WithCancel(context.WithoutCancel(ctx))
+	wdDone := make(chan struct{})
+	go func() {
+		defer close(wdDone)
+		wd.Run(wdCtx)
+	}()
+	defer func() {
+		stopWatchdog()
+		<-wdDone
 	}()
 	if delivery {
 		if worker, err = newDeliveryWorker(cfg, db, sec, tpl, reg, logger); err != nil {

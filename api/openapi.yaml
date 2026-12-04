@@ -414,7 +414,7 @@ paths:
             Location: { description: URL of the new contact point, schema: { type: string } }
           content: { application/json: { schema: { $ref: '#/components/schemas/ContactPoint' } } }
         '400': { description: The body is not a JSON object, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: 'The uid is taken (hint.reason uid_taken; a deleted uid stays reserved) or another contact point is the default (default_taken)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The uid is taken (hint.reason uid_taken; a deleted uid stays reserved), or another contact point is the default (default_taken) or the fallback (fallback_taken)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '422': { description: 'Invalid members (fields: pointer from the body root and message_key)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '500': { description: A stored secret cannot be read, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
@@ -444,7 +444,7 @@ paths:
         '200': { description: Saved, or unchanged, headers: { ETag: { description: Strong entity tag (the version), schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointSaveResult' } } } }
         '400': { description: The body is not a JSON object, or a malformed If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Contact point not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: 'Changed since it was read (ContactPointConflict with current), or default_taken (ErrorEnvelope with hint.reason)', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/ContactPointConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
+        '409': { description: 'Changed since it was read (ContactPointConflict with current), or default_taken or fallback_taken (ErrorEnvelope with hint.reason)', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/ContactPointConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '422': { description: 'Invalid members (fields: pointer from the body root and message_key)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
@@ -485,7 +485,7 @@ paths:
     get:
       operationId: getAlertingStatus
       tags: [alerting]
-      description: 'Alerting health from Postgres, answered by any replica, leader or not (T16-039, #580): the leader lease, the live serve processes (heartbeat within 15 s), whether Postgres has a synchronous standby (T19-019), the answering replica''s clock offset, and the organisation''s evaluation, outbox, delivery and contact-point health under row-level security. Reads one READ ONLY snapshot; writes nothing. Hand-written handler; excluded from server generation.'
+      description: 'Alerting health from Postgres, answered by any replica, leader or not (T16-039, #580): the leader lease, the live serve processes (heartbeat within 15 s), whether Postgres has a synchronous standby (T19-019), the answering replica''s clock offset, and the organisation''s evaluation, outbox, delivery and contact-point health and its pipeline health (#577: the watchdog''s last visit, the leader gap, the fallback and the pipeline alerts) under row-level security. Reads one READ ONLY snapshot; writes nothing. Hand-written handler; excluded from server generation.'
       x-permission: alert.rule.read
       responses:
         '200': { description: The status, content: { application/json: { schema: { $ref: '#/components/schemas/AlertingStatus' } } } }
@@ -2499,6 +2499,7 @@ components:
         uid: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
         name: { type: string, minLength: 1, maxLength: 100 }
         isDefault: { type: boolean, default: false }
+        isFallback: { type: boolean, description: 'The organisation''s fallback contact point (#577, T16-017): it receives the pipeline meta-alerts. At most one live contact point per organisation (409 fallback_taken). Absent keeps the stored flag; only an explicit false clears it' }
         delivery: { $ref: '#/components/schemas/ContactPointDelivery' }
         templates: { oneOf: [ { $ref: '#/components/schemas/ContactPointTemplates' }, { type: 'null' } ], description: 'The template overrides; absent, null or {} = the defaults' }
         integrations: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/IntegrationWrite' } }
@@ -2516,6 +2517,7 @@ components:
         uid: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
         name: { type: string, minLength: 1, maxLength: 100 }
         isDefault: { type: boolean, default: false }
+        isFallback: { type: boolean, default: false, description: 'The organisation''s fallback contact point (#577, T16-017): it receives the pipeline meta-alerts. At most one live contact point per organisation (409 fallback_taken)' }
         delivery: { $ref: '#/components/schemas/ContactPointDelivery' }
         templates: { oneOf: [ { $ref: '#/components/schemas/ContactPointTemplates' }, { type: 'null' } ], description: 'The template overrides; absent, null or {} = the defaults' }
         integrations: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/IntegrationCreate' } }
@@ -2527,11 +2529,12 @@ components:
     ContactPoint:
       type: object
       additionalProperties: false
-      required: [uid, name, isDefault, version, etag, createdAt, updatedAt, delivery, templates, integrations]
+      required: [uid, name, isDefault, isFallback, version, etag, createdAt, updatedAt, delivery, templates, integrations]
       properties:
         uid: { type: string }
         name: { type: string }
         isDefault: { type: boolean }
+        isFallback: { type: boolean, description: The organisation's fallback contact point (#577) }
         version: { type: integer, format: int64 }
         etag: { type: string }
         createdAt: { type: string, format: date-time }
@@ -2563,11 +2566,12 @@ components:
     ContactPointSummary:
       type: object
       additionalProperties: false
-      required: [uid, name, isDefault, version, updatedAt, integrations]
+      required: [uid, name, isDefault, isFallback, version, updatedAt, integrations]
       properties:
         uid: { type: string }
         name: { type: string }
         isDefault: { type: boolean }
+        isFallback: { type: boolean }
         version: { type: integer, format: int64 }
         updatedAt: { type: string, format: date-time }
         integrations: { type: array, items: { $ref: '#/components/schemas/IntegrationSummary' } }
@@ -2599,7 +2603,7 @@ components:
     AlertingStatus:
       type: object
       additionalProperties: false
-      required: [mode, shards, self, clockOffsetMs, leader, members, postgres, evaluation, outbox, delivery, contactPoints, contactPointsTruncated]
+      required: [mode, shards, self, clockOffsetMs, leader, members, postgres, evaluation, outbox, delivery, contactPoints, contactPointsTruncated, pipeline]
       description: GET /api/dash/v1/alerting/status (T16-039). Times are ms since the epoch and ages ms on the Postgres clock.
       properties:
         mode: { type: string, x-go-type: string, enum: [leader, sharded], description: 'leader: one fenced leader evaluates every rule (ADR-0073); sharded is not built yet' }
@@ -2614,6 +2618,39 @@ components:
         delivery: { $ref: '#/components/schemas/AlertingQueue' }
         contactPoints: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/AlertingContactPointHealth' }, description: Live contact points by name (case-insensitive) then uid }
         contactPointsTruncated: { type: boolean, description: More than 1000 contact points }
+        pipeline: { $ref: '#/components/schemas/AlertingPipeline' }
+    AlertingPipeline:
+      type: object
+      additionalProperties: false
+      required: [lastPassAt, leaderGapMs, fallback, blocked, alerts, alertsTruncated]
+      description: 'The organisation''s alerting pipeline health (#577, T16-011, T16-017), from the same snapshot: the pipeline watchdog''s last visit, the leader gap, the fallback contact point and its pipeline alerts. lastPassAt is the last visit by any replica (null: never). leaderGapMs is 0 while the alerting/leader lease is held, else the time since it became vacant. blocked says why meta-alerts are not sent: no_fallback (no live fallback contact point) or no_destination (none of its integrations enabled); null when they can be.'
+      properties:
+        lastPassAt: { type: [integer, 'null'], format: int64, minimum: 0, maximum: 253402300799999, description: ms since the epoch; null is never }
+        leaderGapMs: { type: integer, format: int64, minimum: 0 }
+        fallback: { oneOf: [ { $ref: '#/components/schemas/AlertingPipelineFallback' }, { type: 'null' } ], description: null without a live fallback contact point }
+        blocked: { type: [string, 'null'], x-go-type: string, enum: [no_fallback, no_destination, null] }
+        alerts: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/AlertingPipelineAlert' }, description: 'The firing pipeline alerts, then those resolved in the last 24 hours, newest first' }
+        alertsTruncated: { type: boolean, description: More than 100 alerts }
+    AlertingPipelineFallback:
+      type: object
+      additionalProperties: false
+      required: [uid, usable]
+      properties:
+        uid: { type: string }
+        usable: { type: boolean, description: At least one of its integrations is enabled }
+    AlertingPipelineAlert:
+      type: object
+      additionalProperties: false
+      required: [kind, subject, state, since, resolvedAt, delivered, detail]
+      description: 'One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled), deployment (no_leader) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding''s details (fixed keys, string values).'
+      properties:
+        kind: { type: string, x-go-type: string, enum: [rule_not_evaluating, evaluation_stalled, no_leader, outbox_stalled, dispatch_stalled, integration_failing] }
+        subject: { type: string }
+        state: { type: string, x-go-type: string, enum: [firing, resolved] }
+        since: { $ref: '#/components/schemas/EpochMs' }
+        resolvedAt: { type: [integer, 'null'], format: int64, minimum: 0, maximum: 253402300799999, description: ms since the epoch; null while firing }
+        delivered: { type: object, additionalProperties: { type: string, x-go-type: string, enum: [firing, resolved] } }
+        detail: { type: object, additionalProperties: { type: string } }
     AlertingLeader:
       type: object
       additionalProperties: false

@@ -69,14 +69,17 @@ func slotView(stored []integ, view func(field string) any) ([]integ, error) {
 	return out, nil
 }
 
-// auditView is the canonical audit image of a contact point: uid, name, isDefault, delivery and
-// integrations, each secret slot {"set": true}.
-func auditView(uid, name string, isDefault bool, d core.ContactPointDelivery, integs []integ, t core.ContactPointTemplates) ([]byte, error) {
+// auditView is the canonical audit image of a contact point: uid, name, isDefault, isFallback
+// (only when set, #577), delivery and integrations, each secret slot {"set": true}.
+func auditView(uid, name string, isDefault, isFallback bool, d core.ContactPointDelivery, integs []integ, t core.ContactPointTemplates) ([]byte, error) {
 	view, err := slotView(integs, func(string) any { return map[string]any{"set": true} })
 	if err != nil {
 		return nil, err
 	}
 	m := map[string]any{"uid": uid, "name": name, "isDefault": isDefault, "delivery": d, "integrations": view}
+	if isFallback {
+		m["isFallback"] = true
+	}
 	if !t.IsZero() {
 		m["templates"] = t
 	}
@@ -115,7 +118,7 @@ func readView(row store.ContactPointRow, statuses map[string]secrets.Status) (co
 	if err != nil {
 		return core.ContactPoint{}, err
 	}
-	out := core.ContactPoint{UID: row.UID, Name: row.Name, IsDefault: row.IsDefault, Version: row.Version, CreatedAt: row.CreatedAt.UTC(),
+	out := core.ContactPoint{UID: row.UID, Name: row.Name, IsDefault: row.IsDefault, IsFallback: row.IsFallback, Version: row.Version, CreatedAt: row.CreatedAt.UTC(),
 		UpdatedAt: row.UpdatedAt.UTC(), Delivery: d, Templates: tpl, Integrations: make([]core.ContactPointIntegration, 0, len(view))}
 	for _, v := range view {
 		var settings json.RawMessage

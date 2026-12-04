@@ -450,7 +450,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Alerting health from Postgres, answered by any replica, leader or not (T16-039, #580): the leader lease, the live serve processes (heartbeat within 15 s), whether Postgres has a synchronous standby (T19-019), the answering replica's clock offset, and the organisation's evaluation, outbox, delivery and contact-point health under row-level security. Reads one READ ONLY snapshot; writes nothing. Hand-written handler; excluded from server generation. */
+        /** @description Alerting health from Postgres, answered by any replica, leader or not (T16-039, #580): the leader lease, the live serve processes (heartbeat within 15 s), whether Postgres has a synchronous standby (T19-019), the answering replica's clock offset, and the organisation's evaluation, outbox, delivery and contact-point health and its pipeline health (#577: the watchdog's last visit, the leader gap, the fallback and the pipeline alerts) under row-level security. Reads one READ ONLY snapshot; writes nothing. Hand-written handler; excluded from server generation. */
         get: operations["getAlertingStatus"];
         put?: never;
         post?: never;
@@ -2414,6 +2414,8 @@ export interface components {
             name: string;
             /** @default false */
             isDefault: boolean;
+            /** @description The organisation's fallback contact point (#577, T16-017): it receives the pipeline meta-alerts. At most one live contact point per organisation (409 fallback_taken). Absent keeps the stored flag; only an explicit false clears it */
+            isFallback?: boolean;
             delivery?: components["schemas"]["ContactPointDelivery"];
             /** @description The template overrides; absent, null or {} = the defaults */
             templates?: components["schemas"]["ContactPointTemplates"] | null;
@@ -2434,6 +2436,11 @@ export interface components {
             name: string;
             /** @default false */
             isDefault: boolean;
+            /**
+             * @description The organisation's fallback contact point (#577, T16-017): it receives the pipeline meta-alerts. At most one live contact point per organisation (409 fallback_taken)
+             * @default false
+             */
+            isFallback: boolean;
             delivery?: components["schemas"]["ContactPointDelivery"];
             /** @description The template overrides; absent, null or {} = the defaults */
             templates?: components["schemas"]["ContactPointTemplates"] | null;
@@ -2452,6 +2459,8 @@ export interface components {
             uid: string;
             name: string;
             isDefault: boolean;
+            /** @description The organisation's fallback contact point (#577) */
+            isFallback: boolean;
             /** Format: int64 */
             version: number;
             etag: string;
@@ -2505,6 +2514,7 @@ export interface components {
             uid: string;
             name: string;
             isDefault: boolean;
+            isFallback: boolean;
             /** Format: int64 */
             version: number;
             /** Format: date-time */
@@ -2575,6 +2585,50 @@ export interface components {
             contactPoints: components["schemas"]["AlertingContactPointHealth"][];
             /** @description More than 1000 contact points */
             contactPointsTruncated: boolean;
+            pipeline: components["schemas"]["AlertingPipeline"];
+        };
+        /** @description The organisation's alerting pipeline health (#577, T16-011, T16-017), from the same snapshot: the pipeline watchdog's last visit, the leader gap, the fallback contact point and its pipeline alerts. lastPassAt is the last visit by any replica (null: never). leaderGapMs is 0 while the alerting/leader lease is held, else the time since it became vacant. blocked says why meta-alerts are not sent: no_fallback (no live fallback contact point) or no_destination (none of its integrations enabled); null when they can be. */
+        AlertingPipeline: {
+            /**
+             * Format: int64
+             * @description ms since the epoch; null is never
+             */
+            lastPassAt: number | null;
+            /** Format: int64 */
+            leaderGapMs: number;
+            /** @description null without a live fallback contact point */
+            fallback: components["schemas"]["AlertingPipelineFallback"] | null;
+            /** @enum {string|null} */
+            blocked: "no_fallback" | "no_destination" | null;
+            /** @description The firing pipeline alerts, then those resolved in the last 24 hours, newest first */
+            alerts: components["schemas"]["AlertingPipelineAlert"][];
+            /** @description More than 100 alerts */
+            alertsTruncated: boolean;
+        };
+        AlertingPipelineFallback: {
+            uid: string;
+            /** @description At least one of its integrations is enabled */
+            usable: boolean;
+        };
+        /** @description One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled), deployment (no_leader) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding's details (fixed keys, string values). */
+        AlertingPipelineAlert: {
+            /** @enum {string} */
+            kind: "rule_not_evaluating" | "evaluation_stalled" | "no_leader" | "outbox_stalled" | "dispatch_stalled" | "integration_failing";
+            subject: string;
+            /** @enum {string} */
+            state: "firing" | "resolved";
+            since: components["schemas"]["EpochMs"];
+            /**
+             * Format: int64
+             * @description ms since the epoch; null while firing
+             */
+            resolvedAt: number | null;
+            delivered: {
+                [key: string]: "firing" | "resolved";
+            };
+            detail: {
+                [key: string]: string;
+            };
         };
         AlertingLeader: {
             /** Format: uuid */
@@ -4392,7 +4446,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The uid is taken (hint.reason uid_taken; a deleted uid stays reserved) or another contact point is the default (default_taken) */
+            /** @description The uid is taken (hint.reason uid_taken; a deleted uid stays reserved), or another contact point is the default (default_taken) or the fallback (fallback_taken) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4527,7 +4581,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Changed since it was read (ContactPointConflict with current), or default_taken (ErrorEnvelope with hint.reason) */
+            /** @description Changed since it was read (ContactPointConflict with current), or default_taken or fallback_taken (ErrorEnvelope with hint.reason) */
             409: {
                 headers: {
                     [name: string]: unknown;
