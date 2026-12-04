@@ -218,4 +218,3 @@ lease row every 20 ms.
 - Routing, grouping and the timers that ADR-0073 §3 also puts on the leader: #575. The
   evaluation watchdog of ADR-0073 §3 runs lease-free on every replica instead
   ([pipeline watchdog](alert-watchdog.md), ADR-0078); the `alerting/watchdog` lease row is unused.
-- The watchdog lease holder (`alerting/watchdog` is only seeded).
