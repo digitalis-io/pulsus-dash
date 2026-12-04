@@ -37,6 +37,23 @@ describe('draft round trip (#528 §3.2, ALR-099)', () => {
     });
   }
 
+  it('keeps loaded empty values through a title-only save (review r1 #2)', () => {
+    const s: AlertRuleSpec = {
+      ...fixture('valid-standalone.json'),
+      labels: { team: '', env: 'prod' },
+      annotations: { summary: '', runbook_url: 'https://runbooks.example/x' },
+    };
+    const d = draftFromSpec(s);
+    expect(specFromDraft(d)).toEqual(s);
+    const edited = specFromDraft({ ...d, title: 'Renamed' });
+    expect(edited).toEqual({ ...s, title: 'Renamed' });
+    expect(edited.labels).toEqual({ team: '', env: 'prod' });
+    expect(edited.annotations).toEqual({ summary: '', runbook_url: 'https://runbooks.example/x' });
+    // A new rule's untouched placeholder rows are still not saved.
+    const fresh = emptyDraft('demo', 'demo', 'payments');
+    expect(specFromDraft({ ...fresh, title: 'New' })).not.toHaveProperty('annotations');
+  });
+
   it('keeps a default member that was present', () => {
     const s: AlertRuleSpec = { ...fixture('valid-standalone.json'), noData: 'alert' };
     const back = specFromDraft(draftFromSpec(s));

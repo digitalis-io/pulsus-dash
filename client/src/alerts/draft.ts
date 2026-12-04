@@ -25,6 +25,11 @@ export const POLICIES: readonly Policy[] = ['alert', 'ignore', 'keepLast', 'ok']
 export interface Row {
   readonly name: string;
   readonly value: string;
+  /**
+   * A row a new rule starts with (Summary, Description, Runbook URL) that was never given a value:
+   * not saved while its value is empty. A loaded row never has it, so a stored empty value stays.
+   */
+  readonly placeholder?: true;
 }
 
 export interface DraftQuery {
@@ -133,7 +138,7 @@ export function emptyDraft(
     notify: true,
     damping: false,
     labels: [],
-    annotations: DEFAULT_ANNOTATIONS.map((name) => ({ name, value: '' })),
+    annotations: DEFAULT_ANNOTATIONS.map((name) => ({ name, value: '', placeholder: true })),
     links: [],
     keep: {},
     present: new Set(),
@@ -244,6 +249,7 @@ function rowErrors(list: 'labels' | 'annotations', rs: readonly Row[]): FieldErr
       if (r.value !== '') out.push({ pointer, messageKey: 'alerts.row.nameRequired' });
       return;
     }
+    if (emptyRow(r)) return;
     if (seen.has(r.name)) out.push({ pointer, messageKey: 'alerts.row.duplicate' });
     seen.add(r.name);
   });
@@ -293,9 +299,12 @@ function conditionSpec(c: DraftCondition): RuleCondition {
   }
 }
 
-/** The rows as a map: a row without a name or without a value is empty and dropped. */
+/** An empty row: no name, or a placeholder still without a value. Never saved. */
+const emptyRow = (r: Row): boolean => r.name === '' || (r.placeholder === true && r.value === '');
+
+/** The rows as a map, the empty ones dropped (a loaded empty value is kept). */
 function rowMap(rs: readonly Row[]): Record<string, string> | undefined {
-  const kept = rs.filter((r) => r.name !== '' && r.value !== '');
+  const kept = rs.filter((r) => !emptyRow(r));
   return kept.length === 0 ? undefined : Object.fromEntries(kept.map((r) => [r.name, r.value]));
 }
 
@@ -349,7 +358,8 @@ function stable(v: unknown): string {
 /** The draft as it compares: its spec when it builds one, else the draft without empty rows. */
 function comparable(d: RuleDraft): string {
   if (checkDraft(d).length === 0) return stable(specFromDraft(d));
-  const drop = (rs: readonly Row[]) => rs.filter((r) => r.name !== '' || r.value !== '');
+  const drop = (rs: readonly Row[]) =>
+    rs.filter((r) => !emptyRow(r)).map((r) => ({ name: r.name, value: r.value }));
   return stable({ ...d, labels: drop(d.labels), annotations: drop(d.annotations) });
 }
 
