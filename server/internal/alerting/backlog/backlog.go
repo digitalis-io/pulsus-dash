@@ -21,12 +21,11 @@ const DefaultEvery = 15 * time.Second
 // refreshTimeout bounds one refresh over every organisation.
 const refreshTimeout = 10 * time.Second
 
-// Options are the refresher's dependencies. Every 0 is DefaultEvery; Now nil is time.Now; a nil
-// Registerer keeps the gauges unregistered.
+// Options are the refresher's dependencies. Every 0 is DefaultEvery; a nil Registerer keeps the
+// gauges unregistered. The ages are computed by Postgres: no local clock is read.
 type Options struct {
 	DB         *store.Db
 	Every      time.Duration
-	Now        func() time.Time
 	Registerer prometheus.Registerer
 	Logger     *slog.Logger
 }
@@ -45,9 +44,6 @@ type Refresher struct {
 func New(o Options) (*Refresher, error) {
 	if o.Every <= 0 {
 		o.Every = DefaultEvery
-	}
-	if o.Now == nil {
-		o.Now = time.Now
 	}
 	r := &Refresher{o: o, log: o.Logger,
 		outbox: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_outbox_pending",
@@ -81,31 +77,25 @@ func (r *Refresher) Refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var events, jobs int64
-	var oldestEvent, oldestDue *time.Time
+	var sum store.Backlog
 	for _, org := range orgs {
 		err := r.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
-			p, err := tx.DispatchProbe(ctx)
+			b, err := tx.BacklogProbe(ctx)
 			if err != nil {
 				return err
 			}
-			n, due, err := tx.DeliveryJobsStats(ctx)
-			if err != nil {
-				return err
-			}
-			events, jobs = events+p.Pending, jobs+n
-			oldestEvent, oldestDue = earliest(oldestEvent, p.Oldest), earliest(oldestDue, due)
+			sum.Events, sum.Jobs = sum.Events+b.Events, sum.Jobs+b.Jobs
+			sum.EventsAgeSec, sum.JobsDueAgeSec = max(sum.EventsAgeSec, b.EventsAgeSec), max(sum.JobsDueAgeSec, b.JobsDueAgeSec)
 			return nil
 		})
 		if err != nil {
 			return fmt.Errorf("backlog of %s: %w", org, err)
 		}
 	}
-	now := r.o.Now()
-	r.outbox.Set(float64(events))
-	r.outboxOldest.Set(age(now, oldestEvent))
-	r.jobs.Set(float64(jobs))
-	r.jobsOldestDue.Set(age(now, oldestDue))
+	r.outbox.Set(float64(sum.Events))
+	r.outboxOldest.Set(sum.EventsAgeSec)
+	r.jobs.Set(float64(sum.Jobs))
+	r.jobsOldestDue.Set(sum.JobsDueAgeSec)
 	return nil
 }
 
@@ -130,19 +120,4 @@ func (r *Refresher) Run(ctx context.Context) {
 		case <-t.C:
 		}
 	}
-}
-
-func earliest(a, b *time.Time) *time.Time {
-	if a == nil || (b != nil && b.Before(*a)) {
-		return b
-	}
-	return a
-}
-
-// age is now − t in seconds, 0 for none or a time in the future.
-func age(now time.Time, t *time.Time) float64 {
-	if t == nil {
-		return 0
-	}
-	return max(0, now.Sub(*t).Seconds())
 }

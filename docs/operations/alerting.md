@@ -292,8 +292,8 @@ server:
 
 Every replica measures the backlog every 15 s, over every organisation, whether delivery and
 dispatch are enabled or not and whether it leads or not: a backlog that nothing consumes (for
-example with `alerting.delivery.enabled: false`) still shows. Every replica reports the same
-values, so alert on `max`.
+example with `alerting.delivery.enabled: false`) still shows. The ages are computed by Postgres, so
+every replica reports the same values whatever its own clock; alert on `max`.
 
 | Metric | Type | Meaning |
 |---|---|---|

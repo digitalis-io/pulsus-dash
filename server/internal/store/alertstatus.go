@@ -74,3 +74,19 @@ func (d *Db) AlertingStatus(ctx context.Context, org core.OrgID) (core.AlertingS
 	}
 	return st, nil
 }
+
+// Backlog is one organisation's alerting backlog with ages computed by Postgres.
+type Backlog struct {
+	Events, Jobs                int64
+	EventsAgeSec, JobsDueAgeSec float64
+}
+
+// BacklogProbe reads the organisation's backlog (the backlog gauges, #580): its pending outbox
+// events and unfinished delivery jobs, and the oldest of each as an age on the Postgres clock.
+func (t *OrgTx) BacklogProbe(ctx context.Context) (Backlog, error) {
+	r, err := t.q.BacklogProbe(ctx, pgUUID(t.org))
+	if err != nil {
+		return Backlog{}, fmt.Errorf("store: backlog probe: %w", err)
+	}
+	return Backlog{Events: r.Events, Jobs: r.Jobs, EventsAgeSec: r.EventsAgeS, JobsDueAgeSec: r.JobsDueAgeS}, nil
+}

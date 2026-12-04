@@ -4,6 +4,8 @@ package backlog
 
 import (
 	"context"
+	"math"
+	"strconv"
 	"testing"
 	"time"
 
@@ -70,6 +72,29 @@ func TestBacklogGauges(t *testing.T) {
 			}
 			if got := testutil.ToFloat64(r.jobsOldestDue); got < 25 || got > 90 {
 				t.Errorf("dash_alerting_delivery_oldest_due_seconds = %v, want about 30", got)
+			}
+			// Two replicas read the same rows (code review r2 #2): the ages are Postgres's, so they agree
+			// with each other and with Postgres whatever each replica's clock says. The package reads
+			// no local clock (TestNoLocalClock).
+			r2, err := New(Options{DB: d})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := r2.Refresh(ctx); err != nil {
+				t.Fatal(err)
+			}
+			pgEvent, _ := strconv.ParseFloat(storetest.QueryString(t, db.SuperURL,
+				"SELECT extract(epoch FROM now() - min(visible_at))::text FROM alert_events WHERE consumed_at IS NULL"), 64)
+			pgDue, _ := strconv.ParseFloat(storetest.QueryString(t, db.SuperURL,
+				"SELECT extract(epoch FROM now() - min(due_at))::text FROM delivery_jobs WHERE done_at IS NULL"), 64)
+			for _, c := range []struct {
+				name     string
+				a, b, pg float64
+			}{{"outbox", testutil.ToFloat64(r.outboxOldest), testutil.ToFloat64(r2.outboxOldest), pgEvent},
+				{"due", testutil.ToFloat64(r.jobsOldestDue), testutil.ToFloat64(r2.jobsOldestDue), pgDue}} {
+				if math.Abs(c.a-c.b) > 2 || math.Abs(c.a-c.pg) > 2 {
+					t.Errorf("%s age: replica 1 %v, replica 2 %v, Postgres %v; want equal within 2 s", c.name, c.a, c.b, c.pg)
+				}
 			}
 			storetest.Exec(t, db.SuperURL, "UPDATE alert_events SET consumed_at = now() WHERE org_id = $1", orgs[1])
 			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET status = 'delivered', done_at = now() WHERE org_id = $1", orgs[1])

@@ -35,7 +35,7 @@ on leadership.
   "outbox": { "pending": 0, "oldestAgeMs": null },
   "delivery": { "pending": 2, "oldestAgeMs": 800 },
   "contactPoints": [
-    { "uid": "ops", "name": "Ops", "isDefault": true, "health": "healthy", "pending": 2,
+    { "uid": "ops", "name": "Ops", "isDefault": true, "health": "healthy", "successRatio": 1, "pending": 2,
       "delivered1h": 14, "failed1h": 0, "lastDeliveredAt": 1799999990000, "lastFailedAt": null }
   ],
   "contactPointsTruncated": false
@@ -63,8 +63,10 @@ Health follows T16-016: the contact point's `notification_deliveries` rows of th
 delivered against failures. `failed`, `expired`, `retrying`, `rate_limited` and `unknown` rows are
 failures; a policy-read failure is one `retrying` row per job whose time is refreshed on every
 retry (`redaction_unavailable`, T16-019), so an ongoing one stays the newest row. `in_flight` rows,
-test sends and decisions that are not sends (`coalesced`, `muted`, `silenced`, `inhibited`) are
-not counted.
+decisions that are not sends (`coalesced`, `muted`, `silenced`, `inhibited`) and every row of a
+test send are not counted: a `test` row, and any row of a `kind=test` job, such as the `expired`
+row of a test that was never sent. A row whose job was already pruned counts as a notification
+unless its status is `test`.
 
 | `health` | When |
 |---|---|
@@ -138,7 +140,9 @@ leader, so sum them over replicas.
 ### The backlog gauges
 
 `internal/alerting/backlog` refreshes four gauges at start-up and every 15 s on every process,
-whether delivery and dispatch are enabled or not and whether the process leads or not. It reads
+whether delivery and dispatch are enabled or not and whether the process leads or not. The ages
+are computed by Postgres (`now()` minus `visible_at` or `due_at`), never from the replica's own
+clock, so every replica reports the same values for the same rows. It reads
 each organisation (`alerting_org_ids()`) in its own organisation-bound transaction, within 10 s
 for the whole pass; a failed pass keeps the previous values and logs `alerting_backlog_failed`
 once per failing streak.

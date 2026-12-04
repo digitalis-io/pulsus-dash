@@ -45,3 +45,15 @@ LEFT JOIN delivery_jobs j ON j.org_id = c.org_id AND j.contact_point_id = c.id A
 WHERE c.org_id = sqlc.arg(org_id) AND c.deleted_at IS NULL
 GROUP BY c.org_id, c.id
 ORDER BY lower(c.name), c.uid LIMIT sqlc.arg(max_rows);
+
+-- BacklogProbe is the backlog gauges' read of one organisation (#580): pending outbox events and
+-- unfinished delivery jobs, and the oldest of each as an age in seconds computed by Postgres (now()
+-- minus visible_at, or due_at; 0 for none or a time ahead), so a replica's own clock never enters.
+-- name: BacklogProbe :one
+SELECT
+  (SELECT count(*) FROM alert_events e WHERE e.org_id = sqlc.arg(org_id) AND e.consumed_at IS NULL)::bigint AS events,
+  greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(coalesce(e.visible_at, e.created_at))) FROM alert_events e
+    WHERE e.org_id = sqlc.arg(org_id) AND e.consumed_at IS NULL), 0))::float8 AS events_age_s,
+  (SELECT count(*) FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.done_at IS NULL)::bigint AS jobs,
+  greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(j.due_at)) FROM delivery_jobs j
+    WHERE j.org_id = sqlc.arg(org_id) AND j.done_at IS NULL), 0))::float8 AS jobs_due_age_s;

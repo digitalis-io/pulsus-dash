@@ -11,6 +11,38 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const backlogProbe = `-- name: BacklogProbe :one
+SELECT
+  (SELECT count(*) FROM alert_events e WHERE e.org_id = $1 AND e.consumed_at IS NULL)::bigint AS events,
+  greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(coalesce(e.visible_at, e.created_at))) FROM alert_events e
+    WHERE e.org_id = $1 AND e.consumed_at IS NULL), 0))::float8 AS events_age_s,
+  (SELECT count(*) FROM delivery_jobs j WHERE j.org_id = $1 AND j.done_at IS NULL)::bigint AS jobs,
+  greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(j.due_at)) FROM delivery_jobs j
+    WHERE j.org_id = $1 AND j.done_at IS NULL), 0))::float8 AS jobs_due_age_s
+`
+
+type BacklogProbeRow struct {
+	Events      int64
+	EventsAgeS  float64
+	Jobs        int64
+	JobsDueAgeS float64
+}
+
+// BacklogProbe is the backlog gauges' read of one organisation (#580): pending outbox events and
+// unfinished delivery jobs, and the oldest of each as an age in seconds computed by Postgres (now()
+// minus visible_at, or due_at; 0 for none or a time ahead), so a replica's own clock never enters.
+func (q *Queries) BacklogProbe(ctx context.Context, orgID pgtype.UUID) (BacklogProbeRow, error) {
+	row := q.db.QueryRow(ctx, backlogProbe, orgID)
+	var i BacklogProbeRow
+	err := row.Scan(
+		&i.Events,
+		&i.EventsAgeS,
+		&i.Jobs,
+		&i.JobsDueAgeS,
+	)
+	return i, err
+}
+
 const statusContactPoints = `-- name: StatusContactPoints :many
 SELECT c.id, c.uid, c.name, c.is_default, count(j.id) FILTER (WHERE j.done_at IS NULL)::bigint AS pending
 FROM contact_points c
