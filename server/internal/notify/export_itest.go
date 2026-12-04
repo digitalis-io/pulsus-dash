@@ -20,6 +20,7 @@ const (
 	HookFinalise    = hookFinalise
 	HookInMark      = hookInMark
 	HookClaimStart  = hookClaimStart
+	HookLoadSecrets = hookLoadSecrets
 )
 
 // SetHooks installs the test hooks on o.

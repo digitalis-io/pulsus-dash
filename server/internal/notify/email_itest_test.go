@@ -4,6 +4,7 @@ package notify_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -21,6 +22,8 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -467,6 +470,86 @@ func TestEmailPartialFinalReplyResends(t *testing.T) {
 				if len(d) != 2 || !bytes.Equal(d[0], d[1]) || !bytes.Contains(d[0], []byte("\r\nMessage-ID: <")) {
 					t.Errorf("partial %d: %d messages, want 2 byte-equal with one Message-ID", i, len(d))
 				}
+			}
+		})
+	}
+}
+
+// TestEmailPasswordRotationSnapshot (#574 review r2 #1): while the worker is between its read of
+// the contact point and its read of the password, one save moves the integration to another relay
+// and replaces the password (the secret row keeps its id). The worker reads both from one
+// snapshot, so it sends the previous password to the previous relay; the previous relay never
+// receives the new password, and the new relay gets nothing from this job.
+func TestEmailPasswordRotationSnapshot(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			prev := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS})
+			next := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS})
+			const oldPW, newPW = "old-password-0123", "new-password-4567"
+			hook := emailHook(prev, "tls", map[string]any{"auth": map[string]any{"username": "relay-user"}})
+			hook.SMTPPassword = oldPW
+			id, _ := e.emailJob(t, e.org, hook, 0, notifytest.Job{})
+			cpID := uuid.MustParse(storetest.QueryString(t, e.tdb.SuperURL, "SELECT contact_point_id::text FROM delivery_jobs WHERE id = $1", id))
+			ref := storetest.QueryString(t, e.tdb.SuperURL, `SELECT integrations->0->'settings'->'auth'->'password'->>'ref' FROM contact_points WHERE id = $1`, cpID)
+			var once sync.Once
+			at := func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p != notify.HookLoadSecrets || info.Job != id {
+					return true
+				}
+				once.Do(func() {
+					// One save: the new relay and the new password, committed while the worker waits.
+					moved := emailHook(next, "tls", map[string]any{"auth": map[string]any{"username": "relay-user"}}).Email
+					moved["auth"].(map[string]any)["password"] = map[string]any{"ref": ref}
+					integs, _ := json.Marshal([]map[string]any{{"uid": "hook", "kind": "email", "disabled": false, "settings": moved}})
+					var in secrets.Input
+					if err := json.Unmarshal([]byte(`{"value":"`+newPW+`"}`), &in); err != nil {
+						t.Error(err)
+						return
+					}
+					err := e.db.Tx(itestCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+						refs, err := e.sec.ApplyAll(ctx, tx, core.LocalActor(), secrets.OwnerRow{Table: "contact_points", ID: cpID},
+							map[string]secrets.Input{"hook.auth.password": in})
+						if err != nil {
+							return err
+						}
+						if refs["hook.auth.password"].String() != ref {
+							t.Errorf("the rotation moved the secret row: %v, want %s", refs, ref)
+						}
+						return tx.SetContactPointIntegrations(ctx, cpID, integs)
+					})
+					if err != nil {
+						t.Errorf("the concurrent save: %v", err)
+					}
+				})
+				return true
+			}
+			e.start(t, wopts{at: at})
+			waitFor(t, 60*time.Second, "the email job", e.done(t, id))
+			var got []string
+			for _, s := range prev.Sessions() {
+				for _, l := range s.Lines {
+					if r, ok := strings.CutPrefix(l, "auth-response "); ok {
+						dec, _ := base64.StdEncoding.DecodeString(r)
+						got = append(got, string(dec))
+					}
+				}
+			}
+			for _, cred := range got {
+				if strings.Contains(cred, newPW) {
+					t.Fatalf("the previous relay received the new password")
+				}
+			}
+			if len(got) != 1 || !strings.HasSuffix(got[0], "\x00"+oldPW) {
+				t.Errorf("the previous relay got %d credential lines, want the previous password once", len(got))
+			}
+			if next.Conns() != 0 {
+				t.Errorf("%d connections to the new relay from the old job, want 0", next.Conns())
+			}
+			if j := e.job(t, id); j.status != "delivered" {
+				t.Errorf("job %s %q, want delivered with the previous pair", j.status, j.lastErr)
 			}
 		})
 	}
