@@ -271,6 +271,10 @@ func TestFollowUpIndexes(t *testing.T) {
 				t.Fatalf("migrate to 16: %v", err)
 			}
 			leaf := "alert_transitions_r13_" + time.Now().UTC().Format("2006_01")
+			// This binary's migrate built the follow-up indexes already: back to a schema-16 state.
+			storetest.Exec(t, db.SuperURL, "DROP INDEX IF EXISTS public.alert_instances_active")
+			storetest.Exec(t, db.SuperURL, "DROP INDEX IF EXISTS public.alert_transitions_rule")
+			storetest.Exec(t, db.SuperURL, "DROP INDEX IF EXISTS public.alert_transitions_r13_rule")
 			storetest.Exec(t, db.SuperURL, "CREATE INDEX alert_instances_active ON public.alert_instances (org_id)")
 			storetest.Exec(t, db.SuperURL, "UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'public.alert_instances_active'::regclass")
 			storetest.Exec(t, db.SuperURL, "CREATE INDEX "+leaf+"_rule_idx ON public."+leaf+" (org_id, rule_id, at, id)")
