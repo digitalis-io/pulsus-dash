@@ -76,11 +76,13 @@ func TestPauseResumeEvaluator(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c)
 			e.cp(t, e.org, "cp-a", true)
-			// The evaluator's clock is held and moved one tick at a time; it starts 5 minutes back,
-			// so every tick it runs is in the past of the dispatcher's wall clock.
+			// The evaluator's clock is held and moved one tick at a time from now; the dispatcher's
+			// clock runs 5 minutes ahead, so every tick is in its past. (Not the other way round: a
+			// tick before today's UTC midnight has no partition in a fresh database.)
 			ev := &clock{}
-			ev.Set(time.Now().UTC().Add(-5 * time.Minute))
+			ev.Set(time.Now().UTC())
 			e.clock.Real()
+			e.clock.Add(5 * time.Minute)
 			src := &switchSource{firing: map[uuid.UUID]bool{}, n: 1}
 			fs := &evaltest.FakeSource{Fn: src.fn}
 			n := e.startNode(t, pnodeOpts{name: "a", src: fs, evalClock: ev.Now, timing: Timing{GroupWait: ms2(200), GroupInterval: time.Second,
@@ -222,8 +224,9 @@ func TestResumeNoStaleRepeat(t *testing.T) {
 			e := newEnv(t, c)
 			e.cp(t, e.org, "cp-a", true)
 			ev := &clock{}
-			ev.Set(time.Now().UTC().Add(-5 * time.Minute))
+			ev.Set(time.Now().UTC())
 			e.clock.Real()
+			e.clock.Add(5 * time.Minute) // every tick is in the dispatcher's past (see TestPauseResumeEvaluator)
 			src := &switchSource{firing: map[uuid.UUID]bool{}, n: 1}
 			fs := &evaltest.FakeSource{Fn: src.fn}
 			n := e.startNode(t, pnodeOpts{name: "a", src: fs, evalClock: ev.Now, timing: Timing{GroupWait: ms2(200), GroupInterval: ms2(500),
