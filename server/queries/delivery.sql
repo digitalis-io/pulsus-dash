@@ -8,9 +8,9 @@ SELECT x::uuid AS id FROM public.alerting_org_ids() AS x;
 -- EnqueueDeliveryJobs: expires_at is the absolute expires_ats element when not NULL (a test job's
 -- deadline, #600), else now() + its lifetime.
 -- name: EnqueueDeliveryJobs :execrows
-INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at,
+INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
   max_attempts, timeout_ms, expires_at, fencing, payload)
-SELECT sqlc.arg(org_id)::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.kind, now(), u.max_attempts, u.timeout_ms,
+SELECT sqlc.arg(org_id)::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.ikind, u.kind, now(), u.max_attempts, u.timeout_ms,
   COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)), u.fencing, u.payload::jsonb
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
@@ -18,6 +18,7 @@ FROM ROWS FROM (
     unnest(sqlc.arg(contact_points)::uuid[]),
     unnest(sqlc.arg(integration_uids)::text[]),
     unnest(sqlc.arg(integration_idxs)::smallint[]),
+    unnest(sqlc.arg(integration_kinds)::text[]),
     unnest(sqlc.arg(kinds)::text[]),
     unnest(sqlc.arg(max_attempts)::bigint[]),
     unnest(sqlc.arg(timeouts_ms)::bigint[]),
@@ -25,7 +26,7 @@ FROM ROWS FROM (
     unnest(sqlc.arg(expires_ats)::timestamptz[]),
     unnest(sqlc.arg(fencings)::bigint[]),
     unnest(sqlc.arg(payloads)::text[]))
-  AS u(id, idem_key, cp, iuid, iidx, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload)
+  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload)
 ON CONFLICT (org_id, idem_key) DO NOTHING;
 
 -- name: NotifyDeliveryJobs :exec
@@ -41,7 +42,7 @@ WITH c AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost FROM delivery_j
 UPDATE delivery_jobs j SET claimed_by = sqlc.arg(worker)::uuid, claim_token = j.claim_token + 1,
   claim_expires_at = now() + make_interval(secs => 3 * j.timeout_ms / 1000.0 + 10)
 FROM c WHERE j.org_id = sqlc.arg(org_id) AND j.id = c.id
-RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration_idx, j.kind, j.due_at, j.attempt,
+RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration_idx, j.integration_kind, j.kind, j.due_at, j.attempt,
   j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
   j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, now()::timestamptz AS db_now;
 

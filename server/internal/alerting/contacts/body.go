@@ -310,6 +310,7 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 		is.add("/integrations", "contact.integrations.invalid")
 	}
 	p.Integrations = decodeIntegrations(rawIntegs, is)
+	immutableKinds(p.Integrations, stored, is)
 	for i := range p.Integrations {
 		p.resolve(i, stored, is)
 	}
@@ -495,6 +496,20 @@ func decodeIntegrations(arr []any, is *issues) []integ {
 	return out
 }
 
+// immutableKinds refuses an integration whose uid is stored with another kind (#574 §4.2, every
+// kind): a job bound to the stored kind must never meet another notifier under the same uid.
+// Changing a kind is removing the integration and adding one under a new uid.
+func immutableKinds(integs []integ, stored []integ, is *issues) {
+	for i, in := range integs {
+		if in.UID == "" || in.Kind == "" {
+			continue
+		}
+		if j := slices.IndexFunc(stored, func(s integ) bool { return s.UID == in.UID }); j >= 0 && stored[j].Kind != in.Kind {
+			is.add("/integrations/"+strconv.Itoa(i)+"/kind", "contact.integrations.kind.immutable")
+		}
+	}
+}
+
 // takeBadUTF8 removes and reports the bad-UTF-8 strings at or below the slot pointer ptr.
 func (p *prepared) takeBadUTF8(ptr string) bool {
 	found := false
@@ -610,6 +625,20 @@ func (p *prepared) resolve(i int, stored []integ, is *issues) {
 			// secret left in the field is cleared.
 			pointerDelete(settings, sl.Pointer)
 			p.Inputs[field] = clearInput()
+		}
+	}
+	// A secret bound to part of the settings (email's password and its relay, #574): a kept one
+	// whose binding the new settings break must be supplied again or dropped.
+	if b, ok := nt.(notify.SecretBinder); ok {
+		var was map[string]any
+		if j := slices.IndexFunc(stored, func(s integ) bool { return s.UID == in.UID && s.Kind == in.Kind }); j >= 0 {
+			was, _ = stored[j].Settings.(map[string]any)
+		}
+		if bad := b.BindSecrets(settings, was); len(bad) > 0 {
+			for _, f := range bad {
+				is.add(base+f.Pointer, f.MessageKey)
+			}
+			return
 		}
 	}
 	raw, err := json.Marshal(settings)

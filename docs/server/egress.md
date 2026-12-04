@@ -1,10 +1,13 @@
 # Egress
 
-`server/internal/egress` sends every outbound request to a user-configured receiver: today the
-[deliveries](alert-delivery.md) of the [webhook](webhook.md). A contact point URL is user input,
-so the client stops it from reaching the cluster, the cloud metadata service or another tenant's
-private network. It is the only package besides `internal/pulsusdb` that may build HTTP clients
-(`forbidigo`, `pulsusdb-only`).
+`server/internal/egress` opens every outbound connection to a user-configured receiver: the
+[deliveries](alert-delivery.md) of the [webhook](webhook.md) and [Slack](slack.md) (`Do`, HTTP)
+and of [email](email.md) (`Dial`, a TCP connection to the SMTP relay, #574). A contact point URL
+or relay host is user input, so the client stops it from reaching the cluster, the cloud metadata
+service or another tenant's private network. It is the only package besides `internal/pulsusdb`
+that may build HTTP clients (`forbidigo`, `pulsusdb-only`) or dial (`forbidigo`, `egress-dial`:
+`net.Dial*`, `tls.Dial*`, `net/smtp`'s dialers and the `net.Dialer` and `tls.Dialer` methods
+anywhere else fail lint; tests and `internal/store/storetest` are exempt).
 
 Design: T18-021 and §4.9 in [T18](../../designs/technical/T18-security.md) (the Go subset built
 here); [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md); T16-016 in
@@ -20,6 +23,13 @@ here); [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies
 | The scheme is `https`, or `http` with `egress.allow_http` | `scheme` |
 | With mode `allowlist`, the host is in `egress.allow_hosts` (exact, or `*.domain`) | `host` |
 | Every dialled address, checked before the dial and again in `net.Dialer.Control` on the connected address | `cluster_cidr` (rule 1 below) or `denied_cidr` (rule 2) |
+
+`Client.Dial(ctx, DialRequest{Org, Host, Port})` (#574) applies the same mode, allowlist (on the
+host as written), resolver, address rule and 5 s connect timeout to a TCP connection, with the
+same `DeniedError` reasons and no dial when refused; the scheme check does not apply. The caller
+owns the connection and its deadlines. `Client.TLSConfig(host, *TLSOptions)` is the TLS
+configuration `Do` uses (TLS 1.2 or later, the system pool plus the extra CAs, the server name or
+else the host), for a caller that runs its own handshake (STARTTLS).
 
 When a host name resolves to several addresses and every one is refused, the reason is the first
 refused address's. When an allowed address was dialled and failed, that dial error is returned
@@ -70,7 +80,7 @@ connection opened under organisation A's exception is never reused for organisat
 | Connect | 5 s |
 | TLS handshake | 5 s (TLS 1.2 or later; extra CAs from `TLSOptions.RootCAsPEM`, added to the system pool) |
 | Request | `min(Request.Timeout, 30 s)`, including the response body |
-| Response body | drained and counted up to 10 MiB (`Response.Length`), never kept; a read that fails after the status and headers arrived sets `Truncated` and still returns them |
+| Response body | drained and counted up to 10 MiB (`Response.Length`), never kept; a read that fails after the status and headers arrived sets `Truncated` and still returns them. `Request.Peek` (0 to 64) keeps that many leading bytes in `Response.Peek` for the caller to match and clear (Slack's error token) |
 | Replay | none: the request's body is not rewindable by the transport (`GetBody` is nil), so a failure on a reused connection is returned, never resent; one `Do` is at most one send |
 
 ## Errors
@@ -94,6 +104,7 @@ connection opened under organisation A's exception is never reused for organisat
 |---|---|---|
 | `egress.mode` | `open` | `open`, `allowlist` or `deny` (`must be one of open, allowlist, deny`) |
 | `egress.allow_hosts` | `[]` | host names or `*.domain`; used by `allowlist` |
-| `egress.allow_http` | `false` | also accept `http://` receivers (and webhook URLs) |
+| `egress.allow_http` | `false` | also accept `http://` receivers (webhook and Slack URLs) |
+| `egress.allow_plain_smtp` | `false` | also accept email integrations with `security: none` (SMTP without TLS, so no `auth` or `tls`); `PULSUS_DASH_EGRESS_ALLOW_PLAIN_SMTP` |
 | `egress.exceptions` | `[]` | `[{org, cidr}]` as above; `PULSUS_DASH_EGRESS_EXCEPTIONS=<org>=<cidr>,<org>=<cidr>` |
 | `alerting.delivery.egress.cluster_cidrs` | `[]` | the cluster's pod, service and node ranges; CIDRs, always denied |

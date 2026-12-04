@@ -604,6 +604,25 @@ reverse is dropping the trigger, its function and the three columns (`TestMigrat
 | `delivery_jobs.template_fallback` | `text` | the code of the override that fell back to its default for the stored body (`parse`, `forbidden`, `exec`, `steps`, `output`, `memory`, `depth`, `deadline`), or NULL; set with the body (`SetDeliveryJobBody`) |
 | `notification_deliveries.template_fallback` | `text` | the job's `template_fallback`, copied to each attempt and decision row by the invoker trigger `notification_deliveries_template_fallback` (`BEFORE INSERT`, function `pulsus_delivery_template_fallback`), so a schema-13 worker's rows record it too |
 
+## Schema (migration 16)
+
+`server/migrations/00016_notify_kinds.sql` (#574, T11 §4.6, §4.11, [contact points](contact-points.md#kinds),
+[email](email.md#threading)) adds two columns and replaces one trigger function: metadata only,
+no rewrite and no backfill (T11-012, T11-014), under a 5 s lock timeout, no new grant.
+
+| Change | Detail |
+|---|---|
+| `delivery_jobs.integration_kind` | `text NOT NULL DEFAULT 'webhook'`: the kind the job was enqueued for. A constant default is stored in the catalogue, so every existing row and every row a schema-15 binary inserts (webhook only) reads `webhook`. `EnqueueDeliveryJobs` writes it explicitly (the dispatcher and the test send), the claim returns it, and the worker fails a job whose integration now has another kind (`integration kind changed`) |
+| `nflog_lineages.msgid_domain` | `text`, nullable without a default: `email.MsgDomain(server.public_url)` when the dispatcher opens the lineage, never changed; NULL for a lineage an older writer opened (its emails use the current `server.public_url`) |
+| `pulsus_route_revision()` | as migration 13, with each integration's `kind` in the compared `(uid, disabled, kind)` list: a kind switched in place on the live default (by any writer, an older release included) bumps the route revision, and the dispatcher retires the lineage |
+
+A schema-15 binary serves schema 16 during a roll: it writes no kind (the default applies) and
+opens lineages without a domain; it cannot send Slack or email jobs (`integration kind not
+supported`), so finish the roll before adding those integrations
+([operating alerting](../operations/alerting.md#upgrading-to-schema-16)). There is no Down
+section (T11-012); the reverse is restoring migration 13's `pulsus_route_revision` and dropping
+the two columns (`TestMigration16`, as the production owner role).
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

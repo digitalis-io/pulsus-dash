@@ -1,0 +1,1 @@
+{"text":"● Firing (2): HighLatency · critical &amp; &lt;ops&gt;","attachments":[{"color":"#D0342C","blocks":[{"type":"section","text":{"type":"mrkdwn","text":"*HighLatency* · critical\n● p99 latency above 500 ms\n<https://dash.example.test/alerting/rules/high-latency?fp=0000000000000001|Open in Alert Lens>"}}]}]}

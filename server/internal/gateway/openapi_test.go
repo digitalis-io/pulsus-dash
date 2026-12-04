@@ -1,10 +1,13 @@
 package gateway
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -299,7 +302,8 @@ func TestOpenAPIContactPointSchemas(t *testing.T) {
 		t.Errorf("contentKind enum %v, want the six kinds", ck["enum"])
 	}
 	for _, name := range []string{"ContactPoint", "ContactPointWrite", "ContactPointList", "ContactPointSaveResult", "ContactPointConflict",
-		"IntegrationWrite", "WebhookSettings", "WebhookSettingsWrite", "ContactPointDelivery"} {
+		"WebhookIntegrationWrite", "SlackIntegrationWrite", "EmailIntegrationWrite", "UnsupportedIntegration", "WebhookSettings", "WebhookSettingsWrite",
+		"SlackSettings", "SlackSettingsWrite", "EmailSettings", "EmailSettingsWrite", "ContactPointDelivery"} {
 		if s[name] == nil {
 			t.Errorf("component %s is missing", name)
 			continue
@@ -353,5 +357,106 @@ func TestContactPointWriteBodies(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Errorf("operations missing: %v", want)
+	}
+}
+
+// TestOpenAPIIntegrationOneOf (#574, ALR-055): the integration bodies are a oneOf over the kinds,
+// discriminated by kind: a URL-only webhook and a Slack integration match exactly one branch each
+// on create, update and read (their settings alone are alike), as do email and an unsupported
+// stored kind on read; Slack settings with webhook members match none.
+func TestOpenAPIIntegrationOneOf(t *testing.T) {
+	b, err := os.ReadFile("../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc any
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	j, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(j))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := jsonschema.NewCompiler()
+	c.DefaultDraft(jsonschema.Draft2020)
+	const base = "https://dash.example.test/openapi.json"
+	if err := c.AddResource(base, inst); err != nil {
+		t.Fatal(err)
+	}
+	compile := func(name string) *jsonschema.Schema {
+		t.Helper()
+		s, err := c.Compile(base + "#/components/schemas/" + name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return s
+	}
+	ok := func(s *jsonschema.Schema, body string) bool {
+		v, err := jsonschema.UnmarshalJSON(strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		return s.Validate(v) == nil
+	}
+	set := `{"set":true}`
+	in := `{"value":"https://hooks.example.test/x"}`
+	cases := []struct {
+		union    string
+		branches []string
+		body     string
+		want     string // the one branch it matches; "" none
+	}{
+		{"IntegrationCreate", []string{"WebhookIntegrationCreate", "SlackIntegrationCreate", "EmailIntegrationCreate"},
+			`{"kind":"webhook","settings":{"url":` + in + `}}`, "WebhookIntegrationCreate"},
+		{"IntegrationCreate", []string{"WebhookIntegrationCreate", "SlackIntegrationCreate", "EmailIntegrationCreate"},
+			`{"kind":"slack","settings":{"url":` + in + `}}`, "SlackIntegrationCreate"},
+		{"IntegrationCreate", []string{"WebhookIntegrationCreate", "SlackIntegrationCreate", "EmailIntegrationCreate"},
+			`{"kind":"email","settings":{"host":"smtp.example.test","from":"a@example.test","to":["ops@example.test"]}}`, "EmailIntegrationCreate"},
+		{"IntegrationWrite", []string{"WebhookIntegrationWrite", "SlackIntegrationWrite", "EmailIntegrationWrite"},
+			`{"uid":"a","kind":"webhook","settings":{"url":` + set + `}}`, "WebhookIntegrationWrite"},
+		{"IntegrationWrite", []string{"WebhookIntegrationWrite", "SlackIntegrationWrite", "EmailIntegrationWrite"},
+			`{"uid":"a","kind":"slack","settings":{"url":` + set + `}}`, "SlackIntegrationWrite"},
+		{"IntegrationWrite", []string{"WebhookIntegrationWrite", "SlackIntegrationWrite", "EmailIntegrationWrite"},
+			`{"uid":"m","kind":"email","settings":{"host":"smtp.example.test","from":"a@example.test","to":["ops@example.test"],"auth":{"username":"u","password":{"keep":true}}}}`,
+			"EmailIntegrationWrite"},
+		{"Integration", []string{"WebhookIntegration", "SlackIntegration", "EmailIntegration", "UnsupportedIntegration"},
+			`{"uid":"a","kind":"webhook","disabled":false,"settings":{"url":` + set + `}}`, "WebhookIntegration"},
+		{"Integration", []string{"WebhookIntegration", "SlackIntegration", "EmailIntegration", "UnsupportedIntegration"},
+			`{"uid":"a","kind":"slack","disabled":false,"settings":{"url":` + set + `}}`, "SlackIntegration"},
+		{"Integration", []string{"WebhookIntegration", "SlackIntegration", "EmailIntegration", "UnsupportedIntegration"},
+			`{"uid":"m","kind":"email","disabled":true,"settings":{"host":"smtp.example.test","port":587,"security":"starttls","from":"a@example.test","to":["ops@example.test"],"cc":[],"auth":{"username":"u","password":` + set + `},"tls":null}}`,
+			"EmailIntegration"},
+		{"Integration", []string{"WebhookIntegration", "SlackIntegration", "EmailIntegration", "UnsupportedIntegration"},
+			`{"uid":"p","kind":"pager","disabled":false,"unsupported":true}`, "UnsupportedIntegration"},
+		{"IntegrationCreate", []string{"WebhookIntegrationCreate", "SlackIntegrationCreate", "EmailIntegrationCreate"},
+			`{"kind":"slack","settings":{"url":` + in + `,"method":"POST"}}`, ""},
+		{"Integration", []string{"WebhookIntegration", "SlackIntegration", "EmailIntegration", "UnsupportedIntegration"},
+			`{"uid":"a","kind":"slack","disabled":false,"settings":{"url":` + set + `,"headers":[]}}`, ""},
+	}
+	for _, tc := range cases {
+		matched := []string{}
+		for _, br := range tc.branches {
+			if ok(compile(br), tc.body) {
+				matched = append(matched, br)
+			}
+		}
+		want := []string{}
+		if tc.want != "" {
+			want = []string{tc.want}
+		}
+		if strings.Join(matched, ",") != strings.Join(want, ",") {
+			t.Errorf("%s %s: branches %v, want %v", tc.union, tc.body, matched, want)
+		}
+		if ok(compile(tc.union), tc.body) != (tc.want != "") {
+			t.Errorf("%s %s: valid %v, want %v", tc.union, tc.body, tc.want == "", tc.want != "")
+		}
+	}
+	tr := compile("ContactPointTestResult")
+	if !ok(tr, `{"outcome":"failed","integration":"m","kind":"email","job":"01890000-0000-7000-8000-000000000001","status":550,"class":"smtp_reply"}`) {
+		t.Error("ContactPointTestResult does not take class smtp_reply")
 	}
 }

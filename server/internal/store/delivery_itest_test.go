@@ -32,7 +32,7 @@ func seedContactPoint(t *testing.T, d *Db, org core.OrgID, uid string) uuid.UUID
 
 func newJob(cp uuid.UUID, name string) NewDeliveryJob {
 	return NewDeliveryJob{ID: uuid.New(), IdemKey: sha256.Sum256([]byte(name)), ContactPointID: cp, IntegrationUID: "hook",
-		Kind: "notification", MaxAttempts: 6, TimeoutMs: 10000, Lifetime: 24 * time.Hour, Fencing: 1, Payload: []byte(`{"v":1}`)}
+		IntegrationKind: "webhook", Kind: "notification", MaxAttempts: 6, TimeoutMs: 10000, Lifetime: 24 * time.Hour, Fencing: 1, Payload: []byte(`{"v":1}`)}
 }
 
 // enqueue enqueues n due jobs of org and returns their ids.

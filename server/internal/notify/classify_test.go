@@ -145,3 +145,29 @@ func TestClassifyRefusal(t *testing.T) {
 		}
 	}
 }
+
+// TestClassifySMTP (#574 §4.4): an SMTP 4xx reply is retryable without a Retry-After, a 5xx
+// reply and a local stop (code 0) are permanent; each keeps its fixed text.
+func TestClassifySMTP(t *testing.T) {
+	smtp := func(code int, reason secrets.ReceiverReason) error {
+		return secrets.UseAll(nil, func([][]byte) error { return &secrets.SMTPReply{Code: code, Reason: reason} })
+	}
+	cases := []struct {
+		err    error
+		kind   Kind
+		status int
+		text   string
+	}{
+		{smtp(421, ""), KindRetryable, 421, "send failed: receiver answered SMTP 421"},
+		{smtp(451, ""), KindRetryable, 451, "send failed: receiver answered SMTP 451"},
+		{smtp(550, ""), KindPermanent, 550, "send failed: receiver answered SMTP 550"},
+		{smtp(554, ""), KindPermanent, 554, "send failed: receiver answered SMTP 554"},
+		{smtp(0, "starttls_unavailable"), KindPermanent, 0, "send failed: SMTP send stopped (starttls_unavailable)"},
+	}
+	for _, tc := range cases {
+		o := Classify(tc.err, false)
+		if o.Kind != tc.kind || o.Class != secrets.ClassSMTPReply || o.Status != tc.status || o.Error != tc.text || o.RetryAfter != 0 || o.Refusal != "" {
+			t.Errorf("%v: %+v, want kind %d smtp_reply %d %q", tc.err, o, tc.kind, tc.status, tc.text)
+		}
+	}
+}

@@ -2049,30 +2049,186 @@ export interface components {
             signing?: components["schemas"]["WebhookSigningCreate"] | null;
             tls?: components["schemas"]["WebhookTLS"] | null;
         };
-        IntegrationWrite: {
+        WebhookIntegrationWrite: {
             uid?: components["schemas"]["IntegrationUid"];
-            /** @enum {string} */
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
             kind: "webhook";
             /** @default false */
             disabled: boolean;
             settings: components["schemas"]["WebhookSettingsWrite"];
         };
-        IntegrationCreate: {
+        WebhookIntegrationCreate: {
             uid?: components["schemas"]["IntegrationUid"];
-            /** @enum {string} */
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
             kind: "webhook";
             /** @default false */
             disabled: boolean;
             settings: components["schemas"]["WebhookSettingsCreate"];
         };
-        /** @description settings is absent, and unsupported true, for a stored integration whose kind this server cannot show (no secret status or reference ever leaves); such an integration can only be removed. */
-        Integration: {
+        WebhookIntegration: {
+            uid: components["schemas"]["IntegrationUid"];
+            /** @constant */
+            kind: "webhook";
+            disabled: boolean;
+            settings: components["schemas"]["WebhookSettings"];
+        };
+        /** @description A Slack integration's settings as read (#574): the incoming-webhook URL, a secret. */
+        SlackSettings: {
+            url?: components["schemas"]["SecretStatus"];
+        };
+        /** @description A Slack integration's settings on update; an omitted url keeps the stored one. */
+        SlackSettingsWrite: {
+            url?: components["schemas"]["SecretInput"];
+        };
+        /** @description A Slack integration's settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes). */
+        SlackSettingsCreate: {
+            url: components["schemas"]["SecretInput"];
+        };
+        SlackIntegrationWrite: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "slack";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["SlackSettingsWrite"];
+        };
+        SlackIntegrationCreate: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "slack";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["SlackSettingsCreate"];
+        };
+        SlackIntegration: {
+            uid: components["schemas"]["IntegrationUid"];
+            /** @constant */
+            kind: "slack";
+            disabled: boolean;
+            settings: components["schemas"]["SlackSettings"];
+        };
+        EmailAuth: {
+            username: string;
+            password?: components["schemas"]["SecretStatus"];
+            /** @description The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574). */
+            readonly relay?: string;
+        };
+        /** @description On update, password may be omitted to keep the stored one. */
+        EmailAuthWrite: {
+            username: string;
+            password?: components["schemas"]["SecretInput"];
+            /** @description The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574). */
+            readonly relay?: string;
+        };
+        EmailAuthCreate: {
+            username: string;
+            password: components["schemas"]["SecretInput"];
+            /** @description The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574). */
+            readonly relay?: string;
+        };
+        /** @description An email integration's settings as read (#574); the password is a SecretStatus. */
+        EmailSettings: {
+            host: string;
+            port?: number;
+            /**
+             * @default starttls
+             * @enum {string}
+             */
+            security: "starttls" | "tls" | "none";
+            from: string;
+            to: string[];
+            cc?: string[];
+            auth?: components["schemas"]["EmailAuth"] | null;
+            tls?: components["schemas"]["WebhookTLS"] | null;
+            helo?: string;
+        };
+        /** @description An email integration's settings on update (#574 §3.3): the relay (host, an LDH name or an IP literal, no MX lookup; port, default 587, 465 or 25 by security; security starttls, tls, or none with egress.allow_plain_smtp); from, to (1 to 50) and cc (0 to 50) mailboxes, display names accepted and never sent; auth and tls only with TLS; helo, default localhost. */
+        EmailSettingsWrite: {
+            host: string;
+            port?: number;
+            /**
+             * @default starttls
+             * @enum {string}
+             */
+            security: "starttls" | "tls" | "none";
+            from: string;
+            to: string[];
+            cc?: string[];
+            auth?: components["schemas"]["EmailAuthWrite"] | null;
+            tls?: components["schemas"]["WebhookTLS"] | null;
+            helo?: string;
+        };
+        /** @description An email integration's settings on create; with auth, its password is required. */
+        EmailSettingsCreate: {
+            host: string;
+            port?: number;
+            /**
+             * @default starttls
+             * @enum {string}
+             */
+            security: "starttls" | "tls" | "none";
+            from: string;
+            to: string[];
+            cc?: string[];
+            auth?: components["schemas"]["EmailAuthCreate"] | null;
+            tls?: components["schemas"]["WebhookTLS"] | null;
+            helo?: string;
+        };
+        EmailIntegrationWrite: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "email";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["EmailSettingsWrite"];
+        };
+        EmailIntegrationCreate: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "email";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["EmailSettingsCreate"];
+        };
+        EmailIntegration: {
+            uid: components["schemas"]["IntegrationUid"];
+            /** @constant */
+            kind: "email";
+            disabled: boolean;
+            settings: components["schemas"]["EmailSettings"];
+        };
+        /** @description A stored integration whose kind this server cannot show (no secret status or reference ever leaves); it can only be removed. */
+        UnsupportedIntegration: {
             uid: components["schemas"]["IntegrationUid"];
             kind: string;
             disabled: boolean;
-            settings?: components["schemas"]["WebhookSettings"];
-            unsupported?: boolean;
+            /** @constant */
+            unsupported: true;
         };
+        /** @description One integration as written on update, by kind (#574). A stored uid keeps its kind: another kind under it is contact.integrations.kind.immutable (remove it and add one under a new uid). */
+        IntegrationWrite: components["schemas"]["WebhookIntegrationWrite"] | components["schemas"]["SlackIntegrationWrite"] | components["schemas"]["EmailIntegrationWrite"];
+        /** @description One integration as created, by kind (#574), with its required secrets. */
+        IntegrationCreate: components["schemas"]["WebhookIntegrationCreate"] | components["schemas"]["SlackIntegrationCreate"] | components["schemas"]["EmailIntegrationCreate"];
+        /** @description One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration. */
+        Integration: components["schemas"]["WebhookIntegration"] | components["schemas"]["SlackIntegration"] | components["schemas"]["EmailIntegration"] | components["schemas"]["UnsupportedIntegration"];
         /** @description A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget. */
         ContactPointTemplates: {
             /** @description The title template (null = the default); finished to at most 250 characters */
@@ -2238,13 +2394,14 @@ export interface components {
             job: string;
             /** Format: int64 */
             latencyMs?: number;
+            /** @description The HTTP status; for email, the SMTP reply code (#574) */
             status?: number;
             /** @enum {string} */
             contentKind?: "json" | "text" | "html" | "xml" | "other" | "none";
             /** Format: int64 */
             responseLength?: number;
             /** @enum {string} */
-            class?: "http_status" | "body_too_large" | "canceled" | "timeout" | "dns" | "connect_refused" | "connection_reset" | "tls" | "internal" | "not_sent" | "unknown";
+            class?: "http_status" | "smtp_reply" | "body_too_large" | "canceled" | "timeout" | "dns" | "connect_refused" | "connection_reset" | "tls" | "internal" | "not_sent" | "unknown";
             /** @enum {string} */
             reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal";
         };
@@ -4385,6 +4542,15 @@ export interface operations {
             };
             /** @description A test of the integration is running (hint.reason test_running), the integration is disabled (integration_disabled), or delivery is disabled by alerting.delivery.enabled false (delivery_disabled) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The integration's stored secret is no longer bound to its settings (contact.secret.rebind_required at /integrations/<i>/settings/auth/password, #574): save the password again */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

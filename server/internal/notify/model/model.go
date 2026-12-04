@@ -26,6 +26,11 @@ type Notification struct {
 	CommonLabels      map[string]string `json:"commonLabels"`
 	CommonAnnotations map[string]string `json:"commonAnnotations"`
 	Alerts            []Alert           `json:"alerts"`
+	// Thread is the hex of the lineage's first nflog key (NflogKey(org, lineage, 1)): the parent
+	// a threaded integration replies to (#574). MsgDomain is the lineage's msgid_domain. Both are
+	// set by the dispatcher; a test notification and an older leader leave them empty.
+	Thread    string `json:"thread,omitempty"`
+	MsgDomain string `json:"msgDomain,omitempty"`
 }
 
 // Alert is one alert of a notification. Fingerprint is 16 hex of the instance's labels_hash.

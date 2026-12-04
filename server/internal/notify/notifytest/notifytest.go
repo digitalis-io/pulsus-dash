@@ -46,6 +46,10 @@ type Hook struct {
 	Bearer        string
 	Signing       string
 	Disabled      bool
+	// Email is an email integration's settings (kind "email") without the password; SMTPPassword,
+	// when set, is stored in the secret store and referenced as auth.password (#574).
+	Email        map[string]any
+	SMTPPassword string
 }
 
 // ContactPoint is a test contact point with one integration (uid "hook"). Default makes it the
@@ -89,7 +93,13 @@ func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Org
 	if h.Kind == "" {
 		h.Kind = "webhook"
 	}
-	inputs := map[string]secrets.Input{"hook.url": secretInput(t, h.URL)}
+	inputs := map[string]secrets.Input{}
+	if h.Kind != "email" {
+		inputs["hook.url"] = secretInput(t, h.URL)
+	}
+	if h.SMTPPassword != "" {
+		inputs["hook.auth.password"] = secretInput(t, h.SMTPPassword)
+	}
 	for name, v := range h.SecretHeaders {
 		inputs["hook.header."+strings.ToLower(name)] = secretInput(t, v)
 	}
@@ -134,6 +144,20 @@ func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Org
 		if h.Signing != "" {
 			settings["signing"] = map[string]any{"secret": ref("signing.secret")}
 		}
+		if h.Kind == "email" {
+			settings = map[string]any{}
+			for k, v := range h.Email {
+				settings[k] = v
+			}
+			if h.SMTPPassword != "" {
+				a, _ := settings["auth"].(map[string]any)
+				auth := map[string]any{"password": ref("auth.password")}
+				for k, v := range a {
+					auth[k] = v
+				}
+				settings["auth"] = auth
+			}
+		}
 		integ, _ := json.Marshal([]map[string]any{{"uid": "hook", "kind": h.Kind, "disabled": h.Disabled, "settings": settings}})
 		delivery, _ := json.Marshal(map[string]any{"retries": cp.Retries, "timeoutSeconds": cp.TimeoutSeconds, "sendResolved": !cp.NoSendResolved})
 		now := time.Now().UTC()
@@ -150,15 +174,16 @@ func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Org
 	return id
 }
 
-// Job is a test job. Zero values: kind notification, 6 attempts, 10 s timeout, 24 h lifetime,
-// a random nflog key.
+// Job is a test job. Zero values: kind notification, integration kind webhook, 6 attempts, 10 s
+// timeout, 24 h lifetime, a random nflog key.
 type Job struct {
-	Notification notify.Notification
-	Kind         string
-	MaxAttempts  int64
-	TimeoutMs    int64
-	Lifetime     time.Duration
-	NflogKey     []byte
+	Notification    notify.Notification
+	IntegrationKind string
+	Kind            string
+	MaxAttempts     int64
+	TimeoutMs       int64
+	Lifetime        time.Duration
+	NflogKey        []byte
 }
 
 // Enqueue enqueues j for the contact point's integration 0 and returns the job id and its key.
@@ -166,6 +191,9 @@ func Enqueue(t testing.TB, db *store.Db, org core.OrgID, cp uuid.UUID, j Job) (u
 	t.Helper()
 	if j.Kind == "" {
 		j.Kind = "notification"
+	}
+	if j.IntegrationKind == "" {
+		j.IntegrationKind = "webhook"
 	}
 	if j.MaxAttempts == 0 {
 		j.MaxAttempts = 6
@@ -188,7 +216,7 @@ func Enqueue(t testing.TB, db *store.Db, org core.OrgID, cp uuid.UUID, j Job) (u
 	key := notify.JobKey(j.NflogKey, 0)
 	err = db.Tx(ctx(t), org, func(c context.Context, tx *store.OrgTx) error {
 		n, err := tx.EnqueueDeliveryJobs(c, []store.NewDeliveryJob{{ID: id, IdemKey: key, ContactPointID: cp, IntegrationUID: "hook",
-			IntegrationIdx: 0, Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, Lifetime: j.Lifetime, Fencing: 1, Payload: payload}})
+			IntegrationIdx: 0, IntegrationKind: j.IntegrationKind, Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, Lifetime: j.Lifetime, Fencing: 1, Payload: payload}})
 		if err == nil && n != 1 {
 			err = fmt.Errorf("enqueued %d jobs, want 1", n)
 		}

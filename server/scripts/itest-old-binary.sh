@@ -11,7 +11,8 @@
 # passes, TestBoardSpecOldBinary passes whenever the previous release's spec version is older
 # than this one's, TestAnnotationsOldBinary passes whenever the previous release predates
 # migration 5 and this one has it, and TestTemplatesOldBinary passes whenever the previous release
-# predates migration 15 (notification templates, #573) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
+# predates migration 15 (notification templates, #573) and this one has it, and TestNotifyKindsOldBinary
+# whenever it predates migration 16 (the jobs' integration kind, #574) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -125,5 +126,8 @@ if [ "$OLD_SCHEMA" -lt 5 ] && [ "$CUR_SCHEMA" -ge 5 ] && ! grep -qE -- '^--- PAS
 fi
 if [ "$OLD_SCHEMA" -lt 15 ] && [ "$CUR_SCHEMA" -ge 15 ] && ! grep -qE -- '^--- PASS: TestTemplatesOldBinary \(' "$LOG"; then
   fail "TestTemplatesOldBinary did not pass for schema $OLD_SCHEMA < 15 <= $CUR_SCHEMA"
+fi
+if [ "$OLD_SCHEMA" -lt 16 ] && [ "$CUR_SCHEMA" -ge 16 ] && ! grep -qE -- '^--- PASS: TestNotifyKindsOldBinary \(' "$LOG"; then
+  fail "TestNotifyKindsOldBinary did not pass for schema $OLD_SCHEMA < 16 <= $CUR_SCHEMA"
 fi
 echo "itest-old-binary: PASS"

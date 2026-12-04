@@ -527,7 +527,7 @@ func TestDeliverySendPanic(t *testing.T) {
 			e := newEnv(t, c)
 			const secret = "panic-secret-0123456789"
 			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 5, Hook: notifytest.Hook{Kind: "panic-test", URL: secret}})
-			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1)})
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1), IntegrationKind: "panic-test"})
 			w := e.start(t, wopts{workers: 1})
 			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
 			rows := e.rows(t, id)

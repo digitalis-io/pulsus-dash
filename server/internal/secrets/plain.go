@@ -121,7 +121,34 @@ const (
 	ClassConnectionReset SendClass = "connection_reset"
 	ClassTLS             SendClass = "tls"
 	ClassInternal        SendClass = "internal"
+	// ClassSMTPReply is an SMTP reply that failed a step, or a send the SMTP client stopped
+	// locally (#574): Status is the reply code, 0 for a local stop.
+	ClassSMTPReply SendClass = "smtp_reply"
 )
+
+// ReceiverReason is a fixed token naming why a receiver refused a send (#574, T18-030): a Slack
+// error token or a local SMTP stop. classify keeps it only when it is one of receiverReasons.
+type ReceiverReason string
+
+// receiverReasons are the only reasons classify keeps: Slack's incoming-webhook error tokens and
+// the SMTP client's local stops. Anything else, however token-shaped, is dropped inside UseAll.
+var receiverReasons = map[ReceiverReason]bool{
+	// Slack
+	"invalid_payload": true, "invalid_blocks": true, "invalid_attachments": true, "no_text": true, "too_many_attachments": true,
+	"invalid_token": true, "action_prohibited": true, "posting_to_general_channel_denied": true, "channel_not_found": true,
+	"channel_is_archived": true, "no_service": true, "no_team": true, "team_disabled": true, "user_not_found": true,
+	"rollup_error": true, "other": true,
+	// SMTP, decided locally
+	"starttls_unavailable": true, "auth_unavailable": true, "size_exceeded": true, "reply_too_large": true,
+}
+
+// keepReason is r when it is one of receiverReasons, else "".
+func keepReason(r ReceiverReason) ReceiverReason {
+	if receiverReasons[r] {
+		return r
+	}
+	return ""
+}
 
 // details are the fixed texts of the classes (http_status adds the status number).
 var details = map[SendClass]string{
@@ -150,21 +177,24 @@ type Refuser interface {
 func safeRefusal(r string) bool { return core.ValidRefusal(r) }
 
 // SendError is the only error Use and UseAll return for a failed fn. Error() is "send failed: "
-// + Detail: fixed text plus at most one number. It keeps nothing of fn's error: classify records
+// + Detail: fixed text plus at most one number and one receiver reason. It keeps nothing of fn's error: classify records
 // only the class, the numbers and which of a few sentinel errors the chain held, so Is answers
 // errors.Is(err, context.Canceled), context.DeadlineExceeded, os.ErrDeadlineExceeded and
 // ErrBodyTooLarge, and As reaches only a copy of the *HTTPStatus numbers. It has no Unwrap, and
 // every fmt verb prints only Class, Status, RetryAfter, Detail and Refusal. Logs and stored rows
 // keep those and, for panics, Stack(). Refusal is set only for class internal, from a Refuser
 // whose reason is one of core.DeliveryRefusals (#615); Detail is then the refusal's fixed text.
+// Reason is a receiver reason of http_status or smtp_reply (#574), kept only when it is one of
+// receiverReasons; As also reaches a copy of an *SMTPReply.
 type SendError struct {
 	Class      SendClass
 	Status     int           // http_status only
 	RetryAfter time.Duration // http_status only
 	Detail     string        // fixed per class, never derived from fn's error text
 	Refusal    string        // internal only: the egress refusal reason (#615), one of core.DeliveryRefusals
-	stack      string        // panics only: "function file:line" lines
-	sentinels  sentinel      // which sentinel errors fn's error matched
+	Reason     ReceiverReason
+	stack      string   // panics only: "function file:line" lines
+	sentinels  sentinel // which sentinel errors fn's error matched
 }
 
 // sentinel is a set of the sentinel errors SendError.Is answers for.
@@ -198,20 +228,30 @@ func (e *SendError) Is(target error) bool {
 	return false
 }
 
-// As fills a **HTTPStatus target with a copy of the status numbers; no other type is reachable.
+// As fills a **HTTPStatus target with a copy of the status numbers and the kept reason, and a
+// **SMTPReply target with the reply code and the kept reason; no other type is reachable.
 func (e *SendError) As(target any) bool {
-	t, ok := target.(**HTTPStatus)
-	if !ok || e.Class != ClassHTTPStatus {
-		return false
+	switch t := target.(type) {
+	case **HTTPStatus:
+		if e.Class != ClassHTTPStatus {
+			return false
+		}
+		*t = &HTTPStatus{Code: e.Status, RetryAfter: e.RetryAfter, Reason: e.Reason}
+		return true
+	case **SMTPReply:
+		if e.Class != ClassSMTPReply {
+			return false
+		}
+		*t = &SMTPReply{Code: e.Status, Reason: e.Reason}
+		return true
 	}
-	*t = &HTTPStatus{Code: e.Status, RetryAfter: e.RetryAfter}
-	return true
+	return false
 }
 
 // GoString prints the safe fields only.
 func (e *SendError) GoString() string {
-	return fmt.Sprintf("&secrets.SendError{Class:%q, Status:%d, RetryAfter:%d, Detail:%q, Refusal:%q}", string(e.Class), e.Status,
-		int64(e.RetryAfter), e.Detail, e.Refusal)
+	return fmt.Sprintf("&secrets.SendError{Class:%q, Status:%d, RetryAfter:%d, Detail:%q, Refusal:%q, Reason:%q}", string(e.Class), e.Status,
+		int64(e.RetryAfter), e.Detail, e.Refusal, string(e.Reason))
 }
 
 // Format prints Error() for %v and %s, GoString for %#v and %+v, and the quoted or hex form of
@@ -235,9 +275,24 @@ func (e *SendError) Format(f fmt.State, verb rune) {
 type HTTPStatus struct {
 	Code       int
 	RetryAfter time.Duration
+	Reason     ReceiverReason
 }
 
 func (h *HTTPStatus) Error() string { return "receiver answered HTTP " + strconv.Itoa(h.Code) }
+
+// SMTPReply is what fn returns for an SMTP reply that failed a step (Code, the reply's three
+// digits) or a send the client stopped itself (Code 0 and Reason): numbers and a token only.
+type SMTPReply struct {
+	Code   int
+	Reason ReceiverReason
+}
+
+func (r *SMTPReply) Error() string {
+	if r.Code == 0 {
+		return "SMTP send stopped"
+	}
+	return "receiver answered SMTP " + strconv.Itoa(r.Code)
+}
 
 // ErrBodyTooLarge is what fn returns for a response body over its limit.
 var ErrBodyTooLarge = errors.New("secrets: response body too large")
@@ -251,12 +306,27 @@ func classify(err error) *SendError {
 		}
 	}
 	var hs *HTTPStatus
+	var sr *SMTPReply
 	var ne net.Error
 	var dns *net.DNSError
 	switch {
 	case errors.As(err, &hs):
-		se.Class, se.Status, se.RetryAfter = ClassHTTPStatus, hs.Code, hs.RetryAfter
+		se.Class, se.Status, se.RetryAfter, se.Reason = ClassHTTPStatus, hs.Code, hs.RetryAfter, keepReason(hs.Reason)
 		se.Detail = "receiver answered HTTP " + strconv.Itoa(hs.Code)
+		if se.Reason != "" {
+			se.Detail += " (" + string(se.Reason) + ")"
+		}
+		return se
+	case errors.As(err, &sr):
+		se.Class, se.Status = ClassSMTPReply, sr.Code
+		if sr.Code != 0 {
+			se.Detail = "receiver answered SMTP " + strconv.Itoa(sr.Code)
+			return se
+		}
+		se.Reason, se.Detail = keepReason(sr.Reason), "SMTP send stopped"
+		if se.Reason != "" {
+			se.Detail += " (" + string(se.Reason) + ")"
+		}
 		return se
 	case errors.Is(err, ErrBodyTooLarge):
 		se.Class = ClassBodyTooLarge
@@ -292,8 +362,14 @@ func isTLS(err error) bool {
 	var ci x509.CertificateInvalidError
 	var rh tls.RecordHeaderError
 	var al tls.AlertError
-	return errors.As(err, &cv) || errors.As(err, &ua) || errors.As(err, &hn) || errors.As(err, &ci) ||
-		errors.As(err, &rh) || errors.As(err, &al)
+	if errors.As(err, &cv) || errors.As(err, &ua) || errors.As(err, &hn) || errors.As(err, &ci) ||
+		errors.As(err, &rh) || errors.As(err, &al) {
+		return true
+	}
+	// A TLS alert over TCP (a protocol version the peer refuses, say) is crypto/tls's private alert
+	// type inside a *net.OpError whose Op is "remote error" (received) or "local error" (sent).
+	var oe *net.OpError
+	return errors.As(err, &oe) && (oe.Op == "remote error" || oe.Op == "local error")
 }
 
 // Frames returns the caller's frames, one "function file:line" per line: for a send path's own

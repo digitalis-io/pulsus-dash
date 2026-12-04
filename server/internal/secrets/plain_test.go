@@ -162,6 +162,7 @@ func TestSendErrorClassify(t *testing.T) {
 		{&url.Error{Op: "Post", URL: v, Err: io.ErrUnexpectedEOF}, ClassConnectionReset, "receiver reset the connection"},
 		{&url.Error{Op: "Post", URL: v, Err: io.EOF}, ClassConnectionReset, "receiver reset the connection"},
 		{x509.UnknownAuthorityError{}, ClassTLS, "TLS handshake with the receiver failed"},
+		{&net.OpError{Op: "remote error", Err: errors.New("tls: protocol version not supported")}, ClassTLS, "TLS handshake with the receiver failed"},
 		{fmt.Errorf("%s: %w", v, ErrBodyTooLarge), ClassBodyTooLarge, "response body too large"},
 	}
 	for _, c := range cases {
@@ -394,5 +395,59 @@ func TestSendErrorRefusal(t *testing.T) {
 		if strings.Contains(out.String(), bad) {
 			t.Errorf("reason %q is printed: %s", bad, out.String())
 		}
+	}
+}
+
+// TestSendErrorReason (#574, T18-030): a receiver reason is kept only when it is one of the fixed
+// tokens; an SMTP reply keeps its code only, and a local stop its reason. Every format prints the
+// fixed fields only.
+func TestSendErrorReason(t *testing.T) {
+	cases := []struct {
+		name   string
+		err    error
+		class  SendClass
+		status int
+		reason ReceiverReason
+		text   string
+	}{
+		{"slack token", &HTTPStatus{Code: 404, Reason: "channel_not_found"}, ClassHTTPStatus, 404, "channel_not_found",
+			"send failed: receiver answered HTTP 404 (channel_not_found)"},
+		{"made-up token", &HTTPStatus{Code: 400, Reason: "xoxb-SENTINEL-made-up"}, ClassHTTPStatus, 400, "",
+			"send failed: receiver answered HTTP 400"},
+		{"smtp 550", &SMTPReply{Code: 550}, ClassSMTPReply, 550, "", "send failed: receiver answered SMTP 550"},
+		{"smtp 451", fmt.Errorf("rcpt: %w", &SMTPReply{Code: 451}), ClassSMTPReply, 451, "", "send failed: receiver answered SMTP 451"},
+		{"smtp local", &SMTPReply{Reason: "size_exceeded"}, ClassSMTPReply, 0, "size_exceeded", "send failed: SMTP send stopped (size_exceeded)"},
+		{"smtp local made-up", &SMTPReply{Reason: "xoxb-SENTINEL-made-up"}, ClassSMTPReply, 0, "", "send failed: SMTP send stopped"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := newPlain([]byte(freeV)).Use(func([]byte) error { return tc.err })
+			var se *SendError
+			if !errors.As(err, &se) {
+				t.Fatalf("%T, want *SendError", err)
+			}
+			if se.Class != tc.class || se.Status != tc.status || se.Reason != tc.reason || err.Error() != tc.text {
+				t.Errorf("class %q status %d reason %q Error %q, want %q %d %q %q", se.Class, se.Status, se.Reason, err.Error(),
+					tc.class, tc.status, tc.reason, tc.text)
+			}
+			var out bytes.Buffer
+			for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
+				_, _ = fmt.Fprintf(&out, verb+"\n", err)
+			}
+			if strings.Contains(out.String(), "SENTINEL") {
+				t.Errorf("a made-up reason is printed: %s", out.String())
+			}
+			if tc.reason != "" && !strings.Contains(se.GoString(), string(tc.reason)) {
+				t.Errorf("GoString %s does not carry the reason", se.GoString())
+			}
+			var hs *HTTPStatus
+			if errors.As(err, &hs) != (tc.class == ClassHTTPStatus) || (hs != nil && (hs.Code != tc.status || hs.Reason != tc.reason)) {
+				t.Errorf("As(*HTTPStatus) = %+v, want the status and the kept reason", hs)
+			}
+			var sr *SMTPReply
+			if errors.As(err, &sr) != (tc.class == ClassSMTPReply) || (sr != nil && (sr.Code != tc.status || sr.Reason != tc.reason)) {
+				t.Errorf("As(*SMTPReply) = %+v, want the code and the kept reason", sr)
+			}
+		})
 	}
 }

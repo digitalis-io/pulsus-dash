@@ -26,6 +26,7 @@ var testReasons = map[string]string{
 	msgRemoved:        "integration_removed",
 	msgDisabled:       "integration_disabled",
 	msgKind:           "kind_unsupported",
+	msgKindChanged:    "integration_removed",
 	msgSettings:       "settings_invalid",
 	msgPayload:        "settings_invalid",
 	msgRender:         "settings_invalid",

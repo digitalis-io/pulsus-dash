@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-04 |
+| **Version** | 1.18-rc · 2026-12-04 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -122,7 +122,7 @@ SCN-007).
 | [ALR-050](../product/07-alerting.md#alr-050--segment-trends) | §4.16 incident-hours per segment | `itest:segment-trends-reference` |
 | [ALR-051](../product/07-alerting.md#alr-051--ops-metrics) | §4.16 ops-metric definitions | `itest:ops-metrics-reference` |
 | [ALR-052](../product/07-alerting.md#alr-052--incident-archive) | §4.16 archive search (T11 incidents) | `itest:incident-archive-search` |
-| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier | `contract:endpoints-v1` (recorded provider contracts) |
+| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), Slack and email (#574) | `contract:endpoints-v1` (recorded provider contracts); `itest:slack-delivery`, `itest:email-delivery` |
 | [ALR-057](../product/07-alerting.md#alr-057--interactive-chat-messages) | §4.13 Slack/Teams interactivity, update in place | `contract:slack-interactive`; `contract:teams-action-execute` |
 | [ALR-058](../product/07-alerting.md#alr-058--two-way-sync-with-paging-and-itsm) | §4.13 two-way sync | `contract:pagerduty-two-way` (≤ 10 s); `contract:servicenow-ticket-sync` |
 | [ALR-059](../product/07-alerting.md#alr-059--existing-contact-point-import) | §4.10 import maps types available now; T11 §4.10 report | `itest:dashboard-import-corpus` |
@@ -775,6 +775,36 @@ type DeliveryError struct {
   bearer auth, and an optional `X-Pulsus-Signature: sha256=HMAC(secret, ts + "." + body)` with
   `X-Pulsus-Timestamp`. Redirects are never followed: a 3xx is permanent and its `Location` is
   never read. mTLS, OAuth2 and a proxy are #602.
+- **Slack and email (#574, as built).** Two native notifiers beside the webhook, each rendering
+  once into the stored body (ADR-0074); their settings helpers are shared in `notify/form`.
+  - *Slack* (incoming webhook): settings `{url}` (a secret; `https`, or `http` with
+    `egress.allow_http`). The body (`wire/schemas/slack-webhook-v1.schema.json`) is the escaped
+    title as `text` and one attachment with the state colour and the mrkdwn text as one to ten
+    `section` blocks of at most 3000 characters, cut only at atom boundaries (a link, an entity, a
+    code span; an atom over 2999 degrades) with `…`. A non-2xx is `HTTPStatus{Code, RetryAfter,
+    Reason}`: the reason is the whole body (at most 64 bytes, `egress.Request.Peek`) matched
+    exactly against Slack's error tokens, else `other`. Each notification is a new message.
+  - *Email* (SMTP relay, no MX lookup): host, port, `security` (`starttls`, `tls`, or `none` with
+    `egress.allow_plain_smtp`), `from`/`to`/`cc` mailboxes (RFC 5321-checked, display names
+    accepted and never sent), optional `auth` and `tls` (TLS only), `helo`. The stored body is an
+    envelope frame (`PULSUS-ENVELOPE 1`, `F`, `R` lines) and the RFC 5322 message; the relay gets the
+    message only (DATA, `SIZE`, the attempt's `payload_hash` via `notify.WirePayload`). The
+    `Message-ID` is the job key under the lineage's `msgid_domain`; a message replies
+    (`In-Reply-To`, `References`) to `JobKey(thread, integration)`, the lineage's first message. The
+    in-house client bounds every reply (4096 bytes, 1024 per line), keeps only the three-digit code
+    (`SMTPReply`, class `smtp_reply`), caps a TLS handshake at 5 s, sends credentials only after
+    `334` and over TLS, and keeps the first definitive reply through a 1 s cleanup. Only a complete,
+    CRLF-terminated `250` after DATA is delivered; a cut or lost final reply is an unknown outcome,
+    retried with the same bytes. The password is bound to the relay identity (host, port, security,
+    TLS server name, CAs) recorded when it was set (`auth.relay`): keeping it across an identity
+    change is `contact.secret.rebind_required`, a test send of an unbound one is refused the same
+    way, and the worker never authenticates to an unbound relay. The verification name hashed is
+    the effective one (the override, else the host). The worker reads the settings, the binding
+    and the password in one REPEATABLE READ snapshot, so a concurrent save that changes the relay
+    and the password is seen whole or not at all.
+  - *Kind binding.* `delivery_jobs.integration_kind` records the kind at enqueue; a job whose uid
+    now has another kind fails `integration kind changed` before render or send, and the API refuses
+    a stored uid under another kind (`contact.integrations.kind.immutable`).
 - **Labels on the wire (#601).** Each alert carries its episode's labels plus `alertname` (the
   rule title), `pulsus_rule_uid`, `alertstate=firing` and `pulsus_state` (`firing`, `nodata`,
   `error`), which override as on `ALERTS` (§4.7), and `severity` unless the series has one; the
@@ -793,6 +823,10 @@ full jitter (1 s base, ×2, cap 5 min), a 10 s timeout, and send-resolved on (AL
 `Retry-After` MUST be honoured in full up to the delivery lifetime: a wait beyond it ends the job
 `expired` ([ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md)). Permanent errors
 MUST stop retrying immediately.
+
+*As built (#574):* an SMTP reply 400–499 is retryable (no `Retry-After`; the backoff applies); a
+reply 500–599 and a send the client stopped itself (`starttls_unavailable`, `auth_unavailable`,
+`size_exceeded`, `reply_too_large`, code 0) are permanent. Slack answers follow the HTTP rows.
 
 #### T16-015 — Rate limits coalesce, never drop
 **MUST** — A per-integration token bucket (configured, e.g. 30/min) and a per-destination-host
@@ -954,7 +988,14 @@ closed.
 - **Coverage.** Every string derived from alert, rule, label, annotation, template or
   tenant-configured content passes the policy; only service-generated, fixed-format fields from
   non-tenant inputs are exempt. Each integration keeps the two closed lists (applied, exempt) in a
-  test that fails on an unclassified field (`TestRenderFieldsClosed` for the webhook).
+  test that fails on an unclassified field (`TestRenderFieldsClosed` for the webhook,
+  `TestSlackFieldsClosed`, `TestEmailFieldsClosed`).
+- **Slack and email (#574).** Their bodies carry only the engine's finished outputs (title, text,
+  email's HTML fragment and the document's `<title>`) and fixed values. Email's one further
+  exemption is `exemptMailboxAddresses`: the configured mailbox addresses in the envelope frame
+  and in `From`, `To` and `Cc`, which the relay and the recipients need verbatim. Display names are
+  accepted in settings and **never sent**, so no tenant text reaches a header except the
+  (redacted) title, written as encoded words when it has non-ASCII, `=?` or a control character.
 - **The policy** is the organisation's ([T18](T18-security.md) T18-024, #604): the built-in floor
   plus its saved document, read at the version of the render's transaction.
 - **Fail closed.** An unusable policy (a stored document this server cannot use) or an `Apply`
@@ -1633,6 +1674,7 @@ credentials.
 | 1.15-rc | 2026-12-03 | #580: T16-039 the status route's statistics are the requesting organisation's, read from Postgres under row-level security (evaluation, outbox and delivery backlog, per-contact-point health) instead of the leader's cross-organisation stats; tick lag p99 is the `dash_alerting_tick_lag_seconds` metric; the route also reports `postgres.synchronousStandby`; ADR-0073 §11 amended to match (the `refused` change reason, the tenant-scoped statistics) |
 | 1.16-rc | 2026-12-04 | #573 part A: §4.11 as built (packages, the narrowed `printf`, injection into the stored body, overrides and their save check, the template preview route, the defaults); T16-019 the three redaction passes and the finishing order with the exempt `[TEST] ` marker; T16-020 the budgets, total charging and the stored fallback flag; T16-027 the chat, email and webhook defaults (push deferred to #630); §5.1 the template preview route |
 | 1.17-rc | 2026-12-04 | #528 (Part A): §5.1 `POST …/alerting/rules/preview` (a draft's condition ref planned as a tick, run on the exact grid of its step); §4.17 under Table 4.17b, pin and detach as saves of `links` until #579's link routes; Satisfies ALR-099 adds `itest:rule-preview` |
+| 1.18-rc | 2026-12-04 | #574 part A: §4.9 the Slack (incoming webhook) and email (SMTP relay) notifiers as built, the kind binding of jobs; T16-014 SMTP replies (4xx retried, 5xx and local stops permanent); T16-019 `TestSlackFieldsClosed` and `TestEmailFieldsClosed`, only mailbox addresses exempt, display names never sent |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

@@ -53,6 +53,7 @@ const (
 	hookFinalise                     // inside the finalise transaction, with the job and attempt rows locked
 	hookInMark                       // inside the mark transaction, after the mark, before COMMIT
 	hookClaimStart                   // a claim pass's entry for one organisation, after the organisation lookup, before its connection (info nil)
+	hookLoadSecrets                  // inside the secrets' snapshot, after the contact point read, before the secrets are read
 )
 
 // HookInfo describes the run at a hook point.

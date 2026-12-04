@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/hex"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -30,6 +31,9 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -92,13 +96,31 @@ type env struct {
 
 func newEnv(t *testing.T, c storetest.Cluster) *env {
 	t.Helper()
-	registerOnce.Do(func() { notify.Register(webhook.New(webhook.Options{AllowHTTP: true})) })
+	registerOnce.Do(registerAll)
+	return newEnvAt(t, c, nil)
+}
+
+// registerAll registers the integrations as serve does, with http URLs and plain SMTP allowed.
+func registerAll() {
+	notify.Register(webhook.New(webhook.Options{AllowHTTP: true}))
+	notify.Register(slack.New(slack.Options{AllowHTTP: true}))
+	em, err := email.New(email.Options{AllowPlainSMTP: true})
+	if err != nil {
+		panic(err)
+	}
+	notify.Register(em)
+}
+
+// newEnvAt is newEnv with the migrations of fsys (nil: this binary's).
+func newEnvAt(t *testing.T, c storetest.Cluster, fsys fs.FS) *env {
+	t.Helper()
+	registerOnce.Do(registerAll)
 	tdb := storetest.NewDB(t, c)
 	seed := func() (core.BootstrapSeed, error) {
 		return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
 			Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
 	}
-	if _, err := store.Migrate(itestCtx(t), tdb.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+	if _, err := store.Migrate(itestCtx(t), tdb.OwnerURL, store.MigrateOptions{Seed: seed, FS: fsys}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	db, err := store.Open(itestCtx(t), tdb.AppURL, 12)
@@ -140,8 +162,15 @@ func newEnv(t *testing.T, c storetest.Cluster) *env {
 	e := &env{tdb: tdb, db: db, org: core.OrgID(org), sec: secrets.New(db, ring, logger), logs: logs, logger: logger}
 	e.eg = egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true,
 		Exceptions: map[core.OrgID][]netip.Prefix{e.org: {netip.MustParsePrefix("127.0.0.0/8")}}},
-		egress.Options{Resolver: fakeResolver{"hook.example.test": {netip.MustParseAddr("127.0.0.1")}}})
+		egress.Options{Resolver: fakeResolver{"hook.example.test": {netip.MustParseAddr("127.0.0.1")},
+			notifytest.SMTPName: {netip.MustParseAddr("127.0.0.1")}}})
 	return e
+}
+
+// migrate applies this binary's migrations to the env's database.
+func (e *env) migrate(t *testing.T) (store.MigrateResult, error) {
+	t.Helper()
+	return store.Migrate(itestCtx(t), e.tdb.OwnerURL, store.MigrateOptions{})
 }
 
 // newOrg inserts an organisation (without an egress exception).

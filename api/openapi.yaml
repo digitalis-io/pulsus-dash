@@ -478,6 +478,7 @@ paths:
         '200': { description: The outcome (success, failed) or pending, content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointTestResult' } } } }
         '404': { description: Contact point or integration not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'A test of the integration is running (hint.reason test_running), the integration is disabled (integration_disabled), or delivery is disabled by alerting.delivery.enabled false (delivery_disabled)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'The integration''s stored secret is no longer bound to its settings (contact.secret.rebind_required at /integrations/<i>/settings/auth/password, #574): save the password again', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '500': { description: A stored secret cannot be read, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store unavailable; nothing enqueued by the deadline (hint.reason test_timeout)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/status:
@@ -2102,35 +2103,217 @@ components:
         auth: { $ref: '#/components/schemas/WebhookAuthWrite' }
         signing: { oneOf: [ { $ref: '#/components/schemas/WebhookSigningCreate' }, { type: 'null' } ] }
         tls: { oneOf: [ { $ref: '#/components/schemas/WebhookTLS' }, { type: 'null' } ] }
-    IntegrationWrite:
+    WebhookIntegrationWrite:
       type: object
       additionalProperties: false
       required: [kind, settings]
       properties:
         uid: { $ref: '#/components/schemas/IntegrationUid' }
-        kind: { type: string, x-go-type: string, enum: [webhook] }
+        kind: { type: string, const: webhook }
         disabled: { type: boolean, default: false }
         settings: { $ref: '#/components/schemas/WebhookSettingsWrite' }
-    IntegrationCreate:
+    WebhookIntegrationCreate:
       type: object
       additionalProperties: false
       required: [kind, settings]
       properties:
         uid: { $ref: '#/components/schemas/IntegrationUid' }
-        kind: { type: string, x-go-type: string, enum: [webhook] }
+        kind: { type: string, const: webhook }
         disabled: { type: boolean, default: false }
         settings: { $ref: '#/components/schemas/WebhookSettingsCreate' }
-    Integration:
+    WebhookIntegration:
       type: object
       additionalProperties: false
-      required: [uid, kind, disabled]
-      description: settings is absent, and unsupported true, for a stored integration whose kind this server cannot show (no secret status or reference ever leaves); such an integration can only be removed.
+      required: [uid, kind, disabled, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: webhook }
+        disabled: { type: boolean }
+        settings: { $ref: '#/components/schemas/WebhookSettings' }
+    SlackSettings:
+      type: object
+      additionalProperties: false
+      description: 'A Slack integration''s settings as read (#574): the incoming-webhook URL, a secret.'
+      properties:
+        url: { $ref: '#/components/schemas/SecretStatus' }
+    SlackSettingsWrite:
+      type: object
+      additionalProperties: false
+      description: 'A Slack integration''s settings on update; an omitted url keeps the stored one.'
+      properties:
+        url: { $ref: '#/components/schemas/SecretInput' }
+    SlackSettingsCreate:
+      type: object
+      additionalProperties: false
+      required: [url]
+      description: 'A Slack integration''s settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes).'
+      properties:
+        url: { $ref: '#/components/schemas/SecretInput' }
+    SlackIntegrationWrite:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: slack }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/SlackSettingsWrite' }
+    SlackIntegrationCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: slack }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/SlackSettingsCreate' }
+    SlackIntegration:
+      type: object
+      additionalProperties: false
+      required: [uid, kind, disabled, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: slack }
+        disabled: { type: boolean }
+        settings: { $ref: '#/components/schemas/SlackSettings' }
+    EmailAuth:
+      type: object
+      additionalProperties: false
+      required: [username]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 256 }
+        password: { $ref: '#/components/schemas/SecretStatus' }
+        relay: { type: string, readOnly: true, description: 'The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).' }
+    EmailAuthWrite:
+      type: object
+      additionalProperties: false
+      required: [username]
+      description: On update, password may be omitted to keep the stored one.
+      properties:
+        username: { type: string, minLength: 1, maxLength: 256 }
+        password: { $ref: '#/components/schemas/SecretInput' }
+        relay: { type: string, readOnly: true, description: 'The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).' }
+    EmailAuthCreate:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 256 }
+        password: { $ref: '#/components/schemas/SecretInput' }
+        relay: { type: string, readOnly: true, description: 'The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).' }
+    EmailSettings:
+      type: object
+      additionalProperties: false
+      required: [host, from, to]
+      description: 'An email integration''s settings as read (#574); the password is a SecretStatus.'
+      properties:
+        host: { type: string, minLength: 1, maxLength: 253 }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        security: { type: string, x-go-type: string, enum: [starttls, tls, none], default: starttls }
+        from: { type: string }
+        to: { type: array, minItems: 1, maxItems: 50, items: { type: string } }
+        cc: { type: array, maxItems: 50, items: { type: string } }
+        auth: { oneOf: [ { $ref: '#/components/schemas/EmailAuth' }, { type: 'null' } ] }
+        tls: { oneOf: [ { $ref: '#/components/schemas/WebhookTLS' }, { type: 'null' } ] }
+        helo: { type: string, maxLength: 253 }
+    EmailSettingsWrite:
+      type: object
+      additionalProperties: false
+      required: [host, from, to]
+      description: 'An email integration''s settings on update (#574 §3.3): the relay (host, an LDH name or an IP literal, no MX lookup; port, default 587, 465 or 25 by security; security starttls, tls, or none with egress.allow_plain_smtp); from, to (1 to 50) and cc (0 to 50) mailboxes, display names accepted and never sent; auth and tls only with TLS; helo, default localhost.'
+      properties:
+        host: { type: string, minLength: 1, maxLength: 253 }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        security: { type: string, x-go-type: string, enum: [starttls, tls, none], default: starttls }
+        from: { type: string }
+        to: { type: array, minItems: 1, maxItems: 50, items: { type: string } }
+        cc: { type: array, maxItems: 50, items: { type: string } }
+        auth: { oneOf: [ { $ref: '#/components/schemas/EmailAuthWrite' }, { type: 'null' } ] }
+        tls: { oneOf: [ { $ref: '#/components/schemas/WebhookTLS' }, { type: 'null' } ] }
+        helo: { type: string, maxLength: 253 }
+    EmailSettingsCreate:
+      type: object
+      additionalProperties: false
+      required: [host, from, to]
+      description: 'An email integration''s settings on create; with auth, its password is required.'
+      properties:
+        host: { type: string, minLength: 1, maxLength: 253 }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        security: { type: string, x-go-type: string, enum: [starttls, tls, none], default: starttls }
+        from: { type: string }
+        to: { type: array, minItems: 1, maxItems: 50, items: { type: string } }
+        cc: { type: array, maxItems: 50, items: { type: string } }
+        auth: { oneOf: [ { $ref: '#/components/schemas/EmailAuthCreate' }, { type: 'null' } ] }
+        tls: { oneOf: [ { $ref: '#/components/schemas/WebhookTLS' }, { type: 'null' } ] }
+        helo: { type: string, maxLength: 253 }
+    EmailIntegrationWrite:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: email }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/EmailSettingsWrite' }
+    EmailIntegrationCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: email }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/EmailSettingsCreate' }
+    EmailIntegration:
+      type: object
+      additionalProperties: false
+      required: [uid, kind, disabled, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: email }
+        disabled: { type: boolean }
+        settings: { $ref: '#/components/schemas/EmailSettings' }
+    UnsupportedIntegration:
+      type: object
+      additionalProperties: false
+      required: [uid, kind, disabled, unsupported]
+      description: A stored integration whose kind this server cannot show (no secret status or reference ever leaves); it can only be removed.
       properties:
         uid: { $ref: '#/components/schemas/IntegrationUid' }
         kind: { type: string }
         disabled: { type: boolean }
-        settings: { $ref: '#/components/schemas/WebhookSettings' }
-        unsupported: { type: boolean }
+        unsupported: { type: boolean, const: true }
+    IntegrationWrite:
+      description: 'One integration as written on update, by kind (#574). A stored uid keeps its kind: another kind under it is contact.integrations.kind.immutable (remove it and add one under a new uid).'
+      oneOf:
+        - { $ref: '#/components/schemas/WebhookIntegrationWrite' }
+        - { $ref: '#/components/schemas/SlackIntegrationWrite' }
+        - { $ref: '#/components/schemas/EmailIntegrationWrite' }
+      discriminator:
+        propertyName: kind
+        mapping:
+          webhook: '#/components/schemas/WebhookIntegrationWrite'
+          slack: '#/components/schemas/SlackIntegrationWrite'
+          email: '#/components/schemas/EmailIntegrationWrite'
+    IntegrationCreate:
+      description: 'One integration as created, by kind (#574), with its required secrets.'
+      oneOf:
+        - { $ref: '#/components/schemas/WebhookIntegrationCreate' }
+        - { $ref: '#/components/schemas/SlackIntegrationCreate' }
+        - { $ref: '#/components/schemas/EmailIntegrationCreate' }
+      discriminator:
+        propertyName: kind
+        mapping:
+          webhook: '#/components/schemas/WebhookIntegrationCreate'
+          slack: '#/components/schemas/SlackIntegrationCreate'
+          email: '#/components/schemas/EmailIntegrationCreate'
+    Integration:
+      description: 'One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration.'
+      oneOf:
+        - { $ref: '#/components/schemas/WebhookIntegration' }
+        - { $ref: '#/components/schemas/SlackIntegration' }
+        - { $ref: '#/components/schemas/EmailIntegration' }
+        - { $ref: '#/components/schemas/UnsupportedIntegration' }
     ContactPointTemplates:
       type: object
       additionalProperties: false
@@ -2272,10 +2455,10 @@ components:
         kind: { type: string }
         job: { type: string, format: uuid }
         latencyMs: { type: integer, format: int64, minimum: 0 }
-        status: { type: integer, minimum: 100, maximum: 599 }
+        status: { type: integer, minimum: 100, maximum: 599, description: 'The HTTP status; for email, the SMTP reply code (#574)' }
         contentKind: { type: string, x-go-type: string, enum: [json, text, html, xml, other, none] }
         responseLength: { type: integer, format: int64, minimum: 0 }
-        class: { type: string, x-go-type: string, enum: [http_status, body_too_large, canceled, timeout, dns, connect_refused, connection_reset, tls, internal, not_sent, unknown] }
+        class: { type: string, x-go-type: string, enum: [http_status, smtp_reply, body_too_large, canceled, timeout, dns, connect_refused, connection_reset, tls, internal, not_sent, unknown] }
         reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal] }
     AlertingStatus:
       type: object

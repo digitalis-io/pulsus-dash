@@ -258,8 +258,9 @@ it again once the search has finished.
 
 ## Contact points and notifications
 
-A contact point has a name, one or more integrations (all of them receive every notification), and
-delivery settings. Contact points are managed through the
+A contact point has a name, one or more integrations (all of them receive every notification):
+a [generic webhook](#the-generic-webhook), [Slack](#slack) or [email](#email), and delivery
+settings. Contact points are managed through the
 [contact points API](../server/contact-points.md) (the editor screen is coming); one of them can be
 the organisation's default.
 
@@ -337,6 +338,52 @@ The URL must be `https`, unless the operator allows plain `http`. Requests to pr
 link-local and cluster addresses are refused unless the operator opened a range to your
 organisation ([egress](../server/egress.md)), and redirects are never followed.
 
+### Slack
+
+The Slack integration posts to a Slack **incoming webhook**. In Slack, add the "Incoming
+Webhooks" app to the channel (or create an app with an incoming webhook) and copy its URL; that
+URL is the only setting and is stored as a secret:
+
+```json
+{"uid": "chat", "kind": "slack", "settings": {"url": {"value": "https://hooks.example.test/services/T000/B000/x"}}}
+```
+
+Each notification is a new message: the title (from the [templates](#notification-templates)),
+then a coloured bar (green resolved, red firing, orange error, grey NoData) with the text. A very
+long text is split into up to ten parts without breaking a link or a code span, and ends with `…`
+when it is cut. Slack's channel, name and icon are those of the webhook. If Slack refuses a
+message, the delivery history shows its reason (for example `channel_not_found` when the channel
+was archived or the webhook removed; create a new webhook and replace the URL). Threads and
+buttons need the Slack app, which comes later ([details](../server/slack.md)).
+
+### Email
+
+The email integration sends to your SMTP relay (your mail server or a provider's SMTP endpoint):
+
+```json
+{"uid": "mail", "kind": "email", "settings": {"host": "smtp.example.test", "from": "alerts@example.test",
+  "to": ["ops@example.test"], "auth": {"username": "relay-user", "password": {"value": "…"}}}}
+```
+
+- `host`, and `port` when not the usual one (587 for `starttls`, 465 for `tls`).
+- `security`: `starttls` (the default; the relay must offer it), `tls`, or `none` (only when the
+  operator allows SMTP without TLS; then no `auth`).
+- `from`, `to` (1 to 50) and `cc` (up to 50). You may write names (`On-call <oncall@example.test>`),
+  but **names are never sent**: only the addresses appear in the message.
+- `auth` (the password is a secret) and `tls` (an extra CA, a server name) are optional. The
+  password stays tied to the relay it was entered for: changing the host, port, security or TLS
+  settings while keeping the password is refused (`contact.secret.rebind_required`); enter it
+  again, or remove `auth`.
+
+Each message has the title as its subject, a plain-text and an HTML part, and replies to the
+first message of the same alert group: a group's firing, updates and resolution form one
+conversation in your mail client until the group ends. If the relay refuses, the delivery history
+shows its SMTP code (for example 550 for an unknown recipient); a relay on a private address needs
+the operator to open it to your organisation ([details](../server/email.md)).
+
+**Kinds.** An integration keeps its kind: to change a Slack integration to email, remove it and add
+a new one.
+
 ### When a contact point is refused
 
 Reading a contact point (`GET …/contact-points/{uid}`) shows its **health** over the last hour,
@@ -410,8 +457,8 @@ constant time; reject timestamps far from your clock and drop repeated idempoten
 ## Notification templates
 
 Every notification carries a rendered **title** and **text**. The webhook sends them as `title`
-and `message`; the Slack and email integrations (#574) will use them as the message and the
-subject and body. By default the title reads `● Firing (2): Checkout error rate · critical` (or
+and `message`; Slack uses them as the message's text and body, email as the subject and the
+plain-text body (with an HTML body from its own default). By default the title reads `● Firing (2): Checkout error rate · critical` (or
 `✓ Resolved: …`), and the text starts with the RCA card when there is one (the causal sentence,
 impact, `⊕` probable origin and the change), then up to ten alerts with their state glyph
 (`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summary, start and end times and a link into the
@@ -498,8 +545,9 @@ use one (for example a token with basic authentication) is refused rather than s
 ## Test sends
 
 A test send of an integration sends a real notification marked as a test (`alertname` `TEST`,
-`notificationReason` `test`, and a title and text that start with `[TEST] `) through the same path as every notification, and answers within the
-contact point's timeout with only the receiver's HTTP status, the kind of content it answered,
+`notificationReason` `test`, and a title and text that start with `[TEST] `: Slack's message and
+the email's subject start with it too) through the same path as every notification, and answers within the
+contact point's timeout with only the receiver's HTTP status (for email, the SMTP code), the kind of content it answered,
 the answer's length, the latency and the result class (for example `timeout` or `tls`), never the
 answer's text. If the receiver has not answered by the timeout, the answer is `pending` with the
 job id, and the test is never sent later than that. One test per integration runs at a time. The
@@ -522,7 +570,9 @@ contact point editor.
 | Notification templates: defaults with the RCA card, contact point title and text overrides, preview | available ([notification templates](#notification-templates)) |
 | A shared template library and the preview of a rule with a past firing | coming, [#628](https://github.com/digitalis-io/pulsus-dash/issues/628) |
 | Push notifications | coming, [#630](https://github.com/digitalis-io/pulsus-dash/issues/630) |
-| Slack and email integrations | coming, [#574](https://github.com/digitalis-io/pulsus-dash/issues/574) |
+| Slack (incoming webhook) and email (SMTP relay) integrations | available ([Slack](#slack), [email](#email)) |
+| Per-receiver rate limits and the email digest | coming, [#633](https://github.com/digitalis-io/pulsus-dash/issues/633) |
+| The Slack app (threads, buttons) | designed (ALR-057), not yet scheduled |
 | Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
 | Notification policy tree: routing, grouping, per-route timings and inhibition | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Alert state and history API, acknowledgement | coming, [#576](https://github.com/digitalis-io/pulsus-dash/issues/576) |

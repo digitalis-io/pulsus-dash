@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "slack-webhook-v1.schema.json",
+  "title": "Slack incoming-webhook notification body",
+  "description": "The body the Slack integration posts to an incoming-webhook URL (kind slack, T16 §4.9, ALR-055, #574): rendered once per delivery job and sent byte-identical on every retry (ADR-0074). Fields appear in this order. text is the rendered title with &, < and > escaped; one attachment carries the state colour and the rendered text as up to ten mrkdwn sections.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["text", "attachments"],
+  "properties": {
+    "text": { "description": "The escaped title (the notification fallback text)", "type": "string", "minLength": 1, "maxLength": 1500 },
+    "attachments": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "$ref": "#/$defs/attachment" } }
+  },
+  "$defs": {
+    "attachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["color", "blocks"],
+      "properties": {
+        "color": { "description": "Resolved #2EB67D, firing #D0342C, error #E8912D, NoData #8C8C8C", "type": "string", "pattern": "^#[0-9A-F]{6}$" },
+        "blocks": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "$ref": "#/$defs/section" } }
+      }
+    },
+    "section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "text"],
+      "properties": {
+        "type": { "const": "section" },
+        "text": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "text"],
+          "properties": {
+            "type": { "const": "mrkdwn" },
+            "text": { "type": "string", "minLength": 1, "maxLength": 3000 }
+          }
+        }
+      }
+    }
+  }
+}

@@ -65,6 +65,11 @@ linters:
         - pattern: '^runtime\.Stack$'
           pkg: '^runtime$'
           msg: 'secrets-stack: no runtime.Stack in a secret-using path; use secrets.Frames() (T18-030)'
+        # T18-021, #574: every outbound connection to a receiver goes through the egress client's
+        # policy (its Do and Dial); no other package dials. With analyze-types a method is named
+        # <pkg>.<Type>.<Method> (net.Dialer.DialContext).
+        - pattern: '^(net\.Dial(Timeout|TCP|UDP|IP|Unix)?|tls\.Dial(WithDialer)?|smtp\.(Dial|SendMail|NewClient)|net\.Dialer\.Dial(Context)?|tls\.Dialer\.Dial(Context)?)$'
+          msg: 'egress-dial: outbound connections are opened only in internal/egress (T18-021)'
   exclusions:
     rules:
       - { path: 'internal/pulsusdb/', text: 'pulsusdb-only', linters: [forbidigo] }
@@ -72,6 +77,8 @@ linters:
       - { path: 'internal/pulsusdb/.*_test\.go$', text: 'pulsusdb-decoder', linters: [forbidigo] }   # tests decode responses to compare
       - { path-except: 'internal/(secrets|notify|egress)/', text: 'secrets-stack', linters: [forbidigo] }   # the secret-using send paths (#571, #572)
       - { path: 'internal/egress/', text: 'pulsusdb-only', linters: [forbidigo] }   # the deliveries' outbound client (T18-021, #572)
+      - { path: 'internal/(egress|pulsusdb)/', text: 'egress-dial', linters: [forbidigo] }   # the policy client; the datasource client (T06-005)
+      - { path: 'internal/store/storetest/', text: 'egress-dial', linters: [forbidigo] }   # the itests' Postgres proxy
       - { path: '_test\.go$', linters: [forbidigo] }
       - { path: 'internal/gateway/selfcheck\.go$', linters: [forbidigo] }   # T19-002 self-check
       - { path: 'cmd/pulsus-dash/serve\.go$', linters: [forbidigo] }       # its client (2 s, no redirects)

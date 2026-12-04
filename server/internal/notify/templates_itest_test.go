@@ -404,3 +404,50 @@ func TestDeliveryFinalPassFails(t *testing.T) {
 		})
 	}
 }
+
+// TestEmailTitleInjection (T16-019, #574): a title override that renders CR LF and a header is one
+// Subject line: no Bcc header, and the envelope is the settings' addresses only.
+func TestEmailTitleInjection(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			srv := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{})
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Hook: emailHook(srv, "none", nil),
+				Templates: `{"title":"{{ \"a\\r\\nBcc: x@example.test\" }}"}`})
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1), IntegrationKind: "email", MaxAttempts: 1})
+			e.start(t, wopts{})
+			waitFor(t, 60*time.Second, "the email job", e.done(t, id))
+			if j := e.job(t, id); j.status != "delivered" {
+				t.Fatalf("job %s %q", j.status, j.lastErr)
+			}
+			sess := srv.Sessions()
+			if len(sess) != 1 || len(sess[0].Data) != 1 {
+				t.Fatalf("%d sessions", len(sess))
+			}
+			subjects, bcc := 0, 0
+			head, _, _ := bytes.Cut(sess[0].Data[0], []byte("\r\n\r\n"))
+			for _, l := range strings.Split(string(head), "\r\n") {
+				switch {
+				case strings.HasPrefix(strings.ToLower(l), "subject:"):
+					subjects++
+				case strings.HasPrefix(strings.ToLower(l), "bcc:"):
+					bcc++
+				}
+			}
+			if subjects != 1 || bcc != 0 {
+				t.Errorf("%d Subject and %d Bcc headers, want 1 and 0", subjects, bcc)
+			}
+			var env []string
+			for _, l := range sess[0].Commands() {
+				if strings.HasPrefix(l, "RCPT") || strings.HasPrefix(l, "MAIL") {
+					env = append(env, l)
+				}
+			}
+			if strings.Join(env, "|") != "MAIL FROM:<alerts@example.test>|RCPT TO:<ops@example.test>" {
+				t.Errorf("envelope %v", env)
+			}
+		})
+	}
+}

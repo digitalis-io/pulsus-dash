@@ -26,6 +26,7 @@ const (
 	msgRemoved        = "integration removed"
 	msgDisabled       = "integration disabled"
 	msgKind           = "integration kind not supported"
+	msgKindChanged    = "integration kind changed"
 	msgSettings       = "invalid integration settings"
 	msgPayload        = "invalid notification payload"
 	msgRender         = "notification could not be rendered"
@@ -188,7 +189,12 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	}
 	mark := r.base
 	mark.IntegrationKind = r.integ.Kind
-	ph := sha256.Sum256(r.body)
+	// The payload hash is of the bytes the receiver gets: email's MIME suffix, not its frame.
+	wire := r.body
+	if wp, ok := r.nt.(WirePayload); ok {
+		wire = wp.Wire(r.body)
+	}
+	ph := sha256.Sum256(wire)
 	mark.PayloadHash = ph[:]
 	var attempt int64
 	var ok, held bool
@@ -283,39 +289,9 @@ func (r *job) load(ctx context.Context) bool {
 	var permanent, retry string
 	var redaction, unavailable bool
 	err := w.o.DB.Tx(ctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
-		cp, err := tx.ContactPointByID(ctx, r.j.ContactPointID)
-		if errors.Is(err, core.ErrNotFound) {
-			permanent = msgDeleted
-			return errStop
-		}
-		if err != nil {
+		if perm, err := r.readIntegration(ctx, tx); perm != "" || err != nil {
+			permanent = perm
 			return err
-		}
-		r.cp = cp
-		var integs []integration
-		if json.Unmarshal(cp.Integrations, &integs) != nil {
-			permanent = msgSettings
-			return errStop
-		}
-		i := slices.IndexFunc(integs, func(x integration) bool { return x.UID == r.j.IntegrationUID })
-		switch {
-		case i < 0:
-			permanent = msgRemoved
-			return errStop
-		case integs[i].Disabled:
-			permanent = msgDisabled
-			return errStop
-		}
-		r.integ = integs[i]
-		nt, ok := Lookup(r.integ.Kind)
-		if !ok {
-			permanent = msgKind
-			return errStop
-		}
-		r.nt = nt
-		if nt.Validate(r.integ.Settings) != nil {
-			permanent = msgSettings
-			return errStop
 		}
 		r.body = r.j.Body
 		if r.body == nil {
@@ -374,8 +350,73 @@ func (r *job) load(ctx context.Context) bool {
 			}
 			r.body = res.Body
 		}
+		return nil
+	})
+	if !r.loaded(ctx, err, permanent, retry, redaction, unavailable) {
+		return false
+	}
+	if _, ok := r.nt.(SecretFields); !ok {
+		return true
+	}
+	// The secrets and the settings they are used with come from one REPEATABLE READ snapshot
+	// (#574 review r2 #1): a save that changes email's relay and password together is seen whole
+	// or not at all, so a password never meets a relay it was not set for. (The secret store's
+	// AAD binds only the owner row and field, so there is no per-secret data to bind the relay to.)
+	err = w.o.DB.TxWith(ctx, r.org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		if perm, err := r.readIntegration(ctx, tx); perm != "" || err != nil {
+			permanent = perm
+			return err
+		}
+		if !w.at(hookLoadSecrets, r.info) {
+			return errStop
+		}
 		return r.fetchSecrets(ctx, tx, &permanent, &retry)
 	})
+	return r.loaded(ctx, err, permanent, retry, false, false)
+}
+
+// readIntegration reads the contact point and the job's integration in tx: a permanent message
+// when the job cannot be sent (deleted, removed, another kind, disabled, unknown kind, invalid
+// settings), else r.cp, r.integ and r.nt are set.
+func (r *job) readIntegration(ctx context.Context, tx *store.OrgTx) (string, error) {
+	cp, err := tx.ContactPointByID(ctx, r.j.ContactPointID)
+	if errors.Is(err, core.ErrNotFound) {
+		return msgDeleted, errStop
+	}
+	if err != nil {
+		return "", err
+	}
+	r.cp = cp
+	var integs []integration
+	if json.Unmarshal(cp.Integrations, &integs) != nil {
+		return msgSettings, errStop
+	}
+	i := slices.IndexFunc(integs, func(x integration) bool { return x.UID == r.j.IntegrationUID })
+	switch {
+	case i < 0:
+		return msgRemoved, errStop
+	case integs[i].Kind != r.j.IntegrationKind:
+		// The uid now names another kind (an older writer's in-place edit, or a removed
+		// integration's uid reused, #574 §4.2): never rendered or sent by the other notifier.
+		return msgKindChanged, errStop
+	case integs[i].Disabled:
+		return msgDisabled, errStop
+	}
+	r.integ = integs[i]
+	nt, ok := Lookup(r.integ.Kind)
+	if !ok {
+		return msgKind, errStop
+	}
+	r.nt = nt
+	if nt.Validate(r.integ.Settings) != nil {
+		return msgSettings, errStop
+	}
+	return "", nil
+}
+
+// loaded writes the outcome of a load step that ended the run and reports whether it goes on.
+func (r *job) loaded(ctx context.Context, err error, permanent, retry string, redaction, unavailable bool) bool {
+	w := r.w
 	switch {
 	case redaction:
 		r.failRedaction(ctx)
@@ -438,6 +479,7 @@ func (r *job) render(ctx context.Context, policy redact.Policy, groupID string) 
 	// one job's policy results are memoised, so megabytes of values are redacted once.
 	policy = &memoPolicy{p: policy, m: map[[2]string]string{}}
 	dc := r.ctx(0)
+	dc.Ctx = ctx
 	sel := r.n
 	trunc := 0
 	if s, ok := r.nt.(AlertSelector); ok {
@@ -480,7 +522,7 @@ func (r *job) render(ctx context.Context, policy redact.Policy, groupID string) 
 		}
 		return out.Title, out.Text, out.Fallback, nil
 	}
-	res, err := r.nt.Render(&RenderedNotification{Notification: sel, Title: rd.Title, Body: rd.Text, GroupID: groupID, Fallback: rd.Fallback,
+	res, err := r.nt.Render(&RenderedNotification{Notification: sel, Title: rd.Title, Body: rd.Text, HTML: rd.HTML, GroupID: groupID, Fallback: rd.Fallback,
 		Truncated: trunc, Rerender: rerender}, dc, policy)
 	if o := outcomeOf(err); o != renderOK {
 		return RenderResult{}, o
@@ -575,7 +617,7 @@ func (r *job) fetchSecrets(ctx context.Context, tx *store.OrgTx, permanent, retr
 
 // ctx is the job's DeliveryCtx (without secrets).
 func (r *job) ctx(attempt int64) *DeliveryCtx {
-	return &DeliveryCtx{Org: r.org, IdemKey: r.j.IdemKey, Attempt: attempt, Test: r.j.Kind == "test", Timeout: r.T,
+	return &DeliveryCtx{Org: r.org, Job: r.j.ID, Integration: int(r.j.IntegrationIdx), IdemKey: r.j.IdemKey, Attempt: attempt, Test: r.j.Kind == "test", Timeout: r.T,
 		Receiver: r.cp.Name, Settings: r.integ.Settings, Body: r.body, Egress: r.w.o.Egress, PublicURL: r.w.o.PublicURL,
 		Version: r.w.o.Version, Now: time.Now}
 }

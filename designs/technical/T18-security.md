@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-03 |
+| **Version** | 1.17-rc · 2026-12-04 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -27,7 +27,7 @@ T18-027. Other mappings:
 | `secrecy::SecretBox`, `zeroize` (T18-019) | Explicit zeroing (`clear`) of DEKs and values after use, best effort (the Go runtime may copy); no plaintext cache (#571) |
 | `SecretStore::{put, get_for_use}` (§5) | `secrets.Store.ApplyAll` (set, keep, clear every secret field of one owner row inside the owner's transaction), `Statuses` (the only read form), `DeleteOwner`, `GetForUse` (the only decrypting path) returning a `secrets.Plain` usable once inside `Use`/`UseAll` (#571) |
 | `tracing` `Secret<T>` and a scrubbing `tracing` layer (T18-030) | `secrets.Plain` redacts itself in every `fmt`, `slog` and marshalling form; a `log/slog` scrub handler wraps both log formats; `secrets.SendError` with fixed classes and text; `RLIMIT_CORE` 0 at start-up (#571) |
-| `dash-egress` as a `reqwest` client (T18-021) | `internal/egress` (#572), the Go subset of T18-021 for deliveries. Its address check is in `net.Dialer.Control` on the dialled address, after the client's own resolution. The fixed deny list and the cluster CIDRs (`alerting.delivery.egress.cluster_cidrs`) are always denied. Private ranges open only through per-organisation exceptions (`egress.exceptions: [{org, cidr}]`, inside 10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7 or 127/8, never overlapping a cluster CIDR), not a deployment-wide allowlist. Transports are kept per organisation and TLS settings, so a connection opened under one organisation's exception is never reused for another. No proxy and no redirects (a proxy with destination pinning is #602) |
+| `dash-egress` as a `reqwest` client (T18-021) | `internal/egress` (#572), the Go subset of T18-021 for deliveries. Its address check is in `net.Dialer.Control` on the dialled address, after the client's own resolution. The fixed deny list and the cluster CIDRs (`alerting.delivery.egress.cluster_cidrs`) are always denied. Private ranges open only through per-organisation exceptions (`egress.exceptions: [{org, cidr}]`, inside 10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7 or 127/8, never overlapping a cluster CIDR), not a deployment-wide allowlist. Transports are kept per organisation and TLS settings, so a connection opened under one organisation's exception is never reused for another. No proxy and no redirects (a proxy with destination pinning is #602). `Dial` (#574) opens a TCP connection to an SMTP relay under the same mode, allowlist, resolver and address rule; `egress.allow_plain_smtp` (default off) allows SMTP without TLS; the forbidigo rule `egress-dial` keeps every other package from dialling |
 | `redact(&Payload, &FieldPolicy)` (T18-024) | `redact.Policy.Apply(key, value)`, passed to `Notifier.Render`; fail closed; a built-in default policy (e-mail addresses, secret-named keys) until the tenant policy (#604) (#572) |
 | `cargo-deny`, `cargo-vet`, `cargo-auditable` for every artefact | Client: `ci:lockfile`, `ci:dep-audit`, `ci:npm-audit`, `npm sbom`. Server: `ci:govulncheck`, `ci:go-mod`, `go version -m` build info, CycloneDX SBOM. Engine crates (from #68): the Rust gates as before (T18-026) |
 
@@ -529,9 +529,19 @@ disabled in containers.
 - **As built (#571, §0).** A decrypted value is a `secrets.Plain` that prints `[redacted]` in
   every form and exposes its bytes only inside one `Use`/`UseAll`, zeroing them after. Nothing a
   send produces leaves `Use`: an error or panic becomes a `SendError` with a fixed class
-  (`http_status`, `body_too_large`, `canceled`, `timeout`, `dns`, `connect_refused`,
+  (`http_status`, `smtp_reply`, `body_too_large`, `canceled`, `timeout`, `dns`, `connect_refused`,
   `connection_reset`, `tls`, `internal`), fixed text and at most the status number; a panic value
-  is dropped unread and its stack kept only as `function file:line` frames. Goroutine dumps
+  is dropped unread and its stack kept only as `function file:line` frames.
+- **Receiver reasons (#574).** A send may keep one fixed token, only from a closed list: Slack's
+  incoming-webhook error tokens (matched exactly against the whole answer of at most 64 bytes, else
+  `other`) and the SMTP client's local stops (`starttls_unavailable`, `auth_unavailable`,
+  `size_exceeded`, `reply_too_large`). Any other value is dropped inside `UseAll`. SMTP replies are
+  read through a bounded reader (4096 bytes a reply, 1024 a line, before and after STARTTLS: over
+  it the connection is closed) and only their three-digit codes are kept. An SMTP password is bound
+  to the relay identity it was set for (host, port, security, TLS server name, CAs): an edit that
+  keeps it while that identity changes is refused (`contact.secret.rebind_required`), so a retained
+  credential is never sent to a newly configured peer; credential lines are written from one buffer
+  zeroed on every outcome. Goroutine dumps
   (`debug.Stack`, `runtime.Stack`) are banned by lint in secret-using paths. Every log record
   passes a scrub handler (URL credentials, bearer tokens, `key=value` credentials, chat webhook
   paths). `serve` sets `RLIMIT_CORE` to 0.
@@ -568,6 +578,13 @@ targets and the audit export sink. It is a `reqwest` client with:
   receives nothing. There is no proxy in this release (#602).
 - **Private ranges.** The private-range allowlist is per organisation (`egress.exceptions`), never
   deployment-wide.
+- **SMTP relays (#574).** `Client.Dial(ctx, {Org, Host, Port})` applies the same mode, allowlist,
+  resolver, address rule and 5 s connect timeout to a TCP connection (the email integration's
+  relay), with the same refusal reasons; `Client.TLSConfig` gives its STARTTLS and implicit-TLS
+  handshakes Do's TLS settings (1.2 or later, system pool plus extra CAs). SMTP without TLS needs
+  `egress.allow_plain_smtp`. Lint (`egress-dial`) refuses `net.Dial*`, `tls.Dial*`, `net/smtp`'s
+  dialers and the `net.Dialer` and `tls.Dialer` methods outside `internal/egress` and the datasource
+  client.
 
 **Audit export** (ENT-019): the SIEM sink (syslog over TLS, or OTLP logs) is reached through
 `dash-egress`. An OTLP sink MAY be a PulsusDB tenant chosen by the operator; it is the only product
@@ -841,6 +858,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.14-rc | 2026-12-03 | #571: §0 Go mapping of the secret store (stdlib AES-GCM under `GOFIPS140`, explicit zeroing, `secrets.Store`, `Plain`, the scrub handler, `RLIMIT_CORE`); T18-019 as built (formats, KEK id, primary-only wrapping with unwrap-only extras, the DEK cache, 90-day DEK rotation, the disabled store); T18-020 `last4` threshold, `SecretInput` and the audit actions; T18-030 as built (fixed send-error classes, frames-only stacks, the goroutine-dump lint ban); §5 the Go interface |
 | 1.15-rc | 2026-12-03 | #572: §0 and T18-021 the Go `internal/egress` for deliveries (dial-time address check, cluster CIDRs, per-organisation exceptions instead of a deployment-wide private-range allowlist, transports per organisation, no proxy, no redirects); T18-024 the `redact.Policy` hook in `Notifier.Render`, fail closed, with a default policy until #604 |
 | 1.16-rc | 2026-12-03 | #604: T18-024 as built for notifications: one versioned policy per organisation over a non-removable floor (keys, secret, card, IBAN, e-mail), tenants only add (keys, phone on, ip off, capped RE2 rules), merged spans and masks, the version read per render, fail closed; permission `redaction.write` (Admin) for #391 |
+| 1.17-rc | 2026-12-04 | #574: §0 and T18-021 egress `Dial` and `TLSConfig` for SMTP relays under the same policy, `egress.allow_plain_smtp`, the `egress-dial` lint; T18-030 the `smtp_reply` class, receiver reasons from a closed list, the bounded SMTP reply reader keeping codes only |
 
 **Changes versus the draft:**
 1. **Execution identity (ALR-080, SCN-021).** The draft said actions execute with the action's

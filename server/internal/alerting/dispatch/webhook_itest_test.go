@@ -751,3 +751,104 @@ func TestNoReceiverSkips(t *testing.T) {
 		})
 	}
 }
+
+// TestLineageMsgDomain (ADR-0076, #574 §4.1): every payload of one lineage carries the same thread
+// (the lineage's first nflog key) and the msgid_domain persisted when it opened, even after
+// server.public_url changed (a new port included); the relay sees the first message without
+// In-Reply-To and every later one replying to the Message-ID it actually received first; a new
+// lineage takes the new domain and its own thread.
+func TestLineageMsgDomain(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			srv := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{})
+			e.cp(t, e.org, "mail", true, func(cp *notifytest.ContactPoint) {
+				cp.Hook = notifytest.Hook{Kind: "email", Email: map[string]any{"host": "127.0.0.1", "port": int(srv.Port), "security": "none",
+					"from": "alerts@example.test", "to": []any{"ops@example.test"}}}
+			})
+			r := e.rule(t, e.org, "r", nil)
+			d1, _ := e.dispatcher(t, tt)
+			d2, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://moved.example.test:8443/", JobLifetime: 24 * time.Hour, Timing: tt,
+				Logger: e.logger, Registerer: prometheus.NewRegistry()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d1, w, t0.Add(ms2(200)))
+			e.emit(t, e.org, r, 2, "firing", t0.Add(ms2(1000)), time.Time{})
+			e.passAt(t, d1, w, t0.Add(ms2(1200)))
+			// The public URL changes (a restart with another server.public_url).
+			e.emit(t, e.org, r, 1, "resolved", t0.Add(ms2(2000)), time.Time{})
+			e.emit(t, e.org, r, 2, "resolved", t0.Add(ms2(2000)), time.Time{})
+			e.passAt(t, d2, w, t0.Add(ms2(2200)))
+			e.emit(t, e.org, r, 1, "firing", t0.Add(ms2(5000)), time.Time{})
+			e.passAt(t, d2, w, t0.Add(ms2(5200)))
+			js := e.jobs(t, e.org)
+			if jobReasons(js) != "first,new_alerts,all_resolved,first" {
+				t.Fatalf("jobs %s", jobReasons(js))
+			}
+			for i, j := range js[:3] {
+				if j.Payload.Thread == "" || j.Payload.Thread != js[0].Payload.Thread || j.Payload.MsgDomain != "dash.example.test" {
+					t.Errorf("job %d thread %q domain %q, want the first's thread and dash.example.test", i, j.Payload.Thread, j.Payload.MsgDomain)
+				}
+			}
+			if js[3].Payload.Thread == js[0].Payload.Thread || js[3].Payload.MsgDomain != "moved.example.test" {
+				t.Errorf("new lineage thread %q domain %q, want a new thread and moved.example.test", js[3].Payload.Thread, js[3].Payload.MsgDomain)
+			}
+			msgs := srv.WaitData(t, 4, 30*time.Second)
+			hdr := func(m []byte, name string) string {
+				for _, l := range strings.Split(string(m), "\r\n") {
+					if l == "" {
+						return ""
+					}
+					if strings.HasPrefix(l, name+": ") {
+						return strings.TrimPrefix(l, name+": ")
+					}
+				}
+				return ""
+			}
+			// The relay's arrival order is the jobs' (each was sent before the next pass).
+			byID := map[string][]byte{}
+			for _, m := range msgs {
+				byID[hdr(m, "Message-ID")] = m
+			}
+			first := ""
+			for _, m := range msgs {
+				if hdr(m, "In-Reply-To") == "" && strings.HasSuffix(hdr(m, "Message-ID"), "@dash.example.test>") {
+					first = hdr(m, "Message-ID")
+				}
+			}
+			if first == "" {
+				t.Fatalf("no first message of the lineage")
+			}
+			replies := 0
+			for _, m := range msgs {
+				irt := hdr(m, "In-Reply-To")
+				if irt == "" {
+					continue
+				}
+				replies++
+				if irt != first || hdr(m, "References") != first || !strings.HasSuffix(hdr(m, "Message-ID"), "@dash.example.test>") {
+					t.Errorf("a reply In-Reply-To %q References %q Message-ID %q, want the first's %q", irt, hdr(m, "References"), hdr(m, "Message-ID"), first)
+				}
+			}
+			if replies != 2 {
+				t.Errorf("%d replies, want 2", replies)
+			}
+			moved := 0
+			for id, m := range byID {
+				if strings.HasSuffix(id, "@moved.example.test>") {
+					moved++
+					if hdr(m, "In-Reply-To") != "" {
+						t.Error("the new lineage's first message replies")
+					}
+				}
+			}
+			if moved != 1 {
+				t.Errorf("%d messages under the new domain, want 1", moved)
+			}
+		})
+	}
+}

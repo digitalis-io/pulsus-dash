@@ -5,9 +5,9 @@ delivery worker (`server/internal/notify`). Workers on all replicas share one qu
 the `delivery_jobs` table. Each job is one notification for one integration of one contact point.
 The [dispatcher](alert-dispatcher.md) (#601) enqueues jobs inside its fenced transaction, one per
 enabled integration of the default contact point, keyed `notify.JobKey(nflog key, integration
-index)`; the contact-point API (#600) writes contact points and their secrets. The first
-integration is the [generic webhook](webhook.md). Every request leaves through the
-[egress client](egress.md). With `alerting.delivery.enabled: false` no worker runs (#617).
+index)`; the contact-point API (#600) writes contact points and their secrets. The integrations
+are the [generic webhook](webhook.md), [Slack](slack.md) and [email](email.md) (#574). Every
+connection leaves through the [egress client](egress.md). With `alerting.delivery.enabled: false` no worker runs (#617).
 Operating the engine is covered in [Operating alerting](../operations/alerting.md).
 
 Design: [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md) (claims,
@@ -72,9 +72,9 @@ UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1
 |---|---|
 | Unknown outcome (converted now, or `unknown_pending`) | A `test` job ends `failed` with `test outcome unknown`. A notification is retried after `backoff(attempt)`. If that wait passes `expires_at`, it ends `expired` instead |
 | Claimed after `expires_at` | An `expired` decision row (`not sent within delivery lifetime`); the job ends `expired` |
-| Load | Read the contact point and the integration (by uid), look up its kind, and `Validate` the settings. If the job has no body yet, compute the group id under the organisation's group key (created on first use), load the organisation's redaction policy, select the alerts (`AlertSelector`), render the title and text ([templates](templates.md#rendering-a-notification)), `Render` the body, and store it with its SHA-256 and its template fallback code (fenced, only while `body IS NULL`). Then `GetForUse` each secret field |
+| Load | Read the contact point and the integration (by uid), check it still has the kind the job was enqueued for (`delivery_jobs.integration_kind`, #574), look up the kind, and `Validate` the settings. If the job has no body yet, compute the group id under the organisation's group key (created on first use), load the organisation's redaction policy, select the alerts (`AlertSelector`), render the title and text ([templates](templates.md#rendering-a-notification)), `Render` the body, and store it with its SHA-256 and its template fallback code (fenced, only while `body IS NULL`). Then, in one REPEATABLE READ snapshot, read the contact point and the integration again and `GetForUse` each secret field, so the settings a send uses and its secrets are from one version (#574) |
 | Local deadline | The claim time plus `3T + 10 s − 1 s`. If less than `3T` is left, the secrets are released and the claim is released (no row, no attempt) |
-| Send mark | One fenced transaction: first the pause flag of each rule the notification's alerts come from (a paused rule's job is held, below), then `attempt = attempt + 1` and an `in_flight` row with that attempt number. If the token no longer matches, nothing is sent |
+| Send mark | One fenced transaction: first the pause flag of each rule the notification's alerts come from (a paused rule's job is held, below), then `attempt = attempt + 1` and an `in_flight` row with that attempt number and the payload hash: the SHA-256 of the bytes the receiver gets (`notify.WirePayload`: email's message without its envelope frame; `body_hash` stays the stored bytes'). If the token no longer matches, nothing is sent |
 | Send | One `secrets.UseAll` over the integration's secrets wraps the whole request, with a deadline of `T` |
 | Finalise | One transaction (past cancellation, 5 s): lock the job row, write the attempt row's outcome, then the job's next state. The job row comes first, as in the claim, so a late finalise and a reclaim never deadlock; a transaction Postgres aborts for a deadlock or serialisation failure is retried (at most 3 runs) with the same result |
 
@@ -85,6 +85,7 @@ redaction outcomes write a decision row, attempt 0):
 |---|---|---|
 | Contact point deleted | `contact point deleted` | permanent |
 | Integration missing, disabled, unknown kind | `integration removed`, `integration disabled`, `integration kind not supported` | permanent |
+| The integration's uid now has another kind than the job's (#574: an older release's in-place edit, or a removed uid reused) | `integration kind changed` | permanent, before any render or send; test reason `integration_removed` |
 | Settings invalid | `invalid integration settings` | permanent |
 | Payload invalid, render failed (a default template or the body) | `invalid notification payload`, `notification could not be rendered` | permanent |
 | A test send's `[TEST] ` marker cannot be kept within the output's limit after redaction (#573) | `test marker could not be preserved` | permanent; test reason `redaction_failed` |
@@ -165,6 +166,8 @@ The contact point's `delivery` is `{"retries": 5, "timeoutSeconds": 10, "sendRes
 | 3xx (redirects are never followed), 1xx, other 4xx | permanent | `failed` |
 | class `timeout`, `dns`, `connect_refused`, `connection_reset` | retryable | `retrying` |
 | class `canceled` | retryable; at once when the drain cancelled it | `retrying` |
+| class `smtp_reply`, code 400 to 499 (#574) | retryable, no `Retry-After` | `retrying`, or `failed` when exhausted |
+| class `smtp_reply`, code 500 to 599 or a local stop (code 0) | permanent | `failed`; a local stop keeps no `response_code` |
 | class `tls`, `body_too_large`, `internal` (panics, egress refusals, all else) | permanent | `failed` |
 
 A test job's final row is `test`.
@@ -211,7 +214,16 @@ clears it. The [contact-point API](contact-points.md#health) serves it over the 
 
 **Status codes.** A receiver code outside 100–599 is not kept: the webhook fails the send
 (class `internal`, not retried) and the row has no
-`response_code`.
+`response_code`. For email, `response_code` is the SMTP reply code (250 delivered, the first
+failing reply otherwise) and the content type class is `none`.
+
+**Receiver reasons (T18-030, #574).** Besides its numbers, a send may keep one *receiver reason*,
+a fixed token, only when it is on the secret store's closed list: Slack's error tokens
+(`channel_not_found`, `invalid_token`, …, else `other`) and the SMTP client's local stops
+(`starttls_unavailable`, `auth_unavailable`, `size_exceeded`, `reply_too_large`). It is part of
+the fixed error text (`send failed: receiver answered HTTP 404 (channel_not_found)`,
+`send failed: SMTP send stopped (size_exceeded)`, `send failed: receiver answered SMTP 550`); any
+other value is dropped inside `UseAll`. No reply text is ever kept.
 
 **The response record (T16-016).** A row keeps the status code, the content type as a class
 (`json`, `text`, `html`, `xml`, `other`, `none`: `secrets.ContentKindOf`, never the header's
@@ -305,6 +317,7 @@ also with delivery disabled.
 | `dash_alerting_delivery_in_flight` | gauge |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` = `true`, `false` |
 | `dash_egress_denied_total` | counter; `reason` = `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` |
+| `dash_alerting_email_thread_invalid_total` | counter; an email whose payload `thread` was malformed, sent without `In-Reply-To` ([email](email.md#threading)) |
 
 ## Logs
 
@@ -320,8 +333,10 @@ also with delivery disabled.
 | `alerting_delivery_listen_failed` | warn | `error`; the worker still polls every `alerting.delivery.poll` |
 | `alerting_delivery_orgs_failed` | warn | `error`; the organisation list could not be read |
 | `alerting_delivery_prune_failed` | error | `error`; the maintenance run's prune of finished jobs failed (a success logs `delivery jobs pruned` with `deleted`) |
+| `alerting_email_thread_invalid` | warn | `org`, `job`; an email job's `thread` was malformed ([email](email.md#threading)) |
 
-URLs, header values, request and response bodies, secrets and goroutine dumps are never logged.
+URLs, relay hosts, mailboxes, header values, request and response bodies, SMTP reply texts, secrets
+and goroutine dumps are never logged.
 
 ## Configuration
 
@@ -337,13 +352,15 @@ URLs, header values, request and response bodies, secrets and goroutine dumps ar
 
 | Path | What |
 |---|---|
-| `server/internal/notify/notifier.go` | `Notifier`, `SecretFields`, `DeliveryCtx`, `Receipt`, the registry |
+| `server/internal/notify/notifier.go` | `Notifier`, `SecretFields`, `SecretBinder` (a secret bound to part of the settings: email's password and its relay), `DeliveryCtx` (with the render's `Ctx`), `Receipt`, the registry |
 | `server/internal/notify/notification.go`, `keys.go`, `model/` | the job payload, `Renderer`, `AlertSelector`, `JobKey` |
 | `server/internal/notify/templates/`, `server/internal/gotmpl/` | the [templates](templates.md) |
 | `server/internal/notify/worker.go`, `run.go` | the claim loop, the drain, one job's run |
 | `server/internal/notify/classify.go`, `backoff.go`, `ctype.go` | classification, `Retry-After`, backoff, content type class |
 | `server/internal/notify/metrics.go` | the metrics |
-| `server/internal/notify/webhook/` | the [webhook](webhook.md) |
+| `server/internal/notify/webhook/`, `slack/`, `email/` | the [webhook](webhook.md), [Slack](slack.md) and [email](email.md) integrations |
+| `server/internal/notify/form/` | the settings helpers they share (secret fields, the validator, URL and PEM checks, the shape checker) |
+| `server/internal/notify/notifytest/` | itest seeding, and `SMTPServer`, a scripted relay (also without the `itest` tag) |
 | `server/internal/redact/` | the redaction policy: floor, document, loader, service ([redaction](redaction.md)) |
 | `server/internal/store/delivery.go`, `server/queries/delivery.sql` | the statements |
 
@@ -369,6 +386,11 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   already due.
 - Others cover stale sends, fenced marks, crashes before and after the mark, expiry, frozen
   bodies, redirects, every send error class, echoed secrets, panics, redaction and the drain.
+- `itest:slack-delivery` is `TestSlackDelivery`; `itest:email-delivery` is `TestEmailDelivery`
+  (#574). `TestEmailTLSTransient`, `TestEmailUnknownOutcomeSameMessageID`, `TestEmailRefusals`,
+  `TestEmailTitleInjection`, `TestKindEditBetweenAttempts` and `TestKindBackfillUIDReuse` cover
+  TLS failures, resends with one `Message-ID`, SMTP refusals, header injection and the kind
+  binding.
 - `itest:template-delivery` (`templates_itest_test.go`) covers overrides, the fallback flag on the
   job and its rows, frozen and schema-14 bodies, the `[TEST]` marker, `maxAlerts` before
   rendering, the 4 MiB rounds and the checked replacement.

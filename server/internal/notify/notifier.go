@@ -77,6 +77,18 @@ type SecretLayout interface {
 	SecretSlots(raw json.RawMessage) ([]SecretSlot, error)
 }
 
+// SecretBinder is implemented by a notifier whose secret may be used only with part of its
+// settings: email's password with the relay identity it was given for (#574). BindSecrets runs on
+// a save's resolved settings (a set slot holds {"value"}, a kept one {"ref"}) against the stored
+// settings of the same integration (nil: none). It writes the binding into settings, and refuses
+// a kept secret whose binding no longer matches the new settings (the secret must be supplied
+// again or dropped). SecretsBound reports whether stored settings still match their binding: the
+// test send refuses, and the worker never uses, a secret for another identity.
+type SecretBinder interface {
+	BindSecrets(settings, stored map[string]any) []FieldError
+	SecretsBound(settings json.RawMessage) bool
+}
+
 // ShapeChecker is implemented by a notifier whose settings have a fixed structure: CheckShape
 // reports, before any slot is discovered or walked, every member outside it (unknown or
 // case-variant names, wrong types, nulls where none is allowed, missing required members, arrays
@@ -120,19 +132,33 @@ type Receipt struct {
 // DeliveryCtx is one delivery's context. Secrets (key → plaintext) is valid only during Send,
 // inside UseAll. Body is the stored body, sent verbatim.
 type DeliveryCtx struct {
-	Org       core.OrgID
-	IdemKey   [32]byte
-	Attempt   int64
-	Test      bool
-	Timeout   time.Duration
-	Receiver  string
-	Settings  json.RawMessage
-	Body      []byte
-	Secrets   map[string][]byte
-	Egress    *egress.Client
-	PublicURL string
-	Version   string
-	Now       func() time.Time
+	Org core.OrgID
+	// Ctx is the render's context (Render only; nil is context.Background): a notifier whose body
+	// takes long to build stops when it ends (#574).
+	Ctx context.Context //nolint:containedctx // Render has no context parameter
+	// Job is the delivery job's id (logs only); Integration is its integration_idx, the index
+	// whose job key a thread's parent is (#574).
+	Job         uuid.UUID
+	Integration int
+	IdemKey     [32]byte
+	Attempt     int64
+	Test        bool
+	Timeout     time.Duration
+	Receiver    string
+	Settings    json.RawMessage
+	Body        []byte
+	Secrets     map[string][]byte
+	Egress      *egress.Client
+	PublicURL   string
+	Version     string
+	Now         func() time.Time
+}
+
+// WirePayload is implemented by a notifier whose payload on the wire is not the whole stored body
+// (email stores an envelope frame before the message, #574): the attempt's payload_hash is the
+// SHA-256 of Wire(body); body_hash stays the stored bytes'.
+type WirePayload interface {
+	Wire(body []byte) []byte
 }
 
 var (

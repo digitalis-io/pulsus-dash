@@ -5,11 +5,17 @@ package contacts_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"io"
+	"mime"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/mail"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +26,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets/secretstest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -723,6 +732,256 @@ func TestTestSendMarkAckLost(t *testing.T) {
 			}
 			if rc.count() != 0 {
 				t.Errorf("%d requests, want 0", rc.count())
+			}
+		})
+	}
+}
+
+// TestTestSendSlackAndEmail (contract:test-notification, ALR-061, T16-028, #574): a Slack and an
+// email test send succeed with [TEST] in Slack's text and the email's Subject and text; a Slack 403
+// invalid_token fails http_status 403 and an email 550 fails smtp_reply 550.
+func TestTestSendSlackAndEmail(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			eg := egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true, Exceptions: map[core.OrgID][]netip.Prefix{e.org: {netip.MustParsePrefix("127.0.0.0/8")}}},
+				egress.Options{})
+			e.workerWith(t, e.db, 4, nil, eg)
+			var mu sync.Mutex
+			var slackBodies [][]byte
+			chat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				mu.Lock()
+				slackBodies = append(slackBodies, b)
+				mu.Unlock()
+				if strings.HasSuffix(r.URL.Path, "/revoked") {
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = w.Write([]byte("invalid_token"))
+					return
+				}
+				_, _ = w.Write([]byte("ok"))
+			}))
+			t.Cleanup(chat.Close)
+			relay := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPStartTLS})
+			refusing := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPStartTLS, On: func(_ int, at string) notifytest.SMTPStep {
+				if at == "RCPT" {
+					return notifytest.SMTPStep{Reply: "550 5.1.1 no such mailbox"}
+				}
+				return notifytest.SMTPStep{}
+			}})
+			mailTo := func(srv *notifytest.SMTPServer) map[string]any {
+				return map[string]any{"host": "127.0.0.1", "port": int(srv.Port), "from": "alerts@example.test", "to": []any{"ops@example.test"},
+					"tls": map[string]any{"caCertPem": srv.CAPEM}}
+			}
+			integ := func(kind string, settings map[string]any) []map[string]any {
+				return []map[string]any{{"uid": "a1", "kind": kind, "settings": settings}}
+			}
+			e.create(t, cp{UID: "chat", Name: "Chat", Delivery: map[string]any{"timeoutSeconds": 5}, Integrations: integ("slack", map[string]any{"url": value(chat.URL + "/services/ok")})})
+			e.create(t, cp{UID: "chat-revoked", Name: "Chat revoked", Delivery: map[string]any{"timeoutSeconds": 5},
+				Integrations: integ("slack", map[string]any{"url": value(chat.URL + "/services/revoked")})})
+			e.create(t, cp{UID: "mail", Name: "Mail", Delivery: map[string]any{"timeoutSeconds": 5}, Integrations: integ("email", mailTo(relay))})
+			e.create(t, cp{UID: "mail-refused", Name: "Mail refused", Delivery: map[string]any{"timeoutSeconds": 5}, Integrations: integ("email", mailTo(refusing))})
+
+			if r := e.test(t, "chat", "a1"); r.body["outcome"] != "success" || r.body["kind"] != "slack" || num(r.body["status"]) != 200 {
+				t.Errorf("slack: %s", r.raw)
+			}
+			mu.Lock()
+			first := slackBodies[0]
+			mu.Unlock()
+			var sb struct {
+				Text string `json:"text"`
+			}
+			if err := json.Unmarshal(first, &sb); err != nil || !strings.HasPrefix(sb.Text, "[TEST] ") {
+				t.Errorf("slack text %q (%v), want the [TEST] prefix", sb.Text, err)
+			}
+			if r := e.test(t, "chat-revoked", "a1"); r.body["outcome"] != "failed" || num(r.body["status"]) != 403 || r.body["class"] != "http_status" {
+				t.Errorf("slack 403: %s", r.raw)
+			}
+			if r := e.test(t, "mail", "a1"); r.body["outcome"] != "success" || r.body["kind"] != "email" || num(r.body["status"]) != 250 {
+				t.Errorf("email: %s", r.raw)
+			}
+			d := relay.Data()
+			if len(d) != 1 {
+				t.Fatalf("%d messages", len(d))
+			}
+			msg, err := mail.ReadMessage(bytes.NewReader(d[0]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			subj, _ := new(mime.WordDecoder).DecodeHeader(msg.Header.Get("Subject"))
+			if !strings.HasPrefix(subj, "[TEST] ") || !bytes.Contains(d[0], []byte("\r\n\r\n[TEST] ")) {
+				t.Errorf("email subject %q or text lack the [TEST] prefix", subj)
+			}
+			if r := e.test(t, "mail-refused", "a1"); r.body["outcome"] != "failed" || num(r.body["status"]) != 550 || r.body["class"] != "smtp_reply" {
+				t.Errorf("email 550: %s", r.raw)
+			}
+		})
+	}
+}
+
+// TestEmailPasswordRebind (#574 review r1 #1): a save that keeps the SMTP password while the relay
+// identity changes (host, port, security, TLS server name or CAs) is refused with
+// contact.secret.rebind_required; a save that supplies the password again or drops auth is
+// accepted, as is one that changes only the recipients. Settings edited outside the API (the host
+// moved under the stored password) make the test send answer the same 422, and nothing reaches the
+// new relay.
+func TestEmailPasswordRebind(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.worker(t)
+			relay := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS})
+			other := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS})
+			mail := func(srv *notifytest.SMTPServer, pw any, extra ...any) map[string]any {
+				s := map[string]any{"host": "127.0.0.1", "port": int(srv.Port), "security": "tls", "from": "alerts@example.test",
+					"to": []any{"ops@example.test"}, "tls": map[string]any{"caCertPem": srv.CAPEM}}
+				if pw != nil {
+					s["auth"] = map[string]any{"username": "relay-user", "password": pw}
+				}
+				for i := 0; i+1 < len(extra); i += 2 {
+					s[extra[i].(string)] = extra[i+1]
+				}
+				return s
+			}
+			body := func(settings map[string]any) string {
+				return cp{UID: "mail", Name: "Mail", Delivery: map[string]any{"timeoutSeconds": 5},
+					Integrations: []map[string]any{{"uid": "m", "kind": "email", "settings": settings}}}.json(t)
+			}
+			const ptr = "/integrations/0/settings/auth/password contact.secret.rebind_required"
+			if r := e.do(t, http.MethodPost, cpRoute, body(mail(relay, value("pw-0123456789")))); r.status != http.StatusCreated {
+				t.Fatalf("create: %d %s", r.status, r.raw)
+			}
+			if r := e.test(t, "mail", "m"); r.body["outcome"] != "success" {
+				t.Fatalf("test send to the bound relay: %s", r.raw)
+			}
+			version := 1
+			put := func(settings map[string]any) resp {
+				t.Helper()
+				r := e.do(t, http.MethodPut, cpRoute+"/mail", body(settings), "If-Match", `"`+strconv.Itoa(version)+`"`)
+				if r.status == http.StatusOK {
+					version++
+				}
+				return r
+			}
+			keep := map[string]any{"keep": true}
+			for name, s := range map[string]map[string]any{
+				"host":       mail(relay, keep, "host", notifytest.SMTPName),
+				"port":       mail(other, keep),
+				"security":   mail(relay, keep, "security", "starttls"),
+				"serverName": mail(relay, keep, "tls", map[string]any{"caCertPem": relay.CAPEM, "serverName": "other.example.test"}),
+				"CA":         mail(relay, keep, "tls", map[string]any{"caCertPem": other.CAPEM}),
+			} {
+				if r := put(s); r.status != http.StatusUnprocessableEntity || !contains(fields(r), ptr) {
+					t.Errorf("%s changed, password kept: %d %s, want 422 rebind_required", name, r.status, r.raw)
+				}
+			}
+			if r := put(mail(relay, keep, "to", []any{"lead@example.test"})); r.status != http.StatusOK {
+				t.Errorf("recipients changed, password kept: %d %s", r.status, r.raw)
+			}
+			// The verification name is the effective one: naming the host explicitly, then dropping
+			// that name again, keeps the password (#574 review r2 #7).
+			named := map[string]any{"caCertPem": relay.CAPEM, "serverName": "127.0.0.1"}
+			if r := put(mail(relay, keep, "tls", named)); r.status != http.StatusOK {
+				t.Errorf("the host named explicitly, password kept: %d %s", r.status, r.raw)
+			}
+			if r := put(mail(relay, keep)); r.status != http.StatusOK {
+				t.Errorf("the explicit name dropped, password kept: %d %s", r.status, r.raw)
+			}
+			if r := put(mail(other, value("pw-for-the-other-relay"))); r.status != http.StatusOK {
+				t.Errorf("relay changed, password supplied: %d %s", r.status, r.raw)
+			}
+			if r := put(mail(relay, nil)); r.status != http.StatusOK {
+				t.Errorf("relay changed, auth dropped: %d %s", r.status, r.raw)
+			}
+			if r := put(mail(relay, value("pw-0123456789"))); r.status != http.StatusOK {
+				t.Fatalf("back to the first relay: %d %s", r.status, r.raw)
+			}
+			// An edit outside the API moves the relay under the stored password.
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE contact_points SET integrations = jsonb_set(integrations, '{0,settings,port}', to_jsonb($1::int))
+				WHERE uid = 'mail'`, int(other.Port))
+			before := other.Conns()
+			if r := e.test(t, "mail", "m"); r.status != http.StatusUnprocessableEntity || !contains(fields(r), "/integrations/0/settings/auth/password contact.secret.rebind_required") {
+				t.Errorf("test send with an unbound password: %d %s, want 422 rebind_required", r.status, r.raw)
+			}
+			if other.Conns() != before {
+				t.Errorf("%d connections to the moved relay, want none", other.Conns()-before)
+			}
+		})
+	}
+}
+
+// legacyRelayHash is the unversioned binding an earlier build wrote: the trailing dot of the
+// override trimmed, so a dotted IPv4 override hashed like the undotted one.
+func legacyRelayHash(host string, port int, security, serverName, caPEM string) string {
+	ca := sha256.Sum256([]byte(caPEM))
+	h := sha256.New()
+	for _, part := range []string{"relay-v1", strings.ToLower(strings.TrimSuffix(host, ".")), strconv.Itoa(port), security,
+		strings.ToLower(strings.TrimSuffix(serverName, ".")), hex.EncodeToString(ca[:])} {
+		h.Write([]byte(part))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// TestEmailLegacyRelayBinding (#574 review r4 #8): a row carrying the dotted override 127.0.0.1.
+// and the unversioned binding an earlier derivation wrote cannot keep its password: a save to the
+// undotted override is 422 contact.secret.rebind_required and the row is unchanged; edited to the
+// undotted override outside the API, its test send is refused the same way and its job fails
+// before any connection to the relay (whose certificate holds only the IP).
+func TestEmailLegacyRelayBinding(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.worker(t)
+			relay := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS, CertIPs: []net.IP{net.IPv4(127, 0, 0, 1)}})
+			settings := func(serverName string, pw any) map[string]any {
+				return map[string]any{"host": "127.0.0.1", "port": int(relay.Port), "security": "tls", "from": "alerts@example.test",
+					"to": []any{"ops@example.test"}, "tls": map[string]any{"caCertPem": relay.CAPEM, "serverName": serverName},
+					"auth": map[string]any{"username": "relay-user", "password": pw}}
+			}
+			body := func(s map[string]any) string {
+				return cp{UID: "legacy", Name: "Legacy", Delivery: map[string]any{"timeoutSeconds": 5},
+					Integrations: []map[string]any{{"uid": "m", "kind": "email", "settings": s}}}.json(t)
+			}
+			if r := e.do(t, http.MethodPost, cpRoute, body(settings("127.0.0.1", value("pw-0123456789")))); r.status != http.StatusCreated {
+				t.Fatalf("create: %d %s", r.status, r.raw)
+			}
+			// The row as the earlier build stored it: the dotted override and its unversioned hash.
+			legacy := legacyRelayHash("127.0.0.1", int(relay.Port), "tls", "127.0.0.1.", relay.CAPEM)
+			if legacy != legacyRelayHash("127.0.0.1", int(relay.Port), "tls", "127.0.0.1", relay.CAPEM) {
+				t.Fatal("fixture: the legacy hash does not trim the dot")
+			}
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE contact_points SET integrations = jsonb_set(jsonb_set(integrations,
+				'{0,settings,tls,serverName}', '"127.0.0.1."'), '{0,settings,auth,relay}', to_jsonb($1::text)) WHERE uid = 'legacy'`, legacy)
+			before := e.stored(t, "legacy")
+			r := e.do(t, http.MethodPut, cpRoute+"/legacy", body(settings("127.0.0.1", map[string]any{"keep": true})), "If-Match", `"1"`)
+			if r.status != http.StatusUnprocessableEntity || !contains(fields(r), "/integrations/0/settings/auth/password contact.secret.rebind_required") {
+				t.Errorf("keeping the password over a legacy binding: %d %s, want 422 rebind_required", r.status, r.raw)
+			}
+			if after := e.stored(t, "legacy"); after != before {
+				t.Errorf("the row changed: %s", after)
+			}
+			// The edit the earlier binding would have accepted, made outside the API.
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE contact_points SET integrations = jsonb_set(integrations,
+				'{0,settings,tls,serverName}', '"127.0.0.1"') WHERE uid = 'legacy'`)
+			if r := e.test(t, "legacy", "m"); r.status != http.StatusUnprocessableEntity ||
+				!contains(fields(r), "/integrations/0/settings/auth/password contact.secret.rebind_required") {
+				t.Errorf("test send over a legacy binding: %d %s, want 422 rebind_required", r.status, r.raw)
+			}
+			job := uuid.New()
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx,
+				integration_kind, kind, due_at, max_attempts, timeout_ms, expires_at, fencing, payload)
+				SELECT org_id, $1::uuid, sha256(convert_to($2::text, 'UTF8')), id, 'm', 0, 'email', 'notification', now(), 1, 5000, now() + interval '1 hour', 1,
+				'{"v":1,"groupKey":"g","status":"firing","routeId":"r","reason":"first","routePath":["r"],"groupLabels":{},"commonLabels":{},"commonAnnotations":{},"alerts":[]}'::jsonb
+				FROM contact_points WHERE uid = 'legacy'`, job, job.String())
+			waitFor(t, 30*time.Second, "the legacy job", func() bool {
+				return storetest.QueryString(t, e.tdb.SuperURL, "SELECT status FROM delivery_jobs WHERE id = $1", job) != "pending"
+			})
+			if st := storetest.QueryString(t, e.tdb.SuperURL, "SELECT status FROM delivery_jobs WHERE id = $1", job); st != "failed" {
+				t.Errorf("the legacy job is %s, want failed", st)
+			}
+			if relay.Conns() != 0 {
+				t.Errorf("%d connections to the relay, want none", relay.Conns())
 			}
 		})
 	}

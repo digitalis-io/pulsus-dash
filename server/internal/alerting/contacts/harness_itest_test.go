@@ -34,6 +34,8 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -132,7 +134,16 @@ func newKeyring(t *testing.T) *secrets.Keyring {
 
 func newEnv(t *testing.T, c storetest.Cluster, o envOpts) *env {
 	t.Helper()
-	registerOnce.Do(func() { notify.Register(webhook.New(webhook.Options{})) })
+	registerOnce.Do(func() {
+		notify.Register(webhook.New(webhook.Options{}))
+		// Slack takes http URLs here (a plain httptest receiver; its worker's egress allows http).
+		notify.Register(slack.New(slack.Options{AllowHTTP: true}))
+		em, err := email.New(email.Options{})
+		if err != nil {
+			panic(err)
+		}
+		notify.Register(em)
+	})
 	tdb := storetest.NewDB(t, c)
 	seed := func() (core.BootstrapSeed, error) {
 		return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
@@ -455,7 +466,13 @@ func (e *env) worker(t *testing.T) *running { return e.workerOn(t, e.db, 4, nil)
 // workerOn starts a worker on db with n runs and the worker hook at (nil: none).
 func (e *env) workerOn(t *testing.T, db *store.Db, n int, at func(notify.HookPoint, *notify.HookInfo) bool) *running {
 	t.Helper()
-	opts := notify.Options{DB: db, Secrets: secrets.New(db, e.ring, e.logger), Egress: e.eg, Templates: templates.New(), Workers: n, Poll: 200 * time.Millisecond,
+	return e.workerWith(t, db, n, at, e.eg)
+}
+
+// workerWith is workerOn with the egress client eg.
+func (e *env) workerWith(t *testing.T, db *store.Db, n int, at func(notify.HookPoint, *notify.HookInfo) bool, eg *egress.Client) *running {
+	t.Helper()
+	opts := notify.Options{DB: db, Secrets: secrets.New(db, e.ring, e.logger), Egress: eg, Templates: templates.New(), Workers: n, Poll: 200 * time.Millisecond,
 		PublicURL: "https://dash.example.test", Version: "1.0.0-test", Logger: e.logger, Registerer: prometheus.NewRegistry(),
 		Rand: func() float64 { return 0 }}
 	if db == e.db {

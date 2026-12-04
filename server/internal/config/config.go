@@ -72,13 +72,15 @@ type DeliveryEgress struct {
 }
 
 // Egress is the outbound policy of deliveries (T18-021, docs/server/egress.md): the mode, the
-// allowlisted hosts (mode allowlist), whether plain http is allowed, and per-organisation
-// exceptions that open a private range to one organisation.
+// allowlisted hosts (mode allowlist), whether plain http is allowed, whether an email integration
+// may use SMTP without TLS (security none, #574), and per-organisation exceptions that open a
+// private range to one organisation.
 type Egress struct {
-	Mode       string            `yaml:"mode"`
-	AllowHosts []string          `yaml:"allow_hosts"`
-	AllowHTTP  bool              `yaml:"allow_http"`
-	Exceptions []EgressException `yaml:"exceptions"`
+	Mode           string            `yaml:"mode"`
+	AllowHosts     []string          `yaml:"allow_hosts"`
+	AllowHTTP      bool              `yaml:"allow_http"`
+	AllowPlainSMTP bool              `yaml:"allow_plain_smtp"`
+	Exceptions     []EgressException `yaml:"exceptions"`
 }
 
 // EgressException opens CIDR (inside a private, CGNAT or loopback range) to organisation Org.

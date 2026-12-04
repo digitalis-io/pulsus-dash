@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.19-rc · 2026-12-04 |
+| **Version** | 1.20-rc · 2026-12-04 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -706,6 +706,16 @@ insert by the invoker trigger `notification_deliveries_template_fallback`, so a 
 rows carry it too). Three nullable columns without a default: metadata only, no rewrite, no new grant
 (T11-012); a schema-14 binary ignores them and leaves them NULL. The template library
 (`notification_templates`) is #573 part B.
+
+**#574 Slack and email** (migration 16): `delivery_jobs.integration_kind text NOT NULL DEFAULT
+'webhook'` (the kind a job was enqueued for: written by every enqueue, returned by the claim; a
+job whose integration now has another kind fails before render or send; a constant default, so
+existing rows and a schema-15 writer's read `webhook`: metadata only, no rewrite, no backfill,
+T11-014), and `nflog_lineages.msgid_domain text` (the Message-ID domain of the lineage's emails,
+set at open from `server.public_url`, never changed; NULL for an older writer's lineage).
+`pulsus_route_revision()` compares each integration's `(uid, disabled, kind)`, so a kind switched
+in place on the live default bumps the route revision and retires the lineage. No new grant. The
+delivery payload gains `thread` (hex of the lineage's first nflog key) and `msgDomain`.
 
 **#601 dispatcher** (migration 13, [ADR-0076](../adr/0076-notification-episodes-and-lineages.md)):
 `notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes),
@@ -1614,3 +1624,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.17-rc | 2026-12-03 | #600 (no migration): §4.6 the `integrations[]` shape, secrets owned by `"<integration uid>.<key>"`, create with `'[]'` then refs, soft delete keeps the uid reserved, a test job's absolute `expires_at`; §4.13.2 test attempt rows read by job id, an `in_flight` row keeps a test pending |
 | 1.18-rc | 2026-12-03 | #601 (migration 13), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) (Proposed): §4.6 `notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes), `nflog_lineages` and `nflog` (random-id lineages, `(lineage, seq)` keys, sent identities) replace the earlier `nflog` sketch; `alert_rules.notify_revision` and `alert_events.visible_at`; the notify and route revision triggers; `alert_events_pending`; §4.11 lineage retention; T11-013 note on the plain `alert_events_pending` build |
 | 1.19-rc | 2026-12-04 | #573 (migration 15): §4.6 `contact_points.templates`, `delivery_jobs.template_fallback` and `notification_deliveries.template_fallback`, nullable without a default, and the trigger copying the job's flag to its delivery rows |
+| 1.20-rc | 2026-12-04 | #574 (migration 16): §4.6 `delivery_jobs.integration_kind` (constant default `webhook`) and `nflog_lineages.msgid_domain`; the route revision trigger compares each integration's kind; the payload's `thread` and `msgDomain` |

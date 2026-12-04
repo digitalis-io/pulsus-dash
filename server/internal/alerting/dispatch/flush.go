@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -36,6 +38,7 @@ type route struct {
 	sendResolved bool
 	integ        []int // the indexes of the enabled integrations, in order
 	uids         []string
+	kinds        []string // each integration's kind, by index (#574: bound on its jobs)
 }
 
 func decodeRoute(s store.RouteSnapshot) (route, error) {
@@ -65,6 +68,7 @@ func decodeRoute(s store.RouteSnapshot) (route, error) {
 			r.integ = append(r.integ, i)
 		}
 		r.uids = append(r.uids, in.UID)
+		r.kinds = append(r.kinds, in.Kind)
 	}
 	return r, nil
 }
@@ -342,10 +346,13 @@ func (f *flusher) row(l *store.Lineage, receiver uuid.UUID, reason string, firin
 		if err != nil {
 			return nil, [32]byte{}, fmt.Errorf("dispatch: lineage id: %w", err)
 		}
-		if err := f.tx.CreateLineage(f.ctx(), id, receiver, f.g.Hash); err != nil {
+		// The Message-ID domain is fixed when the lineage opens (#574): a later server.public_url
+		// never changes its emails' thread.
+		dom := email.MsgDomain(f.d.o.PublicURL)
+		if err := f.tx.CreateLineage(f.ctx(), id, receiver, f.g.Hash, dom); err != nil {
 			return nil, [32]byte{}, err
 		}
-		l = &store.Lineage{ID: id}
+		l = &store.Lineage{ID: id, MsgDomain: dom}
 	}
 	seq, err := f.tx.BumpLineage(f.ctx(), l.ID)
 	if err != nil {
@@ -391,7 +398,11 @@ func (f *flusher) send(open *store.Lineage, rt route, dec Decision, win Window, 
 	if jobs == 0 {
 		return l, nil
 	}
-	payload, err := json.Marshal(buildNotification(info, dec, win, rt.sendResolved, f.d.o.PublicURL))
+	note := buildNotification(info, dec, win, rt.sendResolved, f.d.o.PublicURL)
+	// The lineage's thread (its first row's key) and Message-ID domain (#574, ADR-0076).
+	first := NflogKey(f.org, l.ID, 1)
+	note.Thread, note.MsgDomain = hex.EncodeToString(first[:]), l.MsgDomain
+	payload, err := json.Marshal(note)
 	if err != nil {
 		return nil, fmt.Errorf("dispatch: payload: %w", err)
 	}
@@ -403,7 +414,7 @@ func (f *flusher) send(open *store.Lineage, rt route, dec Decision, win Window, 
 		}
 		ix := int16(min(idx, 1<<15-1)) // #nosec G115 -- bounded above
 		batch = append(batch, store.NewDeliveryJob{ID: id, IdemKey: notify.JobKey(key[:], idx), ContactPointID: rt.snap.Receiver,
-			IntegrationUID: rt.uids[idx], IntegrationIdx: ix, Kind: "notification", MaxAttempts: rt.maxAttempts,
+			IntegrationUID: rt.uids[idx], IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], Kind: "notification", MaxAttempts: rt.maxAttempts,
 			TimeoutMs: rt.timeoutMs, Lifetime: f.d.o.JobLifetime, Fencing: f.fence.Token, Payload: payload})
 	}
 	n, err := f.tx.EnqueueDeliveryJobs(f.ctx(), batch)

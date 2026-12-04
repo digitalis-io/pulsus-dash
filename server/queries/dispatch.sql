@@ -139,11 +139,12 @@ WHERE s.org_id = $1 AND a.org_id = s.org_id AND a.id = s.rule_id
                   AND coalesce(e.visible_at, e.created_at) < coalesce(s.settled_at, a.deleted_at));
 
 -- name: OpenLineage :one
-SELECT id, last_seq FROM nflog_lineages
+SELECT id, last_seq, msgid_domain FROM nflog_lineages
 WHERE org_id = $1 AND receiver = $2 AND group_hash = $3 AND closed_at IS NULL FOR UPDATE;
 
+-- CreateLineage opens a lineage with its Message-ID domain (#574), never changed.
 -- name: CreateLineage :exec
-INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq) VALUES ($1, $2, $3, $4, 0);
+INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq, msgid_domain) VALUES ($1, $2, $3, $4, 0, $5);
 
 -- name: BumpLineage :one
 UPDATE nflog_lineages SET last_seq = last_seq + 1 WHERE org_id = $1 AND id = $2 AND closed_at IS NULL RETURNING last_seq;

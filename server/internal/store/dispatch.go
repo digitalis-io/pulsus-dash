@@ -91,6 +91,8 @@ type RouteSnapshot struct {
 type Lineage struct {
 	ID      uuid.UUID
 	LastSeq int64
+	// MsgDomain is the lineage's msgid_domain (#574), "" when an older writer opened it.
+	MsgDomain string
 }
 
 // LastNflog is a lineage's latest row.
@@ -469,12 +471,14 @@ func (t *OrgTx) OpenLineage(ctx context.Context, receiver uuid.UUID, group [32]b
 	if err != nil {
 		return Lineage{}, false, fmt.Errorf("store: open lineage: %w", err)
 	}
-	return Lineage{ID: uuid.UUID(r.ID.Bytes), LastSeq: r.LastSeq}, true, nil
+	return Lineage{ID: uuid.UUID(r.ID.Bytes), LastSeq: r.LastSeq, MsgDomain: r.MsgidDomain.String}, true, nil
 }
 
-// CreateLineage opens a lineage with id for the receiver and group.
-func (t *OrgTx) CreateLineage(ctx context.Context, id, receiver uuid.UUID, group [32]byte) error {
-	err := t.q.CreateLineage(ctx, dbgen.CreateLineageParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Receiver: pgUUID(receiver), GroupHash: group[:]})
+// CreateLineage opens a lineage with id for the receiver and group, and its Message-ID domain
+// (#574; "" stores NULL).
+func (t *OrgTx) CreateLineage(ctx context.Context, id, receiver uuid.UUID, group [32]byte, msgDomain string) error {
+	err := t.q.CreateLineage(ctx, dbgen.CreateLineageParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Receiver: pgUUID(receiver), GroupHash: group[:],
+		MsgidDomain: optText(msgDomain)})
 	if err != nil {
 		return fmt.Errorf("store: create lineage: %w", err)
 	}

@@ -85,7 +85,7 @@ func ParseRetryAfter(value, date string, now time.Time) (time.Duration, bool) {
 
 // Classify maps Send's error, after UseAll, to its Outcome (T16-014, plan §3.3). drained reports
 // that the worker's drain cancelled the send: it is retried at once. An egress refusal keeps its
-// reason, and a 3xx answer is refused as redirect (#615).
+// reason, and a 3xx answer is refused as redirect (#615). An SMTP 4xx reply is retryable (#574).
 func Classify(err error, drained bool) Outcome {
 	if err == nil {
 		return Outcome{Kind: KindOK}
@@ -106,6 +106,12 @@ func Classify(err error, drained bool) Outcome {
 		case c == http.StatusTooManyRequests:
 			o.Kind = KindRateLimited
 		case c == http.StatusRequestTimeout, c == http.StatusTooEarly, c >= 500 && c <= 599:
+			o.Kind = KindRetryable
+		}
+	case secrets.ClassSMTPReply:
+		// A 4xx reply is transient (no Retry-After in SMTP); a 5xx reply and a send the client
+		// stopped itself (code 0) are permanent (#574 §4.4).
+		if se.Status >= 400 && se.Status <= 499 {
 			o.Kind = KindRetryable
 		}
 	case secrets.ClassTimeout, secrets.ClassDNS, secrets.ClassConnectRefused, secrets.ClassConnectionReset:
