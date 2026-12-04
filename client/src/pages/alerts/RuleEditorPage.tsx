@@ -181,6 +181,17 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   const [linkNotice, setLinkNotice] = useState<Notice>(null);
   const [deleting, setDeleting] = useState<{ error: string | null } | null>(null);
   const allowNav = useRef(false);
+  /**
+   * False once this editor is left (unmounted, or Discard changes confirmed): a create that
+   * answers later still fills the cache but does not take the author back (review r5 R5-1).
+   */
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   // The prefill and the saved version are read once; the history entry drops them (§3.5).
   useEffect(() => {
@@ -367,6 +378,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       }
       queryClient.setQueryData(['alertRule', r.uid], r);
       void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
+      if (!alive.current) return;
       allowNav.current = true;
       void navigate(
         { pathname: `/t/${tenant}/alerts/rules/${r.uid}`, search: location.search },
@@ -735,6 +747,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
             blocker.reset();
           }}
           onDiscard={() => {
+            alive.current = false;
             blocker.proceed();
           }}
         />

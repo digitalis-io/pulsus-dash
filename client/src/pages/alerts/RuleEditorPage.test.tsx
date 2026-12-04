@@ -5,7 +5,7 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../../api/StubApi';
-import { ApiError } from '../../api/types';
+import { ApiError, type AlertRule } from '../../api/types';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { engineWrapper } from '../../test/boardTestKit';
 import { fakeEngine } from '../../test/fakeEngine';
@@ -370,6 +370,39 @@ describe('uncertain create (#528 §4.3)', () => {
       preview.mock.calls.slice(calls).some((c) => c[0].draft.queries.some((q) => q.ref === 'B')),
     ).toBe(false);
     expect(screen.getByText('Write the condition’s query to preview it')).toBeTruthy();
+  });
+
+  it('a create that answers after the author left does not take them back (review r5 R5-1)', async () => {
+    const api = new StubApi();
+    const real = api.createAlertRule.bind(api);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((res) => {
+      release = res;
+    });
+    const create = vi.spyOn(api, 'createAlertRule').mockImplementation(async (s) => {
+      await gate;
+      return real(s);
+    });
+    const { user, router, queryClient } = open(NEW, api);
+    await typeAc1(user);
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+    await user.click(screen.getByRole('link', { name: 'Cancel' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/t/demo/alerts/rules');
+    });
+    release();
+    const r = (await create.mock.results[0]?.value) as AlertRule;
+    await act(async () => {
+      await new Promise((res) => setTimeout(res, 100));
+    });
+    expect(router.state.location.pathname).toBe('/t/demo/alerts/rules');
+    // The committed rule is still cached.
+    expect(queryClient.getQueryData(['alertRule', r.uid])).toBeTruthy();
   });
 
   it('no search while Create anyway is in flight (review r4 R4-1)', async () => {
