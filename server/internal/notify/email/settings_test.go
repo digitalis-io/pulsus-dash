@@ -176,6 +176,15 @@ func TestEmailRelayBinding(t *testing.T) {
 			t.Errorf("set again, %s changed: %v", name, bad)
 		}
 	}
+	// The verification name is the effective one: naming the relay host explicitly, or dropping
+	// that explicit name again, changes nothing (#574 review r2 #7).
+	explicit := tree("auth", auth(kept), "tls", map[string]any{"serverName": "SMTP.example.test"})
+	if bad := nt.BindSecrets(explicit, stored); bad != nil {
+		t.Errorf("kept, the host named explicitly: %v", bad)
+	}
+	if bad := nt.BindSecrets(tree("auth", auth(kept)), explicit); bad != nil {
+		t.Errorf("kept, the explicit name dropped: %v", bad)
+	}
 	if bad := nt.BindSecrets(tree("auth", auth(kept)), tree("auth", auth(kept))); len(bad) != 1 {
 		t.Errorf("kept with nothing recorded: %v, want rebind_required", bad)
 	}

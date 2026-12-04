@@ -181,8 +181,8 @@ func (n *Notifier) Wire(body []byte) []byte {
 }
 
 // relayIdentity is the hex SHA-256 of what the password is entrusted to (#574 review r1 #1): the
-// relay host (lower case), the effective port and security mode, the TLS server name and the
-// SHA-256 of the extra CAs. Changing any of them changes who could receive the credentials.
+// relay host (lower case), the effective port and security mode, the effective TLS verification
+// name (the override, else the host) and the SHA-256 of the extra CAs. Changing any of them changes who could receive the credentials.
 func relayIdentity(s *Settings) string {
 	security := s.Security
 	if security == "" {
@@ -199,16 +199,20 @@ func relayIdentity(s *Settings) string {
 	default:
 		port = 587
 	}
-	var serverName, ca string
+	// The name the certificate is verified against: the override, else the relay host.
+	host := strings.ToLower(strings.TrimSuffix(s.Host, "."))
+	serverName, ca := host, ""
 	if s.TLS != nil {
-		serverName = strings.ToLower(s.TLS.ServerName)
+		if s.TLS.ServerName != "" {
+			serverName = strings.ToLower(strings.TrimSuffix(s.TLS.ServerName, "."))
+		}
 		if s.TLS.CACertPEM != "" {
 			h := sha256.Sum256([]byte(s.TLS.CACertPEM))
 			ca = hex.EncodeToString(h[:])
 		}
 	}
 	h := sha256.New()
-	for _, part := range []string{"relay-v1", strings.ToLower(strings.TrimSuffix(s.Host, ".")), strconv.Itoa(port), security, serverName, ca} {
+	for _, part := range []string{"relay-v1", host, strconv.Itoa(port), security, serverName, ca} {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}

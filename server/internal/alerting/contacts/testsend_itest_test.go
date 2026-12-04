@@ -877,6 +877,15 @@ func TestEmailPasswordRebind(t *testing.T) {
 			if r := put(mail(relay, keep, "to", []any{"lead@example.test"})); r.status != http.StatusOK {
 				t.Errorf("recipients changed, password kept: %d %s", r.status, r.raw)
 			}
+			// The verification name is the effective one: naming the host explicitly, then dropping
+			// that name again, keeps the password (#574 review r2 #7).
+			named := map[string]any{"caCertPem": relay.CAPEM, "serverName": "127.0.0.1"}
+			if r := put(mail(relay, keep, "tls", named)); r.status != http.StatusOK {
+				t.Errorf("the host named explicitly, password kept: %d %s", r.status, r.raw)
+			}
+			if r := put(mail(relay, keep)); r.status != http.StatusOK {
+				t.Errorf("the explicit name dropped, password kept: %d %s", r.status, r.raw)
+			}
 			if r := put(mail(other, value("pw-for-the-other-relay"))); r.status != http.StatusOK {
 				t.Errorf("relay changed, password supplied: %d %s", r.status, r.raw)
 			}
