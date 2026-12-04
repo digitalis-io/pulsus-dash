@@ -132,6 +132,7 @@ func New(d Deps) http.Handler {
 	(&annotationRoutes{d: d}).mount(r)
 	(&ruleRoutes{d: d}).mount(r)
 	(&historyRoutes{d: d}).mount(r)
+	(&overlayRoutes{d: d}).mount(r)
 	(&previewRoutes{q: q, src: d.RuleSource}).mount(r)
 	(&redactionRoutes{d: d}).mount(r)
 	(&contactRoutes{d: d}).mount(r)

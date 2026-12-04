@@ -25,11 +25,43 @@ type CountRow struct {
 	N     int64
 }
 
-// AddCounts adds a group of live instances to c.
-func AddCounts(c *Counts, r CountRow) {}
+// AddCounts adds a group of live instances to c: a firing instance counts as silenced when its
+// silenced bit is set, else in maintenance when that bit is, else firing.
+func AddCounts(c *Counts, r CountRow) {
+	c.Total += r.N
+	switch r.State {
+	case "firing":
+		switch {
+		case r.Flags&flagSilenced != 0:
+			c.Silenced += r.N
+		case r.Flags&flagMaintenance != 0:
+			c.Maintenance += r.N
+		default:
+			c.Firing += r.N
+		}
+	case "pending":
+		c.Pending += r.N
+	case "nodata":
+		c.NoData += r.N
+	case "error":
+		c.Error += r.N
+	}
+}
 
 // RuleState is a rule's state (§4.2 Rule state): paused when paused, else the first of firing,
 // error, nodata, pending, silenced and maintenance with a live count, else normal.
 func RuleState(paused bool, c Counts) string {
-	return ""
+	if paused {
+		return StatePaused
+	}
+	for _, x := range []struct {
+		n     int64
+		state string
+	}{{c.Firing, StateFiring}, {c.Error, StateError}, {c.NoData, StateNoData}, {c.Pending, StatePending},
+		{c.Silenced, StateSilenced}, {c.Maintenance, StateMaintenance}} {
+		if x.n > 0 {
+			return x.state
+		}
+	}
+	return StateNormal
 }

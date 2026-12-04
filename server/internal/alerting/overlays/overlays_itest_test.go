@@ -242,16 +242,19 @@ func TestBoardOverlaysRead(t *testing.T) {
 				}
 			}
 			h := e.handler(t, nil)
-			var r oresp
+			// The server's time: the handler alone, never the test's decoding of the body.
 			best := time.Hour
 			for range 5 {
+				req := httptest.NewRequest(http.MethodGet, overlaysPath(b, from, base), nil)
+				rec := httptest.NewRecorder()
 				start := time.Now()
-				r = get(t, h, overlaysPath(b, from, base))
+				h.ServeHTTP(rec, req)
 				best = min(best, time.Since(start))
-				if r.status != http.StatusOK {
-					t.Fatalf("overlays: %d %s", r.status, r.raw)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("overlays: %d %s", rec.Code, rec.Body.Bytes())
 				}
 			}
+			r := get(t, h, overlaysPath(b, from, base))
 			if got := r.rules(); len(got) != 19 {
 				t.Fatalf("%d rules, want 19", len(got))
 			}

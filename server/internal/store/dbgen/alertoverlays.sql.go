@@ -111,21 +111,26 @@ func (q *Queries) HistoryFloor(ctx context.Context) (pgtype.Timestamptz, error) 
 }
 
 const ruleBoundaryRows = `-- name: RuleBoundaryRows :many
-SELECT t.at, t.labels_hash, t.from_state, t.to_state, t.flags_before, t.flags_after
-FROM alert_transitions t
-WHERE t.org_id = $1 AND t.rule_id = $2 AND t.at >= $3
-ORDER BY t.at, t.id
-LIMIT $4
+SELECT u.rule_id::uuid AS rule_id, t.at, t.labels_hash, t.from_state, t.to_state, t.flags_before, t.flags_after
+FROM unnest($1::uuid[]) AS u(rule_id)
+CROSS JOIN LATERAL (
+  SELECT x.at, x.id, x.labels_hash, x.from_state, x.to_state, x.flags_before, x.flags_after
+  FROM alert_transitions x
+  WHERE x.org_id = $2 AND x.rule_id = u.rule_id AND x.at >= $3
+  ORDER BY x.at, x.id
+  LIMIT $4) t
+ORDER BY u.rule_id, t.at, t.id
 `
 
 type RuleBoundaryRowsParams struct {
-	OrgID  pgtype.UUID
-	RuleID pgtype.UUID
-	ToAt   pgtype.Timestamptz
-	Lim    int32
+	RuleIds []pgtype.UUID
+	OrgID   pgtype.UUID
+	ToAt    pgtype.Timestamptz
+	Lim     int32
 }
 
 type RuleBoundaryRowsRow struct {
+	RuleID      pgtype.UUID
 	At          pgtype.Timestamptz
 	LabelsHash  []byte
 	FromState   pgtype.Text
@@ -134,13 +139,13 @@ type RuleBoundaryRowsRow struct {
 	FlagsAfter  int16
 }
 
-// RuleBoundaryRows is the raw scan of a rule's rows of either kind at to or later, oldest first;
-// the caller keeps each key's first row and reads one more than its cap to know the scan was
-// complete.
+// RuleBoundaryRows is the raw scan of each given rule's rows of either kind at to or later,
+// oldest first, at most lim per rule; the caller keeps each key's first row and reads one more
+// than its cap to know the scan was complete.
 func (q *Queries) RuleBoundaryRows(ctx context.Context, arg RuleBoundaryRowsParams) ([]RuleBoundaryRowsRow, error) {
 	rows, err := q.db.Query(ctx, ruleBoundaryRows,
+		arg.RuleIds,
 		arg.OrgID,
-		arg.RuleID,
 		arg.ToAt,
 		arg.Lim,
 	)
@@ -152,6 +157,7 @@ func (q *Queries) RuleBoundaryRows(ctx context.Context, arg RuleBoundaryRowsPara
 	for rows.Next() {
 		var i RuleBoundaryRowsRow
 		if err := rows.Scan(
+			&i.RuleID,
 			&i.At,
 			&i.LabelsHash,
 			&i.FromState,
@@ -216,17 +222,18 @@ func (q *Queries) RuleInstanceCounts(ctx context.Context, arg RuleInstanceCounts
 }
 
 const ruleLiveInstances = `-- name: RuleLiveInstances :many
-SELECT i.labels_hash, i.state, i.flags, i.history_since, i.is_placeholder
+SELECT i.rule_id, i.labels_hash, i.state, i.flags, i.history_since, i.is_placeholder
 FROM alert_instances i
-WHERE i.org_id = $1 AND i.rule_id = $2
+WHERE i.org_id = $1 AND i.rule_id = ANY($2::uuid[])
 `
 
 type RuleLiveInstancesParams struct {
-	OrgID  pgtype.UUID
-	RuleID pgtype.UUID
+	OrgID   pgtype.UUID
+	RuleIds []pgtype.UUID
 }
 
 type RuleLiveInstancesRow struct {
+	RuleID        pgtype.UUID
 	LabelsHash    []byte
 	State         string
 	Flags         int16
@@ -234,9 +241,10 @@ type RuleLiveInstancesRow struct {
 	IsPlaceholder bool
 }
 
-// RuleLiveInstances is a rule's live instances: key, state, flags and the time of its last row.
+// RuleLiveInstances is the given rules' live instances: key, state, flags and the time of the
+// last row.
 func (q *Queries) RuleLiveInstances(ctx context.Context, arg RuleLiveInstancesParams) ([]RuleLiveInstancesRow, error) {
-	rows, err := q.db.Query(ctx, ruleLiveInstances, arg.OrgID, arg.RuleID)
+	rows, err := q.db.Query(ctx, ruleLiveInstances, arg.OrgID, arg.RuleIds)
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +253,7 @@ func (q *Queries) RuleLiveInstances(ctx context.Context, arg RuleLiveInstancesPa
 	for rows.Next() {
 		var i RuleLiveInstancesRow
 		if err := rows.Scan(
+			&i.RuleID,
 			&i.LabelsHash,
 			&i.State,
 			&i.Flags,
@@ -262,22 +271,27 @@ func (q *Queries) RuleLiveInstances(ctx context.Context, arg RuleLiveInstancesPa
 }
 
 const ruleWindowRows = `-- name: RuleWindowRows :many
-SELECT t.at, t.labels_hash, t.from_state, t.to_state, t.flags_before, t.flags_after
-FROM alert_transitions t
-WHERE t.org_id = $1 AND t.rule_id = $2 AND t.at >= $3 AND t.at < $4
-ORDER BY t.at DESC, t.id DESC
-LIMIT $5
+SELECT u.rule_id::uuid AS rule_id, t.at, t.labels_hash, t.from_state, t.to_state, t.flags_before, t.flags_after
+FROM unnest($1::uuid[]) AS u(rule_id)
+CROSS JOIN LATERAL (
+  SELECT x.at, x.id, x.labels_hash, x.from_state, x.to_state, x.flags_before, x.flags_after
+  FROM alert_transitions x
+  WHERE x.org_id = $2 AND x.rule_id = u.rule_id AND x.at >= $3 AND x.at < $4
+  ORDER BY x.at DESC, x.id DESC
+  LIMIT $5) t
+ORDER BY u.rule_id, t.at DESC, t.id DESC
 `
 
 type RuleWindowRowsParams struct {
-	OrgID  pgtype.UUID
-	RuleID pgtype.UUID
-	FromAt pgtype.Timestamptz
-	ToAt   pgtype.Timestamptz
-	Lim    int32
+	RuleIds []pgtype.UUID
+	OrgID   pgtype.UUID
+	FromAt  pgtype.Timestamptz
+	ToAt    pgtype.Timestamptz
+	Lim     int32
 }
 
 type RuleWindowRowsRow struct {
+	RuleID      pgtype.UUID
 	At          pgtype.Timestamptz
 	LabelsHash  []byte
 	FromState   pgtype.Text
@@ -286,12 +300,13 @@ type RuleWindowRowsRow struct {
 	FlagsAfter  int16
 }
 
-// RuleWindowRows is a rule's rows of either kind in [from, to), newest first (served by
-// alert_transitions_rule); the caller reads one more than its cap.
+// RuleWindowRows is each given rule's rows of either kind in [from, to), newest first, at most
+// lim per rule (one more than the caller's cap; served by alert_transitions_rule). One statement
+// for every rule of the board, each rule's own scan bounded by its LIMIT.
 func (q *Queries) RuleWindowRows(ctx context.Context, arg RuleWindowRowsParams) ([]RuleWindowRowsRow, error) {
 	rows, err := q.db.Query(ctx, ruleWindowRows,
+		arg.RuleIds,
 		arg.OrgID,
-		arg.RuleID,
 		arg.FromAt,
 		arg.ToAt,
 		arg.Lim,
@@ -304,6 +319,7 @@ func (q *Queries) RuleWindowRows(ctx context.Context, arg RuleWindowRowsParams) 
 	for rows.Next() {
 		var i RuleWindowRowsRow
 		if err := rows.Scan(
+			&i.RuleID,
 			&i.At,
 			&i.LabelsHash,
 			&i.FromState,

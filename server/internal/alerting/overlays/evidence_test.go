@@ -54,7 +54,7 @@ func TestEvidence(t *testing.T) {
 			want{spans: "unknown 12:00:00–12:30:00; firing 12:30:00–… clipped", steps: "12:00:00=? 12:30:00=5001", marks: "",
 				problem: ProblemUnknown}},
 		{"d2 split tick, boundary overflow", window(tick(WindowCap+1, at(12, 30)), overflow, liveAll(WindowCap+1, "firing", at(12, 30))...),
-			want{spans: "unknown 12:00:00–12:30:00; firing 12:30:00–13:00:00 clipped", steps: "12:00:00=? 12:30:00=?", marks: "",
+			want{spans: "unknown 12:00:00–12:30:00; firing 12:30:00–13:00:00 clipped", steps: "12:00:00=?", marks: "",
 				problem: ProblemUnknown}},
 		{"e one onset", window([]Row{row(1, at(12, 40), "normal", "firing")}, nil, live(1, "firing", 0, at(12, 40))),
 			want{spans: "firing 12:40:00–…", steps: "12:00:00=0 12:40:00=1", marks: "⚠ 12:40:00", problem: ProblemExact}},

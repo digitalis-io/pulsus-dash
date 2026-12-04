@@ -55,11 +55,7 @@ type InstanceCount struct {
 
 // RuleInstanceCounts counts the given rules' live instances by state and flags & 6.
 func (t *OrgTx) RuleInstanceCounts(ctx context.Context, rules []uuid.UUID) ([]InstanceCount, error) {
-	ids := make([]pgtype.UUID, len(rules))
-	for i, r := range rules {
-		ids[i] = pgUUID(r)
-	}
-	rows, err := t.q.RuleInstanceCounts(ctx, dbgen.RuleInstanceCountsParams{OrgID: pgUUID(t.org), RuleIds: ids})
+	rows, err := t.q.RuleInstanceCounts(ctx, dbgen.RuleInstanceCountsParams{OrgID: pgUUID(t.org), RuleIds: pgUUIDs(rules)})
 	if err != nil {
 		return nil, fmt.Errorf("store: rule instance counts: %w", err)
 	}
@@ -79,31 +75,41 @@ type HistoryRow struct {
 	FlagsBefore, FlagsAfter int16
 }
 
-// RuleWindowRows reads at most limit rows of the rule in [from, to), newest first.
-func (t *OrgTx) RuleWindowRows(ctx context.Context, rule uuid.UUID, from, to time.Time, limit int) ([]HistoryRow, error) {
-	rows, err := t.q.RuleWindowRows(ctx, dbgen.RuleWindowRowsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), FromAt: ts(from),
+func pgUUIDs(ids []uuid.UUID) []pgtype.UUID {
+	out := make([]pgtype.UUID, len(ids))
+	for i, id := range ids {
+		out[i] = pgUUID(id)
+	}
+	return out
+}
+
+// RuleWindowRows reads, per rule, at most limit rows in [from, to), newest first.
+func (t *OrgTx) RuleWindowRows(ctx context.Context, rules []uuid.UUID, from, to time.Time, limit int) (map[uuid.UUID][]HistoryRow, error) {
+	rows, err := t.q.RuleWindowRows(ctx, dbgen.RuleWindowRowsParams{OrgID: pgUUID(t.org), RuleIds: pgUUIDs(rules), FromAt: ts(from),
 		ToAt: ts(to), Lim: limit32(limit)})
 	if err != nil {
 		return nil, fmt.Errorf("store: rule window rows: %w", err)
 	}
-	out := make([]HistoryRow, 0, len(rows))
+	out := make(map[uuid.UUID][]HistoryRow, len(rules))
 	for _, r := range rows {
-		out = append(out, HistoryRow{At: r.At.Time.UTC(), LabelsHash: hash8(r.LabelsHash), From: textPtr(r.FromState), To: r.ToState,
+		id := uuid.UUID(r.RuleID.Bytes)
+		out[id] = append(out[id], HistoryRow{At: r.At.Time.UTC(), LabelsHash: hash8(r.LabelsHash), From: textPtr(r.FromState), To: r.ToState,
 			FlagsBefore: r.FlagsBefore, FlagsAfter: r.FlagsAfter})
 	}
 	return out, nil
 }
 
-// RuleBoundaryRows reads at most limit rows of the rule at to or later, oldest first.
-func (t *OrgTx) RuleBoundaryRows(ctx context.Context, rule uuid.UUID, to time.Time, limit int) ([]HistoryRow, error) {
-	rows, err := t.q.RuleBoundaryRows(ctx, dbgen.RuleBoundaryRowsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), ToAt: ts(to),
+// RuleBoundaryRows reads, per rule, at most limit rows at to or later, oldest first.
+func (t *OrgTx) RuleBoundaryRows(ctx context.Context, rules []uuid.UUID, to time.Time, limit int) (map[uuid.UUID][]HistoryRow, error) {
+	rows, err := t.q.RuleBoundaryRows(ctx, dbgen.RuleBoundaryRowsParams{OrgID: pgUUID(t.org), RuleIds: pgUUIDs(rules), ToAt: ts(to),
 		Lim: limit32(limit)})
 	if err != nil {
 		return nil, fmt.Errorf("store: rule boundary rows: %w", err)
 	}
-	out := make([]HistoryRow, 0, len(rows))
+	out := make(map[uuid.UUID][]HistoryRow, len(rules))
 	for _, r := range rows {
-		out = append(out, HistoryRow{At: r.At.Time.UTC(), LabelsHash: hash8(r.LabelsHash), From: textPtr(r.FromState), To: r.ToState,
+		id := uuid.UUID(r.RuleID.Bytes)
+		out[id] = append(out[id], HistoryRow{At: r.At.Time.UTC(), LabelsHash: hash8(r.LabelsHash), From: textPtr(r.FromState), To: r.ToState,
 			FlagsBefore: r.FlagsBefore, FlagsAfter: r.FlagsAfter})
 	}
 	return out, nil
@@ -118,16 +124,17 @@ type LiveInstance struct {
 	Placeholder  bool
 }
 
-// RuleLiveInstances reads the rule's live instances.
-func (t *OrgTx) RuleLiveInstances(ctx context.Context, rule uuid.UUID) ([]LiveInstance, error) {
-	rows, err := t.q.RuleLiveInstances(ctx, dbgen.RuleLiveInstancesParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)})
+// RuleLiveInstances reads the given rules' live instances, by rule.
+func (t *OrgTx) RuleLiveInstances(ctx context.Context, rules []uuid.UUID) (map[uuid.UUID][]LiveInstance, error) {
+	rows, err := t.q.RuleLiveInstances(ctx, dbgen.RuleLiveInstancesParams{OrgID: pgUUID(t.org), RuleIds: pgUUIDs(rules)})
 	if err != nil {
 		return nil, fmt.Errorf("store: rule live instances: %w", err)
 	}
-	out := make([]LiveInstance, 0, len(rows))
+	out := make(map[uuid.UUID][]LiveInstance, len(rules))
 	for _, r := range rows {
-		out = append(out, LiveInstance{LabelsHash: hash8(r.LabelsHash), State: r.State, Flags: r.Flags, HistorySince: r.HistorySince.Time.UTC(),
-			Placeholder: r.IsPlaceholder})
+		id := uuid.UUID(r.RuleID.Bytes)
+		out[id] = append(out[id], LiveInstance{LabelsHash: hash8(r.LabelsHash), State: r.State, Flags: r.Flags,
+			HistorySince: r.HistorySince.Time.UTC(), Placeholder: r.IsPlaceholder})
 	}
 	return out, nil
 }
