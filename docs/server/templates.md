@@ -35,7 +35,7 @@ node, and the differential corpus holds it to that byte for byte.
 | Collections | `stringSlice list append dict toJson` |
 | Times | `date tz toDate humanizeDuration` |
 | Numbers | `add sub` |
-| Patterns | `match reReplaceAll` (RE2: at most 1 KiB, 32 per execution, and a program of at most 2 000 instructions. A bound from the parsed pattern, counted repetitions multiplied out (a node per literal rune, two per capture, a split per optional copy), refuses a pattern over it before anything is compiled; then the simplified pattern is compiled with `regexp/syntax` and its exact instruction count must be within the cap. Matching charges input bytes × instructions / 1024 steps) |
+| Patterns | `match reReplaceAll` (RE2: at most 1 KiB, 32 per execution, and a program of at most 2 000 instructions. A count from the parsed pattern (each node, literal rune, capture and optional copy once, counted repetitions multiplied out) refuses what would explode, past twice the cap, before anything is compiled; then the simplified pattern is compiled with `regexp/syntax` and its exact instruction count decides. Matching charges input bytes × instructions / 1024 steps) |
 | Web | `safeUrl urlUnescape safeHtml` |
 | Notifications | `lensLink causalSentence chartImage` |
 
@@ -56,7 +56,9 @@ Argument order puts the subject last, so pipelines read naturally: `contains sub
   given; the model's lists start with capacity equal to length. A string takes at most two.
 - `eq` and `ne` compare the comparable model values (`.Incident`, a label pair) field by field; an
   alert, a label set or the RCA card cannot be compared, nor can values of different kinds (a list
-  and a struct, in either order): an error, as in Go.
+  and a struct, in either order): an error, as in Go. The root `$` is a pointer: `eq $ $` compares
+  identity, and `$` against a struct is an error. An action prints the root as `{…}`; `print` and
+  `printf "%v"` print it as `&{…}`, as Go does.
 - `humanizeDuration` takes seconds: `1d 2h 3m 4s` (leading zero units dropped), `1.5s` under a
   minute (four significant digits), and `ms`, `µs` or `ns` under a second.
 - The only methods on a time are `Format`, `Unix`, `UnixMilli`, `UTC` and `IsZero`.
