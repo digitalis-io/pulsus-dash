@@ -798,7 +798,10 @@ type DeliveryError struct {
     retried with the same bytes. The password is bound to the relay identity (host, port, security,
     TLS server name, CAs) recorded when it was set (`auth.relay`): keeping it across an identity
     change is `contact.secret.rebind_required`, a test send of an unbound one is refused the same
-    way, and the worker never authenticates to an unbound relay.
+    way, and the worker never authenticates to an unbound relay. The verification name hashed is
+    the effective one (the override, else the host). The worker reads the settings, the binding
+    and the password in one REPEATABLE READ snapshot, so a concurrent save that changes the relay
+    and the password is seen whole or not at all.
   - *Kind binding.* `delivery_jobs.integration_kind` records the kind at enqueue; a job whose uid
     now has another kind fails `integration kind changed` before render or send, and the API refuses
     a stored uid under another kind (`contact.integrations.kind.immutable`).

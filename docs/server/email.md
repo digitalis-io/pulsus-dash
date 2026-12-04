@@ -58,12 +58,16 @@ object. A uid keeps its kind: see [contact points](contact-points.md#kinds).
 
 **The password is bound to its relay.** When a save sets the password, the server records the
 relay identity it was given for in `auth.relay` (the hex SHA-256 of the host, the effective port
-and security mode, the TLS server name and the extra CAs; a value sent by a client is ignored). A
+and security mode, the effective TLS verification name (`tls.serverName`, else the host, so naming
+the host explicitly changes nothing) and the extra CAs; a value sent by a client is ignored). A
 save that keeps the password while any part of that identity changes is refused with
 `contact.secret.rebind_required` at `/integrations/<i>/settings/auth/password`: supply the
 password again, or drop `auth`, so a stored credential never follows an edit to another host. A
 test send of settings whose binding no longer matches (edited outside the API) answers the same
 422, and the worker never authenticates to them: the send fails `internal` before any connection.
+The worker reads the settings, the binding and the password in one REPEATABLE READ snapshot, so a
+save that changes the relay and the password together is seen whole or not at all
+(`TestEmailPasswordRotationSnapshot`).
 
 ## The stored body
 
