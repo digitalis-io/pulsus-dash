@@ -279,10 +279,11 @@ INSERT INTO dispatch_state (org_id, enabled_at, policy_version, switched_at)
 VALUES (sqlc.arg(org_id), sqlc.arg(enabled_at), sqlc.arg(policy_version), sqlc.arg(switched_at))
 ON CONFLICT (org_id) DO UPDATE SET policy_version = EXCLUDED.policy_version, switched_at = EXCLUDED.switched_at;
 
--- DeleteCopies deletes copies of one episode (alert key, start) from the given groups.
+-- DeleteCopies deletes episode copies named by (group, alert key, start).
 -- name: DeleteCopies :exec
-DELETE FROM notify_alerts WHERE org_id = sqlc.arg(org_id) AND alert_key = sqlc.arg(alert_key) AND starts_at = sqlc.arg(starts_at)
-  AND group_hash = ANY(sqlc.arg(group_hashes)::bytea[]);
+DELETE FROM notify_alerts a
+USING ROWS FROM (unnest(sqlc.arg(group_hashes)::bytea[]), unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[])) AS u(g, k, s)
+WHERE a.org_id = sqlc.arg(org_id) AND a.group_hash = u.g AND a.alert_key = u.k AND a.starts_at = u.s;
 
 -- RuleHeads are the rules' head fields that routing labels need, with their deletion.
 -- name: RuleHeads :many

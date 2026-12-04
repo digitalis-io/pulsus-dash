@@ -164,7 +164,12 @@ func (d *Dispatcher) switchTx(ctx context.Context, tx *store.OrgTx, org core.Org
 	if err != nil {
 		return err
 	}
-	var upserts []store.EpisodeRow
+	var upserts, drops []store.EpisodeRow
+	type placed struct {
+		g    groupPlacement
+		next time.Time
+	}
+	groupsAdded := map[[32]byte]placed{}
 	for _, oe := range order {
 		first := oe.rows[0]
 		h, found := heads[first.Rule]
@@ -199,24 +204,28 @@ func (d *Dispatcher) switchTx(ctx context.Context, tx *store.OrgTx, org core.Org
 			r.GroupHash, r.RouteIDs = a.Group, a.RouteIDs
 			upserts = append(upserts, r)
 			g := groups[a.Group]
-			err := tx.PlaceGroup(ctx, store.PlacedGroup{Hash: a.Group, RouteID: g.route, GroupKey: g.key, Ref: g.ref, GroupLabels: g.labels,
-				NextFlushAt: maxTime(maxTime(e.Origin, c.b).Add(g.wait), enabled), CreatedAt: now, Fencing: token})
-			if err != nil {
-				return err
+			next := maxTime(maxTime(e.Origin, c.b).Add(g.wait), enabled)
+			if p, ok := groupsAdded[a.Group]; !ok || next.Before(p.next) {
+				groupsAdded[a.Group] = placed{g: g, next: next}
 			}
 		}
-		if len(drop) > 0 {
-			hs := make([][32]byte, 0, len(drop))
-			for _, x := range drop {
-				hs = append(hs, x.Group)
-			}
-			if err := tx.DeleteCopies(ctx, first.Key, first.Start, hs); err != nil {
-				return err
-			}
+		for _, x := range drop {
+			r := byGroup[x.Group]
+			drops = append(drops, r)
 		}
+	}
+	if err := tx.DeleteCopies(ctx, drops); err != nil {
+		return err
 	}
 	if err := tx.UpsertEpisodes(ctx, upserts); err != nil {
 		return err
+	}
+	for h, p := range groupsAdded {
+		err := tx.PlaceGroup(ctx, store.PlacedGroup{Hash: h, RouteID: p.g.route, GroupKey: p.g.key, Ref: p.g.ref, GroupLabels: p.g.labels,
+			NextFlushAt: p.next, CreatedAt: now, Fencing: token})
+		if err != nil {
+			return err
+		}
 	}
 	if err := tx.ClearCutoffs(ctx); err != nil {
 		return err

@@ -153,17 +153,19 @@ func (t *OrgTx) SwitchPolicy(ctx context.Context, version int64, b, enabledAt ti
 	return nil
 }
 
-// DeleteCopies deletes an episode's copies from the groups.
-func (t *OrgTx) DeleteCopies(ctx context.Context, key [24]byte, start time.Time, groups [][32]byte) error {
-	if len(groups) == 0 {
+// DeleteCopies deletes the episode copies named by the rows' group, key and start, in one
+// statement.
+func (t *OrgTx) DeleteCopies(ctx context.Context, rows []EpisodeRow) error {
+	if len(rows) == 0 {
 		return nil
 	}
-	gs := make([][]byte, 0, len(groups))
-	for i := range groups {
-		gs = append(gs, groups[i][:])
+	p := dbgen.DeleteCopiesParams{OrgID: pgUUID(t.org)}
+	for i := range rows {
+		p.GroupHashes = append(p.GroupHashes, rows[i].GroupHash[:])
+		p.AlertKeys = append(p.AlertKeys, rows[i].Key[:])
+		p.Starts = append(p.Starts, stamp(rows[i].Start))
 	}
-	err := t.q.DeleteCopies(ctx, dbgen.DeleteCopiesParams{OrgID: pgUUID(t.org), AlertKey: key[:], StartsAt: stamp(start), GroupHashes: gs})
-	if err != nil {
+	if err := t.q.DeleteCopies(ctx, p); err != nil {
 		return fmt.Errorf("store: delete copies: %w", err)
 	}
 	return nil

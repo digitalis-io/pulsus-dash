@@ -106,24 +106,25 @@ func (q *Queries) CreateLineage(ctx context.Context, arg CreateLineageParams) er
 }
 
 const deleteCopies = `-- name: DeleteCopies :exec
-DELETE FROM notify_alerts WHERE org_id = $1 AND alert_key = $2 AND starts_at = $3
-  AND group_hash = ANY($4::bytea[])
+DELETE FROM notify_alerts a
+USING ROWS FROM (unnest($1::bytea[]), unnest($2::bytea[]), unnest($3::timestamptz[])) AS u(g, k, s)
+WHERE a.org_id = $4 AND a.group_hash = u.g AND a.alert_key = u.k AND a.starts_at = u.s
 `
 
 type DeleteCopiesParams struct {
-	OrgID       pgtype.UUID
-	AlertKey    []byte
-	StartsAt    pgtype.Timestamptz
 	GroupHashes [][]byte
+	AlertKeys   [][]byte
+	Starts      []pgtype.Timestamptz
+	OrgID       pgtype.UUID
 }
 
-// DeleteCopies deletes copies of one episode (alert key, start) from the given groups.
+// DeleteCopies deletes episode copies named by (group, alert key, start).
 func (q *Queries) DeleteCopies(ctx context.Context, arg DeleteCopiesParams) error {
 	_, err := q.db.Exec(ctx, deleteCopies,
-		arg.OrgID,
-		arg.AlertKey,
-		arg.StartsAt,
 		arg.GroupHashes,
+		arg.AlertKeys,
+		arg.Starts,
+		arg.OrgID,
 	)
 	return err
 }

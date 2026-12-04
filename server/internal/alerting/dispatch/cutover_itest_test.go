@@ -317,8 +317,8 @@ func runKillScenario(t *testing.T, c storetest.Cluster, kill bool) killRun {
 		return d, e.leader(t)
 	}
 	d, w := newLeader()
-	scen := rand.New(rand.NewPCG(575, 1))     //nolint:gosec // a reproducible scenario, not a secret
-	killRand := rand.New(rand.NewPCG(575, 2)) //nolint:gosec // reproducible kills, not a secret
+	scen := rand.New(rand.NewPCG(575, 1))              //nolint:gosec // a reproducible scenario, not a secret
+	killRand := rand.New(rand.NewPCG(575, 2))          //nolint:gosec // reproducible kills, not a secret
 	t0 := time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC) // both runs share the clock
 	e.clock.Set(t0)
 	e.route(t, d, w, e.org, `{"groupBy":["team"],"routes":[]}`)

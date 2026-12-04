@@ -72,6 +72,9 @@ func TestPolicyCutoverBench(t *testing.T) {
 			start := time.Now()
 			e.pass(t, d, w)
 			took := time.Since(start)
+			if e.routedVersion(e.org) != 2 {
+				t.Errorf("the switch did not commit in the pass")
+			}
 			t.Logf("bench:policy-cutover: the pass that switched 20 000 open episodes took %v (budget 1 s, report-only); routed version %d, groups %d",
 				took, e.routedVersion(e.org), e.n(t, "SELECT count(*) FROM notify_groups WHERE org_id = $1", e.org))
 		})
