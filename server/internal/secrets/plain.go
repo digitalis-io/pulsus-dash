@@ -362,8 +362,14 @@ func isTLS(err error) bool {
 	var ci x509.CertificateInvalidError
 	var rh tls.RecordHeaderError
 	var al tls.AlertError
-	return errors.As(err, &cv) || errors.As(err, &ua) || errors.As(err, &hn) || errors.As(err, &ci) ||
-		errors.As(err, &rh) || errors.As(err, &al)
+	if errors.As(err, &cv) || errors.As(err, &ua) || errors.As(err, &hn) || errors.As(err, &ci) ||
+		errors.As(err, &rh) || errors.As(err, &al) {
+		return true
+	}
+	// A TLS alert over TCP (a protocol version the peer refuses, say) is crypto/tls's private alert
+	// type inside a *net.OpError whose Op is "remote error" (received) or "local error" (sent).
+	var oe *net.OpError
+	return errors.As(err, &oe) && (oe.Op == "remote error" || oe.Op == "local error")
 }
 
 // Frames returns the caller's frames, one "function file:line" per line: for a send path's own

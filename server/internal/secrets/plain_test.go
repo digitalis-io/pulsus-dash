@@ -162,6 +162,7 @@ func TestSendErrorClassify(t *testing.T) {
 		{&url.Error{Op: "Post", URL: v, Err: io.ErrUnexpectedEOF}, ClassConnectionReset, "receiver reset the connection"},
 		{&url.Error{Op: "Post", URL: v, Err: io.EOF}, ClassConnectionReset, "receiver reset the connection"},
 		{x509.UnknownAuthorityError{}, ClassTLS, "TLS handshake with the receiver failed"},
+		{&net.OpError{Op: "remote error", Err: errors.New("tls: protocol version not supported")}, ClassTLS, "TLS handshake with the receiver failed"},
 		{fmt.Errorf("%s: %w", v, ErrBodyTooLarge), ClassBodyTooLarge, "response body too large"},
 	}
 	for _, c := range cases {
