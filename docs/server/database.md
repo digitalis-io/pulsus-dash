@@ -592,17 +592,17 @@ T11-013). A schema-13 binary serves schema 14: it never reads or writes the tabl
 ## Schema (migration 15)
 
 `server/migrations/00015_notify_templates.sql` (#573, T11 §4.6, [templates](templates.md)) adds
-three nullable columns without a default: metadata only, no rewrite and no backfill (T11-012,
+three nullable columns without a default and one invoker trigger: metadata only, no rewrite and no backfill (T11-012,
 T11-013), under a 5 s lock timeout. The table-level grants already cover them. A schema-14 binary
 serves schema 15: it never reads the columns, and the rows it writes leave them NULL
 (`TestTemplatesOldBinary`, `make itest-old-binary`). There is no Down section (T11-012); the
-reverse is dropping the three columns (`TestMigration15`).
+reverse is dropping the trigger, its function and the three columns (`TestMigration15`).
 
 | Column | Type | Meaning |
 |---|---|---|
 | `contact_points.templates` | `jsonb` | the contact point's overrides, canonical `{"title"?, "text"?}`; NULL renders the defaults |
 | `delivery_jobs.template_fallback` | `text` | the code of the override that fell back to its default for the stored body (`parse`, `forbidden`, `exec`, `steps`, `output`, `memory`, `depth`, `deadline`), or NULL; set with the body (`SetDeliveryJobBody`) |
-| `notification_deliveries.template_fallback` | `text` | the job's `template_fallback`, copied by `InsertDelivery` to each attempt and decision row |
+| `notification_deliveries.template_fallback` | `text` | the job's `template_fallback`, copied to each attempt and decision row by the invoker trigger `notification_deliveries_template_fallback` (`BEFORE INSERT`, function `pulsus_delivery_template_fallback`), so a schema-13 worker's rows record it too |
 
 ## Row-level security
 

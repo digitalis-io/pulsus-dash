@@ -121,7 +121,7 @@ meanwhile. One key therefore always carries one body. A body stored by a schema-
 the stored body: the contact point's overrides, else the defaults, under the same policy
 ([templates](templates.md)). An override that fails falls back to the default, and the job's
 `template_fallback` holds its code (`parse`, `forbidden`, `exec`, `steps`, `output`, `memory`,
-`depth` or `deadline`); every attempt row copies it, so the delivery history shows which sends
+`depth` or `deadline`); a trigger copies it to every attempt row, whichever binary inserts it, so the delivery history shows which sends
 used a default. The worker logs `alerting_template_fallback` with the job, kind and code only.
 
 **Redaction (T16-019, T18-024).** `Render` passes every string the body carries from the

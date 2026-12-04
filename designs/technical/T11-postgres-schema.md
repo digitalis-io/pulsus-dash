@@ -701,8 +701,9 @@ statement run in organisation-bound transactions. `nflog` comes with the dispatc
 **#573 templates** (migration 14): `contact_points.templates jsonb` (the title and text
 overrides, canonical `{"title"?, "text"?}`, NULL for the defaults), `delivery_jobs.template_fallback
 text` (the code of the override that fell back to its default for the stored body, set with the
-body) and `notification_deliveries.template_fallback text` (copied from the job by every row's
-insert). Three nullable columns without a default: metadata only, no rewrite, no new grant
+body) and `notification_deliveries.template_fallback text` (copied from the job on every row's
+insert by the invoker trigger `notification_deliveries_template_fallback`, so a schema-13 writer's
+rows carry it too). Three nullable columns without a default: metadata only, no rewrite, no new grant
 (T11-012); a schema-13 binary ignores them and leaves them NULL. The template library
 (`notification_templates`) is #573 part B.
 
@@ -1612,4 +1613,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.16-rc | 2026-12-03 | #604 (migration 12): §4.7 `redaction_policies` (one versioned document per organisation, RLS, never deleted), superseding `ai_settings.redaction_rules`; `UPDATE (at)` on `notification_deliveries` for the delivery worker's `redaction_unavailable` row |
 | 1.17-rc | 2026-12-03 | #600 (no migration): §4.6 the `integrations[]` shape, secrets owned by `"<integration uid>.<key>"`, create with `'[]'` then refs, soft delete keeps the uid reserved, a test job's absolute `expires_at`; §4.13.2 test attempt rows read by job id, an `in_flight` row keeps a test pending |
 | 1.18-rc | 2026-12-03 | #601 (migration 13), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) (Proposed): §4.6 `notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes), `nflog_lineages` and `nflog` (random-id lineages, `(lineage, seq)` keys, sent identities) replace the earlier `nflog` sketch; `alert_rules.notify_revision` and `alert_events.visible_at`; the notify and route revision triggers; `alert_events_pending`; §4.11 lineage retention; T11-013 note on the plain `alert_events_pending` build |
-| 1.19-rc | 2026-12-04 | #573 (migration 14): §4.6 `contact_points.templates`, `delivery_jobs.template_fallback` and `notification_deliveries.template_fallback`, nullable without a default |
+| 1.19-rc | 2026-12-04 | #573 (migration 14): §4.6 `contact_points.templates`, `delivery_jobs.template_fallback` and `notification_deliveries.template_fallback`, nullable without a default, and the trigger copying the job's flag to its delivery rows |

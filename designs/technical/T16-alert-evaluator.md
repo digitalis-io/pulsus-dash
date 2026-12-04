@@ -984,7 +984,8 @@ for that target, flagged in the delivery row.
 
 *As built (#573):* each execution has one budget whose failures are their own codes: `steps`
 (10⁵: one per node, iteration and visited element, plus ⌈len/1024⌉ per write), `output` (256 KiB),
-`memory` (4 MiB cumulative, a 256 KiB cap on any one value, 10 000 visited elements), `depth` (64
+`memory` (4 MiB cumulative including argument lists, a 256 KiB cap on any one value, 10 000
+visited elements, regexes of at most 2 000 expanded nodes), `depth` (64
 template calls, 32 levels of a walked value) and `deadline` (1 s backstop; 2 s for a render's
 executions). **Total charging:** no built-in, data-model field, escaper or collection method
 allocates except through the budget, charged before it allocates: copies charge a visit and the

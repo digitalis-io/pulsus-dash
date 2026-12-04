@@ -35,7 +35,7 @@ node, and the differential corpus holds it to that byte for byte.
 | Collections | `stringSlice list append dict toJson` |
 | Times | `date tz toDate humanizeDuration` |
 | Numbers | `add sub` |
-| Patterns | `match reReplaceAll` (RE2, at most 1 KiB, at most 32 per execution) |
+| Patterns | `match reReplaceAll` (RE2: at most 1 KiB, 32 per execution, and 2 000 nodes once counted repetitions are expanded, checked before compiling; matching charges input bytes × nodes / 1024 steps) |
 | Web | `safeUrl urlUnescape safeHtml` |
 | Notifications | `lensLink causalSentence chartImage` |
 
@@ -49,7 +49,10 @@ Argument order puts the subject last, so pipelines read naturally: `contains sub
 - `causalSentence d` is `.RCA.Sentence`; `chartImage` is `""` until chart images (ALR-066).
 - `title` is English title case. `toDate` parses in UTC whatever the server's zone, and `tz` reads
   only the zone database embedded in the binary, so a render is the same on every host.
-- `add` and `sub` keep integers integers (overflow is an error) and make a float from any float.
+- `add` and `sub` keep integers integers (overflow is an error) and make a float from any float
+  (an infinite result is an error).
+- `slice` takes up to three indexes with the standard bounds (`i ≤ j ≤ k`); a string takes at most
+  two.
 - `humanizeDuration` takes seconds: `1d 2h 3m 4s` (leading zero units dropped), `1.5s` under a
   minute (four significant digits), and `ms`, `µs` or `ns` under a second.
 - The only methods on a time are `Format`, `Unix`, `UnixMilli`, `UTC` and `IsZero`.
@@ -57,7 +60,9 @@ Argument order puts the subject last, so pipelines read naturally: `contains sub
 **Forbidden.** `now`, `since` and `call` parse but fail the parse with `forbidden`: no clock and no
 reflection reach a template. `printf` is narrowed: its format must be a string literal (not data, a
 variable or the pipeline); the verbs are `s d f v q x`, the flags `-` and `0`, and a width or
-precision is a literal of at most 4096. Anything else, and an imaginary constant, is `forbidden`.
+precision is a literal of at most 4096. Anything else, and an imaginary constant, is `forbidden`;
+so is, at run time, a verb that does not fit its operand or a missing or extra operand (where
+the standard formatter would print a `%!` marker).
 A template that defines a name already defined (a default's, say) is `forbidden` too.
 
 ### The data model
@@ -85,11 +90,11 @@ Every execution has one budget, and each failure is its own code:
 
 | Code | Default | What counts |
 |---|---|---|
-| `steps` | 100 000 | one per node, loop iteration and visited element, plus ⌈len/1024⌉ per write |
+| `steps` | 100 000 | one per node, command, argument, field in a chain, loop iteration and visited element, plus ⌈len/1024⌉ per write and the work of a regex match |
 | `output` | 256 KiB | bytes of the result |
-| `memory` | 4 MiB | every allocation a function, field, escaper or collection method makes, charged before it is made; also any one value over 256 KiB, and more than 10 000 visited elements |
+| `memory` | 4 MiB | every allocation a function, field, escaper or collection method makes, and every argument list (16 bytes per argument), charged before it is made; also any one value over 256 KiB, more than 10 000 visited elements, and a regex over its limits |
 | `depth` | 64 template calls, 32 levels of a walked value | nesting |
-| `deadline` | 1 s | a wall-clock backstop |
+| `deadline` | 1 s | a wall-clock backstop, also checked at entry, after every hook and regex call, and before a result is returned (a done context fails it) |
 
 **The total charging rule.** Nothing in a built-in, a data-model field, an escaper or a collection
 method allocates except through the budget. Copies (`list`, `dict`, `append`, `.SortedPairs`,
@@ -124,7 +129,8 @@ The defaults are embedded (`internal/notify/templates/defaults/`):
 
 The title is `● Firing (N): <alertname> · <severity>` or `✓ Resolved: …`. The text starts with the
 RCA card when it is present (the causal sentence, impact, `⊕` origin and the change), then at most
-ten alerts, each with its glyph (`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summary, start
+ten alerts (the loop stops at the tenth, so a group of any size renders within the budget), each
+with its glyph (`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summary, start
 and end, and its Alert Lens link, then `… and N more`. The Slack and email defaults are used by
 those integrations when they land (#574).
 
@@ -175,9 +181,11 @@ flowchart LR
 5. **Body.** The webhook writes `title` and `message` and encodes against 4 MiB: a body over it
    drops alerts from the end (counted in `truncatedAlerts`) and renders the title and message again
    over the alerts kept, up to seven rounds; the eighth takes the longest prefix that fits with the
-   worst-case title and message and renders once more. The job stores the body, its hash and the
-   fallback code of the render that body encodes (`delivery_jobs.template_fallback`), and every
-   attempt row copies it.
+   worst-case title and message and renders once more; every size is measured as the body encodes
+   it (no HTML escaping). The job stores the body, its hash and the fallback code of the render that
+   body encodes (`delivery_jobs.template_fallback`); a trigger copies it to every delivery row of
+   the job, whichever binary inserts the row. The worker memoises the job's policy results, so the
+   data and the body redact each value once.
 
 A retry, a takeover and a schema-13 body are sent byte-identical: nothing is rendered again
 (ADR-0074 §4).
@@ -197,7 +205,9 @@ none), and a change counts as a change of the contact point (a new version and a
 `POST /api/dash/v1/alerting/templates/preview` (`previewTemplates`, permission
 `alert.contact.write`) renders the sample notification for `kind` (`email`, `slack` or `webhook`)
 with the given `templates`, under the organisation's saved policy, as the worker would (not a test
-send).
+send). Each template runs once: the errors are those of the execution whose output is returned,
+and a policy failure answers 503 with no preview. Member names are exact (`Title` is a 400); a
+`null` member renders the default.
 
 ```json
 {"kind": "email", "templates": {"title": "{{ .CommonLabels.team }} down", "text": "{{ .Foo"}}
@@ -235,10 +245,10 @@ value or output is ever logged.
 
 | Gate | Test |
 |---|---|
-| `golden:gotmpl-differential` | `TestDifferential`: 95 in-house cases (`testdata/differential/*.txtar`) over every node, function, method and default, byte-equal to `text/template` or failing at the same `name:line:col`; `go test -run TestDifferential -update` rewrites them from `text/template` |
+| `golden:gotmpl-differential` | `TestDifferential`: 99 in-house cases (`testdata/differential/*.txtar`) over every node, function, method and default, byte-equal to `text/template` or failing at the same `name:line:col`; `go test -run TestDifferential -update` rewrites them from `text/template` |
 | `golden:default-templates-rca` | `TestDefaultsGolden` (`testdata/defaults/*.golden`), `TestDefaultsBounded` |
-| `fuzz:gotmpl-sandbox` | `FuzzExecute`: seeds on every run; `go test -fuzz FuzzExecute -fuzztime 5m ./internal/notify/templates/` nightly |
-| budgets | `TestBudgets`, `TestWalkDepth`, `TestSharedNestedList`, `TestScalarExpansion`, `TestChargeBoundaries`, `TestRepeatedCollectionMethods`, `TestBuiltinsAllocOnlyViaBudget` |
+| `fuzz:gotmpl-sandbox` | `FuzzExecute` (an output must equal `text/template`'s, and a failure must be matched by one, unless it is a budget or `forbidden`): seeds on every run; `go test -fuzz FuzzExecute -fuzztime 5m ./internal/notify/templates/` nightly |
+| budgets | `TestBudgets`, `TestCommandBudget`, `TestRegexBudget`, `TestCancelledContext`, `TestArithmeticRange`, `TestKVRemoveBudget`, `TestDefaultsLargeGroup`, `TestWalkDepth`, `TestSharedNestedList`, `TestScalarExpansion`, `TestChargeBoundaries`, `TestRepeatedCollectionMethods`, `TestBuiltinsAllocOnlyViaBudget` |
 | sandbox | `TestSandboxFuncs`, `TestTZEmbedded`, `TestToDateZoneIndependent`, the depguard fixture `os_in_gotmpl` |
 | render | `TestRenderRedactionLayers`, `TestRenderFailClosed`, `TestRenderFinishOrder`, `TestRenderOverrideFallback`, `TestRenderDeterministic`, `TestValidate` |
 | `itest:template-delivery` | `internal/notify/templates_itest_test.go` |
