@@ -577,8 +577,10 @@ mid-decode, and an engine full with no decode of the client's own open. Each suc
 reported as the User Timing mark `rum:dsf_declined` `{route, reason}`.
 
 *(2026-12-03, #611.)* **An engine that dies mid-decode keeps the answer.** Each open decode keeps
-the reads it posted until its result. A restarted engine decodes them again on its new worker
-(credits are not counted twice), and an answer that arrives while the engine restarts waits for it.
+the reads it posted until its result, up to 16 MiB and 4 096 reads (past either it keeps none, and
+a lost worker then ends it with one JSON retry). A restarted engine decodes them again on its new
+worker, paced by that worker's credits, the live reads behind them (credits are not counted twice),
+and an answer that arrives while the engine restarts waits for it.
 A fatal device loss leaves the render worker running: it stays as the page's DSF decoder, so the
 decodes in flight finish and later answers decode there, reaching the Canvas 2D frames by value.
 The JSON retry for a lost engine stays only for a trap that ends the engine (or its kept decoder),

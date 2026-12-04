@@ -1073,6 +1073,12 @@ Messages are in `wasm/protocol.ts` (tag `t`): `boot`, `create` (the canvas trans
 the render worker; `status`, `spawn-pool`, `events` (one JSON array per animation frame:
 `created`, `applied`, `a11y`, `drawn`, `failed`, `tier`, `fatal`) and `panic` (#611, below) back.
 
+The camera and the size
+travel in the input ring, not as messages. Data enters the engine only through `Frames::set_chunk`; the TS
+series become a chunk in the local id space (`IdSpace::Local`, 2⁶³…2⁶⁴), so Part D's decoder ids
+(`IdSpace::Stream`, 0…2⁶³) never collide with them. The control block is `dash-protocol`'s layout
+v1 (T03 §4.3); `client/src/engine/wasm/layout.gen.ts` is generated from it.
+
 **Shared pipelines (#613).** Every frame has its own renderer (its buffers, its resident values),
 but the pipelines are the device's: `dash_marks::line::RendererPipelines` holds every line, overlay,
 fill, text, plane, composite and (T1) compute pipeline for one target format, and the render worker
@@ -1080,11 +1086,8 @@ makes it on the first draw in that format and hands clones of its handles to eac
 (`Renderer::with_pipelines`). A page of frames compiles each pipeline once instead of once per
 frame. On software GL a renderer of its own took 0.45 to 1 s to build, so a gallery of 30 frames
 took seconds to draw; a renderer on the shared set takes about 1 ms. A device restore drops the
-sets with the old device. `Renderer::new` still builds a set of its own (tests, `dash-golden`). The camera and the size
-travel in the input ring, not as messages. Data enters the engine only through `Frames::set_chunk`; the TS
-series become a chunk in the local id space (`IdSpace::Local`, 2⁶³…2⁶⁴), so Part D's decoder ids
-(`IdSpace::Stream`, 0…2⁶³) never collide with them. The control block is `dash-protocol`'s layout
-v1 (T03 §4.3); `client/src/engine/wasm/layout.gen.ts` is generated from it.
+sets with the old device. `Renderer::new` still builds a set of its own (tests, `dash-golden`). A surface configured again in another format (lost or outdated) gets a new renderer on that
+format's set (`Renderer::ensure`).
 
 ### Range data as DSF (Part D2)
 
@@ -1235,18 +1238,24 @@ fetched again:
 
 | The engine | The open decodes |
 |---|---|
-| restarts (a trap after a `drawn`, or WebGPU trapping before its first) | each session keeps the reads it posted until its result; the new worker begins it again with all of them (and its end), and the credits it repeats for bytes already credited are not passed on. A body opened while the engine restarts waits for the new worker |
+| restarts (a trap after a `drawn`, WebGPU trapping before its first, or a pool worker's panic or error) | each session keeps the reads it posted until its result, up to 16 MiB and 4 096 reads (`RETAIN_BYTES`, `RETAIN_READS`); the new worker begins it again with the kept reads, then the live ones in order behind them, each posted while that worker holds under 8 MiB uncredited (`REPLAY_WINDOW_BYTES`), and its end. The credits it repeats for bytes already credited are not passed on. A body opened while the engine restarts waits for the new worker. A session past either bound keeps nothing (a long stream of empty `PING` frames, say): a restart ends it `gone`, one JSON retry |
 | reports `fatal` (a second device loss within 60 s, or a restore that found no device) | the worker is still running, only its GPU is gone: it stays as the page's DSF decoder. Its frames are disposed there (their data freed) and move to Canvas 2D as before; the decodes in flight finish there, later range bodies still ask for DSF and decode there, and the results reach the Canvas 2D frames by value. Collected arrays still release their chunks there |
-| ends on a trap (a second trap, a trap before any `drawn` on WebGL2, a restart that never reached a status), or its kept decoder traps | the open decodes end `gone` (one JSON retry each, as before) and the decoder slot is cleared (`onDecoderLost`): later range requests ask for JSON |
+| ends on a trap (a second trap, a trap before any `drawn` on WebGL2, a restart that never reached a status), or its kept decoder fails (its render or a pool worker) | no engine is left to decode: the open decodes end `gone` (one JSON retry each) and the decoder slot is cleared (`onDecoderLost`); later range requests ask for JSON. This is the accepted behaviour, outside #611's scope |
 
-Each session holds its posted reads until its result (a copy goes to the worker), so a body in
-flight takes its bytes twice for that long: at most 2 decodes, each within the B3 limits. The
-render worker's loop keeps ticking while a dead engine still decodes (`engine_wants_frame`).
+A kept session holds its reads until its result (a copy goes to the worker), so it takes its bytes
+twice for that long: at most 2 decodes × 16 MiB. The render worker's loop keeps ticking while a dead
+engine still decodes (`engine_wants_frame`). Every worker callback carries its boot epoch: a retired
+worker's late credit, failure or error is dropped, so it never touches the replacement's sessions.
+A panic (render or pool worker) and a pool worker's error (its error event, or the `pool-error` its
+script posts when the thread's promise rejects) fail the worker set like a render trap, once per
+boot.
 
 **The probe** (fault builds, `?probe=1`) adds `decodes()` (begun, done, failed, aborted, retried as
 JSON (in all and by decline reason), queued for a decode slot, paused at the queue's byte bound, body bytes the pool consumed, by-reference `setData`), `chunks()` (the table's count, bytes and unheld bytes, and the decodes in flight, through
 `engine_chunk_stats`) and `decoder(on)` (the slot off, or back). `main.tsx` exposes the query
-client there as `__dashProbeQueries`, so the e2e suite can refetch, cancel and clear. `chunks()`
+client there as `__dashProbeQueries`, so the e2e suite can refetch, cancel and clear, and the
+range store's slot as `__dashProbeRangeStore` (`dropTenant`: E4 checks the table empties once
+every owner is gone, #613). `chunks()`
 returns `{count, bytes, unheld, inflight}`: the table's entries, their bytes, the bytes no frame
 holds, and the decodes the worker has in flight.
 
@@ -1620,7 +1629,7 @@ at 0, with a `chart-draw` measure (`detail: {kind: 'line', series, frame}`); see
 | No WebGPU adapter or device | WebGL2 in the same worker; neither: status 4, and the next tier (see "Every tier before Canvas 2D" above) |
 | The render worker throws on WebGPU before its first `drawn` | one restart on WebGL2; every engine frame moves to a fresh canvas, with the notice |
 | `failed` (surface, read-back) | that frame falls back |
-| Device lost (handled at once, also while the loop is idle: the worker wakes itself) | one new device on the same canvases; if it lands on another tier (WebGPU lost, only WebGL2 left), every engine frame moves to Canvas 2D with the notice (`failed{tier}`) and later frames use the new tier; a second loss within 60 s, or no device at all, is fatal. Each loss logs `pulsus engine: device lost (<reason>: <message>)` and the `fatal` carries it (`device-lost: <reason>: <message>`); after it the worker stays as the DSF decoder (#611) |
+| Device lost (handled at once, also while the loop is idle: the worker wakes itself) | one new device on the same canvases; if it lands on another tier (WebGPU lost, only WebGL2 left), every engine frame moves to Canvas 2D with the notice (`failed{tier}`) and later frames use the new tier; a second loss within 60 s is fatal (`device-lost:<reason>`), and no device at all is fatal (`restore-failed`). Each loss logs `pulsus engine: device-lost:<reason>`; after the fatal the worker stays as the DSF decoder (#611) |
 | The render worker throws after a `drawn`, the first time on the page | one restart: new render and pool workers from the same `Module`; every engine frame moves to a fresh transferred canvas, replayed, with the notice |
 | No tier boots (integrity refused twice, a compile error, status 3 or 4, a worker error, no status in 10 s of the worker's `loaded`, or no `loaded` in 60 s) | every frame stays on Canvas 2D without a notice, `data-engine-reason="boot-failed:<reason>"`; the session flag is set with its reason (not for a build without the engine) |
 | A throw before any `drawn`, a second throw, a restart without status 1 or 2 in 10 s, or `fatal` | the session flag is set (`sessionStorage` `pulsus-dash.engine-failed`, and in memory for the page); every engine frame falls back; later frames on the page use Canvas 2D; later pages retry (above) |
@@ -1628,27 +1637,33 @@ at 0, with a `chart-draw` measure (`detail: {kind: 'line', series, frame}`); see
 
 Without storage the flag lasts for the page only; a reload tries the engine again.
 
-**Why it failed (#611).** Every restart and every fatal failure names its reason, in every build:
+**Why it failed (#611).** Every restart and every fatal failure names its category, in every
+build. Only an allowlisted code leaves the engine (T05-013): never a payload, a message or a path,
+which may hold labels, identifiers or source paths.
 
 | Where | What |
 |---|---|
-| console | `pulsus engine: restarting after a trap: <reason>` (warning), `pulsus engine: fatal: <reason>` (error) |
-| perf telemetry | the User Timing marks `rum:engine_restart` and `rum:engine_fatal`, `detail: {reason, mode, tier}` (`performance.getEntriesByName('rum:engine_fatal')`) |
+| console | `pulsus engine: restarting after a trap: <category>` (warning), `pulsus engine: fatal: <category>` (error) |
+| perf telemetry | the User Timing marks `rum:engine_restart` and `rum:engine_fatal`, `detail: {reason: <category>, mode, tier}` (`performance.getEntriesByName('rum:engine_fatal')`) |
 
-The reason (`failureReason` in `wasm/engine.ts`) is, in order: `panic: <message and location>`
-when the worker posted a panic before the trap (`dash-core` `web/panic.rs` installs a panic hook
-that logs `pulsus engine: panic: …` in the worker and posts `{t: 'panic', message}`, from the
-render worker or a pool worker); `out of memory (<n> MiB): <error>` when the trap came with the
-shared memory within 64 MiB of its 2 GiB maximum (an allocation failure aborts without a panic);
-else `trap: <the error event's message>`. A device loss is `device-lost: <reason>: <message>`, a
-failed restart `restart failed: <why>`. A pool worker's own error event is logged as
-`pulsus engine: pool worker error: <message>`.
+| Category | When |
+|---|---|
+| `panic` | the render worker or a pool worker panicked (`dash-core` `web/panic.rs` logs `pulsus engine: panic` and posts `{t: 'panic'}`) |
+| `oom` | a trap with the shared memory within 64 MiB of its 2 GiB maximum (an allocation failure aborts without a panic) |
+| `error` | any other trap or pool error, a restart that never reached a status, or a worker reason outside the allowlist |
+| `device-lost:unknown`, `device-lost:destroyed` | a second device loss within 60 s, by wgpu's `DeviceLostReason` (handed from the callback as an atomic code, T03-008) |
+| `restore-failed` | a device restore that found no device |
+
+The text itself (the panic's payload and location, the error's message, the driver's message) is
+logged only by a debug engine build (`cfg(debug_assertions)`) and by the dev server's client
+(`MODE === 'development'`). An uncaptured GPU error logs `pulsus engine: gpu error: oom |
+validation | internal`, its text likewise only there.
 
 **Software adapters (#611).** On the host's headless Chromium with a software adapter (ANGLE on
 SwiftShader, or Dawn's SwiftShader adapter), presenting any WebGPU canvas loses the device (the
 GPU process has no shared-image backing for a WebGPU swap buffer); a 20-line page with one WebGPU
-canvas does the same. The engine then reports `fatal` (`device-lost: Unknown: A valid external
-Instance reference no longer exists.`) at its first frame. With the same browser on the host's GPU
+canvas does the same (the browser's message: "A valid external Instance reference no longer
+exists."). The engine then reports `fatal` (`device-lost:unknown`) at its first frame. With the same browser on the host's GPU
 (`--enable-features=Vulkan --use-angle=vulkan`) the engine stays on WebGPU. The engine web image's
 Dawn SwiftShader adapter shows the same loss, which is why its WebGPU leg is report-only
 (`make engine-gpu-smoke`).
@@ -1663,9 +1678,9 @@ Dawn SwiftShader adapter shows the same loss, which is why its WebGPU leg is rep
   `pulsus-dash.engine-failed`, or a new tab). A frame host's `data-engine-reason` says why a
   frame is not on the engine.
 - The console: `pulsus engine: ready on <tier>`, `pulsus engine: failed: <reason>` (e.g.
-  `mt: engine status worker error: …`), `pulsus engine: restarting after a trap: <reason>`,
-  `pulsus engine: fatal: <reason>`, `pulsus engine: device lost (<reason>)`,
-  `pulsus engine: panic: <message>`, `pulsus engine: retrying:<count>:<reason>`,
+  `mt: engine status worker error: …`), `pulsus engine: restarting after a trap: <category>`,
+  `pulsus engine: fatal: <category>`, `pulsus engine: device-lost:<reason>`,
+  `pulsus engine: panic`, `pulsus engine: retrying:<count>:<reason>`,
   `pulsus engine: off: <reason>`, `pulsus engine: <tier>
   failed: <reason>; trying <next>`, `pulsus engine: frame <id> spec|data: <error>`.
 - The fault build (`VITE_ENGINE_FAULTS=1`, e2e only) takes `&fault=`: `surface` (the first line

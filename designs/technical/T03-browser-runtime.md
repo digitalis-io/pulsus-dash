@@ -930,8 +930,9 @@ frames are bound per frame by a routing engine that keeps each frame's state on 
 
 *(2026-12-03, #611, #613.)* Every restart and every session-ending failure names its reason on the
 console and in the User Timing marks `rum:engine_restart` and `rum:engine_fatal` (`{reason, mode,
-tier}`): the panic the worker posted before its trap, the trap's error, out of memory at the memory
-bound, or the device loss's reason and message. After a second device loss the render worker
+tier}`) as an allowlisted category only (T05-013): `panic`, `oom`, `error`, `device-lost:<wgpu
+reason>` or `restore-failed`, never a payload or message. A pool worker's panic or error fails the
+worker set as a render trap does, once; a retired worker's late messages are dropped. After a second device loss the render worker
 still runs: it stays as the page's DSF decoder (its frames disposed there) while the frames move
 to Canvas 2D ([T04](T04-wire-format-and-data-plane.md) §5.2). The renderers of one device share
 its pipelines (one set per target format, made on first use, dropped with the device), so a page
