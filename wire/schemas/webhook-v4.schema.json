@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "webhook-v4.schema.json",
   "title": "Generic webhook notification body",
-  "description": "The body the generic webhook integration sends (kind webhook, T16 §4.9, ALR-055): v4-compatible, rendered once per delivery job and sent byte-identical on every retry (ADR-0074). Fields appear in this order; maps are sorted by key. Plan #572 §3.6.",
+  "description": "The body the generic webhook integration sends (kind webhook, T16 §4.9, ALR-055): v4-compatible, rendered once per delivery job and sent byte-identical on every retry (ADR-0074). Fields appear in this order; maps are sorted by key. Plan #572 §3.6; title and message (#573) are the rendered templates, always written by this server and optional for bodies stored before it.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "groupKey", "truncatedAlerts", "status", "receiver", "groupLabels", "commonLabels",
@@ -19,7 +19,9 @@
     "externalURL": { "type": "string" },
     "alerts": { "type": "array", "items": { "$ref": "#/$defs/alert" } },
     "idempotencyKey": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-    "notificationReason": { "type": "string" }
+    "notificationReason": { "type": "string" },
+    "title": { "description": "The rendered title template (#573): at most 250 characters, redacted", "type": "string" },
+    "message": { "description": "The rendered text template (#573): at most 256 KiB, redacted", "type": "string" }
   },
   "$defs": {
     "status": { "type": "string", "enum": ["firing", "resolved"] },
