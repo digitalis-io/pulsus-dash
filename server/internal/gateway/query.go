@@ -53,16 +53,17 @@ func (q *dataRoutes) now() time.Time {
 	return time.Now()
 }
 
-// dataScope is the data scope of every data call: the full tenant until T10 (M-UI6). It is a
-// test seam (arrow_test.go: a restricted or empty scope is denied the same for JSON and DSF);
-// production code never changes it.
+// dataScope is the principal's data scope when Deps.Scope is nil: the full tenant until T10
+// (M-UI6). It is a test seam (arrow_test.go: a restricted or empty scope is denied the same for
+// JSON and DSF); production code never changes it. requestCtx reads it once per request.
 var dataScope = core.FullTenantScope
 
-// dataRequestCtxFrom is the RequestCtx of every data call: the request's (organisation, actor
-// and request ID) with the resolved tenant, the fixed local principal (D12) and dataScope.
+// dataRequestCtxFrom is the RequestCtx of every data call: the request's (organisation, actor,
+// request ID, principal and the data scope requestCtx built from it, never widened here, #576
+// review r2) with the resolved tenant.
 func dataRequestCtxFrom(ctx context.Context, t core.TenantCtx) *core.RequestCtx {
 	rc := *rcFrom(ctx)
-	rc.Tenant, rc.Principal, rc.Scope, rc.Priority = t, core.LocalPrincipal, dataScope(), core.PriorityInteractive
+	rc.Tenant, rc.Priority = t, core.PriorityInteractive
 	if rc.RequestID == "" {
 		rc.RequestID, _ = ctx.Value(requestIDKey{}).(string)
 	}

@@ -111,11 +111,11 @@ func (a *annotationRoutes) available(w http.ResponseWriter) bool {
 	return false
 }
 
-// annotationRC is the request's core.RequestCtx with the fixed local principal and full scope:
-// until authentication (D12) every request sees the whole organisation.
+// annotationRC is the request's core.RequestCtx as requestCtx built it: its principal and the
+// data scope of that principal (D12: the local principal's full tenant), never widened here
+// (#576 review r2).
 func annotationRC(ctx context.Context) *core.RequestCtx {
 	rc := *rcFrom(ctx)
-	rc.Principal, rc.Scope = core.LocalPrincipal, core.FullTenantScope()
 	return &rc
 }
 
