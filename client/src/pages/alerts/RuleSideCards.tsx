@@ -13,7 +13,7 @@ import type { AlertRule, Board } from '../../api/types';
 import { useApi } from '../../app/providers';
 import { allPanels } from '../../boards/editorState';
 import { panelQueries } from '../../boards/panelQueries';
-import { t, type MessageId } from '../../i18n/t';
+import { ta, type AlertsMessageId } from '../../alerts/t';
 import { Button } from '../../kit/Button';
 import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
@@ -61,10 +61,10 @@ export function DetailsCard(p: {
 }): JSX.Element {
   const { draft, onChange } = p;
   return (
-    <RuleCard title={t('alerts.details.title')}>
+    <RuleCard title={ta('alerts.details.title')}>
       <div data-target="field:title" className={cx(styles['formRow'])}>
         <TextField
-          label={t('alerts.details.name')}
+          label={ta('alerts.details.name')}
           value={draft.title}
           autoComplete="off"
           onChange={(title) => {
@@ -75,11 +75,11 @@ export function DetailsCard(p: {
       </div>
       <div data-target="field:ownerTeam" className={cx(styles['formRow'])}>
         <TextField
-          label={t('alerts.details.owner')}
+          label={ta('alerts.details.owner')}
           value={draft.ownerTeam}
           autoComplete="off"
           mono
-          placeholder={t('alerts.details.ownerHint')}
+          placeholder={ta('alerts.details.ownerHint')}
           onChange={(ownerTeam) => {
             onChange({ ownerTeam });
           }}
@@ -88,10 +88,10 @@ export function DetailsCard(p: {
       </div>
       <div data-target="field:severity" className={cx(styles['severityField'], styles['formRow'])}>
         <span className={cx(styles['fieldLabel'])} aria-hidden="true">
-          {t('alerts.details.severity')}
+          {ta('alerts.details.severity')}
         </span>
         <SegmentedControl
-          label={t('alerts.details.severity')}
+          label={ta('alerts.details.severity')}
           value={draft.severity}
           options={SEVERITIES.map((s) => {
             const e = StateEncoding[severityState(s)];
@@ -117,7 +117,7 @@ export function DetailsCard(p: {
   );
 }
 
-const FIXED: Readonly<Record<string, MessageId>> = {
+const FIXED: Readonly<Record<string, AlertsMessageId>> = {
   summary: 'alerts.rows.summary',
   description: 'alerts.rows.description',
   runbook_url: 'alerts.rows.runbook_url',
@@ -142,7 +142,7 @@ function RowList(p: {
           return (
             <div key={i} className={cx(styles['fixedRow'])} data-target={target}>
               <TextField
-                label={t(fixed)}
+                label={ta(fixed)}
                 value={r.value}
                 autoComplete="off"
                 onChange={(value) => {
@@ -157,7 +157,7 @@ function RowList(p: {
           <div key={i} className={cx(styles['pairRow'])}>
             <div data-target={target} className={cx(styles['pairName'])}>
               <TextField
-                label={t(labels ? 'alerts.rows.labelName' : 'alerts.rows.annotationName', { n })}
+                label={ta(labels ? 'alerts.rows.labelName' : 'alerts.rows.annotationName', { n })}
                 value={r.name}
                 mono
                 autoComplete="off"
@@ -172,7 +172,7 @@ function RowList(p: {
             </span>
             <div className={cx(styles['pairValue'])}>
               <TextField
-                label={t(labels ? 'alerts.rows.labelValue' : 'alerts.rows.annotationValue', { n })}
+                label={ta(labels ? 'alerts.rows.labelValue' : 'alerts.rows.annotationValue', { n })}
                 value={r.value}
                 autoComplete="off"
                 onChange={(value) => {
@@ -182,7 +182,7 @@ function RowList(p: {
             </div>
             <IconButton
               icon="x"
-              aria-label={t(labels ? 'alerts.rows.removeLabel' : 'alerts.rows.removeAnnotation', {
+              aria-label={ta(labels ? 'alerts.rows.removeLabel' : 'alerts.rows.removeAnnotation', {
                 n,
               })}
               onPress={() => {
@@ -208,10 +208,10 @@ export function RowsCard(p: {
 }): JSX.Element {
   const { draft, onChange } = p;
   return (
-    <RuleCard title={t('alerts.rows.title')}>
-      <h3 className={cx(styles['subTitle'])}>{t('alerts.rows.labels')}</h3>
+    <RuleCard title={ta('alerts.rows.title')}>
+      <h3 className={cx(styles['subTitle'])}>{ta('alerts.rows.labels')}</h3>
       {draft.labels.length === 0 && (
-        <p className={cx(styles['hint'])}>{t('alerts.rows.noLabels')}</p>
+        <p className={cx(styles['hint'])}>{ta('alerts.rows.noLabels')}</p>
       )}
       <RowList
         list="labels"
@@ -229,10 +229,10 @@ export function RowsCard(p: {
           }}
         >
           <Icon name="plus" />
-          {t('alerts.rows.addLabel')}
+          {ta('alerts.rows.addLabel')}
         </Button>
       </div>
-      <h3 className={cx(styles['subTitle'])}>{t('alerts.rows.annotations')}</h3>
+      <h3 className={cx(styles['subTitle'])}>{ta('alerts.rows.annotations')}</h3>
       <RowList
         list="annotations"
         rows={draft.annotations}
@@ -249,7 +249,7 @@ export function RowsCard(p: {
           }}
         >
           <Icon name="plus" />
-          {t('alerts.rows.addAnnotation')}
+          {ta('alerts.rows.addAnnotation')}
         </Button>
       </div>
     </RuleCard>
@@ -272,28 +272,28 @@ export function NotificationsCard(p: {
   });
   let line: string;
   let tone: 'muted' | 'ok' | 'warn' = 'muted';
-  if (!p.notify) line = t('alerts.notify.off');
-  else if (cps.isPending) line = t('alerts.notify.loading');
+  if (!p.notify) line = ta('alerts.notify.off');
+  else if (cps.isPending) line = ta('alerts.notify.loading');
   else if (cps.isError) {
-    line = t('alerts.notify.failed');
+    line = ta('alerts.notify.failed');
     tone = 'warn';
   } else {
     const def = cps.data.items.find((c) => c.isDefault);
     if (def !== undefined) {
-      line = t('alerts.notify.default', { name: def.name });
+      line = ta('alerts.notify.default', { name: def.name });
       tone = 'ok';
     } else if (cps.data.truncated) {
-      line = t('alerts.notify.unknown');
+      line = ta('alerts.notify.unknown');
       tone = 'warn';
     } else {
-      line = t('alerts.notify.none');
+      line = ta('alerts.notify.none');
       tone = 'warn';
     }
   }
   return (
-    <RuleCard title={t('alerts.notify.title')}>
+    <RuleCard title={ta('alerts.notify.title')}>
       <Checkbox isSelected={p.notify} onChange={p.onNotify}>
-        {t('alerts.notify.on')}
+        {ta('alerts.notify.on')}
       </Checkbox>
       <p className={cx(styles['notifyLine'])} data-tone={tone}>
         {line}
@@ -319,8 +319,8 @@ function linkViews(
     const b = boards[i];
     const status = head?.linkStatus.find((s) => s.board === l.board && s.panel === l.panel);
     const boardTitle =
-      b?.title ?? status?.boardTitle ?? t('alerts.boards.missingBoard', { uid: l.board });
-    let panelTitle = t('alerts.boards.missingPanel', { id: l.panel });
+      b?.title ?? status?.boardTitle ?? ta('alerts.boards.missingBoard', { uid: l.board });
+    let panelTitle = ta('alerts.boards.missingPanel', { id: l.panel });
     let compare: LinkView['compare'] = 'unverified';
     const found =
       b === undefined ? undefined : allPanels(b.spec).find((x) => x.panel.id === l.panel);
@@ -339,7 +339,7 @@ function linkViews(
     return {
       board: l.board,
       panel: l.panel,
-      where: t('alerts.boards.where', { board: boardTitle, panel: panelTitle }),
+      where: ta('alerts.boards.where', { board: boardTitle, panel: panelTitle }),
       compare,
     };
   });
@@ -377,11 +377,11 @@ export function BoardsCard(p: {
   const disabled = p.blocked !== null || p.busy;
   const described = p.blocked === null ? {} : { 'aria-describedby': blockedId };
   return (
-    <RuleCard title={t('alerts.boards.title')} target="links">
+    <RuleCard title={ta('alerts.boards.title')} target="links">
       {views.length === 0 ? (
         <p className={cx(styles['hint'])}>
-          <span className={cx(styles['noneWord'])}>{t('alerts.boards.none')}</span>{' '}
-          {t('alerts.boards.noneHint')}
+          <span className={cx(styles['noneWord'])}>{ta('alerts.boards.none')}</span>{' '}
+          {ta('alerts.boards.noneHint')}
         </p>
       ) : (
         <ul className={cx(styles['linkList'])}>
@@ -398,22 +398,22 @@ export function BoardsCard(p: {
               </span>
               <span className={cx(styles['linkCompare'])} data-compare={v.compare}>
                 {v.compare === 'same'
-                  ? t('alerts.boards.same')
+                  ? ta('alerts.boards.same')
                   : v.compare === 'different'
-                    ? t('alerts.boards.different')
-                    : t('alerts.boards.unverified')}
+                    ? ta('alerts.boards.different')
+                    : ta('alerts.boards.unverified')}
               </span>
               <span>
                 <Button
                   variant="ghost"
                   isDisabled={disabled}
-                  aria-label={t('alerts.boards.detach', { where: v.where })}
+                  aria-label={ta('alerts.boards.detach', { where: v.where })}
                   {...described}
                   onPress={() => {
                     p.onDetach(v.board, v.panel, v.where);
                   }}
                 >
-                  {t('alerts.boards.detachShort')}
+                  {ta('alerts.boards.detachShort')}
                 </Button>
               </span>
               {p.errorOf(`link:${String(i)}`) !== null && (
@@ -430,7 +430,7 @@ export function BoardsCard(p: {
       )}
       <div className={cx(styles['rowActions'])}>
         <Button isDisabled={disabled} onPress={p.onPin} {...described}>
-          {t('alerts.boards.pin')}
+          {ta('alerts.boards.pin')}
         </Button>
         {p.blocked !== null && (
           <span id={blockedId} className={cx(styles['hint'])}>

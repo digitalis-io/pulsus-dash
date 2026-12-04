@@ -4,8 +4,7 @@
  * error summary focuses. Bound variables, filters, the fan-out and the whole spec have no target:
  * their errors are summary text only.
  */
-import { messages, type MessageId } from '../i18n/messages.en-GB';
-import { t } from '../i18n/t';
+import { hasAlertsMessage, ta } from './t';
 import type { RuleDraft } from './draft';
 
 export type DetailField =
@@ -75,5 +74,5 @@ export function errorTarget(pointer: string, d: RuleDraft): ErrorTarget | null {
 /** The text of an error key: `alerts.err.<key>`, else "This value is not valid (‹key›)". */
 export function errorMessage(key: string): string {
   const id = `alerts.err.${key}`;
-  return Object.hasOwn(messages, id) ? t(id as MessageId) : t('alerts.err.fallback', { key });
+  return hasAlertsMessage(id) ? ta(id) : ta('alerts.err.fallback', { key });
 }

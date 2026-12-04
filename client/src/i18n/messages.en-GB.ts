@@ -2,11 +2,7 @@
  * Every user-visible string of the client, British English (T08-027). Components call `t(id)`;
  * a missing id is a type error. `{name}` placeholders are filled by `t(id, values)`.
  */
-import { alertsMessages } from './messages.alerts';
-
 export const messages = {
-  // Alerts › Rules and the rule editor (#528).
-  ...alertsMessages,
   'app.name': 'Pulsus Dash',
   'app.documentTitle': '{title} · Pulsus Dash',
   'app.loading': 'Loading',
@@ -20,6 +16,8 @@ export const messages = {
   'nav.metrics': 'Metrics',
   'nav.logs': 'Logs',
   'nav.admin': 'Admin',
+  'nav.alerts': 'Alerts',
+  'nav.rules': 'Rules',
   'nav.starred': 'Starred',
   'nav.recent': 'Recent',
   'nav.starredEmpty': 'No starred boards',
@@ -983,6 +981,7 @@ export const messages = {
   'explore.query.loading': 'Loading the editor…',
   'explore.query.loadFailed': 'The query editor could not be loaded. Reload the page to try again.',
   'explore.query.run': 'Run',
+  'explore.createAlert': 'Create alert',
   'explore.query.waiting': 'Run is available once the chart has a size.',
   'explore.query.runHint': 'Shift+Enter',
   'explore.picker.label': 'Metric',

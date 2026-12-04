@@ -26,11 +26,11 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/alerts/preview.ts` | `previewDraft`, `useRulePreviewRun`, `candidateStepMs`, `fitsPreview` |
 | `src/alerts/fieldErrors.ts` | `errorTarget` (pointer → target), `errorMessage` (`alerts.err.<key>`) |
 | `src/alerts/links/hash.ts`, `pin.ts` | the query hash (T16-032); `pinCandidate`, `applyIntent` |
-| `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | the rule, contact-point and preview methods; the stub's rule store |
+| `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | the rule, contact-point and preview methods; the stub's rule store and preview, loaded on first use (the stub is in the initial bundle, the rule validator is not) |
 | `src/data/decode.ts` | `decodeRulePreview` |
 | `src/state/useRuleListParams.ts` | the Rules room's `q` and `link` URL keys |
 | `src/pages/alerts/` | `RulesPage`, `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `RulePreview`, `RuleSideCards`, `PinDialog`, `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
-| `src/i18n/messages.alerts.ts` | the `alerts.*` strings, spread into `messages.en-GB.ts` |
+| `src/i18n/messages.alerts.ts`, `src/alerts/t.ts` | the `alerts.*` strings and `ta()`, their own catalogue so they load with the alerts route chunks (the sidebar's and Explore's few are in `messages.en-GB.ts`) |
 
 ## Routes
 
@@ -91,7 +91,7 @@ summary focuses and the inline message (`errorTarget`, `ErrorSummary.tsx`):
 | `/links/<i>/…`; `/links` | Boards row i (`link:<i>`, its Detach button or the row); the Boards card |
 | `/vars…`, `/varAll…`, `/filters…`, `/fanOut…`, `""`, other | none: summary text only |
 
-The text is `t('alerts.err.' + key)`, else "This value is not valid (‹key›)"; every key of
+The text is `ta('alerts.err.' + key)`, else "This value is not valid (‹key›)"; every key of
 `wire/fixtures/alert-rule-spec/` has one. The summary is one `role="alert"` region, focused after a
 refused save; a targeted problem is a button ("Interval: At least 30 s").
 

@@ -15,6 +15,7 @@ import { preloadRoute } from '../../app/routeModules';
 import { severityState } from '../../alerts/condition';
 import { formatDate, formatTime } from '../../i18n/format';
 import { t } from '../../i18n/t';
+import { ta } from '../../alerts/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
@@ -58,19 +59,19 @@ export function SeverityTag({ severity }: { readonly severity: string }): JSX.El
 export function LinkChip({ count }: { readonly count: number }): JSX.Element {
   return count === 0 ? (
     <span className={cx(styles['chip'], styles['chipStandalone'])}>
-      {t('alerts.chip.standalone')}
+      {ta('alerts.chip.standalone')}
     </span>
   ) : (
-    <span className={cx(styles['chip'], styles['chipLinked'])}>{t('alerts.chip.linked')}</span>
+    <span className={cx(styles['chip'], styles['chipLinked'])}>{ta('alerts.chip.linked')}</span>
   );
 }
 
 function kindLabel(kind: string): string {
-  return kind === 'absence' ? t('alerts.kind.absence') : t('alerts.kind.threshold');
+  return kind === 'absence' ? ta('alerts.kind.absence') : ta('alerts.kind.threshold');
 }
 
 export function RulesPage(): JSX.Element {
-  usePageTitle(t('alerts.rules.title'));
+  usePageTitle(ta('alerts.rules.title'));
   const api = useApi();
   const { tenant } = useShellRoute();
   const { search, rest, timeZone, anchorMs } = useTimeContext();
@@ -134,32 +135,32 @@ export function RulesPage(): JSX.Element {
   } else if (rules.isError) {
     body = (
       <div className={cx(styles['failed'])} role="alert">
-        <p>{t('alerts.rules.failed')}</p>
-        <Button onPress={() => void rules.refetch()}>{t('alerts.rules.retry')}</Button>
+        <p>{ta('alerts.rules.failed')}</p>
+        <Button onPress={() => void rules.refetch()}>{ta('alerts.rules.retry')}</Button>
       </div>
     );
   } else if (items.length === 0) {
     body =
       q === '' && link === 'all' ? (
-        <EmptyState title={t('alerts.rules.empty')}>
-          <p className={cx(pages['muted'])}>{t('alerts.rules.emptyBody')}</p>
+        <EmptyState title={ta('alerts.rules.empty')}>
+          <p className={cx(pages['muted'])}>{ta('alerts.rules.emptyBody')}</p>
         </EmptyState>
       ) : (
-        <p className={cx(pages['muted'])}>{t('alerts.rules.none')}</p>
+        <p className={cx(pages['muted'])}>{ta('alerts.rules.none')}</p>
       );
   } else {
     body = (
-      <table className={cx(styles['ruleTable'])} aria-label={t('alerts.rules.title')}>
+      <table className={cx(styles['ruleTable'])} aria-label={ta('alerts.rules.title')}>
         <thead>
           <tr>
             <th scope="col" className={cx(styles['colTitle'])}>
-              {t('alerts.rules.columns.title')}
+              {ta('alerts.rules.columns.title')}
             </th>
-            <th scope="col">{t('alerts.rules.columns.kind')}</th>
-            <th scope="col">{t('alerts.rules.columns.severity')}</th>
-            <th scope="col">{t('alerts.rules.columns.links')}</th>
-            <th scope="col">{t('alerts.rules.columns.version')}</th>
-            <th scope="col">{t('alerts.rules.columns.updated')}</th>
+            <th scope="col">{ta('alerts.rules.columns.kind')}</th>
+            <th scope="col">{ta('alerts.rules.columns.severity')}</th>
+            <th scope="col">{ta('alerts.rules.columns.links')}</th>
+            <th scope="col">{ta('alerts.rules.columns.version')}</th>
+            <th scope="col">{ta('alerts.rules.columns.updated')}</th>
           </tr>
         </thead>
         <tbody>
@@ -190,7 +191,7 @@ export function RulesPage(): JSX.Element {
                   <LinkChip count={r.links.count} />
                 </td>
                 <td className={cx(styles['meta'], styles['mono'])}>
-                  {t('alerts.rules.version', { n: r.version })}
+                  {ta('alerts.rules.version', { n: r.version })}
                 </td>
                 <td className={cx(styles['meta'])} data-relative-time="" title={r.updatedBy.name}>
                   {relativeTime(ms, anchorMs, timeZone)}
@@ -207,7 +208,7 @@ export function RulesPage(): JSX.Element {
     <div className={cx(pages['page'], styles['rulesPage'])}>
       <div className={cx(styles['toolbar'])}>
         <SearchField
-          aria-label={t('alerts.rules.search')}
+          aria-label={ta('alerts.rules.search')}
           value={text}
           onChange={setText}
           className={cx(styles['search'])}
@@ -215,23 +216,23 @@ export function RulesPage(): JSX.Element {
           <Input
             ref={searchRef}
             className={cx(styles['searchInput'])}
-            placeholder={t('alerts.rules.searchHint')}
+            placeholder={ta('alerts.rules.searchHint')}
           />
         </SearchField>
         <SegmentedControl<LinkFacet>
-          label={t('alerts.rules.facets')}
+          label={ta('alerts.rules.facets')}
           value={link}
           options={[
             {
               id: 'all',
-              label: t('alerts.rules.all', {
+              label: ta('alerts.rules.all', {
                 n: facets === null ? '' : facets.linked + facets.standalone,
               }).trim(),
             },
-            { id: 'linked', label: t('alerts.rules.linked', { n: n(facets?.linked) }).trim() },
+            { id: 'linked', label: ta('alerts.rules.linked', { n: n(facets?.linked) }).trim() },
             {
               id: 'standalone',
-              label: t('alerts.rules.standalone', { n: n(facets?.standalone) }).trim(),
+              label: ta('alerts.rules.standalone', { n: n(facets?.standalone) }).trim(),
             },
           ]}
           onChange={(v) => {
@@ -247,14 +248,14 @@ export function RulesPage(): JSX.Element {
           }}
         >
           <Icon name="plus" />
-          {t('alerts.rules.new')}
+          {ta('alerts.rules.new')}
         </Link>
       </div>
       {body}
       {rules.hasNextPage && (
         <div className={cx(styles['more'])}>
           <Button isDisabled={rules.isFetchingNextPage} onPress={() => void rules.fetchNextPage()}>
-            {t('alerts.rules.more')}
+            {ta('alerts.rules.more')}
           </Button>
         </div>
       )}

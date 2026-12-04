@@ -9,20 +9,24 @@
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { checkRuleSpec } from '../../alerts/spec';
 import { canonicalJson } from '../../boards/spec';
+import type { Completeness } from '../../data/decode';
+import type { SeriesFrame } from '../../data/frames';
 import {
   ApiError,
   RuleConflictError,
   type AlertRule,
   type AlertRuleSummary,
   type ContactPointPage,
+  type PreviewDraft,
   type RuleListRequest,
   type RulePage,
+  type RulePreview,
 } from '../types';
 
 const PAGE = 50;
 
 /** The stub's contact points: one default. */
-export const STUB_CONTACT_POINTS: ContactPointPage = {
+const STUB_CONTACT_POINTS: ContactPointPage = {
   items: [
     {
       uid: 'ops-webhook',
@@ -35,6 +39,84 @@ export const STUB_CONTACT_POINTS: ContactPointPage = {
   ],
   truncated: false,
 };
+
+/** A duration of the interval pattern in ms (`1m` → 60 000); NaN otherwise. */
+function durationMs(d: string): number {
+  const m = /^([1-9][0-9]{0,4})([smh])$/.exec(d);
+  if (m === null) return NaN;
+  return Number(m[1]) * (m[2] === 's' ? 1_000 : m[2] === 'm' ? 60_000 : 3_600_000);
+}
+
+function previewInvalid(pointer: string, messageKey: string): ApiError {
+  return new ApiError('invalid', 'invalid alert rule', { fields: [{ pointer, messageKey }] });
+}
+
+/** The stub's answer to a rule preview (see `StubApi.previewAlertRule`). */
+function stubPreview(
+  body: {
+    readonly draft: PreviewDraft;
+    readonly from: number;
+    readonly to: number;
+  },
+  seriesOf: (timestamps: Float64Array, query: string) => SeriesFrame[],
+  complete: Completeness,
+): RulePreview {
+  const d = body.draft;
+  const ref = d.condition.ref;
+  const condition =
+    d.kind === 'absence'
+      ? { type: 'noData', ref, over: '1m' }
+      : { type: 'threshold', ref, op: 'above', value: 0 };
+  const fields = checkRuleSpec({
+    ...d,
+    title: 'preview',
+    ownerTeam: 'preview',
+    severity: 'SEV4',
+    for: '0',
+    condition,
+  });
+  if (fields.length > 0) {
+    throw new ApiError('invalid', 'invalid alert rule', {
+      fields: fields.map((f) => ({ pointer: `/draft${f.pointer}`, messageKey: f.messageKey })),
+    });
+  }
+  const { from, to } = body;
+  if (from < 0) throw previewInvalid('/from', 'field.range');
+  if (from >= to) throw previewInvalid('/to', 'field.range');
+  const i = d.queries.findIndex((q) => q.ref === ref);
+  const q = d.queries[i];
+  if (q === undefined) throw previewInvalid('/draft/condition/ref', 'rule.condition.ref.unknown');
+  const stepMs = q.planStepMs ?? durationMs(d.interval);
+  if (stepMs > 604_800_000) {
+    throw previewInvalid(
+      q.planStepMs === undefined ? '/draft/interval' : `/draft/queries/${String(i)}/planStepMs`,
+      'rule.preview.stepTooLarge',
+    );
+  }
+  const startMs = Math.floor(from / stepMs) * stepMs;
+  const endMs = Math.ceil(to / stepMs) * stepMs;
+  if ((endMs - startMs) / stepMs > 11_000) throw previewInvalid('/from', 'range.too_long');
+  const language =
+    d.queries.find((x) => x.lang !== 'expression')?.lang === 'logql' ? 'logql' : 'promql';
+  const text =
+    q.lang === 'expression'
+      ? q.text.replace(/\b[A-D]\b/g, (r) => `(${d.queries.find((x) => x.ref === r)?.text ?? r}\n)`)
+      : q.text;
+  const n = (endMs - startMs) / stepMs + 1;
+  const timestamps = Float64Array.from({ length: n }, (_, k) => startMs + k * stepMs);
+  const bytes = new TextEncoder().encode(text).length;
+  const common = { query: text, expanded: text, stepMs, bytes };
+  return {
+    startMs,
+    endMs,
+    stepMs,
+    series: seriesOf(timestamps, text),
+    completeness: complete,
+    window: { from, to },
+    planned:
+      language === 'promql' ? { language, ...common, rateApplied: false } : { language, ...common },
+  };
+}
 
 interface Stored {
   readonly uid: string;
@@ -183,5 +265,17 @@ export class StubRules {
       nextCursor: from + PAGE < shown.length ? `o${String(from + PAGE)}` : null,
       facets,
     };
+  }
+
+  contactPoints(): ContactPointPage {
+    return structuredClone(STUB_CONTACT_POINTS);
+  }
+
+  preview(
+    body: { readonly draft: PreviewDraft; readonly from: number; readonly to: number },
+    seriesOf: (timestamps: Float64Array, query: string) => SeriesFrame[],
+    complete: Completeness,
+  ): RulePreview {
+    return stubPreview(body, seriesOf, complete);
   }
 }

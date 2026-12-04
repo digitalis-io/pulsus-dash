@@ -33,7 +33,8 @@ import {
 import { checkRuleSpec } from '../../alerts/spec';
 import { isApiError, RuleConflictError, type AlertRule, type FieldError } from '../../api/types';
 import { useApi, useSession } from '../../app/providers';
-import { t, type MessageId } from '../../i18n/t';
+import { t } from '../../i18n/t';
+import { ta, type AlertsMessageId } from '../../alerts/t';
 import { usePoliteAnnouncer } from '../../kit/announce';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -105,7 +106,7 @@ export function RuleEditorPage(): JSX.Element {
     retry: false,
     staleTime: Infinity,
   });
-  usePageTitle(isNew ? t('alerts.editor.new') : (rule.data?.title ?? t('app.loading')));
+  usePageTitle(isNew ? ta('alerts.editor.new') : (rule.data?.title ?? t('app.loading')));
   if (!isNew && rule.isPending) {
     return (
       <p className={cx(pages['muted'])} aria-busy="true">
@@ -116,8 +117,8 @@ export function RuleEditorPage(): JSX.Element {
   if (!isNew && rule.isError) {
     const missing = isApiError(rule.error, 'notFound');
     return (
-      <EmptyState title={t(missing ? 'alerts.editor.notFound' : 'alerts.editor.loadFailed')}>
-        <p className={cx(pages['muted'])}>{missing ? t('alerts.editor.notFoundBody') : ''}</p>
+      <EmptyState title={ta(missing ? 'alerts.editor.notFound' : 'alerts.editor.loadFailed')}>
+        <p className={cx(pages['muted'])}>{missing ? ta('alerts.editor.notFoundBody') : ''}</p>
       </EmptyState>
     );
   }
@@ -165,7 +166,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   // The prefill and the saved version are read once; the history entry drops them (§3.5).
   useEffect(() => {
     if (arrived.saved !== undefined) {
-      announcer.announce(t('alerts.editor.saved', { n: arrived.saved }));
+      announcer.announce(ta('alerts.editor.saved', { n: arrived.saved }));
     }
     if (arrived.prefill !== undefined || arrived.saved !== undefined) {
       void navigate(
@@ -265,15 +266,15 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       return;
     }
     if (isApiError(e, 'scopeDenied')) {
-      setMessage(t('alerts.editor.scopeDenied'));
+      setMessage(ta('alerts.editor.scopeDenied'));
       return;
     }
     if (isApiError(e, 'busy')) {
       const after = e.detail.hint?.['retryAfter'];
       setMessage(
         typeof after === 'string'
-          ? t('alerts.editor.busy', { s: after })
-          : t('alerts.editor.busyNow'),
+          ? ta('alerts.editor.busy', { s: after })
+          : ta('alerts.editor.busyNow'),
       );
       return;
     }
@@ -284,8 +285,8 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     }
     setMessage(
       isApiError(e, 'unavailable')
-        ? t('alerts.editor.unavailable')
-        : t('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
+        ? ta('alerts.editor.unavailable')
+        : ta('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
     );
   };
 
@@ -298,7 +299,9 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       setSubmitted(false);
       setServerErrors([]);
       announcer.announce(
-        r.changed ? t('alerts.editor.saved', { n: r.rule.version }) : t('alerts.editor.noChanges'),
+        r.changed
+          ? ta('alerts.editor.saved', { n: r.rule.version })
+          : ta('alerts.editor.noChanges'),
       );
     } catch (e) {
       failed(e, null);
@@ -383,10 +386,10 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
 
   const refusal = (reason: IntentRefusal, kind: LinkIntent['kind']): string => {
     if (reason === 'done') {
-      return t(kind === 'pin' ? 'alerts.boards.alreadyPinned' : 'alerts.boards.alreadyDetached');
+      return ta(kind === 'pin' ? 'alerts.boards.alreadyPinned' : 'alerts.boards.alreadyDetached');
     }
-    if (reason === 'tooMany') return t('alerts.boards.reason.tooMany');
-    return t(`alerts.boards.reason.${reason}` as MessageId);
+    if (reason === 'tooMany') return ta('alerts.boards.reason.tooMany');
+    return ta(`alerts.boards.reason.${reason}` as AlertsMessageId);
   };
 
   /** A pin or detach (§4.3): `links` saved on the head; a 409 re-applies it to the current rule. */
@@ -404,7 +407,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           setLinkNotice(
             round === 0 || r.reason === 'done'
               ? { text }
-              : { text: t('alerts.boards.changed', { reason: text }), again: intent },
+              : { text: ta('alerts.boards.changed', { reason: text }), again: intent },
           );
           return;
         }
@@ -414,10 +417,10 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           const links = s.rule.spec.links ?? [];
           announcer.announce(
             intent.kind === 'pin'
-              ? t('alerts.boards.pinned', { board: boardTitle })
+              ? ta('alerts.boards.pinned', { board: boardTitle })
               : intent.kind === 'detach'
-                ? `${t('alerts.boards.detached', { board: boardTitle })}${links.length === 0 ? ` · ${t('alerts.boards.standalone')}` : ''}`
-                : t('alerts.boards.detachedAll'),
+                ? `${ta('alerts.boards.detached', { board: boardTitle })}${links.length === 0 ? ` · ${ta('alerts.boards.standalone')}` : ''}`
+                : ta('alerts.boards.detachedAll'),
           );
           return;
         } catch (e) {
@@ -428,7 +431,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       }
     } catch (e) {
       setLinkNotice({
-        text: t('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
+        text: ta('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
       });
     } finally {
       setSaving(false);
@@ -448,8 +451,8 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       setDeleting({
         error:
           e instanceof RuleConflictError
-            ? t('alerts.editor.deleteConflict')
-            : t('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
+            ? ta('alerts.editor.deleteConflict')
+            : ta('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
       });
     } finally {
       setSaving(false);
@@ -459,7 +462,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   const savedSpec = head?.spec ?? null;
   const linkCount = savedSpec?.links?.length ?? 0;
   const blocked =
-    head === null ? t('alerts.boards.newFirst') : dirty ? t('alerts.boards.saveFirst') : null;
+    head === null ? ta('alerts.boards.newFirst') : dirty ? ta('alerts.boards.saveFirst') : null;
   const mod = isApplePlatform(navigator) ? '⌘' : 'Ctrl';
 
   return (
@@ -468,22 +471,22 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
         <LinkChip count={linkCount} />
         <span className={cx(styles['version'])}>
           {head === null
-            ? t('alerts.editor.unsaved')
-            : t('alerts.editor.version', { n: head.version, who: head.updatedBy.name })}
+            ? ta('alerts.editor.unsaved')
+            : ta('alerts.editor.version', { n: head.version, who: head.updatedBy.name })}
         </span>
         <span className={cx(styles['spacer'])} />
         {head !== null && (
           <MenuTrigger>
-            <IconButton icon="ellipsis" aria-label={t('alerts.editor.menu')} />
+            <IconButton icon="ellipsis" aria-label={ta('alerts.editor.menu')} />
             <Popover placement="bottom end">
-              <Menu aria-label={t('alerts.editor.menu')}>
+              <Menu aria-label={ta('alerts.editor.menu')}>
                 <MenuItem
                   id="delete"
                   onAction={() => {
                     setDeleting({ error: null });
                   }}
                 >
-                  {t('alerts.editor.delete')}
+                  {ta('alerts.editor.delete')}
                 </MenuItem>
               </Menu>
             </Popover>
@@ -561,7 +564,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
                         if (again !== undefined) void runIntent(again, '');
                       }}
                     >
-                      {t(
+                      {ta(
                         linkNotice.again.kind === 'pin'
                           ? 'alerts.boards.pinAgain'
                           : 'alerts.boards.detachAgain',
@@ -577,7 +580,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           <RulePreview
             draft={draft}
             data={preview.data}
-            error={step !== null && !fits ? new Error(t('alerts.preview.tooLong')) : preview.error}
+            error={step !== null && !fits ? new Error(ta('alerts.preview.tooLong')) : preview.error}
             fetching={preview.fetching}
             runnable={runnable}
             candidateStepMs={step}
@@ -588,15 +591,15 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
         <p className={cx(styles['footerMessage'])} role="status">
           {message ??
             (saving
-              ? t('alerts.editor.saving')
+              ? ta('alerts.editor.saving')
               : head === null
-                ? t('alerts.editor.draftNew')
+                ? ta('alerts.editor.draftNew')
                 : dirty
-                  ? t('alerts.editor.draftDirty')
-                  : t('alerts.editor.draftClean', { n: head.version }))}
+                  ? ta('alerts.editor.draftDirty')
+                  : ta('alerts.editor.draftClean', { n: head.version }))}
         </p>
         <Link to={rulesPath} className={cx(styles['secondaryLink'])}>
-          {t('alerts.editor.cancel')}
+          {ta('alerts.editor.cancel')}
         </Link>
         <Button
           variant="primary"
@@ -604,9 +607,9 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           onPress={save}
           aria-keyshortcuts={isApplePlatform(navigator) ? 'Meta+S' : 'Control+S'}
         >
-          {t('alerts.editor.save')}
+          {ta('alerts.editor.save')}
           <kbd className={cx(styles['kbd'])} aria-hidden="true">
-            {t('alerts.editor.saveHint', { mod })}
+            {ta('alerts.editor.saveHint', { mod })}
           </kbd>
         </Button>
       </footer>

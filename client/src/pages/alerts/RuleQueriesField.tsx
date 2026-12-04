@@ -9,6 +9,7 @@ import { useId, type JSX } from 'react';
 import type { DraftQuery, QueryRef, RuleDraft } from '../../alerts/draft';
 import type { Diagnostic } from '../../editor/lang/types';
 import { t } from '../../i18n/t';
+import { ta } from '../../alerts/t';
 import { Button } from '../../kit/Button';
 import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
@@ -71,10 +72,10 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
       return (
         <div className={cx(styles['exprField'])}>
           <TextField
-            label={t('alerts.queries.expression', { ref: q.ref })}
+            label={ta('alerts.queries.expression', { ref: q.ref })}
             mono
             value={q.text}
-            placeholder={t('alerts.queries.expressionHint')}
+            placeholder={ta('alerts.queries.expressionHint')}
             autoComplete="off"
             onChange={(text) => {
               set(at(i, { ...q, text }));
@@ -102,7 +103,7 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
       diagnostics: NO_DIAGNOSTICS,
       error,
       readOnly: false,
-      label: t('alerts.queries.query', { ref: q.ref }),
+      label: ta('alerts.queries.query', { ref: q.ref }),
       onChange: (text: string) => {
         set(at(i, { ...q, text }));
       },
@@ -125,7 +126,7 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
             set(at(i, off ? { ...rest, rate: 'off' } : rest));
           }}
         >
-          {t('alerts.queries.rateOff')}
+          {ta('alerts.queries.rateOff')}
         </Checkbox>
       </>
     ) : (
@@ -142,7 +143,7 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
     >
       <div className={cx(styles['cardHeader'])}>
         <h2 id={titleId} className={cx(styles['cardTitle'])}>
-          {t('alerts.queries.title')}
+          {ta('alerts.queries.title')}
         </h2>
         <div
           data-target="tenant"
@@ -150,11 +151,11 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
           className={cx(styles['tenantChip'], styles['inline'])}
         >
           <Select
-            label={t('alerts.queries.tenant')}
+            label={ta('alerts.queries.tenant')}
             value={tenant}
             options={p.tenants.map((slug) => ({
               id: slug,
-              label: slug === p.defaultTenant ? t('alerts.queries.tenantDefault', { slug }) : slug,
+              label: slug === p.defaultTenant ? ta('alerts.queries.tenantDefault', { slug }) : slug,
             }))}
             onChange={p.onTenant}
             error={p.errorOf('tenant')}
@@ -162,11 +163,11 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
         </div>
         <span className={cx(styles['spacer'])} />
         <SegmentedControl
-          label={t('alerts.queries.language')}
+          label={ta('alerts.queries.language')}
           value={draft.lang}
           options={[
-            { id: 'promql', label: t('alerts.queries.promql') },
-            { id: 'logql', label: t('alerts.queries.logql') },
+            { id: 'promql', label: ta('alerts.queries.promql') },
+            { id: 'logql', label: ta('alerts.queries.logql') },
           ]}
           onChange={(lang) => {
             onChange({ lang });
@@ -183,7 +184,7 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
             {qs.length > 1 && (
               <IconButton
                 icon="x"
-                aria-label={t('alerts.queries.remove', { ref: q.ref })}
+                aria-label={ta('alerts.queries.remove', { ref: q.ref })}
                 isDisabled={q.kind === 'query' && dataRefs === 1}
                 onPress={() => {
                   remove(i);
@@ -205,7 +206,7 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
             add('query');
           }}
         >
-          {t('alerts.queries.add')}
+          {ta('alerts.queries.add')}
         </Button>
         <Button
           isDisabled={full}
@@ -213,7 +214,7 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
             add('expression');
           }}
         >
-          {t('alerts.queries.addExpression')}
+          {ta('alerts.queries.addExpression')}
         </Button>
       </div>
     </section>

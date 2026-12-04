@@ -12,7 +12,7 @@ import { errorMessage } from '../../alerts/fieldErrors';
 import { fitsPreview } from '../../alerts/preview';
 import { isApiError, type RulePreview as Preview } from '../../api/types';
 import { ChartFrame } from '../../charts/ChartFrame';
-import { t } from '../../i18n/t';
+import { ta } from '../../alerts/t';
 import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { useTimeContext } from '../../state/useTimeContext';
@@ -80,7 +80,7 @@ export function RulePreview(p: RulePreviewProps): JSX.Element {
       },
       {
         isolatedKey: null,
-        title: t('alerts.preview.chart', { ref: c.ref }),
+        title: ta('alerts.preview.chart', { ref: c.ref }),
         units: panelUnits(undefined, 'line', rateApplied),
       },
     );
@@ -104,13 +104,13 @@ export function RulePreview(p: RulePreviewProps): JSX.Element {
         : '';
     status = (
       <p role="alert" className={cx(styles['previewError'])}>
-        {t('alerts.preview.failed', { message: msg })}
+        {ta('alerts.preview.failed', { message: msg })}
       </p>
     );
   } else if (!p.runnable) {
-    status = <p className={cx(styles['hint'])}>{t('alerts.preview.empty')}</p>;
+    status = <p className={cx(styles['hint'])}>{ta('alerts.preview.empty')}</p>;
   } else if (data !== null && data.series.length === 0) {
-    status = <p className={cx(styles['hint'])}>{t('alerts.preview.noSeries')}</p>;
+    status = <p className={cx(styles['hint'])}>{ta('alerts.preview.noSeries')}</p>;
   }
 
   return (
@@ -123,14 +123,14 @@ export function RulePreview(p: RulePreviewProps): JSX.Element {
     >
       <div className={cx(styles['cardHeader'])}>
         <h2 id={titleId} className={cx(styles['cardTitle'])}>
-          {t('alerts.preview.title', { ref: c.ref })}
+          {ta('alerts.preview.title', { ref: c.ref })}
         </h2>
         <span className={cx(styles['conditionChip'], state.className)}>
           {conditionChip(c, p.draft.severity, p.draft.for)}
         </span>
         <span className={cx(styles['spacer'])} />
         <SegmentedControl<WindowId>
-          label={t('alerts.preview.window')}
+          label={ta('alerts.preview.window')}
           value={current ?? null}
           options={WINDOWS.map((w) => ({
             id: w.id,
@@ -152,11 +152,11 @@ export function RulePreview(p: RulePreviewProps): JSX.Element {
       <div className={cx(styles['previewFoot'])}>
         {step !== null && (
           <span className={cx(styles['stepNote'])}>
-            {t('alerts.preview.step', { step: stepText(data?.planned.stepMs ?? step) })}
+            {ta('alerts.preview.step', { step: stepText(data?.planned.stepMs ?? step) })}
           </span>
         )}
-        {noLine && <span className={cx(styles['hint'])}>{t('alerts.preview.noLine')}</span>}
-        <span className={cx(styles['backtest'])}>{t('alerts.preview.backtest')}</span>
+        {noLine && <span className={cx(styles['hint'])}>{ta('alerts.preview.noLine')}</span>}
+        <span className={cx(styles['backtest'])}>{ta('alerts.preview.backtest')}</span>
       </div>
     </section>
   );

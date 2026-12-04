@@ -8,7 +8,7 @@ import { forwardRef, useId, type JSX } from 'react';
 import type { FieldError } from '../../api/types';
 import type { RuleDraft } from '../../alerts/draft';
 import { errorMessage, errorTarget, type ErrorTarget } from '../../alerts/fieldErrors';
-import { t, type MessageId } from '../../i18n/t';
+import { ta, type AlertsMessageId } from '../../alerts/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import styles from './Alerts.module.css';
@@ -33,7 +33,7 @@ export function targetKey(tg: ErrorTarget): string {
   }
 }
 
-const FIELD_LABEL: Readonly<Record<string, MessageId>> = {
+const FIELD_LABEL: Readonly<Record<string, AlertsMessageId>> = {
   title: 'alerts.details.name',
   ownerTeam: 'alerts.details.owner',
   interval: 'alerts.condition.interval',
@@ -44,7 +44,7 @@ const FIELD_LABEL: Readonly<Record<string, MessageId>> = {
   error: 'alerts.condition.errorPolicy',
 };
 
-const CONDITION_LABEL: Readonly<Record<string, MessageId>> = {
+const CONDITION_LABEL: Readonly<Record<string, AlertsMessageId>> = {
   value: 'alerts.condition.value',
   low: 'alerts.condition.low',
   high: 'alerts.condition.high',
@@ -60,33 +60,33 @@ const CONDITION_LABEL: Readonly<Record<string, MessageId>> = {
 export function targetLabel(tg: ErrorTarget, d: RuleDraft): string {
   switch (tg.kind) {
     case 'field':
-      return t(FIELD_LABEL[tg.field] ?? 'alerts.details.name');
+      return ta(FIELD_LABEL[tg.field] ?? 'alerts.details.name');
     case 'tenant':
-      return t('alerts.queries.tenant');
+      return ta('alerts.queries.tenant');
     case 'query': {
       const q = d.queries[tg.index];
-      if (q === undefined) return t('alerts.queries.title');
-      return t(q.kind === 'expression' ? 'alerts.queries.expression' : 'alerts.queries.query', {
+      if (q === undefined) return ta('alerts.queries.title');
+      return ta(q.kind === 'expression' ? 'alerts.queries.expression' : 'alerts.queries.query', {
         ref: q.ref,
       });
     }
     case 'queries':
-      return t('alerts.queries.title');
+      return ta('alerts.queries.title');
     case 'condition':
-      return t(CONDITION_LABEL[tg.field] ?? 'alerts.condition.title');
+      return ta(CONDITION_LABEL[tg.field] ?? 'alerts.condition.title');
     case 'conditionCard':
-      return t('alerts.condition.title');
+      return ta('alerts.condition.title');
     case 'row': {
       const n = tg.row + 1;
-      if (tg.list === 'labels') return t('alerts.rows.labelName', { n });
-      return t('alerts.rows.annotationName', { n });
+      if (tg.list === 'labels') return ta('alerts.rows.labelName', { n });
+      return ta('alerts.rows.annotationName', { n });
     }
     case 'rows':
-      return t(tg.list === 'labels' ? 'alerts.rows.labels' : 'alerts.rows.annotations');
+      return ta(tg.list === 'labels' ? 'alerts.rows.labels' : 'alerts.rows.annotations');
     case 'link':
-      return t('alerts.boards.link', { n: tg.index + 1 });
+      return ta('alerts.boards.link', { n: tg.index + 1 });
     case 'links':
-      return t('alerts.boards.title');
+      return ta('alerts.boards.title');
   }
 }
 
@@ -134,9 +134,9 @@ export const ErrorSummary = forwardRef<HTMLDivElement, ErrorSummaryProps>(functi
       data-error-summary=""
     >
       <h2 id={id} className={cx(styles['summaryTitle'])}>
-        {n === 1 ? t('alerts.summary.one') : t('alerts.summary.many', { n })}
+        {n === 1 ? ta('alerts.summary.one') : ta('alerts.summary.many', { n })}
       </h2>
-      <p className={cx(styles['summaryIntro'])}>{t('alerts.summary.intro')}</p>
+      <p className={cx(styles['summaryIntro'])}>{ta('alerts.summary.intro')}</p>
       <ul className={cx(styles['summaryList'])}>
         {errors.map((e, i) => {
           const tg = errorTarget(e.pointer, draft);

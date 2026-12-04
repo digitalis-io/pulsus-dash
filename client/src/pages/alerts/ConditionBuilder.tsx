@@ -9,7 +9,7 @@ import { useId, type JSX } from 'react';
 import type { ConditionType, DraftCondition, Policy, RuleDraft } from '../../alerts/draft';
 import { DEFAULT_OP, POLICIES } from '../../alerts/draft';
 import { severityState } from '../../alerts/condition';
-import { t, type MessageId } from '../../i18n/t';
+import { ta, type AlertsMessageId } from '../../alerts/t';
 import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
@@ -34,7 +34,7 @@ const OPS: Readonly<Record<ConditionType, readonly string[]>> = {
   noData: [],
 };
 
-const POLICY_LABEL: Readonly<Record<Policy, MessageId>> = {
+const POLICY_LABEL: Readonly<Record<Policy, AlertsMessageId>> = {
   alert: 'alerts.policy.alert',
   ignore: 'alerts.policy.ignore',
   keepLast: 'alerts.policy.keepLast',
@@ -53,10 +53,10 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
     setCondition({ type, op: OPS[type].includes(c.op) ? c.op : DEFAULT_OP[type] });
   };
   const state = StateEncoding[severityState(draft.severity)];
-  const field = (name: 'value' | 'low' | 'high' | 'by', label: MessageId): JSX.Element => (
+  const field = (name: 'value' | 'low' | 'high' | 'by', label: AlertsMessageId): JSX.Element => (
     <div data-target={`condition:${name}`} className={cx(styles['numberField'])}>
       <TextField
-        label={t(label)}
+        label={ta(label)}
         value={c[name]}
         mono
         inputMode="decimal"
@@ -68,14 +68,17 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
       />
     </div>
   );
-  const duration = (key: 'for' | 'keepFiringFor' | 'interval', label: MessageId): JSX.Element => (
+  const duration = (
+    key: 'for' | 'keepFiringFor' | 'interval',
+    label: AlertsMessageId,
+  ): JSX.Element => (
     <div data-target={`field:${key}`} className={cx(styles['durationField'], styles['inline'])}>
       <TextField
-        label={t(label)}
+        label={ta(label)}
         value={draft[key]}
         mono
         autoComplete="off"
-        placeholder={t('alerts.condition.durationHint')}
+        placeholder={ta('alerts.condition.durationHint')}
         onChange={(v) => {
           onChange({ [key]: v });
         }}
@@ -89,9 +92,9 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
   }));
   const ops = OPS[c.type].map((op) => ({
     id: op,
-    label: t(`alerts.condition.${op}` as MessageId),
+    label: ta(`alerts.condition.${op}` as AlertsMessageId),
   }));
-  const policies = POLICIES.map((p) => ({ id: p, label: t(POLICY_LABEL[p]) }));
+  const policies = POLICIES.map((p) => ({ id: p, label: ta(POLICY_LABEL[p]) }));
   const noData = c.type === 'noData';
 
   return (
@@ -107,25 +110,25 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
         aria-hidden="true"
       />
       <h2 id={titleId} className={cx(styles['cardTitle'])}>
-        {t('alerts.condition.title')}
+        {ta('alerts.condition.title')}
       </h2>
       <SegmentedControl<TypeOption>
-        label={t('alerts.condition.type')}
+        label={ta('alerts.condition.type')}
         value={c.type}
         options={[
-          { id: 'threshold', label: t('alerts.condition.threshold') },
-          { id: 'range', label: t('alerts.condition.range') },
-          { id: 'change', label: t('alerts.condition.change') },
-          { id: 'noData', label: t('alerts.condition.noData') },
+          { id: 'threshold', label: ta('alerts.condition.threshold') },
+          { id: 'range', label: ta('alerts.condition.range') },
+          { id: 'change', label: ta('alerts.condition.change') },
+          { id: 'noData', label: ta('alerts.condition.noData') },
           {
             id: 'anomaly',
-            label: t('alerts.condition.anomaly'),
+            label: ta('alerts.condition.anomaly'),
             isDisabled: true,
             describedBy: anomalyWhy,
           },
           {
             id: 'sloBurn',
-            label: t('alerts.condition.sloBurn'),
+            label: ta('alerts.condition.sloBurn'),
             isDisabled: true,
             describedBy: sloWhy,
           },
@@ -135,15 +138,15 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
         }}
       />
       <p className={cx(styles['why'])}>
-        <span id={anomalyWhy}>{t('alerts.condition.anomalyWhy')}</span>
+        <span id={anomalyWhy}>{ta('alerts.condition.anomalyWhy')}</span>
         <span aria-hidden="true"> · </span>
-        <span id={sloWhy}>{t('alerts.condition.sloBurnWhy')}</span>
+        <span id={sloWhy}>{ta('alerts.condition.sloBurnWhy')}</span>
       </p>
       <div className={cx(styles['whenRow'])}>
-        <span className={cx(styles['whenWord'])}>{t('alerts.condition.when')}</span>
+        <span className={cx(styles['whenWord'])}>{ta('alerts.condition.when')}</span>
         <div data-target="condition:ref" className={cx(styles['refField'])}>
           <Select
-            label={t('alerts.condition.ref')}
+            label={ta('alerts.condition.ref')}
             value={c.ref}
             options={refs}
             onChange={(ref) => {
@@ -155,7 +158,7 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
         {!noData && (
           <div data-target="condition:op" className={cx(styles['opField'])}>
             <Select
-              label={t('alerts.condition.op')}
+              label={ta('alerts.condition.op')}
               value={c.op === '' ? null : c.op}
               options={ops}
               onChange={(op) => {
@@ -177,11 +180,11 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
             {field('by', 'alerts.condition.by')}
             <div data-target="condition:byMode" className={cx(styles['opField'])}>
               <Select
-                label={t('alerts.condition.byMode')}
+                label={ta('alerts.condition.byMode')}
                 value={c.byMode}
                 options={[
-                  { id: 'absolute', label: t('alerts.condition.absolute') },
-                  { id: 'percent', label: t('alerts.condition.percent') },
+                  { id: 'absolute', label: ta('alerts.condition.absolute') },
+                  { id: 'percent', label: ta('alerts.condition.percent') },
                 ]}
                 onChange={(byMode) => {
                   setCondition({ byMode });
@@ -196,7 +199,7 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
             className={cx(styles['durationField'], styles['inline'])}
           >
             <TextField
-              label={t(noData ? 'alerts.condition.noDataFor' : 'alerts.condition.over')}
+              label={ta(noData ? 'alerts.condition.noDataFor' : 'alerts.condition.over')}
               value={c.over}
               mono
               autoComplete="off"
@@ -216,9 +219,9 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
       <div className={cx(styles['timingRow'])}>
         <div data-target="field:noData" className={cx(styles['policyField'], styles['inline'])}>
           <Select
-            label={t('alerts.condition.noDataPolicy')}
+            label={ta('alerts.condition.noDataPolicy')}
             value={noData ? null : draft.noData}
-            placeholder={t('alerts.condition.doesNotApply')}
+            placeholder={ta('alerts.condition.doesNotApply')}
             options={policies}
             isDisabled={noData}
             onChange={(p) => {
@@ -229,7 +232,7 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
         </div>
         <div data-target="field:error" className={cx(styles['policyField'], styles['inline'])}>
           <Select
-            label={t('alerts.condition.errorPolicy')}
+            label={ta('alerts.condition.errorPolicy')}
             value={draft.error}
             options={policies}
             onChange={(p) => {
@@ -245,9 +248,9 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
               onChange({ damping });
             }}
           >
-            {t('alerts.condition.damping')}
+            {ta('alerts.condition.damping')}
           </Checkbox>
-          <span className={cx(styles['hint'])}>{t('alerts.condition.dampingHint')}</span>
+          <span className={cx(styles['hint'])}>{ta('alerts.condition.dampingHint')}</span>
         </div>
       </div>
     </section>

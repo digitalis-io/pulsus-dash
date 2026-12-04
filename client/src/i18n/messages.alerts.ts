@@ -1,13 +1,10 @@
 /**
- * The strings of Alerts › Rules and the rule editor (#528), British English (T08-027), spread into
- * `messages.en-GB.ts`. `alerts.err.<key>` is the text of a field error key (§4.4): the rule spec's
+ * The strings of Alerts › Rules and the rule editor (#528), British English (T08-027), read through
+ * `alerts/t.ts` (`ta`) so they load with the alerts route chunks, not the initial bundle; the
+ * sidebar's and Explore's few are in `messages.en-GB.ts`. `alerts.err.<key>` is the text of a field error key (§4.4): the rule spec's
  * `rule.*` keys of `wire/fixtures/alert-rule-spec/`, the preview route's keys and the editor's own.
  */
 export const alertsMessages = {
-  'nav.alerts': 'Alerts',
-  'nav.rules': 'Rules',
-  'explore.createAlert': 'Create alert',
-
   'alerts.rules.title': 'Rules',
   'alerts.rules.crumb': 'Alerts',
   'alerts.rules.search': 'Search rules',

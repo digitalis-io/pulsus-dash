@@ -11,7 +11,7 @@ import { pinCandidate, type PinCandidate } from '../../alerts/links/pin';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { useApi } from '../../app/providers';
 import { allPanels } from '../../boards/editorState';
-import { t } from '../../i18n/t';
+import { ta } from '../../alerts/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog } from '../../kit/Dialog';
@@ -29,14 +29,14 @@ export interface PinDialogProps {
 }
 
 function note(c: PinCandidate, ref: string): string {
-  if (c.ok) return c.same ? t('alerts.pin.same') : t('alerts.pin.different');
+  if (c.ok) return c.same ? ta('alerts.pin.same') : ta('alerts.pin.different');
   switch (c.reason) {
     case 'otherLanguage':
-      return t('alerts.pin.otherLanguage');
+      return ta('alerts.pin.otherLanguage');
     case 'missingRef':
-      return t('alerts.pin.missingRef', { ref });
+      return ta('alerts.pin.missingRef', { ref });
     case 'alreadyPinned':
-      return t('alerts.pin.alreadyPinned');
+      return ta('alerts.pin.alreadyPinned');
   }
 }
 
@@ -63,7 +63,7 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
 
   return (
     <ModalDialog
-      title={t('alerts.pin.title')}
+      title={ta('alerts.pin.title')}
       icon="pin"
       isOpen
       onOpenChange={(open) => {
@@ -72,9 +72,9 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
     >
       <div className={cx(styles['dialogBody'])}>
         <Select
-          label={t('alerts.pin.board')}
+          label={ta('alerts.pin.board')}
           value={boardUid}
-          placeholder={t('alerts.pin.boardHint')}
+          placeholder={ta('alerts.pin.boardHint')}
           options={(boards.data?.items ?? []).map((b) => ({ id: b.uid, label: b.title }))}
           onChange={(uid) => {
             setBoardUid(uid);
@@ -82,20 +82,20 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
           }}
         />
         {boardUid !== null && board.isPending && (
-          <p className={cx(styles['hint'])}>{t('alerts.pin.loading')}</p>
+          <p className={cx(styles['hint'])}>{ta('alerts.pin.loading')}</p>
         )}
-        {board.isError && <p role="alert">{t('alerts.pin.failed')}</p>}
+        {board.isError && <p role="alert">{ta('alerts.pin.failed')}</p>}
         {board.data !== undefined && candidates.length === 0 && (
-          <p className={cx(styles['hint'])}>{t('alerts.pin.noPanels')}</p>
+          <p className={cx(styles['hint'])}>{ta('alerts.pin.noPanels')}</p>
         )}
         {candidates.length > 0 && (
           <RadioGroup
             value={panel}
             onChange={setPanel}
             className={cx(styles['pinPanels'])}
-            aria-label={t('alerts.pin.panels')}
+            aria-label={ta('alerts.pin.panels')}
           >
-            <Label className={cx(styles['fieldLabel'])}>{t('alerts.pin.panels')}</Label>
+            <Label className={cx(styles['fieldLabel'])}>{ta('alerts.pin.panels')}</Label>
             {candidates.map((c) => (
               <RadioField
                 key={c.panel}
@@ -118,7 +118,7 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
         )}
       </div>
       <div className={cx(styles['dialogActions'])}>
-        <Button onPress={p.onCancel}>{t('alerts.pin.cancel')}</Button>
+        <Button onPress={p.onCancel}>{ta('alerts.pin.cancel')}</Button>
         <Button
           variant="primary"
           isDisabled={chosen === undefined || board.data === undefined}
@@ -128,7 +128,7 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
             }
           }}
         >
-          {t('alerts.pin.pin')}
+          {ta('alerts.pin.pin')}
         </Button>
       </div>
     </ModalDialog>
