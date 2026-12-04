@@ -69,6 +69,11 @@ func FuzzExecute(f *testing.F) {
 	}
 	f.Add(`{{ range .Alerts }}{{ .Labels.secret }}{{ end }}`, uint8(50))
 	f.Add(`{{ toJson . }}{{ printf "%v" .Alerts }}{{ .CommonLabels }}`, uint8(7))
+	// The review r5 cases.
+	f.Add(`{{ match "(?:(?:abcde){1000}){0}" "" }}`, uint8(1))
+	f.Add(`{{ eq (join "" (list $)) (print $) }}`, uint8(1))
+	f.Add(`{{ $missing = "x" }}ok{{ range $i = .Alerts }}{{ end }}`, uint8(1))
+	f.Add(`{{ toJson (list) }}`, uint8(1))
 	e := New()
 	f.Fuzz(func(t *testing.T, src string, n uint8) {
 		if len(src) > MaxTemplateBytes {
