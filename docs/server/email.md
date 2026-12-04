@@ -64,7 +64,10 @@ ignored). One function derives that verification name, and the handshake verifie
 same value (an IP literal against an IP subject alternative name, a name against a DNS one). A
 `tls.serverName` that is not in its canonical form (a trailing dot, upper case, a non-canonical
 IP literal such as `192.0.2.1.`) is refused with `contact.settings.invalid` at `/tls/serverName`,
-so a stored name never verifies differently from the name the binding recorded. A
+so a stored name never verifies differently from the name the binding recorded. The binding is versioned (`v2:` and
+the hex hash): a binding of any other version, such as one an earlier derivation wrote, never
+matches, so keeping the password over it is `contact.secret.rebind_required`, and the worker
+refuses it before it dials. A
 save that keeps the password while any part of that identity changes is refused with
 `contact.secret.rebind_required` at `/integrations/<i>/settings/auth/password`: supply the
 password again, or drop `auth`, so a stored credential never follows an edit to another host. A
@@ -174,7 +177,8 @@ malformed one gives no `In-Reply-To`, a warning `alerting_email_thread_invalid` 
   code of a reply is kept; its text is dropped as it is read.
 - **Deadlines.** The connection's deadline is the send's (the contact point's timeout, at most
   30 s); a TLS handshake runs under at most 5 s of it. Cancelling the send (the worker's drain)
-  interrupts any read or write.
+  closes the connection: irreversible, so nothing (a handshake restoring its deadline included)
+  can carry a cancelled send on to AUTH.
 - **The first definitive reply wins.** After a failing reply the client sends `RSET` (in a mail
   transaction) and `QUIT` under their own 1 s budget, ignoring their errors; the outcome is the
   first reply even if the send's deadline passes meanwhile. Without a definitive reply the outcome
@@ -222,10 +226,10 @@ show such duplicates once).
 `TestEmailDisplayNameDropped`, `TestMailboxAndDomain`, `TestSubjectEncoding`, `TestEmailSettings`,
 `TestSMTPBounded`, `TestSMTPReplies`, `TestEmailFrame`, `TestSMTPFinalReplyComplete`,
 `TestSMTPAuthBufferZeroed`, `TestSMTPTLSVersionAlert`, `TestEmailRelayBinding`,
-`TestEmailVerifyNameOneSource` (`server/internal/notify/email`, against
+`TestEmailVerifyNameOneSource`, `TestSMTPCancelAfterHandshake` (`server/internal/notify/email`, against
 `notifytest.SMTPServer`, a scripted relay that also builds without the `itest` tag);
 `TestEmailDelivery` (`itest:email-delivery`), `TestEmailTLSTransient`,
 `TestEmailUnknownOutcomeSameMessageID`, `TestEmailRefusals`, `TestKindEditBetweenAttempts`,
 `TestKindBackfillUIDReuse`, `TestEmailTitleInjection`, `TestEmailPartialFinalReplyResends` (`server/internal/notify`),
-`TestLineageMsgDomain` (dispatcher), `TestTestSendSlackAndEmail` and `TestEmailPasswordRebind`
+`TestLineageMsgDomain` (dispatcher), `TestTestSendSlackAndEmail`, `TestEmailPasswordRebind` and `TestEmailLegacyRelayBinding`
 (contact points).

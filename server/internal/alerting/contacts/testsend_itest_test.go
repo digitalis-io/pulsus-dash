@@ -5,6 +5,7 @@ package contacts_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -904,6 +905,83 @@ func TestEmailPasswordRebind(t *testing.T) {
 			}
 			if other.Conns() != before {
 				t.Errorf("%d connections to the moved relay, want none", other.Conns()-before)
+			}
+		})
+	}
+}
+
+// legacyRelayHash is the unversioned binding an earlier build wrote: the trailing dot of the
+// override trimmed, so a dotted IPv4 override hashed like the undotted one.
+func legacyRelayHash(host string, port int, security, serverName, caPEM string) string {
+	ca := sha256.Sum256([]byte(caPEM))
+	h := sha256.New()
+	for _, part := range []string{"relay-v1", strings.ToLower(strings.TrimSuffix(host, ".")), strconv.Itoa(port), security,
+		strings.ToLower(strings.TrimSuffix(serverName, ".")), hex.EncodeToString(ca[:])} {
+		h.Write([]byte(part))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// TestEmailLegacyRelayBinding (#574 review r4 #8): a row carrying the dotted override 127.0.0.1.
+// and the unversioned binding an earlier derivation wrote cannot keep its password: a save to the
+// undotted override is 422 contact.secret.rebind_required and the row is unchanged; edited to the
+// undotted override outside the API, its test send is refused the same way and its job fails
+// before any connection to the relay (whose certificate holds only the IP).
+func TestEmailLegacyRelayBinding(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.worker(t)
+			relay := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS, CertIPs: []net.IP{net.IPv4(127, 0, 0, 1)}})
+			settings := func(serverName string, pw any) map[string]any {
+				return map[string]any{"host": "127.0.0.1", "port": int(relay.Port), "security": "tls", "from": "alerts@example.test",
+					"to": []any{"ops@example.test"}, "tls": map[string]any{"caCertPem": relay.CAPEM, "serverName": serverName},
+					"auth": map[string]any{"username": "relay-user", "password": pw}}
+			}
+			body := func(s map[string]any) string {
+				return cp{UID: "legacy", Name: "Legacy", Delivery: map[string]any{"timeoutSeconds": 5},
+					Integrations: []map[string]any{{"uid": "m", "kind": "email", "settings": s}}}.json(t)
+			}
+			if r := e.do(t, http.MethodPost, cpRoute, body(settings("127.0.0.1", value("pw-0123456789")))); r.status != http.StatusCreated {
+				t.Fatalf("create: %d %s", r.status, r.raw)
+			}
+			// The row as the earlier build stored it: the dotted override and its unversioned hash.
+			legacy := legacyRelayHash("127.0.0.1", int(relay.Port), "tls", "127.0.0.1.", relay.CAPEM)
+			if legacy != legacyRelayHash("127.0.0.1", int(relay.Port), "tls", "127.0.0.1", relay.CAPEM) {
+				t.Fatal("fixture: the legacy hash does not trim the dot")
+			}
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE contact_points SET integrations = jsonb_set(jsonb_set(integrations,
+				'{0,settings,tls,serverName}', '"127.0.0.1."'), '{0,settings,auth,relay}', to_jsonb($1::text)) WHERE uid = 'legacy'`, legacy)
+			before := e.stored(t, "legacy")
+			r := e.do(t, http.MethodPut, cpRoute+"/legacy", body(settings("127.0.0.1", map[string]any{"keep": true})), "If-Match", `"1"`)
+			if r.status != http.StatusUnprocessableEntity || !contains(fields(r), "/integrations/0/settings/auth/password contact.secret.rebind_required") {
+				t.Errorf("keeping the password over a legacy binding: %d %s, want 422 rebind_required", r.status, r.raw)
+			}
+			if after := e.stored(t, "legacy"); after != before {
+				t.Errorf("the row changed: %s", after)
+			}
+			// The edit the earlier binding would have accepted, made outside the API.
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE contact_points SET integrations = jsonb_set(integrations,
+				'{0,settings,tls,serverName}', '"127.0.0.1"') WHERE uid = 'legacy'`)
+			if r := e.test(t, "legacy", "m"); r.status != http.StatusUnprocessableEntity ||
+				!contains(fields(r), "/integrations/0/settings/auth/password contact.secret.rebind_required") {
+				t.Errorf("test send over a legacy binding: %d %s, want 422 rebind_required", r.status, r.raw)
+			}
+			job := uuid.New()
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx,
+				integration_kind, kind, due_at, max_attempts, timeout_ms, expires_at, fencing, payload)
+				SELECT org_id, $1::uuid, sha256(convert_to($2::text, 'UTF8')), id, 'm', 0, 'email', 'notification', now(), 1, 5000, now() + interval '1 hour', 1,
+				'{"v":1,"groupKey":"g","status":"firing","routeId":"r","reason":"first","routePath":["r"],"groupLabels":{},"commonLabels":{},"commonAnnotations":{},"alerts":[]}'::jsonb
+				FROM contact_points WHERE uid = 'legacy'`, job, job.String())
+			waitFor(t, 30*time.Second, "the legacy job", func() bool {
+				return storetest.QueryString(t, e.tdb.SuperURL, "SELECT status FROM delivery_jobs WHERE id = $1", job) != "pending"
+			})
+			if st := storetest.QueryString(t, e.tdb.SuperURL, "SELECT status FROM delivery_jobs WHERE id = $1", job); st != "failed" {
+				t.Errorf("the legacy job is %s, want failed", st)
+			}
+			if relay.Conns() != 0 {
+				t.Errorf("%d connections to the relay, want none", relay.Conns())
 			}
 		})
 	}

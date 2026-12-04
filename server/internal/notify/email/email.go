@@ -76,7 +76,7 @@ func (n *Notifier) Caps() notify.Caps { return notify.Caps{Resolve: true} }
 type Auth struct {
 	Username string            `json:"username"`
 	Password *form.SecretField `json:"password,omitempty"`
-	// Relay is written by the server, never taken from a request: the hex SHA-256 of the relay
+	// Relay is written by the server, never taken from a request: "v2:" and the hex SHA-256 of the relay
 	// identity the password was set for (BindSecrets). The password is used only with it.
 	Relay string `json:"relay,omitempty"`
 }
@@ -213,8 +213,12 @@ func relayIdentity(s *Settings) string {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	return relayVersion + hex.EncodeToString(h.Sum(nil))
 }
+
+// relayVersion prefixes the binding: a binding of any other version (an older derivation of the
+// identity) never matches, so a password kept across it must be supplied again.
+const relayVersion = "v2:"
 
 // verifyName is the name the relay's certificate is verified against: the tls.serverName
 // override as stored (Validate admits only its canonical form), else the relay host in lower

@@ -505,3 +505,47 @@ func TestEmailVerifyNameOneSource(t *testing.T) {
 		t.Error("an IP and a DNS verification name hash alike")
 	}
 }
+
+// TestSMTPCancelAfterHandshake (#574 review r4 #9): a send cancelled between the TLS handshake's
+// completion and the restore of its deadline returns promptly, cancelled, and sends no AUTH: the
+// cancellation closes the connection, so the restored deadline cannot revive it.
+func TestSMTPCancelAfterHandshake(t *testing.T) {
+	srv := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS})
+	s := relaySettings(srv, "tls")
+	s["auth"] = map[string]any{"username": "relay-user", "password": map[string]any{"ref": "01890000-0000-7000-8000-0000000000ab"}}
+	id, err := RelayIdentity(raw(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s["auth"].(map[string]any)["relay"] = id
+	nt := newNotifier(t)
+	dc := deliveryCtx(t, s, nflogKey(1), fixedNow)
+	dc.Body, dc.Org, dc.Timeout = renderBody(t, nt, firing(""), dc), testOrg, 10*time.Second
+	dc.Egress = egress.New(egress.Policy{Mode: egress.ModeOpen, Exceptions: map[core.OrgID][]netip.Prefix{testOrg: {netip.MustParsePrefix("127.0.0.0/8")}}},
+		egress.Options{Resolver: resolver{}})
+	dc.Secrets = map[string][]byte{"auth.password": []byte("pw-0123456789")}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	old := afterHandshake
+	afterHandshake = func() {
+		cancel()
+		time.Sleep(100 * time.Millisecond) // the cancellation's callback runs before the restore
+	}
+	t.Cleanup(func() { afterHandshake = old })
+	start := time.Now()
+	_, err = nt.Send(ctx, &notify.RenderedNotification{}, dc)
+	if el := time.Since(start); el > 2*time.Second {
+		t.Errorf("the cancelled send returned after %v", el)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("error %v, want context.Canceled", err)
+	}
+	waitClosed(t, srv)
+	for _, sess := range srv.Sessions() {
+		for _, l := range sess.Commands() {
+			if strings.HasPrefix(l, "AUTH") || strings.HasPrefix(l, "EHLO") {
+				t.Errorf("%q sent after the cancellation", l)
+			}
+		}
+	}
+}

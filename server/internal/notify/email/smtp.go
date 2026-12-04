@@ -171,6 +171,10 @@ func (s *session) do(cmd string) (int, []string, error) {
 	return s.read()
 }
 
+// afterHandshake is a test hook: it runs after a TLS handshake, before the send's deadline is
+// restored.
+var afterHandshake = func() {}
+
 // secretWritten is a test hook: it sees each credential buffer right after it was written.
 var secretWritten = func([]byte) {}
 
@@ -221,6 +225,7 @@ func (s *session) handshake(cfg *tls.Config) error {
 	if err := tc.HandshakeContext(hctx); err != nil {
 		return err
 	}
+	afterHandshake()
 	if hasSend {
 		_ = s.conn.SetDeadline(send)
 	} else {
@@ -312,8 +317,9 @@ func (n *Notifier) deliver(ctx context.Context, dc *notify.DeliveryCtx, c *confi
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)
 	}
-	// The context interrupts any read or write in progress.
-	defer context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })()
+	// The context's end closes the connection: irreversible, so no later deadline (a handshake
+	// restoring the send's) can revive a cancelled send.
+	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 	s := &session{ctx: ctx}
 	s.wrap(conn)
 	refuse := func(code int) (int, error) { return code, s.stop(code, "") }
