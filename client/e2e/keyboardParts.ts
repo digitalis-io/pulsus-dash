@@ -42,6 +42,8 @@ export const REQUIRED_STATES: readonly string[] = [
   '/t/:tenant/explore/metrics',
   '/t/:tenant/explore/logs',
   '/t/:tenant/admin',
+  '/t/:tenant/alerts/rules',
+  '/t/:tenant/alerts/rules/new',
   '/t/:tenant/dev/gallery',
   '/signed-out',
   'not-found',

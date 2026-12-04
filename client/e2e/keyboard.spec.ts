@@ -204,6 +204,7 @@ async function shellLoops(s: Script): Promise<void> {
       'link "Boards"',
       'link "Metrics"',
       'link "Logs"',
+      'link "Rules"',
       'link "Service overview"',
       'link "Admin"',
       'button "Collapse sidebar"',
@@ -246,6 +247,7 @@ async function shellLoops(s: Script): Promise<void> {
     for (const [name, path] of [
       ['Metrics', '/t/demo/explore/metrics'],
       ['Logs', '/t/demo/explore/logs'],
+      ['Rules', '/t/demo/alerts/rules'],
       ['Admin', '/t/demo/admin'],
       ['Boards', '/t/demo/boards'],
     ] as const) {
@@ -679,10 +681,19 @@ async function shellLoops(s: Script): Promise<void> {
       '/t/demo/explore/metrics',
       '/t/demo/explore/logs',
       '/t/demo/admin',
+      '/t/demo/alerts/rules',
+      '/t/demo/alerts/rules/new',
       '/t/demo/dev/gallery',
     ]) {
       await chrome(s, url);
     }
+  });
+
+  // #528: the Rules room and the rule editor, every control of each (Save on the empty draft fills
+  // the error summary, whose buttons are drained too).
+  await test.step('L20b Alerts: the Rules room and the rule editor', async () => {
+    await s.drain('rules', () => s.goto('/t/demo/alerts/rules'));
+    await s.drain('new rule', () => s.goto('/t/demo/alerts/rules/new'));
   });
 
   await test.step('L22 Chart frames: the crosshair slider of every chart', async () => {
