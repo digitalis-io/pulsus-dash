@@ -253,7 +253,7 @@ func TestFollowUpConstraint(t *testing.T) {
 }
 
 // TestFollowUpIndexes (T11-013, #576 §3.4): migrate builds the follow-up indexes concurrently
-// after the migrations. On a schema-16 database with an INVALID alert_instances_active (of another
+// after the migrations. On a schema-17 database with an INVALID alert_instances_active (of another
 // definition) and an unattached index planted on a transitions leaf, migrate rebuilds both: the
 // partial index of the live instances, and alert_transitions_rule with every leaf's index attached,
 // all valid. A second run changes nothing; a leaf created later inherits the index.
@@ -267,11 +267,11 @@ func TestFollowUpIndexes(t *testing.T) {
 				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
 					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
 			}
-			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 16), Seed: seed}); err != nil {
-				t.Fatalf("migrate to 16: %v", err)
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 17), Seed: seed}); err != nil {
+				t.Fatalf("migrate to 17: %v", err)
 			}
 			leaf := "alert_transitions_r13_" + time.Now().UTC().Format("2006_01")
-			// This binary's migrate built the follow-up indexes already: back to a schema-16 state.
+			// This binary's migrate built the follow-up indexes already: back to a schema-17 state.
 			storetest.Exec(t, db.SuperURL, "DROP INDEX IF EXISTS public.alert_instances_active")
 			storetest.Exec(t, db.SuperURL, "DROP INDEX IF EXISTS public.alert_transitions_rule")
 			storetest.Exec(t, db.SuperURL, "DROP INDEX IF EXISTS public.alert_transitions_r13_rule")

@@ -32,7 +32,7 @@ import (
 )
 
 // historyMigration is the schema version that added the alert history tables (#576).
-const historyMigration = 17
+const historyMigration = 18
 
 // startOldStoppable starts the previous release's serve on db with the config text and returns its
 // address and a stop function (also run at the test's end).
@@ -98,7 +98,7 @@ func startOldStoppable(t *testing.T, bin string, db *storetest.TestDB, extra str
 func TestHistoryOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= historyMigration {
-		t.Skip("the history tables need a previous release before migration 17")
+		t.Skip("the history tables need a previous release before migration 18")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {

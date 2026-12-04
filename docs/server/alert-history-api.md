@@ -143,7 +143,7 @@ summary (an advancing `lastEvalAt`) or the policy.
 
 ## Tables
 
-Migration 17 (`server/migrations/00017_alert_history.sql`) adds two class-13 tables, kept 13
+Migration 18 (`server/migrations/00018_alert_history.sql`) adds two class-13 tables, kept 13
 months like the transitions (ALR-084): monthly leaves under `notification_job_log_r13` and
 `alert_notifications_r13`, created 3 months ahead and dropped whole by
 `pulsus_alerting_partitions_maintain()` (T11-008, T11-021), with the `alert_history` floor in their
@@ -160,7 +160,8 @@ A member's `at` is its log row's, so a job's rows share a leaf and are dropped t
 per alert in the prefix of the selected alerts the body carries (`RenderResult.Kept`): alerts
 dropped by the integration's `maxAlerts` or by the 4 MiB body limit are not members, and the log's
 `truncated` counts them. A routed send's held and active alerts are members exactly when the body
-carried them. A test job, a job never frozen (a redaction failure, expired unrendered), a payload
+carried them: a held alert's payload has an empty `ruleId` and its rule in `heldRuleId`, and its
+member is recorded under its rule from the alert's `key` (`TestMembershipRouted`). A test job, a job never frozen (a redaction failure, expired unrendered), a payload
 whose alerts carry no `key` (an older dispatcher) and a job frozen by an older worker write no rows.
 
 **Outcome by trigger.** `delivery_jobs_job_log` (`AFTER UPDATE OF status, attempt, done_at`, only
@@ -223,6 +224,8 @@ them (`itest:history-old-binary`).
 (`TestNotificationHistory`), `TestAttemptsBounded`, `TestHistoryLoadBounds`,
 `TestHistorySummaryLoad` (`internal/alerting/history`); `TestFirstFreeze`,
 `TestGroupKeyFirstUseOneConn`, `TestMembershipActual`, `TestOutcomeDurable` (`internal/notify`);
+`TestMembershipRouted` (`internal/alerting/dispatch`); `TestLargeLabelsPaging`
+(`internal/alerting/history`);
 `itest:rule-list-filters` (`TestRuleListState`); `itest:retention-drop` (`TestRetentionDrop`),
 `TestFollowUpIndexes` (`internal/store`); `itest:history-old-binary` (`TestHistoryOldBinary`,
 `make itest-old-binary`).

@@ -932,17 +932,6 @@ in a transaction, so such migrations are marked `-- +goose NO TRANSACTION` (goos
 Indexes on partitioned parents are created `ON ONLY` the parent, then `CONCURRENTLY` on each
 partition and attached.
 
-*Note (#576):* an index on a table that already holds rows is not built by a migration: `migrate`
-builds it after the migrations, outside any transaction (`ensureFollowUpIndexes`, `CREATE INDEX
-CONCURRENTLY`), so the migration stays metadata only within the previous binary's N+1 window. An
-`INVALID` leftover of a failed build, or one whose `pg_get_indexdef` differs, is dropped
-concurrently and built again; a valid one is left alone. On a partitioned table the index is
-created `ON ONLY` the parent and the class parent, built concurrently on each leaf (replacing an
-invalid or unattached one) and attached; the step fails unless every index ends valid, and a leaf
-created later inherits it. Queries are correct without these indexes, only slower. #576's are
-`alert_instances_active (org_id, rule_id, labels_hash) WHERE state <> 'normal'` and
-`alert_transitions_rule (org_id, rule_id, at, id)`.
-
 *Note (#601):* migration 13 builds `alert_events_pending` without `CONCURRENTLY`, marked
 `squawk-ignore require-concurrent-index-creation`: `alert_events` is small (consumed rows are pruned
 after 7 days), the build runs under the migration's 5 s `lock_timeout`, and an evaluator commit it
@@ -957,6 +946,17 @@ without the index, only slower, until it exists. The same step validates a `CHEC
 `NOT VALID` (`VALIDATE CONSTRAINT` in its own transaction, SHARE UPDATE EXCLUSIVE). Migration 17's
 `notify_alerts_key` and `notify_alerts_route_ids_check` are handled this way
 (the leader runs as `pulsus_app`, which cannot create an index, so it is `migrate`, run as the owner).
+
+*Note (#576, extends the #575 note):* an index on a table that already holds rows is not built by a migration either: `migrate`
+builds it after the migrations, outside any transaction (`ensureFollowUpIndexes`, `CREATE INDEX
+CONCURRENTLY`), so the migration stays metadata only within the previous binary's N+1 window. An
+`INVALID` leftover of a failed build, or one whose `pg_get_indexdef` differs, is dropped
+concurrently and built again; a valid one is left alone. On a partitioned table the index is
+created `ON ONLY` the parent and the class parent, built concurrently on each leaf (replacing an
+invalid or unattached one) and attached; the step fails unless every index ends valid, and a leaf
+created later inherits it. Queries are correct without these indexes, only slower. #575's and #576's steps run in one list on one connection; #576's indexes are
+`alert_instances_active (org_id, rule_id, labels_hash) WHERE state <> 'normal'` and
+`alert_transitions_rule (org_id, rule_id, at, id)`.
 
 #### T11-014 — Backfills are jobs
 **MUST** — Data backfills MUST be idempotent, batched jobs (`backfills` table with a cursor), not

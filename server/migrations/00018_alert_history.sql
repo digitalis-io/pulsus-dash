@@ -9,7 +9,7 @@
 -- replaced functions: metadata only, no backfill and no lock on an existing table's data
 -- (T11-012, T11-013). The index of the transitions' rule reads and the partial index of the live
 -- instances are built concurrently by migrate after the migrations (ensureFollowUpIndexes). A
--- schema-16 binary serves this schema: it never reads the new tables, and its job updates fire the
+-- schema-17 binary serves this schema: it never reads the new tables, and its job updates fire the
 -- trigger too. There is no Down section (T11-012): the reverse is dropping the trigger, its
 -- function and the two tables, which loses only history.
 SET LOCAL lock_timeout = '5s';
@@ -79,7 +79,7 @@ CREATE TRIGGER delivery_jobs_job_log AFTER UPDATE OF status, attempt, done_at ON
 -- +goose StatementBegin
 -- The state of an alerting leaf (as pulsus_audit_leaf_state): a relation is accepted only if it
 -- is an ordinary table, a direct child of parent, owned by pulsus_owner, with exactly [lo, hi).
--- Replaced by migration 17 to accept the two history parents (#576).
+-- Replaced by migration 18 to accept the two history parents (#576).
 CREATE OR REPLACE FUNCTION public.pulsus_alerting_leaf_state(parent text, leaf text, lo timestamptz, hi timestamptz) RETURNS text
   LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET "TimeZone" = 'UTC' SET "DateStyle" = 'ISO, YMD' AS $$
 DECLARE
@@ -105,7 +105,7 @@ END $$;
 -- +goose StatementBegin
 -- Keeps the class-13 transitions, delivery, job log and notification leaves (monthly, current +
 -- 3) and the class-30 stats leaves (daily, current + 7), and drops leaves whose whole range is
--- older than 13 months and 30 days (T11-008, T11-021). Replaced by migration 17 to add the job log
+-- older than 13 months and 30 days (T11-008, T11-021). Replaced by migration 18 to add the job log
 -- and notification leaves (#576). Definer: trusted search_path, every object schema-qualified.
 CREATE OR REPLACE FUNCTION public.pulsus_alerting_partitions_maintain(OUT created int, OUT dropped int)
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '5s'
