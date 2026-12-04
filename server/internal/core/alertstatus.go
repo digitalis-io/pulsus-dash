@@ -22,6 +22,9 @@ type AlertingStatus struct {
 	Truncated     bool                 // more than MaxStatusContactPoints contact points
 	Self          uuid.UUID
 	ClockOffset   time.Duration
+	// Pipeline is the organisation's pipeline health (#577): the watchdog's last pass, the
+	// leader gap, the fallback and the pipeline alerts, from the same snapshot.
+	Pipeline PipelineStatus
 }
 
 // MemberLiveness is how recent a members heartbeat must be for the member to count as live (three

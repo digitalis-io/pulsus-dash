@@ -1,0 +1,191 @@
+// Package watchdog is the pipeline-health watchdog (#577 part A, T16-011, T16-017, ADR-0078).
+// Every serving replica runs it every 30 s, lease-free, on the Postgres clock. Per organisation
+// one replica at a time (the pipeline_notify_state row, locked FOR UPDATE SKIP LOCKED) detects
+// what is wrong with the organisation's alerting pipeline (Detect), records it in
+// pipeline_alerts, and notifies the organisation's fallback contact point through one lane per
+// fallback integration (DecideLane), each with at most one outstanding delivery job that carries
+// the lane's full state. A lane's members advance only on a delivered job (Settle).
+package watchdog
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+)
+
+// The watchdog's timings and bounds (plan #577 §3.3).
+const (
+	// Every is the pass interval.
+	Every = 30 * time.Second
+	// MinRevisit is how soon an organisation is checked again: a replica skips an organisation
+	// another replica checked less than this ago.
+	MinRevisit = 25 * time.Second
+	// LagIntervals is how many intervals a rule may go without a completed tick.
+	LagIntervals = 2
+	// NoLeaderAfter is the leader gap that pages.
+	NoLeaderAfter = 30 * time.Second
+	// OutboxAfter is the age of the oldest pending outbox event that pages.
+	OutboxAfter = 60 * time.Second
+	// FlushStale is the age of the dispatcher's progress stamp that pages.
+	FlushStale = 120 * time.Second
+	// StampEvery is how often the dispatcher stamps its progress.
+	StampEvery = 10 * time.Second
+	// Window is the least time between two notifications of a lane with a change.
+	Window = 5 * time.Minute
+	// Repeat is the interval of an unchanged lane that holds something firing.
+	Repeat = 4 * time.Hour
+	// ClearHold is how long an integration verdict must stay false before its alert resolves.
+	ClearHold = 10 * time.Minute
+	// JobLifetime is a meta job's delivery lifetime.
+	JobLifetime = 10 * time.Minute
+	// MaxAlerts is the most members of one meta notification.
+	MaxAlerts = 50
+	// CollapseRules is the number of lagging rules that collapses them into evaluation_stalled.
+	CollapseRules = 10
+	// CollapseMinRules and CollapseRatio: with at least 4 live rules, half of them lagging also
+	// collapses.
+	CollapseMinRules = 4
+	// OutcomeKeep is how long the outcome log is kept: the 15-minute ratio needs no more.
+	OutcomeKeep = 16 * time.Minute
+)
+
+// The alert states.
+const (
+	StateFiring   = "firing"
+	StateResolved = "resolved"
+)
+
+// The lane notification reasons (as the dispatcher's, T16-013).
+const (
+	ReasonFirst        = "first"
+	ReasonNewAlerts    = "new_alerts"
+	ReasonSomeResolved = "some_resolved"
+	ReasonAllResolved  = "all_resolved"
+	ReasonRepeat       = "repeat"
+)
+
+// Key names one pipeline alert in its organisation.
+type Key struct {
+	Kind    core.PipelineKind
+	Subject string
+}
+
+// RuleInput is one live rule: its pause flag, interval, last completed tick, the creation of its
+// first version and its newest resume (zero times: none).
+type RuleInput struct {
+	ID         uuid.UUID
+	UID        string
+	Paused     bool
+	Interval   time.Duration
+	LastEvalAt time.Time
+	CreatedAt  time.Time
+	ResumedAt  time.Time
+}
+
+// LeaderInput is the alerting/leader lease as the snapshot saw it: whether it is live, its token,
+// and the leader gap (0 while live, else now − vacant_since).
+type LeaderInput struct {
+	Live  bool
+	Token int64
+	Gap   time.Duration
+}
+
+// FlushInput is the dispatcher's progress stamp of the organisation (dispatch_state): Capable and
+// Token are nil when NULL.
+type FlushInput struct {
+	Capable    *bool
+	Token      *int64
+	ProgressAt time.Time
+}
+
+// IntegrationInput is one enabled integration of a live contact point with its health.
+type IntegrationInput struct {
+	ContactPointUID  string
+	ContactPointName string
+	IntegrationUID   string
+	Consecutive      int64
+	Outcomes         []core.IntegrationOutcome
+}
+
+// OrgInput is what one organisation's detection reads, at the snapshot's Postgres now().
+type OrgInput struct {
+	Now             time.Time
+	Bootstrap       bool // the bootstrap organisation: the only one paged for no_leader
+	DeliveryEnabled bool
+	Rules           []RuleInput
+	Leader          LeaderInput
+	OutboxOldest    time.Time // zero: no pending event
+	Flush           FlushInput
+	Integrations    []IntegrationInput
+	// Firing are the alerts firing before this pass (the hysteresis of evaluation_stalled).
+	Firing map[Key]bool
+}
+
+// Finding is one condition Detect found, with its details (the alert's annotations).
+type Finding struct {
+	Key
+	Detail map[string]string
+}
+
+// Row is a pipeline_alerts row.
+type Row struct {
+	Key
+	State      string
+	Since      time.Time
+	ClearSince *time.Time
+	ResolvedAt *time.Time
+	Detail     map[string]string
+}
+
+// Sent is a pipeline_member_sent row: what a lane's receiver holds of one alert.
+type Sent struct {
+	Key
+	State       string
+	DeliveredAt time.Time
+}
+
+// JobMember is one member of an outstanding job: the alert and the state the job sends.
+type JobMember struct {
+	Kind    core.PipelineKind `json:"k"`
+	Subject string            `json:"s"`
+	State   string            `json:"st"`
+}
+
+// Lane is a pipeline_lanes row: one fallback integration's lineage, cadence and outstanding job.
+type Lane struct {
+	FallbackUID    string
+	IntegrationUID string
+	Retired        bool
+	Lineage        *uuid.UUID
+	Seq            int64
+	FirstKey       []byte
+	JobID          *uuid.UUID
+	JobMembers     []JobMember
+	JobOutcome     string // "" while the job is outstanding
+	JobDoneAt      time.Time
+	LastSentAt     *time.Time
+}
+
+// Outstanding reports whether the lane has a job whose outcome is not settled.
+func (l Lane) Outstanding() bool { return l.JobID != nil }
+
+// Member is one alert of a meta notification.
+type Member struct {
+	Key
+	Status     string
+	Since      time.Time
+	ResolvedAt *time.Time
+	Detail     map[string]string
+}
+
+// LanePlan is DecideLane's decision: whether the lane sends now, the reason and status of the
+// notification, its members (at most MaxAlerts) and how many members were left out.
+type LanePlan struct {
+	Send    bool
+	Reason  string
+	Status  string
+	Members []Member
+	Left    int
+}
