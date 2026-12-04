@@ -85,6 +85,16 @@ func str(raw json.RawMessage) (string, bool) {
 	return s, true
 }
 
+// text is str for a member stored as is (a name, a receiver, a groupBy label, a duration): a NUL,
+// which jsonb cannot hold, is refused like a wrong type.
+func text(raw json.RawMessage) (string, bool) {
+	s, ok := str(raw)
+	if !ok || strings.IndexByte(s, 0) >= 0 {
+		return "", false
+	}
+	return s, true
+}
+
 func boolean(raw json.RawMessage) (bool, bool) {
 	switch string(bytes.TrimSpace(raw)) {
 	case "true":
@@ -112,7 +122,7 @@ func ParseTree(raw []byte) (Tree, []FieldError) {
 		case "matchers", "continue":
 			errs = append(errs, FieldError{Pointer: p, Code: CodeRoot})
 		case "receiver":
-			s, ok := str(m.raw)
+			s, ok := text(m.raw)
 			if !ok {
 				errs = append(errs, schemaErr(p)...)
 				continue
@@ -145,7 +155,7 @@ func parseSetting(s *Settings, m member, p string) []FieldError {
 		}
 		gb := make([]string, 0, len(es))
 		for i, e := range es {
-			v, ok := str(e)
+			v, ok := text(e)
 			if !ok {
 				return schemaErr(p + "/" + strconv.Itoa(i))
 			}
@@ -153,7 +163,7 @@ func parseSetting(s *Settings, m member, p string) []FieldError {
 		}
 		s.GroupBy = &gb
 	case "groupWait", "groupInterval", "repeatInterval":
-		v, ok := str(m.raw)
+		v, ok := text(m.raw)
 		if !ok {
 			return schemaErr(p)
 		}
@@ -203,11 +213,11 @@ func parseRoute(raw json.RawMessage, p string, depth int) (Route, []FieldError) 
 		mp := p + "/" + escapePointer(m.name)
 		switch m.name {
 		case "id":
-			if _, ok := str(m.raw); !ok {
+			if _, ok := text(m.raw); !ok {
 				errs = append(errs, schemaErr(mp)...)
 			}
 		case "name":
-			s, ok := str(m.raw)
+			s, ok := text(m.raw)
 			if !ok || utf8.RuneCountInString(s) > MaxNameRunes {
 				errs = append(errs, schemaErr(mp)...)
 				continue
@@ -221,7 +231,7 @@ func parseRoute(raw json.RawMessage, p string, depth int) (Route, []FieldError) 
 			}
 			r.Continue = b
 		case "receiver":
-			s, ok := str(m.raw)
+			s, ok := text(m.raw)
 			if !ok {
 				errs = append(errs, schemaErr(mp)...)
 				continue

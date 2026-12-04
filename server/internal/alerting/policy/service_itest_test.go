@@ -233,3 +233,27 @@ func TestPolicyGetSnapshot(t *testing.T) {
 		})
 	}
 }
+
+// TestPolicyRejectsNUL (review r4 #16): a route name with a NUL is refused by the save and by a
+// draft simulation alike (policy.schema.invalid at /routes/0/name), and nothing is written.
+func TestPolicyRejectsNUL(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			raw := []byte(`{"routes":[{"name":"a\u0000b"}]}`)
+			want := []policy.FieldError{{Pointer: "/routes/0/name", Code: policy.CodeSchema}}
+			_, err := e.svc.Save(itestCtx(t), rc(e.org), 0, raw)
+			var ve *policy.ValidationError
+			if !errors.As(err, &ve) || fmt.Sprint(ve.Fields) != fmt.Sprint(want) {
+				t.Errorf("save = %v, want %v", err, want)
+			}
+			_, err = e.svc.Simulate(itestCtx(t), rc(e.org), policy.SimRequest{Labels: map[string]string{"a": "b"}, Draft: raw})
+			if !errors.As(err, &ve) || fmt.Sprint(ve.Fields) != fmt.Sprint(want) {
+				t.Errorf("draft simulation = %v, want %v", err, want)
+			}
+			if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_policies"); n != 0 {
+				t.Errorf("%d versions written", n)
+			}
+		})
+	}
+}

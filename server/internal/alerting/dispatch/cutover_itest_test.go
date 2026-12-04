@@ -781,3 +781,61 @@ func TestDeferredDeadlineKept(t *testing.T) {
 		})
 	}
 }
+
+// TestPruneKeepsSpanForDeferredDeadline (review r4 #15): a shared routed group's deadline W1,
+// deferred inside A's settled and expired pause span, keeps the span through a retention run (the
+// group has no rule_id; it holds a copy of A); after the takeover W1 is decided with A held, so no
+// repeat is sent at W1.
+func TestPruneKeepsSpanForDeferredDeadline(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			a, b := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := time.Now().Add(-12 * time.Hour).UTC().Truncate(time.Millisecond) // the span is past retention (2 × 4 h)
+			e.clock.Set(t0)
+			e.route(t, d, w, e.org, `{"groupBy":["team"],"groupInterval":"1m","repeatInterval":"1m","routes":[]}`)
+			x := map[string]string{"team": "x"}
+			e.emitL(t, e.org, a, 1, "firing", t0, x)
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			f := t0.Add(10 * time.Second)
+			w1 := f.Add(time.Minute)
+			e.pauseAt(t, a, f.Add(20*time.Second))
+			e.emitL(t, e.org, a, 1, "paused", f.Add(20*time.Second), x)
+			e.passAt(t, d, w, f.Add(20*time.Second))
+			e.resumeAt(t, a, f.Add(80*time.Second))
+			e.settleAt(t, a, f.Add(90*time.Second))
+			// B joins after W1 (a copy, not active at W1); an event visible after the span's end,
+			// committed after the ingest at W1, defers W1.
+			e.emitL(t, e.org, b, 1, "firing", w1.Add(5*time.Second), x)
+			once := false
+			d.withHook(func(_ context.Context, p hookPoint, _ string) error {
+				if p == hookIngestCommitted && !once {
+					once = true
+					e.emitL(t, e.org, b, 2, "firing", f.Add(95*time.Second), map[string]string{"team": "y"})
+				}
+				return nil
+			})
+			e.passAt(t, d, w, w1)
+			if s := e.q(`SELECT (cutoff_deadline IS NOT NULL)::text FROM notify_groups WHERE org_id = $1 AND group_key = $2`, e.org, `r1|@default|{team="x"}`); s != "true" {
+				t.Fatalf("W1 was not deferred (%s)", s)
+			}
+			if _, err := d.Prune(itestCtx(t), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if n := e.n(t, "SELECT count(*) FROM rule_pause_spans WHERE org_id = $1 AND rule_id = $2", e.org, a); n != 1 {
+				t.Fatalf("%d spans of A after the prune, want 1 (a deferred deadline is inside it)", n)
+			}
+			d2, _ := e.dispatcher(t, tt)
+			w2 := e.leader(t)
+			e.passAt(t, d2, w2, f.Add(100*time.Second))
+			for _, r := range e.nflog(t, e.org) {
+				if r.Reason == "repeat" && r.WindowStart.Equal(w1) {
+					t.Errorf("a repeat was sent at W1 for the held rule")
+				}
+			}
+		})
+	}
+}

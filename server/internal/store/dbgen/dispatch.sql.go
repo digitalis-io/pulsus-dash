@@ -1023,6 +1023,11 @@ WHERE s.org_id = $1 AND a.org_id = s.org_id AND a.id = s.rule_id
   AND coalesce(s.settled_at, a.deleted_at) < now() - make_interval(secs => $2::bigint)
   AND NOT EXISTS (SELECT 1 FROM notify_groups g WHERE g.org_id = s.org_id AND g.rule_id = s.rule_id
                   AND g.next_flush_at < coalesce(s.settled_at, a.deleted_at))
+  -- A routed group (rule_id NULL) holding a copy of the rule, with its next or deferred deadline
+  -- before the span's end (#575).
+  AND NOT EXISTS (SELECT 1 FROM notify_alerts c JOIN notify_groups g ON g.org_id = c.org_id AND g.group_hash = c.group_hash
+                  WHERE c.org_id = s.org_id AND c.rule_id = s.rule_id
+                    AND least(g.next_flush_at, coalesce(g.cutoff_deadline, g.next_flush_at)) < coalesce(s.settled_at, a.deleted_at))
   AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.org_id = s.org_id AND e.rule_id = s.rule_id AND e.consumed_at IS NULL
                   AND coalesce(e.visible_at, e.created_at) < coalesce(s.settled_at, a.deleted_at))
 `
@@ -1033,7 +1038,8 @@ type PrunePauseSpansParams struct {
 }
 
 // PrunePauseSpans (#616) deletes spans settled (or ended by the rule's deletion) longer than keep
-// ago that no deadline can still reach: no group of the rule is due before the span's end, and no
+// ago that no deadline can still reach: no group of the rule, and no routed group holding a copy of
+// it, is due (or has a deferred deadline) before the span's end, and no
 // unconsumed outbox event of the rule became visible before it (folding one could create a group
 // whose first deadline falls inside the span).
 func (q *Queries) PrunePauseSpans(ctx context.Context, arg PrunePauseSpansParams) (int64, error) {

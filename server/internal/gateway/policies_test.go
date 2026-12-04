@@ -100,3 +100,13 @@ func TestSimulateRawTypes(t *testing.T) {
 		t.Errorf("a valid request = %d %s", r.status, r.raw)
 	}
 }
+
+// TestPolicyPutRejectsNUL (review r4 #16): a NUL in a route name is a 400 policy.schema.invalid,
+// not a store failure.
+func TestPolicyPutRejectsNUL(t *testing.T) {
+	h := New(Deps{Policies: &fakePolicies{}, Org: core.OrgID{1}})
+	r := doRule(t, h, "PUT", policyPath, `{"routes":[{"name":"a\u0000b"}]}`, map[string]string{"If-Match": `"0"`})
+	if _, _, fields := errorOf(r); r.status != 400 || !slices.Equal(fields, []string{"/routes/0/name policy.schema.invalid"}) {
+		t.Errorf("PUT = %d %v, want 400 /routes/0/name policy.schema.invalid", r.status, fields)
+	}
+}

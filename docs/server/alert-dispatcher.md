@@ -196,8 +196,9 @@ A rule paused through the [rules API](alert-rules-api.md) (#616) sends nothing u
   ends the episodes at `deleted_at`, Paused instances or not. A span left open by an older binary's
   delete ends at `deleted_at` the same way.
 - **Retention.** The daily retention run deletes spans settled (or ended by the rule's deletion)
-  more than 2 × RepeatInterval ago that no deadline can still reach: no group of the rule is due
-  before the span's end, and no unconsumed outbox event of the rule became visible before it (its
+  more than 2 × RepeatInterval ago that no deadline can still reach: no group of the rule, and no
+  routed group holding a copy of it, is due (or has a deferred `cutoff_deadline`) before the span's
+  end, and no unconsumed outbox event of the rule became visible before it (its
   folding could create a group whose first deadline falls inside the span).
 - **The first eligible deadline reconciles.** A receiver, route or notify change made during the
   pause retires the old lineage then (a `reset` row), and the new default gets a `first`. An
