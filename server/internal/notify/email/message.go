@@ -107,7 +107,8 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	if b.Len() > maxMessage {
 		return notify.RenderResult{}, errTooLarge
 	}
-	return notify.RenderResult{Body: b.Bytes(), Fallback: rn.Fallback}, nil
+	// The rendered text and HTML are over every selected alert: the message carries them all (#576).
+	return notify.RenderResult{Body: b.Bytes(), Fallback: rn.Fallback, Kept: len(rn.Alerts)}, nil
 }
 
 // parent is the job key of the lineage's first message for this integration: JobKey(thread,

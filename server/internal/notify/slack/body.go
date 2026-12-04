@@ -84,7 +84,8 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	if err := enc.Encode(&b); err != nil {
 		return notify.RenderResult{}, err
 	}
-	return notify.RenderResult{Body: bytes.TrimSuffix(buf.Bytes(), []byte("\n")), Fallback: rn.Fallback}, nil
+	// The rendered text is over every selected alert: the body carries them all (#576, Kept).
+	return notify.RenderResult{Body: bytes.TrimSuffix(buf.Bytes(), []byte("\n")), Fallback: rn.Fallback, Kept: len(rn.Alerts)}, nil
 }
 
 // escape escapes Slack's three control characters.
