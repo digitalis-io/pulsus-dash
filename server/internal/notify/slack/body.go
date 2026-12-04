@@ -69,23 +69,70 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	secs, err := sections(ctx, rn.Body)
+	secs, left, err := sectionsLeft(ctx, rn.Body)
 	if err != nil {
 		return notify.RenderResult{}, err
+	}
+	// The section limit dropped the text's tail: the message is rendered again over the longest
+	// prefix of the alerts whose text fits, so every alert the message names is a member of it and
+	// none beyond (#576 review r2 R2-3: Kept is what the body carries).
+	kept, fallback := len(rn.Alerts), rn.Fallback
+	if left && rn.Rerender != nil {
+		lo, hi := 0, len(rn.Alerts)-1 // the largest k in [lo, hi] whose text fits; k = 0 is taken if none does
+		best := struct {
+			k           int
+			title, text string
+			fb          string
+			secs        []string
+		}{k: -1}
+		for lo <= hi {
+			k := (lo + hi) / 2
+			t, x, fb, err := rn.Rerender(rn.Alerts[:k])
+			if err != nil {
+				return notify.RenderResult{}, err
+			}
+			ss, l, err := sectionsLeft(ctx, x)
+			if err != nil {
+				return notify.RenderResult{}, err
+			}
+			if !l {
+				best.k, best.title, best.text, best.fb, best.secs = k, t, x, fb, ss
+				lo = k + 1
+			} else {
+				hi = k - 1
+			}
+		}
+		if best.k < 0 {
+			// Even no alert fits: the message keeps the cut text of the empty render.
+			t, x, fb, err := rn.Rerender(rn.Alerts[:0])
+			if err != nil {
+				return notify.RenderResult{}, err
+			}
+			ss, _, err := sectionsLeft(ctx, x)
+			if err != nil {
+				return notify.RenderResult{}, err
+			}
+			best.k, best.title, best.fb, best.secs = 0, t, fb, ss
+		}
+		kept, fallback, secs = best.k, best.fb, best.secs
+		if title = best.title; strings.TrimSpace(title) == "" {
+			title = fallbackTitle
+		}
 	}
 	blocks := make([]wireBlock, 0, len(secs))
 	for _, s := range secs {
 		blocks = append(blocks, wireBlock{Type: "section", Text: wireText{Type: "mrkdwn", Text: s}})
 	}
-	b := wireBody{Text: escape(title), Attachments: []wireAttachment{{Color: colourOf(rn), Blocks: blocks}}}
+	shown := *rn
+	shown.Alerts = rn.Alerts[:kept]
+	b := wireBody{Text: escape(title), Attachments: []wireAttachment{{Color: colourOf(&shown), Blocks: blocks}}}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(&b); err != nil {
 		return notify.RenderResult{}, err
 	}
-	// The rendered text is over every selected alert: the body carries them all (#576, Kept).
-	return notify.RenderResult{Body: bytes.TrimSuffix(buf.Bytes(), []byte("\n")), Fallback: rn.Fallback, Kept: len(rn.Alerts)}, nil
+	return notify.RenderResult{Body: bytes.TrimSuffix(buf.Bytes(), []byte("\n")), Fallback: fallback, Kept: kept}, nil
 }
 
 // escape escapes Slack's three control characters.
@@ -290,9 +337,16 @@ func cutAt(as []atom) section {
 // the tenth the same way, and nothing after that is read. An empty text is one section,
 // _No details_. The work is linear in the text read; ctx ends it.
 func sections(ctx context.Context, text string) ([]string, error) {
+	out, _, err := sectionsLeft(ctx, text)
+	return out, err
+}
+
+// sectionsLeft is sections, and reports whether the section limit left text out (the tail
+// after the tenth section).
+func sectionsLeft(ctx context.Context, text string) ([]string, bool, error) {
 	text = strings.TrimRight(text, "\n")
 	if strings.TrimSpace(text) == "" {
-		return []string{noDetails}, nil
+		return []string{noDetails}, false, nil
 	}
 	var secs []section
 	var cur section
@@ -307,12 +361,12 @@ lines:
 		var line string
 		line, rest, more = strings.Cut(rest, "\n")
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		st := &stream{ctx: ctx, tok: newTokenizer([]rune(line), false)}
 		for {
 			if err := st.fill(maxSection); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			if started && st.done && cur.n+1+st.n <= maxSection {
 				cur.add(newline)
@@ -334,7 +388,7 @@ lines:
 			cur = st.cut()
 			emit()
 			if err := st.fill(0); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			if st.done && len(st.buf) == 0 {
 				break
@@ -365,9 +419,9 @@ lines:
 		}
 	}
 	if len(out) == 0 {
-		return []string{noDetails}, nil
+		return []string{noDetails}, leftover, nil
 	}
-	return out, nil
+	return out, leftover, nil
 }
 
 func indexRune(rs []rune, r rune) int {

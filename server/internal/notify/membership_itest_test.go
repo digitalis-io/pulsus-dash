@@ -303,3 +303,44 @@ func TestOutcomeDurable(t *testing.T) {
 		})
 	}
 }
+
+// TestSlackMembershipKept (#576 review r2 R2-3): a Slack message whose text runs past the ten
+// sections is rendered again over the alerts that fit: of 13 alerts whose lines each fill a
+// section, the frozen message names the first 10, those 10 are the job's members, and the log
+// counts 3 truncated.
+func TestSlackMembershipKept(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			text, _ := json.Marshal(map[string]string{"text": "{{ range .Alerts }}{{ .Fingerprint }} " + strings.Repeat("x", 2900) + "\n{{ end }}"})
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 2,
+				Hook: notifytest.Hook{Kind: "slack", URL: rc.URL + "/services/x"}, Templates: string(text)})
+			n := keyedFixture(13)
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, IntegrationKind: "slack"})
+			e.start(t, wopts{})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			reqs := rc.all()
+			if len(reqs) != 1 {
+				t.Fatalf("%d requests, want 1; job %+v", len(reqs), e.job(t, id))
+			}
+			var named []string
+			for _, a := range n.Alerts {
+				if strings.Contains(string(reqs[0].body), a.Fingerprint) {
+					named = append(named, a.Fingerprint)
+				}
+			}
+			sort.Strings(named)
+			members := e.members(t, id)
+			if len(named) != 10 || strings.Join(members, ",") != strings.Join(named, ",") {
+				t.Errorf("the message names %d alerts %v, members %v; want the same 10", len(named), named, members)
+			}
+			if j := e.job(t, id); string(j.body) != string(reqs[0].body) {
+				t.Error("the frozen body is not the message sent")
+			}
+			if l, _ := e.logOf(t, id); l.alerts != 13 || l.truncated != 3 || l.outcome != "delivered" {
+				t.Errorf("log %+v, want 13 alerts, 3 truncated, delivered", l)
+			}
+		})
+	}
+}
