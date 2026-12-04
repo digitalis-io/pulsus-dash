@@ -242,7 +242,7 @@ func sprint(c *Call, w sink, args []any, ln bool) error {
 				return err
 			}
 		}
-		if err := fmtValue(c, w, a); err != nil {
+		if err := fmtTop(c, w, a); err != nil {
 			return err
 		}
 	}

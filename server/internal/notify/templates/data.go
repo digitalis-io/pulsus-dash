@@ -452,6 +452,9 @@ func (in *Incident) TmplField(_ *gotmpl.Call, name string, args []any) (any, err
 	return nil, gotmpl.ErrNoField
 }
 
+// TmplPointer marks the root as a pointer: the standard executor receives *Data.
+func (d *Data) TmplPointer() {}
+
 var dataFields = []string{"Receiver", "Status", "NotificationReason", "ExternalURL", "Alerts", "FiringCount", "ResolvedCount",
 	"GroupLabels", "CommonLabels", "CommonAnnotations", "RouteLabels", "Incident", "RCA", "Test"}
 

@@ -49,6 +49,11 @@ type Slicer interface {
 // Comparable cannot be compared.
 type Comparable interface{ TmplEqual(other any) bool }
 
+// Pointer marks a model value the standard executor sees as a pointer (the root data, passed
+// as a pointer): it compares by identity and is a different kind from a struct. Struct-valued
+// fields reached through adapter pointers keep their struct kind.
+type Pointer interface{ TmplPointer() }
+
 // Sizer is a value that knows its DeepSize.
 type Sizer interface{ DeepSize() int }
 
@@ -248,8 +253,13 @@ func eq(a any, bs []any) (bool, error) {
 				// The standard executor's == on two non-basic values: operands of different
 				// kinds (a collection and a struct) cannot be compared; then an error when the
 				// second is not comparable, else equal only for the same type and fields.
-				if valueKind(a) != valueKind(b) {
+				ka := valueKind(a)
+				if ka != valueKind(b) {
 					return false, errExec
+				}
+				if ka == pointerKind {
+					t = a == b // pointers compare by identity
+					break
 				}
 				_, bTime := b.(time.Time)
 				_, bComp := b.(Comparable)
@@ -277,10 +287,15 @@ const (
 	sliceKind = iota + 1
 	mapKind
 	structKind
+	pointerKind
 )
 
-// valueKind is a non-basic value's kind: a map (a label set included), a list, or a struct.
+// valueKind is a non-basic value's kind: a pointer (the root data), a map (a label set
+// included), a list, or a struct.
 func valueKind(v any) int {
+	if _, ok := v.(Pointer); ok {
+		return pointerKind
+	}
 	if isMap(v) {
 		return mapKind
 	}

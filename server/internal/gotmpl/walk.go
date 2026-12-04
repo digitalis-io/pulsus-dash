@@ -95,10 +95,24 @@ func fmtValue(c *Call, w sink, v any) error {
 	if isMap(v) {
 		return fmtMap(c, w, v)
 	}
+	if _, ok := v.(Pointer); ok && c.walk > 0 {
+		return errExec // fmt prints a nested pointer as its address
+	}
 	if s, ok := v.(Struct); ok {
 		return fmtStruct(c, w, s)
 	}
 	return errExec
+}
+
+// fmtTop is fmt's %v of one operand of print, printf or join: a pointer to a struct (the root)
+// prints as &{…}. An action's value is dereferenced first, so it prints without the &.
+func fmtTop(c *Call, w sink, v any) error {
+	if _, ok := v.(Pointer); ok {
+		if _, err := w.WriteString("&"); err != nil {
+			return err
+		}
+	}
+	return fmtValue(c, w, v)
 }
 
 func fmtSeq(c *Call, w sink, v any, n int) error {

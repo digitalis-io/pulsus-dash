@@ -209,7 +209,7 @@ func fmtVerb(c *Call, w sink, scratch []byte, sp verbSpec, v any) error {
 	if sp.verb != 'v' || sp.widOK || sp.precOK || sp.minus || sp.zero {
 		return errNarrow
 	}
-	return fmtValue(c, w, v)
+	return fmtTop(c, w, v)
 }
 
 // fmtText formats a string for s, v, q and x.
