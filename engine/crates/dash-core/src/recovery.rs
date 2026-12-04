@@ -63,11 +63,45 @@ pub enum GpuErrorKind {
     Internal,
 }
 
+/// Why the GPU could not start (#611, T05-013): a category; the error it came from (a driver's
+/// or the browser's message) is dropped where it is made, so no text can reach a log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum InitFailure {
+    #[error("no-adapter")]
+    NoAdapter,
+    #[error("device")]
+    Device,
+    #[error("surface")]
+    Surface,
+}
+
+impl InitFailure {
+    /// A device request that failed; its error is dropped.
+    pub fn device<E>(_error: E) -> Self {
+        Self::Device
+    }
+
+    /// A surface that could not be made or configured; its error is dropped.
+    pub fn surface<E>(_error: E) -> Self {
+        Self::Surface
+    }
+}
+
 /// The worker's console lines of a failure (#611, T05-013). They take a category and nothing else,
 /// so no payload, message or path (a panic's, a driver's, a validation error's) can reach the
 /// console in any build.
 pub mod lines {
-    use super::{FatalCategory, GpuErrorKind, LostReason};
+    use super::{FatalCategory, GpuErrorKind, InitFailure, LostReason};
+
+    /// WebGPU did not start; WebGL2 is tried next.
+    pub fn webgpu_retry(f: InitFailure) -> String {
+        format!("pulsus engine: webgpu unavailable ({f}); trying webgl2")
+    }
+
+    /// No GPU at all: the boot's status is 4.
+    pub fn no_gpu(f: InitFailure) -> String {
+        format!("pulsus engine: no gpu ({f})")
+    }
 
     /// A panic, before its trap.
     pub const PANIC: &str = "pulsus engine: panic";

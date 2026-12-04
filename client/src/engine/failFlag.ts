@@ -14,6 +14,8 @@
  * that throws (blocked, or in a sandbox) is ignored. Limitation: without storage a reload tries
  * the engine again, uncounted.
  */
+import { engineReason } from './reason';
+
 const KEY = 'pulsus-dash.engine-failed';
 /** Why (the failure's message), beside the flag: `data-engine-reason` and the boot log read it. */
 const REASON_KEY = 'pulsus-dash.engine-failed-reason';
@@ -43,7 +45,8 @@ function store(n: number, reason?: string): void {
   count = n;
   try {
     sessionStorage.setItem(KEY, String(n));
-    if (reason !== undefined) sessionStorage.setItem(REASON_KEY, reason);
+    // #611: only a category is stored (`engineReason`).
+    if (reason !== undefined) sessionStorage.setItem(REASON_KEY, engineReason(reason));
   } catch {
     // The memory flag still holds for this page.
   }
@@ -70,7 +73,7 @@ export function sessionFailed(): boolean {
 /** Marks the session failed; the page's first mark (or its retry) adds one to the count. */
 export function markSessionFailed(reason?: string): void {
   before ??= failureCount();
-  if (reason !== undefined) failedReason = reason;
+  if (reason !== undefined) failedReason = engineReason(reason);
   store(before + 1, reason);
 }
 
@@ -79,7 +82,13 @@ export function sessionFailedReason(): string | null {
   if (!sessionFailed()) return null;
   if (failedReason !== null) return failedReason;
   try {
-    return sessionStorage.getItem(REASON_KEY);
+    const raw = sessionStorage.getItem(REASON_KEY);
+    if (raw === null) return null;
+    // #611: a reason an older build stored (its error's text) is replaced on read; the count
+    // stays.
+    const safe = engineReason(raw);
+    if (safe !== raw) sessionStorage.setItem(REASON_KEY, safe);
+    return safe;
   } catch {
     return null;
   }
@@ -105,7 +114,7 @@ export function bootPolicy(): BootPolicy {
 
 /** `data-engine-reason` and the boot log while a retry runs: `retrying:<count>:<reason>`. */
 export function retryingReason(p: BootPolicy & { kind: 'retry' }): string {
-  return `retrying:${String(p.failures)}:${p.reason}`;
+  return `retrying:${String(p.failures)}:${engineReason(p.reason)}`;
 }
 
 /** A retry starts: it is counted now, so a boot that never settles still counts. */

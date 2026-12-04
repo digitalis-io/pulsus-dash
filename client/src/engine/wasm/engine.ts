@@ -42,7 +42,7 @@
  *
  * The session flag is injected (`markFailed`): this directory imports only `../api` (T03-001).
  */
-import type { FrameInit, SeriesFrame } from '../api';
+import { engineReason, type FrameInit, type SeriesFrame } from '../api';
 import {
   BOOT_TIMEOUT_MS,
   bootFaults,
@@ -252,7 +252,7 @@ function markFailure(
 ): void {
   if (typeof performance === 'undefined' || typeof performance.mark !== 'function') return;
   try {
-    performance.mark(name, { detail });
+    performance.mark(name, { detail: { ...detail, reason: engineReason(detail.reason) } });
   } catch {
     // A browser without mark details: the console line still names the reason.
   }
@@ -800,10 +800,9 @@ class EngineHost implements Backend {
       const load = this.o.fallbackFace ?? loadFallbackFace;
       p = load(file).then(
         (b) => b,
-        (e: unknown) => {
-          console.warn(
-            `pulsus engine: fallback face ${file}: ${e instanceof Error ? e.message : String(e)}`,
-          );
+        () => {
+          // #611: no error text in the console.
+          console.warn('pulsus engine: fallback face: error');
           return null;
         },
       );
@@ -844,6 +843,9 @@ class EngineHost implements Backend {
     const i32 = s.memory === undefined ? null : new Int32Array(s.memory.buffer, s.cb, CB_BYTES / 4);
     const word = (off: number): number => (i32 === null ? 0 : Atomics.load(i32, off / 4) >>> 0);
     const batch = this.batch;
+    // #611: a request of a worker that is no longer the current, ready one settles at once (no
+    // waiter a replacement's reply could answer).
+    const live = (): boolean => this.state === 'ready' && this.render?.worker === worker;
     return {
       ring,
       batches: () => ({
@@ -864,32 +866,40 @@ class EngineHost implements Backend {
         worker.postMessage({ t: 'probe-unfreeze', id } satisfies MainToRender);
       },
       synth: (id, series, points) =>
-        new Promise<SynthAck>((resolve) => {
-          this.synthWaits.push({ id, resolve });
-          worker.postMessage({ t: 'probe-synth', id, series, points } satisfies MainToRender);
-        }),
+        !live()
+          ? Promise.resolve<SynthAck>({ ok: false, bytes: 0, reason: 'restart' })
+          : new Promise<SynthAck>((resolve) => {
+              this.synthWaits.push({ id, resolve });
+              worker.postMessage({ t: 'probe-synth', id, series, points } satisfies MainToRender);
+            }),
       chunk: (id) =>
-        new Promise<ChunkInfo | null>((resolve) => {
-          this.chunkWaits.push({ id, resolve });
-          worker.postMessage({ t: 'probe-chunk', id } satisfies MainToRender);
-        }),
+        !live()
+          ? Promise.resolve(null)
+          : new Promise<ChunkInfo | null>((resolve) => {
+              this.chunkWaits.push({ id, resolve });
+              worker.postMessage({ t: 'probe-chunk', id } satisfies MainToRender);
+            }),
       trap: () => {
         worker.postMessage({ t: 'probe-trap' } satisfies MainToRender);
       },
       chunks: () =>
-        new Promise<ChunkStats | null>((resolve) => {
-          this.statWaits.push((json) => {
-            resolve(JSON.parse(json) as ChunkStats | null);
-          });
-          worker.postMessage({ t: 'chunk-stats' } satisfies MainToRender);
-        }),
+        !live()
+          ? Promise.resolve(null)
+          : new Promise<ChunkStats | null>((resolve) => {
+              this.statWaits.push((json) => {
+                resolve(JSON.parse(json) as ChunkStats | null);
+              });
+              worker.postMessage({ t: 'chunk-stats' } satisfies MainToRender);
+            }),
       inputLog: () =>
-        new Promise<InputRec[]>((resolve) => {
-          this.probeWaits.push((json) => {
-            resolve(JSON.parse(json) as InputRec[]);
-          });
-          worker.postMessage({ t: 'probe-input' } satisfies MainToRender);
-        }),
+        !live()
+          ? Promise.resolve([])
+          : new Promise<InputRec[]>((resolve) => {
+              this.probeWaits.push((json) => {
+                resolve(JSON.parse(json) as InputRec[]);
+              });
+              worker.postMessage({ t: 'probe-input' } satisfies MainToRender);
+            }),
     };
   }
 
@@ -955,7 +965,7 @@ class EngineHost implements Backend {
       // The worker kept as the decoder after a fatal report failed (its render or a pool worker):
       // its decodes end `gone`, once.
       if (this.decoder !== null) {
-        console.error(`pulsus engine: the decoder failed: ${reason}`);
+        console.error(`pulsus engine: the decoder failed: ${engineReason(reason)}`);
         this.decoder.terminate();
         this.decoder = null;
         setReleaser(null);
@@ -989,7 +999,7 @@ class EngineHost implements Backend {
 
   /** #611: a restart's reason, logged and marked. */
   private restarting(reason: FailureCategory): void {
-    console.warn(`pulsus engine: restarting after a trap: ${reason}`);
+    console.warn(`pulsus engine: restarting after a trap: ${engineReason(reason)}`);
     markFailure('rum:engine_restart', { reason, mode: this.mode, tier: this.tier });
   }
 
@@ -1054,7 +1064,7 @@ class EngineHost implements Backend {
   /** The engine ends for the session (#611: `reason` logged and marked `rum:engine_fatal`). */
   private fatal(reason: FailureCategory, keep: 'decoder' | 'none' = 'none'): void {
     if (this.state === 'dead') return;
-    console.error(`pulsus engine: fatal: ${reason}`);
+    console.error(`pulsus engine: fatal: ${engineReason(reason)}`);
     markFailure('rum:engine_fatal', { reason, mode: this.mode, tier: this.tier });
     this.state = 'dead';
     this.failSynths('fatal');

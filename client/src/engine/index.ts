@@ -22,7 +22,7 @@ import { createContext } from 'react';
 import { setRangeDecoder, streamDecoder, type DecodeSession } from '../api/rangeDecoder';
 import type { ChartEngine } from './api';
 import { Canvas2DEngine } from './canvas2d/Canvas2DEngine';
-import { attemptsFor, bootChain, safeBootError } from './bootChain';
+import { attemptsFor, bootChain, safeBootError, safeLoader } from './bootChain';
 import {
   asRetry,
   bootPolicy,
@@ -124,12 +124,27 @@ export function defaultChartEngine(): ChartEngine {
       const search = location.search;
       const probed = import('../dev/engineProbe').then((p) => p.installProbe(load, search));
       engine = new RoutingEngine(
-        markOnFailure(asRetry(policy, () => probed.then((get) => get()))),
+        // #611: the probe's import failing (its message names a URL) is a category too.
+        markOnFailure(
+          asRetry(
+            policy,
+            safeLoader(() => probed.then((get) => get())),
+          ),
+        ),
         canvas2d,
         routing,
       );
     } else {
-      engine = new RoutingEngine(markOnFailure(asRetry(policy, () => load())), canvas2d, routing);
+      engine = new RoutingEngine(
+        markOnFailure(
+          asRetry(
+            policy,
+            safeLoader(() => load()),
+          ),
+        ),
+        canvas2d,
+        routing,
+      );
     }
   } else if (
     import.meta.env.VITE_ENGINE_FAULTS === '1' &&

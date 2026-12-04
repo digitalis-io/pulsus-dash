@@ -11,16 +11,8 @@ use wasm_bindgen::JsCast;
 
 use crate::recovery::{GpuErrorKind, LostReason, lines};
 
-/// Why the GPU could not start.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum InitError {
-    #[error("no adapter")]
-    NoAdapter,
-    #[error("device: {0}")]
-    Device(String),
-    #[error("surface: {0}")]
-    Surface(String),
-}
+/// Why the GPU could not start: a category only (#611).
+pub(crate) type InitError = crate::recovery::InitFailure;
 
 /// The device and what made it.
 pub(crate) struct Gpu {
@@ -71,7 +63,7 @@ async fn device(
     adapter
         .request_device(&desc)
         .await
-        .map_err(|e| InitError::Device(e.to_string()))
+        .map_err(InitError::device)
 }
 
 /// The surface format: `Bgra8Unorm` or `Rgba8Unorm`, never sRGB (D-BLEND).
@@ -150,10 +142,10 @@ async fn webgpu() -> Result<Gpu, InitError> {
 async fn webgl2() -> Result<Gpu, InitError> {
     let instance = wgpu::Instance::new(instance(wgpu::Backends::GL));
     let canvas = web_sys::OffscreenCanvas::new(1, 1)
-        .map_err(|_| InitError::Surface("OffscreenCanvas".into()))?;
+        .map_err(InitError::surface)?;
     let surface = instance
         .create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas.clone()))
-        .map_err(|e| InitError::Surface(e.to_string()))?;
+        .map_err(InitError::surface)?;
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
             compatible_surface: Some(&surface),
@@ -164,7 +156,7 @@ async fn webgl2() -> Result<Gpu, InitError> {
     let limits = dash_gpu::requested_limits(Tier::T2, &adapter.limits());
     let (device, queue) = device(&adapter, limits).await?;
     let caps = surface.get_capabilities(&adapter);
-    let format = format(&caps).ok_or_else(|| InitError::Surface("no unorm format".into()))?;
+    let format = format(&caps).ok_or(InitError::Surface)?;
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         format,
@@ -205,7 +197,7 @@ impl Gpu {
             match webgpu().await {
                 Ok(g) => return Ok(g),
                 Err(e) => web_sys::console::warn_1(
-                    &format!("pulsus engine: WebGPU unavailable ({e}); trying WebGL2").into(),
+                    &crate::recovery::lines::webgpu_retry(e).into(),
                 ),
             }
         }

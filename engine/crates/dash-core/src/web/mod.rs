@@ -242,7 +242,7 @@ pub async fn engine_start(force_t2: bool, caps_bits: u32, epoch: u32) -> BootSta
             };
         }
         Err(e) => {
-            web_sys::console::warn_1(&format!("pulsus engine: no GPU ({e})").into());
+            web_sys::console::warn_1(&crate::recovery::lines::no_gpu(e).into());
             Status::Failed
         }
     };

@@ -1,7 +1,7 @@
 //! unit:engine-recovery-policy (plan #68 C1 §4.3, review r1 #2, #3): device loss while idle,
 //! repeated loss within 60 s, a failed restore and a restore on another tier.
 use dash_core::recovery::{
-    FatalCategory, GpuErrorKind, LossAction, LossPolicy, LostReason, Restored, lines,
+    FatalCategory, GpuErrorKind, InitFailure, LossAction, LossPolicy, LostReason, Restored, lines,
     restore_events, restored,
 };
 use dash_gpu::Tier;
@@ -102,5 +102,26 @@ fn the_worker_failure_lines_are_fixed_texts() {
         (GpuErrorKind::Internal, "pulsus engine: gpu error: internal"),
     ] {
         assert_eq!(lines::gpu_error(k), want);
+    }
+}
+
+#[test]
+fn a_gpu_start_failure_logs_its_category_only() {
+    // #611 (T05-013): a device or surface error carrying a driver's message, a label and a path is
+    // reduced where it is made; the retry and the final log name the category only.
+    let leaky = "SENTINEL_LABEL_job=checkout SENTINEL_TOKEN_s3cr3t /src/SENTINEL/path.rs";
+    let device = InitFailure::device(leaky.to_owned());
+    let surface = InitFailure::surface(leaky);
+    assert_eq!(
+        lines::webgpu_retry(device),
+        "pulsus engine: webgpu unavailable (device); trying webgl2"
+    );
+    assert_eq!(lines::no_gpu(surface), "pulsus engine: no gpu (surface)");
+    assert_eq!(
+        lines::no_gpu(InitFailure::NoAdapter),
+        "pulsus engine: no gpu (no-adapter)"
+    );
+    for line in [lines::webgpu_retry(device), lines::no_gpu(surface)] {
+        assert!(!line.contains("SENTINEL"), "{line}");
     }
 }

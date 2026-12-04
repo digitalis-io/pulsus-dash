@@ -644,3 +644,68 @@ describe('probe waiters across a restart (#611 r3)', () => {
     vi.unstubAllEnvs();
   });
 });
+
+describe('probe waiters at a fatal failure and while restarting (#611 r4)', () => {
+  async function probed(status = 1): Promise<Decoding & { hosts: ProbeHost[] }> {
+    vi.stubEnv('VITE_ENGINE_FAULTS', '1');
+    await import('../faults');
+    const hosts: ProbeHost[] = [];
+    const d = await decoding(
+      {
+        probe: {
+          onHost: (h) => {
+            hosts.push(h);
+          },
+        },
+      },
+      status,
+    );
+    return { ...d, hosts };
+  }
+
+  it('a hook and an input log pending at a fatal failure settle', async () => {
+    quietConsole();
+    const { p, b, hosts } = await probed();
+    const hook = b.hook((req) => ({ t: 'probe-device', req }));
+    const log = hosts[0]?.inputLog();
+    p.render[0]?.message({
+      t: 'events',
+      json: JSON.stringify([{ t: 'fatal', reason: 'device-lost:unknown' }]),
+    });
+    await flush();
+    await expect(hook).resolves.toBe('null');
+    await expect(log).resolves.toEqual([]);
+    vi.unstubAllEnvs();
+  });
+
+  it('a call while the replacement’s status is withheld settles at once; the replacement answers its own', async () => {
+    quietConsole();
+    const { p, b, hosts } = await probed();
+    p.render[0]?.drawn(1);
+    p.render[0]?.trap();
+    await flush();
+    // The restart is under way: the old host's probe and the backend's hook answer at once.
+    await expect(hosts[0]?.inputLog()).resolves.toEqual([]);
+    await expect(b.hook((req) => ({ t: 'probe-device', req }))).resolves.toBe('null');
+    expect(p.render[0]?.sent.filter((m) => m.t === 'probe-input')).toEqual([]);
+    const w2 = p.render[1];
+    w2?.status();
+    await flush();
+    const log = hosts[1]?.inputLog();
+    w2?.message({ t: 'probe-input', json: '[{"kind":2}]' });
+    await expect(log).resolves.toEqual([{ kind: 2 }]);
+    vi.unstubAllEnvs();
+  });
+
+  it('a call after a terminal failure settles at once', async () => {
+    quietConsole();
+    const { p, b, hosts } = await probed(2);
+    // A trap before any draw on WebGL2 ends the engine.
+    p.render[0]?.trap();
+    await flush();
+    await expect(hosts[0]?.inputLog()).resolves.toEqual([]);
+    await expect(hosts[0]?.chunks()).resolves.toBeNull();
+    await expect(b.hook((req) => ({ t: 'probe-device', req }))).resolves.toBe('null');
+    vi.unstubAllEnvs();
+  });
+});

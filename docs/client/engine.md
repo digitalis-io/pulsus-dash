@@ -1658,7 +1658,17 @@ which may hold labels, identifiers or source paths.
 | `restore-failed` | a device restore that found no device |
 
 The text itself (the panic's payload and location, the error's message, the driver's message) is
-never logged, in any build or mode. The boot path is reduced the same way before anything is
+never logged, in any build or mode. Every failure sink passes through one allowlist,
+`engineReason` (`engine/reason.ts`, also exported by the seam `engine/api.ts`): the console lines
+of `engine/` and the boot chain, the session flag's stored reason (on write, and on read, where a
+reason an older build stored is replaced and its count kept), each frame host's
+`data-engine-reason`, and the `rum:engine_*` marks. Anything that is not a category becomes
+`error`. Both engine loaders, the probe build's `engineProbe` import included, go through
+`safeLoader` before `markOnFailure`. A GPU that does not start logs `pulsus engine: webgpu
+unavailable (<no-adapter | device | surface>); trying webgl2` and `pulsus engine: no gpu (<…>)`
+(`recovery::InitFailure`, which drops the error where it is made). The probe build's requests
+(`inputLog`, `chunks`, `synth`, `chunk`, test hooks) to a worker that is no longer the current,
+ready one settle at once. The boot path is reduced the same way before anything is
 logged or stored in the session flag: a boot without a status is `engine status timeout`,
 `engine status load-timeout` or `engine status worker-error`; a failed status is `engine status
 <n>` (its reason is not posted); anything else that throws at startup (a worker the policy refuses,

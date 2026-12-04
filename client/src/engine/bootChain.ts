@@ -13,6 +13,21 @@
  * nothing else reaches the log, the rejection, or the session's stored reason.
  */
 
+import { engineReason } from './reason';
+
+/**
+ * A loader whose failure carries only a category (`safeBootError`): the engine's own and the
+ * probe build's (its `engineProbe` import), before `markOnFailure` and the route see it.
+ */
+export function safeLoader<A extends unknown[], T>(
+  load: (...a: A) => Promise<T>,
+): (...a: A) => Promise<T> {
+  return (...a: A) =>
+    load(...a).catch((e: unknown) => {
+      throw safeBootError(e);
+    });
+}
+
 /** One boot: the engine mode and whether WebGL2 is forced. */
 export interface Attempt {
   readonly mode: 'mt' | 'st';
@@ -43,6 +58,13 @@ export function bootReason(e: unknown): string {
  * anything else (an import that failed, a compile error) becomes `startup-error`.
  */
 export function safeBootError(e: unknown): Error {
+  if (
+    e instanceof Error &&
+    e.name === 'EngineBootFailed' &&
+    engineReason(e.message) !== e.message
+  ) {
+    return Object.assign(new Error('startup-error'), { name: 'EngineBootFailed' });
+  }
   const known = ['EngineBootFailed', 'EngineAbsent', 'AtlasStale', 'EngineIntegrity'];
   if (e instanceof Error && known.includes(e.name)) return e;
   return Object.assign(new Error('startup-error'), { name: 'EngineBootFailed' });
@@ -74,7 +96,9 @@ export async function bootChain<B>(
       reasons.push(`${attemptName(a)}: ${why}`);
       const next = attempts[i + 1];
       if (next !== undefined) {
-        log(`pulsus engine: ${attemptName(a)} failed: ${why}; trying ${attemptName(next)}`);
+        log(
+          `pulsus engine: ${attemptName(a)} failed: ${engineReason(why)}; trying ${attemptName(next)}`,
+        );
       }
     }
   }
