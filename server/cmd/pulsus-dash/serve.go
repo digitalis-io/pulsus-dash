@@ -21,6 +21,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
 	"github.com/digitalis-io/pulsus-dash/server/internal/annotations"
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
@@ -214,7 +215,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: rules.New(db, logger), Redaction: redact.NewService(db, logger),
-			ContactPoints: cps, Templates: cps, Org: install.BootstrapOrg, AuditPartitions: partitions,
+			ContactPoints: cps, Templates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger}),
+			Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status,
 			HTTP2Limits:    gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),

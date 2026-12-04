@@ -1,0 +1,107 @@
+package policy
+
+import "maps"
+
+// Failed is the first matcher of a node that did not hold, with the label's value (nil when the
+// label is missing).
+type Failed struct {
+	Matcher string  `json:"matcher"`
+	Value   *string `json:"value"`
+}
+
+// Step is one node of a routing trace.
+type Step struct {
+	RouteID   string  `json:"routeId"`
+	Depth     int     `json:"depth"`
+	Evaluated bool    `json:"evaluated"`
+	Matched   bool    `json:"matched"`
+	Continue  bool    `json:"continue"`
+	Failed    *Failed `json:"failed,omitempty"`
+}
+
+// Match is one routing result: the node, its receiver reference and the alert's group.
+type Match struct {
+	Node        *Node
+	Ref         string
+	GroupLabels map[string]string
+	GroupKey    string
+	GroupHash   [32]byte
+}
+
+// Trace is a routing walk: every node reached plus the siblings of matched nodes (not evaluated
+// when a match stopped them), and the matches depth-first.
+type Trace struct {
+	Steps   []Step
+	Matches []Match
+}
+
+// Route routes an alert's labels through the tree (§3.1): the root matches every alert; its
+// children are tried in order, the first match wins unless it has continue, which lets the later
+// siblings try; a matched node descends, and with no matching child it is itself the match. The
+// dispatcher and the simulator both call it.
+func (c *Compiled) Route(labels map[string]string) Trace {
+	tr := Trace{Steps: []Step{{RouteID: c.root.node.ID, Evaluated: true, Matched: true}}}
+	c.walk(c.root, labels, 0, &tr)
+	return tr
+}
+
+func (c *Compiled) walk(n *cnode, labels map[string]string, depth int, tr *Trace) {
+	matched, stopped := false, false
+	for _, ch := range n.children {
+		st := Step{RouteID: ch.node.ID, Depth: depth + 1, Continue: ch.cont}
+		if stopped {
+			tr.Steps = append(tr.Steps, st)
+			continue
+		}
+		st.Evaluated = true
+		if f := ch.fail(labels); f != nil {
+			st.Failed = f
+			tr.Steps = append(tr.Steps, st)
+			continue
+		}
+		st.Matched = true
+		tr.Steps = append(tr.Steps, st)
+		c.walk(ch, labels, depth+1, tr)
+		matched = true
+		stopped = !ch.cont
+	}
+	if !matched {
+		tr.Matches = append(tr.Matches, match(n.node, labels))
+	}
+}
+
+// fail is the node's first matcher that does not hold, or nil.
+func (n *cnode) fail(labels map[string]string) *Failed {
+	for i := range n.matchers {
+		m := &n.matchers[i]
+		if m.holds(labels) {
+			continue
+		}
+		f := &Failed{Matcher: m.text}
+		if v, ok := labels[m.name]; ok {
+			f.Value = &v
+		}
+		return f
+	}
+	return nil
+}
+
+// match is the alert's group at a node: groupBy's labels that are present, or every label.
+func match(n *Node, labels map[string]string) Match {
+	var gl map[string]string
+	if n.All {
+		gl = maps.Clone(labels)
+		if gl == nil {
+			gl = map[string]string{}
+		}
+	} else {
+		gl = make(map[string]string, len(n.GroupBy))
+		for _, k := range n.GroupBy {
+			if v, ok := labels[k]; ok {
+				gl[k] = v
+			}
+		}
+	}
+	key := GroupKey(n.Ref, gl)
+	return Match{Node: n, Ref: n.Ref, GroupLabels: gl, GroupKey: key, GroupHash: GroupHash(key)}
+}

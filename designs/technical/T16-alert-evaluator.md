@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-12-04 |
+| **Version** | 1.19-rc · 2026-12-04 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
 
 ## 0. Applicability under ADR-0015 and ADR-0014 (2026-11-19)
@@ -137,9 +137,9 @@ SCN-007).
 | [ALR-069](../product/07-alerting.md#alr-069--meta-alert-to-a-fallback-route) | §4.9 T16-017 | `itest:meta-alert-fallback` |
 | [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.9 T16-018 Watchdog through evaluate → route → deliver | `chaos:heartbeat-stops` (evaluator, router, Postgres each stopped → no heartbeat in 2 min) |
 | [ALR-071](../product/07-alerting.md#alr-071--policy-tree-editor-with-traffic-sankey) | §4.8 Sankey over `notification_deliveries` route paths | `itest:sankey-vs-deliveries` |
-| [ALR-072](../product/07-alerting.md#alr-072--routing-simulator) | §4.8 simulator incl. silences, mute timings, maintenance | `itest:routing-simulator-parity` |
+| [ALR-072](../product/07-alerting.md#alr-072--routing-simulator) | §4.8 simulator on the dispatcher's compiled tree ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); silences, mute timings, maintenance later | `itest:routing-simulator-parity` |
 | [ALR-073](../product/07-alerting.md#alr-073--route-to-the-owner-of-the-origin-entity) | §4.8 `owner_of_origin` | `itest:route-owner-of-origin` |
-| [ALR-074](../product/07-alerting.md#alr-074--grouping-and-timing) | §4.8 Alertmanager timings; `group_by: Incident`; T16-025 | `itest:routing-parity-alertmanager`; `e2e:one-page-per-incident` |
+| [ALR-074](../product/07-alerting.md#alr-074--grouping-and-timing) | §4.8 label grouping and route timings ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); `group_by: Incident`; T16-025 | `itest:routing-parity`; `e2e:one-page-per-incident` |
 | [ALR-075](../product/07-alerting.md#alr-075--escalation-chains) | §4.8 escalation chains; delegation | `itest:escalation-chain` |
 | [ALR-076](../product/07-alerting.md#alr-076--mute-timings) | §4.8 mute timings; decision row "muted (…)" | `itest:mute-timing-status` |
 | [ALR-077](../product/07-alerting.md#alr-077--silences-with-preview-reason-and-audit) | §4.8 silences: preview, reason, nudge, audit | `itest:silence-reason-audit` |
@@ -240,7 +240,10 @@ produce a notification on any route; it MAY still contribute to its composite an
 grouping. Switching `notify` off retires the rule's open lineages (a `reset` row, no resolve);
 switched back on while firing, the rule starts with a fresh `first`. The change is observed through
 `alert_rules.notify_revision`, which a trigger bumps for every writer
-([ADR-0076](../adr/0076-notification-episodes-and-lineages.md) §6).
+([ADR-0076](../adr/0076-notification-episodes-and-lineages.md) §6). In a group shared by several
+rules (a routed organisation, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)
+§5) no lineage is retired: each sent member records its rule's revision, and the fresh `first`
+after an off-and-on applies to that rule's members only, in the group's lineage.
 
 #### T16-008 — No dependency on the PulsusDB ruler or ingest
 **MUST** — Every rule kind MUST evaluate and notify with the PulsusDB ruler disabled and with
@@ -663,7 +666,9 @@ pub struct Route {
 #### T16-025 — Imported timings are preserved
 **MUST** — Routes imported from Alertmanager or other existing alerting systems MUST keep their `group_wait`,
 `group_interval` and `repeat_interval`; the 10 s incident default applies only to routes created in
-Dash. The routing editor shows the difference.
+Dash. The routing editor shows the difference. The defaults (10 s / 5 min / 4 h) fill only the root's
+unset timings; a set timing is kept exactly as written, at most 365 days
+([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) §4).
 
 **Dispatcher on the leader** ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §3).
 Grouping crosses rules, so the dispatcher runs on the alerting leader under its token. The
@@ -685,9 +690,23 @@ deadlines are `W + group_interval`, never clamped to now. A group empty at W res
 earliest future episode's origin. A deadline is decided once the rule's events up to the cutoff
 recorded at its first try are folded.
 
-**The interim default route (#601).** Until routing (#575): one route, `default`, to the
-organisation's default contact point; one group per rule (`default:{rule="<uuid>"}`); timings
-10 s / 5 min / 4 h; NoData and Error episodes are notified as their own identities.
+**The interim default route (#601).** At policy version 0 (no policy saved): one route,
+`default`, to the organisation's default contact point; one group per rule
+(`default:{rule="<uuid>"}`); timings 10 s / 5 min / 4 h; NoData and Error episodes are notified as
+their own identities.
+
+**Routing (#575, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)).** Each
+organisation has one versioned policy tree (the API's JSON; `notification_policies`). A group is a
+(receiver reference, group labels) pair, key `r1|<ref>|{labels}`: the matched node's inherited
+contact point uid or `@default`, and its `groupBy` labels (`["..."]` all, `[]` none). An episode
+is placed, one copy per group with the routes placing it (`route_ids`), when it opens and at a
+switch only. A save writes a version; the leader assigns a boundary B and E_B, finishes the work
+before them under the routed version, and switches in one fenced transaction (or drops B when a
+deadline before B is left). A routed group uses the shortest interval and repeat of its copies'
+routes, lowers an undecided group's first deadline to the shortest wait, and decides once at its
+latest due deadline. Notify revisions and pause holds apply per rule inside a shared group. The
+routing simulator routes through the same compiled tree. Inhibition, YAML import and the chunked
+switch are #575 part B.
 
 #### T16-013 — No duplicate notification across failover
 **MUST** — The dispatcher MUST record each send in `nflog` (lineage, seq, the sent firing and
@@ -697,7 +716,10 @@ handing it to delivery: a group is (re)sent only when a new identity fires, a se
 row, its `delivery_jobs` rows, the group's next deadline and the episodes it deletes MUST be
 written in one fenced transaction (T16-006); outbox rows are consumed in the fenced transaction
 that folds them into episodes. Row keys are `SHA-256("n1" ‖ org ‖ lineage ‖ seq)` under a
-random-id lineage, so no key is reused and a replayed row inserts nothing
+random-id lineage, so no key is reused and a replayed row inserts nothing. A saved policy version
+is applied at a boundary the leader assigns: the events up to E_B and the deadlines before B are
+decided under the routed version, and the switch is one fenced transaction
+([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) §2)
 ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)).
 
 #### T16-038 — Idempotent delivery
@@ -1555,9 +1577,10 @@ credentials.
   series against golden transitions of the reference rule semantics (captured once); the Go and TS
   implementations produce identical transitions on the shared corpus.
 - `prop:flapping-damping`: the 8-minute crossing series of ALR-008.
-- **Routing parity** (`itest:routing-parity-alertmanager`): imported Alertmanager configs and label
-  sets compared against Alertmanager's own routing (golden outputs captured once), including
-  `continue`, inhibition and time intervals.
+- **Routing parity** (`itest:routing-parity`): the captured routing corpus (`wire/fixtures/routing`:
+  trees and label sets with expected receivers, groups and timings captured once from the
+  reference routing semantics, stored as data) saved through the API and delivered by the
+  dispatcher, including `continue`; inhibition and time intervals join with #575 part B.
 - **HA chaos** (`chaos:leader-kill`, `itest:alert-ha-failover`): kill/pause leaders, partition
   Postgres connections; assert no duplicate and no lost notifications (counted at a fake receiver
   that dedups nothing) across 10k simulated incidents, and no more than one late and no missed tick.
@@ -1675,6 +1698,7 @@ credentials.
 | 1.16-rc | 2026-12-04 | #573 part A: §4.11 as built (packages, the narrowed `printf`, injection into the stored body, overrides and their save check, the template preview route, the defaults); T16-019 the three redaction passes and the finishing order with the exempt `[TEST] ` marker; T16-020 the budgets, total charging and the stored fallback flag; T16-027 the chat, email and webhook defaults (push deferred to #630); §5.1 the template preview route |
 | 1.17-rc | 2026-12-04 | #528 (Part A): §5.1 `POST …/alerting/rules/preview` (a draft's condition ref planned as a tick, run on the exact grid of its step); §4.17 under Table 4.17b, pin and detach as saves of `links` until #579's link routes; Satisfies ALR-099 adds `itest:rule-preview` |
 | 1.18-rc | 2026-12-04 | #574 part A: §4.9 the Slack (incoming webhook) and email (SMTP relay) notifiers as built, the kind binding of jobs; T16-014 SMTP replies (4xx retried, 5xx and local stops permanent); T16-019 `TestSlackFieldsClosed` and `TestEmailFieldsClosed`, only mailbox addresses exempt, display names never sent |
+| 1.19-rc | 2026-12-04 | #575 part A, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) (Proposed): §4.8 routing (groups by receiver reference and label set, copies, placement at open and switch, the dispatcher-assigned boundary, merged timings, catch-up, per-rule notify and holds); T16-013 the boundary; T16-025 defaults only for unset root timings, durations at most 365 days; T16-029 per rule in a shared group; §3 and §10 `itest:routing-parity` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

@@ -74,7 +74,7 @@ UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1
 | Claimed after `expires_at` | An `expired` decision row (`not sent within delivery lifetime`); the job ends `expired` |
 | Load | Read the contact point and the integration (by uid), check it still has the kind the job was enqueued for (`delivery_jobs.integration_kind`, #574), look up the kind, and `Validate` the settings. If the job has no body yet, compute the group id under the organisation's group key (created on first use), load the organisation's redaction policy, select the alerts (`AlertSelector`), render the title and text ([templates](templates.md#rendering-a-notification)), `Render` the body, and store it with its SHA-256 and its template fallback code (fenced, only while `body IS NULL`). Then, in one REPEATABLE READ snapshot, read the contact point and the integration again and `GetForUse` each secret field, so the settings a send uses and its secrets are from one version (#574) |
 | Local deadline | The claim time plus `3T + 10 s − 1 s`. If less than `3T` is left, the secrets are released and the claim is released (no row, no attempt) |
-| Send mark | One fenced transaction: first the pause flag of each rule the notification's alerts come from (a paused rule's job is held, below), then `attempt = attempt + 1` and an `in_flight` row with that attempt number and the payload hash: the SHA-256 of the bytes the receiver gets (`notify.WirePayload`: email's message without its envelope frame; `body_hash` stays the stored bytes'). If the token no longer matches, nothing is sent |
+| Send mark | One fenced transaction: first the pause flag of each rule the notification's alerts come from — or, when the payload has `pauseCheckRules` (a routed decision, #575), of those rules only: the rules of the eligible alerts the payload carries, not a held member kept firing nor a resolved member left out by `sendResolved: false` — (a paused rule's job is held, below), then `attempt = attempt + 1` and an `in_flight` row with that attempt number and the payload hash: the SHA-256 of the bytes the receiver gets (`notify.WirePayload`: email's message without its envelope frame; `body_hash` stays the stored bytes'). If the token no longer matches, nothing is sent |
 | Send | One `secrets.UseAll` over the integration's secrets wraps the whole request, with a deadline of `T` |
 | Finalise | One transaction (past cancellation, 5 s): lock the job row, write the attempt row's outcome, then the job's next state. The job row comes first, as in the claim, so a late finalise and a reclaim never deadlock; a transaction Postgres aborts for a deadlock or serialisation failure is retried (at most 3 runs) with the same result |
 
@@ -396,3 +396,14 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   rendering, the 4 MiB rounds and the checked replacement.
 
 Test hooks (`export_test.go`) end a run at four points without finalising, to simulate a crash.
+
+## Jobs of a routed decision (#575)
+
+A routed decision can carry, as firing, a member whose rule is paused (a held member, H): it is
+listed so the receiver keeps seeing it, not because it notifies. Its alert has an empty `ruleId`
+and its rule in `heldRuleId`, and the payload's `pauseCheckRules` lists the rules of the eligible
+alerts it carries. This release's worker pause-checks `pauseCheckRules`; a worker of the previous
+release pause-checks every non-empty `ruleId`, which is the same set, so either release sends the
+job once and holds it when one of those rules pauses (`TestHeldPayloadOldBinary`). Neither field is
+in a rendered body, so bodies do not change; a body rendered by the previous release during an
+upgrade sees the held member's rule id empty only in the payload, which it never shows.

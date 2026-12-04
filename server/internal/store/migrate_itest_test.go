@@ -93,7 +93,7 @@ func TestMigration16(t *testing.T) {
 			}
 			migrate := func() {
 				t.Helper()
-				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 16), Seed: seed}); err != nil { // up to 16: the later ones apply on top
 					t.Fatalf("migrate: %v", err)
 				}
 			}
@@ -158,6 +158,95 @@ func TestMigration16(t *testing.T) {
 			check(true)
 			if v := storetest.QueryInt(t, db.SuperURL, "SELECT max(version_id) FROM goose_db_version WHERE is_applied"); v != 16 {
 				t.Errorf("version %d, want 16", v)
+			}
+		})
+	}
+}
+
+// TestFollowUpIndex (#575, T11-013 note of 2026-12-04): migrate builds notify_alerts_key
+// concurrently after the migrations; a run with it valid leaves it alone, an INVALID leftover of a
+// failed build and a missing index are built again.
+func TestFollowUpIndex(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			migrate := func() {
+				t.Helper()
+				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+					t.Fatalf("migrate: %v", err)
+				}
+			}
+			index := func() string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT coalesce((SELECT CASE WHEN i.indisvalid THEN 'valid' ELSE 'invalid' END
+					FROM pg_index i WHERE i.indexrelid = to_regclass('public.notify_alerts_key')), 'missing')`)
+			}
+			migrate()
+			if got := index(); got != "valid" {
+				t.Fatalf("after migrate the index is %s", got)
+			}
+			oid := storetest.QueryString(t, db.SuperURL, "SELECT 'public.notify_alerts_key'::regclass::oid::text")
+			migrate()
+			if got := storetest.QueryString(t, db.SuperURL, "SELECT 'public.notify_alerts_key'::regclass::oid::text"); got != oid || index() != "valid" {
+				t.Errorf("a second migrate rebuilt a valid index")
+			}
+			storetest.Exec(t, db.SuperURL, "UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'public.notify_alerts_key'::regclass")
+			if got := index(); got != "invalid" {
+				t.Fatalf("the index is %s, want invalid", got)
+			}
+			migrate()
+			if got := index(); got != "valid" {
+				t.Errorf("an INVALID leftover is %s after migrate, want valid", got)
+			}
+			storetest.Exec(t, db.SuperURL, "DROP INDEX public.notify_alerts_key")
+			migrate()
+			if got := index(); got != "valid" {
+				t.Errorf("a missing index is %s after migrate, want valid", got)
+			}
+		})
+	}
+}
+
+// TestFollowUpConstraint (review r2 #4, r3 #14): right after migration 17 the route_ids CHECK is
+// NOT VALID and already refuses a new empty route_ids; the follow-up step then validates it.
+func TestFollowUpConstraint(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			migrate := func(skip bool) {
+				t.Helper()
+				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed, SkipFollowUps: skip}); err != nil {
+					t.Fatalf("migrate: %v", err)
+				}
+			}
+			validated := func() string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT convalidated::text FROM pg_constraint
+					WHERE conname = 'notify_alerts_route_ids_check' AND conrelid = 'public.notify_alerts'::regclass`)
+			}
+			migrate(true)
+			if got := validated(); got != "false" {
+				t.Fatalf("right after migration 17 the CHECK is validated %s, want false (no scan in the migration)", got)
+			}
+			code := storetest.ExecCode(t, db.SuperURL, `INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels,
+				event_id, origin, route_ids) SELECT bootstrap_org_id, sha256('g'::bytea), substring(sha512('k'::bytea) from 1 for 24), now(), 'firing',
+				gen_random_uuid(), '{}', 1, now(), '{}' FROM install_state`)
+			if code != "23514" {
+				t.Errorf("an empty route_ids under the NOT VALID CHECK = %q, want 23514", code)
+			}
+			migrate(false)
+			if got := validated(); got != "true" {
+				t.Errorf("after the follow-up step the CHECK is validated %s, want true", got)
 			}
 		})
 	}

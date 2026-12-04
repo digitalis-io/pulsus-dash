@@ -25,6 +25,7 @@ const (
 	msgNoContactPoint   = "contact point not found"
 	msgInvalidContact   = "invalid contact point"
 	msgContactConflict  = "contact point conflict"
+	msgContactInUse     = "a notification policy or group names the contact point"
 	msgSecretUnreadable = "the secret cannot be read; re-enter it"
 	msgSecretStoreOff   = "the secret store is not configured"
 	msgTestTimeout      = "the test send did not start within its timeout"
@@ -162,6 +163,13 @@ func (a *contactRoutes) fail(ctx context.Context, w http.ResponseWriter, op stri
 	case errors.As(err, &ce) && ce.Reason == core.ConflictStale && ce.Current != nil:
 		writeJSON(w, http.StatusConflict, cpConflictJSON{Error: api.ErrorBody{Code: api.Conflict, Message: "contact point changed since it was read"},
 			Current: toCPJSON(*ce.Current)})
+	case errors.As(err, &ce) && ce.Refs != nil:
+		versions := ce.Refs.Versions
+		if versions == nil {
+			versions = []int64{}
+		}
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgContactInUse,
+			Hint: hint("reason", ce.Reason, "refs", map[string]any{"versions": versions, "groups": ce.Refs.Groups})})
 	case errors.As(err, &ce):
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgContactConflict, Hint: hint("reason", ce.Reason)})
 	case errors.Is(err, core.ErrDeliveryDisabled):

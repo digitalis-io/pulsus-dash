@@ -1,0 +1,228 @@
+package policy
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Node is a compiled node: its id, the ids from the root to it, its name, its effective receiver
+// reference, groupBy (All for "...") and timings.
+type Node struct {
+	ID      string
+	Path    []string
+	Name    string
+	Ref     string
+	GroupBy []string
+	All     bool
+	Timing  Timing
+}
+
+// matcher is a compiled matcher; text is its canonical text (§3.2).
+type matcher struct {
+	name, op, value, text string
+	re                    *regexp.Regexp
+}
+
+// holds reports whether the matcher holds for the labels (a missing label reads "").
+func (m *matcher) holds(labels map[string]string) bool {
+	v := labels[m.name]
+	switch m.op {
+	case "=":
+		return v == m.value
+	case "!=":
+		return v != m.value
+	case "=~":
+		return m.re.MatchString(v)
+	default:
+		return !m.re.MatchString(v)
+	}
+}
+
+type cnode struct {
+	node     *Node
+	matchers []matcher
+	cont     bool
+	children []*cnode
+}
+
+// Compiled is a validated tree ready to route; it is read-only and shared.
+type Compiled struct {
+	Version   int64
+	root      *cnode
+	nodes     map[string]*Node
+	maxRepeat time.Duration
+}
+
+// Compile validates t (receivers excepted, Validate with live nil) and compiles it (§3.3): node
+// ids from the route keys, effective receivers, groupBy and timings.
+func Compile(t Tree, version int64) (*Compiled, []FieldError) {
+	if fe := Validate(t, nil); fe != nil {
+		return nil, fe
+	}
+	gb := []string{"alertname"}
+	if t.GroupBy != nil {
+		gb = slices.Clone(*t.GroupBy)
+	}
+	ref := DefaultRef
+	if t.Receiver != nil {
+		ref = *t.Receiver
+	}
+	rootKey := "{}"
+	root := &Node{ID: RouteID(rootKey), Ref: ref, Timing: inherit(DefaultTiming, t.Settings)}
+	root.Path = []string{root.ID}
+	setGroupBy(root, gb)
+	c := &Compiled{Version: version, nodes: map[string]*Node{root.ID: root}, maxRepeat: root.Timing.RepeatInterval}
+	c.root = &cnode{node: root}
+	c.root.children = c.compileRoutes(t.Routes, root, rootKey)
+	return c, nil
+}
+
+func setGroupBy(n *Node, gb []string) {
+	n.GroupBy = gb
+	n.All = len(gb) == 1 && gb[0] == AllLabels
+}
+
+// inherit applies a node's timings over its parent's (validated: they parse).
+func inherit(t Timing, s Settings) Timing {
+	if s.GroupWait != nil {
+		t.GroupWait, _ = ParseDuration(*s.GroupWait)
+	}
+	if s.GroupInterval != nil {
+		t.GroupInterval, _ = ParseDuration(*s.GroupInterval)
+	}
+	if s.RepeatInterval != nil {
+		t.RepeatInterval, _ = ParseDuration(*s.RepeatInterval)
+	}
+	return t
+}
+
+func (c *Compiled) compileRoutes(rs []Route, parent *Node, parentKey string) []*cnode {
+	out := make([]*cnode, 0, len(rs))
+	sets := map[string]int{}
+	for i := range rs {
+		r := &rs[i]
+		set := MatcherSet(r.Matchers)
+		key := parentKey + "/" + set
+		if n := sets[set]; n > 0 {
+			key += "#" + strconv.Itoa(n)
+		}
+		sets[set]++
+		n := &Node{ID: RouteID(key), Name: r.Name, Ref: parent.Ref, Timing: inherit(parent.Timing, r.Settings)}
+		n.Path = append(slices.Clone(parent.Path), n.ID)
+		if r.Receiver != nil {
+			n.Ref = *r.Receiver
+		}
+		gb := parent.GroupBy
+		if r.GroupBy != nil {
+			gb = slices.Clone(*r.GroupBy)
+		}
+		setGroupBy(n, gb)
+		c.nodes[n.ID] = n
+		c.maxRepeat = max(c.maxRepeat, n.Timing.RepeatInterval)
+		cn := &cnode{node: n, cont: r.Continue}
+		for _, m := range r.Matchers {
+			cm := matcher{name: m.Name, op: m.Op, value: m.Value, text: matcherText(m)}
+			if m.Op == "=~" || m.Op == "!~" {
+				cm.re = regexp.MustCompile("^(?:" + m.Value + ")$") // validated by Validate
+			}
+			cn.matchers = append(cn.matchers, cm)
+		}
+		cn.children = c.compileRoutes(r.Routes, n, key)
+		out = append(out, cn)
+	}
+	return out
+}
+
+// Node returns the node with the id.
+func (c *Compiled) Node(id string) (*Node, bool) {
+	n, ok := c.nodes[id]
+	return n, ok
+}
+
+// Root is the root node.
+func (c *Compiled) Root() *Node { return c.root.node }
+
+// MaxRepeat is the longest RepeatInterval of any node.
+func (c *Compiled) MaxRepeat() time.Duration { return c.maxRepeat }
+
+// idAt is the id of the node at the child index path below the root.
+func (c *Compiled) idAt(path []int) string {
+	n := c.root
+	for _, i := range path {
+		n = n.children[i]
+	}
+	return n.node.ID
+}
+
+// Builtin is the tree shown at version 0: the interim route of ADR-0076 §8, the default contact
+// point, one group per rule, 10 s / 5 min / 4 h.
+func Builtin() Tree {
+	gb := []string{"pulsus_rule_uid"}
+	w, i, r := "10s", "5m", "4h"
+	return Tree{Settings: Settings{GroupBy: &gb, GroupWait: &w, GroupInterval: &i, RepeatInterval: &r}, Routes: []Route{}}
+}
+
+func matcherText(m Matcher) string { return m.Name + m.Op + strconv.Quote(m.Value) }
+
+// MatcherSet is the canonical text of a matcher set (§3.2): "{" + the matchers' texts (name, op,
+// quoted value), sorted bytewise and joined by "," + "}".
+func MatcherSet(ms []Matcher) string {
+	texts := make([]string, len(ms))
+	for i, m := range ms {
+		texts[i] = matcherText(m)
+	}
+	slices.SortFunc(texts, func(a, b string) int { return bytes.Compare([]byte(a), []byte(b)) })
+	return "{" + strings.Join(texts, ",") + "}"
+}
+
+// RouteID is the id of a route key: "r" + 16 hex of SHA-256("rk1\x00" ‖ key).
+func RouteID(key string) string {
+	h := sha256.Sum256(append([]byte("rk1\x00"), key...))
+	return "r" + hex.EncodeToString(h[:8])
+}
+
+// GroupKey is the routed group key r1|<ref>|{k="v",…} (§3.2): the labels sorted, the values
+// quoted. A legacy key (default:{rule="…"}) has no "|", so the two never collide.
+func GroupKey(ref string, labels map[string]string) string {
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var b strings.Builder
+	b.WriteString("r1|")
+	b.WriteString(ref)
+	b.WriteString("|{")
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(strconv.Quote(labels[k]))
+	}
+	b.WriteByte('}')
+	return b.String()
+}
+
+// GroupHash is SHA-256("g2\x00" ‖ key).
+func GroupHash(key string) [32]byte { return sha256.Sum256(append([]byte("g2\x00"), key...)) }
+
+// Fingerprint is a routed alert's wire fingerprint (N6): 16 hex of SHA-256("fp1" ‖ rule ‖ labels
+// hash), so two rules with the same series labels differ.
+func Fingerprint(rule uuid.UUID, labelsHash [8]byte) string {
+	b := make([]byte, 0, 3+16+8)
+	b = append(b, "fp1"...)
+	b = append(b, rule[:]...)
+	b = append(b, labelsHash[:]...)
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:8])
+}

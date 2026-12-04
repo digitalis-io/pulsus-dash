@@ -63,6 +63,8 @@ type ContactPoint struct {
 	NoSendResolved bool
 	// Templates is the stored templates column as is ("" NULL), never checked (#573).
 	Templates string
+	// UID is the contact point's uid; "" is a random cp-<hex>.
+	UID string
 }
 
 func secretInput(t testing.TB, v string) secrets.Input {
@@ -83,6 +85,9 @@ func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Org
 	var b [4]byte
 	_, _ = rand.Read(b[:])
 	uid := "cp-" + hex.EncodeToString(b[:])
+	if cp.UID != "" {
+		uid = cp.UID
+	}
 	if cp.Name == "" {
 		cp.Name = uid
 	}

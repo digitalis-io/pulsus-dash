@@ -852,3 +852,117 @@ func TestLineageMsgDomain(t *testing.T) {
 		})
 	}
 }
+
+// TestReceiverRevisionScopes (N8): an @default group retires on the route revision (the default
+// switched away from X: reset, then first to the new default) while an explicit X group is
+// untouched; toggling X's integration bumps X's receiver revision and retires only the explicit
+// group (reset, then first).
+func TestReceiverRevisionScopes(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			x := e.cp(t, e.org, "cp-x", true)
+			r := e.ruleT(t, e.org, "a", "A")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"routes":[{"name":"e","continue":true,"receiver":"cp-x"},{"name":"d"}]}`)
+			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{})
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			gx, gd := `r1|cp-x|{alertname="A"}`, `r1|@default|{alertname="A"}`
+			byGroup := func() map[string]string {
+				out := map[string]string{}
+				rows, err := e.super.Rows(`SELECT n.group_key, string_agg(n.reason || '@' || p.uid, ',' ORDER BY n.window_start, n.reason <> 'reset', n.seq) FROM nflog n
+					JOIN nflog_lineages l ON l.org_id = n.org_id AND l.id = n.lineage_id JOIN contact_points p ON p.org_id = l.org_id AND p.id = l.receiver
+					WHERE n.org_id = $1 GROUP BY n.group_key`, e.org)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, row := range rows {
+					out[row[0]] = row[1]
+				}
+				return out
+			}
+			if g := byGroup(); g[gx] != "first@cp-x" || g[gd] != "first@cp-x" {
+				t.Fatalf("first rows %v", g)
+			}
+			y := e.cp(t, e.org, "cp-y", false)
+			e.setDefault(t, e.org, x, false)
+			e.setDefault(t, e.org, y, true)
+			e.passAt(t, d, w, t0.Add(5*time.Minute+10*time.Second))
+			if g := byGroup(); g[gx] != "first@cp-x" || g[gd] != "first@cp-x,reset@cp-x,first@cp-y" {
+				t.Fatalf("after the default switch %v", g)
+			}
+			e.setDisabled(t, e.org, x, true)
+			e.setDisabled(t, e.org, x, false)
+			e.passAt(t, d, w, t0.Add(10*time.Minute+10*time.Second))
+			if g := byGroup(); g[gx] != "first@cp-x,reset@cp-x,first@cp-x" || g[gd] != "first@cp-x,reset@cp-x,first@cp-y" {
+				t.Fatalf("after the integration toggle %v", g)
+			}
+		})
+	}
+}
+
+// TestRoutedLineageMsgDomain (review r8 #23): a routed group's email thread is its lineage's, as on
+// the interim route: after a policy is saved and switched, a takeover by a replica with another
+// public URL sends the resolution replying to the first message, at the first message's domain.
+func TestRoutedLineageMsgDomain(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			srv := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{})
+			e.cp(t, e.org, "mail", true, func(cp *notifytest.ContactPoint) {
+				cp.Hook = notifytest.Hook{Kind: "email", Email: map[string]any{"host": "127.0.0.1", "port": int(srv.Port), "security": "none",
+					"from": "alerts@example.test", "to": []any{"ops@example.test"}}}
+			})
+			r := e.ruleT(t, e.org, "a", "A")
+			d1, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d1, w, e.org, `{"groupBy":["alertname"],"routes":[]}`)
+			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{})
+			e.passTimes(t, d1, w, t0, 0, 10*time.Second)
+			e.emitL(t, e.org, r, 1, "resolved", t0.Add(20*time.Second), map[string]string{})
+			// A takeover by a replica with another server.public_url.
+			d2, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://moved.example.test:8443/", JobLifetime: 24 * time.Hour, Timing: tt,
+				Logger: e.logger, Registerer: prometheus.NewRegistry()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w2 := e.leader(t)
+			e.passTimes(t, d2, w2, t0, 20*time.Second, 5*time.Minute+10*time.Second)
+			js := e.jobs(t, e.org)
+			if jobReasons(js) != "first,all_resolved" {
+				t.Fatalf("jobs %s", jobReasons(js))
+			}
+			for i, j := range js {
+				if j.Payload.Thread == "" || j.Payload.Thread != js[0].Payload.Thread || j.Payload.MsgDomain != "dash.example.test" {
+					t.Errorf("job %d thread %q domain %q, want the first's thread and dash.example.test", i, j.Payload.Thread, j.Payload.MsgDomain)
+				}
+			}
+			msgs := srv.WaitData(t, 2, 30*time.Second)
+			hdr := func(m []byte, name string) string {
+				for _, l := range strings.Split(string(m), "\r\n") {
+					if l == "" {
+						return ""
+					}
+					if strings.HasPrefix(l, name+": ") {
+						return strings.TrimPrefix(l, name+": ")
+					}
+				}
+				return ""
+			}
+			var first, reply string
+			for _, m := range msgs {
+				if hdr(m, "In-Reply-To") == "" {
+					first = hdr(m, "Message-ID")
+				} else {
+					reply = hdr(m, "In-Reply-To")
+				}
+			}
+			if first == "" || !strings.HasSuffix(first, "@dash.example.test>") || reply != first {
+				t.Errorf("first Message-ID %q, the resolution replies to %q; want it to reply to the first at dash.example.test", first, reply)
+			}
+		})
+	}
+}

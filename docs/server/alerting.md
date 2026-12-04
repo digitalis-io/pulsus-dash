@@ -26,8 +26,9 @@ Design: [07](../../designs/product/07-alerting.md),
 | 5 | [Alert query source](alert-query-source.md) | what a tick sends to PulsusDB, variables and fan-out, result mapping, the alerting lane | `internal/alerting/pdbsource` |
 | 6 | [Secret store](secrets.md) | the write-only store of contact point secrets: KEK, DEKs, `ApplyAll`, `GetForUse`, `UseAll`, `SendError` | `internal/secrets` |
 | 6a | [Contact points API](contact-points.md) | contact points, write-only secret slots, the six routes, the test send and its deadline | `internal/alerting/contacts`, `internal/gateway` |
-| 6b | [Alert dispatcher](alert-dispatcher.md) | episodes, groups and deadlines, the decision table, nflog lineages, the revision triggers, the default route, the payload | `internal/alerting/dispatch` |
+| 6b | [Alert dispatcher](alert-dispatcher.md) | episodes, groups and deadlines, the decision table, nflog lineages, the revision triggers, the interim route, routing: copies, the cutover, the routed flush, the dispatch guard; the payload | `internal/alerting/dispatch` |
 | 6c | [Notification templates](templates.md) | the in-house template executor, budgets, the data model, the defaults, rendering and finishing, overrides, the preview route | `internal/gotmpl`, `internal/notify/templates`, `internal/gateway` |
+| 6d | [Alert routing](alert-routing.md) | the notification policy tree: model, limits, ids and keys, the three routes, the simulator, the in-use trigger, the routing fixtures | `internal/alerting/policy`, `internal/gateway` |
 | 7 | [Alert delivery](alert-delivery.md) | the delivery engine: claims, send marks, stored bodies, redaction, retries, metrics | `internal/notify`, `internal/redact` |
 | 8 | [Generic webhook](webhook.md) | the first integration: settings, request, signature, body | `internal/notify/webhook` |
 | 8a | [Slack](slack.md) | the incoming-webhook integration: the URL, the body and its sections, error tokens | `internal/notify/slack` |
@@ -38,7 +39,7 @@ Design: [07](../../designs/product/07-alerting.md),
 
 Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
 and [Deploying Pulsus Dash](../operations/deploy.md#alerting-leader-and-poolers). The tables are in
-[Server database](database.md), migrations 7 to 16.
+[Server database](database.md), migrations 7 to 17.
 
 ## From a rule to a webhook
 

@@ -5,23 +5,29 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
-// ingest folds one batch of the organisation's outbox into episodes in one fenced transaction
-// (#601 §4.2). The first ingest of an organisation records its enablement. A group gaining an
-// episode is created with its first deadline at max(visible + GroupWait, enabled_at); an existing
-// group keeps its deadline. Every event read is consumed, heartbeat and meta events too. The
-// transaction is bounded by left (what remains of the pass's ingest share): a batch that misses
-// it is rolled back and the organisation's next batch is halved; a quick one doubles it back.
-func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left time.Duration) error {
-	now := d.o.Clock()
+// ingest folds one batch of the organisation's outbox, the events with id at most E_B while a cut
+// is pending, into episodes in one fenced transaction (#601 §4.2): under the interim
+// route at policy version 0, else placed by the routed version (#575 §4.2). With plan, it first
+// reads the organisation's policy state and assigns or ends its cut (planCut). The first ingest of an
+// organisation records its enablement. A group gaining an episode is created with its first
+// deadline at max(visible + GroupWait, enabled_at); an existing group keeps its deadline (an
+// undecided routed group's is lowered, N4). Every event read is consumed, heartbeat and meta
+// events too. The transaction is bounded by left (what remains of the pass's ingest share): a
+// batch that misses it is rolled back and the organisation's next batch is halved; a quick one
+// doubles it back.
+func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left time.Duration, plan bool) error {
+	now := d.now()
 	fence := w.Fence()
 	folded := 0
 	size := d.batch[org]
@@ -33,7 +39,10 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 	began := time.Now()
 	err := w.Write(ictx, org, func(ctx context.Context, tx *store.OrgTx) error {
 		folded = 0
-		enabled, ok, err := tx.DispatchState(ctx)
+		if err := tx.MarkDispatcher(ctx); err != nil {
+			return err
+		}
+		enabled, routed, ok, err := tx.DispatchState(ctx)
 		if err != nil {
 			return err
 		}
@@ -43,7 +52,12 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 				return err
 			}
 		}
-		evs, err := tx.PendingEvents(ctx, size)
+		if plan {
+			if err := d.planCut(ctx, tx, org); err != nil {
+				return err
+			}
+		}
+		evs, err := tx.PendingEvents(ctx, size, d.through(org))
 		if err != nil || len(evs) == 0 {
 			return err
 		}
@@ -63,7 +77,13 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 				rules[ev.Key] = e.Rule
 			}
 		}
-		if err := d.fold(ctx, tx, parsed, rules, enabled, now, fence.Token); err != nil {
+		fold := d.fold
+		if routed > 0 {
+			fold = func(ctx context.Context, tx *store.OrgTx, evs []Event, rules map[[24]byte]uuid.UUID, enabled, now time.Time, token int64) error {
+				return d.foldRouted(ctx, tx, org, routed, evs, enabled, now, token)
+			}
+		}
+		if err := fold(ctx, tx, parsed, rules, enabled, now, fence.Token); err != nil {
 			return err
 		}
 		if err := tx.ConsumeEvents(ctx, ids, now); err != nil {
@@ -143,6 +163,98 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 		g := store.NotifyGroupRow{Hash: groupHash(rule), RouteID: routeID, GroupKey: GroupKey(rule), Rule: rule, NextFlushAt: next,
 			CreatedAt: now, Fencing: token}
 		if err := tx.EnsureNotifyGroup(ctx, g); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// foldRouted folds the events into the fingerprints' placed episodes (§4.2): every copy of an
+// episode takes the fold's result; an episode the fold opens joins every match of the routed
+// version for its routing labels (alertLabels of its rule's head), one copy per group with all the
+// routes placing it there; a new group gets next_flush_at = max(visible + the shortest wait of
+// its routes, enabled_at) and decided = false, an undecided group is lowered to that, a decided
+// one keeps its deadline.
+func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.OrgID, routed int64, evs []Event, enabled, now time.Time,
+	token int64) error {
+	if len(evs) == 0 {
+		return nil
+	}
+	comp, err := policy.Load(ctx, tx, d.cache, org, routed)
+	if err != nil {
+		return err
+	}
+	var keys [][24]byte
+	ruleSet := map[uuid.UUID]bool{}
+	for _, ev := range evs {
+		if !slices.Contains(keys, ev.Key) {
+			keys = append(keys, ev.Key)
+		}
+		ruleSet[ruleOf(ev.Key)] = true
+	}
+	rows, err := tx.EpisodesByAlertKeys(ctx, keys)
+	if err != nil {
+		return err
+	}
+	placed := map[[24]byte][]Placed{}
+	for _, r := range rows {
+		list := placed[r.Key]
+		if n := len(list); n > 0 && list[n-1].Start.Equal(r.Start) {
+			list[n-1].Copies = append(list[n-1].Copies, Copy{Group: r.GroupHash, Ref: r.Ref, RouteIDs: r.RouteIDs})
+			continue
+		}
+		e, err := episodeFromRow(r)
+		if err != nil {
+			return err
+		}
+		placed[r.Key] = append(list, Placed{Episode: e, Copies: []Copy{{Group: r.GroupHash, Ref: r.Ref, RouteIDs: r.RouteIDs}}})
+	}
+	ids := make([]uuid.UUID, 0, len(ruleSet))
+	for id := range ruleSet {
+		ids = append(ids, id)
+	}
+	heads, err := tx.RuleHeads(ctx, ids)
+	if err != nil {
+		return err
+	}
+	groups := map[[32]byte]groupPlacement{}
+	first := map[[32]byte]time.Time{}
+	for _, ev := range evs {
+		rule := ruleOf(ev.Key)
+		info := infoOf(rule, heads[rule])
+		placed[ev.Key] = FoldPlaced(placed[ev.Key], ev, func(e Episode) []Copy {
+			cs, gp := placeCopies(comp, info, e)
+			for h, g := range gp {
+				next := maxTime(e.Origin.Add(g.wait), enabled)
+				if cur, ok := first[h]; !ok || next.Before(cur) {
+					first[h] = next
+				}
+				groups[h] = g
+			}
+			return cs
+		})
+	}
+	var out []store.EpisodeRow
+	for k, list := range placed {
+		for _, p := range list {
+			for _, c := range p.Copies {
+				r, err := episodeRow(c.Group, ruleOf(k), p.Episode)
+				if err != nil {
+					return err
+				}
+				r.RouteIDs = c.RouteIDs
+				out = append(out, r)
+			}
+		}
+	}
+	if err := tx.UpsertEpisodes(ctx, out); err != nil {
+		return err
+	}
+	for h, next := range first {
+		g := groups[h]
+		err := tx.PlaceGroup(ctx, store.PlacedGroup{Hash: h, RouteID: g.route, GroupKey: g.key, Ref: g.ref, GroupLabels: g.labels,
+			NextFlushAt: next, CreatedAt: now, Fencing: token})
+		if err != nil {
 			return err
 		}
 	}

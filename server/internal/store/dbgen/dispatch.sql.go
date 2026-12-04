@@ -27,6 +27,16 @@ func (q *Queries) BumpLineage(ctx context.Context, arg BumpLineageParams) (int64
 	return last_seq, err
 }
 
+const clearCutoffs = `-- name: ClearCutoffs :exec
+UPDATE notify_groups SET cutoff_event_id = NULL, cutoff_holds = NULL, cutoff_deadline = NULL
+WHERE org_id = $1 AND (cutoff_event_id IS NOT NULL OR cutoff_holds IS NOT NULL OR cutoff_deadline IS NOT NULL)
+`
+
+func (q *Queries) ClearCutoffs(ctx context.Context, orgID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, clearCutoffs, orgID)
+	return err
+}
+
 const closeLineage = `-- name: CloseLineage :exec
 UPDATE nflog_lineages SET closed_at = $1 WHERE org_id = $2 AND id = $3 AND closed_at IS NULL
 `
@@ -95,6 +105,30 @@ func (q *Queries) CreateLineage(ctx context.Context, arg CreateLineageParams) er
 	return err
 }
 
+const deleteCopies = `-- name: DeleteCopies :exec
+DELETE FROM notify_alerts a
+USING ROWS FROM (unnest($1::bytea[]), unnest($2::bytea[]), unnest($3::timestamptz[])) AS u(g, k, s)
+WHERE a.org_id = $4 AND a.group_hash = u.g AND a.alert_key = u.k AND a.starts_at = u.s
+`
+
+type DeleteCopiesParams struct {
+	GroupHashes [][]byte
+	AlertKeys   [][]byte
+	Starts      []pgtype.Timestamptz
+	OrgID       pgtype.UUID
+}
+
+// DeleteCopies deletes episode copies named by (group, alert key, start).
+func (q *Queries) DeleteCopies(ctx context.Context, arg DeleteCopiesParams) error {
+	_, err := q.db.Exec(ctx, deleteCopies,
+		arg.GroupHashes,
+		arg.AlertKeys,
+		arg.Starts,
+		arg.OrgID,
+	)
+	return err
+}
+
 const deleteEpisodes = `-- name: DeleteEpisodes :exec
 DELETE FROM notify_alerts a
 USING ROWS FROM (unnest($1::bytea[]), unnest($2::timestamptz[])) AS u(k, s)
@@ -159,33 +193,42 @@ func (q *Queries) DispatchProbe(ctx context.Context, orgID pgtype.UUID) (Dispatc
 }
 
 const dispatchState = `-- name: DispatchState :one
-SELECT enabled_at FROM dispatch_state WHERE org_id = $1
+SELECT enabled_at, policy_version FROM dispatch_state WHERE org_id = $1
 `
 
-func (q *Queries) DispatchState(ctx context.Context, orgID pgtype.UUID) (pgtype.Timestamptz, error) {
+type DispatchStateRow struct {
+	EnabledAt     pgtype.Timestamptz
+	PolicyVersion int64
+}
+
+func (q *Queries) DispatchState(ctx context.Context, orgID pgtype.UUID) (DispatchStateRow, error) {
 	row := q.db.QueryRow(ctx, dispatchState, orgID)
-	var enabled_at pgtype.Timestamptz
-	err := row.Scan(&enabled_at)
-	return enabled_at, err
+	var i DispatchStateRow
+	err := row.Scan(&i.EnabledAt, &i.PolicyVersion)
+	return i, err
 }
 
 const dueNotifyGroups = `-- name: DueNotifyGroups :many
 SELECT group_hash FROM notify_groups
-WHERE org_id = $1 AND next_flush_at <= $2 AND NOT (group_hash = ANY($3::bytea[]))
-ORDER BY next_flush_at LIMIT $4::int
+WHERE org_id = $1 AND next_flush_at <= $2 AND next_flush_at < $3
+  AND NOT (group_hash = ANY($4::bytea[]))
+ORDER BY next_flush_at LIMIT $5::int
 `
 
 type DueNotifyGroupsParams struct {
-	OrgID pgtype.UUID
-	Now   pgtype.Timestamptz
-	Skip  [][]byte
-	N     int32
+	OrgID  pgtype.UUID
+	Now    pgtype.Timestamptz
+	Before pgtype.Timestamptz
+	Skip   [][]byte
+	N      int32
 }
 
+// DueNotifyGroups: due at now and, while a cut is pending, before its boundary B.
 func (q *Queries) DueNotifyGroups(ctx context.Context, arg DueNotifyGroupsParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, dueNotifyGroups,
 		arg.OrgID,
 		arg.Now,
+		arg.Before,
 		arg.Skip,
 		arg.N,
 	)
@@ -209,9 +252,10 @@ func (q *Queries) DueNotifyGroups(ctx context.Context, arg DueNotifyGroupsParams
 
 const ensureNotifyGroup = `-- name: EnsureNotifyGroup :exec
 INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, rule_id, next_flush_at, receiver, notify_revision,
-  route_revision, created_at, fencing)
+  route_revision, created_at, fencing, receiver_ref, group_labels, decided)
 VALUES ($1, $2, $3, $4, $5, $6,
-  $7, $8, $9, $10, $11)
+  $7, $8, $9, $10, $11,
+  $12, $13::text::jsonb, $14)
 ON CONFLICT (org_id, group_hash) DO NOTHING
 `
 
@@ -227,6 +271,9 @@ type EnsureNotifyGroupParams struct {
 	RouteRevision  pgtype.Int8
 	CreatedAt      pgtype.Timestamptz
 	Fencing        int64
+	ReceiverRef    pgtype.Text
+	GroupLabels    pgtype.Text
+	Decided        bool
 }
 
 // EnsureNotifyGroup creates the group when it does not exist; an existing group keeps its
@@ -244,8 +291,72 @@ func (q *Queries) EnsureNotifyGroup(ctx context.Context, arg EnsureNotifyGroupPa
 		arg.RouteRevision,
 		arg.CreatedAt,
 		arg.Fencing,
+		arg.ReceiverRef,
+		arg.GroupLabels,
+		arg.Decided,
 	)
 	return err
+}
+
+const episodesByAlertKeys = `-- name: EpisodesByAlertKeys :many
+SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
+  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
+FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
+WHERE a.org_id = $1 AND a.alert_key = ANY($2::bytea[])
+ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a
+`
+
+type EpisodesByAlertKeysParams struct {
+	OrgID     pgtype.UUID
+	AlertKeys [][]byte
+}
+
+type EpisodesByAlertKeysRow struct {
+	GroupHash []byte
+	AlertKey  []byte
+	StartsAt  pgtype.Timestamptz
+	State     string
+	RuleID    pgtype.UUID
+	Labels    string
+	EndsAt    pgtype.Timestamptz
+	EventID   int64
+	Origin    pgtype.Timestamptz
+	RouteIds  string
+	Ref       string
+}
+
+// EpisodesByAlertKeys locks every copy of the fingerprints, with its group's receiver reference
+// (NULL on a legacy group: @default); copies of deleted groups are not read.
+func (q *Queries) EpisodesByAlertKeys(ctx context.Context, arg EpisodesByAlertKeysParams) ([]EpisodesByAlertKeysRow, error) {
+	rows, err := q.db.Query(ctx, episodesByAlertKeys, arg.OrgID, arg.AlertKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpisodesByAlertKeysRow
+	for rows.Next() {
+		var i EpisodesByAlertKeysRow
+		if err := rows.Scan(
+			&i.GroupHash,
+			&i.AlertKey,
+			&i.StartsAt,
+			&i.State,
+			&i.RuleID,
+			&i.Labels,
+			&i.EndsAt,
+			&i.EventID,
+			&i.Origin,
+			&i.RouteIds,
+			&i.Ref,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const episodesByKeys = `-- name: EpisodesByKeys :many
@@ -306,7 +417,8 @@ func (q *Queries) EpisodesByKeys(ctx context.Context, arg EpisodesByKeysParams) 
 }
 
 const groupEpisodes = `-- name: GroupEpisodes :many
-SELECT group_hash, alert_key, starts_at, state, rule_id, labels::text AS labels, ends_at, event_id, origin
+SELECT group_hash, alert_key, starts_at, state, rule_id, labels::text AS labels, ends_at, event_id, origin,
+  coalesce(array_to_string(route_ids, ','), '')::text AS route_ids
 FROM notify_alerts WHERE org_id = $1 AND group_hash = $2
 ORDER BY alert_key, starts_at FOR UPDATE
 `
@@ -326,6 +438,7 @@ type GroupEpisodesRow struct {
 	EndsAt    pgtype.Timestamptz
 	EventID   int64
 	Origin    pgtype.Timestamptz
+	RouteIds  string
 }
 
 func (q *Queries) GroupEpisodes(ctx context.Context, arg GroupEpisodesParams) ([]GroupEpisodesRow, error) {
@@ -347,6 +460,7 @@ func (q *Queries) GroupEpisodes(ctx context.Context, arg GroupEpisodesParams) ([
 			&i.EndsAt,
 			&i.EventID,
 			&i.Origin,
+			&i.RouteIds,
 		); err != nil {
 			return nil, err
 		}
@@ -437,9 +551,25 @@ func (q *Queries) LastNflog(ctx context.Context, arg LastNflogParams) (LastNflog
 	return i, err
 }
 
+const lockDispatchState = `-- name: LockDispatchState :one
+SELECT enabled_at, policy_version FROM dispatch_state WHERE org_id = $1 FOR UPDATE
+`
+
+type LockDispatchStateRow struct {
+	EnabledAt     pgtype.Timestamptz
+	PolicyVersion int64
+}
+
+func (q *Queries) LockDispatchState(ctx context.Context, orgID pgtype.UUID) (LockDispatchStateRow, error) {
+	row := q.db.QueryRow(ctx, lockDispatchState, orgID)
+	var i LockDispatchStateRow
+	err := row.Scan(&i.EnabledAt, &i.PolicyVersion)
+	return i, err
+}
+
 const lockNotifyGroup = `-- name: LockNotifyGroup :one
 SELECT group_hash, route_id, group_key, rule_id, next_flush_at, cutoff_event_id, receiver, notify_revision, route_revision,
-  created_at
+  created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, cutoff_deadline, decided
 FROM notify_groups WHERE org_id = $1 AND group_hash = $2 FOR UPDATE
 `
 
@@ -449,16 +579,22 @@ type LockNotifyGroupParams struct {
 }
 
 type LockNotifyGroupRow struct {
-	GroupHash      []byte
-	RouteID        string
-	GroupKey       string
-	RuleID         pgtype.UUID
-	NextFlushAt    pgtype.Timestamptz
-	CutoffEventID  pgtype.Int8
-	Receiver       pgtype.UUID
-	NotifyRevision pgtype.Int8
-	RouteRevision  pgtype.Int8
-	CreatedAt      pgtype.Timestamptz
+	GroupHash        []byte
+	RouteID          string
+	GroupKey         string
+	RuleID           pgtype.UUID
+	NextFlushAt      pgtype.Timestamptz
+	CutoffEventID    pgtype.Int8
+	Receiver         pgtype.UUID
+	NotifyRevision   pgtype.Int8
+	RouteRevision    pgtype.Int8
+	CreatedAt        pgtype.Timestamptz
+	ReceiverRef      pgtype.Text
+	GroupLabels      string
+	ReceiverRevision pgtype.Int8
+	CutoffHolds      []pgtype.UUID
+	CutoffDeadline   pgtype.Timestamptz
+	Decided          bool
 }
 
 func (q *Queries) LockNotifyGroup(ctx context.Context, arg LockNotifyGroupParams) (LockNotifyGroupRow, error) {
@@ -475,8 +611,25 @@ func (q *Queries) LockNotifyGroup(ctx context.Context, arg LockNotifyGroupParams
 		&i.NotifyRevision,
 		&i.RouteRevision,
 		&i.CreatedAt,
+		&i.ReceiverRef,
+		&i.GroupLabels,
+		&i.ReceiverRevision,
+		&i.CutoffHolds,
+		&i.CutoffDeadline,
+		&i.Decided,
 	)
 	return i, err
+}
+
+const markDispatcher = `-- name: MarkDispatcher :exec
+SELECT set_config('pulsus.dispatcher', '2', true)
+`
+
+// MarkDispatcher marks the transaction as this release's dispatcher: the guard trigger lets its
+// writes to a routed organisation's state through (#575, N2).
+func (q *Queries) MarkDispatcher(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, markDispatcher)
+	return err
 }
 
 const openLineage = `-- name: OpenLineage :one
@@ -503,15 +656,169 @@ func (q *Queries) OpenLineage(ctx context.Context, arg OpenLineageParams) (OpenL
 	return i, err
 }
 
+const orgDueBefore = `-- name: OrgDueBefore :one
+SELECT EXISTS (SELECT 1 FROM notify_groups WHERE org_id = $1 AND next_flush_at < $2)::boolean AS due
+`
+
+type OrgDueBeforeParams struct {
+	OrgID  pgtype.UUID
+	Before pgtype.Timestamptz
+}
+
+func (q *Queries) OrgDueBefore(ctx context.Context, arg OrgDueBeforeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, orgDueBefore, arg.OrgID, arg.Before)
+	var due bool
+	err := row.Scan(&due)
+	return due, err
+}
+
+const orgGroups = `-- name: OrgGroups :many
+SELECT group_hash FROM notify_groups WHERE org_id = $1 ORDER BY group_hash FOR UPDATE
+`
+
+// OrgGroups locks every group of the organisation in group-hash order (the switch).
+func (q *Queries) OrgGroups(ctx context.Context, orgID pgtype.UUID) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, orgGroups, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var group_hash []byte
+		if err := rows.Scan(&group_hash); err != nil {
+			return nil, err
+		}
+		items = append(items, group_hash)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const orgMaxEventID = `-- name: OrgMaxEventID :one
+SELECT coalesce(max(id), 0)::bigint AS id FROM alert_events WHERE org_id = $1
+`
+
+func (q *Queries) OrgMaxEventID(ctx context.Context, orgID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, orgMaxEventID, orgID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const orgMaxPending = `-- name: OrgMaxPending :one
+SELECT id FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL ORDER BY id DESC LIMIT 1
+`
+
+func (q *Queries) OrgMaxPending(ctx context.Context, orgID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, orgMaxPending, orgID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const orgOpenEpisodes = `-- name: OrgOpenEpisodes :many
+SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
+  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
+FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
+WHERE a.org_id = $1 AND a.ends_at IS NULL
+ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a
+`
+
+type OrgOpenEpisodesRow struct {
+	GroupHash []byte
+	AlertKey  []byte
+	StartsAt  pgtype.Timestamptz
+	State     string
+	RuleID    pgtype.UUID
+	Labels    string
+	EndsAt    pgtype.Timestamptz
+	EventID   int64
+	Origin    pgtype.Timestamptz
+	RouteIds  string
+	Ref       string
+}
+
+// OrgOpenEpisodes locks every open copy of the organisation, in alert-key order.
+func (q *Queries) OrgOpenEpisodes(ctx context.Context, orgID pgtype.UUID) ([]OrgOpenEpisodesRow, error) {
+	rows, err := q.db.Query(ctx, orgOpenEpisodes, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OrgOpenEpisodesRow
+	for rows.Next() {
+		var i OrgOpenEpisodesRow
+		if err := rows.Scan(
+			&i.GroupHash,
+			&i.AlertKey,
+			&i.StartsAt,
+			&i.State,
+			&i.RuleID,
+			&i.Labels,
+			&i.EndsAt,
+			&i.EventID,
+			&i.Origin,
+			&i.RouteIds,
+			&i.Ref,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const orgPendingThrough = `-- name: OrgPendingThrough :one
+SELECT EXISTS (SELECT 1 FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL
+  AND id <= $2::bigint)::boolean AS pending
+`
+
+type OrgPendingThroughParams struct {
+	OrgID   pgtype.UUID
+	Through int64
+}
+
+func (q *Queries) OrgPendingThrough(ctx context.Context, arg OrgPendingThroughParams) (bool, error) {
+	row := q.db.QueryRow(ctx, orgPendingThrough, arg.OrgID, arg.Through)
+	var pending bool
+	err := row.Scan(&pending)
+	return pending, err
+}
+
+const orgPolicyState = `-- name: OrgPolicyState :one
+SELECT coalesce((SELECT s.policy_version FROM dispatch_state s WHERE s.org_id = $1), 0)::bigint AS routed,
+  coalesce((SELECT max(p.version) FROM notification_policies p WHERE p.org_id = $1), 0)::bigint AS head
+`
+
+type OrgPolicyStateRow struct {
+	Routed int64
+	Head   int64
+}
+
+// OrgPolicyState is the routed version and the head of the organisation's policy.
+func (q *Queries) OrgPolicyState(ctx context.Context, orgID pgtype.UUID) (OrgPolicyStateRow, error) {
+	row := q.db.QueryRow(ctx, orgPolicyState, orgID)
+	var i OrgPolicyStateRow
+	err := row.Scan(&i.Routed, &i.Head)
+	return i, err
+}
+
 const pendingEvents = `-- name: PendingEvents :many
 SELECT id, rule_id, labels_hash, kind, body::text AS body, coalesce(visible_at, created_at)::timestamptz AS visible
-FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL
-ORDER BY id LIMIT $2::int FOR UPDATE
+FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL AND id <= $2::bigint
+ORDER BY id LIMIT $3::int FOR UPDATE
 `
 
 type PendingEventsParams struct {
-	OrgID pgtype.UUID
-	N     int32
+	OrgID   pgtype.UUID
+	Through int64
+	N       int32
 }
 
 type PendingEventsRow struct {
@@ -526,7 +833,7 @@ type PendingEventsRow struct {
 // PendingEvents locks the oldest unconsumed events in id order; visible is the event's
 // visibility stamp, or created_at for an event no stamp reached.
 func (q *Queries) PendingEvents(ctx context.Context, arg PendingEventsParams) ([]PendingEventsRow, error) {
-	rows, err := q.db.Query(ctx, pendingEvents, arg.OrgID, arg.N)
+	rows, err := q.db.Query(ctx, pendingEvents, arg.OrgID, arg.Through, arg.N)
 	if err != nil {
 		return nil, err
 	}
@@ -550,6 +857,44 @@ func (q *Queries) PendingEvents(ctx context.Context, arg PendingEventsParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const placeGroup = `-- name: PlaceGroup :exec
+INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, next_flush_at, created_at, fencing, receiver_ref,
+  group_labels, decided)
+VALUES ($1, $2, $3, $4, $5, $6,
+  $7, $8, $9::text::jsonb, false)
+ON CONFLICT (org_id, group_hash) DO UPDATE SET next_flush_at = least(notify_groups.next_flush_at, EXCLUDED.next_flush_at)
+WHERE NOT notify_groups.decided
+`
+
+type PlaceGroupParams struct {
+	OrgID       pgtype.UUID
+	GroupHash   []byte
+	RouteID     string
+	GroupKey    string
+	NextFlushAt pgtype.Timestamptz
+	CreatedAt   pgtype.Timestamptz
+	Fencing     int64
+	ReceiverRef pgtype.Text
+	GroupLabels string
+}
+
+// PlaceGroup creates a routed group with its first deadline, or lowers the deadline of an
+// undecided one to it (N4); a decided group keeps its deadline.
+func (q *Queries) PlaceGroup(ctx context.Context, arg PlaceGroupParams) error {
+	_, err := q.db.Exec(ctx, placeGroup,
+		arg.OrgID,
+		arg.GroupHash,
+		arg.RouteID,
+		arg.GroupKey,
+		arg.NextFlushAt,
+		arg.CreatedAt,
+		arg.Fencing,
+		arg.ReceiverRef,
+		arg.GroupLabels,
+	)
+	return err
 }
 
 const pruneConsumedEvents = `-- name: PruneConsumedEvents :execrows
@@ -678,6 +1023,11 @@ WHERE s.org_id = $1 AND a.org_id = s.org_id AND a.id = s.rule_id
   AND coalesce(s.settled_at, a.deleted_at) < now() - make_interval(secs => $2::bigint)
   AND NOT EXISTS (SELECT 1 FROM notify_groups g WHERE g.org_id = s.org_id AND g.rule_id = s.rule_id
                   AND g.next_flush_at < coalesce(s.settled_at, a.deleted_at))
+  -- A routed group (rule_id NULL) holding a copy of the rule, with its next or deferred deadline
+  -- before the span's end (#575).
+  AND NOT EXISTS (SELECT 1 FROM notify_alerts c JOIN notify_groups g ON g.org_id = c.org_id AND g.group_hash = c.group_hash
+                  WHERE c.org_id = s.org_id AND c.rule_id = s.rule_id
+                    AND least(g.next_flush_at, coalesce(g.cutoff_deadline, g.next_flush_at)) < coalesce(s.settled_at, a.deleted_at))
   AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.org_id = s.org_id AND e.rule_id = s.rule_id AND e.consumed_at IS NULL
                   AND coalesce(e.visible_at, e.created_at) < coalesce(s.settled_at, a.deleted_at))
 `
@@ -688,7 +1038,8 @@ type PrunePauseSpansParams struct {
 }
 
 // PrunePauseSpans (#616) deletes spans settled (or ended by the rule's deletion) longer than keep
-// ago that no deadline can still reach: no group of the rule is due before the span's end, and no
+// ago that no deadline can still reach: no group of the rule, and no routed group holding a copy of
+// it, is due (or has a deferred deadline) before the span's end, and no
 // unconsumed outbox event of the rule became visible before it (folding one could create a group
 // whose first deadline falls inside the span).
 func (q *Queries) PrunePauseSpans(ctx context.Context, arg PrunePauseSpansParams) (int64, error) {
@@ -766,6 +1117,109 @@ func (q *Queries) RouteSnapshot(ctx context.Context, arg RouteSnapshotParams) (R
 	return i, err
 }
 
+const routedSnapshot = `-- name: RoutedSnapshot :one
+WITH s AS (SELECT r.revision FROM notify_route_state r WHERE r.org_id = $1),
+  c AS (SELECT p.id, p.uid, p.name, p.delivery, p.integrations, p.receiver_revision FROM contact_points p
+        WHERE p.org_id = $1 AND p.deleted_at IS NULL
+          AND CASE WHEN $2::text = '@default' THEN p.is_default ELSE p.uid = $2::text END),
+  h AS (SELECT coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'uid', a.uid, 'title', a.title, 'deletedAt', a.deleted_at,
+          'notifyRevision', a.notify_revision, 'paused', a.paused, 'severity', coalesce(v.spec->>'severity', ''),
+          'annotations', coalesce(v.spec->'annotations', '{}'::jsonb), 'notify', coalesce((v.spec->>'notify')::boolean, true))), '[]'::jsonb) AS rules
+        FROM alert_rules a JOIN alert_rule_versions v ON v.org_id = a.org_id AND v.rule_id = a.id AND v.version = a.head_version
+        WHERE a.org_id = $1 AND a.id = ANY($3::uuid[]))
+SELECT coalesce((SELECT revision FROM s), 0)::bigint AS route_revision, (c.id IS NOT NULL)::boolean AS found,
+  coalesce(c.id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS receiver, coalesce(c.uid, '')::text AS uid,
+  coalesce(c.name, '')::text AS name, coalesce(c.delivery::text, '{}')::text AS delivery,
+  coalesce(c.integrations::text, '[]')::text AS integrations, coalesce(c.receiver_revision, 0)::bigint AS receiver_revision,
+  (SELECT rules FROM h)::text AS rules
+FROM (SELECT 1) AS one LEFT JOIN c ON true
+`
+
+type RoutedSnapshotParams struct {
+	OrgID   pgtype.UUID
+	Ref     string
+	RuleIds []pgtype.UUID
+}
+
+type RoutedSnapshotRow struct {
+	RouteRevision    int64
+	Found            bool
+	Receiver         pgtype.UUID
+	Uid              string
+	Name             string
+	Delivery         string
+	Integrations     string
+	ReceiverRevision int64
+	Rules            string
+}
+
+// RoutedSnapshot reads, in one statement and so one snapshot (§3.5): the receiver reference's
+// contact point (the live default for @default, else the live contact point of that uid) with its
+// receiver revision, the organisation's route revision, and the heads of the rules (notify,
+// notify_revision, paused, deleted_at, title, severity, annotations) as a JSON array.
+func (q *Queries) RoutedSnapshot(ctx context.Context, arg RoutedSnapshotParams) (RoutedSnapshotRow, error) {
+	row := q.db.QueryRow(ctx, routedSnapshot, arg.OrgID, arg.Ref, arg.RuleIds)
+	var i RoutedSnapshotRow
+	err := row.Scan(
+		&i.RouteRevision,
+		&i.Found,
+		&i.Receiver,
+		&i.Uid,
+		&i.Name,
+		&i.Delivery,
+		&i.Integrations,
+		&i.ReceiverRevision,
+		&i.Rules,
+	)
+	return i, err
+}
+
+const ruleHeads = `-- name: RuleHeads :many
+SELECT a.id, a.uid, a.title, a.deleted_at, coalesce(v.spec->>'severity', '')::text AS severity
+FROM alert_rules a JOIN alert_rule_versions v ON v.org_id = a.org_id AND v.rule_id = a.id AND v.version = a.head_version
+WHERE a.org_id = $1 AND a.id = ANY($2::uuid[])
+`
+
+type RuleHeadsParams struct {
+	OrgID   pgtype.UUID
+	RuleIds []pgtype.UUID
+}
+
+type RuleHeadsRow struct {
+	ID        pgtype.UUID
+	Uid       string
+	Title     string
+	DeletedAt pgtype.Timestamptz
+	Severity  string
+}
+
+// RuleHeads are the rules' head fields that routing labels need, with their deletion.
+func (q *Queries) RuleHeads(ctx context.Context, arg RuleHeadsParams) ([]RuleHeadsRow, error) {
+	rows, err := q.db.Query(ctx, ruleHeads, arg.OrgID, arg.RuleIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RuleHeadsRow
+	for rows.Next() {
+		var i RuleHeadsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uid,
+			&i.Title,
+			&i.DeletedAt,
+			&i.Severity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const ruleMaxPending = `-- name: RuleMaxPending :one
 SELECT id FROM alert_events WHERE org_id = $1 AND rule_id = $2 AND consumed_at IS NULL ORDER BY id DESC LIMIT 1
 `
@@ -780,6 +1234,54 @@ func (q *Queries) RuleMaxPending(ctx context.Context, arg RuleMaxPendingParams) 
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const rulePauseHolds = `-- name: RulePauseHolds :many
+SELECT s.rule_id, s.paused_at, s.resumed_at, s.settled_at, a.deleted_at FROM rule_pause_spans s
+JOIN alert_rules a ON a.org_id = s.org_id AND a.id = s.rule_id
+WHERE s.org_id = $1 AND s.rule_id = ANY($2::uuid[]) AND (s.settled_at IS NULL OR s.settled_at > $3::timestamptz)
+`
+
+type RulePauseHoldsParams struct {
+	OrgID   pgtype.UUID
+	RuleIds []pgtype.UUID
+	W       pgtype.Timestamptz
+}
+
+type RulePauseHoldsRow struct {
+	RuleID    pgtype.UUID
+	PausedAt  pgtype.Timestamptz
+	ResumedAt pgtype.Timestamptz
+	SettledAt pgtype.Timestamptz
+	DeletedAt pgtype.Timestamptz
+}
+
+// RulePauseHolds (#616, #575) are the pause spans of the rules that can still hold a deadline at
+// or after w, with each rule's deleted_at.
+func (q *Queries) RulePauseHolds(ctx context.Context, arg RulePauseHoldsParams) ([]RulePauseHoldsRow, error) {
+	rows, err := q.db.Query(ctx, rulePauseHolds, arg.OrgID, arg.RuleIds, arg.W)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RulePauseHoldsRow
+	for rows.Next() {
+		var i RulePauseHoldsRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.PausedAt,
+			&i.ResumedAt,
+			&i.SettledAt,
+			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const rulePauseSpans = `-- name: RulePauseSpans :many
@@ -847,22 +1349,51 @@ func (q *Queries) RulePendingThrough(ctx context.Context, arg RulePendingThrough
 	return pending, err
 }
 
+const switchPolicy = `-- name: SwitchPolicy :exec
+INSERT INTO dispatch_state (org_id, enabled_at, policy_version, switched_at)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (org_id) DO UPDATE SET policy_version = EXCLUDED.policy_version, switched_at = EXCLUDED.switched_at
+`
+
+type SwitchPolicyParams struct {
+	OrgID         pgtype.UUID
+	EnabledAt     pgtype.Timestamptz
+	PolicyVersion int64
+	SwitchedAt    pgtype.Timestamptz
+}
+
+func (q *Queries) SwitchPolicy(ctx context.Context, arg SwitchPolicyParams) error {
+	_, err := q.db.Exec(ctx, switchPolicy,
+		arg.OrgID,
+		arg.EnabledAt,
+		arg.PolicyVersion,
+		arg.SwitchedAt,
+	)
+	return err
+}
+
 const updateNotifyGroup = `-- name: UpdateNotifyGroup :exec
 UPDATE notify_groups SET next_flush_at = $1, cutoff_event_id = $2,
   receiver = $3, notify_revision = $4, route_revision = $5,
-  fencing = $6
-WHERE org_id = $7 AND group_hash = $8
+  fencing = $6, receiver_revision = $7, cutoff_holds = $8::uuid[],
+  cutoff_deadline = $9,
+  decided = $10
+WHERE org_id = $11 AND group_hash = $12
 `
 
 type UpdateNotifyGroupParams struct {
-	NextFlushAt    pgtype.Timestamptz
-	CutoffEventID  pgtype.Int8
-	Receiver       pgtype.UUID
-	NotifyRevision pgtype.Int8
-	RouteRevision  pgtype.Int8
-	Fencing        int64
-	OrgID          pgtype.UUID
-	GroupHash      []byte
+	NextFlushAt      pgtype.Timestamptz
+	CutoffEventID    pgtype.Int8
+	Receiver         pgtype.UUID
+	NotifyRevision   pgtype.Int8
+	RouteRevision    pgtype.Int8
+	Fencing          int64
+	ReceiverRevision pgtype.Int8
+	CutoffHolds      []pgtype.UUID
+	CutoffDeadline   pgtype.Timestamptz
+	Decided          bool
+	OrgID            pgtype.UUID
+	GroupHash        []byte
 }
 
 func (q *Queries) UpdateNotifyGroup(ctx context.Context, arg UpdateNotifyGroupParams) error {
@@ -873,6 +1404,10 @@ func (q *Queries) UpdateNotifyGroup(ctx context.Context, arg UpdateNotifyGroupPa
 		arg.NotifyRevision,
 		arg.RouteRevision,
 		arg.Fencing,
+		arg.ReceiverRevision,
+		arg.CutoffHolds,
+		arg.CutoffDeadline,
+		arg.Decided,
 		arg.OrgID,
 		arg.GroupHash,
 	)
@@ -880,8 +1415,8 @@ func (q *Queries) UpdateNotifyGroup(ctx context.Context, arg UpdateNotifyGroupPa
 }
 
 const upsertEpisodes = `-- name: UpsertEpisodes :exec
-INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, ends_at, event_id, origin)
-SELECT $1::uuid, u.g, u.k, u.s, u.st, u.r, u.l::jsonb, u.e, u.ev, u.o
+INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, ends_at, event_id, origin, route_ids)
+SELECT $1::uuid, u.g, u.k, u.s, u.st, u.r, u.l::jsonb, u.e, u.ev, u.o, string_to_array(nullif(u.ri, ''), ',')
 FROM ROWS FROM (
     unnest($2::bytea[]),
     unnest($3::bytea[]),
@@ -891,9 +1426,10 @@ FROM ROWS FROM (
     unnest($7::text[]),
     unnest($8::timestamptz[]),
     unnest($9::bigint[]),
-    unnest($10::timestamptz[])) AS u(g, k, s, st, r, l, e, ev, o)
+    unnest($10::timestamptz[]),
+    unnest($11::text[])) AS u(g, k, s, st, r, l, e, ev, o, ri)
 ON CONFLICT (org_id, group_hash, alert_key, starts_at) DO UPDATE SET state = EXCLUDED.state, labels = EXCLUDED.labels,
-  ends_at = EXCLUDED.ends_at, event_id = EXCLUDED.event_id
+  ends_at = EXCLUDED.ends_at, event_id = EXCLUDED.event_id, route_ids = EXCLUDED.route_ids
 `
 
 type UpsertEpisodesParams struct {
@@ -907,10 +1443,12 @@ type UpsertEpisodesParams struct {
 	Ends        []pgtype.Timestamptz
 	EventIds    []int64
 	Origins     []pgtype.Timestamptz
+	RouteIds    []string
 }
 
 // UpsertEpisodes writes new episodes and the changed columns of existing ones; origin is the
 // opening event's and never changes.
+// route_ids are the copy's routes joined by "," ("" for a legacy copy, NULL).
 func (q *Queries) UpsertEpisodes(ctx context.Context, arg UpsertEpisodesParams) error {
 	_, err := q.db.Exec(ctx, upsertEpisodes,
 		arg.OrgID,
@@ -923,6 +1461,7 @@ func (q *Queries) UpsertEpisodes(ctx context.Context, arg UpsertEpisodesParams) 
 		arg.Ends,
 		arg.EventIds,
 		arg.Origins,
+		arg.RouteIds,
 	)
 	return err
 }

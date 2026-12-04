@@ -58,6 +58,9 @@ type MigrateOptions struct {
 	Out io.Writer
 	// AfterLock runs right after the lock is taken. Tests only; nil in production.
 	AfterLock func()
+	// SkipFollowUps leaves out the follow-up index build and constraint validation that run after
+	// the migrations (an itest knob: the state right after a migration).
+	SkipFollowUps bool
 }
 
 // MigrateResult reports what Migrate did, or in a dry run what it would do.
@@ -191,6 +194,11 @@ func migrate(ctx context.Context, cfg *pgx.ConnConfig, ownerURL string, o Migrat
 			return res, fmt.Errorf("store: alerting partitions: %w", err)
 		}
 	}
+	if !o.SkipFollowUps {
+		if err := ensureFollowUpIndexes(ctx, db); err != nil {
+			return res, err
+		}
+	}
 
 	if !seeded {
 		org, wrote, err := seedBootstrap(ctx, ownerURL, seed)
@@ -284,4 +292,61 @@ func isSeeded(ctx context.Context, conn *sql.Conn) (bool, error) {
 		return false, fmt.Errorf("store: install state: %w", err)
 	}
 	return seeded, nil
+}
+
+// ensureFollowUpIndexes builds the indexes a migration leaves to migrate's maintenance (T11-013,
+// note of 2026-12-04): built CONCURRENTLY, outside any transaction, so no writer is blocked and
+// the migration that needs it stays metadata only, within the previous binary's N+1 window.
+// Queries are correct without them, only slower. An INVALID leftover of a failed build is dropped
+// and built again; a valid one is left alone. notify_alerts_key (#575) is built once the schema
+// has notification policies, and migration 17's NOT VALID route_ids CHECK is validated.
+func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
+	var routing bool
+	if err := db.QueryRowContext(ctx, "SELECT to_regclass('public.notification_policies') IS NOT NULL").Scan(&routing); err != nil {
+		return fmt.Errorf("store: follow-up indexes: %w", err)
+	}
+	if !routing {
+		return nil
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("store: follow-up indexes: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	var valid sql.NullBool
+	err = conn.QueryRowContext(ctx, `SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+		JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'notify_alerts_key'`).Scan(&valid)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("store: follow-up indexes: %w", err)
+	}
+	// The route_ids CHECK added NOT VALID by migration 17: validated in its own transaction (a
+	// scan under SHARE UPDATE EXCLUSIVE, which blocks no writer); validating twice is harmless.
+	var pending bool
+	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'notify_alerts_route_ids_check'
+		AND conrelid = 'public.notify_alerts'::regclass AND NOT convalidated)`).Scan(&pending); err != nil {
+		return fmt.Errorf("store: follow-up constraint: %w", err)
+	}
+	if pending {
+		for _, q := range []string{"SET lock_timeout = '1min'", "ALTER TABLE public.notify_alerts VALIDATE CONSTRAINT notify_alerts_route_ids_check",
+			"RESET lock_timeout"} {
+			if _, err := conn.ExecContext(ctx, q); err != nil {
+				return fmt.Errorf("store: follow-up constraint notify_alerts_route_ids_check: %w", err)
+			}
+		}
+	}
+	if valid.Valid && valid.Bool {
+		return nil
+	}
+	stmts := []string{"SET lock_timeout = '1min'", "SET statement_timeout = '30min'"}
+	if valid.Valid { // an INVALID leftover
+		stmts = append(stmts, "DROP INDEX CONCURRENTLY IF EXISTS public.notify_alerts_key")
+	}
+	stmts = append(stmts, "CREATE INDEX CONCURRENTLY IF NOT EXISTS notify_alerts_key ON public.notify_alerts (org_id, alert_key)",
+		"RESET statement_timeout", "RESET lock_timeout")
+	for _, q := range stmts {
+		if _, err := conn.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("store: follow-up index notify_alerts_key: %w", err)
+		}
+	}
+	return nil
 }

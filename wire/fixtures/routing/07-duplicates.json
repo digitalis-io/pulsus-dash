@@ -1,0 +1,365 @@
+{
+ "source": "captured",
+ "tree": {
+  "groupBy": [
+   "alertname"
+  ],
+  "groupWait": "10s",
+  "groupInterval": "5m",
+  "repeatInterval": "4h",
+  "routes": [
+   {
+    "name": "dup1",
+    "matchers": [
+     {
+      "name": "team",
+      "op": "=",
+      "value": "a"
+     },
+     {
+      "name": "env",
+      "op": "=",
+      "value": "prod"
+     }
+    ],
+    "continue": false,
+    "receiver": "cp-a",
+    "routes": []
+   },
+   {
+    "name": "dup2",
+    "matchers": [
+     {
+      "name": "env",
+      "op": "=",
+      "value": "prod"
+     },
+     {
+      "name": "team",
+      "op": "=",
+      "value": "a"
+     }
+    ],
+    "continue": false,
+    "receiver": "cp-b",
+    "routes": []
+   },
+   {
+    "name": "dup3",
+    "matchers": [
+     {
+      "name": "team",
+      "op": "=",
+      "value": "a"
+     }
+    ],
+    "continue": true,
+    "receiver": "cp-c",
+    "routes": []
+   },
+   {
+    "name": "dup4",
+    "matchers": [
+     {
+      "name": "team",
+      "op": "=",
+      "value": "a"
+     }
+    ],
+    "continue": false,
+    "receiver": "cp-b",
+    "routes": []
+   }
+  ]
+ },
+ "cases": [
+  {
+   "labels": {
+    "alertname": "D",
+    "team": "b"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "D"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "A",
+    "env": "dev1",
+    "region": "ap",
+    "team": "t13"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "A"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "B",
+    "region": "ap",
+    "team": "t8"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "B"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "C",
+    "region": "ap",
+    "team": "db"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "C"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "B",
+    "region": "EU",
+    "severity": "crit",
+    "team": "a"
+   },
+   "expect": [
+    {
+     "ref": "cp-c",
+     "routeNames": [
+      "dup3"
+     ],
+     "groupLabels": {
+      "alertname": "B"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    },
+    {
+     "ref": "cp-b",
+     "routeNames": [
+      "dup4"
+     ],
+     "groupLabels": {
+      "alertname": "B"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "B",
+    "region": "eu",
+    "severity": "info",
+    "team": "t4"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "B"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "C",
+    "region": "eu",
+    "severity": "info",
+    "team": "ab"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "C"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "A",
+    "env": "dev1",
+    "region": "EU",
+    "severity": "warn",
+    "team": "t4"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "A"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "B",
+    "env": "dev2",
+    "severity": "warn",
+    "team": "b"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "B"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "C",
+    "region": "eu",
+    "team": "t8"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "C"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "C",
+    "env": "prod",
+    "region": "EU",
+    "severity": "info",
+    "team": "ab"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "C"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "B",
+    "region": "ap",
+    "severity": "warn",
+    "team": "a"
+   },
+   "expect": [
+    {
+     "ref": "cp-c",
+     "routeNames": [
+      "dup3"
+     ],
+     "groupLabels": {
+      "alertname": "B"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    },
+    {
+     "ref": "cp-b",
+     "routeNames": [
+      "dup4"
+     ],
+     "groupLabels": {
+      "alertname": "B"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "D",
+    "env": "prod",
+    "region": "us",
+    "severity": "crit",
+    "team": "a"
+   },
+   "expect": [
+    {
+     "ref": "cp-a",
+     "routeNames": [
+      "dup1"
+     ],
+     "groupLabels": {
+      "alertname": "D"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  }
+ ]
+}

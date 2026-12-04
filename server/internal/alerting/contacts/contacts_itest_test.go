@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets/secretstest"
@@ -888,6 +889,89 @@ func TestKindImmutable(t *testing.T) {
 			body.Integrations = []map[string]any{hook("w", map[string]any{"url": value("https://hooks.example.test/x")})}
 			if r := e.do(t, http.MethodPut, cpRoute+"/kinds", body.json(t), "If-Match", `"1"`); r.status != http.StatusOK {
 				t.Errorf("a new uid: %d %s", r.status, r.raw)
+			}
+		})
+	}
+}
+
+// TestContactPointInUse (R1-9, #575 §3.4): a contact point named by a policy version in
+// [routed, head] or by a group's receiver reference cannot be deleted (409
+// contact_point_in_use with the references); once nothing names it the delete succeeds. A
+// delete racing a save that names the contact point: exactly one commits.
+func TestContactPointInUse(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			pol := policy.NewService(policy.Options{DB: e.db})
+			ctx := itestCtx(t)
+			prc := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), RequestID: "itest"}
+			e.create(t, newCP("x", 5, map[string]any{"url": value("https://hook.example.test/x")}))
+			if _, err := pol.Save(ctx, prc, 0, []byte(`{"routes":[{"receiver":"x"}]}`)); err != nil {
+				t.Fatal(err)
+			}
+			dsp := storetest.OpenSession(t, e.tdb.SuperURL)
+			dsp.String("SELECT set_config('pulsus.dispatcher', '2', false)")
+			dsp.String(`INSERT INTO dispatch_state (org_id, enabled_at, policy_version) VALUES ($1, now(), 1) RETURNING 'ok'`, uuid.UUID(e.org))
+			inUse := func(what string) {
+				t.Helper()
+				etag := e.do(t, http.MethodGet, cpRoute+"/x", "").header.Get("ETag")
+				r := e.do(t, http.MethodDelete, cpRoute+"/x", "", "If-Match", etag)
+				eb, _ := r.body["error"].(map[string]any)
+				h, _ := eb["hint"].(map[string]any)
+				if r.status != http.StatusConflict || h["reason"] != "contact_point_in_use" || h["refs"] == nil {
+					t.Fatalf("%s: delete = %d %s, want 409 contact_point_in_use", what, r.status, r.raw)
+				}
+			}
+			inUse("routed version 1")
+			if _, err := pol.Save(ctx, prc, 1, []byte(`{"routes":[]}`)); err != nil {
+				t.Fatal(err)
+			}
+			inUse("version 1 still routed, version 2 saved")
+			dsp.String(`UPDATE dispatch_state SET policy_version = 2 WHERE org_id = $1 RETURNING 'ok'`, uuid.UUID(e.org))
+			dsp.String(`INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, next_flush_at, created_at, fencing, receiver_ref, decided)
+				VALUES ($1, sha256('g'::bytea), 'r', 'r1|x|{}', now(), now(), 0, 'x', true) RETURNING 'ok'`, uuid.UUID(e.org))
+			inUse("a group holds x")
+			dsp.String(`DELETE FROM notify_groups WHERE org_id = $1 RETURNING 'ok'`, uuid.UUID(e.org))
+			etag := e.do(t, http.MethodGet, cpRoute+"/x", "").header.Get("ETag")
+			if r := e.do(t, http.MethodDelete, cpRoute+"/x", "", "If-Match", etag); r.status != http.StatusNoContent {
+				t.Fatalf("delete once nothing names x = %d %s", r.status, r.raw)
+			}
+			// A delete racing a save that names the contact point.
+			for i := range 5 {
+				uid := "race-" + string(rune('a'+i))
+				e.create(t, newCP(uid, 5, map[string]any{"url": value("https://hook.example.test/" + uid)}))
+				etag := e.do(t, http.MethodGet, cpRoute+"/"+uid, "").header.Get("ETag")
+				head, err := pol.Get(ctx, prc)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var wg sync.WaitGroup
+				var del resp
+				var saveErr error
+				start := make(chan struct{})
+				wg.Add(2)
+				go func() {
+					defer wg.Done()
+					<-start
+					del = e.do(t, http.MethodDelete, cpRoute+"/"+uid, "", "If-Match", etag)
+				}()
+				go func() {
+					defer wg.Done()
+					<-start
+					_, saveErr = pol.Save(ctx, prc, head.Version, []byte(`{"routes":[{"receiver":"`+uid+`"}]}`))
+				}()
+				close(start)
+				wg.Wait()
+				deleted, saved := del.status == http.StatusNoContent, saveErr == nil
+				if deleted == saved {
+					t.Fatalf("race %d: delete %d, save %v; want exactly one to commit", i, del.status, saveErr)
+				}
+				if saved {
+					if _, err := pol.Save(ctx, prc, head.Version+1, []byte(`{"routes":[]}`)); err != nil {
+						t.Fatal(err)
+					}
+					dsp.String(`UPDATE dispatch_state SET policy_version = $2 WHERE org_id = $1 RETURNING 'ok'`, uuid.UUID(e.org), head.Version+2)
+				}
 			}
 		})
 	}

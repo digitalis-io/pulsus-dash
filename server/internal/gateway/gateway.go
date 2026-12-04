@@ -70,6 +70,9 @@ type Deps struct {
 	// RuleSource plans a rule preview's draft as the evaluator's tick does (#528 §3.6); nil with a
 	// PulsusDB client is a source over that client and Types.
 	RuleSource *pdbsource.Source
+	// Policies is the notification policy service (#575); nil (or a zero Org) answers its routes
+	// with 503.
+	Policies NotificationPolicies
 	// Org is the organisation of every request until authentication lands (D12).
 	Org core.OrgID
 	// AuditPartitions is the audit partition health for /readyz; nil reports unknown.
@@ -124,6 +127,7 @@ func New(d Deps) http.Handler {
 	(&contactRoutes{d: d}).mount(r)
 	(&statusRoutes{d: d}).mount(r)
 	(&templateRoutes{d: d}).mount(r)
+	(&policyRoutes{d: d}).mount(r)
 	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusMethodNotAllowed, api.Invalid, "method not allowed")
 	})

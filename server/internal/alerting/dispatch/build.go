@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 )
 
@@ -24,15 +25,42 @@ type ruleInfo struct {
 // buildNotification is the delivery payload (notify.Notification v1) of a decision: the active
 // episodes as firing alerts, then, with sendResolved, the resolved ones.
 func buildNotification(r ruleInfo, d Decision, win Window, sendResolved bool, publicURL string) notify.Notification {
-	n := notify.Notification{V: 1, GroupKey: GroupKey(r.ID), Status: d.Status, RouteID: routeID, Reason: d.Reason,
-		RoutePath: []string{routeID}, GroupLabels: map[string]string{"alertname": r.Title}}
-	gen := ""
-	if publicURL != "" {
-		gen = strings.TrimRight(publicURL, "/") + "/alerting/rules/" + url.PathEscape(r.UID)
-	}
+	return buildPayload(payloadHead{groupKey: GroupKey(r.ID), routeID: routeID, routePath: []string{routeID},
+		groupLabels: map[string]string{"alertname": r.Title}}, d, win.Active, win.Resolved, sendResolved, publicURL,
+		func(Episode) ruleInfo { return r }, legacyFingerprint)
+}
+
+// legacyFingerprint is the interim route's wire fingerprint: 16 hex of the labels hash.
+func legacyFingerprint(e Episode) string { return hex.EncodeToString(e.Key[16:]) }
+
+// routedFingerprint is a routed group's wire fingerprint (N6): rule and labels hash.
+func routedFingerprint(e Episode) string {
+	var lh [8]byte
+	copy(lh[:], e.Key[16:])
+	return policy.Fingerprint(ruleOf(e.Key), lh)
+}
+
+// payloadHead is a payload's group fields.
+type payloadHead struct {
+	groupKey, routeID string
+	routePath         []string
+	groupLabels       map[string]string
+}
+
+// buildPayload is the delivery payload of a decision: firing as firing alerts, then, with
+// sendResolved, resolved; each alert from its rule (infoOf) with its fingerprint (fp).
+func buildPayload(h payloadHead, d Decision, firing, resolved []Episode, sendResolved bool, publicURL string, infoOf func(Episode) ruleInfo,
+	fp func(Episode) string) notify.Notification {
+	n := notify.Notification{V: 1, GroupKey: h.groupKey, Status: d.Status, RouteID: h.routeID, Reason: d.Reason,
+		RoutePath: h.routePath, GroupLabels: h.groupLabels}
 	add := func(e Episode, status string) {
+		r := infoOf(e)
+		gen := ""
+		if publicURL != "" {
+			gen = strings.TrimRight(publicURL, "/") + "/alerting/rules/" + url.PathEscape(r.UID)
+		}
 		a := notify.Alert{Status: status, Labels: alertLabels(r, e), Annotations: maps.Clone(r.Annotations), StartsAt: e.Start.UTC(),
-			GeneratorURL: gen, Fingerprint: hex.EncodeToString(e.Key[16:]), RuleID: r.ID}
+			GeneratorURL: gen, Fingerprint: fp(e), RuleID: r.ID}
 		if a.Annotations == nil {
 			a.Annotations = map[string]string{}
 		}
@@ -42,11 +70,11 @@ func buildNotification(r ruleInfo, d Decision, win Window, sendResolved bool, pu
 		}
 		n.Alerts = append(n.Alerts, a)
 	}
-	for _, e := range win.Active {
+	for _, e := range firing {
 		add(e, "firing")
 	}
 	if sendResolved {
-		for _, e := range win.Resolved {
+		for _, e := range resolved {
 			add(e, "resolved")
 		}
 	}

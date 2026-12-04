@@ -623,6 +623,61 @@ supported`), so finish the roll before adding those integrations
 section (T11-012); the reverse is restoring migration 13's `pulsus_route_revision` and dropping
 the two columns (`TestMigration16`, as the production owner role).
 
+## Schema (migration 17)
+
+`server/migrations/00017_notification_policies.sql` (#575, T11 §4.6, [alert routing](alert-routing.md),
+[dispatcher](alert-dispatcher.md#routing)) adds one table, nullable or constant-default columns,
+one dropped NOT NULL and three functions with their triggers, in one transaction under a 5 s lock
+timeout: metadata only, no rewrite and no backfill (T11-012, T11-013). The routed dispatcher's
+index `notify_alerts_key` is not in the migration: `pulsus-dash migrate` builds it after the
+migrations (`ensureFollowUpIndexes`, T11-013's note of 2026-12-04) with `CREATE INDEX CONCURRENTLY
+IF NOT EXISTS`, outside any transaction, dropping and rebuilding an `INVALID` leftover of a failed
+build (`TestFollowUpIndex`). The `route_ids` CHECK is added `NOT VALID` (enforced on new writes at
+once, no scan under the migration's locks) and `migrate` validates it afterwards in its own
+transaction (`TestFollowUpConstraint`). Until the index exists the dispatcher's reads by alert key
+are correct, only slower. A schema-16 binary serves schema 17 (`TestDispatchGuardOldLeaderOldBinary`,
+`TestOldReleaseDeleteInUseOldBinary`, `TestRetentionGuardOldBinary`, `make itest-old-binary`).
+There is no Down section; see [rolling back](#rolling-back-migration-17).
+
+| Object | Definition |
+|---|---|
+| `notification_policies` | `(org_id, version)` primary key; `tree jsonb` (at most 2 MiB, the API's JSON without route ids); `created_at`, `created_by_kind`, `created_by`. RLS template; `pulsus_app` has SELECT, INSERT, DELETE |
+| `dispatch_state.policy_version`, `.switched_at` | the version the dispatcher routes by (0: the interim route) and the boundary B of its switch |
+| `notify_groups.rule_id` | now nullable: NULL on a routed group |
+| `notify_groups.receiver_ref`, `.group_labels`, `.receiver_revision`, `.cutoff_holds`, `.cutoff_deadline`, `.decided` | a routed group's receiver reference (a uid or `@default`; NULL on a legacy group reads `@default`), its labels, the explicit receiver's revision of its last decision, the held rules when its cutoff was taken, the deadline that cutoff was taken for, and `false` until its first decision |
+| `notify_alerts.route_ids` | `text[]`, the routes placing a routed copy (CHECK `notify_alerts_route_ids_check`: NULL or not empty, added NOT VALID, validated by `migrate`); NULL on a legacy copy |
+| `notify_alerts_key` | index `(org_id, alert_key)`: a fingerprint's copies across groups; built by `migrate` after the migrations, concurrently |
+| `contact_points.receiver_revision` | `bigint NOT NULL DEFAULT 0`, bumped by `contact_points_receiver_revision` (`BEFORE UPDATE`, `pulsus_receiver_revision`) when `deleted_at` or the integrations' `(uid, disabled)` change; `is_default` does not count |
+| `contact_points_in_use` | `BEFORE UPDATE OF deleted_at ON contact_points` when it becomes set (`pulsus_contact_in_use`): takes the organisation's routing lock, then raises SQLSTATE `PD409` when a policy version in `[policy_version, head]` (`jsonb_path_exists(tree, 'strict $.**.receiver ? (@ == $u)')`) or a group's `receiver_ref` names the uid |
+| `*_dispatch_guard` | `BEFORE INSERT OR UPDATE OR DELETE` on `notify_groups`, `notify_alerts`, `nflog_lineages`, `nflog`, `dispatch_state`; `BEFORE UPDATE OF consumed_at ON alert_events` when it becomes set; `BEFORE DELETE` on `alert_events` and `rule_pause_spans` (the retention run) (`pulsus_dispatch_guard`): an unmarked write first takes the routing lock in shared mode for its transaction, then raises P0001 if the row's organisation has a saved policy; a write marked by this release's dispatcher (`current_setting('pulsus.dispatcher', true) = '2'`) passes |
+
+The routing lock is `pg_advisory_xact_lock(hashtextextended('pulsus.routing:' || org_id, 0))`,
+taken exclusively by the policy save and by the in-use trigger, and in shared mode by the guard for
+an unmarked write: an old release's dispatcher write that passed the guard holds the first save
+until it commits, and one that starts while a save holds the lock waits for the save and is then
+refused.
+
+### Rolling back migration 17
+
+- **Before any organisation saves a policy**, the schema is a superset of schema 16 and every
+  routed column is unused (groups keep `rule_id`, copies `route_ids` NULL): roll the replicas back
+  to the previous release and leave the schema as it is (it serves schema 17). To remove it as
+  well, drop the triggers (`*_dispatch_guard`, `contact_points_in_use`,
+  `contact_points_receiver_revision`), their functions, `notify_alerts_key`, the new columns and
+  `notification_policies`, restore `notify_groups.rule_id NOT NULL`, and delete version 17 from
+  `goose_db_version`.
+- **After a first save**, the previous release cannot take over the routed organisations: the
+  guard refuses its dispatcher writes and its retention there, so their notifications stop until a
+  routing release leads again. Dropping the guard does not help: routed groups have no `rule_id`,
+  and their keys, copies and lineages mean nothing to the interim route. Stay on the routing
+  release when you can. If a rollback is unavoidable: stop every leader; in a session with
+  `SELECT set_config('pulsus.dispatcher', '2', false)`, for each routed organisation delete its
+  `notify_groups`, `notify_alerts`, `nflog_lineages`, `nflog` and `notification_policies` rows and
+  set `dispatch_state.policy_version` to 0; then start the previous release. It rebuilds the
+  organisation's groups from the outbox as new events arrive: alerts still firing are paged again
+  with a `first` when they next change, alerts that resolved meanwhile send no resolution, and the
+  organisation's `nflog` history is gone (the delivery record, `notification_deliveries`, is kept).
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

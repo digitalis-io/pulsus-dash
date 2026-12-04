@@ -20,6 +20,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
@@ -54,10 +55,25 @@ const (
 // Timing are a route's group timings (T16 §4.8): the first deadline of a group is GroupWait
 // after its first episode became visible, the next ones GroupInterval apart; an unchanged firing
 // set is sent again after RepeatInterval.
-type Timing struct{ GroupWait, GroupInterval, RepeatInterval time.Duration }
+type Timing = policy.Timing
 
-// DefaultTiming are the default route's timings (T16 §4.8): constants until routing (#575).
-var DefaultTiming = Timing{10 * time.Second, 5 * time.Minute, 4 * time.Hour}
+// DefaultTiming are the interim route's timings (T16 §4.8), used by an organisation at policy
+// version 0; a routed organisation takes its policy's (#575).
+var DefaultTiming = policy.DefaultTiming
+
+// noLimit and farFuture are "no E_B" and "no B" (no cut pending).
+const noLimit = int64(1<<63 - 1)
+
+var farFuture = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// cut is an organisation's pending switch (§4.1), in memory for the term: the boundary B (the
+// leader's clock when it was assigned), E_B (the organisation's newest event id then) and P (the
+// head it switches to).
+type cut struct {
+	b  time.Time
+	eb int64
+	p  int64
+}
 
 // Options configure a Dispatcher.
 type Options struct {
@@ -100,6 +116,11 @@ type Dispatcher struct {
 	// with the normal fenced deadline instead of the cap. Cleared by a flush that commits.
 	stallTries map[groupRef]int
 	pruneBatch int // the retention allowance per organisation and table (itests lower it)
+	// cuts are the organisations' pending switches (§4.1), for this term only: a new term assigns
+	// its own B. pendingSince is when the term first saw each organisation's head ahead.
+	cuts         map[core.OrgID]*cut
+	pendingSince map[core.OrgID]time.Time
+	cache        *policy.Cache
 
 	hooks hooks
 }
@@ -153,6 +174,10 @@ const (
 	hookFlushAfterNflog                      // inside a flush transaction, after an nflog row
 	hookFlushBeforeSnapshot                  // inside a flush transaction, before the route snapshot
 	hookFlushCommitted                       // after a flush that wrote a row committed
+	hookCutAssigned                          // inside an ingest transaction, after it assigned the organisation's boundary B
+	hookSwitchBeforeCommit                   // inside a switch transaction, after its writes
+	hookSwitchCommitted                      // after a switch committed
+	hookPolicyRead                           // inside an ingest transaction, after the policy state was read
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.
@@ -194,7 +219,7 @@ func New(o Options) (*Dispatcher, error) {
 	}
 	return &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{}, stalled: map[groupRef]bool{},
 		stallCursor: map[core.OrgID][32]byte{}, stallTries: map[groupRef]int{},
-		pruneBatch: pruneBatch}, nil
+		pruneBatch: pruneBatch, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache()}, nil
 }
 
 // writer is the term's fenced writer (*leader.Writer; the itests' own).
@@ -206,6 +231,9 @@ type writer interface {
 // Work is the leader's dispatch pass (leader.WorkFunc): ingest, then flush, within the budget. A
 // fenced or ended term is returned as it is and ends the term's state; every other failure is
 // counted, logged and left for the next pass.
+// now reads the clock at stored precision: B and every due check use it (see pgTime).
+func (d *Dispatcher) now() time.Time { return pgTime(d.o.Clock()) }
+
 func (d *Dispatcher) Work(ctx context.Context, w *leader.Writer) error { return d.work(ctx, w) }
 
 // fatal reports whether err ends the pass: the term ended, or the pass was cancelled.
@@ -244,7 +272,7 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 		if left <= 0 {
 			break
 		}
-		if err := d.ingest(ctx, w, org, left); err != nil {
+		if err := d.ingest(ctx, w, org, left, true); err != nil {
 			if fatal(ctx, err) {
 				return d.stop(err)
 			}
@@ -268,6 +296,63 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 	// short may take the trailing retry: when no healthy group is left and budget remains, one
 	// stalled group is retried with the normal deadline. A stalled group keeps its deadline.
 	flushEnd := time.Now().Add(max(time.Until(start.Add(d.o.Budget)), d.o.Budget*2/3))
+	if err := d.flushRounds(ctx, w, order, flushEnd, d.before); err != nil {
+		return d.stop(err)
+	}
+	// The switch, or, when pre-B work is left (a pre-B group failed or is still due), the cut is
+	// dropped (R4-1): the organisation's normal pass under its routed version runs now, with no E_B
+	// or B limit, and the next pass assigns a fresh B.
+	var dropped []core.OrgID
+	for _, org := range order {
+		if d.cuts[org] == nil {
+			continue
+		}
+		drop, err := d.trySwitch(ctx, w, org)
+		if err != nil {
+			if fatal(ctx, err) {
+				return d.stop(err)
+			}
+			// A failed switch (its commit may even have landed) is handled as the stall: B, E_B and
+			// the target are dropped, the normal pass runs under the durable routed version, and the
+			// next pass reads the head and the routed version afresh and assigns a fresh B.
+			d.failed("cutover", org, err)
+			d.m.cutover.WithLabelValues("failed").Inc()
+			d.m.deferCut.Inc()
+			delete(d.cuts, org)
+			dropped = append(dropped, org)
+			continue
+		}
+		if drop {
+			dropped = append(dropped, org)
+		}
+	}
+	if len(dropped) > 0 {
+		for _, org := range dropped {
+			if err := d.ingest(ctx, w, org, max(time.Until(flushEnd)/3, d.o.Budget/10), false); err != nil {
+				if fatal(ctx, err) {
+					return d.stop(err)
+				}
+				d.failed("ingest", org, err)
+			}
+		}
+		end := time.Now().Add(max(time.Until(flushEnd), d.o.Budget/3))
+		if err := d.flushRounds(ctx, w, dropped, end, func(core.OrgID) time.Time { return farFuture }); err != nil {
+			return d.stop(err)
+		}
+	}
+	d.refreshGauges(ctx, orgs)
+	var oldest time.Duration
+	for _, at := range d.pendingSince {
+		oldest = max(oldest, time.Since(at))
+	}
+	d.m.pending.Set(oldest.Seconds())
+	return nil
+}
+
+// flushRounds is the flush phase over order until flushEnd (see work); before(org) bounds the
+// deadlines taken (B while a cut is pending). A fenced or ended term, or a cancelled pass, is
+// returned.
+func (d *Dispatcher) flushRounds(ctx context.Context, w writer, order []core.OrgID, flushEnd time.Time, before func(core.OrgID) time.Time) error {
 	inBudget := func() bool { return time.Now().Before(flushEnd) }
 	skip := make(map[core.OrgID][][32]byte, len(order))
 	started := map[core.OrgID]bool{}    // the organisation's leading stalled turn was taken
@@ -311,7 +396,7 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 	}
 	healthyDue := func(org core.OrgID) ([][32]byte, error) {
 		excl := append(append([][32]byte(nil), skip[org]...), d.stalledOf(org)...)
-		return d.due(ctx, org, excl)
+		return d.due(ctx, org, excl, before(org))
 	}
 	for more := true; more && inBudget(); {
 		more = false
@@ -325,7 +410,7 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 					healthy, err := healthyDue(org)
 					if err != nil {
 						if fatal(ctx, err) {
-							return d.stop(err)
+							return err
 						}
 						d.failed("due", org, err)
 						continue
@@ -343,7 +428,7 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 					more = true
 					ok, _, err := attempt(org, gh, limit)
 					if err != nil {
-						return d.stop(err)
+						return err
 					}
 					if !ok && limit > 0 {
 						capped[org], cappedOK[org] = gh, true // may take the trailing retry
@@ -358,7 +443,7 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 			due, err := healthyDue(org)
 			if err != nil {
 				if fatal(ctx, err) {
-					return d.stop(err)
+					return err
 				}
 				d.failed("due", org, err)
 				continue
@@ -378,12 +463,11 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 			for _, gh := range due {
 				more = true
 				if err := run(org, gh); err != nil {
-					return d.stop(err)
+					return err
 				}
 			}
 		}
 	}
-	d.refreshGauges(ctx, orgs)
 	return nil
 }
 
@@ -407,7 +491,57 @@ func (d *Dispatcher) endTermLocked() {
 	clear(d.stalled)
 	clear(d.stallCursor)
 	clear(d.stallTries)
+	clear(d.cuts)
+	clear(d.pendingSince)
 	d.m.groups.Set(0)
+	d.m.pending.Set(0)
+}
+
+// through is the newest event the organisation's ingest may fold: E_B while a cut is pending.
+func (d *Dispatcher) through(org core.OrgID) int64 {
+	if c := d.cuts[org]; c != nil {
+		return c.eb
+	}
+	return noLimit
+}
+
+// before bounds the organisation's deadlines: B while a cut is pending.
+func (d *Dispatcher) before(org core.OrgID) time.Time {
+	if c := d.cuts[org]; c != nil {
+		return c.b
+	}
+	return farFuture
+}
+
+// planCut reads the organisation's routed version and head in the ingest transaction, in the
+// organisation's own turn (§4.1 step 1): a head ahead without a cut gets one, B the leader's clock
+// and E_B the newest event id; a head no longer ahead (switched, by this term or another) ends
+// the cut. An organisation without a policy costs this one read.
+func (d *Dispatcher) planCut(ctx context.Context, tx *store.OrgTx, org core.OrgID) error {
+	routed, head, err := tx.OrgPolicyState(ctx)
+	if err != nil {
+		return err
+	}
+	if err := d.hooks.call(ctx, hookPolicyRead, org.String()); err != nil {
+		return err
+	}
+	if head <= routed {
+		delete(d.cuts, org)
+		delete(d.pendingSince, org)
+		return nil
+	}
+	if _, ok := d.pendingSince[org]; !ok {
+		d.pendingSince[org] = time.Now()
+	}
+	if d.cuts[org] != nil {
+		return nil
+	}
+	eb, err := tx.OrgMaxEventID(ctx)
+	if err != nil {
+		return err
+	}
+	d.cuts[org] = &cut{b: d.now(), eb: eb, p: head}
+	return d.hooks.call(ctx, hookCutAssigned, org.String())
 }
 
 // orgList is the organisations (alerting_org_ids), cached 10 s.
@@ -423,13 +557,14 @@ func (d *Dispatcher) orgList(ctx context.Context) ([]core.OrgID, error) {
 	return orgs, nil
 }
 
-// due reads the organisation's due groups, except those already handled in this pass.
-func (d *Dispatcher) due(ctx context.Context, org core.OrgID, skip [][32]byte) ([][32]byte, error) {
-	now := d.o.Clock()
+// due reads the organisation's due groups before before, except those already handled in this
+// pass.
+func (d *Dispatcher) due(ctx context.Context, org core.OrgID, skip [][32]byte, before time.Time) ([][32]byte, error) {
+	now := d.now()
 	var out [][32]byte
 	err := d.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		out, err = tx.DueNotifyGroups(ctx, now, dueBatch, skip)
+		out, err = tx.DueNotifyGroups(ctx, now, before, dueBatch, skip)
 		return err
 	})
 	return out, err
@@ -470,23 +605,37 @@ func (d *Dispatcher) refreshGauges(ctx context.Context, orgs []core.OrgID) {
 // PruneCounts are the rows one retention run deleted.
 type PruneCounts = store.PruneDispatchCounts
 
-// Prune is the dispatcher's retention run (#601 §4.7), run daily on every replica beside the
-// partition maintenance, whether delivery is enabled or not; it needs no lease. With cut = now −
-// (RepeatInterval + 24 h) it deletes, per organisation, at most 10,000 consumed events older than
-// 7 days, at most 10,000 episodes of deleted groups, and at most 10,000 nflog rows shared between
-// the rows of open lineages but the latest sent before cut and the dead lineages (closed, or
-// latest row all_resolved, that row older than cut) with their rows; a dead lineage's latest row
-// stays until the lineage goes. The counts are the rows actually deleted.
+// Prune is the dispatcher's retention run (#601 §4.7, #575 §4.4), run daily on every replica
+// beside the partition maintenance, whether delivery is enabled or not; it needs no lease. With
+// cut = now − (RepeatInterval + 24 h) — for a routed organisation the longest repeat of its routed
+// version, at least 4 h — it deletes, per organisation, at most 10,000 consumed events older than 7
+// days, at most 10,000 episodes of deleted groups, and at most 10,000 nflog rows shared between the
+// rows of open lineages but the latest sent before cut and the dead lineages (closed, or latest
+// row all_resolved, that row older than cut) with their rows; a dead lineage's latest row stays
+// until the lineage goes. Each transaction is marked as this release's dispatcher. The counts are
+// the rows actually deleted.
 func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, error) {
 	var total PruneCounts
 	orgs, err := d.o.DB.AlertingOrgIDs(ctx)
 	if err != nil {
 		return total, fmt.Errorf("dispatch: prune: %w", err)
 	}
-	cut := now.Add(-(d.o.Timing.RepeatInterval + keepNflog))
 	for _, org := range orgs {
 		err := d.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
-			c, err := tx.PruneDispatch(ctx, now.Add(-keepEvents), cut, d.pruneBatch)
+			if err := tx.MarkDispatcher(ctx); err != nil {
+				return err
+			}
+			repeat := d.o.Timing.RepeatInterval
+			if _, routed, ok, err := tx.DispatchState(ctx); err != nil {
+				return err
+			} else if ok && routed > 0 {
+				c, err := policy.Load(ctx, tx, d.cache, org, routed)
+				if err != nil {
+					return err
+				}
+				repeat = max(c.MaxRepeat(), 4*time.Hour)
+			}
+			c, err := tx.PruneDispatch(ctx, now.Add(-keepEvents), now.Add(-(repeat + keepNflog)), d.pruneBatch)
 			if err != nil {
 				return err
 			}
@@ -496,7 +645,7 @@ func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, err
 			total.Episodes += c.Episodes
 			// Settled pause spans are kept for 2 × RepeatInterval, and while a group of the rule is
 			// still due before the span settled (#616).
-			n, err := tx.PrunePauseSpans(ctx, 2*d.o.Timing.RepeatInterval)
+			n, err := tx.PrunePauseSpans(ctx, 2*repeat)
 			if err != nil {
 				return err
 			}

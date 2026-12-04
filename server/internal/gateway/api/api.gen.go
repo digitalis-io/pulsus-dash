@@ -1106,6 +1106,30 @@ func (e PlannedRankReason) Valid() bool {
 	}
 }
 
+// Defines values for PolicyMatcherOp.
+const (
+	PolicyMatcherOpEmpty      PolicyMatcherOp = "!="
+	PolicyMatcherOpEqual      PolicyMatcherOp = "="
+	PolicyMatcherOpEqualTilde PolicyMatcherOp = "=~"
+	PolicyMatcherOpN1         PolicyMatcherOp = "!~"
+)
+
+// Valid indicates whether the value is a known member of the PolicyMatcherOp enum.
+func (e PolicyMatcherOp) Valid() bool {
+	switch e {
+	case PolicyMatcherOpEmpty:
+		return true
+	case PolicyMatcherOpEqual:
+		return true
+	case PolicyMatcherOpEqualTilde:
+		return true
+	case PolicyMatcherOpN1:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PrincipalRole.
 const (
 	Admin  PrincipalRole = "admin"
@@ -1351,13 +1375,13 @@ func (e RedactionBuiltInDetectors) Valid() bool {
 
 // Defines values for RedactionPolicyDocumentSchemaVersion.
 const (
-	N1 RedactionPolicyDocumentSchemaVersion = 1
+	RedactionPolicyDocumentSchemaVersionN1 RedactionPolicyDocumentSchemaVersion = 1
 )
 
 // Valid indicates whether the value is a known member of the RedactionPolicyDocumentSchemaVersion enum.
 func (e RedactionPolicyDocumentSchemaVersion) Valid() bool {
 	switch e {
-	case N1:
+	case RedactionPolicyDocumentSchemaVersionN1:
 		return true
 	default:
 		return false
@@ -1376,6 +1400,24 @@ func (e RedactionRuleMatch) Valid() bool {
 	case RedactionRuleMatchKey:
 		return true
 	case RedactionRuleMatchValue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RoutingSimulateRequestVersion.
+const (
+	Head   RoutingSimulateRequestVersion = "head"
+	Routed RoutingSimulateRequestVersion = "routed"
+)
+
+// Valid indicates whether the value is a known member of the RoutingSimulateRequestVersion enum.
+func (e RoutingSimulateRequestVersion) Valid() bool {
+	switch e {
+	case Head:
+		return true
+	case Routed:
 		return true
 	default:
 		return false
@@ -1852,28 +1894,28 @@ func (e TableColumnFooter) Valid() bool {
 
 // Defines values for TableFilterCmp.
 const (
-	Empty            TableFilterCmp = "!="
-	Equal            TableFilterCmp = "="
-	GreaterThan      TableFilterCmp = ">"
-	GreaterThanEqual TableFilterCmp = ">="
-	LessThan         TableFilterCmp = "<"
-	LessThanEqual    TableFilterCmp = "<="
+	TableFilterCmpEmpty            TableFilterCmp = "!="
+	TableFilterCmpEqual            TableFilterCmp = "="
+	TableFilterCmpGreaterThan      TableFilterCmp = ">"
+	TableFilterCmpGreaterThanEqual TableFilterCmp = ">="
+	TableFilterCmpLessThan         TableFilterCmp = "<"
+	TableFilterCmpLessThanEqual    TableFilterCmp = "<="
 )
 
 // Valid indicates whether the value is a known member of the TableFilterCmp enum.
 func (e TableFilterCmp) Valid() bool {
 	switch e {
-	case Empty:
+	case TableFilterCmpEmpty:
 		return true
-	case Equal:
+	case TableFilterCmpEqual:
 		return true
-	case GreaterThan:
+	case TableFilterCmpGreaterThan:
 		return true
-	case GreaterThanEqual:
+	case TableFilterCmpGreaterThanEqual:
 		return true
-	case LessThan:
+	case TableFilterCmpLessThan:
 		return true
-	case LessThanEqual:
+	case TableFilterCmpLessThanEqual:
 		return true
 	default:
 		return false
@@ -4208,6 +4250,31 @@ type MetricMetadata struct {
 	Unit string `json:"unit"`
 }
 
+// NotificationPolicy defines model for NotificationPolicy.
+type NotificationPolicy struct {
+	BuiltIn bool   `json:"builtIn"`
+	Etag    string `json:"etag"`
+
+	// Policy The root matches every alert; unset root settings take the defaults (groupBy [alertname], 10s, 5m, 4h); receiver absent is the default contact point. At most 500 routes, 12 levels deep.
+	Policy        PolicyTree `json:"policy"`
+	RoutedVersion int64      `json:"routedVersion"`
+	UpdatedAt     *time.Time `json:"updatedAt,omitempty"`
+	UpdatedBy     *Author    `json:"updatedBy,omitempty"`
+	Version       int64      `json:"version"`
+}
+
+// NotificationPolicyConflict defines model for NotificationPolicyConflict.
+type NotificationPolicyConflict struct {
+	Current NotificationPolicy `json:"current"`
+	Error   ErrorBody          `json:"error"`
+}
+
+// NotificationPolicySaveResult defines model for NotificationPolicySaveResult.
+type NotificationPolicySaveResult struct {
+	Changed bool               `json:"changed"`
+	Policy  NotificationPolicy `json:"policy"`
+}
+
 // OrgInfo defines model for OrgInfo.
 type OrgInfo struct {
 	Name string `json:"name"`
@@ -4284,6 +4351,67 @@ type PlannedRankOp string
 
 // PlannedRankReason defines model for PlannedRank.Reason.
 type PlannedRankReason string
+
+// PolicyDuration <int><unit> terms in this order, kept as written; at most 365 days
+type PolicyDuration = string
+
+// PolicyGroupBy Label names, or exactly ["..."] (every routing label); [] is one group per receiver
+type PolicyGroupBy = []string
+
+// PolicyMatcher defines model for PolicyMatcher.
+type PolicyMatcher struct {
+	Name string          `json:"name"`
+	Op   PolicyMatcherOp `json:"op"`
+
+	// Value A regex (=~, !~) is RE2, anchored, at most 512 bytes and 2 000 instructions
+	Value string `json:"value"`
+}
+
+// PolicyMatcherOp defines model for PolicyMatcher.Op.
+type PolicyMatcherOp string
+
+// PolicyRoute defines model for PolicyRoute.
+type PolicyRoute struct {
+	Continue *bool `json:"continue,omitempty"`
+
+	// GroupBy Label names, or exactly ["..."] (every routing label); [] is one group per receiver
+	GroupBy *PolicyGroupBy `json:"groupBy,omitempty"`
+
+	// GroupInterval <int><unit> terms in this order, kept as written; at most 365 days
+	GroupInterval *PolicyDuration `json:"groupInterval,omitempty"`
+
+	// GroupWait <int><unit> terms in this order, kept as written; at most 365 days
+	GroupWait *PolicyDuration `json:"groupWait,omitempty"`
+
+	// Id r + 16 hex of the route key (the matcher sets from the root); ignored on input
+	Id       *string          `json:"id,omitempty"`
+	Matchers *[]PolicyMatcher `json:"matchers,omitempty"`
+	Name     *string          `json:"name,omitempty"`
+
+	// Receiver A live contact point uid; inherited when absent
+	Receiver *string `json:"receiver,omitempty"`
+
+	// RepeatInterval <int><unit> terms in this order, kept as written; at most 365 days
+	RepeatInterval *PolicyDuration `json:"repeatInterval,omitempty"`
+	Routes         *[]PolicyRoute  `json:"routes,omitempty"`
+}
+
+// PolicyTree The root matches every alert; unset root settings take the defaults (groupBy [alertname], 10s, 5m, 4h); receiver absent is the default contact point. At most 500 routes, 12 levels deep.
+type PolicyTree struct {
+	// GroupBy Label names, or exactly ["..."] (every routing label); [] is one group per receiver
+	GroupBy *PolicyGroupBy `json:"groupBy,omitempty"`
+
+	// GroupInterval <int><unit> terms in this order, kept as written; at most 365 days
+	GroupInterval *PolicyDuration `json:"groupInterval,omitempty"`
+
+	// GroupWait <int><unit> terms in this order, kept as written; at most 365 days
+	GroupWait *PolicyDuration `json:"groupWait,omitempty"`
+	Receiver  *string         `json:"receiver,omitempty"`
+
+	// RepeatInterval <int><unit> terms in this order, kept as written; at most 365 days
+	RepeatInterval *PolicyDuration `json:"repeatInterval,omitempty"`
+	Routes         *[]PolicyRoute  `json:"routes,omitempty"`
+}
 
 // Principal defines model for Principal.
 type Principal struct {
@@ -4526,6 +4654,56 @@ type RedactionTestRequest struct {
 // RedactionTestResult defines model for RedactionTestResult.
 type RedactionTestResult struct {
 	Values []RedactionKeyValue `json:"values"`
+}
+
+// RoutingSimulateRequest defines model for RoutingSimulateRequest.
+type RoutingSimulateRequest struct {
+	Labels map[string]string `json:"labels"`
+
+	// Policy The root matches every alert; unset root settings take the defaults (groupBy [alertname], 10s, 5m, 4h); receiver absent is the default contact point. At most 500 routes, 12 levels deep.
+	Policy  *PolicyTree                    `json:"policy,omitempty"`
+	Version *RoutingSimulateRequestVersion `json:"version,omitempty"`
+}
+
+// RoutingSimulateRequestVersion defines model for RoutingSimulateRequest.Version.
+type RoutingSimulateRequestVersion string
+
+// RoutingSimulation defines model for RoutingSimulation.
+type RoutingSimulation struct {
+	Draft   bool `json:"draft"`
+	Matches []struct {
+		GroupBy     []string          `json:"groupBy"`
+		GroupKey    *string           `json:"groupKey"`
+		GroupLabels map[string]string `json:"groupLabels"`
+		Name        string            `json:"name"`
+		Receiver    struct {
+			Missing bool    `json:"missing"`
+			Name    *string `json:"name"`
+			Ref     string  `json:"ref"`
+			Uid     *string `json:"uid"`
+		} `json:"receiver"`
+		RouteId   string   `json:"routeId"`
+		RoutePath []string `json:"routePath"`
+		Timings   struct {
+			GroupIntervalMs  int64 `json:"groupIntervalMs"`
+			GroupWaitMs      int64 `json:"groupWaitMs"`
+			RepeatIntervalMs int64 `json:"repeatIntervalMs"`
+		} `json:"timings"`
+	} `json:"matches"`
+	Trace []struct {
+		Continue  bool `json:"continue"`
+		Depth     int  `json:"depth"`
+		Evaluated bool `json:"evaluated"`
+		Failed    *struct {
+			Matcher string  `json:"matcher"`
+			Value   *string `json:"value"`
+		} `json:"failed,omitempty"`
+		Matched bool   `json:"matched"`
+		RouteId string `json:"routeId"`
+	} `json:"trace"`
+
+	// Version The version routed; for a draft
+	Version int64 `json:"version"`
 }
 
 // RuleCondition defines model for RuleCondition.

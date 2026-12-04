@@ -1,0 +1,357 @@
+{
+ "source": "captured",
+ "tree": {
+  "groupBy": [
+   "alertname"
+  ],
+  "groupWait": "10s",
+  "groupInterval": "5m",
+  "repeatInterval": "4h",
+  "routes": [
+   {
+    "name": "all",
+    "matchers": [
+     {
+      "name": "team",
+      "op": "=~",
+      "value": "a|b"
+     }
+    ],
+    "continue": false,
+    "receiver": "cp-a",
+    "groupBy": [
+     "..."
+    ],
+    "routes": []
+   },
+   {
+    "name": "rest",
+    "matchers": [],
+    "continue": false,
+    "groupBy": [
+     "team",
+     "region"
+    ],
+    "routes": []
+   }
+  ]
+ },
+ "cases": [
+  {
+   "labels": {
+    "alertname": "A",
+    "region": "eu",
+    "severity": "info",
+    "team": "t13"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [
+      "rest"
+     ],
+     "groupLabels": {
+      "region": "eu",
+      "team": "t13"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "A",
+    "env": "dev2",
+    "region": "ap",
+    "severity": "info",
+    "team": "t13"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [
+      "rest"
+     ],
+     "groupLabels": {
+      "region": "ap",
+      "team": "t13"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "A",
+    "env": "dev2",
+    "region": "eu",
+    "team": "t13"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [
+      "rest"
+     ],
+     "groupLabels": {
+      "region": "eu",
+      "team": "t13"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "B",
+    "region": "eu",
+    "severity": "warn",
+    "team": "a"
+   },
+   "expect": [
+    {
+     "ref": "cp-a",
+     "routeNames": [
+      "all"
+     ],
+     "groupLabels": {
+      "alertname": "B",
+      "region": "eu",
+      "severity": "warn",
+      "team": "a"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "C",
+    "region": "ap",
+    "severity": "crit",
+    "team": "b"
+   },
+   "expect": [
+    {
+     "ref": "cp-a",
+     "routeNames": [
+      "all"
+     ],
+     "groupLabels": {
+      "alertname": "C",
+      "region": "ap",
+      "severity": "crit",
+      "team": "b"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "A",
+    "env": "dev2",
+    "severity": "info",
+    "team": "b"
+   },
+   "expect": [
+    {
+     "ref": "cp-a",
+     "routeNames": [
+      "all"
+     ],
+     "groupLabels": {
+      "alertname": "A",
+      "env": "dev2",
+      "severity": "info",
+      "team": "b"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "C",
+    "env": "dev2",
+    "region": "ap",
+    "team": "a"
+   },
+   "expect": [
+    {
+     "ref": "cp-a",
+     "routeNames": [
+      "all"
+     ],
+     "groupLabels": {
+      "alertname": "C",
+      "env": "dev2",
+      "region": "ap",
+      "team": "a"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "A",
+    "region": "us",
+    "severity": "warn",
+    "team": "a"
+   },
+   "expect": [
+    {
+     "ref": "cp-a",
+     "routeNames": [
+      "all"
+     ],
+     "groupLabels": {
+      "alertname": "A",
+      "region": "us",
+      "severity": "warn",
+      "team": "a"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "C",
+    "region": "EU",
+    "severity": "warn",
+    "team": "t4"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [
+      "rest"
+     ],
+     "groupLabels": {
+      "region": "EU",
+      "team": "t4"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "C",
+    "env": "dev2",
+    "region": "ap",
+    "severity": "info",
+    "team": "a"
+   },
+   "expect": [
+    {
+     "ref": "cp-a",
+     "routeNames": [
+      "all"
+     ],
+     "groupLabels": {
+      "alertname": "C",
+      "env": "dev2",
+      "region": "ap",
+      "severity": "info",
+      "team": "a"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "A",
+    "severity": "warn",
+    "team": "t1"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [
+      "rest"
+     ],
+     "groupLabels": {
+      "team": "t1"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "B",
+    "env": "prod",
+    "region": "us",
+    "severity": "warn",
+    "team": "b"
+   },
+   "expect": [
+    {
+     "ref": "cp-a",
+     "routeNames": [
+      "all"
+     ],
+     "groupLabels": {
+      "alertname": "B",
+      "env": "prod",
+      "region": "us",
+      "severity": "warn",
+      "team": "b"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "D",
+    "severity": "warn",
+    "team": "b"
+   },
+   "expect": [
+    {
+     "ref": "cp-a",
+     "routeNames": [
+      "all"
+     ],
+     "groupLabels": {
+      "alertname": "D",
+      "severity": "warn",
+      "team": "b"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  }
+ ]
+}

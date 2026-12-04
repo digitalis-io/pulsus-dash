@@ -477,6 +477,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/notification-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The organisation's notification policy tree (#575, T16 §4.8): its head version (0 before the first save, which shows the built-in interim route: the default contact point, one group per rule, 10s / 5m / 4h), the version the dispatcher routes by (routedVersion; the dispatcher switches to a saved head at a boundary it assigns), and each route's read-only id. Hand-written handler; excluded from server generation. */
+        get: operations["getNotificationPolicy"];
+        /** @description Saves the tree as the next version when If-Match equals the head ("0" for the first save), under the organisation's routing lock; an unchanged tree writes nothing. Audited as notification_policy.create or notification_policy.update with the route ids added, removed and changed. Durations are <int><unit> terms (y, w, d, h, m, s, ms), at most 365 days, groupInterval at least 1s and repeatInterval at least groupInterval (ADR-0077). Every receiver names a live contact point. The save never touches dispatch state: the dispatcher applies it at its next pass (§4.1). Hand-written handler; excluded from server generation. */
+        put: operations["putNotificationPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/routing/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route's default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation. */
+        post: operations["simulateRouting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/query/promql/range": {
         parameters: {
             query?: never;
@@ -1918,6 +1953,111 @@ export interface components {
         RedactionPolicyConflict: {
             error: components["schemas"]["ErrorBody"];
             current: components["schemas"]["RedactionPolicy"];
+        };
+        PolicyMatcher: {
+            name: string;
+            /** @enum {string} */
+            op: "=" | "!=" | "=~" | "!~";
+            /** @description A regex (=~, !~) is RE2, anchored, at most 512 bytes and 2 000 instructions */
+            value: string;
+        };
+        /** @description <int><unit> terms in this order, kept as written; at most 365 days */
+        PolicyDuration: string;
+        /** @description Label names, or exactly ["..."] (every routing label); [] is one group per receiver */
+        PolicyGroupBy: string[];
+        PolicyRoute: {
+            /** @description r + 16 hex of the route key (the matcher sets from the root); ignored on input */
+            readonly id?: string;
+            name?: string;
+            matchers?: components["schemas"]["PolicyMatcher"][];
+            continue?: boolean;
+            /** @description A live contact point uid; inherited when absent */
+            receiver?: string;
+            groupBy?: components["schemas"]["PolicyGroupBy"];
+            groupWait?: components["schemas"]["PolicyDuration"];
+            groupInterval?: components["schemas"]["PolicyDuration"];
+            repeatInterval?: components["schemas"]["PolicyDuration"];
+            routes?: components["schemas"]["PolicyRoute"][];
+        };
+        /** @description The root matches every alert; unset root settings take the defaults (groupBy [alertname], 10s, 5m, 4h); receiver absent is the default contact point. At most 500 routes, 12 levels deep. */
+        PolicyTree: {
+            receiver?: string;
+            groupBy?: components["schemas"]["PolicyGroupBy"];
+            groupWait?: components["schemas"]["PolicyDuration"];
+            groupInterval?: components["schemas"]["PolicyDuration"];
+            repeatInterval?: components["schemas"]["PolicyDuration"];
+            routes?: components["schemas"]["PolicyRoute"][];
+        };
+        NotificationPolicy: {
+            policy: components["schemas"]["PolicyTree"];
+            /** Format: int64 */
+            version: number;
+            etag: string;
+            /** Format: int64 */
+            routedVersion: number;
+            /** Format: date-time */
+            updatedAt?: string;
+            updatedBy?: components["schemas"]["Author"];
+            builtIn: boolean;
+        };
+        NotificationPolicySaveResult: {
+            policy: components["schemas"]["NotificationPolicy"];
+            changed: boolean;
+        };
+        NotificationPolicyConflict: {
+            error: components["schemas"]["ErrorBody"];
+            current: components["schemas"]["NotificationPolicy"];
+        };
+        RoutingSimulateRequest: {
+            labels: {
+                [key: string]: string;
+            };
+            /** @enum {string} */
+            version?: "routed" | "head";
+            policy?: components["schemas"]["PolicyTree"];
+        };
+        RoutingSimulation: {
+            /**
+             * Format: int64
+             * @description The version routed; for a draft
+             */
+            version: number;
+            draft: boolean;
+            matches: {
+                routeId: string;
+                routePath: string[];
+                name: string;
+                receiver: {
+                    ref: string;
+                    uid: string | null;
+                    name: string | null;
+                    missing: boolean;
+                };
+                groupBy: string[];
+                groupLabels: {
+                    [key: string]: string;
+                };
+                groupKey: string | null;
+                timings: {
+                    /** Format: int64 */
+                    groupWaitMs: number;
+                    /** Format: int64 */
+                    groupIntervalMs: number;
+                    /** Format: int64 */
+                    repeatIntervalMs: number;
+                };
+            }[];
+            trace: {
+                routeId: string;
+                depth: number;
+                evaluated: boolean;
+                matched: boolean;
+                continue: boolean;
+                failed?: {
+                    matcher: string;
+                    value: string | null;
+                };
+            }[];
         };
         RedactionKeyValue: {
             key: string;
@@ -4481,13 +4621,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Changed since it was read */
+            /** @description Changed since it was read (ContactPointConflict), or named by a notification policy version in [routed, head] or a group's receiver reference (#575: an ErrorEnvelope with hint.reason contact_point_in_use and hint.refs {versions, groups}) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ContactPointConflict"];
+                    "application/json": components["schemas"]["ContactPointConflict"] | components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description If-Match is required */
@@ -4651,6 +4791,163 @@ export interface operations {
             };
             /** @description An unknown kind (templates.preview.kind.invalid) or an override outside 1 to 16 384 bytes (contact.templates.<member>.invalid) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getNotificationPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The head policy */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the head version ("0" before the first save) */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPolicy"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    putNotificationPolicy: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyTree"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the head version */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPolicySaveResult"];
+                };
+            };
+            /** @description Invalid If-Match, or a refused tree: fields with policy.* message keys (policy.schema.invalid, policy.root.invalid, policy.limits.routes, policy.limits.depth, policy.limits.matchers, policy.matcher.name, policy.matcher.value, policy.matcher.regex, policy.matcher.too_complex, policy.limits.regex_total, policy.group_by.invalid, policy.duration.invalid, policy.duration.range, policy.receiver.unknown) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The head changed since it was read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPolicyConflict"];
+                };
+            };
+            /** @description Body over 1 MiB (fields: policy.limits.size) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    simulateRouting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingSimulateRequest"];
+            };
+        };
+        responses: {
+            /** @description The matches and the trace */
+            200: {
+                headers: {
+                    /** @description no-store */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingSimulation"];
+                };
+            };
+            /** @description Not a RoutingSimulateRequest (policy.schema.invalid at "", /labels or /version), or a refused draft (fields under /policy) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Body over 1 MiB (fields: policy.limits.size) */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };
