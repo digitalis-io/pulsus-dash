@@ -65,10 +65,12 @@ func startOld(t *testing.T, bin string, db *storetest.TestDB) string {
 }
 
 // startOldWith is startOld with extra YAML. The previous release is given no variable it does
-// not know (alerting.delivery.enabled came with #617).
+// not know (alerting.delivery.enabled came with #617). Its admin listener (#631) is off: the
+// default port may be taken on the host, and a previous release without the key is before this
+// gate's merge base.
 func startOldWith(t *testing.T, bin string, db *storetest.TestDB, extra string) string {
 	t.Helper()
-	return startOldServerWith(t, bin, db, "", extra)
+	return startOldServerWith(t, bin, db, "  admin_listen: \"\"\n", extra)
 }
 
 // startOldServerWith is startOldWith with extra keys of the server block (each line indented
