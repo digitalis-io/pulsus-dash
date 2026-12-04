@@ -332,6 +332,12 @@ func TestEmailFieldsClosed(t *testing.T) {
 	if bad := unlisted(t, extra, n); len(bad) != 1 || bad[0] != "header X-Extra" {
 		t.Errorf("an unlisted header: %v, want [header X-Extra]", bad)
 	}
+	// An unlisted header inside a part (tenant text riding along a part that decodes the same).
+	j := bytes.Index(body, []byte("Content-Type: text/plain; charset=utf-8\r\n"))
+	inPart := append(append(append([]byte{}, body[:j]...), "X-Part: tenant text\r\n"...), body[j:]...)
+	if bad := unlisted(t, inPart, n); len(bad) != 1 || bad[0] != "part header X-Part" {
+		t.Errorf("an unlisted part header: %v, want [part header X-Part]", bad)
+	}
 }
 
 // unlisted walks the stored body and returns what is on no closed list.
@@ -369,6 +375,24 @@ func unlisted(t *testing.T, body []byte, n *notify.RenderedNotification) []strin
 		case exemptHeaders[h], applied[h]:
 		default:
 			out = append(out, "header "+h)
+		}
+	}
+	// Each part's raw headers, before any transfer decoding, are on the closed list too.
+	partHeaders := map[string]bool{"Content-Type": true, "Content-Transfer-Encoding": true}
+	if m, err := mail.ReadMessage(bytes.NewReader(msg)); err == nil {
+		if _, params, err := mime.ParseMediaType(m.Header.Get("Content-Type")); err == nil && params["boundary"] != "" {
+			raw, _ := io.ReadAll(m.Body)
+			for i, part := range bytes.Split(raw, []byte("--"+params["boundary"])) {
+				if i == 0 || bytes.HasPrefix(part, []byte("--")) {
+					continue
+				}
+				head, _, _ := bytes.Cut(bytes.TrimPrefix(part, []byte("\r\n")), []byte("\r\n\r\n"))
+				for _, h := range headerNames(append(head, "\r\n\r\n"...)) {
+					if !partHeaders[h] {
+						out = append(out, "part header "+h)
+					}
+				}
+			}
 		}
 	}
 	text, htmlPart := parts(t, msg)
