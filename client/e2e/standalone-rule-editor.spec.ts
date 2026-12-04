@@ -63,7 +63,20 @@ async function typeRule(page: Page, title: string): Promise<void> {
   await page.getByRole('textbox', { name: 'For', exact: true }).fill('5m');
 }
 
+/** Waits for running animations (a dialog's fade, the sidebar's indicator), as a11y-rooms does. */
+async function settled(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ).then(() => undefined),
+  );
+}
+
 async function axe(page: Page, what: string): Promise<void> {
+  await settled(page);
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   const bad = r.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
@@ -195,8 +208,10 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     await axe(page, 'pin dialog');
     await dialog.getByRole('button', { name: /Board/ }).click();
     await page.getByRole('option', { name: boardTitle }).click();
-    await dialog.getByRole('radio', { name: /Ratio/ }).check();
-    await dialog.getByRole('button', { name: 'Pin' }).click();
+    // The radio input is visually hidden: choose the chart by its row.
+    await dialog.locator('label').filter({ hasText: 'Ratio' }).click();
+    await expect(dialog.getByRole('radio', { name: /Ratio/ })).toBeChecked();
+    await dialog.getByRole('button', { name: 'Pin', exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByText(/^v2 ·/)).toBeVisible();
     const v2 = await getRule(request, rule ?? '');
@@ -231,16 +246,14 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
   test('a11y', async ({ page }) => {
     test.setTimeout(120_000);
     for (const theme of ['dark', 'light'] as const) {
-      await page.goto(`/t/demo/alerts/rules?${WINDOW}`);
-      await page.evaluate((t) => {
-        document.documentElement.dataset['theme'] = t;
+      // The theme as the app reads it at start (a11y-rooms does the same).
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
       }, theme);
+      await page.goto(`/t/demo/alerts/rules?${WINDOW}`);
       await expect(page.getByRole('heading', { level: 1, name: 'Rules' })).toBeVisible();
       await axe(page, `rules ${theme}`);
       await page.goto(`/t/demo/alerts/rules/new?${WINDOW}`);
-      await page.evaluate((t) => {
-        document.documentElement.dataset['theme'] = t;
-      }, theme);
       await expect(page.getByRole('textbox', { name: 'Title' })).toBeVisible();
       await axe(page, `editor ${theme}`);
       // The guard dialog traps focus and returns it.
@@ -256,6 +269,10 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
       await page.keyboard.press('Escape');
       await expect(guard).toBeHidden();
       await expect(boards).toBeFocused();
+      // Leave through the guard, so the next round's navigation meets no unsaved draft.
+      await boards.press('Enter');
+      await guard.getByRole('button', { name: 'Discard changes' }).click();
+      await expect(page).toHaveURL(/\/t\/demo\/boards/);
     }
   });
 });
