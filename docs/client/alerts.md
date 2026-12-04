@@ -125,9 +125,11 @@ in the card.
 | Delete | `deleteAlertRule(uid, etag)` | back to Rules; a 409 is "This rule was changed; reload to delete it" |
 
 **Outcome unknown.** The draft is kept and nothing is retried: Save rule and Mod+S are disabled
-until the page is left or the rule is created; a Create anyway that is refused or loses its answer
+until the page is left or the rule is created, and the title is read-only ("The title is locked until
+we know whether the rule was created") so every retry posts the title searched for; a Create
+anyway that is refused or loses its answer
 keeps the first attempt and its search. Each new attempt clears the last search's answer (it says nothing of the new attempt); the first
-attempt's time stays the search's cutoff. **Check Rules list** lists with `q` = the title's
+attempt's time stays the search's cutoff. While a create is in flight, Check, Continue and Create anyway are disabled. **Check Rules list** lists with `q` = the title's
 first 100 code points (the route's limit), follows `nextCursor` until it is exhausted or the items
 predate the attempt by more than 60 s, and lists the rules whose title is exactly the draft's with
 **Open**. One check reads at most 50 pages: past that it says "Search incomplete" and **Continue**

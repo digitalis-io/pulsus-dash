@@ -58,8 +58,14 @@ export function DetailsCard(p: {
   readonly draft: RuleDraft;
   readonly onChange: (patch: Partial<RuleDraft>) => void;
   readonly errorOf: ErrorOf;
+  /**
+   * While a create's outcome is unknown the title is read-only, so every retry posts the title
+   * the recovery search looks for (review r4 R4-2).
+   */
+  readonly titleLocked?: boolean;
 }): JSX.Element {
   const { draft, onChange } = p;
+  const lockedNote = useId();
   return (
     <RuleCard title={ta('alerts.details.title')}>
       <div data-target="field:title" className={cx(styles['formRow'])}>
@@ -67,11 +73,18 @@ export function DetailsCard(p: {
           label={ta('alerts.details.name')}
           value={draft.title}
           autoComplete="off"
+          isReadOnly={p.titleLocked === true}
+          {...(p.titleLocked === true ? { 'aria-describedby': lockedNote } : {})}
           onChange={(title) => {
             onChange({ title });
           }}
           error={p.errorOf('field:title')}
         />
+        {p.titleLocked === true && (
+          <p id={lockedNote} className={cx(styles['hint'])}>
+            {ta('alerts.details.titleLocked')}
+          </p>
+        )}
       </div>
       <div data-target="field:ownerTeam" className={cx(styles['formRow'])}>
         <TextField

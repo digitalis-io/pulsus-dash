@@ -338,8 +338,8 @@ describe('uncertain create (#528 §4.3)', () => {
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(create).toHaveBeenCalledTimes(1);
-    // Create anyway checks the draft first: a cleared title posts nothing.
-    await user.clear(await field('Title'));
+    // Create anyway checks the draft first: a cleared threshold posts nothing.
+    await user.clear(await field('Threshold value'));
     await user.click(screen.getByRole('button', { name: 'Create anyway' }));
     expect(await screen.findByRole('alert', { name: /problem/ })).toBeTruthy();
     expect(create).toHaveBeenCalledTimes(1);
@@ -370,6 +370,76 @@ describe('uncertain create (#528 §4.3)', () => {
       preview.mock.calls.slice(calls).some((c) => c[0].draft.queries.some((q) => q.ref === 'B')),
     ).toBe(false);
     expect(screen.getByText('Write the condition’s query to preview it')).toBeTruthy();
+  });
+
+  it('no search while Create anyway is in flight (review r4 R4-1)', async () => {
+    const api = new StubApi();
+    const real = api.createAlertRule.bind(api);
+    let n = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((res) => {
+      release = res;
+    });
+    const create = vi.spyOn(api, 'createAlertRule').mockImplementation(async (s) => {
+      n += 1;
+      if (n > 1) {
+        await gate;
+        await real(s);
+      }
+      throw new ApiError('network', 'the BFF could not be reached');
+    });
+    const { user } = open(NEW, api);
+    await typeAc1(user);
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await user.click(await screen.findByRole('button', { name: 'Create anyway' }));
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+    const disabled = (name: string) => {
+      const b = screen.getByRole('button', { name });
+      return b.hasAttribute('disabled') || b.getAttribute('aria-disabled') === 'true';
+    };
+    await waitFor(() => {
+      expect(disabled('Check Rules list')).toBe(true);
+    });
+    expect(disabled('Create anyway')).toBe(true);
+    release();
+    await waitFor(() => {
+      expect(disabled('Check Rules list')).toBe(false);
+    });
+    // The first search after the lost answer finds the rule the retry committed.
+    await user.click(screen.getByRole('button', { name: 'Check Rules list' }));
+    expect(await screen.findByRole('link', { name: 'Open Checkout 5xx ratio' })).toBeTruthy();
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('locks the title while the outcome is unknown (review r4 R4-2)', async () => {
+    const api = new StubApi();
+    const real = api.createAlertRule.bind(api);
+    let n = 0;
+    const create = vi.spyOn(api, 'createAlertRule').mockImplementation(async (s) => {
+      n += 1;
+      if (n > 1) await real(s);
+      throw new ApiError('network', 'the BFF could not be reached');
+    });
+    const { user } = open(NEW, api);
+    await typeAc1(user);
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await screen.findByText(/The rule may have been created/);
+    const title = (await field('Title')) as HTMLInputElement;
+    expect(title.readOnly).toBe(true);
+    expect(
+      screen.getByText('The title is locked until we know whether the rule was created'),
+    ).toBeTruthy();
+    await user.type(title, ' renamed');
+    expect(title.value).toBe('Checkout 5xx ratio');
+    await user.click(screen.getByRole('button', { name: 'Create anyway' }));
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+    expect(create.mock.calls[1]?.[0].title).toBe('Checkout 5xx ratio');
+    await user.click(await screen.findByRole('button', { name: 'Check Rules list' }));
+    expect(await screen.findByRole('link', { name: 'Open Checkout 5xx ratio' })).toBeTruthy();
   });
 
   it('a new attempt drops the last search answer (review r3 R3-1)', async () => {

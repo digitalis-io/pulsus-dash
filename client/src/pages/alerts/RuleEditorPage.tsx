@@ -173,6 +173,10 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
    * (review r3 R3-1).
    */
   const [attempts, setAttempts] = useState(0);
+  const titleLockedRef = useRef(false);
+  useEffect(() => {
+    titleLockedRef.current = uncertain !== null;
+  }, [uncertain]);
   const [pinOpen, setPinOpen] = useState(false);
   const [linkNotice, setLinkNotice] = useState<Notice>(null);
   const [deleting, setDeleting] = useState<{ error: string | null } | null>(null);
@@ -232,6 +236,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   }, [draft]);
   const update = useCallback((patch: Partial<RuleDraft>) => {
     if (lockedRef.current) return;
+    if (patch.title !== undefined && titleLockedRef.current) return;
     if (patch.queries !== undefined) {
       // A removed ref, or a ref added again, has run nothing: its last text goes (review r1 #4).
       const before = new Set(draftRef.current.queries.map((q) => q.ref));
@@ -588,7 +593,12 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           <ConditionBuilder draft={draft} onChange={update} errorOf={errorOf} />
         </div>
         <div className={cx(styles['sideCol'])}>
-          <DetailsCard draft={draft} onChange={update} errorOf={errorOf} />
+          <DetailsCard
+            draft={draft}
+            onChange={update}
+            errorOf={errorOf}
+            titleLocked={uncertain !== null}
+          />
           <RowsCard draft={draft} onChange={update} errorOf={errorOf} />
           <NotificationsCard
             notify={draft.notify}

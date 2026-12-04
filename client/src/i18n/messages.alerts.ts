@@ -224,6 +224,7 @@ export const alertsMessages = {
   'alerts.uncertain.notFound': 'No rule with this title was created in the last minute',
   'alerts.uncertain.checkFailed': 'The Rules list could not be read',
   'alerts.uncertain.anyway': 'Create anyway',
+  'alerts.details.titleLocked': 'The title is locked until we know whether the rule was created',
   'alerts.uncertain.incomplete': 'Search incomplete: more rules remain to check',
   'alerts.uncertain.continue': 'Continue',
 

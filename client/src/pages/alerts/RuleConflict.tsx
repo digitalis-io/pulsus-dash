@@ -72,7 +72,8 @@ export const CHECK_PAGES = 50;
  * exhausted or the items predate the attempt by more than 60 s, and lists the rules whose title is
  * exactly the draft's. One check reads at most `pageLimit` pages: past that the search is
  * incomplete, Continue reads on from the cursor, and Create anyway waits until it finishes
- * (review r1 #7).
+ * (review r1 #7). While a create is in flight (`busy`) nothing searches: its answer is not in
+ * yet (review r4 R4-1).
  */
 export function UncertainCreate(p: {
   readonly title: string;
@@ -140,11 +141,14 @@ export function UncertainCreate(p: {
       )}
       <div className={cx(styles['dialogActions'])}>
         {check.kind === 'incomplete' ? (
-          <Button onPress={() => void run(check.cursor, check.found)}>
+          <Button isDisabled={p.busy} onPress={() => void run(check.cursor, check.found)}>
             {ta('alerts.uncertain.continue')}
           </Button>
         ) : (
-          <Button isDisabled={check.kind === 'checking'} onPress={() => void run(null, [])}>
+          <Button
+            isDisabled={p.busy || check.kind === 'checking'}
+            onPress={() => void run(null, [])}
+          >
             {ta('alerts.uncertain.check')}
           </Button>
         )}
