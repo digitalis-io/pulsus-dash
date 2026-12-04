@@ -456,7 +456,7 @@ describe('uncertain create (#528 §4.3)', () => {
     expect(router.state.location.pathname).toBe('/t/demo/boards');
   });
 
-  it('a delete that answers while Boards is still loading leaves the author on Boards (review r7 R6-1)', async () => {
+  it('a delete that answers the moment Boards starts loading leaves the author on Boards (review r8 R6-1)', async () => {
     const realBoards = routeModules.boards;
     let openBoards: () => void = () => undefined;
     const boardsGate = new Promise<void>((res) => {
@@ -467,17 +467,22 @@ describe('uncertain create (#528 §4.3)', () => {
       return realBoards();
     });
     const { user, router, queryClient, saved, release } = await heldDelete();
-    await user.click(await screen.findByRole('link', { name: 'Boards' }));
-    await waitFor(() => {
-      expect(router.state.navigation.state).toBe('loading');
+    // The DELETE answers in the same tick the router reports Boards pending, before any render.
+    let releasedWhile = '';
+    const stop = router.subscribe((state) => {
+      if (
+        state.navigation.state !== 'idle' &&
+        state.navigation.location.pathname === '/t/demo/boards'
+      ) {
+        releasedWhile = state.navigation.state;
+        release();
+      }
     });
-    // The DELETE answers while the Boards route is still loading.
-    release();
+    await user.click(await screen.findByRole('link', { name: 'Boards' }));
+    stop();
+    expect(releasedWhile).toBe('loading');
     await waitFor(() => {
       expect(queryClient.getQueryData(['alertRule', saved.uid])).toBeUndefined();
-    });
-    await act(async () => {
-      await new Promise((res) => setTimeout(res, 50));
     });
     openBoards();
     await waitFor(() => {

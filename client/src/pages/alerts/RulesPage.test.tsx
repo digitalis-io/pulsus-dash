@@ -127,7 +127,7 @@ describe('Rules room (#528 §4.1, ALR-099)', () => {
     expect(box.value).toBe('alpha');
   });
 
-  it('a search typed just before leaving does not hold the author back (review r7 R7-1)', async () => {
+  it('a search timer that fires while Boards is pending writes nothing (review r8 R7-1)', async () => {
     const realBoards = routeModules.boards;
     let openBoards: () => void = () => undefined;
     const boardsGate = new Promise<void>((res) => {
@@ -137,26 +137,39 @@ describe('Rules room (#528 §4.1, ALR-099)', () => {
       await boardsGate;
       return realBoards();
     });
+    // The 250 ms search timer is held here and fired by the test; every other timer runs.
+    const held = new Map<number, () => void>();
+    let nextId = 1_000_000;
+    const realSet = window.setTimeout.bind(window);
+    const realClear = window.clearTimeout.bind(window);
+    vi.spyOn(window, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms !== 250) return realSet(fn, ms);
+      nextId += 1;
+      held.set(nextId, fn);
+      return nextId;
+    }) as typeof window.setTimeout);
+    vi.spyOn(window, 'clearTimeout').mockImplementation(((id?: number) => {
+      if (id !== undefined && held.delete(id)) return;
+      realClear(id);
+    }) as typeof window.clearTimeout);
     const api = new StubApi();
     await api.createAlertRule(SPEC);
     const { user, router } = renderApp('/t/demo/alerts/rules', { api });
     const box = await screen.findByRole<HTMLInputElement>('searchbox', { name: 'Search rules' });
     await user.type(box, 'bravo');
     await user.click(await screen.findByRole('link', { name: 'Boards' }));
-    await waitFor(() => {
-      expect(router.state.navigation.state).toBe('loading');
-    });
-    // Longer than the 250 ms debounce while Boards still loads: no search is written.
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 400));
+    expect(router.state.navigation.state).toBe('loading');
+    // The search timer fires while Boards is pending.
+    const waiting = [...held.values()];
+    expect(waiting.length).toBeGreaterThan(0);
+    held.clear();
+    act(() => {
+      for (const fn of waiting) fn();
     });
     expect(new URLSearchParams(router.state.location.search).get('q')).toBeNull();
     openBoards();
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/t/demo/boards');
-    });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 300));
+      expect(router.state.navigation.state).toBe('idle');
     });
     expect(router.state.location.pathname).toBe('/t/demo/boards');
   });

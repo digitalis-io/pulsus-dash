@@ -45,7 +45,7 @@ import { Popover } from '../../kit/Popover';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { useTimeContext } from '../../state/useTimeContext';
-import { useLeaving } from '../../state/useLeaving';
+import { useIsLeaving } from '../../state/useLeaving';
 import { isApplePlatform } from '../../theme/platform';
 import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
@@ -193,13 +193,12 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       alive.current = false;
     };
   }, []);
-  /** A navigation away is under way (review r7): it wins over a late answer's redirect. */
-  const leaving = useLeaving();
-  const leavingRef = useRef(false);
-  useEffect(() => {
-    leavingRef.current = leaving;
-  }, [leaving]);
-  const mayRedirect = (): boolean => alive.current && !leavingRef.current;
+  /**
+   * A late answer redirects only while this editor is mounted and the router, read live at that
+   * moment, is neither elsewhere nor on its way elsewhere (review r8).
+   */
+  const isLeaving = useIsLeaving();
+  const mayRedirect = (from: string): boolean => alive.current && !isLeaving(from);
 
   // The prefill and the saved version are read once; the history entry drops them (§3.5).
   useEffect(() => {
@@ -302,6 +301,8 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   /** The saved rule as the new head; with `reset` the draft and base become its spec. */
   const accept = (r: AlertRule, reset: boolean): void => {
     setHead(r);
+    // Saves, pins and detaches land here. To be tied to the issuing session once #60 lands
+    // (sessions deferred: one fixed local principal, no sign-out).
     queryClient.setQueryData(['alertRule', r.uid], r);
     void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
     if (reset) {
@@ -372,6 +373,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   const create = async (d: RuleDraft): Promise<void> => {
     const spec = specFromDraft(d);
     const attemptAt = Date.now();
+    const from = location.pathname;
     setSaving(true);
     lock(true);
     setAttempts((n) => n + 1);
@@ -384,9 +386,12 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       } catch {
         // Storage is optional: the owner team is only a default.
       }
+      // Kept after the author navigates away. Sessions are deferred (#60, one fixed local
+      // principal, no sign-out); once they land, this write must be tied to the session that sent
+      // the request and dropped when it has ended.
       queryClient.setQueryData(['alertRule', r.uid], r);
       void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
-      if (!mayRedirect()) return;
+      if (!mayRedirect(from)) return;
       allowNav.current = true;
       void navigate(
         { pathname: `/t/${tenant}/alerts/rules/${r.uid}`, search: location.search },
@@ -518,13 +523,15 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
 
   const remove = async (): Promise<void> => {
     if (head === null) return;
+    const from = location.pathname;
     setSaving(true);
     try {
       await api.deleteAlertRule(head.uid, head.etag);
+      // See create: to be tied to the issuing session once #60 lands.
       queryClient.removeQueries({ queryKey: ['alertRule', head.uid] });
       void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
       // Left while the delete was in flight: the author's destination stands (review r6 R6-1).
-      if (!mayRedirect()) return;
+      if (!mayRedirect(from)) return;
       allowNav.current = true;
       void navigate(rulesPath);
     } catch (e) {
