@@ -37,8 +37,17 @@ type Map interface {
 // Lener is a Map that knows its size without listing its keys.
 type Lener interface{ Len() int }
 
-// Slicer is a List that can be sliced into its own type.
-type Slicer interface{ Slice(i, j int) any }
+// Slicer is a List that can be sliced into its own type: items i to j, capacity k − i. Cap is
+// its capacity (a model collection starts with cap = len).
+type Slicer interface {
+	Slice(i, j, k int) any
+	Cap() int
+}
+
+// Comparable is a model value of a comparable Go type: TmplEqual compares it with another value
+// field by field, as == does (false for a value of another type). A model value that is not
+// Comparable cannot be compared.
+type Comparable interface{ TmplEqual(other any) bool }
 
 // Sizer is a value that knows its DeepSize.
 type Sizer interface{ DeepSize() int }
@@ -59,8 +68,9 @@ type seq struct {
 func (s *seq) Len() int      { return len(s.items) }
 func (s *seq) At(i int) any  { return s.items[i] }
 func (s *seq) DeepSize() int { return s.size }
-func (s *seq) Slice(i, j int) any {
-	return &seq{items: s.items[i:j:j], size: s.size}
+func (s *seq) Cap() int      { return cap(s.items) }
+func (s *seq) Slice(i, j, k int) any {
+	return &seq{items: s.items[i:j:k], size: s.size}
 }
 
 // The DeepSize headers.
@@ -235,12 +245,20 @@ func eq(a any, bs []any) (bool, error) {
 			case a == nil || b == nil:
 				t = a == nil && b == nil
 			default:
-				ta, okA := a.(time.Time)
-				tb, okB := b.(time.Time)
-				if !okA || !okB {
+				// The standard executor's == on two non-basic values: an error when the second
+				// is not comparable, else equal only for the same type and fields.
+				_, bTime := b.(time.Time)
+				_, bComp := b.(Comparable)
+				if !bTime && !bComp {
 					return false, errExec
 				}
-				t = ta == tb //nolint:staticcheck // the standard executor compares the values, not the instants
+				switch x := a.(type) {
+				case time.Time:
+					tb, ok := b.(time.Time)
+					t = ok && x == tb //nolint:staticcheck // the standard executor compares the values, not the instants
+				case Comparable:
+					t = x.TmplEqual(b)
+				}
 			}
 		}
 		if t {

@@ -1,0 +1,7 @@
+-- data --
+sample
+-- template --
+{{ eq (index .Alerts 0) (index .Alerts 0) }}
+-- error --
+exec t:1:3
+-- end --

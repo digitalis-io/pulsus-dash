@@ -1,0 +1,7 @@
+-- data --
+rca
+-- template --
+{{ eq .Incident .Incident }} {{ ne .Incident .Incident }} {{ eq (index .GroupLabels.SortedPairs 0) (index .CommonLabels.SortedPairs 0) }} {{ eq (index .CommonLabels.SortedPairs 0) (index .CommonLabels.SortedPairs 1) }} {{ eq .Incident (index .GroupLabels.SortedPairs 0) }} {{ eq .Incident .Incident (index .GroupLabels.SortedPairs 0) }}
+-- want --
+true false true false false true
+-- end --

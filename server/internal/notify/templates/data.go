@@ -239,9 +239,12 @@ func (kv KV) sortedPairs(c *gotmpl.Call) (Pairs, error) {
 }
 
 // Len, At and Slice make Pairs a list.
-func (ps Pairs) Len() int           { return len(ps) }
-func (ps Pairs) At(i int) any       { return &ps[i] }
-func (ps Pairs) Slice(i, j int) any { return ps[i:j:j] }
+func (ps Pairs) Len() int              { return len(ps) }
+func (ps Pairs) At(i int) any          { return &ps[i] }
+func (ps Pairs) Slice(i, j, k int) any { return ps[i:j:k] }
+
+// Cap is the pairs' capacity.
+func (ps Pairs) Cap() int { return cap(ps) }
 
 // DeepSize is the pairs' copy size.
 func (ps Pairs) DeepSize() int {
@@ -285,6 +288,12 @@ func (ps Pairs) TmplField(c *gotmpl.Call, name string, args []any) (any, error) 
 // DeepSize is a pair's copy size.
 func (p Pair) DeepSize() int { return pairHeader + len(p.Name) + len(p.Value) }
 
+// TmplEqual compares two pairs by value (a Pair is comparable).
+func (p *Pair) TmplEqual(other any) bool {
+	o, ok := other.(*Pair)
+	return ok && *p == *o
+}
+
 var pairFields = []string{"Name", "Value"}
 
 // TmplFields lists the pair's fields.
@@ -305,9 +314,12 @@ func (p Pair) TmplField(_ *gotmpl.Call, name string, args []any) (any, error) {
 }
 
 // Len, At and Slice make Alerts a list.
-func (as Alerts) Len() int           { return len(as) }
-func (as Alerts) At(i int) any       { return &as[i] }
-func (as Alerts) Slice(i, j int) any { return as[i:j:j] }
+func (as Alerts) Len() int              { return len(as) }
+func (as Alerts) At(i int) any          { return &as[i] }
+func (as Alerts) Slice(i, j, k int) any { return as[i:j:k] }
+
+// Cap is the alerts' capacity.
+func (as Alerts) Cap() int { return cap(as) }
 
 // DeepSize is the alerts' copy size.
 func (as Alerts) DeepSize() int {
@@ -413,6 +425,12 @@ func (r *RCA) TmplField(_ *gotmpl.Call, name string, args []any) (any, error) {
 		return r.Evidence, nil
 	}
 	return nil, gotmpl.ErrNoField
+}
+
+// TmplEqual compares two incidents by value (an Incident is comparable).
+func (in *Incident) TmplEqual(other any) bool {
+	o, ok := other.(*Incident)
+	return ok && *in == *o
 }
 
 var incidentFields = []string{"ID", "Title"}

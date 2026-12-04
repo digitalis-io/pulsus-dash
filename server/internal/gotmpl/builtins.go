@@ -115,29 +115,34 @@ func fnIndex(c *Call, args []any) (any, error) {
 	return item, nil
 }
 
-// fnSlice is slice item [i [j [k]]]: the standard bounds (i ≤ j ≤ k ≤ cap, a list's cap being
-// its length here); a string takes at most two indexes.
+// fnSlice is slice item [i [j [k]]] with the standard bounds: every index at most the capacity
+// (a string's is its length), i ≤ j ≤ k; the result has length j − i and capacity k − i. A
+// string takes at most two indexes.
 func fnSlice(c *Call, args []any) (any, error) {
 	if len(args) < 1 || len(args) > 4 || args[0] == nil {
 		return nil, errExec
 	}
 	item := args[0]
-	var n int
-	str, isStr := item.(string)
-	if isStr {
+	var n, capacity int
+	switch it := item.(type) {
+	case string:
 		if len(args) == 4 {
 			return nil, errExec
 		}
-		n = len(str)
-	} else {
-		var ok bool
-		if n, ok = listLen(item); !ok {
-			return nil, errExec
-		}
+		n, capacity = len(it), len(it)
+	case []string:
+		n, capacity = len(it), cap(it)
+	case []any:
+		n, capacity = len(it), cap(it)
+	case Slicer:
+		n, _ = listLen(item)
+		capacity = it.Cap()
+	default:
+		return nil, errExec
 	}
-	idx := [3]int{0, n, n}
+	idx := [3]int{0, n, capacity}
 	for i, a := range args[1:] {
-		x, err := indexOf(a, n)
+		x, err := indexOf(a, capacity)
 		if err != nil {
 			return nil, err
 		}
@@ -147,6 +152,9 @@ func fnSlice(c *Call, args []any) (any, error) {
 		return nil, errExec
 	}
 	i, j, k := idx[0], idx[1], idx[2]
+	if len(args) < 4 {
+		k = capacity
+	}
 	switch it := item.(type) {
 	case string:
 		return c.Str(it[i:j])
@@ -164,7 +172,7 @@ func fnSlice(c *Call, args []any) (any, error) {
 		if err := c.Alloc(24); err != nil {
 			return nil, err
 		}
-		return it.Slice(i, j), nil
+		return it.Slice(i, j, k), nil
 	}
 	return nil, errExec
 }
