@@ -54,10 +54,12 @@ const (
 	ResolvedKeep = 24 * time.Hour
 )
 
-// The alert states.
+// The alert states. StateMaybeFiring is a receiver state only: a firing whose job's outcome is
+// unknown (a send may have reached the receiver); it is owed a resolution like a delivered firing.
 const (
-	StateFiring   = "firing"
-	StateResolved = "resolved"
+	StateFiring      = "firing"
+	StateResolved    = "resolved"
+	StateMaybeFiring = "maybe_firing"
 )
 
 // The lane notification reasons (as the dispatcher's, T16-013).
@@ -73,6 +75,12 @@ const (
 type Key struct {
 	Kind    core.PipelineKind
 	Subject string
+}
+
+// EKey names one episode of an alert: a refire after a resolution is a new episode.
+type EKey struct {
+	Key
+	Episode int64
 }
 
 // RuleInput is one live rule: its pause flag, interval, last completed tick, the creation of its
@@ -135,6 +143,7 @@ type Finding struct {
 // Row is a pipeline_alerts row.
 type Row struct {
 	Key
+	Episode    int64
 	State      string
 	Since      time.Time
 	ClearSince *time.Time
@@ -145,6 +154,7 @@ type Row struct {
 // Sent is a pipeline_member_sent row: what a lane's receiver holds of one alert.
 type Sent struct {
 	Key
+	Episode     int64
 	State       string
 	DeliveredAt time.Time
 }
@@ -153,23 +163,38 @@ type Sent struct {
 type JobMember struct {
 	Kind    core.PipelineKind `json:"k"`
 	Subject string            `json:"s"`
+	Episode int64             `json:"e"`
 	State   string            `json:"st"`
 }
 
 // Lane is a pipeline_lanes row: one fallback integration's lineage, cadence and outstanding job.
 type Lane struct {
 	FallbackUID    string
+	FallbackGen    int64 // the fallback's generation: a reselection is a new lane
 	IntegrationUID string
-	Retired        bool
-	Lineage        *uuid.UUID
-	Seq            int64
-	FirstKey       []byte
-	JobID          *uuid.UUID
-	JobMembers     []JobMember
-	JobOutcome     string // "" while the job is outstanding
-	JobDoneAt      time.Time
-	LastSentAt     *time.Time
+	// MaxMembers is the integration's own cap on a notification's alerts (a webhook's maxAlerts;
+	// 0 none): a job never carries more than the integration sends.
+	MaxMembers int
+	Retired    bool
+	Lineage    *uuid.UUID
+	Seq        int64
+	FirstKey   []byte
+	JobID      *uuid.UUID
+	JobMembers []JobMember
+	JobOutcome string // "" while the job is outstanding
+	JobDoneAt  time.Time
+	JobUnknown bool // not delivered, but a send may have reached the receiver
+	LastSentAt *time.Time
 }
+
+// EKey is the row's episode key.
+func (r Row) EKey() EKey { return EKey{r.Key, r.Episode} }
+
+// EKey is the sent row's episode key.
+func (s Sent) EKey() EKey { return EKey{s.Key, s.Episode} }
+
+// EKey is the member's episode key.
+func (m Member) EKey() EKey { return EKey{m.Key, m.Episode} }
 
 // Outstanding reports whether the lane has a job whose outcome is not settled.
 func (l Lane) Outstanding() bool { return l.JobID != nil }
@@ -177,6 +202,7 @@ func (l Lane) Outstanding() bool { return l.JobID != nil }
 // Member is one alert of a meta notification.
 type Member struct {
 	Key
+	Episode    int64
 	Status     string
 	Since      time.Time
 	ResolvedAt *time.Time

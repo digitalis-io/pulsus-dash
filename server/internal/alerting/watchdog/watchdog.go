@@ -2,6 +2,7 @@ package watchdog
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,9 +20,13 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
-// passBudget bounds one pass over every organisation (plan #577 §4.3: every organisation fits in
-// one 25 s pass).
-const passBudget = 25 * time.Second
+// PassBudget bounds one pass over every organisation (plan #577 §4.3: every organisation fits in
+// one 25 s pass). A pass that runs out resumes, on the next pass, with the organisations checked
+// longest ago.
+const PassBudget = 25 * time.Second
+
+// msgBeyondLifetime is the worker's reason for an expired job whose send outcome is unknown.
+const msgBeyondLifetime = "retry-after beyond delivery lifetime"
 
 // msgNotSent is the worker's reason for a job not sent within its lifetime: ExpireOverdue writes
 // the same, so every release reads the expiry as its own.
@@ -40,8 +45,10 @@ type Options struct {
 	// Every is the pass interval (0: Every); MinRevisit the skip window of an organisation another
 	// replica checked (0: MinRevisit).
 	Every, MinRevisit time.Duration
-	Logger            *slog.Logger
-	Registerer        prometheus.Registerer
+	// PassBudget bounds one pass (0: PassBudget).
+	PassBudget time.Duration
+	Logger     *slog.Logger
+	Registerer prometheus.Registerer
 }
 
 // Watchdog is one replica's pipeline watchdog. Pass may be called concurrently with another
@@ -69,6 +76,9 @@ func New(o Options) (*Watchdog, error) {
 	}
 	if o.MinRevisit <= 0 {
 		o.MinRevisit = MinRevisit
+	}
+	if o.PassBudget <= 0 {
+		o.PassBudget = PassBudget
 	}
 	logger := o.Logger
 	if logger == nil {
@@ -98,11 +108,12 @@ func (w *Watchdog) Run(ctx context.Context) {
 	}
 }
 
-// Pass stamps the leader's vacancy and visits every organisation once, within 25 s. An
+// Pass stamps the leader's vacancy and visits every organisation once, the one checked longest ago
+// first, within the pass budget (25 s). An
 // organisation another replica holds, or checked less than MinRevisit ago, is skipped. It returns
 // the first error; the other organisations are still visited.
 func (w *Watchdog) Pass(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, passBudget)
+	ctx, cancel := context.WithTimeout(ctx, w.o.PassBudget)
 	defer cancel()
 	var first error
 	fail := func(err error) {
@@ -113,7 +124,7 @@ func (w *Watchdog) Pass(ctx context.Context) error {
 	if _, err := w.o.DB.MarkLeaderVacancy(ctx); err != nil {
 		fail(err)
 	}
-	orgs, err := w.o.DB.AlertingOrgIDs(ctx)
+	orgs, err := w.o.DB.PipelineOrgIDs(ctx)
 	if err != nil {
 		fail(err)
 	}
@@ -143,14 +154,22 @@ type pass struct {
 	org   core.OrgID
 	now   time.Time
 	rows  []Row
-	lanes map[[2]string]Lane // by (fallback uid, integration uid)
-	sent  map[[2]string][]Sent
+	lanes map[laneID]Lane
+	sent  map[laneID][]Sent
 	// stats for the metrics, counted after the commit
 	enqueued, delivered, failed, self int
 	blocked                           string
 }
 
-func laneKey(fallback, integration string) [2]string { return [2]string{fallback, integration} }
+// laneID names a lane: the fallback contact point, its generation (a reselection is a new lane) and
+// the integration.
+type laneID struct {
+	uid   string
+	gen   int64
+	integ string
+}
+
+func idOf(l Lane) laneID { return laneID{l.FallbackUID, l.FallbackGen, l.IntegrationUID} }
 
 // visit runs one organisation's pass in one transaction (plan #577 §4.2): lock, settle, detect,
 // record, decide and enqueue, clean up, finish.
@@ -201,14 +220,14 @@ func (p *pass) run(ctx context.Context) error {
 		if err := tx.UpsertPipelineAlert(ctx, toStoreRow(r)); err != nil {
 			return err
 		}
-		i := slices.IndexFunc(p.rows, func(x Row) bool { return x.Key == r.Key })
+		i := slices.IndexFunc(p.rows, func(x Row) bool { return x.EKey() == r.EKey() })
 		if i >= 0 {
 			p.rows[i] = r
 		} else {
 			p.rows = append(p.rows, r)
 		}
 	}
-	fallback, err := p.lanesFor(ctx, st.FallbackUID, cps)
+	fallback, gen, err := p.lanesFor(ctx, st.FallbackUID, cps)
 	if err != nil {
 		return err
 	}
@@ -218,7 +237,7 @@ func (p *pass) run(ctx context.Context) error {
 	if err := tx.PrunePipelineHealth(ctx, OutcomeKeep); err != nil {
 		return err
 	}
-	return tx.FinishPipelineOrg(ctx, fallback, p.blocked)
+	return tx.FinishPipelineOrg(ctx, fallback, gen, p.blocked)
 }
 
 // settle expires the lanes' overdue unclaimed jobs, then reads the lanes and what their receivers
@@ -230,7 +249,7 @@ func (p *pass) settle(ctx context.Context) error {
 		return err
 	}
 	for id := range locked {
-		if _, err := tx.ExpireOverdueJob(ctx, id, msgNotSent); err != nil {
+		if err := expireOverdue(ctx, tx, id); err != nil {
 			return err
 		}
 	}
@@ -242,18 +261,19 @@ func (p *pass) settle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	p.sent = map[[2]string][]Sent{}
+	p.sent = map[laneID][]Sent{}
 	for _, s := range sent {
-		k := laneKey(s.FallbackUID, s.IntegrationUID)
-		p.sent[k] = append(p.sent[k], Sent{Key: Key{core.PipelineKind(s.Kind), s.Subject}, State: s.State, DeliveredAt: s.DeliveredAt})
+		k := laneID{s.FallbackUID, s.FallbackGen, s.IntegrationUID}
+		p.sent[k] = append(p.sent[k], Sent{Key: Key{core.PipelineKind(s.Kind), s.Subject}, Episode: s.Episode, State: s.State,
+			DeliveredAt: s.DeliveredAt})
 	}
-	p.lanes = map[[2]string]Lane{}
+	p.lanes = map[laneID]Lane{}
 	for _, r := range rows {
 		l, err := fromStoreLane(r)
 		if err != nil {
 			return err
 		}
-		k := laneKey(l.FallbackUID, l.IntegrationUID)
+		k := idOf(l)
 		if !l.Outstanding() || l.JobOutcome == "" {
 			p.lanes[k] = l
 			continue
@@ -266,14 +286,15 @@ func (p *pass) settle(ctx context.Context) error {
 		}
 		settled, ups := Settle(l, p.sent[k])
 		for _, u := range ups {
-			if err := tx.UpsertSent(ctx, store.PipelineSentRow{FallbackUID: l.FallbackUID, IntegrationUID: l.IntegrationUID, Kind: string(u.Kind),
+			if err := tx.UpsertSent(ctx, store.PipelineSentRow{FallbackUID: l.FallbackUID, FallbackGen: l.FallbackGen, Episode: u.Episode,
+				IntegrationUID: l.IntegrationUID, Kind: string(u.Kind),
 				Subject: u.Subject, State: u.State, DeliveredAt: u.DeliveredAt}); err != nil {
 				return err
 			}
 			p.sent[k] = upsertSent(p.sent[k], u)
 		}
 		if settled.Retired {
-			if err := tx.DeleteLane(ctx, l.FallbackUID, l.IntegrationUID); err != nil {
+			if err := tx.DeleteLane(ctx, l.FallbackUID, l.FallbackGen, l.IntegrationUID); err != nil {
 				return err
 			}
 			delete(p.sent, k)
@@ -288,7 +309,7 @@ func (p *pass) settle(ctx context.Context) error {
 }
 
 func upsertSent(list []Sent, s Sent) []Sent {
-	if i := slices.IndexFunc(list, func(x Sent) bool { return x.Key == s.Key }); i >= 0 {
+	if i := slices.IndexFunc(list, func(x Sent) bool { return x.EKey() == s.EKey() }); i >= 0 {
 		list[i] = s
 		return list
 	}
@@ -300,7 +321,14 @@ type integration struct {
 	UID      string `json:"uid"`
 	Kind     string `json:"kind"`
 	Disabled bool   `json:"disabled"`
+	Settings struct {
+		MaxAlerts int `json:"maxAlerts"`
+	} `json:"settings"`
 }
+
+// maxAlerts is the integration's own cap on a notification's alerts (a webhook's maxAlerts; 0
+// none).
+func (i integration) maxAlerts() int { return max(i.Settings.MaxAlerts, 0) }
 
 // input reads the organisation's detection input and its alert rows, in the pass's transaction.
 func (p *pass) input(ctx context.Context) (OrgInput, []store.PipelineContactPoint, error) {
@@ -354,7 +382,7 @@ func (p *pass) input(ctx context.Context) (OrgInput, []store.PipelineContactPoin
 	}
 	p.rows = p.rows[:0]
 	for _, r := range rows {
-		row := Row{Key: Key{core.PipelineKind(r.Kind), r.Subject}, State: r.State, Since: r.Since, ClearSince: r.ClearSince, ResolvedAt: r.ResolvedAt,
+		row := Row{Key: Key{core.PipelineKind(r.Kind), r.Subject}, Episode: r.Episode, State: r.State, Since: r.Since, ClearSince: r.ClearSince, ResolvedAt: r.ResolvedAt,
 			Detail: r.Detail}
 		p.rows = append(p.rows, row)
 		if row.State == StateFiring {
@@ -364,10 +392,12 @@ func (p *pass) input(ctx context.Context) (OrgInput, []store.PipelineContactPoin
 	return in, cps, nil
 }
 
-// lanesFor retires the lanes of a fallback that is no longer the live one (or of an integration
-// it no longer has), and decides and enqueues each usable integration's lane of the live
-// fallback (plan #577 §4.2). It returns the fallback uid the lanes now belong to ("" none).
-func (p *pass) lanesFor(ctx context.Context, recorded string, cps []store.PipelineContactPoint) (string, error) {
+// lanesFor retires the lanes that are not the live fallback's current selection (another contact
+// point, an earlier generation of the same one, or an integration it no longer has), and decides
+// and enqueues each usable integration's lane of the live fallback (plan #577 §4.2). One
+// destination and integration has at most one outstanding job, across generations. It returns the
+// fallback uid and generation the lanes now belong to ("" none).
+func (p *pass) lanesFor(ctx context.Context, recorded string, cps []store.PipelineContactPoint) (string, int64, error) {
 	var fb *store.PipelineContactPoint
 	for i := range cps {
 		if cps[i].IsFallback && (fb == nil || cps[i].UID < fb.UID) {
@@ -375,9 +405,9 @@ func (p *pass) lanesFor(ctx context.Context, recorded string, cps []store.Pipeli
 		}
 	}
 	var integs []integration
-	fbUID := ""
+	fbUID, fbGen := "", int64(0)
 	if fb != nil {
-		fbUID = fb.UID
+		fbUID, fbGen = fb.UID, fb.FallbackGen
 		if err := json.Unmarshal(fb.Integrations, &integs); err != nil {
 			integs = nil
 		}
@@ -386,15 +416,15 @@ func (p *pass) lanesFor(ctx context.Context, recorded string, cps []store.Pipeli
 	for _, i := range integs {
 		has[i.UID] = true
 	}
-	// Retire every lane that is not the live fallback's (or whose integration is gone): deleted at
-	// once when nothing is outstanding, else after its job settles. A retired lane never enqueues.
+	// Retire every lane that is not the current selection's: deleted at once when nothing is
+	// outstanding, else after its job settles. A retired lane never enqueues.
 	for k, l := range p.lanes {
-		if l.FallbackUID == fbUID && has[l.IntegrationUID] {
+		if l.FallbackUID == fbUID && l.FallbackGen == fbGen && has[l.IntegrationUID] {
 			continue
 		}
 		if !l.Outstanding() {
-			if err := p.tx.DeleteLane(ctx, l.FallbackUID, l.IntegrationUID); err != nil {
-				return "", err
+			if err := p.tx.DeleteLane(ctx, l.FallbackUID, l.FallbackGen, l.IntegrationUID); err != nil {
+				return "", 0, err
 			}
 			delete(p.lanes, k)
 			delete(p.sent, k)
@@ -403,14 +433,14 @@ func (p *pass) lanesFor(ctx context.Context, recorded string, cps []store.Pipeli
 		if !l.Retired {
 			l.Retired = true
 			if err := p.tx.UpsertLane(ctx, toStoreLane(l)); err != nil {
-				return "", err
+				return "", 0, err
 			}
 			p.lanes[k] = l
 		}
 	}
 	if fb == nil {
 		p.blocked = outcomeNoFallback
-		return "", nil
+		return "", 0, nil
 	}
 	var usable []int
 	for idx, i := range integs {
@@ -420,7 +450,7 @@ func (p *pass) lanesFor(ctx context.Context, recorded string, cps []store.Pipeli
 	}
 	if len(usable) == 0 {
 		p.blocked = outcomeNoDestination
-		return fbUID, nil
+		return fbUID, fbGen, nil
 	}
 	if recorded != fbUID && recorded != "" {
 		p.w.log.Info("alerting_watchdog_fallback_changed", "org", p.org.String(), "from", recorded, "to", fbUID)
@@ -431,30 +461,42 @@ func (p *pass) lanesFor(ctx context.Context, recorded string, cps []store.Pipeli
 		}
 	}
 	if !p.w.o.DeliveryEnabled {
-		return fbUID, nil
+		return fbUID, fbGen, nil
 	}
 	for _, idx := range usable {
-		k := laneKey(fbUID, integs[idx].UID)
+		k := laneID{fbUID, fbGen, integs[idx].UID}
 		l, ok := p.lanes[k]
 		if !ok {
-			l = Lane{FallbackUID: fbUID, IntegrationUID: integs[idx].UID}
+			l = Lane{FallbackUID: fbUID, FallbackGen: fbGen, IntegrationUID: integs[idx].UID}
 		}
-		if l.Retired {
-			continue // reselected while its old job is outstanding: wait for it to settle
+		if l.Retired || p.busy(k) {
+			continue // an earlier selection's job to this destination is outstanding: wait for it
 		}
+		l.MaxMembers = integs[idx].maxAlerts()
 		plan := DecideLane(l, p.rows, p.sent[k], p.now)
 		if !plan.Send {
 			continue
 		}
-		done, err := p.enqueue(ctx, fb.ID, l, plan)
+		done, err := p.enqueue(ctx, fb.ID, fbGen, l, plan)
 		if err != nil {
-			return "", err
+			return "", 0, err
 		}
 		if !done {
 			break // the fallback changed under the pass: nothing more for it
 		}
 	}
-	return fbUID, nil
+	return fbUID, fbGen, nil
+}
+
+// busy reports whether another lane of the same destination and integration (an earlier
+// generation) has an outstanding job.
+func (p *pass) busy(k laneID) bool {
+	for o, l := range p.lanes {
+		if o != k && o.uid == k.uid && o.integ == k.integ && l.Outstanding() {
+			return true
+		}
+	}
+	return false
 }
 
 // delivery is a contact point's delivery settings; absent members take T16-014's defaults.
@@ -466,12 +508,12 @@ type delivery struct {
 // enqueue re-reads the fallback FOR SHARE and, while it is still the live fallback with the lane's
 // integration enabled, enqueues the plan's job and records it on the lane. It reports false when
 // the fallback is no longer the live one (nothing was enqueued).
-func (p *pass) enqueue(ctx context.Context, fbID uuid.UUID, l Lane, plan LanePlan) (bool, error) {
+func (p *pass) enqueue(ctx context.Context, fbID uuid.UUID, gen int64, l Lane, plan LanePlan) (bool, error) {
 	share, err := p.tx.FallbackForShare(ctx, fbID)
 	if err != nil {
 		return false, err
 	}
-	if !share.Found || !share.IsFallback || share.Deleted {
+	if !share.Found || !share.IsFallback || share.Deleted || share.Generation != gen {
 		return false, nil
 	}
 	var integs []integration
@@ -481,6 +523,13 @@ func (p *pass) enqueue(ctx context.Context, fbID uuid.UUID, l Lane, plan LanePla
 	idx := slices.IndexFunc(integs, func(i integration) bool { return i.UID == l.IntegrationUID })
 	if idx < 0 || integs[idx].Disabled {
 		return true, nil // this integration is gone or disabled now; the others may still go
+	}
+	// The job carries what the integration sends: at most its maxAlerts as of this locked read.
+	if m := integs[idx].maxAlerts(); m != l.MaxMembers {
+		l.MaxMembers = m
+		if plan = DecideLane(l, p.rows, p.sent[idOf(l)], p.now); !plan.Send {
+			return true, nil
+		}
 	}
 	maxAttempts, timeoutMs := int64(6), int64(10000)
 	var dl delivery
@@ -518,7 +567,7 @@ func (p *pass) enqueue(ctx context.Context, fbID uuid.UUID, l Lane, plan LanePla
 	if err := p.tx.UpsertLane(ctx, toStoreLane(next)); err != nil {
 		return false, err
 	}
-	p.lanes[laneKey(next.FallbackUID, next.IntegrationUID)] = next
+	p.lanes[idOf(next)] = next
 	p.enqueued++
 	p.w.log.Info("alerting_meta_enqueued", "org", p.org.String(), "integration", l.IntegrationUID, "reason", plan.Reason, "status", plan.Status,
 		"members", len(plan.Members), "left", plan.Left, "seq", next.Seq)
@@ -529,23 +578,23 @@ func (p *pass) enqueue(ctx context.Context, fbID uuid.UUID, l Lane, plan LanePla
 // included, and none in an outstanding job) once they resolved more than ResolvedKeep ago (the
 // status route lists them until then); then forgets the resolutions held of rows now gone.
 func (p *pass) cleanup(ctx context.Context) error {
-	owed := map[Key]bool{}
+	owed := map[EKey]bool{}
 	for _, list := range p.sent {
 		for _, s := range list {
-			if s.State == StateFiring {
-				owed[s.Key] = true
+			if holds(s.State) {
+				owed[s.EKey()] = true
 			}
 		}
 	}
 	for _, l := range p.lanes {
 		for _, m := range l.JobMembers {
-			owed[Key{m.Kind, m.Subject}] = true
+			owed[EKey{Key{m.Kind, m.Subject}, m.Episode}] = true
 		}
 	}
 	kept := p.rows[:0]
 	for _, r := range p.rows {
-		if r.State == StateResolved && !owed[r.Key] && r.ResolvedAt != nil && p.now.Sub(*r.ResolvedAt) > ResolvedKeep {
-			if err := p.tx.DeletePipelineAlert(ctx, string(r.Kind), r.Subject); err != nil {
+		if r.State == StateResolved && !owed[r.EKey()] && r.ResolvedAt != nil && p.now.Sub(*r.ResolvedAt) > ResolvedKeep {
+			if err := p.tx.DeletePipelineAlert(ctx, string(r.Kind), r.Subject, r.Episode); err != nil {
 				return err
 			}
 			continue
@@ -584,12 +633,12 @@ func parseInterval(s string) time.Duration {
 }
 
 func toStoreRow(r Row) store.PipelineAlertRow {
-	return store.PipelineAlertRow{Kind: string(r.Kind), Subject: r.Subject, State: r.State, Since: r.Since, ClearSince: r.ClearSince,
+	return store.PipelineAlertRow{Kind: string(r.Kind), Subject: r.Subject, Episode: r.Episode, State: r.State, Since: r.Since, ClearSince: r.ClearSince,
 		ResolvedAt: r.ResolvedAt, Detail: r.Detail}
 }
 
 func fromStoreLane(r store.PipelineLaneRow) (Lane, error) {
-	l := Lane{FallbackUID: r.FallbackUID, IntegrationUID: r.IntegrationUID, Retired: r.Retired, Lineage: r.Lineage, Seq: r.Seq,
+	l := Lane{FallbackUID: r.FallbackUID, FallbackGen: r.FallbackGen, JobUnknown: r.JobUnknown, IntegrationUID: r.IntegrationUID, Retired: r.Retired, Lineage: r.Lineage, Seq: r.Seq,
 		FirstKey: r.FirstKey, JobID: r.JobID, JobOutcome: r.JobOutcome, JobDoneAt: deref(r.JobDoneAt), LastSentAt: r.LastSentAt}
 	if len(r.JobMembers) > 0 {
 		if err := json.Unmarshal(r.JobMembers, &l.JobMembers); err != nil {
@@ -600,7 +649,7 @@ func fromStoreLane(r store.PipelineLaneRow) (Lane, error) {
 }
 
 func toStoreLane(l Lane) store.PipelineLaneRow {
-	r := store.PipelineLaneRow{FallbackUID: l.FallbackUID, IntegrationUID: l.IntegrationUID, Retired: l.Retired, Lineage: l.Lineage, Seq: l.Seq,
+	r := store.PipelineLaneRow{FallbackUID: l.FallbackUID, FallbackGen: l.FallbackGen, JobUnknown: l.JobUnknown, IntegrationUID: l.IntegrationUID, Retired: l.Retired, Lineage: l.Lineage, Seq: l.Seq,
 		FirstKey: l.FirstKey, JobID: l.JobID, JobOutcome: l.JobOutcome, LastSentAt: l.LastSentAt}
 	if l.JobID != nil {
 		r.JobMembers, _ = json.Marshal(l.JobMembers) //nolint:errchkjson // a slice of plain structs
@@ -613,4 +662,39 @@ func toStoreLane(l Lane) store.PipelineLaneRow {
 		r.JobDoneAt = &at
 	}
 	return r
+}
+
+// expireOverdue ends an overdue, unclaimed lane job exactly as a worker's recovery of it would
+// (#577 review r1 #3): it takes the job as a claim does (claim_token + 1); a send mark left in
+// flight by a dead worker becomes unknown and counts a lost resend (the worker's lost-claim
+// bookkeeping); the job then ends expired, "retry-after beyond delivery lifetime" when a send
+// may have happened and "not sent within delivery lifetime" otherwise, with the worker's
+// attempt-0 decision row under the new token. A job with a live claim, or not yet expired, is
+// left alone.
+func expireOverdue(ctx context.Context, tx *store.OrgTx, id uuid.UUID) error {
+	j, ok, err := tx.OverdueJob(ctx, id)
+	if err != nil || !ok {
+		return err
+	}
+	token, err := tx.TakeOverdueJob(ctx, id)
+	if err != nil {
+		return err
+	}
+	converted, err := tx.MarkLostUnknown(ctx, id)
+	if err != nil {
+		return err
+	}
+	reason := msgNotSent
+	if converted || j.UnknownPending {
+		reason = msgBeyondLifetime
+	}
+	var n notify.Notification
+	_ = json.Unmarshal(j.Payload, &n) // an undecodable payload records empty route fields, as the worker's base does
+	gk := sha256.Sum256([]byte(n.GroupKey))
+	rows, err := tx.FinishDeliveryJob(ctx, id, token, "expired", reason)
+	if err != nil || rows == 0 {
+		return err
+	}
+	return tx.InsertDeliveryDecision(ctx, store.DeliveryAttempt{JobID: id, ContactPointID: j.ContactPointID, IntegrationIdx: j.IntegrationIdx,
+		GroupKey: gk[:], RouteID: n.RouteID, RoutePath: n.RoutePath, Fencing: token, Status: "expired", Reason: reason})
 }

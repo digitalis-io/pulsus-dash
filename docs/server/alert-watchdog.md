@@ -21,9 +21,11 @@ Every `serve` replica runs the watchdog every 30 s, on the Postgres clock, leade
 no lease. Each pass:
 
 1. stamps the leader lease's vacancy (`MarkLeaderVacancy`, one autocommit statement);
-2. lists the organisations (`alerting_org_ids()`);
+2. lists the organisations, the one checked longest ago first, never-checked ones before all
+   (`pipeline_org_ids()`, a definer that returns ids only);
 3. visits each organisation in one organisation-bound transaction, at most 25 s for the whole
-   pass.
+   pass. A pass that runs out of time stops; the next one starts with the organisations it left,
+   since they are now the ones checked longest ago.
 
 A visit starts by locking the organisation's `pipeline_notify_state` row `FOR UPDATE SKIP
 LOCKED`. A row another replica holds, or one checked less than 25 s ago (`checked_at`), is
@@ -33,7 +35,7 @@ organisations to the next replica's pass. The visit then:
 | Step | What it does |
 |---|---|
 | Lock the lanes' jobs | the pending delivery jobs of the lanes, `FOR UPDATE SKIP LOCKED` (a worker finishing one is skipped) |
-| Expire overdue jobs | `ExpireOverdue`: an unclaimed job past its `expires_at` ends `expired` with the worker's attempt-0 decision row "not sent within delivery lifetime"; a live claim is left alone |
+| Expire overdue jobs | `ExpireOverdue`: an unclaimed job past its `expires_at` is recovered exactly as a worker recovers it: taken as a claim (`claim_token + 1`), a send mark a dead worker left `in_flight` becomes `unknown` (class `lost`) with a lost resend counted, and the job ends `expired` with the worker's attempt-0 decision row, "retry-after beyond delivery lifetime" after a possible send, else "not sent within delivery lifetime"; a live claim is left alone |
 | Settle | each lane whose job has an outcome (`job_outcome`) is settled ([lanes](#lanes)) |
 | Detect | the input is read and `Detect` finds the conditions ([detection](#detection)) |
 | Record | `Reconcile` fires, keeps, holds or resolves `pipeline_alerts` rows |
@@ -102,20 +104,33 @@ release. Both tables start empty at the upgrade.
 
 ## Lanes
 
-The organisation's fallback is the live contact point with `is_fallback`. Each of its enabled
-integrations is a **lane** (`pipeline_lanes`, key `(org, fallback uid, integration uid)`): a
-lineage, a sequence, the last successful delivery and at most one outstanding job, which carries
-the lane's full state. `pipeline_member_sent` holds what the lane's receiver holds of each alert,
-and moves only when a job is delivered.
+The organisation's fallback is the live contact point with `is_fallback`. Each time a contact
+point becomes the fallback its `fallback_generation` moves on (a trigger, so every writer's change
+counts). Each enabled integration of the current selection is a **lane** (`pipeline_lanes`, key
+`(org, fallback uid, generation, integration uid)`): a lineage, a sequence, the last successful
+delivery and at most one outstanding job, which carries the lane's full state.
+`pipeline_member_sent` holds what the lane's receiver holds of each alert episode: `firing` or
+`resolved` from a delivered job, or `maybe_firing` when a job carrying the firing ended with an
+unknown outcome (a send mark was written, so the receiver may have it).
 
-**Pending change.** A firing row the receiver does not hold firing, or a resolved row it does.
+**Episodes.** A finding that fires again after its alert resolved is a new episode (a new
+`pipeline_alerts` row, `episode + 1`); the earlier episode's row stays while a receiver is owed its
+resolution.
+
+**Pending change.** A firing episode the receiver does not hold firing, or a resolved episode it
+holds `firing` or `maybe_firing` (an owed resolution).
 
 **Eligible.** No outstanding job, and either a pending change (at once while the lineage has no
 successful delivery, else from `last_sent_at + 5 min`), or no change, something held firing and
 `last_sent_at + 4 h` (`repeat`).
 
-**Members.** The firing rows and the resolved rows held firing; the never-delivered first, then
-the oldest delivered, then by subject. The first 50 go; `commonAnnotations.truncated` carries the
+**Members.** The firing episodes and the resolved episodes owed a resolution; the
+never-delivered first (`maybe_firing` counts as not delivered), then the oldest delivered, then by
+subject, kind and episode. An episode that fired again waits while the earlier episode's resolution
+is owed, so the receiver gets the resolution first. The first 50 go, or fewer when the integration
+sends fewer: a webhook's `maxAlerts` caps a job at that many members, read again under the
+contact point's share lock at enqueue, so the job records exactly what the receiver gets (the
+webhook never truncates a meta notification further). `commonAnnotations.truncated` carries the
 number left.
 
 **Reason**, first match: no successful delivery yet → `first`; a member firing that the receiver
@@ -126,22 +141,27 @@ delivery (a firing row, or a hold this job does not resolve), else `resolved`.
 **Settlement.** A delivered job writes its members' states to `pipeline_member_sent` with the
 job's `done_at` and sets `last_sent_at`; when nothing is held firing afterwards the lineage closes
 (`lineage_id`, `first_key`, `last_sent_at` NULL, `seq` 0). A failed or expired job leaves every
-member pending: the next job carries them again. The outcome comes from the lane's copy, so a job
-pruned before settlement still settles.
+member pending: the next job carries them again. A job whose outcome is unknown (the trigger's
+`job_unknown`: not delivered, and a lost resend was counted or it expired after a send) leaves its
+firing members `maybe_firing`: if the finding clears, the receiver still gets the resolution. The
+outcome comes from the lane's copy, so a job pruned before settlement still settles.
 
 **Fallback change.** Lanes of another fallback, or of an integration the fallback no longer has,
 are retired: deleted at once with their sent rows when nothing is outstanding, else after their
 job settles. A retired lane never enqueues. The new fallback's lanes start empty, so its first job
 is `first` with every active finding. A job already enqueued for the old fallback may still be
 delivered there; nothing new goes to it once the change commits, because the enqueue re-reads the
-contact point `FOR SHARE` and a contact-point save updates that row. Reselecting a fallback whose
-retired lane is still outstanding waits for that job to settle, then starts a fresh lane.
+contact point `FOR SHARE` (and checks its generation) and a contact-point save updates that row.
+Reselecting a fallback (A → B → A, even between two visits) is a new generation and so a new lane
+with a fresh `first` and thread; while an earlier generation's job to the same destination and
+integration is outstanding, the new lane waits, so one destination never has two outstanding jobs.
 
 **Self.** An `integration_failing` alert of the fallback itself is never a member: a dead fallback
 is the heartbeat's to report (part B, T19-013).
 
 **Blocked.** No live fallback: `blocked = no_fallback`. None of its integrations enabled:
-`no_destination`. Nothing is enqueued; the findings wait. With `alerting.delivery.enabled: false`
+`no_destination`. The status route derives both, and the receiver state it shows, from the
+fallback in its own snapshot, not from the last visit. Nothing is enqueued; the findings wait. With `alerting.delivery.enabled: false`
 the watchdog detects and records, and enqueues nothing.
 
 **Cleanup.** A resolved row is kept while any lane (retired ones included) holds it firing, or an
@@ -196,9 +216,10 @@ Logs: `alerting_meta_enqueued` (organisation, integration, reason, status, membe
 ## Tables
 
 Migration 19 (`00019_pipeline_health.sql`): `job_leases.vacant_since`; `dispatch_state`
-`flush_stamp_capable`, `flush_progress_at`, `flush_progress_token`; six tables with the RLS
-template (`pipeline_alerts`, `pipeline_notify_state`, `pipeline_lanes`, `pipeline_member_sent`,
-`pipeline_integration_health`, `pipeline_integration_outcomes`); the trigger. migrate's follow-up
+`flush_stamp_capable`, `flush_progress_at`, `flush_progress_token`; `contact_points.fallback_generation`
+and its trigger; six tables with the RLS template (`pipeline_alerts`, `pipeline_notify_state`,
+`pipeline_lanes`, `pipeline_member_sent`, `pipeline_integration_health`,
+`pipeline_integration_outcomes`); the outcome trigger; the definer `pipeline_org_ids()`. migrate's follow-up
 step builds `contact_points_fallback` (unique, one live fallback per organisation) concurrently.
 See [Server database](database.md#schema-migration-19).
 
@@ -208,10 +229,11 @@ See [Server database](database.md#schema-migration-19).
 |---|---|
 | `TestDetectRuleLag`, `TestDetectCollapse`, `TestDetectDispatchStalled` | detection and its collapse |
 | `TestIntegrationRatio` (`internal/core`) | the exact 15-minute cutoff, no floor, 0.5 is not below 0.5 |
-| `TestDecideLane`, `TestDecideLaneOutstanding`, `TestDecideTruncation` | cadence, reasons, outstanding jobs, truncation |
+| `TestDecideLane`, `TestDecideLaneOutstanding`, `TestDecideTruncation`, `TestDecideRefire`, `TestDecideMaxMembers`, `TestSettleUnknown` | cadence, reasons, outstanding jobs, truncation, refires, integration caps, unknown outcomes |
 | `TestIntegrationHealthTrigger` (`internal/store`) | the trigger's counts and log, across pruning |
 | `TestMetaAlertFallback` (`itest:meta-alert-fallback`) | a failing contact point pages the fallback once |
 | `TestMetaBackoffOrder`, `TestMetaWorkerStopped`, `TestLaneFirstFails`, `TestResolvedOwed`, `TestLaneOutcomePruned`, `TestLaneCloseReopen`, `TestFallbackABA`, `TestOverdueExpiry`, `TestMetaFallbackReplaced`, `TestMetaNoDestination` | the lane rules under backoff, stopped workers, failures, pruning, fallback changes and disabled destinations |
+| `TestMetaMaxAlerts`, `TestRefireOwed`, `TestOverdueExpiryAfterMark`, `TestUnknownOutcomeOwed`, `TestFallbackABABetweenVisits`, `TestWatchdogVisitOrder`, `TestStatusFallbackReplaced` | maxAlerts 1, a refire inside one window, expiry after a send mark equal to the worker's recovery, an accepted firing with its outcome lost, reselection between visits, visit order under overrun, the status after a replacement |
 | `TestLeaderVacancy` | the vacancy stamps |
 | `TestContactFallbackFlag` (`internal/alerting/contacts`) | the flag on the API |
 | `TestStatusPipeline`, `TestDispatchStalledItest`, `TestDispatchCapability` (`cmd/pulsus-dash`) | the status member and the dispatcher's stamp end to end |

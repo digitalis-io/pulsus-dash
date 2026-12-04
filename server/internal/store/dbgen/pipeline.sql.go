@@ -12,47 +12,65 @@ import (
 )
 
 const deleteLane = `-- name: DeleteLane :exec
-DELETE FROM pipeline_lanes WHERE org_id = $1 AND fallback_uid = $2 AND integration_uid = $3
+DELETE FROM pipeline_lanes WHERE org_id = $1 AND fallback_uid = $2 AND fallback_generation = $3 AND integration_uid = $4
 `
 
 type DeleteLaneParams struct {
-	OrgID          pgtype.UUID
-	FallbackUid    string
-	IntegrationUid string
+	OrgID              pgtype.UUID
+	FallbackUid        string
+	FallbackGeneration int64
+	IntegrationUid     string
 }
 
 func (q *Queries) DeleteLane(ctx context.Context, arg DeleteLaneParams) error {
-	_, err := q.db.Exec(ctx, deleteLane, arg.OrgID, arg.FallbackUid, arg.IntegrationUid)
+	_, err := q.db.Exec(ctx, deleteLane,
+		arg.OrgID,
+		arg.FallbackUid,
+		arg.FallbackGeneration,
+		arg.IntegrationUid,
+	)
 	return err
 }
 
 const deleteLaneSent = `-- name: DeleteLaneSent :exec
-DELETE FROM pipeline_member_sent WHERE org_id = $1 AND fallback_uid = $2 AND integration_uid = $3
+DELETE FROM pipeline_member_sent WHERE org_id = $1 AND fallback_uid = $2 AND fallback_generation = $3 AND integration_uid = $4
 `
 
 type DeleteLaneSentParams struct {
-	OrgID          pgtype.UUID
-	FallbackUid    string
-	IntegrationUid string
+	OrgID              pgtype.UUID
+	FallbackUid        string
+	FallbackGeneration int64
+	IntegrationUid     string
 }
 
 func (q *Queries) DeleteLaneSent(ctx context.Context, arg DeleteLaneSentParams) error {
-	_, err := q.db.Exec(ctx, deleteLaneSent, arg.OrgID, arg.FallbackUid, arg.IntegrationUid)
+	_, err := q.db.Exec(ctx, deleteLaneSent,
+		arg.OrgID,
+		arg.FallbackUid,
+		arg.FallbackGeneration,
+		arg.IntegrationUid,
+	)
 	return err
 }
 
 const deletePipelineAlert = `-- name: DeletePipelineAlert :exec
-DELETE FROM pipeline_alerts WHERE org_id = $1 AND kind = $2 AND subject = $3
+DELETE FROM pipeline_alerts WHERE org_id = $1 AND kind = $2 AND subject = $3 AND episode = $4
 `
 
 type DeletePipelineAlertParams struct {
 	OrgID   pgtype.UUID
 	Kind    string
 	Subject string
+	Episode int64
 }
 
 func (q *Queries) DeletePipelineAlert(ctx context.Context, arg DeletePipelineAlertParams) error {
-	_, err := q.db.Exec(ctx, deletePipelineAlert, arg.OrgID, arg.Kind, arg.Subject)
+	_, err := q.db.Exec(ctx, deletePipelineAlert,
+		arg.OrgID,
+		arg.Kind,
+		arg.Subject,
+		arg.Episode,
+	)
 	return err
 }
 
@@ -65,45 +83,8 @@ func (q *Queries) EnsurePipelineOrg(ctx context.Context, orgID pgtype.UUID) erro
 	return err
 }
 
-const expireOverdueJob = `-- name: ExpireOverdueJob :execrows
-WITH x AS (UPDATE delivery_jobs d SET status = 'expired', done_at = now(), last_error = $3::text, claim_expires_at = NULL,
-    unknown_pending = false
-  WHERE d.org_id = $1 AND d.id = $4 AND d.status = 'pending' AND d.expires_at < now()
-    AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
-  RETURNING d.id AS jid, d.contact_point_id, d.integration_idx, d.integration_kind, d.claim_token, d.payload)
-INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id, integration_idx,
-  integration_kind, attempt, status, reason, job_id, fencing)
-SELECT $1, 13, now(), $2, sha256(convert_to(coalesce(x.payload->>'groupKey', ''), 'UTF8')),
-  coalesce(x.payload->>'routeId', ''), ARRAY(SELECT jsonb_array_elements_text(coalesce(x.payload->'routePath', '[]'::jsonb))),
-  x.contact_point_id, x.integration_idx, x.integration_kind, 0, 'expired', $3::text, x.jid, x.claim_token
-FROM x
-`
-
-type ExpireOverdueJobParams struct {
-	OrgID  pgtype.UUID
-	RowID  pgtype.UUID
-	Reason string
-	JobID  pgtype.UUID
-}
-
-// ExpireOverdueJob ends an overdue, unclaimed job as the worker would (#577 review r5 #6): expired,
-// "not sent within delivery lifetime", with the worker's attempt-0 decision row. A live claim is
-// left to its worker. The outcome trigger copies the expiry to the lane.
-func (q *Queries) ExpireOverdueJob(ctx context.Context, arg ExpireOverdueJobParams) (int64, error) {
-	result, err := q.db.Exec(ctx, expireOverdueJob,
-		arg.OrgID,
-		arg.RowID,
-		arg.Reason,
-		arg.JobID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const fallbackForShare = `-- name: FallbackForShare :one
-SELECT is_fallback, (deleted_at IS NOT NULL)::bool AS deleted, integrations::text AS integrations, delivery::text AS delivery
+SELECT is_fallback, fallback_generation, (deleted_at IS NOT NULL)::bool AS deleted, integrations::text AS integrations, delivery::text AS delivery
 FROM contact_points WHERE org_id = $1 AND id = $2 FOR SHARE
 `
 
@@ -113,10 +94,11 @@ type FallbackForShareParams struct {
 }
 
 type FallbackForShareRow struct {
-	IsFallback   bool
-	Deleted      bool
-	Integrations string
-	Delivery     string
+	IsFallback         bool
+	FallbackGeneration int64
+	Deleted            bool
+	Integrations       string
+	Delivery           string
 }
 
 // FallbackForShare re-reads the fallback contact point FOR SHARE at enqueue: a save of it (an
@@ -126,6 +108,7 @@ func (q *Queries) FallbackForShare(ctx context.Context, arg FallbackForSharePara
 	var i FallbackForShareRow
 	err := row.Scan(
 		&i.IsFallback,
+		&i.FallbackGeneration,
 		&i.Deleted,
 		&i.Integrations,
 		&i.Delivery,
@@ -134,18 +117,25 @@ func (q *Queries) FallbackForShare(ctx context.Context, arg FallbackForSharePara
 }
 
 const finishPipelineOrg = `-- name: FinishPipelineOrg :exec
-UPDATE pipeline_notify_state SET checked_at = now(), fallback_uid = $1, blocked = $2
-WHERE org_id = $3
+UPDATE pipeline_notify_state SET checked_at = now(), fallback_uid = $1,
+  fallback_generation = $2, blocked = $3
+WHERE org_id = $4
 `
 
 type FinishPipelineOrgParams struct {
-	FallbackUid pgtype.Text
-	Blocked     pgtype.Text
-	OrgID       pgtype.UUID
+	FallbackUid        pgtype.Text
+	FallbackGeneration pgtype.Int8
+	Blocked            pgtype.Text
+	OrgID              pgtype.UUID
 }
 
 func (q *Queries) FinishPipelineOrg(ctx context.Context, arg FinishPipelineOrgParams) error {
-	_, err := q.db.Exec(ctx, finishPipelineOrg, arg.FallbackUid, arg.Blocked, arg.OrgID)
+	_, err := q.db.Exec(ctx, finishPipelineOrg,
+		arg.FallbackUid,
+		arg.FallbackGeneration,
+		arg.Blocked,
+		arg.OrgID,
+	)
 	return err
 }
 
@@ -178,15 +168,17 @@ func (q *Queries) LockLaneJobs(ctx context.Context, orgID pgtype.UUID) ([]pgtype
 }
 
 const lockPipelineOrg = `-- name: LockPipelineOrg :one
-SELECT checked_at, coalesce(fallback_uid, '')::text AS fallback_uid, coalesce(blocked, '')::text AS blocked, now()::timestamptz AS pg_now
+SELECT checked_at, coalesce(fallback_uid, '')::text AS fallback_uid, coalesce(fallback_generation, 0)::bigint AS fallback_generation,
+  coalesce(blocked, '')::text AS blocked, now()::timestamptz AS pg_now
 FROM pipeline_notify_state WHERE org_id = $1 FOR UPDATE SKIP LOCKED
 `
 
 type LockPipelineOrgRow struct {
-	CheckedAt   pgtype.Timestamptz
-	FallbackUid string
-	Blocked     string
-	PgNow       pgtype.Timestamptz
+	CheckedAt          pgtype.Timestamptz
+	FallbackUid        string
+	FallbackGeneration int64
+	Blocked            string
+	PgNow              pgtype.Timestamptz
 }
 
 // LockPipelineOrg locks the organisation's watchdog row, skipping it when another replica holds
@@ -197,6 +189,7 @@ func (q *Queries) LockPipelineOrg(ctx context.Context, orgID pgtype.UUID) (LockP
 	err := row.Scan(
 		&i.CheckedAt,
 		&i.FallbackUid,
+		&i.FallbackGeneration,
 		&i.Blocked,
 		&i.PgNow,
 	)
@@ -227,13 +220,47 @@ func (q *Queries) MarkLeaderVacancy(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const overdueJob = `-- name: OverdueJob :one
+SELECT claim_token, unknown_pending, contact_point_id, integration_idx, payload::text AS payload FROM delivery_jobs
+WHERE org_id = $1 AND id = $2 AND status = 'pending' AND expires_at < now() AND (claim_expires_at IS NULL OR claim_expires_at <= now())
+`
+
+type OverdueJobParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+type OverdueJobRow struct {
+	ClaimToken     int64
+	UnknownPending bool
+	ContactPointID pgtype.UUID
+	IntegrationIdx int16
+	Payload        string
+}
+
+// OverdueJob reads a pending job past its expires_at whose claim is absent or expired (a live claim
+// is left to its worker), under the lock LockLaneJobs took.
+func (q *Queries) OverdueJob(ctx context.Context, arg OverdueJobParams) (OverdueJobRow, error) {
+	row := q.db.QueryRow(ctx, overdueJob, arg.OrgID, arg.ID)
+	var i OverdueJobRow
+	err := row.Scan(
+		&i.ClaimToken,
+		&i.UnknownPending,
+		&i.ContactPointID,
+		&i.IntegrationIdx,
+		&i.Payload,
+	)
+	return i, err
+}
+
 const pipelineAlerts = `-- name: PipelineAlerts :many
-SELECT kind, subject, state, since, clear_since, resolved_at, detail::text AS detail FROM pipeline_alerts WHERE org_id = $1
+SELECT kind, subject, episode, state, since, clear_since, resolved_at, detail::text AS detail FROM pipeline_alerts WHERE org_id = $1
 `
 
 type PipelineAlertsRow struct {
 	Kind       string
 	Subject    string
+	Episode    int64
 	State      string
 	Since      pgtype.Timestamptz
 	ClearSince pgtype.Timestamptz
@@ -253,6 +280,7 @@ func (q *Queries) PipelineAlerts(ctx context.Context, orgID pgtype.UUID) ([]Pipe
 		if err := rows.Scan(
 			&i.Kind,
 			&i.Subject,
+			&i.Episode,
 			&i.State,
 			&i.Since,
 			&i.ClearSince,
@@ -270,15 +298,16 @@ func (q *Queries) PipelineAlerts(ctx context.Context, orgID pgtype.UUID) ([]Pipe
 }
 
 const pipelineContactPoints = `-- name: PipelineContactPoints :many
-SELECT id, uid, name, integrations::text AS integrations, is_fallback FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL
+SELECT id, uid, name, integrations::text AS integrations, is_fallback, fallback_generation FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL
 `
 
 type PipelineContactPointsRow struct {
-	ID           pgtype.UUID
-	Uid          string
-	Name         string
-	Integrations string
-	IsFallback   bool
+	ID                 pgtype.UUID
+	Uid                string
+	Name               string
+	Integrations       string
+	IsFallback         bool
+	FallbackGeneration int64
 }
 
 func (q *Queries) PipelineContactPoints(ctx context.Context, orgID pgtype.UUID) ([]PipelineContactPointsRow, error) {
@@ -296,6 +325,7 @@ func (q *Queries) PipelineContactPoints(ctx context.Context, orgID pgtype.UUID) 
 			&i.Name,
 			&i.Integrations,
 			&i.IsFallback,
+			&i.FallbackGeneration,
 		); err != nil {
 			return nil, err
 		}
@@ -368,23 +398,25 @@ func (q *Queries) PipelineHealth(ctx context.Context, orgID pgtype.UUID) ([]Pipe
 }
 
 const pipelineLanes = `-- name: PipelineLanes :many
-SELECT fallback_uid, integration_uid, retired, lineage_id, seq, first_key, job_id, coalesce(job_members::text, '')::text AS job_members,
-  coalesce(job_outcome, '')::text AS job_outcome, job_done_at, last_sent_at
-FROM pipeline_lanes WHERE org_id = $1 ORDER BY fallback_uid, integration_uid FOR UPDATE
+SELECT fallback_uid, fallback_generation, integration_uid, retired, lineage_id, seq, first_key, job_id,
+  coalesce(job_members::text, '')::text AS job_members, coalesce(job_outcome, '')::text AS job_outcome, job_done_at, job_unknown, last_sent_at
+FROM pipeline_lanes WHERE org_id = $1 ORDER BY fallback_uid, fallback_generation, integration_uid FOR UPDATE
 `
 
 type PipelineLanesRow struct {
-	FallbackUid    string
-	IntegrationUid string
-	Retired        bool
-	LineageID      pgtype.UUID
-	Seq            int64
-	FirstKey       []byte
-	JobID          pgtype.UUID
-	JobMembers     string
-	JobOutcome     string
-	JobDoneAt      pgtype.Timestamptz
-	LastSentAt     pgtype.Timestamptz
+	FallbackUid        string
+	FallbackGeneration int64
+	IntegrationUid     string
+	Retired            bool
+	LineageID          pgtype.UUID
+	Seq                int64
+	FirstKey           []byte
+	JobID              pgtype.UUID
+	JobMembers         string
+	JobOutcome         string
+	JobDoneAt          pgtype.Timestamptz
+	JobUnknown         bool
+	LastSentAt         pgtype.Timestamptz
 }
 
 func (q *Queries) PipelineLanes(ctx context.Context, orgID pgtype.UUID) ([]PipelineLanesRow, error) {
@@ -398,6 +430,7 @@ func (q *Queries) PipelineLanes(ctx context.Context, orgID pgtype.UUID) ([]Pipel
 		var i PipelineLanesRow
 		if err := rows.Scan(
 			&i.FallbackUid,
+			&i.FallbackGeneration,
 			&i.IntegrationUid,
 			&i.Retired,
 			&i.LineageID,
@@ -407,6 +440,7 @@ func (q *Queries) PipelineLanes(ctx context.Context, orgID pgtype.UUID) ([]Pipel
 			&i.JobMembers,
 			&i.JobOutcome,
 			&i.JobDoneAt,
+			&i.JobUnknown,
 			&i.LastSentAt,
 		); err != nil {
 			return nil, err
@@ -440,6 +474,31 @@ func (q *Queries) PipelineLeader(ctx context.Context) (PipelineLeaderRow, error)
 	var i PipelineLeaderRow
 	err := row.Scan(&i.Fencing, &i.Live, &i.GapMs)
 	return i, err
+}
+
+const pipelineOrgIDs = `-- name: PipelineOrgIDs :many
+SELECT x::uuid AS id FROM public.pipeline_org_ids() AS x
+`
+
+// PipelineOrgIDs lists the organisations, the one checked longest ago first (never first).
+func (q *Queries) PipelineOrgIDs(ctx context.Context) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, pipelineOrgIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const pipelineOutboxOldest = `-- name: PipelineOutboxOldest :one
@@ -540,16 +599,18 @@ func (q *Queries) PipelineRules(ctx context.Context, orgID pgtype.UUID) ([]Pipel
 }
 
 const pipelineSent = `-- name: PipelineSent :many
-SELECT fallback_uid, integration_uid, kind, subject, sent_state, delivered_at FROM pipeline_member_sent WHERE org_id = $1
+SELECT fallback_uid, fallback_generation, integration_uid, kind, subject, episode, sent_state, delivered_at FROM pipeline_member_sent WHERE org_id = $1
 `
 
 type PipelineSentRow struct {
-	FallbackUid    string
-	IntegrationUid string
-	Kind           string
-	Subject        string
-	SentState      string
-	DeliveredAt    pgtype.Timestamptz
+	FallbackUid        string
+	FallbackGeneration int64
+	IntegrationUid     string
+	Kind               string
+	Subject            string
+	Episode            int64
+	SentState          string
+	DeliveredAt        pgtype.Timestamptz
 }
 
 func (q *Queries) PipelineSent(ctx context.Context, orgID pgtype.UUID) ([]PipelineSentRow, error) {
@@ -563,9 +624,11 @@ func (q *Queries) PipelineSent(ctx context.Context, orgID pgtype.UUID) ([]Pipeli
 		var i PipelineSentRow
 		if err := rows.Scan(
 			&i.FallbackUid,
+			&i.FallbackGeneration,
 			&i.IntegrationUid,
 			&i.Kind,
 			&i.Subject,
+			&i.Episode,
 			&i.SentState,
 			&i.DeliveredAt,
 		); err != nil {
@@ -606,7 +669,8 @@ func (q *Queries) PrunePipelineOutcomes(ctx context.Context, arg PrunePipelineOu
 
 const pruneResolvedSent = `-- name: PruneResolvedSent :exec
 DELETE FROM pipeline_member_sent s WHERE s.org_id = $1 AND s.sent_state = 'resolved'
-  AND NOT EXISTS (SELECT 1 FROM pipeline_alerts a WHERE a.org_id = s.org_id AND a.kind = s.kind AND a.subject = s.subject)
+  AND NOT EXISTS (SELECT 1 FROM pipeline_alerts a WHERE a.org_id = s.org_id AND a.kind = s.kind AND a.subject = s.subject
+    AND a.episode = s.episode)
 `
 
 // PruneResolvedSent forgets the resolutions a receiver holds of alerts that are gone.
@@ -647,7 +711,7 @@ func (q *Queries) StampFlushTerm(ctx context.Context, arg StampFlushTermParams) 
 }
 
 const statusPipelineAlerts = `-- name: StatusPipelineAlerts :many
-SELECT kind, subject, state, since, resolved_at, detail::text AS detail FROM pipeline_alerts
+SELECT kind, subject, episode, state, since, resolved_at, detail::text AS detail FROM pipeline_alerts
 WHERE org_id = $1 AND (state = 'firing' OR resolved_at > now() - interval '24 hours')
 ORDER BY (state = 'firing') DESC, since DESC, kind, subject LIMIT $2
 `
@@ -660,6 +724,7 @@ type StatusPipelineAlertsParams struct {
 type StatusPipelineAlertsRow struct {
 	Kind       string
 	Subject    string
+	Episode    int64
 	State      string
 	Since      pgtype.Timestamptz
 	ResolvedAt pgtype.Timestamptz
@@ -680,6 +745,7 @@ func (q *Queries) StatusPipelineAlerts(ctx context.Context, arg StatusPipelineAl
 		if err := rows.Scan(
 			&i.Kind,
 			&i.Subject,
+			&i.Episode,
 			&i.State,
 			&i.Since,
 			&i.ResolvedAt,
@@ -696,13 +762,14 @@ func (q *Queries) StatusPipelineAlerts(ctx context.Context, arg StatusPipelineAl
 }
 
 const statusPipelineFallback = `-- name: StatusPipelineFallback :many
-SELECT uid, integrations::text AS integrations FROM contact_points WHERE org_id = $1 AND is_fallback AND deleted_at IS NULL
+SELECT uid, fallback_generation, integrations::text AS integrations FROM contact_points WHERE org_id = $1 AND is_fallback AND deleted_at IS NULL
 ORDER BY uid LIMIT 1
 `
 
 type StatusPipelineFallbackRow struct {
-	Uid          string
-	Integrations string
+	Uid                string
+	FallbackGeneration int64
+	Integrations       string
 }
 
 func (q *Queries) StatusPipelineFallback(ctx context.Context, orgID pgtype.UUID) ([]StatusPipelineFallbackRow, error) {
@@ -714,7 +781,7 @@ func (q *Queries) StatusPipelineFallback(ctx context.Context, orgID pgtype.UUID)
 	var items []StatusPipelineFallbackRow
 	for rows.Next() {
 		var i StatusPipelineFallbackRow
-		if err := rows.Scan(&i.Uid, &i.Integrations); err != nil {
+		if err := rows.Scan(&i.Uid, &i.FallbackGeneration, &i.Integrations); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -726,23 +793,26 @@ func (q *Queries) StatusPipelineFallback(ctx context.Context, orgID pgtype.UUID)
 }
 
 const statusPipelineSent = `-- name: StatusPipelineSent :many
-SELECT integration_uid, kind, subject, sent_state FROM pipeline_member_sent WHERE org_id = $1 AND fallback_uid = $2
+SELECT integration_uid, kind, subject, episode, sent_state FROM pipeline_member_sent
+WHERE org_id = $1 AND fallback_uid = $2 AND fallback_generation = $3
 `
 
 type StatusPipelineSentParams struct {
-	OrgID       pgtype.UUID
-	FallbackUid string
+	OrgID              pgtype.UUID
+	FallbackUid        string
+	FallbackGeneration int64
 }
 
 type StatusPipelineSentRow struct {
 	IntegrationUid string
 	Kind           string
 	Subject        string
+	Episode        int64
 	SentState      string
 }
 
 func (q *Queries) StatusPipelineSent(ctx context.Context, arg StatusPipelineSentParams) ([]StatusPipelineSentRow, error) {
-	rows, err := q.db.Query(ctx, statusPipelineSent, arg.OrgID, arg.FallbackUid)
+	rows, err := q.db.Query(ctx, statusPipelineSent, arg.OrgID, arg.FallbackUid, arg.FallbackGeneration)
 	if err != nil {
 		return nil, err
 	}
@@ -754,6 +824,7 @@ func (q *Queries) StatusPipelineSent(ctx context.Context, arg StatusPipelineSent
 			&i.IntegrationUid,
 			&i.Kind,
 			&i.Subject,
+			&i.Episode,
 			&i.SentState,
 		); err != nil {
 			return nil, err
@@ -767,30 +838,23 @@ func (q *Queries) StatusPipelineSent(ctx context.Context, arg StatusPipelineSent
 }
 
 const statusPipelineState = `-- name: StatusPipelineState :many
-SELECT checked_at, coalesce(fallback_uid, '')::text AS fallback_uid, coalesce(blocked, '')::text AS blocked
-FROM pipeline_notify_state WHERE org_id = $1
+SELECT checked_at FROM pipeline_notify_state WHERE org_id = $1
 `
 
-type StatusPipelineStateRow struct {
-	CheckedAt   pgtype.Timestamptz
-	FallbackUid string
-	Blocked     string
-}
-
 // The status route's pipeline member (T16-039), in its READ ONLY snapshot.
-func (q *Queries) StatusPipelineState(ctx context.Context, orgID pgtype.UUID) ([]StatusPipelineStateRow, error) {
+func (q *Queries) StatusPipelineState(ctx context.Context, orgID pgtype.UUID) ([]pgtype.Timestamptz, error) {
 	rows, err := q.db.Query(ctx, statusPipelineState, orgID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []StatusPipelineStateRow
+	var items []pgtype.Timestamptz
 	for rows.Next() {
-		var i StatusPipelineStateRow
-		if err := rows.Scan(&i.CheckedAt, &i.FallbackUid, &i.Blocked); err != nil {
+		var checked_at pgtype.Timestamptz
+		if err := rows.Scan(&checked_at); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, checked_at)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -798,35 +862,58 @@ func (q *Queries) StatusPipelineState(ctx context.Context, orgID pgtype.UUID) ([
 	return items, nil
 }
 
+const takeOverdueJob = `-- name: TakeOverdueJob :one
+UPDATE delivery_jobs SET claim_token = claim_token + 1 WHERE org_id = $1 AND id = $2 RETURNING claim_token
+`
+
+type TakeOverdueJobParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// TakeOverdueJob takes the overdue job as a claim does (claim_token + 1): the expiry is written under
+// that token, as a worker's recovery writes it.
+func (q *Queries) TakeOverdueJob(ctx context.Context, arg TakeOverdueJobParams) (int64, error) {
+	row := q.db.QueryRow(ctx, takeOverdueJob, arg.OrgID, arg.ID)
+	var claim_token int64
+	err := row.Scan(&claim_token)
+	return claim_token, err
+}
+
 const upsertLane = `-- name: UpsertLane :exec
-INSERT INTO pipeline_lanes (org_id, fallback_uid, integration_uid, retired, lineage_id, seq, first_key, job_id, job_members, job_outcome,
-  job_done_at, last_sent_at)
-VALUES ($1, $2, $3, $4, $5, $6,
-  $7, $8, $9::jsonb, $10, $11, $12)
-ON CONFLICT (org_id, fallback_uid, integration_uid) DO UPDATE SET retired = EXCLUDED.retired, lineage_id = EXCLUDED.lineage_id,
-  seq = EXCLUDED.seq, first_key = EXCLUDED.first_key, job_id = EXCLUDED.job_id, job_members = EXCLUDED.job_members,
-  job_outcome = EXCLUDED.job_outcome, job_done_at = EXCLUDED.job_done_at, last_sent_at = EXCLUDED.last_sent_at
+INSERT INTO pipeline_lanes (org_id, fallback_uid, fallback_generation, integration_uid, retired, lineage_id, seq, first_key, job_id,
+  job_members, job_outcome, job_done_at, job_unknown, last_sent_at)
+VALUES ($1, $2, $3, $4, $5,
+  $6, $7, $8, $9, $10::jsonb, $11,
+  $12, $13, $14)
+ON CONFLICT (org_id, fallback_uid, fallback_generation, integration_uid) DO UPDATE SET retired = EXCLUDED.retired,
+  lineage_id = EXCLUDED.lineage_id, seq = EXCLUDED.seq, first_key = EXCLUDED.first_key, job_id = EXCLUDED.job_id,
+  job_members = EXCLUDED.job_members, job_outcome = EXCLUDED.job_outcome, job_done_at = EXCLUDED.job_done_at,
+  job_unknown = EXCLUDED.job_unknown, last_sent_at = EXCLUDED.last_sent_at
 `
 
 type UpsertLaneParams struct {
-	OrgID          pgtype.UUID
-	FallbackUid    string
-	IntegrationUid string
-	Retired        bool
-	LineageID      pgtype.UUID
-	Seq            int64
-	FirstKey       []byte
-	JobID          pgtype.UUID
-	JobMembers     []byte
-	JobOutcome     pgtype.Text
-	JobDoneAt      pgtype.Timestamptz
-	LastSentAt     pgtype.Timestamptz
+	OrgID              pgtype.UUID
+	FallbackUid        string
+	FallbackGeneration int64
+	IntegrationUid     string
+	Retired            bool
+	LineageID          pgtype.UUID
+	Seq                int64
+	FirstKey           []byte
+	JobID              pgtype.UUID
+	JobMembers         []byte
+	JobOutcome         pgtype.Text
+	JobDoneAt          pgtype.Timestamptz
+	JobUnknown         bool
+	LastSentAt         pgtype.Timestamptz
 }
 
 func (q *Queries) UpsertLane(ctx context.Context, arg UpsertLaneParams) error {
 	_, err := q.db.Exec(ctx, upsertLane,
 		arg.OrgID,
 		arg.FallbackUid,
+		arg.FallbackGeneration,
 		arg.IntegrationUid,
 		arg.Retired,
 		arg.LineageID,
@@ -836,16 +923,17 @@ func (q *Queries) UpsertLane(ctx context.Context, arg UpsertLaneParams) error {
 		arg.JobMembers,
 		arg.JobOutcome,
 		arg.JobDoneAt,
+		arg.JobUnknown,
 		arg.LastSentAt,
 	)
 	return err
 }
 
 const upsertPipelineAlert = `-- name: UpsertPipelineAlert :exec
-INSERT INTO pipeline_alerts (org_id, kind, subject, state, since, clear_since, resolved_at, detail)
+INSERT INTO pipeline_alerts (org_id, kind, subject, episode, state, since, clear_since, resolved_at, detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
-  $8::jsonb)
-ON CONFLICT (org_id, kind, subject) DO UPDATE SET state = EXCLUDED.state, since = EXCLUDED.since, clear_since = EXCLUDED.clear_since,
+  $8, $9::jsonb)
+ON CONFLICT (org_id, kind, subject, episode) DO UPDATE SET state = EXCLUDED.state, since = EXCLUDED.since, clear_since = EXCLUDED.clear_since,
   resolved_at = EXCLUDED.resolved_at, detail = EXCLUDED.detail
 `
 
@@ -853,6 +941,7 @@ type UpsertPipelineAlertParams struct {
 	OrgID      pgtype.UUID
 	Kind       string
 	Subject    string
+	Episode    int64
 	State      string
 	Since      pgtype.Timestamptz
 	ClearSince pgtype.Timestamptz
@@ -865,6 +954,7 @@ func (q *Queries) UpsertPipelineAlert(ctx context.Context, arg UpsertPipelineAle
 		arg.OrgID,
 		arg.Kind,
 		arg.Subject,
+		arg.Episode,
 		arg.State,
 		arg.Since,
 		arg.ClearSince,
@@ -875,30 +965,34 @@ func (q *Queries) UpsertPipelineAlert(ctx context.Context, arg UpsertPipelineAle
 }
 
 const upsertSent = `-- name: UpsertSent :exec
-INSERT INTO pipeline_member_sent (org_id, fallback_uid, integration_uid, kind, subject, sent_state, delivered_at)
+INSERT INTO pipeline_member_sent (org_id, fallback_uid, fallback_generation, integration_uid, kind, subject, episode, sent_state, delivered_at)
 VALUES ($1, $2, $3, $4, $5, $6,
-  $7)
-ON CONFLICT (org_id, fallback_uid, integration_uid, kind, subject) DO UPDATE SET sent_state = EXCLUDED.sent_state,
+  $7, $8, $9)
+ON CONFLICT (org_id, fallback_uid, fallback_generation, integration_uid, kind, subject, episode) DO UPDATE SET sent_state = EXCLUDED.sent_state,
   delivered_at = EXCLUDED.delivered_at
 `
 
 type UpsertSentParams struct {
-	OrgID          pgtype.UUID
-	FallbackUid    string
-	IntegrationUid string
-	Kind           string
-	Subject        string
-	SentState      string
-	DeliveredAt    pgtype.Timestamptz
+	OrgID              pgtype.UUID
+	FallbackUid        string
+	FallbackGeneration int64
+	IntegrationUid     string
+	Kind               string
+	Subject            string
+	Episode            int64
+	SentState          string
+	DeliveredAt        pgtype.Timestamptz
 }
 
 func (q *Queries) UpsertSent(ctx context.Context, arg UpsertSentParams) error {
 	_, err := q.db.Exec(ctx, upsertSent,
 		arg.OrgID,
 		arg.FallbackUid,
+		arg.FallbackGeneration,
 		arg.IntegrationUid,
 		arg.Kind,
 		arg.Subject,
+		arg.Episode,
 		arg.SentState,
 		arg.DeliveredAt,
 	)

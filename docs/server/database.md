@@ -719,13 +719,15 @@ timeout.
 |---|---|
 | `job_leases.vacant_since` | `timestamptz`: when `alerting/leader` became vacant. `ReleaseLease` stamps its `now()`; the watchdog's `MarkLeaderVacancy` stamps an expiry at `expires_at`, and a lease never held (or released by a schema-18 binary, which leaves no stamp) at its first observation. A stamp older than `acquired_at` is stale. Covered by the table's existing `SELECT, UPDATE` grant |
 | `dispatch_state.flush_stamp_capable`, `flush_progress_at`, `flush_progress_token` | `boolean`, `timestamptz`, `bigint`: the dispatcher's capability (written true with the term's token at its first fenced write per organisation in a term) and its progress stamp |
-| `pipeline_alerts` | `(org_id, kind, subject)`: one row per pipeline condition, `state` firing or resolved, `since`, `clear_since`, `resolved_at`, `detail jsonb` |
-| `pipeline_notify_state` | `(org_id)`: `checked_at`, `fallback_uid`, `blocked`; its row lock admits one watchdog per organisation |
-| `pipeline_lanes` | `(org_id, fallback_uid, integration_uid)`: `retired`, `lineage_id`, `seq NOT NULL DEFAULT 0`, `first_key`, `job_id`, `job_members`, `job_outcome`, `job_done_at`, `last_sent_at`; index `pipeline_lanes_job (org_id, job_id) WHERE job_id IS NOT NULL` |
-| `pipeline_member_sent` | `(org_id, fallback_uid, integration_uid, kind, subject)`: `sent_state`, `delivered_at` |
+| `pipeline_alerts` | `(org_id, kind, subject, episode)`: one row per episode of a pipeline condition (a refire after a resolution is `episode + 1`), `state` firing or resolved, `since`, `clear_since`, `resolved_at`, `detail jsonb` |
+| `pipeline_notify_state` | `(org_id)`: `checked_at`, `fallback_uid`, `fallback_generation`, `blocked`; its row lock admits one watchdog per organisation |
+| `pipeline_lanes` | `(org_id, fallback_uid, fallback_generation, integration_uid)`: `retired`, `lineage_id`, `seq NOT NULL DEFAULT 0`, `first_key`, `job_id`, `job_members`, `job_outcome`, `job_done_at`, `job_unknown` (not delivered, a send possibly received), `last_sent_at`; index `pipeline_lanes_job (org_id, job_id) WHERE job_id IS NOT NULL` |
+| `pipeline_member_sent` | `(org_id, fallback_uid, fallback_generation, integration_uid, kind, subject, episode)`: `sent_state` (`firing`, `maybe_firing`, `resolved`), `delivered_at` |
+| `contact_points.fallback_generation` | `bigint NOT NULL DEFAULT 0` (a constant default): moved on by the trigger `contact_points_fallback_generation` (`BEFORE INSERT OR UPDATE OF is_fallback`) each time the row becomes the fallback |
+| `pipeline_org_ids()` | `SECURITY DEFINER`, executable by `pulsus_app`: the live organisations' ids, the one checked longest ago first (never checked first), under the policy `pipeline_order` (`FOR SELECT TO pulsus_owner` while `pulsus.rules_for_eval` is on, as `rules_for_eval()`) |
 | `pipeline_integration_health` | `(org_id, contact_point_id, integration_uid)`: `consecutive_failures` |
 | `pipeline_integration_outcomes` | `(org_id, job_id)`: `contact_point_id`, `integration_uid`, `at`, `outcome` (`delivered`, `failed`); the watchdog keeps 16 minutes |
-| `delivery_jobs_integration_outcome` | `AFTER UPDATE OF status ON delivery_jobs FOR EACH ROW WHEN (OLD.status = 'pending' AND NEW.status <> 'pending' AND NEW.kind = 'notification')`, function `pulsus_integration_outcome()` (invoker): logs the outcome once, moves the run only when it logged, and copies every terminal status to the job's lane |
+| `delivery_jobs_integration_outcome` | `AFTER UPDATE OF status ON delivery_jobs FOR EACH ROW WHEN (OLD.status = 'pending' AND NEW.status <> 'pending' AND NEW.kind = 'notification')`, function `pulsus_integration_outcome()` (invoker): logs the outcome once, moves the run only when it logged, and copies every terminal status to the job's lane, with `job_unknown` |
 
 The six tables carry the RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE` on
 each. migrate's follow-up step builds `contact_points_fallback`, `UNIQUE (org_id) WHERE is_fallback

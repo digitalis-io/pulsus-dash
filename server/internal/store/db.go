@@ -334,3 +334,17 @@ func (d *Db) MarkLeaderVacancy(ctx context.Context) (bool, error) {
 	}
 	return n > 0, nil
 }
+
+// PipelineOrgIDs lists the live organisations for the watchdog, the one checked longest ago (never
+// first) first (pipeline_org_ids(), a definer that returns ids only).
+func (d *Db) PipelineOrgIDs(ctx context.Context) ([]core.OrgID, error) {
+	rows, err := dbgen.New(d.pool).PipelineOrgIDs(ctx)
+	if err != nil {
+		return nil, scrub(fmt.Errorf("store: pipeline org ids: %w", err), d.password)
+	}
+	out := make([]core.OrgID, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, core.OrgID(r.Bytes))
+	}
+	return out, nil
+}

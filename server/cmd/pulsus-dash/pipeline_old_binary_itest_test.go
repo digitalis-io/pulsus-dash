@@ -99,6 +99,11 @@ func TestPipelineOldBinary(t *testing.T) {
 			if o := storetest.QueryString(t, db.SuperURL, "SELECT coalesce(job_outcome, 'none') FROM pipeline_lanes WHERE job_id = $1", job); o != "delivered" {
 				t.Errorf("the lane's copy of the outcome is %s, want delivered", o)
 			}
+			// #576: a meta job carries no alert keys, so the previous release's freeze records no
+			// per-alert notification of it.
+			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM alert_notifications"); n != 0 {
+				t.Errorf("%d alert_notifications for the meta job, want 0", n)
+			}
 			// ExpireOverdue, with no worker running: the old release then reads an ordinary expiry.
 			stopOld()
 			storetest.Exec(t, db.SuperURL, "UPDATE alert_rules SET last_eval_at = now() WHERE uid = 'lag'")

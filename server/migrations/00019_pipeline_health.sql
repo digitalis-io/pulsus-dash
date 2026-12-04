@@ -2,13 +2,15 @@
 -- The pipeline-health watchdog (#577 part A, T11 §4.6, T16-011, T16-017, ADR-0078): the leader
 -- lease's vacancy stamp, the dispatcher's progress stamp and its capability, the watchdog's
 -- alerts, per-organisation state, lanes and their receivers' state, the integrations' health and
--- outcome log, and the trigger that records every finished notification job's outcome. Three
--- nullable column adds (metadata only, no default, T11-012), six new empty tables, one partial
--- index on a new table and one trigger: no backfill and no rewrite. A schema-18 binary serves this
--- schema: it never reads the new columns, its releases leave vacant_since alone (the watchdog
--- stamps the vacancy at its first observation), and the trigger records its workers' outcomes
--- too. There is no Down section (T11-012); the reverse is dropping the trigger, its function, the
--- six tables and the four columns, which loses only the watchdog's own state.
+-- outcome log, the trigger that records every finished notification job's outcome, the
+-- contact points' fallback generation and its trigger, and the definer that orders the
+-- organisations for the watchdog. Four nullable column adds and one constant-default column add
+-- (metadata only, T11-012), six new empty tables, one partial index on a new table, two triggers,
+-- one function and one policy: no backfill and no rewrite. A schema-18 binary serves this schema:
+-- it never reads the new columns, its releases leave vacant_since alone (the watchdog stamps the
+-- vacancy at its first observation), and both triggers record its writes too. There is no Down
+-- section (T11-012); the reverse is dropping the triggers, their functions, the definer and its
+-- policy, the six tables and the five columns, which loses only the watchdog's own state.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '5min';
 
@@ -30,26 +32,32 @@ CREATE TABLE pipeline_alerts (org_id uuid NOT NULL,
     'outbox_stalled','dispatch_stalled','integration_failing')),
   subject text NOT NULL CHECK (char_length(subject) BETWEEN 1 AND 200),
   state text NOT NULL CHECK (state IN ('firing','resolved')), since timestamptz NOT NULL,
+  episode bigint NOT NULL CHECK (episode >= 1),  -- a refire after a resolution is a new episode
   clear_since timestamptz, resolved_at timestamptz, detail jsonb NOT NULL,
-  PRIMARY KEY (org_id, kind, subject));
+  PRIMARY KEY (org_id, kind, subject, episode));
 
 -- The organisation's watchdog state: its row lock admits one replica per pass (FOR UPDATE SKIP
 -- LOCKED); the time of the last pass, the fallback the lanes belong to, and why nothing is sent.
 CREATE TABLE pipeline_notify_state (org_id uuid PRIMARY KEY, checked_at timestamptz,
-  fallback_uid text, blocked text CHECK (blocked IN ('no_fallback','no_destination')));
+  fallback_uid text, fallback_generation bigint, blocked text CHECK (blocked IN ('no_fallback','no_destination')));
 
 -- One lane per fallback integration: its lineage, cadence and the one outstanding job.
-CREATE TABLE pipeline_lanes (org_id uuid NOT NULL, fallback_uid text NOT NULL, integration_uid text NOT NULL,
+CREATE TABLE pipeline_lanes (org_id uuid NOT NULL, fallback_uid text NOT NULL, fallback_generation bigint NOT NULL,
+  integration_uid text NOT NULL,
   retired boolean NOT NULL DEFAULT false, lineage_id uuid, seq bigint NOT NULL DEFAULT 0, first_key bytea,
   job_id uuid, job_members jsonb,  -- [{"k","s","st"}]: kind, subject, sent state
   job_outcome text, job_done_at timestamptz,  -- copied by the trigger; survives job pruning
-  last_sent_at timestamptz, PRIMARY KEY (org_id, fallback_uid, integration_uid));
+  job_unknown boolean NOT NULL DEFAULT false,  -- not delivered, but a send may have reached the receiver
+  last_sent_at timestamptz, PRIMARY KEY (org_id, fallback_uid, fallback_generation, integration_uid));
 CREATE INDEX pipeline_lanes_job ON pipeline_lanes (org_id, job_id) WHERE job_id IS NOT NULL;
 
 -- What a lane's receiver holds of each alert, advanced only from a delivered job.
-CREATE TABLE pipeline_member_sent (org_id uuid NOT NULL, fallback_uid text NOT NULL, integration_uid text NOT NULL,
-  kind text NOT NULL, subject text NOT NULL, sent_state text NOT NULL CHECK (sent_state IN ('firing','resolved')),
-  delivered_at timestamptz NOT NULL, PRIMARY KEY (org_id, fallback_uid, integration_uid, kind, subject));
+-- maybe_firing: a firing whose job's outcome is unknown (a send may have reached the receiver): it
+-- is owed a resolution like a delivered firing.
+CREATE TABLE pipeline_member_sent (org_id uuid NOT NULL, fallback_uid text NOT NULL, fallback_generation bigint NOT NULL,
+  integration_uid text NOT NULL, kind text NOT NULL, subject text NOT NULL, episode bigint NOT NULL,
+  sent_state text NOT NULL CHECK (sent_state IN ('firing','maybe_firing','resolved')), delivered_at timestamptz NOT NULL,
+  PRIMARY KEY (org_id, fallback_uid, fallback_generation, integration_uid, kind, subject, episode));
 
 -- Each integration's run of consecutive failed notification jobs (the trigger is its only writer)
 -- and the last 16 minutes of outcomes (the exact 15-minute ratio). Both start empty.
@@ -90,7 +98,8 @@ BEGIN
         SET consecutive_failures = CASE WHEN result = 'delivered' THEN 0 ELSE h.consecutive_failures + 1 END;
     END IF;
   END IF;
-  UPDATE public.pipeline_lanes SET job_outcome = NEW.status, job_done_at = NEW.done_at
+  UPDATE public.pipeline_lanes SET job_outcome = NEW.status, job_done_at = NEW.done_at,
+    job_unknown = (NEW.status <> 'delivered' AND (NEW.lost_resends > 0 OR (NEW.status = 'expired' AND NEW.attempt >= 1)))
    WHERE org_id = NEW.org_id AND job_id = NEW.id;
   RETURN NULL;
 END $$;
@@ -98,6 +107,23 @@ END $$;
 CREATE TRIGGER delivery_jobs_integration_outcome AFTER UPDATE OF status ON delivery_jobs
   FOR EACH ROW WHEN (OLD.status = 'pending' AND NEW.status <> 'pending' AND NEW.kind = 'notification')
   EXECUTE FUNCTION pulsus_integration_outcome();
+
+-- Each time a contact point becomes the fallback (false → true, or inserted as it) its generation
+-- moves on: the watchdog keys its lanes by (uid, generation), so A → B → A between two visits is
+-- a new lane. A constant default: metadata only. The trigger also records an older writer's change.
+ALTER TABLE contact_points ADD COLUMN fallback_generation bigint NOT NULL DEFAULT 0;
+-- +goose StatementBegin
+CREATE FUNCTION pulsus_fallback_generation() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF NEW.is_fallback AND (TG_OP = 'INSERT' OR NOT OLD.is_fallback) THEN
+    NEW.fallback_generation := CASE WHEN TG_OP = 'INSERT' THEN NEW.fallback_generation ELSE OLD.fallback_generation END + 1;
+  END IF;
+  RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER contact_points_fallback_generation BEFORE INSERT OR UPDATE OF is_fallback ON contact_points
+  FOR EACH ROW EXECUTE FUNCTION pulsus_fallback_generation();
 
 -- RLS template (T11-003) on the six new tables.
 ALTER TABLE pipeline_alerts ENABLE ROW LEVEL SECURITY;  ALTER TABLE pipeline_alerts FORCE ROW LEVEL SECURITY;
@@ -115,3 +141,25 @@ CREATE POLICY org_isolation ON pipeline_integration_outcomes USING (org_id = pul
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON pipeline_alerts, pipeline_notify_state, pipeline_lanes, pipeline_member_sent,
   pipeline_integration_health, pipeline_integration_outcomes TO pulsus_app;
+
+-- The watchdog's organisation order (#577 review r1 #6): every live organisation, the one checked
+-- longest ago (never first) first, so a pass that runs out of time resumes with the organisations
+-- it left. Ids only. The two policies hold for pulsus_owner only while the function sets
+-- pulsus.rules_for_eval, as rules_for_eval() does.
+CREATE POLICY pipeline_order ON pipeline_notify_state FOR SELECT TO pulsus_owner
+  USING (pg_catalog.current_setting('pulsus.rules_for_eval', true) = 'on');
+-- +goose StatementBegin
+CREATE FUNCTION public.pipeline_org_ids() RETURNS SETOF uuid
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  ids uuid[];
+BEGIN
+  PERFORM pg_catalog.set_config('pulsus.rules_for_eval', 'on', true);
+  SELECT pg_catalog.array_agg(o.id ORDER BY s.checked_at ASC NULLS FIRST, o.id) INTO ids
+    FROM public.orgs o LEFT JOIN public.pipeline_notify_state s ON s.org_id = o.id WHERE o.deleted_at IS NULL;
+  PERFORM pg_catalog.set_config('pulsus.rules_for_eval', '', true);
+  RETURN QUERY SELECT u FROM pg_catalog.unnest(COALESCE(ids, '{}'::uuid[])) AS u;
+END $$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION public.pipeline_org_ids() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.pipeline_org_ids() TO pulsus_app;

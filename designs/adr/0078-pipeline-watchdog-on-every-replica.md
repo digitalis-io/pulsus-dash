@@ -43,9 +43,21 @@ shows that both choices defeat the watchdog's purpose:
    only on `delivered`; a failed or expired job leaves its members pending for the next job.
    Delivery order holds by construction. A lane has a random lineage; its keys are
    `SHA-256("pm1" ‖ org ‖ lineage ‖ integration uid ‖ u64be(seq))` and its thread the seq-1 key.
-   An overdue unclaimed job is expired by the watchdog itself (the worker's decision row), so a lane
-   never waits on a stopped worker beyond the job's lifetime. The enqueue re-reads the fallback
-   `FOR SHARE`, so nothing new reaches a contact point once its fallback flag is cleared.
+   An overdue unclaimed job is recovered by the watchdog exactly as a worker recovers it (a new
+   claim token, a dead worker's send mark made `unknown` with a lost resend counted, the worker's
+   decision row and reason), so a lane never waits on a stopped worker beyond the job's lifetime
+   and the delivery history does not depend on who recovered the job. The enqueue re-reads the
+   fallback `FOR SHARE`, so nothing new reaches a contact point once its fallback flag is cleared.
+   A job carries at most what its integration sends (a webhook's `maxAlerts`), and the webhook
+   never truncates a meta notification, so the lane records exactly what the receiver got.
+   A refire after a resolution is a new **episode**; an episode's owed resolution is delivered
+   before the next episode's firing. A firing whose job's outcome is unknown (a send mark, then a
+   lost claim or an expiry) is held `maybe_firing`: its resolution stays owed.
+   Lanes are keyed by the fallback's **generation** (`contact_points.fallback_generation`, moved on
+   by a trigger each time the flag is set), so reselecting a fallback between two visits starts a
+   new lane; a destination still has at most one outstanding job across generations.
+   The watchdog visits the organisations checked longest ago first (`pipeline_org_ids()`), so a
+   pass that runs out of time resumes where it stopped.
 3. **Outcomes from a trigger.** A trigger on `delivery_jobs` records every finished notification
    job: a pruning-proof run of consecutive failures, a 16-minute outcome log for the exact
    15-minute ratio of T16-017, and the lane's copy of its own job's outcome. It fires for workers of

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,6 +24,7 @@ import (
 type PipelineOrgState struct {
 	CheckedAt   *time.Time
 	FallbackUID string
+	FallbackGen int64
 	Blocked     string
 	Now         time.Time
 }
@@ -55,13 +57,14 @@ func (t *OrgTx) LockPipelineOrg(ctx context.Context) (PipelineOrgState, bool, er
 	if err != nil {
 		return PipelineOrgState{}, false, fmt.Errorf("store: pipeline lock: %w", err)
 	}
-	return PipelineOrgState{CheckedAt: optTime(r.CheckedAt), FallbackUID: r.FallbackUid, Blocked: r.Blocked, Now: pgTime(r.PgNow).UTC()}, true, nil
+	return PipelineOrgState{CheckedAt: optTime(r.CheckedAt), FallbackUID: r.FallbackUid, FallbackGen: r.FallbackGeneration, Blocked: r.Blocked, Now: pgTime(r.PgNow).UTC()}, true, nil
 }
 
 // FinishPipelineOrg records the pass: checked_at = now(), the fallback the lanes belong to and why
 // nothing is sent ("" for NULL).
-func (t *OrgTx) FinishPipelineOrg(ctx context.Context, fallbackUID, blocked string) error {
-	if err := t.q.FinishPipelineOrg(ctx, dbgen.FinishPipelineOrgParams{FallbackUid: optText(fallbackUID), Blocked: optText(blocked),
+func (t *OrgTx) FinishPipelineOrg(ctx context.Context, fallbackUID string, fallbackGen int64, blocked string) error {
+	gen := pgtype.Int8{Int64: fallbackGen, Valid: fallbackUID != ""}
+	if err := t.q.FinishPipelineOrg(ctx, dbgen.FinishPipelineOrgParams{FallbackUid: optText(fallbackUID), FallbackGeneration: gen, Blocked: optText(blocked),
 		OrgID: pgUUID(t.org)}); err != nil {
 		return fmt.Errorf("store: pipeline finish: %w", err)
 	}
@@ -146,6 +149,7 @@ type PipelineContactPoint struct {
 	UID, Name    string
 	Integrations []byte
 	IsFallback   bool
+	FallbackGen  int64
 }
 
 // PipelineContactPoints reads the live contact points.
@@ -157,7 +161,7 @@ func (t *OrgTx) PipelineContactPoints(ctx context.Context) ([]PipelineContactPoi
 	out := make([]PipelineContactPoint, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, PipelineContactPoint{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Name: r.Name, Integrations: []byte(r.Integrations),
-			IsFallback: r.IsFallback})
+			IsFallback: r.IsFallback, FallbackGen: r.FallbackGeneration})
 	}
 	return out, nil
 }
@@ -205,6 +209,7 @@ func (t *OrgTx) PrunePipelineHealth(ctx context.Context, keep time.Duration) err
 // PipelineAlertRow is a pipeline_alerts row; Detail is its JSON object of strings.
 type PipelineAlertRow struct {
 	Kind, Subject, State   string
+	Episode                int64
 	Since                  time.Time
 	ClearSince, ResolvedAt *time.Time
 	Detail                 map[string]string
@@ -233,7 +238,7 @@ func (t *OrgTx) PipelineAlerts(ctx context.Context) ([]PipelineAlertRow, error) 
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, PipelineAlertRow{Kind: r.Kind, Subject: r.Subject, State: r.State, Since: pgTime(r.Since).UTC(),
+		out = append(out, PipelineAlertRow{Kind: r.Kind, Subject: r.Subject, Episode: r.Episode, State: r.State, Since: pgTime(r.Since).UTC(),
 			ClearSince: optTime(r.ClearSince), ResolvedAt: optTime(r.ResolvedAt), Detail: d})
 	}
 	return out, nil
@@ -249,7 +254,7 @@ func (t *OrgTx) UpsertPipelineAlert(ctx context.Context, r PipelineAlertRow) err
 	if err != nil {
 		return fmt.Errorf("store: pipeline alert detail: %w", err)
 	}
-	if err := t.q.UpsertPipelineAlert(ctx, dbgen.UpsertPipelineAlertParams{OrgID: pgUUID(t.org), Kind: r.Kind, Subject: r.Subject, State: r.State,
+	if err := t.q.UpsertPipelineAlert(ctx, dbgen.UpsertPipelineAlertParams{OrgID: pgUUID(t.org), Kind: r.Kind, Subject: r.Subject, Episode: r.Episode, State: r.State,
 		Since: ts(r.Since), ClearSince: optTS(r.ClearSince), ResolvedAt: optTS(r.ResolvedAt), Detail: b}); err != nil {
 		return fmt.Errorf("store: pipeline alert: %w", err)
 	}
@@ -257,8 +262,8 @@ func (t *OrgTx) UpsertPipelineAlert(ctx context.Context, r PipelineAlertRow) err
 }
 
 // DeletePipelineAlert deletes a pipeline alert row.
-func (t *OrgTx) DeletePipelineAlert(ctx context.Context, kind, subject string) error {
-	if err := t.q.DeletePipelineAlert(ctx, dbgen.DeletePipelineAlertParams{OrgID: pgUUID(t.org), Kind: kind, Subject: subject}); err != nil {
+func (t *OrgTx) DeletePipelineAlert(ctx context.Context, kind, subject string, episode int64) error {
+	if err := t.q.DeletePipelineAlert(ctx, dbgen.DeletePipelineAlertParams{OrgID: pgUUID(t.org), Kind: kind, Subject: subject, Episode: episode}); err != nil {
 		return fmt.Errorf("store: delete pipeline alert: %w", err)
 	}
 	return nil
@@ -278,23 +283,42 @@ func (t *OrgTx) LockLaneJobs(ctx context.Context) (map[uuid.UUID]bool, error) {
 	return out, nil
 }
 
-// ExpireOverdueJob ends an overdue, unclaimed pending job expired with reason and the worker's
-// attempt-0 decision row; it reports whether it did.
-func (t *OrgTx) ExpireOverdueJob(ctx context.Context, job uuid.UUID, reason string) (bool, error) {
-	row, err := core.NewID()
-	if err != nil {
-		return false, fmt.Errorf("store: decision id: %w", err)
+// OverdueJob is a pending job past its expires_at with no live claim.
+type OverdueJob struct {
+	ClaimToken     int64
+	UnknownPending bool
+	ContactPointID uuid.UUID
+	IntegrationIdx int16
+	Payload        []byte
+}
+
+// OverdueJob reads job when it is pending, past its expires_at and not under a live claim.
+func (t *OrgTx) OverdueJob(ctx context.Context, job uuid.UUID) (OverdueJob, bool, error) {
+	r, err := t.q.OverdueJob(ctx, dbgen.OverdueJobParams{OrgID: pgUUID(t.org), ID: pgUUID(job)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return OverdueJob{}, false, nil
 	}
-	n, err := t.q.ExpireOverdueJob(ctx, dbgen.ExpireOverdueJobParams{OrgID: pgUUID(t.org), RowID: pgUUID(row), Reason: reason, JobID: pgUUID(job)})
 	if err != nil {
-		return false, fmt.Errorf("store: expire overdue job: %w", err)
+		return OverdueJob{}, false, fmt.Errorf("store: overdue job: %w", err)
 	}
-	return n > 0, nil
+	return OverdueJob{ClaimToken: r.ClaimToken, UnknownPending: r.UnknownPending, ContactPointID: uuid.UUID(r.ContactPointID.Bytes),
+		IntegrationIdx: r.IntegrationIdx, Payload: []byte(r.Payload)}, true, nil
+}
+
+// TakeOverdueJob takes an overdue job as a claim does (claim_token + 1) and returns the new token.
+func (t *OrgTx) TakeOverdueJob(ctx context.Context, job uuid.UUID) (int64, error) {
+	tok, err := t.q.TakeOverdueJob(ctx, dbgen.TakeOverdueJobParams{OrgID: pgUUID(t.org), ID: pgUUID(job)})
+	if err != nil {
+		return 0, fmt.Errorf("store: take overdue job: %w", err)
+	}
+	return tok, nil
 }
 
 // PipelineLaneRow is a pipeline_lanes row. JobMembers is its JSON ("" NULL), JobOutcome "" NULL.
 type PipelineLaneRow struct {
 	FallbackUID, IntegrationUID string
+	FallbackGen                 int64
+	JobUnknown                  bool
 	Retired                     bool
 	Lineage                     *uuid.UUID
 	Seq                         int64
@@ -321,7 +345,8 @@ func (t *OrgTx) PipelineLanes(ctx context.Context) ([]PipelineLaneRow, error) {
 	}
 	out := make([]PipelineLaneRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, PipelineLaneRow{FallbackUID: r.FallbackUid, IntegrationUID: r.IntegrationUid, Retired: r.Retired, Lineage: ptrUUID(r.LineageID),
+		out = append(out, PipelineLaneRow{FallbackUID: r.FallbackUid, FallbackGen: r.FallbackGeneration, JobUnknown: r.JobUnknown,
+			IntegrationUID: r.IntegrationUid, Retired: r.Retired, Lineage: ptrUUID(r.LineageID),
 			Seq: r.Seq, FirstKey: r.FirstKey, JobID: ptrUUID(r.JobID), JobMembers: []byte(r.JobMembers), JobOutcome: r.JobOutcome,
 			JobDoneAt: optTime(r.JobDoneAt), LastSentAt: optTime(r.LastSentAt)})
 	}
@@ -334,7 +359,8 @@ func (t *OrgTx) UpsertLane(ctx context.Context, l PipelineLaneRow) error {
 	if len(l.JobMembers) > 0 {
 		members = l.JobMembers
 	}
-	if err := t.q.UpsertLane(ctx, dbgen.UpsertLaneParams{OrgID: pgUUID(t.org), FallbackUid: l.FallbackUID, IntegrationUid: l.IntegrationUID,
+	if err := t.q.UpsertLane(ctx, dbgen.UpsertLaneParams{OrgID: pgUUID(t.org), FallbackUid: l.FallbackUID, FallbackGeneration: l.FallbackGen,
+		JobUnknown: l.JobUnknown, IntegrationUid: l.IntegrationUID,
 		Retired: l.Retired, LineageID: optUUID(l.Lineage), Seq: l.Seq, FirstKey: l.FirstKey, JobID: optUUID(l.JobID), JobMembers: members,
 		JobOutcome: optText(l.JobOutcome), JobDoneAt: optTS(l.JobDoneAt), LastSentAt: optTS(l.LastSentAt)}); err != nil {
 		return fmt.Errorf("store: pipeline lane: %w", err)
@@ -343,11 +369,13 @@ func (t *OrgTx) UpsertLane(ctx context.Context, l PipelineLaneRow) error {
 }
 
 // DeleteLane deletes a lane and what its receiver holds.
-func (t *OrgTx) DeleteLane(ctx context.Context, fallbackUID, integrationUID string) error {
-	if err := t.q.DeleteLaneSent(ctx, dbgen.DeleteLaneSentParams{OrgID: pgUUID(t.org), FallbackUid: fallbackUID, IntegrationUid: integrationUID}); err != nil {
+func (t *OrgTx) DeleteLane(ctx context.Context, fallbackUID string, fallbackGen int64, integrationUID string) error {
+	if err := t.q.DeleteLaneSent(ctx, dbgen.DeleteLaneSentParams{OrgID: pgUUID(t.org), FallbackUid: fallbackUID, FallbackGeneration: fallbackGen,
+		IntegrationUid: integrationUID}); err != nil {
 		return fmt.Errorf("store: delete lane sent: %w", err)
 	}
-	if err := t.q.DeleteLane(ctx, dbgen.DeleteLaneParams{OrgID: pgUUID(t.org), FallbackUid: fallbackUID, IntegrationUid: integrationUID}); err != nil {
+	if err := t.q.DeleteLane(ctx, dbgen.DeleteLaneParams{OrgID: pgUUID(t.org), FallbackUid: fallbackUID, FallbackGeneration: fallbackGen,
+		IntegrationUid: integrationUID}); err != nil {
 		return fmt.Errorf("store: delete lane: %w", err)
 	}
 	return nil
@@ -356,6 +384,7 @@ func (t *OrgTx) DeleteLane(ctx context.Context, fallbackUID, integrationUID stri
 // PipelineSentRow is a pipeline_member_sent row.
 type PipelineSentRow struct {
 	FallbackUID, IntegrationUID string
+	FallbackGen, Episode        int64
 	Kind, Subject, State        string
 	DeliveredAt                 time.Time
 }
@@ -368,7 +397,8 @@ func (t *OrgTx) PipelineSent(ctx context.Context) ([]PipelineSentRow, error) {
 	}
 	out := make([]PipelineSentRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, PipelineSentRow{FallbackUID: r.FallbackUid, IntegrationUID: r.IntegrationUid, Kind: r.Kind, Subject: r.Subject,
+		out = append(out, PipelineSentRow{FallbackUID: r.FallbackUid, FallbackGen: r.FallbackGeneration, IntegrationUID: r.IntegrationUid,
+			Kind: r.Kind, Subject: r.Subject, Episode: r.Episode,
 			State: r.SentState, DeliveredAt: pgTime(r.DeliveredAt).UTC()})
 	}
 	return out, nil
@@ -376,8 +406,9 @@ func (t *OrgTx) PipelineSent(ctx context.Context) ([]PipelineSentRow, error) {
 
 // UpsertSent writes what a lane's receiver holds of one alert.
 func (t *OrgTx) UpsertSent(ctx context.Context, s PipelineSentRow) error {
-	if err := t.q.UpsertSent(ctx, dbgen.UpsertSentParams{OrgID: pgUUID(t.org), FallbackUid: s.FallbackUID, IntegrationUid: s.IntegrationUID,
-		Kind: s.Kind, Subject: s.Subject, SentState: s.State, DeliveredAt: ts(s.DeliveredAt)}); err != nil {
+	if err := t.q.UpsertSent(ctx, dbgen.UpsertSentParams{OrgID: pgUUID(t.org), FallbackUid: s.FallbackUID, FallbackGeneration: s.FallbackGen, Episode: s.Episode,
+		IntegrationUid: s.IntegrationUID,
+		Kind:           s.Kind, Subject: s.Subject, SentState: s.State, DeliveredAt: ts(s.DeliveredAt)}); err != nil {
 		return fmt.Errorf("store: pipeline sent: %w", err)
 	}
 	return nil
@@ -394,6 +425,7 @@ func (t *OrgTx) PruneResolvedSent(ctx context.Context) error {
 // FallbackShare is the fallback contact point as re-read FOR SHARE at enqueue.
 type FallbackShare struct {
 	Found, IsFallback, Deleted bool
+	Generation                 int64
 	Integrations, Delivery     []byte
 }
 
@@ -406,7 +438,7 @@ func (t *OrgTx) FallbackForShare(ctx context.Context, id uuid.UUID) (FallbackSha
 	if err != nil {
 		return FallbackShare{}, fmt.Errorf("store: fallback for share: %w", err)
 	}
-	return FallbackShare{Found: true, IsFallback: r.IsFallback, Deleted: r.Deleted, Integrations: []byte(r.Integrations),
+	return FallbackShare{Found: true, IsFallback: r.IsFallback, Generation: r.FallbackGeneration, Deleted: r.Deleted, Integrations: []byte(r.Integrations),
 		Delivery: []byte(r.Delivery)}, nil
 }
 
@@ -427,7 +459,9 @@ func (t *OrgTx) StampFlushProgress(ctx context.Context, token int64) error {
 	return nil
 }
 
-// pipelineStatus reads the status route's pipeline member in the status snapshot (T16-039).
+// pipelineStatus reads the status route's pipeline member in the status snapshot (T16-039). The
+// fallback shown, what its lanes hold and the block reason all come from this snapshot's live
+// fallback contact point, never from the watchdog's last visit (#577 review r1 #7).
 func (t *OrgTx) pipelineStatus(ctx context.Context) (core.PipelineStatus, error) {
 	var st core.PipelineStatus
 	o := pgUUID(t.org)
@@ -436,22 +470,24 @@ func (t *OrgTx) pipelineStatus(ctx context.Context) (core.PipelineStatus, error)
 		return st, err
 	}
 	st.LeaderGap = l.Gap
-	states, err := t.q.StatusPipelineState(ctx, o)
+	checked, err := t.q.StatusPipelineState(ctx, o)
 	if err != nil {
 		return st, fmt.Errorf("store: status pipeline: %w", err)
 	}
-	lanesOf := ""
-	if len(states) == 1 {
-		if at := optTime(states[0].CheckedAt); at != nil {
+	if len(checked) == 1 {
+		if at := optTime(checked[0]); at != nil {
 			st.LastPassAt = *at
 		}
-		st.Blocked, lanesOf = states[0].Blocked, states[0].FallbackUid
 	}
 	fbs, err := t.q.StatusPipelineFallback(ctx, o)
 	if err != nil {
 		return st, fmt.Errorf("store: status fallback: %w", err)
 	}
-	if len(fbs) == 1 {
+	sent := map[[2]string]map[string]string{}
+	switch {
+	case len(fbs) == 0:
+		st.Blocked = "no_fallback"
+	default:
 		var integs []struct {
 			Disabled bool `json:"disabled"`
 		}
@@ -461,6 +497,21 @@ func (t *OrgTx) pipelineStatus(ctx context.Context) (core.PipelineStatus, error)
 			usable = usable || !i.Disabled
 		}
 		st.Fallback = &core.PipelineFallback{UID: fbs[0].Uid, Usable: usable}
+		if !usable {
+			st.Blocked = "no_destination"
+		}
+		ss, err := t.q.StatusPipelineSent(ctx, dbgen.StatusPipelineSentParams{OrgID: o, FallbackUid: fbs[0].Uid,
+			FallbackGeneration: fbs[0].FallbackGeneration})
+		if err != nil {
+			return st, fmt.Errorf("store: status pipeline sent: %w", err)
+		}
+		for _, s := range ss {
+			k := [2]string{s.Kind + "\x00" + s.Subject, strconv.FormatInt(s.Episode, 10)}
+			if sent[k] == nil {
+				sent[k] = map[string]string{}
+			}
+			sent[k][s.IntegrationUid] = s.SentState
+		}
 	}
 	rows, err := t.q.StatusPipelineAlerts(ctx, dbgen.StatusPipelineAlertsParams{OrgID: o, MaxRows: core.MaxPipelineAlerts + 1})
 	if err != nil {
@@ -469,20 +520,6 @@ func (t *OrgTx) pipelineStatus(ctx context.Context) (core.PipelineStatus, error)
 	if len(rows) > core.MaxPipelineAlerts {
 		rows, st.Truncated = rows[:core.MaxPipelineAlerts], true
 	}
-	sent := map[[2]string]map[string]string{}
-	if lanesOf != "" {
-		ss, err := t.q.StatusPipelineSent(ctx, dbgen.StatusPipelineSentParams{OrgID: o, FallbackUid: lanesOf})
-		if err != nil {
-			return st, fmt.Errorf("store: status pipeline sent: %w", err)
-		}
-		for _, s := range ss {
-			k := [2]string{s.Kind, s.Subject}
-			if sent[k] == nil {
-				sent[k] = map[string]string{}
-			}
-			sent[k][s.IntegrationUid] = s.SentState
-		}
-	}
 	st.Alerts = make([]core.PipelineAlert, 0, len(rows))
 	for _, r := range rows {
 		d, err := decodeDetail(r.Detail)
@@ -490,7 +527,7 @@ func (t *OrgTx) pipelineStatus(ctx context.Context) (core.PipelineStatus, error)
 			return st, err
 		}
 		a := core.PipelineAlert{Kind: core.PipelineKind(r.Kind), Subject: r.Subject, State: r.State, Since: pgTime(r.Since).UTC(),
-			Delivered: sent[[2]string{r.Kind, r.Subject}], Detail: d}
+			Delivered: sent[[2]string{r.Kind + "\x00" + r.Subject, strconv.FormatInt(r.Episode, 10)}], Detail: d}
 		if a.Delivered == nil {
 			a.Delivered = map[string]string{}
 		}

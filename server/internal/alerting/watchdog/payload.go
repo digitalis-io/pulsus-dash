@@ -16,7 +16,7 @@ import (
 
 // MetaGroupKey is the group key, route id and route path of every meta notification: it is never
 // a dispatcher group.
-const MetaGroupKey = "@meta"
+const MetaGroupKey = notify.MetaGroupKey
 
 // MetaKey is the lane's seq-th key (plan #577 §3.6): SHA-256("pm1" ‖ org ‖ lineage ‖
 // integration uid ‖ u64be(seq)). A job's idempotency key is notify.JobKey(MetaKey, index); the

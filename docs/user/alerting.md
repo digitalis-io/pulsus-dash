@@ -658,14 +658,19 @@ or `ratio`) are annotations.
 every 5 minutes while something changes, and a reminder every 4 hours while anything still fires.
 Each notification carries everything current (at most 50 alerts; `truncated` in the common
 annotations says how many more), resolutions included with their end time, and they arrive in
-order. If one cannot be delivered, the next carries the same alerts again: nothing is lost.
+order. If one cannot be delivered, the next carries the same alerts again: nothing is lost. A
+webhook with `maxAlerts` gets at most that many alerts per notification, the rest in the following
+ones. An alert that resolves and fires again is sent as its resolution, then a new firing. If a
+notification may have reached the receiver but its outcome was lost, the resolution is still sent
+when the alert clears.
 
 **No fallback.** Without a fallback, or with all its integrations disabled, nothing can be sent;
 the alerting status shows why (`pipeline.blocked`) and every alert is sent once a fallback can
 receive it. The fallback never receives an alert about itself: a dead fallback is caught by the
 heartbeat, which is coming ([#645](https://github.com/digitalis-io/pulsus-dash/issues/645)).
 
-**Changing the fallback.** The new fallback gets a first notification with every active alert. A
+**Changing the fallback.** The new fallback gets a first notification with every active alert;
+choosing the same fallback again later starts afresh too. A
 notification already on its way to the old one may still arrive there; nothing new does.
 
 The same alerts, and what each integration has received, are in the alerting status

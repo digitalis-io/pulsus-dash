@@ -1,8 +1,11 @@
 package watchdog
 
 import (
+	"cmp"
 	"maps"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -119,27 +122,33 @@ func Detect(in OrgInput) []Finding {
 }
 
 // Reconcile applies findings to the organisation's alert rows at now and returns the rows that
-// changed: a new finding fires (a resolved row fires again as a new episode); a firing row whose
-// finding is gone resolves, integration_failing only once its verdict stayed false for ClearHold.
+// changed. Each alert's current row is its newest episode. A new finding fires episode 1; a
+// finding whose current episode resolved fires a new episode, so an earlier episode's owed
+// resolution is kept beside it; a firing episode whose finding is gone resolves,
+// integration_failing only once its verdict stayed false for ClearHold.
 func Reconcile(rows []Row, found []Finding, now time.Time) []Row {
-	byKey := make(map[Key]Row, len(rows))
+	cur := make(map[Key]Row, len(rows))
 	for _, r := range rows {
-		byKey[r.Key] = r
+		if c, ok := cur[r.Key]; !ok || r.Episode > c.Episode {
+			cur[r.Key] = r
+		}
 	}
 	seen := make(map[Key]bool, len(found))
 	var out []Row
 	for _, f := range found {
 		seen[f.Key] = true
-		r, ok := byKey[f.Key]
+		r, ok := cur[f.Key]
 		switch {
-		case !ok || r.State == StateResolved:
-			out = append(out, Row{Key: f.Key, State: StateFiring, Since: now, Detail: f.Detail})
+		case !ok:
+			out = append(out, Row{Key: f.Key, Episode: 1, State: StateFiring, Since: now, Detail: f.Detail})
+		case r.State == StateResolved:
+			out = append(out, Row{Key: f.Key, Episode: r.Episode + 1, State: StateFiring, Since: now, Detail: f.Detail})
 		case r.ClearSince != nil || !maps.Equal(r.Detail, f.Detail):
 			r.ClearSince, r.Detail = nil, f.Detail
 			out = append(out, r)
 		}
 	}
-	for _, r := range rows {
+	for _, r := range cur {
 		if seen[r.Key] || r.State != StateFiring {
 			continue
 		}
@@ -157,5 +166,8 @@ func Reconcile(rows []Row, found []Finding, now time.Time) []Row {
 		r.State, r.ResolvedAt, r.ClearSince = StateResolved, &at, nil
 		out = append(out, r)
 	}
+	slices.SortFunc(out, func(a, b Row) int {
+		return cmp.Or(strings.Compare(string(a.Kind), string(b.Kind)), strings.Compare(a.Subject, b.Subject), cmp.Compare(a.Episode, b.Episode))
+	})
 	return out
 }

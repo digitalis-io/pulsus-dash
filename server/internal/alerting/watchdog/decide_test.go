@@ -219,3 +219,82 @@ func TestDecideTruncation(t *testing.T) {
 		t.Errorf("%d jobs, seq %d, first key %x then %x; want 3 jobs on one lineage and thread", s.jobs, s.lane.Seq, first, s.lane.FirstKey)
 	}
 }
+
+// fireEpisode adds or replaces an episode of k firing since at.
+func (s *sim) fireEpisode(k Key, ep int64, at time.Time) {
+	s.rows = append(s.rows, Row{Key: k, Episode: ep, State: StateFiring, Since: at})
+}
+
+// TestDecideRefire (#577 review r1 #2): a delivered firing resolves and fires again inside one
+// window; the earlier episode's resolution goes first, then the new episode (a fresh lineage,
+// since the resolution left nothing held).
+func TestDecideRefire(t *testing.T) {
+	s := newSim(t)
+	a := ruleKey(1)
+	s.fire(a, t0)
+	s.send(t0, ReasonFirst)
+	s.resolve(a, t0.Add(time.Minute))
+	s.fireEpisode(a, 1, t0.Add(2*time.Minute))
+	p := s.send(t0.Add(Window), ReasonSomeResolved)
+	if len(p.Members) != 1 || p.Members[0].Episode != 0 || p.Members[0].Status != StateResolved || p.Status != StateFiring {
+		t.Fatalf("first after the refire: %+v, want only the earlier episode's resolution, status firing", p)
+	}
+	// The resolution closed the lineage (nothing held): the new episode opens a fresh one, at once.
+	p = s.send(t0.Add(Window+time.Second), ReasonFirst)
+	if len(p.Members) != 1 || p.Members[0].Episode != 1 || p.Members[0].Status != StateFiring {
+		t.Fatalf("then: %+v, want the new episode firing", p)
+	}
+}
+
+// TestDecideMaxMembers (#577 review r1 #1): a lane capped at one alert sends two findings and
+// their resolutions one per window; settlement records exactly what was sent.
+func TestDecideMaxMembers(t *testing.T) {
+	s := newSim(t)
+	s.lane.MaxMembers = 1
+	a, b := ruleKey(1), ruleKey(2)
+	s.fire(a, t0)
+	s.fire(b, t0)
+	got := map[string]int{}
+	at := t0
+	for i := range 6 {
+		p := s.decide(at)
+		if !p.Send {
+			break
+		}
+		if len(p.Members) != 1 {
+			t.Fatalf("notification %d carries %d members, want 1", i, len(p.Members))
+		}
+		got[p.Members[0].Subject+" "+p.Members[0].Status]++
+		s.enqueue(p)
+		s.finish("delivered", at)
+		if i == 1 {
+			s.resolve(a, at.Add(time.Second))
+			s.resolve(b, at.Add(time.Second))
+		}
+		at = at.Add(Window)
+	}
+	for _, want := range []string{"rule-001 firing", "rule-002 firing", "rule-001 resolved", "rule-002 resolved"} {
+		if got[want] != 1 {
+			t.Errorf("%s sent %d times, want once (all: %v)", want, got[want], got)
+		}
+	}
+}
+
+// TestSettleUnknown (#577 review r1 #4): a job whose outcome is unknown leaves its firing members
+// maybe_firing; once the finding clears, the resolution is owed and sent.
+func TestSettleUnknown(t *testing.T) {
+	s := newSim(t)
+	a := ruleKey(1)
+	s.fire(a, t0)
+	s.enqueue(s.decide(t0))
+	s.lane.JobUnknown = true
+	s.finish("expired", t0.Add(10*time.Minute))
+	if len(s.sent) != 1 || s.sent[0].State != StateMaybeFiring {
+		t.Fatalf("after an unknown outcome the receiver holds %+v, want maybe_firing", s.sent)
+	}
+	s.resolve(a, t0.Add(11*time.Minute))
+	p := s.decide(t0.Add(11 * time.Minute))
+	if !p.Send || len(p.Members) != 1 || p.Members[0].Status != StateResolved || p.Status != StateResolved {
+		t.Fatalf("after the clear: %+v, want the resolution sent", p)
+	}
+}

@@ -460,10 +460,10 @@ func TestOverdueExpiry(t *testing.T) {
 			if len(jobs) != 2 || jobs[0].Status != "expired" || jobs[1].Status != "pending" {
 				t.Fatalf("meta jobs %+v, want the first expired and a second pending", jobs)
 			}
-			row := storetest.QueryRows(t, e.tdb.SuperURL, `SELECT attempt::text, status, coalesce(reason, ''), integration_kind FROM notification_deliveries
+			row := storetest.QueryRows(t, e.tdb.SuperURL, `SELECT attempt::text, status, coalesce(reason, ''), coalesce(integration_kind, '') FROM notification_deliveries
 				WHERE job_id = $1`, jobs[0].ID)
-			if len(row) != 1 || row[0][0] != "0" || row[0][1] != "expired" || row[0][2] != "not sent within delivery lifetime" || row[0][3] != "webhook" {
-				t.Errorf("decision rows %v, want one attempt-0 expired 'not sent within delivery lifetime'", row)
+			if len(row) != 1 || row[0][0] != "0" || row[0][1] != "expired" || row[0][2] != "not sent within delivery lifetime" || row[0][3] != "" {
+				t.Errorf("decision rows %v, want one attempt-0 expired 'not sent within delivery lifetime', no kind (as the worker's)", row)
 			}
 			e.startWorker(t)
 			e.settledMeta(t)

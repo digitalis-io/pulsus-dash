@@ -17,24 +17,47 @@ func isSelf(l Lane, k Key) bool {
 	return k.Kind == core.PipelineIntegrationFailing && strings.HasPrefix(k.Subject, l.FallbackUID+"/")
 }
 
+// holds reports whether a receiver state is owed a resolution: a delivered firing, or one whose
+// send may have reached the receiver.
+func holds(state string) bool { return state == StateFiring || state == StateMaybeFiring }
+
+// limit is the most members one of the lane's notifications carries: MaxAlerts, or the
+// integration's own cap when it is lower.
+func (l Lane) limit() int {
+	if l.MaxMembers > 0 && l.MaxMembers < MaxAlerts {
+		return l.MaxMembers
+	}
+	return MaxAlerts
+}
+
 // DecideLane decides whether lane l sends a notification at now (plan #577 §4.2), from the
 // organisation's alert rows and what the lane's receiver holds. It is pure.
 //
-// A lane with an outstanding job, or retired, sends nothing. A pending change (a firing row the
-// receiver does not hold firing, or a resolved row it does) sends at once while the lineage has no
-// successful delivery, else from last_sent_at + Window; with no change and something held firing
-// it repeats from last_sent_at + Repeat. A notification carries the full state: the firing rows
-// and the resolved rows held firing, the undelivered first then the oldest delivered, at most
-// MaxAlerts.
+// A lane with an outstanding job, or retired, sends nothing. A pending change (a firing episode
+// the receiver does not hold firing, or a resolved episode it holds or may hold) sends at once
+// while the lineage has no successful delivery, else from last_sent_at + Window; with no change and
+// something held firing it repeats from last_sent_at + Repeat. A notification carries the full
+// state: the firing episodes and the resolved episodes held, the undelivered first then the oldest
+// delivered, at most the lane's limit. An episode that fired again after a resolution waits until
+// the earlier episode's owed resolution is delivered, so the receiver gets them in order.
 func DecideLane(l Lane, rows []Row, sent []Sent, now time.Time) LanePlan {
 	if l.Retired || l.Outstanding() {
 		return LanePlan{}
 	}
-	held := make(map[Key]Sent, len(sent))
+	held := make(map[EKey]Sent, len(sent))
 	heldFiring := false
 	for _, s := range sent {
-		held[s.Key] = s
-		heldFiring = heldFiring || s.State == StateFiring
+		held[s.EKey()] = s
+		heldFiring = heldFiring || (s.State == StateFiring && !isSelf(l, s.Key))
+	}
+	// The oldest episode of each alert whose resolution the receiver is owed.
+	owed := map[Key]int64{}
+	for _, r := range rows {
+		if r.State == StateResolved && holds(held[r.EKey()].State) {
+			if e, ok := owed[r.Key]; !ok || r.Episode < e {
+				owed[r.Key] = r.Episode
+			}
+		}
 	}
 	var members []Member
 	pending, active := false, false
@@ -42,14 +65,18 @@ func DecideLane(l Lane, rows []Row, sent []Sent, now time.Time) LanePlan {
 		if isSelf(l, r.Key) {
 			continue
 		}
-		s, ok := held[r.Key]
+		s, ok := held[r.EKey()]
 		switch {
 		case r.State == StateFiring:
 			active = true
-			members = append(members, Member{Key: r.Key, Status: StateFiring, Since: r.Since, Detail: r.Detail})
+			if e, wait := owed[r.Key]; wait && e < r.Episode {
+				continue // the earlier episode's resolution goes first
+			}
+			members = append(members, Member{Key: r.Key, Episode: r.Episode, Status: StateFiring, Since: r.Since, Detail: r.Detail})
 			pending = pending || !ok || s.State != StateFiring
-		case ok && s.State == StateFiring:
-			members = append(members, Member{Key: r.Key, Status: StateResolved, Since: r.Since, ResolvedAt: r.ResolvedAt, Detail: r.Detail})
+		case ok && holds(s.State):
+			members = append(members, Member{Key: r.Key, Episode: r.Episode, Status: StateResolved, Since: r.Since, ResolvedAt: r.ResolvedAt,
+				Detail: r.Detail})
 			pending = true
 		}
 	}
@@ -63,39 +90,47 @@ func DecideLane(l Lane, rows []Row, sent []Sent, now time.Time) LanePlan {
 	if !eligible {
 		return LanePlan{}
 	}
-	// The undelivered first (no sent row), then the oldest delivered; then subject and kind.
+	// The undelivered first (no confirmed delivery), then the oldest delivered; then subject, kind
+	// and episode.
+	delivered := func(m Member) (time.Time, bool) {
+		s, ok := held[m.EKey()]
+		if !ok || s.State == StateMaybeFiring {
+			return time.Time{}, false
+		}
+		return s.DeliveredAt, true
+	}
 	slices.SortStableFunc(members, func(a, b Member) int {
-		sa, oka := held[a.Key]
-		sb, okb := held[b.Key]
+		da, oka := delivered(a)
+		db, okb := delivered(b)
 		switch {
 		case !oka && okb:
 			return -1
 		case oka && !okb:
 			return 1
-		case oka && okb && !sa.DeliveredAt.Equal(sb.DeliveredAt):
-			return sa.DeliveredAt.Compare(sb.DeliveredAt)
+		case oka && okb && !da.Equal(db):
+			return da.Compare(db)
 		}
-		return cmp.Or(strings.Compare(a.Subject, b.Subject), strings.Compare(string(a.Kind), string(b.Kind)))
+		return cmp.Or(strings.Compare(a.Subject, b.Subject), strings.Compare(string(a.Kind), string(b.Kind)), cmp.Compare(a.Episode, b.Episode))
 	})
 	p := LanePlan{Send: true}
-	if len(members) > MaxAlerts {
-		p.Left = len(members) - MaxAlerts
-		members = members[:MaxAlerts]
+	if n := l.limit(); len(members) > n {
+		p.Left = len(members) - n
+		members = members[:n]
 	}
 	p.Members = members
-	// Active after delivery: a firing row (sent or not), or a firing hold this job does not resolve.
-	resolvedHere := map[Key]bool{}
+	// Active after delivery: a firing episode (sent or not), or a hold this job does not resolve.
+	resolvedHere := map[EKey]bool{}
 	newFiring, someResolved := false, false
 	for _, m := range members {
 		if m.Status == StateResolved {
-			resolvedHere[m.Key] = true
+			resolvedHere[m.EKey()] = true
 			someResolved = true
-		} else if s, ok := held[m.Key]; !ok || s.State != StateFiring {
+		} else if s, ok := held[m.EKey()]; !ok || s.State != StateFiring {
 			newFiring = true
 		}
 	}
 	for _, s := range sent {
-		if s.State == StateFiring && !resolvedHere[s.Key] && !isSelf(l, s.Key) {
+		if holds(s.State) && !resolvedHere[s.EKey()] && !isSelf(l, s.Key) {
 			active = true
 		}
 	}
@@ -120,35 +155,46 @@ func DecideLane(l Lane, rows []Row, sent []Sent, now time.Time) LanePlan {
 
 // Settle applies the lane's settled job outcome (plan #577 §3.4 SettleLane): a delivered job
 // advances the receiver's state to the job's members and the lane's cadence, and closes the
-// lineage (lineage, first key and last delivery cleared, seq 0) when nothing is held firing after
-// it; a failed or expired one leaves the members pending. It returns the lane with the job cleared
-// and the sent rows to write. A lane with no settled outcome is returned unchanged.
+// lineage (lineage, first key and last delivery cleared, seq 0) when nothing is held afterwards.
+// A failed or expired job leaves the members pending; when its outcome is unknown (a send may
+// have reached the receiver) its firing members not already held firing become maybe_firing, so
+// their resolutions stay owed. It returns the lane with the job cleared and the sent rows to
+// write. A lane with no settled outcome is returned unchanged.
 func Settle(l Lane, sent []Sent) (Lane, []Sent) {
 	if !l.Outstanding() || l.JobOutcome == "" {
 		return l, nil
 	}
+	merged := make(map[EKey]string, len(sent)+len(l.JobMembers))
+	for _, s := range sent {
+		merged[s.EKey()] = s.State
+	}
 	var ups []Sent
-	if l.JobOutcome == "delivered" {
-		at := l.JobDoneAt
-		merged := make(map[Key]string, len(sent)+len(l.JobMembers))
-		for _, s := range sent {
-			merged[s.Key] = s.State
-		}
+	at := l.JobDoneAt
+	switch {
+	case l.JobOutcome == "delivered":
 		for _, m := range l.JobMembers {
-			k := Key{m.Kind, m.Subject}
-			ups = append(ups, Sent{Key: k, State: m.State, DeliveredAt: at})
+			k := EKey{Key{m.Kind, m.Subject}, m.Episode}
+			ups = append(ups, Sent{Key: k.Key, Episode: k.Episode, State: m.State, DeliveredAt: at})
 			merged[k] = m.State
 		}
 		l.LastSentAt = &at
-		firing := false
+		open := false
 		for _, st := range merged {
-			firing = firing || st == StateFiring
+			open = open || holds(st)
 		}
-		if !firing {
+		if !open {
 			l.Lineage, l.FirstKey, l.LastSentAt, l.Seq = nil, nil, nil, 0
 		}
+	case l.JobUnknown:
+		for _, m := range l.JobMembers {
+			k := EKey{Key{m.Kind, m.Subject}, m.Episode}
+			if m.State == StateFiring && merged[k] != StateFiring {
+				ups = append(ups, Sent{Key: k.Key, Episode: k.Episode, State: StateMaybeFiring, DeliveredAt: at})
+				merged[k] = StateMaybeFiring
+			}
+		}
 	}
-	l.JobID, l.JobMembers, l.JobOutcome, l.JobDoneAt = nil, nil, "", time.Time{}
+	l.JobID, l.JobMembers, l.JobOutcome, l.JobDoneAt, l.JobUnknown = nil, nil, "", time.Time{}, false
 	return l, ups
 }
 
@@ -165,8 +211,8 @@ func Prepare(l Lane, p LanePlan, org core.OrgID, job, newLineage uuid.UUID) (Lan
 	key := MetaKey(org, *l.Lineage, l.IntegrationUID, l.Seq)
 	members := make([]JobMember, 0, len(p.Members))
 	for _, m := range p.Members {
-		members = append(members, JobMember{Kind: m.Kind, Subject: m.Subject, State: m.Status})
+		members = append(members, JobMember{Kind: m.Kind, Subject: m.Subject, Episode: m.Episode, State: m.Status})
 	}
-	l.JobID, l.JobMembers, l.JobOutcome, l.JobDoneAt = &job, members, "", time.Time{}
+	l.JobID, l.JobMembers, l.JobOutcome, l.JobDoneAt, l.JobUnknown = &job, members, "", time.Time{}, false
 	return l, key
 }

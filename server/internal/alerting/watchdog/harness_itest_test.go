@@ -128,6 +128,12 @@ func newEnv(t *testing.T, c storetest.Cluster) *henv {
 // startWorker starts a delivery worker (4 runs, 100 ms poll, half-range backoff jitter).
 func (e *henv) startWorker(t *testing.T) {
 	t.Helper()
+	e.startWorkerWith(t, nil)
+}
+
+// startWorkerWith starts a delivery worker with the worker's test hook at (nil: none).
+func (e *henv) startWorkerWith(t *testing.T, at func(notify.HookPoint, *notify.HookInfo) bool) {
+	t.Helper()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.worker != nil {
@@ -135,9 +141,13 @@ func (e *henv) startWorker(t *testing.T) {
 	}
 	loop := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
 	eg := egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true, Exceptions: map[core.OrgID][]netip.Prefix{e.org: loop}}, egress.Options{})
-	w, err := notify.NewWorker(notify.Options{DB: e.db, Secrets: e.sec, Egress: eg, Templates: templates.New(), Workers: 4, Poll: 100 * time.Millisecond,
+	o := notify.Options{DB: e.db, Secrets: e.sec, Egress: eg, Templates: templates.New(), Workers: 4, Poll: 100 * time.Millisecond,
 		PublicURL: "https://dash.example.test", Version: "1.0.0-test", Logger: e.logger, Registerer: prometheus.NewRegistry(),
-		Rand: func() float64 { return 0.5 }})
+		Rand: func() float64 { return 0.5 }}
+	if at != nil {
+		notify.SetHooks(&o, at, nil)
+	}
+	w, err := notify.NewWorker(o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +442,8 @@ type laneRow struct {
 func (e *henv) lane(t *testing.T, fallbackUID string) laneRow {
 	t.Helper()
 	rows := storetest.QueryRows(t, e.tdb.SuperURL, `SELECT seq::text, coalesce(lineage_id::text, ''), coalesce(encode(first_key, 'hex'), ''),
-		coalesce(job_id::text, ''), retired::text FROM pipeline_lanes WHERE org_id = $1 AND fallback_uid = $2 AND integration_uid = 'hook'`,
+		coalesce(job_id::text, ''), retired::text FROM pipeline_lanes WHERE org_id = $1 AND fallback_uid = $2 AND integration_uid = 'hook'
+		ORDER BY fallback_generation DESC LIMIT 1`,
 		uuid.UUID(e.org), fallbackUID)
 	if len(rows) == 0 {
 		return laneRow{}
