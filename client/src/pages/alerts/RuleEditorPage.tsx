@@ -586,7 +586,14 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       </div>
       <footer className={cx(styles['footer'])} data-rule-footer="">
         <p className={cx(styles['footerMessage'])} role="status">
-          {message ?? (saving ? t('alerts.editor.saving') : '')}
+          {message ??
+            (saving
+              ? t('alerts.editor.saving')
+              : head === null
+                ? t('alerts.editor.draftNew')
+                : dirty
+                  ? t('alerts.editor.draftDirty')
+                  : t('alerts.editor.draftClean', { n: head.version }))}
         </p>
         <Link to={rulesPath} className={cx(styles['secondaryLink'])}>
           {t('alerts.editor.cancel')}

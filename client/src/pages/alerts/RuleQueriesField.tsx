@@ -144,7 +144,11 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
         <h2 id={titleId} className={cx(styles['cardTitle'])}>
           {t('alerts.queries.title')}
         </h2>
-        <div data-target="tenant" data-tenant-chip="" className={cx(styles['tenantChip'])}>
+        <div
+          data-target="tenant"
+          data-tenant-chip=""
+          className={cx(styles['tenantChip'], styles['inline'])}
+        >
           <Select
             label={t('alerts.queries.tenant')}
             value={tenant}

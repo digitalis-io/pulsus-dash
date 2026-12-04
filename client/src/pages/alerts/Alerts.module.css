@@ -118,7 +118,7 @@
 }
 
 .ruleTable td {
-  height: var(--size-list-row);
+  height: var(--size-table-row);
   padding: 0 var(--space-3);
   overflow: hidden;
   white-space: nowrap;
@@ -465,11 +465,15 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr) auto;
   gap: var(--space-1);
-  align-items: end;
+  align-items: start;
+}
+
+.pairRow > button {
+  margin-top: var(--space-5);
 }
 
 .pairEq {
-  padding-bottom: var(--space-2);
+  padding-top: var(--space-6);
   color: var(--text-muted);
   font-family: var(--font-mono);
 }
@@ -520,7 +524,7 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: var(--space-2);
   align-items: center;
-  min-height: var(--size-list-row);
+  min-height: var(--size-table-row);
   padding: 0 var(--space-1) 0 var(--space-2);
   border-radius: var(--radius);
   background: var(--surface-2);
@@ -647,7 +651,7 @@
 
 .summaryLink {
   justify-content: flex-start;
-  min-height: var(--size-list-row);
+  min-height: var(--size-table-row);
   color: var(--accent);
   text-align: start;
   white-space: normal;
@@ -672,6 +676,22 @@
   border-radius: var(--radius-md);
   background: var(--surface-float);
   box-shadow: var(--elevation-2);
+}
+
+/* The footer is the menu material where the browser can blur: what scrolls under it softens. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .footer {
+    -webkit-backdrop-filter: var(--material-filter);
+    backdrop-filter: var(--material-filter);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .footer {
+    background: var(--surface-1);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .footerMessage {
@@ -720,14 +740,18 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  max-height: calc(var(--space-16) * 6);
+  padding: var(--space-0-5);
+  overflow-y: auto;
 }
 
 .pinPanel {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-2);
   align-items: center;
-  min-height: var(--size-list-row);
+  min-height: var(--size-table-row);
   padding: 0 var(--space-2);
   border: var(--border-hairline) solid var(--hairline);
   border-radius: var(--radius);
@@ -745,12 +769,21 @@
   opacity: var(--opacity-dimmed);
 }
 
-.pinPanel[data-focus-visible] {
+.pinPanel:has([data-focus-visible]) {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: var(--size-focus-offset);
 }
 
+.pinButton {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  cursor: inherit;
+}
+
 .pinDot {
+  flex: none;
   width: var(--space-3);
   height: var(--space-3);
   border: var(--border-hairline) solid var(--border-field);
@@ -801,7 +834,7 @@
   flex-basis: 100%;
 }
 
-.formRow > div {
+.formRow > div:not([role='radiogroup']) {
   display: grid;
   grid-template-columns: calc(var(--space-16) + var(--space-6)) minmax(0, 1fr);
   align-items: center;
@@ -814,7 +847,8 @@
 
 .formRow.severityField {
   display: grid;
-  grid-template-columns: calc(var(--space-16) + var(--space-6)) minmax(0, 1fr);
+  grid-template-columns: calc(var(--space-16) + var(--space-6)) auto;
+  justify-content: start;
   align-items: center;
   column-gap: var(--space-2);
 }

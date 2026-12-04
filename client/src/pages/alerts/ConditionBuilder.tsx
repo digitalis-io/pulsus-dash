@@ -191,7 +191,10 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
           </>
         )}
         {(c.type === 'change' || noData) && (
-          <div data-target="condition:over" className={cx(styles['durationField'], styles['inline'])}>
+          <div
+            data-target="condition:over"
+            className={cx(styles['durationField'], styles['inline'])}
+          >
             <TextField
               label={t(noData ? 'alerts.condition.noDataFor' : 'alerts.condition.over')}
               value={c.over}

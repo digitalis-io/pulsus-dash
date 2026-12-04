@@ -17,6 +17,7 @@ import { t, type MessageId } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
+import { Icon } from '../../kit/Icon';
 import { IconButton } from '../../kit/IconButton';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { TextField } from '../../kit/TextField';
@@ -227,6 +228,7 @@ export function RowsCard(p: {
             onChange({ labels: [...draft.labels, { name: '', value: '' }] });
           }}
         >
+          <Icon name="plus" />
           {t('alerts.rows.addLabel')}
         </Button>
       </div>
@@ -246,6 +248,7 @@ export function RowsCard(p: {
             onChange({ annotations: [...draft.annotations, { name: '', value: '' }] });
           }}
         >
+          <Icon name="plus" />
           {t('alerts.rows.addAnnotation')}
         </Button>
       </div>
