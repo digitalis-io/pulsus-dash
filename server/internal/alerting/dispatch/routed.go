@@ -391,6 +391,12 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 					}
 				}
 				n.PauseCheckRules = &check
+				// The held members follow the eligible firing ones: their rule moves to heldRuleId, so
+				// a worker of an earlier release (which checks ruleId) does not hold the job back.
+				for i := len(win.Active); i < len(firing) && i < len(n.Alerts); i++ {
+					r := n.Alerts[i].RuleID
+					n.Alerts[i].HeldRuleID, n.Alerts[i].RuleID = &r, uuid.UUID{}
+				}
 				l, err := f.sendRouted(open, rt, dec, firing, win.Resolved, n)
 				if err != nil {
 					return err

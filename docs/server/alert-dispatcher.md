@@ -323,8 +323,8 @@ in one fenced transaction:
 | 7 | otherwise | none; cleanup resets a group with nothing active and nothing retained (a withdrawn group ends with a `reset` row, no resolved) |
 
 The payload of a routed group carries its `groupKey`, `groupLabels`, the `routeId`/`routePath` of
-its first copy's route, `pauseCheckRules` (the rules eligible at the decision, which the worker
-pause-checks), the routed fingerprints (16 hex of SHA-256("fp1" ‖ rule ‖ labels hash))
+its first copy's route, `pauseCheckRules` (the rules of the eligible alerts it carries, which the worker
+pause-checks; a held member's alert has an empty `ruleId` and its rule in `heldRuleId`), the routed fingerprints (16 hex of SHA-256("fp1" ‖ rule ‖ labels hash))
 and each alert's own rule fields; a retained legacy group keeps its payload fields and
 fingerprints.
 

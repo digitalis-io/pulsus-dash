@@ -528,12 +528,3 @@ func (t *OrgTx) RecoverDeliveryDeferral(ctx context.Context, job uuid.UUID, errT
 	}
 	return nil
 }
-
-// MarkWorker marks the transaction as this release's delivery worker: the claim guard then lets
-// it claim jobs whose payload needs this release (delivery_jobs.semantics = 2, #575).
-func (t *OrgTx) MarkWorker(ctx context.Context) error {
-	if err := t.q.MarkWorker(ctx); err != nil {
-		return fmt.Errorf("store: mark worker: %w", err)
-	}
-	return nil
-}

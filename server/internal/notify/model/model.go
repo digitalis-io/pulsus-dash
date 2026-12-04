@@ -47,6 +47,10 @@ type Alert struct {
 	GeneratorURL string            `json:"generatorURL"`
 	Fingerprint  string            `json:"fingerprint"`
 	RuleID       uuid.UUID         `json:"ruleId"`
+	// HeldRuleID is set, and RuleID left empty, on a member carried as firing only because its rule
+	// is paused (a routed decision's H, #575): a worker of an earlier release pause-checks RuleID
+	// and so does not hold the job back on it. No renderer reads either field.
+	HeldRuleID *uuid.UUID `json:"heldRuleId,omitempty"`
 }
 
 // TemplateOverrides are a contact point's own title and text templates (nil: the default).

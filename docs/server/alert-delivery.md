@@ -399,10 +399,11 @@ Test hooks (`export_test.go`) end a run at four points without finalising, to si
 
 ## Jobs of a routed decision (#575)
 
-A job whose payload carries `pauseCheckRules` is enqueued with `delivery_jobs.semantics = 2`. The
-previous release's worker would pause-check every rule of its alerts, so it must not send it: each
-claim transaction of this release's worker first runs `SELECT set_config('pulsus.worker', '2',
-true)`, and the `delivery_jobs_claim_guard` trigger (`BEFORE UPDATE OF claim_token`, for a
-semantics-2 row) skips the row for any other session. The previous release's claim statement then
-simply does not get the job and goes on with its others; this release's workers deliver it
-(`TestClaimGuardOldBinary`).
+A routed decision can carry, as firing, a member whose rule is paused (a held member, H): it is
+listed so the receiver keeps seeing it, not because it notifies. Its alert has an empty `ruleId`
+and its rule in `heldRuleId`, and the payload's `pauseCheckRules` lists the rules of the eligible
+alerts it carries. This release's worker pause-checks `pauseCheckRules`; a worker of the previous
+release pause-checks every non-empty `ruleId`, which is the same set, so either release sends the
+job once and holds it when one of those rules pauses (`TestHeldPayloadOldBinary`). Neither field is
+in a rendered body, so bodies do not change; a body rendered by the previous release during an
+upgrade sees the held member's rule id empty only in the payload, which it never shows.

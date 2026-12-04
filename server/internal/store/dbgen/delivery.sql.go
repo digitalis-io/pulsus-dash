@@ -107,6 +107,8 @@ type ClaimDeliveryJobsRow struct {
 	DbNow           pgtype.Timestamptz
 }
 
+// ClaimDeliveryJobs claims due jobs whose claim is absent or expired: claim_token + 1 and a claim
+// of 3·timeout + 10 s (ADR-0074). lost is true when a previous claim expired.
 func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsParams) ([]ClaimDeliveryJobsRow, error) {
 	rows, err := q.db.Query(ctx, claimDeliveryJobs, arg.Worker, arg.OrgID, arg.N)
 	if err != nil {
@@ -629,19 +631,6 @@ func (q *Queries) MarkLostUnknown(ctx context.Context, arg MarkLostUnknownParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const markWorker = `-- name: MarkWorker :exec
-SELECT set_config('pulsus.worker', '2', true)
-`
-
-// ClaimDeliveryJobs claims due jobs whose claim is absent or expired: claim_token + 1 and a claim
-// of 3·timeout + 10 s (ADR-0074). lost is true when a previous claim expired.
-// MarkWorker marks the transaction as this release's worker: the claim guard lets it claim a
-// semantics-2 job (#575).
-func (q *Queries) MarkWorker(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, markWorker)
-	return err
 }
 
 const notifyDeliveryJobs = `-- name: NotifyDeliveryJobs :exec

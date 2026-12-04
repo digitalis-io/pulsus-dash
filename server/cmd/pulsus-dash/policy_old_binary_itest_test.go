@@ -341,15 +341,15 @@ func TestRetentionGuardOldBinary(t *testing.T) {
 	}
 }
 
-// TestClaimGuardOldBinary (review r6 #17): a job whose payload carries pauseCheckRules
-// (delivery_jobs.semantics = 2) is never claimed by the previous release's worker, the only
-// claimant: it stays unclaimed. This release's worker then claims it and delivers B's resolution
-// once while A (listed firing, held at the decision) stays paused; a second such job whose checked
-// rule B is paused before the send is held, not sent.
-func TestClaimGuardOldBinary(t *testing.T) {
+// TestHeldPayloadOldBinary (review r7, orchestrator decision): the previous release's worker, the
+// only claimant, handles a routed job as this release does: A, held at the decision, is listed
+// firing with an empty ruleId (its rule in heldRuleId), so with A paused the worker still delivers
+// B's resolution exactly once; a second such job whose eligible rule B is paused before the send is
+// held, not sent.
+func TestHeldPayloadOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= policyMigration {
-		t.Skip("the claim guard needs a previous release before migration 16")
+		t.Skip("the held payload needs a previous release before migration 16")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -363,29 +363,24 @@ func TestClaimGuardOldBinary(t *testing.T) {
 			a, b := p.quietRule(t, old.addr, "A"), p.quietRule(t, old.addr, "B")
 			cp := uuid.MustParse(storetest.QueryString(t, p.db.SuperURL, "SELECT id::text FROM contact_points WHERE uid = 'cp-a'"))
 			storetest.Exec(t, p.db.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", a)
-			job := func(check uuid.UUID) uuid.UUID {
+			job := func() uuid.UUID {
 				n := notifytest.Fixture(2)
 				n.Reason, n.Status = "some_resolved", "firing"
-				n.Alerts[0].Status, n.Alerts[0].RuleID = "firing", a
+				held := a
+				n.Alerts[0].Status, n.Alerts[0].RuleID, n.Alerts[0].HeldRuleID = "firing", uuid.UUID{}, &held
 				n.Alerts[1].Status, n.Alerts[1].RuleID = "resolved", b
 				end := time.Now().UTC()
 				n.Alerts[1].EndsAt = &end
-				n.PauseCheckRules = &[]uuid.UUID{check}
+				n.PauseCheckRules = &[]uuid.UUID{b}
 				id, _ := notifytest.Enqueue(t, p.app, p.org, cp, notifytest.Job{Notification: n})
 				return id
 			}
-			first := job(b)
-			if s := storetest.QueryInt(t, p.db.SuperURL, "SELECT semantics FROM delivery_jobs WHERE id = $1", first); s != 2 {
-				t.Fatalf("semantics %d, want 2", s)
-			}
-			time.Sleep(10 * time.Second) // many claim passes of the previous release's worker
-			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT claim_token FROM delivery_jobs WHERE id = $1", first); n != 0 || p.rc.Count() != 0 {
-				t.Fatalf("the previous release claimed the job (claim_token %d, %d POSTs)", n, p.rc.Count())
-			}
-			old.stop()
-			s := p.startLeader(t)
-			defer s.stop(t)
+			job()
 			ps := p.rc.Wait(t, 1, 60*time.Second)
+			time.Sleep(2 * time.Second)
+			if n := p.rc.Count(); n != 1 {
+				t.Fatalf("%d POSTs, want B's resolution exactly once", n)
+			}
 			var body map[string]any
 			if err := json.Unmarshal(ps[0].Body, &body); err != nil || body["status"] != "firing" {
 				t.Fatalf("delivered %s (%v)", ps[0].Body, err)
@@ -394,14 +389,15 @@ func TestClaimGuardOldBinary(t *testing.T) {
 				t.Fatal("A is no longer paused")
 			}
 			storetest.Exec(t, p.db.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", b)
-			second := job(b)
+			second := job()
 			time.Sleep(5 * time.Second)
 			if n := p.rc.Count(); n != 1 {
-				t.Errorf("%d POSTs, want only the first job's (the second's checked rule B is paused)", n)
+				t.Errorf("%d POSTs, want only the first job's (the second's rule B is paused)", n)
 			}
 			if st := storetest.QueryString(t, p.db.SuperURL, "SELECT status FROM delivery_jobs WHERE id = $1", second); st != "pending" {
 				t.Errorf("the second job is %s, want pending (held)", st)
 			}
+			old.stop()
 		})
 	}
 }

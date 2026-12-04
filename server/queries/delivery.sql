@@ -34,11 +34,6 @@ SELECT pg_notify('dash_delivery_jobs', '');
 
 -- ClaimDeliveryJobs claims due jobs whose claim is absent or expired: claim_token + 1 and a claim
 -- of 3·timeout + 10 s (ADR-0074). lost is true when a previous claim expired.
--- MarkWorker marks the transaction as this release's worker: the claim guard lets it claim a
--- semantics-2 job (#575).
--- name: MarkWorker :exec
-SELECT set_config('pulsus.worker', '2', true);
-
 -- name: ClaimDeliveryJobs :many
 WITH c AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost FROM delivery_jobs d
   WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND d.due_at <= now()

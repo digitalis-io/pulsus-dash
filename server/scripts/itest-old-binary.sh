@@ -13,7 +13,7 @@
 # migration 5 and this one has it, and TestTemplatesOldBinary passes whenever the previous release
 # predates migration 15 (notification templates, #573) and this one has it, and TestNotifyKindsOldBinary
 # whenever it predates migration 16 (the jobs' integration kind, #574) and this one has it, and
-# TestDispatchGuardOldLeaderOldBinary, TestOldReleaseDeleteInUseOldBinary, TestRetentionGuardOldBinary, TestClaimGuardOldBinary pass whenever it predates migration 17 (notification policies, #575) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
+# TestDispatchGuardOldLeaderOldBinary, TestOldReleaseDeleteInUseOldBinary, TestRetentionGuardOldBinary, TestHeldPayloadOldBinary pass whenever it predates migration 17 (notification policies, #575) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -131,7 +131,7 @@ fi
 if [ "$OLD_SCHEMA" -lt 16 ] && [ "$CUR_SCHEMA" -ge 16 ] && ! grep -qE -- '^--- PASS: TestNotifyKindsOldBinary \(' "$LOG"; then
   fail "TestNotifyKindsOldBinary did not pass for schema $OLD_SCHEMA < 16 <= $CUR_SCHEMA"
 fi
-for t in TestDispatchGuardOldLeaderOldBinary TestOldReleaseDeleteInUseOldBinary TestRetentionGuardOldBinary TestClaimGuardOldBinary; do
+for t in TestDispatchGuardOldLeaderOldBinary TestOldReleaseDeleteInUseOldBinary TestRetentionGuardOldBinary TestHeldPayloadOldBinary; do
   if [ "$OLD_SCHEMA" -lt 17 ] && [ "$CUR_SCHEMA" -ge 17 ] && ! grep -qE -- "^--- PASS: $t \\(" "$LOG"; then
     fail "$t did not pass for schema $OLD_SCHEMA < 17 <= $CUR_SCHEMA"
   fi

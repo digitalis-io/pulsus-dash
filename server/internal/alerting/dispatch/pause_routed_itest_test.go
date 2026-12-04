@@ -219,8 +219,11 @@ func TestHeldResolutionDelivered(t *testing.T) {
 				strings.Join(js[1].N.Resolved, ",") != fp(b, 1) {
 				t.Fatalf("jobs %s", summary(js))
 			}
-			if n := e.n(t, "SELECT count(*) FROM delivery_jobs WHERE org_id = $1 AND semantics = 2", e.org); n != 2 {
-				t.Errorf("%d routed jobs marked semantics 2, want 2", n)
+			// A, held, is carried with its rule in heldRuleId and an empty ruleId; only B is checked.
+			held := e.q(`SELECT (payload->'pauseCheckRules')::text || ' ' || (SELECT string_agg(coalesce(al->>'heldRuleId', '-') || '/' || (al->>'ruleId'), ',')
+				FROM jsonb_array_elements(payload->'alerts') al) FROM delivery_jobs WHERE org_id = $1 AND payload->>'reason' = 'some_resolved'`, e.org)
+			if want := `["` + b.String() + `"] ` + a.String() + `/00000000-0000-0000-0000-000000000000,-/` + b.String(); held != want {
+				t.Errorf("the job's pause checks and rule ids: %s, want %s", held, want)
 			}
 			ps := e.rc.Wait(t, 2, 15*time.Second)
 			e.quiet(t, 2, time.Second)
