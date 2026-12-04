@@ -62,6 +62,8 @@ func (e *env) deliver(t *testing.T, tpl string, maxAlerts int, n notify.Notifica
 	cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 0, Templates: tpl,
 		Hook: notifytest.Hook{URL: rc.URL + "/hook", MaxAlerts: maxAlerts}})
 	id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, Kind: kind, MaxAttempts: 1})
+	start := time.Now()
+	defer func() { t.Logf("delivered in %v", time.Since(start)) }()
 	e.start(t, o)
 	// Large notifications redact megabytes twice (the data, the body): slow under -race.
 	waitFor(t, 3*time.Minute, "the job to finish", e.done(t, id))
