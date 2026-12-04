@@ -276,3 +276,68 @@ func TestSparseFilterBounded(t *testing.T) {
 		})
 	}
 }
+
+// TestDensePageBudget (#576 review r2 R2-2): 500 matching instances of a rule whose head carries
+// 16 annotations of 16 KiB. A page of 500 holds as many items as fit in the 4 MiB byte budget and
+// carries a cursor at the last one; each item is encoded once (the page allocates a bounded
+// amount); the ETag is stable and answers 304; the pages together hold every instance once.
+func TestDensePageBudget(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newHEnv(t, c)
+			id, uid := e.createRule(t, spec("dense"))
+			big := map[string]string{}
+			for i := range 16 {
+				big[fmt.Sprintf("note%02d", i)] = strings.Repeat("disk filling up ", 1024)
+			}
+			ann, _ := json.Marshal(big)
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_rule_versions v SET spec = jsonb_set(v.spec, '{annotations}', $2::jsonb)
+				FROM alert_rules r WHERE r.id = $1 AND v.rule_id = r.id AND v.version = r.head_version`, id, string(ann))
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since,
+				fencing, eval_state, history_since)
+				SELECT org_id, id, int8send(k), jsonb_build_object('job', 'j' || k), '{}', 'firing', now(), 1, '{}', now()
+				FROM alert_rules, generate_series(1, 500) AS k WHERE id = $1`, id)
+			path := instancesRoute + "?rule=" + uid + "&limit=500"
+			get(t, e.h, instancesRoute+"?limit=1")
+			runtime.GC()
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			first := get(t, e.h, path)
+			runtime.ReadMemStats(&after)
+			n := len(first.items())
+			if first.status != http.StatusOK || n < 2 || n >= 500 || first.next() == "" {
+				t.Fatalf("first page: %d with %d items, cursor %q; want a budget-cut page with a cursor", first.status, n, first.next())
+			}
+			itemSize := len(first.raw) / n
+			if len(first.raw) > 4<<20+itemSize+4096 {
+				t.Errorf("the page is %d bytes, want at most the 4 MiB budget and one item", len(first.raw))
+			}
+			alloc := after.TotalAlloc - before.TotalAlloc
+			t.Logf("a page of %d items (%d bytes) allocated %d MiB", n, len(first.raw), alloc>>20)
+			if limit := uint64(96<<20) * allocFactor; alloc > limit {
+				t.Errorf("a dense page allocated %d MiB, want under %d MiB (500 items encoded would be over 130 MiB, twice)", alloc>>20, limit>>20)
+			}
+			tag := first.header.Get("ETag")
+			again := get(t, e.h, path)
+			if again.header.Get("ETag") != tag || again.next() == first.next() {
+				t.Errorf("repeat: ETag %q (want %q), the same cursor text %v", again.header.Get("ETag"), tag, again.next() == first.next())
+			}
+			if r := get(t, e.h, path, "If-None-Match", tag); r.status != http.StatusNotModified || r.header.Get("ETag") != tag || len(r.raw) != 0 {
+				t.Errorf("If-None-Match: %d ETag %q, %d bytes; want 304 with the same tag and no body", r.status, r.header.Get("ETag"), len(r.raw))
+			}
+			seen := map[string]int{}
+			for _, it := range pages(t, e.h, path) {
+				l, _ := it["labels"].(map[string]any)
+				seen[fmt.Sprint(l["job"])]++
+			}
+			if len(seen) != 500 {
+				t.Errorf("the pages hold %d instances, want 500", len(seen))
+			}
+			for j, k := range seen {
+				if k != 1 {
+					t.Errorf("%s seen %d times", j, k)
+				}
+			}
+		})
+	}
+}

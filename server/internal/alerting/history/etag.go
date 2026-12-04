@@ -3,24 +3,25 @@ package history
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"fmt"
+	"hash"
 	"strings"
 )
 
-// ETag is the weak entity tag of a response (#576 §4.5): W/"" around the first 16 hex of
-// SHA-256 over the canonical JSON of v, the whole redacted response with its nextCursor replaced
-// by the page's logical position and window (core.Page.CursorTag, "end" on the last page), so a
-// fresh cursor nonce does not move it and any visible change does. encoding/json writes struct
-// fields in order and map keys sorted: the encoding is canonical.
-func ETag(v any) (string, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return "", fmt.Errorf("history: etag: %w", err)
-	}
-	sum := sha256.Sum256(b)
-	return `W/"` + hex.EncodeToString(sum[:])[:16] + `"`, nil
-}
+// Tagger computes the weak entity tag of a response (#576 §4.5) incrementally, over the same
+// canonical bytes the body is made of (each item encoded once, review r2 R2-2), with the
+// nextCursor replaced by the page's logical position and window (core.Page.CursorTag, "end" on
+// the last page), so a fresh cursor nonce does not move it and any visible change does:
+// W/"" around the first 16 hex of the SHA-256.
+type Tagger struct{ h hash.Hash }
+
+// NewTagger starts a tag.
+func NewTagger() *Tagger { return &Tagger{h: sha256.New()} }
+
+// Write adds bytes of the canonical response.
+func (t *Tagger) Write(b []byte) { t.h.Write(b) }
+
+// Tag is the weak entity tag of the bytes written.
+func (t *Tagger) Tag() string { return `W/"` + hex.EncodeToString(t.h.Sum(nil))[:16] + `"` }
 
 // Matches reports whether an If-None-Match header value matches tag: "*", or a listed tag whose
 // opaque part equals tag's (weak comparison).

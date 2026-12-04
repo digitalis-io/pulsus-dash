@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -174,16 +175,17 @@ type Page struct {
 	CursorTag  string
 }
 
-// InstancePage is a page of the instance list.
+// InstancePage is a page of the instance list. Items are the encoded AlertInstance images, each
+// encoded once, within the page's byte budget (#576 review r2 R2-2).
 type InstancePage struct {
-	Items []AlertInstance
+	Items []json.RawMessage
 	Page
 }
 
 // TransitionPage is a page of a rule's transition history; Summary is set on the first page only.
 type TransitionPage struct {
 	Rule    RuleRef
-	Items   []AlertTransition
+	Items   []json.RawMessage // encoded AlertTransition images
 	Summary *HistorySummary
 	Page
 }
@@ -191,13 +193,13 @@ type TransitionPage struct {
 // NotificationPage is a page of a rule's notification history.
 type NotificationPage struct {
 	Rule  RuleRef
-	Items []AlertNotification
+	Items []json.RawMessage // encoded AlertNotification images
 	Page
 }
 
 // AttemptPage is a page of a job's attempts.
 type AttemptPage struct {
-	Items []Attempt
+	Items []json.RawMessage // encoded Attempt images
 	Page
 }
 

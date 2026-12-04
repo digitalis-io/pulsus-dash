@@ -19,7 +19,8 @@ All routes need `alert.rule.read` (the local principal holds it, D12) and a full
 scope: a restricted scope is `403 scope_denied` with `hint.reason` `scope.restricted` and no data
 (T16-023, until T10). The gateway builds each request's scope once, from its principal
 (`Deps.Scope`; D12's local principal sees the full tenant), and carries it unchanged to the
-services, which check it. Times are ms since the Unix epoch.
+services, which check it; the data routes, the annotation routes and the bootstrap's scope epoch
+use the same scope. Times are ms since the Unix epoch.
 
 | Route | Query | 200 body |
 |---|---|---|
@@ -83,7 +84,10 @@ Every route runs, in order:
    transitions (no index has `kind`): batches of 200 rows, at most 10 × `limit` scanned. A short
    page carries a `nextCursor` at the last row scanned, so clients follow the cursor until there
    is none.
-5. Marshal, compute the weak ETag, answer `304` or `200`.
+5. Each item is encoded once, as the page is built, under a **byte budget**: the page stops at the
+   last item that keeps its encoded items within 4 MiB (an item over the budget alone is still
+   sent) and carries a `nextCursor` there. The ETag is hashed over those same bytes and the `200`
+   body is written from them; nothing is marshalled twice and a `304` writes nothing.
 
 ## Ids and cursors
 
@@ -120,8 +124,10 @@ compares masks. Masking protects what is displayed, not what can be inferred.
 
 ## ETag
 
-Weak: `W/"` + the first 16 hex of SHA-256 over the canonical JSON of the whole redacted response,
-with `nextCursor` replaced by its plaintext logical position and window (or `end`) + `"`. A fresh
+Weak: `W/"` + the first 16 hex of SHA-256 over the response's bytes (`{"items":[…]`, then
+`rule` and `summary` where the route has them, then `nextCursor`, the items being the encoded
+bytes the body is written from), with `nextCursor` replaced by its plaintext logical position and
+window (or `end`) + `"`; the single instance's tag is over its bytes. A fresh
 cursor nonce does not move it; any visible change does: an item, the rule (a rename, a pause), the
 summary (an advancing `lastEvalAt`) or the policy.
 

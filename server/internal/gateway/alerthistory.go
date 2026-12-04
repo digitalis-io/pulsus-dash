@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -266,113 +267,19 @@ func parseAttemptsQuery(q url.Values) (string, int, *reqError) {
 	return c, n, nil
 }
 
-// The JSON images of the §3.2 schemas.
+// The JSON images of the pages' envelope fields; the items come encoded from the service.
 type (
-	alertInstanceJSON struct {
-		Rule             string                 `json:"rule"`
-		Instance         string                 `json:"instance"`
-		IsPlaceholder    bool                   `json:"isPlaceholder"`
-		State            string                 `json:"state"`
-		Since            int64                  `json:"since"`
-		ActiveAt         *int64                 `json:"activeAt,omitempty"`
-		FiredAt          *int64                 `json:"firedAt,omitempty"`
-		ResolvedAt       *int64                 `json:"resolvedAt,omitempty"`
-		LastEvalAt       *int64                 `json:"lastEvalAt,omitempty"`
-		Value            *string                `json:"value,omitempty"`
-		Flags            []string               `json:"flags"`
-		DataStatus       string                 `json:"dataStatus"`
-		Severity         string                 `json:"severity"`
-		EntityID         *uuid.UUID             `json:"entityId,omitempty"`
-		AckedBy          *uuid.UUID             `json:"ackedBy,omitempty"`
-		AckedAt          *int64                 `json:"ackedAt,omitempty"`
-		Labels           map[string]string      `json:"labels"`
-		Annotations      map[string]string      `json:"annotations"`
-		LastNotification *alertNotificationJSON `json:"lastNotification,omitempty"`
-	}
-	alertInstancePageJSON struct {
-		Items      []alertInstanceJSON `json:"items"`
-		NextCursor *string             `json:"nextCursor,omitempty"`
-	}
 	alertRuleRefJSON struct {
 		UID     string `json:"uid"`
 		Title   string `json:"title"`
 		Paused  bool   `json:"paused"`
 		Deleted bool   `json:"deleted"`
 	}
-	transitionActorJSON struct {
-		Kind string    `json:"kind"`
-		ID   uuid.UUID `json:"id"`
-	}
-	alertTransitionJSON struct {
-		At          int64                `json:"at"`
-		Kind        string               `json:"kind"`
-		From        *string              `json:"from,omitempty"`
-		To          string               `json:"to"`
-		FlagsBefore []string             `json:"flagsBefore"`
-		FlagsAfter  []string             `json:"flagsAfter"`
-		Instance    string               `json:"instance"`
-		RuleVersion int64                `json:"ruleVersion"`
-		Severity    string               `json:"severity"`
-		DataStatus  string               `json:"dataStatus"`
-		Value       *string              `json:"value,omitempty"`
-		Threshold   *string              `json:"threshold,omitempty"`
-		EntityID    *uuid.UUID           `json:"entityId,omitempty"`
-		Actor       *transitionActorJSON `json:"actor,omitempty"`
-		Labels      map[string]string    `json:"labels"`
-	}
 	historySummaryJSON struct {
 		Fired          int64   `json:"fired"`
 		Flaps          int64   `json:"flaps"`
 		LastEvalAt     *int64  `json:"lastEvalAt,omitempty"`
 		LastEvalStatus *string `json:"lastEvalStatus,omitempty"`
-	}
-	alertHistoryPageJSON struct {
-		Rule       alertRuleRefJSON      `json:"rule"`
-		Items      []alertTransitionJSON `json:"items"`
-		Summary    *historySummaryJSON   `json:"summary,omitempty"`
-		NextCursor *string               `json:"nextCursor,omitempty"`
-	}
-	contactPointRefJSON struct {
-		UID     string `json:"uid"`
-		Name    string `json:"name"`
-		Deleted bool   `json:"deleted"`
-	}
-	integrationRefJSON struct {
-		UID  string `json:"uid"`
-		Kind string `json:"kind"`
-	}
-	alertNotificationJSON struct {
-		Job          uuid.UUID           `json:"job"`
-		At           int64               `json:"at"`
-		Instance     string              `json:"instance"`
-		SentAs       string              `json:"sentAs"`
-		AlertState   string              `json:"alertState"`
-		Reason       string              `json:"reason"`
-		ContactPoint contactPointRefJSON `json:"contactPoint"`
-		Integration  integrationRefJSON  `json:"integration"`
-		RouteID      string              `json:"routeId"`
-		Outcome      string              `json:"outcome"`
-		Attempts     int64               `json:"attempts"`
-		FinishedAt   *int64              `json:"finishedAt,omitempty"`
-		Truncated    int64               `json:"truncated"`
-	}
-	alertNotificationPageJSON struct {
-		Rule       alertRuleRefJSON        `json:"rule"`
-		Items      []alertNotificationJSON `json:"items"`
-		NextCursor *string                 `json:"nextCursor,omitempty"`
-	}
-	attemptJSON struct {
-		Attempt      int64   `json:"attempt"`
-		At           int64   `json:"at"`
-		Status       string  `json:"status"`
-		ResponseCode *int64  `json:"responseCode,omitempty"`
-		LatencyMs    *int64  `json:"latencyMs,omitempty"`
-		ErrorClass   *string `json:"errorClass,omitempty"`
-		Reason       *string `json:"reason,omitempty"`
-	}
-	attemptPageJSON struct {
-		Items      []attemptJSON `json:"items"`
-		NextCursor *string       `json:"nextCursor,omitempty"`
 	}
 )
 
@@ -384,15 +291,6 @@ func msPtr(t *time.Time) *int64 {
 	return &v
 }
 
-// numText is a sample as its shortest decimal text ("0.125"); nil stays absent.
-func numText(v *float64) *string {
-	if v == nil {
-		return nil
-	}
-	s := strconv.FormatFloat(*v, 'g', -1, 64)
-	return &s
-}
-
 func strPtr(s string) *string {
 	if s == "" {
 		return nil
@@ -400,30 +298,15 @@ func strPtr(s string) *string {
 	return &s
 }
 
-func toNotificationJSON(n core.AlertNotification) alertNotificationJSON {
-	return alertNotificationJSON{Job: n.Job, At: n.At.UnixMilli(), Instance: n.Instance, SentAs: n.SentAs, AlertState: n.AlertState,
-		Reason: n.Reason, ContactPoint: contactPointRefJSON{UID: n.ContactPoint.UID, Name: n.ContactPoint.Name, Deleted: n.ContactPoint.Deleted},
-		Integration: integrationRefJSON{UID: n.IntegrationUID, Kind: n.IntegrationKind}, RouteID: n.RouteID, Outcome: n.Outcome,
-		Attempts: n.Attempts, FinishedAt: msPtr(n.FinishedAt), Truncated: n.Truncated}
-}
-
-func toInstanceJSON(i core.AlertInstance) alertInstanceJSON {
-	out := alertInstanceJSON{Rule: i.Rule, Instance: i.Instance, IsPlaceholder: i.IsPlaceholder, State: i.State, Since: i.Since.UnixMilli(),
-		ActiveAt: msPtr(i.ActiveAt), FiredAt: msPtr(i.FiredAt), ResolvedAt: msPtr(i.ResolvedAt), LastEvalAt: msPtr(i.LastEvalAt),
-		Value: numText(i.Value), Flags: i.Flags, DataStatus: i.DataStatus, Severity: i.Severity, EntityID: i.EntityID, AckedBy: i.AckedBy,
-		AckedAt: msPtr(i.AckedAt), Labels: i.Labels, Annotations: i.Annotations}
-	if i.LastNotification != nil {
-		n := toNotificationJSON(*i.LastNotification)
-		out.LastNotification = &n
-	}
-	return out
-}
-
 func toRuleRefJSON(r core.RuleRef) alertRuleRefJSON {
 	return alertRuleRefJSON{UID: r.UID, Title: r.Title, Paused: r.Paused, Deleted: r.Deleted}
 }
 
-func cursorOf(p core.Page) *string { return strPtr(p.NextCursor) }
+// field is one envelope member after the items: its name and value.
+type field struct {
+	name  string
+	value any
+}
 
 // fail answers a service error: 400 history.cursor.invalid, 403 scope_denied (scope.restricted),
 // 404, 503 with the HistoryUnavailable reason (logged), nothing for a cancelled request.
@@ -449,24 +332,80 @@ func (a *historyRoutes) fail(ctx context.Context, w http.ResponseWriter, op stri
 	}
 }
 
-// respond writes body with its weak ETag, or 304 when If-None-Match matches. forTag is the body
-// with its cursor replaced by the page's logical position (§4.5).
-func (a *historyRoutes) respond(ctx context.Context, w http.ResponseWriter, r *http.Request, body, forTag any) {
-	tag, err := history.ETag(forTag)
-	if err != nil {
-		a.d.Logger.ErrorContext(ctx, "alert history etag", "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
-		WriteError(w, http.StatusInternalServerError, api.Internal, "internal error")
-		return
+// writePage answers a page (§4.5, review r2 R2-2): {"items":[…], fields…, "nextCursor"}. The
+// items are the service's encoded bytes, each written once: the ETag is hashed over the same bytes
+// with nextCursor replaced by the page's logical position, then a 304 or the body is written from
+// them. No page is marshalled whole.
+func (a *historyRoutes) writePage(ctx context.Context, w http.ResponseWriter, r *http.Request, items []json.RawMessage, page core.Page,
+	fields ...field) {
+	head := []byte(`{"items":[`)
+	var tail []byte
+	tail = append(tail, ']')
+	for _, f := range fields {
+		b, err := json.Marshal(f.value)
+		if err != nil {
+			a.encodeFailed(ctx, w, err)
+			return
+		}
+		tail = append(append(tail, `,"`+f.name+`":`...), b...)
 	}
+	cursorField := func(v string) []byte {
+		b, _ := json.Marshal(v) // a string always encodes
+		return append([]byte(`,"nextCursor":`), b...)
+	}
+	t := history.NewTagger()
+	t.Write(head)
+	for i, it := range items {
+		if i > 0 {
+			t.Write([]byte{','})
+		}
+		t.Write(it)
+	}
+	t.Write(tail)
+	t.Write(cursorField(page.CursorTag))
+	t.Write([]byte{'}'})
+	tag := t.Tag()
 	w.Header().Set("ETag", tag)
 	if inm := r.Header.Get("If-None-Match"); inm != "" && history.Matches(inm, tag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	writeJSON(w, http.StatusOK, body)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(head)
+	for i, it := range items {
+		if i > 0 {
+			_, _ = w.Write([]byte{','})
+		}
+		_, _ = w.Write(it)
+	}
+	_, _ = w.Write(tail)
+	if page.NextCursor != "" {
+		_, _ = w.Write(cursorField(page.NextCursor))
+	}
+	_, _ = w.Write([]byte("}\n"))
 }
 
-func tagOf(p core.Page) *string { t := p.CursorTag; return &t }
+// writeOne answers one encoded item with its weak ETag over the same bytes, or 304.
+func (a *historyRoutes) writeOne(w http.ResponseWriter, r *http.Request, item []byte) {
+	t := history.NewTagger()
+	t.Write(item)
+	tag := t.Tag()
+	w.Header().Set("ETag", tag)
+	if inm := r.Header.Get("If-None-Match"); inm != "" && history.Matches(inm, tag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(item)
+	_, _ = w.Write([]byte("\n"))
+}
+
+func (a *historyRoutes) encodeFailed(ctx context.Context, w http.ResponseWriter, err error) {
+	a.d.Logger.ErrorContext(ctx, "alert history encode", "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
+	WriteError(w, http.StatusInternalServerError, api.Internal, "internal error")
+}
 
 func (a *historyRoutes) instances(w http.ResponseWriter, r *http.Request) {
 	q, e := parseInstanceQuery(r.URL.Query())
@@ -483,13 +422,7 @@ func (a *historyRoutes) instances(w http.ResponseWriter, r *http.Request) {
 		a.fail(ctx, w, "instances", err)
 		return
 	}
-	out := alertInstancePageJSON{Items: make([]alertInstanceJSON, 0, len(page.Items))}
-	for _, i := range page.Items {
-		out.Items = append(out.Items, toInstanceJSON(i))
-	}
-	tagged := out
-	out.NextCursor, tagged.NextCursor = cursorOf(page.Page), tagOf(page.Page)
-	a.respond(ctx, w, r, out, tagged)
+	a.writePage(ctx, w, r, page.Items, page.Page)
 }
 
 func (a *historyRoutes) instance(w http.ResponseWriter, r *http.Request) {
@@ -511,8 +444,12 @@ func (a *historyRoutes) instance(w http.ResponseWriter, r *http.Request) {
 		a.fail(ctx, w, "instance", err)
 		return
 	}
-	out := toInstanceJSON(inst)
-	a.respond(ctx, w, r, out, out)
+	b, err := history.EncodeInstance(inst)
+	if err != nil {
+		a.encodeFailed(ctx, w, err)
+		return
+	}
+	a.writeOne(w, r, b)
 }
 
 func (a *historyRoutes) history(w http.ResponseWriter, r *http.Request) {
@@ -535,22 +472,12 @@ func (a *historyRoutes) history(w http.ResponseWriter, r *http.Request) {
 		a.fail(ctx, w, "history", err)
 		return
 	}
-	out := alertHistoryPageJSON{Rule: toRuleRefJSON(page.Rule), Items: make([]alertTransitionJSON, 0, len(page.Items))}
-	for _, t := range page.Items {
-		it := alertTransitionJSON{At: t.At.UnixMilli(), Kind: t.Kind, From: t.From, To: t.To, FlagsBefore: t.FlagsBefore,
-			FlagsAfter: t.FlagsAfter, Instance: t.Instance, RuleVersion: t.RuleVersion, Severity: t.Severity, DataStatus: t.DataStatus,
-			Value: numText(t.Value), Threshold: numText(t.Threshold), EntityID: t.EntityID, Labels: t.Labels}
-		if t.Actor != nil {
-			it.Actor = &transitionActorJSON{Kind: t.Actor.Kind, ID: t.Actor.ID}
-		}
-		out.Items = append(out.Items, it)
-	}
+	fields := []field{{"rule", toRuleRefJSON(page.Rule)}}
 	if s := page.Summary; s != nil {
-		out.Summary = &historySummaryJSON{Fired: s.Fired, Flaps: s.Flaps, LastEvalAt: msPtr(s.LastEvalAt), LastEvalStatus: strPtr(s.LastEvalStatus)}
+		fields = append(fields, field{"summary", historySummaryJSON{Fired: s.Fired, Flaps: s.Flaps, LastEvalAt: msPtr(s.LastEvalAt),
+			LastEvalStatus: strPtr(s.LastEvalStatus)}})
 	}
-	tagged := out
-	out.NextCursor, tagged.NextCursor = cursorOf(page.Page), tagOf(page.Page)
-	a.respond(ctx, w, r, out, tagged)
+	a.writePage(ctx, w, r, page.Items, page.Page, fields...)
 }
 
 func (a *historyRoutes) notifications(w http.ResponseWriter, r *http.Request) {
@@ -573,13 +500,7 @@ func (a *historyRoutes) notifications(w http.ResponseWriter, r *http.Request) {
 		a.fail(ctx, w, "notifications", err)
 		return
 	}
-	out := alertNotificationPageJSON{Rule: toRuleRefJSON(page.Rule), Items: make([]alertNotificationJSON, 0, len(page.Items))}
-	for _, n := range page.Items {
-		out.Items = append(out.Items, toNotificationJSON(n))
-	}
-	tagged := out
-	out.NextCursor, tagged.NextCursor = cursorOf(page.Page), tagOf(page.Page)
-	a.respond(ctx, w, r, out, tagged)
+	a.writePage(ctx, w, r, page.Items, page.Page, field{"rule", toRuleRefJSON(page.Rule)})
 }
 
 func (a *historyRoutes) attempts(w http.ResponseWriter, r *http.Request) {
@@ -602,12 +523,5 @@ func (a *historyRoutes) attempts(w http.ResponseWriter, r *http.Request) {
 		a.fail(ctx, w, "attempts", err)
 		return
 	}
-	out := attemptPageJSON{Items: make([]attemptJSON, 0, len(page.Items))}
-	for _, at := range page.Items {
-		out.Items = append(out.Items, attemptJSON{Attempt: at.Attempt, At: at.At.UnixMilli(), Status: at.Status, ResponseCode: at.ResponseCode,
-			LatencyMs: at.LatencyMs, ErrorClass: strPtr(at.ErrorClass), Reason: strPtr(at.Reason)})
-	}
-	tagged := out
-	out.NextCursor, tagged.NextCursor = cursorOf(page.Page), tagOf(page.Page)
-	a.respond(ctx, w, r, out, tagged)
+	a.writePage(ctx, w, r, page.Items, page.Page)
 }

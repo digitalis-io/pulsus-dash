@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -195,6 +196,20 @@ func TestHistoryLoadBounds(t *testing.T) {
 				keyRules, keyHashes = append(keyRules, uuid.MustParse(r[0])), append(keyHashes, h)
 			}
 			memberHash, _ := hex.DecodeString(storetest.QueryString(t, super, "SELECT encode(labels_hash, 'hex') FROM alert_notifications WHERE rule_id = $1 LIMIT 1", rule))
+			// The fifth newest member of that instance: a continuation's cursor position.
+			var cont struct {
+				at, starts time.Time
+				job        uuid.UUID
+			}
+			cr := storetest.QueryRows(t, super, `SELECT (extract(epoch FROM at) * 1000000)::bigint::text, job_id::text,
+				(extract(epoch FROM starts_at) * 1000000)::bigint::text FROM alert_notifications WHERE rule_id = $1 AND labels_hash = $2
+				ORDER BY at DESC, job_id DESC, starts_at DESC OFFSET 4 LIMIT 1`, rule, memberHash)
+			if len(cr) != 1 {
+				t.Fatalf("the instance has fewer than 5 members: %v", cr)
+			}
+			atUs, _ := strconv.ParseInt(cr[0][0], 10, 64)
+			stUs, _ := strconv.ParseInt(cr[0][2], 10, 64)
+			cont.at, cont.job, cont.starts = time.UnixMicro(atUs).UTC(), uuid.MustParse(cr[0][1]), time.UnixMicro(stUs).UTC()
 			cases := []struct {
 				name string
 				page int
@@ -216,6 +231,9 @@ func TestHistoryLoadBounds(t *testing.T) {
 					"before_at": to, "before_job": uuid.Nil, "before_hash": []byte{}, "before_starts": to, "lim": 51}},
 				{"InstanceNotifications", 51, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": memberHash, "from_at": from,
 					"to_at": to, "before_at": to, "before_job": uuid.Nil, "before_hash": []byte{}, "before_starts": to, "lim": 51}},
+				// A continuation: the page after the fifth newest member of the instance (review r1 #5).
+				{"InstanceNotifications", 6, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": memberHash, "from_at": from,
+					"to_at": to, "before_at": cont.at, "before_job": cont.job, "before_hash": memberHash, "before_starts": cont.starts, "lim": 6}},
 				{"LastInstanceNotification", 1, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": lhBytes(3)}},
 				{"JobAttempts", 51, 0, map[string]any{"org_id": e.org, "job_id": job, "job_at": jobAt, "after_at": jobAt, "after_id": uuid.Nil, "lim": 51}},
 			}
@@ -252,6 +270,30 @@ func TestHistoryLoadBounds(t *testing.T) {
 			flags := storetest.QueryInt(t, super, "SELECT count(*) FROM alert_transitions WHERE rule_id = $1 AND kind = 'flag' AND at >= $2", rule, from)
 			if got := len(pages(t, e.h, path)); int64(got) != flags {
 				t.Errorf("the sparse kind's pages found %d flag rows, want %d", got, flags)
+			}
+			// An instance's notifications in pages of 3: every member once, in order, none missing
+			// (the continuation of InstanceNotifications, review r1 #5).
+			var inst string
+			for _, it := range get(t, e.h, rulesRoute+"/"+ruleUID+"/notifications?limit=1&from="+ms(from)+"&to="+ms(e.clock.Now())).items() {
+				inst, _ = it["instance"].(string)
+			}
+			if inst == "" {
+				t.Fatal("the rule has no notification")
+			}
+			var got []string
+			for _, it := range pages(t, e.h, rulesRoute+"/"+ruleUID+"/notifications?limit=3&instance="+inst+"&from="+ms(from)+"&to="+ms(e.clock.Now())) {
+				got = append(got, fmt.Sprint(it["job"], "@", int64(it["at"].(float64))))
+			}
+			var want []string
+			hexHash := storetest.QueryString(t, super, `SELECT encode(labels_hash, 'hex') FROM alert_notifications WHERE rule_id = $1
+				ORDER BY at DESC, job_id DESC, labels_hash DESC, starts_at DESC LIMIT 1`, rule)
+			for _, r := range storetest.QueryRows(t, super, `SELECT job_id::text || '@' || floor(extract(epoch FROM at) * 1000)::bigint::text
+				FROM alert_notifications WHERE rule_id = $1 AND labels_hash = decode($2, 'hex') AND at >= $3
+				ORDER BY at DESC, job_id DESC, starts_at DESC`, rule, hexHash, from) {
+				want = append(want, r[0])
+			}
+			if strings.Join(got, ",") != strings.Join(want, ",") || len(want) < 4 {
+				t.Errorf("an instance's notification pages:\n got %v\nwant %v", got, want)
 			}
 		})
 	}

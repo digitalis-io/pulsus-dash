@@ -115,8 +115,9 @@ never held.
 
 **Membership at freeze (#576).** The transaction that stores a notification job's body also
 writes its `notification_job_log` row and one `alert_notifications` row per alert the body
-carries: the prefix of the selected alerts the integration kept (`RenderResult.Kept`, after its
-`maxAlerts` and the 4 MiB limit); the alerts it dropped are counted in the log's `truncated`. An
+carries: the prefix of the selected alerts the integration kept (`RenderResult.Kept`: the
+webhook's after its `maxAlerts` and the 4 MiB limit, Slack's after its ten-section limit, every
+selected alert for email); the alerts it dropped are counted in the log's `truncated`. An
 alert is recorded by the payload's `key` (the hex of its episode key, rule id ‖ `labels_hash`, set
 by the dispatcher and never emitted by an integration) and its `pulsus_state` label. A payload
 whose alerts lack a key (an older dispatcher) and a test job record nothing. The log's `outcome`,

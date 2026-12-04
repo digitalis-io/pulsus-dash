@@ -58,7 +58,11 @@ order:
     at its last atom boundary within 2999 characters and `…` is added; its rest starts the next
     section.
   - At most ten sections: text left over cuts the tenth the same way (it ends in `…`), and
-    nothing after it is read. An empty text is one section, `_No details_`.
+    nothing after it is read. An empty text is one section, `_No details_`. When text is left
+    over, the message is rendered again (title and text) over the longest prefix of the alerts
+    whose text fits in ten sections, so the message names no alert it does not carry; the
+    render's `Kept` is that prefix and the rest count as truncated in the alert history (#576,
+    `TestSlackMembershipKept`). If not even the empty render fits, it is cut as above.
   - The text is tokenised in one linear pass (an unmatched `<` or backtick never rescans the
     line), atoms are produced only as the packing needs them, and the render's context ends the
     work (`TestSlackSectionsLinear`).

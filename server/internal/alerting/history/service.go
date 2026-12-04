@@ -342,7 +342,7 @@ func (s *Service) Instances(ctx context.Context, rc *core.RequestCtx, q core.Ins
 		if err != nil {
 			return err
 		}
-		items := make([]core.AlertInstance, 0, len(hits))
+		var page budget
 		if len(hits) > 0 {
 			keys := make([]core.InstanceKey, len(hits))
 			var ruleIDs []uuid.UUID
@@ -366,23 +366,33 @@ func (s *Service) Instances(ctx context.Context, rc *core.RequestCtx, q core.Ins
 					return err
 				}
 			}
+			var last []byte
 			for _, h := range hits {
 				r, ok := recs[h.key]
 				if !ok {
 					continue // one snapshot: a row the scan saw is there
 				}
-				items = append(items, rd.instance(r, h.labels, heads[h.key.Rule].Severity, anns[h.key.Rule]))
+				b, err := EncodeInstance(rd.instance(r, h.labels, heads[h.key.Rule].Severity, anns[h.key.Rule]))
+				if err != nil {
+					return err
+				}
+				if !page.add(b) {
+					// The byte budget: the page ends at the last item it holds (review r2 R2-2).
+					more, pos = true, last
+					break
+				}
+				last = append(append([]byte{}, h.key.Rule[:]...), h.key.LabelsHash[:]...)
 			}
 		}
 		var c cursor
 		if more {
 			c = cursor{route: routeInstances, filter: filter, pos: pos}
 		}
-		page, err := next(rd.k, more, c)
+		pg, err := next(rd.k, more, c)
 		if err != nil {
 			return err
 		}
-		out = core.InstancePage{Items: items, Page: page}
+		out = core.InstancePage{Items: page.items, Page: pg}
 		return nil
 	})
 	return out, err
@@ -517,8 +527,8 @@ func (s *Service) Transitions(ctx context.Context, rc *core.RequestCtx, q core.H
 			}
 			out.Summary = &core.HistorySummary{Fired: fired, Flaps: flaps, LastEvalAt: rule.LastEvalAt, LastEvalStatus: rule.LastEvalStatus}
 		}
-		out.Items = make([]core.AlertTransition, 0, len(rows))
-		for _, r := range rows {
+		var page budget
+		for i, r := range rows {
 			labels, err := redactMap(rd.pol, r.Labels)
 			if err != nil {
 				return err
@@ -529,8 +539,16 @@ func (s *Service) Transitions(ctx context.Context, rc *core.RequestCtx, q core.H
 			if r.ActorKind != nil && r.ActorID != nil {
 				it.Actor = &core.TransitionActor{Kind: *r.ActorKind, ID: *r.ActorID}
 			}
-			out.Items = append(out.Items, it)
+			b, err := encodeTransition(it)
+			if err != nil {
+				return err
+			}
+			if !page.add(b) {
+				more, last = true, rows[i-1]
+				break
+			}
 		}
+		out.Items = page.items
 		var c cursor
 		if more {
 			c = cursor{route: routeTransitions, filter: filter, from: from, to: to, pos: append(micro(last.At), last.ID[:]...)}
@@ -627,14 +645,22 @@ func (s *Service) Notifications(ctx context.Context, rc *core.RequestCtx, q core
 		}
 		more := len(rows) > limit
 		rows = rows[:min(len(rows), limit)]
-		out.Items = make([]core.AlertNotification, 0, len(rows))
-		for _, r := range rows {
+		var page budget
+		for i, r := range rows {
 			it, err := rd.notification(rule.ID, r)
 			if err != nil {
 				return err
 			}
-			out.Items = append(out.Items, it)
+			b, err := encodeNotification(it)
+			if err != nil {
+				return err
+			}
+			if !page.add(b) {
+				more, rows = true, rows[:i]
+				break
+			}
 		}
+		out.Items = page.items
 		var c cursor
 		if more {
 			last := rows[len(rows)-1]
@@ -676,15 +702,23 @@ func (s *Service) Attempts(ctx context.Context, rc *core.RequestCtx, job uuid.UU
 		}
 		more := len(rows) > limit
 		rows = rows[:min(len(rows), limit)]
-		out.Items = make([]core.Attempt, 0, len(rows))
-		for _, r := range rows {
+		var page budget
+		for i, r := range rows {
 			reason, err := redactText(rd.pol, r.Reason)
 			if err != nil {
 				return err
 			}
-			out.Items = append(out.Items, core.Attempt{Attempt: r.Attempt, At: r.At, Status: r.Status, ResponseCode: r.ResponseCode,
+			b, err := encodeAttempt(core.Attempt{Attempt: r.Attempt, At: r.At, Status: r.Status, ResponseCode: r.ResponseCode,
 				LatencyMs: r.LatencyMs, ErrorClass: r.ErrorClass, Reason: reason})
+			if err != nil {
+				return err
+			}
+			if !page.add(b) {
+				more, rows = true, rows[:i]
+				break
+			}
 		}
+		out.Items = page.items
 		var c cursor
 		if more {
 			last := rows[len(rows)-1]
