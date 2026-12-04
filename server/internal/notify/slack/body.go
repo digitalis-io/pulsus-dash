@@ -74,48 +74,16 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		return notify.RenderResult{}, err
 	}
 	// The section limit dropped the text's tail: the message is rendered again over the longest
-	// prefix of the alerts whose text fits, so every alert the message names is a member of it and
-	// none beyond (#576 review r2 R2-3: Kept is what the body carries).
+	// prefix of the alerts whose text fits (fittingPrefix), so every alert the message names is a
+	// member of it and none beyond (#576 review r2 R2-3: Kept is what the body carries).
 	kept, fallback := len(rn.Alerts), rn.Fallback
 	if left && rn.Rerender != nil {
-		lo, hi := 0, len(rn.Alerts)-1 // the largest k in [lo, hi] whose text fits; k = 0 is taken if none does
-		best := struct {
-			k           int
-			title, text string
-			fb          string
-			secs        []string
-		}{k: -1}
-		for lo <= hi {
-			k := (lo + hi) / 2
-			t, x, fb, err := rn.Rerender(rn.Alerts[:k])
-			if err != nil {
-				return notify.RenderResult{}, err
-			}
-			ss, l, err := sectionsLeft(ctx, x)
-			if err != nil {
-				return notify.RenderResult{}, err
-			}
-			if !l {
-				best.k, best.title, best.text, best.fb, best.secs = k, t, x, fb, ss
-				lo = k + 1
-			} else {
-				hi = k - 1
-			}
+		k, t, ss, fb, err := fittingPrefix(ctx, rn)
+		if err != nil {
+			return notify.RenderResult{}, err
 		}
-		if best.k < 0 {
-			// Even no alert fits: the message keeps the cut text of the empty render.
-			t, x, fb, err := rn.Rerender(rn.Alerts[:0])
-			if err != nil {
-				return notify.RenderResult{}, err
-			}
-			ss, _, err := sectionsLeft(ctx, x)
-			if err != nil {
-				return notify.RenderResult{}, err
-			}
-			best.k, best.title, best.fb, best.secs = 0, t, fb, ss
-		}
-		kept, fallback, secs = best.k, best.fb, best.secs
-		if title = best.title; strings.TrimSpace(title) == "" {
+		kept, fallback, secs = k, fb, ss
+		if title = t; strings.TrimSpace(title) == "" {
 			title = fallbackTitle
 		}
 	}
@@ -133,6 +101,60 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		return notify.RenderResult{}, err
 	}
 	return notify.RenderResult{Body: bytes.TrimSuffix(buf.Bytes(), []byte("\n")), Fallback: fallback, Kept: kept}, nil
+}
+
+// maxPrefixTries bounds the downward search of fittingPrefix (each try is one render within the
+// template budgets).
+const maxPrefixTries = 64
+
+// fittingPrefix renders the message over the longest prefix of rn.Alerts whose text fits in the
+// ten sections (review r3 R3-2): it tries n−1, n−2, … downward and takes the first that fits, so
+// a template that depends on the number of alerts (len .Alerts) is honoured. Past
+// maxPrefixTries renders it falls back to a binary search over the shorter prefixes left, which
+// assumes a longer prefix never fits where a shorter one does not: best-effort for such
+// templates over more than 64 alerts. When not even the empty prefix fits, the empty render's text
+// is cut as sections cuts it. It returns the prefix length, the title, the sections and the
+// fallback code of that render.
+func fittingPrefix(ctx context.Context, rn *notify.RenderedNotification) (int, string, []string, string, error) {
+	try := func(k int) (bool, string, []string, string, error) {
+		t, x, fb, err := rn.Rerender(rn.Alerts[:k])
+		if err != nil {
+			return false, "", nil, "", err
+		}
+		ss, left, err := sectionsLeft(ctx, x)
+		return !left, t, ss, fb, err
+	}
+	n := len(rn.Alerts)
+	low := max(n-1-maxPrefixTries, -1) // the downward search tries n−1 … low+1
+	for k := n - 1; k > low; k-- {
+		ok, t, ss, fb, err := try(k)
+		if err != nil {
+			return 0, "", nil, "", err
+		}
+		if ok {
+			return k, t, ss, fb, nil
+		}
+	}
+	// Best-effort past the cap: the largest k in [0, low] that fits by binary search.
+	best, bt, bss, bfb := -1, "", []string(nil), ""
+	for lo, hi := 0, low; lo <= hi; {
+		k := (lo + hi) / 2
+		ok, t, ss, fb, err := try(k)
+		if err != nil {
+			return 0, "", nil, "", err
+		}
+		if ok {
+			best, bt, bss, bfb, lo = k, t, ss, fb, k+1
+		} else {
+			hi = k - 1
+		}
+	}
+	if best >= 0 {
+		return best, bt, bss, bfb, nil
+	}
+	// No prefix fits: the empty render, cut.
+	_, t, ss, fb, err := try(0)
+	return 0, t, ss, fb, err
 }
 
 // escape escapes Slack's three control characters.

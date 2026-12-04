@@ -62,7 +62,11 @@ order:
     over, the message is rendered again (title and text) over the longest prefix of the alerts
     whose text fits in ten sections, so the message names no alert it does not carry; the
     render's `Kept` is that prefix and the rest count as truncated in the alert history (#576,
-    `TestSlackMembershipKept`). If not even the empty render fits, it is cut as above.
+    `TestSlackMembershipKept`). The prefixes are tried downward from all but one alert and the
+    first that fits is taken, so a template that depends on the number of alerts (`len .Alerts`)
+    is honoured (`TestSlackMembershipCountTemplate`); after 64 renders the rest is searched by
+    bisection, which is best-effort for such a template over more than 64 alerts. If not even the
+    empty render fits, it is cut as above.
   - The text is tokenised in one linear pass (an unmatched `<` or backtick never rescans the
     line), atoms are produced only as the packing needs them, and the render's context ends the
     work (`TestSlackSectionsLinear`).

@@ -344,3 +344,47 @@ func TestSlackMembershipKept(t *testing.T) {
 		})
 	}
 }
+
+// TestSlackMembershipCountTemplate (#576 review r3 R3-2): a text template that branches on the
+// number of alerts (compact at 12, a section-filling line per alert otherwise) overflows the ten
+// sections at 13 alerts, and also at 11, but fits at 12: the worker keeps 12 (the longest prefix
+// that fits, searched downward; a binary search would keep 10), the frozen body names those 12,
+// they are the 12 members, and 1 is truncated.
+func TestSlackMembershipCountTemplate(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			long := strings.Repeat("x", 2900)
+			text, _ := json.Marshal(map[string]string{"text": "{{ if eq (len .Alerts) 12 }}{{ range .Alerts }}{{ .Fingerprint }}\n{{ end }}" +
+				"{{ else }}{{ range .Alerts }}{{ .Fingerprint }} " + long + "\n{{ end }}{{ end }}"})
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 2,
+				Hook: notifytest.Hook{Kind: "slack", URL: rc.URL + "/services/x"}, Templates: string(text)})
+			n := keyedFixture(13)
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, IntegrationKind: "slack"})
+			e.start(t, wopts{})
+			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			j := e.job(t, id)
+			if fb := storetest.QueryString(t, e.tdb.SuperURL, "SELECT coalesce(template_fallback, '') FROM delivery_jobs WHERE id = $1", id); fb != "" {
+				t.Fatalf("the text override fell back (%s)", fb)
+			}
+			if j.status != "delivered" {
+				t.Fatalf("job %+v, want delivered", j)
+			}
+			var named []string
+			for _, a := range n.Alerts {
+				if strings.Contains(string(j.body), a.Fingerprint) {
+					named = append(named, a.Fingerprint)
+				}
+			}
+			sort.Strings(named)
+			members := e.members(t, id)
+			if len(named) != 12 || strings.Join(members, ",") != strings.Join(named, ",") {
+				t.Errorf("the frozen body names %d alerts %v, members %v; want the same 12", len(named), named, members)
+			}
+			if l, _ := e.logOf(t, id); l.alerts != 13 || l.truncated != 1 {
+				t.Errorf("log %+v, want 13 alerts and 1 truncated", l)
+			}
+		})
+	}
+}
