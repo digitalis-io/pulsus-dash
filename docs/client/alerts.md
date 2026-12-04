@@ -29,7 +29,7 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | the rule, contact-point and preview methods; the stub's rule store and preview, loaded on first use (the stub is in the initial bundle, the rule validator is not) |
 | `src/data/decode.ts` | `decodeRulePreview` |
 | `src/state/useRuleListParams.ts` | the Rules room's `q` and `link` URL keys |
-| `src/state/useLeaving.ts` | `isLeaving(router, path)` and `useIsLeaving()`: the data router (provided by `App`), read live, has left `path` or is on its way elsewhere |
+| `src/state/useLeaving.ts` | `isLeaving(router, path)`, `useIsLeaving()`, `stillOn(router, key)`: the data router (provided by `App`), read live, has left `path` or is on its way elsewhere |
 | `src/pages/alerts/` | `RulesPage`, `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `RulePreview`, `RuleSideCards`, `PinDialog`, `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
 | `src/i18n/messages.alerts.ts`, `src/alerts/t.ts` | the `alerts.*` strings and `ta()`, their own catalogue so they load with the alerts route chunks (the sidebar's and Explore's few are in `messages.en-GB.ts`) |
 
@@ -49,8 +49,9 @@ as `{label, value}`. The editor reads the state once into ref A and `keep.filter
 the history entry with `state: null`, so Back, a reload or a copied link never carries the query.
 The Rules search box writes `q` 250 ms after typing stops (replace); any location the page did not
 make itself (Back, Forward, a link, the time picker; told apart by the location's key, so an entry
-with the same `q` counts) copies its `q` into the box and drops any write still waiting. When the timer fires it asks the
-router (`isLeaving`): on the way to another page, no search is written.
+with the same `q` counts) copies its `q` into the box and drops any write still waiting. The timer captures the router's
+location key when it is set and, when it fires, writes only if the router is still on that entry
+with no navigation under way (`stillOn`); otherwise the write is dropped.
 
 ## Draft and checks
 

@@ -25,7 +25,7 @@ import { SegmentedControl } from '../../kit/SegmentedControl';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
-import { useIsLeaving } from '../../state/useLeaving';
+import { stillOn, useRouterInstance } from '../../state/useLeaving';
 import { useRuleListParams } from '../../state/useRuleListParams';
 import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding } from '../../theme/stateEncoding';
@@ -106,15 +106,17 @@ export function RulesPage(): JSX.Element {
     [set],
   );
   const pending = useRef<number | null>(null);
-  // On the way to another page no search is written: the timer asks the router, live, when it
-  // fires (review r8 R7-1).
-  const isLeaving = useIsLeaving();
-  const here = location.pathname;
+  // A search is written only to the history entry it was typed on: the timer captures the
+  // router's live location key when it is set and, when it fires, writes only if the router is
+  // still on that entry with no navigation under way (Back, Forward, a link, another page). Any
+  // other write is dropped (review r9 R5-2, r8 R7-1).
+  const router = useRouterInstance();
   useEffect(() => {
     if (text === q) return undefined;
+    const entry = router?.state.location.key ?? null;
     const id = window.setTimeout(() => {
       pending.current = null;
-      if (isLeaving(here)) return;
+      if (!stillOn(router, entry)) return;
       ownSet({ q: Array.from(text.trim()).slice(0, 100).join('') }, { replace: true });
     }, 250);
     pending.current = id;
@@ -122,7 +124,7 @@ export function RulesPage(): JSX.Element {
       window.clearTimeout(id);
       if (pending.current === id) pending.current = null;
     };
-  }, [text, q, ownSet, isLeaving, here]);
+  }, [text, q, ownSet, router]);
   // Any location this page did not make (Back, Forward, a link, the time picker) is the URL's to
   // say: the input shows its `q` and a write still waiting from the previous entry is dropped,
   // even when both entries have the same `q` (review r5 R5-2). Keyed on the location's key.

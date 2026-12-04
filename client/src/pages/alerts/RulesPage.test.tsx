@@ -173,4 +173,55 @@ describe('Rules room (#528 §4.1, ALR-099)', () => {
     });
     expect(router.state.location.pathname).toBe('/t/demo/boards');
   });
+
+  it('a search timer that fires after Back writes nothing to the restored entry (review r9 R5-2)', async () => {
+    // Every 250 ms search timer is recorded and held; the test fires it.
+    const scheduled: (() => void)[] = [];
+    const realSet = window.setTimeout.bind(window);
+    const realClear = window.clearTimeout.bind(window);
+    const heldIds = new Set<number>();
+    let nextId = 2_000_000;
+    vi.spyOn(window, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms !== 250) return realSet(fn, ms);
+      nextId += 1;
+      heldIds.add(nextId);
+      scheduled.push(fn);
+      return nextId;
+    }) as typeof window.setTimeout);
+    vi.spyOn(window, 'clearTimeout').mockImplementation(((id?: number) => {
+      if (id !== undefined && heldIds.delete(id)) return;
+      realClear(id);
+    }) as typeof window.clearTimeout);
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    const { user, router } = renderApp('/t/demo/alerts/rules', { api });
+    const box = await screen.findByRole<HTMLInputElement>('searchbox', { name: 'Search rules' });
+    const facets = await screen.findByRole('radiogroup', { name: 'Links' });
+    await user.click(await within(facets).findByRole('radio', { name: /^Standalone/ }));
+    await waitFor(() => {
+      expect(locationOf(router)).toContain('link=standalone');
+    });
+    await user.type(box, 'bravo');
+    const typed = scheduled.at(-1);
+    expect(typed).toBeDefined();
+    // Back, then the timer typed on the Standalone entry fires before React cleans it up.
+    act(() => {
+      void router.navigate(-1);
+      typed?.();
+    });
+    await waitFor(() => {
+      expect(router.state.navigation.state).toBe('idle');
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    const params = new URLSearchParams(router.state.location.search);
+    expect(router.state.location.pathname).toBe('/t/demo/alerts/rules');
+    expect(params.get('q')).toBeNull();
+    expect(params.get('link')).toBeNull();
+    expect(within(facets).getByRole('radio', { name: /^All/ }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+    expect(box.value).toBe('');
+  });
 });

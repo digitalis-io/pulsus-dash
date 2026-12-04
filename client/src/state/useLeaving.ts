@@ -26,3 +26,17 @@ export function useIsLeaving(): (currentPath: string) => boolean {
   const router = useContext(RouterInstanceContext);
   return useCallback((currentPath: string) => isLeaving(router, currentPath), [router]);
 }
+
+/** The app's data router, or null outside `App`. */
+export function useRouterInstance(): DataRouter | null {
+  return useContext(RouterInstanceContext);
+}
+
+/**
+ * Whether the router is still, and only, on the history entry `key` (review r9): its live location
+ * has that key and no navigation is under way. Without a router (component tests) it is true.
+ */
+export function stillOn(router: DataRouter | null, key: string | null): boolean {
+  if (router === null) return true;
+  return router.state.location.key === key && router.state.navigation.state === 'idle';
+}
