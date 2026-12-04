@@ -26,14 +26,19 @@
  * Each status gets a boot epoch (1, then +1 per restart) that the worker's chunk references carry.
  *
  * #611: an answer in flight survives the engine's death. Each session keeps its reads until the
- * result: a restart begins it again on the new worker with every read (a session opened while the
- * engine restarts waits for it), and credits already passed on are not passed on twice. A fatal
- * report (`fatal` from a running worker: its GPU is gone, not its thread) keeps that worker as the
- * page's DSF decoder (its frames disposed there): the decodes in flight finish and later bodies
- * decode there, by value. Only a trap that ends the engine (or the kept decoder trapping) ends the
- * open sessions as `gone` (the caller retries once as JSON) and calls `onDecoderLost`. Every
- * restart and fatal failure logs its reason (`failureReason`: a panic the worker posted, the error,
- * or out of memory) and marks it `rum:engine_restart` or `rum:engine_fatal`.
+ * result, up to `RETAIN_BYTES` and `RETAIN_READS` (past either, none: a worker lost after that
+ * ends it `gone`). A restart begins it again on the new worker, its kept reads first and then the
+ * live ones in order, posted while that worker holds fewer than `REPLAY_WINDOW_BYTES` uncredited;
+ * credits already passed on are not passed on twice, and a session opened while the engine
+ * restarts waits for it. A fatal report (`fatal` from a running worker: its GPU is gone, not its
+ * thread) keeps that worker as the page's DSF decoder (its frames disposed there): the decodes in
+ * flight finish and later bodies decode there, by value. A trap that ends the engine leaves no
+ * engine to decode: the open sessions end `gone` (one JSON retry; accepted, out of #611's scope)
+ * and `onDecoderLost` clears the slot. A panic (render or pool worker) or a pool worker's error is
+ * a failure of the worker set like a render trap, handled once: every callback carries its
+ * worker's boot epoch, and a retired worker's late messages are dropped. Every restart and fatal
+ * failure logs and marks (`rum:engine_restart`, `rum:engine_fatal`) only an allowlisted category
+ * (`FailureCategory`); a development build also logs the text.
  *
  * The session flag is injected (`markFailed`): this directory imports only `../api` (T03-001).
  */
@@ -197,10 +202,30 @@ export interface ChunkStats {
   readonly inflight: number;
 }
 
-/** What a failure report knows: a panic the worker posted, its error event's message, its memory. */
+/**
+ * The failure categories the console and perf telemetry carry (#611, T05-013): codes only, never a
+ * payload, a message or a path (they may hold labels, identifiers or source paths).
+ */
+export type FailureCategory =
+  'panic' | 'oom' | 'error' | 'restore-failed' | 'device-lost:unknown' | 'device-lost:destroyed';
+
+const CATEGORIES: readonly FailureCategory[] = [
+  'panic',
+  'oom',
+  'error',
+  'restore-failed',
+  'device-lost:unknown',
+  'device-lost:destroyed',
+];
+
+/** A worker's `fatal` reason as a category: anything not on the allowlist is `error`. */
+export function asCategory(reason: unknown): FailureCategory {
+  return CATEGORIES.find((c) => c === reason) ?? 'error';
+}
+
+/** What a trap report knows: whether the worker posted a panic first, its memory. */
 export interface FailureFacts {
-  readonly panic: string | null;
-  readonly error: string | null;
+  readonly panic: boolean;
   readonly memoryBytes?: number;
 }
 
@@ -210,23 +235,28 @@ const MAX_MEMORY_BYTES = 2 ** 31;
 const OOM_SLACK_BYTES = 64 << 20;
 
 /**
- * Why the engine trapped (#611): the panic the worker posted before it, else the error event's
- * message; with the memory at its maximum, out of memory (an allocation failure aborts without a
- * panic).
+ * Why a worker failed (#611): `panic` when it posted one; else `oom` with the memory at its
+ * maximum (an allocation failure aborts without a panic); else `error`.
  */
-export function failureReason(f: FailureFacts): string {
-  if (f.panic !== null) return `panic: ${f.panic}`;
-  const error = f.error ?? 'an uncaught error';
+export function failureCategory(f: FailureFacts): FailureCategory {
+  if (f.panic) return 'panic';
   if (f.memoryBytes !== undefined && f.memoryBytes >= MAX_MEMORY_BYTES - OOM_SLACK_BYTES) {
-    return `out of memory (${String(Math.round(f.memoryBytes / 2 ** 20))} MiB): ${error}`;
+    return 'oom';
   }
-  return `trap: ${error}`;
+  return 'error';
+}
+
+/** The dev server also logs the failure's own text (never a test, e2e or production build). */
+function debugText(what: string, e: unknown): void {
+  if (import.meta.env.MODE !== 'development') return;
+  const m = errorMessage(e);
+  if (m !== null) console.debug(`pulsus engine: ${what}: ${m}`);
 }
 
 /** `rum:engine_restart` or `rum:engine_fatal` (#611): the reason in perf telemetry, every build. */
 function markFailure(
   name: 'rum:engine_restart' | 'rum:engine_fatal',
-  detail: { reason: string; mode: 'mt' | 'st'; tier: 't1' | 't2' },
+  detail: { reason: FailureCategory; mode: 'mt' | 'st'; tier: 't1' | 't2' },
 ): void {
   if (typeof performance === 'undefined' || typeof performance.mark !== 'function') return;
   try {
@@ -249,17 +279,32 @@ function declined(reason: 'limit' | 'ids' | 'busy' | 'gone', message?: string): 
   });
 }
 
+/**
+ * #611: the reads a session keeps for a replay on a restarted worker, at most: past either bound it
+ * keeps none, and a worker lost after that ends it `gone` (one JSON retry).
+ */
+export const RETAIN_BYTES = 16 << 20;
+export const RETAIN_READS = 4096;
+/** A replay posts reads while the new worker holds fewer uncredited bytes than this. */
+export const REPLAY_WINDOW_BYTES = 8 << 20;
+
 /** An open decode as the host routes it. */
 interface Session {
   credit: (bytes: number) => void;
   readonly resolve: (m: DecodedMessage) => void;
   readonly reject: (e: Error) => void;
-  /**
-   * #611: every read posted, kept until the result, so a restarted worker decodes them again
-   * (never fetched again as JSON).
-   */
-  readonly reads: ArrayBuffer[];
+  /** Reads the current worker has, kept for a replay while `keep`. */
+  sent: ArrayBuffer[];
+  /** Reads the current worker does not have yet, in order (a replay, or a restart under way). */
+  queue: ArrayBuffer[];
+  /** Bytes the current worker has and has not credited. */
+  inflight: number;
+  /** Whether the session still keeps its reads (within `RETAIN_BYTES` and `RETAIN_READS`). */
+  keep: boolean;
+  reads: number;
   ended: boolean;
+  /** `decode-end` went to the current worker. */
+  endSent: boolean;
   /** Bytes posted, and credited to the caller (never more than posted). */
   posted: number;
   credited: number;
@@ -331,8 +376,8 @@ class EngineHost implements Backend {
    * the page's DSF decoder until it traps.
    */
   private decoder: RenderHandle | null = null;
-  /** #611: the current worker's last panic message, and its memory (MT). */
-  private panic: string | null = null;
+  /** #611: the current worker posted a panic; its memory (MT). */
+  private panic = false;
   private memory: WebAssembly.Memory | null = null;
   /** Plan #68 D2: the open decodes, by request. */
   private readonly sessions = new Map<number, Session>();
@@ -362,10 +407,13 @@ class EngineHost implements Backend {
   private start(fault: string | undefined): RenderHandle {
     const st = this.mode === 'st';
     this.epoch += 1;
+    // #611: a retired worker's late messages (a credit, a failure, an error) are dropped here.
+    const epoch = this.epoch;
+    const live = (): boolean => epoch === this.epoch;
     return startRender({
       epoch: this.epoch,
       onDecode: (m) => {
-        this.decodeEvent(m);
+        if (live()) this.decodeEvent(m);
       },
       module: this.module,
       forceT2: this.o.forceT2 || this.demoted,
@@ -375,15 +423,20 @@ class EngineHost implements Backend {
       spawnPool: this.o.spawnPool ?? spawnPool,
       timeoutMs: this.o.timeoutMs ?? BOOT_TIMEOUT_MS,
       onEvents: (json) => {
-        this.events(json);
+        if (live()) this.events(json);
       },
       onError: (e) => {
-        this.trap(e);
+        if (live()) this.trap(e);
       },
-      onPanic: (message) => {
-        this.panic ??= message;
+      // #611: a panic (render or pool worker) is that worker set's failure, at once: a pool that
+      // panics never returns its work, so its decodes would never end.
+      onPanic: () => {
+        if (!live()) return;
+        this.panic = true;
+        this.trap();
       },
       onInputAck: (m) => {
+        if (!live()) return;
         this.bad = m.bad;
         this.batch?.acked(m.buf, m.depth);
       },
@@ -431,13 +484,16 @@ class EngineHost implements Backend {
       case 'decode-credit': {
         const s = this.sessions.get(m.req);
         if (s === undefined) return;
+        s.inflight = Math.max(0, s.inflight - m.bytes);
         // A replay credits the bytes credited before it again: those are not passed on.
         const skip = Math.min(m.bytes, s.skip);
         s.skip -= skip;
         const n = Math.min(m.bytes - skip, s.posted - s.credited);
-        if (n <= 0) return;
-        s.credited += n;
-        s.credit(n);
+        if (n > 0) {
+          s.credited += n;
+          s.credit(n);
+        }
+        this.pump(m.req, s);
         return;
       }
       case 'decoded': {
@@ -497,16 +553,52 @@ class EngineHost implements Backend {
     return null;
   }
 
-  /** #611: each open decode begun again on the new worker with every read it posted. */
+  /**
+   * #611: a restart. A session that kept its reads begins again on the new worker (`up`), its
+   * reads first, paced by that worker's credits; one that kept none ends `gone`.
+   */
+  private holdSessions(): void {
+    for (const [req, s] of [...this.sessions]) {
+      if (!s.keep) {
+        this.sessions.delete(req);
+        s.reject(declined('gone'));
+        continue;
+      }
+      s.queue = [...s.sent, ...s.queue];
+      s.sent = [];
+      s.inflight = 0;
+      s.endSent = false;
+      s.skip = s.credited;
+    }
+  }
+
+  /** #611: each held session begun on the new worker. */
   private replaySessions(worker: WorkerLike): void {
     for (const [req, s] of this.sessions) {
-      s.skip = s.credited;
       worker.postMessage({ t: 'decode-begin', req } satisfies MainToRender);
-      for (const buf of s.reads) {
-        const copy = buf.slice(0);
-        worker.postMessage({ t: 'decode-chunk', req, buf: copy } satisfies MainToRender, [copy]);
-      }
-      if (s.ended) worker.postMessage({ t: 'decode-end', req } satisfies MainToRender);
+      this.pump(req, s);
+    }
+  }
+
+  /**
+   * Gives the current worker the session's queued reads, in order, while it holds fewer
+   * uncredited bytes than the replay window, then its end.
+   */
+  private pump(req: number, s: Session): void {
+    const w = this.decodeWorker();
+    if (w === null) return;
+    while (s.queue.length > 0 && (s.inflight === 0 || s.inflight < REPLAY_WINDOW_BYTES)) {
+      const buf = s.queue.shift();
+      if (buf === undefined) break;
+      if (s.keep) s.sent.push(buf);
+      s.inflight += buf.byteLength;
+      // The kept bytes stay here: a copy goes.
+      const copy = s.keep ? buf.slice(0) : buf;
+      w.postMessage({ t: 'decode-chunk', req, buf: copy } satisfies MainToRender, [copy]);
+    }
+    if (s.queue.length === 0 && s.ended && !s.endSent) {
+      s.endSent = true;
+      w.postMessage({ t: 'decode-end', req } satisfies MainToRender);
     }
   }
 
@@ -534,8 +626,13 @@ class EngineHost implements Backend {
         credit: () => undefined,
         resolve,
         reject,
-        reads: [],
+        sent: [],
+        queue: [],
+        inflight: 0,
+        keep: true,
+        reads: 0,
         ended: false,
+        endSent: false,
         posted: 0,
         credited: 0,
         skip: 0,
@@ -551,18 +648,20 @@ class EngineHost implements Backend {
     return {
       post: (buf) => {
         if (!live()) return;
-        // The bytes are kept until the result (a restart posts them again); a copy goes now.
-        s.reads.push(buf);
         s.posted += buf.byteLength;
-        const w = this.decodeWorker();
-        if (w === null) return;
-        const copy = buf.slice(0);
-        w.postMessage({ t: 'decode-chunk', req, buf: copy } satisfies MainToRender, [copy]);
+        s.reads += 1;
+        if (s.keep && (s.posted > RETAIN_BYTES || s.reads > RETAIN_READS)) {
+          // Past the bound nothing is kept: a worker lost from now on ends this decode `gone`.
+          s.keep = false;
+          s.sent = [];
+        }
+        s.queue.push(buf);
+        this.pump(req, s);
       },
       end: () => {
         if (!live()) return;
         s.ended = true;
-        this.decodeWorker()?.postMessage({ t: 'decode-end', req } satisfies MainToRender);
+        this.pump(req, s);
       },
       abort: () => {
         if (!live()) return;
@@ -800,7 +899,7 @@ class EngineHost implements Backend {
     }
     for (const ev of list) {
       if (ev.t === 'fatal') {
-        this.fatal(ev.reason, 'decoder');
+        this.fatal(asCategory(ev.reason), 'decoder');
         return;
       }
       if (ev.t === 'tier') {
@@ -822,10 +921,16 @@ class EngineHost implements Backend {
 
   /** An uncaught error in the render worker. */
   private trap(e?: unknown): void {
+    const reason = failureCategory({
+      panic: this.panic,
+      ...(this.memory === null ? {} : { memoryBytes: this.memory.buffer.byteLength }),
+    });
+    debugText(reason, e);
     if (this.state === 'dead') {
-      // The worker kept as the decoder after a fatal report trapped: its decodes end `gone`.
+      // The worker kept as the decoder after a fatal report failed (its render or a pool worker):
+      // its decodes end `gone`, once.
       if (this.decoder !== null) {
-        console.error(`pulsus engine: the decoder worker trapped: ${errorMessage(e) ?? 'unknown'}`);
+        console.error(`pulsus engine: the decoder failed: ${reason}`);
         this.decoder.terminate();
         this.decoder = null;
         setReleaser(null);
@@ -833,11 +938,6 @@ class EngineHost implements Backend {
       }
       return;
     }
-    const reason = failureReason({
-      panic: this.panic,
-      error: errorMessage(e),
-      ...(this.memory === null ? {} : { memoryBytes: this.memory.buffer.byteLength }),
-    });
     // While booting the status settles null and `boot` rejects with why: the caller tries the next
     // tier (`bootChain.ts`), so the session is not marked here.
     if (this.state === 'booting') return;
@@ -863,7 +963,7 @@ class EngineHost implements Backend {
   }
 
   /** #611: a restart's reason, logged and marked. */
-  private restarting(reason: string): void {
+  private restarting(reason: FailureCategory): void {
     console.warn(`pulsus engine: restarting after a trap: ${reason}`);
     markFailure('rum:engine_restart', { reason, mode: this.mode, tier: this.tier });
   }
@@ -879,6 +979,7 @@ class EngineHost implements Backend {
     this.state = 'restarting';
     this.failSynths('restart');
     // #611: the open decodes wait for the new worker, which decodes their reads again (`up`).
+    this.holdSessions();
     for (const w of this.statWaits.splice(0)) w('null');
     this.render?.terminate();
     this.ring?.close();
@@ -889,20 +990,15 @@ class EngineHost implements Backend {
     for (const e of old) e.frame.detach();
     // A new worker: its frames are numbered afresh, and its panics are its own.
     this.nextId = 1;
-    this.panic = null;
+    this.panic = false;
     this.memory = null;
     this.render = this.start(this.faultOf(true));
     for (const e of old) e.onFail('restart');
     const s = await this.render.status;
     if (this.isDead()) return;
     if (s === null || !ready(s)) {
-      this.fatal(
-        `restart failed: ${
-          s === null
-            ? this.render.failure()
-            : `status ${String(s.status)}${s.reason === undefined ? '' : ` (${s.reason})`}`
-        }`,
-      );
+      debugText('restart failed', { message: s === null ? this.render.failure() : s.reason });
+      this.fatal('error');
       return;
     }
     this.up(s);
@@ -913,7 +1009,7 @@ class EngineHost implements Backend {
   }
 
   /** The engine ends for the session (#611: `reason` logged and marked `rum:engine_fatal`). */
-  private fatal(reason: string, keep: 'decoder' | 'none' = 'none'): void {
+  private fatal(reason: FailureCategory, keep: 'decoder' | 'none' = 'none'): void {
     if (this.state === 'dead') return;
     console.error(`pulsus engine: fatal: ${reason}`);
     markFailure('rum:engine_fatal', { reason, mode: this.mode, tier: this.tier });

@@ -46,8 +46,8 @@ export interface RenderOptions {
   readonly onEvents: (json: string) => void;
   /** An uncaught error in the render worker (a trap). */
   readonly onError: (e: unknown) => void;
-  /** #611: a panic's message (the render worker's or a pool worker's), before its trap. */
-  readonly onPanic?: (message: string) => void;
+  /** #611: the render worker or a pool worker panicked (its trap follows, or never comes). */
+  readonly onPanic?: () => void;
   /** ST: the worker returned a batch (`input-ack`). */
   readonly onInputAck?: (m: Extract<RenderToMain, { t: 'input-ack' }>) => void;
   /** Plan #68 D2: the boot epoch the worker's chunk references carry (default 1). */
@@ -173,19 +173,23 @@ export function startRender(o: RenderOptions): RenderHandle {
         o.onDecode?.(m);
         return;
       case 'panic':
-        o.onPanic?.(m.message);
+        o.onPanic?.();
+        return;
+      case 'pool-error':
         return;
       case 'spawn-pool': {
         if (memory === null || st) return;
         const p = o.spawnPool();
         pools.push(p);
-        // #611: a pool thread's panic names the trap that follows; its error event is logged.
+        // #611: a pool thread's panic or failure fails the worker set, as a render trap does (a
+        // pool that dies never returns its work). The host handles one failure per boot.
         p.addEventListener('message', (e) => {
           const pm = (e as MessageEvent<RenderToMain>).data;
-          if (pm.t === 'panic') o.onPanic?.(pm.message);
+          if (pm.t === 'panic') o.onPanic?.();
+          else if (pm.t === 'pool-error') o.onError(pm);
         });
         p.addEventListener('error', (e) => {
-          console.error(`pulsus engine: pool worker error: ${errorMessage(e) ?? 'unknown'}`);
+          o.onError(e);
         });
         const msg: PoolMessage = { t: 'pool', module: o.module, memory, ptr: m.ptr };
         p.postMessage(msg);

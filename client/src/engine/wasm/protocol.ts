@@ -196,10 +196,12 @@ export type RenderToMain =
     }
   | { readonly t: 'spawn-pool'; readonly ptr: number }
   /**
-   * #611: a panic's message and location, posted by the engine's panic hook (from the render worker
-   * or a pool worker) just before the trap it ends in.
+   * #611: the engine's panic hook ran (render worker or pool worker), just before its trap; no
+   * payload (T05-013).
    */
-  | { readonly t: 'panic'; readonly message: string }
+  | { readonly t: 'panic' }
+  /** #611: a pool worker's thread ended with an error (posted by `pool.worker.ts`). */
+  | { readonly t: 'pool-error' }
   /** Plan #68 D2 §3.1: bytes the pool has consumed of decode `req`. */
   | { readonly t: 'decode-credit'; readonly req: number; readonly bytes: number }
   /** A decoded range: the chunk's table id and epoch, the head, `ts` and `vs` (transferred). */
