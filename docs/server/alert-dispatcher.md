@@ -297,7 +297,10 @@ in one fenced transaction:
    still in the group and whose `n` is the rule's revision. Resolved: the eligible, non-fresh
    latest firing members that ended. A latest member whose copy left the group (**withdrawn**) is
    in none of them.
-9. **Decide** (first match), then the row's firing set is Active ∪ H; cleanup as above (a group
+9. **Decide** (first match), then the row's firing set is Active ∪ H; cleanup as above, where
+   without a new row only the latest members whose rule still notifies at the revision they were
+   sent with are retained (a disabled or stale identity never keeps a group, or its contact
+   point, in use) (a group
    recreated for episodes that start after W* gets, as its first deadline, the earliest of each
    such copy's origin + its own routes' shortest wait, then the enablement floor); `decided` is
    set.

@@ -10,8 +10,8 @@
 -- schema-15 binary serves this schema: it never reads the new
 -- columns; once an organisation saves a policy, the guard trigger refuses its dispatcher's writes
 -- for that organisation (it would route by the interim route), and the in-use trigger refuses its
--- deletion of a contact point a policy names. There is no Down section (T11-012); the reverse is
--- dropping the triggers, functions, columns and table, which loses only policies.
+-- deletion of a contact point a policy names. There is no Down section (T11-012); to roll back,
+-- follow docs/server/database.md "Rolling back migration 16" (before and after the first save).
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '5min';
 
@@ -38,9 +38,12 @@ ALTER TABLE dispatch_state ADD COLUMN policy_version bigint NOT NULL DEFAULT 0, 
 ALTER TABLE notify_groups ALTER COLUMN rule_id DROP NOT NULL,
   ADD COLUMN receiver_ref text, ADD COLUMN group_labels jsonb, ADD COLUMN receiver_revision bigint,
   ADD COLUMN cutoff_holds uuid[], ADD COLUMN decided boolean NOT NULL DEFAULT true;
--- Every route of the routed version placing this copy (R3-1); NULL on a legacy copy. The column's
--- CHECK holds for every existing row (all NULL).
-ALTER TABLE notify_alerts ADD COLUMN route_ids text[] CHECK (route_ids IS NULL OR cardinality(route_ids) >= 1);
+-- Every route of the routed version placing this copy (R3-1); NULL on a legacy copy. The CHECK is
+-- added NOT VALID (no scan under this transaction's locks) and enforced on new writes at once;
+-- `migrate` validates it afterwards in its own transaction (SHARE UPDATE EXCLUSIVE).
+ALTER TABLE notify_alerts ADD COLUMN route_ids text[];
+ALTER TABLE notify_alerts ADD CONSTRAINT notify_alerts_route_ids_check
+  CHECK (route_ids IS NULL OR cardinality(route_ids) >= 1) NOT VALID;
 -- Bumped by pulsus_receiver_revision: an explicit receiver's lineages are retired when it changes.
 ALTER TABLE contact_points ADD COLUMN receiver_revision bigint NOT NULL DEFAULT 0;
 

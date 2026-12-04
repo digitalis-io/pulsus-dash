@@ -211,3 +211,45 @@ func TestFollowUpIndex(t *testing.T) {
 		})
 	}
 }
+
+// TestFollowUpConstraint (review r2 #4): migration 16 adds the route_ids CHECK NOT VALID, which
+// enforces new writes at once; migrate validates it afterwards in its own transaction, and again
+// whenever it finds it not validated.
+func TestFollowUpConstraint(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			migrate := func() {
+				t.Helper()
+				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+					t.Fatalf("migrate: %v", err)
+				}
+			}
+			validated := func() string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT convalidated::text FROM pg_constraint
+					WHERE conname = 'notify_alerts_route_ids_check' AND conrelid = 'public.notify_alerts'::regclass`)
+			}
+			migrate()
+			if got := validated(); got != "true" {
+				t.Fatalf("after migrate the CHECK is validated %s", got)
+			}
+			storetest.Exec(t, db.SuperURL, `UPDATE pg_constraint SET convalidated = false WHERE conname = 'notify_alerts_route_ids_check'`)
+			code := storetest.ExecCode(t, db.SuperURL, `INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels,
+				event_id, origin, route_ids) SELECT bootstrap_org_id, sha256('g'::bytea), substring(sha512('k'::bytea) from 1 for 24), now(), 'firing',
+				gen_random_uuid(), '{}', 1, now(), '{}' FROM install_state`)
+			if code != "23514" {
+				t.Errorf("an empty route_ids under the NOT VALID CHECK = %q, want 23514", code)
+			}
+			migrate()
+			if got := validated(); got != "true" {
+				t.Errorf("migrate left the CHECK validated %s", got)
+			}
+		})
+	}
+}

@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -175,6 +177,58 @@ func TestPolicyRLS(t *testing.T) {
 			}
 			if n := storetest.OrgQueryInt(t, e.tdb.AppURL, e.org, time.Time{}, "SELECT count(*) FROM notification_policies"); n != 1 {
 				t.Errorf("org A sees %d policy rows", n)
+			}
+		})
+	}
+}
+
+// TestPolicyGetSnapshot (review r2 #10): GET reads the head and the routed version in one snapshot:
+// while saves and switches commit concurrently, every answer's tree is its version's and its routed
+// version is never ahead of it.
+func TestPolicyGetSnapshot(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			dsp := storetest.OpenSession(t, e.tdb.SuperURL)
+			dsp.String("SELECT set_config('pulsus.dispatcher', '2', false)")
+			dsp.String("INSERT INTO dispatch_state (org_id, enabled_at) VALUES ($1, now()) RETURNING 'ok'", uuid.UUID(e.org))
+			stop := make(chan struct{})
+			var bad []string
+			var reads int
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				for {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					v, err := e.svc.Get(itestCtx(t), rc(e.org))
+					if err != nil {
+						bad = append(bad, err.Error())
+						return
+					}
+					reads++
+					want := "pulsus_rule_uid"
+					if v.Version > 0 {
+						want = "v" + strconv.FormatInt(v.Version, 10)
+					}
+					if v.Routed > v.Version || v.BuiltIn != (v.Version == 0) || v.Tree.GroupBy == nil || (*v.Tree.GroupBy)[0] != want {
+						bad = append(bad, fmt.Sprintf("version %d routed %d builtIn %v tree %v", v.Version, v.Routed, v.BuiltIn, *v.Tree.GroupBy))
+					}
+				}
+			}()
+			for i := int64(1); i <= 40; i++ {
+				if _, err := e.svc.Save(itestCtx(t), rc(e.org), i-1, []byte(`{"groupBy":["v`+strconv.FormatInt(i, 10)+`"],"routes":[]}`)); err != nil {
+					t.Fatal(err)
+				}
+				dsp.String("UPDATE dispatch_state SET policy_version = $2 WHERE org_id = $1 RETURNING 'ok'", uuid.UUID(e.org), i)
+			}
+			close(stop)
+			<-done
+			if len(bad) > 0 {
+				t.Errorf("%d of %d reads mixed snapshots, e.g. %s", len(bad), reads, bad[0])
 			}
 		})
 	}

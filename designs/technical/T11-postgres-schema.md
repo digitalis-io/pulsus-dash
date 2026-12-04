@@ -729,7 +729,9 @@ ALTER TABLE dispatch_state ADD COLUMN policy_version bigint NOT NULL DEFAULT 0, 
 ALTER TABLE notify_groups ALTER COLUMN rule_id DROP NOT NULL,       -- NULL for routed groups
   ADD COLUMN receiver_ref text, ADD COLUMN group_labels jsonb, ADD COLUMN receiver_revision bigint,
   ADD COLUMN cutoff_holds uuid[], ADD COLUMN decided boolean NOT NULL DEFAULT true;
-ALTER TABLE notify_alerts ADD COLUMN route_ids text[] CHECK (route_ids IS NULL OR cardinality(route_ids) >= 1);
+ALTER TABLE notify_alerts ADD COLUMN route_ids text[];
+ALTER TABLE notify_alerts ADD CONSTRAINT notify_alerts_route_ids_check
+  CHECK (route_ids IS NULL OR cardinality(route_ids) >= 1) NOT VALID;  -- validated by migrate (T11-013 note)
 ALTER TABLE contact_points ADD COLUMN receiver_revision bigint NOT NULL DEFAULT 0;
 -- notify_alerts_key ON notify_alerts (org_id, alert_key): built by migrate, CONCURRENTLY (T11-013 note)
 ```
@@ -939,7 +941,9 @@ migration and built by `pulsus-dash migrate` after the migrations, as maintenanc
 CONCURRENTLY IF NOT EXISTS` outside any transaction, an `INVALID` leftover of a failed build dropped
 (`DROP INDEX CONCURRENTLY`) and built again. The migration then stays metadata only and adds no
 schema version for the index, so the previous binary keeps its N+1 window; queries are correct
-without the index, only slower, until it exists. Migration 16's `notify_alerts_key` is built this way
+without the index, only slower, until it exists. The same step validates a `CHECK` a migration added
+`NOT VALID` (`VALIDATE CONSTRAINT` in its own transaction, SHARE UPDATE EXCLUSIVE). Migration 16's
+`notify_alerts_key` and `notify_alerts_route_ids_check` are handled this way
 (the leader runs as `pulsus_app`, which cannot create an index, so it is `migrate`, run as the owner).
 
 #### T11-014 — Backfills are jobs

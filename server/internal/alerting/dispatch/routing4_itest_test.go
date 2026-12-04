@@ -186,3 +186,36 @@ func TestDeletedBeforeSwitch(t *testing.T) {
 		})
 	}
 }
+
+// TestStaleIdentityReleasesGroup (review r2 #9): a member whose rule was switched to notify:false
+// before it resolved does not keep its group: after a switch away from its explicit receiver the
+// group closes with no resolution job, and the contact point can be deleted.
+func TestStaleIdentityReleasesGroup(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			x := e.cp(t, e.org, "cp-x", false)
+			e.cp(t, e.org, "cp-d", true)
+			a := e.ruleT(t, e.org, "a", "A")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"receiver":"cp-x","routes":[]}`)
+			e.emitL(t, e.org, a, 1, "firing", t0, map[string]string{})
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			f := t0.Add(10 * time.Second)
+			e.oldRuleVersion(t, e.org, a, map[string]any{"notify": false})
+			e.emitL(t, e.org, a, 1, "resolved", f.Add(time.Minute), map[string]string{})
+			e.clock.Set(f.Add(2 * time.Minute))
+			e.route(t, d, w, e.org, `{"routes":[]}`)
+			e.passTimes(t, d, w, f, 5*time.Minute, 10*time.Minute)
+			if got := summary(to(e.sent(t, e.org), "cp-x")); got != "first@cp-x["+fp(a, 1)+"|]" {
+				t.Errorf("cp-x got %s, want only the first (no resolution)", got)
+			}
+			if n := e.n(t, "SELECT count(*) FROM notify_groups WHERE org_id = $1", e.org); n != 0 {
+				t.Errorf("%d groups left, want the stale group closed", n)
+			}
+			e.oldCP(t, e.org, oldSoftDeleteContactPoint, uuid.UUID(e.org), x)
+		})
+	}
+}

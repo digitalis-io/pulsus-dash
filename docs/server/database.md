@@ -629,8 +629,10 @@ timeout: metadata only, no rewrite and no backfill (T11-012, T11-013). The route
 index `notify_alerts_key` is not in the migration: `pulsus-dash migrate` builds it after the
 migrations (`ensureFollowUpIndexes`, T11-013's note of 2026-12-04) with `CREATE INDEX CONCURRENTLY
 IF NOT EXISTS`, outside any transaction, dropping and rebuilding an `INVALID` leftover of a failed
-build (`TestFollowUpIndex`). Until it exists the dispatcher's reads by alert key are correct, only
-slower. A schema-15 binary serves schema 16 (`TestDispatchGuardOldLeaderOldBinary`,
+build (`TestFollowUpIndex`). The `route_ids` CHECK is added `NOT VALID` (enforced on new writes at
+once, no scan under the migration's locks) and `migrate` validates it afterwards in its own
+transaction (`TestFollowUpConstraint`). Until the index exists the dispatcher's reads by alert key
+are correct, only slower. A schema-15 binary serves schema 16 (`TestDispatchGuardOldLeaderOldBinary`,
 `TestOldReleaseDeleteInUseOldBinary`, `TestRetentionGuardOldBinary`, `make itest-old-binary`).
 There is no Down section; see [rolling back](#rolling-back-migration-16).
 
@@ -640,7 +642,7 @@ There is no Down section; see [rolling back](#rolling-back-migration-16).
 | `dispatch_state.policy_version`, `.switched_at` | the version the dispatcher routes by (0: the interim route) and the boundary B of its switch |
 | `notify_groups.rule_id` | now nullable: NULL on a routed group |
 | `notify_groups.receiver_ref`, `.group_labels`, `.receiver_revision`, `.cutoff_holds`, `.decided` | a routed group's receiver reference (a uid or `@default`; NULL on a legacy group reads `@default`), its labels, the explicit receiver's revision of its last decision, the held rules when its cutoff was taken, and `false` until its first decision |
-| `notify_alerts.route_ids` | `text[]`, the routes placing a routed copy (CHECK: NULL or not empty); NULL on a legacy copy |
+| `notify_alerts.route_ids` | `text[]`, the routes placing a routed copy (CHECK `notify_alerts_route_ids_check`: NULL or not empty, added NOT VALID, validated by `migrate`); NULL on a legacy copy |
 | `notify_alerts_key` | index `(org_id, alert_key)`: a fingerprint's copies across groups; built by `migrate` after the migrations, concurrently |
 | `contact_points.receiver_revision` | `bigint NOT NULL DEFAULT 0`, bumped by `contact_points_receiver_revision` (`BEFORE UPDATE`, `pulsus_receiver_revision`) when `deleted_at` or the integrations' `(uid, disabled)` change; `is_default` does not count |
 | `contact_points_in_use` | `BEFORE UPDATE OF deleted_at ON contact_points` when it becomes set (`pulsus_contact_in_use`): takes the organisation's routing lock, then raises SQLSTATE `PD409` when a policy version in `[policy_version, head]` (`jsonb_path_exists(tree, 'strict $.**.receiver ? (@ == $u)')`) or a group's `receiver_ref` names the uid |

@@ -331,7 +331,19 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 				last = Last{Found: true, Seq: row.Seq, Firing: ms, SentAt: row.SentAt, Revs: revs}
 			}
 		}
-		latest = last.Firing
+		// Without a new row, cleanup retains only the latest members still eligible to be resolved
+		// or kept: a rule that still notifies at the revision the member was sent with (a held
+		// member qualifies too). A disabled or revision-stale identity never keeps a group alive.
+		for _, m := range last.Firing {
+			rs, ok := states[ruleOf(m.Key)]
+			n, has := last.Revs[m.Bytes()]
+			if !has {
+				n = legacyRev
+			}
+			if !ok || (rs.Notify && n == rs.Revision) {
+				latest = append(latest, m)
+			}
+		}
 		win := WindowRouted(eps, last, w, states, legacyRev)
 		dec := DecideRouted(last, win, w, tm.RepeatInterval, rt.sendResolved)
 		if dec.Send {

@@ -222,6 +222,16 @@ func (a *policyRoutes) put(w http.ResponseWriter, r *http.Request) {
 // simulateRequest decodes a simulation strictly: labels (1 to 64 pairs of strings), version
 // "routed" or "head", and an optional draft tree (checked by the service).
 func simulateRequest(body []byte) (policy.SimRequest, *reqError) {
+	// Exact member names first: encoding/json matches field names in any case.
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(body, &members); err != nil {
+		return policy.SimRequest{}, fieldError("", policy.CodeSchema, msgInvalidRequest)
+	}
+	for k := range members {
+		if k != "labels" && k != "version" && k != "policy" {
+			return policy.SimRequest{}, fieldError("/"+strings.NewReplacer("~", "~0", "/", "~1").Replace(k), policy.CodeSchema, msgInvalidRequest)
+		}
+	}
 	var req simulateRequestJSON
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()

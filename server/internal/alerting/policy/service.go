@@ -175,10 +175,12 @@ func head(ctx context.Context, tx *store.OrgTx) (View, store.PolicyRow, bool, er
 	return v, row, found, err
 }
 
-// Get is the head policy (version 0, the built-in tree, when none is saved).
+// Get is the head policy (version 0, the built-in tree, when none is saved). The head and the
+// routed version are read in one read-only snapshot transaction, so the tree, its version and the
+// routed version describe one moment.
 func (s *Service) Get(ctx context.Context, rc *core.RequestCtx) (View, error) {
 	var v View
-	err := s.o.DB.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.o.DB.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		v, _, _, err = head(ctx, tx)
 		return err
@@ -394,7 +396,7 @@ type SimResult struct {
 // one), the key the dispatcher uses (N9). Nothing is stored or audited.
 func (s *Service) Simulate(ctx context.Context, rc *core.RequestCtx, req SimRequest) (SimResult, error) {
 	var res SimResult
-	err := s.o.DB.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.o.DB.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		live, err := liveSet(ctx, tx)
 		if err != nil {
 			return err
