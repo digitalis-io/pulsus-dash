@@ -54,14 +54,25 @@ const SKEW_MS = 60_000;
 
 type Check =
   | { readonly kind: 'idle' }
-  | { readonly kind: 'checking' }
+  | { readonly kind: 'checking'; readonly found: readonly AlertRuleSummary[] }
+  | {
+      readonly kind: 'incomplete';
+      readonly found: readonly AlertRuleSummary[];
+      readonly cursor: string;
+    }
   | { readonly kind: 'done'; readonly found: readonly AlertRuleSummary[] }
   | { readonly kind: 'failed' };
 
+/** Pages one Check or Continue reads before it stops and offers Continue. */
+export const CHECK_PAGES = 50;
+
 /**
  * A create whose outcome is unknown (§4.3): the draft is kept and nothing is retried. Check Rules
- * list searches the first 100 code points of the title, following `nextCursor` until the items
- * predate the attempt by more than 60 s, and lists the rules whose title is exactly the draft's.
+ * list searches the first 100 code points of the title, following `nextCursor` until it is
+ * exhausted or the items predate the attempt by more than 60 s, and lists the rules whose title is
+ * exactly the draft's. One check reads at most `pageLimit` pages: past that the search is
+ * incomplete, Continue reads on from the cursor, and Create anyway waits until it finishes
+ * (review r1 #7).
  */
 export function UncertainCreate(p: {
   readonly title: string;
@@ -70,17 +81,19 @@ export function UncertainCreate(p: {
   readonly search: string;
   readonly busy: boolean;
   readonly onCreateAnyway: () => void;
+  readonly pageLimit?: number;
 }): JSX.Element {
   const api = useApi();
+  const limit = p.pageLimit ?? CHECK_PAGES;
   const [check, setCheck] = useState<Check>({ kind: 'idle' });
-  const run = async (): Promise<void> => {
-    setCheck({ kind: 'checking' });
+  const run = async (from: string | null, before: readonly AlertRuleSummary[]): Promise<void> => {
+    setCheck({ kind: 'checking', found: before });
     const q = titleQuery(p.title);
     const since = p.attemptAt - SKEW_MS;
-    const found: AlertRuleSummary[] = [];
+    const found: AlertRuleSummary[] = [...before];
     try {
-      let cursor: string | null = null;
-      for (let page = 0; page < 50; page++) {
+      let cursor: string | null = from;
+      for (let page = 0; page < limit; page++) {
         const r = await api.listAlertRules(cursor === null ? { q } : { q, cursor });
         let older = false;
         for (const item of r.items) {
@@ -89,25 +102,29 @@ export function UncertainCreate(p: {
           else if (item.title === p.title) found.push(item);
         }
         cursor = r.nextCursor;
-        if (cursor === null || older) break;
+        if (cursor === null || older) {
+          setCheck({ kind: 'done', found });
+          return;
+        }
       }
-      setCheck({ kind: 'done', found });
+      setCheck({ kind: 'incomplete', found, cursor: cursor ?? '' });
     } catch {
       setCheck({ kind: 'failed' });
     }
   };
+  const found = check.kind === 'done' || check.kind === 'incomplete' ? check.found : [];
+  const searching = check.kind === 'checking' || check.kind === 'incomplete';
   return (
     <div role="alert" className={cx(styles['uncertain'])} data-uncertain-create="">
       <h2 className={cx(styles['summaryTitle'])}>{ta('alerts.uncertain.title')}</h2>
       <p className={cx(styles['summaryIntro'])}>{ta('alerts.uncertain.body')}</p>
       {check.kind === 'checking' && <p role="status">{ta('alerts.uncertain.checking')}</p>}
       {check.kind === 'failed' && <p>{ta('alerts.uncertain.checkFailed')}</p>}
-      {check.kind === 'done' && check.found.length === 0 && (
-        <p>{ta('alerts.uncertain.notFound')}</p>
-      )}
-      {check.kind === 'done' && check.found.length > 0 && (
+      {check.kind === 'incomplete' && <p role="status">{ta('alerts.uncertain.incomplete')}</p>}
+      {check.kind === 'done' && found.length === 0 && <p>{ta('alerts.uncertain.notFound')}</p>}
+      {found.length > 0 && (
         <ul className={cx(styles['summaryList'])}>
-          {check.found.map((r) => (
+          {found.map((r) => (
             <li key={r.uid}>
               <Link
                 to={{ pathname: `/t/${p.tenant}/alerts/rules/${r.uid}`, search: p.search }}
@@ -122,10 +139,16 @@ export function UncertainCreate(p: {
         </ul>
       )}
       <div className={cx(styles['dialogActions'])}>
-        <Button isDisabled={check.kind === 'checking'} onPress={() => void run()}>
-          {ta('alerts.uncertain.check')}
-        </Button>
-        <Button isDisabled={p.busy} onPress={p.onCreateAnyway}>
+        {check.kind === 'incomplete' ? (
+          <Button onPress={() => void run(check.cursor, check.found)}>
+            {ta('alerts.uncertain.continue')}
+          </Button>
+        ) : (
+          <Button isDisabled={check.kind === 'checking'} onPress={() => void run(null, [])}>
+            {ta('alerts.uncertain.check')}
+          </Button>
+        )}
+        <Button isDisabled={p.busy || searching} onPress={p.onCreateAnyway}>
           {ta('alerts.uncertain.anyway')}
         </Button>
       </div>
