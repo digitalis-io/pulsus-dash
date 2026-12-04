@@ -377,10 +377,15 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 					return ruleInfo{ID: r, UID: rs.UID, Title: rs.Title, Severity: rs.Severity, Annotations: rs.Annotations}
 				}
 				n := buildPayload(h, dec, firing, win.Resolved, rt.sendResolved, d.o.PublicURL, infoOf, fp)
-				// The worker pause-checks only the rules eligible at this decision: a held member
-				// (H) listed as firing does not hold back the others' notification.
+				// The worker pause-checks only the rules of the eligible alerts the payload carries
+				// (after the sendResolved filter): a held member (H) listed as firing, or a resolved
+				// member left out, does not hold back the others' notification.
 				check := []uuid.UUID{}
-				for _, e := range append(slices.Clone(win.Active), win.Resolved...) {
+				included := slices.Clone(win.Active) // the eligible alerts the payload carries
+				if rt.sendResolved {
+					included = append(included, win.Resolved...)
+				}
+				for _, e := range included {
 					if r := ruleOf(e.Key); !slices.Contains(check, r) {
 						check = append(check, r)
 					}

@@ -734,6 +734,7 @@ ALTER TABLE notify_alerts ADD COLUMN route_ids text[];
 ALTER TABLE notify_alerts ADD CONSTRAINT notify_alerts_route_ids_check
   CHECK (route_ids IS NULL OR cardinality(route_ids) >= 1) NOT VALID;  -- validated by migrate (T11-013 note)
 ALTER TABLE contact_points ADD COLUMN receiver_revision bigint NOT NULL DEFAULT 0;
+ALTER TABLE delivery_jobs ADD COLUMN semantics smallint NOT NULL DEFAULT 0;  -- 2: needs this release's worker
 -- notify_alerts_key ON notify_alerts (org_id, alert_key): built by migrate, CONCURRENTLY (T11-013 note)
 ```
 
@@ -748,7 +749,9 @@ INSERT OR UPDATE OR DELETE` on `notify_groups`, `notify_alerts`, `nflog_lineages
 DELETE` on `alert_events` and `rule_pause_spans`) raises P0001 unless `current_setting('pulsus.dispatcher',
 true) = '2'` (each write transaction of the routing dispatcher sets it) or the row's organisation has
 no saved policy; an unmarked write first takes the routing lock in shared mode for its transaction,
-so it serialises with the first save. Metadata only, no
+so it serialises with the first save. `delivery_jobs_claim_guard` (`BEFORE UPDATE OF claim_token`, a
+semantics-2 row) skips a claim by a session without `pulsus.worker = 2`, so only this release's
+worker sends a job whose payload carries `pauseCheckRules`. Metadata only, no
 backfill (T11-012, T11-013); a schema-15 binary serves the schema, and its dispatcher writes for a
 routed organisation are refused.
 

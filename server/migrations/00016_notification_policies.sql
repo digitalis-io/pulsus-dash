@@ -140,3 +140,27 @@ CREATE TRIGGER alert_events_dispatch_guard_delete BEFORE DELETE ON alert_events
   FOR EACH ROW EXECUTE FUNCTION pulsus_dispatch_guard();
 CREATE TRIGGER rule_pause_spans_dispatch_guard BEFORE DELETE ON rule_pause_spans
   FOR EACH ROW EXECUTE FUNCTION pulsus_dispatch_guard();
+
+-- A delivery job whose payload carries pauseCheckRules (a routed decision, #575) is marked
+-- semantics = 2 at enqueue: a schema-15 worker would pause-check every rule of its alerts and hold
+-- a held member's group back, so only a worker of this release claims it. The constant default
+-- keeps the add metadata only; the schema-15 enqueue leaves 0.
+-- squawk-ignore prefer-bigint-over-smallint
+ALTER TABLE delivery_jobs ADD COLUMN semantics smallint NOT NULL DEFAULT 0;
+
+-- +goose StatementBegin
+-- A claim (claim_token moving) of a semantics-2 job by a session that is not this release's
+-- worker (set_config('pulsus.worker', '2', true) in its claim transaction) skips the row: the
+-- previous release's claim statement simply does not get it, and goes on with its other jobs.
+CREATE FUNCTION pulsus_delivery_claim_guard() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF current_setting('pulsus.worker', true) IS DISTINCT FROM '2' THEN
+    RETURN NULL;
+  END IF;
+  RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER delivery_jobs_claim_guard BEFORE UPDATE OF claim_token ON delivery_jobs
+  FOR EACH ROW WHEN (NEW.semantics >= 2 AND NEW.claim_token IS DISTINCT FROM OLD.claim_token)
+  EXECUTE FUNCTION pulsus_delivery_claim_guard();

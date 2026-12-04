@@ -271,6 +271,22 @@ END $_$;
 
 
 --
+-- Name: pulsus_delivery_claim_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.pulsus_delivery_claim_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+  IF current_setting('pulsus.worker', true) IS DISTINCT FROM '2' THEN
+    RETURN NULL;
+  END IF;
+  RETURN NEW;
+END $$;
+
+
+--
 -- Name: pulsus_delivery_template_fallback(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2304,6 +2320,13 @@ CREATE TRIGGER contact_points_receiver_revision BEFORE UPDATE ON public.contact_
 --
 
 CREATE TRIGGER contact_points_route_revision AFTER INSERT OR DELETE OR UPDATE ON public.contact_points FOR EACH ROW EXECUTE FUNCTION public.pulsus_route_revision();
+
+
+--
+-- Name: delivery_jobs delivery_jobs_claim_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER delivery_jobs_claim_guard BEFORE UPDATE OF claim_token ON public.delivery_jobs FOR EACH ROW WHEN (((new.semantics >= 2) AND (new.claim_token IS DISTINCT FROM old.claim_token))) EXECUTE FUNCTION public.pulsus_delivery_claim_guard();
 
 
 --

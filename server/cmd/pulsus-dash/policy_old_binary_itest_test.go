@@ -340,3 +340,68 @@ func TestRetentionGuardOldBinary(t *testing.T) {
 		})
 	}
 }
+
+// TestClaimGuardOldBinary (review r6 #17): a job whose payload carries pauseCheckRules
+// (delivery_jobs.semantics = 2) is never claimed by the previous release's worker, the only
+// claimant: it stays unclaimed. This release's worker then claims it and delivers B's resolution
+// once while A (listed firing, held at the decision) stays paused; a second such job whose checked
+// rule B is paused before the send is held, not sent.
+func TestClaimGuardOldBinary(t *testing.T) {
+	bin := oldBinary(t)
+	if oldSchema(t) >= policyMigration {
+		t.Skip("the claim guard needs a previous release before migration 16")
+	}
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			p := newPolicyEnv(t, c)
+			old := startOldLeader(t, bin, p.db, p.org.String(), p.kek)
+			cpBody := []byte(`{"uid":"cp-a","name":"cp-a","isDefault":true,"delivery":{"retries":2,"timeoutSeconds":5,"sendResolved":true},
+				"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"value":"` + p.rc.URL + `/a"}}}]}`)
+			if code, _, b := doAt(t, old.addr, "POST", "/api/dash/v1/alerting/contact-points", cpBody); code != 201 {
+				t.Fatalf("old create contact point = %d %s", code, b)
+			}
+			a, b := p.quietRule(t, old.addr, "A"), p.quietRule(t, old.addr, "B")
+			cp := uuid.MustParse(storetest.QueryString(t, p.db.SuperURL, "SELECT id::text FROM contact_points WHERE uid = 'cp-a'"))
+			storetest.Exec(t, p.db.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", a)
+			job := func(check uuid.UUID) uuid.UUID {
+				n := notifytest.Fixture(2)
+				n.Reason, n.Status = "some_resolved", "firing"
+				n.Alerts[0].Status, n.Alerts[0].RuleID = "firing", a
+				n.Alerts[1].Status, n.Alerts[1].RuleID = "resolved", b
+				end := time.Now().UTC()
+				n.Alerts[1].EndsAt = &end
+				n.PauseCheckRules = &[]uuid.UUID{check}
+				id, _ := notifytest.Enqueue(t, p.app, p.org, cp, notifytest.Job{Notification: n})
+				return id
+			}
+			first := job(b)
+			if s := storetest.QueryInt(t, p.db.SuperURL, "SELECT semantics FROM delivery_jobs WHERE id = $1", first); s != 2 {
+				t.Fatalf("semantics %d, want 2", s)
+			}
+			time.Sleep(10 * time.Second) // many claim passes of the previous release's worker
+			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT claim_token FROM delivery_jobs WHERE id = $1", first); n != 0 || p.rc.Count() != 0 {
+				t.Fatalf("the previous release claimed the job (claim_token %d, %d POSTs)", n, p.rc.Count())
+			}
+			old.stop()
+			s := p.startLeader(t)
+			defer s.stop(t)
+			ps := p.rc.Wait(t, 1, 60*time.Second)
+			var body map[string]any
+			if err := json.Unmarshal(ps[0].Body, &body); err != nil || body["status"] != "firing" {
+				t.Fatalf("delivered %s (%v)", ps[0].Body, err)
+			}
+			if storetest.QueryString(t, p.db.SuperURL, "SELECT paused::text FROM alert_rules WHERE id = $1", a) != "true" {
+				t.Fatal("A is no longer paused")
+			}
+			storetest.Exec(t, p.db.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", b)
+			second := job(b)
+			time.Sleep(5 * time.Second)
+			if n := p.rc.Count(); n != 1 {
+				t.Errorf("%d POSTs, want only the first job's (the second's checked rule B is paused)", n)
+			}
+			if st := storetest.QueryString(t, p.db.SuperURL, "SELECT status FROM delivery_jobs WHERE id = $1", second); st != "pending" {
+				t.Errorf("the second job is %s, want pending (held)", st)
+			}
+		})
+	}
+}

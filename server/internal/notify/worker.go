@@ -256,6 +256,9 @@ func (w *Worker) pass(ctx, runCtx context.Context) bool {
 		cctx, cancel := context.WithTimeout(ctx, claimLimit)
 		err := w.o.DB.Tx(cctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 			var err error
+			if err := tx.MarkWorker(ctx); err != nil {
+				return err
+			}
 			jobs, err = tx.ClaimDeliveryJobs(ctx, w.id, min(free, maxClaim))
 			return err
 		})

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -218,6 +219,9 @@ func TestHeldResolutionDelivered(t *testing.T) {
 				strings.Join(js[1].N.Resolved, ",") != fp(b, 1) {
 				t.Fatalf("jobs %s", summary(js))
 			}
+			if n := e.n(t, "SELECT count(*) FROM delivery_jobs WHERE org_id = $1 AND semantics = 2", e.org); n != 2 {
+				t.Errorf("%d routed jobs marked semantics 2, want 2", n)
+			}
 			ps := e.rc.Wait(t, 2, 15*time.Second)
 			e.quiet(t, 2, time.Second)
 			body := posted(t, ps[1:])[0]
@@ -238,6 +242,49 @@ func TestHeldResolutionDelivered(t *testing.T) {
 			}
 			if e.q("SELECT paused::text FROM alert_rules WHERE id = $1", a) != "true" {
 				t.Error("A is no longer paused")
+			}
+		})
+	}
+}
+
+// TestNoSendResolvedPausedRule (review r6 #20): with sendResolved off, B resolves while A joins; the
+// new_alerts job carries A only, and pauseCheckRules lists A only, so B paused between the decision
+// and the send does not hold it: the receiver gets A's new_alerts exactly once.
+func TestNoSendResolvedPausedRule(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true, func(cp *notifytest.ContactPoint) { cp.NoSendResolved = true })
+			a, b := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"groupBy":["team"],"routes":[]}`)
+			x := map[string]string{"team": "x"}
+			e.emitL(t, e.org, b, 1, "firing", t0, x)
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			e.rc.Wait(t, 1, 15*time.Second)
+			f := t0.Add(10 * time.Second)
+			e.emitL(t, e.org, b, 1, "resolved", f.Add(time.Minute), x)
+			e.emitL(t, e.org, a, 1, "firing", f.Add(time.Minute), x)
+			paused := false
+			d.withHook(func(_ context.Context, p hookPoint, reason string) error {
+				if p == hookFlushAfterNflog && reason == "new_alerts" && !paused {
+					paused = true
+					e.pauseAt(t, b, f.Add(5*time.Minute)) // B pauses before the worker sends
+				}
+				return nil
+			})
+			e.passAt(t, d, w, f.Add(5*time.Minute))
+			if !paused {
+				t.Fatal("no new_alerts decision")
+			}
+			ps := e.rc.Wait(t, 2, 15*time.Second)
+			e.quiet(t, 2, time.Second)
+			body := posted(t, ps[1:])[0]
+			as := alertsOf(body)
+			if body["notificationReason"] != "new_alerts" || len(as) != 1 || label(as[0], "alertname") != "A" {
+				t.Errorf("delivered %v with %d alerts, want A's new_alerts only", body["notificationReason"], len(as))
 			}
 		})
 	}
