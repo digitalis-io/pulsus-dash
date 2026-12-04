@@ -583,7 +583,7 @@ func TestDispatchMetrics(t *testing.T) {
 				t.Errorf("jobs_total %v, want 2", got)
 			}
 			d.EndTerm()
-			for _, g := range []string{"dash_alerting_outbox_pending", "dash_alerting_outbox_oldest_pending_seconds", "dash_alerting_dispatch_groups"} {
+			for _, g := range []string{"dash_alerting_dispatch_groups"} { // the outbox gauges are internal/alerting/backlog's (#580)
 				if got := counterOf(t, reg, g, ""); got != 0 {
 					t.Errorf("%s = %v after EndTerm, want 0", g, got)
 				}

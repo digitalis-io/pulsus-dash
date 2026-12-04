@@ -105,10 +105,20 @@ WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg
 UPDATE delivery_jobs SET claim_expires_at = NULL
 WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL;
 
--- name: DeliveryOutcomeCounts :many
-SELECT status, count(*)::bigint AS n FROM notification_deliveries
-WHERE org_id = $1 AND contact_point_id = $2 AND at >= $3 AND status <> 'in_flight'
-GROUP BY status;
+-- DeliveryOutcomes is the one contact-point health query (T16-016, #580 code review r1, r2): the rows
+-- since at by contact point, final status (in_flight excluded) and whether they belong to a test
+-- send (a test row, or any row of a kind=test job, such as the expiry of an unsent test), with the
+-- newest row's time; one contact point, or every one when contact_point_id is NULL. A row whose job
+-- was already pruned counts as a notification unless its status is test.
+-- name: DeliveryOutcomes :many
+SELECT d.contact_point_id::uuid AS contact_point_id, d.status,
+  (d.status = 'test' OR coalesce(j.kind = 'test', false))::bool AS test,
+  count(*)::bigint AS n, max(d.at)::timestamptz AS last_at
+FROM notification_deliveries d
+LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
+WHERE d.org_id = sqlc.arg(org_id) AND d.at >= sqlc.arg(at) AND d.status <> 'in_flight' AND d.contact_point_id IS NOT NULL
+  AND (sqlc.narg(contact_point_id)::uuid IS NULL OR d.contact_point_id = sqlc.narg(contact_point_id)::uuid)
+GROUP BY 1, 2, 3;
 
 -- name: ContactPointByID :one
 SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,

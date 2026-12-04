@@ -434,6 +434,15 @@ paths:
         '409': { description: 'A test of the integration is running (hint.reason test_running), the integration is disabled (integration_disabled), or delivery is disabled by alerting.delivery.enabled false (delivery_disabled)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '500': { description: A stored secret cannot be read, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store unavailable; nothing enqueued by the deadline (hint.reason test_timeout)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/status:
+    get:
+      operationId: getAlertingStatus
+      tags: [alerting]
+      description: 'Alerting health from Postgres, answered by any replica, leader or not (T16-039, #580): the leader lease, the live serve processes (heartbeat within 15 s), whether Postgres has a synchronous standby (T19-019), the answering replica''s clock offset, and the organisation''s evaluation, outbox, delivery and contact-point health under row-level security. Reads one READ ONLY snapshot; writes nothing. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      responses:
+        '200': { description: The status, content: { application/json: { schema: { $ref: '#/components/schemas/AlertingStatus' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/query/promql/range:
     post:
       operationId: postPromqlRange
@@ -2088,3 +2097,85 @@ components:
         responseLength: { type: integer, format: int64, minimum: 0 }
         class: { type: string, x-go-type: string, enum: [http_status, body_too_large, canceled, timeout, dns, connect_refused, connection_reset, tls, internal, not_sent, unknown] }
         reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal] }
+    AlertingStatus:
+      type: object
+      additionalProperties: false
+      required: [mode, shards, self, clockOffsetMs, leader, members, postgres, evaluation, outbox, delivery, contactPoints, contactPointsTruncated]
+      description: GET /api/dash/v1/alerting/status (T16-039). Times are ms since the epoch and ages ms on the Postgres clock.
+      properties:
+        mode: { type: string, x-go-type: string, enum: [leader, sharded], description: 'leader: one fenced leader evaluates every rule (ADR-0073); sharded is not built yet' }
+        shards: { type: integer, minimum: 1 }
+        self: { type: string, format: uuid, description: The answering replica's instance id }
+        clockOffsetMs: { type: number, description: The answering replica's offset of the Postgres clock from its own wall clock }
+        leader: { oneOf: [ { $ref: '#/components/schemas/AlertingLeader' }, { type: 'null' } ], description: null while no live lease is held }
+        members: { type: array, items: { $ref: '#/components/schemas/AlertingMember' }, description: Live serve processes, oldest first }
+        postgres: { type: object, additionalProperties: false, required: [synchronousStandby], properties: { synchronousStandby: { type: boolean, description: synchronous_standby_names is set (T19-019) } } }
+        evaluation: { $ref: '#/components/schemas/AlertingEvaluation' }
+        outbox: { $ref: '#/components/schemas/AlertingQueue' }
+        delivery: { $ref: '#/components/schemas/AlertingQueue' }
+        contactPoints: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/AlertingContactPointHealth' }, description: Live contact points by name (case-insensitive) then uid }
+        contactPointsTruncated: { type: boolean, description: More than 1000 contact points }
+    AlertingLeader:
+      type: object
+      additionalProperties: false
+      required: [instance, name, version, since, token, leaseExpiresAt]
+      properties:
+        instance: { type: string, format: uuid }
+        name: { type: [string, 'null'], description: null when the holder has no live members row }
+        version: { type: [string, 'null'] }
+        since: { $ref: '#/components/schemas/EpochMs' }
+        token: { type: integer, format: int64, minimum: 1, description: The fencing token of the term }
+        leaseExpiresAt: { $ref: '#/components/schemas/EpochMs' }
+    AlertingMember:
+      type: object
+      additionalProperties: false
+      required: [instance, name, roles, version, startedAt, heartbeatAt, isLeader]
+      properties:
+        instance: { type: string, format: uuid }
+        name: { type: string }
+        roles: { type: array, items: { type: string } }
+        version: { type: string }
+        startedAt: { $ref: '#/components/schemas/EpochMs' }
+        heartbeatAt: { $ref: '#/components/schemas/EpochMs' }
+        isLeader: { type: boolean }
+    AlertingEvaluation:
+      type: object
+      additionalProperties: false
+      required: [rules, paused, neverEvaluated, instances, lastEvalAt, oldestEvalAgeMs, since, evals, errors, late, missed]
+      description: The organisation's rule evaluation. evals, errors, late and missed count rule ticks since `since`, the start of the previous whole hour.
+      properties:
+        rules: { type: integer, format: int64, minimum: 0, description: Live rules not paused }
+        paused: { type: integer, format: int64, minimum: 0 }
+        neverEvaluated: { type: integer, format: int64, minimum: 0, description: Live rules not paused with no completed tick }
+        instances: { type: integer, format: int64, minimum: 0 }
+        lastEvalAt: { type: [integer, 'null'], format: int64, minimum: 0, maximum: 253402300799999, description: ms since the epoch; null is none }
+        oldestEvalAgeMs: { type: [integer, 'null'], format: int64, minimum: 0, description: 'Age of the least recently evaluated rule not paused; above its interval only while evaluation is behind' }
+        since: { $ref: '#/components/schemas/EpochMs' }
+        evals: { type: integer, format: int64, minimum: 0 }
+        errors: { type: integer, format: int64, minimum: 0 }
+        late: { type: integer, format: int64, minimum: 0 }
+        missed: { type: integer, format: int64, minimum: 0 }
+    AlertingQueue:
+      type: object
+      additionalProperties: false
+      required: [pending, oldestAgeMs]
+      description: 'A backlog: the outbox (events the dispatcher has not ingested, aged from visibility) or the delivery jobs (unfinished, aged from the oldest due time; 0 while none is due yet)'
+      properties:
+        pending: { type: integer, format: int64, minimum: 0 }
+        oldestAgeMs: { type: [integer, 'null'], format: int64, minimum: 0 }
+    AlertingContactPointHealth:
+      type: object
+      additionalProperties: false
+      required: [uid, name, isDefault, health, successRatio, pending, delivered1h, failed1h, lastDeliveredAt, lastFailedAt]
+      description: 'A contact point''s delivery health over the last hour (T16-016), from its notification_deliveries rows: delivered against failures (failed, expired, retrying, rate_limited, unknown; a redaction_unavailable retry is a retrying row); in_flight rows, decisions that are not sends (coalesced, muted, silenced, inhibited) and every row of a test send (a test row, or any row of a kind=test job, such as an unsent test''s expiry) are not counted. health: unknown with no counted row; failing when the newest counted row is a failure or the success ratio is below 0.5; degraded when the newest delivered but the ratio is below 1; else healthy. pending counts the unfinished notification jobs, apart from health.'
+      properties:
+        uid: { type: string }
+        name: { type: string }
+        isDefault: { type: boolean }
+        health: { type: string, x-go-type: string, enum: [healthy, degraded, failing, unknown] }
+        successRatio: { type: [number, 'null'], minimum: 0, maximum: 1, description: delivered ÷ (delivered + failures) in the last hour; null with no counted row }
+        pending: { type: integer, format: int64, minimum: 0 }
+        delivered1h: { type: integer, format: int64, minimum: 0 }
+        failed1h: { type: integer, format: int64, minimum: 0, description: 'Failures in the last hour: failed, expired, retrying, rate_limited and unknown rows' }
+        lastDeliveredAt: { type: [integer, 'null'], format: int64, minimum: 0, maximum: 253402300799999, description: ms since the epoch; null is none }
+        lastFailedAt: { type: [integer, 'null'], format: int64, minimum: 0, maximum: 253402300799999, description: ms since the epoch; null is none }

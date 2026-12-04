@@ -132,6 +132,8 @@ type Options struct {
 	Now    func() time.Time
 	Rand   func() float64
 	Logger *slog.Logger
+	// Metrics receives the lease metrics (ADR-0073 §11); nil records none.
+	Metrics *Metrics
 }
 
 // term is the current term's state.
@@ -254,6 +256,7 @@ func (l *Lease) preempt() {
 
 func (l *Lease) logLeadership(f core.Fence, r Reason) {
 	l.log.Info("alerting_leadership", "job", l.key, "token", f.Token, "reason", string(r), "holder", l.holder.String())
+	l.o.Metrics.changed(r)
 }
 
 // stepDown ends the current term with reason r.
@@ -261,6 +264,7 @@ func (l *Lease) stepDown(r Reason) {
 	l.mu.Lock()
 	t := l.cur
 	l.cur, l.fenced = nil, nil
+	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	if t != nil {
 		t.cancel()
@@ -277,6 +281,7 @@ func (l *Lease) refuse() {
 	l.refused = true
 	t := l.cur
 	l.cur, l.fenced = nil, nil
+	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	if t != nil {
 		t.cancel()
@@ -339,6 +344,7 @@ func (l *Lease) stepDownQuiet() {
 	l.mu.Lock()
 	t := l.cur
 	l.cur = nil
+	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	if t != nil {
 		t.cancel()
@@ -643,6 +649,7 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		return true
 	}
 	l.cur = &term{fence: f, cancel: tcancel}
+	l.o.Metrics.leading(f.Token)
 	l.fenced = nil
 	l.wakePending = false
 	l.lastProgress = recv
@@ -665,6 +672,7 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		renewAt = recv
 		l.log.Info("alerting_leadership", "job", l.key, "token", f.Token, "reason", string(ReasonAcquired),
 			"holder", l.holder.String(), "adopted", true)
+		l.o.Metrics.changed(ReasonAcquired)
 	} else {
 		l.logLeadership(f, ReasonAcquired)
 	}
@@ -727,6 +735,7 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		_, _, ok, err := conn.Renew(rctx, f, l.p.TTL)
 		cancel()
 		rrecv := l.o.Now()
+		l.o.Metrics.renewed(rrecv.Sub(rbegin))
 		l.triggerSample()
 		if stopping, _ := l.state(); stopping {
 			return true
@@ -802,6 +811,7 @@ func (l *Lease) release(ctx context.Context, r Reason, refuse bool) error {
 	}
 	conn, res, sent, t := l.conn, l.reserved, l.sent, l.cur
 	l.reserved, l.cur, l.fenced = nil, nil, nil
+	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	l.poke()
 	if t != nil {
@@ -878,5 +888,6 @@ func (l *Lease) sampler(ctx context.Context) {
 			samples = append(samples, Sample{Sent: sent, Received: recv, PG: pg})
 		}
 		l.clock.Observe(samples)
+		l.o.Metrics.clockOffset(l.clock.Offset())
 	}
 }

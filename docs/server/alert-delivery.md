@@ -237,13 +237,15 @@ write `expired` decision rows like any job: the health badge and meta-alert (T16
 
 ## Metrics
 
-They are registered on `serve`'s Prometheus registry; the metrics endpoint is #580.
+They are registered on `serve`'s Prometheus registry and served on the [admin listener](alerting-status.md#the-admin-listener).
+The job backlog gauges (`dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds`)
+are measured on every process by the [backlog refresher](alerting-status.md#the-backlog-gauges),
+also with delivery disabled.
 
 | Metric | Type and labels |
 |---|---|
 | `dash_alerting_delivery_attempts_total` | counter; `integration`, `outcome` = `delivered`, `retrying`, `rate_limited`, `failed`, `unknown`, `expired`, `test`. `unknown` has an empty `integration` |
 | `dash_alerting_delivery_duration_seconds` | histogram 0.05–30 s; `integration` |
-| `dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds` | gauges over every organisation, every 15 s |
 | `dash_alerting_delivery_in_flight` | gauge |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` = `true`, `false` |
 | `dash_egress_denied_total` | counter; `reason` = `scheme`, `host`, `address`, `mode` |

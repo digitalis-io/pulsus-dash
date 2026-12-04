@@ -2,11 +2,10 @@ package dispatch
 
 import "github.com/prometheus/client_golang/prometheus"
 
-// metrics are the dispatcher's metrics (#601 §4.6). The gauges are refreshed every 15 s while
-// leading and zeroed when the term ends; the counters count committed decisions only.
+// metrics are the dispatcher's metrics (#601 §4.6). The groups gauge is refreshed every 15 s while
+// leading and zeroed when the term ends; the counters count committed decisions only. The outbox
+// backlog gauges are internal/alerting/backlog's, measured on every process (#580).
 type metrics struct {
-	pending  prometheus.Gauge
-	oldest   prometheus.Gauge
 	groups   prometheus.Gauge
 	sent     *prometheus.CounterVec
 	jobs     prometheus.Counter
@@ -18,10 +17,6 @@ type metrics struct {
 
 func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 	m := &metrics{
-		pending: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_outbox_pending",
-			Help: "Outbox events not yet ingested by the dispatcher, over every organisation."}),
-		oldest: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_outbox_oldest_pending_seconds",
-			Help: "Age of the oldest pending outbox event since it became visible."}),
 		groups: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_dispatch_groups",
 			Help: "Aggregation groups the dispatcher holds, over every organisation."}),
 		sent: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_notifications_total",
@@ -41,7 +36,7 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 	if reg == nil {
 		return m, nil
 	}
-	for _, c := range []prometheus.Collector{m.pending, m.oldest, m.groups, m.sent, m.jobs, m.skipped, m.deferred, m.failed, m.lag} {
+	for _, c := range []prometheus.Collector{m.groups, m.sent, m.jobs, m.skipped, m.deferred, m.failed, m.lag} {
 		if err := reg.Register(c); err != nil {
 			return nil, err
 		}

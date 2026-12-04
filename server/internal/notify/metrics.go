@@ -6,12 +6,11 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// metrics are the delivery engine's metrics (plan #572 §4, ADR-0073 §11).
+// metrics are the delivery engine's metrics (plan #572 §4, ADR-0073 §11). The job backlog gauges
+// are internal/alerting/backlog's, measured on every process (#580).
 type metrics struct {
 	attempts      *prometheus.CounterVec
 	duration      *prometheus.HistogramVec
-	pending       prometheus.Gauge
-	oldestDue     prometheus.Gauge
 	inFlight      prometheus.Gauge
 	claimsExpired *prometheus.CounterVec
 }
@@ -23,10 +22,6 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "dash_alerting_delivery_duration_seconds",
 			Help:    "Duration of delivery sends.",
 			Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30}}, []string{"integration"}),
-		pending: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_delivery_jobs_pending",
-			Help: "Delivery jobs not yet finished, over every organisation."}),
-		oldestDue: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_delivery_oldest_due_seconds",
-			Help: "Age of the oldest due pending delivery job."}),
 		inFlight: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_delivery_in_flight",
 			Help: "Sends in flight in this process."}),
 		claimsExpired: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_delivery_claims_expired_total",
@@ -35,7 +30,7 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 	if reg == nil {
 		return m, nil
 	}
-	for _, c := range []prometheus.Collector{m.attempts, m.duration, m.pending, m.oldestDue, m.inFlight, m.claimsExpired} {
+	for _, c := range []prometheus.Collector{m.attempts, m.duration, m.inFlight, m.claimsExpired} {
 		if err := reg.Register(c); err != nil {
 			return nil, err
 		}

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-12-03 |
+| **Version** | 1.15-rc · 2026-12-03 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -358,10 +358,14 @@ hygiene report and retention run under their own `job_leases` leases on the `wor
 **MUST** — `GET /api/dash/v1/alerting/status` (`x-permission: alert.rule.read`) MUST answer from
 Postgres on every replica with: `mode` (`leader` or `sharded`), `shards`, the leader (instance id,
 name, version, `since`, token, `leaseExpiresAt`) or `null`, the live members (instance id, name,
-roles, version, `heartbeatAt`, `isLeader`), the leader's last stats (rules, instances, last tick,
-tick lag p99, late and missed in the last hour, outbox pending and oldest age, delivery jobs
-pending), and the answering replica's clock offset. Every process MUST export the metrics of
-ADR-0073 §11 on the admin port. Leadership MUST NOT affect `/readyz`.
+roles, version, `heartbeatAt`, `isLeader`), `postgres.synchronousStandby` (T19-019), the
+answering replica's clock offset, and the requesting organisation's evaluation (rules, paused,
+never evaluated, instances, last evaluation, age of the least recently evaluated rule, evaluations,
+errors, late and missed since the previous whole hour), outbox and delivery backlog (pending and
+oldest age) and per-contact-point delivery health, read under row-level security in one read-only
+snapshot (no organisation sees another's counts). Tick lag p99 is the metric
+`dash_alerting_tick_lag_seconds`. Every process MUST export the metrics of ADR-0073 §11 on the
+admin port. Leadership MUST NOT affect `/readyz`.
 
 #### 4.2.1 Sharding later
 
@@ -1553,6 +1557,7 @@ credentials.
 | 1.11-rc | 2026-12-03 | #572, [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md): T16-038 per-organisation claims of `3 · timeout + 10 s`, the pre-send check, the fenced send mark, `unknown` rows resent uncapped until the delivery lifetime, one row per HTTP attempt; T16-016 the content type class and length instead of a response excerpt, `in_flight`, `unknown` and `expired` rows; T16-014 "5 retries (6 attempts)" and `Retry-After` up to the lifetime; §4.9 `Notifier.Render`, secrets inside one `UseAll`, the webhook wire, no redirects; T16-019 the `redact.Policy` hook, fail closed, the default policy (tenant policy #604) |
 | 1.12-rc | 2026-12-03 | #604: T16-019 the coverage rule with closed applied and exempt lists per integration; the organisation's policy at the render's version; an unusable policy fails the job with a `redaction` decision row, a failed read retries it with one refreshed `redaction_unavailable` row |
 | 1.14-rc | 2026-12-03 | #601, #617, [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) (Proposed): §4.8 the dispatcher folds the outbox into durable episodes and decides each deadline as of its time; the `GroupWait` contract (from the evaluator's pre-COMMIT `visible_at` stamp; a stall between stamp and COMMIT shortens it); cutoffs; empty groups restart from a future episode; the interim default route; T16-013 sent identities, random-id lineages, outbox consumed at ingest, one fenced transaction per deadline; T16-029 `notify` off retires the lineage, back on sends a fresh `first`, through `notify_revision`; §4.3 and §9 a new leader resumes the durable groups (no rebuild); §4.9 the labels on the wire (`pulsus_state`); new T16-040 (delivery needs a KEK); §10 `itest:dispatch-webhook`, `itest:alert-ha-failover` (dispatch part), `itest:outbox-idempotency` per integration |
+| 1.15-rc | 2026-12-03 | #580: T16-039 the status route's statistics are the requesting organisation's, read from Postgres under row-level security (evaluation, outbox and delivery backlog, per-contact-point health) instead of the leader's cross-organisation stats; tick lag p99 is the `dash_alerting_tick_lag_seconds` metric; the route also reports `postgres.synchronousStandby`; ADR-0073 §11 amended to match (the `refused` change reason, the tenant-scoped statistics) |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

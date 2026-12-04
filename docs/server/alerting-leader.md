@@ -107,12 +107,27 @@ samples after every lease statement and every `poll`, each on its own pool conne
 the one with the lowest round trip if it is at most 100 ms: offset = Postgres time − the midpoint
 of the local send and receive times. The `now()` of a lease statement is never used: it is the
 transaction start and can precede a lock wait of up to 2 s. The lease loop never waits for the
-sampler. `|offset| > 1 s` logs `alerting_clock_offset` at most once a minute.
+sampler. `|offset| > 1 s` logs `alerting_clock_offset` at most once a minute, and every sample
+round sets `dash_alerting_clock_offset_seconds`.
+
+## Metrics
+
+The lease registers the six lease metrics of ADR-0073 §11 on the process registry, served by the
+[admin listener](alerting-status.md#the-admin-listener): `dash_alerting_leader` and
+`dash_alerting_lease_fencing` follow the term; `dash_alerting_leader_changes_total{reason}` counts
+each `alerting_leadership` line (an adoption counts as `acquired`); `dash_alerting_lease_renew_seconds`
+times every renewal; `dash_alerting_fenced_writes_rejected_total` counts the writes a
+`leader.Writer` saw fenced (`Lease.RejectedWrite`); `dash_alerting_clock_offset_seconds` is the
+sampler's offset. [Meanings and alerts](alerting-status.md#lease-and-tick-metrics).
 
 ## Members
 
 Each process upserts its `members` row every 5 s (`instance`, host name, roles, version,
-`started_at`, `heartbeat = now()`, `stats`) and deletes rows silent for an hour. The row is removed
+`started_at`, `heartbeat = now()`, `stats`) and deletes rows silent for an hour. A row whose
+heartbeat is younger than 15 s is a live member, as the
+[status route](alerting-status.md#the-status-route) lists them; after each heartbeat the process
+runs the [synchronous-standby check](alerting-status.md#the-synchronous-standby-warning) until it
+has warned. The row is removed
 on shutdown. `stats` is NULL until the process abdicates: `Candidate.Abdicate(ctx, reason)` (called
 by the evaluator when its query source is wedged) refuses the lease and writes
 `{"querySourceWedged": true}` at once. The process keeps serving the API; a restart clears it.
@@ -161,6 +176,7 @@ example `PULSUS_DASH_ALERTING_LEASE_TTL`.
 | `alerting_lease_reserve_failed` | warn | `job`, `error` | the release connection could not be reserved; the release then uses a pool connection |
 | `alerting_release_unconfirmed` | warn | `job`, `pid`, `error` | the in-flight lease transaction's backend was not confirmed gone in 300 ms |
 | `alerting_clock_offset` | warn | `offset` | the absolute offset is above 1 s, at most once a minute |
+| `alerting_sync_standby_missing` | warn | `live_candidates`, `hint` | once per process: more than one live candidate and no synchronous standby (T19-019) |
 | `alerting_lease_released_without_term` | info | `job`, `token`, `why` (`deadline`, `liveness`, `unadoptable`), `released`, `error` | the best-effort release by holder after a term passed its local deadline, or of a live lease of its own that it would not adopt |
 | `alerting_abdicate_failed` | warn | `error` | the abdication of a wedged query source could not write its `members.stats` |
 | `alerting_pass_failed`, `alerting_pass_ignored_cancel`, `alerting_heartbeat_failed`, `alerting_release_failed`, `alerting_member_delete_failed` | warn | `error` | the named failure |
@@ -196,6 +212,4 @@ lease row every 20 ms.
 
 - The yield to a candidate that can reach PulsusDB when the leader cannot (ADR-0073 §8): #593.
 - Routing, grouping and the timers that ADR-0073 §3 also puts on the leader: #575, #577.
-- `GET /api/dash/v1/alerting/status`, the admin listener with the `dash_alerting_*` metrics, and
-  the synchronous-standby warning: #580.
 - The watchdog lease holder (`alerting/watchdog` is only seeded).

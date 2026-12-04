@@ -163,7 +163,7 @@ func TestServeRefusesBypassRole(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db, cfg, _ := migratedDB(t, c, "")
-			s := startServe(t, cfg, []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + db.SuperURL, deliveryOff})
+			s := startServe(t, cfg, []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + db.SuperURL, deliveryOff, adminOff})
 			want := "pulsus-dash: postgres role \"postgres\" bypasses row-level security; serve must connect as pulsus_app\n"
 			if code := s.exit(t); code != 1 || !strings.HasSuffix(s.stderr.String(), want) {
 				t.Errorf("exit %d stderr %q, want 1 ending %q", code, s.stderr.String(), want)
@@ -194,7 +194,7 @@ func TestReadyzPostgresStopped(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			db, cfg, _ := migratedDB(t, c, "")
 			proxied, stop := storetest.NewProxy(t, db.AppURL)
-			s := startServe(t, cfg, []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + proxied, deliveryOff})
+			s := startServe(t, cfg, []string{"PG_OWNER=" + db.OwnerURL, "PG_APP=" + proxied, deliveryOff, adminOff})
 			s.waitReady(t)
 			stop()
 			deadline := time.Now().Add(3 * time.Second)

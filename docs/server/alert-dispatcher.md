@@ -250,12 +250,13 @@ It logs `dispatch state pruned` with the counts of rows actually deleted, or
 
 ## Metrics
 
-Registered on the process registry (served once #580 lands):
+Registered on the process registry and served on the [admin listener](alerting-status.md#the-admin-listener).
+The outbox backlog gauges (`dash_alerting_outbox_pending`, `dash_alerting_outbox_oldest_pending_seconds`)
+are measured on every process by the [backlog refresher](alerting-status.md#the-backlog-gauges), not
+by the dispatcher:
 
 | Metric | Type | Meaning |
 |---|---|---|
-| `dash_alerting_outbox_pending` | gauge | unconsumed outbox events over every organisation, every 15 s |
-| `dash_alerting_outbox_oldest_pending_seconds` | gauge | age of the oldest unconsumed event since it became visible |
 | `dash_alerting_dispatch_groups` | gauge | aggregation groups |
 | `dash_alerting_notifications_total` | counter; `reason` | nflog rows written |
 | `dash_alerting_dispatch_jobs_total` | counter | delivery jobs enqueued |

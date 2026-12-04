@@ -54,6 +54,8 @@ type runEnv struct {
 	LeaderWork leader.WorkFunc
 	LeaseRand  func() float64
 	LeaseStore func(lease.Store) lease.Store
+	// BacklogEvery replaces the backlog gauges' refresh interval (tests; 0 = 15 s).
+	BacklogEvery time.Duration
 }
 
 // signalContext is cancelled by SIGINT or SIGTERM. The process exits when run returns, so the

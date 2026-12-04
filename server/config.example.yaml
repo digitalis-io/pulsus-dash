@@ -6,6 +6,8 @@
 server:
   roles: [all]                  # only "all" in this release (T06-003)
   listen: 0.0.0.0:8080          # host:port
+  admin_listen: 127.0.0.1:9090  # host:port of the admin listener (GET /metrics only, T19-018);
+                                # "" disables it. Never expose it through the ingress.
   shutdown_grace: 15s           # 1s to 30s
   public_url: ""                # optional: the URL users open; serve checks once that the
                                 # document headers arrive intact (T19-002)

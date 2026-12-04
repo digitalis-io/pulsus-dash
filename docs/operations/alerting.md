@@ -2,8 +2,9 @@
 
 This page is for operators who run PulsusIX alerting: how the parts fit together, how failover
 behaves, what to configure, how to size it, what to watch and what to do when something breaks. It
-covers alerting as built through the dispatcher and the default route (#601) and the delivery
-engine (#572). The user's view is
+covers alerting as built through the dispatcher and the default route (#601), the delivery
+engine (#572), and the status route, admin metrics listener and synchronous-standby warning
+(#580). The user's view is
 [Alerting](../user/alerting.md); the developer's is the
 [alerting server overview](../server/alerting.md). Deployment in general is
 [Deploying Pulsus Dash](deploy.md).
@@ -11,8 +12,8 @@ engine (#572). The user's view is
 Design: [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
 [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md),
 [ADR-0076](../../designs/adr/0076-notification-episodes-and-lineages.md),
-[T16](../../designs/technical/T16-alert-evaluator.md) §4.2, §4.8 and §4.9 (T16-040),
-[T19](../../designs/technical/T19-deployment.md) T19-008 and T19-010,
+[T16](../../designs/technical/T16-alert-evaluator.md) §4.2, §4.8 and §4.9 (T16-039, T16-040),
+[T19](../../designs/technical/T19-deployment.md) T19-008, T19-010, T19-018 and T19-019,
 [T18](../../designs/technical/T18-security.md) T18-019 to T18-021.
 
 ## What runs where
@@ -109,12 +110,15 @@ leader cut off from PulsusDB go to Error under their policy.
 
 **Synchronous standby.** The no-duplicate guarantee across a Postgres failover assumes a
 synchronous standby: an asynchronous replica promoted after losing writes may re-derive and re-send
-transitions from the lost window (ADR-0073 §8). The start-up warning for this is
-[#580](https://github.com/digitalis-io/pulsus-dash/issues/580).
+transitions from the lost window (ADR-0073 §8). With more than one live replica and an empty
+`synchronous_standby_names`, each replica logs `alerting_sync_standby_missing` once, and
+`GET /api/dash/v1/alerting/status` reports `postgres.synchronousStandby: false`
+([details](../server/alerting-status.md#the-synchronous-standby-warning)).
 
 ## Requirements
 
-- **Postgres 15 or 16**, schema 13 or newer ([upgrade](#upgrading-to-schema-13)).
+- **Postgres 15 or 16**, schema 13 or newer ([upgrade](#upgrading-to-schema-13)). With more than
+  one replica (the M and L profiles), a **synchronous standby** (T19-019): see above.
 - **NTP on the Postgres hosts.** Lease expiry uses the Postgres clock only, and every replica
   schedules ticks in Postgres time. A clock jumping forward expires the lease early (one extra,
   safe failover); a jump back delays a crash takeover by the jump.
@@ -167,6 +171,7 @@ Related keys outside `alerting.*`:
 | `server.public_url` | `""` | an absolute `http` or `https` URL | `externalURL` in notifications, and each alert's `generatorURL` (`<public_url>/alerting/rules/<uid>`) |
 | `server.shutdown_grace` | `15s` | 1 s to 30 s | how long sends in flight may finish on SIGTERM; a send cut short is retried at once with the same key |
 | `server.roles` | `[all]` | only `all` in this release | every replica is a candidate and runs delivery workers |
+| `server.admin_listen` | `127.0.0.1:9090` | `host:port`, or `""` to disable | the admin listener: `GET` and `HEAD /metrics` only, never the public listener ([scraping](#scraping)) |
 
 ### `egress.*`
 
@@ -253,23 +258,62 @@ minutes each, plus every change.
 
 ## Metrics
 
-The delivery engine and the dispatcher register these metrics on each process's metrics registry.
-**No endpoint serves them yet**: the admin listener that exposes them is
-[#580](https://github.com/digitalis-io/pulsus-dash/issues/580). Until then, watch the logs and the
-tables in the runbooks below.
+Every replica serves its metrics on the **admin listener**, `GET /metrics` (`HEAD` answers the headers only) on
+`server.admin_listen`, in the Prometheus text format. The public listener never serves them
+(T19-018). The full list, with the Go and process collectors, is in
+[Alerting status and metrics](../server/alerting-status.md#the-admin-listener).
+
+### Scraping
+
+The default `127.0.0.1:9090` is reachable from the same host or pod only: run the scraper as a
+sidecar, or set `server.admin_listen: 0.0.0.0:9090` (or the pod IP) and restrict the port with a
+network policy. Never route it through the ingress. Scrape every replica, not the service: the
+leader metrics are per process. `""` disables the listener.
+
+```yaml
+server:
+  admin_listen: 0.0.0.0:9090        # PULSUS_DASH_SERVER_ADMIN_LISTEN
+```
+
+### The leader, the lease and the ticks
+
+| Metric | Type and labels | Meaning |
+|---|---|---|
+| `dash_alerting_leader` | gauge | 1 while this replica leads, else 0 |
+| `dash_alerting_lease_fencing` | gauge | the term's token while leading, else 0 |
+| `dash_alerting_leader_changes_total` | counter; `reason` (`acquired`, `lost`, `released`, `fenced`, `yielded`, `refused`) | terms begun and ended, by reason |
+| `dash_alerting_lease_renew_seconds` | histogram, 5 ms to 5 s | lease renewal latency |
+| `dash_alerting_fenced_writes_rejected_total` | counter | leader writes refused by the lease guard |
+| `dash_alerting_clock_offset_seconds` | gauge | Postgres clock minus this replica's clock |
+| `dash_alerting_ticks_total` | counter; `outcome` (`on_time`, `late`, `missed`) | rule ticks on the leader |
+| `dash_alerting_tick_lag_seconds` | histogram, 0.1 s to 120 s | from a tick to its evaluation's start |
+
+### The backlog
+
+Every replica measures the backlog every 15 s, over every organisation, whether delivery and
+dispatch are enabled or not and whether it leads or not: a backlog that nothing consumes (for
+example with `alerting.delivery.enabled: false`) still shows. The ages are computed by Postgres, so
+every replica reports the same values whatever its own clock; alert on `max`.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `dash_alerting_outbox_pending` | gauge | outbox events the dispatcher has not ingested |
+| `dash_alerting_outbox_oldest_pending_seconds` | gauge | age of the oldest of them since it became visible |
+| `dash_alerting_delivery_jobs_pending` | gauge | unfinished delivery jobs |
+| `dash_alerting_delivery_oldest_due_seconds` | gauge | how long the oldest due unfinished job has waited (0 while none is due) |
+
+### Delivery and dispatch
+
+The delivery engine and the dispatcher register these while delivery is enabled.
 
 | Metric | Type and labels | Meaning |
 |---|---|---|
 | `dash_alerting_delivery_attempts_total` | counter; `integration`, `outcome` (`delivered`, `retrying`, `rate_limited`, `failed`, `unknown`, `expired`, `test`) | every attempt and decision; `unknown` has an empty `integration` |
 | `dash_alerting_delivery_duration_seconds` | histogram, 0.05 s to 30 s; `integration` | send latency |
-| `dash_alerting_delivery_jobs_pending` | gauge | unfinished jobs over every organisation, every 15 s |
-| `dash_alerting_delivery_oldest_due_seconds` | gauge | age of the oldest due unfinished job, every 15 s |
 | `dash_alerting_delivery_in_flight` | gauge | sends in flight in this process |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` (`true`, `false`) | claims taken over after they expired; `true` means a send had started (outcome unknown) |
 | `dash_egress_denied_total` | counter; `reason` (`scheme`, `host`, `address`, `mode`) | outbound requests the egress policy refused |
 | `pulsus_redaction_policy_failures_total` | counter; `stage` (`read`, `compile`, `apply`) | redaction policy failures: a failed version read (the job is retried), an unusable stored document, a failed `Apply` (the job fails) |
-| `dash_alerting_outbox_pending` | gauge | outbox events the dispatcher has not ingested, over every organisation, every 15 s on the leader |
-| `dash_alerting_outbox_oldest_pending_seconds` | gauge | age of the oldest of them since it became visible |
 | `dash_alerting_dispatch_groups` | gauge | aggregation groups |
 | `dash_alerting_notifications_total` | counter; `reason` (`first`, `new_alerts`, `some_resolved`, `all_resolved`, `repeat`, `reset`) | `nflog` rows written |
 | `dash_alerting_dispatch_jobs_total` | counter | delivery jobs enqueued |
@@ -278,29 +322,33 @@ tables in the runbooks below.
 | `dash_alerting_dispatch_failed_total` | counter; `stage` | failed dispatcher steps (`alerting_dispatch_failed`) |
 | `dash_alerting_dispatch_flush_lag_seconds` | histogram | time from a group's deadline to its decision |
 
-The leader metrics of ADR-0073 §11 (`dash_alerting_leader`, `dash_alerting_lease_fencing`,
-`dash_alerting_leader_changes_total`, `dash_alerting_clock_offset_seconds`,
-`dash_alerting_ticks_total`, `dash_alerting_tick_lag_seconds` and the others) and `GET /api/dash/v1/alerting/status` are also #580.
-
 ### What to alert on
 
-| Signal | Today (logs and tables) | With #580 (metrics) |
+Alert on the metrics; the logs and tables in the third column find the cause
+([runbooks](#runbooks)). The expressions sum over every replica's series.
+
+| Signal | Alert | Cause in the logs and tables |
 |---|---|---|
-| No leader | no `alerting_leadership reason=acquired` since the last step-down for more than 30 s; or the `job_leases` query below shows an expired lease | `sum(dash_alerting_leader) == 0` for 30 s |
-| More than one leader | — (Postgres refuses the old leader's writes; a defect if it persists) | `sum(dash_alerting_leader) > 1` for 20 s |
-| Leadership flapping | more than a few `alerting_leadership` lines an hour | `rate(dash_alerting_leader_changes_total[1h])` |
-| Clock offset | `alerting_clock_offset` (above 1 s) | `abs(dash_alerting_clock_offset_seconds) > 2` for 5 min |
-| Evaluation behind | `late` or `missed` growing in `rule_eval_stats`; `alerting_query_abandoned`, `alerting_query_source_wedged` | tick lag p99 above 10 s |
-| Rules not evaluated | `alerting_rule_skipped`, `alerting_rule_plan_refused` | — |
-| Dispatch behind | unconsumed `alert_events` and their oldest `visible_at` ([nothing is sent](#nothing-is-sent)) | `dash_alerting_outbox_oldest_pending_seconds > 60` |
-| Notifications with nowhere to go | `alerting_dispatch_no_receiver` (hourly per organisation) | `increase(dash_alerting_dispatch_skipped_total[15m]) > 0` |
-| Dispatcher failing | `alerting_dispatch_failed` with `stage` | `increase(dash_alerting_dispatch_failed_total[15m]) > 0` |
-| Deliveries backing up | `delivery_jobs` pending count and oldest `due_at` | `dash_alerting_delivery_oldest_due_seconds > 60` |
-| Deliveries failing or expiring | `alerting_delivery_failed`, `alerting_delivery_expired` | `increase(dash_alerting_delivery_attempts_total{outcome=~"failed\|expired"}[15m]) > 0` |
-| Egress denials | `alerting_delivery_failed class=internal` | `increase(dash_egress_denied_total[15m]) > 0` |
-| Secret store | `secret not usable` warnings; `secret store disabled` at start-up | — |
-| Redaction policy | `alerting_delivery_failed class=redaction`, `alerting_delivery_deferred class=redaction_unavailable`, `redaction_policy_unusable` | `increase(pulsus_redaction_policy_failures_total[15m]) > 0` |
-| Partitions | `alerting_partitions_failed` | — |
+| No leader | `sum(dash_alerting_leader) == 0 or absent(dash_alerting_leader)` for 30 s | [no leader](#no-leader-or-leadership-flapping); `GET /api/dash/v1/alerting/status` shows `leader: null` |
+| More than one leader | `sum(dash_alerting_leader) > 1` for 20 s | Postgres refuses the old leader's writes; a defect if it persists |
+| Leadership flapping | `sum(increase(dash_alerting_leader_changes_total{reason!="acquired"}[1h])) > 3` | `alerting_leadership` lines with their `reason` |
+| Lease renewals slow | `histogram_quantile(0.99, sum by (le) (rate(dash_alerting_lease_renew_seconds_bucket[5m]))) > 1` | Postgres latency, replica CPU starvation |
+| Writes fenced | `sum(increase(dash_alerting_fenced_writes_rejected_total[15m])) > 0` | `alerting_leadership reason=fenced`: a paused leader; harmless once |
+| Clock offset | `max(abs(dash_alerting_clock_offset_seconds)) > 2` for 5 min | `alerting_clock_offset`; NTP |
+| Evaluation behind | `histogram_quantile(0.99, sum by (le) (rate(dash_alerting_tick_lag_seconds_bucket[10m]))) > 10` for 10 min | `late` and `missed` in `rule_eval_stats`; `alerting_query_abandoned`, `alerting_query_source_wedged` |
+| Ticks missed | `sum(increase(dash_alerting_ticks_total{outcome="missed"}[15m])) > 0` | `missed_ranges` in `rule_eval_stats` ([evaluation behind](#evaluation-falling-behind)) |
+| Rules not evaluated | — (the watchdog is [#577](https://github.com/digitalis-io/pulsus-dash/issues/577)) | `evaluation.neverEvaluated` and `oldestEvalAgeMs` in the status; `alerting_rule_skipped`, `alerting_rule_plan_refused` |
+| Dispatch behind | `max(dash_alerting_outbox_oldest_pending_seconds) > 60` | unconsumed `alert_events` ([nothing is sent](#nothing-is-sent)) |
+| Notifications with nowhere to go | `sum(increase(dash_alerting_dispatch_skipped_total[15m])) > 0` | `alerting_dispatch_no_receiver` (hourly per organisation) |
+| Dispatcher failing | `sum(increase(dash_alerting_dispatch_failed_total[15m])) > 0` | `alerting_dispatch_failed` with `stage` |
+| Deliveries backing up | `max(dash_alerting_delivery_oldest_due_seconds) > 60` | `delivery_jobs` pending count and oldest `due_at` |
+| Deliveries failing or expiring | `sum(increase(dash_alerting_delivery_attempts_total{outcome=~"failed\|expired"}[15m])) > 0` | `alerting_delivery_failed`, `alerting_delivery_expired`; `contactPoints[].health` in the status |
+| Egress denials | `sum by (reason) (increase(dash_egress_denied_total[15m])) > 0` | [egress denied](#egress-denied), by `reason` |
+| Redaction policy | `sum by (stage) (increase(pulsus_redaction_policy_failures_total[15m])) > 0` | `alerting_delivery_failed class=redaction`, `alerting_delivery_deferred class=redaction_unavailable`, `redaction_policy_unusable` |
+| Metrics not scraped | `up{job="pulsus-dash-admin"} == 0` (your scrape job) | the admin listener: `admin listening` at start-up |
+| No synchronous standby | — (a setting, checked at start) | `alerting_sync_standby_missing`; `postgres.synchronousStandby` in the status |
+| Secret store | — | `secret not usable` warnings; `secret store disabled` at start-up |
+| Partitions | — | `alerting_partitions_failed` |
 
 ## Looking at the tables
 
@@ -325,7 +373,15 @@ COMMIT;
 
 ### No leader, or leadership flapping
 
-Look at the lease and the members:
+Ask any replica for the status (it answers from Postgres, leader or not):
+
+```sh
+curl -s http://<replica>:8080/api/dash/v1/alerting/status | jq '{leader, members, postgres}'
+```
+
+`leader: null` means no live lease; `members` lists the replicas that heartbeat, and `isLeader`
+the holder. `dash_alerting_leader_changes_total` by `reason` shows how terms end. Or look at the
+lease and the members in Postgres:
 
 ```sql
 SELECT holder, fencing, expires_at, expires_at > now() AS live FROM job_leases WHERE job_key = 'alerting/leader';
@@ -348,7 +404,9 @@ A single replica restarted after a crash leads again within `ttl` + 1 s; that is
 
 ### Evaluation falling behind
 
-Symptoms: rules evaluated late, missed ticks, alerts that fire late.
+Symptoms: rules evaluated late, missed ticks, alerts that fire late. `dash_alerting_tick_lag_seconds`
+and `dash_alerting_ticks_total{outcome}` show it on the leader; the status's `evaluation` block
+gives the organisation's `late` and `missed` of the last two hours and `oldestEvalAgeMs`. Per rule:
 
 ```sql
 SELECT rule_id, sum(evals) AS evals, sum(late) AS late, sum(missed) AS missed,
@@ -372,7 +430,8 @@ The evaluation watchdog that pages "rule not evaluating" is
 
 ### Nothing is sent
 
-A rule fires but no notification arrives. Follow the path from the outbox to the receiver:
+A rule fires but no notification arrives. The status's `outbox`, `delivery` and `contactPoints`
+blocks show where it stops; then follow the path from the outbox to the receiver:
 
 ```sql
 -- 1. Is the outbox consumed? Unconsumed events and the oldest one's age.
@@ -447,7 +506,12 @@ and a fixed error text; the receiver's answer is never logged or stored.
 | `body_too_large` | the answer exceeded 10 MiB | no |
 | `internal` | an egress denial, a URL that fails the checks at send time, or a fault | no |
 
-The contact-point health badge and the meta-alert on a failing contact point are
+Each contact point's `health` (`healthy`, `degraded`, `failing`, `unknown`), success ratio,
+deliveries and failures in the last hour, and pending jobs are in the status's `contactPoints`.
+`failing` means its newest attempt in the hour failed (sends are failing now, whatever succeeded
+earlier) or fewer than half succeeded; an ongoing redaction policy-read failure counts as a
+failing attempt ([details](../server/alerting-status.md#contact-point-health)). The health badge in the screens and
+the meta-alert on a failing contact point are
 [#577](https://github.com/digitalis-io/pulsus-dash/issues/577).
 
 **Test sends.** `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`
@@ -464,9 +528,11 @@ the clocks NTP-synchronised. Logs: `contact point test` (`contact_point`, `integ
 ### Egress denied
 
 A denial is a failed attempt with class `internal` and error `send failed: internal error during
-send`, and it counts in `dash_egress_denied_total{reason}`. The worker does not log the reason,
-and that metric is not served until #580, so check the configuration against the receiver.
-Surfacing the refusal reason is [#615](https://github.com/digitalis-io/pulsus-dash/issues/615).
+send`, and it counts in `dash_egress_denied_total{reason}`. The worker does not log the reason:
+read it from that metric on the admin listener (`curl -s http://127.0.0.1:9090/metrics | grep
+dash_egress_denied_total` on the replica), then check the configuration against the receiver.
+Surfacing the reason on the delivery row is
+[#615](https://github.com/digitalis-io/pulsus-dash/issues/615).
 
 | Reason | Cause | Fix |
 |---|---|---|
@@ -494,8 +560,8 @@ Redaction fails closed; the cause decides what happens to the job
 | jobs end `failed` with `redaction policy failed`; `alerting_delivery_failed class=redaction`; `redaction_policy_unusable` with the organisation and version; a `failed` row with `error_class` `redaction` | the organisation's stored policy cannot be used (a document from a newer server, or edited by hand), or `Apply` failed | `GET /api/dash/v1/redaction-policy` shows the stored document and its version; `PUT` a valid one with `If-Match` set to that version. Failed jobs are not retried; later notifications render under the new policy |
 | jobs stay pending with `redaction policy unavailable`; `alerting_delivery_deferred class=redaction_unavailable`; one `retrying` row per job with `error_class` `redaction_unavailable` | the policy's version read failed (Postgres trouble) | fix Postgres; the jobs are retried with the backoff and delivered once the read succeeds (their row then says `redaction policy recovered`), or expire at the end of their lifetime |
 
-`pulsus_redaction_policy_failures_total{stage}` (`read`, `compile`, `apply`) counts both, once
-#580 serves the metrics. To see the rows of a contact point:
+`pulsus_redaction_policy_failures_total{stage}` (`read`, `compile`, `apply`) counts both. To see
+the rows of a contact point:
 
 ```sql
 SELECT at, job_id, status, error_class, error FROM notification_deliveries
@@ -549,6 +615,8 @@ upgraded, so finish the roll promptly.
 ## Related pages
 
 - [Alerting leader lease](../server/alerting-leader.md): statements, states, shutdown, logs
+- [Alerting status and metrics](../server/alerting-status.md): the status route, the admin
+  listener, every lease and tick metric, the synchronous-standby warning
 - [Alert evaluator](../server/alert-evaluator.md): ticks, deadlines, failure modes, logs
 - [Alert dispatcher](../server/alert-dispatcher.md): episodes, deadlines, the decision table,
   nflog lineages, the triggers, retention

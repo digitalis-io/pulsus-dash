@@ -263,8 +263,9 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 ## Limits
 
 - One process evaluates every rule. Sharding is ADR-0073 §12.
-- Silences, maintenance windows, the watchdog and meta-alerts and the metrics endpoint are not
-  built yet (#577, #580). The [dispatcher](alert-dispatcher.md) runs after the evaluator in the
+- Silences, maintenance windows, the watchdog and meta-alerts are not built yet (#577). The tick
+  metrics (`dash_alerting_ticks_total`, `dash_alerting_tick_lag_seconds`) count as ticks commit
+  and are served on the [admin listener](alerting-status.md#lease-and-tick-metrics). The [dispatcher](alert-dispatcher.md) runs after the evaluator in the
   same leader pass (#601) and the [delivery engine](alert-delivery.md) sends its jobs (#572).
 - The rows of deleted rules are kept.
 - `rules_for_eval` lists every live rule of every organisation. It returns ids, versions and
