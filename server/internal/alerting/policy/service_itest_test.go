@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -253,6 +256,36 @@ func TestPolicyRejectsNUL(t *testing.T) {
 			}
 			if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_policies"); n != 0 {
 				t.Errorf("%d versions written", n)
+			}
+		})
+	}
+}
+
+// TestSimulateImpossibleRuleUID (review r5 #18): at version 0, a pulsus_rule_uid no rule can have
+// (a NUL, another shape) is not looked up: the HTTP answer is 200 with groupKey null.
+func TestSimulateImpossibleRuleUID(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			srv := httptest.NewServer(gateway.New(gateway.Deps{Policies: e.svc, Org: e.org}))
+			t.Cleanup(srv.Close)
+			for _, uid := range []string{`a\u0000b`, `Not A Uid`} {
+				resp, err := http.Post(srv.URL+"/api/dash/v1/alerting/routing/simulate", "application/json",
+					strings.NewReader(`{"labels":{"alertname":"A","pulsus_rule_uid":"`+uid+`"}}`))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var body struct {
+					Version int64 `json:"version"`
+					Matches []struct {
+						GroupKey *string `json:"groupKey"`
+					} `json:"matches"`
+				}
+				err = json.NewDecoder(resp.Body).Decode(&body)
+				_ = resp.Body.Close()
+				if err != nil || resp.StatusCode != 200 || body.Version != 0 || len(body.Matches) != 1 || body.Matches[0].GroupKey != nil {
+					t.Errorf("uid %s: %d %+v (%v), want 200 with groupKey null", uid, resp.StatusCode, body, err)
+				}
 			}
 		})
 	}

@@ -31,6 +31,10 @@ type Notification struct {
 	// set by the dispatcher; a test notification and an older leader leave them empty.
 	Thread    string `json:"thread,omitempty"`
 	MsgDomain string `json:"msgDomain,omitempty"`
+	// PauseCheckRules are the rules the worker checks for a pause before each attempt (#575): the
+	// rules of the members that were eligible (not held) at the dispatch decision. Absent (a job
+	// queued before routing, or by an earlier release): every rule of the alerts is checked.
+	PauseCheckRules *[]uuid.UUID `json:"pauseCheckRules,omitempty"`
 }
 
 // Alert is one alert of a notification. Fingerprint is 16 hex of the instance's labels_hash.

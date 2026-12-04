@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"time"
 
@@ -71,6 +72,9 @@ func (e *ValidationError) Error() string { return "policy: invalid tree" }
 type ConflictError struct{ Current View }
 
 func (e *ConflictError) Error() string { return "policy: the policy changed since it was read" }
+
+// ruleUID is the shape of an alert rule's uid (alert_rules.uid CHECK).
+var ruleUID = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 
 // ErrStored is a stored version that no longer parses (never written by this service).
 var ErrStored = errors.New("policy: the stored policy is unreadable")
@@ -409,8 +413,9 @@ func (s *Service) Simulate(ctx context.Context, rc *core.RequestCtx, req SimRequ
 		res.Trace = tr.Steps
 		legacy := res.Version == 0 && !res.Draft
 		var legacyKey *string
-		if legacy {
-			id, ok, err := tx.RuleIDAnyByUID(ctx, req.Labels["pulsus_rule_uid"])
+		if uid := req.Labels["pulsus_rule_uid"]; legacy && ruleUID.MatchString(uid) {
+			// A uid no rule can have (another shape, a NUL) is not looked up: groupKey stays null.
+			id, ok, err := tx.RuleIDAnyByUID(ctx, uid)
 			if err != nil {
 				return err
 			}

@@ -188,3 +188,57 @@ func TestHeldDisabledNotListed(t *testing.T) {
 		})
 	}
 }
+
+// TestHeldResolutionDelivered (review r5 #17): with A paused (held, kept firing) and B resolved in
+// one routed group, the some_resolved job lists A as firing and B as resolved, as decided, and the
+// worker delivers it to the receiver exactly once while A stays paused: only B's rule (eligible at
+// the decision) is pause-checked.
+func TestHeldResolutionDelivered(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			a, b := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"groupBy":["team"],"routes":[]}`)
+			x := map[string]string{"team": "x"}
+			e.emitL(t, e.org, a, 1, "firing", t0, x)
+			e.emitL(t, e.org, b, 1, "firing", t0, x)
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			e.rc.Wait(t, 1, 15*time.Second)
+			f := t0.Add(10 * time.Second)
+			e.pauseAt(t, a, f.Add(time.Minute))
+			e.emitL(t, e.org, a, 1, "paused", f.Add(time.Minute), x)
+			e.emitL(t, e.org, b, 1, "resolved", f.Add(2*time.Minute), x)
+			e.passAt(t, d, w, f.Add(5*time.Minute))
+			js := e.sent(t, e.org)
+			if len(js) != 2 || js[1].N.Reason != "some_resolved" || strings.Join(js[1].N.Firing, ",") != fp(a, 1) ||
+				strings.Join(js[1].N.Resolved, ",") != fp(b, 1) {
+				t.Fatalf("jobs %s", summary(js))
+			}
+			ps := e.rc.Wait(t, 2, 15*time.Second)
+			e.quiet(t, 2, time.Second)
+			body := posted(t, ps[1:])[0]
+			if body["notificationReason"] != "some_resolved" {
+				t.Errorf("the receiver got %v, want B's some_resolved", body["notificationReason"])
+			}
+			var firing, resolved int
+			for _, al := range alertsOf(body) {
+				switch al["status"] {
+				case "firing":
+					firing++
+				case "resolved":
+					resolved++
+				}
+			}
+			if firing != 1 || resolved != 1 {
+				t.Errorf("the delivered body has %d firing and %d resolved alerts, want A firing and B resolved", firing, resolved)
+			}
+			if e.q("SELECT paused::text FROM alert_rules WHERE id = $1", a) != "true" {
+				t.Error("A is no longer paused")
+			}
+		})
+	}
+}

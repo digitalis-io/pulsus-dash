@@ -874,6 +874,11 @@ func (r *job) retry(ctx context.Context, wait time.Duration, lastErr string) {
 // rules are the distinct rules of the notification's alerts (one for a dispatcher group, none for
 // a test notification).
 func (r *job) rules() []uuid.UUID {
+	if r.n.PauseCheckRules != nil {
+		// A routed decision's eligible rules (#575): a member kept firing for a rule held at the
+		// decision does not hold back the others' notification.
+		return *r.n.PauseCheckRules
+	}
 	var out []uuid.UUID
 	for _, a := range r.n.Alerts {
 		if a.RuleID != (uuid.UUID{}) && !slices.Contains(out, a.RuleID) {

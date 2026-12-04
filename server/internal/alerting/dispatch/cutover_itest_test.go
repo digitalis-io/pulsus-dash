@@ -836,6 +836,14 @@ func TestPruneKeepsSpanForDeferredDeadline(t *testing.T) {
 					t.Errorf("a repeat was sent at W1 for the held rule")
 				}
 			}
+			gk := `r1|@default|{team="x"}`
+			if s := e.q(`SELECT (cutoff_event_id IS NULL AND cutoff_deadline IS NULL)::text FROM notify_groups WHERE org_id = $1 AND group_key = $2`,
+				e.org, gk); s != "true" {
+				t.Errorf("the replacement leader left W1 deferred")
+			}
+			if got := e.nextFlush(t, e.org, gk); !got.Equal(w1.Add(time.Minute)) {
+				t.Errorf("next deadline W1 + %v, want W1 + 1 m", got.Sub(w1))
+			}
 		})
 	}
 }

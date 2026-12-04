@@ -205,7 +205,9 @@ A rule paused through the [rules API](alert-rules-api.md) (#616) sends nothing u
   episode that ended before or during the pause is sent as resolved then.
 - A paused rule that is deleted ends its episodes at `deleted_at` as any deleted rule.
 
-Jobs enqueued before the pause are held by the delivery worker, which checks the rule's flag before
+Jobs enqueued before the pause are held by the delivery worker (in a routed group, for the rules listed in the payload's
+`pauseCheckRules`: those eligible at the decision, so a held member kept firing never holds back
+another rule's resolution), which checks the rule's flag before
 marking each attempt ([alert delivery](alert-delivery.md#one-job)).
 
 So pausing a firing rule sends no resolution; the receiver hears of the alert again only when it
@@ -321,7 +323,8 @@ in one fenced transaction:
 | 7 | otherwise | none; cleanup resets a group with nothing active and nothing retained (a withdrawn group ends with a `reset` row, no resolved) |
 
 The payload of a routed group carries its `groupKey`, `groupLabels`, the `routeId`/`routePath` of
-its first copy's route, the routed fingerprints (16 hex of SHA-256("fp1" ‖ rule ‖ labels hash))
+its first copy's route, `pauseCheckRules` (the rules eligible at the decision, which the worker
+pause-checks), the routed fingerprints (16 hex of SHA-256("fp1" ‖ rule ‖ labels hash))
 and each alert's own rule fields; a retained legacy group keeps its payload fields and
 fingerprints.
 

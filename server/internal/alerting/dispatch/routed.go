@@ -376,8 +376,17 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 					rs := snap.Rules[r]
 					return ruleInfo{ID: r, UID: rs.UID, Title: rs.Title, Severity: rs.Severity, Annotations: rs.Annotations}
 				}
-				l, err := f.sendRouted(open, rt, dec, firing, win.Resolved, buildPayload(h, dec, firing, win.Resolved, rt.sendResolved,
-					d.o.PublicURL, infoOf, fp))
+				n := buildPayload(h, dec, firing, win.Resolved, rt.sendResolved, d.o.PublicURL, infoOf, fp)
+				// The worker pause-checks only the rules eligible at this decision: a held member
+				// (H) listed as firing does not hold back the others' notification.
+				check := []uuid.UUID{}
+				for _, e := range append(slices.Clone(win.Active), win.Resolved...) {
+					if r := ruleOf(e.Key); !slices.Contains(check, r) {
+						check = append(check, r)
+					}
+				}
+				n.PauseCheckRules = &check
+				l, err := f.sendRouted(open, rt, dec, firing, win.Resolved, n)
 				if err != nil {
 					return err
 				}
