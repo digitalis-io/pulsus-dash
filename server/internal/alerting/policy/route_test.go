@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -146,7 +147,7 @@ func TestRouteDeterministicProperty(t *testing.T) {
 			t.Fatalf("seed %d: grown: %v", seed, fe)
 		}
 		after := ids(g, grown)
-		if !reflect.DeepEqual(after[:len(after)-1], before) {
+		if !slices.Equal(after[:len(after)-1], before) {
 			t.Fatalf("seed %d: a fresh sibling changed other ids:\n%v\n%v", seed, before, after)
 		}
 	}

@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp/syntax"
 	"slices"
@@ -58,7 +59,11 @@ func matchers(n int) string {
 }
 
 func oneMatcher(name, op, value string) string {
-	return fmt.Sprintf(`{"routes":[{"matchers":[{"name":%q,"op":%q,"value":%q}]}]}`, name, op, value)
+	b, err := json.Marshal(map[string]any{"routes": []any{map[string]any{"matchers": []any{map[string]string{"name": name, "op": op, "value": value}}}}})
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
 }
 
 // TestValidateTree (§3.1): one row per refusal code, and the limits' edges, which pass.

@@ -32,7 +32,7 @@
        }
       ],
       "continue": false,
-      "groupInterval": "2m",
+      "groupInterval": "30s",
       "routes": []
      }
     ]
