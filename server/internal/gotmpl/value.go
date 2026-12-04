@@ -245,8 +245,12 @@ func eq(a any, bs []any) (bool, error) {
 			case a == nil || b == nil:
 				t = a == nil && b == nil
 			default:
-				// The standard executor's == on two non-basic values: an error when the second
-				// is not comparable, else equal only for the same type and fields.
+				// The standard executor's == on two non-basic values: operands of different
+				// kinds (a collection and a struct) cannot be compared; then an error when the
+				// second is not comparable, else equal only for the same type and fields.
+				if valueKind(a) != valueKind(b) {
+					return false, errExec
+				}
 				_, bTime := b.(time.Time)
 				_, bComp := b.(Comparable)
 				if !bTime && !bComp {
@@ -266,6 +270,24 @@ func eq(a any, bs []any) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// The kinds of non-basic values, as reflect sees the model's types.
+const (
+	sliceKind = iota + 1
+	mapKind
+	structKind
+)
+
+// valueKind is a non-basic value's kind: a map (a label set included), a list, or a struct.
+func valueKind(v any) int {
+	if isMap(v) {
+		return mapKind
+	}
+	if _, ok := listLen(v); ok {
+		return sliceKind
+	}
+	return structKind
 }
 
 // lt is a < b over the basic kinds.
