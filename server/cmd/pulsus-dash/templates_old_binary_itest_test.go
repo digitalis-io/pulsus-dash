@@ -38,7 +38,9 @@ func TestTemplatesOldBinary(t *testing.T) {
 			org := storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")
 			rc := notifytest.NewReceiver(t)
 			kek, _ := kekFile(t, t.TempDir(), "kek")
-			old := startOldWith(t, bin, db, "kek:\n  provider: file\n  key_ref: file:"+kek+"\n"+
+			// The admin listener (#631) is off: its default port may be taken on the host; a
+			// previous release without it is before this gate's merge base.
+			old := startOldServerWith(t, bin, db, "  admin_listen: \"\"\n", "kek:\n  provider: file\n  key_ref: file:"+kek+"\n"+
 				"egress:\n  allow_http: true\n  exceptions: [{org: "+org+", cidr: 127.0.0.0/8}]\n")
 			cp := []byte(`{"uid":"cp-t","name":"cp-t","delivery":{"retries":2,"timeoutSeconds":5,"sendResolved":true},
 				"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"value":"` + rc.URL + `/hook"}}}]}`)
