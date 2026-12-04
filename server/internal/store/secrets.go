@@ -135,6 +135,21 @@ func (t *OrgTx) UpsertSecret(ctx context.Context, r SecretRow) (uuid.UUID, bool,
 	return uuid.UUID(res.ID.Bytes), res.Inserted, nil
 }
 
+// InsertSecretIfAbsent inserts an inline secret under r.ID only when its slot is empty; it returns
+// the id and true when it inserted, or false when the slot already held a secret (#576).
+func (t *OrgTx) InsertSecretIfAbsent(ctx context.Context, r SecretRow) (uuid.UUID, bool, error) {
+	ids, err := t.q.InsertSecretIfAbsent(ctx, dbgen.InsertSecretIfAbsentParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID), OwnerTable: r.OwnerTable,
+		OwnerID: pgUUID(r.OwnerID), Field: r.Field, Ciphertext: r.Ciphertext, Nonce: r.Nonce, DekID: pgUUID(r.DekID), Aad: r.AAD,
+		RotatedAt: pgtype.Timestamptz{Time: r.RotatedAt, Valid: true}})
+	if err != nil {
+		return uuid.Nil, false, fmt.Errorf("store: insert secret: %w", err)
+	}
+	if len(ids) == 0 {
+		return uuid.Nil, false, nil
+	}
+	return uuid.UUID(ids[0].Bytes), true, nil
+}
+
 // DeleteSecret deletes one secret (a hard delete, T11 §4.0) and reports whether it existed.
 func (t *OrgTx) DeleteSecret(ctx context.Context, id uuid.UUID) (bool, error) {
 	n, err := t.q.DeleteSecret(ctx, dbgen.DeleteSecretParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})

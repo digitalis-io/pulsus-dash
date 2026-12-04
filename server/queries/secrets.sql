@@ -43,3 +43,11 @@ ON CONFLICT (org_id) WHERE retired_at IS NULL DO NOTHING;
 
 -- name: RetireDataKey :exec
 UPDATE data_keys SET retired_at = now() WHERE org_id = $1 AND id = $2 AND retired_at IS NULL;
+
+-- name: InsertSecretIfAbsent :many
+-- An organisation's system key (#576): inserted only when its slot is empty, so concurrent first
+-- uses keep one value; no row returned means another writer's value is kept.
+INSERT INTO secrets (org_id, id, kind, owner_table, owner_id, field, ciphertext, nonce, dek_id, aad, rotated_at)
+VALUES ($1, $2, 'inline', $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT (org_id, owner_table, owner_id, field) DO NOTHING
+RETURNING id;

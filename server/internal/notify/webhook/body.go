@@ -97,7 +97,8 @@ var errTooLarge = errors.New("webhook: the body does not fit")
 // fails with redact.ErrPolicy, and nothing is rendered. The alerts are rn.Alerts (SelectAlerts'
 // order and maxAlerts, rn.Truncated dropped). A body over 4 MiB drops alerts from the end, each
 // round rendering the title and message again over the alerts kept (rn.Rerender); after seven
-// rounds the longest prefix that fits with the worst-case title and message is taken.
+// rounds the longest prefix that fits with the worst-case title and message is taken. Kept is the
+// number of rn.Alerts the body carries (a prefix).
 func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCtx, policy redact.Policy) (notify.RenderResult, error) {
 	if _, err := parse(dc.Settings); err != nil {
 		return notify.RenderResult{}, err
@@ -163,7 +164,7 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 			return notify.RenderResult{}, err
 		}
 		if len(out) <= maxBody {
-			return notify.RenderResult{Body: out, Fallback: fallback}, nil
+			return notify.RenderResult{Body: out, Fallback: fallback, Kept: len(b.Alerts)}, nil
 		}
 		if len(b.Alerts) == 0 {
 			return notify.RenderResult{}, errTooLarge
@@ -224,7 +225,7 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	if len(out) > maxBody {
 		return notify.RenderResult{}, errTooLarge
 	}
-	return notify.RenderResult{Body: out, Fallback: fallback}, nil
+	return notify.RenderResult{Body: out, Fallback: fallback, Kept: len(b.Alerts)}, nil
 }
 
 // encodeAlert is one alert as the body encodes it (no HTML escaping), for the size estimates.

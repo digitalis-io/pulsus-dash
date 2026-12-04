@@ -23,7 +23,9 @@ type ruleInfo struct {
 }
 
 // buildNotification is the delivery payload (notify.Notification v1) of a decision: the active
-// episodes as firing alerts, then, with sendResolved, the resolved ones.
+// episodes as firing alerts, then, with sendResolved, the resolved ones. Each alert carries its
+// episode's 24-byte key (rule id ‖ labels_hash) as hex: the worker records the alerts a frozen
+// body carries by it (#576); no integration emits it.
 func buildNotification(r ruleInfo, d Decision, win Window, sendResolved bool, publicURL string) notify.Notification {
 	return buildPayload(payloadHead{groupKey: GroupKey(r.ID), routeID: routeID, routePath: []string{routeID},
 		groupLabels: map[string]string{"alertname": r.Title}}, d, win.Active, win.Resolved, sendResolved, publicURL,
@@ -60,7 +62,7 @@ func buildPayload(h payloadHead, d Decision, firing, resolved []Episode, sendRes
 			gen = strings.TrimRight(publicURL, "/") + "/alerting/rules/" + url.PathEscape(r.UID)
 		}
 		a := notify.Alert{Status: status, Labels: alertLabels(r, e), Annotations: maps.Clone(r.Annotations), StartsAt: e.Start.UTC(),
-			GeneratorURL: gen, Fingerprint: fp(e), RuleID: r.ID}
+			GeneratorURL: gen, Fingerprint: fp(e), RuleID: r.ID, Key: hex.EncodeToString(e.Key[:])}
 		if a.Annotations == nil {
 			a.Annotations = map[string]string{}
 		}

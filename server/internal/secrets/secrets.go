@@ -404,6 +404,65 @@ func (s *Store) audit(ctx context.Context, tx *store.OrgTx, actor core.Actor, p 
 	return nil
 }
 
+// CreateIfAbsent seals value into the slot o as a system-owned secret only when the slot is empty
+// (#576: an organisation's key, provisioned on first use by any replica): the insert is ON CONFLICT
+// DO NOTHING, so concurrent first uses keep one value, and secret.create is audited only by the
+// writer whose insert won. It returns the slot's ref, the winner's when another insert came first,
+// and whether this call inserted. The row keeps no last4. value is zeroed.
+func (s *Store) CreateIfAbsent(ctx context.Context, tx *store.OrgTx, actor core.Actor, o Owner, value []byte) (uuid.UUID, bool, error) {
+	defer clear(value)
+	if err := checkOwner(o); err != nil {
+		return uuid.Nil, false, err
+	}
+	if s.ring == nil {
+		return uuid.Nil, false, ErrDisabled
+	}
+	if len(value) == 0 || len(value) > maxValue {
+		return uuid.Nil, false, &InputError{Key: "secret.invalid_form"}
+	}
+	if tx.AuditLocked() {
+		return uuid.Nil, false, ErrLockOrder
+	}
+	dekID, dek, err := s.activeDEK(ctx, tx)
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	defer clear(dek)
+	nonce := make([]byte, nonceLen)
+	if _, err := io.ReadFull(s.rand, nonce); err != nil {
+		return uuid.Nil, false, fmt.Errorf("secrets: nonce: %w", err)
+	}
+	org := tx.OrgID()
+	ct, err := seal(dek, nonce, value, aadBytes(org, o))
+	if err != nil {
+		return uuid.Nil, false, fmt.Errorf("secrets: seal: %w", err)
+	}
+	id, err := core.NewID()
+	if err != nil {
+		return uuid.Nil, false, fmt.Errorf("secrets: new id: %w", err)
+	}
+	ref, inserted, err := tx.InsertSecretIfAbsent(ctx, store.SecretRow{ID: id, Kind: "inline", OwnerTable: o.Table, OwnerID: o.ID,
+		Field: o.Field, Ciphertext: ct, Nonce: nonce, DekID: dekID, AAD: aadText(org, o), RotatedAt: s.now().UTC()})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	if !inserted {
+		row, found, err := tx.SecretByOwner(ctx, o.Table, o.ID, o.Field)
+		if err != nil {
+			return uuid.Nil, false, err
+		}
+		if !found {
+			return uuid.Nil, false, ErrNotFound
+		}
+		return row.ID, false, nil
+	}
+	s.hook("audit", 0)
+	if err := s.audit(ctx, tx, actor, pending{"secret.create", ref, diffOf(o, "inline", dekID)}); err != nil {
+		return uuid.Nil, false, err
+	}
+	return ref, true, nil
+}
+
 // Statuses returns the status of every secret of one owner row, by field (T18-020).
 func (s *Store) Statuses(ctx context.Context, tx *store.OrgTx, table string, ownerID uuid.UUID) (map[string]Status, error) {
 	if err := checkTable(table, ownerID); err != nil {

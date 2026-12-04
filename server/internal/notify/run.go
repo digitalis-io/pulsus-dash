@@ -321,7 +321,7 @@ func (r *job) load(ctx context.Context) bool {
 				unavailable = true
 				return errStop
 			}
-			res, outcome := r.render(ctx, policy, gid)
+			res, kept, outcome := r.render(ctx, policy, gid)
 			switch outcome {
 			case renderPolicy:
 				redaction = true
@@ -339,6 +339,14 @@ func (r *job) load(ctx context.Context) bool {
 			}
 			if n == 0 {
 				return errStop // taken over
+			}
+			// The alerts the frozen body carries, and the job's log row (#576 §4.3), in the
+			// transaction that froze it: a test job, or a payload without alert keys (an older
+			// dispatcher), records none.
+			if fj, ok := frozenJob(&r.n, kept, r.integ.Kind); ok && r.j.Kind == "notification" {
+				if err := tx.FreezeMembership(ctx, r.j.ID, fj); err != nil {
+					return err
+				}
 			}
 			if err := tx.RecoverDeliveryDeferral(ctx, r.j.ID, msgRedactionOK); err != nil {
 				return err
@@ -471,9 +479,21 @@ func outcomeOf(err error) renderOutcome {
 // render builds the body under the organisation's redaction policy (§4.1): the integration's
 // alert selection, the templates over the alerts actually sent (ADR-0074: rendered once, into
 // the stored body), then the integration's body, which may render again over fewer alerts.
-func (r *job) render(ctx context.Context, policy redact.Policy, groupID string) (RenderResult, renderOutcome) {
+//
+// It also returns the alerts the body carries: the prefix of the selection the integration kept
+// (RenderResult.Kept).
+func (r *job) render(ctx context.Context, policy redact.Policy, groupID string) (RenderResult, []Alert, renderOutcome) {
+	res, sel, o := r.renderSelected(ctx, policy, groupID)
+	if o != renderOK {
+		return RenderResult{}, nil, o
+	}
+	return res, sel[:min(max(res.Kept, 0), len(sel))], renderOK
+}
+
+// renderSelected renders the body and returns it with the selected alerts it was rendered over.
+func (r *job) renderSelected(ctx context.Context, policy redact.Policy, groupID string) (RenderResult, []Alert, renderOutcome) {
 	if policy == nil {
-		return RenderResult{}, renderPolicy
+		return RenderResult{}, nil, renderPolicy
 	}
 	// The templates' data and the integration's body redact the same labels and annotations:
 	// one job's policy results are memoised, so megabytes of values are redacted once.
@@ -488,7 +508,7 @@ func (r *job) render(ctx context.Context, policy redact.Policy, groupID string) 
 	var tpl model.TemplateOverrides
 	if len(r.cp.Templates) > 0 {
 		if err := json.Unmarshal(r.cp.Templates, &tpl); err != nil {
-			return RenderResult{}, renderFailed
+			return RenderResult{}, nil, renderFailed
 		}
 	}
 	in := model.RenderInput{Kind: r.integ.Kind, N: &sel, Receiver: r.cp.Name, ExternalURL: r.w.o.PublicURL, Test: r.j.Kind == "test",
@@ -499,7 +519,7 @@ func (r *job) render(ctx context.Context, policy redact.Policy, groupID string) 
 	if sr, ok := r.w.o.Templates.(SessionRenderer); ok {
 		s, err := sr.Session(in, policy)
 		if o := outcomeOf(err); o != renderOK {
-			return RenderResult{}, o
+			return RenderResult{}, nil, o
 		}
 		renderK = func(k int) (model.RenderOutput, error) { return s.Render(ctx, k) }
 	} else {
@@ -513,7 +533,7 @@ func (r *job) render(ctx context.Context, policy redact.Policy, groupID string) 
 	}
 	rd, err := renderK(len(sel.Alerts))
 	if o := outcomeOf(err); o != renderOK {
-		return RenderResult{}, o
+		return RenderResult{}, nil, o
 	}
 	rerender := func(kept []Alert) (string, string, string, error) {
 		out, err := renderK(min(len(kept), len(sel.Alerts)))
@@ -525,12 +545,12 @@ func (r *job) render(ctx context.Context, policy redact.Policy, groupID string) 
 	res, err := r.nt.Render(&RenderedNotification{Notification: sel, Title: rd.Title, Body: rd.Text, HTML: rd.HTML, GroupID: groupID, Fallback: rd.Fallback,
 		Truncated: trunc, Rerender: rerender}, dc, policy)
 	if o := outcomeOf(err); o != renderOK {
-		return RenderResult{}, o
+		return RenderResult{}, nil, o
 	}
 	if len(res.Body) > maxBody {
-		return RenderResult{}, renderFailed
+		return RenderResult{}, nil, renderFailed
 	}
-	return res, renderOK
+	return res, sel.Alerts, renderOK
 }
 
 // failRedaction fails the job whose redaction policy is unusable or failed (T16-019, #604 §4):

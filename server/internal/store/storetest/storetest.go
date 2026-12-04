@@ -298,6 +298,33 @@ func OrgQueryInt(t testing.TB, dsn string, org [16]byte, floor time.Time, sql st
 	return n
 }
 
+// OrgQueryString runs a one-row text query in a transaction bound to org with the audit and
+// alert_history floors set to floor, as store.Db.Tx binds them (for tests outside the store
+// package, which cannot use pgx), and rolls it back.
+func OrgQueryString(t testing.TB, dsn string, org [16]byte, floor time.Time, sql string, args ...any) string {
+	t.Helper()
+	conn, err := pgx.Connect(ctx(t), dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	tx, err := conn.Begin(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	f := floor.UTC().Format("2006-01-02T15:04:05.000000Z07:00")
+	if _, err := tx.Exec(ctx(t), "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true), "+
+		"set_config('pulsus.floor.alert_history', $2, true)", uuidString(org), f); err != nil {
+		t.Fatal(err)
+	}
+	var s string
+	if err := tx.QueryRow(ctx(t), sql, args...).Scan(&s); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return s
+}
+
 // OrgExecCode runs a statement in a transaction bound to org (pulsus.org_id set as store.Db.Tx
 // sets it), rolls it back, and returns its SQLSTATE, or "" when it succeeds (for tests outside the
 // store package, which cannot use pgx).

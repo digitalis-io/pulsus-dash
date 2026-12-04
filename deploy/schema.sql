@@ -71,7 +71,8 @@ DECLARE
   want text := pg_catalog.format('FOR VALUES FROM (%L) TO (%L)', lo::text, hi::text);
   ok boolean;
 BEGIN
-  IF parent NOT IN ('alert_transitions_r13', 'rule_eval_stats_r30', 'notification_deliveries_r13') THEN
+  IF parent NOT IN ('alert_transitions_r13', 'rule_eval_stats_r30', 'notification_deliveries_r13',
+                    'notification_job_log_r13', 'alert_notifications_r13') THEN
     RAISE EXCEPTION 'unknown alerting parent %', parent USING ERRCODE = '22023';
   END IF;
   IF rel IS NULL THEN RETURN 'absent'; END IF;
@@ -106,7 +107,9 @@ BEGIN
   FOR spec IN SELECT * FROM (VALUES
       ('alert_transitions_r13', 'at', 'alert_history', 'month', 3, 'YYYY_MM', pg_catalog.make_interval(months => 13)),
       ('rule_eval_stats_r30', 'hour', 'eval_health', 'day', 7, 'YYYY_MM_DD', pg_catalog.make_interval(days => 30)),
-      ('notification_deliveries_r13', 'at', 'alert_history', 'month', 3, 'YYYY_MM', pg_catalog.make_interval(months => 13)))
+      ('notification_deliveries_r13', 'at', 'alert_history', 'month', 3, 'YYYY_MM', pg_catalog.make_interval(months => 13)),
+      ('notification_job_log_r13', 'at', 'alert_history', 'month', 3, 'YYYY_MM', pg_catalog.make_interval(months => 13)),
+      ('alert_notifications_r13', 'at', 'alert_history', 'month', 3, 'YYYY_MM', pg_catalog.make_interval(months => 13)))
       AS s(parent, col, domain, grain, ahead, fmt, keep) LOOP
     FOR i IN 0..spec.ahead LOOP                                       -- create ahead (T11-021)
       IF spec.grain = 'month' THEN
@@ -323,6 +326,23 @@ END $$;
 CREATE FUNCTION public.pulsus_floor(domain text) RETURNS timestamp with time zone
     LANGUAGE sql STABLE
     AS $$ SELECT nullif(current_setting('pulsus.floor.' || domain, true), '')::timestamptz $$;
+
+
+--
+-- Name: pulsus_notification_job_log(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.pulsus_notification_job_log() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+  UPDATE public.notification_job_log
+     SET outcome = CASE NEW.status WHEN 'pending' THEN 'retrying' ELSE NEW.status END,
+         attempts = NEW.attempt, finished_at = NEW.done_at
+   WHERE org_id = NEW.org_id AND rclass = 13 AND at = NEW.created_at AND job_id = NEW.id;
+  RETURN NULL;
+END $$;
 
 
 --
@@ -551,6 +571,140 @@ CREATE TABLE public.alert_instances (
 WITH (fillfactor='70');
 
 ALTER TABLE ONLY public.alert_instances FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: alert_notifications; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.alert_notifications (
+    org_id uuid NOT NULL,
+    rclass bigint NOT NULL,
+    at timestamp with time zone NOT NULL,
+    job_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    labels_hash bytea NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    sent_as text NOT NULL,
+    alert_state text NOT NULL,
+    CONSTRAINT alert_notifications_alert_state_check CHECK ((alert_state = ANY (ARRAY['firing'::text, 'nodata'::text, 'error'::text]))),
+    CONSTRAINT alert_notifications_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
+    CONSTRAINT alert_notifications_sent_as_check CHECK ((sent_as = ANY (ARRAY['firing'::text, 'resolved'::text])))
+)
+PARTITION BY LIST (rclass);
+
+ALTER TABLE ONLY public.alert_notifications FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: alert_notifications_r13; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.alert_notifications_r13 (
+    org_id uuid NOT NULL,
+    rclass bigint NOT NULL,
+    at timestamp with time zone NOT NULL,
+    job_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    labels_hash bytea NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    sent_as text NOT NULL,
+    alert_state text NOT NULL,
+    CONSTRAINT alert_notifications_alert_state_check CHECK ((alert_state = ANY (ARRAY['firing'::text, 'nodata'::text, 'error'::text]))),
+    CONSTRAINT alert_notifications_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
+    CONSTRAINT alert_notifications_sent_as_check CHECK ((sent_as = ANY (ARRAY['firing'::text, 'resolved'::text])))
+)
+PARTITION BY RANGE (at);
+
+ALTER TABLE ONLY public.alert_notifications_r13 FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: alert_notifications_r13_2026_12; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.alert_notifications_r13_2026_12 (
+    org_id uuid NOT NULL,
+    rclass bigint NOT NULL,
+    at timestamp with time zone NOT NULL,
+    job_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    labels_hash bytea NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    sent_as text NOT NULL,
+    alert_state text NOT NULL,
+    CONSTRAINT alert_notifications_alert_state_check CHECK ((alert_state = ANY (ARRAY['firing'::text, 'nodata'::text, 'error'::text]))),
+    CONSTRAINT alert_notifications_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
+    CONSTRAINT alert_notifications_sent_as_check CHECK ((sent_as = ANY (ARRAY['firing'::text, 'resolved'::text])))
+);
+
+ALTER TABLE ONLY public.alert_notifications_r13_2026_12 FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: alert_notifications_r13_2027_01; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.alert_notifications_r13_2027_01 (
+    org_id uuid NOT NULL,
+    rclass bigint NOT NULL,
+    at timestamp with time zone NOT NULL,
+    job_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    labels_hash bytea NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    sent_as text NOT NULL,
+    alert_state text NOT NULL,
+    CONSTRAINT alert_notifications_alert_state_check CHECK ((alert_state = ANY (ARRAY['firing'::text, 'nodata'::text, 'error'::text]))),
+    CONSTRAINT alert_notifications_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
+    CONSTRAINT alert_notifications_sent_as_check CHECK ((sent_as = ANY (ARRAY['firing'::text, 'resolved'::text])))
+);
+
+ALTER TABLE ONLY public.alert_notifications_r13_2027_01 FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: alert_notifications_r13_2027_02; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.alert_notifications_r13_2027_02 (
+    org_id uuid NOT NULL,
+    rclass bigint NOT NULL,
+    at timestamp with time zone NOT NULL,
+    job_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    labels_hash bytea NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    sent_as text NOT NULL,
+    alert_state text NOT NULL,
+    CONSTRAINT alert_notifications_alert_state_check CHECK ((alert_state = ANY (ARRAY['firing'::text, 'nodata'::text, 'error'::text]))),
+    CONSTRAINT alert_notifications_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
+    CONSTRAINT alert_notifications_sent_as_check CHECK ((sent_as = ANY (ARRAY['firing'::text, 'resolved'::text])))
+);
+
+ALTER TABLE ONLY public.alert_notifications_r13_2027_02 FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: alert_notifications_r13_2027_03; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.alert_notifications_r13_2027_03 (
+    org_id uuid NOT NULL,
+    rclass bigint NOT NULL,
+    at timestamp with time zone NOT NULL,
+    job_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    labels_hash bytea NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    sent_as text NOT NULL,
+    alert_state text NOT NULL,
+    CONSTRAINT alert_notifications_alert_state_check CHECK ((alert_state = ANY (ARRAY['firing'::text, 'nodata'::text, 'error'::text]))),
+    CONSTRAINT alert_notifications_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
+    CONSTRAINT alert_notifications_sent_as_check CHECK ((sent_as = ANY (ARRAY['firing'::text, 'resolved'::text])))
+);
+
+ALTER TABLE ONLY public.alert_notifications_r13_2027_03 FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1471,6 +1625,41 @@ ALTER TABLE ONLY public.tenant_bindings FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: alert_notifications_r13; Type: TABLE ATTACH; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_notifications ATTACH PARTITION public.alert_notifications_r13 FOR VALUES IN ('13');
+
+
+--
+-- Name: alert_notifications_r13_2026_12; Type: TABLE ATTACH; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_notifications_r13 ATTACH PARTITION public.alert_notifications_r13_2026_12 FOR VALUES FROM ('2026-12-01 00:00:00+00') TO ('2027-01-01 00:00:00+00');
+
+
+--
+-- Name: alert_notifications_r13_2027_01; Type: TABLE ATTACH; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_notifications_r13 ATTACH PARTITION public.alert_notifications_r13_2027_01 FOR VALUES FROM ('2027-01-01 00:00:00+00') TO ('2027-02-01 00:00:00+00');
+
+
+--
+-- Name: alert_notifications_r13_2027_02; Type: TABLE ATTACH; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_notifications_r13 ATTACH PARTITION public.alert_notifications_r13_2027_02 FOR VALUES FROM ('2027-02-01 00:00:00+00') TO ('2027-03-01 00:00:00+00');
+
+
+--
+-- Name: alert_notifications_r13_2027_03; Type: TABLE ATTACH; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_notifications_r13 ATTACH PARTITION public.alert_notifications_r13_2027_03 FOR VALUES FROM ('2027-03-01 00:00:00+00') TO ('2027-04-01 00:00:00+00');
+
+
+--
 -- Name: alert_transitions_r13; Type: TABLE ATTACH; Schema: public; Owner: -
 --
 
@@ -1489,6 +1678,41 @@ ALTER TABLE ONLY public.audit_events ATTACH PARTITION public.audit_events_r13 FO
 --
 
 ALTER TABLE ONLY public.notification_deliveries ATTACH PARTITION public.notification_deliveries_r13 FOR VALUES IN ('13');
+
+
+--
+-- Name: notification_job_log_r13; Type: TABLE ATTACH; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_job_log ATTACH PARTITION public.notification_job_log_r13 FOR VALUES IN ('13');
+
+
+--
+-- Name: notification_job_log_r13_2026_12; Type: TABLE ATTACH; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_job_log_r13 ATTACH PARTITION public.notification_job_log_r13_2026_12 FOR VALUES FROM ('2026-12-01 00:00:00+00') TO ('2027-01-01 00:00:00+00');
+
+
+--
+-- Name: notification_job_log_r13_2027_01; Type: TABLE ATTACH; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_job_log_r13 ATTACH PARTITION public.notification_job_log_r13_2027_01 FOR VALUES FROM ('2027-01-01 00:00:00+00') TO ('2027-02-01 00:00:00+00');
+
+
+--
+-- Name: notification_job_log_r13_2027_02; Type: TABLE ATTACH; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_job_log_r13 ATTACH PARTITION public.notification_job_log_r13_2027_02 FOR VALUES FROM ('2027-02-01 00:00:00+00') TO ('2027-03-01 00:00:00+00');
+
+
+--
+-- Name: notification_job_log_r13_2027_03; Type: TABLE ATTACH; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_job_log_r13 ATTACH PARTITION public.notification_job_log_r13_2027_03 FOR VALUES FROM ('2027-03-01 00:00:00+00') TO ('2027-04-01 00:00:00+00');
 
 
 --
@@ -1520,6 +1744,54 @@ ALTER TABLE ONLY public.alert_events
 
 ALTER TABLE ONLY public.alert_instances
     ADD CONSTRAINT alert_instances_pkey PRIMARY KEY (org_id, rule_id, labels_hash);
+
+
+--
+-- Name: alert_notifications alert_notifications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_notifications
+    ADD CONSTRAINT alert_notifications_pkey PRIMARY KEY (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at);
+
+
+--
+-- Name: alert_notifications_r13 alert_notifications_r13_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_notifications_r13
+    ADD CONSTRAINT alert_notifications_r13_pkey PRIMARY KEY (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at);
+
+
+--
+-- Name: alert_notifications_r13_2026_12 alert_notifications_r13_2026_12_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_notifications_r13_2026_12
+    ADD CONSTRAINT alert_notifications_r13_2026_12_pkey PRIMARY KEY (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at);
+
+
+--
+-- Name: alert_notifications_r13_2027_01 alert_notifications_r13_2027_01_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_notifications_r13_2027_01
+    ADD CONSTRAINT alert_notifications_r13_2027_01_pkey PRIMARY KEY (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at);
+
+
+--
+-- Name: alert_notifications_r13_2027_02 alert_notifications_r13_2027_02_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_notifications_r13_2027_02
+    ADD CONSTRAINT alert_notifications_r13_2027_02_pkey PRIMARY KEY (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at);
+
+
+--
+-- Name: alert_notifications_r13_2027_03 alert_notifications_r13_2027_03_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_notifications_r13_2027_03
+    ADD CONSTRAINT alert_notifications_r13_2027_03_pkey PRIMARY KEY (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at);
 
 
 --
@@ -1922,6 +2194,97 @@ CREATE INDEX alert_events_pending ON public.alert_events USING btree (org_id, ru
 
 
 --
+-- Name: alert_instances_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_instances_active ON public.alert_instances USING btree (org_id, rule_id, labels_hash) WHERE (state <> 'normal'::text);
+
+
+--
+-- Name: alert_notifications_instance; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_notifications_instance ON ONLY public.alert_notifications USING btree (org_id, rule_id, labels_hash, at);
+
+
+--
+-- Name: alert_notifications_rule; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_notifications_rule ON ONLY public.alert_notifications USING btree (org_id, rule_id, at, job_id, labels_hash, starts_at);
+
+
+--
+-- Name: alert_notifications_r13_org_id_rule_id_at_job_id_labels_has_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_notifications_r13_org_id_rule_id_at_job_id_labels_has_idx ON ONLY public.alert_notifications_r13 USING btree (org_id, rule_id, at, job_id, labels_hash, starts_at);
+
+
+--
+-- Name: alert_notifications_r13_2026__org_id_rule_id_at_job_id_labe_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_notifications_r13_2026__org_id_rule_id_at_job_id_labe_idx ON public.alert_notifications_r13_2026_12 USING btree (org_id, rule_id, at, job_id, labels_hash, starts_at);
+
+
+--
+-- Name: alert_notifications_r13_org_id_rule_id_labels_hash_at_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_notifications_r13_org_id_rule_id_labels_hash_at_idx ON ONLY public.alert_notifications_r13 USING btree (org_id, rule_id, labels_hash, at);
+
+
+--
+-- Name: alert_notifications_r13_2026__org_id_rule_id_labels_hash_at_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_notifications_r13_2026__org_id_rule_id_labels_hash_at_idx ON public.alert_notifications_r13_2026_12 USING btree (org_id, rule_id, labels_hash, at);
+
+
+--
+-- Name: alert_notifications_r13_2027__org_id_rule_id_at_job_id_lab_idx1; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_notifications_r13_2027__org_id_rule_id_at_job_id_lab_idx1 ON public.alert_notifications_r13_2027_02 USING btree (org_id, rule_id, at, job_id, labels_hash, starts_at);
+
+
+--
+-- Name: alert_notifications_r13_2027__org_id_rule_id_at_job_id_lab_idx2; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_notifications_r13_2027__org_id_rule_id_at_job_id_lab_idx2 ON public.alert_notifications_r13_2027_03 USING btree (org_id, rule_id, at, job_id, labels_hash, starts_at);
+
+
+--
+-- Name: alert_notifications_r13_2027__org_id_rule_id_at_job_id_labe_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_notifications_r13_2027__org_id_rule_id_at_job_id_labe_idx ON public.alert_notifications_r13_2027_01 USING btree (org_id, rule_id, at, job_id, labels_hash, starts_at);
+
+
+--
+-- Name: alert_notifications_r13_2027__org_id_rule_id_labels_hash_a_idx1; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_notifications_r13_2027__org_id_rule_id_labels_hash_a_idx1 ON public.alert_notifications_r13_2027_02 USING btree (org_id, rule_id, labels_hash, at);
+
+
+--
+-- Name: alert_notifications_r13_2027__org_id_rule_id_labels_hash_a_idx2; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_notifications_r13_2027__org_id_rule_id_labels_hash_a_idx2 ON public.alert_notifications_r13_2027_03 USING btree (org_id, rule_id, labels_hash, at);
+
+
+--
+-- Name: alert_notifications_r13_2027__org_id_rule_id_labels_hash_at_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_notifications_r13_2027__org_id_rule_id_labels_hash_at_idx ON public.alert_notifications_r13_2027_01 USING btree (org_id, rule_id, labels_hash, at);
+
+
+--
 -- Name: alert_rule_links_board; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1989,6 +2352,20 @@ CREATE INDEX alert_transitions_r13_org_id_incident_id_at_idx ON ONLY public.aler
 --
 
 CREATE INDEX alert_transitions_r13_org_id_rule_id_labels_hash_at_idx ON ONLY public.alert_transitions_r13 USING btree (org_id, rule_id, labels_hash, at);
+
+
+--
+-- Name: alert_transitions_rule; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_transitions_rule ON ONLY public.alert_transitions USING btree (org_id, rule_id, at, id);
+
+
+--
+-- Name: alert_transitions_r13_rule; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_transitions_r13_rule ON ONLY public.alert_transitions_r13 USING btree (org_id, rule_id, at, id);
 
 
 --
@@ -2160,6 +2537,111 @@ CREATE INDEX secrets_dek ON public.secrets USING btree (org_id, dek_id);
 
 
 --
+-- Name: alert_notifications_r13_2026_12_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_r13_pkey ATTACH PARTITION public.alert_notifications_r13_2026_12_pkey;
+
+
+--
+-- Name: alert_notifications_r13_2026__org_id_rule_id_at_job_id_labe_idx; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_r13_org_id_rule_id_at_job_id_labels_has_idx ATTACH PARTITION public.alert_notifications_r13_2026__org_id_rule_id_at_job_id_labe_idx;
+
+
+--
+-- Name: alert_notifications_r13_2026__org_id_rule_id_labels_hash_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_r13_org_id_rule_id_labels_hash_at_idx ATTACH PARTITION public.alert_notifications_r13_2026__org_id_rule_id_labels_hash_at_idx;
+
+
+--
+-- Name: alert_notifications_r13_2027_01_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_r13_pkey ATTACH PARTITION public.alert_notifications_r13_2027_01_pkey;
+
+
+--
+-- Name: alert_notifications_r13_2027_02_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_r13_pkey ATTACH PARTITION public.alert_notifications_r13_2027_02_pkey;
+
+
+--
+-- Name: alert_notifications_r13_2027_03_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_r13_pkey ATTACH PARTITION public.alert_notifications_r13_2027_03_pkey;
+
+
+--
+-- Name: alert_notifications_r13_2027__org_id_rule_id_at_job_id_lab_idx1; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_r13_org_id_rule_id_at_job_id_labels_has_idx ATTACH PARTITION public.alert_notifications_r13_2027__org_id_rule_id_at_job_id_lab_idx1;
+
+
+--
+-- Name: alert_notifications_r13_2027__org_id_rule_id_at_job_id_lab_idx2; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_r13_org_id_rule_id_at_job_id_labels_has_idx ATTACH PARTITION public.alert_notifications_r13_2027__org_id_rule_id_at_job_id_lab_idx2;
+
+
+--
+-- Name: alert_notifications_r13_2027__org_id_rule_id_at_job_id_labe_idx; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_r13_org_id_rule_id_at_job_id_labels_has_idx ATTACH PARTITION public.alert_notifications_r13_2027__org_id_rule_id_at_job_id_labe_idx;
+
+
+--
+-- Name: alert_notifications_r13_2027__org_id_rule_id_labels_hash_a_idx1; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_r13_org_id_rule_id_labels_hash_at_idx ATTACH PARTITION public.alert_notifications_r13_2027__org_id_rule_id_labels_hash_a_idx1;
+
+
+--
+-- Name: alert_notifications_r13_2027__org_id_rule_id_labels_hash_a_idx2; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_r13_org_id_rule_id_labels_hash_at_idx ATTACH PARTITION public.alert_notifications_r13_2027__org_id_rule_id_labels_hash_a_idx2;
+
+
+--
+-- Name: alert_notifications_r13_2027__org_id_rule_id_labels_hash_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_r13_org_id_rule_id_labels_hash_at_idx ATTACH PARTITION public.alert_notifications_r13_2027__org_id_rule_id_labels_hash_at_idx;
+
+
+--
+-- Name: alert_notifications_r13_org_id_rule_id_at_job_id_labels_has_idx; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_rule ATTACH PARTITION public.alert_notifications_r13_org_id_rule_id_at_job_id_labels_has_idx;
+
+
+--
+-- Name: alert_notifications_r13_org_id_rule_id_labels_hash_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_instance ATTACH PARTITION public.alert_notifications_r13_org_id_rule_id_labels_hash_at_idx;
+
+
+--
+-- Name: alert_notifications_r13_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_notifications_pkey ATTACH PARTITION public.alert_notifications_r13_pkey;
+
+
+--
 -- Name: alert_transitions_r13_org_id_entity_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
 --
 
@@ -2192,6 +2674,13 @@ ALTER INDEX public.alert_transitions_instance ATTACH PARTITION public.alert_tran
 --
 
 ALTER INDEX public.alert_transitions_pkey ATTACH PARTITION public.alert_transitions_r13_pkey;
+
+
+--
+-- Name: alert_transitions_r13_rule; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_transitions_rule ATTACH PARTITION public.alert_transitions_r13_rule;
 
 
 --
@@ -2255,6 +2744,76 @@ ALTER INDEX public.notification_deliveries_instance ATTACH PARTITION public.noti
 --
 
 ALTER INDEX public.notification_deliveries_pkey ATTACH PARTITION public.notification_deliveries_r13_pkey;
+
+
+--
+-- Name: notification_job_log_r13_2026_12_org_id_job_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.notification_job_log_r13_org_id_job_id_idx ATTACH PARTITION public.notification_job_log_r13_2026_12_org_id_job_id_idx;
+
+
+--
+-- Name: notification_job_log_r13_2026_12_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.notification_job_log_r13_pkey ATTACH PARTITION public.notification_job_log_r13_2026_12_pkey;
+
+
+--
+-- Name: notification_job_log_r13_2027_01_org_id_job_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.notification_job_log_r13_org_id_job_id_idx ATTACH PARTITION public.notification_job_log_r13_2027_01_org_id_job_id_idx;
+
+
+--
+-- Name: notification_job_log_r13_2027_01_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.notification_job_log_r13_pkey ATTACH PARTITION public.notification_job_log_r13_2027_01_pkey;
+
+
+--
+-- Name: notification_job_log_r13_2027_02_org_id_job_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.notification_job_log_r13_org_id_job_id_idx ATTACH PARTITION public.notification_job_log_r13_2027_02_org_id_job_id_idx;
+
+
+--
+-- Name: notification_job_log_r13_2027_02_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.notification_job_log_r13_pkey ATTACH PARTITION public.notification_job_log_r13_2027_02_pkey;
+
+
+--
+-- Name: notification_job_log_r13_2027_03_org_id_job_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.notification_job_log_r13_org_id_job_id_idx ATTACH PARTITION public.notification_job_log_r13_2027_03_org_id_job_id_idx;
+
+
+--
+-- Name: notification_job_log_r13_2027_03_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.notification_job_log_r13_pkey ATTACH PARTITION public.notification_job_log_r13_2027_03_pkey;
+
+
+--
+-- Name: notification_job_log_r13_org_id_job_id_idx; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.notification_job_log_job ATTACH PARTITION public.notification_job_log_r13_org_id_job_id_idx;
+
+
+--
+-- Name: notification_job_log_r13_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.notification_job_log_pkey ATTACH PARTITION public.notification_job_log_r13_pkey;
 
 
 --
@@ -2543,6 +3102,42 @@ ALTER TABLE public.alert_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.alert_instances ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: alert_notifications; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.alert_notifications ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: alert_notifications_r13; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.alert_notifications_r13 ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: alert_notifications_r13_2026_12; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.alert_notifications_r13_2026_12 ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: alert_notifications_r13_2027_01; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.alert_notifications_r13_2027_01 ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: alert_notifications_r13_2027_02; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.alert_notifications_r13_2027_02 ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: alert_notifications_r13_2027_03; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.alert_notifications_r13_2027_03 ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: alert_rule_links; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -2698,6 +3293,48 @@ CREATE POLICY org_isolation ON public.alert_events USING ((org_id = public.pulsu
 --
 
 CREATE POLICY org_isolation ON public.alert_instances USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
+
+
+--
+-- Name: alert_notifications org_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY org_isolation ON public.alert_notifications USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)))) WITH CHECK ((org_id = public.pulsus_org()));
+
+
+--
+-- Name: alert_notifications_r13 org_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY org_isolation ON public.alert_notifications_r13 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)))) WITH CHECK ((org_id = public.pulsus_org()));
+
+
+--
+-- Name: alert_notifications_r13_2026_12 org_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY org_isolation ON public.alert_notifications_r13_2026_12 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)))) WITH CHECK ((org_id = public.pulsus_org()));
+
+
+--
+-- Name: alert_notifications_r13_2027_01 org_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY org_isolation ON public.alert_notifications_r13_2027_01 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)))) WITH CHECK ((org_id = public.pulsus_org()));
+
+
+--
+-- Name: alert_notifications_r13_2027_02 org_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY org_isolation ON public.alert_notifications_r13_2027_02 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)))) WITH CHECK ((org_id = public.pulsus_org()));
+
+
+--
+-- Name: alert_notifications_r13_2027_03 org_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY org_isolation ON public.alert_notifications_r13_2027_03 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)))) WITH CHECK ((org_id = public.pulsus_org()));
 
 
 --
@@ -3023,6 +3660,7 @@ REVOKE ALL ON FUNCTION public.rules_for_eval(n integer, k integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.rules_for_eval(n integer, k integer) TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.alert_events TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.alert_instances TO pulsus_app;
+GRANT SELECT,INSERT ON TABLE public.alert_notifications TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.alert_rule_links TO pulsus_app;
 GRANT SELECT,INSERT ON TABLE public.alert_rule_versions TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.alert_rules TO pulsus_app;
