@@ -447,7 +447,7 @@ async function callRule<T>(
       if (c?.current !== undefined) {
         throw new RuleConflictError(
           toRule(c.current),
-          c.submitted === undefined ? null : (c.submitted),
+          c.submitted === undefined ? null : c.submitted,
           message,
         );
       }

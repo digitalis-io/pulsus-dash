@@ -55,7 +55,16 @@ function setup() {
       <QueryClientProvider client={qc}>{children}</QueryClientProvider>
     </ApiContext.Provider>
   );
-  return { api, spy, wrapper, release: (t: string) => { pending.forEach((f) => { f(t); }); } };
+  return {
+    api,
+    spy,
+    wrapper,
+    release: (t: string) => {
+      pending.forEach((f) => {
+        f(t);
+      });
+    },
+  };
 }
 
 const draft: RuleDraft = {

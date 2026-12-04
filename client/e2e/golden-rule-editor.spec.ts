@@ -98,7 +98,11 @@ test.describe('golden:rule-editor (fake)', () => {
           await page.getByRole('button', { name: 'Pin to a board…' }).click();
           const pin = page.getByRole('dialog', { name: 'Pin to a board' });
           await expect(pin).toBeVisible();
-          await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
+          await page.evaluate(() => {
+            document.getAnimations().forEach((a) => {
+              a.finish();
+            });
+          });
           await expect(pin).toHaveScreenshot(`rule-editor-pin-${t}.png`);
           await page.keyboard.press('Escape');
           await expect(pin).toBeHidden();
@@ -116,7 +120,11 @@ test.describe('golden:rule-editor (fake)', () => {
           await page.getByRole('button', { name: /^Save rule/ }).click();
           const conflict = page.getByRole('dialog');
           await expect(conflict.getByText(/was saved by/)).toBeVisible();
-          await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
+          await page.evaluate(() => {
+            document.getAnimations().forEach((a) => {
+              a.finish();
+            });
+          });
           await expect(conflict).toHaveScreenshot(`rule-editor-conflict-${t}.png`);
           await conflict.getByRole('button', { name: 'Load their version' }).click();
           await expect(conflict).toBeHidden();
