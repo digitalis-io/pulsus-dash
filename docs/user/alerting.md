@@ -339,7 +339,7 @@ This is the test suite's golden body (`server/internal/notify/webhook/testdata/f
 | `truncatedAlerts` | how many alerts were left out by `maxAlerts` or the 4 MiB body limit |
 | `idempotencyKey` | the same value as the `Idempotency-Key` header, without quotes |
 | `notificationReason` | why this notification was sent |
-| `title`, `message` | the rendered title and text ([notification templates](#notification-templates)); the golden body above renders none, so both are empty. A body queued before an upgrade to schema 14 has neither |
+| `title`, `message` | the rendered title and text ([notification templates](#notification-templates)); the golden body above renders none, so both are empty. A body queued before an upgrade to schema 15 has neither |
 
 To verify a signed request, recompute the HMAC over the exact bytes received and compare it in
 constant time; reject timestamps far from your clock and drop repeated idempotency keys

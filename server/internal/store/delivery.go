@@ -208,7 +208,7 @@ func (t *OrgTx) MarkLostUnknown(ctx context.Context, job uuid.UUID) (bool, error
 
 // SetDeliveryJobBody stores the rendered body and its template fallback code ("": none, #573)
 // while the claim is token's and no body is stored; 0 rows means the job was taken over (or
-// already has a body). Every delivery row of the job copies the fallback (migration 14's
+// already has a body). Every delivery row of the job copies the fallback (migration 15's
 // trigger, whichever binary inserts the row).
 func (t *OrgTx) SetDeliveryJobBody(ctx context.Context, id uuid.UUID, token int64, body []byte, hash [32]byte, fallback string) (int64, error) {
 	n, err := t.q.SetDeliveryJobBody(ctx, dbgen.SetDeliveryJobBodyParams{Body: body, BodyHash: hash[:], TemplateFallback: optText(fallback),

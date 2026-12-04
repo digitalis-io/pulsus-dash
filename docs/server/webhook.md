@@ -120,7 +120,7 @@ sorted by key:
 - `title` and `message` (#573) are the rendered title and text: the contact point's overrides, else
   the defaults ([templates](templates.md)), already finished and redacted by the template engine;
   the body copies them unchanged. They are always written (empty strings at worst), and are
-  optional in the schema because a body stored by a schema-13 binary has neither and is still sent
+  optional in the schema because a body stored by a schema-14 binary has neither and is still sent
   as stored.
 - `groupKey` is the lowercase hex HMAC-SHA256 of the internal group key under the organisation's group key: stable per aggregation group, so a receiver can still group by
   it, but it never carries the group's label names or values (a policy over the whole internal

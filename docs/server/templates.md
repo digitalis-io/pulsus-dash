@@ -194,7 +194,7 @@ flowchart LR
    the job, whichever binary inserts the row. The worker memoises the job's policy results, so the
    data and the body redact each value once.
 
-A retry, a takeover and a schema-13 body are sent byte-identical: nothing is rendered again
+A retry, a takeover and a schema-14 body are sent byte-identical: nothing is rendered again
 (ADR-0074 §4).
 
 ## Overrides and the save check

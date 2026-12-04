@@ -911,7 +911,7 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
   the preview and the contact points' save check share. The differential corpus is written
   in-house (`golden:gotmpl-differential`), not taken from another system.
 - **Injection.** The worker renders once, from the alerts the integration will send (its selection
-  and `maxAlerts` first), into the stored body (ADR-0074); a retry or a schema-13 body is sent as
+  and `maxAlerts` first), into the stored body (ADR-0074); a retry or a schema-14 body is sent as
   stored. The webhook carries the title and text as `title` and `message`. A body over 4 MiB drops
   alerts and renders again over the alerts kept, at most seven rounds, then takes the longest
   prefix that fits with the worst-case title and message (round 8).

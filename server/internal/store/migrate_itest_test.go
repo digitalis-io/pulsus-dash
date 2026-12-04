@@ -12,14 +12,14 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
-// templateColumns are migration 14's columns (#573): table.column.
+// templateColumns are migration 15's columns (#573): table.column.
 var templateColumns = [][2]string{{"contact_points", "templates"}, {"delivery_jobs", "template_fallback"},
 	{"notification_deliveries", "template_fallback"}}
 
-// TestMigration14 (T11-012, #573): the three columns are nullable without a default (no
+// TestMigration15 (T11-012, #573): the three columns are nullable without a default (no
 // rewrite); dropping the trigger, its function and the columns (the documented reverse, there is
-// no Down section) leaves a schema migration 14 applies to again.
-func TestMigration14(t *testing.T) {
+// no Down section) leaves a schema migration 15 applies to again.
+func TestMigration15(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -52,12 +52,12 @@ func TestMigration14(t *testing.T) {
 			for i := len(templateColumns) - 1; i >= 0; i-- {
 				storetest.Exec(t, db.SuperURL, "ALTER TABLE "+templateColumns[i][0]+" DROP COLUMN "+templateColumns[i][1])
 			}
-			storetest.Exec(t, db.SuperURL, "DELETE FROM goose_db_version WHERE version_id = 14")
+			storetest.Exec(t, db.SuperURL, "DELETE FROM goose_db_version WHERE version_id = 15")
 			check(false)
 			migrate()
 			check(true)
-			if v := storetest.QueryInt(t, db.SuperURL, "SELECT max(version_id) FROM goose_db_version WHERE is_applied"); v != 14 {
-				t.Errorf("version %d, want 14", v)
+			if v := storetest.QueryInt(t, db.SuperURL, "SELECT max(version_id) FROM goose_db_version WHERE is_applied"); v != 15 {
+				t.Errorf("version %d, want 15", v)
 			}
 		})
 	}

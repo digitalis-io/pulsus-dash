@@ -114,7 +114,7 @@ never held.
 
 **Stored bodies.** The body is rendered once and stored in `delivery_jobs.body` (at most 4 MiB).
 Every retry and resend sends those bytes, even if the contact point or its templates change
-meanwhile. One key therefore always carries one body. A body stored by a schema-13 binary (no
+meanwhile. One key therefore always carries one body. A body stored by a schema-14 binary (no
 `title` or `message`) is sent as stored too.
 
 **Templates (#573).** The title and text are rendered once, from the alerts actually sent, into
@@ -370,7 +370,7 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
 - Others cover stale sends, fenced marks, crashes before and after the mark, expiry, frozen
   bodies, redirects, every send error class, echoed secrets, panics, redaction and the drain.
 - `itest:template-delivery` (`templates_itest_test.go`) covers overrides, the fallback flag on the
-  job and its rows, frozen and schema-13 bodies, the `[TEST]` marker, `maxAlerts` before
+  job and its rows, frozen and schema-14 bodies, the `[TEST]` marker, `maxAlerts` before
   rendering, the 4 MiB rounds and the checked replacement.
 
 Test hooks (`export_test.go`) end a run at four points without finalising, to simulate a crash.

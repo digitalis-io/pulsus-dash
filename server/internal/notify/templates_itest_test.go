@@ -166,7 +166,7 @@ func bodyFrozenTemplates(t *testing.T, c storetest.Cluster) {
 	})
 }
 
-// TestDeliveryPreMigrationBody (ADR-0074 §4): a pending job whose body a schema-13 binary stored
+// TestDeliveryPreMigrationBody (ADR-0074 §4): a pending job whose body a schema-14 binary stored
 // (no title or message) is sent as is, never rendered again.
 func TestDeliveryPreMigrationBody(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {

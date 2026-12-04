@@ -17,17 +17,17 @@ import (
 )
 
 // templatesMigration is the schema version that added notification templates (#573).
-const templatesMigration = 14
+const templatesMigration = 15
 
-// TestTemplatesOldBinary (T11-012, #573): the previous release (schema 13) runs on schema 14
+// TestTemplatesOldBinary (T11-012, #573): the previous release (schema 14) runs on schema 15
 // with a contact point whose templates are set: it ignores the new columns and delivers a
 // firing notification, its body without title or message, and its job and rows leave
-// template_fallback NULL. A body a schema-14 worker stored with a fallback, sent by the old
+// template_fallback NULL. A body a schema-15 worker stored with a fallback, sent by the old
 // worker, keeps the flag on its attempt row.
 func TestTemplatesOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= templatesMigration {
-		t.Skip("the templates columns need a previous release before migration 14")
+		t.Skip("the templates columns need a previous release before migration 15")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -54,7 +54,7 @@ func TestTemplatesOldBinary(t *testing.T) {
 			defer app.Close()
 			id, _ := notifytest.Enqueue(t, app, core.OrgID(uuid.MustParse(org)), cpID, notifytest.Job{Notification: notifytest.Fixture(1)})
 			rc.Wait(t, 1, 60*time.Second)
-			// A body a schema-14 worker rendered with a fallback, sent by the old worker: the job is
+			// A body a schema-15 worker rendered with a fallback, sent by the old worker: the job is
 			// inserted in one statement with its frozen body and flag, so it is never claimable
 			// without them.
 			frozen := `{"version":"4","status":"firing","title":"t","message":"m"}`

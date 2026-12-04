@@ -266,8 +266,8 @@ pattern against sample output, without a database. The gate passes only when the
 test fails, at least one `Test*OldBinary` test passes, `TestBoardSpecOldBinary` passes whenever
 the previous release's spec version is older than this one's, `TestAnnotationsOldBinary`
 passes whenever the previous release's schema is older than 5 and this one's is 5 or later, and
-`TestTemplatesOldBinary` passes whenever the previous release's schema is older than 14 and this
-one's is 14 or later. A missing or failing binary fails the tests; plain `make itest` skips them (no
+`TestTemplatesOldBinary` passes whenever the previous release's schema is older than 15 and this
+one's is 15 or later. A missing or failing binary fails the tests; plain `make itest` skips them (no
 `DASH_OLD_BINARY`). It needs `DASH_ITEST_PG_URLS`, and is a required local gate for every change to
 the board schema or spec and to the annotations schema.
 
@@ -306,7 +306,7 @@ the board schema or spec and to the annotations schema.
   (`{}`) and lists the old rows with `"entity": null`; this release's create with an entity (binding
   `default`) is listed by the old binary; and no row has only one of `entity_key` and `entity`.
 - **`TestTemplatesOldBinary`** (`templates_old_binary_itest_test.go`, #573) needs a previous
-  release before migration 14 and skips against a later one. On a database migrated to 14 the old
+  release before migration 15 and skips against a later one. On a database migrated to 15 the old
   binary (with a KEK and delivery on) creates a contact point; its `templates` column is then set;
   a firing notification job is enqueued; the old binary delivers it, its body without `title` or
   `message`, and the job and its rows keep `template_fallback` NULL.
