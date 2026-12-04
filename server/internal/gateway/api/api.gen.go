@@ -4368,7 +4368,7 @@ type RulePreview struct {
 	Start        int64               `json:"start"`
 	Step         int64               `json:"step"`
 
-	// Window The window asked for
+	// Window The window asked for, before alignment
 	Window struct {
 		From int64 `json:"from"`
 		To   int64 `json:"to"`

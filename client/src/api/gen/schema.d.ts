@@ -1844,7 +1844,7 @@ export interface components {
         };
         RulePreview: {
             planned: components["schemas"]["PromPreviewPlanned"] | components["schemas"]["LogPreviewPlanned"];
-            /** @description The window asked for */
+            /** @description The window asked for, before alignment */
             window: {
                 /** Format: int64 */
                 from: number;

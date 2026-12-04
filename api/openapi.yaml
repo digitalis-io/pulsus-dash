@@ -1909,7 +1909,7 @@ components:
         planned:
           oneOf: [ { $ref: '#/components/schemas/PromPreviewPlanned' }, { $ref: '#/components/schemas/LogPreviewPlanned' } ]
           discriminator: { propertyName: language, mapping: { promql: '#/components/schemas/PromPreviewPlanned', logql: '#/components/schemas/LogPreviewPlanned' } }
-        window: { type: object, additionalProperties: false, required: [from, to], description: The window asked for, before alignment, properties: { from: { type: integer, format: int64 }, to: { type: integer, format: int64 } } }
+        window: { type: object, additionalProperties: false, required: [from, to], description: 'The window asked for, before alignment', properties: { from: { type: integer, format: int64 }, to: { type: integer, format: int64 } } }
         start: { type: integer, format: int64 }
         end: { type: integer, format: int64 }
         step: { type: integer, format: int64 }

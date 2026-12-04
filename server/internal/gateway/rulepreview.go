@@ -342,12 +342,17 @@ func (p *previewRoutes) requestCtx(ctx context.Context, rule rulespec.Rule) (*co
 	return rc, binding, nil
 }
 
-// planFailure is a PlanWith error: a refusal at its query's text, else the read's failure.
+// planFailure is a PlanWith error: a refusal at its query's text; a metric types read the
+// tenant's interactive lane refused (busy or rate limited, wrapped in ErrTypesUnavailable) as that
+// refusal, 429 with Retry-After; else the read's failure.
 func (p *previewRoutes) planFailure(ctx context.Context, rule rulespec.Rule, err error) *reqError {
 	var pe *pdbsource.PlanError
+	var de *pulsusdb.Error
 	switch {
 	case errors.As(err, &pe):
 		return fieldError(queryPointer(rule, pe.Ref), pe.Key, pe.Message)
+	case errors.As(err, &de) && (de.Kind == pulsusdb.KindBusy || de.Kind == pulsusdb.KindRateLimited):
+		return p.q.failure(ctx, de)
 	case errors.Is(err, pdbsource.ErrTypesUnavailable):
 		return &reqError{status: http.StatusServiceUnavailable, body: api.ErrorBody{Code: api.Unavailable,
 			Message: "metric types unavailable", Hint: hint("reason", "metric_types_unavailable")}}

@@ -45,7 +45,7 @@ func newPreviewUpstream(t *testing.T) *previewUpstream {
 		w.Header().Set("Content-Type", "application/json")
 		q := r.Form.Get("query")
 		switch {
-		case q == "hang":
+		case strings.Contains(q, "hang"):
 			select {
 			case <-u.release:
 			case <-r.Context().Done():
@@ -325,6 +325,34 @@ func TestRulePreviewRoute(t *testing.T) {
 		<-done
 		if rec.Code != http.StatusTooManyRequests {
 			t.Errorf("second preview: %d %s, want 429", rec.Code, rec.Body.String())
+		}
+	})
+	t.Run("admission with cold metric types", func(t *testing.T) {
+		u := newPreviewUpstream(t)
+		h := previewGateway(u, pulsusdb.Options{TenantConcurrency: 1})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			// Not a bare selector: planned without the metric types; it holds the one slot.
+			postJSON(h, previewRoute, previewBody(promDraft("sum(rate(hang_total[5m]))", "1m", ""), pFrom, pTo))
+		}()
+		deadline := time.Now().Add(5 * time.Second)
+		for u.count("/query_range") < 1 {
+			if time.Now().After(deadline) {
+				t.Fatal("the first preview never reached the upstream")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		// A bare selector: its plan reads the metric types first, and the cache is cold.
+		rec := postJSON(h, previewRoute, previewBody(promDraft("up", "1m", ""), pFrom, pTo))
+		close(u.release)
+		<-done
+		if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
+			t.Errorf("cold types preview: %d %s (Retry-After %q), want 429 with Retry-After", rec.Code,
+				rec.Body.String(), rec.Header().Get("Retry-After"))
+		}
+		if n := u.count("/metadata"); n != 0 {
+			t.Errorf("%d metadata calls reached the upstream, want 0 (refused before sending)", n)
 		}
 	})
 }
