@@ -73,6 +73,7 @@ type ContactPointSummaryRow struct {
 	UID          string
 	Name         string
 	IsDefault    bool
+	IsFallback   bool
 	Version      int64
 	UpdatedAt    time.Time
 	Integrations []IntegrationSummary
@@ -94,7 +95,7 @@ func (t *OrgTx) ListContactPoints(ctx context.Context) ([]ContactPointSummaryRow
 	}
 	out := make([]ContactPointSummaryRow, 0, len(rows))
 	for _, r := range rows {
-		row := ContactPointSummaryRow{UID: r.Uid, Name: r.Name, IsDefault: r.IsDefault, Version: r.Version, UpdatedAt: r.UpdatedAt.Time}
+		row := ContactPointSummaryRow{UID: r.Uid, Name: r.Name, IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, UpdatedAt: r.UpdatedAt.Time}
 		if err := json.Unmarshal([]byte(r.Integrations), &row.Integrations); err != nil {
 			return nil, fmt.Errorf("store: list contact points: integrations of %s: %w", r.Uid, err)
 		}
@@ -127,12 +128,13 @@ func (t *OrgTx) ContactPointByUID(ctx context.Context, uid string) (ContactPoint
 	return contactPointRow(contactPointCols(r)), nil
 }
 
-// CreateContactPoint inserts r (ID, UID, Name, Delivery, IsDefault, Templates) at version 1 with no
-// integrations; false when the uid is taken (live or deleted). A second default fails with
-// 23505 on contact_points_default (UniqueConstraint).
+// CreateContactPoint inserts r (ID, UID, Name, Delivery, IsDefault, IsFallback, Templates) at
+// version 1 with no integrations; false when the uid is taken (live or deleted). A second default
+// fails with 23505 on contact_points_default, a second fallback on contact_points_fallback
+// (UniqueConstraint).
 func (t *OrgTx) CreateContactPoint(ctx context.Context, r ContactPointRow) (bool, error) {
 	n, err := t.q.CreateContactPoint(ctx, dbgen.CreateContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID), Uid: r.UID, Name: r.Name,
-		Delivery: r.Delivery, IsDefault: r.IsDefault, Templates: r.Templates})
+		Delivery: r.Delivery, IsDefault: r.IsDefault, IsFallback: r.IsFallback, Templates: r.Templates})
 	if err != nil {
 		return false, fmt.Errorf("store: create contact point: %w", err)
 	}
@@ -148,11 +150,11 @@ func (t *OrgTx) SetContactPointIntegrations(ctx context.Context, id uuid.UUID, i
 	return nil
 }
 
-// UpdateContactPoint writes r's name, integrations, delivery, default flag and templates (nil:
-// none) at version + 1.
+// UpdateContactPoint writes r's name, integrations, delivery, default and fallback flags and
+// templates (nil: none) at version + 1.
 func (t *OrgTx) UpdateContactPoint(ctx context.Context, r ContactPointRow) error {
 	if err := t.q.UpdateContactPoint(ctx, dbgen.UpdateContactPointParams{Name: r.Name, Integrations: r.Integrations, Delivery: r.Delivery,
-		IsDefault: r.IsDefault, Templates: r.Templates, OrgID: pgUUID(t.org), ID: pgUUID(r.ID)}); err != nil {
+		IsDefault: r.IsDefault, IsFallback: r.IsFallback, Templates: r.Templates, OrgID: pgUUID(t.org), ID: pgUUID(r.ID)}); err != nil {
 		return fmt.Errorf("store: update contact point: %w", err)
 	}
 	return nil
@@ -221,4 +223,18 @@ func optBytes(s string) []byte {
 		return nil
 	}
 	return []byte(s)
+}
+
+// FallbackTaken takes the organisation's contact-point flag lock (a transaction-scoped advisory
+// lock, #577) and reports whether a live contact point other than id is the fallback. Two writers
+// that would both set the flag serialise on the lock; the second sees the first's row.
+func (t *OrgTx) FallbackTaken(ctx context.Context, id uuid.UUID) (bool, error) {
+	if err := t.q.LockContactPointFlags(ctx, pgUUID(t.org)); err != nil {
+		return false, fmt.Errorf("store: contact point flag lock: %w", err)
+	}
+	taken, err := t.q.OtherFallback(ctx, dbgen.OtherFallbackParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})
+	if err != nil {
+		return false, fmt.Errorf("store: fallback check: %w", err)
+	}
+	return taken, nil
 }

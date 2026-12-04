@@ -13,7 +13,7 @@ import (
 // AlertingStatus reads GET /api/dash/v1/alerting/status (T16-039) in one READ ONLY snapshot bound
 // to org: the alerting/leader lease, the live members and the synchronous-standby setting
 // (coordination rows, no organisation), then org's evaluation, outbox, delivery and contact-point
-// health under row-level security (T11-003). It writes nothing and needs no lease.
+// health and its pipeline health (#577) under row-level security (T11-003). It writes nothing and needs no lease.
 func (d *Db) AlertingStatus(ctx context.Context, org core.OrgID) (core.AlertingStatus, error) {
 	var st core.AlertingStatus
 	err := d.TxWith(ctx, org, TxOptions{Snapshot: true}, func(ctx context.Context, tx *OrgTx) error {
@@ -67,7 +67,8 @@ func (d *Db) AlertingStatus(ctx context.Context, org core.OrgID) (core.AlertingS
 			st.ContactPoints = append(st.ContactPoints, core.ContactPointStatus{ID: c.ID.Bytes, UID: c.Uid, Name: c.Name,
 				IsDefault: c.IsDefault, Pending: c.Pending, Outcomes: outcomes[uuid.UUID(c.ID.Bytes)]})
 		}
-		return nil
+		st.Pipeline, err = tx.pipelineStatus(ctx)
+		return err
 	})
 	if err != nil {
 		return core.AlertingStatus{}, err

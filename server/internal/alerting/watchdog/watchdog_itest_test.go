@@ -282,8 +282,13 @@ func TestResolvedOwed(t *testing.T) {
 				len(ok[1].body.Alerts[0].EndsAt) < 19 || ok[1].body.Alerts[0].EndsAt[:19] != resolvedAt {
 				t.Fatalf("deliveries %d, want the firing then the resolution ending %s", len(ok), resolvedAt)
 			}
+			if st := e.q(t, "SELECT coalesce((SELECT state FROM pipeline_alerts WHERE subject = $1), 'gone')", rule.String()); st != StateResolved {
+				t.Errorf("the delivered resolution's row is %s, want kept for the status's 24 hours", st)
+			}
+			e.exec(t, "UPDATE pipeline_alerts SET resolved_at = resolved_at - interval '25 hours' WHERE subject = $1", rule.String())
+			e.pass(t, w)
 			if n := e.n(t, "SELECT count(*) FROM pipeline_alerts WHERE subject = $1", rule.String()); n != 0 {
-				t.Errorf("the delivered resolution left its row (%d), want it cleaned up", n)
+				t.Errorf("a delivered resolution 25 hours old left its row (%d), want it cleaned up", n)
 			}
 			// Eight days owed: delivered firing, then the receiver is down while it resolves.
 			rule2 := e.lagRule(t, "lag-2")
@@ -540,7 +545,7 @@ func TestMetaNoDestination(t *testing.T) {
 			// The contact-point API's write: the whole row, the flag included.
 			const apiWrite = `UPDATE contact_points SET integrations = jsonb_set(integrations, '{0,disabled}', to_jsonb($2::boolean)),
 				is_fallback = true, version = version + 1, updated_at = now() WHERE org_id = pulsus_org() AND id = $1`
-			// An older release's PUT (schema 16): no is_fallback column in its statement.
+			// An older release's PUT (schema 18): no is_fallback column in its statement.
 			const oldPut = `UPDATE contact_points SET name = name, integrations = jsonb_set(integrations, '{0,disabled}', to_jsonb($2::boolean)),
 				delivery = delivery, is_default = is_default, version = version + 1, updated_at = now() WHERE org_id = pulsus_org() AND id = $1`
 			e.startWorker(t)

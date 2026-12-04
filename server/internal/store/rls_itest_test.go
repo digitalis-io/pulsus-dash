@@ -86,13 +86,22 @@ var fixtures = map[string]rlsFixture{
 	// refuses writes to its dispatcher tables outside the dispatcher.
 	"notification_policies": {"org_id", "INSERT INTO notification_policies (org_id, version, tree, created_by_kind) SELECT $1, 1, jsonb_build_object('groupBy', jsonb_build_array($3::text)), 'local' WHERE $2::uuid IS NOT NULL"},
 	"nflog":                 {"org_id", "INSERT INTO nflog (org_id, lineage_id, seq, idem_key, route_id, group_key, firing, resolved, firing_set_hash, resolved_set_hash, reason, jobs, window_start, sent_at, fence) SELECT $1, l.id, 1, sha256($3::text::bytea || $2::uuid::text::bytea), 'default', $3, '[]', '[]', '\\x00', '\\x00', 'first', 0, now(), now(), 1 FROM nflog_lineages l WHERE l.org_id = $1"},
+	// The pipeline watchdog (#577).
+	"pipeline_alerts":               {"org_id", "INSERT INTO pipeline_alerts (org_id, kind, subject, state, since, detail) SELECT $1, 'no_leader', $3, 'firing', now(), '{}' WHERE $2::uuid IS NOT NULL"},
+	"pipeline_notify_state":         {"org_id", "INSERT INTO pipeline_notify_state (org_id) SELECT $1 WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
+	"pipeline_lanes":                {"org_id", "INSERT INTO pipeline_lanes (org_id, fallback_uid, integration_uid) SELECT $1, $3, $2::uuid::text"},
+	"pipeline_member_sent":          {"org_id", "INSERT INTO pipeline_member_sent (org_id, fallback_uid, integration_uid, kind, subject, sent_state, delivered_at) SELECT $1, $3, $2::uuid::text, 'no_leader', 'deployment', 'firing', now()"},
+	"pipeline_integration_health":   {"org_id", "INSERT INTO pipeline_integration_health (org_id, contact_point_id, integration_uid) SELECT $1, $2, $3"},
+	"pipeline_integration_outcomes": {"org_id", "INSERT INTO pipeline_integration_outcomes (org_id, job_id, contact_point_id, integration_uid, at, outcome) SELECT $1, $2, $2, $3, now(), 'failed'"},
 }
 
 // insertOrder respects foreign keys.
 var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
 	"alert_instances", "alert_transitions", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
 	"notification_deliveries", "redaction_policies", "notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog", "rule_pause_spans",
-	"notification_job_log", "alert_notifications", "notification_policies"}
+	"notification_job_log", "alert_notifications", 
+	"pipeline_alerts", "pipeline_notify_state", "pipeline_lanes", "pipeline_member_sent", "pipeline_integration_health", "pipeline_integration_outcomes",
+	"notification_policies"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).

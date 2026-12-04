@@ -5,10 +5,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"net"
-	"net/http"
-	"os/exec"
-	"slices"
 	"testing"
 	"time"
 
@@ -23,7 +19,7 @@ import (
 )
 
 // pipelineMigration is the schema version that added the pipeline watchdog's tables (#577).
-const pipelineMigration = 17
+const pipelineMigration = 19
 
 // TestPipelineOldBinary (T11-012, plan #577 review r1 #12): the previous release runs on this
 // schema during a roll. Its contact-point PUT, which knows no fallback flag, keeps it; its worker
@@ -129,54 +125,5 @@ func TestPipelineOldBinary(t *testing.T) {
 				t.Errorf("old status = %d %s", code, b)
 			}
 		})
-	}
-}
-
-// startOldStoppable runs the previous release as serve --api-only (admin listener off) on a free
-// loopback port, waits for /readyz and returns its address and a stop function.
-func startOldStoppable(t *testing.T, bin string, db *storetest.TestDB, extra string) (string, func()) {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	cfg, env := dbConfig(t, db, seedYAML+"server:\n  listen: "+addr+"\n  admin_listen: \"\"\n"+extra)
-	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, bin, "serve", "--api-only", "--config", cfg) //nolint:gosec // the test's own build of the previous release
-	cmd.Env = slices.DeleteFunc(env, func(v string) bool { return v == deliveryOff || v == adminOff })
-	var out lockedBuffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Start(); err != nil {
-		cancel()
-		t.Fatalf("start the previous release: %v", err)
-	}
-	done := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(done)
-	}()
-	stop := func() {
-		cancel()
-		<-done
-	}
-	t.Cleanup(stop)
-	c := http.Client{Timeout: 2 * time.Second}
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		resp, err := c.Get("http://" + addr + "/readyz")
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == 200 {
-				return addr, stop
-			}
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the previous release is not ready after 30 s; output %q", out.String())
-		}
-		time.Sleep(100 * time.Millisecond)
 	}
 }

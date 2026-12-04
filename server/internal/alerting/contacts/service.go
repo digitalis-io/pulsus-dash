@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -35,8 +37,12 @@ const listMax = store.ContactPointListLimit - 1
 // contactPointUIDs is the length of a generated contact point uid.
 const contactPointUIDs = 12
 
-// defaultIndex is the unique index of the organisation's default contact point.
-const defaultIndex = "contact_points_default"
+// defaultIndex is the unique index of the organisation's default contact point; fallbackIndex
+// that of its fallback (#577, built by migrate's follow-up step).
+const (
+	defaultIndex  = "contact_points_default"
+	fallbackIndex = "contact_points_fallback"
+)
 
 // errUnchanged rolls back a save that changes nothing.
 var errUnchanged = errors.New("contacts: unchanged")
@@ -123,7 +129,8 @@ func (s *Service) PreviewTemplates(ctx context.Context, rc *core.RequestCtx, kin
 }
 
 // mapErr maps the store's and the secret store's errors to the API's (§3.1): a second default
-// (23505 on contact_points_default, seen after the rollback) is a conflict; a missing KEK is
+// or fallback (23505 on contact_points_default or contact_points_fallback, seen after the
+// rollback) is a conflict; a missing KEK is
 // ErrSecretStoreUnconfigured; an unreadable secret ErrSecretUnreadable.
 func mapErr(err error) error {
 	switch {
@@ -131,6 +138,8 @@ func mapErr(err error) error {
 		return nil
 	case store.UniqueConstraint(err) == defaultIndex:
 		return &core.ContactPointConflictError{Reason: core.ConflictDefaultTaken}
+	case store.UniqueConstraint(err) == fallbackIndex:
+		return &core.ContactPointConflictError{Reason: core.ConflictFallbackTaken}
 	case errors.Is(err, secrets.ErrDisabled):
 		return core.ErrSecretStoreUnconfigured
 	case errors.Is(err, secrets.ErrKEKUnavailable), errors.Is(err, secrets.ErrBinding):
@@ -193,7 +202,7 @@ func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([
 	}
 	out := make([]core.ContactPointSummary, 0, len(rows))
 	for _, r := range rows {
-		sum := core.ContactPointSummary{UID: r.UID, Name: r.Name, IsDefault: r.IsDefault, Version: r.Version, UpdatedAt: r.UpdatedAt.UTC(),
+		sum := core.ContactPointSummary{UID: r.UID, Name: r.Name, IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, UpdatedAt: r.UpdatedAt.UTC(),
 			Integrations: make([]core.ContactPointIntegrationSummary, 0, len(r.Integrations))}
 		for _, i := range r.Integrations {
 			sum.Integrations = append(sum.Integrations, core.ContactPointIntegrationSummary{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled})
@@ -273,9 +282,15 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 		if err != nil {
 			return fmt.Errorf("contacts: new id: %w", err)
 		}
+		fallback := p.IsFallback != nil && *p.IsFallback
+		if fallback {
+			if err := fallbackFree(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		// The insert locks the new row: ApplyAll's precondition.
 		ok, err := tx.CreateContactPoint(ctx, store.ContactPointRow{ID: id, UID: p.UID, Name: p.Name, Delivery: delivery, IsDefault: p.IsDefault,
-			Templates: tpl})
+			IsFallback: fallback, Templates: tpl})
 		if err != nil {
 			return err
 		}
@@ -289,7 +304,7 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 		if err := tx.SetContactPointIntegrations(ctx, id, integs); err != nil {
 			return err
 		}
-		view, err := auditView(p.UID, p.Name, p.IsDefault, p.Delivery, p.Integrations, p.Templates)
+		view, err := auditView(p.UID, p.Name, p.IsDefault, fallback, p.Delivery, p.Integrations, p.Templates)
 		if err != nil {
 			return err
 		}
@@ -378,7 +393,17 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if err != nil {
 			return err
 		}
-		if p.Name == row.Name && p.IsDefault == row.IsDefault && bytes.Equal(delivery, oldDelivery) && bytes.Equal(integs, oldIntegs) &&
+		fallback := row.IsFallback
+		if p.IsFallback != nil {
+			fallback = *p.IsFallback
+		}
+		if fallback && !row.IsFallback {
+			if err := fallbackFree(ctx, tx, row.ID); err != nil {
+				return err
+			}
+		}
+		if p.Name == row.Name && p.IsDefault == row.IsDefault && fallback == row.IsFallback && bytes.Equal(delivery, oldDelivery) &&
+			bytes.Equal(integs, oldIntegs) &&
 			bytes.Equal(tpl, oldTpl) && !secretsChanged(p) {
 			// Nothing to write: the transaction rolls back (no secret SQL wrote anything either).
 			if res.ContactPoint, err = s.view(ctx, tx, row); err != nil {
@@ -387,14 +412,14 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 			return errUnchanged
 		}
 		if err := tx.UpdateContactPoint(ctx, store.ContactPointRow{ID: row.ID, Name: p.Name, Integrations: integs, Delivery: delivery,
-			IsDefault: p.IsDefault, Templates: tpl}); err != nil {
+			IsDefault: p.IsDefault, IsFallback: fallback, Templates: tpl}); err != nil {
 			return err
 		}
-		before, err := auditView(uid, row.Name, row.IsDefault, storedDel, stored, storedTpl)
+		before, err := auditView(uid, row.Name, row.IsDefault, row.IsFallback, storedDel, stored, storedTpl)
 		if err != nil {
 			return err
 		}
-		after, err := auditView(uid, p.Name, p.IsDefault, p.Delivery, p.Integrations, p.Templates)
+		after, err := auditView(uid, p.Name, p.IsDefault, fallback, p.Delivery, p.Integrations, p.Templates)
 		if err != nil {
 			return err
 		}
@@ -482,4 +507,18 @@ func (s *Service) inUse(ctx context.Context, rc *core.RequestCtx, uid string) er
 	s.logger.InfoContext(ctx, "contact point in use", "op", "delete", "contact_point", uid, "versions", len(refs.Versions), "groups", refs.Groups,
 		"request_id", rc.RequestID)
 	return &core.ContactPointConflictError{Reason: core.ConflictInUse, Refs: &core.ContactPointRefs{Versions: refs.Versions, Groups: refs.Groups}}
+}
+
+// fallbackFree takes the organisation's contact-point flag lock and refuses with fallback_taken
+// when a live contact point other than id is the fallback (#577, T16-017: one fallback per
+// organisation; the unique index contact_points_fallback backs it).
+func fallbackFree(ctx context.Context, tx *store.OrgTx, id uuid.UUID) error {
+	taken, err := tx.FallbackTaken(ctx, id)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return &core.ContactPointConflictError{Reason: core.ConflictFallbackTaken}
+	}
+	return nil
 }

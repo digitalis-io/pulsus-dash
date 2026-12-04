@@ -115,6 +115,7 @@ its OpenAPI response schema.
 | `/uid` | `^[a-z0-9-]{1,40}$`; on PUT absent or the path's uid; absent on create: 12 random `[0-9a-z]` | `contact.uid.invalid` |
 | `/name` | 1 to 100 characters, no control character | `contact.name.invalid` |
 | `/isDefault` | boolean, default `false`; one default per organisation | `contact.isDefault.invalid` |
+| `/isFallback` | boolean (#577): the organisation's fallback contact point, which receives the pipeline meta-alerts ([pipeline watchdog](alert-watchdog.md)); one live fallback per organisation. Create: absent is `false`. Save: absent keeps the stored flag (an older client never clears it); only an explicit `false` clears it | `contact.isFallback.invalid` |
 | `/delivery/retries`, `/delivery/timeoutSeconds`, `/delivery/sendResolved` | 0 to 10 (default 5), 1 to 30 (default 10), boolean (default `true`) | `contact.delivery.<name>.invalid` |
 | `/templates` | absent, `null` or an object (#573) | `contact.templates.invalid` |
 | `/templates/title`, `/templates/text` | absent, `null` or 1 to 16 384 bytes; then the template check below | `contact.templates.<member>.invalid` |
@@ -187,10 +188,14 @@ A create or save runs in one transaction of the organisation, in the secret stor
    `secret.delete` audit events).
 5. Put each new ref at its slot and check that the integration's refs are exactly those of its
    fields, with no value left.
-6. Write the row (refs only). A save with an equal row and no set or clear of a stored secret is
-   rolled back and answers `changed: false`.
+6. Write the row (refs only). Setting the fallback flag first takes the organisation's
+   contact-point flag lock (`pg_advisory_xact_lock(hashtextextended('pulsus.cpflags:' ‖ org, 0))`)
+   and refuses `fallback_taken` while another live contact point holds it; the unique index
+   `contact_points_fallback` backs the check (a 23505 on it maps the same). A save with an equal
+   row and no set or clear of a stored secret is rolled back and answers `changed: false`.
 7. Append `contact_point.create` or `contact_point.update`, whose diff is the RFC 6902 patch of the
-   audit images (each slot `{"set": true}`, never `last4` or `rotated_at`, T11-004).
+   audit images (each slot `{"set": true}`, never `last4` or `rotated_at`, T11-004; `isFallback`
+   appears only while set, so a legacy save that keeps the flag audits no change of it).
 8. Read back the row and its statuses.
 
 | Cause | Status | `code` | Body |
@@ -199,7 +204,7 @@ A create or save runs in one transaction of the organisation, in the secret stor
 | unknown or malformed uid or integration uid | 404 | `not_found` | envelope |
 | invalid members | 422 | `invalid` | envelope with `fields[]` |
 | stale `If-Match` | 409 | `conflict` | `ContactPointConflict {error, current}` (read under the lock) |
-| uid taken (also a deleted one), second default, test running, integration disabled, test send with `alerting.delivery.enabled: false` | 409 | `conflict` | envelope, `hint.reason` `uid_taken`, `default_taken`, `test_running`, `integration_disabled`, `delivery_disabled` |
+| uid taken (also a deleted one), second default, second fallback, test running, integration disabled, test send with `alerting.delivery.enabled: false` | 409 | `conflict` | envelope, `hint.reason` `uid_taken`, `default_taken`, `fallback_taken`, `test_running`, `integration_disabled`, `delivery_disabled` |
 | delete of a contact point a notification policy version in `[routedVersion, head]` or a group's receiver reference names (#575) | 409 | `conflict` | envelope, `hint.reason` `contact_point_in_use`, `hint.refs` `{versions: [...], groups: n}` |
 | `If-Match` absent | 428 | `invalid` | envelope |
 | a value written with no KEK configured (possible only with `alerting.delivery.enabled: false`, since delivery needs a KEK, #617) | 503 | `unavailable` | `hint.reason: secret_store_unconfigured` |

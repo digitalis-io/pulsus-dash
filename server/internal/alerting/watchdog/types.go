@@ -49,6 +49,9 @@ const (
 	CollapseMinRules = 4
 	// OutcomeKeep is how long the outcome log is kept: the 15-minute ratio needs no more.
 	OutcomeKeep = 16 * time.Minute
+	// ResolvedKeep is how long a resolution no receiver is owed stays listed (the status route's
+	// last 24 hours); an owed one is kept until it is delivered, whatever its age.
+	ResolvedKeep = 24 * time.Hour
 )
 
 // The alert states.

@@ -3777,6 +3777,46 @@ type AlertingMember struct {
 	Version   string  `json:"version"`
 }
 
+// AlertingPipeline The organisation's alerting pipeline health (#577, T16-011, T16-017), from the same snapshot: the pipeline watchdog's last visit, the leader gap, the fallback contact point and its pipeline alerts. lastPassAt is the last visit by any replica (null: never). leaderGapMs is 0 while the alerting/leader lease is held, else the time since it became vacant. blocked says why meta-alerts are not sent: no_fallback (no live fallback contact point) or no_destination (none of its integrations enabled); null when they can be.
+type AlertingPipeline struct {
+	// Alerts The firing pipeline alerts, then those resolved in the last 24 hours, newest first
+	Alerts []AlertingPipelineAlert `json:"alerts"`
+
+	// AlertsTruncated More than 100 alerts
+	AlertsTruncated bool    `json:"alertsTruncated"`
+	Blocked         *string `json:"blocked"`
+
+	// Fallback null without a live fallback contact point
+	Fallback *AlertingPipelineFallback `json:"fallback"`
+
+	// LastPassAt ms since the epoch; null is never
+	LastPassAt  *int64 `json:"lastPassAt"`
+	LeaderGapMs int64  `json:"leaderGapMs"`
+}
+
+// AlertingPipelineAlert One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled), deployment (no_leader) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding's details (fixed keys, string values).
+type AlertingPipelineAlert struct {
+	Delivered map[string]string `json:"delivered"`
+	Detail    map[string]string `json:"detail"`
+	Kind      string            `json:"kind"`
+
+	// ResolvedAt ms since the epoch; null while firing
+	ResolvedAt *int64 `json:"resolvedAt"`
+
+	// Since ms since the Unix epoch
+	Since   EpochMs `json:"since"`
+	State   string  `json:"state"`
+	Subject string  `json:"subject"`
+}
+
+// AlertingPipelineFallback defines model for AlertingPipelineFallback.
+type AlertingPipelineFallback struct {
+	Uid string `json:"uid"`
+
+	// Usable At least one of its integrations is enabled
+	Usable bool `json:"usable"`
+}
+
 // AlertingQueue A backlog: the outbox (events the dispatcher has not ingested, aged from visibility) or the delivery jobs (unfinished, aged from the oldest due time; 0 while none is due yet)
 type AlertingQueue struct {
 	OldestAgeMs *int64 `json:"oldestAgeMs"`
@@ -3810,7 +3850,10 @@ type AlertingStatus struct {
 	Mode string `json:"mode"`
 
 	// Outbox A backlog: the outbox (events the dispatcher has not ingested, aged from visibility) or the delivery jobs (unfinished, aged from the oldest due time; 0 while none is due yet)
-	Outbox   AlertingQueue `json:"outbox"`
+	Outbox AlertingQueue `json:"outbox"`
+
+	// Pipeline The organisation's alerting pipeline health (#577, T16-011, T16-017), from the same snapshot: the pipeline watchdog's last visit, the leader gap, the fallback contact point and its pipeline alerts. lastPassAt is the last visit by any replica (null: never). leaderGapMs is 0 while the alerting/leader lease is held, else the time since it became vacant. blocked says why meta-alerts are not sent: no_fallback (no live fallback contact point) or no_destination (none of its integrations enabled); null when they can be.
+	Pipeline AlertingPipeline `json:"pipeline"`
 	Postgres struct {
 		// SynchronousStandby synchronous_standby_names is set (T19-019)
 		SynchronousStandby bool `json:"synchronousStandby"`
@@ -4139,7 +4182,10 @@ type ContactPoint struct {
 	Health       *ContactPointHealth `json:"health,omitempty"`
 	Integrations []Integration       `json:"integrations"`
 	IsDefault    bool                `json:"isDefault"`
-	Name         string              `json:"name"`
+
+	// IsFallback The organisation's fallback contact point (#577)
+	IsFallback bool   `json:"isFallback"`
+	Name       string `json:"name"`
 
 	// Templates A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget.
 	Templates ContactPointTemplates `json:"templates"`
@@ -4164,7 +4210,10 @@ type ContactPointCreate struct {
 	Health       *map[string]interface{} `json:"health,omitempty"`
 	Integrations []IntegrationCreate     `json:"integrations"`
 	IsDefault    *bool                   `json:"isDefault,omitempty"`
-	Name         string                  `json:"name"`
+
+	// IsFallback The organisation's fallback contact point (#577, T16-017): it receives the pipeline meta-alerts. At most one live contact point per organisation (409 fallback_taken)
+	IsFallback *bool  `json:"isFallback,omitempty"`
+	Name       string `json:"name"`
 
 	// Templates The template overrides; absent, null or {} = the defaults
 	Templates *ContactPointTemplates `json:"templates,omitempty"`
@@ -4217,6 +4266,7 @@ type ContactPointSaveResult struct {
 type ContactPointSummary struct {
 	Integrations []IntegrationSummary `json:"integrations"`
 	IsDefault    bool                 `json:"isDefault"`
+	IsFallback   bool                 `json:"isFallback"`
 	Name         string               `json:"name"`
 	Uid          string               `json:"uid"`
 	UpdatedAt    time.Time            `json:"updatedAt"`
@@ -4258,7 +4308,10 @@ type ContactPointWrite struct {
 	Health       *map[string]interface{} `json:"health,omitempty"`
 	Integrations []IntegrationWrite      `json:"integrations"`
 	IsDefault    *bool                   `json:"isDefault,omitempty"`
-	Name         string                  `json:"name"`
+
+	// IsFallback The organisation's fallback contact point (#577, T16-017): it receives the pipeline meta-alerts. At most one live contact point per organisation (409 fallback_taken). Absent keeps the stored flag; only an explicit false clears it
+	IsFallback *bool  `json:"isFallback,omitempty"`
+	Name       string `json:"name"`
 
 	// Templates The template overrides; absent, null or {} = the defaults
 	Templates *ContactPointTemplates `json:"templates,omitempty"`

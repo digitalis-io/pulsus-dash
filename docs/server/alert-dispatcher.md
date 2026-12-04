@@ -54,7 +54,14 @@ One dispatcher pass has a budget of 1.5 s:
    later passes. A group the cap cut short may take the trailing retry, which runs under the normal
    deadline when no healthy group is left and budget remains. A stalled group keeps its deadline
    until a flush of it commits.
-4. **Gauges**, every 15 s: the pending events, the oldest one's age and the groups.
+4. **Progress stamp** (#577): each organisation whose flush pass completed (no healthy due group
+   left, no flush or due read failed in the pass) gets `dispatch_state.flush_progress_at = now()`
+   with the term's token, in its own fenced transaction, at most every 10 s. The term's first
+   ingest transaction per organisation also writes `flush_stamp_capable = true` with the token. The
+   [pipeline watchdog](alert-watchdog.md#detection) pages `dispatch_stalled` when a capable stamp of
+   the current leader's term is older than 120 s while the outbox is healthy; a flush that keeps
+   failing therefore pages even when ingestion drains. A stamp failure counts `stage=stamp`.
+5. **Gauges**, every 15 s: the pending events, the oldest one's age and the groups.
 
 Nothing else is kept in memory: a new leader resumes from Postgres. A failed step is counted
 (`dash_alerting_dispatch_failed_total{stage}`), logged (`alerting_dispatch_failed` with `stage`
@@ -445,7 +452,7 @@ by the dispatcher:
 | `dash_alerting_dispatch_jobs_total` | counter | delivery jobs enqueued |
 | `dash_alerting_dispatch_skipped_total` | counter; `reason` (`no_receiver`, `no_integration`) | deadlines that would have notified but had nowhere to go |
 | `dash_alerting_dispatch_deferred_total` | counter | deadlines waiting for their rule's events up to the cutoff |
-| `dash_alerting_dispatch_failed_total` | counter; `stage` (`orgs`, `ingest`, `decode`, `due`, `flush`, `gauges`, `cutover`) | failed steps |
+| `dash_alerting_dispatch_failed_total` | counter; `stage` (`orgs`, `ingest`, `decode`, `due`, `flush`, `stamp`, `gauges`, `cutover`) | failed steps |
 | `dash_alerting_policy_pending_seconds` | gauge | how long the oldest saved policy not yet switched to has been seen pending by this leader term |
 | `dash_alerting_policy_cutover_deferred_total` | counter | cuts dropped because a deadline before B was left (a failing or unreached group) |
 | `dash_alerting_dispatch_cutover_total` | counter; `outcome` (`switched`, `waiting`, `deferred`, `failed`) | switch attempts |

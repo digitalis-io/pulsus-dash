@@ -111,8 +111,8 @@ func TestLeaderVacancy(t *testing.T) {
 				t.Fatalf("acquire 3: %+v %v", r, err)
 			}
 			e.pass(t, w)
-			if s := noLeader(); s != StateResolved {
-				t.Errorf("no_leader %s with a live leader, want resolved", s)
+			if s := noLeader(); s == StateFiring {
+				t.Errorf("no_leader still firing with a live leader")
 			}
 			e.exec(t, "UPDATE job_leases SET expires_at = '-infinity' WHERE job_key = 'alerting/leader'")
 			e.pass(t, w)

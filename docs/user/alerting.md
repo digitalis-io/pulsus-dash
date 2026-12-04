@@ -271,7 +271,7 @@ A contact point has a name, one or more integrations (all of them receive every 
 a [generic webhook](#the-generic-webhook), [Slack](#slack) or [email](#email), and delivery
 settings. Contact points are managed through the
 [contact points API](../server/contact-points.md) (the editor screen is coming); one of them can be
-the organisation's default.
+the organisation's default, and one its **fallback** ([when alerting itself fails](#when-alerting-itself-fails)).
 
 | Setting | Default | Range |
 |---|---|---|
@@ -632,6 +632,45 @@ route is `POST …/contact-points/{uid}/integrations/{integration}/test`
 ([contact points API](../server/contact-points.md#test-send)); the button is part of the
 contact point editor.
 
+## When alerting itself fails
+
+Pulsus Dash watches its own alerting. If rules stop being evaluated, no server leads alerting, the
+queue of alerts stops moving, or a contact point keeps failing, it tells your organisation's
+**fallback contact point**. Mark one contact point as the fallback with `"isFallback": true` (one
+per organisation; a second is refused with `fallback_taken`). Pick one that fails independently of
+your usual one: another channel or another provider, so a broken Slack token cannot silence you.
+
+| Alert (`pulsus_meta`) | Raised when | Resolves when |
+|---|---|---|
+| `rule_not_evaluating` | a rule (not paused) has gone 2 of its intervals without being evaluated | it is evaluated again, paused or deleted |
+| `evaluation_stalled` | 10 or more rules, or half of 4 or more, are not evaluating, or no server leads alerting | every rule is evaluated and a server leads |
+| `no_leader` | no server has led alerting for more than 30 seconds (your organisation is the installation's first) | a server leads again |
+| `outbox_stalled` | alerts have waited more than a minute to be grouped into notifications | the queue moves again |
+| `dispatch_stalled` | notifications have not been decided for 2 minutes | they are decided again |
+| `integration_failing` | an integration of a contact point failed 3 notifications in a row, or fewer than half of its notifications in the last 15 minutes were delivered | it has been healthy for 10 minutes |
+
+A pipeline notification looks like any other: `alertname` `PipelineHealth`, the label
+`pulsus_meta` with the kind, `severity` `critical` or `warning`, and labels naming what failed
+(`rule_uid`; `contact_point` and `integration`; or `scope`). Details such as `why` (`consecutive`
+or `ratio`) are annotations.
+
+**Cadence.** Each integration of the fallback gets the first notification at once, then at most one
+every 5 minutes while something changes, and a reminder every 4 hours while anything still fires.
+Each notification carries everything current (at most 50 alerts; `truncated` in the common
+annotations says how many more), resolutions included with their end time, and they arrive in
+order. If one cannot be delivered, the next carries the same alerts again: nothing is lost.
+
+**No fallback.** Without a fallback, or with all its integrations disabled, nothing can be sent;
+the alerting status shows why (`pipeline.blocked`) and every alert is sent once a fallback can
+receive it. The fallback never receives an alert about itself: a dead fallback is caught by the
+heartbeat, which is coming ([#645](https://github.com/digitalis-io/pulsus-dash/issues/645)).
+
+**Changing the fallback.** The new fallback gets a first notification with every active alert. A
+notification already on its way to the old one may still arrive there; nothing new does.
+
+The same alerts, and what each integration has received, are in the alerting status
+(`GET /api/dash/v1/alerting/status`, its `pipeline` member).
+
 ## Available now and coming
 
 | Capability | Status |
@@ -656,7 +695,8 @@ contact point editor.
 | Alert state and history API: current alerts, history with its summary, what was sent per alert, attempts; the rule list's state and last evaluation | available ([alert state and history](#alert-state-and-history)) |
 | Acknowledgement, the live alert feed, MTTA and historical replay | coming, [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) |
 | History views in the app (rule history, per-instance grid, transition explorer) | coming, [#13](https://github.com/digitalis-io/pulsus-dash/issues/13) |
-| Evaluation watchdog, heartbeat, contact-point meta-alert | coming, [#577](https://github.com/digitalis-io/pulsus-dash/issues/577) |
+| Evaluation watchdog and pipeline meta-alerts to the fallback contact point | available ([when alerting itself fails](#when-alerting-itself-fails)) |
+| Heartbeat (dead-man's switch) and the alert pack | coming, [#645](https://github.com/digitalis-io/pulsus-dash/issues/645) |
 | Backtest | coming, [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
 | Link states, drift and re-sync | coming, [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
 | Anomaly and SLO conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |

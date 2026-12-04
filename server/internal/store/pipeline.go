@@ -1,0 +1,503 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
+)
+
+// The pipeline-health watchdog's statements (#577 part A, T11 §4.6, ADR-0078). Every method but
+// Db.MarkLeaderVacancy (db.go) runs in an organisation-bound transaction (RLS) and names org_id
+// explicitly (T11-002).
+
+// PipelineOrgState is the organisation's locked watchdog row.
+type PipelineOrgState struct {
+	CheckedAt   *time.Time
+	FallbackUID string
+	Blocked     string
+	Now         time.Time
+}
+
+func optTime(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid || t.InfinityModifier != pgtype.Finite {
+		return nil
+	}
+	v := t.Time.UTC()
+	return &v
+}
+
+func optTS(t *time.Time) pgtype.Timestamptz {
+	if t == nil {
+		return pgtype.Timestamptz{}
+	}
+	return ts(*t)
+}
+
+// LockPipelineOrg creates the organisation's watchdog row if needed and locks it FOR UPDATE SKIP
+// LOCKED; ok is false when another replica holds it.
+func (t *OrgTx) LockPipelineOrg(ctx context.Context) (PipelineOrgState, bool, error) {
+	if err := t.q.EnsurePipelineOrg(ctx, pgUUID(t.org)); err != nil {
+		return PipelineOrgState{}, false, fmt.Errorf("store: pipeline state: %w", err)
+	}
+	r, err := t.q.LockPipelineOrg(ctx, pgUUID(t.org))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PipelineOrgState{}, false, nil
+	}
+	if err != nil {
+		return PipelineOrgState{}, false, fmt.Errorf("store: pipeline lock: %w", err)
+	}
+	return PipelineOrgState{CheckedAt: optTime(r.CheckedAt), FallbackUID: r.FallbackUid, Blocked: r.Blocked, Now: pgTime(r.PgNow).UTC()}, true, nil
+}
+
+// FinishPipelineOrg records the pass: checked_at = now(), the fallback the lanes belong to and why
+// nothing is sent ("" for NULL).
+func (t *OrgTx) FinishPipelineOrg(ctx context.Context, fallbackUID, blocked string) error {
+	if err := t.q.FinishPipelineOrg(ctx, dbgen.FinishPipelineOrgParams{FallbackUid: optText(fallbackUID), Blocked: optText(blocked),
+		OrgID: pgUUID(t.org)}); err != nil {
+		return fmt.Errorf("store: pipeline finish: %w", err)
+	}
+	return nil
+}
+
+// PipelineLeader is the alerting/leader lease: its token, whether it is live and the leader gap.
+type PipelineLeader struct {
+	Token int64
+	Live  bool
+	Gap   time.Duration
+}
+
+// PipelineLeader reads the lease and the leader gap (always finite).
+func (t *OrgTx) PipelineLeader(ctx context.Context) (PipelineLeader, error) {
+	r, err := t.q.PipelineLeader(ctx)
+	if err != nil {
+		return PipelineLeader{}, fmt.Errorf("store: pipeline leader: %w", err)
+	}
+	return PipelineLeader{Token: r.Fencing, Live: r.Live, Gap: time.Duration(r.GapMs) * time.Millisecond}, nil
+}
+
+// PipelineRule is a live rule as the watchdog reads it; Interval is the head spec's text.
+type PipelineRule struct {
+	ID                               uuid.UUID
+	UID, Interval                    string
+	Paused                           bool
+	LastEvalAt, CreatedAt, ResumedAt *time.Time
+}
+
+// PipelineRules reads the live rules.
+func (t *OrgTx) PipelineRules(ctx context.Context) ([]PipelineRule, error) {
+	rows, err := t.q.PipelineRules(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: pipeline rules: %w", err)
+	}
+	out := make([]PipelineRule, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, PipelineRule{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Interval: r.Interval, Paused: r.Paused,
+			LastEvalAt: optTime(r.LastEvalAt), CreatedAt: optTime(r.CreatedAt), ResumedAt: optTime(r.ResumedAt)})
+	}
+	return out, nil
+}
+
+// PipelineDispatch is the outbox's oldest pending event (nil: none) and the dispatcher's progress
+// stamp (nil members: NULL or no row).
+type PipelineDispatch struct {
+	OutboxOldest *time.Time
+	Capable      *bool
+	Token        *int64
+	ProgressAt   *time.Time
+}
+
+// PipelineDispatch reads the outbox and the dispatcher's stamp.
+func (t *OrgTx) PipelineDispatch(ctx context.Context) (PipelineDispatch, error) {
+	var out PipelineDispatch
+	oldest, err := t.q.PipelineOutboxOldest(ctx, pgUUID(t.org))
+	if err != nil {
+		return out, fmt.Errorf("store: pipeline outbox: %w", err)
+	}
+	out.OutboxOldest = optTime(oldest)
+	rows, err := t.q.PipelineFlush(ctx, pgUUID(t.org))
+	if err != nil {
+		return out, fmt.Errorf("store: pipeline flush: %w", err)
+	}
+	if len(rows) == 1 {
+		r := rows[0]
+		if r.FlushStampCapable.Valid {
+			out.Capable = &r.FlushStampCapable.Bool
+		}
+		if r.FlushProgressToken.Valid {
+			out.Token = &r.FlushProgressToken.Int64
+		}
+		out.ProgressAt = optTime(r.FlushProgressAt)
+	}
+	return out, nil
+}
+
+// PipelineContactPoint is a live contact point: its integrations JSON and fallback flag.
+type PipelineContactPoint struct {
+	ID           uuid.UUID
+	UID, Name    string
+	Integrations []byte
+	IsFallback   bool
+}
+
+// PipelineContactPoints reads the live contact points.
+func (t *OrgTx) PipelineContactPoints(ctx context.Context) ([]PipelineContactPoint, error) {
+	rows, err := t.q.PipelineContactPoints(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: pipeline contact points: %w", err)
+	}
+	out := make([]PipelineContactPoint, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, PipelineContactPoint{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Name: r.Name, Integrations: []byte(r.Integrations),
+			IsFallback: r.IsFallback})
+	}
+	return out, nil
+}
+
+// IntegrationRef names an integration of a contact point.
+type IntegrationRef struct {
+	ContactPoint uuid.UUID
+	UID          string
+}
+
+// PipelineIntegrationHealth reads every integration's consecutive failures and its outcomes
+// strictly inside the last 15 minutes.
+func (t *OrgTx) PipelineIntegrationHealth(ctx context.Context) (map[IntegrationRef]int64, map[IntegrationRef][]core.IntegrationOutcome, error) {
+	hs, err := t.q.PipelineHealth(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: pipeline health: %w", err)
+	}
+	cons := make(map[IntegrationRef]int64, len(hs))
+	for _, h := range hs {
+		cons[IntegrationRef{uuid.UUID(h.ContactPointID.Bytes), h.IntegrationUid}] = h.ConsecutiveFailures
+	}
+	os, err := t.q.PipelineOutcomes(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: pipeline outcomes: %w", err)
+	}
+	outs := map[IntegrationRef][]core.IntegrationOutcome{}
+	for _, o := range os {
+		k := IntegrationRef{uuid.UUID(o.ContactPointID.Bytes), o.IntegrationUid}
+		outs[k] = append(outs[k], core.IntegrationOutcome{At: pgTime(o.At).UTC(), Delivered: o.Outcome == "delivered"})
+	}
+	return cons, outs, nil
+}
+
+// PrunePipelineHealth deletes the outcomes older than keep and the runs of deleted contact points.
+func (t *OrgTx) PrunePipelineHealth(ctx context.Context, keep time.Duration) error {
+	if err := t.q.PrunePipelineOutcomes(ctx, dbgen.PrunePipelineOutcomesParams{OrgID: pgUUID(t.org), KeepS: int64(keep / time.Second)}); err != nil {
+		return fmt.Errorf("store: prune pipeline outcomes: %w", err)
+	}
+	if err := t.q.PrunePipelineHealth(ctx, pgUUID(t.org)); err != nil {
+		return fmt.Errorf("store: prune pipeline health: %w", err)
+	}
+	return nil
+}
+
+// PipelineAlertRow is a pipeline_alerts row; Detail is its JSON object of strings.
+type PipelineAlertRow struct {
+	Kind, Subject, State   string
+	Since                  time.Time
+	ClearSince, ResolvedAt *time.Time
+	Detail                 map[string]string
+}
+
+func decodeDetail(s string) (map[string]string, error) {
+	out := map[string]string{}
+	if s == "" {
+		return out, nil
+	}
+	if err := json.Unmarshal([]byte(s), &out); err != nil {
+		return nil, fmt.Errorf("store: pipeline alert detail: %w", err)
+	}
+	return out, nil
+}
+
+// PipelineAlerts reads the organisation's pipeline alerts.
+func (t *OrgTx) PipelineAlerts(ctx context.Context) ([]PipelineAlertRow, error) {
+	rows, err := t.q.PipelineAlerts(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: pipeline alerts: %w", err)
+	}
+	out := make([]PipelineAlertRow, 0, len(rows))
+	for _, r := range rows {
+		d, err := decodeDetail(r.Detail)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, PipelineAlertRow{Kind: r.Kind, Subject: r.Subject, State: r.State, Since: pgTime(r.Since).UTC(),
+			ClearSince: optTime(r.ClearSince), ResolvedAt: optTime(r.ResolvedAt), Detail: d})
+	}
+	return out, nil
+}
+
+// UpsertPipelineAlert writes a pipeline alert row.
+func (t *OrgTx) UpsertPipelineAlert(ctx context.Context, r PipelineAlertRow) error {
+	detail := r.Detail
+	if detail == nil {
+		detail = map[string]string{}
+	}
+	b, err := json.Marshal(detail)
+	if err != nil {
+		return fmt.Errorf("store: pipeline alert detail: %w", err)
+	}
+	if err := t.q.UpsertPipelineAlert(ctx, dbgen.UpsertPipelineAlertParams{OrgID: pgUUID(t.org), Kind: r.Kind, Subject: r.Subject, State: r.State,
+		Since: ts(r.Since), ClearSince: optTS(r.ClearSince), ResolvedAt: optTS(r.ResolvedAt), Detail: b}); err != nil {
+		return fmt.Errorf("store: pipeline alert: %w", err)
+	}
+	return nil
+}
+
+// DeletePipelineAlert deletes a pipeline alert row.
+func (t *OrgTx) DeletePipelineAlert(ctx context.Context, kind, subject string) error {
+	if err := t.q.DeletePipelineAlert(ctx, dbgen.DeletePipelineAlertParams{OrgID: pgUUID(t.org), Kind: kind, Subject: subject}); err != nil {
+		return fmt.Errorf("store: delete pipeline alert: %w", err)
+	}
+	return nil
+}
+
+// LockLaneJobs locks the lanes' pending jobs (FOR UPDATE SKIP LOCKED) and returns the ones it
+// locked: the watchdog then never waits on a job row while it holds the lanes.
+func (t *OrgTx) LockLaneJobs(ctx context.Context) (map[uuid.UUID]bool, error) {
+	ids, err := t.q.LockLaneJobs(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: lock lane jobs: %w", err)
+	}
+	out := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		out[uuid.UUID(id.Bytes)] = true
+	}
+	return out, nil
+}
+
+// ExpireOverdueJob ends an overdue, unclaimed pending job expired with reason and the worker's
+// attempt-0 decision row; it reports whether it did.
+func (t *OrgTx) ExpireOverdueJob(ctx context.Context, job uuid.UUID, reason string) (bool, error) {
+	row, err := core.NewID()
+	if err != nil {
+		return false, fmt.Errorf("store: decision id: %w", err)
+	}
+	n, err := t.q.ExpireOverdueJob(ctx, dbgen.ExpireOverdueJobParams{OrgID: pgUUID(t.org), RowID: pgUUID(row), Reason: reason, JobID: pgUUID(job)})
+	if err != nil {
+		return false, fmt.Errorf("store: expire overdue job: %w", err)
+	}
+	return n > 0, nil
+}
+
+// PipelineLaneRow is a pipeline_lanes row. JobMembers is its JSON ("" NULL), JobOutcome "" NULL.
+type PipelineLaneRow struct {
+	FallbackUID, IntegrationUID string
+	Retired                     bool
+	Lineage                     *uuid.UUID
+	Seq                         int64
+	FirstKey                    []byte
+	JobID                       *uuid.UUID
+	JobMembers                  []byte
+	JobOutcome                  string
+	JobDoneAt, LastSentAt       *time.Time
+}
+
+func ptrUUID(u pgtype.UUID) *uuid.UUID {
+	if !u.Valid {
+		return nil
+	}
+	v := uuid.UUID(u.Bytes)
+	return &v
+}
+
+// PipelineLanes reads and locks (FOR UPDATE) the organisation's lanes.
+func (t *OrgTx) PipelineLanes(ctx context.Context) ([]PipelineLaneRow, error) {
+	rows, err := t.q.PipelineLanes(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: pipeline lanes: %w", err)
+	}
+	out := make([]PipelineLaneRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, PipelineLaneRow{FallbackUID: r.FallbackUid, IntegrationUID: r.IntegrationUid, Retired: r.Retired, Lineage: ptrUUID(r.LineageID),
+			Seq: r.Seq, FirstKey: r.FirstKey, JobID: ptrUUID(r.JobID), JobMembers: []byte(r.JobMembers), JobOutcome: r.JobOutcome,
+			JobDoneAt: optTime(r.JobDoneAt), LastSentAt: optTime(r.LastSentAt)})
+	}
+	return out, nil
+}
+
+// UpsertLane writes a lane row.
+func (t *OrgTx) UpsertLane(ctx context.Context, l PipelineLaneRow) error {
+	var members []byte
+	if len(l.JobMembers) > 0 {
+		members = l.JobMembers
+	}
+	if err := t.q.UpsertLane(ctx, dbgen.UpsertLaneParams{OrgID: pgUUID(t.org), FallbackUid: l.FallbackUID, IntegrationUid: l.IntegrationUID,
+		Retired: l.Retired, LineageID: optUUID(l.Lineage), Seq: l.Seq, FirstKey: l.FirstKey, JobID: optUUID(l.JobID), JobMembers: members,
+		JobOutcome: optText(l.JobOutcome), JobDoneAt: optTS(l.JobDoneAt), LastSentAt: optTS(l.LastSentAt)}); err != nil {
+		return fmt.Errorf("store: pipeline lane: %w", err)
+	}
+	return nil
+}
+
+// DeleteLane deletes a lane and what its receiver holds.
+func (t *OrgTx) DeleteLane(ctx context.Context, fallbackUID, integrationUID string) error {
+	if err := t.q.DeleteLaneSent(ctx, dbgen.DeleteLaneSentParams{OrgID: pgUUID(t.org), FallbackUid: fallbackUID, IntegrationUid: integrationUID}); err != nil {
+		return fmt.Errorf("store: delete lane sent: %w", err)
+	}
+	if err := t.q.DeleteLane(ctx, dbgen.DeleteLaneParams{OrgID: pgUUID(t.org), FallbackUid: fallbackUID, IntegrationUid: integrationUID}); err != nil {
+		return fmt.Errorf("store: delete lane: %w", err)
+	}
+	return nil
+}
+
+// PipelineSentRow is a pipeline_member_sent row.
+type PipelineSentRow struct {
+	FallbackUID, IntegrationUID string
+	Kind, Subject, State        string
+	DeliveredAt                 time.Time
+}
+
+// PipelineSent reads what every lane's receiver holds.
+func (t *OrgTx) PipelineSent(ctx context.Context) ([]PipelineSentRow, error) {
+	rows, err := t.q.PipelineSent(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: pipeline sent: %w", err)
+	}
+	out := make([]PipelineSentRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, PipelineSentRow{FallbackUID: r.FallbackUid, IntegrationUID: r.IntegrationUid, Kind: r.Kind, Subject: r.Subject,
+			State: r.SentState, DeliveredAt: pgTime(r.DeliveredAt).UTC()})
+	}
+	return out, nil
+}
+
+// UpsertSent writes what a lane's receiver holds of one alert.
+func (t *OrgTx) UpsertSent(ctx context.Context, s PipelineSentRow) error {
+	if err := t.q.UpsertSent(ctx, dbgen.UpsertSentParams{OrgID: pgUUID(t.org), FallbackUid: s.FallbackUID, IntegrationUid: s.IntegrationUID,
+		Kind: s.Kind, Subject: s.Subject, SentState: s.State, DeliveredAt: ts(s.DeliveredAt)}); err != nil {
+		return fmt.Errorf("store: pipeline sent: %w", err)
+	}
+	return nil
+}
+
+// PruneResolvedSent forgets resolutions held of alerts that are gone.
+func (t *OrgTx) PruneResolvedSent(ctx context.Context) error {
+	if err := t.q.PruneResolvedSent(ctx, pgUUID(t.org)); err != nil {
+		return fmt.Errorf("store: prune pipeline sent: %w", err)
+	}
+	return nil
+}
+
+// FallbackShare is the fallback contact point as re-read FOR SHARE at enqueue.
+type FallbackShare struct {
+	Found, IsFallback, Deleted bool
+	Integrations, Delivery     []byte
+}
+
+// FallbackForShare re-reads contact point id FOR SHARE.
+func (t *OrgTx) FallbackForShare(ctx context.Context, id uuid.UUID) (FallbackShare, error) {
+	r, err := t.q.FallbackForShare(ctx, dbgen.FallbackForShareParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return FallbackShare{}, nil
+	}
+	if err != nil {
+		return FallbackShare{}, fmt.Errorf("store: fallback for share: %w", err)
+	}
+	return FallbackShare{Found: true, IsFallback: r.IsFallback, Deleted: r.Deleted, Integrations: []byte(r.Integrations),
+		Delivery: []byte(r.Delivery)}, nil
+}
+
+// StampFlushTerm is the dispatcher's first fenced write per organisation in a term: capable, with
+// the term's token, stamped now.
+func (t *OrgTx) StampFlushTerm(ctx context.Context, token int64) error {
+	if err := t.q.StampFlushTerm(ctx, dbgen.StampFlushTermParams{Token: pgtype.Int8{Int64: token, Valid: true}, OrgID: pgUUID(t.org)}); err != nil {
+		return fmt.Errorf("store: flush term stamp: %w", err)
+	}
+	return nil
+}
+
+// StampFlushProgress stamps a completed flush pass with the term's token.
+func (t *OrgTx) StampFlushProgress(ctx context.Context, token int64) error {
+	if err := t.q.StampFlushProgress(ctx, dbgen.StampFlushProgressParams{Token: pgtype.Int8{Int64: token, Valid: true}, OrgID: pgUUID(t.org)}); err != nil {
+		return fmt.Errorf("store: flush progress stamp: %w", err)
+	}
+	return nil
+}
+
+// pipelineStatus reads the status route's pipeline member in the status snapshot (T16-039).
+func (t *OrgTx) pipelineStatus(ctx context.Context) (core.PipelineStatus, error) {
+	var st core.PipelineStatus
+	o := pgUUID(t.org)
+	l, err := t.PipelineLeader(ctx)
+	if err != nil {
+		return st, err
+	}
+	st.LeaderGap = l.Gap
+	states, err := t.q.StatusPipelineState(ctx, o)
+	if err != nil {
+		return st, fmt.Errorf("store: status pipeline: %w", err)
+	}
+	lanesOf := ""
+	if len(states) == 1 {
+		if at := optTime(states[0].CheckedAt); at != nil {
+			st.LastPassAt = *at
+		}
+		st.Blocked, lanesOf = states[0].Blocked, states[0].FallbackUid
+	}
+	fbs, err := t.q.StatusPipelineFallback(ctx, o)
+	if err != nil {
+		return st, fmt.Errorf("store: status fallback: %w", err)
+	}
+	if len(fbs) == 1 {
+		var integs []struct {
+			Disabled bool `json:"disabled"`
+		}
+		_ = json.Unmarshal([]byte(fbs[0].Integrations), &integs)
+		usable := false
+		for _, i := range integs {
+			usable = usable || !i.Disabled
+		}
+		st.Fallback = &core.PipelineFallback{UID: fbs[0].Uid, Usable: usable}
+	}
+	rows, err := t.q.StatusPipelineAlerts(ctx, dbgen.StatusPipelineAlertsParams{OrgID: o, MaxRows: core.MaxPipelineAlerts + 1})
+	if err != nil {
+		return st, fmt.Errorf("store: status pipeline alerts: %w", err)
+	}
+	if len(rows) > core.MaxPipelineAlerts {
+		rows, st.Truncated = rows[:core.MaxPipelineAlerts], true
+	}
+	sent := map[[2]string]map[string]string{}
+	if lanesOf != "" {
+		ss, err := t.q.StatusPipelineSent(ctx, dbgen.StatusPipelineSentParams{OrgID: o, FallbackUid: lanesOf})
+		if err != nil {
+			return st, fmt.Errorf("store: status pipeline sent: %w", err)
+		}
+		for _, s := range ss {
+			k := [2]string{s.Kind, s.Subject}
+			if sent[k] == nil {
+				sent[k] = map[string]string{}
+			}
+			sent[k][s.IntegrationUid] = s.SentState
+		}
+	}
+	st.Alerts = make([]core.PipelineAlert, 0, len(rows))
+	for _, r := range rows {
+		d, err := decodeDetail(r.Detail)
+		if err != nil {
+			return st, err
+		}
+		a := core.PipelineAlert{Kind: core.PipelineKind(r.Kind), Subject: r.Subject, State: r.State, Since: pgTime(r.Since).UTC(),
+			Delivered: sent[[2]string{r.Kind, r.Subject}], Detail: d}
+		if a.Delivered == nil {
+			a.Delivered = map[string]string{}
+		}
+		if at := optTime(r.ResolvedAt); at != nil {
+			a.ResolvedAt = *at
+		}
+		st.Alerts = append(st.Alerts, a)
+	}
+	return st, nil
+}

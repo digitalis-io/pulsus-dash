@@ -708,6 +708,34 @@ ONLY` `alert_transitions` and `alert_transitions_r13`, built concurrently on eac
 attached index (`<leaf>_rule_idx`, an unattached one replaced) and attached. `migrate` fails unless
 both end valid; a leaf created later inherits the index (`TestFollowUpIndexes`).
 
+## Schema (migration 19)
+
+`server/migrations/00019_pipeline_health.sql` (#577 part A, T11 §4.6, ADR-0078,
+[pipeline watchdog](alert-watchdog.md)) adds four nullable columns, six tables, one partial index on
+a new table and one trigger: metadata only, no rewrite and no backfill (T11-012), under a 5 s lock
+timeout.
+
+| Change | Detail |
+|---|---|
+| `job_leases.vacant_since` | `timestamptz`: when `alerting/leader` became vacant. `ReleaseLease` stamps its `now()`; the watchdog's `MarkLeaderVacancy` stamps an expiry at `expires_at`, and a lease never held (or released by a schema-18 binary, which leaves no stamp) at its first observation. A stamp older than `acquired_at` is stale. Covered by the table's existing `SELECT, UPDATE` grant |
+| `dispatch_state.flush_stamp_capable`, `flush_progress_at`, `flush_progress_token` | `boolean`, `timestamptz`, `bigint`: the dispatcher's capability (written true with the term's token at its first fenced write per organisation in a term) and its progress stamp |
+| `pipeline_alerts` | `(org_id, kind, subject)`: one row per pipeline condition, `state` firing or resolved, `since`, `clear_since`, `resolved_at`, `detail jsonb` |
+| `pipeline_notify_state` | `(org_id)`: `checked_at`, `fallback_uid`, `blocked`; its row lock admits one watchdog per organisation |
+| `pipeline_lanes` | `(org_id, fallback_uid, integration_uid)`: `retired`, `lineage_id`, `seq NOT NULL DEFAULT 0`, `first_key`, `job_id`, `job_members`, `job_outcome`, `job_done_at`, `last_sent_at`; index `pipeline_lanes_job (org_id, job_id) WHERE job_id IS NOT NULL` |
+| `pipeline_member_sent` | `(org_id, fallback_uid, integration_uid, kind, subject)`: `sent_state`, `delivered_at` |
+| `pipeline_integration_health` | `(org_id, contact_point_id, integration_uid)`: `consecutive_failures` |
+| `pipeline_integration_outcomes` | `(org_id, job_id)`: `contact_point_id`, `integration_uid`, `at`, `outcome` (`delivered`, `failed`); the watchdog keeps 16 minutes |
+| `delivery_jobs_integration_outcome` | `AFTER UPDATE OF status ON delivery_jobs FOR EACH ROW WHEN (OLD.status = 'pending' AND NEW.status <> 'pending' AND NEW.kind = 'notification')`, function `pulsus_integration_outcome()` (invoker): logs the outcome once, moves the run only when it logged, and copies every terminal status to the job's lane |
+
+The six tables carry the RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE` on
+each. migrate's follow-up step builds `contact_points_fallback`, `UNIQUE (org_id) WHERE is_fallback
+AND deleted_at IS NULL`, `CONCURRENTLY` after the migrations (an INVALID leftover is dropped and
+built again). A schema-18 binary serves schema 19 during a roll: it reads none of the new columns,
+its workers deliver the watchdog's meta jobs and fire the trigger, and its contact-point PUT keeps
+`is_fallback` ([operating alerting](../operations/alerting.md#upgrading-to-schema-19)). There is
+no Down section (T11-012); the reverse is dropping the trigger, its function, the six tables, the
+index and the four columns, which loses only the watchdog's own state.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

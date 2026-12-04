@@ -49,7 +49,7 @@ func TestContactFallbackFlag(t *testing.T) {
 			}
 			// A legacy PUT: no isFallback member, a new name.
 			p := e.do(t, http.MethodPut, cpRoute+"/fb", strings.Replace(fallbackBody("fb", ""), "Fallback fb", "Renamed", 1), "If-Match", `"1"`)
-			if p.status != http.StatusOK || p.body["isFallback"] != true {
+			if p.status != http.StatusOK || saved(p)["isFallback"] != true {
 				t.Errorf("legacy PUT: %d %s, want the flag kept", p.status, p.raw)
 			}
 			if f := storetest.QueryString(t, e.tdb.SuperURL, "SELECT is_fallback::text FROM contact_points WHERE uid = 'fb'"); f != "true" {
@@ -61,7 +61,7 @@ func TestContactFallbackFlag(t *testing.T) {
 				t.Errorf("legacy PUT audit diff %s, want the rename and no isFallback change", diff)
 			}
 			p = e.do(t, http.MethodPut, cpRoute+"/fb", fallbackBody("fb", `,"isFallback":false`), "If-Match", `"2"`)
-			if p.status != http.StatusOK || p.body["isFallback"] != false {
+			if p.status != http.StatusOK || saved(p)["isFallback"] != false {
 				t.Errorf("explicit false: %d %s, want the flag cleared", p.status, p.raw)
 			}
 			diff = storetest.QueryString(t, e.tdb.SuperURL, `SELECT diff::text FROM audit_events WHERE action = 'contact_point.update'
@@ -74,4 +74,10 @@ func TestContactFallbackFlag(t *testing.T) {
 			}
 		})
 	}
+}
+
+// saved is the contact point of a save's answer.
+func saved(r resp) map[string]any {
+	cp, _ := r.body["contactPoint"].(map[string]any)
+	return cp
 }
