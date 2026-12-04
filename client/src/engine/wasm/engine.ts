@@ -173,6 +173,8 @@ export interface Backend {
   hook(msg: (req: number) => MainToRender): Promise<string>;
   /** The engine frame of a ChartFrame's `FrameInit.id`, for the test build's hooks. */
   frameOf(frameId: string): WasmFrame | null;
+  /** #611: `cb` runs once when the engine becomes terminal (at once when it already is). */
+  onDead(cb: () => void): void;
 }
 
 /** A decoded range as the worker posts it (the API layer's `DecodedRange`). */
@@ -370,6 +372,8 @@ class EngineHost implements Backend {
    * the page's DSF decoder until it traps.
    */
   private decoder: RenderHandle | null = null;
+  /** #611: who to tell when the engine becomes terminal (the routing engine). */
+  private readonly deadWaits: (() => void)[] = [];
   /** #611: the current worker posted a panic; its memory (MT). */
   private panic = false;
   private memory: WebAssembly.Memory | null = null;
@@ -830,6 +834,11 @@ class EngineHost implements Backend {
     });
   }
 
+  onDead(cb: () => void): void {
+    if (this.state === 'dead') cb();
+    else this.deadWaits.push(cb);
+  }
+
   /** The engine frame of a ChartFrame (its `FrameInit.id`), for the test build's hooks. */
   frameOf(frameId: string): WasmFrame | null {
     for (const e of this.frames.values()) if (e.frame.frameId === frameId) return e.frame;
@@ -1091,6 +1100,8 @@ class EngineHost implements Backend {
     const all = [...this.frames.values()];
     this.frames.clear();
     for (const e of all) e.onFail('trap');
+    // #611: routing learns it even with no frame mounted, so later frames go to Canvas 2D.
+    for (const cb of this.deadWaits.splice(0)) cb();
   }
 }
 

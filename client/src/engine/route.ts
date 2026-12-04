@@ -61,6 +61,11 @@ export const ENGINE_KINDS: ReadonlySet<VisKind> = new Set<VisKind>(['line']);
  */
 export interface WasmBackend {
   readonly tier: 't1' | 't2';
+  /**
+   * #611: `cb` runs once when the backend becomes terminal, whether or not a frame is mounted
+   * (at once when it already is), so later frames go to Canvas 2D.
+   */
+  onDead?(cb: () => void): void;
   createFrame(
     canvas: OffscreenCanvas,
     init: FrameInit,
@@ -167,6 +172,9 @@ export class RoutingEngine implements ChartEngine {
     this.backend ??= this.load().then(
       (b) => {
         this.booted = b;
+        b.onDead?.(() => {
+          this.kill();
+        });
         console.info(`pulsus engine: ready on ${engineName(b)}`);
         return b;
       },

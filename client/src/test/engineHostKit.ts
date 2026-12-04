@@ -3,7 +3,7 @@
  * routing frame on a backend booted from fakes (`engine.test.ts`, `engine.failure.test.ts`).
  */
 import { afterEach, beforeEach, vi } from 'vitest';
-import type { ChartEngine, FrameData, VisSpec } from '../engine/api';
+import type { ChartEngine, ChartFrame, FrameData, VisSpec } from '../engine/api';
 import { RoutingEngine } from '../engine/route';
 import {
   loadBackend,
@@ -97,6 +97,8 @@ export interface Page {
   readonly engine: ChartEngine;
   readonly backend: () => Promise<Backend>;
   readonly backendNow: () => Backend | null;
+  /** The page's one routing frame. */
+  readonly frame: ChartFrame;
 }
 
 /** Page options: the decoder slot's callback; worker factory hooks (may throw, or fail posts). */
@@ -170,6 +172,7 @@ export async function page(
     engine,
     backend: () => loaded ?? Promise.reject(new Error('no backend')),
     backendNow: () => booted,
+    frame: f,
   };
 }
 

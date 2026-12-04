@@ -208,6 +208,8 @@ export function startRender(o: RenderOptions): RenderHandle {
             else if (pm.t === 'pool-error') o.onError(pm);
           });
           p.addEventListener('error', (pe) => {
+            // #611: cancelled first, so the browser never reports its message or file.
+            (pe as { preventDefault?: () => void } | null)?.preventDefault?.();
             if (!retired) o.onError(pe);
           });
           p.postMessage(msg);
@@ -238,6 +240,9 @@ export function startRender(o: RenderOptions): RenderHandle {
     }
   });
   worker.addEventListener('error', (e) => {
+    // #611: cancelled first, so the browser never reports its message or file; a live worker's
+    // error then goes to recovery as a category.
+    (e as { preventDefault?: () => void } | null)?.preventDefault?.();
     if (retired) return;
     clearTimeout(timer);
     // Before a status this is the boot's failure (a script that did not load, or a throw).

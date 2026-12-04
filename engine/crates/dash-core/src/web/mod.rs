@@ -965,10 +965,16 @@ impl Engine {
             {
                 Ok(s) => (Some(s), None),
                 Err(err) => {
-                    // #611: the category only, never the exception's text.
-                    let (line, _) = crate::recovery::surface_failed(id, err);
+                    // #611: queues the frame's failed{surface}; the category only, never the
+                    // exception's text.
+                    let line = crate::recovery::surface_failed(
+                        &mut self.failed,
+                        &mut self.queued,
+                        id,
+                        err,
+                    );
                     web_sys::console::warn_1(&line.into());
-                    self.fail(id, FailReason::Surface);
+                    self.forget(id);
                     return;
                 }
             },
@@ -996,9 +1002,12 @@ impl Engine {
 
     /// The frame falls back: `failed` is reported once and it is drawn no more.
     fn fail(&mut self, id: u32, reason: FailReason) {
-        if self.failed.insert(id) {
-            self.queued.push(events::failed(id, reason));
-        }
+        crate::recovery::queue_failure(&mut self.failed, &mut self.queued, id, reason);
+        self.forget(id);
+    }
+
+    /// A failed frame's GPU side and pending work go.
+    fn forget(&mut self, id: u32) {
         self.gpus.remove(&id);
         self.dirty.remove(&id);
         self.awaiting.remove(&id);

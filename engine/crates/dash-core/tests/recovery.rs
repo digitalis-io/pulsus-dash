@@ -128,16 +128,23 @@ fn a_gpu_start_failure_logs_its_category_only() {
 
 #[test]
 fn a_frame_surface_failure_logs_surface_and_falls_back() {
-    // #611 r5: a getContext() that throws carries the browser's exception text; the warning is the
-    // fixed line and the frame reports failed{surface}, which moves it to Canvas 2D.
-    let (line, event) = surface_failed(
-        7,
-        "SENTINEL_LABEL_job=checkout SENTINEL_TOKEN_s3cr3t /src/SENTINEL/path.rs".to_owned(),
-    );
+    // #611 r6: the render worker's create-surface error branch (`surface_failed`, what
+    // `Engine::create` calls). A getContext() that throws carries the browser's exception text:
+    // the warning is the fixed line, and the frame's failed{surface} is queued once (it moves the
+    // frame to Canvas 2D).
+    let mut failed = std::collections::BTreeSet::new();
+    let mut queued = Vec::new();
+    let leaky = "SENTINEL_LABEL_job=checkout SENTINEL_TOKEN_s3cr3t /src/SENTINEL/path.rs";
+    let line = surface_failed(&mut failed, &mut queued, 7, leaky.to_owned());
     assert_eq!(line, "pulsus engine: surface");
-    assert_eq!(lines::SURFACE, line);
     assert_eq!(
-        parse(&[event]),
+        parse(&queued),
         [json!({"t": "failed", "id": 7, "reason": "surface"})]
     );
+    assert!(failed.contains(&7));
+    // A second failure of the same frame queues nothing more.
+    let again = surface_failed(&mut failed, &mut queued, 7, leaky);
+    assert_eq!(again, "pulsus engine: surface");
+    assert_eq!(queued.len(), 1);
+    assert!(queued.iter().all(|e| !e.contains("SENTINEL")));
 }

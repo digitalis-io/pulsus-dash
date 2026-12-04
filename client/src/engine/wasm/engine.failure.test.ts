@@ -709,3 +709,70 @@ describe('probe waiters at a fatal failure and while restarting (#611 r4)', () =
     vi.unstubAllEnvs();
   });
 });
+
+describe('a terminal engine with no frame mounted (#611 r6)', () => {
+  it('boot WebGPU, dispose the last frame, a fatal device loss, a new line chart: Canvas 2D, and DSF still decodes', async () => {
+    quietConsole();
+    const { markSessionFailed } = await import('../failFlag');
+    const p = await page(markSessionFailed, 1);
+    const b = await p.backend();
+    expect(canvases(p.host)[0]?.dataset['engine']).toBe('wasm-webgpu');
+    p.frame.dispose();
+    const w1 = p.render[0];
+    w1?.message({
+      t: 'events',
+      json: JSON.stringify([{ t: 'fatal', reason: 'device-lost:unknown' }]),
+    });
+    await flush();
+    const later = document.createElement('canvas');
+    p.host.append(later);
+    p.engine.createFrame(later, { timeZone: 'UTC', keyTarget: null }).setSpec(S);
+    await flush();
+    expect(later.dataset['engine']).toBe('canvas2d');
+    expect(p.c2d.createCalls.map((c) => c.canvas)).toContain(later);
+    // The retained worker still decodes DSF.
+    const s = b.openDecode();
+    s.post(new Uint8Array(3).buffer);
+    s.end();
+    const req = (w1?.sent.filter((m) => m.t === 'decode-begin').at(-1)?.['req'] ?? 0) as number;
+    expect(chunks(w1, req)).toEqual([3]);
+    w1?.message(decoded(req, 6));
+    await expect(s.result).resolves.toMatchObject({ chunk: 6, epoch: 1 });
+  });
+});
+
+describe('worker error events are cancelled (#611 r6)', () => {
+  const errorEvent = (): ErrorEvent =>
+    new ErrorEvent('error', { cancelable: true, message: leaky, filename: '/src/SENTINEL/w.js' });
+
+  it('a render worker’s error is cancelled and the worker set recovers; a retired one’s is cancelled too', async () => {
+    quietConsole();
+    const { markSessionFailed } = await import('../failFlag');
+    const p = await page(markSessionFailed);
+    p.render[0]?.drawn(1);
+    const e = errorEvent();
+    p.render[0]?.emit('error', e);
+    await flush();
+    expect(e.defaultPrevented).toBe(true);
+    expect(p.render).toHaveLength(2);
+    expect(marks('rum:engine_restart')).toEqual([{ reason: 'error', mode: 'mt', tier: 't1' }]);
+    const late = errorEvent();
+    p.render[0]?.emit('error', late);
+    await flush();
+    expect(late.defaultPrevented).toBe(true);
+    expect(p.render).toHaveLength(2);
+  });
+
+  it('a pool worker’s error is cancelled and the worker set recovers', async () => {
+    quietConsole();
+    const { markSessionFailed } = await import('../failFlag');
+    const p = await page(markSessionFailed);
+    p.render[0]?.drawn(1);
+    const e = errorEvent();
+    p.pools[0]?.emit('error', e);
+    await flush();
+    expect(e.defaultPrevented).toBe(true);
+    expect(p.render).toHaveLength(2);
+    expect(marks('rum:engine_restart')).toEqual([{ reason: 'error', mode: 'mt', tier: 't1' }]);
+  });
+});

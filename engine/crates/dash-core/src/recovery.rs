@@ -124,11 +124,32 @@ pub mod lines {
     }
 }
 
-/// A frame whose surface could not be made (#611 r5): the warning (`lines::SURFACE`) and the
-/// frame's `failed{surface}`, which moves it to Canvas 2D. The error, which may carry the browser's
-/// exception text, is dropped here.
-pub fn surface_failed<E>(id: u32, _error: E) -> (&'static str, String) {
-    (lines::SURFACE, events::failed(id, FailReason::Surface))
+/// Queues frame `id`'s `failed{reason}` once (the render worker's `Engine::fail`): it moves the
+/// frame to Canvas 2D. Returns whether it was queued now.
+pub fn queue_failure(
+    failed: &mut std::collections::BTreeSet<u32>,
+    queued: &mut Vec<String>,
+    id: u32,
+    reason: FailReason,
+) -> bool {
+    let first = failed.insert(id);
+    if first {
+        queued.push(events::failed(id, reason));
+    }
+    first
+}
+
+/// The render worker's branch for a frame whose surface could not be made (#611): the frame's
+/// `failed{surface}` is queued and the fixed warning (`lines::SURFACE`) returned for the console.
+/// The error, which may carry the browser's exception text, is dropped here.
+pub fn surface_failed<E>(
+    failed: &mut std::collections::BTreeSet<u32>,
+    queued: &mut Vec<String>,
+    id: u32,
+    _error: E,
+) -> &'static str {
+    queue_failure(failed, queued, id, FailReason::Surface);
+    lines::SURFACE
 }
 
 /// What a device loss leads to.
