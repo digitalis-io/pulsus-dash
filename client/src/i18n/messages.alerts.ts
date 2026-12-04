@@ -6,6 +6,7 @@
 export const alertsMessages = {
   'nav.alerts': 'Alerts',
   'nav.rules': 'Rules',
+  'explore.createAlert': 'Create alert',
 
   'alerts.rules.title': 'Rules',
   'alerts.rules.crumb': 'Alerts',
@@ -164,6 +165,7 @@ export const alertsMessages = {
   'alerts.boards.newFirst': 'Save the rule first',
   'alerts.boards.detach': 'Detach {where}',
   'alerts.boards.detachAll': 'Detach all',
+  'alerts.boards.detachShort': 'Detach',
   'alerts.boards.where': '{board} › {panel}',
   'alerts.boards.link': 'Board link {n}',
   'alerts.boards.same': '= Same query',
@@ -231,6 +233,9 @@ export const alertsMessages = {
   'alerts.preview.chart': 'Preview of {ref}',
 
   'alerts.leave.title': 'Discard unsaved changes?',
+  'alerts.leave.body': 'Your changes to this rule have not been saved.',
+  'alerts.leave.keep': 'Keep editing',
+  'alerts.leave.discard': 'Discard changes',
 
   'alerts.number.required': 'Enter a number',
   'alerts.number.invalid': 'Use a number, such as 0.02 or 500',

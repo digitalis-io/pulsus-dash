@@ -19,6 +19,9 @@ import { seedWith } from '../../test/seeds';
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
 
+// These type whole rules through the real editor fields: slow on a loaded host.
+vi.setConfig({ testTimeout: 60_000 });
+
 beforeEach(() => {
   installResizeObserver();
   localStorage.clear();
@@ -127,7 +130,7 @@ describe('pin and detach (#528, ALR-101)', () => {
     expect(within(dialog).getByText('Other language')).toBeTruthy();
     await user.click(same);
     await user.click(within(dialog).getByRole('button', { name: 'Pin' }));
-    await screen.findByText('v2', { exact: false });
+    await screen.findByText(/^v2 ·/);
     const head = await api.getAlertRule(r.uid);
     expect(head.spec.links).toEqual([
       {
@@ -164,7 +167,7 @@ describe('pin and detach (#528, ALR-101)', () => {
     const dialog = await pickBoard(user);
     await user.click(await within(dialog).findByRole('radio', { name: /Error ratio/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Pin' }));
-    await screen.findByText('v3', { exact: false });
+    await screen.findByText(/^v3 ·/);
     expect(save.mock.calls.map((c) => c[1])).toEqual(['1', '2']);
     expect(save.mock.calls[1]?.[2]).toEqual({
       ...v2,
@@ -178,7 +181,7 @@ describe('pin and detach (#528, ALR-101)', () => {
         },
       ],
     });
-    const a = screen.getByRole('textbox', { name: 'Query A' }) as HTMLTextAreaElement;
+    const a = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Query A' });
     expect(a.value).toBe(`${A} * 2`);
   });
 
@@ -203,7 +206,7 @@ describe('pin and detach (#528, ALR-101)', () => {
         name: /^Detach Checkout overview › Error ratio|^Detach/,
       }),
     );
-    await screen.findByText('v3', { exact: false });
+    await screen.findByText(/^v3 ·/);
     expect((await api.getAlertRule(r.uid)).spec.links).toEqual([link('p-2', latency)]);
   });
 });

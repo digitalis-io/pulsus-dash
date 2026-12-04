@@ -128,6 +128,10 @@ describe('Alerts group (#528 §3.5)', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/t/demo/alerts/rules');
     });
-    expect(rules.getAttribute('aria-current')).toBe('page');
+    await waitFor(() => {
+      expect(within(nav).getByRole('link', { name: 'Rules' }).getAttribute('aria-current')).toBe(
+        'page',
+      );
+    });
   });
 });

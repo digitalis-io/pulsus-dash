@@ -30,7 +30,7 @@ describe('Create alert (#528 §3.5, ALR-099)', () => {
       expect(router.state.location.pathname).toBe('/t/demo/alerts/rules/new');
     });
     // The editor read the state once and replaced the entry (#528 §3.5).
-    const a = (await screen.findByRole('textbox', { name: 'Query A' })) as HTMLTextAreaElement;
+    const a = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Query A' });
     expect(a.value).toBe(Q);
     const loc = locationOf(router);
     expect(loc).not.toContain('http_requests_total');

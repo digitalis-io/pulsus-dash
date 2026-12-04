@@ -58,7 +58,7 @@ describe('Rules room (#528 §4.1, ALR-099)', () => {
     await waitFor(() => {
       expect(screen.queryByRole('link', { name: 'Error ratio' })).toBeNull();
     });
-    expect(screen.getByRole('link', { name: 'Checkout 5xx ratio' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Checkout 5xx ratio' })).toBeTruthy();
     // `/` focuses the search.
     document.body.focus();
     await user.keyboard('/');

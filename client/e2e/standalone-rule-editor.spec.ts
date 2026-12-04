@@ -196,7 +196,7 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     await dialog.getByRole('radio', { name: /Ratio/ }).check();
     await dialog.getByRole('button', { name: 'Pin' }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByText('v2', { exact: false }).first()).toBeVisible();
+    await expect(page.getByText(/^v2 ·/)).toBeVisible();
     const v2 = await getRule(request, rule ?? '');
     expect(v2.version).toBe(2);
     expect(v2.spec.links?.[0]).toMatchObject({ origin: false, refs: ['C'] });
@@ -207,7 +207,7 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
       .locator('[data-link-row="0"]')
       .getByRole('button', { name: /^Detach/ })
       .click();
-    await expect(page.getByText('v3', { exact: false }).first()).toBeVisible();
+    await expect(page.getByText(/^v3 ·/)).toBeVisible();
     const v3 = await getRule(request, rule ?? '');
     expect(v3.spec).not.toHaveProperty('links');
 
@@ -223,7 +223,7 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     await expect(conflict.getByText(/Version 4 was saved by/)).toBeVisible();
     await axe(page, 'conflict dialog');
     await conflict.getByRole('button', { name: 'Save mine as version 5' }).click();
-    await expect(page.getByText('v5', { exact: false }).first()).toBeVisible();
+    await expect(page.getByText(/^v5 ·/)).toBeVisible();
   });
 
   test('a11y', async ({ page }) => {

@@ -54,6 +54,13 @@ const LOGS: NavItem = {
   module: 'logs',
   ids: ['logs'],
 };
+const RULES: NavItem = {
+  label: 'nav.rules',
+  icon: 'bell',
+  path: 'alerts/rules',
+  module: 'alertRules',
+  ids: ['alertRules', 'alertRuleNew', 'alertRule'],
+};
 const ADMIN: NavItem = {
   label: 'nav.admin',
   icon: 'settings',
@@ -219,6 +226,10 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
           <ul className={cx(styles['list'])}>
             <NavLink item={METRICS} collapsed={collapsed} showLabel={showLabel} />
             <NavLink item={LOGS} collapsed={collapsed} showLabel={showLabel} />
+          </ul>
+          {showLabel && <h2 className={cx(styles['heading'])}>{t('nav.alerts')}</h2>}
+          <ul className={cx(styles['list'])}>
+            <NavLink item={RULES} collapsed={collapsed} showLabel={showLabel} />
           </ul>
           {showLabel && <SidebarBoards />}
         </div>

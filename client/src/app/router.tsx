@@ -141,6 +141,23 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               },
               lazy: () => routeModules.logs().then((m) => ({ Component: m.LogsPage })),
             },
+            // Alerts › Rules and the rule editor (#528 §3.5, ADR-0017): no query text in these URLs
+            // (T09); Explore's Create alert hands its query over in navigation state.
+            {
+              id: 'alertRules',
+              path: 'alerts/rules',
+              lazy: () => routeModules.alertRules().then((m) => ({ Component: m.RulesPage })),
+            },
+            {
+              id: 'alertRuleNew',
+              path: 'alerts/rules/new',
+              lazy: () => routeModules.alertRule().then((m) => ({ Component: m.RuleEditorPage })),
+            },
+            {
+              id: 'alertRule',
+              path: 'alerts/rules/:uid',
+              lazy: () => routeModules.alertRule().then((m) => ({ Component: m.RuleEditorPage })),
+            },
             {
               id: 'admin',
               path: 'admin',

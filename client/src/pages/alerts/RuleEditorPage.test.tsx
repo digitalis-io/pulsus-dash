@@ -15,6 +15,9 @@ import { locationOf, renderApp } from '../../test/renderApp';
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
 
+// These type whole rules through the real editor fields: slow on a loaded host.
+vi.setConfig({ testTimeout: 60_000 });
+
 beforeEach(() => {
   installResizeObserver();
   localStorage.clear();
@@ -25,7 +28,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const NEW = '/t/demo/alerts/rules/new';
+const NEW = '/t/demo/alerts/rules/new?from=now-1h&to=now&refresh=off';
 const A = 'sum(rate(http_requests_total{code=~"5.."}[5m]))';
 const B = 'sum(rate(http_requests_total[5m]))';
 
@@ -50,12 +53,20 @@ function open(url: string, api = new StubApi()) {
 
 const field = (name: string) => screen.findByRole('textbox', { name });
 
-async function typeAc1(user: ReturnType<typeof open>['user']) {
+type User = ReturnType<typeof open>['user'];
+
+/** Types `text` as a paste: query texts hold `{`, which `user.type` reads as a key. */
+async function paste(user: User, el: HTMLElement, text: string) {
+  await user.click(el);
+  await user.paste(text);
+}
+
+async function typeAc1(user: User) {
   await user.type(await field('Title'), 'Checkout 5xx ratio');
   await user.type(await field('Owner team'), 'payments');
-  await user.type(await field('Query A'), A);
+  await paste(user, await field('Query A'), A);
   await user.click(screen.getByRole('button', { name: 'Add query' }));
-  await user.type(await field('Query B'), B);
+  await paste(user, await field('Query B'), B);
   await user.click(screen.getByRole('button', { name: 'Add expression' }));
   await user.type(await field('Expression C'), 'A / B');
   await user.type(await field('Threshold value'), '0.02');
@@ -72,7 +83,7 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
     await waitFor(() => {
       expect(locationOf(router)).toMatch(/^\/t\/demo\/alerts\/rules\/r-1/);
     });
-    expect(await screen.findByText('v1', { exact: false })).toBeTruthy();
+    expect(await screen.findByText(/^v1 ·/)).toBeTruthy();
     expect(screen.getAllByText('Standalone').length).toBeGreaterThan(0);
     expect(create).toHaveBeenCalledTimes(1);
     const spec = create.mock.calls[0]?.[0];
@@ -91,7 +102,7 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
     await waitFor(() => {
       expect(create).toHaveBeenCalledTimes(1);
     });
-    await screen.findByText('v1', { exact: false });
+    await screen.findByText(/^v1 ·/);
     await user.type(await field('Title'), ' edited');
     await user.click(screen.getByRole('link', { name: 'Boards' }));
     expect(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).toBeTruthy();
@@ -127,7 +138,7 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
     expect(within(dialog).getByText(/Version 2 was saved by Ada Admin/)).toBeTruthy();
     expect((title as HTMLInputElement).value).toBe(`${SPEC.title} mine`);
     await user.click(within(dialog).getByRole('button', { name: 'Save mine as version 3' }));
-    await screen.findByText('v3', { exact: false });
+    await screen.findByText(/^v3 ·/);
     expect((await api.getAlertRule(r.uid)).spec.title).toBe(`${SPEC.title} mine`);
   });
 });
@@ -234,7 +245,7 @@ describe('uncertain create (#528 §4.3)', () => {
     const api = new StubApi();
     const real = api.createAlertRule.bind(api);
     const title = '😀'.repeat(101);
-    const prefix = [...title].slice(0, 100).join('');
+    const prefix = Array.from(title).slice(0, 100).join('');
     const create = vi.spyOn(api, 'createAlertRule').mockImplementation(async (s) => {
       await real(s);
       // Sixty more rules whose titles share the prefix are saved after it (newest first).

@@ -1,0 +1,662 @@
+/**
+ * The rule editor (#528 §4; ALR-099, ALR-100, ALR-101, ALR-088): `alerts/rules/new` and
+ * `alerts/rules/:uid`. The page holds the draft (`alerts/draft.ts`) against its saved base (dirty →
+ * the leave guard and `beforeunload`), the texts each query last ran (the preview's), and the save
+ * flows of §4.3: create (outcome unknown → no retry, Check Rules list), save with `If-Match` (409 →
+ * load theirs or save mine), pin and detach as saves of `links` only (409 → re-applied to the rule
+ * as it is now, at most three more rounds) and delete. Errors of the client's checks and the
+ * server's `fields` share one summary and one target map (§4.4). Mod+S saves.
+ */
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { MenuTrigger } from 'react-aria-components';
+import { Link, useBlocker, useLocation, useNavigate } from 'react-router';
+import {
+  checkDraft,
+  draftFromExplore,
+  draftFromSpec,
+  emptyDraft,
+  isDirty,
+  OWNER_TEAM_KEY,
+  specFromDraft,
+  type ExplorePrefill,
+  type QueryRef,
+  type RuleDraft,
+} from '../../alerts/draft';
+import { applyIntent, type IntentRefusal, type LinkIntent } from '../../alerts/links/pin';
+import {
+  candidateStepMs,
+  fitsPreview,
+  previewDraft,
+  useRulePreviewRun,
+} from '../../alerts/preview';
+import { checkRuleSpec } from '../../alerts/spec';
+import { isApiError, RuleConflictError, type AlertRule, type FieldError } from '../../api/types';
+import { useApi, useSession } from '../../app/providers';
+import { t, type MessageId } from '../../i18n/t';
+import { usePoliteAnnouncer } from '../../kit/announce';
+import { Button } from '../../kit/Button';
+import { cx } from '../../kit/cx';
+import { EmptyState } from '../../kit/EmptyState';
+import { IconButton } from '../../kit/IconButton';
+import { Menu, MenuItem } from '../../kit/Menu';
+import { Popover } from '../../kit/Popover';
+import { usePageTitle } from '../../shell/PageTitle';
+import { useShellRoute } from '../../shell/useShellRoute';
+import { useTimeContext } from '../../state/useTimeContext';
+import { isApplePlatform } from '../../theme/platform';
+import pages from '../pages.module.css';
+import styles from './Alerts.module.css';
+import { ConditionBuilder } from './ConditionBuilder';
+import { ErrorSummary, errorsByTarget, focusTarget } from './ErrorSummary';
+import { PinDialog } from './PinDialog';
+import { ConflictDialog, DeleteDialog, LeaveGuard, UncertainCreate } from './RuleConflict';
+import { RulePreview } from './RulePreview';
+import { RuleQueriesField } from './RuleQueriesField';
+import { BoardsCard, DetailsCard, NotificationsCard, RowsCard } from './RuleSideCards';
+import { LinkChip } from './RulesPage';
+
+/** What a create or a pin hands the next page in navigation state. */
+interface EditorNavState {
+  readonly prefill?: ExplorePrefill;
+  readonly saved?: number;
+}
+
+function isPrefill(v: unknown): v is ExplorePrefill {
+  if (typeof v !== 'object' || v === null) return false;
+  const p = v as Record<string, unknown>;
+  return (p['lang'] === 'promql' || p['lang'] === 'logql') && typeof p['query'] === 'string';
+}
+
+function navState(v: unknown): EditorNavState {
+  if (typeof v !== 'object' || v === null) return {};
+  const s = v as Record<string, unknown>;
+  return {
+    ...(isPrefill(s['prefill']) ? { prefill: s['prefill'] } : {}),
+    ...(typeof s['saved'] === 'number' ? { saved: s['saved'] } : {}),
+  };
+}
+
+/** The client's checks: the draft's, then the spec's (§3.2, §4.4). */
+function clientChecks(d: RuleDraft): FieldError[] {
+  const own = checkDraft(d);
+  return own.length > 0 ? own : checkRuleSpec(specFromDraft(d));
+}
+
+const textsOf = (d: RuleDraft): Record<string, string> =>
+  Object.fromEntries(d.queries.map((q) => [q.ref, q.text]));
+
+function ownerTeamStored(): string {
+  try {
+    return localStorage.getItem(OWNER_TEAM_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function RuleEditorPage(): JSX.Element {
+  const api = useApi();
+  const { uid } = useShellRoute();
+  const isNew = uid === undefined;
+  const rule = useQuery({
+    queryKey: ['alertRule', uid],
+    queryFn: ({ signal }) => api.getAlertRule(uid ?? '', signal),
+    enabled: !isNew,
+    retry: false,
+    staleTime: Infinity,
+  });
+  usePageTitle(isNew ? t('alerts.editor.new') : (rule.data?.title ?? t('app.loading')));
+  if (!isNew && rule.isPending) {
+    return (
+      <p className={cx(pages['muted'])} aria-busy="true">
+        {t('app.loading')}
+      </p>
+    );
+  }
+  if (!isNew && rule.isError) {
+    const missing = isApiError(rule.error, 'notFound');
+    return (
+      <EmptyState title={t(missing ? 'alerts.editor.notFound' : 'alerts.editor.loadFailed')}>
+        <p className={cx(pages['muted'])}>{missing ? t('alerts.editor.notFoundBody') : ''}</p>
+      </EmptyState>
+    );
+  }
+  return <RuleEditor key={uid ?? 'new'} initial={rule.data ?? null} />;
+}
+
+type Notice = { readonly text: string; readonly again?: LinkIntent } | null;
+
+function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.Element {
+  const api = useApi();
+  const session = useSession();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { tenant } = useShellRoute();
+  const { window: win } = useTimeContext();
+  const root = useRef<HTMLDivElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const announcer = usePoliteAnnouncer();
+  const arrived = useMemo(() => navState(location.state), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [head, setHead] = useState<AlertRule | null>(initial);
+  const [draft, setDraft] = useState<RuleDraft>(() => {
+    if (initial !== null) return draftFromSpec(initial.spec);
+    const d = emptyDraft(tenant, session.defaultTenant, ownerTeamStored());
+    return arrived.prefill === undefined ? d : draftFromExplore(d, arrived.prefill);
+  });
+  const [base, setBase] = useState<RuleDraft>(draft);
+  const [runTexts, setRunTexts] = useState<Record<string, string>>(() =>
+    initial !== null || arrived.prefill !== undefined ? textsOf(draft) : {},
+  );
+  const picked = useRef(initial !== null);
+  const [saving, setSaving] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [serverErrors, setServerErrors] = useState<readonly FieldError[]>([]);
+  const [summaryTick, setSummaryTick] = useState(0);
+  const [message, setMessage] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<AlertRule | null>(null);
+  const [uncertain, setUncertain] = useState<{ attemptAt: number; title: string } | null>(null);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [linkNotice, setLinkNotice] = useState<Notice>(null);
+  const [deleting, setDeleting] = useState<{ error: string | null } | null>(null);
+  const allowNav = useRef(false);
+
+  // The prefill and the saved version are read once; the history entry drops them (§3.5).
+  useEffect(() => {
+    if (arrived.saved !== undefined) {
+      announcer.announce(t('alerts.editor.saved', { n: arrived.saved }));
+    }
+    if (arrived.prefill !== undefined || arrived.saved !== undefined) {
+      void navigate(
+        { pathname: location.pathname, search: location.search },
+        { replace: true, state: null },
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+  }, []);
+
+  const dirty = isDirty(draft, base);
+  const errors = useMemo(
+    () => [...(submitted ? clientChecks(draft) : []), ...serverErrors],
+    [submitted, draft, serverErrors],
+  );
+  const byTarget = useMemo(() => errorsByTarget(errors, draft), [errors, draft]);
+
+  // The preview: the run texts of every query, on the page's window, in the draft's binding.
+  const binding = draft.tenant ?? session.defaultTenant;
+  const step = candidateStepMs(draft);
+  const runnable = draft.queries.every((q) => (runTexts[q.ref] ?? '') !== '');
+  const fits = step !== null && fitsPreview(win, step);
+  const previewBody = useMemo(
+    () => (runnable && fits ? previewDraft(draft, runTexts) : null),
+    [runnable, fits, draft, runTexts],
+  );
+  const preview = useRulePreviewRun(binding, previewBody, win);
+  const previewTargets = useMemo(() => {
+    const e = preview.error;
+    if (!isApiError(e, 'invalid')) return new Map<string, string>();
+    const fields = e.fields
+      .filter((f) => f.pointer.startsWith('/draft'))
+      .map((f) => ({ pointer: f.pointer.slice('/draft'.length), messageKey: f.messageKey }));
+    return errorsByTarget(fields, draft);
+  }, [preview.error, draft]);
+  const errorOf = useCallback(
+    (key: string): string | null => byTarget.get(key) ?? previewTargets.get(key) ?? null,
+    [byTarget, previewTargets],
+  );
+
+  useEffect(() => {
+    if (summaryTick > 0) summaryRef.current?.focus();
+  }, [summaryTick]);
+
+  const update = useCallback((patch: Partial<RuleDraft>) => {
+    setDraft((d) => {
+      const next = { ...d, ...patch };
+      if (patch.condition !== undefined && patch.condition.ref !== d.condition.ref) {
+        picked.current = true;
+      }
+      const refs = next.queries.map((q) => q.ref);
+      const last = refs.at(-1) ?? 'A';
+      if (!refs.includes(next.condition.ref) || (!picked.current && next.condition.ref !== last)) {
+        return { ...next, condition: { ...next.condition, ref: last } };
+      }
+      return next;
+    });
+  }, []);
+  const onTenant = useCallback(
+    (slug: string) => {
+      setDraft((d) => {
+        const rest: RuleDraft = { ...d };
+        delete (rest as { tenant?: string }).tenant;
+        return slug === session.defaultTenant ? rest : { ...rest, tenant: slug };
+      });
+    },
+    [session.defaultTenant],
+  );
+  const onRun = useCallback((ref: QueryRef, text: string) => {
+    setRunTexts((r) => ({ ...r, [ref]: text }));
+  }, []);
+
+  const rulesPath = { pathname: `/t/${tenant}/alerts/rules`, search: location.search };
+
+  /** The saved rule as the new head; with `reset` the draft and base become its spec. */
+  const accept = (r: AlertRule, reset: boolean): void => {
+    setHead(r);
+    queryClient.setQueryData(['alertRule', r.uid], r);
+    void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
+    if (reset) {
+      const d = draftFromSpec(r.spec);
+      setDraft(d);
+      setBase(d);
+      setRunTexts(textsOf(d));
+    }
+  };
+
+  const failed = (e: unknown, create: { attemptAt: number; title: string } | null): void => {
+    if (e instanceof RuleConflictError) {
+      setConflict(e.current);
+      return;
+    }
+    if (isApiError(e, 'invalid')) {
+      setSubmitted(true);
+      setServerErrors(e.fields);
+      setSummaryTick((n) => n + 1);
+      return;
+    }
+    if (isApiError(e, 'scopeDenied')) {
+      setMessage(t('alerts.editor.scopeDenied'));
+      return;
+    }
+    if (isApiError(e, 'busy')) {
+      const after = e.detail.hint?.['retryAfter'];
+      setMessage(
+        typeof after === 'string'
+          ? t('alerts.editor.busy', { s: after })
+          : t('alerts.editor.busyNow'),
+      );
+      return;
+    }
+    // A create whose answer was lost may have been committed (§4.3): never retried by itself.
+    if (create !== null && !isApiError(e, 'notFound')) {
+      setUncertain(create);
+      return;
+    }
+    setMessage(
+      isApiError(e, 'unavailable')
+        ? t('alerts.editor.unavailable')
+        : t('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
+    );
+  };
+
+  const saveEdit = async (h: AlertRule, etag: string, d: RuleDraft): Promise<void> => {
+    setSaving(true);
+    try {
+      const r = await api.saveAlertRule(h.uid, etag, specFromDraft(d));
+      accept(r.rule, false);
+      setBase(d);
+      setSubmitted(false);
+      setServerErrors([]);
+      announcer.announce(
+        r.changed ? t('alerts.editor.saved', { n: r.rule.version }) : t('alerts.editor.noChanges'),
+      );
+    } catch (e) {
+      failed(e, null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const create = async (d: RuleDraft): Promise<void> => {
+    const spec = specFromDraft(d);
+    const attemptAt = Date.now();
+    setSaving(true);
+    setUncertain(null);
+    try {
+      const r = await api.createAlertRule(spec);
+      try {
+        localStorage.setItem(OWNER_TEAM_KEY, spec.ownerTeam);
+      } catch {
+        // Storage is optional: the owner team is only a default.
+      }
+      queryClient.setQueryData(['alertRule', r.uid], r);
+      void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
+      allowNav.current = true;
+      void navigate(
+        { pathname: `/t/${tenant}/alerts/rules/${r.uid}`, search: location.search },
+        { replace: true, state: { saved: r.version } satisfies EditorNavState },
+      );
+    } catch (e) {
+      failed(e, { attemptAt, title: spec.title });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const save = (): void => {
+    if (saving) return;
+    setMessage(null);
+    const client = clientChecks(draft);
+    if (client.length > 0) {
+      setSubmitted(true);
+      setServerErrors([]);
+      setSummaryTick((n) => n + 1);
+      return;
+    }
+    if (head === null) void create(draft);
+    else void saveEdit(head, head.etag, draft);
+  };
+  const saveRef = useRef(save);
+  useEffect(() => {
+    saveRef.current = save;
+  });
+
+  // Mod+S saves (§4.5); inert while saving.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  // The leave guard (§4.2).
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      !allowNav.current && dirty && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const onUnload = (e: BeforeUnloadEvent): void => {
+      e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  }, [dirty]);
+
+  const refusal = (reason: IntentRefusal, kind: LinkIntent['kind']): string => {
+    if (reason === 'done') {
+      return t(kind === 'pin' ? 'alerts.boards.alreadyPinned' : 'alerts.boards.alreadyDetached');
+    }
+    if (reason === 'tooMany') return t('alerts.boards.reason.tooMany');
+    return t(`alerts.boards.reason.${reason}` as MessageId);
+  };
+
+  /** A pin or detach (§4.3): `links` saved on the head; a 409 re-applies it to the current rule. */
+  const runIntent = async (intent: LinkIntent, boardTitle: string): Promise<void> => {
+    if (head === null || dirty || saving) return;
+    setSaving(true);
+    setLinkNotice(null);
+    let cur = head;
+    try {
+      for (let round = 0; round < 4; round++) {
+        const board = intent.kind === 'pin' ? await api.getBoard(tenant, intent.board) : null;
+        const r = applyIntent(cur.spec, intent, board);
+        if (!r.ok) {
+          const text = refusal(r.reason, intent.kind);
+          setLinkNotice(
+            round === 0 || r.reason === 'done'
+              ? { text }
+              : { text: t('alerts.boards.changed', { reason: text }), again: intent },
+          );
+          return;
+        }
+        try {
+          const s = await api.saveAlertRule(cur.uid, cur.etag, r.spec);
+          accept(s.rule, true);
+          const links = s.rule.spec.links ?? [];
+          announcer.announce(
+            intent.kind === 'pin'
+              ? t('alerts.boards.pinned', { board: boardTitle })
+              : intent.kind === 'detach'
+                ? `${t('alerts.boards.detached', { board: boardTitle })}${links.length === 0 ? ` · ${t('alerts.boards.standalone')}` : ''}`
+                : t('alerts.boards.detachedAll'),
+          );
+          return;
+        } catch (e) {
+          if (!(e instanceof RuleConflictError)) throw e;
+          cur = e.current;
+          accept(cur, true);
+        }
+      }
+    } catch (e) {
+      setLinkNotice({
+        text: t('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (): Promise<void> => {
+    if (head === null) return;
+    setSaving(true);
+    try {
+      await api.deleteAlertRule(head.uid, head.etag);
+      queryClient.removeQueries({ queryKey: ['alertRule', head.uid] });
+      void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
+      allowNav.current = true;
+      void navigate(rulesPath);
+    } catch (e) {
+      setDeleting({
+        error:
+          e instanceof RuleConflictError
+            ? t('alerts.editor.deleteConflict')
+            : t('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const savedSpec = head?.spec ?? null;
+  const linkCount = savedSpec?.links?.length ?? 0;
+  const blocked =
+    head === null ? t('alerts.boards.newFirst') : dirty ? t('alerts.boards.saveFirst') : null;
+  const mod = isApplePlatform(navigator) ? '⌘' : 'Ctrl';
+
+  return (
+    <div ref={root} className={cx(styles['editor'])} data-rule-editor="">
+      <div className={cx(styles['editorHead'])}>
+        <LinkChip count={linkCount} />
+        <span className={cx(styles['version'])}>
+          {head === null
+            ? t('alerts.editor.unsaved')
+            : t('alerts.editor.version', { n: head.version, who: head.updatedBy.name })}
+        </span>
+        <span className={cx(styles['spacer'])} />
+        {head !== null && (
+          <MenuTrigger>
+            <IconButton icon="ellipsis" aria-label={t('alerts.editor.menu')} />
+            <Popover placement="bottom end">
+              <Menu aria-label={t('alerts.editor.menu')}>
+                <MenuItem
+                  id="delete"
+                  onAction={() => {
+                    setDeleting({ error: null });
+                  }}
+                >
+                  {t('alerts.editor.delete')}
+                </MenuItem>
+              </Menu>
+            </Popover>
+          </MenuTrigger>
+        )}
+      </div>
+      {errors.length > 0 && (
+        <ErrorSummary
+          ref={summaryRef}
+          errors={errors}
+          draft={draft}
+          onGo={(key) => {
+            focusTarget(root.current, key);
+          }}
+        />
+      )}
+      {uncertain !== null && (
+        <UncertainCreate
+          title={uncertain.title}
+          attemptAt={uncertain.attemptAt}
+          tenant={tenant}
+          search={location.search}
+          busy={saving}
+          onCreateAnyway={() => {
+            void create(draft);
+          }}
+        />
+      )}
+      <div className={cx(styles['editorGrid'])}>
+        <div className={cx(styles['mainCol'])}>
+          <RuleQueriesField
+            draft={draft}
+            binding={binding}
+            tenants={session.tenants.map((x) => x.slug)}
+            defaultTenant={session.defaultTenant}
+            runTexts={runTexts}
+            onRun={onRun}
+            onChange={update}
+            onTenant={onTenant}
+            errorOf={errorOf}
+          />
+          <ConditionBuilder draft={draft} onChange={update} errorOf={errorOf} />
+        </div>
+        <div className={cx(styles['sideCol'])}>
+          <DetailsCard draft={draft} onChange={update} errorOf={errorOf} />
+          <RowsCard draft={draft} onChange={update} errorOf={errorOf} />
+          <NotificationsCard
+            notify={draft.notify}
+            onNotify={(notify) => {
+              update({ notify });
+            }}
+          />
+          <BoardsCard
+            tenant={tenant}
+            spec={savedSpec}
+            head={head}
+            blocked={blocked}
+            busy={saving}
+            errorOf={errorOf}
+            onPin={() => {
+              setPinOpen(true);
+            }}
+            onDetach={(board, panel, where) => {
+              void runIntent({ kind: 'detach', board, panel }, where.split(' › ')[0] ?? board);
+            }}
+            notice={
+              linkNotice === null ? null : (
+                <p className={cx(styles['linkNotice'])} role="status">
+                  {linkNotice.text}
+                  {linkNotice.again !== undefined && (
+                    <Button
+                      variant="ghost"
+                      onPress={() => {
+                        const again = linkNotice.again;
+                        if (again !== undefined) void runIntent(again, '');
+                      }}
+                    >
+                      {t(
+                        linkNotice.again.kind === 'pin'
+                          ? 'alerts.boards.pinAgain'
+                          : 'alerts.boards.detachAgain',
+                      )}
+                    </Button>
+                  )}
+                </p>
+              )
+            }
+          />
+        </div>
+        <div className={cx(styles['previewRow'])}>
+          <RulePreview
+            draft={draft}
+            data={preview.data}
+            error={step !== null && !fits ? new Error(t('alerts.preview.tooLong')) : preview.error}
+            fetching={preview.fetching}
+            runnable={runnable}
+            candidateStepMs={step}
+          />
+        </div>
+      </div>
+      <footer className={cx(styles['footer'])} data-rule-footer="">
+        <p className={cx(styles['footerMessage'])} role="status">
+          {message ?? (saving ? t('alerts.editor.saving') : '')}
+        </p>
+        <Link to={rulesPath} className={cx(styles['secondaryLink'])}>
+          {t('alerts.editor.cancel')}
+        </Link>
+        <Button
+          variant="primary"
+          isDisabled={saving}
+          onPress={save}
+          aria-keyshortcuts={isApplePlatform(navigator) ? 'Meta+S' : 'Control+S'}
+        >
+          {t('alerts.editor.save')}
+          <kbd className={cx(styles['kbd'])} aria-hidden="true">
+            {t('alerts.editor.saveHint', { mod })}
+          </kbd>
+        </Button>
+      </footer>
+      <div className={cx(styles['srOnly'])} aria-live="polite">
+        {announcer.text}
+      </div>
+      {conflict !== null && (
+        <ConflictDialog
+          current={conflict}
+          busy={saving}
+          onClose={() => {
+            setConflict(null);
+          }}
+          onLoad={() => {
+            accept(conflict, true);
+            setConflict(null);
+          }}
+          onSaveMine={() => {
+            const c = conflict;
+            setConflict(null);
+            void saveEdit(c, c.etag, draft);
+          }}
+        />
+      )}
+      {pinOpen && savedSpec !== null && (
+        <PinDialog
+          tenant={tenant}
+          spec={savedSpec}
+          onCancel={() => {
+            setPinOpen(false);
+          }}
+          onPin={(board, panel, boardTitle) => {
+            setPinOpen(false);
+            void runIntent({ kind: 'pin', board, panel }, boardTitle);
+          }}
+        />
+      )}
+      {deleting !== null && (
+        <DeleteDialog
+          busy={saving}
+          error={deleting.error}
+          onClose={() => {
+            setDeleting(null);
+          }}
+          onDelete={() => void remove()}
+        />
+      )}
+      {blocker.state === 'blocked' && (
+        <LeaveGuard
+          onKeep={() => {
+            blocker.reset();
+          }}
+          onDiscard={() => {
+            blocker.proceed();
+          }}
+        />
+      )}
+    </div>
+  );
+}
