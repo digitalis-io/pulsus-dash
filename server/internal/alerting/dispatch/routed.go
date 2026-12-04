@@ -63,7 +63,7 @@ func catchUp(next, now time.Time, gi time.Duration, c *cut) time.Time {
 			k = max(kb, 0)
 		}
 	}
-	return next.Add(time.Duration(k) * gi)
+	return pgTime(next.Add(time.Duration(k) * gi))
 }
 
 // allHeld reports whether the group has copies and every rule with a copy is held. A group without
@@ -418,3 +418,8 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	g.Decided = true
 	return f.cleanup(eps, open, latest, enabled)
 }
+
+// pgTime is t at the precision Postgres stores (microseconds, UTC). Every Go-side instant compared
+// with a stored timestamp (now, B, deadlines) goes through it, so an instant falls on the same side
+// of a boundary in Go as in SQL (#575 review r10).
+func pgTime(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }

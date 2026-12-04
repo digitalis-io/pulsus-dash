@@ -87,7 +87,7 @@ type flushed struct {
 // flush decides the group's due deadline W in one fenced transaction (#601 §4.3) and reports
 // whether the group is due again (its next deadline is also past).
 func (d *Dispatcher) flush(ctx context.Context, w writer, org core.OrgID, gh [32]byte) (bool, error) {
-	now := d.o.Clock()
+	now := d.now()
 	fence := w.Fence()
 	var out flushed
 	c := d.cuts[org]

@@ -67,7 +67,7 @@ type switchState struct{ done, switched, due bool }
 // still pending the cut is kept for the next pass.
 func (d *Dispatcher) trySwitch(ctx context.Context, w writer, org core.OrgID) (bool, error) {
 	c := d.cuts[org]
-	now := d.o.Clock()
+	now := d.now()
 	token := w.Fence().Token
 	var st switchState
 	err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {

@@ -249,7 +249,7 @@ func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 			res = SaveResult{View: cur}
 			return nil
 		}
-		next := store.PolicyRow{Version: cur.Version + 1, Tree: canon, CreatedAt: s.o.Clock().UTC(), CreatedBy: rc.Actor}
+		next := store.PolicyRow{Version: cur.Version + 1, Tree: canon, CreatedAt: s.o.Clock().UTC().Truncate(time.Microsecond), CreatedBy: rc.Actor}
 		ok, err := tx.InsertPolicy(ctx, next)
 		if err != nil {
 			return err

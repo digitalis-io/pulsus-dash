@@ -231,6 +231,9 @@ type writer interface {
 // Work is the leader's dispatch pass (leader.WorkFunc): ingest, then flush, within the budget. A
 // fenced or ended term is returned as it is and ends the term's state; every other failure is
 // counted, logged and left for the next pass.
+// now reads the clock at stored precision: B and every due check use it (see pgTime).
+func (d *Dispatcher) now() time.Time { return pgTime(d.o.Clock()) }
+
 func (d *Dispatcher) Work(ctx context.Context, w *leader.Writer) error { return d.work(ctx, w) }
 
 // fatal reports whether err ends the pass: the term ended, or the pass was cancelled.
@@ -537,7 +540,7 @@ func (d *Dispatcher) planCut(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	if err != nil {
 		return err
 	}
-	d.cuts[org] = &cut{b: d.o.Clock(), eb: eb, p: head}
+	d.cuts[org] = &cut{b: d.now(), eb: eb, p: head}
 	return d.hooks.call(ctx, hookCutAssigned, org.String())
 }
 
@@ -557,7 +560,7 @@ func (d *Dispatcher) orgList(ctx context.Context) ([]core.OrgID, error) {
 // due reads the organisation's due groups before before, except those already handled in this
 // pass.
 func (d *Dispatcher) due(ctx context.Context, org core.OrgID, skip [][32]byte, before time.Time) ([][32]byte, error) {
-	now := d.o.Clock()
+	now := d.now()
 	var out [][32]byte
 	err := d.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error

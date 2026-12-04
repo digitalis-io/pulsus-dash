@@ -852,59 +852,66 @@ func TestPruneKeepsSpanForDeferredDeadline(t *testing.T) {
 // its cutoff; a policy moving the group to another receiver is saved; the replacement's boundary
 // B equals D (its clock reads no later). The persisted D is not before B, so it is dropped and the
 // bounded deadline (before B) is decided under the routed version with a fresh cutoff: no repeat
-// reaches the old receiver at D, and the new receiver gets one first after the switch.
+// reaches the old receiver at D, and the new receiver gets one first after the switch. The
+// replacement's clock also reads D + 500 ns (review r10 #28): B is kept at stored (microsecond)
+// precision, so D falls on the same side of B in Go as in SQL.
 func TestStaleDeferredDeadlineAtB(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
-		t.Run(c.Name, func(t *testing.T) {
-			e := newEnv(t, c)
-			e.cp(t, e.org, "cp-r1", false)
-			e.cp(t, e.org, "cp-r2", false)
-			a, b := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")
-			d, _ := e.dispatcher(t, tt)
-			w := e.leader(t)
-			t0 := e.clock.Now()
-			e.route(t, d, w, e.org, `{"receiver":"cp-r1","groupBy":["team"],"groupInterval":"1m","repeatInterval":"3m","routes":[]}`)
-			e.emitL(t, e.org, a, 1, "firing", t0, map[string]string{"team": "x"})
-			e.passTimes(t, d, w, t0, 0, 10*time.Second)
-			f := t0.Add(10 * time.Second)
-			dl := f.Add(3 * time.Minute) // the catch-up deadline D, where a repeat (3 m) would be due
-			e.emitL(t, e.org, b, 1, "firing", dl.Add(-time.Second), map[string]string{"team": "y"})
-			once := false
-			d.withHook(func(_ context.Context, p hookPoint, _ string) error {
-				if p == hookIngestCommitted && !once {
-					once = true
-					e.emitL(t, e.org, b, 2, "firing", dl, map[string]string{"team": "y"})
+		for _, off := range []time.Duration{0, 500 * time.Nanosecond} {
+			t.Run(fmt.Sprintf("%s/offset=%s", c.Name, off), func(t *testing.T) {
+				e := newEnv(t, c)
+				e.cp(t, e.org, "cp-r1", false)
+				e.cp(t, e.org, "cp-r2", false)
+				a, b := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")
+				d, _ := e.dispatcher(t, tt)
+				w := e.leader(t)
+				t0 := e.clock.Now().UTC().Truncate(time.Microsecond) // D is a stored instant
+				e.route(t, d, w, e.org, `{"receiver":"cp-r1","groupBy":["team"],"groupInterval":"1m","repeatInterval":"3m","routes":[]}`)
+				e.emitL(t, e.org, a, 1, "firing", t0, map[string]string{"team": "x"})
+				e.passTimes(t, d, w, t0, 0, 10*time.Second)
+				f := t0.Add(10 * time.Second)
+				dl := f.Add(3 * time.Minute) // the catch-up deadline D, where a repeat (3 m) would be due
+				e.emitL(t, e.org, b, 1, "firing", dl.Add(-time.Second), map[string]string{"team": "y"})
+				once := false
+				d.withHook(func(_ context.Context, p hookPoint, _ string) error {
+					if p == hookIngestCommitted && !once {
+						once = true
+						e.emitL(t, e.org, b, 2, "firing", dl, map[string]string{"team": "y"})
+					}
+					return nil
+				})
+				e.passAt(t, d, w, dl)
+				gk := `r1|cp-r1|{team="x"}`
+				if s := e.q(`SELECT (cutoff_deadline = $3)::text FROM notify_groups WHERE org_id = $1 AND group_key = $2`, e.org, gk, dl); s != "true" {
+					t.Fatalf("D was not deferred with its deadline (%s)", s)
 				}
-				return nil
+				e.put(t, e.org, `{"receiver":"cp-r2","groupBy":["team"],"groupInterval":"1m","repeatInterval":"3m","routes":[]}`)
+				d2, _ := e.dispatcher(t, tt)
+				w2 := e.leader(t)
+				e.passAt(t, d2, w2, dl.Add(off)) // B = D at stored precision
+				if e.routedVersion(e.org) != 2 {
+					t.Fatalf("not switched at B")
+				}
+				if s := e.q(`SELECT (switched_at = $2)::text FROM dispatch_state WHERE org_id = $1`, e.org, dl); s != "true" {
+					t.Fatalf("stored boundary is not D (%s)", s)
+				}
+				e.passTimes(t, d2, w2, dl, 10*time.Second, 20*time.Second)
+				var r1, r2 []string
+				for _, j := range e.sent(t, e.org) {
+					if j.N.GroupKey == gk && j.CP == "cp-r1" {
+						r1 = append(r1, j.N.Reason)
+					}
+					if j.CP == "cp-r2" && j.N.GroupKey == `r1|cp-r2|{team="x"}` {
+						r2 = append(r2, j.N.Reason)
+					}
+				}
+				if strings.Join(r1, ",") != "first" {
+					t.Errorf("R1 got %v, want only the first (no repeat at D)", r1)
+				}
+				if strings.Join(r2, ",") != "first" {
+					t.Errorf("R2 got %v, want one first", r2)
+				}
 			})
-			e.passAt(t, d, w, dl)
-			gk := `r1|cp-r1|{team="x"}`
-			if s := e.q(`SELECT (cutoff_deadline = $3)::text FROM notify_groups WHERE org_id = $1 AND group_key = $2`, e.org, gk, dl); s != "true" {
-				t.Fatalf("D was not deferred with its deadline (%s)", s)
-			}
-			e.put(t, e.org, `{"receiver":"cp-r2","groupBy":["team"],"groupInterval":"1m","repeatInterval":"3m","routes":[]}`)
-			d2, _ := e.dispatcher(t, tt)
-			w2 := e.leader(t)
-			e.passAt(t, d2, w2, dl) // B = D
-			if e.routedVersion(e.org) != 2 {
-				t.Fatalf("not switched at B")
-			}
-			e.passTimes(t, d2, w2, dl, 10*time.Second, 20*time.Second)
-			var r1, r2 []string
-			for _, j := range e.sent(t, e.org) {
-				if j.N.GroupKey == gk && j.CP == "cp-r1" {
-					r1 = append(r1, j.N.Reason)
-				}
-				if j.CP == "cp-r2" && j.N.GroupKey == `r1|cp-r2|{team="x"}` {
-					r2 = append(r2, j.N.Reason)
-				}
-			}
-			if strings.Join(r1, ",") != "first" {
-				t.Errorf("R1 got %v, want only the first (no repeat at D)", r1)
-			}
-			if strings.Join(r2, ",") != "first" {
-				t.Errorf("R2 got %v, want one first", r2)
-			}
-		})
+		}
 	}
 }

@@ -27,7 +27,7 @@ import (
 // batch that misses it is rolled back and the organisation's next batch is halved; a quick one
 // doubles it back.
 func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left time.Duration, plan bool) error {
-	now := d.o.Clock()
+	now := d.now()
 	fence := w.Fence()
 	folded := 0
 	size := d.batch[org]
