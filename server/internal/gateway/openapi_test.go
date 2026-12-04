@@ -302,7 +302,8 @@ func TestOpenAPIContactPointSchemas(t *testing.T) {
 		t.Errorf("contentKind enum %v, want the six kinds", ck["enum"])
 	}
 	for _, name := range []string{"ContactPoint", "ContactPointWrite", "ContactPointList", "ContactPointSaveResult", "ContactPointConflict",
-		"IntegrationWrite", "WebhookSettings", "WebhookSettingsWrite", "ContactPointDelivery"} {
+		"WebhookIntegrationWrite", "SlackIntegrationWrite", "EmailIntegrationWrite", "UnsupportedIntegration", "WebhookSettings", "WebhookSettingsWrite",
+		"SlackSettings", "SlackSettingsWrite", "EmailSettings", "EmailSettingsWrite", "ContactPointDelivery"} {
 		if s[name] == nil {
 			t.Errorf("component %s is missing", name)
 			continue
@@ -451,7 +452,7 @@ func TestOpenAPIIntegrationOneOf(t *testing.T) {
 			t.Errorf("%s %s: branches %v, want %v", tc.union, tc.body, matched, want)
 		}
 		if ok(compile(tc.union), tc.body) != (tc.want != "") {
-			t.Errorf("%s %s: valid %v, want %v", tc.union, tc.body, !(tc.want != ""), tc.want != "")
+			t.Errorf("%s %s: valid %v, want %v", tc.union, tc.body, tc.want == "", tc.want != "")
 		}
 	}
 	tr := compile("ContactPointTestResult")

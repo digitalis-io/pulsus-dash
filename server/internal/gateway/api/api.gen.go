@@ -512,6 +512,51 @@ func (e DatasourceStatusState) Valid() bool {
 	}
 }
 
+// Defines values for EmailIntegrationKind.
+const (
+	EmailIntegrationKindEmail EmailIntegrationKind = "email"
+)
+
+// Valid indicates whether the value is a known member of the EmailIntegrationKind enum.
+func (e EmailIntegrationKind) Valid() bool {
+	switch e {
+	case EmailIntegrationKindEmail:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EmailIntegrationCreateKind.
+const (
+	EmailIntegrationCreateKindEmail EmailIntegrationCreateKind = "email"
+)
+
+// Valid indicates whether the value is a known member of the EmailIntegrationCreateKind enum.
+func (e EmailIntegrationCreateKind) Valid() bool {
+	switch e {
+	case EmailIntegrationCreateKindEmail:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EmailIntegrationWriteKind.
+const (
+	EmailIntegrationWriteKindEmail EmailIntegrationWriteKind = "email"
+)
+
+// Valid indicates whether the value is a known member of the EmailIntegrationWriteKind enum.
+func (e EmailIntegrationWriteKind) Valid() bool {
+	switch e {
+	case EmailIntegrationWriteKindEmail:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorCode.
 const (
 	BudgetExhausted    ErrorCode = "budget_exhausted"
@@ -1282,22 +1327,22 @@ func (e ReadyChecksSchema) Valid() bool {
 
 // Defines values for RedactionBuiltInDetectors.
 const (
-	Card   RedactionBuiltInDetectors = "card"
-	Email  RedactionBuiltInDetectors = "email"
-	Iban   RedactionBuiltInDetectors = "iban"
-	Secret RedactionBuiltInDetectors = "secret"
+	RedactionBuiltInDetectorsCard   RedactionBuiltInDetectors = "card"
+	RedactionBuiltInDetectorsEmail  RedactionBuiltInDetectors = "email"
+	RedactionBuiltInDetectorsIban   RedactionBuiltInDetectors = "iban"
+	RedactionBuiltInDetectorsSecret RedactionBuiltInDetectors = "secret"
 )
 
 // Valid indicates whether the value is a known member of the RedactionBuiltInDetectors enum.
 func (e RedactionBuiltInDetectors) Valid() bool {
 	switch e {
-	case Card:
+	case RedactionBuiltInDetectorsCard:
 		return true
-	case Email:
+	case RedactionBuiltInDetectorsEmail:
 		return true
-	case Iban:
+	case RedactionBuiltInDetectorsIban:
 		return true
-	case Secret:
+	case RedactionBuiltInDetectorsSecret:
 		return true
 	default:
 		return false
@@ -1579,13 +1624,58 @@ func (e RuleQueryRef) Valid() bool {
 
 // Defines values for SecretKeepKeep.
 const (
-	True SecretKeepKeep = true
+	SecretKeepKeepTrue SecretKeepKeep = true
 )
 
 // Valid indicates whether the value is a known member of the SecretKeepKeep enum.
 func (e SecretKeepKeep) Valid() bool {
 	switch e {
-	case True:
+	case SecretKeepKeepTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SlackIntegrationKind.
+const (
+	SlackIntegrationKindSlack SlackIntegrationKind = "slack"
+)
+
+// Valid indicates whether the value is a known member of the SlackIntegrationKind enum.
+func (e SlackIntegrationKind) Valid() bool {
+	switch e {
+	case SlackIntegrationKindSlack:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SlackIntegrationCreateKind.
+const (
+	SlackIntegrationCreateKindSlack SlackIntegrationCreateKind = "slack"
+)
+
+// Valid indicates whether the value is a known member of the SlackIntegrationCreateKind enum.
+func (e SlackIntegrationCreateKind) Valid() bool {
+	switch e {
+	case SlackIntegrationCreateKindSlack:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SlackIntegrationWriteKind.
+const (
+	SlackIntegrationWriteKindSlack SlackIntegrationWriteKind = "slack"
+)
+
+// Valid indicates whether the value is a known member of the SlackIntegrationWriteKind enum.
+func (e SlackIntegrationWriteKind) Valid() bool {
+	switch e {
+	case SlackIntegrationWriteKindSlack:
 		return true
 	default:
 		return false
@@ -1910,6 +2000,21 @@ func (e TooltipOptionsSort) Valid() bool {
 	case TooltipOptionsSortDesc:
 		return true
 	case TooltipOptionsSortNone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UnsupportedIntegrationUnsupported.
+const (
+	UnsupportedIntegrationUnsupportedTrue UnsupportedIntegrationUnsupported = true
+)
+
+// Valid indicates whether the value is a known member of the UnsupportedIntegrationUnsupported enum.
+func (e UnsupportedIntegrationUnsupported) Valid() bool {
+	switch e {
+	case UnsupportedIntegrationUnsupportedTrue:
 		return true
 	default:
 		return false
@@ -2870,6 +2975,51 @@ func (e VisOptionsTransform) Valid() bool {
 	}
 }
 
+// Defines values for WebhookIntegrationKind.
+const (
+	WebhookIntegrationKindWebhook WebhookIntegrationKind = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the WebhookIntegrationKind enum.
+func (e WebhookIntegrationKind) Valid() bool {
+	switch e {
+	case WebhookIntegrationKindWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookIntegrationCreateKind.
+const (
+	WebhookIntegrationCreateKindWebhook WebhookIntegrationCreateKind = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the WebhookIntegrationCreateKind enum.
+func (e WebhookIntegrationCreateKind) Valid() bool {
+	switch e {
+	case WebhookIntegrationCreateKindWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookIntegrationWriteKind.
+const (
+	WebhookIntegrationWriteKindWebhook WebhookIntegrationWriteKind = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the WebhookIntegrationWriteKind enum.
+func (e WebhookIntegrationWriteKind) Valid() bool {
+	switch e {
+	case WebhookIntegrationWriteKindWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
 // AlertRule defines model for AlertRule.
 type AlertRule struct {
 	Etag       string           `json:"etag"`
@@ -3577,7 +3727,9 @@ type ContactPointTestResult struct {
 	Outcome        string             `json:"outcome"`
 	Reason         *string            `json:"reason,omitempty"`
 	ResponseLength *int64             `json:"responseLength,omitempty"`
-	Status         *int               `json:"status,omitempty"`
+
+	// Status The HTTP status; for email, the SMTP reply code (#574)
+	Status *int `json:"status,omitempty"`
 }
 
 // ContactPointWrite A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt and health are type-checked and ignored, so a GET body is a valid PUT body.
@@ -3607,6 +3759,105 @@ type DatasourceStatus struct {
 
 // DatasourceStatusState defines model for DatasourceStatus.State.
 type DatasourceStatusState string
+
+// EmailAuth defines model for EmailAuth.
+type EmailAuth struct {
+	// Password The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	Password *SecretStatus `json:"password,omitempty"`
+	Username string        `json:"username"`
+}
+
+// EmailAuthCreate defines model for EmailAuthCreate.
+type EmailAuthCreate struct {
+	// Password Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Password *SecretInput `json:"password"`
+	Username string       `json:"username"`
+}
+
+// EmailAuthWrite On update, password may be omitted to keep the stored one.
+type EmailAuthWrite struct {
+	// Password Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Password *SecretInput `json:"password,omitempty"`
+	Username string       `json:"username"`
+}
+
+// EmailIntegration defines model for EmailIntegration.
+type EmailIntegration struct {
+	Disabled bool                 `json:"disabled"`
+	Kind     EmailIntegrationKind `json:"kind"`
+
+	// Settings An email integration's settings as read (#574); the password is a SecretStatus.
+	Settings EmailSettings  `json:"settings"`
+	Uid      IntegrationUid `json:"uid"`
+}
+
+// EmailIntegrationKind defines model for EmailIntegration.Kind.
+type EmailIntegrationKind string
+
+// EmailIntegrationCreate defines model for EmailIntegrationCreate.
+type EmailIntegrationCreate struct {
+	Disabled *bool                      `json:"disabled,omitempty"`
+	Kind     EmailIntegrationCreateKind `json:"kind"`
+
+	// Settings An email integration's settings on create; with auth, its password is required.
+	Settings EmailSettingsCreate `json:"settings"`
+	Uid      *IntegrationUid     `json:"uid,omitempty"`
+}
+
+// EmailIntegrationCreateKind defines model for EmailIntegrationCreate.Kind.
+type EmailIntegrationCreateKind string
+
+// EmailIntegrationWrite defines model for EmailIntegrationWrite.
+type EmailIntegrationWrite struct {
+	Disabled *bool                     `json:"disabled,omitempty"`
+	Kind     EmailIntegrationWriteKind `json:"kind"`
+
+	// Settings An email integration's settings on update (#574 §3.3): the relay (host, an LDH name or an IP literal, no MX lookup; port, default 587, 465 or 25 by security; security starttls, tls, or none with egress.allow_plain_smtp); from, to (1 to 50) and cc (0 to 50) mailboxes, display names accepted and never sent; auth and tls only with TLS; helo, default localhost.
+	Settings EmailSettingsWrite `json:"settings"`
+	Uid      *IntegrationUid    `json:"uid,omitempty"`
+}
+
+// EmailIntegrationWriteKind defines model for EmailIntegrationWrite.Kind.
+type EmailIntegrationWriteKind string
+
+// EmailSettings An email integration's settings as read (#574); the password is a SecretStatus.
+type EmailSettings struct {
+	Auth     *EmailAuth  `json:"auth,omitempty"`
+	Cc       *[]string   `json:"cc,omitempty"`
+	From     string      `json:"from"`
+	Helo     *string     `json:"helo,omitempty"`
+	Host     string      `json:"host"`
+	Port     *int        `json:"port,omitempty"`
+	Security *string     `json:"security,omitempty"`
+	Tls      *WebhookTLS `json:"tls,omitempty"`
+	To       []string    `json:"to"`
+}
+
+// EmailSettingsCreate An email integration's settings on create; with auth, its password is required.
+type EmailSettingsCreate struct {
+	Auth     *EmailAuthCreate `json:"auth,omitempty"`
+	Cc       *[]string        `json:"cc,omitempty"`
+	From     string           `json:"from"`
+	Helo     *string          `json:"helo,omitempty"`
+	Host     string           `json:"host"`
+	Port     *int             `json:"port,omitempty"`
+	Security *string          `json:"security,omitempty"`
+	Tls      *WebhookTLS      `json:"tls,omitempty"`
+	To       []string         `json:"to"`
+}
+
+// EmailSettingsWrite An email integration's settings on update (#574 §3.3): the relay (host, an LDH name or an IP literal, no MX lookup; port, default 587, 465 or 25 by security; security starttls, tls, or none with egress.allow_plain_smtp); from, to (1 to 50) and cc (0 to 50) mailboxes, display names accepted and never sent; auth and tls only with TLS; helo, default localhost.
+type EmailSettingsWrite struct {
+	Auth     *EmailAuthWrite `json:"auth,omitempty"`
+	Cc       *[]string       `json:"cc,omitempty"`
+	From     string          `json:"from"`
+	Helo     *string         `json:"helo,omitempty"`
+	Host     string          `json:"host"`
+	Port     *int            `json:"port,omitempty"`
+	Security *string         `json:"security,omitempty"`
+	Tls      *WebhookTLS     `json:"tls,omitempty"`
+	To       []string        `json:"to"`
+}
 
 // EntityId The XXH3-128 of the canonical bytes of (binding, kind, identifying values) as a lower-case UUID (T12-010)
 type EntityId = string
@@ -3753,25 +4004,14 @@ type Http2Limits struct {
 	LowInFlight int32 `json:"low_in_flight"`
 }
 
-// Integration settings is absent, and unsupported true, for a stored integration whose kind this server cannot show (no secret status or reference ever leaves); such an integration can only be removed.
+// Integration One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration.
 type Integration struct {
-	Disabled bool   `json:"disabled"`
-	Kind     string `json:"kind"`
-
-	// Settings A webhook's settings as read; every secret slot is a SecretStatus (T18-020).
-	Settings    *WebhookSettings `json:"settings,omitempty"`
-	Uid         IntegrationUid   `json:"uid"`
-	Unsupported *bool            `json:"unsupported,omitempty"`
+	union json.RawMessage
 }
 
-// IntegrationCreate defines model for IntegrationCreate.
+// IntegrationCreate One integration as created, by kind (#574), with its required secrets.
 type IntegrationCreate struct {
-	Disabled *bool  `json:"disabled,omitempty"`
-	Kind     string `json:"kind"`
-
-	// Settings A webhook's settings as written on create; url and, with signing, signing.secret are required.
-	Settings WebhookSettingsCreate `json:"settings"`
-	Uid      *IntegrationUid       `json:"uid,omitempty"`
+	union json.RawMessage
 }
 
 // IntegrationSummary defines model for IntegrationSummary.
@@ -3784,14 +4024,9 @@ type IntegrationSummary struct {
 // IntegrationUid defines model for IntegrationUid.
 type IntegrationUid = string
 
-// IntegrationWrite defines model for IntegrationWrite.
+// IntegrationWrite One integration as written on update, by kind (#574). A stored uid keeps its kind: another kind under it is contact.integrations.kind.immutable (remove it and add one under a new uid).
 type IntegrationWrite struct {
-	Disabled *bool  `json:"disabled,omitempty"`
-	Kind     string `json:"kind"`
-
-	// Settings A webhook's settings as written on update (#572 §3.6); every secret slot is a SecretInput, and an omitted slot keeps its stored secret (url and signing.secret included). A secret form anywhere else is refused (secret.inactive).
-	Settings WebhookSettingsWrite `json:"settings"`
-	Uid      *IntegrationUid      `json:"uid,omitempty"`
+	union json.RawMessage
 }
 
 // LabelFilter defines model for LabelFilter.
@@ -4442,6 +4677,63 @@ type SeriesLabels struct {
 	Labels map[string]string `json:"labels"`
 }
 
+// SlackIntegration defines model for SlackIntegration.
+type SlackIntegration struct {
+	Disabled bool                 `json:"disabled"`
+	Kind     SlackIntegrationKind `json:"kind"`
+
+	// Settings A Slack integration's settings as read (#574): the incoming-webhook URL, a secret.
+	Settings SlackSettings  `json:"settings"`
+	Uid      IntegrationUid `json:"uid"`
+}
+
+// SlackIntegrationKind defines model for SlackIntegration.Kind.
+type SlackIntegrationKind string
+
+// SlackIntegrationCreate defines model for SlackIntegrationCreate.
+type SlackIntegrationCreate struct {
+	Disabled *bool                      `json:"disabled,omitempty"`
+	Kind     SlackIntegrationCreateKind `json:"kind"`
+
+	// Settings A Slack integration's settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes).
+	Settings SlackSettingsCreate `json:"settings"`
+	Uid      *IntegrationUid     `json:"uid,omitempty"`
+}
+
+// SlackIntegrationCreateKind defines model for SlackIntegrationCreate.Kind.
+type SlackIntegrationCreateKind string
+
+// SlackIntegrationWrite defines model for SlackIntegrationWrite.
+type SlackIntegrationWrite struct {
+	Disabled *bool                     `json:"disabled,omitempty"`
+	Kind     SlackIntegrationWriteKind `json:"kind"`
+
+	// Settings A Slack integration's settings on update; an omitted url keeps the stored one.
+	Settings SlackSettingsWrite `json:"settings"`
+	Uid      *IntegrationUid    `json:"uid,omitempty"`
+}
+
+// SlackIntegrationWriteKind defines model for SlackIntegrationWrite.Kind.
+type SlackIntegrationWriteKind string
+
+// SlackSettings A Slack integration's settings as read (#574): the incoming-webhook URL, a secret.
+type SlackSettings struct {
+	// Url The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	Url *SecretStatus `json:"url,omitempty"`
+}
+
+// SlackSettingsCreate A Slack integration's settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes).
+type SlackSettingsCreate struct {
+	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Url *SecretInput `json:"url"`
+}
+
+// SlackSettingsWrite A Slack integration's settings on update; an omitted url keeps the stored one.
+type SlackSettingsWrite struct {
+	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Url *SecretInput `json:"url,omitempty"`
+}
+
 // TableCell defines model for TableCell.
 type TableCell struct {
 	Label *string         `json:"label,omitempty"`
@@ -4601,6 +4893,17 @@ type TooltipOptionsMode string
 
 // TooltipOptionsSort defines model for TooltipOptions.Sort.
 type TooltipOptionsSort string
+
+// UnsupportedIntegration A stored integration whose kind this server cannot show (no secret status or reference ever leaves); it can only be removed.
+type UnsupportedIntegration struct {
+	Disabled    bool                              `json:"disabled"`
+	Kind        string                            `json:"kind"`
+	Uid         IntegrationUid                    `json:"uid"`
+	Unsupported UnsupportedIntegrationUnsupported `json:"unsupported"`
+}
+
+// UnsupportedIntegrationUnsupported defines model for UnsupportedIntegration.Unsupported.
+type UnsupportedIntegrationUnsupported bool
 
 // ValueMapping defines model for ValueMapping.
 type ValueMapping struct {
@@ -4928,6 +5231,45 @@ type WebhookHeaderWrite struct {
 	Value       *string      `json:"value,omitempty"`
 }
 
+// WebhookIntegration defines model for WebhookIntegration.
+type WebhookIntegration struct {
+	Disabled bool                   `json:"disabled"`
+	Kind     WebhookIntegrationKind `json:"kind"`
+
+	// Settings A webhook's settings as read; every secret slot is a SecretStatus (T18-020).
+	Settings WebhookSettings `json:"settings"`
+	Uid      IntegrationUid  `json:"uid"`
+}
+
+// WebhookIntegrationKind defines model for WebhookIntegration.Kind.
+type WebhookIntegrationKind string
+
+// WebhookIntegrationCreate defines model for WebhookIntegrationCreate.
+type WebhookIntegrationCreate struct {
+	Disabled *bool                        `json:"disabled,omitempty"`
+	Kind     WebhookIntegrationCreateKind `json:"kind"`
+
+	// Settings A webhook's settings as written on create; url and, with signing, signing.secret are required.
+	Settings WebhookSettingsCreate `json:"settings"`
+	Uid      *IntegrationUid       `json:"uid,omitempty"`
+}
+
+// WebhookIntegrationCreateKind defines model for WebhookIntegrationCreate.Kind.
+type WebhookIntegrationCreateKind string
+
+// WebhookIntegrationWrite defines model for WebhookIntegrationWrite.
+type WebhookIntegrationWrite struct {
+	Disabled *bool                       `json:"disabled,omitempty"`
+	Kind     WebhookIntegrationWriteKind `json:"kind"`
+
+	// Settings A webhook's settings as written on update (#572 §3.6); every secret slot is a SecretInput, and an omitted slot keeps its stored secret (url and signing.secret included). A secret form anywhere else is refused (secret.inactive).
+	Settings WebhookSettingsWrite `json:"settings"`
+	Uid      *IntegrationUid      `json:"uid,omitempty"`
+}
+
+// WebhookIntegrationWriteKind defines model for WebhookIntegrationWrite.Kind.
+type WebhookIntegrationWriteKind string
+
 // WebhookSettings A webhook's settings as read; every secret slot is a SecretStatus (T18-020).
 type WebhookSettings struct {
 	Auth      *WebhookAuth     `json:"auth,omitempty"`
@@ -5208,6 +5550,394 @@ func (t ErrorBody_Planned) MarshalJSON() ([]byte, error) {
 }
 
 func (t *ErrorBody_Planned) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebhookIntegration returns the union data inside the Integration as a WebhookIntegration
+func (t Integration) AsWebhookIntegration() (WebhookIntegration, error) {
+	var body WebhookIntegration
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebhookIntegration overwrites any union data inside the Integration as the provided WebhookIntegration
+func (t *Integration) FromWebhookIntegration(v WebhookIntegration) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWebhookIntegration performs a merge with any union data inside the Integration, using the provided WebhookIntegration
+func (t *Integration) MergeWebhookIntegration(v WebhookIntegration) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSlackIntegration returns the union data inside the Integration as a SlackIntegration
+func (t Integration) AsSlackIntegration() (SlackIntegration, error) {
+	var body SlackIntegration
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSlackIntegration overwrites any union data inside the Integration as the provided SlackIntegration
+func (t *Integration) FromSlackIntegration(v SlackIntegration) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSlackIntegration performs a merge with any union data inside the Integration, using the provided SlackIntegration
+func (t *Integration) MergeSlackIntegration(v SlackIntegration) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsEmailIntegration returns the union data inside the Integration as a EmailIntegration
+func (t Integration) AsEmailIntegration() (EmailIntegration, error) {
+	var body EmailIntegration
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromEmailIntegration overwrites any union data inside the Integration as the provided EmailIntegration
+func (t *Integration) FromEmailIntegration(v EmailIntegration) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeEmailIntegration performs a merge with any union data inside the Integration, using the provided EmailIntegration
+func (t *Integration) MergeEmailIntegration(v EmailIntegration) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsUnsupportedIntegration returns the union data inside the Integration as a UnsupportedIntegration
+func (t Integration) AsUnsupportedIntegration() (UnsupportedIntegration, error) {
+	var body UnsupportedIntegration
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromUnsupportedIntegration overwrites any union data inside the Integration as the provided UnsupportedIntegration
+func (t *Integration) FromUnsupportedIntegration(v UnsupportedIntegration) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeUnsupportedIntegration performs a merge with any union data inside the Integration, using the provided UnsupportedIntegration
+func (t *Integration) MergeUnsupportedIntegration(v UnsupportedIntegration) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t Integration) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *Integration) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebhookIntegrationCreate returns the union data inside the IntegrationCreate as a WebhookIntegrationCreate
+func (t IntegrationCreate) AsWebhookIntegrationCreate() (WebhookIntegrationCreate, error) {
+	var body WebhookIntegrationCreate
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebhookIntegrationCreate overwrites any union data inside the IntegrationCreate as the provided WebhookIntegrationCreate
+func (t *IntegrationCreate) FromWebhookIntegrationCreate(v WebhookIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"webhook"}`))
+	t.union = b
+	return err
+}
+
+// MergeWebhookIntegrationCreate performs a merge with any union data inside the IntegrationCreate, using the provided WebhookIntegrationCreate
+func (t *IntegrationCreate) MergeWebhookIntegrationCreate(v WebhookIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"webhook"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSlackIntegrationCreate returns the union data inside the IntegrationCreate as a SlackIntegrationCreate
+func (t IntegrationCreate) AsSlackIntegrationCreate() (SlackIntegrationCreate, error) {
+	var body SlackIntegrationCreate
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSlackIntegrationCreate overwrites any union data inside the IntegrationCreate as the provided SlackIntegrationCreate
+func (t *IntegrationCreate) FromSlackIntegrationCreate(v SlackIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"slack"}`))
+	t.union = b
+	return err
+}
+
+// MergeSlackIntegrationCreate performs a merge with any union data inside the IntegrationCreate, using the provided SlackIntegrationCreate
+func (t *IntegrationCreate) MergeSlackIntegrationCreate(v SlackIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"slack"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsEmailIntegrationCreate returns the union data inside the IntegrationCreate as a EmailIntegrationCreate
+func (t IntegrationCreate) AsEmailIntegrationCreate() (EmailIntegrationCreate, error) {
+	var body EmailIntegrationCreate
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromEmailIntegrationCreate overwrites any union data inside the IntegrationCreate as the provided EmailIntegrationCreate
+func (t *IntegrationCreate) FromEmailIntegrationCreate(v EmailIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"email"}`))
+	t.union = b
+	return err
+}
+
+// MergeEmailIntegrationCreate performs a merge with any union data inside the IntegrationCreate, using the provided EmailIntegrationCreate
+func (t *IntegrationCreate) MergeEmailIntegrationCreate(v EmailIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"email"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t IntegrationCreate) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"kind"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t IntegrationCreate) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "email":
+		return t.AsEmailIntegrationCreate()
+	case "slack":
+		return t.AsSlackIntegrationCreate()
+	case "webhook":
+		return t.AsWebhookIntegrationCreate()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t IntegrationCreate) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *IntegrationCreate) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsWebhookIntegrationWrite returns the union data inside the IntegrationWrite as a WebhookIntegrationWrite
+func (t IntegrationWrite) AsWebhookIntegrationWrite() (WebhookIntegrationWrite, error) {
+	var body WebhookIntegrationWrite
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWebhookIntegrationWrite overwrites any union data inside the IntegrationWrite as the provided WebhookIntegrationWrite
+func (t *IntegrationWrite) FromWebhookIntegrationWrite(v WebhookIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"webhook"}`))
+	t.union = b
+	return err
+}
+
+// MergeWebhookIntegrationWrite performs a merge with any union data inside the IntegrationWrite, using the provided WebhookIntegrationWrite
+func (t *IntegrationWrite) MergeWebhookIntegrationWrite(v WebhookIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"webhook"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSlackIntegrationWrite returns the union data inside the IntegrationWrite as a SlackIntegrationWrite
+func (t IntegrationWrite) AsSlackIntegrationWrite() (SlackIntegrationWrite, error) {
+	var body SlackIntegrationWrite
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSlackIntegrationWrite overwrites any union data inside the IntegrationWrite as the provided SlackIntegrationWrite
+func (t *IntegrationWrite) FromSlackIntegrationWrite(v SlackIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"slack"}`))
+	t.union = b
+	return err
+}
+
+// MergeSlackIntegrationWrite performs a merge with any union data inside the IntegrationWrite, using the provided SlackIntegrationWrite
+func (t *IntegrationWrite) MergeSlackIntegrationWrite(v SlackIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"slack"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsEmailIntegrationWrite returns the union data inside the IntegrationWrite as a EmailIntegrationWrite
+func (t IntegrationWrite) AsEmailIntegrationWrite() (EmailIntegrationWrite, error) {
+	var body EmailIntegrationWrite
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromEmailIntegrationWrite overwrites any union data inside the IntegrationWrite as the provided EmailIntegrationWrite
+func (t *IntegrationWrite) FromEmailIntegrationWrite(v EmailIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"email"}`))
+	t.union = b
+	return err
+}
+
+// MergeEmailIntegrationWrite performs a merge with any union data inside the IntegrationWrite, using the provided EmailIntegrationWrite
+func (t *IntegrationWrite) MergeEmailIntegrationWrite(v EmailIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"email"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t IntegrationWrite) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"kind"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t IntegrationWrite) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "email":
+		return t.AsEmailIntegrationWrite()
+	case "slack":
+		return t.AsSlackIntegrationWrite()
+	case "webhook":
+		return t.AsWebhookIntegrationWrite()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t IntegrationWrite) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *IntegrationWrite) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

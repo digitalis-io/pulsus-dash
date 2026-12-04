@@ -31,6 +31,8 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static"
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
@@ -149,7 +151,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	// The dispatcher (#601) runs on the leader after the evaluator, on the lease's Postgres clock
 	// (pgClock, set once the lease exists), only with delivery enabled (dispRun); its retention
 	// runs on every replica whether delivery is enabled or not.
-	if err := registerIntegrations(cfg); err != nil {
+	if err := registerIntegrations(cfg, reg, logger); err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
 	var worker *notify.Worker
@@ -360,15 +362,22 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	return exitOK
 }
 
-// registerIntegrations registers the integrations under the configured egress policy. It runs on
-// every start, delivery enabled or not: the contact-point API validates, reads and writes
-// webhook settings through the registry (#601 code review r2 #1).
-func registerIntegrations(cfg *config.Config) error {
+// registerIntegrations registers the integrations under the configured egress policy: webhook,
+// slack and email (#574). It runs on every start, delivery enabled or not: the contact-point API
+// validates, reads and writes settings through the registry (#601 code review r2 #1). The email
+// thread counter is registered on reg.
+func registerIntegrations(cfg *config.Config, reg prometheus.Registerer, logger *slog.Logger) error {
 	policy, err := cfg.EgressPolicy()
 	if err != nil {
 		return err
 	}
 	notify.Register(webhook.New(webhook.Options{AllowHTTP: policy.AllowHTTP}))
+	notify.Register(slack.New(slack.Options{AllowHTTP: policy.AllowHTTP}))
+	em, err := email.New(email.Options{AllowPlainSMTP: cfg.Egress.AllowPlainSMTP, Logger: logger, Registerer: reg})
+	if err != nil {
+		return fmt.Errorf("email integration: %w", err)
+	}
+	notify.Register(em)
 	return nil
 }
 

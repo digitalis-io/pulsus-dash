@@ -70,6 +70,8 @@ egress:
   mode: open                    # open, allowlist (allow_hosts only) or deny (nothing is sent)
   allow_hosts: []               # mode allowlist: host names, or *.domain
   allow_http: false             # true also accepts http:// receivers
+  allow_plain_smtp: false       # true also accepts email integrations with security none (SMTP
+                                # without TLS; no auth or tls settings then)
   exceptions: []                # [{org: <organisation uuid>, cidr: 10.20.0.0/16}]: inside 10/8,
                                 # 172.16/12, 192.168/16, 100.64/10, fc00::/7 or 127/8, overlapping no
                                 # cluster CIDR. Environment: PULSUS_DASH_EGRESS_EXCEPTIONS=<org>=<cidr>,...
