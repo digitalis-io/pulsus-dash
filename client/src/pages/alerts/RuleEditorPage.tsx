@@ -243,6 +243,10 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     }
     setDraft((d) => {
       const next = { ...d, ...patch };
+      // The author chose the condition's query: it stays, whatever is added later (review r2 New 1).
+      if (patch.condition !== undefined && patch.condition.ref !== d.condition.ref) {
+        picked.current = true;
+      }
       const refs = next.queries.map((q) => q.ref);
       const last = refs.at(-1) ?? 'A';
       if (!refs.includes(next.condition.ref) || (!picked.current && next.condition.ref !== last)) {
@@ -307,8 +311,9 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       return;
     }
     // A create whose answer was lost may have been committed (§4.3): never retried by itself.
+    // An earlier unknown attempt stays the one searched for (review r2 R1-1).
     if (create !== null && !isApiError(e, 'notFound')) {
-      setUncertain(create);
+      setUncertain((u) => u ?? create);
       return;
     }
     setMessage(
@@ -343,7 +348,8 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     const attemptAt = Date.now();
     setSaving(true);
     lock(true);
-    setUncertain(null);
+    // `uncertain` stays until a create succeeds: a refused or lost Create anyway says nothing of
+    // the first attempt, so Save stays off (review r2 R1-1).
     try {
       const r = await api.createAlertRule(spec);
       try {

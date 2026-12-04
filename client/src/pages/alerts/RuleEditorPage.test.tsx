@@ -108,6 +108,54 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
     expect(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).toBeTruthy();
   });
 
+  it('keeps the condition query the author picked (review r2 New 1)', async () => {
+    const api = new StubApi();
+    const create = vi.spyOn(api, 'createAlertRule');
+    const preview = vi.spyOn(api, 'previewAlertRule');
+    const { user } = open(NEW, api);
+    await user.type(await field('Title'), 'Checkout errors');
+    await user.type(await field('Owner team'), 'payments');
+    await paste(user, await field('Query A'), A);
+    await user.click(screen.getByRole('button', { name: 'Add query' }));
+    await paste(user, await field('Query B'), B);
+    await user.click(screen.getByRole('button', { name: /Condition query/ }));
+    await user.click(await screen.findByRole('option', { name: 'A' }));
+    await user.click(screen.getByRole('button', { name: 'Add query' }));
+    await paste(user, await field('Query C'), B);
+    await user.type(await field('Threshold value'), '0.02');
+    await user.click(screen.getByRole('radio', { name: 'SEV2' }));
+    await waitFor(() => {
+      expect(preview.mock.calls.at(-1)?.[0].draft.condition.ref).toBe('A');
+    });
+    expect(preview.mock.calls.at(-1)?.[0].draft.queries.map((q) => q.ref)).toContain('C');
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+    expect(create.mock.calls[0]?.[0].condition.ref).toBe('A');
+  });
+
+  it.each([
+    ['a label', 'Add label', 'Label value 1'],
+    ['an annotation', 'Add annotation', 'Annotation value 4'],
+  ])(
+    '%s value typed before its name counts as a change (review r2 New 2)',
+    async (_, add, name) => {
+      const { user, router } = open(NEW);
+      await user.click(await screen.findByRole('button', { name: add }));
+      await user.type(await field(name), 'payments');
+      await user.click(screen.getByRole('link', { name: 'Boards' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+      await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+      await user.clear(await field(name));
+      await user.click(screen.getByRole('link', { name: 'Boards' }));
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/t/demo/boards');
+      });
+      expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
+    },
+  );
+
   it('reads the Explore prefill once from navigation state', async () => {
     const { router } = open('/t/demo/boards');
     const query = 'sum(count_over_time({app="x"}[1m]))';
@@ -282,6 +330,40 @@ describe('uncertain create (#528 §4.3)', () => {
       preview.mock.calls.slice(calls).some((c) => c[0].draft.queries.some((q) => q.ref === 'B')),
     ).toBe(false);
     expect(screen.getByText('Write the condition’s query to preview it')).toBeTruthy();
+  });
+
+  it('keeps the first unknown attempt after a refused Create anyway (review r2 R1-1)', async () => {
+    const api = new StubApi();
+    const real = api.createAlertRule.bind(api);
+    let n = 0;
+    const create = vi.spyOn(api, 'createAlertRule').mockImplementation(async (s) => {
+      n += 1;
+      if (n === 1) {
+        await real(s);
+        throw new ApiError('network', 'the BFF could not be reached');
+      }
+      throw new ApiError('busy', 'too many requests', { detail: { hint: { retryAfter: '5' } } });
+    });
+    const { user } = open(NEW, api);
+    await typeAc1(user);
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await user.click(await screen.findByRole('button', { name: 'Create anyway' }));
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByText(/The rule may have been created/)).toBeTruthy();
+    const saveButton = screen.getByRole('button', { name: /^Save rule/ });
+    await waitFor(() => {
+      expect(
+        saveButton.hasAttribute('disabled') || saveButton.getAttribute('aria-disabled') === 'true',
+      ).toBe(true);
+    });
+    await user.click(saveButton);
+    await user.keyboard('{Control>}s{/Control}');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(create).toHaveBeenCalledTimes(2);
   });
 
   it('finds the rule by its title across pages; only Create anyway posts again', async () => {

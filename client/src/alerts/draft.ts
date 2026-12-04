@@ -358,8 +358,11 @@ function stable(v: unknown): string {
 /** The draft as it compares: its spec when it builds one, else the draft without empty rows. */
 function comparable(d: RuleDraft): string {
   if (checkDraft(d).length === 0) return stable(specFromDraft(d));
+  // A nameless row with a value is typed input, so it counts (review r2 New 2).
   const drop = (rs: readonly Row[]) =>
-    rs.filter((r) => !emptyRow(r)).map((r) => ({ name: r.name, value: r.value }));
+    rs
+      .filter((r) => !emptyRow(r) || (r.name === '' && r.value !== ''))
+      .map((r) => ({ name: r.name, value: r.value }));
   return stable({ ...d, labels: drop(d.labels), annotations: drop(d.annotations) });
 }
 

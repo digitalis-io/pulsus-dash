@@ -74,7 +74,7 @@ row value without a name (`alerts.row.nameRequired`) and a repeated row name on 
 refused save the checks re-run on every change, so the summary follows the draft.
 
 `isDirty` compares the specs the two drafts build (the drafts themselves, without empty rows,
-while a number does not read). A dirty draft blocks a route change with **Discard unsaved
+while a draft does not build one; a value typed before its row's name counts). A dirty draft blocks a route change with **Discard unsaved
 changes?** (`useBlocker`) and asks before the page unloads.
 
 ## Error targets
@@ -121,7 +121,8 @@ in the card.
 | Delete | `deleteAlertRule(uid, etag)` | back to Rules; a 409 is "This rule was changed; reload to delete it" |
 
 **Outcome unknown.** The draft is kept and nothing is retried: Save rule and Mod+S are disabled
-until the page is left or the rule is created. **Check Rules list** lists with `q` = the title's
+until the page is left or the rule is created; a Create anyway that is refused or loses its answer
+keeps the first attempt and its search. **Check Rules list** lists with `q` = the title's
 first 100 code points (the route's limit), follows `nextCursor` until it is exhausted or the items
 predate the attempt by more than 60 s, and lists the rules whose title is exactly the draft's with
 **Open**. One check reads at most 50 pages: past that it says "Search incomplete" and **Continue**
