@@ -13,6 +13,7 @@ import {
   page,
   installEngineHost,
   type FakeWorker,
+  type PageOptions,
 } from '../../test/engineHostKit';
 import {
   asCategory,
@@ -78,7 +79,7 @@ interface Decoding {
 }
 
 /** A page with an open decode on its first worker. */
-async function decoding(o: { onDecoderLost?: () => void } = {}, status = 1): Promise<Decoding> {
+async function decoding(o: PageOptions = {}, status = 1): Promise<Decoding> {
   const { markSessionFailed } = await import('../failFlag');
   const p = await page(markSessionFailed, status, o);
   const b = await p.backend();
@@ -106,51 +107,63 @@ describe('failure categories (#611, T05-013)', () => {
     expect(asCategory(undefined)).toBe('error');
   });
 
-  it('a trap and a restart log and mark the category only; no payload reaches either', async () => {
-    const spies = quietConsole();
-    const { markSessionFailed } = await import('../failFlag');
-    const p = await page(markSessionFailed);
-    p.render[0]?.drawn(1);
-    p.render[0]?.trap(leaky);
-    await flush();
-    expect(marks('rum:engine_restart')).toEqual([{ reason: 'error', mode: 'mt', tier: 't1' }]);
-    expect(spies[1]?.mock.calls.map((c) => String(c[0]))).toContain(
-      'pulsus engine: restarting after a trap: error',
-    );
-    p.render[1]?.status();
-    await flush();
-    p.render[1]?.drawn(1);
-    p.render[1]?.message({ t: 'panic' });
-    p.render[1]?.trap(leaky);
-    await flush();
-    expect(marks('rum:engine_fatal')).toEqual([{ reason: 'panic', mode: 'mt', tier: 't1' }]);
-    const out = outputs(spies);
-    for (const x of SENTINELS) expect(out).not.toContain(x);
-  });
+  it.each(['test', 'development', 'production'])(
+    'in %s mode a trap and a restart log and mark the category only; no payload reaches either',
+    async (mode) => {
+      vi.stubEnv('MODE', mode);
+      vi.stubEnv('DEV', mode === 'development');
+      const spies = quietConsole();
+      const { markSessionFailed } = await import('../failFlag');
+      const p = await page(markSessionFailed);
+      p.render[0]?.drawn(1);
+      p.render[0]?.trap(leaky);
+      await flush();
+      expect(marks('rum:engine_restart')).toEqual([{ reason: 'error', mode: 'mt', tier: 't1' }]);
+      expect(spies[1]?.mock.calls.map((c) => String(c[0]))).toContain(
+        'pulsus engine: restarting after a trap: error',
+      );
+      p.render[1]?.status();
+      await flush();
+      p.render[1]?.drawn(1);
+      p.render[1]?.message({ t: 'panic' });
+      p.render[1]?.trap(leaky);
+      await flush();
+      expect(marks('rum:engine_fatal')).toEqual([{ reason: 'panic', mode: 'mt', tier: 't1' }]);
+      const out = outputs(spies);
+      for (const x of SENTINELS) expect(out).not.toContain(x);
+      vi.unstubAllEnvs();
+    },
+  );
 
-  it('a fatal report carries its allowlisted category; any other reason is error, unseen', async () => {
-    const spies = quietConsole();
-    const { markSessionFailed } = await import('../failFlag');
-    const p = await page(markSessionFailed);
-    p.render[0]?.message({
-      t: 'events',
-      json: JSON.stringify([{ t: 'fatal', reason: 'device-lost:destroyed' }]),
-    });
-    await flush();
-    expect(console.error).toHaveBeenCalledWith('pulsus engine: fatal: device-lost:destroyed');
-    expect(marks('rum:engine_fatal')).toEqual([
-      { reason: 'device-lost:destroyed', mode: 'mt', tier: 't1' },
-    ]);
-    const q = await page(markSessionFailed);
-    q.render[0]?.message({
-      t: 'events',
-      json: JSON.stringify([{ t: 'fatal', reason: `device-lost: ${leaky}` }]),
-    });
-    await flush();
-    expect(marks('rum:engine_fatal').at(-1)).toEqual({ reason: 'error', mode: 'mt', tier: 't1' });
-    const out = outputs(spies);
-    for (const x of SENTINELS) expect(out).not.toContain(x);
-  });
+  it.each(['test', 'development'])(
+    'in %s mode a fatal report carries its allowlisted category; any other reason is error, unseen',
+    async (mode) => {
+      vi.stubEnv('MODE', mode);
+      vi.stubEnv('DEV', mode === 'development');
+      const spies = quietConsole();
+      const { markSessionFailed } = await import('../failFlag');
+      const p = await page(markSessionFailed);
+      p.render[0]?.message({
+        t: 'events',
+        json: JSON.stringify([{ t: 'fatal', reason: 'device-lost:destroyed' }]),
+      });
+      await flush();
+      expect(console.error).toHaveBeenCalledWith('pulsus engine: fatal: device-lost:destroyed');
+      expect(marks('rum:engine_fatal')).toEqual([
+        { reason: 'device-lost:destroyed', mode: 'mt', tier: 't1' },
+      ]);
+      const q = await page(markSessionFailed);
+      q.render[0]?.message({
+        t: 'events',
+        json: JSON.stringify([{ t: 'fatal', reason: `device-lost: ${leaky}` }]),
+      });
+      await flush();
+      expect(marks('rum:engine_fatal').at(-1)).toEqual({ reason: 'error', mode: 'mt', tier: 't1' });
+      const out = outputs(spies);
+      for (const x of SENTINELS) expect(out).not.toContain(x);
+      vi.unstubAllEnvs();
+    },
+  );
 
   it('a failed restore keeps its own category', async () => {
     quietConsole();
@@ -338,4 +351,144 @@ describe('the decoder across an engine death (#611)', () => {
     await expect(s.result).rejects.toMatchObject({ name: 'EngineDeclined', reason: 'gone' });
     expect(lost).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('kept reads while no worker can drain them (#611 r2)', () => {
+  /** A decode open across a restart whose replacement has not reported its status. */
+  async function restarting(): Promise<Decoding> {
+    const d = await decoding();
+    d.s.post(new Uint8Array(4).buffer);
+    d.p.render[0]?.drawn(1);
+    d.p.render[0]?.trap();
+    await flush();
+    expect(d.p.render).toHaveLength(2);
+    return d;
+  }
+
+  const open = (s: DecodeSessionLike): Promise<unknown> =>
+    Promise.race([s.result, Promise.resolve('open')]);
+
+  it('past 16 MiB queued and kept, the decode ends gone at once, its bytes dropped', async () => {
+    quietConsole();
+    const { p, s, req } = await restarting();
+    for (let i = 0; i < 15; i++) s.post(new ArrayBuffer(MiB));
+    await expect(open(s)).resolves.toBe('open');
+    s.post(new ArrayBuffer(MiB));
+    await expect(s.result).rejects.toMatchObject({ reason: 'gone' });
+    p.render[1]?.status();
+    await flush();
+    expect(p.render[1]?.sent.filter((m) => m['req'] === req)).toEqual([]);
+  });
+
+  it('past 4 096 reads queued and kept, the decode ends gone at once', async () => {
+    quietConsole();
+    const { p, s, req } = await restarting();
+    // One read is kept already (posted before the restart).
+    for (let i = 0; i < RETAIN_READS - 1; i++) s.post(new Uint8Array(1).buffer);
+    await expect(open(s)).resolves.toBe('open');
+    s.post(new Uint8Array(1).buffer);
+    await expect(s.result).rejects.toMatchObject({ reason: 'gone' });
+    p.render[1]?.status();
+    await flush();
+    expect(chunks(p.render[1], req)).toEqual([]);
+  });
+});
+
+describe('a retired handle (#611 r2)', () => {
+  it('its late spawn-pool starts no pool; its late probe reply does not answer the replacement', async () => {
+    quietConsole();
+    const { p, b } = await decoding();
+    p.render[0]?.drawn(1);
+    p.render[0]?.trap();
+    await flush();
+    p.render[1]?.status();
+    await flush();
+    const pools = p.pools.length;
+    const old = p.render[0];
+    old?.message({ t: 'spawn-pool', ptr: 16 });
+    expect(p.pools).toHaveLength(pools);
+    let answered: string | null = null;
+    void b
+      .hook((req) => ({ t: 'probe-device', req }))
+      .then((j) => {
+        answered = j;
+      });
+    const req = (p.render[1]?.sent.find((m) => m.t === 'probe-device')?.['req'] ?? 0) as number;
+    old?.message({ t: 'probe-reply', req, json: '"old"' });
+    await flush();
+    expect(answered).toBeNull();
+    p.render[1]?.message({ t: 'probe-reply', req, json: '"new"' });
+    await flush();
+    expect(answered).toBe('"new"');
+  });
+});
+
+describe('worker startup throws (#611 r2)', () => {
+  it('a pool factory that throws fails the worker set through recovery; nothing escapes', async () => {
+    quietConsole();
+    const lost = vi.fn();
+    const { p, s } = await decoding(
+      {
+        onDecoderLost: lost,
+        spawn: {
+          pool: (i) => {
+            if (i === 1) throw new Error('no pool');
+          },
+        },
+      },
+      2,
+    );
+    // A second pool thread is asked for: its factory throws.
+    p.render[0]?.message({ t: 'spawn-pool', ptr: 16 });
+    await flush();
+    await expect(s.result).rejects.toMatchObject({ reason: 'gone' });
+    expect(canvases(p.host).at(-1)?.dataset['engine']).toBe('canvas2d');
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
+
+  it('a pool whose startup post throws restarts the engine once, after a draw', async () => {
+    quietConsole();
+    const { p } = await decoding({
+      spawn: {
+        pool: (i, w) => {
+          if (i === 1) w.failPost = true;
+        },
+      },
+    });
+    p.render[0]?.drawn(1);
+    // A second pool thread is asked for: its startup post throws.
+    p.render[0]?.message({ t: 'spawn-pool', ptr: 16 });
+    await flush();
+    expect(p.render).toHaveLength(2);
+    expect(marks('rum:engine_restart')).toEqual([{ reason: 'error', mode: 'mt', tier: 't1' }]);
+  });
+
+  it.each(['factory', 'post'])(
+    'a replacement whose %s throws: held decodes end gone, frames fall back, restore-failed',
+    async (how) => {
+      quietConsole();
+      const lost = vi.fn();
+      const { p, s } = await decoding({
+        onDecoderLost: lost,
+        spawn: {
+          render: (i, w) => {
+            if (i !== 1) return;
+            if (how === 'factory') throw new Error('no worker');
+            w.failPost = true;
+          },
+        },
+      });
+      s.post(new Uint8Array(2).buffer);
+      p.render[0]?.drawn(1);
+      p.render[0]?.trap();
+      await flush();
+      await expect(s.result).rejects.toMatchObject({ reason: 'gone' });
+      expect(lost).toHaveBeenCalledTimes(1);
+      expect(canvases(p.host).at(-1)?.dataset['engine']).toBe('canvas2d');
+      expect(marks('rum:engine_fatal')).toEqual([
+        { reason: 'restore-failed', mode: 'mt', tier: 't1' },
+      ]);
+      if (how === 'post') expect(p.render[1]?.terminated).toBe(true);
+    },
+  );
 });

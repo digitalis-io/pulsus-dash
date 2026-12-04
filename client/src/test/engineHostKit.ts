@@ -39,8 +39,11 @@ export class FakeWorker implements WorkerLike {
     this.ring.setIdle(1);
   }
   terminated = false;
+  /** #611: `postMessage` throws (a startup post that fails). */
+  failPost = false;
   private readonly listeners = new Map<string, ((e: unknown) => void)[]>();
   postMessage(msg: unknown): void {
+    if (this.failPost) throw new Error('post failed');
     this.sent.push(msg as Msg);
   }
   terminate(): void {
@@ -91,10 +94,19 @@ export interface Page {
   readonly backendNow: () => Backend | null;
 }
 
+/** Page options: the decoder slot's callback; worker factory hooks (may throw, or fail posts). */
+export interface PageOptions {
+  readonly onDecoderLost?: () => void;
+  readonly spawn?: {
+    readonly render?: (i: number, w: FakeWorker) => void;
+    readonly pool?: (i: number, w: FakeWorker) => void;
+  };
+}
+
 export async function page(
   markFailed: () => void,
   status = 1,
-  o: { onDecoderLost?: () => void } = {},
+  { spawn, ...o }: PageOptions = {},
 ): Promise<Page> {
   const render: FakeWorker[] = [];
   const pools: FakeWorker[] = [];
@@ -110,11 +122,13 @@ export async function page(
         compile: () => Promise.resolve(MODULE),
         spawnRender: () => {
           const w = new FakeWorker();
+          spawn?.render?.(render.length, w);
           render.push(w);
           return w;
         },
         spawnPool: () => {
           const w = new FakeWorker();
+          spawn?.pool?.(pools.length, w);
           pools.push(w);
           return w;
         },

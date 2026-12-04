@@ -142,11 +142,23 @@ export function startRender(o: RenderOptions): RenderHandle {
   // (on a dev server, its whole module graph) over a slow network is not a slow boot (T03 §9.3).
   // The load itself has its own, longer, ceiling.
   let loaded = false;
+  /**
+   * #611: set before the workers are ended; from then on every message and error of this handle's
+   * workers (a late `spawn-pool`, a probe reply, a credit) is dropped at the listener.
+   */
+  let retired = false;
   let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
     why = 'worker load timeout';
     settle(null);
   }, o.loadTimeoutMs ?? LOAD_TIMEOUT_MS);
+  const end = (): void => {
+    retired = true;
+    clearTimeout(timer);
+    worker.terminate();
+    for (const p of pools.splice(0)) p.terminate();
+  };
   worker.addEventListener('message', (e) => {
+    if (retired) return;
     const m = (e as MessageEvent<RenderToMain>).data;
     switch (m.t) {
       case 'loaded':
@@ -179,20 +191,26 @@ export function startRender(o: RenderOptions): RenderHandle {
         return;
       case 'spawn-pool': {
         if (memory === null || st) return;
-        const p = o.spawnPool();
-        pools.push(p);
-        // #611: a pool thread's panic or failure fails the worker set, as a render trap does (a
-        // pool that dies never returns its work). The host handles one failure per boot.
-        p.addEventListener('message', (e) => {
-          const pm = (e as MessageEvent<RenderToMain>).data;
-          if (pm.t === 'panic') o.onPanic?.();
-          else if (pm.t === 'pool-error') o.onError(pm);
-        });
-        p.addEventListener('error', (e) => {
-          o.onError(e);
-        });
         const msg: PoolMessage = { t: 'pool', module: o.module, memory, ptr: m.ptr };
-        p.postMessage(msg);
+        try {
+          const p = o.spawnPool();
+          pools.push(p);
+          // #611: a pool thread's panic or failure fails the worker set, as a render trap does
+          // (a pool that dies never returns its work). The host handles one failure per boot.
+          p.addEventListener('message', (pe) => {
+            if (retired) return;
+            const pm = (pe as MessageEvent<RenderToMain>).data;
+            if (pm.t === 'panic') o.onPanic?.();
+            else if (pm.t === 'pool-error') o.onError(pm);
+          });
+          p.addEventListener('error', (pe) => {
+            if (!retired) o.onError(pe);
+          });
+          p.postMessage(msg);
+        } catch (err) {
+          // A pool that cannot be made or started fails the worker set too.
+          o.onError(err);
+        }
         return;
       }
       case 'events':
@@ -216,6 +234,7 @@ export function startRender(o: RenderOptions): RenderHandle {
     }
   });
   worker.addEventListener('error', (e) => {
+    if (retired) return;
     clearTimeout(timer);
     // Before a status this is the boot's failure (a script that did not load, or a throw).
     why = `worker error: ${errorMessage(e) ?? 'the script did not load or threw'}`;
@@ -238,16 +257,18 @@ export function startRender(o: RenderOptions): RenderHandle {
     ...(o.fault === undefined ? {} : { fault: o.fault }),
     ...(o.ringStart === undefined || st ? {} : { ringStart: o.ringStart }),
   };
-  worker.postMessage(boot);
+  try {
+    worker.postMessage(boot);
+  } catch (err) {
+    // The boot post threw: nothing of this start outlives it (#611).
+    end();
+    throw err;
+  }
   return {
     worker,
     status,
     failure: () => why,
-    terminate() {
-      clearTimeout(timer);
-      worker.terminate();
-      for (const p of pools.splice(0)) p.terminate();
-    },
+    terminate: end,
   };
 }
 
