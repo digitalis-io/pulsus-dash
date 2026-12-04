@@ -1,0 +1,466 @@
+/**
+ * The rule editor's side cards (#528 §4.1, §4.2): Details (title, owner team, severity), Labels &
+ * annotations, Notifications (the default contact point, or why there is none) and Boards (the
+ * rule's links, each compared with its panel's query, with Pin and Detach).
+ */
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { useId, type JSX, type ReactNode } from 'react';
+import { queryHash } from '../../alerts/links/hash';
+import { SEVERITIES, type Row, type RuleDraft } from '../../alerts/draft';
+import { severityState } from '../../alerts/condition';
+import type { AlertRuleSpec } from '../../alerts/spec';
+import type { AlertRule, Board } from '../../api/types';
+import { useApi } from '../../app/providers';
+import { allPanels } from '../../boards/editorState';
+import { panelQueries } from '../../boards/panelQueries';
+import { ta, type AlertsMessageId } from '../../alerts/t';
+import { Button } from '../../kit/Button';
+import { Checkbox } from '../../kit/Checkbox';
+import { cx } from '../../kit/cx';
+import { Icon } from '../../kit/Icon';
+import { IconButton } from '../../kit/IconButton';
+import { SegmentedControl } from '../../kit/SegmentedControl';
+import { TextField } from '../../kit/TextField';
+import { StateEncoding } from '../../theme/stateEncoding';
+import { isDataPanel } from '../../widgets/spec';
+import styles from './Alerts.module.css';
+
+/** A titled card of the editor. */
+export function RuleCard(p: {
+  readonly title: string;
+  readonly target?: string;
+  readonly className?: string;
+  readonly aside?: ReactNode;
+  readonly children: ReactNode;
+}): JSX.Element {
+  const id = useId();
+  return (
+    <section
+      className={cx(styles['card'], p.className)}
+      aria-labelledby={id}
+      data-rule-card=""
+      {...(p.target === undefined ? {} : { 'data-target': p.target })}
+    >
+      <div className={cx(styles['cardHeader'])}>
+        <h2 id={id} className={cx(styles['cardTitle'])}>
+          {p.title}
+        </h2>
+        {p.aside}
+      </div>
+      {p.children}
+    </section>
+  );
+}
+
+type ErrorOf = (key: string) => string | null;
+
+export function DetailsCard(p: {
+  readonly draft: RuleDraft;
+  readonly onChange: (patch: Partial<RuleDraft>) => void;
+  readonly errorOf: ErrorOf;
+  /**
+   * While a create's outcome is unknown the title is read-only, so every retry posts the title
+   * the recovery search looks for (review r4 R4-2).
+   */
+  readonly titleLocked?: boolean;
+}): JSX.Element {
+  const { draft, onChange } = p;
+  const lockedNote = useId();
+  return (
+    <RuleCard title={ta('alerts.details.title')}>
+      <div data-target="field:title" className={cx(styles['formRow'])}>
+        <TextField
+          label={ta('alerts.details.name')}
+          value={draft.title}
+          autoComplete="off"
+          isReadOnly={p.titleLocked === true}
+          {...(p.titleLocked === true ? { 'aria-describedby': lockedNote } : {})}
+          onChange={(title) => {
+            onChange({ title });
+          }}
+          error={p.errorOf('field:title')}
+        />
+        {p.titleLocked === true && (
+          <p id={lockedNote} className={cx(styles['hint'])}>
+            {ta('alerts.details.titleLocked')}
+          </p>
+        )}
+      </div>
+      <div data-target="field:ownerTeam" className={cx(styles['formRow'])}>
+        <TextField
+          label={ta('alerts.details.owner')}
+          value={draft.ownerTeam}
+          autoComplete="off"
+          mono
+          placeholder={ta('alerts.details.ownerHint')}
+          onChange={(ownerTeam) => {
+            onChange({ ownerTeam });
+          }}
+          error={p.errorOf('field:ownerTeam')}
+        />
+      </div>
+      <div data-target="field:severity" className={cx(styles['severityField'], styles['formRow'])}>
+        <span className={cx(styles['fieldLabel'])} aria-hidden="true">
+          {ta('alerts.details.severity')}
+        </span>
+        <SegmentedControl
+          label={ta('alerts.details.severity')}
+          value={draft.severity}
+          options={SEVERITIES.map((s) => {
+            const e = StateEncoding[severityState(s)];
+            return {
+              id: s,
+              label: s,
+              glyph: (
+                <span className={cx(styles['sevGlyph'], e.className)} aria-hidden="true">
+                  {e.glyph}
+                </span>
+              ),
+            };
+          })}
+          onChange={(severity) => {
+            onChange({ severity });
+          }}
+        />
+        {p.errorOf('field:severity') !== null && (
+          <p className={cx(styles['cardError'])}>{p.errorOf('field:severity')}</p>
+        )}
+      </div>
+    </RuleCard>
+  );
+}
+
+const FIXED: Readonly<Record<string, AlertsMessageId>> = {
+  summary: 'alerts.rows.summary',
+  description: 'alerts.rows.description',
+  runbook_url: 'alerts.rows.runbook_url',
+};
+
+function RowList(p: {
+  readonly list: 'labels' | 'annotations';
+  readonly rows: readonly Row[];
+  readonly onRows: (rows: readonly Row[]) => void;
+  readonly errorOf: ErrorOf;
+}): JSX.Element {
+  const labels = p.list === 'labels';
+  const at = (i: number, r: Row): Row[] => p.rows.map((x, j) => (j === i ? r : x));
+  return (
+    <div className={cx(styles['rows'])} data-target={`rows:${p.list}`}>
+      {p.rows.map((r, i) => {
+        const n = i + 1;
+        const target = `row:${p.list}:${String(i)}`;
+        const error = p.errorOf(target);
+        const fixed = r.fixed ? (FIXED[r.name] ?? 'alerts.rows.annotations') : undefined;
+        if (fixed !== undefined) {
+          return (
+            <div key={i} className={cx(styles['fixedRow'])} data-target={target}>
+              <TextField
+                label={ta(fixed)}
+                value={r.value}
+                autoComplete="off"
+                onChange={(value) => {
+                  p.onRows(at(i, { ...r, value }));
+                }}
+                error={error}
+              />
+            </div>
+          );
+        }
+        return (
+          <div key={i} className={cx(styles['pairRow'])}>
+            <div data-target={target} className={cx(styles['pairName'])}>
+              <TextField
+                label={ta(labels ? 'alerts.rows.labelName' : 'alerts.rows.annotationName', { n })}
+                value={r.name}
+                mono
+                autoComplete="off"
+                onChange={(name) => {
+                  p.onRows(at(i, { ...r, name }));
+                }}
+                error={error}
+              />
+            </div>
+            <span className={cx(styles['pairEq'])} aria-hidden="true">
+              =
+            </span>
+            <div className={cx(styles['pairValue'])}>
+              <TextField
+                label={ta(labels ? 'alerts.rows.labelValue' : 'alerts.rows.annotationValue', { n })}
+                value={r.value}
+                autoComplete="off"
+                onChange={(value) => {
+                  p.onRows(at(i, { ...r, value }));
+                }}
+              />
+            </div>
+            <IconButton
+              icon="x"
+              aria-label={ta(labels ? 'alerts.rows.removeLabel' : 'alerts.rows.removeAnnotation', {
+                n,
+              })}
+              onPress={() => {
+                p.onRows(p.rows.filter((_, j) => j !== i));
+              }}
+            />
+          </div>
+        );
+      })}
+      {p.errorOf(`rows:${p.list}`) !== null && (
+        <p role="alert" className={cx(styles['cardError'])}>
+          {p.errorOf(`rows:${p.list}`)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function RowsCard(p: {
+  readonly draft: RuleDraft;
+  readonly onChange: (patch: Partial<RuleDraft>) => void;
+  readonly errorOf: ErrorOf;
+}): JSX.Element {
+  const { draft, onChange } = p;
+  return (
+    <RuleCard title={ta('alerts.rows.title')}>
+      <h3 className={cx(styles['subTitle'])}>{ta('alerts.rows.labels')}</h3>
+      {draft.labels.length === 0 && (
+        <p className={cx(styles['hint'])}>{ta('alerts.rows.noLabels')}</p>
+      )}
+      <RowList
+        list="labels"
+        rows={draft.labels}
+        onRows={(labels) => {
+          onChange({ labels });
+        }}
+        errorOf={p.errorOf}
+      />
+      <div className={cx(styles['rowActions'])}>
+        <Button
+          variant="ghost"
+          onPress={() => {
+            onChange({ labels: [...draft.labels, { name: '', value: '', fixed: false }] });
+          }}
+        >
+          <Icon name="plus" />
+          {ta('alerts.rows.addLabel')}
+        </Button>
+      </div>
+      <h3 className={cx(styles['subTitle'])}>{ta('alerts.rows.annotations')}</h3>
+      <RowList
+        list="annotations"
+        rows={draft.annotations}
+        onRows={(annotations) => {
+          onChange({ annotations });
+        }}
+        errorOf={p.errorOf}
+      />
+      <div className={cx(styles['rowActions'])}>
+        <Button
+          variant="ghost"
+          onPress={() => {
+            onChange({
+              annotations: [...draft.annotations, { name: '', value: '', fixed: false }],
+            });
+          }}
+        >
+          <Icon name="plus" />
+          {ta('alerts.rows.addAnnotation')}
+        </Button>
+      </div>
+    </RuleCard>
+  );
+}
+
+/**
+ * Notifications (§4.2): whether the rule notifies, and where: the default contact point, none
+ * ("these alerts will not notify"), not determinable (the list was cut) or not readable.
+ */
+export function NotificationsCard(p: {
+  readonly notify: boolean;
+  readonly onNotify: (on: boolean) => void;
+}): JSX.Element {
+  const api = useApi();
+  const cps = useQuery({
+    queryKey: ['contactPoints'],
+    queryFn: ({ signal }) => api.listContactPoints(signal),
+    staleTime: 60_000,
+  });
+  let line: string;
+  let tone: 'muted' | 'ok' | 'warn' = 'muted';
+  if (!p.notify) line = ta('alerts.notify.off');
+  else if (cps.isPending) line = ta('alerts.notify.loading');
+  else if (cps.isError) {
+    line = ta('alerts.notify.failed');
+    tone = 'warn';
+  } else {
+    const def = cps.data.items.find((c) => c.isDefault);
+    if (def !== undefined) {
+      line = ta('alerts.notify.default', { name: def.name });
+      tone = 'ok';
+    } else if (cps.data.truncated) {
+      line = ta('alerts.notify.unknown');
+      tone = 'warn';
+    } else {
+      line = ta('alerts.notify.none');
+      tone = 'warn';
+    }
+  }
+  return (
+    <RuleCard title={ta('alerts.notify.title')}>
+      <Checkbox isSelected={p.notify} onChange={p.onNotify}>
+        {ta('alerts.notify.on')}
+      </Checkbox>
+      <p className={cx(styles['notifyLine'])} data-tone={tone}>
+        {line}
+      </p>
+    </RuleCard>
+  );
+}
+
+/** One link of the Boards card as shown: titles and the query comparison. */
+interface LinkView {
+  readonly board: string;
+  readonly panel: string;
+  readonly where: string;
+  readonly compare: 'same' | 'different' | 'unverified';
+}
+
+function linkViews(
+  spec: AlertRuleSpec | null,
+  head: AlertRule | null,
+  boards: readonly (Board | undefined)[],
+): LinkView[] {
+  return (spec?.links ?? []).map((l, i) => {
+    const b = boards[i];
+    const status = head?.linkStatus.find((s) => s.board === l.board && s.panel === l.panel);
+    const boardTitle =
+      b?.title ?? status?.boardTitle ?? ta('alerts.boards.missingBoard', { uid: l.board });
+    let panelTitle = ta('alerts.boards.missingPanel', { id: l.panel });
+    let compare: LinkView['compare'] = 'unverified';
+    const found =
+      b === undefined ? undefined : allPanels(b.spec).find((x) => x.panel.id === l.panel);
+    if (spec !== null && found !== undefined && isDataPanel(found.panel)) {
+      panelTitle = found.panel.title;
+      try {
+        const ph = queryHash(
+          panelQueries(found.panel).map((q) => ({ ref: q.ref, lang: q.lang, text: q.text })),
+          l.refs,
+        );
+        compare = ph === queryHash(spec.queries, l.refs) ? 'same' : 'different';
+      } catch {
+        compare = 'different';
+      }
+    }
+    return {
+      board: l.board,
+      panel: l.panel,
+      where: ta('alerts.boards.where', { board: boardTitle, panel: panelTitle }),
+      compare,
+    };
+  });
+}
+
+export function BoardsCard(p: {
+  readonly tenant: string;
+  /** The saved rule's spec (links as stored), null for a new rule. */
+  readonly spec: AlertRuleSpec | null;
+  readonly head: AlertRule | null;
+  /** Why Pin and Detach are unavailable (unsaved or dirty), or null. */
+  readonly blocked: string | null;
+  readonly busy: boolean;
+  readonly onPin: () => void;
+  readonly onDetach: (board: string, panel: string, where: string) => void;
+  /** One save that removes every link (ALR-101, §4.3). */
+  readonly onDetachAll: () => void;
+  readonly notice: ReactNode;
+  readonly errorOf: ErrorOf;
+}): JSX.Element {
+  const api = useApi();
+  const blockedId = useId();
+  const links = p.spec?.links ?? [];
+  const boards = useQueries({
+    queries: links.map((l) => ({
+      queryKey: ['board', p.tenant, l.board],
+      queryFn: ({ signal }: { signal: AbortSignal }) => api.getBoard(p.tenant, l.board, signal),
+      retry: false,
+      staleTime: 30_000,
+    })),
+  });
+  const views = linkViews(
+    p.spec,
+    p.head,
+    boards.map((b) => b.data),
+  );
+  const disabled = p.blocked !== null || p.busy;
+  const described = p.blocked === null ? {} : { 'aria-describedby': blockedId };
+  return (
+    <RuleCard title={ta('alerts.boards.title')} target="links">
+      {views.length === 0 ? (
+        <p className={cx(styles['hint'])}>
+          <span className={cx(styles['noneWord'])}>{ta('alerts.boards.none')}</span>{' '}
+          {ta('alerts.boards.noneHint')}
+        </p>
+      ) : (
+        <ul className={cx(styles['linkList'])}>
+          {views.map((v, i) => (
+            <li
+              key={`${v.board}/${v.panel}`}
+              className={cx(styles['linkRow'])}
+              data-link-row={String(i)}
+              data-target={`link:${String(i)}`}
+              tabIndex={-1}
+            >
+              <span className={cx(styles['linkWhere'])} title={v.where}>
+                {v.where}
+              </span>
+              <span className={cx(styles['linkCompare'])} data-compare={v.compare}>
+                {v.compare === 'same'
+                  ? ta('alerts.boards.same')
+                  : v.compare === 'different'
+                    ? ta('alerts.boards.different')
+                    : ta('alerts.boards.unverified')}
+              </span>
+              <span>
+                <Button
+                  variant="ghost"
+                  isDisabled={disabled}
+                  aria-label={ta('alerts.boards.detach', { where: v.where })}
+                  {...described}
+                  onPress={() => {
+                    p.onDetach(v.board, v.panel, v.where);
+                  }}
+                >
+                  {ta('alerts.boards.detachShort')}
+                </Button>
+              </span>
+              {p.errorOf(`link:${String(i)}`) !== null && (
+                <span className={cx(styles['cardError'])}>{p.errorOf(`link:${String(i)}`)}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.errorOf('links') !== null && (
+        <p role="alert" className={cx(styles['cardError'])}>
+          {p.errorOf('links')}
+        </p>
+      )}
+      <div className={cx(styles['rowActions'])}>
+        <Button isDisabled={disabled} onPress={p.onPin} {...described}>
+          {ta('alerts.boards.pin')}
+        </Button>
+        {views.length > 0 && (
+          <Button variant="ghost" isDisabled={disabled} onPress={p.onDetachAll} {...described}>
+            {ta('alerts.boards.detachAll')}
+          </Button>
+        )}
+        {p.blocked !== null && (
+          <span id={blockedId} className={cx(styles['hint'])}>
+            {p.blocked}
+          </span>
+        )}
+      </div>
+      {p.notice}
+    </RuleCard>
+  );
+}

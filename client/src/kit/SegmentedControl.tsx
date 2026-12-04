@@ -20,6 +20,8 @@ export interface SegmentedOption<K extends string> {
   readonly isDisabled?: boolean;
   /** A small picture drawn before the label (`aria-hidden`; the Style section's glyphs, #411). */
   readonly glyph?: ReactNode;
+  /** The id of the text that describes the option (why a disabled option is disabled, #528). */
+  readonly describedBy?: string;
 }
 
 export interface SegmentedControlProps<K extends string> {
@@ -115,6 +117,7 @@ export function SegmentedControl<K extends string>({
               })}
           {...(o.ariaLabel === undefined ? {} : { 'aria-label': o.ariaLabel })}
           {...(o.isDisabled === true ? { isDisabled: true } : {})}
+          {...(o.describedBy === undefined ? {} : { 'aria-describedby': o.describedBy })}
         >
           {o.glyph === undefined ? (
             o.label

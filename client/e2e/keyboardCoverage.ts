@@ -101,6 +101,9 @@ const ROUTES: readonly (readonly [RegExp, string])[] = [
   [/^\/t\/[^/]+\/explore\/metrics$/, '/t/:tenant/explore/metrics'],
   [/^\/t\/[^/]+\/explore\/logs$/, '/t/:tenant/explore/logs'],
   [/^\/t\/[^/]+\/admin$/, '/t/:tenant/admin'],
+  [/^\/t\/[^/]+\/alerts\/rules$/, '/t/:tenant/alerts/rules'],
+  [/^\/t\/[^/]+\/alerts\/rules\/new$/, '/t/:tenant/alerts/rules/new'],
+  [/^\/t\/[^/]+\/alerts\/rules\/[^/]+$/, '/t/:tenant/alerts/rules/:uid'],
   [/^\/t\/[^/]+\/dev\/gallery$/, '/t/:tenant/dev/gallery'],
   [/^\/signed-out$/, '/signed-out'],
 ];

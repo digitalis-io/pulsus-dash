@@ -12,6 +12,7 @@ import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { Card } from '../../kit/Card';
 import { cx } from '../../kit/cx';
+import { Icon } from '../../kit/Icon';
 import styles from './Explore.module.css';
 import { QueryFallback } from './QueryFallback';
 
@@ -26,6 +27,8 @@ export interface LogsQueryCardProps {
   readonly onEscape: () => void;
   readonly status: ReactNode;
   readonly runReady: boolean;
+  /** Create alert (#528 §3.5): opens a new rule with this query; null hides it. */
+  readonly onCreateAlert: (() => void) | null;
   readonly editorRef: Ref<QueryEditorHandle>;
   readonly runButtonRef: Ref<HTMLButtonElement>;
 }
@@ -41,6 +44,12 @@ export function LogsQueryCard({ editorRef, runButtonRef, ...p }: LogsQueryCardPr
         <span className={cx(styles['hint'])} aria-hidden="true">
           {t('explore.query.runHint')}
         </span>
+        {p.onCreateAlert !== null && (
+          <Button isDisabled={p.q.trim() === ''} onPress={p.onCreateAlert}>
+            <Icon name="bell" />
+            {t('explore.createAlert')}
+          </Button>
+        )}
         <Button
           variant="primary"
           ref={runButtonRef}

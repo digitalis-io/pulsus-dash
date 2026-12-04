@@ -1,0 +1,283 @@
+/**
+ * The stub's alert rule store (#528 §3.1): rules kept in memory for the page's lifetime, behaving
+ * as the rules API does (`docs/server/alert-rules-api.md`): specs checked by `checkRuleSpec` with
+ * the server's keys, the tenant checked against the session's (`/tenant rule.tenant.unknown`),
+ * uids `r-1`, `r-2`, …, etags, 409 with the current rule, unchanged saves (`changed: false`),
+ * soft delete, the list's `q` and `link` filters, its facets and a cursor every 50 rules; links are
+ * `unverified`. One default contact point, "Ops webhook".
+ */
+import type { AlertRuleSpec } from '../../alerts/spec';
+import { checkRuleSpec } from '../../alerts/spec';
+import { canonicalJson } from '../../boards/spec';
+import type { Completeness } from '../../data/decode';
+import type { SeriesFrame } from '../../data/frames';
+import {
+  ApiError,
+  RuleConflictError,
+  type AlertRule,
+  type AlertRuleSummary,
+  type ContactPointPage,
+  type PreviewDraft,
+  type RuleListRequest,
+  type RulePage,
+  type RulePreview,
+} from '../types';
+
+const PAGE = 50;
+
+/** The stub's contact points: one default. */
+const STUB_CONTACT_POINTS: ContactPointPage = {
+  items: [
+    {
+      uid: 'ops-webhook',
+      name: 'Ops webhook',
+      isDefault: true,
+      version: 1,
+      updatedAt: '2026-11-18T09:30:00.000Z',
+      integrations: [],
+    },
+  ],
+  truncated: false,
+};
+
+/** A duration of the interval pattern in ms (`1m` → 60 000); NaN otherwise. */
+function durationMs(d: string): number {
+  const m = /^([1-9][0-9]{0,4})([smh])$/.exec(d);
+  if (m === null) return NaN;
+  return Number(m[1]) * (m[2] === 's' ? 1_000 : m[2] === 'm' ? 60_000 : 3_600_000);
+}
+
+function previewInvalid(pointer: string, messageKey: string): ApiError {
+  return new ApiError('invalid', 'invalid alert rule', { fields: [{ pointer, messageKey }] });
+}
+
+/** The stub's answer to a rule preview (see `StubApi.previewAlertRule`). */
+function stubPreview(
+  body: {
+    readonly draft: PreviewDraft;
+    readonly from: number;
+    readonly to: number;
+  },
+  seriesOf: (timestamps: Float64Array, query: string) => SeriesFrame[],
+  complete: Completeness,
+): RulePreview {
+  const d = body.draft;
+  const ref = d.condition.ref;
+  const condition =
+    d.kind === 'absence'
+      ? { type: 'noData', ref, over: '1m' }
+      : { type: 'threshold', ref, op: 'above', value: 0 };
+  const fields = checkRuleSpec({
+    ...d,
+    title: 'preview',
+    ownerTeam: 'preview',
+    severity: 'SEV4',
+    for: '0',
+    condition,
+  });
+  if (fields.length > 0) {
+    throw new ApiError('invalid', 'invalid alert rule', {
+      fields: fields.map((f) => ({ pointer: `/draft${f.pointer}`, messageKey: f.messageKey })),
+    });
+  }
+  const { from, to } = body;
+  if (from < 0) throw previewInvalid('/from', 'field.range');
+  if (from >= to) throw previewInvalid('/to', 'field.range');
+  const i = d.queries.findIndex((q) => q.ref === ref);
+  const q = d.queries[i];
+  if (q === undefined) throw previewInvalid('/draft/condition/ref', 'rule.condition.ref.unknown');
+  const stepMs = q.planStepMs ?? durationMs(d.interval);
+  if (stepMs > 604_800_000) {
+    throw previewInvalid(
+      q.planStepMs === undefined ? '/draft/interval' : `/draft/queries/${String(i)}/planStepMs`,
+      'rule.preview.stepTooLarge',
+    );
+  }
+  const startMs = Math.floor(from / stepMs) * stepMs;
+  const endMs = Math.ceil(to / stepMs) * stepMs;
+  if ((endMs - startMs) / stepMs > 11_000) throw previewInvalid('/from', 'range.too_long');
+  const language =
+    d.queries.find((x) => x.lang !== 'expression')?.lang === 'logql' ? 'logql' : 'promql';
+  const text =
+    q.lang === 'expression'
+      ? q.text.replace(/\b[A-D]\b/g, (r) => `(${d.queries.find((x) => x.ref === r)?.text ?? r}\n)`)
+      : q.text;
+  const n = (endMs - startMs) / stepMs + 1;
+  const timestamps = Float64Array.from({ length: n }, (_, k) => startMs + k * stepMs);
+  const bytes = new TextEncoder().encode(text).length;
+  const common = { query: text, expanded: text, stepMs, bytes };
+  return {
+    startMs,
+    endMs,
+    stepMs,
+    series: seriesOf(timestamps, text),
+    completeness: complete,
+    window: { from, to },
+    planned:
+      language === 'promql' ? { language, ...common, rateApplied: false } : { language, ...common },
+  };
+}
+
+interface Stored {
+  readonly uid: string;
+  readonly version: number;
+  readonly updatedAt: number;
+  readonly spec: AlertRuleSpec;
+}
+
+/** ASCII lower case, as the server's ILIKE. */
+const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+export class StubRules {
+  private readonly rules = new Map<string, Stored>();
+  private next = 1;
+  private last = 0;
+
+  constructor(
+    private readonly now: () => number,
+    private readonly author: () => string,
+    private readonly tenants: () => readonly string[],
+    private readonly boardTitle: (uid: string) => string | undefined,
+  ) {}
+
+  /** A strictly increasing time, so the newest-first order is the write order. */
+  private tick(): number {
+    this.last = Math.max(this.now(), this.last + 1);
+    return this.last;
+  }
+
+  private check(spec: AlertRuleSpec): void {
+    const fields = checkRuleSpec(spec);
+    if (fields.length > 0) throw new ApiError('invalid', 'invalid alert rule', { fields });
+    if (spec.tenant !== undefined && !this.tenants().includes(spec.tenant)) {
+      throw new ApiError('invalid', 'invalid alert rule', {
+        fields: [{ pointer: '/tenant', messageKey: 'rule.tenant.unknown' }],
+      });
+    }
+  }
+
+  private summary(r: Stored): AlertRuleSummary {
+    return {
+      uid: r.uid,
+      title: r.spec.title,
+      kind: r.spec.kind,
+      severity: r.spec.severity,
+      version: r.version,
+      updatedAt: new Date(r.updatedAt).toISOString(),
+      updatedBy: { kind: 'local', name: this.author() },
+      links: { count: (r.spec.links ?? []).length },
+      // The stub has no pause route; every rule runs (#632).
+      paused: false,
+    };
+  }
+
+  private rule(r: Stored): AlertRule {
+    return {
+      ...this.summary(r),
+      etag: String(r.version),
+      schemaVersion: 1,
+      spec: structuredClone(r.spec),
+      linkStatus: (r.spec.links ?? []).map((l) => {
+        const title = this.boardTitle(l.board);
+        return {
+          board: l.board,
+          panel: l.panel,
+          state: 'unverified' as const,
+          ...(title === undefined ? {} : { boardTitle: title }),
+        };
+      }),
+    };
+  }
+
+  private head(uid: string): Stored {
+    const r = this.rules.get(uid);
+    if (r === undefined) throw new ApiError('notFound', 'alert rule not found');
+    return r;
+  }
+
+  get(uid: string): AlertRule {
+    return this.rule(this.head(uid));
+  }
+
+  create(spec: AlertRuleSpec): AlertRule {
+    this.check(spec);
+    const uid = `r-${String(this.next++)}`;
+    const r: Stored = { uid, version: 1, updatedAt: this.tick(), spec: structuredClone(spec) };
+    this.rules.set(uid, r);
+    return this.rule(r);
+  }
+
+  save(uid: string, etag: string, spec: AlertRuleSpec): { rule: AlertRule; changed: boolean } {
+    const head = this.head(uid);
+    this.check(spec);
+    if (etag !== String(head.version)) {
+      throw new RuleConflictError(this.rule(head), structuredClone(spec));
+    }
+    if (canonicalJson(head.spec) === canonicalJson(spec)) {
+      return { rule: this.rule(head), changed: false };
+    }
+    const r: Stored = {
+      uid,
+      version: head.version + 1,
+      updatedAt: this.tick(),
+      spec: structuredClone(spec),
+    };
+    this.rules.set(uid, r);
+    return { rule: this.rule(r), changed: true };
+  }
+
+  remove(uid: string, etag: string): void {
+    const head = this.head(uid);
+    if (etag !== String(head.version)) throw new RuleConflictError(this.rule(head), null);
+    this.rules.delete(uid);
+  }
+
+  private matches(r: Stored, q: string | undefined): boolean {
+    if (q === undefined || q === '') return true;
+    const needle = lower(q);
+    const s = r.spec;
+    const hay = [
+      s.title,
+      ...s.queries.map((x) => x.text),
+      ...Object.entries(s.labels ?? {}).flat(),
+    ];
+    return hay.some((h) => lower(h).includes(needle));
+  }
+
+  list(req: RuleListRequest): RulePage {
+    const all = [...this.rules.values()]
+      .filter((r) => this.matches(r, req.q))
+      .sort((a, b) => b.updatedAt - a.updatedAt || (a.uid < b.uid ? -1 : 1));
+    const linked = (r: Stored) => (r.spec.links ?? []).length > 0;
+    const facets = {
+      linked: all.filter(linked).length,
+      standalone: all.filter((r) => !linked(r)).length,
+    };
+    const shown =
+      req.link === undefined ? all : all.filter((r) => linked(r) === (req.link === 'linked'));
+    const from = req.cursor === undefined ? 0 : Number(/^o(\d+)$/.exec(req.cursor)?.[1] ?? NaN);
+    if (!Number.isSafeInteger(from)) {
+      throw new ApiError('invalid', 'invalid request', {
+        fields: [{ pointer: '/cursor', messageKey: 'rules.cursor.invalid' }],
+      });
+    }
+    const page = shown.slice(from, from + PAGE);
+    return {
+      items: page.map((r) => this.summary(r)),
+      nextCursor: from + PAGE < shown.length ? `o${String(from + PAGE)}` : null,
+      facets,
+    };
+  }
+
+  contactPoints(): ContactPointPage {
+    return structuredClone(STUB_CONTACT_POINTS);
+  }
+
+  preview(
+    body: { readonly draft: PreviewDraft; readonly from: number; readonly to: number },
+    seriesOf: (timestamps: Float64Array, query: string) => SeriesFrame[],
+    complete: Completeness,
+  ): RulePreview {
+    return stubPreview(body, seriesOf, complete);
+  }
+}

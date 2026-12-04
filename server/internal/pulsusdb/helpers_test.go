@@ -119,7 +119,7 @@ func (c *fakeClock) Advance(d time.Duration) {
 // counterRange is the request grid of the counter transcript: 1767225600 … 1767229200 s at 5 s.
 func counterRange(query string) RangeQuery {
 	return RangeQuery{Query: query, Start: time.UnixMilli(1767225600000), End: time.UnixMilli(1767229200000),
-		Step: 5 * time.Second, Timeout: 30 * time.Second}
+		StepMs: 5_000, Timeout: 30 * time.Second}
 }
 
 func ctxWithin(t *testing.T, d time.Duration) context.Context {

@@ -236,6 +236,20 @@ paths:
         '403': { description: The data scope does not cover the rule's queries, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/preview:
+    post:
+      operationId: previewAlertRule
+      tags: [alerting]
+      description: "Plans the draft's condition ref as the evaluator's tick does (the same planner: expansion, rate, the fan-out regex, filters, step = the ref's planStepMs or the interval; in the interactive class) and runs that exact text as a range query over [from, to] on the rule's own step grid (#528 Part A, T16 §5.1). No verdict: the backtest is #627. Every refusal before the run makes no PulsusDB call: the body (at most 256 KiB, exactly draft, from and to, integers), the draft (every check of a save; fields at /draft pointers), the window (0 ≤ from < to; to at most the PromQL or LogQL bound), the step (at most 7 d, rule.preview.stepTooLarge) and the grid (at most 11 000 steps, range.too_long), the tenant binding of the organisation (rule.tenant.unknown) and the data scope (T16-036). A planner refusal is at /draft/queries/<i>/text with its key; a LogQL query that answers log lines is rule.preview.notMetric. Hand-written handler; excluded from server generation."
+      x-permission: alert.rule.write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRulePreviewRequest' } } } }
+      responses:
+        '200': { description: The planned query and its frames on the rule's step grid, content: { application/json: { schema: { $ref: '#/components/schemas/RulePreview' } } } }
+        '400': { description: 'An invalid body, draft, window, step or tenant (fields: body pointers, or /draft pointers relative to the draft)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: The data scope does not cover the draft's queries, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body over 256 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: The tenant's interactive queries are at their limit (Retry-After), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: The configuration store, the metric types or PulsusDB is unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/{uid}:
     get:
       operationId: getAlertRule
@@ -1843,6 +1857,64 @@ components:
         nextCursor: { type: string, description: 'The cursor of the next page; absent on the last' }
         facets: { type: object, additionalProperties: false, required: [linked, standalone], properties: { linked: { type: integer, format: int64 }, standalone: { type: integer, format: int64 } } }
         applied: { type: object, additionalProperties: false, properties: { q: { type: string }, link: { type: string, enum: [linked, standalone] }, board: { type: string } } }
+    AlertRulePreviewDraft:
+      type: object
+      additionalProperties: false
+      required: [kind, queries, condition, interval]
+      description: 'The members of a rule a preview plans with (#528 §3.6); no title, owner, severity, for, labels or links. The condition is its ref alone: the preview plans the ref as a tick of the saved rule would.'
+      properties:
+        tenant: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+        kind: { type: string, enum: [threshold, sloBurn, entityTemplate, anomaly, absence, journey, composite] }
+        queries: { type: array, minItems: 1, maxItems: 4, items: { $ref: '#/components/schemas/RuleQuery' } }
+        condition: { type: object, additionalProperties: false, required: [ref], properties: { ref: { type: string, enum: [A, B, C, D] } } }
+        interval: { type: string, pattern: '^[1-9][0-9]{0,4}[smh]$' }
+        vars: { type: object, maxProperties: 32, additionalProperties: { type: array, maxItems: 200, items: { type: string, maxLength: 200 } } }
+        varAll: { type: object, maxProperties: 32, additionalProperties: { type: string, minLength: 1, maxLength: 4096 } }
+        filters: { type: array, maxItems: 20, items: { type: object, additionalProperties: false, required: [label, value], properties: { label: { type: string }, value: { type: string } } } }
+        fanOut: { $ref: '#/components/schemas/RuleFanOut' }
+    AlertRulePreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [draft, from, to]
+      properties:
+        draft: { $ref: '#/components/schemas/AlertRulePreviewDraft' }
+        from: { type: integer, format: int64, minimum: 0 }   # ms since the epoch
+        to: { type: integer, format: int64 }
+    PromPreviewPlanned:
+      type: object
+      additionalProperties: false
+      required: [language, query, expanded, stepMs, rateApplied, bytes]
+      properties:
+        language: { type: string, enum: [promql] }
+        query: { type: string, description: The text sent to PulsusDB }
+        expanded: { type: string, description: The substituted text before the rate rewrite }
+        stepMs: { type: integer, format: int64, description: The planned step (the grid's) }
+        rateApplied: { type: boolean }
+        bytes: { type: integer }
+    LogPreviewPlanned:
+      type: object
+      additionalProperties: false
+      required: [language, query, expanded, stepMs, bytes]
+      properties:
+        language: { type: string, enum: [logql] }
+        query: { type: string }
+        expanded: { type: string }
+        stepMs: { type: integer, format: int64 }
+        bytes: { type: integer }
+    RulePreview:
+      type: object
+      additionalProperties: false
+      required: [planned, window, start, end, step, frames, completeness]
+      properties:
+        planned:
+          oneOf: [ { $ref: '#/components/schemas/PromPreviewPlanned' }, { $ref: '#/components/schemas/LogPreviewPlanned' } ]
+          discriminator: { propertyName: language, mapping: { promql: '#/components/schemas/PromPreviewPlanned', logql: '#/components/schemas/LogPreviewPlanned' } }
+        window: { type: object, additionalProperties: false, required: [from, to], description: 'The window asked for, before alignment', properties: { from: { type: integer, format: int64 }, to: { type: integer, format: int64 } } }
+        start: { type: integer, format: int64 }
+        end: { type: integer, format: int64 }
+        step: { type: integer, format: int64 }
+        frames: { type: array, items: { $ref: '#/components/schemas/SeriesFrame' } }
+        completeness: { $ref: '#/components/schemas/Completeness' }
     AlertRuleSaveResult: { type: object, additionalProperties: false, required: [rule, changed], properties: { rule: { $ref: '#/components/schemas/AlertRule' }, changed: { type: boolean } } }
     AlertRuleConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/AlertRule' }, submitted: { $ref: '#/components/schemas/AlertRuleSpec' } } }
     RedactionRule:

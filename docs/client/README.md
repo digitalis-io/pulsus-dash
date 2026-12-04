@@ -19,7 +19,9 @@ resolution, the bundled basemap and gazetteer, their validation and loading, `sr
 v31: `src/vis/fields.ts`, `src/vis/regexVm.ts`, `src/boards/fields.ts`, `src/boards/panelFields.ts`)
 are in [Field configuration](fields.md). A line's tooltip mode and sort (issue #583, board spec v32,
 T27-016: `src/vis/tooltip.ts`, `sortedRows` and `singleRow` in `src/charts/chartText.ts`, `nearestRow`
-in `src/engine/canvas2d/pick.ts`) are in [Charts](charts.md#tooltip-mode-and-sort-t27-016).
+in `src/engine/canvas2d/pick.ts`) are in [Charts](charts.md#tooltip-mode-and-sort-t27-016). Alerts › Rules, the standalone rule
+editor and Explore's Create alert (issue #528 Part A: `src/alerts/`, `src/pages/alerts/`) are in
+[Alerts](alerts.md).
 
 ## Run
 
@@ -346,7 +348,7 @@ clipboard stub and the fixed clock), in parallel and in any CI shard:
 
 | Part | Tags | Loops |
 |---|---|---|
-| K1 shell and chart frames | `@kbd @kbd-a` | L1–L19, L21, L20, L22 (`shellLoops`, with `chrome()` for L20) |
+| K1 shell and chart frames | `@kbd @kbd-a` | L1–L19, L21, L20, L20b (the Rules room and the rule editor, #528), L22 (`shellLoops`, with `chrome()` for L20) |
 | K2 panel editor | `@kbd @kbd-a` | L27, without the Style section |
 | K8 panel editor Style section | `@kbd @kbd-a` | L27's Style section (#411, `e2e/keyboardStyle.ts`) on b-3's line panel Edge p99: drains of the section alone from a fresh editor and from the states that show more controls (bars, Connect below, a right axis), then each Scale and Gradient option and trigger name, then each Tooltip Mode and Sort option (#583), scripted |
 | K3 board list, log panels, Inspector and b-1 view tools 1 | `@kbd @kbd-b` | L23, L34 (the board log panels, #67), L35 (the Inspector on b-1, #192), L24 on b-1's Request rate and Error ratio (their tools and their full screen and menu drains) |
@@ -381,7 +383,7 @@ per collect, per operating keystroke and per drain step.
 Before Enter, Space, the arrow keys, Home, End, PageUp, PageDown, a typed text, and Escape in an
 overlay, it records the focused control as operated; Tab never counts. The test fails if any
 collected control was never operated by any part, or if a required state (every route, Not found,
-Signed out, the session error, and the chart gallery `/t/:tenant/dev/gallery`; `REQUIRED_STATES` in
+Signed out, the session error, the chart gallery `/t/:tenant/dev/gallery`, and the Rules room and the new-rule editor; `REQUIRED_STATES` in
 `e2e/keyboardParts.ts`) was never visited by any part, and prints the missing keys. L20 operates the header and sidebar on the gallery too (the time dialog's Keep
 relative and Copy link exist only on pages with a view URL pattern, so not there); L22 operates the
 six chart crosshair sliders (End, ←, Home, →, ↓, Escape) and checks the crosshair time, the tooltip

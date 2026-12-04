@@ -94,7 +94,7 @@ func propBody(t *testing.T, seed uint64) ([]byte, []*pulsusdb.Series) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	end := start.Add(time.Duration(n-1) * step)
-	rs, err := pulsusdb.New(pulsusdb.Options{}).QueryRange(ctx, rc, pulsusdb.RangeQuery{Query: "q", Start: start, End: end, Step: step, Timeout: 30 * time.Second})
+	rs, err := pulsusdb.New(pulsusdb.Options{}).QueryRange(ctx, rc, pulsusdb.RangeQuery{Query: "q", Start: start, End: end, StepMs: step.Milliseconds(), Timeout: 30 * time.Second})
 	mustOK(t, err)
 	defer func() { _ = rs.Close() }()
 	spec := GridSpec{LabelsPart: 1, DataPart: 2, Grid: pulsusdb.Grid{Start: start.UnixMilli(), End: end.UnixMilli(), Step: step.Milliseconds()},

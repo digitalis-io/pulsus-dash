@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static"
@@ -66,6 +67,9 @@ type Deps struct {
 	AlertingStatus func(ctx context.Context, org core.OrgID) (core.AlertingStatus, error)
 	// Templates is the template preview (#573); nil (or a zero Org) answers the preview with 503.
 	Templates TemplatePreviews
+	// RuleSource plans a rule preview's draft as the evaluator's tick does (#528 §3.6); nil with a
+	// PulsusDB client is a source over that client and Types.
+	RuleSource *pdbsource.Source
 	// Org is the organisation of every request until authentication lands (D12).
 	Org core.OrgID
 	// AuditPartitions is the audit partition health for /readyz; nil reports unknown.
@@ -103,6 +107,9 @@ func New(d Deps) http.Handler {
 	if d.Types == nil && d.PulsusDB != nil {
 		d.Types = promplan.NewTypesCache(promplan.MetadataFetch(d.PulsusDB), promplan.CacheOptions{Now: d.Now, Logger: d.Logger})
 	}
+	if d.RuleSource == nil && d.PulsusDB != nil {
+		d.RuleSource = pdbsource.New(pdbsource.Options{PulsusDB: d.PulsusDB, Types: d.Types, Logger: d.Logger})
+	}
 	q := &dataRoutes{d: d}
 	r.Post("/api/dash/v1/query/promql/range", q.serveRange)
 	r.Post("/api/dash/v1/query/promql/instant", q.serveInstant)
@@ -112,6 +119,7 @@ func New(d Deps) http.Handler {
 	r.Method(http.MethodPost, cspReportPath, newCSPReport(d))
 	(&annotationRoutes{d: d}).mount(r)
 	(&ruleRoutes{d: d}).mount(r)
+	(&previewRoutes{q: q, src: d.RuleSource}).mount(r)
 	(&redactionRoutes{d: d}).mount(r)
 	(&contactRoutes{d: d}).mount(r)
 	(&statusRoutes{d: d}).mount(r)

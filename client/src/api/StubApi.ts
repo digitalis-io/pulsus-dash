@@ -38,6 +38,7 @@
  * this hook out.
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
+import type { StubRules } from './stub/rules';
 import type { Api } from './Api';
 import { RECENT_LIMIT } from '../boards/queries';
 import {
@@ -93,6 +94,15 @@ import {
   type VariableValues,
   type VariableValuesRequest,
 } from './types';
+import type {
+  AlertRule,
+  ContactPointPage,
+  PreviewDraft,
+  RuleListRequest,
+  RulePage,
+  RulePreview,
+} from './types';
+import type { AlertRuleSpec } from '../alerts/spec';
 
 /** A seeded board; the stub serves it as version 1, etag `"1"`. */
 export interface StubBoard {
@@ -429,6 +439,7 @@ export class StubApi implements Api {
   private readonly seed: StubSeed;
   private readonly boards: Board[];
   private readonly now: () => number;
+  private rulesStore: Promise<StubRules> | null = null;
 
   constructor(seed: StubSeed = defaultSeed, now: () => number = Date.now) {
     void loadPlanners();
@@ -1034,5 +1045,71 @@ export class StubApi implements Api {
       });
       return { ...g, series, completeness: EMPTY_COMPLETENESS, planned };
     }, signal);
+  }
+
+  /**
+   * The rule store, made on first use from its own chunk (#528): the rule spec validator and the
+   * planner mirrors it reads stay out of the initial bundle, which always holds this stub.
+   */
+  private rules(): Promise<StubRules> {
+    this.rulesStore ??= import('./stub/rules').then(
+      (m) =>
+        new m.StubRules(
+          this.now,
+          () => this.seed.session.user.name,
+          () => this.seed.session.tenants.map((t) => t.slug),
+          (uid) => this.boards.find((b) => b.uid === uid)?.title,
+        ),
+    );
+    return this.rulesStore;
+  }
+
+  async listAlertRules(req: RuleListRequest, signal?: AbortSignal): Promise<RulePage> {
+    const r = await this.rules();
+    return settle(() => r.list(req), signal);
+  }
+
+  async getAlertRule(uid: string, signal?: AbortSignal): Promise<AlertRule> {
+    const r = await this.rules();
+    return settle(() => r.get(uid), signal);
+  }
+
+  async createAlertRule(spec: AlertRuleSpec): Promise<AlertRule> {
+    const r = await this.rules();
+    return settle(() => r.create(spec));
+  }
+
+  async saveAlertRule(
+    uid: string,
+    etag: string,
+    spec: AlertRuleSpec,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    const r = await this.rules();
+    return settle(() => r.save(uid, etag, spec));
+  }
+
+  async deleteAlertRule(uid: string, etag: string): Promise<void> {
+    const r = await this.rules();
+    return settle(() => {
+      r.remove(uid, etag);
+    });
+  }
+
+  async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {
+    const r = await this.rules();
+    return settle(() => r.contactPoints(), signal);
+  }
+
+  /**
+   * The preview route as the stub answers it (#528 §3.6): the draft checked as the server checks
+   * it (`checkRuleSpec` with the placeholders), the condition ref's text (an expression expanded as
+   * the server writes it) on the exact grid of its `planStepMs` or the interval, and made-up series.
+   */
+  async previewAlertRule(
+    body: { readonly draft: PreviewDraft; readonly from: number; readonly to: number },
+    signal?: AbortSignal,
+  ): Promise<RulePreview> {
+    const r = await this.rules();
+    return settle(() => r.preview(body, stubSeries, completeness(false)), signal);
   }
 }

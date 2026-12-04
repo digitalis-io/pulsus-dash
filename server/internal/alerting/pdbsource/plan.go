@@ -183,7 +183,8 @@ func (s *Source) planProm(ctx context.Context, rc *core.RequestCtx, ref string, 
 	if pulsusdb.CheckReserved("query", planned.Query) != nil {
 		return Planned{}, reserved(ref)
 	}
-	return Planned{Ref: ref, Lang: langPromQL, Query: planned.Query, StepMs: planned.StepMs}, nil
+	return Planned{Ref: ref, Lang: langPromQL, Query: planned.Query, StepMs: planned.StepMs, Expanded: planned.Expanded,
+		RateApplied: planned.RateApplied, Bytes: planned.Bytes}, nil
 }
 
 // planLogs is the LogQL row of §4.1: the step has no floor (T07 §4.3).
@@ -208,5 +209,6 @@ func planLogs(ref string, in logplan.Inputs) (Planned, error) {
 	if planned.Class.Source != logplan.SourcePulsusDB || pulsusdb.CheckReserved("query", planned.Query) != nil {
 		return Planned{}, reserved(ref)
 	}
-	return Planned{Ref: ref, Lang: langLogQL, Query: planned.Query, StepMs: planned.StepMs}, nil
+	return Planned{Ref: ref, Lang: langLogQL, Query: planned.Query, StepMs: planned.StepMs, Expanded: planned.Expanded,
+		Bytes: planned.Bytes}, nil
 }

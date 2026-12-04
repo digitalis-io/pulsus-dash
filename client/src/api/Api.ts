@@ -8,7 +8,13 @@ import type {
   VolumeResult,
 } from '../data/decode';
 import type {
+  AlertRule,
   AnnotationList,
+  ContactPointPage,
+  PreviewDraft,
+  RuleListRequest,
+  RulePage,
+  RulePreview,
   Board,
   BoardPage,
   BoardSpec,
@@ -25,6 +31,7 @@ import type {
   VariableValuesRequest,
   VolumeRequest,
 } from './types';
+import type { AlertRuleSpec } from '../alerts/spec';
 
 /**
  * The API seam. Boards belong to the organisation: `tenant` is checked against the session's
@@ -117,4 +124,27 @@ export interface Api {
     req: { readonly metric?: string; readonly limit?: number },
     signal?: AbortSignal,
   ): Promise<PromMetadata>;
+  /**
+   * The organisation's alert rules, newest head first (#528 §3.1; the routes of
+   * `docs/server/alert-rules-api.md`). Rule routes are org-scoped: no tenant.
+   */
+  listAlertRules(req: RuleListRequest, signal?: AbortSignal): Promise<RulePage>;
+  /** Unknown rule → `ApiError('notFound')`. */
+  getAlertRule(uid: string, signal?: AbortSignal): Promise<AlertRule>;
+  /** 400 → `invalid` with spec-relative `fields`; 403 → `scopeDenied`. */
+  createAlertRule(spec: AlertRuleSpec): Promise<AlertRule>;
+  /** As create; a stale `etag` → `RuleConflictError`. */
+  saveAlertRule(
+    uid: string,
+    etag: string,
+    spec: AlertRuleSpec,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }>;
+  deleteAlertRule(uid: string, etag: string): Promise<void>;
+  /** The organisation's contact points (at most 1 000; `truncated` past them). */
+  listContactPoints(signal?: AbortSignal): Promise<ContactPointPage>;
+  /** The draft's condition ref planned as a tick and run over the window (#528 §3.6). */
+  previewAlertRule(
+    body: { readonly draft: PreviewDraft; readonly from: number; readonly to: number },
+    signal?: AbortSignal,
+  ): Promise<RulePreview>;
 }

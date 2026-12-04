@@ -3,6 +3,7 @@ package pulsusdb
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -13,12 +14,15 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
-// RangeQuery is a range query (T06-011). Start and End are aligned by the caller (PromGrid).
+// RangeQuery is a range query (T06-011). Start and End are aligned by the caller (PromGrid,
+// ExactGrid).
 type RangeQuery struct {
-	Query      string        // sent byte for byte (T07-002)
-	Start, End time.Time     // ms precision
-	Step       time.Duration // whole seconds ≥ 1 s
-	Timeout    time.Duration // the request's deadline budget (informational; the ctx deadline governs)
+	Query      string    // sent byte for byte (T07-002)
+	Start, End time.Time // ms precision
+	// StepMs is the step in ms, ≥ 1 (#528): sent as decimal seconds by stepSeconds, so the data
+	// routes' whole-second steps go out unchanged and a rule preview's 1 500 ms goes out as 1.5.
+	StepMs  int64
+	Timeout time.Duration // the request's deadline budget (informational; the ctx deadline governs)
 }
 
 // InstantQuery is an instant query.
@@ -74,14 +78,14 @@ func (c *Client) QueryRange(ctx context.Context, rc *core.RequestCtx, q RangeQue
 	start := time.Now()
 	cl := call{route: "query_range", method: http.MethodPost, path: "/api/v1/query_range", query: q.Query,
 		form: url.Values{"query": {q.Query}, "start": {formatSeconds(q.Start)}, "end": {formatSeconds(q.End)},
-			"step": {strconv.FormatInt(int64(q.Step/time.Second), 10)}},
+			"step": {stepSeconds(q.StepMs)}},
 		inputs: []guardInput{{"query", q.Query}}, limit: c.o.Limits.DataBody, retry: true, timeout: true}
 	resp, err := c.do(ctx, rc, cl)
 	if err != nil {
 		c.logCall(ctx, rc, cl.route, start, resp, err)
 		return nil, err
 	}
-	g := Grid{Start: q.Start.UnixMilli(), End: q.End.UnixMilli(), Step: q.Step.Milliseconds()}
+	g := Grid{Start: q.Start.UnixMilli(), End: q.End.UnixMilli(), Step: q.StepMs}
 	if g.Step <= 0 || g.End < g.Start {
 		resp.close()
 		err := protocolError()
@@ -469,4 +473,17 @@ func escapeLabelName(name string) string {
 		}
 	}
 	return b.String()
+}
+
+// stepSeconds is a step of ms as PulsusDB's decimal seconds (#528 §3.6 step 7): the integer part
+// ms/1000, then "." and ms%1000 as three digits with trailing zeros cut (45000 → "45", 1500 →
+// "1.5", 1 → "0.001"). Integer arithmetic only, so no float rounding reaches the wire.
+func stepSeconds(ms int64) string {
+	s := strconv.FormatInt(ms/1000, 10)
+	r := ms % 1000
+	if r == 0 {
+		return s
+	}
+	frac := strings.TrimRight(fmt.Sprintf("%03d", r), "0")
+	return s + "." + frac
 }

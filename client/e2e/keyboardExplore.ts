@@ -117,6 +117,11 @@ export async function exploreLoops(s: Script): Promise<void> {
     await expect(page.getByRole('alert')).toContainText('no value for variable $r');
     await s.on('radio "Auto"', 'Space');
 
+    // Create alert (#528 §3.5): a new rule with the query, handed over in navigation state.
+    await s.goto(EXPLORE_RESULT);
+    await s.on('button "Create alert"');
+    await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
+
     await s.goto('/t/demo/explore/metrics');
   });
 
@@ -182,6 +187,11 @@ export async function exploreLoops(s: Script): Promise<void> {
 
     // The second `Log lines` region: the card's section is the first, the scroller the second.
     await s.focus('region "Log lines" #2');
+
+    // Create alert (#528 §3.5).
+    await s.goto(LOGS_RESULT);
+    await s.on('button "Create alert"');
+    await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
 
     await s.goto('/t/demo/explore/logs');
   });

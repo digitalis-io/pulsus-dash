@@ -1,0 +1,6 @@
+{
+  "name": "rule-editor-filtered",
+  "provenance": {"synthetic": "the rule editor's preview of an Explore query with rate off and the label filter job=checkout (#528): the bare counter with the filter's matcher"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query": "http_requests_total{job=\"checkout\"}"},
+  "response": {"status": 200, "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-rule-editor-filtered-1"}, "body": {"status": "success", "data": {"resultType": "matrix", "result": [{"metric": {"__name__": "http_requests_total", "job": "checkout", "instance": "a:9100"}, "values": [[1767225600, "100"], [1767227400, "160"], [1767229200, "240"]]}]}}}
+}

@@ -11,6 +11,7 @@
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { useApi } from '../../app/providers';
 import type { Diagnostic } from '../../editor/lang/types';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
@@ -37,6 +38,7 @@ import { useLogPager, useLogPagerState } from '../../logs/useLogPager';
 import { ContextSummary } from '../../shell/ContextSummary';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
+import { contextSearchString } from '../../state/contextSearch';
 import { useExploreFilters } from '../../state/useExploreFilters';
 import { useLogsParams } from '../../state/useLogsParams';
 import { useTimeContext } from '../../state/useTimeContext';
@@ -56,7 +58,8 @@ export function LogsPage() {
   const api = useApi();
   const queryClient = useQueryClient();
   const { tenant } = useShellRoute();
-  const { window: win, dispatch, refreshEpoch } = useTimeContext();
+  const { window: win, dispatch, refreshEpoch, search } = useTimeContext();
+  const navigate = useNavigate();
   const { params, set } = useLogsParams();
   // The board's label filters, which the server applies to every selector (#193, T25-010).
   const exploreFilters = useExploreFilters();
@@ -224,6 +227,19 @@ export function LogsPage() {
     diagnostics,
   });
 
+  // Create alert (#528 §3.5, T09): the query and the label filters go in navigation state.
+  const onCreateAlert = useCallback(() => {
+    void navigate(`/t/${tenant}/alerts/rules/new${contextSearchString(search)}`, {
+      state: {
+        prefill: {
+          lang: 'logql',
+          query: q,
+          filters: exploreFilters.filters.map((f) => ({ label: f.key, value: f.value })),
+        },
+      },
+    });
+  }, [navigate, tenant, search, q, exploreFilters.filters]);
+
   return (
     <InspectorHost
       surface="explore"
@@ -244,6 +260,7 @@ export function LogsPage() {
           onEscape={onEscape}
           status={<QueryStatus view={view} onNarrow={onNarrow} />}
           runReady={runReady}
+          onCreateAlert={onCreateAlert}
           editorRef={editorRef}
           runButtonRef={runButtonRef}
         />

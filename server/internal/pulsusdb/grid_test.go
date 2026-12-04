@@ -153,3 +153,34 @@ func TestPromGridStep(t *testing.T) {
 		}
 	}
 }
+
+// unit:exact-grid (#528 §3.6 step 6): any positive step, start floored to it and end raised to
+// it; more than 11 000 steps is ErrRangeTooLong.
+func TestExactGrid(t *testing.T) {
+	cases := []struct {
+		from, to, step int64
+		start, end     int64
+		tooLong        bool
+	}{
+		{1767225600123, 1767229200456, 45_000, 1767225600000, 1767229245000, false},
+		{1767225600000, 1767229200000, 1_500, 1767225600000, 1767229200000, false},
+		{1767225600001, 1767225601000, 1, 1767225600001, 1767225601000, false},
+		{1000, 3500, 999, 999, 3996, false},
+		{0, 604_800_000, 604_800_000, 0, 604_800_000, false},
+		{0, 11_000 * 60_000, 60_000, 0, 11_000 * 60_000, false},
+		{0, 11_001 * 60_000, 60_000, 0, 0, true},
+		{0, 4 * 86_400_000, 30_000, 0, 0, true}, // 11 520 steps
+	}
+	for _, c := range cases {
+		g, err := ExactGrid(c.from, c.to, c.step)
+		if c.tooLong {
+			if err != ErrRangeTooLong {
+				t.Errorf("%d..%d @%d: %+v %v, want ErrRangeTooLong", c.from, c.to, c.step, g, err)
+			}
+			continue
+		}
+		if err != nil || g != (Grid{Start: c.start, End: c.end, Step: c.step}) {
+			t.Errorf("%d..%d @%d: %+v %v, want %d..%d", c.from, c.to, c.step, g, err, c.start, c.end)
+		}
+	}
+}

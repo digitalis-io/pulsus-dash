@@ -77,6 +77,8 @@ func TestE2ETranscripts(t *testing.T) {
 		// the hold) and the refresh glide bench (ADR-0054): waves answered late.
 		"refresh-follow-fast", "refresh-follow-late", "refresh-follow-mid", "refresh-follow-slow",
 		"refresh-follow-wide",
+		// The rule editor's Explore prefill with rate off and a label filter (#528 e2e:standalone-rule-editor).
+		"rule-editor-filtered",
 		"runtimeinfo",
 		"scalar", "slow-final-chromium", "slow-final-firefox", "slow-final-webkit", "slow",
 		// The stat tiles (#468): bounds, a rate and a series without a baseline, with their baselines.

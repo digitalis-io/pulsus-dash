@@ -1,0 +1,303 @@
+/**
+ * Alerts › Rules (#528 §3.5, §4.1; ALR-099, a subset of ALR-102): the organisation's rules, newest
+ * first, with the search (`q`), the link facets (`link`: All, Linked, Standalone, each with its
+ * count) and New rule. Both filters live in the URL; `/` focuses the search. Pages follow the
+ * cursor on Show more. Each row names its condition kind, severity (glyph and text, never colour
+ * alone), whether it is standalone or linked, its version and when it was saved.
+ */
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Input, SearchField } from 'react-aria-components';
+import { Link, useLocation } from 'react-router';
+import type { AlertRuleSummary, RuleListRequest } from '../../api/types';
+import { useApi } from '../../app/providers';
+import { preloadRoute } from '../../app/routeModules';
+import { severityState } from '../../alerts/condition';
+import { formatDate, formatTime } from '../../i18n/format';
+import { t } from '../../i18n/t';
+import { ta } from '../../alerts/t';
+import { Button } from '../../kit/Button';
+import { cx } from '../../kit/cx';
+import { EmptyState } from '../../kit/EmptyState';
+import { Icon } from '../../kit/Icon';
+import { inTextField } from '../../kit/inTextField';
+import { SegmentedControl } from '../../kit/SegmentedControl';
+import { usePageTitle } from '../../shell/PageTitle';
+import { useShellRoute } from '../../shell/useShellRoute';
+import { contextSearchString } from '../../state/contextSearch';
+import { stillOn, useRouterInstance } from '../../state/useLeaving';
+import { useRuleListParams } from '../../state/useRuleListParams';
+import { useTimeContext } from '../../state/useTimeContext';
+import { StateEncoding } from '../../theme/stateEncoding';
+import pages from '../pages.module.css';
+import styles from './Alerts.module.css';
+
+type LinkFacet = 'all' | 'linked' | 'standalone';
+
+/** "2 min ago" for a recent time, else the date and time. */
+export function relativeTime(ms: number, nowMs: number, timeZone: string): string {
+  const s = Math.round((nowMs - ms) / 1000);
+  const rtf = new Intl.RelativeTimeFormat('en-GB', { numeric: 'auto', style: 'short' });
+  if (s < 60) return rtf.format(-Math.max(s, 0), 'second');
+  if (s < 3600) return rtf.format(-Math.floor(s / 60), 'minute');
+  if (s < 86_400) return rtf.format(-Math.floor(s / 3600), 'hour');
+  return `${formatDate(ms, timeZone)}, ${formatTime(ms, timeZone)}`;
+}
+
+/** A severity as a glyph and its text in the severity's state (never colour alone). */
+export function SeverityTag({ severity }: { readonly severity: string }): JSX.Element {
+  const sev = (['SEV1', 'SEV2', 'SEV3', 'SEV4'] as const).find((x) => x === severity);
+  const e = StateEncoding[sev === undefined ? 'unknown' : severityState(sev)];
+  return (
+    <span className={cx(styles['sevTag'], e.className)} data-severity={severity}>
+      <span aria-hidden="true">{e.glyph}</span>
+      {severity}
+    </span>
+  );
+}
+
+/** Standalone or Linked, as text on a tinted chip. */
+export function LinkChip({ count }: { readonly count: number }): JSX.Element {
+  return count === 0 ? (
+    <span className={cx(styles['chip'], styles['chipStandalone'])}>
+      {ta('alerts.chip.standalone')}
+    </span>
+  ) : (
+    <span className={cx(styles['chip'], styles['chipLinked'])}>{ta('alerts.chip.linked')}</span>
+  );
+}
+
+function kindLabel(kind: string): string {
+  return kind === 'absence' ? ta('alerts.kind.absence') : ta('alerts.kind.threshold');
+}
+
+export function RulesPage(): JSX.Element {
+  usePageTitle(ta('alerts.rules.title'));
+  const api = useApi();
+  const { tenant } = useShellRoute();
+  const { search, rest, timeZone, anchorMs } = useTimeContext();
+  const { params, set } = useRuleListParams();
+  const { q, link } = params;
+  const [text, setText] = useState(q);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // `/` focuses the search (§4.5), outside text fields.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || inTextField(e.target)) return;
+      e.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  // The search goes to the URL a moment after typing stops.
+  const location = useLocation();
+  /** Navigations this page made and has not seen arrive yet (the search write, the facets). */
+  const own = useRef(0);
+  const ownSet = useCallback(
+    (p: Parameters<typeof set>[0], o: Parameters<typeof set>[1]): void => {
+      own.current += 1;
+      set(p, o);
+    },
+    [set],
+  );
+  const pending = useRef<number | null>(null);
+  // A search is written only to the history entry it was typed on: the timer captures the
+  // router's live location key when it is set and, when it fires, writes only if the router is
+  // still on that entry with no navigation under way (Back, Forward, a link, another page). Any
+  // other write is dropped (review r9 R5-2, r8 R7-1).
+  const router = useRouterInstance();
+  useEffect(() => {
+    if (text === q) return undefined;
+    const entry = router?.state.location.key ?? null;
+    const id = window.setTimeout(() => {
+      pending.current = null;
+      if (!stillOn(router, entry)) return;
+      ownSet({ q: Array.from(text.trim()).slice(0, 100).join('') }, { replace: true });
+    }, 250);
+    pending.current = id;
+    return () => {
+      window.clearTimeout(id);
+      if (pending.current === id) pending.current = null;
+    };
+  }, [text, q, ownSet, router]);
+  // Any location this page did not make (Back, Forward, a link, the time picker) is the URL's to
+  // say: the input shows its `q` and a write still waiting from the previous entry is dropped,
+  // even when both entries have the same `q` (review r5 R5-2). Keyed on the location's key.
+  const seenKey = useRef(location.key);
+  useEffect(() => {
+    if (location.key === seenKey.current) return;
+    seenKey.current = location.key;
+    if (own.current > 0) {
+      own.current -= 1;
+      return;
+    }
+    if (pending.current !== null) {
+      window.clearTimeout(pending.current);
+      pending.current = null;
+    }
+    setText(q);
+  }, [location.key, q]);
+
+  const req: RuleListRequest = {
+    ...(q === '' ? {} : { q }),
+    ...(link === 'all' ? {} : { link }),
+  };
+  const rules = useInfiniteQuery({
+    queryKey: ['alertRules', req],
+    queryFn: ({ pageParam, signal }) =>
+      api.listAlertRules(pageParam === null ? req : { ...req, cursor: pageParam }, signal),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    // A filter change keeps the last list until the new one answers (no flash).
+    placeholderData: keepPreviousData,
+  });
+  const facets = rules.data?.pages[0]?.facets ?? null;
+  const items: AlertRuleSummary[] = rules.data?.pages.flatMap((p) => p.items) ?? [];
+  const n = (v: number | undefined): string => (v === undefined ? '' : String(v));
+  const editorSearch = contextSearchString(
+    search,
+    rest.filter(([k]) => k !== 'q' && k !== 'link'),
+  );
+
+  let body: JSX.Element;
+  if (rules.isPending) {
+    body = (
+      <p className={cx(pages['muted'])} aria-busy="true">
+        {t('app.loading')}
+      </p>
+    );
+  } else if (rules.isError) {
+    body = (
+      <div className={cx(styles['failed'])} role="alert">
+        <p>{ta('alerts.rules.failed')}</p>
+        <Button onPress={() => void rules.refetch()}>{ta('alerts.rules.retry')}</Button>
+      </div>
+    );
+  } else if (items.length === 0) {
+    body =
+      q === '' && link === 'all' ? (
+        <EmptyState title={ta('alerts.rules.empty')}>
+          <p className={cx(pages['muted'])}>{ta('alerts.rules.emptyBody')}</p>
+        </EmptyState>
+      ) : (
+        <p className={cx(pages['muted'])}>{ta('alerts.rules.none')}</p>
+      );
+  } else {
+    body = (
+      <table className={cx(styles['ruleTable'])} aria-label={ta('alerts.rules.title')}>
+        <thead>
+          <tr>
+            <th scope="col" className={cx(styles['colTitle'])}>
+              {ta('alerts.rules.columns.title')}
+            </th>
+            <th scope="col">{ta('alerts.rules.columns.kind')}</th>
+            <th scope="col">{ta('alerts.rules.columns.severity')}</th>
+            <th scope="col">{ta('alerts.rules.columns.links')}</th>
+            <th scope="col">{ta('alerts.rules.columns.version')}</th>
+            <th scope="col">{ta('alerts.rules.columns.updated')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((r) => {
+            const ms = Date.parse(r.updatedAt);
+            return (
+              <tr key={r.uid} data-rule-row={r.uid}>
+                <td className={cx(styles['colTitle'])}>
+                  <Link
+                    to={{ pathname: `/t/${tenant}/alerts/rules/${r.uid}`, search: editorSearch }}
+                    className={cx(pages['rowLink'])}
+                    title={r.title}
+                    onPointerEnter={() => {
+                      preloadRoute('alertRule');
+                    }}
+                    onFocus={() => {
+                      preloadRoute('alertRule');
+                    }}
+                  >
+                    {r.title}
+                  </Link>
+                </td>
+                <td className={cx(styles['meta'])}>{kindLabel(r.kind)}</td>
+                <td>
+                  <SeverityTag severity={r.severity} />
+                </td>
+                <td>
+                  <LinkChip count={r.links.count} />
+                </td>
+                <td className={cx(styles['meta'], styles['mono'])}>
+                  {ta('alerts.rules.version', { n: r.version })}
+                </td>
+                <td className={cx(styles['meta'])} data-relative-time="" title={r.updatedBy.name}>
+                  {relativeTime(ms, anchorMs, timeZone)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    );
+  }
+
+  return (
+    <div className={cx(pages['page'], styles['rulesPage'])}>
+      <div className={cx(styles['toolbar'])}>
+        <SearchField
+          aria-label={ta('alerts.rules.search')}
+          value={text}
+          onChange={setText}
+          className={cx(styles['search'])}
+        >
+          <Input
+            ref={searchRef}
+            className={cx(styles['searchInput'])}
+            placeholder={ta('alerts.rules.searchHint')}
+          />
+        </SearchField>
+        <SegmentedControl<LinkFacet>
+          label={ta('alerts.rules.facets')}
+          value={link}
+          options={[
+            {
+              id: 'all',
+              label: ta('alerts.rules.all', {
+                n: facets === null ? '' : facets.linked + facets.standalone,
+              }).trim(),
+            },
+            { id: 'linked', label: ta('alerts.rules.linked', { n: n(facets?.linked) }).trim() },
+            {
+              id: 'standalone',
+              label: ta('alerts.rules.standalone', { n: n(facets?.standalone) }).trim(),
+            },
+          ]}
+          onChange={(v) => {
+            ownSet({ link: v }, { replace: false });
+          }}
+        />
+        <span className={cx(styles['spacer'])} />
+        <Link
+          to={{ pathname: `/t/${tenant}/alerts/rules/new`, search: editorSearch }}
+          className={cx(styles['primaryLink'])}
+          onPointerEnter={() => {
+            preloadRoute('alertRule');
+          }}
+        >
+          <Icon name="plus" />
+          {ta('alerts.rules.new')}
+        </Link>
+      </div>
+      {body}
+      {rules.hasNextPage && (
+        <div className={cx(styles['more'])}>
+          <Button isDisabled={rules.isFetchingNextPage} onPress={() => void rules.fetchNextPage()}>
+            {ta('alerts.rules.more')}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,104 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { AlertRuleSpec } from '../alerts/spec';
+import { StubApi } from './StubApi';
+import { ApiError, RuleConflictError } from './types';
+
+const SPEC = JSON.parse(
+  readFileSync(
+    join(process.cwd(), '..', 'wire', 'fixtures', 'alert-rule-spec', 'valid-standalone.json'),
+    'utf8',
+  ),
+) as AlertRuleSpec;
+const LINKED = JSON.parse(
+  readFileSync(
+    join(process.cwd(), '..', 'wire', 'fixtures', 'alert-rule-spec', 'valid-linked.json'),
+    'utf8',
+  ),
+) as AlertRuleSpec;
+
+async function rejection(p: Promise<unknown>): Promise<unknown> {
+  try {
+    await p;
+  } catch (e) {
+    return e;
+  }
+  throw new Error('the promise resolved');
+}
+
+describe('stub rule store (#528 §3.1)', () => {
+  it('creates, saves, conflicts and lists with facets', async () => {
+    const api = new StubApi();
+    const r1 = await api.createAlertRule(SPEC);
+    expect([r1.uid, r1.version, r1.etag, r1.links.count]).toEqual(['r-1', 1, '1', 0]);
+    expect(r1.updatedBy.name).toBe('Ada Admin');
+    const same = await api.saveAlertRule('r-1', '1', SPEC);
+    expect(same.changed).toBe(false);
+    expect(same.rule.version).toBe(1);
+    const v2 = await api.saveAlertRule('r-1', '1', { ...SPEC, for: '10m' });
+    expect([v2.changed, v2.rule.version, v2.rule.etag]).toEqual([true, 2, '2']);
+    const c = await rejection(api.saveAlertRule('r-1', '1', SPEC));
+    expect(c).toBeInstanceOf(RuleConflictError);
+    expect((c as RuleConflictError).current.version).toBe(2);
+    await api.createAlertRule(LINKED);
+    await api.createAlertRule({ ...SPEC, title: 'Another' });
+    const page = await api.listAlertRules({});
+    expect(page.facets).toEqual({ linked: 1, standalone: 2 });
+    expect(page.items.map((r) => r.uid)).toEqual(['r-3', 'r-2', 'r-1']);
+    expect((await api.listAlertRules({ link: 'standalone' })).items.map((r) => r.uid)).toEqual([
+      'r-3',
+      'r-1',
+    ]);
+    expect((await api.listAlertRules({ q: 'another' })).items.map((r) => r.uid)).toEqual(['r-3']);
+    const got = await api.getAlertRule('r-2');
+    expect(got.linkStatus).toEqual([{ board: 'checkout', panel: 'p-1', state: 'unverified' }]);
+    await api.deleteAlertRule('r-3', '1');
+    expect(((await rejection(api.getAlertRule('r-3'))) as ApiError).kind).toBe('notFound');
+  });
+
+  it('checks the spec and the tenant', async () => {
+    const api = new StubApi();
+    const bad = await rejection(api.createAlertRule({ ...SPEC, interval: '10s' }));
+    expect((bad as ApiError).kind).toBe('invalid');
+    expect((bad as ApiError).fields).toEqual([
+      { pointer: '/interval', messageKey: 'rule.interval.min' },
+    ]);
+    const tenant = await rejection(api.createAlertRule({ ...SPEC, tenant: 'nope' }));
+    expect((tenant as ApiError).fields).toEqual([
+      { pointer: '/tenant', messageKey: 'rule.tenant.unknown' },
+    ]);
+  });
+
+  it('pages with a cursor', async () => {
+    const api = new StubApi();
+    for (let i = 0; i < 60; i++) await api.createAlertRule({ ...SPEC, title: `Rule ${String(i)}` });
+    const p1 = await api.listAlertRules({});
+    expect(p1.items).toHaveLength(50);
+    expect(p1.nextCursor).not.toBeNull();
+    const p2 = await api.listAlertRules({ cursor: p1.nextCursor ?? '' });
+    expect(p2.items).toHaveLength(10);
+    expect(p2.nextCursor).toBeNull();
+  });
+
+  it('serves one default contact point and previews', async () => {
+    const api = new StubApi();
+    const cps = await api.listContactPoints();
+    expect(cps.truncated).toBe(false);
+    expect(cps.items.filter((c) => c.isDefault).map((c) => c.name)).toEqual(['Ops webhook']);
+    const p = await api.previewAlertRule({
+      draft: {
+        kind: 'threshold',
+        queries: [{ ref: 'A', lang: 'promql', text: 'up' }],
+        condition: { ref: 'A' },
+        interval: '1m',
+      },
+      from: Date.UTC(2026, 10, 19, 12),
+      to: Date.UTC(2026, 10, 19, 13),
+    });
+    expect(p.stepMs).toBe(60_000);
+    expect(p.planned.stepMs).toBe(60_000);
+    expect(p.series.length).toBeGreaterThan(0);
+  });
+});

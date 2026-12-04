@@ -67,10 +67,15 @@ func New(o Options) *Source {
 }
 
 // Planned is a rule's planned condition query: its ref, its language (promql or logql), the text
-// sent and the step it was planned at.
+// sent and the step it was planned at; the substituted text before any rate rewrite, whether the
+// rewrite applied (PromQL) and the sent text's length in bytes, which the rule preview answers
+// (#528 §3.6).
 type Planned struct {
 	Ref, Lang, Query string
 	StepMs           int64
+	Expanded         string
+	RateApplied      bool
+	Bytes            int
 }
 
 // PlanError is a rule whose query cannot be planned: the first refusal's message key (a planner
@@ -124,13 +129,22 @@ func (s *Source) requestCtx(r *eval.Rule, what string) (*core.RequestCtx, error)
 		RequestID: "alert/" + r.UID + "/" + what}, nil
 }
 
-// Plan plans the rule's condition ref (§4.1). It sends nothing but, when the PromQL plan depends on
-// them, the metric types read.
+// Plan plans the rule's condition ref (§4.1) as a tick does, in the alerting class. It sends
+// nothing but, when the PromQL plan depends on them, the metric types read.
 func (s *Source) Plan(ctx context.Context, r *eval.Rule) (Planned, error) {
 	rc, err := s.requestCtx(r, "plan")
 	if err != nil {
 		return Planned{}, err
 	}
+	return s.PlanWith(ctx, r, rc)
+}
+
+// PlanWith is the one planner of a rule's condition ref (§4.1, #528 §3.6 step 5): the tick's
+// plan (expansion, rate, the RegexVars fan-out, filters, step = planStepMs ?? interval) with
+// the caller's request context, so the metric types read runs in rc's class and binding. The
+// evaluator calls it through Plan and Eval with its alerting rc; the rule preview route with an
+// interactive one. A refusal is a *PlanError.
+func (s *Source) PlanWith(ctx context.Context, r *eval.Rule, rc *core.RequestCtx) (Planned, error) {
 	return s.plan(ctx, r, rc)
 }
 
@@ -148,7 +162,7 @@ func (s *Source) eval(ctx context.Context, r *eval.Rule, at time.Time) (eval.Ans
 	if err != nil {
 		return eval.Answer{}, err
 	}
-	p, err := s.plan(ctx, r, rc)
+	p, err := s.PlanWith(ctx, r, rc)
 	if err != nil {
 		var pe *PlanError
 		if errors.As(err, &pe) {

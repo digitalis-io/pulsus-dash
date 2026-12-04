@@ -1,0 +1,54 @@
+/**
+ * The Rules room's keys as React state (#528 §3.5): `q` (a search of 1 to 100 code points) and
+ * `link` (`linked` or `standalone`; absent = all), read from the URL's non-context keys; `set`
+ * navigates to the canonical search with the time Context kept.
+ */
+import { useCallback, useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { contextSearchString, type SearchParamPair } from './contextSearch';
+import { useTimeContext } from './useTimeContext';
+
+export interface RuleListParams {
+  /** '' = none. */
+  readonly q: string;
+  readonly link: 'all' | 'linked' | 'standalone';
+}
+
+export function readRuleListParams(rest: readonly SearchParamPair[]): RuleListParams {
+  const get = (k: string): string | undefined => rest.find(([key]) => key === k)?.[1];
+  const link = get('link');
+  return {
+    q: Array.from(get('q') ?? '')
+      .slice(0, 100)
+      .join(''),
+    link: link === 'linked' || link === 'standalone' ? link : 'all',
+  };
+}
+
+export function writeRuleListParams(
+  rest: readonly SearchParamPair[],
+  p: RuleListParams,
+): SearchParamPair[] {
+  const out: SearchParamPair[] = rest.filter(([k]) => k !== 'q' && k !== 'link');
+  if (p.link !== 'all') out.push(['link', p.link]);
+  if (p.q !== '') out.push(['q', p.q]);
+  return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+}
+
+export function useRuleListParams(): {
+  readonly params: RuleListParams;
+  readonly set: (p: Partial<RuleListParams>, o: { readonly replace: boolean }) => void;
+} {
+  const { search, rest } = useTimeContext();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const params = useMemo(() => readRuleListParams(rest), [rest]);
+  const set = useCallback(
+    (p: Partial<RuleListParams>, o: { readonly replace: boolean }) => {
+      const next = contextSearchString(search, writeRuleListParams(rest, { ...params, ...p }));
+      void navigate(pathname + next, { replace: o.replace });
+    },
+    [search, rest, params, navigate, pathname],
+  );
+  return useMemo(() => ({ params, set }), [params, set]);
+}

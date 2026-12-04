@@ -5,11 +5,11 @@ what a notification carries and what is masked in it. The operator's view is
 [Operating alerting](../operations/alerting.md); the developer's is the
 [alerting server overview](../server/alerting.md).
 
-Alerting is being built in parts. Rules are stored and evaluated today, and the delivery engine
-and the webhook integration are built, but nothing turns a firing alert into a notification yet,
-and there are no alerting screens. [What is available now](#available-now-and-coming) lists what
-works and which issue brings the rest. Until the screens land, rules are written through the
-[alert rules API](../server/alert-rules-api.md).
+Alerting is being built in parts. Rules are stored and evaluated, and notifications go to the
+default contact point. Rules are written in the app's rule editor
+([Writing a rule in the app](#writing-a-rule-in-the-app)) or through the
+[alert rules API](../server/alert-rules-api.md). [What is available now](#available-now-and-coming)
+lists what works and which issue brings the rest.
 
 Design: [07 Alerting](../../designs/product/07-alerting.md) §2 to §4 and §7;
 [T16](../../designs/technical/T16-alert-evaluator.md).
@@ -191,8 +191,70 @@ Link states (in sync, drifted, unlinked) and re-sync are
 [#579](https://github.com/digitalis-io/pulsus-dash/issues/579); until then every link reads
 `unverified`. The panel badges, alert lines and alert lanes are
 [#526](https://github.com/digitalis-io/pulsus-dash/issues/526), authoring on the chart is
-[#527](https://github.com/digitalis-io/pulsus-dash/issues/527), and the standalone rule editor is
-[#528](https://github.com/digitalis-io/pulsus-dash/issues/528).
+[#527](https://github.com/digitalis-io/pulsus-dash/issues/527). A rule written in the
+[rule editor](#writing-a-rule-in-the-app) is pinned to a chart, or detached from one, by saving it
+with its links changed.
+
+## Writing a rule in the app
+
+**Alerts › Rules** in the sidebar lists the organisation's rules, newest first: the title, the
+condition kind, the severity (its glyph and name), whether the rule is **Standalone** or
+**Linked** to a chart, its version and when it was saved. Search matches a title, a query text or
+a label; **All**, **Linked** and **Standalone** filter by links and show how many rules each has.
+`/` focuses the search. **New rule** opens the editor.
+
+From Explore, **Create alert** (beside Run) opens a new rule with the query you ran as query A,
+with the rate chip's choice (rate off is kept) and Explore's label filters. Nothing of the query
+goes into the address: it is handed over once, and a reload or a shared link starts from an empty
+rule.
+
+### The editor
+
+| Card | What it holds |
+|---|---|
+| Queries | The tenant the rule queries (the default is the organisation's first; a rule without one stays portable), the data language (PromQL or LogQL) and refs A to D: queries in the same editors as Explore, and expressions over them such as `A / B`. A query runs on Run, Mod+Enter, Shift+Enter or when you leave it; an expression on Enter or when you leave it. **Rate off** sends a bare counter as written |
+| Condition | **Threshold**, **Range**, **Change** or **No data** (Anomaly and SLO burn are shown, disabled, with why). When ‹query› ‹comparison› ‹value› (the query is A until you choose another; removing it falls back to the first query), then **For**, **Keep firing for** and **Interval** (at least 30 s). The No data and Error policies (No data does not apply to a No data condition) and **Hold while flapping**. The strip across the top is the severity's colour |
+| Details | Title, owner team (remembered in this browser) and severity SEV1 to SEV4 |
+| Labels & annotations | Labels route and group notifications; the Summary, Description and Runbook URL annotations, and any of your own. Empty rows are not saved |
+| Notifications | **Send notifications**, and where they go: the default contact point by name, or that there is none ("these alerts will not notify"), that it could not be determined or that contact points could not be read |
+| Boards | The charts the rule is pinned to, each with **= Same query** when the chart shows the rule's condition query, **≠ Different query**, or **Not yet checked**; **Pin to a board…** and **Detach** |
+| Preview | The condition's query, planned exactly as the evaluator plans a tick (rate, variables, filters and step), run over the window on the rule's own step: "Step 1m (the rule's)". A threshold or range draws its lines in the severity's colour. 1h, 6h, 24h and 7d set the window; a window of more than 11 000 steps at the rule's step is disabled |
+
+The preview draws no verdict: whether and when the rule would have fired is the backtest, which
+arrives with the next alerting release ([#627](https://github.com/digitalis-io/pulsus-dash/issues/627)).
+Change and No data draw no line.
+
+**Save rule** (Mod+S) saves the rule as version 1, then each change as the next version; a save
+that changes nothing says so. Problems are listed at the top, focused: each one that belongs to a
+field is a button that takes you there, and the field shows the message. Numbers are checked before
+anything is sent (a blank threshold is a problem, `0` a value), then the rule as the server checks
+it; the server's own answers (an unknown tenant, a link to a query the rule lacks) are listed the
+same way. Leaving with unsaved changes asks **Discard unsaved changes?** first.
+
+### Pin and detach
+
+A saved rule with no unsaved changes can be pinned to a chart: **Pin to a board…**, choose the
+board and the chart. Each chart says whether it shows the same query; a chart in another language
+or without the condition's query is shown but cannot be chosen. Pinning saves the rule as the next
+version with only its links changed; **Detach** removes one link the same way, **Detach all** every link in one save, and a rule
+with no link is standalone again. While a pin, detach or create is saving, the rule cannot be edited. A rule can be pinned to at most 8 charts. With unsaved changes, Pin and
+Detach say **Save your changes first**.
+
+### When someone else saved first
+
+A save that meets a newer version opens **This rule changed**: "Version 4 was saved by ‹who›.
+Your changes are kept." **Load their version** replaces your draft with theirs; **Save mine as
+version 5** saves your draft over it. A pin or detach that meets a newer version is applied again to
+that version (its other links are kept), at most three more times; if the newer version makes it
+impossible, the card says why and offers **Pin again** or **Detach again**.
+
+### When the answer is lost
+
+If creating a rule fails without an answer (the network dropped, or the server failed), the rule
+may have been created. The draft is kept and nothing is retried (Save rule waits): **Check Rules
+list** looks for rules with exactly this title saved in the last minute and lists them with
+**Open**; a long search stops with "Search incomplete" and **Continue**. **Create anyway** creates
+it again once the search has finished.
 
 ## Contact points and notifications
 
@@ -470,8 +532,9 @@ contact point editor.
 | Anomaly and SLO conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
 | Panel alert overlays | coming, [#526](https://github.com/digitalis-io/pulsus-dash/issues/526) |
 | Authoring on the chart | coming, [#527](https://github.com/digitalis-io/pulsus-dash/issues/527) |
-| Standalone rule editor | coming, [#528](https://github.com/digitalis-io/pulsus-dash/issues/528) |
-| Rule list screen, rules as code | coming, [#529](https://github.com/digitalis-io/pulsus-dash/issues/529) |
+| Rules list and the standalone rule editor: conditions, preview at the rule's step, labels, annotations, notifications, pin and detach | available ([writing a rule in the app](#writing-a-rule-in-the-app)) |
+| Backtest figures in the editor, alert line and lane, pin as a new panel | coming, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |
+| Full rule list filters, rules as code | coming, [#529](https://github.com/digitalis-io/pulsus-dash/issues/529) |
 | Authoring and link permissions | coming, [#530](https://github.com/digitalis-io/pulsus-dash/issues/530) |
 | Silences, maintenance windows and mute timings | designed ([T16](../../designs/technical/T16-alert-evaluator.md) §4.8), not yet scheduled (epic [#12](https://github.com/digitalis-io/pulsus-dash/issues/12)) |
 | Other rule kinds (SLO burn rate, entity templates, journey, composite) and TraceQL rules | designed ([07](../../designs/product/07-alerting.md) §3.1), not yet scheduled |

@@ -91,6 +91,7 @@ func TestRulePermissionDeclared(t *testing.T) {
 		"updateAlertRule": "alert.rule.write", "deleteAlertRule": "alert.rule.write",
 		"listAlertRuleVersions": "alert.rule.read", "getAlertRuleVersion": "alert.rule.read",
 		"pauseAlertRule": "alert.rule.write", "resumeAlertRule": "alert.rule.write",
+		"previewAlertRule": "alert.rule.write",
 	}
 	found := map[string]bool{}
 	for path, ops := range spec.Paths {

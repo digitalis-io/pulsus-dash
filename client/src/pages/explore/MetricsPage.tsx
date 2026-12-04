@@ -9,6 +9,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import type { RankBy } from '../../boards/rank';
 import { useApi } from '../../app/providers';
 import type { PromMetadata } from '../../data/decode';
@@ -40,6 +41,7 @@ import { cx } from '../../kit/cx';
 import { ContextSummary } from '../../shell/ContextSummary';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
+import { contextSearchString } from '../../state/contextSearch';
 import { useExploreFilters } from '../../state/useExploreFilters';
 import { useExploreParams } from '../../state/useExploreParams';
 import { useTimeContext } from '../../state/useTimeContext';
@@ -62,7 +64,8 @@ export function MetricsPage() {
   const api = useApi();
   const queryClient = useQueryClient();
   const { tenant } = useShellRoute();
-  const { window: win, dispatch, anchorMs, refreshEpoch } = useTimeContext();
+  const { window: win, dispatch, anchorMs, refreshEpoch, search } = useTimeContext();
+  const navigate = useNavigate();
   const { params, set } = useExploreParams();
   // The board's label filters, which the server applies to every selector (#193, T25-010).
   const exploreFilters = useExploreFilters();
@@ -277,6 +280,21 @@ export function MetricsPage() {
     diagnostics,
   });
 
+  // Create alert (#528 §3.5, T09): the query, the rate chip and the label filters go in
+  // navigation state, never in the URL; the search sent keeps only the time context.
+  const onCreateAlert = useCallback(() => {
+    void navigate(`/t/${tenant}/alerts/rules/new${contextSearchString(search)}`, {
+      state: {
+        prefill: {
+          lang: 'promql',
+          query: q,
+          rate: params.rate === 'off' ? 'off' : 'on',
+          filters: exploreFilters.filters.map((f) => ({ label: f.key, value: f.value })),
+        },
+      },
+    });
+  }, [navigate, tenant, search, q, params.rate, exploreFilters.filters]);
+
   return (
     <InspectorHost
       surface="explore"
@@ -300,6 +318,7 @@ export function MetricsPage() {
           onPick={onPick}
           status={<QueryStatus view={view} onNarrow={onNarrow} />}
           runReady={runReady}
+          onCreateAlert={onCreateAlert}
           editorRef={editorRef}
           runButtonRef={runButtonRef}
         />
