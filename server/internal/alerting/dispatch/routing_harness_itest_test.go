@@ -61,6 +61,9 @@ func (e *henv) routedVersion(org core.OrgID) int64 {
 func (e *henv) route(t *testing.T, d *Dispatcher, w writer, org core.OrgID, tree string) int64 {
 	t.Helper()
 	v := e.put(t, org, tree)
+	d.mu.Lock()
+	d.orgs = nil // the organisation may be new: re-read the list
+	d.mu.Unlock()
 	e.pass(t, d, w)
 	if got := e.routedVersion(org); got != v {
 		t.Fatalf("routed version %d after the pass, want %d", got, v)

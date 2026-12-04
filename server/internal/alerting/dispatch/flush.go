@@ -90,9 +90,10 @@ func (d *Dispatcher) flush(ctx context.Context, w writer, org core.OrgID, gh [32
 	now := d.o.Clock()
 	fence := w.Fence()
 	var out flushed
+	c := d.cuts[org]
 	err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 		out = flushed{}
-		return d.flushTx(ctx, tx, org, gh, now, fence, &out)
+		return d.flushTx(ctx, tx, org, gh, now, fence, c, &out)
 	})
 	if err != nil {
 		return false, err
@@ -124,17 +125,38 @@ func (d *Dispatcher) flush(ctx context.Context, w writer, org core.OrgID, gh [32
 	return out.again, nil
 }
 
-// flushTx is one deadline's transaction.
-func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgID, gh [32]byte, now time.Time, fence core.Fence,
+// dueAgain reports whether a group with deadline next is due again in this pass: at or before now
+// and, while a cut is pending, before B.
+func dueAgain(next, now time.Time, c *cut) bool {
+	return !next.After(now) && (c == nil || next.Before(c.b))
+}
+
+// flushTx is one deadline's transaction: the routed flush in an organisation with a routed
+// version (#575 §4.3), the interim route's otherwise. While a cut is pending only a deadline
+// before B is decided, and the cutoff is at most E_B (§4.1 step 3).
+func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgID, gh [32]byte, now time.Time, fence core.Fence, c *cut,
 	out *flushed) error {
-	g, ok, err := tx.LockNotifyGroup(ctx, gh)
-	if err != nil || !ok || g.NextFlushAt.After(now) {
+	if err := tx.MarkDispatcher(ctx); err != nil {
 		return err
 	}
+	g, ok, err := tx.LockNotifyGroup(ctx, gh)
+	if err != nil || !ok || g.NextFlushAt.After(now) || (c != nil && !g.NextFlushAt.Before(c.b)) {
+		return err
+	}
+	enabled, routed, ok, err := tx.DispatchState(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		enabled = now
+	}
 	out.due = true
+	g.Fencing = fence.Token
+	if routed > 0 {
+		return d.flushRouted(ctx, tx, org, g, now, fence, c, enabled, routed, out)
+	}
 	wd := g.NextFlushAt
 	out.lag = now.Sub(wd)
-	g.Fencing = fence.Token
 	// A deadline inside a pause span of the rule decides nothing (#616): from paused_at until the
 	// span is settled (the first resumed evaluation with no instance Paused or awaiting damping
 	// confirmation), for every span, also when deadlines are caught up late across several pauses:
@@ -150,7 +172,7 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	}
 	holdDeadline := func() error {
 		g.NextFlushAt, g.Cutoff = wd.Add(d.o.Timing.GroupInterval), nil
-		out.again = !g.NextFlushAt.After(now)
+		out.again = dueAgain(g.NextFlushAt, now, c)
 		return tx.UpdateNotifyGroup(ctx, g)
 	}
 	if hold.Holds(wd) {
@@ -159,12 +181,16 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	// The ingestion cutoff: the rule's events up to the newest pending one when the deadline was
 	// first tried must be folded before it is decided; newer events wait for the next deadline.
 	if g.Cutoff == nil {
-		c, err := tx.RuleMaxPending(ctx, g.Rule)
+		max, err := tx.RuleMaxPending(ctx, g.Rule)
 		if err != nil {
 			return err
 		}
-		if c != nil {
-			g.Cutoff = c
+		if max != nil && c != nil && *max > c.eb {
+			eb := c.eb
+			max = &eb
+		}
+		if max != nil {
+			g.Cutoff = max
 			if err := tx.UpdateNotifyGroup(ctx, g); err != nil {
 				return err
 			}
@@ -179,13 +205,6 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 			out.deferred = true
 			return nil
 		}
-	}
-	enabled, ok, err := tx.DispatchState(ctx)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		enabled = now
 	}
 	rows, err := tx.GroupEpisodes(ctx, gh)
 	if err != nil {
@@ -222,7 +241,8 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	if err != nil {
 		return err
 	}
-	f := &flusher{c: ctx, d: d, tx: tx, org: org, g: &g, w: wd, now: now, fence: fence, out: out}
+	f := &flusher{c: ctx, d: d, tx: tx, org: org, g: &g, w: wd, now: now, fence: fence, out: out, cut: c, gi: d.o.Timing.GroupInterval,
+		wait: func([]Episode) time.Duration { return d.o.Timing.GroupWait }}
 
 	// Retire the recorded receiver's lineage when the route, the rule's notify revision or the
 	// receiver changed, or the rule does not notify (T16-029): a reset row, then closed at W.
@@ -336,6 +356,15 @@ type flusher struct {
 	now   time.Time
 	fence core.Fence
 	out   *flushed
+	cut   *cut
+	// gi is the group's interval; wait the first wait of a group recreated for episodes that
+	// start after W.
+	gi   time.Duration
+	wait func([]Episode) time.Duration
+	// rev, when not nil, records each sent member's notify revision (a routed group's rows).
+	rev func(Episode) int64
+	// routeID is the nflog rows' route id.
+	routeID string
 }
 
 // row writes the lineage's next nflog row, opening a lineage with a random id when l is nil; it
@@ -360,8 +389,12 @@ func (f *flusher) row(l *store.Lineage, receiver uuid.UUID, reason string, firin
 	}
 	l.LastSeq = seq
 	key := NflogKey(f.org, l.ID, seq)
-	err = f.tx.InsertNflog(f.ctx(), store.NflogRow{Lineage: l.ID, Seq: seq, IdemKey: key, RouteID: routeID, GroupKey: f.g.GroupKey,
-		Firing: sentJSON(firing), Resolved: sentJSON(resolved), FiringHash: SetHash(membersOf(firing)), ResolvedHash: SetHash(membersOf(resolved)),
+	rid := f.routeID
+	if rid == "" {
+		rid = routeID
+	}
+	err = f.tx.InsertNflog(f.ctx(), store.NflogRow{Lineage: l.ID, Seq: seq, IdemKey: key, RouteID: rid, GroupKey: f.g.GroupKey,
+		Firing: sentJSON(firing, f.rev), Resolved: sentJSON(resolved, f.rev), FiringHash: SetHash(membersOf(firing)), ResolvedHash: SetHash(membersOf(resolved)),
 		Reason: reason, Jobs: int64(jobs), WindowStart: f.w, SentAt: f.now, Fence: f.fence.Token})
 	if err != nil {
 		return nil, [32]byte{}, err
@@ -406,6 +439,29 @@ func (f *flusher) send(open *store.Lineage, rt route, dec Decision, win Window, 
 	if err != nil {
 		return nil, fmt.Errorf("dispatch: payload: %w", err)
 	}
+	return f.enqueue(l, key, rt, jobs, payload)
+}
+
+// sendRouted writes a routed decision's row (firing with H, the resolved members) and enqueues the
+// payload n on every enabled integration when it notifies.
+func (f *flusher) sendRouted(open *store.Lineage, rt route, dec Decision, firing, resolved []Episode, n notify.Notification) (*store.Lineage, error) {
+	jobs := 0
+	if len(rt.integ) > 0 && (dec.Status == "firing" || rt.sendResolved) {
+		jobs = len(rt.integ)
+	}
+	l, key, err := f.row(open, rt.snap.Receiver, dec.Reason, firing, resolved, jobs)
+	if err != nil || jobs == 0 {
+		return l, err
+	}
+	payload, err := json.Marshal(n)
+	if err != nil {
+		return nil, fmt.Errorf("dispatch: payload: %w", err)
+	}
+	return f.enqueue(l, key, rt, jobs, payload)
+}
+
+// enqueue writes one notification job per enabled integration of rt for the row key.
+func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, payload []byte) (*store.Lineage, error) {
 	batch := make([]store.NewDeliveryJob, 0, jobs)
 	for _, idx := range rt.integ {
 		id, err := core.NewID()
@@ -456,8 +512,8 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, e
 		return err
 	}
 	if active || kept {
-		f.g.NextFlushAt, f.g.Cutoff = f.w.Add(f.d.o.Timing.GroupInterval), nil
-		f.out.again = !f.g.NextFlushAt.After(f.now)
+		f.g.NextFlushAt, f.g.Cutoff, f.g.CutoffHolds = f.w.Add(f.gi), nil, nil
+		f.out.again = dueAgain(f.g.NextFlushAt, f.now, f.cut)
 		return f.tx.UpdateNotifyGroup(f.ctx(), *f.g)
 	}
 	if open != nil {
@@ -478,7 +534,11 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, e
 		}
 	}
 	ng := *f.g
-	ng.NextFlushAt, ng.Cutoff, ng.CreatedAt = maxTime(origin.Add(f.d.o.Timing.GroupWait), enabled), nil, f.now
-	f.out.again = !ng.NextFlushAt.After(f.now)
+	ng.NextFlushAt, ng.Cutoff, ng.CutoffHolds, ng.CreatedAt, ng.Decided = maxTime(origin.Add(f.wait(future)), enabled), nil, nil, f.now, false
+	ng.Receiver, ng.RouteRevision, ng.ReceiverRevision = nil, nil, nil
+	if ng.ReceiverRef == nil { // a legacy group keeps its recorded receiver and revisions
+		ng.Receiver, ng.RouteRevision = f.g.Receiver, f.g.RouteRevision
+	}
+	f.out.again = dueAgain(ng.NextFlushAt, f.now, f.cut)
 	return f.tx.EnsureNotifyGroup(f.ctx(), ng)
 }

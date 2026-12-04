@@ -51,7 +51,7 @@ func TestRoutedPauseCatchUp(t *testing.T) {
 			})
 			e.passAt(t, d2, w2, f.Add(15*time.Minute))
 			e.passAt(t, d2, w2, f.Add(20*time.Minute))
-			if got := reasons(e.nflog(t, e.org), true); got != "first,all_resolved" {
+			if got := reasons(e.nflog(t, e.org), false); got != "first,all_resolved" {
 				t.Fatalf("nflog %s, want first,all_resolved", got)
 			}
 			if n := e.n(t, "SELECT count(*) FROM nflog n, jsonb_array_elements(n.resolved) m WHERE n.org_id = $1", e.org); n != 1 {

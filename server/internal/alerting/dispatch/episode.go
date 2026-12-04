@@ -266,12 +266,104 @@ type RoutedWindow struct {
 	Fresh                  bool
 }
 
-// WindowRouted is the routed group's window at w (§4.3 steps 6 to 8).
-func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]RuleState, legacyRev int64) RoutedWindow {
-	return RoutedWindow{}
+// ruleOf is the rule of a fingerprint (its first 16 bytes).
+func ruleOf(k [24]byte) uuid.UUID {
+	var u uuid.UUID
+	copy(u[:], k[:16])
+	return u
 }
 
-// DecideRouted is the routed decision table (§4.3), first matching row.
+// WindowRouted is the routed group's window at w (§4.3 steps 6 to 8, N7, R5-2). A rule missing
+// from rules (gone) counts as notifying and not held. Eligible members are those of notifying,
+// non-held rules. Active is the eligible episodes running at w; a latest firing member whose
+// recorded notify revision n (legacyRev when it has none) differs from its rule's is fresh: it is
+// neither kept nor resolved, and when it is active the decision is a first. Held (H) is the latest
+// firing members of held, still-notifying rules whose copy is still in the group and whose n is the
+// rule's revision. Resolved is the eligible, non-fresh latest firing members that ended. A latest
+// member whose copy left the group (withdrawn) is in none of them.
+func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]RuleState, legacyRev int64) RoutedWindow {
+	state := func(k [24]byte) RuleState {
+		if rs, ok := rules[ruleOf(k)]; ok {
+			return rs
+		}
+		return RuleState{Notify: true}
+	}
+	rev := func(m Member) int64 {
+		if n, ok := last.Revs[m.Bytes()]; ok {
+			return n
+		}
+		return legacyRev
+	}
+	sent := make(map[[33]byte]Member, len(last.Firing))
+	for _, m := range last.Firing {
+		sent[m.Bytes()] = m
+	}
+	var win RoutedWindow
+	byID := make(map[[33]byte]*Episode, len(eps))
+	for i := range eps {
+		e := &eps[i]
+		byID[e.Bytes()] = e
+		rs := state(e.Key)
+		if !rs.Notify || rs.Held || !e.activeAt(w) {
+			continue
+		}
+		win.Active = append(win.Active, *e)
+		if m, ok := sent[e.Bytes()]; ok && rev(m) != rs.Revision {
+			win.Fresh = true
+		}
+	}
+	for _, m := range last.Firing {
+		e, present := byID[m.Bytes()]
+		if !present {
+			continue // withdrawn
+		}
+		rs := state(m.Key)
+		switch {
+		case !rs.Notify:
+		case rs.Held:
+			if rev(m) == rs.Revision {
+				win.Held = append(win.Held, *e)
+			}
+		case rev(m) != rs.Revision:
+			// fresh: neither kept nor resolved
+		case !e.activeAt(w):
+			win.Resolved = append(win.Resolved, *e)
+		}
+	}
+	return win
+}
+
+// DecideRouted is the routed decision table (§4.3), first matching row. A latest row with an empty
+// firing set (an all_resolved kept open by a held member) reads as no row.
 func DecideRouted(last Last, win RoutedWindow, w time.Time, repeat time.Duration, sendResolved bool) Decision {
+	firing := Decision{Send: true, Status: "firing"}
+	noRow := !last.Found || len(last.Firing) == 0
+	switch {
+	case noRow && len(win.Active) == 0:
+		return Decision{}
+	case noRow || win.Fresh:
+		firing.Reason = "first"
+		return firing
+	}
+	sent := make(map[[33]byte]bool, len(last.Firing))
+	for _, m := range last.Firing {
+		sent[m.Bytes()] = true
+	}
+	for _, e := range win.Active {
+		if !sent[e.Bytes()] {
+			firing.Reason = "new_alerts"
+			return firing
+		}
+	}
+	switch {
+	case len(win.Active) == 0 && len(win.Held) == 0 && len(win.Resolved) > 0:
+		return Decision{Send: true, Reason: "all_resolved", Status: "resolved"}
+	case len(win.Resolved) > 0 && sendResolved:
+		firing.Reason = "some_resolved"
+		return firing
+	case len(win.Active) > 0 && w.Sub(last.SentAt) >= repeat:
+		firing.Reason = "repeat"
+		return firing
+	}
 	return Decision{}
 }

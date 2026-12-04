@@ -867,7 +867,7 @@ func TestReceiverRevisionScopes(t *testing.T) {
 			gx, gd := `r1|cp-x|{alertname="A"}`, `r1|@default|{alertname="A"}`
 			byGroup := func() map[string]string {
 				out := map[string]string{}
-				rows, err := e.super.Rows(`SELECT n.group_key, string_agg(n.reason || '@' || p.uid, ',' ORDER BY n.window_start, n.seq) FROM nflog n
+				rows, err := e.super.Rows(`SELECT n.group_key, string_agg(n.reason || '@' || p.uid, ',' ORDER BY n.window_start, n.reason <> 'reset', n.seq) FROM nflog n
 					JOIN nflog_lineages l ON l.org_id = n.org_id AND l.id = n.lineage_id JOIN contact_points p ON p.org_id = l.org_id AND p.id = l.receiver
 					WHERE n.org_id = $1 GROUP BY n.group_key`, e.org)
 				if err != nil {

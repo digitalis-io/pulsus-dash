@@ -156,13 +156,24 @@ const (
 	ConflictDefaultTaken        = "default_taken"
 	ConflictTestRunning         = "test_running"
 	ConflictIntegrationDisabled = "integration_disabled"
+	// ConflictInUse: a notification policy version in [routed, head] or a group's receiver
+	// reference names the contact point (#575); Refs lists them.
+	ConflictInUse = "contact_point_in_use"
 )
+
+// ContactPointRefs are what names a contact point being deleted (#575): the policy versions and
+// the number of notification groups.
+type ContactPointRefs struct {
+	Versions []int64
+	Groups   int64
+}
 
 // ContactPointConflictError is a 409. Current is set only for ConflictStale (If-Match does not
 // equal the version, T11-005): the contact point as it is now, read under the lock.
 type ContactPointConflictError struct {
 	Current *ContactPoint
 	Reason  string
+	Refs    *ContactPointRefs // set for ConflictInUse
 }
 
 func (e *ContactPointConflictError) Error() string { return "contact point conflict: " + e.Reason }

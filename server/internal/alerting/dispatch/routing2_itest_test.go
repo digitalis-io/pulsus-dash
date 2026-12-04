@@ -67,8 +67,8 @@ func TestShortIntervalBounded(t *testing.T) {
 					t.Errorf("resolution of %s sent %v after it, want at most one pass (2 s) + 1 s", row[0], delay)
 				}
 			}
-			if n := e.n(t, "SELECT coalesce(max(c), 0) FROM (SELECT count(*) AS c FROM nflog WHERE org_id = $1 GROUP BY sent_at) x", e.org); n > 1 {
-				t.Errorf("%d rows in one pass, want repeats coalesced to one", n)
+			if n := e.n(t, "SELECT coalesce(max(c), 0) FROM (SELECT count(*) AS c FROM nflog WHERE org_id = $1 AND reason <> 'reset' GROUP BY sent_at) x", e.org); n > 1 {
+				t.Errorf("%d rows in one pass, want repeats coalesced to one:\n%s", n, fmtRows(e.nflog(t, e.org)))
 			}
 			if n := e.n(t, "SELECT count(*) FROM nflog WHERE org_id = $1 AND reason = 'repeat'", e.org); n > 31 {
 				t.Errorf("%d repeats in 30 minutes, want about one a minute", n)

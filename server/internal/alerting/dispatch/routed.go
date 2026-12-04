@@ -1,0 +1,360 @@
+package dispatch
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+)
+
+// The flush of a group in a routed organisation (#575 §4.3, ADR-0077): a routed group, or a
+// legacy group retained at the switch, decided per rule under the routed version.
+
+// routedTiming is a group's timings (N4, R3-1): the shortest interval, repeat and wait over every
+// route in every present copy's route ids; a copy without route ids (legacy) or a route the
+// version no longer has counts as the root.
+func routedTiming(comp *policy.Compiled, rows []store.EpisodeRow) policy.Timing {
+	root := comp.Root().Timing
+	var t policy.Timing
+	seen := false
+	merge := func(x policy.Timing) {
+		if !seen {
+			t, seen = x, true
+			return
+		}
+		t.GroupWait, t.GroupInterval, t.RepeatInterval = min(t.GroupWait, x.GroupWait), min(t.GroupInterval, x.GroupInterval),
+			min(t.RepeatInterval, x.RepeatInterval)
+	}
+	for _, r := range rows {
+		if len(r.RouteIDs) == 0 {
+			merge(root)
+			continue
+		}
+		for _, id := range r.RouteIDs {
+			if n, ok := comp.Node(id); ok {
+				merge(n.Timing)
+			} else {
+				merge(root)
+			}
+		}
+	}
+	if !seen {
+		return root
+	}
+	return t
+}
+
+// catchUp is the deadline a routed group decides at (R4-3, R5-1): the latest next + k·interval at
+// or before now and, while a cut is pending, before B; next itself when it is the only one.
+func catchUp(next, now time.Time, gi time.Duration, c *cut) time.Time {
+	if gi <= 0 || now.Before(next) {
+		return next
+	}
+	k := int64(now.Sub(next) / gi)
+	if c != nil {
+		if kb := int64((c.b.Sub(next) - 1) / gi); kb < k {
+			k = max(kb, 0)
+		}
+	}
+	return next.Add(time.Duration(k) * gi)
+}
+
+func sortedUUIDs(m map[uuid.UUID]bool) []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(m))
+	for id := range m {
+		out = append(out, id)
+	}
+	slices.SortFunc(out, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	return out
+}
+
+// flushRouted decides a group of a routed organisation at W* (§4.3), in the caller's transaction
+// with the group locked and due:
+//  1. W* is the latest due deadline (catch-up, decided once); the contributing rules are those of
+//     the group's copies and of the latest row's members.
+//  2. Held are the contributing rules whose pause spans hold W*; all held: no decision, the next
+//     deadline is W* + interval and the cutoff is cleared.
+//  3. The cutoff: the organisation's newest pending event (a legacy group: its rule's), at most E_B
+//     while a cut is pending, stored with the held rules and re-taken when they differ; while an
+//     event up to it is pending the deadline is deferred.
+//  4. One RoutedSnapshot; the snapshot's paused rules are held too; a deleted rule's open
+//     episodes end at max(start, deleted_at) (a rule gone at W*) and stay eligible.
+//  5. The recorded receiver's lineage is retired when the contact point or its revision changed
+//     (@default: the route revision; an explicit uid: its receiver revision).
+//  6. to 9. WindowRouted and DecideRouted with the shortest repeat; a sending row records each
+//     member's rule revision; cleanup; decided.
+func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.OrgID, g store.NotifyGroupRow, now time.Time, fence core.Fence,
+	c *cut, enabled time.Time, routed int64, out *flushed) error {
+	comp, err := policy.Load(ctx, tx, d.cache, org, routed)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.GroupEpisodes(ctx, g.Hash)
+	if err != nil {
+		return err
+	}
+	eps := make([]Episode, 0, len(rows))
+	routesOf := map[[33]byte][]string{}
+	for _, r := range rows {
+		e, err := episodeFromRow(r)
+		if err != nil {
+			return err
+		}
+		eps = append(eps, e)
+		routesOf[e.Bytes()] = r.RouteIDs
+	}
+	tm := routedTiming(comp, rows)
+	w := catchUp(g.NextFlushAt, now, tm.GroupInterval, c)
+	out.lag = now.Sub(w)
+	ref := policy.DefaultRef
+	if g.ReceiverRef != nil {
+		ref = *g.ReceiverRef
+	}
+	contributing := map[uuid.UUID]bool{}
+	for _, e := range eps {
+		contributing[ruleOf(e.Key)] = true
+	}
+	if g.Receiver != nil {
+		if l, ok, err := tx.OpenLineage(ctx, *g.Receiver, g.Hash); err != nil {
+			return err
+		} else if ok {
+			row, found, err := tx.LastNflog(ctx, l.ID)
+			if err != nil {
+				return err
+			}
+			if found {
+				ms, err := parseSent(row.Firing)
+				if err != nil {
+					return err
+				}
+				for _, m := range ms {
+					contributing[ruleOf(m.Key)] = true
+				}
+			}
+		}
+	}
+	rules := sortedUUIDs(contributing)
+	hold := func() error {
+		g.NextFlushAt, g.Cutoff, g.CutoffHolds = w.Add(tm.GroupInterval), nil, nil
+		out.again = dueAgain(g.NextFlushAt, now, c)
+		return tx.UpdateNotifyGroup(ctx, g)
+	}
+	spans, err := tx.RulePauseHolds(ctx, rules, w)
+	if err != nil {
+		return err
+	}
+	held := map[uuid.UUID]bool{}
+	for _, r := range rules {
+		if store.PauseHold(spans[r]).Holds(w) {
+			held[r] = true
+		}
+	}
+	if len(rules) > 0 && len(held) == len(rules) {
+		return hold()
+	}
+	heldList := sortedUUIDs(held)
+	if g.Cutoff != nil && !slices.Equal(g.CutoffHolds, heldList) {
+		g.Cutoff = nil // the held rules changed: re-take the cutoff
+	}
+	if g.Cutoff == nil {
+		var max *int64
+		if g.Rule == uuid.Nil {
+			max, err = tx.OrgMaxPending(ctx)
+		} else {
+			max, err = tx.RuleMaxPending(ctx, g.Rule)
+		}
+		if err != nil {
+			return err
+		}
+		if max != nil && c != nil && *max > c.eb {
+			eb := c.eb
+			max = &eb
+		}
+		if max != nil {
+			g.Cutoff, g.CutoffHolds = max, heldList
+			if err := tx.UpdateNotifyGroup(ctx, g); err != nil {
+				return err
+			}
+		}
+	}
+	if g.Cutoff != nil {
+		var pending bool
+		if g.Rule == uuid.Nil {
+			pending, err = tx.OrgPendingThrough(ctx, *g.Cutoff)
+		} else {
+			pending, err = tx.RulePendingThrough(ctx, g.Rule, *g.Cutoff)
+		}
+		if err != nil {
+			return err
+		}
+		if pending {
+			out.deferred = true
+			return nil
+		}
+	}
+	if err := d.hooks.call(ctx, hookFlushBeforeSnapshot, g.GroupKey); err != nil {
+		return err
+	}
+	snap, err := tx.RoutedSnapshot(ctx, ref, rules)
+	if err != nil {
+		return err
+	}
+	for _, r := range rules {
+		if rs, ok := snap.Rules[r]; ok && rs.DeletedAt == nil && rs.Paused {
+			held[r] = true
+		}
+	}
+	if len(rules) > 0 && len(held) == len(rules) {
+		return hold()
+	}
+	// A deleted (or gone) rule's open episodes end at max(start, deleted_at) (W* when gone).
+	var ended []store.EpisodeRow
+	for i := range eps {
+		if eps[i].End != nil {
+			continue
+		}
+		rs, ok := snap.Rules[ruleOf(eps[i].Key)]
+		if ok && rs.DeletedAt == nil {
+			continue
+		}
+		at := w
+		if ok {
+			at = rs.DeletedAt.UTC()
+		}
+		end := maxTime(at, eps[i].Start)
+		eps[i].End = &end
+		r, err := episodeRow(g.Hash, ruleOf(eps[i].Key), eps[i])
+		if err != nil {
+			return err
+		}
+		r.RouteIDs = routesOf[eps[i].Bytes()]
+		ended = append(ended, r)
+	}
+	if err := tx.UpsertEpisodes(ctx, ended); err != nil {
+		return err
+	}
+	rt, err := decodeRoute(store.RouteSnapshot{Found: snap.Found, Receiver: snap.Receiver, Name: snap.Name, Delivery: snap.Delivery,
+		Integrations: snap.Integrations})
+	if err != nil {
+		return err
+	}
+	states := map[uuid.UUID]RuleState{}
+	for _, r := range rules {
+		if rs, ok := snap.Rules[r]; ok {
+			states[r] = RuleState{Revision: rs.NotifyRevision, Notify: rs.Notify, Held: held[r]}
+		}
+	}
+	h := payloadHead{groupKey: g.GroupKey, routeID: routeID, routePath: []string{routeID}, groupLabels: map[string]string{}}
+	fp := routedFingerprint
+	if g.ReceiverRef == nil { // a legacy group keeps its payload's group fields and fingerprints
+		h.groupLabels = map[string]string{"alertname": snap.Rules[g.Rule].Title}
+		fp = legacyFingerprint
+	} else if len(g.GroupLabels) > 0 {
+		if err := json.Unmarshal(g.GroupLabels, &h.groupLabels); err != nil {
+			return fmt.Errorf("dispatch: group labels: %w", err)
+		}
+	}
+	for _, r := range rows {
+		if len(r.RouteIDs) > 0 {
+			if n, ok := comp.Node(r.RouteIDs[0]); ok {
+				h.routeID, h.routePath = n.ID, n.Path
+			}
+			break
+		}
+	}
+	f := &flusher{c: ctx, d: d, tx: tx, org: org, g: &g, w: w, now: now, fence: fence, out: out, cut: c, gi: tm.GroupInterval,
+		routeID: h.routeID, rev: func(e Episode) int64 { return states[ruleOf(e.Key)].Revision },
+		wait: func(future []Episode) time.Duration {
+			var fr []store.EpisodeRow
+			for _, e := range future {
+				fr = append(fr, store.EpisodeRow{RouteIDs: routesOf[e.Bytes()]})
+			}
+			return routedTiming(comp, fr).GroupWait
+		}}
+
+	// Retire the recorded receiver's lineage when the contact point or its revision changed.
+	explicit := ref != policy.DefaultRef
+	cur, rec := snap.RouteRevision, g.RouteRevision
+	if explicit {
+		cur, rec = snap.ReceiverRevision, g.ReceiverRevision
+	}
+	if g.Receiver != nil {
+		old, ok, err := tx.OpenLineage(ctx, *g.Receiver, g.Hash)
+		if err != nil {
+			return err
+		}
+		if ok && (!snap.Found || snap.Receiver != *g.Receiver || rec == nil || *rec != cur) {
+			if err := f.reset(old, *g.Receiver); err != nil {
+				return err
+			}
+		}
+	}
+	g.Receiver = nil
+	if snap.Found {
+		g.Receiver = &snap.Receiver
+	}
+	if explicit {
+		g.ReceiverRevision = &cur
+	} else {
+		g.RouteRevision = &cur
+	}
+	legacyRev := int64(0)
+	if g.NotifyRevision != nil {
+		legacyRev = *g.NotifyRevision
+	}
+	var open *store.Lineage
+	var latest []Member
+	if snap.Found {
+		last := Last{}
+		l, ok, err := tx.OpenLineage(ctx, snap.Receiver, g.Hash)
+		if err != nil {
+			return err
+		}
+		if ok {
+			open = &l
+			row, found, err := tx.LastNflog(ctx, l.ID)
+			if err != nil {
+				return err
+			}
+			if found {
+				ms, revs, err := parseSentRevs(row.Firing)
+				if err != nil {
+					return err
+				}
+				last = Last{Found: true, Seq: row.Seq, Firing: ms, SentAt: row.SentAt, Revs: revs}
+			}
+		}
+		latest = last.Firing
+		win := WindowRouted(eps, last, w, states, legacyRev)
+		dec := DecideRouted(last, win, w, tm.RepeatInterval, rt.sendResolved)
+		if dec.Send {
+			if len(rt.integ) > 0 || dec.Reason == "all_resolved" {
+				firing := append(slices.Clone(win.Active), win.Held...)
+				infoOf := func(e Episode) ruleInfo {
+					r := ruleOf(e.Key)
+					rs := snap.Rules[r]
+					return ruleInfo{ID: r, UID: rs.UID, Title: rs.Title, Severity: rs.Severity, Annotations: rs.Annotations}
+				}
+				l, err := f.sendRouted(open, rt, dec, firing, win.Resolved, buildPayload(h, dec, firing, win.Resolved, rt.sendResolved,
+					d.o.PublicURL, infoOf, fp))
+				if err != nil {
+					return err
+				}
+				open, latest = l, membersOf(firing)
+			} else {
+				out.skipped = "no_integration"
+			}
+		}
+	} else if len(WindowRouted(eps, Last{}, w, states, legacyRev).Active) > 0 {
+		out.skipped = "no_receiver"
+	}
+	g.Decided = true
+	return f.cleanup(eps, open, latest, enabled)
+}

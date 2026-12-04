@@ -129,7 +129,7 @@ func TestWindowDecideTable(t *testing.T) {
 		t.Errorf("decision %+v, want new_alerts", d)
 	}
 	// The row stores firing [b] and resolved [a].
-	fj, rj := sentJSON(win.Active), sentJSON(win.Resolved)
+	fj, rj := sentJSON(win.Active, nil), sentJSON(win.Resolved, nil)
 	if string(fj) != `[{"k":"`+hexKey(b)+`","s":"firing","t":`+ms(5)+`}]` || string(rj) != `[{"k":"`+hexKey(a)+`","s":"firing","t":`+ms(0)+`}]` {
 		t.Errorf("row firing %s resolved %s", fj, rj)
 	}
@@ -256,7 +256,7 @@ func TestDecideTableRouted(t *testing.T) {
 	}
 	for _, c := range cases {
 		win := WindowRouted(c.eps, c.last, w, c.rules, c.legacy)
-		d := DecideRouted(c.last, win, w, time.Hour, c.send)
+		d := DecideRouted(c.last, win, w, time.Minute, c.send)
 		got := want{reason: d.Reason, status: d.Status, firing: membersOf(append(append([]Episode(nil), win.Active...), win.Held...)),
 			resolved: membersOf(win.Resolved)}
 		if !d.Send {

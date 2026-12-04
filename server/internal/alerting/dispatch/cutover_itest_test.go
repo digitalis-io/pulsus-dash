@@ -4,6 +4,8 @@ package dispatch
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"sort"
@@ -295,6 +297,8 @@ type killRun struct {
 	decisions map[string][]string
 	jobs      []sentJob
 	e         *henv
+	kills     map[hookPoint]int // the kills at each hook point
+	lost      int               // the lost replies
 }
 
 func runKillScenario(t *testing.T, c storetest.Cluster, kill bool) killRun {
@@ -314,12 +318,13 @@ func runKillScenario(t *testing.T, c storetest.Cluster, kill bool) killRun {
 	}
 	d, w := newLeader()
 	scen := rand.New(rand.NewPCG(575, 1))
-	kills := rand.New(rand.NewPCG(575, 2))
-	t0 := e.clock.Now()
+	killRand := rand.New(rand.NewPCG(575, 2))
+	t0 := time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC) // both runs share the clock
 	e.clock.Set(t0)
 	e.route(t, d, w, e.org, `{"groupBy":["team"],"routes":[]}`)
 	firing := map[byte]bool{}
 	now := t0
+	kills, lost := map[hookPoint]int{}, 0
 	// pass runs passes at now until one completes, killing the leader at the hook points in the kill
 	// run (a killed pass is retried at the same clock by a new leader), then one more pass.
 	pass := func() {
@@ -328,15 +333,19 @@ func runKillScenario(t *testing.T, c storetest.Cluster, kill bool) killRun {
 			crashed := false
 			if kill {
 				d.withHook(func(_ context.Context, p hookPoint, _ string) error {
-					if (p == hookSwitchBeforeCommit || p == hookSwitchCommitted || p == hookFlushAfterNflog) && kills.IntN(5) == 0 {
+					if (p == hookSwitchBeforeCommit || p == hookSwitchCommitted || p == hookFlushAfterNflog) && killRand.IntN(5) == 0 {
 						crashed = true
+						kills[p]++
 						cancel()
 						return errCrash
 					}
 					return nil
 				})
 				w.mu.Lock()
-				w.twice = kills.IntN(6) == 0 // a lost reply: the work is retried in a second transaction
+				w.twice = killRand.IntN(6) == 0 // a lost reply: the work is retried in a second transaction
+				if w.twice {
+					lost++
+				}
 				w.mu.Unlock()
 			}
 			e.clock.Set(now)
@@ -382,15 +391,27 @@ func runKillScenario(t *testing.T, c storetest.Cluster, kill bool) killRun {
 		now = now.Add(time.Minute)
 		pass()
 	}
-	rows, err := e.super.Rows(`SELECT p.uid || ' ' || n.group_key, n.reason || ' ' || n.firing::text || ' ' || n.resolved::text || ' ' ||
+	rows, err := e.super.Rows(`SELECT p.uid || ' ' || n.group_key, n.reason, n.firing::text, n.resolved::text,
 		to_char(n.window_start AT TIME ZONE 'UTC', 'HH24:MI:SS.MS') FROM nflog n JOIN nflog_lineages l ON l.org_id = n.org_id AND l.id = n.lineage_id
 		JOIN contact_points p ON p.org_id = l.org_id AND p.id = l.receiver WHERE n.org_id = $1 ORDER BY n.window_start, n.group_key, n.seq`, e.org)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := killRun{decisions: map[string][]string{}, jobs: e.sent(t, e.org), e: e}
+	out := killRun{decisions: map[string][]string{}, jobs: e.sent(t, e.org), e: e, kills: kills, lost: lost}
+	// The rules' ids differ between the runs: name them by title.
+	norm := strings.NewReplacer(hex.EncodeToString(rules[0][:]), "A", hex.EncodeToString(rules[1][:]), "B")
+	members := func(raw string) string {
+		var ms []sent
+		_ = json.Unmarshal([]byte(raw), &ms)
+		out := make([]string, 0, len(ms))
+		for _, m := range ms {
+			out = append(out, fmt.Sprintf("%s/%s/%d", norm.Replace(m.K), m.S, m.T))
+		}
+		sort.Strings(out)
+		return strings.Join(out, ",")
+	}
 	for _, r := range rows {
-		out.decisions[r[0]] = append(out.decisions[r[0]], r[1])
+		out.decisions[r[0]] = append(out.decisions[r[0]], r[1]+" ["+members(r[2])+"] ["+members(r[3])+"] "+r[4])
 	}
 	return out
 }
@@ -406,6 +427,15 @@ func TestCutoverLeaderKilled(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			ref := runKillScenario(t, c, false)
 			got := runKillScenario(t, c, true)
+			for _, p := range []hookPoint{hookSwitchBeforeCommit, hookSwitchCommitted, hookFlushAfterNflog} {
+				if got.kills[p] == 0 {
+					t.Errorf("no kill at hook point %d", p)
+				}
+			}
+			if got.lost == 0 {
+				t.Error("no lost reply")
+			}
+			t.Logf("kills %v, lost replies %d", got.kills, got.lost)
 			keys := map[string]bool{}
 			for k := range ref.decisions {
 				keys[k] = true

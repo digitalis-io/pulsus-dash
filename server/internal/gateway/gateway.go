@@ -127,6 +127,7 @@ func New(d Deps) http.Handler {
 	(&contactRoutes{d: d}).mount(r)
 	(&statusRoutes{d: d}).mount(r)
 	(&templateRoutes{d: d}).mount(r)
+	(&policyRoutes{d: d}).mount(r)
 	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusMethodNotAllowed, api.Invalid, "method not allowed")
 	})

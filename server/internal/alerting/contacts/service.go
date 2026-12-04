@@ -453,9 +453,33 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 		}
 		return s.audit(ctx, tx, rc, "contact_point.delete", uid, nil)
 	})
+	if store.SQLState(err) == sqlstateInUse {
+		return s.inUse(ctx, rc, uid)
+	}
 	if err != nil {
 		return mapErr(err)
 	}
 	s.logger.InfoContext(ctx, "contact point deleted", "op", "delete", "contact_point", uid, "request_id", rc.RequestID)
 	return nil
+}
+
+// sqlstateInUse is the in-use trigger's refusal (#575): a policy or a group names the contact
+// point being deleted.
+const sqlstateInUse = "PD409"
+
+// inUse is the conflict of a delete the in-use trigger refused, with what names the contact
+// point (read after the refused transaction rolled back).
+func (s *Service) inUse(ctx context.Context, rc *core.RequestCtx, uid string) error {
+	var refs store.PolicyRefs
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		refs, err = tx.PolicyRefsInUse(ctx, uid)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("contacts: policy references: %w", err)
+	}
+	s.logger.InfoContext(ctx, "contact point in use", "op", "delete", "contact_point", uid, "versions", len(refs.Versions), "groups", refs.Groups,
+		"request_id", rc.RequestID)
+	return &core.ContactPointConflictError{Reason: core.ConflictInUse, Refs: &core.ContactPointRefs{Versions: refs.Versions, Groups: refs.Groups}}
 }

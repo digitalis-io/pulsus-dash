@@ -82,20 +82,29 @@ func NflogKey(org core.OrgID, lineage uuid.UUID, seq int64) [32]byte {
 	return sha256.Sum256(b)
 }
 
-// sentMember is a sent identity in nflog.firing and nflog.resolved.
+// sentMember is a sent identity in nflog.firing and nflog.resolved. N is its rule's notify
+// revision when it was sent (#575, R3-2), absent on rows written before routing; it is not part of
+// the identity (Member.Bytes, SetHash).
 type sentMember struct {
-	K string `json:"k"` // hex of the 24-byte key
-	S string `json:"s"` // state
-	T int64  `json:"t"` // start, unix ms
+	K string `json:"k"`           // hex of the 24-byte key
+	S string `json:"s"`           // state
+	T int64  `json:"t"`           // start, unix ms
+	N *int64 `json:"n,omitempty"` // the rule's notify_revision when sent
 }
 
 func hexKey(k [24]byte) string { return hex.EncodeToString(k[:]) }
 
-// sentJSON is the identities of eps as stored in nflog: [] when none.
-func sentJSON(eps []Episode) []byte {
+// sentJSON is the identities of eps as stored in nflog: [] when none. rev, when not nil, gives
+// each member's recorded notify revision n.
+func sentJSON(eps []Episode, rev func(Episode) int64) []byte {
 	out := make([]sentMember, 0, len(eps))
 	for _, e := range eps {
-		out = append(out, sentMember{K: hexKey(e.Key), S: e.State, T: e.Start.UnixMilli()})
+		m := sentMember{K: hexKey(e.Key), S: e.State, T: e.Start.UnixMilli()}
+		if rev != nil {
+			n := rev(e)
+			m.N = &n
+		}
+		out = append(out, m)
 	}
 	b, err := json.Marshal(out)
 	if err != nil { // a slice of plain structs always marshals
@@ -106,22 +115,33 @@ func sentJSON(eps []Episode) []byte {
 
 // parseSent reads nflog.firing.
 func parseSent(b []byte) ([]Member, error) {
+	ms, _, err := parseSentRevs(b)
+	return ms, err
+}
+
+// parseSentRevs reads nflog.firing with each member's recorded notify revision (members without
+// one are absent from the map).
+func parseSentRevs(b []byte) ([]Member, map[[33]byte]int64, error) {
 	var in []sentMember
 	if err := json.Unmarshal(b, &in); err != nil {
-		return nil, fmt.Errorf("dispatch: nflog members: %w", err)
+		return nil, nil, fmt.Errorf("dispatch: nflog members: %w", err)
 	}
 	out := make([]Member, 0, len(in))
+	revs := map[[33]byte]int64{}
 	for _, s := range in {
 		raw, err := hex.DecodeString(s.K)
 		if err != nil || len(raw) != 24 {
-			return nil, fmt.Errorf("dispatch: nflog member key %q", s.K)
+			return nil, nil, fmt.Errorf("dispatch: nflog member key %q", s.K)
 		}
 		var m Member
 		copy(m.Key[:], raw)
 		m.State, m.Start = s.S, time.UnixMilli(s.T).UTC()
 		out = append(out, m)
+		if s.N != nil {
+			revs[m.Bytes()] = *s.N
+		}
 	}
-	return out, nil
+	return out, revs, nil
 }
 
 func membersOf(eps []Episode) []Member {

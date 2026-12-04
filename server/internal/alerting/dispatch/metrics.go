@@ -13,6 +13,11 @@ type metrics struct {
 	deferred prometheus.Counter
 	failed   *prometheus.CounterVec
 	lag      prometheus.Histogram
+	// The cutover's (#575 §4.4): the oldest pending head's wait this term, the dropped cuts and the
+	// switch attempts by outcome.
+	pending  prometheus.Gauge
+	deferCut prometheus.Counter
+	cutover  *prometheus.CounterVec
 }
 
 func newMetrics(reg prometheus.Registerer) (*metrics, error) {
@@ -32,11 +37,17 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 		lag: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "dash_alerting_dispatch_flush_lag_seconds",
 			Help:    "Time from a group's deadline to its decision.",
 			Buckets: []float64{0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300}}),
+		pending: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_policy_pending_seconds",
+			Help: "How long the oldest saved notification policy not yet switched to has been seen pending by this leader term."}),
+		deferCut: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_alerting_policy_cutover_deferred_total",
+			Help: "Policy cutovers whose boundary was dropped because pre-boundary work was left (a failed or still due group)."}),
+		cutover: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_dispatch_cutover_total",
+			Help: "Policy switch attempts, by outcome (switched, waiting, deferred, failed)."}, []string{"outcome"}),
 	}
 	if reg == nil {
 		return m, nil
 	}
-	for _, c := range []prometheus.Collector{m.groups, m.sent, m.jobs, m.skipped, m.deferred, m.failed, m.lag} {
+	for _, c := range []prometheus.Collector{m.groups, m.sent, m.jobs, m.skipped, m.deferred, m.failed, m.lag, m.pending, m.deferCut, m.cutover} {
 		if err := reg.Register(c); err != nil {
 			return nil, err
 		}
