@@ -72,7 +72,7 @@ UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1
 |---|---|
 | Unknown outcome (converted now, or `unknown_pending`) | A `test` job ends `failed` with `test outcome unknown`. A notification is retried after `backoff(attempt)`. If that wait passes `expires_at`, it ends `expired` instead |
 | Claimed after `expires_at` | An `expired` decision row (`not sent within delivery lifetime`); the job ends `expired` |
-| Load | Read the contact point and the integration (by uid), look up its kind, and `Validate` the settings. If the job has no body yet, compute the group id under the organisation's group key (created on first use), load the organisation's redaction policy, `Render`, and store the body with its SHA-256 (fenced, only while `body IS NULL`). Then `GetForUse` each secret field |
+| Load | Read the contact point and the integration (by uid), look up its kind, and `Validate` the settings. If the job has no body yet, compute the group id under the organisation's group key (created on first use), load the organisation's redaction policy, select the alerts (`AlertSelector`), render the title and text ([templates](templates.md#rendering-a-notification)), `Render` the body, and store it with its SHA-256 and its template fallback code (fenced, only while `body IS NULL`). Then `GetForUse` each secret field |
 | Local deadline | The claim time plus `3T + 10 s − 1 s`. If less than `3T` is left, the secrets are released and the claim is released (no row, no attempt) |
 | Send mark | One fenced transaction: first the pause flag of each rule the notification's alerts come from (a paused rule's job is held, below), then `attempt = attempt + 1` and an `in_flight` row with that attempt number. If the token no longer matches, nothing is sent |
 | Send | One `secrets.UseAll` over the integration's secrets wraps the whole request, with a deadline of `T` |
@@ -86,7 +86,8 @@ redaction outcomes write a decision row, attempt 0):
 | Contact point deleted | `contact point deleted` | permanent |
 | Integration missing, disabled, unknown kind | `integration removed`, `integration disabled`, `integration kind not supported` | permanent |
 | Settings invalid | `invalid integration settings` | permanent |
-| Payload invalid, render failed | `invalid notification payload`, `notification could not be rendered` | permanent |
+| Payload invalid, render failed (a default template or the body) | `invalid notification payload`, `notification could not be rendered` | permanent |
+| A test send's `[TEST] ` marker cannot be kept within the output's limit after redaction (#573) | `test marker could not be preserved` | permanent; test reason `redaction_failed` |
 | Redaction policy unusable (a stored document this server cannot use) or `Apply` failed | `redaction policy failed` | permanent; nothing stored or sent; one `failed` decision row, `error_class` `redaction` |
 | Redaction policy could not be read (the version read failed, or the run was cancelled) | `redaction policy unavailable` | retried; nothing stored or sent; one `retrying` decision row per job, `error_class` `redaction_unavailable` |
 | `GetForUse`: `ErrNotFound`, `ErrBinding`, `ErrDisabled`, `ErrKEKUnavailable` | `secret not usable` | permanent |
@@ -112,8 +113,16 @@ a pause through its `expires_at` ends it `expired`, never earlier. Test jobs hav
 never held.
 
 **Stored bodies.** The body is rendered once and stored in `delivery_jobs.body` (at most 4 MiB).
-Every retry and resend sends those bytes, even if the contact point changes meanwhile. One key
-therefore always carries one body.
+Every retry and resend sends those bytes, even if the contact point or its templates change
+meanwhile. One key therefore always carries one body. A body stored by a schema-14 binary (no
+`title` or `message`) is sent as stored too.
+
+**Templates (#573).** The title and text are rendered once, from the alerts actually sent, into
+the stored body: the contact point's overrides, else the defaults, under the same policy
+([templates](templates.md)). An override that fails falls back to the default, and the job's
+`template_fallback` holds its code (`parse`, `forbidden`, `exec`, `steps`, `output`, `memory`,
+`depth` or `deadline`); a trigger copies it to every attempt row, whichever binary inserts it, so the delivery history shows which sends
+used a default. The worker logs `alerting_template_fallback` with the job, kind and code only.
 
 **Redaction (T16-019, T18-024).** `Render` passes every string the body carries from the
 notification, the contact point or the configuration through the organisation's `redact.Policy`:
@@ -329,7 +338,8 @@ URLs, header values, request and response bodies, secrets and goroutine dumps ar
 | Path | What |
 |---|---|
 | `server/internal/notify/notifier.go` | `Notifier`, `SecretFields`, `DeliveryCtx`, `Receipt`, the registry |
-| `server/internal/notify/notification.go`, `keys.go` | the job payload, `JobKey` |
+| `server/internal/notify/notification.go`, `keys.go`, `model/` | the job payload, `Renderer`, `AlertSelector`, `JobKey` |
+| `server/internal/notify/templates/`, `server/internal/gotmpl/` | the [templates](templates.md) |
 | `server/internal/notify/worker.go`, `run.go` | the claim loop, the drain, one job's run |
 | `server/internal/notify/classify.go`, `backoff.go`, `ctype.go` | classification, `Retry-After`, backoff, content type class |
 | `server/internal/notify/metrics.go` | the metrics |
@@ -359,5 +369,8 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   already due.
 - Others cover stale sends, fenced marks, crashes before and after the mark, expiry, frozen
   bodies, redirects, every send error class, echoed secrets, panics, redaction and the drain.
+- `itest:template-delivery` (`templates_itest_test.go`) covers overrides, the fallback flag on the
+  job and its rows, frozen and schema-14 bodies, the `[TEST]` marker, `maxAlerts` before
+  rendering, the 4 MiB rounds and the checked replacement.
 
 Test hooks (`export_test.go`) end a run at four points without finalising, to simulate a crash.

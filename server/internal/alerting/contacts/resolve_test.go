@@ -31,8 +31,8 @@ func (fakeKind) SecretRefs(json.RawMessage) (map[string]uuid.UUID, error) {
 func (fakeKind) SecretSlots(json.RawMessage) ([]notify.SecretSlot, error) {
 	return []notify.SecretSlot{{Pointer: "/token", Key: "token"}}, nil
 }
-func (fakeKind) Render(*notify.RenderedNotification, *notify.DeliveryCtx, redact.Policy) ([]byte, error) {
-	return nil, nil
+func (fakeKind) Render(*notify.RenderedNotification, *notify.DeliveryCtx, redact.Policy) (notify.RenderResult, error) {
+	return notify.RenderResult{}, nil
 }
 func (fakeKind) Send(context.Context, *notify.RenderedNotification, *notify.DeliveryCtx) (notify.Receipt, error) {
 	return notify.Receipt{}, nil

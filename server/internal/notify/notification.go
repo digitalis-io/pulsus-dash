@@ -1,44 +1,54 @@
 package notify
 
 import (
-	"time"
+	"context"
 
-	"github.com/google/uuid"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 )
 
-// Notification is the payload of a delivery job (delivery_jobs.payload, written by #601): one
-// aggregation group's alerts, already filtered by sendResolved.
-type Notification struct {
-	V                 int               `json:"v"` // 1
-	GroupKey          string            `json:"groupKey"`
-	Status            string            `json:"status"` // firing | resolved
-	RouteID           string            `json:"routeId"`
-	Reason            string            `json:"reason"`
-	RoutePath         []string          `json:"routePath"`
-	GroupLabels       map[string]string `json:"groupLabels"`
-	CommonLabels      map[string]string `json:"commonLabels"`
-	CommonAnnotations map[string]string `json:"commonAnnotations"`
-	Alerts            []Alert           `json:"alerts"`
-}
+// Notification is the payload of a delivery job (model.Notification).
+type Notification = model.Notification
 
-// Alert is one alert of a notification. Fingerprint is 16 hex of the instance's labels_hash.
-type Alert struct {
-	Status       string            `json:"status"`
-	Labels       map[string]string `json:"labels"`
-	Annotations  map[string]string `json:"annotations"`
-	StartsAt     time.Time         `json:"startsAt"`
-	EndsAt       *time.Time        `json:"endsAt,omitempty"`
-	GeneratorURL string            `json:"generatorURL"`
-	Fingerprint  string            `json:"fingerprint"`
-	RuleID       uuid.UUID         `json:"ruleId"`
-}
+// Alert is one alert of a notification (model.Alert).
+type Alert = model.Alert
 
-// RenderedNotification is a notification with its rendered title and body text (templates,
-// T16 §4.9 row 9; empty until then). GroupID, set by the worker, is the lowercase hex
-// HMAC-SHA256 of GroupKey under the organisation's group key (GroupID): an integration sends it
-// instead of the internal group key, which embeds group label names and values.
+// RenderedNotification is a notification with its rendered title and text (#573): the alerts are
+// the ones selected for sending, Title and Text the finished outputs of the templates. GroupID,
+// set by the worker, is the lowercase hex HMAC-SHA256 of GroupKey under the organisation's group
+// key (GroupID): an integration sends it instead of the internal group key, which embeds group
+// label names and values. Fallback is the code of the override that fell back to its default,
+// Truncated the alerts the integration's selection dropped, and Rerender renders the title and
+// text again over fewer alerts (the webhook's size limit).
 type RenderedNotification struct {
 	Notification
 	Title, Body string
 	GroupID     string
+	Fallback    string
+	Truncated   int
+	Rerender    func(kept []Alert) (title, text, fallback string, err error)
+}
+
+// RenderResult is a body an integration built and the fallback code of the render it encodes.
+type RenderResult struct {
+	Body     []byte
+	Fallback string
+}
+
+// Renderer renders a notification's title and text under the organisation's policy (#573;
+// templates.Engine). Its errors wrap redact.ErrPolicy, ErrTestMarker or a failed default.
+type Renderer interface {
+	Render(ctx context.Context, in model.RenderInput, p redact.Policy) (model.RenderOutput, error)
+}
+
+// SessionRenderer is a Renderer that builds a notification's redacted data once and renders
+// over prefixes of its alerts (templates.Engine): the worker's re-renders use it.
+type SessionRenderer interface {
+	Session(in model.RenderInput, p redact.Policy) (model.RenderSession, error)
+}
+
+// AlertSelector is an optional Notifier method: the alerts it would send, in its order, after
+// its own maxAlerts, and how many that dropped. The templates render these alerts only.
+type AlertSelector interface {
+	SelectAlerts(n *Notification, dc *DeliveryCtx) (kept []Alert, truncated int)
 }

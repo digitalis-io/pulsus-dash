@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ if eq .S 1 }}x{{ end }}
+-- error --
+exec t:1:6
+-- end --

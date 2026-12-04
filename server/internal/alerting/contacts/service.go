@@ -14,9 +14,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -53,6 +57,8 @@ var ErrDeliveryDisabled = core.ErrDeliveryDisabled
 
 // Service implements core.ContactPoints over the store and the secret store.
 type Service struct {
+	eng      *templates.Engine
+	redact   redact.Loader
 	db       *store.Db
 	sec      *secrets.Store
 	logger   *slog.Logger
@@ -65,12 +71,55 @@ var _ core.ContactPoints = (*Service)(nil)
 
 // New returns the service over db (the pulsus_app pool) and sec, the secret store the delivery
 // worker uses too; a nil logger discards. deliveryEnabled is alerting.delivery.enabled: without
-// it a test send answers ErrDeliveryDisabled (#617).
-func New(db *store.Db, sec *secrets.Store, logger *slog.Logger, deliveryEnabled bool) *Service {
+// it a test send answers ErrDeliveryDisabled (#617). eng is the process's template engine (the
+// worker's too, #573); nil makes one.
+func New(db *store.Db, sec *secrets.Store, logger *slog.Logger, deliveryEnabled bool, eng *templates.Engine) *Service {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: db, sec: sec, logger: logger, now: time.Now, delivery: deliveryEnabled}
+	if eng == nil {
+		eng = templates.New()
+	}
+	loader, err := redact.NewLoader(redact.LoaderOptions{Logger: logger})
+	if err != nil {
+		panic(err) // without a registerer the loader cannot fail
+	}
+	return &Service{eng: eng, redact: loader, db: db, sec: sec, logger: logger, now: time.Now, delivery: deliveryEnabled}
+}
+
+// checkTemplates is the engine's save check of the overrides over the integrations' kinds
+// (#573 §4.2): every failure in one *core.FieldsError.
+func (s *Service) checkTemplates(p *prepared) error {
+	if p.Templates.IsZero() {
+		return nil
+	}
+	kinds := make([]string, 0, len(p.Integrations))
+	for _, in := range p.Integrations {
+		if in.Kind != "" && !slices.Contains(kinds, in.Kind) {
+			kinds = append(kinds, in.Kind)
+		}
+	}
+	if bad := s.eng.Validate(kinds, p.Templates); len(bad) > 0 {
+		slices.SortFunc(bad, func(a, b core.FieldIssue) int { return strings.Compare(a.Pointer, b.Pointer) })
+		return &core.FieldsError{Fields: bad}
+	}
+	return nil
+}
+
+// PreviewTemplates renders the sample notification for kind with the overrides under the
+// organisation's redaction policy, read in its own transaction as the worker reads it (#573
+// §3.3). An unusable policy is redact.ErrPolicy.
+func (s *Service) PreviewTemplates(ctx context.Context, rc *core.RequestCtx, kind string, o core.ContactPointTemplates) (templates.PreviewResult, error) {
+	var policy redact.Policy
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		policy, err = s.redact.PolicyFor(ctx, rc.Org, tx)
+		return err
+	})
+	if err != nil {
+		return templates.PreviewResult{}, err
+	}
+	return s.eng.Preview(ctx, kind, o, policy)
 }
 
 // mapErr maps the store's and the secret store's errors to the API's (§3.1): a second default
@@ -202,6 +251,13 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 	if err != nil {
 		return core.ContactPoint{}, err
 	}
+	if err := s.checkTemplates(p); err != nil {
+		return core.ContactPoint{}, err
+	}
+	tpl, err := templatesJSON(p.Templates)
+	if err != nil {
+		return core.ContactPoint{}, err
+	}
 	if p.UID == "" {
 		if p.UID, err = randomID(contactPointUIDs); err != nil {
 			return core.ContactPoint{}, err
@@ -218,7 +274,8 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 			return fmt.Errorf("contacts: new id: %w", err)
 		}
 		// The insert locks the new row: ApplyAll's precondition.
-		ok, err := tx.CreateContactPoint(ctx, store.ContactPointRow{ID: id, UID: p.UID, Name: p.Name, Delivery: delivery, IsDefault: p.IsDefault})
+		ok, err := tx.CreateContactPoint(ctx, store.ContactPointRow{ID: id, UID: p.UID, Name: p.Name, Delivery: delivery, IsDefault: p.IsDefault,
+			Templates: tpl})
 		if err != nil {
 			return err
 		}
@@ -232,7 +289,7 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 		if err := tx.SetContactPointIntegrations(ctx, id, integs); err != nil {
 			return err
 		}
-		view, err := auditView(p.UID, p.Name, p.IsDefault, p.Delivery, p.Integrations)
+		view, err := auditView(p.UID, p.Name, p.IsDefault, p.Delivery, p.Integrations, p.Templates)
 		if err != nil {
 			return err
 		}
@@ -279,6 +336,21 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if err != nil {
 			return err
 		}
+		if err := s.checkTemplates(p); err != nil {
+			return err
+		}
+		tpl, err := templatesJSON(p.Templates)
+		if err != nil {
+			return err
+		}
+		storedTpl, err := storedTemplates(row.Templates)
+		if err != nil {
+			return err
+		}
+		oldTpl, err := templatesJSON(storedTpl)
+		if err != nil {
+			return err
+		}
 		// Every secret row of the owner, referenced or not (an unsupported kind's, an orphan),
 		// is cleared unless the request keeps or sets its field.
 		st, err := s.sec.Statuses(ctx, tx, ownerTable, row.ID)
@@ -307,7 +379,7 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 			return err
 		}
 		if p.Name == row.Name && p.IsDefault == row.IsDefault && bytes.Equal(delivery, oldDelivery) && bytes.Equal(integs, oldIntegs) &&
-			!secretsChanged(p) {
+			bytes.Equal(tpl, oldTpl) && !secretsChanged(p) {
 			// Nothing to write: the transaction rolls back (no secret SQL wrote anything either).
 			if res.ContactPoint, err = s.view(ctx, tx, row); err != nil {
 				return err
@@ -315,14 +387,14 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 			return errUnchanged
 		}
 		if err := tx.UpdateContactPoint(ctx, store.ContactPointRow{ID: row.ID, Name: p.Name, Integrations: integs, Delivery: delivery,
-			IsDefault: p.IsDefault}); err != nil {
+			IsDefault: p.IsDefault, Templates: tpl}); err != nil {
 			return err
 		}
-		before, err := auditView(uid, row.Name, row.IsDefault, storedDel, stored)
+		before, err := auditView(uid, row.Name, row.IsDefault, storedDel, stored, storedTpl)
 		if err != nil {
 			return err
 		}
-		after, err := auditView(uid, p.Name, p.IsDefault, p.Delivery, p.Integrations)
+		after, err := auditView(uid, p.Name, p.IsDefault, p.Delivery, p.Integrations, p.Templates)
 		if err != nil {
 			return err
 		}

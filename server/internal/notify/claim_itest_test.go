@@ -394,6 +394,7 @@ func TestDeliveryBodyFrozen(t *testing.T) {
 			if len(reqs) != 2 || !bytes.Equal(reqs[0].body, reqs[1].body) {
 				t.Errorf("%d requests; want 2 with byte-equal bodies", len(reqs))
 			}
+			bodyFrozenTemplates(t, c)
 		})
 	}
 }
@@ -775,7 +776,7 @@ func TestTestJobExpiry(t *testing.T) {
 			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification(uid, uid, time.Now()), Kind: "test",
 				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Second})
 			exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
-			svc := contacts.New(e.db, e.sec, e.logger, true)
+			svc := contacts.New(e.db, e.sec, e.logger, true, nil)
 			rcx := &core.RequestCtx{Org: e.org, Actor: core.LocalActor()}
 			running := func(what string) {
 				t.Helper()

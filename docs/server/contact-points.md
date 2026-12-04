@@ -32,6 +32,7 @@ which holds every permission. The routes declare `x-permission` for when permiss
 | `PUT /{uid}` | `alert.contact.write` | 200 `ContactPointSaveResult`, `ETag` |
 | `DELETE /{uid}` | `alert.contact.write` | 204 |
 | `POST /{uid}/integrations/{integration}/test` | `alert.contact.write` | 200 `ContactPointTestResult` |
+| `POST /api/dash/v1/alerting/templates/preview` (#573) | `alert.contact.write` | 200 `TemplatePreview` ([templates](templates.md#the-preview-route)) |
 
 Contact points belong to the organisation (T11-002); every statement runs in an
 organisation-bound transaction under RLS (T11-003), so another organisation's uid answers 404.
@@ -115,6 +116,8 @@ its OpenAPI response schema.
 | `/name` | 1 to 100 characters, no control character | `contact.name.invalid` |
 | `/isDefault` | boolean, default `false`; one default per organisation | `contact.isDefault.invalid` |
 | `/delivery/retries`, `/delivery/timeoutSeconds`, `/delivery/sendResolved` | 0 to 10 (default 5), 1 to 30 (default 10), boolean (default `true`) | `contact.delivery.<name>.invalid` |
+| `/templates` | absent, `null` or an object (#573) | `contact.templates.invalid` |
+| `/templates/title`, `/templates/text` | absent, `null` or 1 to 16 384 bytes; then the template check below | `contact.templates.<member>.invalid` |
 | `/integrations` | required, at most 20 | `contact.integrations.invalid` |
 | `/integrations/<i>/uid` | `^[a-z0-9][a-z0-9-]{0,19}$`, unique; absent: 8 random `[0-9a-z]` | `contact.integrations.uid.invalid` |
 | `/integrations/<i>/kind` | a registered kind (`webhook`) | `contact.integrations.kind.invalid` |
@@ -126,6 +129,27 @@ its OpenAPI response schema.
 
 Validation runs before anything is sealed: a refused body writes no row, secret, data key or audit
 event.
+
+## Templates
+
+`templates` (#573, ALR-064) holds the contact point's title and text overrides in Go template
+syntax ([templates](templates.md)). A body that passes the rules above has its templates checked
+by the template engine: each member must parse, use no forbidden function or form, and execute on
+the sample notification for every kind among the integrations. A failure is
+`contact.templates.<member>.invalid`; a template over its budget (an endless `range`, say) is
+`contact.templates.<member>.budget`; all of them come in one 422, sorted by pointer.
+
+The row stores the canonical JSON of the members set, or NULL when none is (`{}` and `null` both
+clear). A change of `templates` is a change of the contact point: a new version, and the audit
+diff shows the old and new members (`templates` is omitted from the audit image when none is set).
+Reads always carry `templates`, `{}` when none is set:
+
+```json
+{"uid":"pager","name":"SRE pager","templates":{"title":"{{ .CommonLabels.team }} down"},"…":"…"}
+```
+
+The worker reads the stored templates at the job's first render only; a body already stored is
+never rendered again.
 
 ## Writes, concurrency and errors
 
@@ -245,4 +269,4 @@ bounded at 5 s (`store.Db.TxWith`), so a stalled connection is dropped by then.
 
 The editor screen (ALR-060), "used by" (ALR-063), import (ALR-059), testing unsaved settings,
 `managed_by`, name uniqueness, kinds other than `webhook` (#574), webhook mTLS and OAuth2 (#602),
-and permission enforcement (#393).
+the template library and the rule preview (#628), and permission enforcement (#393).

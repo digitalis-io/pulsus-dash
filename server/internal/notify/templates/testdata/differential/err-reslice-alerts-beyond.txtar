@@ -1,0 +1,7 @@
+-- data --
+sample
+-- template --
+{{ slice (slice .Alerts 0 1 1) 0 2 }}
+-- error --
+exec t:1:3
+-- end --

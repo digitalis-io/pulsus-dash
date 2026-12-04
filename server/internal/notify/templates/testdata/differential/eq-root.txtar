@@ -1,0 +1,7 @@
+-- data --
+rca
+-- template --
+{{ eq $ $ }} {{ ne $ $ }} {{ with .Incident }}{{ eq $.Incident . }}{{ end }}
+-- want --
+true false true
+-- end --

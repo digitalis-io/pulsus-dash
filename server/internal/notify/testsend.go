@@ -30,6 +30,7 @@ var testReasons = map[string]string{
 	msgPayload:        "settings_invalid",
 	msgRender:         "settings_invalid",
 	msgRedaction:      "redaction_failed",
+	msgTestMarker:     "redaction_failed",
 	msgSecret:         "secret_unusable",
 	msgTestUnknown:    "outcome_unknown",
 	msgNotSent:        "expired",

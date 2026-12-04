@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ $missing = "x" }}ok
+-- error --
+exec t:1:14
+-- end --

@@ -1,0 +1,21 @@
+-- data --
+rca
+-- template --
+{{ template "email.html" . }}
+-- want --
+<!doctype html>
+<html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;color:#1d1d1f">
+<h2 style="margin:0 0 12px">● Firing (2): Checkout error rate · critical</h2>
+<table style="border-collapse:collapse;margin:0 0 16px">
+<tr><td colspan="2" style="padding:4px 8px"><strong>Checkout errors rose after deploy 4512 of payments-api.</strong></td></tr>
+<tr><th style="text-align:left;padding:4px 8px">Impact</th><td style="padding:4px 8px">2.1% of checkouts failing in eu-west</td></tr>
+<tr><th style="text-align:left;padding:4px 8px">⊕ Origin</th><td style="padding:4px 8px">payments-api pod checkout-7f9</td></tr>
+<tr><th style="text-align:left;padding:4px 8px">Change</th><td style="padding:4px 8px">deploy 4512 (config: retry budget 0)</td></tr>
+</table>
+<table style="border-collapse:collapse">
+<tr><td style="padding:4px 8px">● Firing</td><td style="padding:4px 8px"><strong>Checkout error rate</strong>: 5xx ratio 4.2% over 5 minutes</td><td style="padding:4px 8px">since 2026-01-01 00:00 UTC</td><td style="padding:4px 8px"><a href="https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000a1&from=1767222000000&to=now">Open in Alert Lens</a></td></tr>
+<tr><td style="padding:4px 8px">⊘ NoData</td><td style="padding:4px 8px"><strong>Checkout error rate</strong>: no samples for 5 minutes</td><td style="padding:4px 8px">since 2026-01-01 00:00 UTC</td><td style="padding:4px 8px"><a href="https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000b2&from=1767222000000&to=now">Open in Alert Lens</a></td></tr>
+<tr><td style="padding:4px 8px">✓ Resolved</td><td style="padding:4px 8px"><strong>Checkout error rate</strong>: 5xx ratio back under 1%</td><td style="padding:4px 8px">since 2026-01-01 00:00 UTC, resolved 2026-01-01 00:30 UTC</td><td style="padding:4px 8px"><a href="https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000c3&from=1767222000000&to=1767228300000">Open in Alert Lens</a></td></tr>
+</table>
+</body></html>
+-- end --

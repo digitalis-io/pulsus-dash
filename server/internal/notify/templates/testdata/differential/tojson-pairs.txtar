@@ -1,0 +1,7 @@
+-- data --
+sample
+-- template --
+{{ toJson .GroupLabels.SortedPairs }}
+-- want --
+[{"Name":"alertname","Value":"Checkout error rate"}]
+-- end --

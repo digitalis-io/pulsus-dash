@@ -26,6 +26,7 @@ type Options struct {
 	Secrets   *secrets.Store
 	Egress    *egress.Client
 	Redaction redact.Loader // the tenant policy cache; nil = a redact.NewLoader without metrics
+	Templates Renderer      // the template engine (#573); required
 	Workers   int           // concurrent runs, 1–256
 	Poll      time.Duration // claim poll, ±20 % jitter
 	PublicURL string
@@ -109,6 +110,9 @@ type Worker struct {
 func NewWorker(o Options) (*Worker, error) {
 	if o.DB == nil || o.Secrets == nil || o.Egress == nil {
 		return nil, errors.New("notify: a worker needs the database, the secret store and the egress client")
+	}
+	if o.Templates == nil {
+		return nil, errors.New("notify: a worker needs the template engine")
 	}
 	if o.Workers < 1 || o.Workers > 256 {
 		return nil, fmt.Errorf("notify: workers %d outside 1–256", o.Workers)

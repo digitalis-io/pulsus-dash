@@ -50,7 +50,7 @@ func TestTestNotification(t *testing.T) {
 		a.Fingerprint != "0000000000000000" || a.Status != "firing" || !a.StartsAt.Equal(now) {
 		t.Errorf("alert %+v", a)
 	}
-	body, err := New(Options{}).Render(&notify.RenderedNotification{Notification: n, GroupID: groupID(n.GroupKey)}, renderCtx(0), redact.Default())
+	body, err := render(&notify.RenderedNotification{Notification: n, GroupID: groupID(n.GroupKey)}, renderCtx(0), redact.Default())
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}

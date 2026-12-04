@@ -323,7 +323,7 @@ reading; on the wire it is one line:
    "generatorURL":"https://dash.example.test/alerting/rules/high-latency",
    "fingerprint":"00000000000000b2"}],
  "idempotencyKey":"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
- "notificationReason":"first"}
+ "notificationReason":"first","title":"","message":""}
 ```
 
 This is the test suite's golden body (`server/internal/notify/webhook/testdata/firing.json`).
@@ -339,10 +339,55 @@ This is the test suite's golden body (`server/internal/notify/webhook/testdata/f
 | `truncatedAlerts` | how many alerts were left out by `maxAlerts` or the 4 MiB body limit |
 | `idempotencyKey` | the same value as the `Idempotency-Key` header, without quotes |
 | `notificationReason` | why this notification was sent |
+| `title`, `message` | the rendered title and text ([notification templates](#notification-templates)); the golden body above renders none, so both are empty. A body queued before an upgrade to schema 15 has neither |
 
 To verify a signed request, recompute the HMAC over the exact bytes received and compare it in
 constant time; reject timestamps far from your clock and drop repeated idempotency keys
 ([example](../server/webhook.md#the-request)).
+
+## Notification templates
+
+Every notification carries a rendered **title** and **text**. The webhook sends them as `title`
+and `message`; the Slack and email integrations (#574) will use them as the message and the
+subject and body. By default the title reads `● Firing (2): Checkout error rate · critical` (or
+`✓ Resolved: …`), and the text starts with the RCA card when there is one (the causal sentence,
+impact, `⊕` probable origin and the change), then up to ten alerts with their state glyph
+(`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summary, start and end times and a link into the
+Alert Lens for the alert's window, then `… and N more`.
+
+**Your own templates.** A contact point can override the title, the text or both with Go template
+syntax over the notification: `.Status`, `.Alerts` (each with `.Labels`, `.Annotations`,
+`.StartsAt`, `.EndsAt`, `.Fingerprint`), `.GroupLabels`, `.CommonLabels`, `.CommonAnnotations`,
+`.FiringCount`, `.RCA` and more, with functions such as `toUpper`, `join`, `date`, `tz`,
+`truncate` and `lensLink`, and the defaults as building blocks (`{{ template "pulsus.alert" . }}`).
+The full list is in [templates](../server/templates.md#the-language). For example:
+
+```json
+"templates": {
+  "title": "{{ .CommonLabels.team }}: {{ .GroupLabels.alertname }} ({{ .FiringCount }})",
+  "text": "{{ range .Alerts.Firing }}{{ .Labels.instance }} since {{ .StartsAt | date \"15:04 MST\" }}\n{{ end }}"
+}
+```
+
+- Templates cannot read the clock, files, the network or anything outside the notification; a
+  template that tries (`now`, `env`, …) is refused when you save it.
+- Each template is checked at save on a sample notification; one that does not parse or fails is
+  refused with the member's message key, and one that runs too long or builds too much
+  (`contact.templates.text.budget`) too.
+- **Preview** (`POST /api/dash/v1/alerting/templates/preview`) shows the title, text, email HTML and
+  a 160-character SMS cut for a sample notification, masked by your redaction policy, and lists
+  each template's error with its line and column.
+- If a saved template fails when a notification is sent (it can depend on the data), that
+  notification uses the default for that part, and the delivery history records the reason
+  (`template_fallback`, for example `exec` or `steps`). A notification is never lost to a template.
+- Every value a template prints, and each finished title and text, passes your redaction policy:
+  a template cannot reveal a masked value, even by building it from pieces.
+- The title is at most 250 characters and the text 256 KiB; longer results are cut with `…`.
+- A notification is rendered once: a retry sends the same bytes even if you change the templates
+  meanwhile.
+- **Test sends** start the title and the text with `[TEST] `, whatever your templates and redaction
+  policy do. If the marker cannot be kept (a policy that rewrites it into something too long), the
+  test fails with reason `redaction_failed` instead of sending an unmarked notification.
 
 ## Redaction: what is masked
 
@@ -391,7 +436,7 @@ use one (for example a token with basic authentication) is refused rather than s
 ## Test sends
 
 A test send of an integration sends a real notification marked as a test (`alertname` `TEST`,
-`notificationReason` `test`) through the same path as every notification, and answers within the
+`notificationReason` `test`, and a title and text that start with `[TEST] `) through the same path as every notification, and answers within the
 contact point's timeout with only the receiver's HTTP status, the kind of content it answered,
 the answer's length, the latency and the result class (for example `timeout` or `tls`), never the
 answer's text. If the receiver has not answered by the timeout, the answer is `pending` with the
@@ -412,7 +457,9 @@ contact point editor.
 | Built-in redaction floor and the organisation's redaction policy (API; audited) | available ([redaction policy](../server/redaction.md)) |
 | Contact points API (create, edit, delete, write-only secrets), health with the refusal reason, and test send | available ([contact points API](../server/contact-points.md)) |
 | Pausing and resuming a rule | available ([pausing a rule](#pausing-a-rule)) |
-| Templates for titles, bodies and annotations, and preview | coming, [#573](https://github.com/digitalis-io/pulsus-dash/issues/573) |
+| Notification templates: defaults with the RCA card, contact point title and text overrides, preview | available ([notification templates](#notification-templates)) |
+| A shared template library and the preview of a rule with a past firing | coming, [#628](https://github.com/digitalis-io/pulsus-dash/issues/628) |
+| Push notifications | coming, [#630](https://github.com/digitalis-io/pulsus-dash/issues/630) |
 | Slack and email integrations | coming, [#574](https://github.com/digitalis-io/pulsus-dash/issues/574) |
 | Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
 | Notification policy tree: routing, grouping, per-route timings and inhibition | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |

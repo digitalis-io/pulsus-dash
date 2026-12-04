@@ -1,0 +1,7 @@
+-- data --
+sample
+-- template --
+{{ index .Alerts 0 }}
+-- want --
+{firing map[alertname:Checkout error rate alertstate:firing instance:checkout-1 owner:oncall@example.test pulsus_rule_uid:checkout-errors pulsus_state:firing severity:critical team:payments] map[summary:5xx ratio 4.2% over 5 minutes] 2026-01-01 00:00:00 +0000 UTC 0001-01-01 00:00:00 +0000 UTC https://dash.example.test/alerting/rules/checkout-errors 00000000000000a1}
+-- end --

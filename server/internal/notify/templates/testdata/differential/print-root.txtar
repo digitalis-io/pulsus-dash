@@ -1,0 +1,7 @@
+-- data --
+sample
+-- template --
+{{ . }}|{{ print .ExternalURL $ | len }}|{{ printf "%v" $ | len }}
+-- want --
+{Payments on-call firing first https://dash.example.test [{firing map[alertname:Checkout error rate alertstate:firing instance:checkout-1 owner:oncall@example.test pulsus_rule_uid:checkout-errors pulsus_state:firing severity:critical team:payments] map[summary:5xx ratio 4.2% over 5 minutes] 2026-01-01 00:00:00 +0000 UTC 0001-01-01 00:00:00 +0000 UTC https://dash.example.test/alerting/rules/checkout-errors 00000000000000a1} {firing map[alertname:Checkout error rate alertstate:firing instance:checkout-2 owner:oncall@example.test pulsus_rule_uid:checkout-errors pulsus_state:nodata severity:critical team:payments] map[summary:no samples for 5 minutes] 2026-01-01 00:00:00 +0000 UTC 0001-01-01 00:00:00 +0000 UTC https://dash.example.test/alerting/rules/checkout-errors 00000000000000b2} {resolved map[alertname:Checkout error rate alertstate:firing instance:checkout-3 owner:oncall@example.test pulsus_rule_uid:checkout-errors pulsus_state:normal severity:critical team:payments] map[summary:5xx ratio back under 1%] 2026-01-01 00:00:00 +0000 UTC 2026-01-01 00:30:00 +0000 UTC https://dash.example.test/alerting/rules/checkout-errors 00000000000000c3}] 2 1 map[alertname:Checkout error rate] map[alertname:Checkout error rate alertstate:firing owner:oncall@example.test pulsus_rule_uid:checkout-errors severity:critical team:payments] map[] map[] { } {     []} false}|1397|1372
+-- end --

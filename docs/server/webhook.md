@@ -102,7 +102,8 @@ sorted by key:
    "annotations":{"summary":"p99 latency above 500 ms"},"startsAt":"2026-12-03T12:00:00Z",
    "endsAt":"0001-01-01T00:00:00Z","generatorURL":"https://dash.example.test/alerting/rules/high-latency",
    "fingerprint":"00000000000000a1"}],
- "idempotencyKey":"0102…1f20","notificationReason":"first"}
+ "idempotencyKey":"0102…1f20","notificationReason":"first",
+ "title":"● Firing (1): HighLatency · SEV2","message":"● Firing HighLatency: p99 latency above 500 ms\n  since …"}
 ```
 
 (Wrapped here; the body itself is one line, without HTML escaping.)
@@ -110,9 +111,17 @@ sorted by key:
 - `receiver` is the contact point's name, and `externalURL` is `server.public_url`.
 - `fingerprint` is 16 hex of the instance's `labels_hash`. `endsAt` is `0001-01-01T00:00:00Z`
   while the alert fires.
-- Alerts are ordered firing first, then by `startsAt`, then by fingerprint.
-- `maxAlerts` keeps the first N. A body over 4 MiB drops alerts from the end until it fits. Both
-  are counted in `truncatedAlerts`.
+- Alerts are ordered firing first, then by `startsAt`, then by fingerprint (`SelectAlerts`, before
+  the templates render, so the message describes exactly the alerts sent).
+- `maxAlerts` keeps the first N. A body over 4 MiB drops alerts from the end, renders `title` and
+  `message` again over the alerts kept, and re-encodes, for up to seven rounds; the eighth takes
+  the longest prefix that fits with the worst-case title (6 000 bytes escaped) and message
+  (1 572 864 bytes escaped) and renders once more. All drops are counted in `truncatedAlerts`.
+- `title` and `message` (#573) are the rendered title and text: the contact point's overrides, else
+  the defaults ([templates](templates.md)), already finished and redacted by the template engine;
+  the body copies them unchanged. They are always written (empty strings at worst), and are
+  optional in the schema because a body stored by a schema-14 binary has neither and is still sent
+  as stored.
 - `groupKey` is the lowercase hex HMAC-SHA256 of the internal group key under the organisation's group key: stable per aggregation group, so a receiver can still group by
   it, but it never carries the group's label names or values (a policy over the whole internal
   key could not mask them per key), and a keyed hash cannot be guessed from low-entropy label
@@ -128,6 +137,8 @@ sorted by key:
   fixed-format, service-generated values are exempt, so a tenant rule cannot break the wire
   format: the constant `version`, `status` and each alert's `status` (`firing` or `resolved`),
   `fingerprint` (16 hex), the times, the counts, `idempotencyKey` and the keyed `groupKey`.
+- The closed lists of `TestRenderFieldsClosed` classify every field: applied here, rendered
+  (`title`, `message`: the engine's outputs) or exempt.
 - Label and annotation keys pass the policy too (fail closed like values). Keys are taken in
   sorted original order; a redacted key equal to one already kept gets the first free suffix `#2`,
   `#3`, …, so both are kept and the rendering is deterministic.

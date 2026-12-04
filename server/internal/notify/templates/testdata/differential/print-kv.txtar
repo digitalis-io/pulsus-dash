@@ -1,0 +1,7 @@
+-- data --
+sample
+-- template --
+{{ .GroupLabels }}
+-- want --
+map[alertname:Checkout error rate]
+-- end --

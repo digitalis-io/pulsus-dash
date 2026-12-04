@@ -475,6 +475,19 @@ paths:
       responses:
         '200': { description: The status, content: { application/json: { schema: { $ref: '#/components/schemas/AlertingStatus' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/templates/preview:
+    post:
+      operationId: previewTemplates
+      tags: [alerting]
+      description: 'Renders the sample notification (rule Checkout error rate: one firing, one NoData and one resolved alert) for an integration kind with the given title and text overrides, under the organisation''s redaction policy, as the delivery worker would (#573, ALR-064). An override that fails is listed in errors (its code, line, column and at most 80 bytes of the template source, never data) and the outputs are the defaults''; ok is then false and fallback the first failed code. outputs.sms is the plain text cut at 160 characters. Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.'
+      x-permission: alert.contact.write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TemplatePreviewRequest' } } } }
+      responses:
+        '200': { description: The rendered outputs and the overrides' errors, headers: { Cache-Control: { description: no-store, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/TemplatePreview' } } } }
+        '400': { description: The body is not a TemplatePreviewRequest (malformed JSON, unknown members, wrong types), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body over 64 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'An unknown kind (templates.preview.kind.invalid) or an override outside 1 to 16 384 bytes (contact.templates.<member>.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, or the saved redaction policy is unusable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/query/promql/range:
     post:
       operationId: postPromqlRange
@@ -2046,6 +2059,46 @@ components:
         disabled: { type: boolean }
         settings: { $ref: '#/components/schemas/WebhookSettings' }
         unsupported: { type: boolean }
+    ContactPointTemplates:
+      type: object
+      additionalProperties: false
+      description: 'A contact point''s template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget.'
+      properties:
+        title: { type: [string, 'null'], minLength: 1, maxLength: 16384, description: The title template (null = the default); finished to at most 250 characters }
+        text: { type: [string, 'null'], minLength: 1, maxLength: 16384, description: The text template (null = the default); finished to at most 256 KiB }
+    TemplatePreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, x-go-type: string, enum: [email, slack, webhook], description: The integration kind whose outputs and escaping are previewed }
+        templates: { oneOf: [ { $ref: '#/components/schemas/ContactPointTemplates' }, { type: 'null' } ] }
+    TemplatePreviewError:
+      type: object
+      additionalProperties: false
+      required: [template, code, line, col, context]
+      description: One override's failure. line and col are 1-based where known (a syntax error has a line only, col 0); context is at most 80 bytes of the template source.
+      properties:
+        template: { type: string, x-go-type: string, enum: [title, text] }
+        code: { $ref: '#/components/schemas/TemplateErrorCode' }
+        line: { type: integer, minimum: 0 }
+        col: { type: integer, minimum: 0 }
+        context: { type: string, maxLength: 80 }
+    TemplateErrorCode: { type: string, x-go-type: string, enum: [parse, forbidden, exec, steps, output, memory, depth, deadline] }
+    TemplatePreview:
+      type: object
+      additionalProperties: false
+      required: [ok, fallback, outputs, errors]
+      properties:
+        ok: { type: boolean }
+        fallback: { oneOf: [ { $ref: '#/components/schemas/TemplateErrorCode' }, { type: 'null' } ], description: The first failed override's code (its default was rendered), or null }
+        outputs:
+          type: object
+          additionalProperties: false
+          required: [title, text, html, sms]
+          description: The finished outputs; html is empty for a kind without one (only email has one).
+          properties: { title: { type: string }, text: { type: string }, html: { type: string }, sms: { type: string } }
+        errors: { type: array, items: { $ref: '#/components/schemas/TemplatePreviewError' } }
     ContactPointWrite:
       type: object
       additionalProperties: false
@@ -2056,6 +2109,7 @@ components:
         name: { type: string, minLength: 1, maxLength: 100 }
         isDefault: { type: boolean, default: false }
         delivery: { $ref: '#/components/schemas/ContactPointDelivery' }
+        templates: { oneOf: [ { $ref: '#/components/schemas/ContactPointTemplates' }, { type: 'null' } ], description: 'The template overrides; absent, null or {} = the defaults' }
         integrations: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/IntegrationWrite' } }
         version: { type: integer, format: int64, readOnly: true }
         etag: { type: string, readOnly: true }
@@ -2072,6 +2126,7 @@ components:
         name: { type: string, minLength: 1, maxLength: 100 }
         isDefault: { type: boolean, default: false }
         delivery: { $ref: '#/components/schemas/ContactPointDelivery' }
+        templates: { oneOf: [ { $ref: '#/components/schemas/ContactPointTemplates' }, { type: 'null' } ], description: 'The template overrides; absent, null or {} = the defaults' }
         integrations: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/IntegrationCreate' } }
         version: { type: integer, format: int64, readOnly: true }
         etag: { type: string, readOnly: true }
@@ -2081,7 +2136,7 @@ components:
     ContactPoint:
       type: object
       additionalProperties: false
-      required: [uid, name, isDefault, version, etag, createdAt, updatedAt, delivery, integrations]
+      required: [uid, name, isDefault, version, etag, createdAt, updatedAt, delivery, templates, integrations]
       properties:
         uid: { type: string }
         name: { type: string }
@@ -2091,6 +2146,7 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         delivery: { $ref: '#/components/schemas/ContactPointDelivery' }
+        templates: { $ref: '#/components/schemas/ContactPointTemplates' }
         integrations: { type: array, items: { $ref: '#/components/schemas/Integration' } }
         health: { $ref: '#/components/schemas/ContactPointHealth' }
     ContactPointHealth:

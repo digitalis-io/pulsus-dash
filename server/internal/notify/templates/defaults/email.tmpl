@@ -1,0 +1,14 @@
+{{ define "email.html" }}<!doctype html>
+<html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;color:#1d1d1f">
+<h2 style="margin:0 0 12px">{{ template "pulsus.title" . }}</h2>
+{{ if or .RCA.Sentence .RCA.Impact .RCA.Origin .RCA.Change }}<table style="border-collapse:collapse;margin:0 0 16px">
+{{ with .RCA.Sentence }}<tr><td colspan="2" style="padding:4px 8px"><strong>{{ truncate 280 . }}</strong></td></tr>
+{{ end }}{{ with .RCA.Impact }}<tr><th style="text-align:left;padding:4px 8px">Impact</th><td style="padding:4px 8px">{{ truncate 200 . }}</td></tr>
+{{ end }}{{ with .RCA.Origin }}<tr><th style="text-align:left;padding:4px 8px">⊕ Origin</th><td style="padding:4px 8px">{{ truncate 200 . }}</td></tr>
+{{ end }}{{ with .RCA.Change }}<tr><th style="text-align:left;padding:4px 8px">Change</th><td style="padding:4px 8px">{{ truncate 200 . }}</td></tr>
+{{ end }}</table>
+{{ end }}<table style="border-collapse:collapse">
+{{ range $i, $a := .Alerts }}{{ if ge $i 10 }}{{ break }}{{ end }}<tr><td style="padding:4px 8px">{{ template "pulsus.glyph" $a }}</td><td style="padding:4px 8px"><strong>{{ $a.Labels.alertname }}</strong>{{ with $a.Annotations.summary }}: {{ truncate 200 . }}{{ end }}</td><td style="padding:4px 8px">since {{ date "2006-01-02 15:04 MST" $a.StartsAt }}{{ if eq $a.Status "resolved" }}, resolved {{ date "2006-01-02 15:04 MST" $a.EndsAt }}{{ end }}</td><td style="padding:4px 8px">{{ with lensLink $a }}<a href="{{ . }}">Open in Alert Lens</a>{{ end }}</td></tr>
+{{ end }}</table>
+{{ if gt (len .Alerts) 10 }}<p>… and {{ sub (len .Alerts) 10 }} more</p>
+{{ end }}</body></html>{{ end }}

@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ html .Tags }}|{{ js .Tags }}|{{ urlquery .Tags "x y" }}|{{ html 1 2 }}
+-- want --
+&lt;a href=&#39;x&#39;&gt;&amp;&#34;y&#34;&lt;/a&gt;=|\u003Ca href\u003D\'x\'\u003E\u0026\"y\"\u003C/a\u003E\u003D|%3Ca+href%3D%27x%27%3E%26%22y%22%3C%2Fa%3E%3Dx+y|1 2
+-- end --

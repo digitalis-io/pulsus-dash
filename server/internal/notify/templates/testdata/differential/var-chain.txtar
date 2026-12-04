@@ -1,0 +1,7 @@
+-- data --
+sample
+-- template --
+{{ $a := index .Alerts 1 }}{{ $a.Labels.pulsus_state }} {{ $.Status }}
+-- want --
+nodata firing
+-- end --

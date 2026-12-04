@@ -13,21 +13,22 @@ ORDER BY lower(c.name), c.uid LIMIT 1001;
 
 -- name: LockContactPoint :one
 SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,
-  managed_by, created_at, updated_at
+  managed_by, created_at, updated_at, COALESCE(templates::text, '')::text AS templates
 FROM contact_points WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE;
 
 -- name: ContactPointByUID :one
 SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,
-  managed_by, created_at, updated_at
+  managed_by, created_at, updated_at, COALESCE(templates::text, '')::text AS templates
 FROM contact_points WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL;
 
 -- CreateContactPoint inserts at version 1 with no integrations (they are set once the secrets
 -- are sealed, so no plaintext is ever written). A taken uid inserts nothing; a second default
 -- raises 23505 on contact_points_default.
 -- name: CreateContactPoint :execrows
-INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, created_at, updated_at)
+INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, created_at, updated_at,
+  templates)
 VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid), sqlc.arg(name), '[]'::jsonb, sqlc.arg(delivery)::jsonb,
-  sqlc.arg(is_default), false, 1, now(), now())
+  sqlc.arg(is_default), false, 1, now(), now(), sqlc.narg(templates)::jsonb)
 ON CONFLICT (org_id, uid) DO NOTHING;
 
 -- name: SetContactPointIntegrations :exec
@@ -36,7 +37,8 @@ WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL;
 
 -- name: UpdateContactPoint :exec
 UPDATE contact_points SET name = sqlc.arg(name), integrations = sqlc.arg(integrations)::jsonb,
-  delivery = sqlc.arg(delivery)::jsonb, is_default = sqlc.arg(is_default), version = version + 1, updated_at = now()
+  delivery = sqlc.arg(delivery)::jsonb, is_default = sqlc.arg(is_default), templates = sqlc.narg(templates)::jsonb,
+  version = version + 1, updated_at = now()
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL;
 
 -- name: SoftDeleteContactPoint :exec

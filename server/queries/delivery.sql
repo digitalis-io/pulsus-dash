@@ -53,7 +53,7 @@ WHERE org_id = $1 AND job_id = $2 AND status = 'in_flight';
 UPDATE delivery_jobs SET lost_resends = lost_resends + 1, unknown_pending = true WHERE org_id = $1 AND id = $2;
 
 -- name: SetDeliveryJobBody :execrows
-UPDATE delivery_jobs SET body = sqlc.arg(body), body_hash = sqlc.arg(body_hash)
+UPDATE delivery_jobs SET body = sqlc.arg(body), body_hash = sqlc.arg(body_hash), template_fallback = sqlc.narg(template_fallback)
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND body IS NULL AND done_at IS NULL;
 
 -- BumpAttempt counts a send started, under the claim's token; the row lock serialises the numbers.
@@ -142,14 +142,15 @@ GROUP BY 1, 2, 3;
 
 -- name: ContactPointByID :one
 SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,
-  managed_by, created_at, updated_at, deleted_at
+  managed_by, created_at, updated_at, deleted_at, COALESCE(templates::text, '')::text AS templates
 FROM contact_points WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL;
 
 -- name: InsertContactPoint :exec
 INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, managed_by,
-  created_at, updated_at)
+  created_at, updated_at, templates)
 VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid), sqlc.arg(name), sqlc.arg(integrations)::jsonb, sqlc.arg(delivery)::jsonb,
-  sqlc.arg(is_default), sqlc.arg(is_fallback), sqlc.arg(version), sqlc.narg(managed_by), sqlc.arg(created_at), sqlc.arg(updated_at));
+  sqlc.arg(is_default), sqlc.arg(is_fallback), sqlc.arg(version), sqlc.narg(managed_by), sqlc.arg(created_at), sqlc.arg(updated_at),
+  sqlc.narg(templates)::jsonb);
 
 -- name: DeliveryJobsStats :one
 SELECT count(*)::bigint AS pending, min(due_at)::timestamptz AS oldest_due

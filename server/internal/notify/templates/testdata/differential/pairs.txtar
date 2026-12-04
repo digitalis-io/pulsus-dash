@@ -1,0 +1,7 @@
+-- data --
+sample
+-- template --
+{{ range .GroupLabels.SortedPairs }}{{ .Name }}={{ .Value }}{{ end }} {{ .GroupLabels.SortedPairs.Names }}
+-- want --
+alertname=Checkout error rate [alertname]
+-- end --

@@ -1,0 +1,6 @@
+package gotmpl
+
+import "os"
+
+// A template function reading the environment: depguard must refuse os here (gotmpl-sandbox).
+var _ = func() string { return os.Getenv("HOME") }

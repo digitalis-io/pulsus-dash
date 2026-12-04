@@ -1,0 +1,104 @@
+//go:build itest
+
+package gateway_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// TestTemplatePreview (itest:template-preview, ALR-064): the preview renders the sample under the
+// organisation's saved policy, with the email kind's HTML and the SMS cut, and lists an
+// override's syntax error with its position.
+func TestTemplatePreview(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			tdb := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(ctx, tdb.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatal(err)
+			}
+			db, err := store.Open(ctx, tdb.AppURL, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			org := core.OrgID(uuid.MustParse(storetest.QueryString(t, tdb.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")))
+			rc := &core.RequestCtx{Org: org, Actor: core.LocalActor(), RequestID: "itest", Principal: core.LocalPrincipal, Scope: core.FullTenantScope()}
+			doc := `{"schemaVersion":1,"rules":[{"name":"oncall","match":"value","pattern":"oncall@[a-z.]+"}]}`
+			if _, err := redact.NewService(db, nil).Save(ctx, rc, 0, []byte(doc)); err != nil {
+				t.Fatal(err)
+			}
+			svc := contacts.New(db, nil, slog.New(slog.DiscardHandler), true, nil)
+			srv := httptest.NewServer(gateway.New(gateway.Deps{Logger: slog.New(slog.DiscardHandler), ContactPoints: svc, Templates: svc, Org: org}))
+			t.Cleanup(srv.Close)
+			post := func(body string) (int, map[string]any) {
+				res, err := srv.Client().Post(srv.URL+"/api/dash/v1/alerting/templates/preview", "application/json", strings.NewReader(body))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = res.Body.Close() }()
+				raw, _ := io.ReadAll(res.Body)
+				var m map[string]any
+				_ = json.Unmarshal(raw, &m)
+				if res.StatusCode == http.StatusOK && res.Header.Get("Cache-Control") != "no-store" {
+					t.Error("the preview is cacheable")
+				}
+				return res.StatusCode, m
+			}
+			st, m := post(`{"kind":"email","templates":{"text":"owner {{ .CommonLabels.owner }}"}}`)
+			out, _ := m["outputs"].(map[string]any)
+			text, _ := out["text"].(string)
+			html, _ := out["html"].(string)
+			sms, _ := out["sms"].(string)
+			if st != http.StatusOK || m["ok"] != true || m["fallback"] != nil || !strings.HasPrefix(text, "owner [redacted-") ||
+				strings.Contains(text+html+sms, "oncall@example.test") || !strings.Contains(html, "<table") || sms == "" ||
+				utf8.RuneCountInString(sms) > 160 {
+				t.Errorf("preview: %d %v", st, m)
+			}
+			st, m = post(`{"kind":"webhook","templates":{"text":"{{ .Foo"}}`)
+			errs, _ := m["errors"].([]any)
+			if st != http.StatusOK || m["ok"] != false || m["fallback"] != "parse" || len(errs) != 1 {
+				t.Fatalf("parse error: %d %v", st, m)
+			}
+			e, _ := errs[0].(map[string]any)
+			if e["template"] != "text" || e["code"] != "parse" || e["line"] != float64(1) {
+				t.Errorf("error %v, want {text, parse, 1}", e)
+			}
+			if st, _ := post(`{"kind":"pager"}`); st != http.StatusUnprocessableEntity {
+				t.Errorf("unknown kind: %d", st)
+			}
+			if st, _ := post(`{"kind":"email","extra":1}`); st != http.StatusBadRequest {
+				t.Errorf("unknown member: %d", st)
+			}
+			if st, _ := post(`{"kind":"email","templates":{"Title":"x"}}`); st != http.StatusBadRequest {
+				t.Errorf("a case variant of a member: %d, want 400", st)
+			}
+			if st, m := post(`{"kind":"email","templates":{"title":null,"text":"x"}}`); st != http.StatusOK || m["ok"] != true {
+				t.Errorf("a null member: %d %v", st, m)
+			}
+		})
+	}
+}

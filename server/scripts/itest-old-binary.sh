@@ -9,8 +9,9 @@
 # skip when the previous release does not apply to it (itest:board-tags-old-binary needs one before
 # board spec 4). This script passes only when the run exits 0, no test fails, at least one test
 # passes, TestBoardSpecOldBinary passes whenever the previous release's spec version is older
-# than this one's, and TestAnnotationsOldBinary passes whenever the previous release predates
-# migration 5 and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
+# than this one's, TestAnnotationsOldBinary passes whenever the previous release predates
+# migration 5 and this one has it, and TestTemplatesOldBinary passes whenever the previous release
+# predates migration 15 (notification templates, #573) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -121,5 +122,8 @@ if [ "$OLD_SPEC" -lt "$CUR_SPEC" ] && ! grep -qE -- '^--- PASS: TestBoardSpecOld
 fi
 if [ "$OLD_SCHEMA" -lt 5 ] && [ "$CUR_SCHEMA" -ge 5 ] && ! grep -qE -- '^--- PASS: TestAnnotationsOldBinary \(' "$LOG"; then
   fail "TestAnnotationsOldBinary did not pass for schema $OLD_SCHEMA < 5 <= $CUR_SCHEMA"
+fi
+if [ "$OLD_SCHEMA" -lt 15 ] && [ "$CUR_SCHEMA" -ge 15 ] && ! grep -qE -- '^--- PASS: TestTemplatesOldBinary \(' "$LOG"; then
+  fail "TestTemplatesOldBinary did not pass for schema $OLD_SCHEMA < 15 <= $CUR_SCHEMA"
 fi
 echo "itest-old-binary: PASS"

@@ -1,0 +1,169 @@
+package templates
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gotmpl"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+)
+
+// MaxTemplateBytes is the largest override.
+const MaxTemplateBytes = 16384
+
+// PreviewOutputs are a preview's finished outputs; HTML is "" for a kind without one.
+type PreviewOutputs struct {
+	Title, Text, HTML, SMS string
+}
+
+// PreviewError is one override's failure: which (title or text), its code and position, and at
+// most 80 bytes of the template source. Never data.
+type PreviewError struct {
+	Template  string
+	Code      string
+	Line, Col int
+	Context   string
+}
+
+// PreviewResult is a preview. OK is false when an override failed; Fallback is its code and the
+// outputs are the defaults'.
+type PreviewResult struct {
+	OK       bool
+	Fallback string
+	Outputs  PreviewOutputs
+	Errors   []PreviewError
+}
+
+// position splits an Error's location "name:line[:col]".
+func position(loc string) (int, int) {
+	parts := strings.Split(loc, ":")
+	nums := []int{}
+	for i := len(parts) - 1; i >= 1 && len(nums) < 2; i-- {
+		n, err := strconv.Atoi(parts[i])
+		if err != nil {
+			break
+		}
+		nums = append([]int{n}, nums...)
+	}
+	switch len(nums) {
+	case 2:
+		return nums[0], nums[1]
+	case 1:
+		return nums[0], 0
+	}
+	return 0, 0
+}
+
+// check runs one override on Sample() as the kind would, under p.
+func (e *Engine) check(ctx context.Context, member, src, kind string, p redact.Policy) *gotmpl.Error {
+	d, err := buildData(Sample(), "Preview", SampleURL, false, p)
+	if err != nil {
+		return &gotmpl.Error{Code: gotmpl.CodeExec}
+	}
+	mode := gotmpl.ModeText
+	if member == "text" {
+		mode = specOf(kind).mode
+	}
+	name := overrideTitle
+	if member == "text" {
+		name = overrideText
+	}
+	_, err = e.runOverride(ctx, name, src, d, gotmpl.Options{Mode: mode, Limits: gotmpl.DefaultLimits, Hook: hook(p)})
+	var te *gotmpl.Error
+	if errors.As(err, &te) {
+		return te
+	}
+	if err != nil {
+		return &gotmpl.Error{Code: gotmpl.CodeExec}
+	}
+	return nil
+}
+
+// budget reports whether a code is a budget's.
+func budget(c gotmpl.Code) bool {
+	switch c {
+	case gotmpl.CodeSteps, gotmpl.CodeOutput, gotmpl.CodeMemory, gotmpl.CodeDepth, gotmpl.CodeDeadline:
+		return true
+	}
+	return false
+}
+
+// Validate checks overrides at save (§4.2): each member must be 1 to 16384 bytes of UTF-8, parse,
+// use no forbidden form, and execute on Sample() for every kind. A failure is
+// contact.templates.<member>.invalid, or .budget for a budget.
+func (e *Engine) Validate(kinds []string, o model.TemplateOverrides) []core.FieldIssue {
+	if len(kinds) == 0 {
+		kinds = []string{"webhook"}
+	}
+	var out []core.FieldIssue
+	for _, m := range []struct {
+		name string
+		src  *string
+	}{{"title", o.Title}, {"text", o.Text}} {
+		if m.src == nil {
+			continue
+		}
+		ptr, key := "/templates/"+m.name, "contact.templates."+m.name+".invalid"
+		if len(*m.src) < 1 || len(*m.src) > MaxTemplateBytes || !utf8.ValidString(*m.src) {
+			out = append(out, core.FieldIssue{Pointer: ptr, Key: key})
+			continue
+		}
+		for _, k := range kinds {
+			if te := e.check(context.Background(), m.name, *m.src, k, redact.Default()); te != nil {
+				if budget(te.Code) {
+					key = "contact.templates." + m.name + ".budget"
+				}
+				out = append(out, core.FieldIssue{Pointer: ptr, Key: key})
+				break
+			}
+		}
+	}
+	return out
+}
+
+// Preview renders Sample() for kind with the overrides under p, as the worker would (not a test
+// job), once: the outputs, and the diagnostics of the very executions that produced them. A
+// policy failure returns no preview.
+func (e *Engine) Preview(ctx context.Context, kind string, o model.TemplateOverrides, p redact.Policy) (PreviewResult, error) {
+	d, err := buildData(Sample(), "Preview", SampleURL, false, p)
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	rctx, cancel := context.WithTimeout(ctx, renderDeadline)
+	defer cancel()
+	in := model.RenderInput{Kind: kind, N: Sample(), Receiver: "Preview", ExternalURL: SampleURL, Overrides: o}
+	out, runs, err := e.renderSlots(rctx, in, d, p, true)
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	res := PreviewResult{OK: true, Fallback: out.Fallback, Errors: []PreviewError{},
+		Outputs: PreviewOutputs{Title: out.Title, Text: out.Text, HTML: out.HTML}}
+	for i, member := range []string{"title", "text"} {
+		if f := runs[i].failed; f != nil {
+			line, col := position(f.Loc)
+			res.OK = false
+			res.Errors = append(res.Errors, PreviewError{Template: member, Code: string(f.Code), Line: line, Col: col, Context: f.Context})
+		}
+	}
+	// SMS: plain text, finished at 160. A kind whose text is plain reuses the text's execution;
+	// for chat markup the override's own evaluation also gave its plain output, and without an
+	// override (or when it fell back, or its plain output overflowed) the plain default runs.
+	sms := runs[1].raw
+	if specOf(kind).mode != gotmpl.ModeText {
+		sms = runs[1].plain
+		if !runs[1].plainOK {
+			if sms, _, err = e.exec(rctx, slot{def: "pulsus.text", mode: gotmpl.ModeText, limit: SMSLimit}, d, p); err != nil {
+				return PreviewResult{}, err
+			}
+		}
+	}
+	if res.Outputs.SMS, err = Finish(sms, SMSLimit, false, false, p); err != nil {
+		return PreviewResult{}, err
+	}
+	return res, nil
+}

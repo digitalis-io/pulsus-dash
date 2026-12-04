@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ safeHtml "<b>x</b>" }}
+-- want --
+<b>x</b>
+-- end --

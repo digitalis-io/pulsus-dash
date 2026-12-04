@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ with .S }}[{{ . }}]{{ end }}{{ with .Z }}z{{ else }}nz{{ end }}
+-- want --
+[héllo]nz
+-- end --

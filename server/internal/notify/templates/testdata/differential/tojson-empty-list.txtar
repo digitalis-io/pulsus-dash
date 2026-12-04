@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ toJson (list) }}
+-- want --
+[]
+-- end --

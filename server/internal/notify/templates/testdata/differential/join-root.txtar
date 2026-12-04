@@ -1,0 +1,7 @@
+-- data --
+sample
+-- template --
+{{ eq (join "" (list $)) (print $) }}
+-- want --
+true
+-- end --

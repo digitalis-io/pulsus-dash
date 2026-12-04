@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -96,7 +97,7 @@ func TestWebhookBodyGolden(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.golden, func(t *testing.T) {
-			got, err := New(Options{}).Render(tc.n, renderCtx(tc.max), redact.Default())
+			got, err := render(tc.n, renderCtx(tc.max), redact.Default())
 			if err != nil {
 				t.Fatalf("Render: %v", err)
 			}
@@ -128,7 +129,7 @@ func TestRenderRedactsDefault(t *testing.T) {
 		Reason: "first, escalated by lee@example.test", Alerts: []notify.Alert{a}}}
 	dc := renderCtx(0)
 	dc.PublicURL = "https://dash.example.test/?contact=kim@example.test"
-	body, err := New(Options{}).Render(n, dc, redact.Default())
+	body, err := render(n, dc, redact.Default())
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
@@ -155,7 +156,7 @@ func TestRenderGroupKeyIsGroupID(t *testing.T) {
 	n.GroupKey = `{}:{ssn="` + protected + `"}`
 	n.GroupLabels = map[string]string{"ssn": protected}
 	n.GroupID = groupID(n.GroupKey)
-	body, err := New(Options{}).Render(n, renderCtx(0), redact.Default())
+	body, err := render(n, renderCtx(0), redact.Default())
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
@@ -169,7 +170,7 @@ func TestRenderGroupKeyIsGroupID(t *testing.T) {
 		t.Errorf("groupKey is not the group id: %s", body)
 	}
 	n.GroupID = ""
-	if _, err := New(Options{}).Render(n, renderCtx(0), redact.Default()); err == nil {
+	if _, err := render(n, renderCtx(0), redact.Default()); err == nil {
 		t.Error("Render without a group id succeeded")
 	}
 }
@@ -183,7 +184,7 @@ func TestRenderRedactsKeys(t *testing.T) {
 	n := &notify.RenderedNotification{GroupID: groupID("g"), Notification: notify.Notification{V: 1, GroupKey: "g", Status: "firing", Reason: "first", Alerts: []notify.Alert{a}}}
 	var first []byte
 	for i := range 2 {
-		body, err := New(Options{}).Render(n, renderCtx(0), redact.Default())
+		body, err := render(n, renderCtx(0), redact.Default())
 		if err != nil {
 			t.Fatalf("Render: %v", err)
 		}
@@ -215,7 +216,7 @@ func (matchAllPolicy) Apply(_, _ string) (string, error) { return "[masked]", ni
 // format (#604 plan §3.5a).
 func TestRenderExemptFields(t *testing.T) {
 	n := fixture("firing", "first", alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))
-	body, err := New(Options{}).Render(n, renderCtx(0), matchAllPolicy{})
+	body, err := render(n, renderCtx(0), matchAllPolicy{})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
@@ -246,17 +247,25 @@ func jsonTags(v any) []string {
 	return out
 }
 
-// TestRenderFieldsClosed (#604 plan §3.5a, T16-019): every field of the body is on exactly one of
-// the closed lists, Applied or Exempt; each Applied value (map keys and values included) passed
-// the policy and no Exempt one did. A new field fails until it is classified.
+// TestRenderFieldsClosed (#604 plan §3.5a, #573, T16-019): every field of the body is on exactly
+// one of the closed lists, Applied, Rendered or Exempt; each Applied value (map keys and values
+// included) passed the policy here, each Rendered one is the template engine's finished output
+// (redacted there) copied unchanged, and no Exempt one passed it. A new field fails until it is
+// classified.
 func TestRenderFieldsClosed(t *testing.T) {
 	applied := map[string]bool{"receiver": true, "groupLabels": true, "commonLabels": true, "commonAnnotations": true,
 		"externalURL": true, "notificationReason": true, "alerts[].labels": true, "alerts[].annotations": true, "alerts[].generatorURL": true}
+	rendered := map[string]bool{"title": true, "message": true}
 	exempt := map[string]bool{"version": true, "status": true, "alerts[].status": true, "truncatedAlerts": true, "alerts[].startsAt": true,
 		"alerts[].endsAt": true, "alerts[].fingerprint": true, "idempotencyKey": true, "groupKey": true, "alerts": true}
 	for k := range applied {
+		if exempt[k] || rendered[k] {
+			t.Errorf("%s is on two lists", k)
+		}
+	}
+	for k := range rendered {
 		if exempt[k] {
-			t.Errorf("%s is both Applied and Exempt", k)
+			t.Errorf("%s is on two lists", k)
 		}
 	}
 	var fields []string
@@ -265,12 +274,19 @@ func TestRenderFieldsClosed(t *testing.T) {
 		fields = append(fields, "alerts[]."+f)
 	}
 	for _, f := range fields {
-		if applied[f] == exempt[f] {
-			t.Errorf("body field %s is on no closed list", f)
+		on := 0
+		for _, l := range []map[string]bool{applied, rendered, exempt} {
+			if l[f] {
+				on++
+			}
+		}
+		if on != 1 {
+			t.Errorf("body field %s is on %d closed lists, want 1", f, on)
 		}
 	}
 	n := fixture("firing", "first", alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))
-	body, err := New(Options{}).Render(n, renderCtx(0), wrapPolicy{})
+	n.Title, n.Body = "finished title", "finished message"
+	body, err := render(n, renderCtx(0), wrapPolicy{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,8 +294,19 @@ func TestRenderFieldsClosed(t *testing.T) {
 	if err := json.Unmarshal(body, &b); err != nil {
 		t.Fatal(err)
 	}
+	for f := range rendered {
+		if _, ok := b[f]; !ok {
+			t.Errorf("rendered field %s is not in the body", f)
+		}
+	}
 	wrapped := func(v any) bool { s, ok := v.(string); return ok && strings.HasPrefix(s, "R(") }
 	check := func(name string, v any) {
+		if rendered[name] {
+			if v != map[string]any{"title": n.Title, "message": n.Body}[name] {
+				t.Errorf("%s = %v, want the engine's output unchanged", name, v)
+			}
+			return
+		}
 		switch x := v.(type) {
 		case map[string]any:
 			if applied[name] && len(x) == 0 {
@@ -304,5 +331,119 @@ func TestRenderFieldsClosed(t *testing.T) {
 		for k, v := range a.(map[string]any) {
 			check("alerts[]."+k, v)
 		}
+	}
+}
+
+// render selects the alerts as the worker does, then renders the body.
+func render(n *notify.RenderedNotification, dc *notify.DeliveryCtx, p redact.Policy) ([]byte, error) {
+	nt := New(Options{})
+	rn := *n
+	rn.Alerts, rn.Truncated = nt.SelectAlerts(&n.Notification, dc)
+	res, err := nt.Render(&rn, dc, p)
+	return res.Body, err
+}
+
+// TestBodySchema: a body rendered now (with title and message) and a body stored before #573
+// (without them, sent verbatim on a retry, ADR-0074 §4) both validate (#573 §2).
+func TestBodySchema(t *testing.T) {
+	sch := schema(t)
+	n := fixture("firing", "first", alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))
+	n.Title, n.Body = "● Firing (1): HighLatency", "● Firing HighLatency"
+	now, err := render(n, renderCtx(0), redact.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(now, &m); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m["title"]; !ok {
+		t.Fatalf("the rendered body has no title: %s", now)
+	}
+	delete(m, "title")
+	delete(m, "message")
+	pre, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string][]byte{"rendered": now, "pre-14": pre} {
+		inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sch.Validate(inst); err != nil {
+			t.Errorf("%s body does not validate: %v", name, err)
+		}
+	}
+}
+
+// TestRenderedBodyHasTitleAndMessage: the body carries the rendered title and message, last, even
+// when they are empty.
+func TestRenderedBodyHasTitleAndMessage(t *testing.T) {
+	n := fixture("firing", "first", alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))
+	n.Title, n.Body = "● Firing (1): HighLatency", "line one\nline <two>"
+	b, err := render(n, renderCtx(0), redact.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(b), `,"title":"● Firing (1): HighLatency","message":"line one\nline <two>"}`) {
+		t.Errorf("body does not end with the title and message: %s", b)
+	}
+	n.Title, n.Body = "", ""
+	if b, err = render(n, renderCtx(0), redact.Default()); err != nil || !strings.HasSuffix(string(b), `,"title":"","message":""}`) {
+		t.Errorf("empty title and message are not written: %s %v", b, err)
+	}
+}
+
+// TestRenderSizeHTMLCharacters (#573 review r1 #6): the size rounds measure alerts as the body
+// encodes them (no HTML escaping), so alerts full of & < > keep the round-8 bound prefix.
+func TestRenderSizeHTMLCharacters(t *testing.T) {
+	const n, w = 1100, 3816
+	var alerts []notify.Alert
+	for i := range n {
+		a := alert("firing", fmt.Sprintf("i-%04d", i), "2026-12-03T12:00:00Z", nil, fmt.Sprintf("%016x", i))
+		a.GeneratorURL = "https://dash.example.test/r?a=1&b=<2>"
+		a.Annotations = map[string]string{"pad": ""}
+		wa := wireAlert{Status: a.Status, Labels: a.Labels, Annotations: a.Annotations, StartsAt: stamp(a.StartsAt), EndsAt: zeroTime,
+			GeneratorURL: a.GeneratorURL, Fingerprint: a.Fingerprint}
+		base, err := encodeAlert(&wa)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Annotations["pad"] = strings.Repeat("<&>", (w-len(base))/3) + strings.Repeat("&", (w-len(base))%3)
+		alerts = append(alerts, a)
+	}
+	rn := fixture("firing", "first", alerts...)
+	// The message grows by the size of the alerts dropped while few are, so rounds 1–7 never fit.
+	rn.Title, rn.Body = "t", ""
+	rn.Rerender = func(kept []notify.Alert) (string, string, string, error) {
+		if d := n - len(kept); d <= 40 {
+			return "t", strings.Repeat(" ", d*w), "", nil
+		}
+		return "t", "", "", nil
+	}
+	b, err := render(rn, renderCtx(0), redact.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Alerts          []json.RawMessage `json:"alerts"`
+		TruncatedAlerts int               `json:"truncatedAlerts"`
+		Message         string            `json:"message"`
+	}
+	if err := json.Unmarshal(b, &body); err != nil {
+		t.Fatal(err)
+	}
+	k := len(body.Alerts)
+	for _, a := range body.Alerts {
+		var buf bytes.Buffer
+		if err := json.Compact(&buf, a); err != nil || buf.Len() != w {
+			t.Fatalf("an alert encodes to %d bytes, want %d", buf.Len(), w)
+		}
+	}
+	env := len(b) - (k*w + max(k-1, 0)) - len(body.Message) - len("t") - len(fmt.Sprint(n-k)) + len(fmt.Sprint(n))
+	bound := (maxBody - reserveTitle - reserveMessage - env + 1) / (w + 1)
+	if k == 0 || k != bound || body.TruncatedAlerts != n-k || len(b) > maxBody {
+		t.Errorf("%d alerts kept (bound %d), truncated %d, %d bytes", k, bound, body.TruncatedAlerts, len(b))
 	}
 }

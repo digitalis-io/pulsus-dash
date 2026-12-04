@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ if .L }}L{{ end }}{{ if .E }}E{{ end }}{{ if .M }}M{{ end }}{{ if 0.0 }}F{{ end }}{{ if "" }}S{{ end }}{{ if .Missing }}X{{ end }}
+-- want --
+LM
+-- end --

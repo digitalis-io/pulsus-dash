@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ block "b" .N }}[{{ . }}]{{ end }}
+-- want --
+[42]
+-- end --

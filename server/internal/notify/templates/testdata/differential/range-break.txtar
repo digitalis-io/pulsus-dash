@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ range .L }}{{ if eq . "b" }}{{ break }}{{ end }}{{ . }}{{ end }}
+-- want --
+a
+-- end --

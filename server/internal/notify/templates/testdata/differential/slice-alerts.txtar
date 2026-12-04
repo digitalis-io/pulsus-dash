@@ -1,0 +1,7 @@
+-- data --
+sample
+-- template --
+{{ range slice .Alerts 1 }}{{ .Fingerprint }};{{ end }}
+-- want --
+00000000000000b2;00000000000000c3;
+-- end --

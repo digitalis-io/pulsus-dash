@@ -507,8 +507,8 @@ func (panicNotifier) SecretRefs(settings json.RawMessage) (map[string]uuid.UUID,
 	}
 	return map[string]uuid.UUID{"url": s.URL.Ref}, nil
 }
-func (panicNotifier) Render(*notify.RenderedNotification, *notify.DeliveryCtx, redact.Policy) ([]byte, error) {
-	return []byte(`{}`), nil
+func (panicNotifier) Render(*notify.RenderedNotification, *notify.DeliveryCtx, redact.Policy) (notify.RenderResult, error) {
+	return notify.RenderResult{Body: []byte(`{}`)}, nil
 }
 func (panicNotifier) Send(_ context.Context, _ *notify.RenderedNotification, dc *notify.DeliveryCtx) (notify.Receipt, error) {
 	panic("x" + string(dc.Secrets["url"]))

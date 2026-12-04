@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ eq 1 1 }} {{ eq "a" "b" "a" }} {{ ne 1 2 }} {{ lt 1 2 }} {{ le 2 2 }} {{ gt "b" "a" }} {{ ge 1.5 2.5 }}
+-- want --
+true true true true true true false
+-- end --

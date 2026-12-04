@@ -188,7 +188,7 @@ func TestContactPointPermissionDeclared(t *testing.T) {
 	want := map[string]string{
 		"listContactPoints": "alert.contact.read", "createContactPoint": "alert.contact.write", "getContactPoint": "alert.contact.read",
 		"updateContactPoint": "alert.contact.write", "deleteContactPoint": "alert.contact.write",
-		"testContactPointIntegration": "alert.contact.write",
+		"testContactPointIntegration": "alert.contact.write", "previewTemplates": "alert.contact.write",
 	}
 	found := map[string]bool{}
 	for path, ops := range spec.Paths {
@@ -201,7 +201,7 @@ func TestContactPointPermissionDeclared(t *testing.T) {
 			if op.Permission != perm {
 				t.Errorf("%s %s (%s): x-permission %q, want %q", method, path, op.OperationID, op.Permission, perm)
 			}
-			if !strings.HasPrefix(path, "/api/dash/v1/alerting/contact-points") {
+			if !strings.HasPrefix(path, "/api/dash/v1/alerting/contact-points") && path != "/api/dash/v1/alerting/templates/preview" {
 				t.Errorf("%s: path %s, want under /api/dash/v1/alerting/contact-points", op.OperationID, path)
 			}
 		}

@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ slice .L 0 1 2 }} {{ slice .L 1 2 3 }} {{ len (slice .L 0 2 2) }} {{ slice .L 0 0 0 }}
+-- want --
+[a] [b] 2 []
+-- end --

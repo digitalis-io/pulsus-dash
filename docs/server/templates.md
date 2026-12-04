@@ -1,0 +1,268 @@
+# Notification templates
+
+This page covers the template engine of alert notifications (#573 part A): the in-house executor
+`internal/gotmpl`, the data model and the default templates of `internal/notify/templates`, how
+the delivery worker renders a notification once into its stored body, a contact point's title and
+text overrides, and the preview route. The template library and the rule preview are #573 part B
+([#628](https://github.com/digitalis-io/pulsus-dash/issues/628)); the push default is
+[#630](https://github.com/digitalis-io/pulsus-dash/issues/630).
+
+The user's view is [Alerting](../user/alerting.md#notification-templates). The overview of all
+alerting pages is [Alerting in the server](alerting.md).
+
+Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.11, T16-019, T16-020, T16-027 and
+T16-028; [07](../../designs/product/07-alerting.md) ALR-064, ALR-065 and ALR-067;
+[T18](../../designs/technical/T18-security.md) T18-024;
+[ADR-0015](../../designs/adr/0015-go-bff.md) (Go's parser, an in-house executor) and
+[ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md) (one render, a stored
+body sent verbatim).
+
+## The language
+
+A template is Go template syntax: actions, pipelines, variables (`:=` and `=`; assigning to a
+variable never declared is an exec error), `if`/`else if`,
+`range` (lists, sorted maps, integers; `break`, `continue`, `else`), `with` and `else with`,
+`define`, `template` and `block`. The trees come from the standard library's
+`text/template/parse`, so syntax and error positions are Go's own. The executor is in-house: its
+semantics are the standard executor's with `missingkey=zero` (a missing label is `""`), node by
+node, and the differential corpus holds it to that byte for byte.
+
+### Functions
+
+| Group | Functions |
+|---|---|
+| Standard | `and or not len index slice eq ne lt le gt ge print printf println html js urlquery` |
+| Strings | `toUpper toLower title trimSpace contains hasPrefix hasSuffix join truncate` |
+| Collections | `stringSlice list append dict toJson` |
+| Times | `date tz toDate humanizeDuration` |
+| Numbers | `add sub` |
+| Patterns | `match reReplaceAll` (RE2: at most 1 KiB, 32 per execution, and a program of at most 2 000 instructions. A count from the parsed pattern (each node, literal rune, capture and optional copy once, counted repetitions multiplied out) refuses what would explode, past twice the cap, before anything is compiled; then the simplified pattern is compiled with `regexp/syntax` and its exact instruction count decides. Matching charges input bytes × instructions / 1024 steps) |
+| Web | `safeUrl urlUnescape safeHtml` |
+| Notifications | `lensLink causalSentence chartImage` |
+
+Argument order puts the subject last, so pipelines read naturally: `contains sub s`, `hasPrefix p s`,
+`join sep list`, `date layout time`, `tz zone time`, `toDate layout text`, `truncate n s`,
+`reReplaceAll pattern replacement text`.
+
+- `truncate n s` keeps at most `n` runes; a cut keeps `n − 1` and adds `…`.
+- `lensLink a` is `""` without a generator URL, else the URL with `fp=<fingerprint>`,
+  `from=<start − 1 h, ms>` and `to=<end + 15 min, ms>` (or `to=now` while firing).
+- `causalSentence d` is `.RCA.Sentence`; `chartImage` is `""` until chart images (ALR-066).
+- `title` is English title case. `toDate` parses in UTC whatever the server's zone, and `tz` reads
+  only the zone database embedded in the binary, so a render is the same on every host.
+- `add` and `sub` keep integers integers (overflow is an error) and make a float from any float
+  (an infinite result is an error).
+- `slice` takes up to three indexes with the standard bounds: every index at most the capacity,
+  `i ≤ j ≤ k`, the result's capacity `k − i`, so a slice can be resliced up to the capacity it was
+  given; the model's lists start with capacity equal to length. A string takes at most two.
+- `eq` and `ne` compare the comparable model values (`.Incident`, a label pair) field by field; an
+  alert, a label set or the RCA card cannot be compared, nor can values of different kinds (a list
+  and a struct, in either order): an error, as in Go. The root `$` is a pointer: `eq $ $` compares
+  identity, and `$` against a struct is an error. An action prints the root as `{…}`; `print` and
+  `printf "%v"` print it as `&{…}`, as Go does.
+- `humanizeDuration` takes seconds: `1d 2h 3m 4s` (leading zero units dropped), `1.5s` under a
+  minute (four significant digits), and `ms`, `µs` or `ns` under a second.
+- The only methods on a time are `Format`, `Unix`, `UnixMilli`, `UTC` and `IsZero`.
+
+**Forbidden.** `now`, `since` and `call` parse but fail the parse with `forbidden`: no clock and no
+reflection reach a template. `printf` is narrowed: its format must be a string literal (not data, a
+variable or the pipeline); the verbs are `s d f v q x`, the flags `-` and `0`, and a width or
+precision is a literal of at most 4096. Anything else, and an imaginary constant, is `forbidden`;
+so is, at run time, a verb that does not fit its operand or a missing or extra operand (where
+the standard formatter would print a `%!` marker).
+A template that defines a name already defined (a default's, say) is `forbidden` too.
+
+### The data model
+
+| Field | Type | Notes |
+|---|---|---|
+| `.Receiver` | string | the contact point's name |
+| `.Status` | string | `firing` or `resolved` |
+| `.NotificationReason` | string | `first`, `escalated`, `repeat`, `resolved`, … |
+| `.ExternalURL` | string | `server.public_url` |
+| `.Alerts` | list of alerts | the alerts sent; methods `.Firing`, `.Resolved` |
+| `.FiringCount`, `.ResolvedCount` | int | counted once, so a title never copies the list |
+| `.GroupLabels`, `.CommonLabels`, `.CommonAnnotations`, `.RouteLabels` | label sets | methods `.SortedPairs`, `.Names`, `.Values`, `.Remove (stringSlice …)`; a missing name is `""` |
+| `.Incident` | `ID`, `Title` | empty until incidents exist |
+| `.RCA` | `Sentence`, `Impact`, `Origin`, `Change`, `Confidence`, `Evidence` | empty until the RCA engine (T15) |
+| `.Test` | bool | a test send |
+
+An alert has `.Status`, `.Labels`, `.Annotations`, `.StartsAt`, `.EndsAt` (zero while firing),
+`.GeneratorURL` and `.Fingerprint`. A label `pulsus_state` carries the evaluator's state
+(`firing`, `nodata`, `error`, …).
+
+## Budgets (T16-020)
+
+Every execution has one budget, and each failure is its own code:
+
+| Code | Default | What counts |
+|---|---|---|
+| `steps` | 100 000 | one per node, command, argument, field in a chain, loop iteration and visited element, plus ⌈len/1024⌉ per write and the work of a regex match |
+| `output` | 256 KiB | bytes of the result |
+| `memory` | 4 MiB | every allocation a function, field, escaper or collection method makes, and every argument list (16 bytes per argument), charged before it is made; also any one value over 256 KiB, more than 10 000 visited elements, and a regex over its limits |
+| `depth` | 64 template calls, 32 levels of a walked value | nesting |
+| `deadline` | 1 s | a wall-clock backstop, also checked at entry, after every hook and regex call, and before a result is returned (a done context fails it) |
+
+**The total charging rule.** Nothing in a built-in, a data-model field, an escaper or a collection
+method allocates except through the budget. Copies (`list`, `dict`, `append`, `.SortedPairs`,
+`.Firing`, …) charge a visit and the element's deep size per element, so a list that shares itself
+costs what it would cost unshared. `printf` formats once against a counter, charges the exact
+count, then formats for real (its 9 KiB number scratch is charged once, at the first `printf`).
+Case mappers charge three bytes per input byte, `reReplaceAll` its worst case before it runs.
+`TestBuiltinsAllocOnlyViaBudget` reads the source of every such function and probes each one with
+no memory left.
+
+**Sandbox.** A depguard rule (`gotmpl-sandbox`) keeps `os`, `net` (but `net/url`), `syscall`,
+`io/fs`, `plugin`, `unsafe`, `reflect`, `text/template`, `html/template` and `time/tzdata` out of
+the executor.
+
+## Errors
+
+A failure is a `*gotmpl.Error`: its code, its location `name:line:col` (a syntax error has its line
+only), and at most 80 bytes of the template source at the failing node. The message is fixed per
+code: no data value is ever in an error, a log or a preview. An execution that fails returns no
+output at all.
+
+## Defaults (T16-027, ALR-065)
+
+The defaults are embedded (`internal/notify/templates/defaults/`):
+
+| Kind | Title | Text | HTML |
+|---|---|---|---|
+| `webhook` | `pulsus.title` | `pulsus.text` (the body's `message`) | — |
+| `slack` | `pulsus.title` | `slack.text`, escaped for chat markup, with bold names and `<url\|Open in Alert Lens>` | — |
+| `email` | `pulsus.title` | `pulsus.text` | `email.html`: the RCA card and the alerts as tables |
+| SMS (preview only) | — | `pulsus.text`, cut at 160 characters | — |
+
+The title is `● Firing (N): <alertname> · <severity>` or `✓ Resolved: …`. The text starts with the
+RCA card when it is present (the causal sentence, impact, `⊕` origin and the change), then at most
+ten alerts (the loop stops at the tenth, so a group of any size renders within the budget), each
+with its glyph (`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summary, start
+and end, and its Alert Lens link, then `… and N more`. The Slack and email defaults are used by
+those integrations when they land (#574).
+
+## Rendering a notification
+
+```mermaid
+flowchart LR
+  N[job payload] --> S[integration's alert selection]
+  S --> D[data: every tenant string redacted]
+  D --> O{override?}
+  O -- yes --> X[run override] -- template error --> F[run default, flag fallback]
+  O -- no --> F2[run default]
+  X -- ok --> Fin
+  F --> Fin[finish each output]
+  F2 --> Fin
+  Fin --> B[integration body]
+  B --> DB[(stored body, template_fallback)]
+```
+
+1. **Selection.** An integration that implements `AlertSelector` orders the alerts and applies its
+   own cap first (the webhook: firing first, then start, then fingerprint, and `maxAlerts`). The
+   templates render only the alerts that will be sent, so a dropped alert's values never reach a
+   message.
+2. **Data.** Label and annotation keys and values (`redact.Map`), the receiver, the external URL,
+   the reason and each generator URL pass the organisation's policy. Statuses, fingerprints and
+   times are service values, exempt. The data is redacted once per job (a render session) and
+   reused when the body renders again over fewer alerts.
+3. **Execution.** The override if the contact point has one, else the default, with the kind's
+   escaping (plain text, chat markup, or HTML for the email body) and the policy as the output
+   hook: every action's value passes the policy before it is escaped. An override that fails
+   (`*gotmpl.Error`) falls back to the default and sets the job's flag; a policy failure is never a
+   fallback; a default that fails fails the job (`notification could not be rendered`). Template
+   executions of one render are bounded by 2 s.
+4. **Finishing**, per output, in order. The limit `L` is 250 characters for the title, 160 for the
+   SMS preview and 256 KiB for the text and HTML; `P` is `[TEST] `, for a test send only.
+   1. The title's line breaks become spaces; it is trimmed.
+   2. It is cut to `L` (less `P`'s seven characters on a test send) with `truncate`.
+   3. On a test send, `P` is added.
+   4. The whole output passes the policy (an error fails closed: `redaction policy failed`).
+   5. If the result is longer than `L`, it is replaced by the policy's result for
+      `P + [redacted-oversize]`; a failure, or a replacement still over `L`, fails closed.
+   6. On a test send whose result lost the `P` prefix, `P` is added back; if that makes it longer
+      than `L`, the job fails with `test marker could not be preserved` (test reason
+      `redaction_failed`).
+
+   Every stored byte is a policy result or the exempt marker. An output over 64 KiB is masked whole
+   by the policy (`[redacted-oversize]`).
+5. **Body.** The webhook writes `title` and `message` and encodes against 4 MiB: a body over it
+   drops alerts from the end (counted in `truncatedAlerts`) and renders the title and message again
+   over the alerts kept, up to seven rounds; the eighth takes the longest prefix that fits with the
+   worst-case title and message and renders once more; every size is measured as the body encodes
+   it (no HTML escaping). The job stores the body, its hash and the fallback code of the render that
+   body encodes (`delivery_jobs.template_fallback`); a trigger copies it to every delivery row of
+   the job, whichever binary inserts the row. The worker memoises the job's policy results, so the
+   data and the body redact each value once.
+
+A retry, a takeover and a schema-14 body are sent byte-identical: nothing is rendered again
+(ADR-0074 §4).
+
+## Overrides and the save check
+
+A contact point's `templates` member is `{"title"?, "text"?}`; an absent or null member renders the
+default, and `{}` or `null` clears both. Each member is 1 to 16 384 bytes. At save the engine
+parses each one, refuses a forbidden form, and executes it on the sample notification for every
+kind the contact point has: a failure is `contact.templates.<member>.invalid`, a budget's
+`contact.templates.<member>.budget`, all in one 422. The stored form is canonical JSON (NULL when
+none), and a change counts as a change of the contact point (a new version and an audit diff). See
+[Contact points API](contact-points.md#templates).
+
+## The preview route
+
+`POST /api/dash/v1/alerting/templates/preview` (`previewTemplates`, permission
+`alert.contact.write`) renders the sample notification for `kind` (`email`, `slack` or `webhook`)
+with the given `templates`, under the organisation's saved policy, as the worker would (not a test
+send). Each template runs once: the errors are those of the execution whose output is returned,
+and a policy failure answers 503 with no preview. The SMS is always plain text: for Slack, the
+same evaluation of the text override yields both its chat markup and its plain form (the plain
+form has its own output budget and never changes the text's result), and without an override,
+when it fell back, or when its plain form overflowed, the SMS is the plain default `pulsus.text`. Member names are exact (`Title` is a 400); a
+`null` member renders the default.
+
+```json
+{"kind": "email", "templates": {"title": "{{ .CommonLabels.team }} down", "text": "{{ .Foo"}}
+```
+
+```json
+{"ok": false, "fallback": "parse",
+ "outputs": {"title": "payments down", "text": "● Firing Checkout error rate: …", "html": "<!doctype html>…", "sms": "● Firing …"},
+ "errors": [{"template": "text", "code": "parse", "line": 1, "col": 0, "context": "{{ .Foo"}]}
+```
+
+The sample is the rule *Checkout error rate* (`checkout-errors`) with `team=payments`,
+`severity=critical` and `owner=oncall@example.test`: one firing alert, one NoData and one resolved,
+from 2026-01-01T00:00Z, each with a summary, and no RCA card. Answers: 200; 400 for a body that is
+not the request schema; 422 for an unknown kind or a member outside 1 to 16 384 bytes; 503 when
+the store is unavailable or the saved policy is unusable. The response is not cached.
+
+## Logs and metrics
+
+The worker logs `alerting_template_fallback` with the job, the kind and the code only. No template,
+value or output is ever logged.
+
+## Code layout
+
+| Path | What |
+|---|---|
+| `internal/gotmpl/` | the executor: parse checks, walk, budgets, built-ins, `printf`, value walks, escapers, the embedded zones (`tzdata/`, refreshed by `go generate`) |
+| `internal/notify/model/` | the payload and render types shared by the worker and the engine |
+| `internal/notify/templates/` | the data model, the defaults, `Engine` (render, session, finishing, validate, preview), the sample |
+| `internal/notify/run.go` | the worker's render (selection, session, body, stored fallback) |
+| `internal/notify/webhook/body.go` | `SelectAlerts` and the body's size rounds |
+| `internal/gateway/templates.go` | the preview route |
+
+## Tests
+
+| Gate | Test |
+|---|---|
+| `golden:gotmpl-differential` | `TestDifferential`: 99 in-house cases (`testdata/differential/*.txtar`) over every node, function, method and default, byte-equal to `text/template` or failing at the same `name:line:col`; `go test -run TestDifferential -update` rewrites them from `text/template` |
+| `golden:default-templates-rca` | `TestDefaultsGolden` (`testdata/defaults/*.golden`), `TestDefaultsBounded` |
+| `fuzz:gotmpl-sandbox` | `FuzzExecute` (an output must equal `text/template`'s, and a failure must be matched by one, unless it is a budget or `forbidden`): seeds on every run; `go test -fuzz FuzzExecute -fuzztime 5m ./internal/notify/templates/` nightly |
+| budgets | `TestBudgets`, `TestCommandBudget`, `TestRegexBudget`, `TestCancelledContext`, `TestArithmeticRange`, `TestKVRemoveBudget`, `TestDefaultsLargeGroup`, `TestWalkDepth`, `TestSharedNestedList`, `TestScalarExpansion`, `TestChargeBoundaries`, `TestRepeatedCollectionMethods`, `TestBuiltinsAllocOnlyViaBudget` |
+| sandbox | `TestSandboxFuncs`, `TestTZEmbedded`, `TestToDateZoneIndependent`, the depguard fixture `os_in_gotmpl` |
+| render | `TestRenderRedactionLayers`, `TestRenderFailClosed`, `TestRenderFinishOrder`, `TestRenderOverrideFallback`, `TestRenderDeterministic`, `TestValidate` |
+| `itest:template-delivery` | `internal/notify/templates_itest_test.go` |
+| `itest:template-preview` | `TestTemplatePreview` |
+| `itest:redaction-all-payloads` | `TestDeliveryTenantRedaction` (its template part) |
+| old binary | `TestTemplatesOldBinary` (`make itest-old-binary`) |
+| `bench:template-render` | `BenchmarkTemplateRender` (report-only) |

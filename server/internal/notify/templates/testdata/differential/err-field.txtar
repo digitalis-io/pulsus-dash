@@ -1,0 +1,8 @@
+-- data --
+sample
+-- template --
+{{ .Status }}
+  {{ .Nope }}
+-- error --
+exec t:2:5
+-- end --

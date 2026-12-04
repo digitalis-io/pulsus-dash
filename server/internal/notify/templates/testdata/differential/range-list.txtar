@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ range .L }}<{{ . }}>{{ end }}
+-- want --
+<a><b><c>
+-- end --

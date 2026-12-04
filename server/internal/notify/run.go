@@ -7,11 +7,13 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -28,6 +30,7 @@ const (
 	msgPayload        = "invalid notification payload"
 	msgRender         = "notification could not be rendered"
 	msgRedaction      = "redaction policy failed"
+	msgTestMarker     = "test marker could not be preserved"
 	msgRedactionRead  = "redaction policy unavailable"
 	msgRedactionOK    = "redaction policy recovered"
 	msgSecret         = "secret not usable"
@@ -342,16 +345,19 @@ func (r *job) load(ctx context.Context) bool {
 				unavailable = true
 				return errStop
 			}
-			body, failed, err := r.render(policy, gid)
-			switch {
-			case failed:
+			res, outcome := r.render(ctx, policy, gid)
+			switch outcome {
+			case renderPolicy:
 				redaction = true
 				return errStop
-			case err != nil:
+			case renderMarker:
+				permanent = msgTestMarker
+				return errStop
+			case renderFailed:
 				permanent = msgRender
 				return errStop
 			}
-			n, err := tx.SetDeliveryJobBody(ctx, r.j.ID, r.j.ClaimToken, body, sha256.Sum256(body))
+			n, err := tx.SetDeliveryJobBody(ctx, r.j.ID, r.j.ClaimToken, res.Body, sha256.Sum256(res.Body), res.Fallback)
 			if err != nil {
 				return err
 			}
@@ -361,7 +367,12 @@ func (r *job) load(ctx context.Context) bool {
 			if err := tx.RecoverDeliveryDeferral(ctx, r.j.ID, msgRedactionOK); err != nil {
 				return err
 			}
-			r.body = body
+			if res.Fallback != "" {
+				// Job, kind and code only: never the template or a value.
+				w.logger.Warn("alerting_template_fallback", "org", r.org.String(), "job", r.j.ID.String(), "kind", r.integ.Kind,
+					"code", res.Fallback)
+			}
+			r.body = res.Body
 		}
 		return r.fetchSecrets(ctx, tx, &permanent, &retry)
 	})
@@ -393,24 +404,91 @@ func (r *job) load(ctx context.Context) bool {
 	return true
 }
 
-// render builds the body under the organisation's redaction policy; failed is true when the
-// policy could not be applied (fail closed, T16-019).
-func (r *job) render(policy redact.Policy, groupID string) ([]byte, bool, error) {
+// renderOutcome is how a render ended.
+type renderOutcome int
+
+const (
+	renderOK     renderOutcome = iota
+	renderPolicy               // the policy failed: failed, redaction (T16-019)
+	renderMarker               // a test job's marker could not be kept (T16-028)
+	renderFailed               // a default template or the body failed: msgRender
+)
+
+// outcomeOf classifies a render error.
+func outcomeOf(err error) renderOutcome {
+	switch {
+	case err == nil:
+		return renderOK
+	case errors.Is(err, redact.ErrPolicy):
+		return renderPolicy
+	case errors.Is(err, model.ErrTestMarker):
+		return renderMarker
+	}
+	return renderFailed
+}
+
+// render builds the body under the organisation's redaction policy (§4.1): the integration's
+// alert selection, the templates over the alerts actually sent (ADR-0074: rendered once, into
+// the stored body), then the integration's body, which may render again over fewer alerts.
+func (r *job) render(ctx context.Context, policy redact.Policy, groupID string) (RenderResult, renderOutcome) {
 	if policy == nil {
-		return nil, true, nil
+		return RenderResult{}, renderPolicy
 	}
+	// The templates' data and the integration's body redact the same labels and annotations:
+	// one job's policy results are memoised, so megabytes of values are redacted once.
+	policy = &memoPolicy{p: policy, m: map[[2]string]string{}}
 	dc := r.ctx(0)
-	body, err := r.nt.Render(&RenderedNotification{Notification: r.n, GroupID: groupID}, dc, policy)
-	if errors.Is(err, redact.ErrPolicy) {
-		return nil, true, nil
+	sel := r.n
+	trunc := 0
+	if s, ok := r.nt.(AlertSelector); ok {
+		sel.Alerts, trunc = s.SelectAlerts(&r.n, dc)
 	}
-	if err != nil {
-		return nil, false, err
+	var tpl model.TemplateOverrides
+	if len(r.cp.Templates) > 0 {
+		if err := json.Unmarshal(r.cp.Templates, &tpl); err != nil {
+			return RenderResult{}, renderFailed
+		}
 	}
-	if len(body) > maxBody {
-		return nil, false, errors.New("notify: body too large")
+	in := model.RenderInput{Kind: r.integ.Kind, N: &sel, Receiver: r.cp.Name, ExternalURL: r.w.o.PublicURL, Test: r.j.Kind == "test",
+		Overrides: tpl}
+	// One session per job: the data is redacted once, and every render over the alerts kept (a
+	// prefix of sel.Alerts) reuses it.
+	var renderK func(k int) (model.RenderOutput, error)
+	if sr, ok := r.w.o.Templates.(SessionRenderer); ok {
+		s, err := sr.Session(in, policy)
+		if o := outcomeOf(err); o != renderOK {
+			return RenderResult{}, o
+		}
+		renderK = func(k int) (model.RenderOutput, error) { return s.Render(ctx, k) }
+	} else {
+		renderK = func(k int) (model.RenderOutput, error) {
+			n := sel
+			n.Alerts = sel.Alerts[:k]
+			x := in
+			x.N = &n
+			return r.w.o.Templates.Render(ctx, x, policy)
+		}
 	}
-	return body, false, nil
+	rd, err := renderK(len(sel.Alerts))
+	if o := outcomeOf(err); o != renderOK {
+		return RenderResult{}, o
+	}
+	rerender := func(kept []Alert) (string, string, string, error) {
+		out, err := renderK(min(len(kept), len(sel.Alerts)))
+		if err != nil {
+			return "", "", "", err
+		}
+		return out.Title, out.Text, out.Fallback, nil
+	}
+	res, err := r.nt.Render(&RenderedNotification{Notification: sel, Title: rd.Title, Body: rd.Text, GroupID: groupID, Fallback: rd.Fallback,
+		Truncated: trunc, Rerender: rerender}, dc, policy)
+	if o := outcomeOf(err); o != renderOK {
+		return RenderResult{}, o
+	}
+	if len(res.Body) > maxBody {
+		return RenderResult{}, renderFailed
+	}
+	return res, renderOK
 }
 
 // failRedaction fails the job whose redaction policy is unusable or failed (T16-019, #604 §4):
@@ -821,4 +899,30 @@ func (r *job) releasePlains() {
 	if len(r.plain) > 0 {
 		_ = secrets.UseAll(r.plain, func([][]byte) error { return nil })
 	}
+}
+
+// memoPolicy memoises one job's policy results by key and value (a Policy is a pure function).
+// It holds at most the job's own values; errors are not memoised.
+type memoPolicy struct {
+	p  redact.Policy
+	mu sync.Mutex
+	m  map[[2]string]string
+}
+
+func (m *memoPolicy) Apply(key, value string) (string, error) {
+	k := [2]string{key, value}
+	m.mu.Lock()
+	out, ok := m.m[k]
+	m.mu.Unlock()
+	if ok {
+		return out, nil
+	}
+	out, err := m.p.Apply(key, value)
+	if err != nil {
+		return "", err
+	}
+	m.mu.Lock()
+	m.m[k] = out
+	m.mu.Unlock()
+	return out, nil
 }

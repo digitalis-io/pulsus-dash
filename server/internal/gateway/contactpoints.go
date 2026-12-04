@@ -64,16 +64,17 @@ type (
 		Unsupported bool            `json:"unsupported,omitempty"`
 	}
 	cpJSON struct {
-		UID          string                    `json:"uid"`
-		Name         string                    `json:"name"`
-		IsDefault    bool                      `json:"isDefault"`
-		Version      int64                     `json:"version"`
-		ETag         string                    `json:"etag"`
-		CreatedAt    time.Time                 `json:"createdAt"`
-		UpdatedAt    time.Time                 `json:"updatedAt"`
-		Delivery     core.ContactPointDelivery `json:"delivery"`
-		Integrations []cpIntegrationJSON       `json:"integrations"`
-		Health       *cpHealthJSON             `json:"health,omitempty"`
+		UID          string                     `json:"uid"`
+		Name         string                     `json:"name"`
+		IsDefault    bool                       `json:"isDefault"`
+		Version      int64                      `json:"version"`
+		ETag         string                     `json:"etag"`
+		CreatedAt    time.Time                  `json:"createdAt"`
+		UpdatedAt    time.Time                  `json:"updatedAt"`
+		Delivery     core.ContactPointDelivery  `json:"delivery"`
+		Templates    core.ContactPointTemplates `json:"templates"`
+		Integrations []cpIntegrationJSON        `json:"integrations"`
+		Health       *cpHealthJSON              `json:"health,omitempty"`
 	}
 	// cpHealthJSON is ContactPointHealth: the alerting status's health fields (core.DeliveryHealth
 	// over the same rows) plus the refusal reason (#615).
@@ -129,7 +130,7 @@ type (
 
 func toCPJSON(c core.ContactPoint) cpJSON {
 	out := cpJSON{UID: c.UID, Name: c.Name, IsDefault: c.IsDefault, Version: c.Version, ETag: strconv.FormatInt(c.Version, 10),
-		CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(), Delivery: c.Delivery, Integrations: make([]cpIntegrationJSON, 0, len(c.Integrations))}
+		CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(), Delivery: c.Delivery, Templates: c.Templates, Integrations: make([]cpIntegrationJSON, 0, len(c.Integrations))}
 	for _, i := range c.Integrations {
 		out.Integrations = append(out.Integrations, cpIntegrationJSON{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled, Settings: i.Settings,
 			Unsupported: i.Unsupported})

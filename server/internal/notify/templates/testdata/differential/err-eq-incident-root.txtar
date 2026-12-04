@@ -1,0 +1,7 @@
+-- data --
+rca
+-- template --
+{{ eq .Incident $ }}
+-- error --
+exec t:1:3
+-- end --

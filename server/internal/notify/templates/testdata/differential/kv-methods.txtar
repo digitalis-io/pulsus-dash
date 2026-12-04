@@ -1,0 +1,7 @@
+-- data --
+sample
+-- template --
+{{ .CommonLabels.SortedPairs }} {{ .CommonLabels.Names }} {{ .CommonLabels.Values }}
+-- want --
+[{alertname Checkout error rate} {alertstate firing} {owner oncall@example.test} {pulsus_rule_uid checkout-errors} {severity critical} {team payments}] [alertname alertstate owner pulsus_rule_uid severity team] [Checkout error rate firing oncall@example.test checkout-errors critical payments]
+-- end --

@@ -264,8 +264,10 @@ The selector is `^Test[A-Za-z0-9_]*OldBinary$` (any test name ending in `OldBina
 which checks that selector against a fixture package with `go test -list`, and the PASS-line
 pattern against sample output, without a database. The gate passes only when the run exits 0, no
 test fails, at least one `Test*OldBinary` test passes, `TestBoardSpecOldBinary` passes whenever
-the previous release's spec version is older than this one's, and `TestAnnotationsOldBinary`
-passes whenever the previous release's schema is older than 5 and this one's is 5 or later. A missing or failing binary fails the tests; plain `make itest` skips them (no
+the previous release's spec version is older than this one's, `TestAnnotationsOldBinary`
+passes whenever the previous release's schema is older than 5 and this one's is 5 or later, and
+`TestTemplatesOldBinary` passes whenever the previous release's schema is older than 15 and this
+one's is 15 or later. A missing or failing binary fails the tests; plain `make itest` skips them (no
 `DASH_OLD_BINARY`). It needs `DASH_ITEST_PG_URLS`, and is a required local gate for every change to
 the board schema or spec and to the annotations schema.
 
@@ -303,6 +305,11 @@ the board schema or spec and to the annotations schema.
   and answers lists with exactly `items` and `truncated`; this release answers with `applied`
   (`{}`) and lists the old rows with `"entity": null`; this release's create with an entity (binding
   `default`) is listed by the old binary; and no row has only one of `entity_key` and `entity`.
+- **`TestTemplatesOldBinary`** (`templates_old_binary_itest_test.go`, #573) needs a previous
+  release before migration 15 and skips against a later one. On a database migrated to 15 the old
+  binary (with a KEK and delivery on) creates a contact point; its `templates` column is then set;
+  a firing notification job is enqueued; the old binary delivers it, its body without `title` or
+  `message`, and the job and its rows keep `template_fallback` NULL.
 
 ## Schema (migration 5)
 
@@ -581,6 +588,21 @@ binding.
 A new, empty table and a privilege: no backfill and no lock on an existing table's data (T11-012,
 T11-013). A schema-13 binary serves schema 14: it never reads or writes the table or updates
 `reason`.
+
+## Schema (migration 15)
+
+`server/migrations/00015_notify_templates.sql` (#573, T11 §4.6, [templates](templates.md)) adds
+three nullable columns without a default and one invoker trigger: metadata only, no rewrite and no backfill (T11-012,
+T11-013), under a 5 s lock timeout. The table-level grants already cover them. A schema-14 binary
+serves schema 15: it never reads the columns, and the rows it writes leave them NULL
+(`TestTemplatesOldBinary`, `make itest-old-binary`). There is no Down section (T11-012); the
+reverse is dropping the trigger, its function and the three columns (`TestMigration15`).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `contact_points.templates` | `jsonb` | the contact point's overrides, canonical `{"title"?, "text"?}`; NULL renders the defaults |
+| `delivery_jobs.template_fallback` | `text` | the code of the override that fell back to its default for the stored body (`parse`, `forbidden`, `exec`, `steps`, `output`, `memory`, `depth`, `deadline`), or NULL; set with the body (`SetDeliveryJobBody`) |
+| `notification_deliveries.template_fallback` | `text` | the job's `template_fallback`, copied to each attempt and decision row by the invoker trigger `notification_deliveries_template_fallback` (`BEFORE INSERT`, function `pulsus_delivery_template_fallback`), so a schema-13 worker's rows record it too |
 
 ## Row-level security
 

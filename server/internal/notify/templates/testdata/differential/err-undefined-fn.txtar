@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ nope 1 }}
+-- error --
+parse t:1
+-- end --

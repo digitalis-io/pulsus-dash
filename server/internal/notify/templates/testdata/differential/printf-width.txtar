@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ printf "[%6s][%-6s][%06d][%-4d][%.3s][%8.3f][%05s][%%]" .S .S .N .N .U 2.5 .S }}
+-- want --
+[ héllo][héllo ][000042][42  ][Grü][   2.500][héllo][%]
+-- end --

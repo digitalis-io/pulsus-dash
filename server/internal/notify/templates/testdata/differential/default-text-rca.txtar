@@ -1,0 +1,20 @@
+-- data --
+rca
+-- template --
+{{ template "pulsus.text" . }}
+-- want --
+Checkout errors rose after deploy 4512 of payments-api.
+Impact: 2.1% of checkouts failing in eu-west
+⊕ Origin: payments-api pod checkout-7f9
+Change: deploy 4512 (config: retry budget 0)
+● Firing Checkout error rate: 5xx ratio 4.2% over 5 minutes
+  since 2026-01-01 00:00 UTC
+  https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000a1&from=1767222000000&to=now
+⊘ NoData Checkout error rate: no samples for 5 minutes
+  since 2026-01-01 00:00 UTC
+  https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000b2&from=1767222000000&to=now
+✓ Resolved Checkout error rate: 5xx ratio back under 1%
+  since 2026-01-01 00:00 UTC, resolved 2026-01-01 00:30 UTC
+  https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000c3&from=1767222000000&to=1767228300000
+
+-- end --

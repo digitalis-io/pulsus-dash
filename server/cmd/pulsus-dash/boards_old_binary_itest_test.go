@@ -68,6 +68,13 @@ func startOld(t *testing.T, bin string, db *storetest.TestDB) string {
 // not know (alerting.delivery.enabled came with #617).
 func startOldWith(t *testing.T, bin string, db *storetest.TestDB, extra string) string {
 	t.Helper()
+	return startOldServerWith(t, bin, db, "", extra)
+}
+
+// startOldServerWith is startOldWith with extra keys of the server block (each line indented
+// two spaces), for a previous release that knows them.
+func startOldServerWith(t *testing.T, bin string, db *storetest.TestDB, server, extra string) string {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +83,7 @@ func startOldWith(t *testing.T, bin string, db *storetest.TestDB, extra string) 
 	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
-	cfg, env := dbConfig(t, db, seedYAML+"server:\n  listen: "+addr+"\n"+extra)
+	cfg, env := dbConfig(t, db, seedYAML+"server:\n  listen: "+addr+"\n"+server+extra)
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, "serve", "--api-only", "--config", cfg) //nolint:gosec // the test's own build of the previous release
 	cmd.Env = slices.DeleteFunc(env, func(v string) bool { return v == deliveryOff || v == adminOff })

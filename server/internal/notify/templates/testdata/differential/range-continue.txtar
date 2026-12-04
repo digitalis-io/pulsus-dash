@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ range .L }}{{ if eq . "b" }}{{ continue }}{{ end }}{{ . }}{{ end }}
+-- want --
+ac
+-- end --
