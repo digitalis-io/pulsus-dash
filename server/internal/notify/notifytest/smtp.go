@@ -368,11 +368,11 @@ func (x *smtpConn) auth(arg string) bool {
 	default:
 		return x.reply("AUTH", "504 5.5.4 unrecognised mechanism")
 	}
-	for i := range steps {
-		prompt := "334 "
-		if strings.EqualFold(mech, "LOGIN") {
-			prompt = []string{"334 VXNlcm5hbWU6", "334 UGFzc3dvcmQ6"}[i]
-		}
+	prompts := []string{"334 ", "334 "}
+	if strings.EqualFold(mech, "LOGIN") {
+		prompts = []string{"334 VXNlcm5hbWU6", "334 UGFzc3dvcmQ6"}
+	}
+	for i, prompt := range prompts[:steps] {
 		if i == 0 {
 			st := x.step("AUTH")
 			if st.Reply != "" && !strings.HasPrefix(st.Reply, "334") {
@@ -405,9 +405,7 @@ func (x *smtpConn) data() bool {
 		if l == ".\r\n" {
 			break
 		}
-		if strings.HasPrefix(l, ".") {
-			l = l[1:]
-		}
+		l = strings.TrimPrefix(l, ".")
 		b.WriteString(l)
 	}
 	x.s.record(func() { x.sess.Data = append(x.sess.Data, []byte(b.String())) })

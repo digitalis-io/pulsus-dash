@@ -1,0 +1,39 @@
+PULSUS-ENVELOPE 1
+F <alerts@example.test>
+R <ops@example.test>
+R <lead@example.test>
+
+Date: Thu, 03 Dec 2026 12:00:05 +0000
+From: alerts@example.test
+To: ops@example.test
+Cc: lead@example.test
+Subject: =?utf-8?q?=E2=97=8F=20Firing=20=281=29=3A=20HighLatency=20=C2=B7=20?=
+ =?utf-8?q?critical?=
+Message-ID: <240d08bf8a6c840644bfcab6dd37642a03c447af4aa2465da5bdad6c368797e3@dash.example.test>
+MIME-Version: 1.0
+Auto-Submitted: auto-generated
+X-Auto-Response-Suppress: All
+Content-Type: multipart/alternative;
+ boundary="=_pulsus_240d08bf8a6c840644bfcab6dd37642a"
+
+--=_pulsus_240d08bf8a6c840644bfcab6dd37642a
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+=E2=97=8F HighLatency =C2=B7 critical
+  p99 latency above 500 ms
+  started 2026-12-03 12:00:00 UTC
+  Open in Alert Lens: https://dash.example.test/alerting/rules/high-latency=
+?fp=3D0000000000000001
+.
+.next line
+
+--=_pulsus_240d08bf8a6c840644bfcab6dd37642a
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html><html><head><meta charset=3D"utf-8"><title>=E2=97=8F Firing =
+(1): HighLatency =C2=B7 critical</title></head><body><h1 style=3D"color:#D0=
+342C">=E2=97=8F Firing (1)</h1><table><tr><td>HighLatency</td><td>p99 laten=
+cy above 500 ms</td></tr></table></body></html>
+--=_pulsus_240d08bf8a6c840644bfcab6dd37642a--
