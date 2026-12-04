@@ -117,7 +117,7 @@ type ContactPointRow struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	DeletedAt    *time.Time
-	// Templates is the contact point's overrides (stub: stored from migration 14, a later commit).
+	// Templates is the canonical {"title"?, "text"?} overrides, nil for the defaults (#573).
 	Templates []byte
 }
 
@@ -206,10 +206,12 @@ func (t *OrgTx) MarkLostUnknown(ctx context.Context, job uuid.UUID) (bool, error
 	return true, nil
 }
 
-// SetDeliveryJobBody stores the rendered body while the claim is token's and no body is stored;
-// 0 rows means the job was taken over (or already has a body).
-func (t *OrgTx) SetDeliveryJobBody(ctx context.Context, id uuid.UUID, token int64, body []byte, hash [32]byte, _ string) (int64, error) {
-	n, err := t.q.SetDeliveryJobBody(ctx, dbgen.SetDeliveryJobBodyParams{Body: body, BodyHash: hash[:], OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
+// SetDeliveryJobBody stores the rendered body and its template fallback code ("": none, #573)
+// while the claim is token's and no body is stored; 0 rows means the job was taken over (or
+// already has a body). Every row InsertDelivery writes for the job copies the fallback.
+func (t *OrgTx) SetDeliveryJobBody(ctx context.Context, id uuid.UUID, token int64, body []byte, hash [32]byte, fallback string) (int64, error) {
+	n, err := t.q.SetDeliveryJobBody(ctx, dbgen.SetDeliveryJobBodyParams{Body: body, BodyHash: hash[:], TemplateFallback: optText(fallback),
+		OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
 	if err != nil {
 		return 0, fmt.Errorf("store: set delivery body: %w", err)
 	}
@@ -440,7 +442,8 @@ func (t *OrgTx) ContactPointByID(ctx context.Context, id uuid.UUID) (ContactPoin
 		return ContactPointRow{}, fmt.Errorf("store: contact point: %w", err)
 	}
 	out := ContactPointRow{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Name: r.Name, Integrations: []byte(r.Integrations), Delivery: []byte(r.Delivery),
-		IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time}
+		IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+		Templates: optBytes(r.Templates)}
 	if r.ManagedBy.Valid {
 		m := r.ManagedBy.String
 		out.ManagedBy = &m
@@ -451,7 +454,8 @@ func (t *OrgTx) ContactPointByID(ctx context.Context, id uuid.UUID) (ContactPoin
 // InsertContactPoint inserts a contact point (the itests; the contact-point API is #600).
 func (t *OrgTx) InsertContactPoint(ctx context.Context, r ContactPointRow) error {
 	p := dbgen.InsertContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID), Uid: r.UID, Name: r.Name, Integrations: r.Integrations,
-		Delivery: r.Delivery, IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: ts(r.CreatedAt), UpdatedAt: ts(r.UpdatedAt)}
+		Delivery: r.Delivery, IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: ts(r.CreatedAt), UpdatedAt: ts(r.UpdatedAt),
+		Templates: r.Templates}
 	if r.ManagedBy != nil {
 		p.ManagedBy = pgtype.Text{String: *r.ManagedBy, Valid: true}
 	}

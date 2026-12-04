@@ -152,7 +152,7 @@ func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsPa
 
 const contactPointByID = `-- name: ContactPointByID :one
 SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,
-  managed_by, created_at, updated_at, deleted_at
+  managed_by, created_at, updated_at, deleted_at, COALESCE(templates::text, '')::text AS templates
 FROM contact_points WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL
 `
 
@@ -174,6 +174,7 @@ type ContactPointByIDRow struct {
 	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
 	DeletedAt    pgtype.Timestamptz
+	Templates    string
 }
 
 func (q *Queries) ContactPointByID(ctx context.Context, arg ContactPointByIDParams) (ContactPointByIDRow, error) {
@@ -192,6 +193,7 @@ func (q *Queries) ContactPointByID(ctx context.Context, arg ContactPointByIDPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Templates,
 	)
 	return i, err
 }
@@ -499,9 +501,10 @@ func (q *Queries) InFlightAttempt(ctx context.Context, arg InFlightAttemptParams
 
 const insertContactPoint = `-- name: InsertContactPoint :exec
 INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, managed_by,
-  created_at, updated_at)
+  created_at, updated_at, templates)
 VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb,
-  $7, $8, $9, $10, $11, $12)
+  $7, $8, $9, $10, $11, $12,
+  $13::jsonb)
 `
 
 type InsertContactPointParams struct {
@@ -517,6 +520,7 @@ type InsertContactPointParams struct {
 	ManagedBy    pgtype.Text
 	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
+	Templates    []byte
 }
 
 func (q *Queries) InsertContactPoint(ctx context.Context, arg InsertContactPointParams) error {
@@ -533,16 +537,18 @@ func (q *Queries) InsertContactPoint(ctx context.Context, arg InsertContactPoint
 		arg.ManagedBy,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.Templates,
 	)
 	return err
 }
 
 const insertDelivery = `-- name: InsertDelivery :exec
 INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id,
-  integration_idx, integration_kind, attempt, status, reason, payload_hash, error, error_class, job_id, fencing)
+  integration_idx, integration_kind, attempt, status, reason, payload_hash, error, error_class, job_id, fencing, template_fallback)
 VALUES ($1, 13, now(), $2, $3, $4, $5::text[],
   $6, $7, $8, $9, $10,
-  $11, $12, $13, $14, $15, $16)
+  $11, $12, $13, $14, $15, $16,
+  (SELECT j.template_fallback FROM delivery_jobs j WHERE j.org_id = $1 AND j.id = $15))
 `
 
 type InsertDeliveryParams struct {
@@ -741,22 +747,24 @@ func (q *Queries) RetryDeliveryJob(ctx context.Context, arg RetryDeliveryJobPara
 }
 
 const setDeliveryJobBody = `-- name: SetDeliveryJobBody :execrows
-UPDATE delivery_jobs SET body = $1, body_hash = $2
-WHERE org_id = $3 AND id = $4 AND claim_token = $5 AND body IS NULL AND done_at IS NULL
+UPDATE delivery_jobs SET body = $1, body_hash = $2, template_fallback = $3
+WHERE org_id = $4 AND id = $5 AND claim_token = $6 AND body IS NULL AND done_at IS NULL
 `
 
 type SetDeliveryJobBodyParams struct {
-	Body     []byte
-	BodyHash []byte
-	OrgID    pgtype.UUID
-	ID       pgtype.UUID
-	Token    int64
+	Body             []byte
+	BodyHash         []byte
+	TemplateFallback pgtype.Text
+	OrgID            pgtype.UUID
+	ID               pgtype.UUID
+	Token            int64
 }
 
 func (q *Queries) SetDeliveryJobBody(ctx context.Context, arg SetDeliveryJobBodyParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setDeliveryJobBody,
 		arg.Body,
 		arg.BodyHash,
+		arg.TemplateFallback,
 		arg.OrgID,
 		arg.ID,
 		arg.Token,

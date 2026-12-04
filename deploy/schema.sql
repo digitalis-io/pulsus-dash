@@ -804,6 +804,7 @@ CREATE TABLE public.contact_points (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     deleted_at timestamp with time zone,
+    templates jsonb,
     CONSTRAINT contact_points_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100))),
     CONSTRAINT contact_points_uid_check CHECK ((uid ~ '^[a-z0-9-]{1,40}$'::text))
 );
@@ -859,6 +860,7 @@ CREATE TABLE public.delivery_jobs (
     fencing bigint NOT NULL,
     payload jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    template_fallback text,
     CONSTRAINT delivery_jobs_body_check CHECK ((octet_length(body) <= 4194304)),
     CONSTRAINT delivery_jobs_check CHECK (((status = 'pending'::text) = (done_at IS NULL))),
     CONSTRAINT delivery_jobs_idem_key_check CHECK ((octet_length(idem_key) = 32)),
@@ -1046,6 +1048,7 @@ CREATE TABLE public.notification_deliveries (
     error_class text,
     job_id uuid,
     fencing bigint NOT NULL,
+    template_fallback text,
     CONSTRAINT notification_deliveries_response_content_type_check CHECK ((response_content_type = ANY (ARRAY['json'::text, 'text'::text, 'html'::text, 'xml'::text, 'other'::text, 'none'::text]))),
     CONSTRAINT notification_deliveries_status_check CHECK ((status = ANY (ARRAY['delivered'::text, 'retrying'::text, 'failed'::text, 'rate_limited'::text, 'coalesced'::text, 'muted'::text, 'silenced'::text, 'inhibited'::text, 'test'::text, 'in_flight'::text, 'unknown'::text, 'expired'::text])))
 )
@@ -1084,6 +1087,7 @@ CREATE TABLE public.notification_deliveries_r13 (
     error_class text,
     job_id uuid,
     fencing bigint NOT NULL,
+    template_fallback text,
     CONSTRAINT notification_deliveries_response_content_type_check CHECK ((response_content_type = ANY (ARRAY['json'::text, 'text'::text, 'html'::text, 'xml'::text, 'other'::text, 'none'::text]))),
     CONSTRAINT notification_deliveries_status_check CHECK ((status = ANY (ARRAY['delivered'::text, 'retrying'::text, 'failed'::text, 'rate_limited'::text, 'coalesced'::text, 'muted'::text, 'silenced'::text, 'inhibited'::text, 'test'::text, 'in_flight'::text, 'unknown'::text, 'expired'::text])))
 )

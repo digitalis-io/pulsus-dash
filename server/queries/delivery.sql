@@ -53,7 +53,7 @@ WHERE org_id = $1 AND job_id = $2 AND status = 'in_flight';
 UPDATE delivery_jobs SET lost_resends = lost_resends + 1, unknown_pending = true WHERE org_id = $1 AND id = $2;
 
 -- name: SetDeliveryJobBody :execrows
-UPDATE delivery_jobs SET body = sqlc.arg(body), body_hash = sqlc.arg(body_hash)
+UPDATE delivery_jobs SET body = sqlc.arg(body), body_hash = sqlc.arg(body_hash), template_fallback = sqlc.narg(template_fallback)
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND body IS NULL AND done_at IS NULL;
 
 -- BumpAttempt counts a send started, under the claim's token; the row lock serialises the numbers.
@@ -68,10 +68,11 @@ RETURNING attempt;
 
 -- name: InsertDelivery :exec
 INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id,
-  integration_idx, integration_kind, attempt, status, reason, payload_hash, error, error_class, job_id, fencing)
+  integration_idx, integration_kind, attempt, status, reason, payload_hash, error, error_class, job_id, fencing, template_fallback)
 VALUES (sqlc.arg(org_id), 13, now(), sqlc.arg(id), sqlc.arg(group_key), sqlc.arg(route_id), sqlc.arg(route_path)::text[],
   sqlc.narg(contact_point_id), sqlc.narg(integration_idx), sqlc.narg(integration_kind), sqlc.arg(attempt), sqlc.arg(status),
-  sqlc.narg(reason), sqlc.narg(payload_hash), sqlc.narg(error), sqlc.narg(error_class), sqlc.narg(job_id), sqlc.arg(fencing));
+  sqlc.narg(reason), sqlc.narg(payload_hash), sqlc.narg(error), sqlc.narg(error_class), sqlc.narg(job_id), sqlc.arg(fencing),
+  (SELECT j.template_fallback FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.id = sqlc.narg(job_id)));
 
 -- InFlightAttempt is the claim's in_flight attempt row of a job, if a mark committed (an
 -- ambiguous mark's reconciliation, #600).
@@ -142,14 +143,15 @@ GROUP BY 1, 2, 3;
 
 -- name: ContactPointByID :one
 SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,
-  managed_by, created_at, updated_at, deleted_at
+  managed_by, created_at, updated_at, deleted_at, COALESCE(templates::text, '')::text AS templates
 FROM contact_points WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL;
 
 -- name: InsertContactPoint :exec
 INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, managed_by,
-  created_at, updated_at)
+  created_at, updated_at, templates)
 VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid), sqlc.arg(name), sqlc.arg(integrations)::jsonb, sqlc.arg(delivery)::jsonb,
-  sqlc.arg(is_default), sqlc.arg(is_fallback), sqlc.arg(version), sqlc.narg(managed_by), sqlc.arg(created_at), sqlc.arg(updated_at));
+  sqlc.arg(is_default), sqlc.arg(is_fallback), sqlc.arg(version), sqlc.narg(managed_by), sqlc.arg(created_at), sqlc.arg(updated_at),
+  sqlc.narg(templates)::jsonb);
 
 -- name: DeliveryJobsStats :one
 SELECT count(*)::bigint AS pending, min(due_at)::timestamptz AS oldest_due

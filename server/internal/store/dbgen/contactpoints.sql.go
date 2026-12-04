@@ -13,7 +13,7 @@ import (
 
 const contactPointByUID = `-- name: ContactPointByUID :one
 SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,
-  managed_by, created_at, updated_at
+  managed_by, created_at, updated_at, COALESCE(templates::text, '')::text AS templates
 FROM contact_points WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL
 `
 
@@ -34,6 +34,7 @@ type ContactPointByUIDRow struct {
 	ManagedBy    pgtype.Text
 	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
+	Templates    string
 }
 
 func (q *Queries) ContactPointByUID(ctx context.Context, arg ContactPointByUIDParams) (ContactPointByUIDRow, error) {
@@ -51,14 +52,16 @@ func (q *Queries) ContactPointByUID(ctx context.Context, arg ContactPointByUIDPa
 		&i.ManagedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Templates,
 	)
 	return i, err
 }
 
 const createContactPoint = `-- name: CreateContactPoint :execrows
-INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, created_at, updated_at)
+INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, created_at, updated_at,
+  templates)
 VALUES ($1, $2, $3, $4, '[]'::jsonb, $5::jsonb,
-  $6, false, 1, now(), now())
+  $6, false, 1, now(), now(), $7::jsonb)
 ON CONFLICT (org_id, uid) DO NOTHING
 `
 
@@ -69,6 +72,7 @@ type CreateContactPointParams struct {
 	Name      string
 	Delivery  []byte
 	IsDefault bool
+	Templates []byte
 }
 
 // CreateContactPoint inserts at version 1 with no integrations (they are set once the secrets
@@ -82,6 +86,7 @@ func (q *Queries) CreateContactPoint(ctx context.Context, arg CreateContactPoint
 		arg.Name,
 		arg.Delivery,
 		arg.IsDefault,
+		arg.Templates,
 	)
 	if err != nil {
 		return 0, err
@@ -198,7 +203,7 @@ func (q *Queries) ListContactPoints(ctx context.Context, orgID pgtype.UUID) ([]L
 
 const lockContactPoint = `-- name: LockContactPoint :one
 SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_default, is_fallback, version,
-  managed_by, created_at, updated_at
+  managed_by, created_at, updated_at, COALESCE(templates::text, '')::text AS templates
 FROM contact_points WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE
 `
 
@@ -219,6 +224,7 @@ type LockContactPointRow struct {
 	ManagedBy    pgtype.Text
 	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
+	Templates    string
 }
 
 func (q *Queries) LockContactPoint(ctx context.Context, arg LockContactPointParams) (LockContactPointRow, error) {
@@ -236,6 +242,7 @@ func (q *Queries) LockContactPoint(ctx context.Context, arg LockContactPointPara
 		&i.ManagedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Templates,
 	)
 	return i, err
 }
@@ -297,8 +304,9 @@ func (q *Queries) SoftDeleteContactPoint(ctx context.Context, arg SoftDeleteCont
 
 const updateContactPoint = `-- name: UpdateContactPoint :exec
 UPDATE contact_points SET name = $1, integrations = $2::jsonb,
-  delivery = $3::jsonb, is_default = $4, version = version + 1, updated_at = now()
-WHERE org_id = $5 AND id = $6 AND deleted_at IS NULL
+  delivery = $3::jsonb, is_default = $4, templates = $5::jsonb,
+  version = version + 1, updated_at = now()
+WHERE org_id = $6 AND id = $7 AND deleted_at IS NULL
 `
 
 type UpdateContactPointParams struct {
@@ -306,6 +314,7 @@ type UpdateContactPointParams struct {
 	Integrations []byte
 	Delivery     []byte
 	IsDefault    bool
+	Templates    []byte
 	OrgID        pgtype.UUID
 	ID           pgtype.UUID
 }
@@ -316,6 +325,7 @@ func (q *Queries) UpdateContactPoint(ctx context.Context, arg UpdateContactPoint
 		arg.Integrations,
 		arg.Delivery,
 		arg.IsDefault,
+		arg.Templates,
 		arg.OrgID,
 		arg.ID,
 	)

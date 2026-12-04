@@ -54,11 +54,13 @@ type contactPointCols struct {
 	ManagedBy    pgtype.Text
 	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
+	Templates    string
 }
 
 func contactPointRow(r contactPointCols) ContactPointRow {
 	out := ContactPointRow{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Name: r.Name, Integrations: []byte(r.Integrations), Delivery: []byte(r.Delivery),
-		IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time}
+		IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+		Templates: optBytes(r.Templates)}
 	if r.ManagedBy.Valid {
 		m := r.ManagedBy.String
 		out.ManagedBy = &m
@@ -125,12 +127,12 @@ func (t *OrgTx) ContactPointByUID(ctx context.Context, uid string) (ContactPoint
 	return contactPointRow(contactPointCols(r)), nil
 }
 
-// CreateContactPoint inserts r (ID, UID, Name, Delivery, IsDefault) at version 1 with no
+// CreateContactPoint inserts r (ID, UID, Name, Delivery, IsDefault, Templates) at version 1 with no
 // integrations; false when the uid is taken (live or deleted). A second default fails with
 // 23505 on contact_points_default (UniqueConstraint).
 func (t *OrgTx) CreateContactPoint(ctx context.Context, r ContactPointRow) (bool, error) {
 	n, err := t.q.CreateContactPoint(ctx, dbgen.CreateContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID), Uid: r.UID, Name: r.Name,
-		Delivery: r.Delivery, IsDefault: r.IsDefault})
+		Delivery: r.Delivery, IsDefault: r.IsDefault, Templates: r.Templates})
 	if err != nil {
 		return false, fmt.Errorf("store: create contact point: %w", err)
 	}
@@ -146,10 +148,11 @@ func (t *OrgTx) SetContactPointIntegrations(ctx context.Context, id uuid.UUID, i
 	return nil
 }
 
-// UpdateContactPoint writes r's name, integrations, delivery and default flag at version + 1.
+// UpdateContactPoint writes r's name, integrations, delivery, default flag and templates (nil:
+// none) at version + 1.
 func (t *OrgTx) UpdateContactPoint(ctx context.Context, r ContactPointRow) error {
 	if err := t.q.UpdateContactPoint(ctx, dbgen.UpdateContactPointParams{Name: r.Name, Integrations: r.Integrations, Delivery: r.Delivery,
-		IsDefault: r.IsDefault, OrgID: pgUUID(t.org), ID: pgUUID(r.ID)}); err != nil {
+		IsDefault: r.IsDefault, Templates: r.Templates, OrgID: pgUUID(t.org), ID: pgUUID(r.ID)}); err != nil {
 		return fmt.Errorf("store: update contact point: %w", err)
 	}
 	return nil
@@ -210,4 +213,12 @@ func (t *OrgTx) DeliveryTestOutcome(ctx context.Context, job uuid.UUID) (TestOut
 	out.Attempt = &TestAttempt{Status: a.Status, ResponseCode: optInt(a.ResponseCode), ContentType: optString(a.ResponseContentType),
 		ResponseLength: optInt(a.ResponseLength), LatencyMs: optInt(a.LatencyMs), ErrorClass: optString(a.ErrorClass)}
 	return out, nil
+}
+
+// optBytes is a text column read with COALESCE(…, ”): nil when empty (SQL NULL).
+func optBytes(s string) []byte {
+	if s == "" {
+		return nil
+	}
+	return []byte(s)
 }
