@@ -52,7 +52,10 @@ re-checks both conditions, ends deleted rules' open copies (keeping their placem
 every open episode, clears the cutoffs and records the new version with `switched_at = B`. When a
 pass ends with a deadline before B left (a failing or unreached group), B is dropped and the
 organisation's normal pass runs; a fresh B comes next pass, so one stalled group never blocks the
-others. A crash rolls back; a new term picks its own B.
+others. A failed switch transaction is handled the same way: B, E_B and the target are dropped, the
+normal pass runs under the durable routed version, and the next pass re-reads the head and the
+routed version. The head and routed version are read in each organisation's own ingest turn, not
+in an up-front scan. A crash rolls back; a new term picks its own B.
 
 ### 3. Placement changes only at open and switch
 
@@ -96,9 +99,11 @@ reference cannot be deleted (a trigger, any writer).
 ### 7. The previous release is fenced out per organisation
 
 Every write transaction of this dispatcher (and its prune) sets `pulsus.dispatcher = 2`. A trigger
-on the dispatcher's tables and on the outbox consumption refuses any other write for an
-organisation that has saved a policy, so a previous-release leader changes nothing of it; the
-upgraded leader does that work late, once.
+on the dispatcher's tables, on the outbox consumption and on the retention deletes of events and
+pause spans refuses any other write for an organisation that has saved a policy, so a
+previous-release leader changes nothing of it; the upgraded leader does that work late, once. An
+unmarked write takes the organisation's routing lock in shared mode until it commits and the save
+takes it exclusively, so the check cannot race the first save.
 
 ## Consequences
 

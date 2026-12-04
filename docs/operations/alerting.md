@@ -640,9 +640,13 @@ Migration 16 brings notification policies (#575): the new table `notification_po
 nullable or constant-default columns on `dispatch_state` (`policy_version`, `switched_at`),
 `notify_groups` (`receiver_ref`, `group_labels`, `receiver_revision`, `cutoff_holds`, `decided`;
 `rule_id` becomes nullable), `notify_alerts` (`route_ids`) and `contact_points`
-(`receiver_revision`), one plain index on the small `notify_alerts` (`notify_alerts_key`), and
-three triggers. One transaction under a 5 s lock timeout, no backfill. Run `pulsus-dash migrate`
-with the new binary, then roll the replicas.
+(`receiver_revision`), and three triggers. One transaction under a 5 s lock timeout, no backfill.
+Run `pulsus-dash migrate` with the new binary, then roll the replicas. After the migrations,
+`migrate` builds the index `notify_alerts_key` with `CREATE INDEX CONCURRENTLY` (writers keep
+going); if that build is interrupted, the next `migrate` drops the invalid leftover and builds it
+again. Routing works without it, only slower. To roll back, see
+[rolling back migration 16](../server/database.md#rolling-back-migration-16): before the first
+policy save it is a plain binary rollback; after it, it costs the routed organisations' history.
 
 During the roll, replicas on schema 15 keep serving. Until an organisation saves a policy nothing
 changes for it, whichever binary leads. Once one is saved:

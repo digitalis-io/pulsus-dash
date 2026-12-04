@@ -527,14 +527,16 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, e
 	if len(future) == 0 {
 		return nil
 	}
-	origin := future[0].Origin
-	for _, e := range future[1:] {
-		if e.Origin.Before(origin) {
-			origin = e.Origin
+	// The first deadline is the earliest of each future copy's origin + its own wait, then the
+	// enablement floor (a short wait on a late copy never shortens an early copy's longer wait).
+	first := future[0].Origin.Add(f.wait(future[:1]))
+	for i := range future[1:] {
+		if at := future[i+1].Origin.Add(f.wait(future[i+1 : i+2])); at.Before(first) {
+			first = at
 		}
 	}
 	ng := *f.g
-	ng.NextFlushAt, ng.Cutoff, ng.CutoffHolds, ng.CreatedAt, ng.Decided = maxTime(origin.Add(f.wait(future)), enabled), nil, nil, f.now, false
+	ng.NextFlushAt, ng.Cutoff, ng.CutoffHolds, ng.CreatedAt, ng.Decided = maxTime(first, enabled), nil, nil, f.now, false
 	ng.Receiver, ng.RouteRevision, ng.ReceiverRevision = nil, nil, nil
 	if ng.ReceiverRef == nil { // a legacy group keeps its recorded receiver and revisions
 		ng.Receiver, ng.RouteRevision = f.g.Receiver, f.g.RouteRevision

@@ -3,9 +3,11 @@
 -- each organisation, the routed version and boundary the dispatcher switched to, the receiver
 -- reference, group labels and first-decision flag of a routed group, the routes placing an
 -- episode's copy, and a contact point's receiver revision. One new table, nullable or constant-
--- default columns, one NOT NULL dropped, three functions and their triggers, and one index on the
--- small notify_alerts: no rewrite and no backfill (T11-012, T11-013). One migration, so a schema-15
--- binary is within its window during the roll. A schema-15 binary serves this schema: it never reads the new
+-- default columns, one NOT NULL dropped, three functions and their triggers: metadata only, no
+-- rewrite and no backfill (T11-012, T11-013). The routed dispatcher's index notify_alerts_key is not
+-- built here: `migrate` builds it concurrently after the migrations (T11-013's 2026-12-04 note), so
+-- this transaction holds its locks only briefly and a schema-15 binary stays within its window. A
+-- schema-15 binary serves this schema: it never reads the new
 -- columns; once an organisation saves a policy, the guard trigger refuses its dispatcher's writes
 -- for that organisation (it would route by the interim route), and the in-use trigger refuses its
 -- deletion of a contact point a policy names. There is no Down section (T11-012); the reverse is
@@ -39,12 +41,6 @@ ALTER TABLE notify_groups ALTER COLUMN rule_id DROP NOT NULL,
 -- Every route of the routed version placing this copy (R3-1); NULL on a legacy copy. The column's
 -- CHECK holds for every existing row (all NULL).
 ALTER TABLE notify_alerts ADD COLUMN route_ids text[] CHECK (route_ids IS NULL OR cardinality(route_ids) >= 1);
--- The routed dispatcher reads a fingerprint's copies across groups by alert key. notify_alerts is
--- small (an episode lives until its group's next deadline past its end): a plain build under the 5
--- s lock timeout, as migration 13's pending-events index; a dispatcher write it blocks fails and is
--- retried at the next pass.
--- squawk-ignore require-concurrent-index-creation
-CREATE INDEX notify_alerts_key ON notify_alerts (org_id, alert_key);
 -- Bumped by pulsus_receiver_revision: an explicit receiver's lineages are retired when it changes.
 ALTER TABLE contact_points ADD COLUMN receiver_revision bigint NOT NULL DEFAULT 0;
 
@@ -96,7 +92,10 @@ CREATE TRIGGER contact_points_in_use BEFORE UPDATE OF deleted_at ON contact_poin
 -- The dispatcher of this release marks each of its write transactions
 -- (set_config('pulsus.dispatcher', '2', true)); any other write to the dispatcher's state of an
 -- organisation that has saved a policy fails (P0001): a schema-15 leader, which routes by the
--- interim route only, then changes nothing of that organisation (N2). Runs as the invoker.
+-- interim route only, then changes nothing of that organisation (N2), its retention included. An
+-- unmarked write first takes the organisation's routing lock in shared mode for the rest of its
+-- transaction: the first save holds it exclusively, so a write committing after the save has seen
+-- the policy, and the save waits for a write that passed the check. Runs as the invoker.
 CREATE FUNCTION pulsus_dispatch_guard() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 DECLARE
@@ -108,6 +107,7 @@ BEGIN
     ELSE
       org := NEW.org_id;
     END IF;
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('pulsus.routing:' || org::text, 0));
     IF EXISTS (SELECT 1 FROM public.notification_policies p WHERE p.org_id = org) THEN
       RAISE EXCEPTION 'the dispatcher of an earlier release cannot write a routed organisation''s state' USING ERRCODE = 'P0001';
     END IF;
@@ -130,3 +130,8 @@ CREATE TRIGGER dispatch_state_dispatch_guard BEFORE INSERT OR UPDATE OR DELETE O
   FOR EACH ROW EXECUTE FUNCTION pulsus_dispatch_guard();
 CREATE TRIGGER alert_events_dispatch_guard BEFORE UPDATE OF consumed_at ON alert_events
   FOR EACH ROW WHEN (OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL) EXECUTE FUNCTION pulsus_dispatch_guard();
+-- The retention run's deletes: consumed events and settled pause spans.
+CREATE TRIGGER alert_events_dispatch_guard_delete BEFORE DELETE ON alert_events
+  FOR EACH ROW EXECUTE FUNCTION pulsus_dispatch_guard();
+CREATE TRIGGER rule_pause_spans_dispatch_guard BEFORE DELETE ON rule_pause_spans
+  FOR EACH ROW EXECUTE FUNCTION pulsus_dispatch_guard();

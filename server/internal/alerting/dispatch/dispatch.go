@@ -174,9 +174,10 @@ const (
 	hookFlushAfterNflog                      // inside a flush transaction, after an nflog row
 	hookFlushBeforeSnapshot                  // inside a flush transaction, before the route snapshot
 	hookFlushCommitted                       // after a flush that wrote a row committed
-	hookCutAssigned                          // after a pass assigned an organisation's boundary B (outside a transaction)
+	hookCutAssigned                          // inside an ingest transaction, after it assigned the organisation's boundary B
 	hookSwitchBeforeCommit                   // inside a switch transaction, after its writes
 	hookSwitchCommitted                      // after a switch committed
+	hookPolicyRead                           // inside an ingest transaction, after the policy state was read
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.
@@ -260,10 +261,6 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 	order := append(append([]core.OrgID(nil), orgs[d.cursor:]...), orgs[:d.cursor]...)
 	d.cursor = (d.cursor + 1) % len(orgs)
 
-	// Cuts (§4.1): an organisation whose saved head is ahead of its routed version gets a
-	// boundary B (the leader's clock) and E_B (its newest event id); until the switch, ingest stops
-	// at E_B and flushes take only deadlines before B.
-	d.planCuts(ctx, order)
 	// Ingest: at most one batch per organisation, each bounded by what is left of the ingest
 	// share (a third of the budget), so a slow backlog never eats the flush's share.
 	ingestEnd := start.Add(d.o.Budget / 3)
@@ -272,7 +269,7 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 		if left <= 0 {
 			break
 		}
-		if err := d.ingest(ctx, w, org, left, d.through(org)); err != nil {
+		if err := d.ingest(ctx, w, org, left, true); err != nil {
 			if fatal(ctx, err) {
 				return d.stop(err)
 			}
@@ -312,8 +309,14 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 			if fatal(ctx, err) {
 				return d.stop(err)
 			}
+			// A failed switch (its commit may even have landed) is handled as the stall: B, E_B and
+			// the target are dropped, the normal pass runs under the durable routed version, and the
+			// next pass reads the head and the routed version afresh and assigns a fresh B.
 			d.failed("cutover", org, err)
 			d.m.cutover.WithLabelValues("failed").Inc()
+			d.m.deferCut.Inc()
+			delete(d.cuts, org)
+			dropped = append(dropped, org)
 			continue
 		}
 		if drop {
@@ -322,7 +325,7 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 	}
 	if len(dropped) > 0 {
 		for _, org := range dropped {
-			if err := d.ingest(ctx, w, org, max(time.Until(flushEnd)/3, d.o.Budget/10), noLimit); err != nil {
+			if err := d.ingest(ctx, w, org, max(time.Until(flushEnd)/3, d.o.Budget/10), false); err != nil {
 				if fatal(ctx, err) {
 					return d.stop(err)
 				}
@@ -507,39 +510,35 @@ func (d *Dispatcher) before(org core.OrgID) time.Time {
 	return farFuture
 }
 
-// planCuts reads each organisation's routed version and head (§4.1 step 1): a head ahead without a
-// cut gets one, B the leader's clock and E_B the newest event id; a head no longer ahead (switched,
-// by this term or another) ends the cut.
-func (d *Dispatcher) planCuts(ctx context.Context, order []core.OrgID) {
-	for _, org := range order {
-		var routed, head, eb int64
-		err := d.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
-			var err error
-			if routed, head, err = tx.OrgPolicyState(ctx); err != nil || head <= routed || d.cuts[org] != nil {
-				return err
-			}
-			eb, err = tx.OrgMaxEventID(ctx)
-			return err
-		})
-		if err != nil {
-			if ctx.Err() == nil {
-				d.failed("cutover", org, err)
-			}
-			continue
-		}
-		if head <= routed {
-			delete(d.cuts, org)
-			delete(d.pendingSince, org)
-			continue
-		}
-		if _, ok := d.pendingSince[org]; !ok {
-			d.pendingSince[org] = time.Now()
-		}
-		if d.cuts[org] == nil {
-			d.cuts[org] = &cut{b: d.o.Clock(), eb: eb, p: head}
-			_ = d.hooks.call(ctx, hookCutAssigned, org.String())
-		}
+// planCut reads the organisation's routed version and head in the ingest transaction, in the
+// organisation's own turn (§4.1 step 1): a head ahead without a cut gets one, B the leader's clock
+// and E_B the newest event id; a head no longer ahead (switched, by this term or another) ends
+// the cut. An organisation without a policy costs this one read.
+func (d *Dispatcher) planCut(ctx context.Context, tx *store.OrgTx, org core.OrgID) error {
+	routed, head, err := tx.OrgPolicyState(ctx)
+	if err != nil {
+		return err
 	}
+	if err := d.hooks.call(ctx, hookPolicyRead, org.String()); err != nil {
+		return err
+	}
+	if head <= routed {
+		delete(d.cuts, org)
+		delete(d.pendingSince, org)
+		return nil
+	}
+	if _, ok := d.pendingSince[org]; !ok {
+		d.pendingSince[org] = time.Now()
+	}
+	if d.cuts[org] != nil {
+		return nil
+	}
+	eb, err := tx.OrgMaxEventID(ctx)
+	if err != nil {
+		return err
+	}
+	d.cuts[org] = &cut{b: d.o.Clock(), eb: eb, p: head}
+	return d.hooks.call(ctx, hookCutAssigned, org.String())
 }
 
 // orgList is the organisations (alerting_org_ids), cached 10 s.

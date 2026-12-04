@@ -16,16 +16,17 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
-// ingest folds one batch of the organisation's outbox, the events with id at most through (E_B
-// while a cut is pending), into episodes in one fenced transaction (#601 §4.2): under the interim
-// route at policy version 0, else placed by the routed version (#575 §4.2). The first ingest of an
+// ingest folds one batch of the organisation's outbox, the events with id at most E_B while a cut
+// is pending, into episodes in one fenced transaction (#601 §4.2): under the interim
+// route at policy version 0, else placed by the routed version (#575 §4.2). With plan, it first
+// reads the organisation's policy state and assigns or ends its cut (planCut). The first ingest of an
 // organisation records its enablement. A group gaining an episode is created with its first
 // deadline at max(visible + GroupWait, enabled_at); an existing group keeps its deadline (an
 // undecided routed group's is lowered, N4). Every event read is consumed, heartbeat and meta
 // events too. The transaction is bounded by left (what remains of the pass's ingest share): a
 // batch that misses it is rolled back and the organisation's next batch is halved; a quick one
 // doubles it back.
-func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left time.Duration, through int64) error {
+func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left time.Duration, plan bool) error {
 	now := d.o.Clock()
 	fence := w.Fence()
 	folded := 0
@@ -51,7 +52,12 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 				return err
 			}
 		}
-		evs, err := tx.PendingEvents(ctx, size, through)
+		if plan {
+			if err := d.planCut(ctx, tx, org); err != nil {
+				return err
+			}
+		}
+		evs, err := tx.PendingEvents(ctx, size, d.through(org))
 		if err != nil || len(evs) == 0 {
 			return err
 		}

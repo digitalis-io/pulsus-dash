@@ -328,3 +328,37 @@ func TestEditTwoRoutesOneReceiver(t *testing.T) {
 		})
 	}
 }
+
+// TestRecreatedGroupWait (review r1 #5): a group emptied at W with episodes starting after it is
+// recreated with the earliest of each future copy's origin + its own wait: a copy at t+1 with 30 s
+// and one at t+9 with 10 s give t+19, not t+1 + 10 s.
+func TestRecreatedGroupWait(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.ruleT(t, e.org, "a", "A")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"groupBy":["team"],"groupInterval":"1m","routes":[
+				{"name":"s10","matchers":[{"name":"x","op":"=","value":"10"}],"groupWait":"10s"},
+				{"name":"s30","matchers":[{"name":"x","op":"=","value":"30"}],"groupWait":"30s"}]}`)
+			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{"team": "x", "x": "10"})
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			f := t0.Add(10 * time.Second)
+			e.emitL(t, e.org, r, 1, "resolved", f.Add(20*time.Second), map[string]string{"team": "x", "x": "10"})
+			e.passAt(t, d, w, f.Add(20*time.Second))
+			base := f.Add(60 * time.Second) // the group's deadline W
+			e.emitL(t, e.org, r, 2, "firing", base.Add(time.Second), map[string]string{"team": "x", "x": "30"})
+			e.emitL(t, e.org, r, 3, "firing", base.Add(9*time.Second), map[string]string{"team": "x", "x": "10"})
+			e.passAt(t, d, w, base.Add(10*time.Second))
+			if got := reasons(e.nflog(t, e.org), false); got != "first,all_resolved" {
+				t.Fatalf("nflog %s", got)
+			}
+			if got := e.nextFlush(t, e.org, `r1|@default|{team="x"}`); !got.Equal(base.Add(19 * time.Second)) {
+				t.Errorf("recreated group's first deadline W + %v, want W + 19 s", got.Sub(base))
+			}
+		})
+	}
+}

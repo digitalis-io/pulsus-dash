@@ -304,6 +304,7 @@ BEGIN
     ELSE
       org := NEW.org_id;
     END IF;
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('pulsus.routing:' || org::text, 0));
     IF EXISTS (SELECT 1 FROM public.notification_policies p WHERE p.org_id = org) THEN
       RAISE EXCEPTION 'the dispatcher of an earlier release cannot write a routed organisation''s state' USING ERRCODE = 'P0001';
     END IF;
@@ -2270,6 +2271,13 @@ CREATE TRIGGER alert_events_dispatch_guard BEFORE UPDATE OF consumed_at ON publi
 
 
 --
+-- Name: alert_events alert_events_dispatch_guard_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER alert_events_dispatch_guard_delete BEFORE DELETE ON public.alert_events FOR EACH ROW EXECUTE FUNCTION public.pulsus_dispatch_guard();
+
+
+--
 -- Name: alert_rules alert_rules_notify_revision; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -2337,6 +2345,13 @@ CREATE TRIGGER notify_alerts_dispatch_guard BEFORE INSERT OR DELETE OR UPDATE ON
 --
 
 CREATE TRIGGER notify_groups_dispatch_guard BEFORE INSERT OR DELETE OR UPDATE ON public.notify_groups FOR EACH ROW EXECUTE FUNCTION public.pulsus_dispatch_guard();
+
+
+--
+-- Name: rule_pause_spans rule_pause_spans_dispatch_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER rule_pause_spans_dispatch_guard BEFORE DELETE ON public.rule_pause_spans FOR EACH ROW EXECUTE FUNCTION public.pulsus_dispatch_guard();
 
 
 --

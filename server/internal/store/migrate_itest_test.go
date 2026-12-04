@@ -162,3 +162,52 @@ func TestMigration16(t *testing.T) {
 		})
 	}
 }
+
+// TestFollowUpIndex (#575, T11-013 note of 2026-12-04): migrate builds notify_alerts_key
+// concurrently after the migrations; a run with it valid leaves it alone, an INVALID leftover of a
+// failed build and a missing index are built again.
+func TestFollowUpIndex(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			migrate := func() {
+				t.Helper()
+				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+					t.Fatalf("migrate: %v", err)
+				}
+			}
+			index := func() string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT coalesce((SELECT CASE WHEN i.indisvalid THEN 'valid' ELSE 'invalid' END
+					FROM pg_index i WHERE i.indexrelid = to_regclass('public.notify_alerts_key')), 'missing')`)
+			}
+			migrate()
+			if got := index(); got != "valid" {
+				t.Fatalf("after migrate the index is %s", got)
+			}
+			oid := storetest.QueryString(t, db.SuperURL, "SELECT 'public.notify_alerts_key'::regclass::oid::text")
+			migrate()
+			if got := storetest.QueryString(t, db.SuperURL, "SELECT 'public.notify_alerts_key'::regclass::oid::text"); got != oid || index() != "valid" {
+				t.Errorf("a second migrate rebuilt a valid index")
+			}
+			storetest.Exec(t, db.SuperURL, "UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'public.notify_alerts_key'::regclass")
+			if got := index(); got != "invalid" {
+				t.Fatalf("the index is %s, want invalid", got)
+			}
+			migrate()
+			if got := index(); got != "valid" {
+				t.Errorf("an INVALID leftover is %s after migrate, want valid", got)
+			}
+			storetest.Exec(t, db.SuperURL, "DROP INDEX public.notify_alerts_key")
+			migrate()
+			if got := index(); got != "valid" {
+				t.Errorf("a missing index is %s after migrate, want valid", got)
+			}
+		})
+	}
+}

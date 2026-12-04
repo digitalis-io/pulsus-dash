@@ -241,8 +241,11 @@ organisation had at its first save stay as they are (`route_ids` NULL, reference
 
 The policy save writes only the version; the leader applies it (§4.1):
 
-1. At the start of a pass, an organisation whose head is ahead of `dispatch_state.policy_version`
-   gets a cut, in the term's memory: B = the leader's clock, E_B = its newest outbox event id.
+1. In each organisation's own ingest turn (inside its ingest transaction, so within the pass's
+   ingest share; an organisation without a policy costs one indexed read), an organisation whose
+   head is ahead of `dispatch_state.policy_version` gets a cut, in the term's memory: B = the
+   leader's clock, E_B = its newest outbox event id. A cut found switched (by this term or
+   another) is ended.
 2. Until the switch, its ingest folds only events up to E_B, and its flushes take only deadlines
    before B, with cutoffs at most E_B (the routed version still applies).
 3. After the flush phase, the **switch** is one fenced transaction: it locks `dispatch_state` and
@@ -251,9 +254,11 @@ The policy save writes only the version; the leader applies it (§4.1):
    their placement, (a) places every open episode (in alert-key order) under the new version,
    (b) clears every cutoff, and (d) sets `policy_version` and `switched_at = B`.
 4. **Stall.** When a deadline before B is left at the end of the pass (a group failed or was not
-   reached), the cut is dropped (`dash_alerting_policy_cutover_deferred_total`) and the
-   organisation's normal pass runs at once, with no E_B or B limit; the next pass assigns a fresh
-   B. With only events up to E_B pending, the cut is kept for the next pass.
+   reached), or the switch transaction itself fails (its commit may even have landed), the cut is
+   dropped (`dash_alerting_policy_cutover_deferred_total`) and the organisation's normal pass runs
+   at once under its durable routed version, with no E_B or B limit; the next pass reads the head
+   and the routed version afresh and assigns a fresh B. With only events up to E_B pending, the cut
+   is kept for the next pass.
 
 A crash rolls the switch back and a new term assigns its own B; a committed switch is seen by the
 next term (`policy_version` = P).
@@ -292,8 +297,10 @@ in one fenced transaction:
    still in the group and whose `n` is the rule's revision. Resolved: the eligible, non-fresh
    latest firing members that ended. A latest member whose copy left the group (**withdrawn**) is
    in none of them.
-9. **Decide** (first match), then the row's firing set is Active ∪ H; cleanup as above; `decided`
-   is set.
+9. **Decide** (first match), then the row's firing set is Active ∪ H; cleanup as above (a group
+   recreated for episodes that start after W* gets, as its first deadline, the earliest of each
+   such copy's origin + its own routes' shortest wait, then the enablement floor); `decided` is
+   set.
 
 | # | Condition | Reason, status |
 |---|---|---|
@@ -314,11 +321,14 @@ fingerprints.
 
 Every write transaction of this dispatcher (ingest, flush, switch, prune) first runs
 `SELECT set_config('pulsus.dispatcher', '2', true)`. The `pulsus_dispatch_guard` trigger on
-`notify_groups`, `notify_alerts`, `nflog_lineages`, `nflog`, `dispatch_state` and on
-`alert_events.consumed_at` (when it becomes set) refuses (P0001) any other write for an
-organisation that has saved a policy: a leader of the previous release, which knows only the
-interim route, changes nothing of it during a roll (its retention too). Its work is done late, and
-once, by the upgraded leader.
+`notify_groups`, `notify_alerts`, `nflog_lineages`, `nflog`, `dispatch_state`, on
+`alert_events.consumed_at` (when it becomes set) and on deletes of `alert_events` and
+`rule_pause_spans` refuses (P0001) any other write for an organisation that has saved a policy: a
+leader of the previous release, which knows only the interim route, changes nothing of it during
+a roll, its retention included. An unmarked write first takes the organisation's routing lock in
+shared mode until it commits, and the first save takes it exclusively, so a previous-release
+write either commits before the save can or waits for it and is refused. Its work is done late,
+and once, by the upgraded leader.
 
 ## nflog and lineages
 

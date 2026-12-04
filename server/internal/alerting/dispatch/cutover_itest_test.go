@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -491,4 +492,239 @@ func hexBytes(t *testing.T, s string) []byte {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// TestSwitchFailureRetried (review r1 #1): a switch that keeps failing is handled as the stall:
+// B, E_B and the target are dropped and counted, the normal pass runs under the routed version (a
+// healthy group's new firing and resolution are delivered), and the switch commits once the
+// failure clears.
+func TestSwitchFailureRetried(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-r1", false)
+			e.cp(t, e.org, "cp-r2", false)
+			r := e.ruleT(t, e.org, "a", "A")
+			d, reg := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"receiver":"cp-r1","groupBy":["team"],"groupInterval":"10s","routes":[]}`)
+			g := map[string]string{"team": "g"}
+			e.emitL(t, e.org, r, 1, "firing", t0, g)
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			e.put(t, e.org, `{"receiver":"cp-r2","groupBy":["team"],"groupInterval":"10s","routes":[]}`)
+			var mu sync.Mutex
+			failing := true
+			d.withHook(func(_ context.Context, p hookPoint, _ string) error {
+				mu.Lock()
+				defer mu.Unlock()
+				if p == hookSwitchBeforeCommit && failing {
+					return errCrash
+				}
+				return nil
+			})
+			e.passAt(t, d, w, t0.Add(15*time.Second))
+			e.emitL(t, e.org, r, 2, "firing", t0.Add(16*time.Second), g)
+			e.passAt(t, d, w, t0.Add(21*time.Second))
+			e.emitL(t, e.org, r, 2, "resolved", t0.Add(25*time.Second), g)
+			e.passAt(t, d, w, t0.Add(31*time.Second))
+			if e.routedVersion(e.org) != 1 {
+				t.Fatal("switched while the switch failed")
+			}
+			if n := counter(t, reg, "dash_alerting_policy_cutover_deferred_total"); n < 3 {
+				t.Errorf("deferred %v, want one per failed switch (3)", n)
+			}
+			if got := jobReasonsOf(to(e.sent(t, e.org), "cp-r1")); got != "first,new_alerts,some_resolved" {
+				t.Errorf("R1 got %s under the routed version, want first,new_alerts,some_resolved", got)
+			}
+			mu.Lock()
+			failing = false
+			mu.Unlock()
+			e.passAt(t, d, w, t0.Add(35*time.Second))
+			if e.routedVersion(e.org) != 2 {
+				t.Errorf("not switched once the failure cleared")
+			}
+		})
+	}
+}
+
+func jobReasonsOf(js []sentJob) string {
+	out := make([]string, 0, len(js))
+	for _, j := range js {
+		out = append(out, j.N.Reason)
+	}
+	return strings.Join(out, ",")
+}
+
+// TestPolicyDiscoveryUnderLoad (review r1 #2): each organisation's policy state is read in its own
+// ingest turn, so a slow read (here 40 ms per organisation, 240 ms over six against a 100 ms ingest
+// allowance) delays only the organisations after it in that pass: over consecutive passes a queued
+// firing is still ingested and delivered.
+func TestPolicyDiscoveryUnderLoad(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			for i := range 4 {
+				org := e.newOrg(t, fmt.Sprintf("busy-%d", i))
+				e.put(t, org, `{"routes":[]}`)
+			}
+			r := e.ruleT(t, e.org, "a", "A")
+			d, err := New(Options{DB: e.db, Clock: e.clock.Now, Timing: tt, Budget: 300 * time.Millisecond, Logger: e.logger})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"groupBy":["team"],"routes":[]}`)
+			d.withHook(func(ctx context.Context, p hookPoint, _ string) error {
+				if p == hookPolicyRead {
+					select {
+					case <-time.After(40 * time.Millisecond):
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+				return nil
+			})
+			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{"team": "x"})
+			for range 14 {
+				e.passAt(t, d, w, t0.Add(11*time.Second))
+				if len(e.sent(t, e.org)) > 0 {
+					return
+				}
+			}
+			t.Fatalf("the firing was not delivered in 14 passes (pending %s)", e.q("SELECT count(*)::text FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL", e.org))
+		})
+	}
+}
+
+// TestGuardSerialisesFirstSave (review r1 #3): an unmarked dispatcher write (the previous
+// release's) takes the routing lock in shared mode until it commits: the first save, holding it
+// exclusively, waits for a write that passed the guard, and a write after the save's lock waits
+// for the save and is then refused.
+func TestGuardSerialisesFirstSave(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			e.pass(t, d, w) // dispatch_state exists
+			oldWrite := func(ctx context.Context, tx *store.OrgTx) error {
+				return tx.ExecForTest(ctx, "UPDATE dispatch_state SET enabled_at = enabled_at WHERE org_id = $1", uuid.UUID(e.org))
+			}
+			// (a) The old write first, held open between its guarded write and its commit.
+			written, release, oldDone := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+			go func() {
+				oldDone <- e.db.Tx(itestCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+					if err := oldWrite(ctx, tx); err != nil {
+						return err
+					}
+					close(written)
+					<-release
+					return nil
+				})
+			}()
+			<-written
+			saved := make(chan error, 1)
+			go func() {
+				_, err := e.pol.Save(itestCtx(t), rcOf(e.org), 0, []byte(`{"groupBy":["team"],"routes":[]}`))
+				saved <- err
+			}()
+			select {
+			case err := <-saved:
+				t.Fatalf("the first save finished (%v) while an old write was uncommitted", err)
+			case <-time.After(500 * time.Millisecond):
+			}
+			close(release)
+			if err := <-oldDone; err != nil {
+				t.Fatalf("the old write: %v", err)
+			}
+			if err := <-saved; err != nil {
+				t.Fatalf("the save: %v", err)
+			}
+			// (b) A save holding the lock: the old write waits for it, then is refused.
+			e2 := newEnv(t, c)
+			e2.cp(t, e2.org, "cp-a", true)
+			d2, _ := e2.dispatcher(t, tt)
+			e2.pass(t, d2, e2.leader(t))
+			inSave, releaseSave := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			e2.hookMu.Lock()
+			e2.saveHook = func(context.Context) error {
+				once.Do(func() { close(inSave) })
+				<-releaseSave
+				return nil
+			}
+			e2.hookMu.Unlock()
+			saved2 := make(chan error, 1)
+			go func() {
+				_, err := e2.pol.Save(itestCtx(t), rcOf(e2.org), 0, []byte(`{"groupBy":["team"],"routes":[]}`))
+				saved2 <- err
+			}()
+			<-inSave
+			old2 := make(chan error, 1)
+			go func() {
+				old2 <- e2.db.Tx(itestCtx(t), e2.org, func(ctx context.Context, tx *store.OrgTx) error {
+					return tx.ExecForTest(ctx, "UPDATE dispatch_state SET enabled_at = enabled_at WHERE org_id = $1", uuid.UUID(e2.org))
+				})
+			}()
+			select {
+			case err := <-old2:
+				t.Fatalf("the old write finished (%v) while the save held the lock", err)
+			case <-time.After(500 * time.Millisecond):
+			}
+			close(releaseSave)
+			if err := <-saved2; err != nil {
+				t.Fatalf("the save: %v", err)
+			}
+			if err := <-old2; store.SQLState(err) != "P0001" {
+				t.Errorf("the old write after the save = %v, want refused (P0001)", err)
+			}
+		})
+	}
+}
+
+// TestGuardRetentionDeletes (review r1 #6): in an organisation with a saved policy, unmarked
+// deletes of consumed events and pause spans (the previous release's retention) are refused; the
+// marked dispatcher's go through; an organisation without a policy is not guarded.
+func TestGuardRetentionDeletes(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			r := e.ruleT(t, e.org, "a", "A")
+			p := e.ruleT(t, e.orgP, "p", "P")
+			seed := func(org core.OrgID, rule uuid.UUID) {
+				e.emitL(t, org, rule, 1, "firing", e.clock.Now(), map[string]string{})
+				storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_events SET consumed_at = now() - interval '8 days' WHERE org_id = $1", uuid.UUID(org))
+				storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO rule_pause_spans (org_id, rule_id, span_id, paused_at, resumed_at, settled_at)
+					VALUES ($1, $2, gen_random_uuid(), now() - interval '2 days', now() - interval '2 days', now() - interval '2 days')`, uuid.UUID(org), rule)
+			}
+			seed(e.org, r)
+			seed(e.orgP, p)
+			e.put(t, e.org, `{"routes":[]}`) // after seeding: the guard then refuses unmarked writes
+			del := func(org core.OrgID, mark bool, table string) error {
+				return e.db.Tx(itestCtx(t), org, func(ctx context.Context, tx *store.OrgTx) error {
+					if mark {
+						if err := tx.MarkDispatcher(ctx); err != nil {
+							return err
+						}
+					}
+					return tx.ExecForTest(ctx, "DELETE FROM "+table+" WHERE org_id = $1", uuid.UUID(org))
+				})
+			}
+			for _, table := range []string{"alert_events", "rule_pause_spans"} {
+				if err := del(e.org, false, table); store.SQLState(err) != "P0001" {
+					t.Errorf("unmarked delete of %s in a routed organisation = %v, want P0001", table, err)
+				}
+				if err := del(e.orgP, false, table); err != nil {
+					t.Errorf("unmarked delete of %s without a policy: %v", table, err)
+				}
+				if err := del(e.org, true, table); err != nil {
+					t.Errorf("marked delete of %s: %v", table, err)
+				}
+			}
+		})
+	}
 }

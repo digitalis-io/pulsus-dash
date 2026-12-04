@@ -31,6 +31,7 @@ const policyMigration = 16
 type oldLeader struct {
 	addr string
 	stop func()
+	out  *lockedBuffer
 }
 
 // startOldLeader starts the previous release with delivery on (a KEK, loopback egress), the
@@ -84,7 +85,7 @@ func startOldLeader(t *testing.T, bin string, db *storetest.TestDB, org, kek str
 		if err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode == 200 {
-				return oldLeader{addr: addr, stop: stop}
+				return oldLeader{addr: addr, stop: stop, out: &out}
 			}
 		}
 		if time.Now().After(deadline) {
@@ -300,6 +301,41 @@ func TestOldReleaseDeleteInUseOldBinary(t *testing.T) {
 			ps := p.rc.Wait(t, 1, 60*time.Second)
 			if ps[0].Path != "/x" {
 				t.Errorf("delivered to %s, want x", ps[0].Path)
+			}
+		})
+	}
+}
+
+// TestRetentionGuardOldBinary (review r1 #6): the previous release's retention run, at its start,
+// finds only a settled pause span old enough to delete in an organisation with a saved policy:
+// the guard refuses the delete (the run fails for that organisation) and the span is kept.
+func TestRetentionGuardOldBinary(t *testing.T) {
+	bin := oldBinary(t)
+	if oldSchema(t) >= policyMigration {
+		t.Skip("the retention guard needs a previous release before migration 16")
+	}
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			p := newPolicyEnv(t, c)
+			old := startOldLeader(t, bin, p.db, p.org.String(), p.kek)
+			r := p.quietRule(t, old.addr, "R")
+			old.stop()
+			p.save(t, `{"routes":[]}`)
+			storetest.Exec(t, p.db.SuperURL, `INSERT INTO rule_pause_spans (org_id, rule_id, span_id, paused_at, resumed_at, settled_at)
+				VALUES ($1, $2, gen_random_uuid(), now() - interval '2 days', now() - interval '2 days', now() - interval '2 days')`, uuid.UUID(p.org), r)
+			old = startOldLeader(t, bin, p.db, p.org.String(), p.kek)
+			deadline := time.Now().Add(60 * time.Second)
+			for !strings.Contains(old.out.String(), "alerting_dispatch_prune_failed") && !strings.Contains(old.out.String(), "dispatch state pruned") {
+				if time.Now().After(deadline) {
+					t.Fatalf("the previous release's retention did not run; output %q", old.out.String())
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+			if !strings.Contains(old.out.String(), "alerting_dispatch_prune_failed") {
+				t.Errorf("the previous release's retention did not fail on the routed organisation")
+			}
+			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM rule_pause_spans WHERE org_id = $1", uuid.UUID(p.org)); n != 1 {
+				t.Errorf("%d pause spans after the previous release's retention, want 1 (kept)", n)
 			}
 		})
 	}

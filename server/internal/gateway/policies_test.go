@@ -78,3 +78,24 @@ func TestPolicyFirstPutGateway(t *testing.T) {
 		t.Errorf("GET = %d %s", r.status, r.raw)
 	}
 }
+
+// TestSimulateRawTypes (§3.4): a null label value or a null version is a 400, not "" or the
+// default version.
+func TestSimulateRawTypes(t *testing.T) {
+	h := New(Deps{Policies: &fakePolicies{}, Org: core.OrgID{1}})
+	for body, ptr := range map[string]string{
+		`{"labels":{"team":null}}`:                   "/labels/team",
+		`{"labels":{"team":"a"},"version":null}`:     "/version",
+		`{"labels":{"team":1}}`:                      "/labels/team",
+		`{"labels":{"team":"a"},"version":"latest"}`: "/version",
+		`{"labels":{}}`:                              "/labels",
+	} {
+		r := doRule(t, h, "POST", "/api/dash/v1/alerting/routing/simulate", body, nil)
+		if _, _, fields := errorOf(r); r.status != 400 || !slices.Equal(fields, []string{ptr + " policy.schema.invalid"}) {
+			t.Errorf("%s = %d %v, want 400 at %s", body, r.status, fields, ptr)
+		}
+	}
+	if r := doRule(t, h, "POST", "/api/dash/v1/alerting/routing/simulate", `{"labels":{"team":"a"},"version":"head"}`, nil); r.status != 200 {
+		t.Errorf("a valid request = %d %s", r.status, r.raw)
+	}
+}

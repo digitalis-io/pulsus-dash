@@ -191,6 +191,9 @@ func migrate(ctx context.Context, cfg *pgx.ConnConfig, ownerURL string, o Migrat
 			return res, fmt.Errorf("store: alerting partitions: %w", err)
 		}
 	}
+	if err := ensureFollowUpIndexes(ctx, db); err != nil {
+		return res, err
+	}
 
 	if !seeded {
 		org, wrote, err := seedBootstrap(ctx, ownerURL, seed)
@@ -284,4 +287,46 @@ func isSeeded(ctx context.Context, conn *sql.Conn) (bool, error) {
 		return false, fmt.Errorf("store: install state: %w", err)
 	}
 	return seeded, nil
+}
+
+// ensureFollowUpIndexes builds the indexes a migration leaves to migrate's maintenance (T11-013,
+// note of 2026-12-04): built CONCURRENTLY, outside any transaction, so no writer is blocked and
+// the migration that needs it stays metadata only, within the previous binary's N+1 window.
+// Queries are correct without them, only slower. An INVALID leftover of a failed build is dropped
+// and built again; a valid one is left alone. notify_alerts_key (#575) is built once the schema
+// has notification policies.
+func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
+	var routing bool
+	if err := db.QueryRowContext(ctx, "SELECT to_regclass('public.notification_policies') IS NOT NULL").Scan(&routing); err != nil {
+		return fmt.Errorf("store: follow-up indexes: %w", err)
+	}
+	if !routing {
+		return nil
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("store: follow-up indexes: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	var valid sql.NullBool
+	err = conn.QueryRowContext(ctx, `SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+		JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'notify_alerts_key'`).Scan(&valid)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("store: follow-up indexes: %w", err)
+	}
+	if valid.Valid && valid.Bool {
+		return nil
+	}
+	stmts := []string{"SET lock_timeout = '1min'", "SET statement_timeout = '30min'"}
+	if valid.Valid { // an INVALID leftover
+		stmts = append(stmts, "DROP INDEX CONCURRENTLY IF EXISTS public.notify_alerts_key")
+	}
+	stmts = append(stmts, "CREATE INDEX CONCURRENTLY IF NOT EXISTS notify_alerts_key ON public.notify_alerts (org_id, alert_key)",
+		"RESET statement_timeout", "RESET lock_timeout")
+	for _, q := range stmts {
+		if _, err := conn.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("store: follow-up index notify_alerts_key: %w", err)
+		}
+	}
+	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -76,9 +77,9 @@ type (
 		Current policyJSON    `json:"current"`
 	}
 	simulateRequestJSON struct {
-		Labels  map[string]string `json:"labels"`
-		Version *string           `json:"version"`
-		Policy  json.RawMessage   `json:"policy"`
+		Labels  map[string]json.RawMessage `json:"labels"`
+		Version json.RawMessage            `json:"version"`
+		Policy  json.RawMessage            `json:"policy"`
 	}
 	simReceiverJSON struct {
 		Ref     string  `json:"ref"`
@@ -233,12 +234,21 @@ func simulateRequest(body []byte) (policy.SimRequest, *reqError) {
 	if len(req.Labels) < 1 || len(req.Labels) > maxSimulateLabel {
 		return policy.SimRequest{}, fieldError("/labels", policy.CodeSchema, msgInvalidRequest)
 	}
-	out := policy.SimRequest{Labels: req.Labels}
+	// The raw types first: encoding/json reads a null as "" (a label) or as absent (the version).
+	out := policy.SimRequest{Labels: make(map[string]string, len(req.Labels))}
+	for k, raw := range req.Labels {
+		var v string
+		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte(`"`)) || json.Unmarshal(raw, &v) != nil {
+			return policy.SimRequest{}, fieldError("/labels/"+strings.NewReplacer("~", "~0", "/", "~1").Replace(k), policy.CodeSchema, msgInvalidRequest)
+		}
+		out.Labels[k] = v
+	}
 	if req.Version != nil {
-		if *req.Version != "routed" && *req.Version != "head" {
+		var v string
+		if !bytes.HasPrefix(bytes.TrimSpace(req.Version), []byte(`"`)) || json.Unmarshal(req.Version, &v) != nil || (v != "routed" && v != "head") {
 			return policy.SimRequest{}, fieldError("/version", policy.CodeSchema, msgInvalidRequest)
 		}
-		out.Version = *req.Version
+		out.Version = v
 	}
 	if len(req.Policy) > 0 {
 		if bytes.Equal(bytes.TrimSpace(req.Policy), []byte("null")) {

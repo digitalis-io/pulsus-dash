@@ -731,7 +731,7 @@ ALTER TABLE notify_groups ALTER COLUMN rule_id DROP NOT NULL,       -- NULL for 
   ADD COLUMN cutoff_holds uuid[], ADD COLUMN decided boolean NOT NULL DEFAULT true;
 ALTER TABLE notify_alerts ADD COLUMN route_ids text[] CHECK (route_ids IS NULL OR cardinality(route_ids) >= 1);
 ALTER TABLE contact_points ADD COLUMN receiver_revision bigint NOT NULL DEFAULT 0;
-CREATE INDEX notify_alerts_key ON notify_alerts (org_id, alert_key);  -- plain: the table is small
+-- notify_alerts_key ON notify_alerts (org_id, alert_key): built by migrate, CONCURRENTLY (T11-013 note)
 ```
 
 Three invoker triggers: `contact_points_receiver_revision` (`BEFORE UPDATE`) adds 1 to
@@ -741,9 +741,11 @@ the organisation's routing lock (`pg_advisory_xact_lock(hashtextextended('pulsus
 org_id, 0))`, also taken by a policy save) and raises SQLSTATE `PD409` when a version in
 `[policy_version, head]` or a group's `receiver_ref` names the uid; `*_dispatch_guard` (`BEFORE
 INSERT OR UPDATE OR DELETE` on `notify_groups`, `notify_alerts`, `nflog_lineages`, `nflog`,
-`dispatch_state`, and `BEFORE UPDATE OF consumed_at ON alert_events` when it becomes set) raises
-P0001 unless `current_setting('pulsus.dispatcher', true) = '2'` (each write transaction of the
-routing dispatcher sets it) or the row's organisation has no saved policy. Metadata only, no
+`dispatch_state`, `BEFORE UPDATE OF consumed_at ON alert_events` when it becomes set, and `BEFORE
+DELETE` on `alert_events` and `rule_pause_spans`) raises P0001 unless `current_setting('pulsus.dispatcher',
+true) = '2'` (each write transaction of the routing dispatcher sets it) or the row's organisation has
+no saved policy; an unmarked write first takes the routing lock in shared mode for its transaction,
+so it serialises with the first save. Metadata only, no
 backfill (T11-012, T11-013); a schema-15 binary serves the schema, and its dispatcher writes for a
 routed organisation are refused.
 
@@ -931,6 +933,14 @@ partition and attached.
 `squawk-ignore require-concurrent-index-creation`: `alert_events` is small (consumed rows are pruned
 after 7 days), the build runs under the migration's 5 s `lock_timeout`, and an evaluator commit it
 blocks fails and is retried, while the migration stays one transaction with its triggers.
+
+*Note (2026-12-04, #575):* an index that a migration needs only for speed MAY be left out of the
+migration and built by `pulsus-dash migrate` after the migrations, as maintenance: `CREATE INDEX
+CONCURRENTLY IF NOT EXISTS` outside any transaction, an `INVALID` leftover of a failed build dropped
+(`DROP INDEX CONCURRENTLY`) and built again. The migration then stays metadata only and adds no
+schema version for the index, so the previous binary keeps its N+1 window; queries are correct
+without the index, only slower, until it exists. Migration 16's `notify_alerts_key` is built this way
+(the leader runs as `pulsus_app`, which cannot create an index, so it is `migrate`, run as the owner).
 
 #### T11-014 — Backfills are jobs
 **MUST** — Data backfills MUST be idempotent, batched jobs (`backfills` table with a cursor), not
