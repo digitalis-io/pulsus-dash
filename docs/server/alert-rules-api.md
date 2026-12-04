@@ -10,7 +10,7 @@ alerting leader evaluates the saved head versions; link states are computed by #
 [user guide](../user/alerting.md) explains the rule's fields for rule authors.
 
 The contract is in `api/openapi.yaml` (tag `alerting`). The nine routes have hand-written handlers
-(`server/internal/gateway/alertrules.go`) so that the raw request body reaches the strict
+(`server/internal/gateway/alertrules.go`; the [rule preview](#rule-preview) in `rulepreview.go`) so that the raw request body reaches the strict
 validator, and are excluded from the generated server; the client's TypeScript types are generated
 from the same document. The designs are [T16](../../designs/technical/T16-alert-evaluator.md)
 §4.17 and §5.3, [T11](../../designs/technical/T11-postgres-schema.md) §4.6,
@@ -139,6 +139,7 @@ which lands before any screen shows a link state.
 | `GET …/rules/{uid}/versions/{n}` | 200 the version with its spec |
 | `POST …/rules/{uid}/pause` with `If-Match` | 200 `{rule, changed}` with `ETag` |
 | `POST …/rules/{uid}/resume` with `If-Match` | 200 `{rule, changed}` with `ETag` |
+| `POST …/rules/preview` | 200 `RulePreview`: a draft's condition query planned as a tick and run over a window ([below](#rule-preview)) |
 
 A rule reads:
 
@@ -176,6 +177,53 @@ is `linked` (at least one link row) or `standalone` (none); `drifted` and `unlin
 (absent on the last page) is the unpadded base64url of `0x01`, the head time in microseconds
 (big-endian int64) and the uid. `facets` counts `linked` and `standalone` over the rules matching
 `q` and `board`, ignoring `link`. `applied` echoes the filters given.
+
+## Rule preview
+
+`POST /api/dash/v1/alerting/rules/preview` (`previewAlertRule`, `x-permission` `alert.rule.write`,
+#528 Part A) shows what a rule's condition query returns before the rule is saved: the draft's
+condition ref is planned exactly as the [evaluator](alert-evaluator.md) plans a tick of the saved
+rule, and that text runs as a range query over the window on the rule's own step grid. It answers
+no verdict; the backtest is [#627](https://github.com/digitalis-io/pulsus-dash/issues/627). The
+rule editor calls it ([client](../client/alerts.md#preview)).
+
+```json
+{
+  "draft": {
+    "kind": "threshold",
+    "queries": [
+      { "ref": "A", "lang": "promql", "text": "sum(rate(http_requests_total{code=~\"5..\"}[5m]))" },
+      { "ref": "B", "lang": "promql", "text": "sum(rate(http_requests_total[5m]))" },
+      { "ref": "C", "lang": "expression", "text": "A / B" }
+    ],
+    "condition": { "ref": "C" },
+    "interval": "1m"
+  },
+  "from": 1767225600000,
+  "to": 1767229200000
+}
+```
+
+The draft (`AlertRulePreviewDraft`) is closed: `kind`, `queries`, `condition` (its `ref` alone) and
+`interval`, and optionally `tenant`, `vars`, `varAll`, `filters` and `fanOut`, each as in the spec.
+A draft needs no title, owner, severity, `for`, labels or links.
+
+| Step | What happens; a refusal makes no PulsusDB call |
+|---|---|
+| 1 Body | at most 256 KiB (else 413); exactly `draft`, `from` and `to`, the last two JSON integers (`/from` or `/to` `field.type`; an unknown key `field.unknown`) |
+| 2 Draft | `rulespec.ParsePreview`: the raw pass on the draft's bytes, the closed draft's shape, then the draft's members with `"title":"preview"`, `"ownerTeam":"preview"`, `"severity":"SEV4"`, `"for":"0"` and the condition a tick of this ref would test (threshold above 0; `absence`: no data over 1m) through every pass of a save. Errors are at `/draft…` (`/draft/interval rule.interval.min`) |
+| 3 Window and step | `0 ≤ from < to`, `to` at most the PromQL bound or, for LogQL, `9 223 372 036 854` (`/from` or `/to` `field.range`). The step a tick runs at before any class floor (the condition ref's `planStepMs`, else the interval) is at most 7 days (`/draft/interval` or `/draft/queries/<i>/planStepMs` `rule.preview.stepTooLarge`), and the window at that step at most 11 000 steps (`/from range.too_long`) |
+| 4 Tenant and scope | the organisation's bindings, read under RLS; the draft's `tenant`, else the first by slug, as the evaluator resolves it (`/draft/tenant rule.tenant.unknown`); the data scope must cover the queries (T16-036, 403 `scope_denied`) |
+| 5 Plan | `pdbsource.Source.PlanWith` with the preview's request context (the interactive class, request id `alert/preview`): the expansion of an expression, the rate rewrite, variables (the fan-out as one `=~` regex), filters and the step. The evaluator's own plan calls the same function with its alerting context. A refusal is at `/draft/queries/<i>/text` with its key (`query.no_window`, `rule.fanout.partialUse`, `variable.unrepresentable`, …) |
+| 6 Grid | the planned step's exact grid: start floored to it, end raised to it (`pulsusdb.ExactGrid`), at most 11 000 steps; a LogQL grid whose end passes the LogQL bound is `/to field.range` |
+| 7 Run | the planned text byte for byte: PromQL `query_range` with the step in decimal seconds (`45`, `1.5`), LogQL `query_range` with the step in ms (`1500ms`). A LogQL query that answers log lines is `/draft/queries/<i>/text rule.preview.notMetric` |
+| 8 Answer | the range body of the query routes (`start`, `end`, `step`, `frames`, `completeness`) after `planned` and `window` |
+
+`planned` is `{"language":"promql","query","expanded","stepMs","rateApplied","bytes"}` or
+`{"language":"logql","query","expanded","stepMs","bytes"}`; `window` is the window asked for.
+PulsusDB failures are answered as on the query routes: 429 `budget_exhausted` with `Retry-After`
+when the tenant's interactive queries are at their limit, 503 when PulsusDB or the metric types are
+unavailable.
 
 ## Errors
 
@@ -221,8 +269,9 @@ Cancelling the request rolls back.
 
 ## Later parts
 
-Link states, board-save recompute, drift and re-sync, pin and detach, the `drifted` and `unlinked`
-filters (#579); the anomaly and SLO conditions and the fan-out label check against the answer
+Link states, board-save recompute, drift and re-sync, the link routes, the `drifted` and `unlinked`
+filters (#579; until then the rule editor pins and detaches by saving the spec with `links`
+changed); the backtest (#627); the anomaly and SLO conditions and the fan-out label check against the answer
 (#525; the bound variables, All and the `rule.fanout.partialUse` check are built); team, folder,
 kind, severity and state filters, export and import (#529); permission checks (#530, #393).
 Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
@@ -261,6 +310,7 @@ ALR-060 to ALR-063):
 
 `unit:rule-spec-links`, `unit:rule-spec-raw`, `unit:rule-text-roundtrip` (Go
 `server/internal/alerting/spec/validate_test.go`, TS `client/src/alerts/spec.test.ts`);
+`unit:rule-preview-route` and the preview pre-checks (`server/internal/gateway/rulepreview_test.go`), `unit:rule-preview-plan-parity` and the preview priority (`server/internal/alerting/pdbsource/preview_test.go`), `unit:exact-grid` and `unit:prom-step-seconds` (`server/internal/pulsusdb`), `itest:rule-preview` (`server/internal/gateway/rulepreview_itest_test.go`);
 `unit:rule-query-hash` (`server/internal/alertlinks/hash_test.go`,
 `client/src/alerts/links/{hash,sha256}.test.ts`); `unit:rule-scope-gate`; `unit:rule-routes`, `TestRulePauseRoutes`, `TestRuleIfMatchStrict` and
 `unit:rule-permission-declared` (`server/internal/gateway`); `itest:rule-store`
@@ -270,7 +320,7 @@ an unchanged repeat and a stale ETag).
 
 ## Designs
 
-ALR-046, ALR-088, ALR-102 (subset), ALR-103 in [07](../../designs/product/07-alerting.md);
+ALR-046, ALR-088, ALR-099 (the preview), ALR-102 (subset), ALR-103 in [07](../../designs/product/07-alerting.md);
 T16-031, T16-032 (hash and rows), T16-036 (the data-scope part) in
 [T16](../../designs/technical/T16-alert-evaluator.md); T11-002, T11-003, T11-005, T11-006,
 T11-017, T11-024 in [T11](../../designs/technical/T11-postgres-schema.md); T06-023 (declaration)

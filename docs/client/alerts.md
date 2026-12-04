@@ -1,0 +1,166 @@
+# Alerts: the Rules room and the rule editor
+
+The client's alerting screens of #528 Part A: Alerts › Rules, the standalone rule editor and
+Explore's **Create alert**. How to use them is in [Alerting](../user/alerting.md#writing-a-rule-in-the-app);
+the routes they call are the [alert rules API](../server/alert-rules-api.md), its
+[rule preview](../server/alert-rules-api.md#rule-preview) and the
+[contact points API](../server/contact-points.md). Part B
+([#627](https://github.com/digitalis-io/pulsus-dash/issues/627)) adds the backtest, the alert line
+and lane, and pin as a new panel.
+
+Designs: ALR-088, ALR-099, ALR-100 and ALR-101 (subsets) in
+[07 Alerting](../../designs/product/07-alerting.md); T16-031 and T16-032 (the client's use of the
+query hash) in [T16](../../designs/technical/T16-alert-evaluator.md) §4.17 and §5.1; T09-004 (the
+editors reused) in [T09](../../designs/technical/T09-query-editors.md); T27-013 (the preview's
+threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md);
+[ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md),
+[ADR-0017](../../designs/adr/0017-react-router.md).
+
+## Module map
+
+| Path | What it holds |
+|---|---|
+| `src/alerts/spec.ts` | `AlertRuleSpec` and `checkRuleSpec`, the TS mirror of the server's three validation passes (#524) |
+| `src/alerts/draft.ts` | `RuleDraft`, `emptyDraft`, `draftFromSpec`, `draftFromExplore`, `checkDraft`, `specFromDraft`, `isDirty` |
+| `src/alerts/condition.ts` | `severityState`, `previewThresholds`, `conditionChip` |
+| `src/alerts/preview.ts` | `previewDraft`, `useRulePreviewRun`, `candidateStepMs`, `fitsPreview` |
+| `src/alerts/fieldErrors.ts` | `errorTarget` (pointer → target), `errorMessage` (`alerts.err.<key>`) |
+| `src/alerts/links/hash.ts`, `pin.ts` | the query hash (T16-032); `pinCandidate`, `applyIntent` |
+| `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | the rule, contact-point and preview methods; the stub's rule store |
+| `src/data/decode.ts` | `decodeRulePreview` |
+| `src/state/useRuleListParams.ts` | the Rules room's `q` and `link` URL keys |
+| `src/pages/alerts/` | `RulesPage`, `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `RulePreview`, `RuleSideCards`, `PinDialog`, `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
+| `src/i18n/messages.alerts.ts` | the `alerts.*` strings, spread into `messages.en-GB.ts` |
+
+## Routes
+
+| Path under `/t/:tenant/` | Route id | Page |
+|---|---|---|
+| `alerts/rules?q&link` | `alertRules` | `RulesPage` |
+| `alerts/rules/new` | `alertRuleNew` | `RuleEditorPage` (new) |
+| `alerts/rules/:uid` | `alertRule` | `RuleEditorPage` (edit) |
+
+The sidebar's **Alerts** group holds **Rules** (`bell`); the breadcrumb is `Alerts` on the room and
+`Alerts / Rules` on the editor. No query text is ever in these URLs (T09). Explore's **Create
+alert** navigates to `alerts/rules/new` with the time Context only (its filter params dropped) and
+`state: {prefill: {lang, query, rate, filters}}`, where `filters` are Explore's active label filters
+as `{label, value}`. The editor reads the state once into ref A and `keep.filters`, then replaces
+the history entry with `state: null`, so Back, a reload or a copied link never carries the query.
+
+## Draft and checks
+
+`RuleDraft` is the spec as typed: queries are `{ref, kind: query | expression, text, rate?,
+planStepMs?}` in the rule's one language; the condition's numbers (`value`, `low`, `high`, `by`)
+stay text. Members the editor does not edit (`vars`, `varAll`, `filters`, `fanOut`) are kept
+verbatim in `keep`. `present` records which optional members (`keepFiringFor`, `noData`, `error`,
+`notify`, `damping`) the loaded spec had, so `specFromDraft(draftFromSpec(s))` equals `s` for every
+valid fixture; a default member is otherwise omitted. Rows without a name or without a value are
+empty and dropped.
+
+A new draft is query A in PromQL, above on A, every `1m` for `5m`, keep firing `0`, SEV3, the
+`alert` policies, notifications on and the Summary, Description and Runbook URL rows; its `tenant`
+is the route's tenant only when that is not the session's default; the owner team is the last one
+saved in this browser (`localStorage` `pulsus-dash.alerts.ownerTeam`). The condition's ref follows
+the last ref until it is picked. The kind is `absence` for No data, else `threshold`, and each
+condition type writes only its members (threshold `{type, ref, op, value}`, range `{…, low, high}`,
+change `{…, by, byMode, over}`, no data `{type, ref, over}`).
+
+`checkDraft` runs first and nothing is sent while it reports: each number its type needs through
+`parseNumber` (blank `alerts.number.required`, not a number `alerts.number.invalid`, `0` kept), a
+row value without a name (`alerts.row.nameRequired`) and a repeated row name on each later row
+(`alerts.row.duplicate`), at the client pointers `/condition/<f>`, `/labels/@<row>` and
+`/annotations/@<row>`. Then `checkRuleSpec(specFromDraft(d))` runs the server's checks. After a
+refused save the checks re-run on every change, so the summary follows the draft.
+
+`isDirty` compares the specs the two drafts build (the drafts themselves, without empty rows,
+while a number does not read). A dirty draft blocks a route change with **Discard unsaved
+changes?** (`useBlocker`) and asks before the page unloads.
+
+## Error targets
+
+Client and server field errors share one map from a spec-relative pointer to the element the
+summary focuses and the inline message (`errorTarget`, `ErrorSummary.tsx`):
+
+| Pointer | Target (`data-target`) |
+|---|---|
+| `/title`, `/ownerTeam`, `/interval`, `/for`, `/keepFiringFor`, `/severity`, `/noData`, `/error` | that field (`field:<name>`) |
+| `/tenant` | the Queries card's tenant chip (`tenant`) |
+| `/queries/<i>/…`; `/queries` | the i-th query's editor (`query:<i>`); the Queries card |
+| `/condition/<f>`; `/condition` | that field (`condition:<f>`); the Condition card |
+| `/labels/<key>`, `/labels/@<row>`, `/annotations/…`; `/labels`, `/annotations` | that row's name field (`row:<list>:<row>`; a key is looked up by name); the list |
+| `/links/<i>/…`; `/links` | Boards row i (`link:<i>`, its Detach button or the row); the Boards card |
+| `/vars…`, `/varAll…`, `/filters…`, `/fanOut…`, `""`, other | none: summary text only |
+
+The text is `t('alerts.err.' + key)`, else "This value is not valid (‹key›)"; every key of
+`wire/fixtures/alert-rule-spec/` has one. The summary is one `role="alert"` region, focused after a
+refused save; a targeted problem is a button ("Interval: At least 30 s").
+
+## Preview
+
+`previewDraft(d, runTexts)` is the draft's planning members (`kind`, `queries` at the texts they
+last ran, `condition: {ref}`, `interval`, `tenant`, the kept members) and nothing else.
+`useRulePreviewRun(binding, draft, window)` posts `{draft, from, to}` to the preview route under the
+key `['rulePreview', binding, JSON(body)]`, where `binding` is the draft's tenant or the session's
+default; there is no placeholder across keys, so a tenant switch never shows the other tenant's
+series. The client plans nothing: the server plans the condition ref as a tick and answers the
+planned text and step (`decodeRulePreview`). The card draws it with `framePlan('line', …)` and
+`ChartFrame`, adds `previewThresholds` to the line's `thresholds` (T27-013, until #526), and shows
+"Step ‹1m 30s› (the rule's)". It runs once every query has run a text, and not while the window
+needs more than 11 000 steps at the rule's step (`fitsPreview`; those window presets are
+disabled). Field errors of the answer are shown at their targets (the pointer without `/draft`) and
+in the card.
+
+## Saving, links and conflicts
+
+| Action | Request | Then |
+|---|---|---|
+| Save (new) | `createAlertRule(spec)` | the URL becomes `alerts/rules/{uid}` (replace) and "Rule saved as version 1" is announced; a 400 fills the summary; 403 "Your data scope does not cover these queries"; a lost answer (`network`, `unavailable`, `unknown`, any other failure but 400, 403, 404, 429) is **outcome unknown** |
+| Save (edit) | `saveAlertRule(uid, etag, spec)` | a new head; `changed: false` is "No changes to save"; a `RuleConflictError` opens the conflict dialog |
+| Pin, Detach | `saveAlertRule(uid, etag, applyIntent(head.spec, intent, board))` | only `links` change; a 409 makes the current rule the head and the draft, then the intent is applied to it again (the board refetched) and saved on its etag, at most three more rounds |
+| Delete | `deleteAlertRule(uid, etag)` | back to Rules; a 409 is "This rule was changed; reload to delete it" |
+
+**Outcome unknown.** The draft is kept and nothing is retried. **Check Rules list** lists with
+`q` = the title's first 100 code points (the route's limit), follows `nextCursor` until the items
+predate the attempt by more than 60 s, and lists the rules whose title is exactly the draft's with
+**Open**. **Create anyway** is the only way to post again. An `Idempotency-Key` is
+[#629](https://github.com/digitalis-io/pulsus-dash/issues/629).
+
+**Conflict.** "Version ‹n› was saved by ‹who›. Your changes are kept." **Load their version** makes
+the current rule the base and the draft; **Save mine as version ‹n + 1›** saves the draft on the
+current etag (a new conflict reopens the dialog).
+
+**Links.** `pinCandidate(spec, board, panel)` reads a panel: another language (`otherLanguage`),
+no closure of the condition ref (`missingRef`), linked already (`alreadyPinned`), else the source
+`{boardVersion, queryHash(panel queries, [condition.ref])}` and `same` when that equals the rule's
+own hash. `applyIntent` changes only `links`: a pin adds `{board, panel, refs: [condition.ref],
+origin: false, source}` (`tooMany` at 8 links), a detach removes its link, detach all removes the
+key, and `done` means nothing is left to change. Pin and Detach need a saved, clean rule ("Save
+your changes first"). The Boards card compares each linked panel's query hash with the rule's:
+"= Same query", "≠ Different query", or "Not yet checked" while the board cannot be read; link
+states are #579.
+
+## Keyboard and accessibility
+
+Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
+type's arrows skip Anomaly and SLO burn, which are disabled and described by why; `/` focuses the
+Rules search. Fields are labelled as they read ("Query B", "Threshold value", "Label name 2");
+outcomes are announced in a polite live region; severity is a glyph and a name, never colour alone.
+
+## Look
+
+Cards are 8 px (`--radius-md`) on `--surface-1` with the card sheen and `--elevation-card`;
+controls 6 and 4 px; no pills; 8 px gaps and 28 px rows. The Queries card carries the accent wash;
+the Condition card's 3 px strip, the severity glyphs and the preview chip take the severity's state
+colour through `theme/stateEncoding` (`severityState`: SEV1 failing, SEV2 and SEV3 degraded, SEV4
+watch), as the preview's threshold lines do. Standalone is a muted chip, Linked the accent. The
+summary floats on `--surface-float` with `--elevation-state`; the footer is sticky on
+`--surface-float` with `--elevation-2`. Tokens only, in both themes.
+
+## Tests
+
+Unit (`npm test`): `src/alerts/{draft,condition,fieldErrors}.test.ts`, `preview.test.tsx`,
+`links/pin.test.ts`; `src/api/HttpApiRules.test.ts`, `StubApiRules.test.ts`;
+`src/pages/alerts/{RuleEditorPage,ConditionBuilder,PinDialog,RuleSideCards,RulesPage}.test.tsx`;
+`src/shell/Sidebar.test.tsx`; `src/pages/explore/MetricsPageCreateAlert.test.tsx`. End to end,
+Chromium only: `e2e:standalone-rule-editor` (`e2e/standalone-rule-editor.spec.ts`) and
+`golden:rule-editor` (`e2e/golden-rule-editor.spec.ts`).

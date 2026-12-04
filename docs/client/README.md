@@ -19,7 +19,9 @@ resolution, the bundled basemap and gazetteer, their validation and loading, `sr
 v31: `src/vis/fields.ts`, `src/vis/regexVm.ts`, `src/boards/fields.ts`, `src/boards/panelFields.ts`)
 are in [Field configuration](fields.md). A line's tooltip mode and sort (issue #583, board spec v32,
 T27-016: `src/vis/tooltip.ts`, `sortedRows` and `singleRow` in `src/charts/chartText.ts`, `nearestRow`
-in `src/engine/canvas2d/pick.ts`) are in [Charts](charts.md#tooltip-mode-and-sort-t27-016).
+in `src/engine/canvas2d/pick.ts`) are in [Charts](charts.md#tooltip-mode-and-sort-t27-016). Alerts › Rules, the standalone rule
+editor and Explore's Create alert (issue #528 Part A: `src/alerts/`, `src/pages/alerts/`) are in
+[Alerts](alerts.md).
 
 ## Run
 
