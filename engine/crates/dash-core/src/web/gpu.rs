@@ -141,8 +141,7 @@ async fn webgpu() -> Result<Gpu, InitError> {
 /// T2: WebGL2 on one shared `OffscreenCanvas` (a GL adapter needs a surface).
 async fn webgl2() -> Result<Gpu, InitError> {
     let instance = wgpu::Instance::new(instance(wgpu::Backends::GL));
-    let canvas = web_sys::OffscreenCanvas::new(1, 1)
-        .map_err(InitError::surface)?;
+    let canvas = web_sys::OffscreenCanvas::new(1, 1).map_err(InitError::surface)?;
     let surface = instance
         .create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas.clone()))
         .map_err(InitError::surface)?;
@@ -196,9 +195,7 @@ impl Gpu {
         if !force_t2 {
             match webgpu().await {
                 Ok(g) => return Ok(g),
-                Err(e) => web_sys::console::warn_1(
-                    &crate::recovery::lines::webgpu_retry(e).into(),
-                ),
+                Err(e) => web_sys::console::warn_1(&crate::recovery::lines::webgpu_retry(e).into()),
             }
         }
         webgl2().await
