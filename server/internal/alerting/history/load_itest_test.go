@@ -191,7 +191,7 @@ func TestHistoryLoadBounds(t *testing.T) {
 			first := map[string]any{"after_rule": uuid.Nil, "after_hash": []byte{}}
 			var keyRules []uuid.UUID
 			var keyHashes [][]byte
-			for _, r := range storetest.QueryRows(t, super, "SELECT rule_id::text, encode(labels_hash, 'hex') FROM alert_instances WHERE state = 'firing' LIMIT 100") {
+			for _, r := range storetest.QueryRows(t, super, "SELECT rule_id::text, encode(labels_hash, 'hex') FROM alert_instances WHERE state = 'firing' LIMIT 50") {
 				h, _ := hex.DecodeString(r[1])
 				keyRules, keyHashes = append(keyRules, uuid.MustParse(r[0])), append(keyHashes, h)
 			}
@@ -216,17 +216,17 @@ func TestHistoryLoadBounds(t *testing.T) {
 				cap  int
 				args map[string]any
 			}{
-				// The instance scan reads keys and labels in batches of 200 (+1); a label filter scans
-				// up to 10 × limit rows in such batches, each bounded alike.
-				{"ActiveInstanceKeys", 201, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "lim": 201})},
-				{"InstanceKeys", 201, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "states": []string{"firing"}, "lim": 201})},
-				{"InstancesByKeys", 100, 0, map[string]any{"org_id": e.org, "rule_ids": keyRules, "labels_hashes": keyHashes}},
+				// The scans read keys and labels in batches of 50 (+1) and the display fields of a
+				// batch's matches; a label filter scans up to 10 × limit rows in such batches.
+				{"ActiveInstanceKeys", 51, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "lim": 51})},
+				{"InstanceKeys", 51, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "states": []string{"firing"}, "lim": 51})},
+				{"InstancesByKeys", 50, 0, map[string]any{"org_id": e.org, "rule_ids": keyRules, "labels_hashes": keyHashes}},
 				{"RuleDisplay", 100, 0, map[string]any{"org_id": e.org, "rule_ids": ids}},
 				{"GetInstance", 1, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": someHash}},
-				{"RuleTransitions", 201, 0, map[string]any{"org_id": e.org, "rule_id": rule, "from_at": from, "to_at": to,
-					"before_at": to, "before_id": uuid.Nil, "lim": 201}},
-				{"InstanceTransitions", 201, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": lhBytes(7), "from_at": from, "to_at": to,
-					"before_at": to, "before_id": uuid.Nil, "lim": 201}},
+				{"RuleTransitions", 51, 0, map[string]any{"org_id": e.org, "rule_id": rule, "from_at": from, "to_at": to,
+					"before_at": to, "before_id": uuid.Nil, "lim": 51}},
+				{"InstanceTransitions", 51, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": lhBytes(7), "from_at": from, "to_at": to,
+					"before_at": to, "before_id": uuid.Nil, "lim": 51}},
 				{"RuleNotifications", 51, 0, map[string]any{"org_id": e.org, "rule_id": rule, "from_at": from, "to_at": to,
 					"before_at": to, "before_job": uuid.Nil, "before_hash": []byte{}, "before_starts": to, "lim": 51}},
 				{"InstanceNotifications", 51, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": memberHash, "from_at": from,

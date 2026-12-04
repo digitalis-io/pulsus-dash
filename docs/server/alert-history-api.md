@@ -76,20 +76,28 @@ Every route runs, in order:
    read the key with `GetForUse` and build the ids and cursors inside `Plain.Use`. The key and every
    key derived from it are zeroed before `Use` returns; nothing is cached (a later request reads the
    key again, so a key that can no longer be opened is `503` at once).
-4. Filtered pages are scanned in bounded batches. The instance list reads only keys and labels,
-   200 rows a statement (`InstanceKeys`), runs the `labels` matchers on the redacted labels, and
-   reads the display fields of the matching rows only (`InstancesByKeys`); each rule's severity
-   and annotations are read and redacted once, when the page reaches its first instance
-   (`RuleDisplay`), so a page the byte budget cuts reads no head past its last item and a
-   continuation reads only its own page's heads; a page scans at most 10 × `limit` rows
-   when filtered (`limit` otherwise). The history's `kind` filter works the same way over the
-   transitions (no index has `kind`): batches of 200 rows, at most 10 × `limit` scanned. A short
-   page carries a `nextCursor` at the last row scanned, so clients follow the cursor until there
-   is none.
-5. Each item is encoded once, as the page is built, under a **byte budget**: the page stops at the
-   last item that keeps its encoded items within 4 MiB (an item over the budget alone is still
-   sent) and carries a `nextCursor` there. The ETag is hashed over those same bytes and the `200`
-   body is written from them; nothing is marshalled twice and a `304` writes nothing.
+4. Pages are built as they are scanned, in batches of 50 rows. The instance list reads only keys
+   and labels a statement at a time (`InstanceKeys`) and runs the `labels` matchers on the
+   redacted labels; a row that does not match is dropped at once. The batch's matching rows get
+   their display fields (`InstancesByKeys`), and each rule's severity and annotations are read and
+   redacted once, when the page reaches its first instance (`RuleDisplay`). Each match is then
+   encoded and charged to the byte budget before the next batch is read, so a page holds at most
+   one batch of label data beyond the items it returns. The history works the same way over the
+   transitions: a row of another `kind` is dropped at once (no index has `kind`), a kept row is
+   redacted, encoded and charged at once. A page scans at most 10 × `limit` rows when filtered
+   (`limit` otherwise).
+5. Each item is encoded once, under a **byte budget**: the page stops at the last item that keeps
+   its encoded items within 4 MiB (an item over the budget alone is still sent). Finding the cut
+   takes a **one-item lookahead**: the first item left out is read and encoded, and when it is the
+   first instance of a new rule, that rule's head is read and redacted too. The continuation
+   starts after the last item sent, so it reads that item, and its rule head, again. The ETag is
+   hashed over the sent bytes and the `200` body is written from them; nothing is marshalled
+   twice and a `304` writes nothing.
+6. Where a page ends, its `nextCursor` points:
+   - `limit` items: at the last item;
+   - the byte budget: at the last item sent;
+   - the scan cap of a filtered page (a short page): at the last row scanned.
+   Clients follow the cursor until there is none.
 
 ## Ids and cursors
 
@@ -189,10 +197,13 @@ leaf and attached. Queries are correct without them, only slower.
 
 - A notification page lists no attempts (only their count); the attempts are their own route.
 - Every statement reaches the big tables by index and visits about twice the rows it fetches
-  (a page, or a scan batch of 201, plus one row per monthly leaf merged); a filtered page scans at
-  most 10 × `limit` rows, a batch at a time, and reads annotations only for the rows it returns, within the 5 s statement
-  timeout (`TestHistoryLoadBounds`); the first page's summary over 30 days of 200 000 transitions
+  (a page, or a scan batch of 51, plus one row per monthly leaf merged); a filtered page scans at
+  most 10 × `limit` rows, a batch at a time, and reads annotations only for the rows it returns
+  and the one-item lookahead, within the 5 s statement timeout (`TestHistoryLoadBounds`); the first page's summary over 30 days of 200 000 transitions
   stays within 1.5 s (`TestHistorySummaryLoad`).
+- Rows with very large labels (32 names of 8 KiB each, as a rule's labels allow) page by bytes:
+  about 15 items a 4 MiB page, with a page and its continuation each allocating about 60 MiB on
+  the server for 500 such instances or transitions (`TestLargeLabelsPaging`).
 - About 0.1 KB per member row and 0.3 KB per log row.
 
 ## Rollout gaps

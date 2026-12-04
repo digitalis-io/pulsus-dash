@@ -412,3 +412,83 @@ func TestManyRulesPageBudget(t *testing.T) {
 		})
 	}
 }
+
+// bigLabels is a label set of 32 distinct names of about 8 KiB each (the rule's labels copied
+// into every row, review r4 R4-1), as a JSON object.
+func bigLabels(job string) string {
+	m := map[string]string{"job": job}
+	for i := range 32 {
+		m[fmt.Sprintf("k%02d_%s", i, strings.Repeat("abcdefgh", 1023))] = "v"
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+// pageAlloc runs one GET and returns it with the bytes the process allocated meanwhile.
+func pageAlloc(t *testing.T, e *henv, path string) (resp, uint64) {
+	t.Helper()
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	r := get(t, e.h, path)
+	runtime.ReadMemStats(&after)
+	return r, after.TotalAlloc - before.TotalAlloc
+}
+
+// TestLargeLabelsPaging (#576 review r4 R4-1): 500 instances and 500 transitions of one rule whose
+// rows carry 32 label names of 8 KiB each (256 KiB of keys a row, 125 MiB in all). The instance
+// list and the history stream their pages: each batch of rows is matched, encoded and charged to
+// the byte budget as it is read, so a page and a continuation allocate a bounded amount, and the
+// pages hold every row once.
+func TestLargeLabelsPaging(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newHEnv(t, c)
+			id, uid := e.createRule(t, spec("big-labels"))
+			labels := bigLabels("x")
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since,
+				fencing, eval_state, history_since)
+				SELECT org_id, id, int8send(k), jsonb_set($2::jsonb, '{job}', to_jsonb('j' || k)), '{}', 'firing', now(), 1, '{}', now()
+				FROM alert_rules, generate_series(1, 500) AS k WHERE id = $1`, id, labels)
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind,
+				from_state, to_state, from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status)
+				SELECT org_id, 13, $3::timestamptz - make_interval(secs => k), gen_random_uuid(), id, 1, int8send(k), 'state', 'normal', 'firing',
+				  $3::timestamptz, 0, 0, 'SEV2', (SELECT b.id FROM tenant_bindings b LIMIT 1), jsonb_set($2::jsonb, '{job}', to_jsonb('t' || k)), 1, 'ok'
+				FROM alert_rules, generate_series(1, 500) AS k WHERE id = $1`, id, labels, base.Add(-time.Minute))
+			limit := uint64(96<<20) * allocFactor
+			for _, route := range []struct{ name, path string }{
+				{"instances", instancesRoute + "?rule=" + uid + "&limit=500"},
+				{"history", rulesRoute + "/" + uid + "/history?limit=1000&from=" + ms(base.Add(-time.Hour)) + "&to=" + ms(base)},
+			} {
+				get(t, e.h, route.path) // the key and the policy, warm
+				first, alloc := pageAlloc(t, e, route.path)
+				n := len(first.items())
+				t.Logf("%s first page: %d items, %d bytes, %d MiB allocated", route.name, n, len(first.raw), alloc>>20)
+				if first.status != http.StatusOK || n < 2 || n >= 500 || first.next() == "" {
+					t.Fatalf("%s first page: %d with %d items, cursor %q; want a budget-cut page", route.name, first.status, n, first.next())
+				}
+				if alloc > limit {
+					t.Errorf("%s: the first page allocated %d MiB, want under %d MiB", route.name, alloc>>20, limit>>20)
+				}
+				second, alloc := pageAlloc(t, e, route.path+"&cursor="+first.next())
+				t.Logf("%s continuation: %d items, %d MiB allocated", route.name, len(second.items()), alloc>>20)
+				if second.status != http.StatusOK || len(second.items()) == 0 || alloc > limit {
+					t.Errorf("%s continuation: %d with %d items, %d MiB allocated", route.name, second.status, len(second.items()), alloc>>20)
+				}
+				seen := map[string]int{}
+				for _, it := range pages(t, e.h, route.path) {
+					l, _ := it["labels"].(map[string]any)
+					seen[fmt.Sprint(l["job"])]++
+				}
+				if len(seen) != 500 {
+					t.Errorf("%s: the pages hold %d rows, want 500", route.name, len(seen))
+				}
+				for j, k := range seen {
+					if k != 1 {
+						t.Errorf("%s: %s seen %d times", route.name, j, k)
+					}
+				}
+			}
+		})
+	}
+}
