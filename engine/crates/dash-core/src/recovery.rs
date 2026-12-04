@@ -55,6 +55,38 @@ impl FatalCategory {
     }
 }
 
+/// An uncaptured GPU error's kind (wgpu's `Error` variant), never its text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GpuErrorKind {
+    OutOfMemory,
+    Validation,
+    Internal,
+}
+
+/// The worker's console lines of a failure (#611, T05-013). They take a category and nothing else,
+/// so no payload, message or path (a panic's, a driver's, a validation error's) can reach the
+/// console in any build.
+pub mod lines {
+    use super::{FatalCategory, GpuErrorKind, LostReason};
+
+    /// A panic, before its trap.
+    pub const PANIC: &str = "pulsus engine: panic";
+
+    /// A device loss.
+    pub fn lost(r: LostReason) -> String {
+        format!("pulsus engine: {}", FatalCategory::DeviceLost(r).as_str())
+    }
+
+    /// An uncaptured GPU error.
+    pub const fn gpu_error(k: GpuErrorKind) -> &'static str {
+        match k {
+            GpuErrorKind::OutOfMemory => "pulsus engine: gpu error: oom",
+            GpuErrorKind::Validation => "pulsus engine: gpu error: validation",
+            GpuErrorKind::Internal => "pulsus engine: gpu error: internal",
+        }
+    }
+}
+
 /// What a device loss leads to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LossAction {

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use dash_gpu::{FrameTarget, GpuContext, Tier};
 use wasm_bindgen::JsCast;
 
-use crate::recovery::LostReason;
+use crate::recovery::{GpuErrorKind, LostReason, lines};
 
 /// Why the GPU could not start.
 #[derive(Debug, thiserror::Error)]
@@ -99,32 +99,25 @@ fn watch(device: &wgpu::Device) -> Watch {
     let lost = Arc::new(AtomicBool::new(false));
     let why = Arc::new(AtomicU8::new(0));
     let (l, w) = (lost.clone(), why.clone());
-    device.set_device_lost_callback(move |reason, message| {
-        // #611 (T05-013): only the category is logged and reported; the driver's message, which
-        // may hold labels or paths, only in a debug build.
+    // #611 (T05-013): only the category is logged and reported, in every build; the driver's
+    // message, which may hold labels or paths, never.
+    device.set_device_lost_callback(move |reason, _message| {
         let r = lost_reason(reason);
         w.store(r.code(), Ordering::Release);
-        let what = crate::recovery::FatalCategory::DeviceLost(r).as_str();
-        web_sys::console::warn_1(&format!("pulsus engine: {what}").into());
-        if cfg!(debug_assertions) {
-            web_sys::console::debug_1(&format!("pulsus engine: device lost: {message}").into());
-        }
+        web_sys::console::warn_1(&lines::lost(r).into());
         l.store(true, Ordering::Release);
         // The frame loop may be idle: a tick handles the loss (review r1 #2).
         super::wake();
     });
-    // Validation errors are logged, never a panic: a frame that fails reports `failed`.
-    // #611: its category only; the text (labels, shader source) in a debug build.
+    // Validation errors are logged (their kind only), never a panic: a frame that fails reports
+    // `failed`.
     device.on_uncaptured_error(Arc::new(|e: wgpu::Error| {
-        let what = match &e {
-            wgpu::Error::OutOfMemory { .. } => "oom",
-            wgpu::Error::Validation { .. } => "validation",
-            wgpu::Error::Internal { .. } => "internal",
+        let k = match e {
+            wgpu::Error::OutOfMemory { .. } => GpuErrorKind::OutOfMemory,
+            wgpu::Error::Validation { .. } => GpuErrorKind::Validation,
+            wgpu::Error::Internal { .. } => GpuErrorKind::Internal,
         };
-        web_sys::console::warn_1(&format!("pulsus engine: gpu error: {what}").into());
-        if cfg!(debug_assertions) {
-            web_sys::console::debug_1(&format!("pulsus engine: {e}").into());
-        }
+        web_sys::console::warn_1(&lines::gpu_error(k).into());
     }));
     (lost, why)
 }

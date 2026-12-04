@@ -1,7 +1,8 @@
 //! unit:engine-recovery-policy (plan #68 C1 §4.3, review r1 #2, #3): device loss while idle,
 //! repeated loss within 60 s, a failed restore and a restore on another tier.
 use dash_core::recovery::{
-    FatalCategory, LossAction, LossPolicy, LostReason, Restored, restore_events, restored,
+    FatalCategory, GpuErrorKind, LossAction, LossPolicy, LostReason, Restored, lines,
+    restore_events, restored,
 };
 use dash_gpu::Tier;
 use serde_json::{Value, json};
@@ -77,4 +78,26 @@ fn a_t1_loss_with_only_t2_left_moves_the_frames_to_canvas_2d() {
             json!({"t": "failed", "id": 5, "reason": "tier"}),
         ]
     );
+}
+
+#[test]
+fn the_worker_failure_lines_are_fixed_texts() {
+    // #611 (T05-013): the worker's console lines of a panic, a device loss and a GPU error take a
+    // category only, so no payload, driver message or path can reach them.
+    assert_eq!(lines::PANIC, "pulsus engine: panic");
+    assert_eq!(
+        lines::lost(LostReason::Unknown),
+        "pulsus engine: device-lost:unknown"
+    );
+    assert_eq!(
+        lines::lost(LostReason::Destroyed),
+        "pulsus engine: device-lost:destroyed"
+    );
+    for (k, want) in [
+        (GpuErrorKind::OutOfMemory, "pulsus engine: gpu error: oom"),
+        (GpuErrorKind::Validation, "pulsus engine: gpu error: validation"),
+        (GpuErrorKind::Internal, "pulsus engine: gpu error: internal"),
+    ] {
+        assert_eq!(lines::gpu_error(k), want);
+    }
 }

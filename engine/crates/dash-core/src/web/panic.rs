@@ -2,9 +2,9 @@
 //! `unreachable` trap whose error event says nothing of why; this hook logs `pulsus engine: panic`
 //! in the worker and posts `{t: "panic"}` to the main thread (from the render worker or a pool
 //! worker alike), which treats it as the failure of that worker and names it `panic`. Only the
-//! category leaves the hook (T05-013): the payload and location may hold labels, identifiers or
-//! source paths, so a debug build alone logs them. Installed once per memory by `engine_start`;
-//! every thread shares it.
+//! category leaves the hook, in every build (T05-013): the payload and location may hold labels,
+//! identifiers or source paths, and are never logged. Installed once per memory by
+//! `engine_start`; every thread shares it.
 
 use std::sync::Once;
 
@@ -15,18 +15,13 @@ static INSTALL: Once = Once::new();
 /// Installs the hook (idempotent).
 pub(crate) fn install() {
     INSTALL.call_once(|| {
-        std::panic::set_hook(Box::new(|info| {
-            if cfg!(debug_assertions) {
-                web_sys::console::debug_1(&format!("pulsus engine: {info}").into());
-            }
-            report();
-        }));
+        std::panic::set_hook(Box::new(|_info| report()));
     });
 }
 
 /// Logs the category and posts it to the main thread; never panics itself.
 fn report() {
-    web_sys::console::error_1(&"pulsus engine: panic".into());
+    web_sys::console::error_1(&crate::recovery::lines::PANIC.into());
     let global = js_sys::global();
     let msg = js_sys::Object::new();
     let _ = js_sys::Reflect::set(&msg, &"t".into(), &"panic".into());
