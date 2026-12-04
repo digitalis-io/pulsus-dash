@@ -78,6 +78,10 @@ type Deps struct {
 	Policies NotificationPolicies
 	// Org is the organisation of every request until authentication lands (D12).
 	Org core.OrgID
+	// Scope is the data scope of a principal, built once per request into its RequestCtx; nil is
+	// D12's: the local principal sees the full tenant. The alert rule and history routes carry it
+	// unchanged to their services (tests set a restricted one).
+	Scope func(core.Principal) core.DataScope
 	// AuditPartitions is the audit partition health for /readyz; nil reports unknown.
 	AuditPartitions interface{ Check() string }
 	// HTTP2Limits are the board range scheduler's caps over HTTP/2 or HTTP/3, sent in the

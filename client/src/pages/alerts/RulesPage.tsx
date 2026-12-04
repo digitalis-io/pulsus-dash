@@ -80,13 +80,28 @@ const RULE_STATE_HEALTH: Readonly<Record<RuleState, State>> = {
   paused: 'unknown',
 };
 
-/** A rule's state as a glyph, its name and the count of its instances in it (`■ firing · 3`). */
+/**
+ * A rule's state as a glyph, its name and the count of its instances in it (`■ firing · 3`). A
+ * list item of a previous release's replica has no state: it is shown as unavailable (`—`).
+ */
 export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JSX.Element {
-  const e = StateEncoding[RULE_STATE_HEALTH[rule.state]];
-  const name = ta(`alerts.state.${rule.state}`);
-  const n = rule.state === 'normal' ? 0 : rule.counts[rule.state];
+  const state = RULE_STATES.find((s) => s === rule.state);
+  if (state === undefined) {
+    return (
+      <span
+        className={cx(styles['stateTag'])}
+        data-rule-state=""
+        title={ta('alerts.rules.stateUnavailable')}
+      >
+        —
+      </span>
+    );
+  }
+  const e = StateEncoding[RULE_STATE_HEALTH[state]];
+  const name = ta(`alerts.state.${state}`);
+  const n = state === 'normal' ? 0 : (rule.counts?.[state] ?? 0);
   return (
-    <span className={cx(styles['stateTag'], e.className)} data-rule-state={rule.state}>
+    <span className={cx(styles['stateTag'], e.className)} data-rule-state={state}>
       <span aria-hidden="true">{e.glyph}</span>
       {n > 0 ? ta('alerts.rules.stateCount', { name, n }) : name}
     </span>
@@ -254,9 +269,9 @@ export function RulesPage(): JSX.Element {
                 <td>
                   <RuleStateTag rule={r} />
                 </td>
-                {r.lastEvalAt === undefined ? (
+                {r.lastEvalAt === undefined || r.state === undefined ? (
                   <td className={cx(styles['meta'])} data-last-eval="">
-                    {ta('alerts.rules.never')}
+                    {r.state === undefined ? '—' : ta('alerts.rules.never')}
                   </td>
                 ) : (
                   <td

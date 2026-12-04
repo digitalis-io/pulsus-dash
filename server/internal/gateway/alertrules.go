@@ -62,9 +62,13 @@ func (a *ruleRoutes) available(w http.ResponseWriter) bool {
 	return false
 }
 
-// ruleRC is the request's core.RequestCtx with the fixed local principal and the full tenant
-// scope (D12), as the annotation routes set it.
-func ruleRC(ctx context.Context) *core.RequestCtx { return annotationRC(ctx) }
+// ruleRC is the request's core.RequestCtx as requestCtx built it: its principal and the data scope
+// Deps.Scope gives that principal (D12: the local principal's full tenant). It is never widened
+// here, so a restricted scope reaches the services, which refuse it (T16-023, #576 review r1 #1).
+func ruleRC(ctx context.Context) *core.RequestCtx {
+	rc := *rcFrom(ctx)
+	return &rc
+}
 
 // The JSON images of the §3.6 schemas.
 type (
@@ -188,13 +192,17 @@ func toVersionInfoJSON(v core.RuleVersionInfo) ruleVersionInfoJSON {
 func (a *ruleRoutes) fail(ctx context.Context, w http.ResponseWriter, op string, err error, submitted json.RawMessage) {
 	var ve *rulespec.ValidationError
 	var ce *core.RuleConflictError
+	var hu *core.HistoryUnavailable
 	switch {
 	case errors.As(err, &ve):
 		writeRuleFields(w, msgInvalidRule, ve.Fields)
 	case errors.Is(err, core.ErrScopeDenied):
-		WriteError(w, http.StatusForbidden, api.ScopeDenied, msgScopeDenied)
+		WriteErrorBody(w, http.StatusForbidden, api.ErrorBody{Code: api.ScopeDenied, Message: msgScopeDenied, Hint: hint("reason", "scope.restricted")})
 	case errors.Is(err, core.ErrNotFound):
 		WriteError(w, http.StatusNotFound, api.NotFound, msgNoRule)
+	case errors.As(err, &hu):
+		a.d.Logger.WarnContext(ctx, "alert rules unavailable", "op", op, "reason", hu.Reason, "error", hu.Error(), "request_id", rcFrom(ctx).RequestID)
+		WriteErrorBody(w, http.StatusServiceUnavailable, api.ErrorBody{Code: api.Unavailable, Message: msgUnavailable, Hint: hint("reason", hu.Reason)})
 	case errors.As(err, &ce):
 		writeJSON(w, http.StatusConflict, ruleConflictJSON{Error: api.ErrorBody{Code: api.Conflict, Message: ce.Error()},
 			Current: toRuleJSON(ce.Current), Submitted: submitted})

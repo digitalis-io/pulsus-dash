@@ -217,12 +217,14 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	// The status route (T16-039) answers 503 until the candidate exists (step 8c).
 	status := &statusRef{}
 	cps := contacts.New(db, sec, logger, delivery, tpl)
+	ruleSvc := rules.New(db, logger)
+	ruleSvc.SetRedaction(loader)
 	srv := &http.Server{
 		Handler: gateway.New(gateway.Deps{
 			Logger: logger, Probe: db, SchemaLatest: store.SchemaLatest(),
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
-			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: rules.New(db, logger), Redaction: redact.NewService(db, logger),
+			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger}),
 			AlertHistory: history.New(db, loader, sec),
 			Org: install.BootstrapOrg, AuditPartitions: partitions,

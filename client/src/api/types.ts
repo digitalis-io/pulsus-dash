@@ -409,8 +409,14 @@ export function isApiError(e: unknown, kind?: ApiErrorKind): e is ApiError {
 /** An alert rule head (#528 §3.1): the route's `AlertRule` with the client's spec type. */
 export type AlertRule = Omit<S['AlertRule'], 'spec'> & { readonly spec: AlertRuleSpec };
 export type AlertRuleSummary = S['AlertRuleSummary'];
-/** A rule of the list with its state, counts and last evaluation (#576 §4.6). */
-export type AlertRuleListItem = S['AlertRuleListItem'];
+/**
+ * A rule of the list with its state, counts and last evaluation (#576 §4.6). The four fields are
+ * optional at the client boundary: during a rolling upgrade a replica of the previous release
+ * answers the list with `AlertRuleSummary` items, which have none of them (review r1 #3); the
+ * Rules room then shows the state as unavailable.
+ */
+export type AlertRuleListItem = AlertRuleSummary &
+  Partial<Pick<S['AlertRuleListItem'], 'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus'>>;
 export type RuleState = S['RuleState'];
 export type ContactPointSummary = S['ContactPointSummary'];
 

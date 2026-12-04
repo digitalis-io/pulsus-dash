@@ -208,7 +208,9 @@ A rule's state is **paused** when it is paused, otherwise the worst state of its
 order **firing**, **error**, **no data**, **pending**, **resolved**, otherwise **normal**. It is
 shown as a glyph and its name, with the number of alerts in that state (`■ firing · 3`): never by
 colour alone. **Last evaluated** is the age of the rule's last evaluation (the exact time in its
-tooltip), or **Never**.
+tooltip), or **Never**. During an upgrade a server of the previous version shows the state as
+**—**. Rule titles in the list are masked by the organisation's redaction policy, like the
+history.
 
 From Explore, **Create alert** (beside Run) opens a new rule with the query you ran as query A,
 with the rate chip's choice (rate off is kept) and Explore's label filters. Nothing of the query

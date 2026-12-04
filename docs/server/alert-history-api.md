@@ -16,8 +16,10 @@ ALR-047, ALR-068, ALR-084, ALR-102 ([07](../../designs/product/07-alerting.md)).
 ## Routes
 
 All routes need `alert.rule.read` (the local principal holds it, D12) and a full-tenant data
-scope: a restricted scope is `403 scope_denied` with `hint.reason` `scope.restricted` (T16-023,
-until T10). Times are ms since the Unix epoch.
+scope: a restricted scope is `403 scope_denied` with `hint.reason` `scope.restricted` and no data
+(T16-023, until T10). The gateway builds each request's scope once, from its principal
+(`Deps.Scope`; D12's local principal sees the full tenant), and carries it unchanged to the
+services, which check it. Times are ms since the Unix epoch.
 
 | Route | Query | 200 body |
 |---|---|---|
@@ -73,9 +75,14 @@ Every route runs, in order:
    read the key with `GetForUse` and build the ids and cursors inside `Plain.Use`. The key and every
    key derived from it are zeroed before `Use` returns; nothing is cached (a later request reads the
    key again, so a key that can no longer be opened is `503` at once).
-4. The `labels` matchers of the instance list run on the redacted labels, scanning at most
-   10 × `limit` rows a page; a short page carries a `nextCursor` at the last row scanned, so clients
-   follow the cursor until there is none.
+4. Filtered pages are scanned in bounded batches. The instance list reads only keys and labels,
+   200 rows a statement (`InstanceKeys`), runs the `labels` matchers on the redacted labels, and
+   reads the display fields of the matching rows only (`InstancesByKeys`), with each rule's
+   severity and annotations once per rule (`RuleDisplay`); a page scans at most 10 × `limit` rows
+   when filtered (`limit` otherwise). The history's `kind` filter works the same way over the
+   transitions (no index has `kind`): batches of 200 rows, at most 10 × `limit` scanned. A short
+   page carries a `nextCursor` at the last row scanned, so clients follow the cursor until there
+   is none.
 5. Marshal, compute the weak ETag, answer `304` or `200`.
 
 ## Ids and cursors
@@ -161,19 +168,21 @@ leaf and attached. Queries are correct without them, only slower.
 
 | Statement | Shape |
 |---|---|
-| `ListActiveInstances`, `ListInstances` | live rules, `state` filter (the default by `alert_instances_active`), keyset `(rule_id, labels_hash)` |
+| `ActiveInstanceKeys`, `InstanceKeys` | one scan batch of the live rules' instance keys and labels, `state` filter (the default by `alert_instances_active`), keyset `(rule_id, labels_hash)` |
+| `InstancesByKeys`, `RuleDisplay` | the display fields of the matching instances; a rule head's severity and annotations, once per rule |
 | `GetInstance`, `LastInstanceNotification` | one instance; its newest notification |
-| `RuleTransitions`, `InstanceTransitions` | `at` in `[from, to)`, `kind`, keyset `(at, id)` newest first |
+| `RuleTransitions`, `InstanceTransitions` | `at` in `[from, to)`, keyset `(at, id)` newest first; one batch of a `kind`-filtered scan |
 | `RuleHistorySummary` | fired: state rows into `firing` from another state; flaps: rows setting bit 3 where it was clear, on either kind |
-| `RuleNotifications` | members in the window with their log row (by its primary key) and contact point, keyset on the primary key |
+| `RuleNotifications`, `InstanceNotifications` | members in the window (one instance's, by `alert_notifications_instance`), the page cut first, then each one's log row by its primary key and its contact point; keyset on the primary key |
 | `JobLogAt`, `JobAttempts` | the job's log row; its sends (`attempt > 0`, the decision rows left out) from the log's `at`, keyset `(at, id)` |
 | `FreezeJobLog`, `FreezeMembers` | the freeze (members in chunks of 1 000) |
 
 ## Limits and sizing
 
 - A notification page lists no attempts (only their count); the attempts are their own route.
-- Every page statement reaches the big tables by index and visits about twice the page (plus the
-  scan cap under a label filter, plus one row per monthly leaf merged), within the 5 s statement
+- Every statement reaches the big tables by index and visits about twice the rows it fetches
+  (a page, or a scan batch of 201, plus one row per monthly leaf merged); a filtered page scans at
+  most 10 × `limit` rows, a batch at a time, and reads annotations only for the rows it returns, within the 5 s statement
   timeout (`TestHistoryLoadBounds`); the first page's summary over 30 days of 200 000 transitions
   stays within 1.5 s (`TestHistorySummaryLoad`).
 - About 0.1 KB per member row and 0.3 KB per log row.

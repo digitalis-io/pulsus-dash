@@ -1,7 +1,11 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeModules } from '../../app/routeModules';
 import { StubApi } from '../../api/StubApi';
+import type { RulePage } from '../../api/types';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { locationOf, renderApp } from '../../test/renderApp';
 
@@ -293,5 +297,28 @@ describe('Rules room state (#576 §4.6, ALR-102, ALR-005)', () => {
       expect(screen.queryByRole('link', { name: 'Rule pending' })).toBeNull();
     });
     expect(screen.getByRole('link', { name: 'Rule firing' })).toBeTruthy();
+  });
+});
+
+describe('Rules room during a rolling upgrade (#576 review r1 #3)', () => {
+  it('shows the previous release list items with the state unavailable', async () => {
+    const recorded = JSON.parse(
+      readFileSync(
+        join(process.cwd(), 'src', 'api', 'testdata', 'rule-list-schema15.json'),
+        'utf8',
+      ),
+    ) as { items: RulePage['items']; facets: RulePage['facets'] };
+    const api = new StubApi();
+    vi.spyOn(api, 'listAlertRules').mockResolvedValue({
+      items: recorded.items,
+      nextCursor: null,
+      facets: recorded.facets,
+    });
+    renderApp('/t/demo/alerts/rules', { api });
+    expect(await screen.findByRole('link', { name: 'Checkout 5xx ratio' })).toBeTruthy();
+    const table = screen.getByRole('table', { name: 'Rules' });
+    const row = table.querySelector('[data-rule-row="k3v9q2x7m1p0ab"]');
+    expect(row?.querySelector('[data-rule-state]')?.textContent).toBe('—');
+    expect(row?.querySelector('[data-last-eval]')?.textContent).toBe('—');
   });
 });

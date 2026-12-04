@@ -185,7 +185,13 @@ worst state of its instances in the order `firing`, `error`, `nodata`, `pending`
 `firing`, `resolved`, `nodata`, `error`, `paused`); `lastEvalAt` (ms since the epoch) and
 `lastEvalStatus` (`ok`, `error`, `noData`) are the rule's last evaluation, absent when it was never
 evaluated. `state` filters by a comma-separated list of those seven values (`rules.state.invalid`
-otherwise); the facets ignore it. The rule read (`AlertRule`) and the mutation answers carry none
+otherwise); the facets ignore it. Because the items carry instance counts, the list needs a
+full-tenant data scope (`403 scope_denied`, `hint.reason` `scope.restricted` otherwise). The
+page, its facets and the redaction policy are read in one `READ ONLY` snapshot with a 5 s
+statement timeout, and each displayed title passes the organisation's redaction policy (masking
+is display-only; `q` searches the stored titles); an unusable policy answers `503` with
+`hint.reason` `redaction_policy_failed`. A replica of the previous release answers with
+`AlertRuleSummary` items without these fields: the Rules room shows their state as unavailable. The rule read (`AlertRule`) and the mutation answers carry none
 of these fields. The instances themselves, a rule's history and what was sent are in the
 [alert state and history API](alert-history-api.md).
 

@@ -115,6 +115,21 @@ describe('rule routes (#528 §3.1, ALR-099)', () => {
     expect(new URL(second.requests[0]?.url ?? '').search).toBe('');
   });
 
+  it('passes the previous release list items through without state (review r1 #3)', async () => {
+    const recorded: unknown = JSON.parse(
+      readFileSync(
+        join(process.cwd(), 'src', 'api', 'testdata', 'rule-list-schema15.json'),
+        'utf8',
+      ),
+    );
+    const old = api(() => Promise.resolve(json(200, recorded)));
+    const page = await old.api.listAlertRules({ state: ['firing'] });
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]?.state).toBeUndefined();
+    expect(page.items[0]?.counts).toBeUndefined();
+    expect(new URL(old.requests[0]?.url ?? '').searchParams.get('state')).toBe('firing');
+  });
+
   it('maps errors', async () => {
     const conflict = api(() =>
       Promise.resolve(

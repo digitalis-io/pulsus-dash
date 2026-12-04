@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"regexp"
 	"strings"
@@ -156,7 +157,7 @@ func TestHistoryLoadBounds(t *testing.T) {
 			storetest.Exec(t, super, `INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state,
 				from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status)
 				SELECT r.org_id, 13, now() - make_interval(secs => (k * 165 % 33000000)::double precision), gen_random_uuid(), r.id, 1, int8send(k % 1000),
-				  CASE WHEN k % 5 = 0 THEN 'flag' ELSE 'state' END, 'normal', 'firing', now(), 0, 0, 'SEV2',
+				  CASE WHEN k % 500 = 0 THEN 'flag' ELSE 'state' END, 'normal', 'firing', now(), 0, 0, 'SEV2',
 				  (SELECT b.id FROM tenant_bindings b LIMIT 1), '{"job":"x"}', 1, 'ok'
 				FROM (SELECT org_id, id, row_number() OVER (ORDER BY id) - 1 AS n FROM alert_rules) r, generate_series(1, 2000) AS g(i),
 				  LATERAL (SELECT (r.n * 2000 + g.i)::bigint AS k) x`)
@@ -187,23 +188,34 @@ func TestHistoryLoadBounds(t *testing.T) {
 				t.Fatal(err)
 			}
 			first := map[string]any{"after_rule": uuid.Nil, "after_hash": []byte{}}
+			var keyRules []uuid.UUID
+			var keyHashes [][]byte
+			for _, r := range storetest.QueryRows(t, super, "SELECT rule_id::text, encode(labels_hash, 'hex') FROM alert_instances WHERE state = 'firing' LIMIT 100") {
+				h, _ := hex.DecodeString(r[1])
+				keyRules, keyHashes = append(keyRules, uuid.MustParse(r[0])), append(keyHashes, h)
+			}
+			memberHash, _ := hex.DecodeString(storetest.QueryString(t, super, "SELECT encode(labels_hash, 'hex') FROM alert_notifications WHERE rule_id = $1 LIMIT 1", rule))
 			cases := []struct {
 				name string
 				page int
 				cap  int
 				args map[string]any
 			}{
-				{"ListActiveInstances", 101, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "lim": 101})},
-				{"ListInstances", 101, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "states": []string{"firing"}, "lim": 101})},
-				// A label filter scans up to 10 × limit rows: the cap.
-				{"ListActiveInstances", 1, 1000, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "lim": 1001})},
+				// The instance scan reads keys and labels in batches of 200 (+1); a label filter scans
+				// up to 10 × limit rows in such batches, each bounded alike.
+				{"ActiveInstanceKeys", 201, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "lim": 201})},
+				{"InstanceKeys", 201, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "states": []string{"firing"}, "lim": 201})},
+				{"InstancesByKeys", 100, 0, map[string]any{"org_id": e.org, "rule_ids": keyRules, "labels_hashes": keyHashes}},
+				{"RuleDisplay", 100, 0, map[string]any{"org_id": e.org, "rule_ids": ids}},
 				{"GetInstance", 1, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": someHash}},
-				{"RuleTransitions", 201, 0, map[string]any{"org_id": e.org, "rule_id": rule, "from_at": from, "to_at": to, "kind": "all",
+				{"RuleTransitions", 201, 0, map[string]any{"org_id": e.org, "rule_id": rule, "from_at": from, "to_at": to,
 					"before_at": to, "before_id": uuid.Nil, "lim": 201}},
 				{"InstanceTransitions", 201, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": lhBytes(7), "from_at": from, "to_at": to,
-					"kind": "all", "before_at": to, "before_id": uuid.Nil, "lim": 201}},
+					"before_at": to, "before_id": uuid.Nil, "lim": 201}},
 				{"RuleNotifications", 51, 0, map[string]any{"org_id": e.org, "rule_id": rule, "from_at": from, "to_at": to,
 					"before_at": to, "before_job": uuid.Nil, "before_hash": []byte{}, "before_starts": to, "lim": 51}},
+				{"InstanceNotifications", 51, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": memberHash, "from_at": from,
+					"to_at": to, "before_at": to, "before_job": uuid.Nil, "before_hash": []byte{}, "before_starts": to, "lim": 51}},
 				{"LastInstanceNotification", 1, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": lhBytes(3)}},
 				{"JobAttempts", 51, 0, map[string]any{"org_id": e.org, "job_id": job, "job_at": jobAt, "after_at": jobAt, "after_id": uuid.Nil, "lim": 51}},
 			}
@@ -222,6 +234,24 @@ func TestHistoryLoadBounds(t *testing.T) {
 				if s.ms > 5000 {
 					t.Errorf("%s: %.0f ms, want at most 5 s", cs.name, s.ms)
 				}
+			}
+			// A sparse kind (4 flag rows among the rule's 2 000) over 13 months: each page scans at
+			// most 10 × limit rows in batches, so a page is short with a cursor, never a scan of the
+			// window; the pages together find every flag row (review r1 #5).
+			e.clock.Set(time.Now().UTC())
+			ruleUID := storetest.QueryString(t, super, "SELECT uid FROM alert_rules WHERE id = $1", rule)
+			path := rulesRoute + "/" + ruleUID + "/history?kind=flag&limit=20&from=" + ms(from) + "&to=" + ms(e.clock.Now())
+			start := time.Now()
+			first1 := get(t, e.h, path)
+			if took := time.Since(start); first1.status != http.StatusOK || took > 5*time.Second {
+				t.Errorf("a sparse kind page: %d in %v", first1.status, took)
+			}
+			if first1.next() == "" {
+				t.Errorf("a sparse kind page of 20 scanned 200 of 2 000 rows: want a cursor")
+			}
+			flags := storetest.QueryInt(t, super, "SELECT count(*) FROM alert_transitions WHERE rule_id = $1 AND kind = 'flag' AND at >= $2", rule, from)
+			if got := len(pages(t, e.h, path)); int64(got) != flags {
+				t.Errorf("the sparse kind's pages found %d flag rows, want %d", got, flags)
 			}
 		})
 	}

@@ -31,6 +31,7 @@ export const alertsMessages = {
   'alerts.rules.columns.evaluated': 'Last evaluated',
   'alerts.rules.stateFilter': 'State',
   'alerts.rules.never': 'Never',
+  'alerts.rules.stateUnavailable': 'State unavailable from this server version',
   'alerts.rules.stateCount': '{name} · {n}',
   'alerts.rules.stateOption.all': 'All states',
   'alerts.rules.stateOption.normal': 'Normal',

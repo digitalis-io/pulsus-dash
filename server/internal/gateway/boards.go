@@ -112,7 +112,13 @@ func requestCtx(d Deps) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, _ := r.Context().Value(requestIDKey{}).(string)
-			rc := &core.RequestCtx{Org: d.Org, Actor: core.LocalActor(), RequestID: id}
+			// The principal is the local one until authentication (D12); its data scope is built
+			// once here and carried as it is to every service (#576 review r1 #1).
+			scope := core.FullTenantScope()
+			if d.Scope != nil {
+				scope = d.Scope(core.LocalPrincipal)
+			}
+			rc := &core.RequestCtx{Org: d.Org, Actor: core.LocalActor(), RequestID: id, Principal: core.LocalPrincipal, Scope: scope}
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestCtxKey{}, rc)))
 		})
 	}

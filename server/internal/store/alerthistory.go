@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
 )
 
@@ -78,13 +79,12 @@ type TransitionRecord struct {
 	Labels                  []byte
 }
 
-// TransitionFilter selects a page of a rule's transitions in [From, To), newest first, strictly
-// before (BeforeAt, BeforeID); one instance when LabelsHash is set; Kind all, state or flag.
+// TransitionFilter selects a batch of a rule's transitions in [From, To), newest first, strictly
+// before (BeforeAt, BeforeID); one instance when LabelsHash is set.
 type TransitionFilter struct {
 	Rule       uuid.UUID
 	LabelsHash *[8]byte
 	From, To   time.Time
-	Kind       string
 	BeforeAt   time.Time
 	BeforeID   uuid.UUID
 	Limit      int
@@ -214,10 +214,7 @@ func (t *OrgTx) RuleAnyByUID(ctx context.Context, uid string) (HistoryRule, erro
 		LastEvalAt: tsPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus}, nil
 }
 
-// instanceRow is the common shape of the instance statements' rows.
-type instanceRow = dbgen.GetInstanceRow
-
-func instanceRecord(r instanceRow) InstanceRecord {
+func instanceRecord(r dbgen.GetInstanceRow) InstanceRecord {
 	return InstanceRecord{RuleUID: r.Uid, Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Labels: []byte(r.Labels),
 		Placeholder: r.IsPlaceholder, State: r.State, StateSince: r.StateSince.Time.UTC(), ActiveAt: tsPtr(r.ActiveAt),
 		FiredAt: tsPtr(r.FiredAt), ResolvedAt: tsPtr(r.ResolvedAt), LastEvalAt: tsPtr(r.LastEvalAt), LastValue: f8Ptr(r.LastValue),
@@ -225,8 +222,22 @@ func instanceRecord(r instanceRow) InstanceRecord {
 		Severity: r.Severity, Annotations: []byte(r.Annotations)}
 }
 
-// ListInstances reads a page of instances of live rules in (rule_id, labels_hash) order.
-func (t *OrgTx) ListInstances(ctx context.Context, f InstanceFilter) ([]InstanceRecord, error) {
+// InstanceScanRow is one row of the instance scan: an instance's key and its labels (JSON).
+type InstanceScanRow struct {
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+	Labels     []byte
+}
+
+// RuleDisplay is a rule head's severity and annotations (JSON), read once per rule.
+type RuleDisplay struct {
+	Severity    string
+	Annotations []byte
+}
+
+// InstanceKeys reads one batch of the instance scan of live rules in (rule_id, labels_hash) order:
+// keys and labels only.
+func (t *OrgTx) InstanceKeys(ctx context.Context, f InstanceFilter) ([]InstanceScanRow, error) {
 	uids := f.RuleUIDs
 	if uids == nil {
 		uids = []string{}
@@ -235,27 +246,65 @@ func (t *OrgTx) ListInstances(ctx context.Context, f InstanceFilter) ([]Instance
 	if after == nil {
 		after = []byte{}
 	}
-	var out []InstanceRecord
+	var rows []dbgen.InstanceKeysRow
+	var err error
 	if f.States == nil {
-		rows, err := t.q.ListActiveInstances(ctx, dbgen.ListActiveInstancesParams{OrgID: pgUUID(t.org), RuleUids: uids,
+		var rs []dbgen.ActiveInstanceKeysRow
+		rs, err = t.q.ActiveInstanceKeys(ctx, dbgen.ActiveInstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids,
 			AfterRule: pgUUID(f.AfterRule), AfterHash: after, Lim: limit32(f.Limit)})
-		if err != nil {
-			return nil, fmt.Errorf("store: list instances: %w", err)
+		for _, r := range rs {
+			rows = append(rows, dbgen.InstanceKeysRow(r))
 		}
-		out = make([]InstanceRecord, 0, len(rows))
-		for _, r := range rows {
-			out = append(out, instanceRecord(instanceRow(r)))
-		}
-		return out, nil
+	} else {
+		rows, err = t.q.InstanceKeys(ctx, dbgen.InstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids, States: f.States,
+			AfterRule: pgUUID(f.AfterRule), AfterHash: after, Lim: limit32(f.Limit)})
 	}
-	rows, err := t.q.ListInstances(ctx, dbgen.ListInstancesParams{OrgID: pgUUID(t.org), RuleUids: uids, States: f.States,
-		AfterRule: pgUUID(f.AfterRule), AfterHash: after, Lim: limit32(f.Limit)})
 	if err != nil {
-		return nil, fmt.Errorf("store: list instances: %w", err)
+		return nil, fmt.Errorf("store: instance keys: %w", err)
 	}
-	out = make([]InstanceRecord, 0, len(rows))
+	out := make([]InstanceScanRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, instanceRecord(instanceRow(r)))
+		out = append(out, InstanceScanRow{Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Labels: []byte(r.Labels)})
+	}
+	return out, nil
+}
+
+// InstancesByKeys reads the display fields of the given instances of live rules (no labels,
+// severity or annotations), by key; an instance gone meanwhile is absent.
+func (t *OrgTx) InstancesByKeys(ctx context.Context, keys []core.InstanceKey) (map[core.InstanceKey]InstanceRecord, error) {
+	p := dbgen.InstancesByKeysParams{OrgID: pgUUID(t.org), RuleIds: make([]pgtype.UUID, len(keys)), LabelsHashes: make([][]byte, len(keys))}
+	for i, k := range keys {
+		lh := k.LabelsHash
+		p.RuleIds[i], p.LabelsHashes[i] = pgUUID(k.Rule), lh[:]
+	}
+	rows, err := t.q.InstancesByKeys(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: instances by keys: %w", err)
+	}
+	out := make(map[core.InstanceKey]InstanceRecord, len(rows))
+	for _, r := range rows {
+		rec := InstanceRecord{RuleUID: r.Uid, Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Placeholder: r.IsPlaceholder,
+			State: r.State, StateSince: r.StateSince.Time.UTC(), ActiveAt: tsPtr(r.ActiveAt), FiredAt: tsPtr(r.FiredAt),
+			ResolvedAt: tsPtr(r.ResolvedAt), LastEvalAt: tsPtr(r.LastEvalAt), LastValue: f8Ptr(r.LastValue), Flags: r.Flags, Data: r.Data,
+			EntityID: uuidPtr(r.EntityID), AckedBy: uuidPtr(r.AckedBy), AckedAt: tsPtr(r.AckedAt)}
+		out[core.InstanceKey{Rule: rec.Rule, LabelsHash: rec.LabelsHash}] = rec
+	}
+	return out, nil
+}
+
+// RuleDisplays reads the head severity and annotations of the given rules.
+func (t *OrgTx) RuleDisplays(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]RuleDisplay, error) {
+	pids := make([]pgtype.UUID, len(ids))
+	for i, id := range ids {
+		pids[i] = pgUUID(id)
+	}
+	rows, err := t.q.RuleDisplay(ctx, dbgen.RuleDisplayParams{OrgID: pgUUID(t.org), RuleIds: pids})
+	if err != nil {
+		return nil, fmt.Errorf("store: rule display: %w", err)
+	}
+	out := make(map[uuid.UUID]RuleDisplay, len(rows))
+	for _, r := range rows {
+		out[uuid.UUID(r.ID.Bytes)] = RuleDisplay{Severity: r.Severity, Annotations: []byte(r.Annotations)}
 	}
 	return out, nil
 }
@@ -281,7 +330,7 @@ func (t *OrgTx) Transitions(ctx context.Context, f TransitionFilter) ([]Transiti
 	var rows []dbgen.RuleTransitionsRow
 	if f.LabelsHash != nil {
 		rs, err := t.q.InstanceTransitions(ctx, dbgen.InstanceTransitionsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(f.Rule),
-			LabelsHash: f.LabelsHash[:], FromAt: ts(f.From), ToAt: ts(f.To), Kind: f.Kind, BeforeAt: ts(f.BeforeAt),
+			LabelsHash: f.LabelsHash[:], FromAt: ts(f.From), ToAt: ts(f.To), BeforeAt: ts(f.BeforeAt),
 			BeforeID: pgUUID(f.BeforeID), Lim: limit32(f.Limit)})
 		if err != nil {
 			return nil, fmt.Errorf("store: instance transitions: %w", err)
@@ -293,7 +342,7 @@ func (t *OrgTx) Transitions(ctx context.Context, f TransitionFilter) ([]Transiti
 	} else {
 		var err error
 		rows, err = t.q.RuleTransitions(ctx, dbgen.RuleTransitionsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(f.Rule),
-			FromAt: ts(f.From), ToAt: ts(f.To), Kind: f.Kind, BeforeAt: ts(f.BeforeAt), BeforeID: pgUUID(f.BeforeID), Lim: limit32(f.Limit)})
+			FromAt: ts(f.From), ToAt: ts(f.To), BeforeAt: ts(f.BeforeAt), BeforeID: pgUUID(f.BeforeID), Lim: limit32(f.Limit)})
 		if err != nil {
 			return nil, fmt.Errorf("store: rule transitions: %w", err)
 		}

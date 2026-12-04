@@ -178,7 +178,10 @@ watch, error degraded, firing failing, no data and paused unknown), never colour
 carries `data-rule-state`. **Last evaluated** is the age relative to the room's time anchor, with
 the exact date and time in its tooltip, or **Never** (`data-last-eval`). The **State** select
 (`kit/Select`) in the toolbar writes `state` to the URL (one of the seven states; **All states**
-removes it) and the list request sends it as `state`. The stub keeps a rule's state with
+removes it) and the list request sends it as `state`. A list item of a previous release's
+replica (no `state` or `counts`, during a rolling upgrade) shows `—` in both columns; the client
+types these fields as optional (`AlertRuleListItem`), and `RulesPage.test.tsx` renders a recorded
+previous-release answer (`src/api/testdata/rule-list-schema15.json`). The stub keeps a rule's state with
 `StubApi.setStubRuleState` (tests and the demo); a rule it never set is `normal`.
 
 ## Keyboard and accessibility

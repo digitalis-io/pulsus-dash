@@ -8,16 +8,14 @@
 SELECT id, uid, title, paused, (deleted_at IS NOT NULL)::boolean AS deleted, last_eval_at, coalesce(last_eval_status, '')::text AS last_eval_status
 FROM alert_rules WHERE org_id = $1 AND uid = $2;
 
--- ListInstances is the instance list of the live rules (every uid when rule_uids is empty) whose
--- state is in states, keyset on (rule_id, labels_hash) ascending, strictly after the cursor.
--- name: ListInstances :many
-SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
-       i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
-       i.acked_by, i.acked_at, coalesce(v.spec->>'severity', '')::text AS severity,
-       coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
+-- InstanceKeys is one batch of the instance list's scan (#576 review r1 #4): only the keys and the
+-- labels (the matchers' input) of the live rules' instances (every uid when rule_uids is empty)
+-- whose state is in states, keyset on (rule_id, labels_hash) ascending, strictly after the
+-- cursor. The display fields are read for the matching rows only (InstancesByKeys, RuleDisplay).
+-- name: InstanceKeys :many
+SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
-JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE i.org_id = sqlc.arg(org_id)
   AND (cardinality(sqlc.arg(rule_uids)::text[]) = 0 OR r.uid = ANY(sqlc.arg(rule_uids)::text[]))
   AND i.state = ANY(sqlc.arg(states)::text[])
@@ -25,21 +23,34 @@ WHERE i.org_id = sqlc.arg(org_id)
 ORDER BY i.rule_id, i.labels_hash
 LIMIT sqlc.arg(lim);
 
--- ListActiveInstances is ListInstances under the default state filter (every state but normal),
+-- ActiveInstanceKeys is InstanceKeys under the default state filter (every state but normal),
 -- served by the partial index alert_instances_active.
--- name: ListActiveInstances :many
-SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
-       i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
-       i.acked_by, i.acked_at, coalesce(v.spec->>'severity', '')::text AS severity,
-       coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
+-- name: ActiveInstanceKeys :many
+SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
-JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE i.org_id = sqlc.arg(org_id) AND i.state <> 'normal'
   AND (cardinality(sqlc.arg(rule_uids)::text[]) = 0 OR r.uid = ANY(sqlc.arg(rule_uids)::text[]))
   AND (i.rule_id, i.labels_hash) > (sqlc.arg(after_rule)::uuid, sqlc.arg(after_hash)::bytea)
 ORDER BY i.rule_id, i.labels_hash
 LIMIT sqlc.arg(lim);
+
+-- InstancesByKeys reads the display fields of the given instances of live rules (their labels,
+-- severity and annotations are read elsewhere: the scan's labels, the rule's head once).
+-- name: InstancesByKeys :many
+SELECT r.uid, i.rule_id, i.labels_hash, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at, i.resolved_at,
+       i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id, i.acked_by, i.acked_at
+FROM alert_instances i
+JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
+JOIN ROWS FROM (unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashes)::bytea[])) AS u(rule_id, labels_hash)
+  ON i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
+WHERE i.org_id = sqlc.arg(org_id);
+
+-- RuleDisplay is the head severity and annotations of the given rules, read once per rule.
+-- name: RuleDisplay :many
+SELECT r.id, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE r.org_id = sqlc.arg(org_id) AND r.id = ANY(sqlc.arg(rule_ids)::uuid[]);
 
 -- name: GetInstance :one
 SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
@@ -52,14 +63,15 @@ JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.ver
 WHERE i.org_id = sqlc.arg(org_id) AND i.rule_id = sqlc.arg(rule_id) AND i.labels_hash = sqlc.arg(labels_hash);
 
 -- RuleTransitions is a rule's transitions in [from, to), newest first, strictly before the cursor
--- (at, id); kind 'all' or one kind. Served by alert_transitions_rule.
+-- (at, id). Served by alert_transitions_rule. A kind filter is applied by the service on bounded
+-- batches of these rows (#576 review r1 #5): no index has kind, so a sparse kind is never a scan of
+-- the whole window.
 -- name: RuleTransitions :many
 SELECT t.at, t.id, t.labels_hash, t.kind, t.from_state, t.to_state, t.flags_before, t.flags_after, t.rule_version, t.severity,
        t.data_status, t.value, t.threshold, t.entity_id, t.actor_kind, t.actor_id, t.labels::text AS labels
 FROM alert_transitions t
 WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id)
   AND t.at >= sqlc.arg(from_at) AND t.at < sqlc.arg(to_at)
-  AND (sqlc.arg(kind)::text = 'all' OR t.kind = sqlc.arg(kind)::text)
   AND (t.at, t.id) < (sqlc.arg(before_at)::timestamptz, sqlc.arg(before_id)::uuid)
 ORDER BY t.at DESC, t.id DESC
 LIMIT sqlc.arg(lim);
@@ -71,7 +83,6 @@ SELECT t.at, t.id, t.labels_hash, t.kind, t.from_state, t.to_state, t.flags_befo
 FROM alert_transitions t
 WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels_hash = sqlc.arg(labels_hash)
   AND t.at >= sqlc.arg(from_at) AND t.at < sqlc.arg(to_at)
-  AND (sqlc.arg(kind)::text = 'all' OR t.kind = sqlc.arg(kind)::text)
   AND (t.at, t.id) < (sqlc.arg(before_at)::timestamptz, sqlc.arg(before_id)::uuid)
 ORDER BY t.at DESC, t.id DESC
 LIMIT sqlc.arg(lim);

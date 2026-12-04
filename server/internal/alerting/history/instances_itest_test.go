@@ -4,10 +4,12 @@ package history_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
+	"runtime"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -19,6 +21,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -178,6 +181,97 @@ func TestNonFiniteValue(t *testing.T) {
 				case k == 2 && got != "0.125":
 					t.Errorf("value %v, want \"0.125\"", got)
 				}
+			}
+		})
+	}
+}
+
+// TestRestrictedScopeHTTP (T16-023, #576 review r1 #1): the gateway builds the request's scope once
+// from the principal and carries it unchanged: with a restricted scope every state and history
+// route and the rule list answer 403 scope_denied with hint.reason scope.restricted and no data.
+func TestRestrictedScopeHTTP(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newHEnv(t, c)
+			id, uid := e.createRule(t, spec("scoped"))
+			e.insertInstance(t, instanceRow{rule: id, hash: lh(1), labels: map[string]string{"job": "a"}, state: "firing"})
+			full := get(t, e.h, instancesRoute)
+			if full.status != http.StatusOK || len(full.items()) != 1 {
+				t.Fatalf("full scope: %d %s", full.status, full.raw)
+			}
+			inst := full.items()[0]["instance"].(string)
+			h := gateway.New(gateway.Deps{AlertHistory: e.svc, AlertRules: e.rules, Org: e.org, Now: e.clock.Now,
+				Scope: func(core.Principal) core.DataScope {
+					return core.ScopedTenant(core.ScopeClause{Attrs: map[string][]string{"service": {"a"}}})
+				}})
+			for _, p := range []string{instancesRoute, rulesRoute + "/" + uid + "/instances/" + inst, rulesRoute + "/" + uid + "/history",
+				rulesRoute + "/" + uid + "/notifications", "/api/dash/v1/alerting/jobs/" + uuid.NewString() + "/attempts", rulesRoute} {
+				r := get(t, h, p)
+				eb, _ := r.body["error"].(map[string]any)
+				if r.status != http.StatusForbidden || eb["code"] != "scope_denied" || r.reason() != "scope.restricted" ||
+					r.body["items"] != nil || strings.Contains(string(r.raw), `"job"`) {
+					t.Errorf("%s with a restricted scope: %d %s, want 403 scope.restricted and no data", p, r.status, r.raw)
+				}
+			}
+		})
+	}
+}
+
+// TestSparseFilterBounded (#576 review r1 #4): a rule whose head carries 16 annotations of 16 KiB
+// and 3 000 instances, one of which matches a label filter: a page at limit 500 scans keys and
+// labels only, in batches, and reads the annotations once, for the matching row; the request
+// allocates far less than the 3 000 rows × 256 KiB an eager read would (64 MiB, times 8 under the
+// race detector), and the short page
+// carries a cursor at the last row scanned.
+func TestSparseFilterBounded(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newHEnv(t, c)
+			id, _ := e.createRule(t, spec("sparse"))
+			big := map[string]string{}
+			for i := range 16 {
+				big[fmt.Sprintf("note%02d", i)] = strings.Repeat("disk filling up ", 1024) // 16 KiB
+			}
+			ann, _ := json.Marshal(big)
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_rule_versions v SET spec = jsonb_set(v.spec, '{annotations}', $2::jsonb)
+				FROM alert_rules r WHERE r.id = $1 AND v.rule_id = r.id AND v.version = r.head_version`, id, string(ann))
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since,
+				fencing, eval_state, history_since)
+				SELECT org_id, id, int8send(k), jsonb_build_object('job', 'j' || k), '{}', 'firing', now(), 1, '{}', now()
+				FROM alert_rules, generate_series(1, 3000) AS k WHERE id = $1`, id)
+			// Warm the key and the policy, then measure one page.
+			get(t, e.h, instancesRoute+"?limit=1")
+			runtime.GC()
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			r := get(t, e.h, instancesRoute+"?labels=job%3Dj2500&limit=500")
+			runtime.ReadMemStats(&after)
+			if r.status != http.StatusOK || len(r.items()) != 1 {
+				t.Fatalf("%d %d items", r.status, len(r.items()))
+			}
+			if a, _ := r.items()[0]["annotations"].(map[string]any); len(a) != 16 {
+				t.Errorf("the matching row has %d annotations, want 16", len(a))
+			}
+			alloc := after.TotalAlloc - before.TotalAlloc
+			t.Logf("a sparse page allocated %d MiB", alloc>>20)
+			if limit := uint64(64<<20) * allocFactor; alloc > limit {
+				t.Errorf("a sparse page allocated %d MiB, want under %d MiB (an eager read of the annotations alone is 750 MiB)", alloc>>20, limit>>20)
+			}
+			// 3 000 rows < the 5 000 scan cap: the scan reached the end, so no cursor.
+			if r.next() != "" {
+				t.Errorf("a scan that reached the end carries a cursor")
+			}
+			short := get(t, e.h, instancesRoute+"?labels=job%3Dj2500&limit=100")
+			if len(short.items()) != 0 || short.next() == "" {
+				t.Errorf("limit 100 scans 1 000 rows before j2500 (in labels_hash order): %d items, cursor %q", len(short.items()), short.next())
+			}
+			n := 0
+			for _, it := range pages(t, e.h, instancesRoute+"?labels=job%3Dj2500&limit=100") {
+				n++
+				_ = it
+			}
+			if n != 1 {
+				t.Errorf("the short pages cover %d matches, want 1", n)
 			}
 		})
 	}

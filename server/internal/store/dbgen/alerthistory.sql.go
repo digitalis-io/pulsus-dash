@@ -11,6 +11,59 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activeInstanceKeys = `-- name: ActiveInstanceKeys :many
+SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
+FROM alert_instances i
+JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
+WHERE i.org_id = $1 AND i.state <> 'normal'
+  AND (cardinality($2::text[]) = 0 OR r.uid = ANY($2::text[]))
+  AND (i.rule_id, i.labels_hash) > ($3::uuid, $4::bytea)
+ORDER BY i.rule_id, i.labels_hash
+LIMIT $5
+`
+
+type ActiveInstanceKeysParams struct {
+	OrgID     pgtype.UUID
+	RuleUids  []string
+	AfterRule pgtype.UUID
+	AfterHash []byte
+	Lim       int32
+}
+
+type ActiveInstanceKeysRow struct {
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	Labels     string
+}
+
+// ActiveInstanceKeys is InstanceKeys under the default state filter (every state but normal),
+// served by the partial index alert_instances_active.
+func (q *Queries) ActiveInstanceKeys(ctx context.Context, arg ActiveInstanceKeysParams) ([]ActiveInstanceKeysRow, error) {
+	rows, err := q.db.Query(ctx, activeInstanceKeys,
+		arg.OrgID,
+		arg.RuleUids,
+		arg.AfterRule,
+		arg.AfterHash,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ActiveInstanceKeysRow
+	for rows.Next() {
+		var i ActiveInstanceKeysRow
+		if err := rows.Scan(&i.RuleID, &i.LabelsHash, &i.Labels); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const freezeJobLog = `-- name: FreezeJobLog :execrows
 INSERT INTO notification_job_log (org_id, rclass, at, job_id, contact_point_id, integration_uid, integration_kind, route_id,
   reason, alerts, truncated, outcome, attempts, frozen_at, finished_at)
@@ -156,6 +209,64 @@ func (q *Queries) GetInstance(ctx context.Context, arg GetInstanceParams) (GetIn
 	return i, err
 }
 
+const instanceKeys = `-- name: InstanceKeys :many
+SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
+FROM alert_instances i
+JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
+WHERE i.org_id = $1
+  AND (cardinality($2::text[]) = 0 OR r.uid = ANY($2::text[]))
+  AND i.state = ANY($3::text[])
+  AND (i.rule_id, i.labels_hash) > ($4::uuid, $5::bytea)
+ORDER BY i.rule_id, i.labels_hash
+LIMIT $6
+`
+
+type InstanceKeysParams struct {
+	OrgID     pgtype.UUID
+	RuleUids  []string
+	States    []string
+	AfterRule pgtype.UUID
+	AfterHash []byte
+	Lim       int32
+}
+
+type InstanceKeysRow struct {
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	Labels     string
+}
+
+// InstanceKeys is one batch of the instance list's scan (#576 review r1 #4): only the keys and the
+// labels (the matchers' input) of the live rules' instances (every uid when rule_uids is empty)
+// whose state is in states, keyset on (rule_id, labels_hash) ascending, strictly after the
+// cursor. The display fields are read for the matching rows only (InstancesByKeys, RuleDisplay).
+func (q *Queries) InstanceKeys(ctx context.Context, arg InstanceKeysParams) ([]InstanceKeysRow, error) {
+	rows, err := q.db.Query(ctx, instanceKeys,
+		arg.OrgID,
+		arg.RuleUids,
+		arg.States,
+		arg.AfterRule,
+		arg.AfterHash,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InstanceKeysRow
+	for rows.Next() {
+		var i InstanceKeysRow
+		if err := rows.Scan(&i.RuleID, &i.LabelsHash, &i.Labels); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const instanceNotifications = `-- name: InstanceNotifications :many
 SELECT n.at, n.job_id, n.labels_hash, n.starts_at, n.sent_as, n.alert_state, j.reason, j.route_id, j.integration_uid,
        j.integration_kind, j.outcome, j.attempts, j.finished_at, j.truncated, coalesce(c.uid, '')::text AS cp_uid,
@@ -263,10 +374,9 @@ SELECT t.at, t.id, t.labels_hash, t.kind, t.from_state, t.to_state, t.flags_befo
 FROM alert_transitions t
 WHERE t.org_id = $1 AND t.rule_id = $2 AND t.labels_hash = $3
   AND t.at >= $4 AND t.at < $5
-  AND ($6::text = 'all' OR t.kind = $6::text)
-  AND (t.at, t.id) < ($7::timestamptz, $8::uuid)
+  AND (t.at, t.id) < ($6::timestamptz, $7::uuid)
 ORDER BY t.at DESC, t.id DESC
-LIMIT $9
+LIMIT $8
 `
 
 type InstanceTransitionsParams struct {
@@ -275,7 +385,6 @@ type InstanceTransitionsParams struct {
 	LabelsHash []byte
 	FromAt     pgtype.Timestamptz
 	ToAt       pgtype.Timestamptz
-	Kind       string
 	BeforeAt   pgtype.Timestamptz
 	BeforeID   pgtype.UUID
 	Lim        int32
@@ -309,7 +418,6 @@ func (q *Queries) InstanceTransitions(ctx context.Context, arg InstanceTransitio
 		arg.LabelsHash,
 		arg.FromAt,
 		arg.ToAt,
-		arg.Kind,
 		arg.BeforeAt,
 		arg.BeforeID,
 		arg.Lim,
@@ -339,6 +447,80 @@ func (q *Queries) InstanceTransitions(ctx context.Context, arg InstanceTransitio
 			&i.ActorKind,
 			&i.ActorID,
 			&i.Labels,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const instancesByKeys = `-- name: InstancesByKeys :many
+SELECT r.uid, i.rule_id, i.labels_hash, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at, i.resolved_at,
+       i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id, i.acked_by, i.acked_at
+FROM alert_instances i
+JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
+JOIN ROWS FROM (unnest($1::uuid[]), unnest($2::bytea[])) AS u(rule_id, labels_hash)
+  ON i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
+WHERE i.org_id = $3
+`
+
+type InstancesByKeysParams struct {
+	RuleIds      []pgtype.UUID
+	LabelsHashes [][]byte
+	OrgID        pgtype.UUID
+}
+
+type InstancesByKeysRow struct {
+	Uid           string
+	RuleID        pgtype.UUID
+	LabelsHash    []byte
+	IsPlaceholder bool
+	State         string
+	StateSince    pgtype.Timestamptz
+	ActiveAt      pgtype.Timestamptz
+	FiredAt       pgtype.Timestamptz
+	ResolvedAt    pgtype.Timestamptz
+	LastEvalAt    pgtype.Timestamptz
+	LastValue     pgtype.Float8
+	Flags         int16
+	Data          string
+	EntityID      pgtype.UUID
+	AckedBy       pgtype.UUID
+	AckedAt       pgtype.Timestamptz
+}
+
+// InstancesByKeys reads the display fields of the given instances of live rules (their labels,
+// severity and annotations are read elsewhere: the scan's labels, the rule's head once).
+func (q *Queries) InstancesByKeys(ctx context.Context, arg InstancesByKeysParams) ([]InstancesByKeysRow, error) {
+	rows, err := q.db.Query(ctx, instancesByKeys, arg.RuleIds, arg.LabelsHashes, arg.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InstancesByKeysRow
+	for rows.Next() {
+		var i InstancesByKeysRow
+		if err := rows.Scan(
+			&i.Uid,
+			&i.RuleID,
+			&i.LabelsHash,
+			&i.IsPlaceholder,
+			&i.State,
+			&i.StateSince,
+			&i.ActiveAt,
+			&i.FiredAt,
+			&i.ResolvedAt,
+			&i.LastEvalAt,
+			&i.LastValue,
+			&i.Flags,
+			&i.Data,
+			&i.EntityID,
+			&i.AckedBy,
+			&i.AckedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -527,195 +709,6 @@ func (q *Queries) LastInstanceNotification(ctx context.Context, arg LastInstance
 	return items, nil
 }
 
-const listActiveInstances = `-- name: ListActiveInstances :many
-SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
-       i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
-       i.acked_by, i.acked_at, coalesce(v.spec->>'severity', '')::text AS severity,
-       coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
-FROM alert_instances i
-JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
-JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-WHERE i.org_id = $1 AND i.state <> 'normal'
-  AND (cardinality($2::text[]) = 0 OR r.uid = ANY($2::text[]))
-  AND (i.rule_id, i.labels_hash) > ($3::uuid, $4::bytea)
-ORDER BY i.rule_id, i.labels_hash
-LIMIT $5
-`
-
-type ListActiveInstancesParams struct {
-	OrgID     pgtype.UUID
-	RuleUids  []string
-	AfterRule pgtype.UUID
-	AfterHash []byte
-	Lim       int32
-}
-
-type ListActiveInstancesRow struct {
-	Uid           string
-	RuleID        pgtype.UUID
-	LabelsHash    []byte
-	Labels        string
-	IsPlaceholder bool
-	State         string
-	StateSince    pgtype.Timestamptz
-	ActiveAt      pgtype.Timestamptz
-	FiredAt       pgtype.Timestamptz
-	ResolvedAt    pgtype.Timestamptz
-	LastEvalAt    pgtype.Timestamptz
-	LastValue     pgtype.Float8
-	Flags         int16
-	Data          string
-	EntityID      pgtype.UUID
-	AckedBy       pgtype.UUID
-	AckedAt       pgtype.Timestamptz
-	Severity      string
-	Annotations   string
-}
-
-// ListActiveInstances is ListInstances under the default state filter (every state but normal),
-// served by the partial index alert_instances_active.
-func (q *Queries) ListActiveInstances(ctx context.Context, arg ListActiveInstancesParams) ([]ListActiveInstancesRow, error) {
-	rows, err := q.db.Query(ctx, listActiveInstances,
-		arg.OrgID,
-		arg.RuleUids,
-		arg.AfterRule,
-		arg.AfterHash,
-		arg.Lim,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListActiveInstancesRow
-	for rows.Next() {
-		var i ListActiveInstancesRow
-		if err := rows.Scan(
-			&i.Uid,
-			&i.RuleID,
-			&i.LabelsHash,
-			&i.Labels,
-			&i.IsPlaceholder,
-			&i.State,
-			&i.StateSince,
-			&i.ActiveAt,
-			&i.FiredAt,
-			&i.ResolvedAt,
-			&i.LastEvalAt,
-			&i.LastValue,
-			&i.Flags,
-			&i.Data,
-			&i.EntityID,
-			&i.AckedBy,
-			&i.AckedAt,
-			&i.Severity,
-			&i.Annotations,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listInstances = `-- name: ListInstances :many
-SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
-       i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
-       i.acked_by, i.acked_at, coalesce(v.spec->>'severity', '')::text AS severity,
-       coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
-FROM alert_instances i
-JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
-JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-WHERE i.org_id = $1
-  AND (cardinality($2::text[]) = 0 OR r.uid = ANY($2::text[]))
-  AND i.state = ANY($3::text[])
-  AND (i.rule_id, i.labels_hash) > ($4::uuid, $5::bytea)
-ORDER BY i.rule_id, i.labels_hash
-LIMIT $6
-`
-
-type ListInstancesParams struct {
-	OrgID     pgtype.UUID
-	RuleUids  []string
-	States    []string
-	AfterRule pgtype.UUID
-	AfterHash []byte
-	Lim       int32
-}
-
-type ListInstancesRow struct {
-	Uid           string
-	RuleID        pgtype.UUID
-	LabelsHash    []byte
-	Labels        string
-	IsPlaceholder bool
-	State         string
-	StateSince    pgtype.Timestamptz
-	ActiveAt      pgtype.Timestamptz
-	FiredAt       pgtype.Timestamptz
-	ResolvedAt    pgtype.Timestamptz
-	LastEvalAt    pgtype.Timestamptz
-	LastValue     pgtype.Float8
-	Flags         int16
-	Data          string
-	EntityID      pgtype.UUID
-	AckedBy       pgtype.UUID
-	AckedAt       pgtype.Timestamptz
-	Severity      string
-	Annotations   string
-}
-
-// ListInstances is the instance list of the live rules (every uid when rule_uids is empty) whose
-// state is in states, keyset on (rule_id, labels_hash) ascending, strictly after the cursor.
-func (q *Queries) ListInstances(ctx context.Context, arg ListInstancesParams) ([]ListInstancesRow, error) {
-	rows, err := q.db.Query(ctx, listInstances,
-		arg.OrgID,
-		arg.RuleUids,
-		arg.States,
-		arg.AfterRule,
-		arg.AfterHash,
-		arg.Lim,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListInstancesRow
-	for rows.Next() {
-		var i ListInstancesRow
-		if err := rows.Scan(
-			&i.Uid,
-			&i.RuleID,
-			&i.LabelsHash,
-			&i.Labels,
-			&i.IsPlaceholder,
-			&i.State,
-			&i.StateSince,
-			&i.ActiveAt,
-			&i.FiredAt,
-			&i.ResolvedAt,
-			&i.LastEvalAt,
-			&i.LastValue,
-			&i.Flags,
-			&i.Data,
-			&i.EntityID,
-			&i.AckedBy,
-			&i.AckedAt,
-			&i.Severity,
-			&i.Annotations,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const ruleAnyByUID = `-- name: RuleAnyByUID :one
 
 SELECT id, uid, title, paused, (deleted_at IS NOT NULL)::boolean AS deleted, last_eval_at, coalesce(last_eval_status, '')::text AS last_eval_status
@@ -755,6 +748,44 @@ func (q *Queries) RuleAnyByUID(ctx context.Context, arg RuleAnyByUIDParams) (Rul
 		&i.LastEvalStatus,
 	)
 	return i, err
+}
+
+const ruleDisplay = `-- name: RuleDisplay :many
+SELECT r.id, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE r.org_id = $1 AND r.id = ANY($2::uuid[])
+`
+
+type RuleDisplayParams struct {
+	OrgID   pgtype.UUID
+	RuleIds []pgtype.UUID
+}
+
+type RuleDisplayRow struct {
+	ID          pgtype.UUID
+	Severity    string
+	Annotations string
+}
+
+// RuleDisplay is the head severity and annotations of the given rules, read once per rule.
+func (q *Queries) RuleDisplay(ctx context.Context, arg RuleDisplayParams) ([]RuleDisplayRow, error) {
+	rows, err := q.db.Query(ctx, ruleDisplay, arg.OrgID, arg.RuleIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RuleDisplayRow
+	for rows.Next() {
+		var i RuleDisplayRow
+		if err := rows.Scan(&i.ID, &i.Severity, &i.Annotations); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const ruleHistorySummary = `-- name: RuleHistorySummary :one
@@ -901,10 +932,9 @@ SELECT t.at, t.id, t.labels_hash, t.kind, t.from_state, t.to_state, t.flags_befo
 FROM alert_transitions t
 WHERE t.org_id = $1 AND t.rule_id = $2
   AND t.at >= $3 AND t.at < $4
-  AND ($5::text = 'all' OR t.kind = $5::text)
-  AND (t.at, t.id) < ($6::timestamptz, $7::uuid)
+  AND (t.at, t.id) < ($5::timestamptz, $6::uuid)
 ORDER BY t.at DESC, t.id DESC
-LIMIT $8
+LIMIT $7
 `
 
 type RuleTransitionsParams struct {
@@ -912,7 +942,6 @@ type RuleTransitionsParams struct {
 	RuleID   pgtype.UUID
 	FromAt   pgtype.Timestamptz
 	ToAt     pgtype.Timestamptz
-	Kind     string
 	BeforeAt pgtype.Timestamptz
 	BeforeID pgtype.UUID
 	Lim      int32
@@ -939,14 +968,15 @@ type RuleTransitionsRow struct {
 }
 
 // RuleTransitions is a rule's transitions in [from, to), newest first, strictly before the cursor
-// (at, id); kind 'all' or one kind. Served by alert_transitions_rule.
+// (at, id). Served by alert_transitions_rule. A kind filter is applied by the service on bounded
+// batches of these rows (#576 review r1 #5): no index has kind, so a sparse kind is never a scan of
+// the whole window.
 func (q *Queries) RuleTransitions(ctx context.Context, arg RuleTransitionsParams) ([]RuleTransitionsRow, error) {
 	rows, err := q.db.Query(ctx, ruleTransitions,
 		arg.OrgID,
 		arg.RuleID,
 		arg.FromAt,
 		arg.ToAt,
-		arg.Kind,
 		arg.BeforeAt,
 		arg.BeforeID,
 		arg.Lim,

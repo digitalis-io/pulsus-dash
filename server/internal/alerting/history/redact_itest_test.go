@@ -4,6 +4,7 @@ package history_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -120,7 +121,8 @@ func TestResponsesRedacted(t *testing.T) {
 			list := get(t, e.h, instancesRoute)
 			hist := get(t, e.h, rulesRoute+"/"+uid+"/history")
 			notes := get(t, e.h, rulesRoute+"/"+uid+"/notifications")
-			for name, r := range map[string]resp{"instances": list, "history": hist, "notifications": notes} {
+			ruleList := get(t, e.h, rulesRoute)
+			for name, r := range map[string]resp{"instances": list, "history": hist, "notifications": notes, "rules": ruleList} {
 				if r.status != http.StatusOK {
 					t.Fatalf("%s: %d %s", name, r.status, r.raw)
 				}
@@ -141,6 +143,9 @@ func TestResponsesRedacted(t *testing.T) {
 			if ref, _ := hist.body["rule"].(map[string]any); !strings.Contains(ref["title"].(string), "[redacted-email]") {
 				t.Errorf("rule title %v, want the e-mail masked", ref["title"])
 			}
+			if items := ruleList.items(); len(items) != 1 || !strings.Contains(fmt.Sprint(items[0]["title"]), "[redacted-email]") {
+				t.Errorf("rule list %s, want the title's e-mail masked", ruleList.raw)
+			}
 			for _, it := range notes.items() {
 				cpRef, _ := it["contactPoint"].(map[string]any)
 				if cpRef["name"] != "[redacted-email]" || cpRef["uid"] != "ops" {
@@ -160,7 +165,7 @@ func TestResponsesRedacted(t *testing.T) {
 				t.Errorf("tier!=a matched %d, want 2", n)
 			}
 			e.setPolicy(t, e.tdb.SuperURL, `{"schemaVersion":99}`)
-			for _, p := range []string{instancesRoute, rulesRoute + "/" + uid + "/history", rulesRoute + "/" + uid + "/notifications"} {
+			for _, p := range []string{instancesRoute, rulesRoute + "/" + uid + "/history", rulesRoute + "/" + uid + "/notifications", rulesRoute} {
 				if r := get(t, e.h, p); r.status != http.StatusServiceUnavailable || r.reason() != "redaction_policy_failed" {
 					t.Errorf("%s under an unusable policy: %d %s, want 503 redaction_policy_failed", p, r.status, r.raw)
 				}

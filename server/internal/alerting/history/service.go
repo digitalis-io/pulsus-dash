@@ -32,8 +32,13 @@ const InstanceKeyField = "alerting.instance-key"
 // statementTimeout bounds every statement of a read (503 query_timeout past it).
 const statementTimeout = 5 * time.Second
 
-// scanFactor is how many rows a label-filtered instance page scans per row it may return.
+// scanFactor is how many rows a filtered page (labels on the instances, kind on the history)
+// scans per row it may return.
 const scanFactor = 10
+
+// scanBatch is the rows one statement of a scan reads: keys and labels of instances, or
+// transitions, never the display fields of rows that may not match (#576 review r1 #4, #5).
+const scanBatch = 200
 
 // defaultWindow is the history window when the request gives none (the gateway resolves it).
 const defaultWindow = 24 * time.Hour
@@ -242,16 +247,59 @@ func dataStatus(d string) string {
 	return d
 }
 
-// instance builds the API's instance from a row: the id under K, labels and annotations redacted.
-func (rd *reader) instance(r store.InstanceRecord, labels map[string]string) (core.AlertInstance, error) {
-	ann, err := redactMap(rd.pol, r.Annotations)
-	if err != nil {
-		return core.AlertInstance{}, err
-	}
+// instance builds the API's instance from a row, its redacted labels and its rule's head fields
+// (severity and redacted annotations, read once per rule): the id under K.
+func (rd *reader) instance(r store.InstanceRecord, labels map[string]string, severity string, ann map[string]string) core.AlertInstance {
 	return core.AlertInstance{Rule: r.RuleUID, Instance: instanceID(rd.k, r.Rule, r.LabelsHash), IsPlaceholder: r.Placeholder,
 		State: r.State, Since: r.StateSince, ActiveAt: r.ActiveAt, FiredAt: r.FiredAt, ResolvedAt: r.ResolvedAt, LastEvalAt: r.LastEvalAt,
-		Value: r.LastValue, Flags: flagNames(r.Flags), DataStatus: dataStatus(r.Data), Severity: r.Severity, EntityID: r.EntityID,
-		AckedBy: r.AckedBy, AckedAt: r.AckedAt, Labels: labels, Annotations: ann}, nil
+		Value: r.LastValue, Flags: flagNames(r.Flags), DataStatus: dataStatus(r.Data), Severity: severity, EntityID: r.EntityID,
+		AckedBy: r.AckedBy, AckedAt: r.AckedAt, Labels: labels, Annotations: ann}
+}
+
+// scanned is one row of a filtered scan that matched, with its redacted labels.
+type scanned struct {
+	key    core.InstanceKey
+	labels map[string]string
+}
+
+// scanInstances runs the instance list's bounded scan (§4.1 step 4, review r1 #4): batches of at
+// most scanBatch keys and labels, strictly after f's position, until limit rows match or scanCap
+// rows were scanned. It returns the matching keys with their redacted labels, the position of the
+// last row scanned and whether rows remain after it.
+func (rd *reader) scanInstances(ctx context.Context, f store.InstanceFilter, ms []core.LabelMatcher, limit, scanCap int) ([]scanned, []byte, bool, error) {
+	var out []scanned
+	var pos []byte
+	done := 0
+	for {
+		want := min(scanBatch, scanCap-done)
+		f.Limit = want + 1
+		rows, err := rd.tx.InstanceKeys(ctx, f)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		for i, r := range rows[:min(len(rows), want)] {
+			done++
+			pos = append(append(pos[:0], r.Rule[:]...), r.LabelsHash[:]...)
+			labels, err := redactMap(rd.pol, r.Labels)
+			if err != nil {
+				return nil, nil, false, err
+			}
+			if !matches(labels, ms) {
+				continue
+			}
+			out = append(out, scanned{key: core.InstanceKey{Rule: r.Rule, LabelsHash: r.LabelsHash}, labels: labels})
+			if len(out) == limit {
+				return out, pos, i+1 < len(rows), nil
+			}
+		}
+		if len(rows) <= want {
+			return out, pos, false, nil // the scan reached the end
+		}
+		if done >= scanCap {
+			return out, pos, true, nil
+		}
+		f.AfterRule, f.AfterHash = uuid.UUID(pos[:16]), append([]byte{}, pos[16:]...)
+	}
 }
 
 // Instances implements core.AlertHistory: a page of the live rules' instances (§3.2), label
@@ -282,7 +330,7 @@ func (s *Service) Instances(ctx context.Context, rc *core.RequestCtx, q core.Ins
 	}
 	var out core.InstancePage
 	err := s.read(ctx, rc, func(ctx context.Context, rd *reader) error {
-		f := store.InstanceFilter{RuleUIDs: q.Rules, States: q.States, Limit: scanCap + 1}
+		f := store.InstanceFilter{RuleUIDs: q.Rules, States: q.States}
 		if q.Cursor != "" {
 			c, err := openCursor(rd.k, q.Cursor, routeInstances, filter, nil, nil)
 			if err != nil || len(c.pos) != 24 {
@@ -290,35 +338,45 @@ func (s *Service) Instances(ctx context.Context, rc *core.RequestCtx, q core.Ins
 			}
 			f.AfterRule, f.AfterHash = uuid.UUID(c.pos[:16]), c.pos[16:]
 		}
-		rows, err := rd.tx.ListInstances(ctx, f)
+		hits, pos, more, err := rd.scanInstances(ctx, f, q.Labels, limit, scanCap)
 		if err != nil {
 			return err
 		}
-		items := []core.AlertInstance{}
-		scanned := 0
-		for _, r := range rows[:min(len(rows), scanCap)] {
-			scanned++
-			labels, err := redactMap(rd.pol, r.Labels)
+		items := make([]core.AlertInstance, 0, len(hits))
+		if len(hits) > 0 {
+			keys := make([]core.InstanceKey, len(hits))
+			var ruleIDs []uuid.UUID
+			for i, h := range hits {
+				keys[i] = h.key
+				if !slices.Contains(ruleIDs, h.key.Rule) {
+					ruleIDs = append(ruleIDs, h.key.Rule)
+				}
+			}
+			recs, err := rd.tx.InstancesByKeys(ctx, keys)
 			if err != nil {
 				return err
 			}
-			if !matches(labels, q.Labels) {
-				continue
-			}
-			it, err := rd.instance(r, labels)
+			heads, err := rd.tx.RuleDisplays(ctx, ruleIDs)
 			if err != nil {
 				return err
 			}
-			items = append(items, it)
-			if len(items) == limit {
-				break
+			anns := make(map[uuid.UUID]map[string]string, len(heads))
+			for id, h := range heads {
+				if anns[id], err = redactMap(rd.pol, h.Annotations); err != nil {
+					return err
+				}
+			}
+			for _, h := range hits {
+				r, ok := recs[h.key]
+				if !ok {
+					continue // one snapshot: a row the scan saw is there
+				}
+				items = append(items, rd.instance(r, h.labels, heads[h.key.Rule].Severity, anns[h.key.Rule]))
 			}
 		}
 		var c cursor
-		more := len(rows) > scanned
 		if more {
-			last := rows[scanned-1]
-			c = cursor{route: routeInstances, filter: filter, pos: append(append([]byte{}, last.Rule[:]...), last.LabelsHash[:]...)}
+			c = cursor{route: routeInstances, filter: filter, pos: pos}
 		}
 		page, err := next(rd.k, more, c)
 		if err != nil {
@@ -350,9 +408,11 @@ func (s *Service) Instance(ctx context.Context, rc *core.RequestCtx, ruleUID, in
 		if err != nil {
 			return err
 		}
-		if out, err = rd.instance(r, labels); err != nil {
+		ann, err := redactMap(rd.pol, r.Annotations)
+		if err != nil {
 			return err
 		}
+		out = rd.instance(r, labels, r.Severity, ann)
 		n, ok, err := rd.tx.LastNotification(ctx, rule, lh)
 		if err != nil || !ok {
 			return err
@@ -432,14 +492,18 @@ func (s *Service) Transitions(ctx context.Context, rc *core.RequestCtx, q core.H
 		if err != nil {
 			return err
 		}
-		f := store.TransitionFilter{Rule: rule.ID, LabelsHash: lh, From: from, To: to, Kind: string(kind), BeforeAt: to, Limit: limit + 1}
+		f := store.TransitionFilter{Rule: rule.ID, LabelsHash: lh, From: from, To: to, BeforeAt: to}
 		if cur != nil {
 			if len(cur.pos) != 24 {
 				return core.ErrCursorInvalid
 			}
 			f.BeforeAt, f.BeforeID = fromMicro(cur.pos[:8]), uuid.UUID(cur.pos[8:])
 		}
-		rows, err := rd.tx.Transitions(ctx, f)
+		scanCap := limit
+		if kind != core.HistoryAll {
+			scanCap = scanFactor * limit
+		}
+		rows, last, more, err := rd.scanTransitions(ctx, f, string(kind), limit, scanCap)
 		if err != nil {
 			return err
 		}
@@ -453,8 +517,6 @@ func (s *Service) Transitions(ctx context.Context, rc *core.RequestCtx, q core.H
 			}
 			out.Summary = &core.HistorySummary{Fired: fired, Flaps: flaps, LastEvalAt: rule.LastEvalAt, LastEvalStatus: rule.LastEvalStatus}
 		}
-		more := len(rows) > limit
-		rows = rows[:min(len(rows), limit)]
 		out.Items = make([]core.AlertTransition, 0, len(rows))
 		for _, r := range rows {
 			labels, err := redactMap(rd.pol, r.Labels)
@@ -471,13 +533,48 @@ func (s *Service) Transitions(ctx context.Context, rc *core.RequestCtx, q core.H
 		}
 		var c cursor
 		if more {
-			last := rows[len(rows)-1]
 			c = cursor{route: routeTransitions, filter: filter, from: from, to: to, pos: append(micro(last.At), last.ID[:]...)}
 		}
 		out.Page, err = next(rd.k, more, c)
 		return err
 	})
 	return out, err
+}
+
+// scanTransitions reads a history page (review r1 #5): batches of at most scanBatch rows newest
+// first, kept when kind is all or theirs, until limit rows are kept or scanCap rows were scanned.
+// It returns the kept rows, the last row scanned and whether rows remain after it, so a sparse
+// kind is a short page with a cursor, never a scan of the whole window.
+func (rd *reader) scanTransitions(ctx context.Context, f store.TransitionFilter, kind string, limit, scanCap int) ([]store.TransitionRecord, store.TransitionRecord, bool, error) {
+	var out []store.TransitionRecord
+	var last store.TransitionRecord
+	done := 0
+	for {
+		want := min(scanBatch, scanCap-done)
+		f.Limit = want + 1
+		rows, err := rd.tx.Transitions(ctx, f)
+		if err != nil {
+			return nil, last, false, err
+		}
+		for i, r := range rows[:min(len(rows), want)] {
+			done++
+			last = r
+			if kind != string(core.HistoryAll) && r.Kind != kind {
+				continue
+			}
+			out = append(out, r)
+			if len(out) == limit {
+				return out, last, i+1 < len(rows), nil
+			}
+		}
+		if len(rows) <= want {
+			return out, last, false, nil
+		}
+		if done >= scanCap {
+			return out, last, true, nil
+		}
+		f.BeforeAt, f.BeforeID = last.At, last.ID
+	}
 }
 
 // notification builds the API's notification of rule's member row.
