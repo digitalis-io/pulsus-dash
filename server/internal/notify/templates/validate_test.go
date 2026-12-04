@@ -94,6 +94,20 @@ func TestPreview(t *testing.T) {
 	if err != nil || !res.OK || res.Outputs.Title != "payments down" || res.Outputs.SMS == "" || strings.Contains(res.Outputs.SMS, "*") {
 		t.Errorf("slack preview: %+v %v", res, err)
 	}
+	// Slack: one evaluation gives the chat markup and the plain SMS.
+	res, err = e.Preview(context.Background(), "slack", model.TemplateOverrides{Text: ptr(`{{ "A&B" }} <x>`)}, redact.Default())
+	if err != nil || res.Outputs.Text != "A&amp;B <x>" || res.Outputs.SMS != "A&B <x>" {
+		t.Errorf("slack override: text %q sms %q (%v), want A&amp;B <x> and A&B <x>", res.Outputs.Text, res.Outputs.SMS, err)
+	}
+	// A Slack override that falls back: the SMS is the plain default's.
+	plain, err := e.Preview(context.Background(), "webhook", model.TemplateOverrides{}, redact.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = e.Preview(context.Background(), "slack", model.TemplateOverrides{Text: ptr("{{ .Foo")}, redact.Default())
+	if err != nil || res.OK || res.Outputs.SMS != plain.Outputs.SMS || strings.Contains(res.Outputs.SMS, "*") {
+		t.Errorf("slack fallback: sms %q (%v), want the plain default %q", res.Outputs.SMS, err, plain.Outputs.SMS)
+	}
 	res, err = e.Preview(context.Background(), "email", model.TemplateOverrides{Text: ptr("x")}, &failFirst{})
 	if !errors.Is(err, redact.ErrPolicy) || res.OK || res.Outputs != (PreviewOutputs{}) {
 		t.Errorf("policy failure: %+v %v, want ErrPolicy and no preview", res, err)

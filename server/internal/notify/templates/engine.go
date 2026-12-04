@@ -150,32 +150,47 @@ type slot struct {
 	mode     gotmpl.Mode
 	limit    int
 	title    bool
+	plain    bool // also return the override's output escaped as plain text (the preview's SMS)
 }
 
 // exec renders one slot: the override, then on its *gotmpl.Error the default. failed is the
 // override's error when it fell back.
 func (e *Engine) exec(ctx context.Context, s slot, d *Data, p redact.Policy) (out string, failed *gotmpl.Error, err error) {
+	out, _, failed, err = e.execPlain(ctx, s, d, p)
+	return out, failed, err
+}
+
+// execPlain is exec that, for a slot asking for it, also returns the override's output escaped
+// as plain text from the same evaluation ("" when the override fell back or there is none).
+func (e *Engine) execPlain(ctx context.Context, s slot, d *Data, p redact.Policy) (out, plain string, failed *gotmpl.Error, err error) {
 	o := gotmpl.Options{Mode: s.mode, Limits: gotmpl.DefaultLimits, Hook: hook(p)}
 	if s.override != nil {
-		out, err = e.runOverride(ctx, s.name, *s.override, d, o)
+		var set *gotmpl.Set
+		if set, err = e.set.With(s.name, *s.override); err == nil {
+			if s.plain {
+				out, plain, err = set.ExecuteBoth(ctx, s.name, d, o, gotmpl.ModeText)
+			} else {
+				out, err = set.Execute(ctx, s.name, d, o)
+			}
+		}
 		switch {
 		case err == nil:
-			return out, nil, nil
+			return out, plain, nil, nil
 		case errors.Is(err, gotmpl.ErrHook):
-			return "", nil, redact.ErrPolicy
+			return "", "", nil, redact.ErrPolicy
 		case errors.As(err, &failed):
 		default:
-			return "", nil, err
+			return "", "", nil, err
 		}
 	}
 	out, err = e.set.Execute(ctx, s.def, d, o)
 	switch {
 	case errors.Is(err, gotmpl.ErrHook):
-		return "", nil, redact.ErrPolicy
+		return "", "", nil, redact.ErrPolicy
 	case err != nil:
-		return "", nil, ErrRender
+		return "", "", nil, ErrRender
 	}
-	return out, failed, nil
+	return out, "", failed, nil
 }
 
 func (e *Engine) runOverride(ctx context.Context, name, src string, d *Data, o gotmpl.Options) (string, error) {
@@ -239,23 +254,24 @@ func (s *session) Render(ctx context.Context, k int) (model.RenderOutput, error)
 
 // renderData is steps 2 and 3 over built data.
 func (e *Engine) renderData(ctx context.Context, in model.RenderInput, d *Data, p redact.Policy) (model.RenderOutput, error) {
-	out, _, err := e.renderSlots(ctx, in, d, p)
+	out, _, err := e.renderSlots(ctx, in, d, p, false)
 	return out, err
 }
 
-// slotResult is one slot's execution: its raw output and the override's error, if it fell back.
+// slotResult is one slot's execution: its raw output, the override's output as plain text when
+// asked for, and the override's error, if it fell back.
 type slotResult struct {
-	raw    string
-	failed *gotmpl.Error
+	raw, plain string
+	failed     *gotmpl.Error
 }
 
 // renderSlots runs the title, the text and the kind's HTML once each, then finishes them; the
 // results are the executions the outputs came from (the preview's diagnostics).
-func (e *Engine) renderSlots(ctx context.Context, in model.RenderInput, d *Data, p redact.Policy) (model.RenderOutput, []slotResult, error) {
+func (e *Engine) renderSlots(ctx context.Context, in model.RenderInput, d *Data, p redact.Policy, plainText bool) (model.RenderOutput, []slotResult, error) {
 	ks := specOf(in.Kind)
 	slots := []slot{
 		{override: in.Overrides.Title, name: overrideTitle, def: "pulsus.title", mode: gotmpl.ModeText, limit: TitleLimit, title: true},
-		{override: in.Overrides.Text, name: overrideText, def: ks.text, mode: ks.mode, limit: TextLimit},
+		{override: in.Overrides.Text, name: overrideText, def: ks.text, mode: ks.mode, limit: TextLimit, plain: plainText && ks.mode != gotmpl.ModeText},
 	}
 	if ks.html != "" {
 		slots = append(slots, slot{name: "html", def: ks.html, mode: gotmpl.ModeHTML, limit: TextLimit})
@@ -264,11 +280,11 @@ func (e *Engine) renderSlots(ctx context.Context, in model.RenderInput, d *Data,
 	res := make([]string, len(slots))
 	runs := make([]slotResult, len(slots))
 	for i, s := range slots {
-		raw, failed, err := e.exec(ctx, s, d, p)
+		raw, plain, failed, err := e.execPlain(ctx, s, d, p)
 		if err != nil {
 			return model.RenderOutput{}, nil, err
 		}
-		runs[i] = slotResult{raw: raw, failed: failed}
+		runs[i] = slotResult{raw: raw, plain: plain, failed: failed}
 		if failed != nil && out.Fallback == "" {
 			out.Fallback = string(failed.Code)
 		}

@@ -137,7 +137,7 @@ func (e *Engine) Preview(ctx context.Context, kind string, o model.TemplateOverr
 	rctx, cancel := context.WithTimeout(ctx, renderDeadline)
 	defer cancel()
 	in := model.RenderInput{Kind: kind, N: Sample(), Receiver: "Preview", ExternalURL: SampleURL, Overrides: o}
-	out, runs, err := e.renderSlots(rctx, in, d, p)
+	out, runs, err := e.renderSlots(rctx, in, d, p, true)
 	if err != nil {
 		return PreviewResult{}, err
 	}
@@ -150,12 +150,16 @@ func (e *Engine) Preview(ctx context.Context, kind string, o model.TemplateOverr
 			res.Errors = append(res.Errors, PreviewError{Template: member, Code: string(f.Code), Line: line, Col: col, Context: f.Context})
 		}
 	}
-	// SMS: the plain text, finished at 160. A kind whose text is plain reuses the text's
-	// execution; for chat markup the default plain text runs, or the override's own output.
+	// SMS: plain text, finished at 160. A kind whose text is plain reuses the text's execution;
+	// for chat markup the override's own evaluation also gave its plain output, and without an
+	// override (or when it fell back) the plain default runs.
 	sms := runs[1].raw
-	if specOf(kind).mode != gotmpl.ModeText && o.Text == nil {
-		if sms, _, err = e.exec(rctx, slot{def: "pulsus.text", mode: gotmpl.ModeText, limit: SMSLimit}, d, p); err != nil {
-			return PreviewResult{}, err
+	if specOf(kind).mode != gotmpl.ModeText {
+		sms = runs[1].plain
+		if o.Text == nil || runs[1].failed != nil {
+			if sms, _, err = e.exec(rctx, slot{def: "pulsus.text", mode: gotmpl.ModeText, limit: SMSLimit}, d, p); err != nil {
+				return PreviewResult{}, err
+			}
 		}
 	}
 	if res.Outputs.SMS, err = Finish(sms, SMSLimit, false, false, p); err != nil {

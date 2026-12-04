@@ -34,14 +34,16 @@ type variable struct {
 
 // state is one template's walk.
 type state struct {
-	set   *Set
-	tree  *parse.Tree
-	c     *Call
-	out   *output
-	o     *Options
-	vars  []variable
-	node  parse.Node
-	depth int
+	set     *Set
+	tree    *parse.Tree
+	c       *Call
+	out     *output
+	alt     *output // the second escaping of ExecuteBoth, or nil
+	altMode Mode
+	o       *Options
+	vars    []variable
+	node    parse.Node
+	depth   int
 }
 
 // failure is an error at a node, kept until the execution returns.
@@ -55,29 +57,47 @@ func (f *failure) Error() string { return f.err.Error() }
 
 // Execute runs the template name over data. Any failure answers "" with a *Error (or ErrHook);
 // a panic is exec.
-func (s *Set) Execute(ctx context.Context, name string, data any, o Options) (out string, err error) {
+func (s *Set) Execute(ctx context.Context, name string, data any, o Options) (string, error) {
+	out, _, err := s.execute(ctx, name, data, o, nil)
+	return out, err
+}
+
+// ExecuteBoth runs the template once and returns its output escaped in o.Mode and, from the same
+// evaluation (the same values through the same hook calls), escaped in second. Each output has
+// the output budget.
+func (s *Set) ExecuteBoth(ctx context.Context, name string, data any, o Options, second Mode) (string, string, error) {
+	return s.execute(ctx, name, data, o, &second)
+}
+
+func (s *Set) execute(ctx context.Context, name string, data any, o Options, second *Mode) (out, alt string, err error) {
 	o.Limits = o.Limits.withDefaults()
 	t := s.trees[name]
 	if t == nil || t.Root == nil {
-		return "", &Error{Code: CodeExec, Loc: name}
+		return "", "", &Error{Code: CodeExec, Loc: name}
 	}
 	c := newCall(ctx, o.Limits)
 	st := &state{set: s, tree: t, c: c, out: &output{c: c, lim: o.Limits.Output}, o: &o, vars: []variable{{"$", data}}}
+	if second != nil {
+		st.alt, st.altMode = &output{c: c, lim: o.Limits.Output}, *second
+	}
 	defer func() {
 		if p := recover(); p != nil {
-			out, err = "", &Error{Code: CodeExec, Loc: name}
+			out, alt, err = "", "", &Error{Code: CodeExec, Loc: name}
 		}
 	}()
 	if err := c.Check(); err != nil {
-		return "", st.result(st.fail(err))
+		return "", "", st.result(st.fail(err))
 	}
 	if err := st.walk(data, t.Root); err != nil {
-		return "", st.result(err)
+		return "", "", st.result(err)
 	}
 	if err := c.Check(); err != nil {
-		return "", st.result(st.fail(err))
+		return "", "", st.result(st.fail(err))
 	}
-	return string(st.out.b), nil
+	if st.alt != nil {
+		alt = string(st.alt.b)
+	}
+	return string(st.out.b), alt, nil
 }
 
 // result turns a walk's error into the API's.
@@ -180,6 +200,11 @@ func (s *state) walk(dot any, node parse.Node) error {
 	case *parse.TextNode:
 		if _, err := s.out.Write(n.Text); err != nil {
 			return s.fail(err)
+		}
+		if s.alt != nil {
+			if _, err := s.alt.Write(n.Text); err != nil {
+				return s.fail(err)
+			}
 		}
 		return nil
 	}
@@ -319,7 +344,7 @@ func (s *state) walkTemplate(dot any, t *parse.TemplateNode) error {
 	if err != nil {
 		return err
 	}
-	ns := &state{set: s.set, tree: tree, c: s.c, out: s.out, o: s.o, vars: []variable{{"$", d}}, depth: s.depth + 1}
+	ns := &state{set: s.set, tree: tree, c: s.c, out: s.out, alt: s.alt, altMode: s.altMode, o: s.o, vars: []variable{{"$", d}}, depth: s.depth + 1}
 	return ns.walk(d, tree.Root)
 }
 
@@ -643,6 +668,15 @@ func (s *state) printValue(n parse.Node, v any) error {
 	}
 	if err := escapeTo(s.out, m, str); err != nil {
 		return s.fail(err)
+	}
+	if s.alt != nil {
+		am := s.altMode
+		if safe && am == ModeHTML {
+			am = ModeText
+		}
+		if err := escapeTo(s.alt, am, str); err != nil {
+			return s.fail(err)
+		}
 	}
 	return nil
 }
