@@ -1,7 +1,7 @@
 # Contact points API
 
-A contact point is a named list of integrations (today the [generic webhook](webhook.md)) and its
-delivery settings. This page covers the store and its REST routes under
+A contact point is a named list of integrations (the [generic webhook](webhook.md),
+[Slack](slack.md) and [email](email.md), #574) and its delivery settings. This page covers the store and its REST routes under
 `/api/dash/v1/alerting/contact-points` (#600): how secrets are written and read, the body rules,
 optimistic concurrency, deletion, audit, and the test send of one integration through the
 [delivery engine](alert-delivery.md). The [user guide](../user/alerting.md#contact-points-and-notifications)
@@ -120,15 +120,36 @@ its OpenAPI response schema.
 | `/templates/title`, `/templates/text` | absent, `null` or 1 to 16 384 bytes; then the template check below | `contact.templates.<member>.invalid` |
 | `/integrations` | required, at most 20 | `contact.integrations.invalid` |
 | `/integrations/<i>/uid` | `^[a-z0-9][a-z0-9-]{0,19}$`, unique; absent: 8 random `[0-9a-z]` | `contact.integrations.uid.invalid` |
-| `/integrations/<i>/kind` | a registered kind (`webhook`) | `contact.integrations.kind.invalid` |
+| `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`) | `contact.integrations.kind.invalid` |
+| `/integrations/<i>/kind` | the stored kind of the uid, when the uid is stored ([kinds](#kinds)) | `contact.integrations.kind.immutable` |
 | `/integrations/<i>/settings` | an object | `contact.settings.invalid` |
 | a slot | a valid `SecretInput` | `secret.invalid_form`, `secret.empty`, `secret.too_long`, `secret.not_utf8`, `secret.value.nul` |
 | a secret form outside the slots | refused | `secret.inactive` |
-| any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook settings](webhook.md#settings)) |
+| any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings) settings) |
 | `/version`, `/etag`, `/createdAt`, `/updatedAt`, `/health` | integer, string, RFC 3339, object; ignored | `contact.<name>.invalid` |
 
 Validation runs before anything is sealed: a refused body writes no row, secret, data key or audit
 event.
+
+### Kinds
+
+In OpenAPI, `IntegrationWrite`, `IntegrationCreate` and `Integration` are a `oneOf` over the kinds,
+discriminated by `kind` (#574): `WebhookIntegration*`, `SlackIntegration*` and
+`EmailIntegration*`, each closed with its own settings schema, and on read `UnsupportedIntegration`
+(`unsupported: true`, no settings) for a stored kind this server cannot show. A URL-only webhook
+and a Slack integration have alike settings; the `kind` constant keeps every body on exactly one
+branch.
+
+**A uid keeps its kind** (#574 §4.2, a correctness fix to #600). A save that names a stored
+integration's uid with another kind is refused with `contact.integrations.kind.immutable` at
+`/integrations/<i>/kind`; to change a kind, remove the integration and add one under a new uid
+(the old uid's secrets are cleared with it). A delivery job records the kind it was enqueued for
+(`delivery_jobs.integration_kind`): a job whose integration has since changed kind (an older
+release's in-place edit, or a removed uid reused by another kind) fails `integration kind changed`
+before anything is rendered or sent ([delivery](alert-delivery.md#one-job)), and a test send of it
+answers reason `integration_removed`. A kind changed in place on the live default also bumps the
+route revision, so the dispatcher retires the lineage
+([migration 16](database.md#schema-migration-16)).
 
 ## Templates
 
@@ -203,7 +224,8 @@ are in the organisation's hash chain (T11-017).
 delivery worker's path (T16-022, T16-028): the API never decrypts a secret. The payload is one
 firing alert `alertname=TEST`, `contact_point=<uid>`, summary "TEST notification", group key
 `test:<uid>`, reason `test`; the webhook sends it as its usual body with `notificationReason:
-"test"`.
+"test"`, Slack and email as their usual message with `[TEST] ` before the title (Slack's `text`,
+the email's Subject) and the text.
 
 With `alerting.delivery.enabled: false` it answers `409 delivery_disabled` at once and enqueues
 nothing (#617). Otherwise the call answers by its deadline `D = start + the contact point's
@@ -235,15 +257,17 @@ The result has enums and numbers only, never receiver text:
 
 | Job | Result |
 |---|---|
-| `delivered` | `{outcome: success, status, contentKind, responseLength, latencyMs}` |
+| `delivered` | `{outcome: success, status, contentKind, responseLength, latencyMs}` (email: `status` 250, `contentKind` `none`) |
 | `failed` with a send | `{outcome: failed, class, latencyMs}` and `status`, `contentKind`, `responseLength` when the receiver answered |
 | `failed`, outcome lost | `{outcome: failed, class: unknown, reason: outcome_unknown}` |
 | `failed` before a send, or `expired` | `{outcome: failed, class: not_sent, reason}` |
 | not done by `D` | `{outcome: pending, job}` |
 
-Every result has `integration`, `kind` and `job`. `class` is one of the nine send classes
-(`http_status`, `body_too_large`, `canceled`, `timeout`, `dns`, `connect_refused`,
-`connection_reset`, `tls`, `internal`), `not_sent` or `unknown`. `reason` is one of
+Every result has `integration`, `kind` and `job`. `class` is one of the ten send classes
+(`http_status`, `smtp_reply`, `body_too_large`, `canceled`, `timeout`, `dns`, `connect_refused`,
+`connection_reset`, `tls`, `internal`), `not_sent` or `unknown`. For email, `status` is the SMTP
+reply code (a 550 is `{outcome: failed, status: 550, class: smtp_reply}`); a send the SMTP client
+stopped itself (`starttls_unavailable`, …) has class `smtp_reply` and no `status`. `reason` is one of
 `contact_point_deleted`, `integration_removed`, `integration_disabled`, `kind_unsupported`,
 `settings_invalid`, `secret_unusable`, `redaction_failed`, `outcome_unknown`, `expired`, `internal`.
 `contentKind` is `json`, `text`, `html`, `xml`, `other` or `none`. A receiver code outside
@@ -268,5 +292,6 @@ bounded at 5 s (`store.Db.TxWith`), so a stalled connection is dropped by then.
 ## Not built yet
 
 The editor screen (ALR-060), "used by" (ALR-063), import (ALR-059), testing unsaved settings,
-`managed_by`, name uniqueness, kinds other than `webhook` (#574), webhook mTLS and OAuth2 (#602),
+`managed_by`, name uniqueness, the Slack app (ALR-057), email digests and per-receiver rate limits
+(#633), webhook mTLS and OAuth2 (#602),
 the template library and the rule preview (#628), and permission enforcement (#393).

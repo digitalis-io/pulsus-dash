@@ -11,7 +11,8 @@ The [alert evaluator core](alert-core.md) is the pure state machine that the
 [alert evaluator loop](alert-evaluator.md) runs on the [alerting leader](alerting-leader.md). The
 [alert query source](alert-query-source.md) answers each rule tick from PulsusDB. Every process
 runs the [alert delivery](alert-delivery.md) worker, which sends notifications through the
-[generic webhook](webhook.md) and the [egress client](egress.md). The
+[generic webhook](webhook.md), [Slack](slack.md) and [email](email.md) integrations and the
+[egress client](egress.md). The
 [alerting overview](alerting.md) lists these pages in reading order with the data model.
 It serves the PromQL query, completion and data-source check routes from PulsusDB through its one
 client ([the PulsusDB page](pulsusdb.md)); start-up and readiness never contact PulsusDB
@@ -185,6 +186,7 @@ its default.
 | `egress.mode` | `open` | `open`, `allowlist`, `deny` | — |
 | `egress.allow_hosts` | `[]` | host names or `*.domain` (mode `allowlist`) | — |
 | `egress.allow_http` | `false` | also accept `http://` receivers | — |
+| `egress.allow_plain_smtp` | `false` | also accept email integrations with `security: none` (SMTP without TLS, #574) | — |
 | `egress.exceptions` | `[]` | `[{org, cidr}]`: a private, CGNAT, unique-local or loopback range opened to one organisation, overlapping no cluster CIDR ([exceptions](egress.md#per-organisation-exceptions)); `PULSUS_DASH_EGRESS_EXCEPTIONS` is `<org>=<cidr>,…` | — |
 | `kek.provider` | `""` | `""` (the [secret store](secrets.md) is disabled; only with `alerting.delivery.enabled: false`) or `file` (`only file is supported in this release`) | — |
 | `kek.key_ref` | `""` | secret reference to the base64 of 32 bytes; required with provider `file` (`is required when kek.provider is file`), refused without it (`needs kek.provider: file`); wraps new data keys ([KEK runbook](../operations/secrets-kek.md)) | `serve` with a KEK |

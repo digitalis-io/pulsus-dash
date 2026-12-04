@@ -139,7 +139,8 @@ RCA card when it is present (the causal sentence, impact, `⊕` origin and the c
 ten alerts (the loop stops at the tenth, so a group of any size renders within the budget), each
 with its glyph (`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summary, start
 and end, and its Alert Lens link, then `… and N more`. The Slack and email defaults are used by
-those integrations when they land (#574).
+the [Slack](slack.md) and [email](email.md) integrations (#574): Slack escapes the title and cuts
+the text into sections; email writes the title as the Subject and the HTML as the document's body.
 
 ## Rendering a notification
 

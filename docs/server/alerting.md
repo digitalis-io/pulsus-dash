@@ -30,13 +30,15 @@ Design: [07](../../designs/product/07-alerting.md),
 | 6c | [Notification templates](templates.md) | the in-house template executor, budgets, the data model, the defaults, rendering and finishing, overrides, the preview route | `internal/gotmpl`, `internal/notify/templates`, `internal/gateway` |
 | 7 | [Alert delivery](alert-delivery.md) | the delivery engine: claims, send marks, stored bodies, redaction, retries, metrics | `internal/notify`, `internal/redact` |
 | 8 | [Generic webhook](webhook.md) | the first integration: settings, request, signature, body | `internal/notify/webhook` |
-| 9 | [Egress](egress.md) | the outbound HTTP client of deliveries and its address rules | `internal/egress` |
+| 8a | [Slack](slack.md) | the incoming-webhook integration: the URL, the body and its sections, error tokens | `internal/notify/slack` |
+| 8b | [Email](email.md) | the email integration: settings and mailboxes, the stored frame and message, threading, the bounded SMTP client | `internal/notify/email` |
+| 9 | [Egress](egress.md) | the outbound client of deliveries (HTTP `Do`, TCP `Dial`) and its address rules | `internal/egress` |
 | 10 | [Redaction policy](redaction.md) | the built-in floor, the organisation's document, `Apply`, the version-checked loader, the policy routes and their audit | `internal/redact`, `internal/gateway` |
 | 11 | [Alerting status and metrics](alerting-status.md) | `GET /api/dash/v1/alerting/status`, the admin listener and its `/metrics`, the lease and tick metrics, the synchronous-standby warning | `internal/gateway`, `internal/alerting/leader`, `internal/telemetry`, `internal/lease` |
 
 Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
 and [Deploying Pulsus Dash](../operations/deploy.md#alerting-leader-and-poolers). The tables are in
-[Server database](database.md), migrations 7 to 15.
+[Server database](database.md), migrations 7 to 16.
 
 ## From a rule to a webhook
 
@@ -61,8 +63,8 @@ sequenceDiagram
   W->>PG: claim (FOR UPDATE SKIP LOCKED, claim_token + 1)
   W->>W: render the title and text (templates), then the body
   W->>PG: store the redacted body once, then the send mark (in_flight row)
-  W->>R: POST through egress, Idempotency-Key
-  R-->>W: status
+  W->>R: POST through egress (webhook, Slack), or SMTP through egress Dial (email)
+  R-->>W: status, or the SMTP reply code
   W->>PG: finalise the attempt row and the job
 ```
 
@@ -93,14 +95,14 @@ History tables add a retention floor to `USING`.
 | `rule_eval_stats` | 9 | per rule and hour: evals, errors, late, missed, durations, missed ranges; daily partitions, 30 days | evaluator (fenced) | template + `eval_health` floor |
 | `data_keys` | 10 | per-organisation data keys wrapped by the KEK | secret store | template |
 | `secrets` | 10, 11 | sealed values owned by a contact point or an organisation | secret store | template |
-| `contact_points` | 11, 15 | name, integrations, delivery settings, `templates` (15) | contact points API (#600) | template |
-| `delivery_jobs` | 11, 15 | one job per notification and integration: key, body, claim, status, `template_fallback` (15) | dispatcher enqueues; workers claim and finish | template |
+| `contact_points` | 11, 15 | name, integrations (`webhook`, `slack`, `email`; a uid keeps its kind), delivery settings, `templates` (15) | contact points API (#600) | template |
+| `delivery_jobs` | 11, 15, 16 | one job per notification and integration: key, body, claim, status, `template_fallback` (15), `integration_kind` (16) | dispatcher enqueues; workers claim and finish | template |
 | `notification_deliveries` | 11, 14, 15 | one row per attempt or decision, monthly partitions, 13 months; `reason` holds a refusal reason (14 grants its update); `template_fallback` (15) | delivery workers | template + `alert_history` floor |
 | `notify_route_state` | 13 | the organisation's default-route revision | the `contact_points` trigger | template |
 | `dispatch_state` | 13 | the organisation's first ingest (`enabled_at`) | dispatcher (fenced) | template |
 | `notify_groups` | 13 | one aggregation group per rule: next deadline, cutoff, receiver and revisions | dispatcher (fenced) | template |
 | `notify_alerts` | 13 | episodes: one run of a fingerprint in one state | dispatcher (fenced) | template |
-| `nflog_lineages`, `nflog` | 13 | each receiver's lineage per group and its numbered rows | dispatcher (fenced); retention on every replica | template |
+| `nflog_lineages`, `nflog` | 13, 16 | each receiver's lineage per group (`msgid_domain`, 16: its emails' Message-ID domain) and its numbered rows | dispatcher (fenced); retention on every replica | template |
 
 **Cross-organisation reads.** Two `SECURITY DEFINER` functions, executable by `pulsus_app` only,
 return ids and metadata and never tenant content: `rules_for_eval(n, k)` (the live rules of every
@@ -130,7 +132,8 @@ and with their exact rules in the [server configuration table](README.md#configu
 |---|---|
 | Template library and the rule preview | [#628](https://github.com/digitalis-io/pulsus-dash/issues/628) |
 | Push notifications and their default | [#630](https://github.com/digitalis-io/pulsus-dash/issues/630) |
-| Slack and email | [#574](https://github.com/digitalis-io/pulsus-dash/issues/574) |
+| Per-receiver rate limits and the email digest | [#633](https://github.com/digitalis-io/pulsus-dash/issues/633) |
+| The Slack app (buttons, threads) | ALR-057 |
 | Routing, grouping and per-route timings | [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Alert state and history API, acks | [#576](https://github.com/digitalis-io/pulsus-dash/issues/576) |
 | Watchdog, heartbeat, meta-alerts | [#577](https://github.com/digitalis-io/pulsus-dash/issues/577) |

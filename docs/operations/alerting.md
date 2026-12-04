@@ -3,8 +3,8 @@
 This page is for operators who run PulsusIX alerting: how the parts fit together, how failover
 behaves, what to configure, how to size it, what to watch and what to do when something breaks. It
 covers alerting as built through the dispatcher and the default route (#601), the delivery
-engine (#572), and the status route, admin metrics listener and synchronous-standby warning
-(#580). The user's view is
+engine (#572) with the webhook, Slack and email integrations (#574), and the status route, admin
+metrics listener and synchronous-standby warning (#580). The user's view is
 [Alerting](../user/alerting.md); the developer's is the
 [alerting server overview](../server/alerting.md). Deployment in general is
 [Deploying Pulsus Dash](deploy.md).
@@ -179,12 +179,16 @@ Related keys outside `alerting.*`:
 |---|---|---|---|
 | `egress.mode` | `open` | `open`, `allowlist`, `deny` | `open`: any public address; `allowlist`: only `allow_hosts`; `deny`: nothing is sent |
 | `egress.allow_hosts` | `[]` | host names, or `*.domain` (subdomains of `domain`) | the hosts mode `allowlist` permits |
-| `egress.allow_http` | `false` | `true`, `false` | also accept `http://` receivers |
+| `egress.allow_http` | `false` | `true`, `false` | also accept `http://` receivers (webhook and Slack URLs) |
+| `egress.allow_plain_smtp` | `false` | `true`, `false`; env `PULSUS_DASH_EGRESS_ALLOW_PLAIN_SMTP` | also accept email integrations with `security: none`: SMTP without TLS, so mail and its envelope cross the network in clear and no `auth` is allowed. Leave it off unless the relay is on a trusted local network |
 | `egress.exceptions` | `[]` | `[{org, cidr}]`; env `PULSUS_DASH_EGRESS_EXCEPTIONS=<org>=<cidr>,…` | opens one private range to one organisation (for example a relay on that customer's network). The range must lie inside `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7` or `127.0.0.0/8` and must not overlap a cluster CIDR |
 
 The fixed deny list (loopback, private, CGNAT, link-local including the cloud metadata address,
-multicast, unique-local and the rest) applies in every mode ([the rules](../server/egress.md#the-rules)).
-Proxy variables (`HTTPS_PROXY` and so on) are ignored.
+multicast, unique-local and the rest) applies in every mode ([the rules](../server/egress.md#the-rules)),
+to HTTP receivers and SMTP relays alike. **A private relay** (the usual corporate mail server on
+`10.x` or `192.168.x`) needs an `egress.exceptions` entry for the organisation that uses it; without
+one its email jobs fail at once with reason `denied_cidr`. Proxy variables (`HTTPS_PROXY` and so on)
+are ignored.
 
 ### `kek.*`
 
@@ -312,7 +316,8 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_delivery_duration_seconds` | histogram, 0.05 s to 30 s; `integration` | send latency |
 | `dash_alerting_delivery_in_flight` | gauge | sends in flight in this process |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` (`true`, `false`) | claims taken over after they expired; `true` means a send had started (outcome unknown) |
-| `dash_egress_denied_total` | counter; `reason` (`mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr`) | outbound requests the egress policy refused |
+| `dash_egress_denied_total` | counter; `reason` (`mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr`) | outbound requests and relay connections the egress policy refused |
+| `dash_alerting_email_thread_invalid_total` | counter | email notifications whose payload thread was malformed (sent unthreaded); should stay 0 |
 | `pulsus_redaction_policy_failures_total` | counter; `stage` (`read`, `compile`, `apply`) | redaction policy failures: a failed version read (the job is retried), an unusable stored document, a failed `Apply` (the job fails) |
 | `dash_alerting_dispatch_groups` | gauge | aggregation groups |
 | `dash_alerting_notifications_total` | counter; `reason` (`first`, `new_alerts`, `some_resolved`, `all_resolved`, `repeat`, `reset`) | `nflog` rows written |
@@ -494,8 +499,10 @@ FROM notification_deliveries WHERE at >= now() - interval '1 hour'
 GROUP BY 1, 2, 3, 4, 5 ORDER BY 6 DESC;
 ```
 
-`alerting_delivery_failed` logs the contact point uid, the attempt, the HTTP `code`, the `class`
-and a fixed error text; the receiver's answer is never logged or stored.
+`alerting_delivery_failed` logs the contact point uid, the attempt, the HTTP or SMTP `code`, the
+`class` and a fixed error text; the receiver's answer is never logged or stored. A Slack error
+token (`channel_not_found`, `invalid_token`, …, else `other`) and an SMTP client's local reason are
+part of that fixed text.
 
 | Class or code | Meaning | Retried |
 |---|---|---|
@@ -507,6 +514,10 @@ and a fixed error text; the receiver's answer is never logged or stored.
 | `tls` | certificate not trusted, or wrong server name: add the CA or set the server name on the integration | no |
 | `body_too_large` | the answer exceeded 10 MiB | no |
 | `internal` | an egress refusal (the row's `reason` names it: [egress denied](#egress-denied)), a URL that fails the checks at send time, or a fault | no |
+| Slack `(channel_not_found)`, `(channel_is_archived)`, `(no_service)`, `(invalid_token)` | the incoming webhook was removed, its channel archived, or it was revoked: create a new one and replace the URL ([Slack](../server/slack.md#answers-and-errors)) | no |
+| `smtp_reply` 4xx (421, 450, 451, 452, 454) | the relay is busy, greylisting, or cannot start TLS now | yes |
+| `smtp_reply` 5xx (535, 550, 554) | the relay refused the credentials, a recipient or the sender | no |
+| `smtp_reply`, `SMTP send stopped (starttls_unavailable)`, `(auth_unavailable)`, `(size_exceeded)`, `(reply_too_large)` | the relay offers no STARTTLS or no usable AUTH mechanism, the message is over its `SIZE`, or it answered more than 4 KiB ([email](../server/email.md#troubleshooting)) | no |
 
 Each contact point's `health` (`healthy`, `degraded`, `failing`, `unknown`), success ratio,
 deliveries and failures in the last hour, and pending jobs are in the status's `contactPoints`.
@@ -592,6 +603,18 @@ the rows of a contact point:
 SELECT at, job_id, status, error_class, error FROM notification_deliveries
 WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unavailable') ORDER BY at DESC LIMIT 20;
 ```
+
+## Upgrading to schema 16
+
+Migration 16 brings the Slack and email integrations (#574). It adds
+`delivery_jobs.integration_kind` (`NOT NULL DEFAULT 'webhook'`, a constant default: metadata only,
+no rewrite) and the nullable `nflog_lineages.msgid_domain`, and makes the route revision trigger
+compare each integration's kind, all under a 5 s lock timeout. Run `pulsus-dash migrate` with the
+new binary, then **roll every replica before adding a Slack or email integration**: a schema-15
+replica still serves and delivers webhooks, but it cannot send the new kinds (its worker fails
+such a job `integration kind not supported`), and its contact-point API refuses them. Existing
+jobs read `integration_kind` `webhook`. From schema 16 on, an integration's kind cannot change
+under the same uid (`contact.integrations.kind.immutable`): remove it and add a new one.
 
 ## Upgrading to schema 15
 Migration 15 brings notification templates (#573). It only adds three nullable columns without a

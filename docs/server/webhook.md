@@ -57,6 +57,11 @@ zero value, so without this a variant could shadow the checked member, or a `nul
   `Connection`, `Upgrade`, `TE`, `Trailer`, any `Proxy-*`, `Idempotency-Key`, the two signing
   headers, and `Authorization` when `auth` is set.
 
+The secret field, the field validator, the URL and PEM checks and the shape checker are in
+`server/internal/notify/form`, shared with the [Slack](slack.md) and [email](email.md)
+integrations (#574). A uid keeps its kind: a save that turns this webhook's uid into another kind
+is refused ([contact points](contact-points.md#kinds)).
+
 `Validate` returns every invalid setting as a `notify.ConfigError` field. The pointer is a JSON
 pointer into the settings, for example `/headers/1/name`. The message key is
 `contact.<path without indices>.invalid`, for example `contact.headers.name.invalid`.
