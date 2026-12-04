@@ -1,0 +1,181 @@
+//go:build itest
+
+package policy_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+func itestCtx(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+type env struct {
+	tdb  *storetest.TestDB
+	db   *store.Db
+	svc  *policy.Service
+	org  core.OrgID
+	orgB core.OrgID
+}
+
+func newEnv(t *testing.T, c storetest.Cluster) *env {
+	t.Helper()
+	tdb := storetest.NewDB(t, c)
+	seed := func() (core.BootstrapSeed, error) {
+		return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+			Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+	}
+	if _, err := store.Migrate(itestCtx(t), tdb.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	db, err := store.Open(itestCtx(t), tdb.AppURL, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	org := core.OrgID(uuid.MustParse(storetest.QueryString(t, tdb.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")))
+	orgB, _ := core.NewOrgID()
+	storetest.Exec(t, tdb.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'org-b', 'Org B')", uuid.UUID(orgB))
+	return &env{tdb: tdb, db: db, svc: policy.NewService(policy.Options{DB: db}), org: org, orgB: orgB}
+}
+
+func rc(org core.OrgID) *core.RequestCtx {
+	return &core.RequestCtx{Org: org, Actor: core.LocalActor(), RequestID: "itest"}
+}
+
+const savedTree = `{"groupBy":["team"],"groupWait":"500ms","groupInterval":"1h30m","repeatInterval":"2w","routes":[{"name":"db","matchers":[{"name":"team","op":"=","value":"db"}],"continue":true,"routes":[]}]}`
+
+// TestPolicySaveAndGet (§3.4, T11-006): version 0 shows the built-in tree; a save writes version
+// 1 and an audit event, kept as written (durations included) and read back byte-equal with the
+// route ids; the same body again writes nothing; a stale If-Match is a conflict carrying the head;
+// a save never writes dispatch_state.
+func TestPolicySaveAndGet(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			v, err := e.svc.Get(ctx, rc(e.org))
+			if err != nil {
+				t.Fatal(err)
+			}
+			b0, _ := json.Marshal(v.Tree)
+			bb, _ := json.Marshal(policy.Builtin())
+			if !v.BuiltIn || v.Version != 0 || v.Routed != 0 || string(b0) != string(bb) {
+				t.Fatalf("version 0 = %+v %s", v, b0)
+			}
+			res, err := e.svc.Save(ctx, rc(e.org), 0, []byte(savedTree))
+			if err != nil || !res.Changed || res.View.Version != 1 {
+				t.Fatalf("save = %+v, %v", res, err)
+			}
+			v, err = e.svc.Get(ctx, rc(e.org))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := json.Marshal(v.Tree)
+			c1, _ := policy.Compile(v.Tree, 1)
+			id := c1.Route(map[string]string{"team": "db"}).Matches[0].Node.ID
+			want := strings.Replace(savedTree, `{"name":"db"`, `{"id":"`+id+`","name":"db"`, 1)
+			if v.BuiltIn || v.Version != 1 || string(got) != want || v.UpdatedAt == nil || v.UpdatedBy == nil {
+				t.Fatalf("get = %+v\n%s\nwant %s", v, got, want)
+			}
+			res, err = e.svc.Save(ctx, rc(e.org), 1, []byte(savedTree))
+			if err != nil || res.Changed || res.View.Version != 1 {
+				t.Fatalf("same body = %+v, %v", res, err)
+			}
+			_, err = e.svc.Save(ctx, rc(e.org), 0, []byte(`{"routes":[]}`))
+			var ce *policy.ConflictError
+			if !errors.As(err, &ce) || ce.Current.Version != 1 {
+				t.Fatalf("stale save = %v", err)
+			}
+			if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_policies"); n != 1 {
+				t.Errorf("%d versions, want 1", n)
+			}
+			if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM audit_events WHERE action = 'notification_policy.create'"); n != 1 {
+				t.Errorf("%d create audits, want 1", n)
+			}
+			if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM dispatch_state"); n != 0 {
+				t.Errorf("the save wrote dispatch_state")
+			}
+			_, err = e.svc.Save(ctx, rc(e.org), 1, []byte(`{"routes":[{"receiver":"nobody"}]}`))
+			var ve *policy.ValidationError
+			if !errors.As(err, &ve) || len(ve.Fields) != 1 || ve.Fields[0].Code != policy.CodeReceiver {
+				t.Errorf("unknown receiver = %v", err)
+			}
+		})
+	}
+}
+
+// TestPolicySaveConcurrent (§3.4): two first saves at once: one writes version 1, the other is a
+// conflict.
+func TestPolicySaveConcurrent(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			var wg sync.WaitGroup
+			errs := make([]error, 2)
+			start := make(chan struct{})
+			for i := range errs {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					<-start
+					_, errs[i] = e.svc.Save(itestCtx(t), rc(e.org), 0, []byte(`{"groupBy":["n`+string(rune('a'+i))+`"],"routes":[]}`))
+				}()
+			}
+			close(start)
+			wg.Wait()
+			ok, conflicts := 0, 0
+			for _, err := range errs {
+				var ce *policy.ConflictError
+				switch {
+				case err == nil:
+					ok++
+				case errors.As(err, &ce):
+					conflicts++
+				default:
+					t.Errorf("save: %v", err)
+				}
+			}
+			if ok != 1 || conflicts != 1 {
+				t.Errorf("%d saved, %d conflicts; want one of each", ok, conflicts)
+			}
+		})
+	}
+}
+
+// TestPolicyRLS (T11-003): another organisation sees version 0 and no row of the first.
+func TestPolicyRLS(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			if _, err := e.svc.Save(itestCtx(t), rc(e.org), 0, []byte(savedTree)); err != nil {
+				t.Fatal(err)
+			}
+			v, err := e.svc.Get(itestCtx(t), rc(e.orgB))
+			if err != nil || v.Version != 0 || !v.BuiltIn {
+				t.Fatalf("org B = %+v, %v", v, err)
+			}
+			if n := storetest.OrgQueryInt(t, e.tdb.AppURL, e.orgB, time.Time{}, "SELECT count(*) FROM notification_policies"); n != 0 {
+				t.Errorf("org B sees %d policy rows", n)
+			}
+			if n := storetest.OrgQueryInt(t, e.tdb.AppURL, e.org, time.Time{}, "SELECT count(*) FROM notification_policies"); n != 1 {
+				t.Errorf("org A sees %d policy rows", n)
+			}
+		})
+	}
+}

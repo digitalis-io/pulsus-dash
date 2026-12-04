@@ -848,6 +848,51 @@ func TestLineageMsgDomain(t *testing.T) {
 			}
 			if moved != 1 {
 				t.Errorf("%d messages under the new domain, want 1", moved)
+// TestReceiverRevisionScopes (N8): an @default group retires on the route revision (the default
+// switched away from X: reset, then first to the new default) while an explicit X group is
+// untouched; toggling X's integration bumps X's receiver revision and retires only the explicit
+// group (reset, then first).
+func TestReceiverRevisionScopes(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			x := e.cp(t, e.org, "cp-x", true)
+			r := e.ruleT(t, e.org, "a", "A")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"routes":[{"name":"e","continue":true,"receiver":"cp-x"},{"name":"d"}]}`)
+			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{})
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			gx, gd := `r1|cp-x|{alertname="A"}`, `r1|@default|{alertname="A"}`
+			byGroup := func() map[string]string {
+				out := map[string]string{}
+				rows, err := e.super.Rows(`SELECT n.group_key, string_agg(n.reason || '@' || p.uid, ',' ORDER BY n.window_start, n.seq) FROM nflog n
+					JOIN nflog_lineages l ON l.org_id = n.org_id AND l.id = n.lineage_id JOIN contact_points p ON p.org_id = l.org_id AND p.id = l.receiver
+					WHERE n.org_id = $1 GROUP BY n.group_key`, e.org)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, row := range rows {
+					out[row[0]] = row[1]
+				}
+				return out
+			}
+			if g := byGroup(); g[gx] != "first@cp-x" || g[gd] != "first@cp-x" {
+				t.Fatalf("first rows %v", g)
+			}
+			y := e.cp(t, e.org, "cp-y", false)
+			e.setDefault(t, e.org, x, false)
+			e.setDefault(t, e.org, y, true)
+			e.passAt(t, d, w, t0.Add(5*time.Minute+10*time.Second))
+			if g := byGroup(); g[gx] != "first@cp-x" || g[gd] != "first@cp-x,reset@cp-x,first@cp-y" {
+				t.Fatalf("after the default switch %v", g)
+			}
+			e.setDisabled(t, e.org, x, true)
+			e.setDisabled(t, e.org, x, false)
+			e.passAt(t, d, w, t0.Add(10*time.Minute+10*time.Second))
+			if g := byGroup(); g[gx] != "first@cp-x,reset@cp-x,first@cp-x" || g[gd] != "first@cp-x,reset@cp-x,first@cp-y" {
+				t.Fatalf("after the integration toggle %v", g)
 			}
 		})
 	}

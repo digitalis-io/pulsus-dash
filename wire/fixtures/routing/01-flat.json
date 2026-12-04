@@ -1,0 +1,339 @@
+{
+ "source": "captured",
+ "tree": {
+  "groupBy": [
+   "alertname"
+  ],
+  "groupWait": "10s",
+  "groupInterval": "5m",
+  "repeatInterval": "4h",
+  "routes": [
+   {
+    "name": "team-a",
+    "matchers": [
+     {
+      "name": "team",
+      "op": "=",
+      "value": "a"
+     }
+    ],
+    "continue": false,
+    "receiver": "cp-a",
+    "routes": []
+   },
+   {
+    "name": "team-b",
+    "matchers": [
+     {
+      "name": "team",
+      "op": "=",
+      "value": "b"
+     }
+    ],
+    "continue": false,
+    "receiver": "cp-b",
+    "routes": []
+   },
+   {
+    "name": "sev",
+    "matchers": [
+     {
+      "name": "severity",
+      "op": "=~",
+      "value": "crit|warn"
+     }
+    ],
+    "continue": true,
+    "receiver": "cp-c",
+    "routes": []
+   }
+  ]
+ },
+ "cases": [
+  {
+   "labels": {
+    "alertname": "C",
+    "env": "prod",
+    "region": "ap",
+    "team": "a"
+   },
+   "expect": [
+    {
+     "ref": "cp-a",
+     "routeNames": [
+      "team-a"
+     ],
+     "groupLabels": {
+      "alertname": "C"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "D",
+    "env": "prod",
+    "region": "us",
+    "severity": "info",
+    "team": "t13"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "D"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "D",
+    "env": "dev2",
+    "severity": "info",
+    "team": "db"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "D"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "A",
+    "env": "prod",
+    "region": "EU",
+    "severity": "warn",
+    "team": "t13"
+   },
+   "expect": [
+    {
+     "ref": "cp-c",
+     "routeNames": [
+      "sev"
+     ],
+     "groupLabels": {
+      "alertname": "A"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "C",
+    "env": "dev1",
+    "region": "ap",
+    "severity": "info",
+    "team": "t13"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "C"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "B",
+    "env": "prod",
+    "region": "EU",
+    "severity": "crit",
+    "team": "ab"
+   },
+   "expect": [
+    {
+     "ref": "cp-c",
+     "routeNames": [
+      "sev"
+     ],
+     "groupLabels": {
+      "alertname": "B"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "C",
+    "env": "prod",
+    "region": "eu",
+    "severity": "warn",
+    "team": "b"
+   },
+   "expect": [
+    {
+     "ref": "cp-b",
+     "routeNames": [
+      "team-b"
+     ],
+     "groupLabels": {
+      "alertname": "C"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "C",
+    "env": "dev2",
+    "region": "EU",
+    "team": "a"
+   },
+   "expect": [
+    {
+     "ref": "cp-a",
+     "routeNames": [
+      "team-a"
+     ],
+     "groupLabels": {
+      "alertname": "C"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "A",
+    "env": "dev2",
+    "region": "ap",
+    "severity": "warn",
+    "team": "t8"
+   },
+   "expect": [
+    {
+     "ref": "cp-c",
+     "routeNames": [
+      "sev"
+     ],
+     "groupLabels": {
+      "alertname": "A"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "A",
+    "env": "dev2",
+    "region": "EU",
+    "severity": "warn",
+    "team": "t13"
+   },
+   "expect": [
+    {
+     "ref": "cp-c",
+     "routeNames": [
+      "sev"
+     ],
+     "groupLabels": {
+      "alertname": "A"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "D",
+    "env": "prod",
+    "region": "us",
+    "severity": "crit",
+    "team": "t4"
+   },
+   "expect": [
+    {
+     "ref": "cp-c",
+     "routeNames": [
+      "sev"
+     ],
+     "groupLabels": {
+      "alertname": "D"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "B",
+    "env": "dev2"
+   },
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {
+      "alertname": "B"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "alertname": "A",
+    "env": "prod",
+    "region": "ap",
+    "severity": "warn",
+    "team": "ab"
+   },
+   "expect": [
+    {
+     "ref": "cp-c",
+     "routeNames": [
+      "sev"
+     ],
+     "groupLabels": {
+      "alertname": "A"
+     },
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  }
+ ]
+}

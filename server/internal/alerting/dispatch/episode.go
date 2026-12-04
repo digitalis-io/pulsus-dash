@@ -2,7 +2,9 @@ package dispatch
 
 import (
 	"encoding/json"
+
 	"fmt"
+	"github.com/google/uuid"
 	"maps"
 	"time"
 
@@ -170,6 +172,9 @@ type Last struct {
 	Seq    int64
 	Firing []Member
 	SentAt time.Time
+	// Revs are the firing members' recorded notify revisions (n, R3-2), by Member.Bytes; a member
+	// without one was written before routing (#575) and reads as the group's notify revision.
+	Revs map[[33]byte]int64
 }
 
 // Window is a group at its deadline W (#601 §4.4): Active are the episodes running at W;
@@ -242,5 +247,31 @@ func Decide(last Last, win Window, w time.Time, t Timing, sendResolved bool) Dec
 		firing.Reason = "repeat"
 		return firing
 	}
+	return Decision{}
+}
+
+// RuleState is a contributing rule at a routed deadline (§4.3): its notify revision, whether it
+// notifies, and whether the deadline is held for it (a pause span).
+type RuleState struct {
+	Revision int64
+	Notify   bool
+	Held     bool
+}
+
+// RoutedWindow is a routed group at its deadline: Active the eligible episodes running at W, Held
+// the latest row's firing members kept for held rules (H), Resolved the eligible members that
+// ended, and Fresh whether an active member's rule changed its notify revision since it was sent.
+type RoutedWindow struct {
+	Active, Held, Resolved []Episode
+	Fresh                  bool
+}
+
+// WindowRouted is the routed group's window at w (§4.3 steps 6 to 8).
+func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]RuleState, legacyRev int64) RoutedWindow {
+	return RoutedWindow{}
+}
+
+// DecideRouted is the routed decision table (§4.3), first matching row.
+func DecideRouted(last Last, win RoutedWindow, w time.Time, repeat time.Duration, sendResolved bool) Decision {
 	return Decision{}
 }

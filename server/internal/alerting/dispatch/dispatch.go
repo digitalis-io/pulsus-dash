@@ -153,6 +153,9 @@ const (
 	hookFlushAfterNflog                      // inside a flush transaction, after an nflog row
 	hookFlushBeforeSnapshot                  // inside a flush transaction, before the route snapshot
 	hookFlushCommitted                       // after a flush that wrote a row committed
+	hookCutAssigned                          // after a pass assigned an organisation's boundary B (outside a transaction)
+	hookSwitchBeforeCommit                   // inside a switch transaction, after its writes
+	hookSwitchCommitted                      // after a switch committed
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.

@@ -5,10 +5,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
 var t0 = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+
+// ruleS is a second rule beside ruleR.
+var ruleS = uuid.MustParse("22222222-2222-2222-2222-222222222222")
 
 func at(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
 
@@ -184,4 +189,87 @@ func itoa(v int64) string {
 		v /= 10
 	}
 	return string(b)
+}
+
+// TestDecideTableRouted (§4.3, R1-8, N7): the routed decision table with per-rule notify
+// revisions, held members (H) and withdrawn members.
+func TestDecideTableRouted(t *testing.T) {
+	rA, rB := ruleR, ruleS
+	a, b := key(rA, 1), key(rB, 2)
+	on := func(rev int64) RuleState { return RuleState{Revision: rev, Notify: true} }
+	held := RuleState{Revision: 0, Notify: true, Held: true}
+	lastOf := func(sentAt int, revs map[[24]byte]int64, ms ...Episode) Last {
+		l := Last{Found: true, SentAt: at(sentAt), Revs: map[[33]byte]int64{}}
+		for _, e := range ms {
+			l.Firing = append(l.Firing, e.Member)
+			if n, ok := revs[e.Key]; ok {
+				l.Revs[e.Member.Bytes()] = n
+			}
+		}
+		return l
+	}
+	n0 := map[[24]byte]int64{a: 0, b: 0}
+	ea, eb := ep(a, "firing", 0, nil, 1), ep(b, "firing", 0, nil, 2)
+	eaEnd, ebEnd := ep(a, "firing", 0, tp(50), 3), ep(b, "firing", 0, tp(50), 4)
+	rules := func(sa, sb RuleState) map[uuid.UUID]RuleState { return map[uuid.UUID]RuleState{rA: sa, rB: sb} }
+	type want struct {
+		reason, status   string
+		firing, resolved []Member
+	}
+	w := at(100)
+	cases := []struct {
+		name   string
+		eps    []Episode
+		last   Last
+		rules  map[uuid.UUID]RuleState
+		legacy int64
+		send   bool
+		want   want
+	}{
+		{"1 no row, nothing active", nil, Last{}, rules(on(0), on(0)), 0, true, want{}},
+		{"2 no row, active", []Episode{ea}, Last{}, rules(on(0), on(0)), 0, true, want{"first", "firing", []Member{ea.Member}, nil}},
+		{"3 new member", []Episode{ea, eb}, lastOf(90, n0, ea), rules(on(0), on(0)), 0, true,
+			want{"new_alerts", "firing", []Member{ea.Member, eb.Member}, nil}},
+		{"2 fresh member (notify off and on)", []Episode{ea}, lastOf(90, n0, ea), rules(on(2), on(0)), 0, true,
+			want{"first", "firing", []Member{ea.Member}, nil}},
+		{"2 fresh member, a resolution rides along", []Episode{ea, ebEnd}, lastOf(90, n0, ea, eb), rules(on(2), on(0)), 0, true,
+			want{"first", "firing", []Member{ea.Member}, []Member{eb.Member}}},
+		{"4 all resolved", []Episode{eaEnd}, lastOf(90, n0, ea), rules(on(0), on(0)), 0, true,
+			want{"all_resolved", "resolved", nil, []Member{ea.Member}}},
+		{"4 all resolved, sendResolved off", []Episode{eaEnd}, lastOf(90, n0, ea), rules(on(0), on(0)), 0, false,
+			want{"all_resolved", "resolved", nil, []Member{ea.Member}}},
+		{"5 some resolved", []Episode{ea, ebEnd}, lastOf(90, n0, ea, eb), rules(on(0), on(0)), 0, true,
+			want{"some_resolved", "firing", []Member{ea.Member}, []Member{eb.Member}}},
+		{"7 some resolved, sendResolved off", []Episode{ea, ebEnd}, lastOf(90, n0, ea, eb), rules(on(0), on(0)), 0, false, want{}},
+		{"6 repeat", []Episode{ea}, lastOf(0, n0, ea), rules(on(0), on(0)), 0, true, want{"repeat", "firing", []Member{ea.Member}, nil}},
+		{"7 nothing new", []Episode{ea}, lastOf(90, n0, ea), rules(on(0), on(0)), 0, true, want{}},
+		{"5 H with B resolved", []Episode{ea, ebEnd}, lastOf(90, n0, ea, eb), rules(held, on(0)), 0, true,
+			want{"some_resolved", "firing", []Member{ea.Member}, []Member{eb.Member}}},
+		{"7 withdrawn only", nil, lastOf(90, n0, ea), rules(on(0), on(0)), 0, true, want{}},
+		{"6 withdrawn held A is not in H", []Episode{eb}, lastOf(0, n0, ea, eb), rules(held, on(0)), 0, true,
+			want{"repeat", "firing", []Member{eb.Member}, nil}},
+		{"2 legacy member reads the group's revision", []Episode{ea}, lastOf(90, nil, ea), rules(on(3), on(0)), 1, true,
+			want{"first", "firing", []Member{ea.Member}, nil}},
+	}
+	if len(cases) != 15 {
+		t.Fatalf("%d rows, want 15", len(cases))
+	}
+	for _, c := range cases {
+		win := WindowRouted(c.eps, c.last, w, c.rules, c.legacy)
+		d := DecideRouted(c.last, win, w, time.Hour, c.send)
+		got := want{reason: d.Reason, status: d.Status, firing: membersOf(append(append([]Episode(nil), win.Active...), win.Held...)),
+			resolved: membersOf(win.Resolved)}
+		if !d.Send {
+			got = want{}
+		}
+		if len(got.firing) == 0 {
+			got.firing = nil
+		}
+		if len(got.resolved) == 0 {
+			got.resolved = nil
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s:\n got %+v\nwant %+v", c.name, got, c.want)
+		}
+	}
 }

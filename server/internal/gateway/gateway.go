@@ -70,6 +70,9 @@ type Deps struct {
 	// RuleSource plans a rule preview's draft as the evaluator's tick does (#528 §3.6); nil with a
 	// PulsusDB client is a source over that client and Types.
 	RuleSource *pdbsource.Source
+	// Policies is the notification policy service (#575); nil (or a zero Org) answers its routes
+	// with 503.
+	Policies NotificationPolicies
 	// Org is the organisation of every request until authentication lands (D12).
 	Org core.OrgID
 	// AuditPartitions is the audit partition health for /readyz; nil reports unknown.

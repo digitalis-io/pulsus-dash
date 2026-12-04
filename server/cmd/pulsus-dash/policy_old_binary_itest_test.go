@@ -1,0 +1,294 @@
+//go:build itest
+
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// policyMigration is the schema version that added notification policies (#575).
+const policyMigration = 16
+
+// oldLeader is a previous release serving (and leading the alerting) until stop.
+type oldLeader struct {
+	addr string
+	stop func()
+}
+
+// startOldLeader starts the previous release with delivery on (a KEK, loopback egress), the
+// admin listener off; stop ends it and waits for its exit.
+func startOldLeader(t *testing.T, bin string, db *storetest.TestDB, org, kek string) oldLeader {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cfg, env := dbConfig(t, db, seedYAML+"server:\n  listen: "+addr+"\n  admin_listen: \"\"\n"+"kek:\n  provider: file\n  key_ref: file:"+kek+"\n"+
+		"egress:\n  allow_http: true\n  exceptions: [{org: "+org+", cidr: 127.0.0.0/8}]\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(ctx, bin, "serve", "--api-only", "--config", cfg) //nolint:gosec // the test's own build of the previous release
+	cmd.Env = slices.DeleteFunc(env, func(v string) bool { return v == deliveryOff || v == adminOff })
+	var out lockedBuffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		cancel()
+		t.Fatalf("start the previous release: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		_ = cmd.Process.Signal(os.Interrupt)
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+			cancel()
+			<-done
+		}
+		cancel()
+	}
+	t.Cleanup(stop)
+	c := http.Client{Timeout: 2 * time.Second}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		resp, err := c.Get("http://" + addr + "/readyz")
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == 200 {
+				return oldLeader{addr: addr, stop: stop}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the previous release is not ready after 30 s; output %q", out.String())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// policyEnv is a migrated database with the policy service in-process.
+type policyEnv struct {
+	db  *storetest.TestDB
+	app *store.Db
+	pol *policy.Service
+	org core.OrgID
+	kek string
+	rc  *notifytest.Receiver
+	dsp *pgx.Conn // a superuser session marked as the dispatcher
+}
+
+func newPolicyEnv(t *testing.T, c storetest.Cluster) *policyEnv {
+	t.Helper()
+	db := storetest.NewDB(t, c)
+	if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{Seed: staticSeed}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	app, err := store.Open(itestCtx(t), db.AppURL, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	org := core.OrgID(uuid.MustParse(storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")))
+	kek, _ := kekFile(t, t.TempDir(), "kek")
+	conn, err := pgx.Connect(itestCtx(t), db.SuperURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	if _, err := conn.Exec(itestCtx(t), "SELECT set_config('pulsus.dispatcher', '2', false)"); err != nil {
+		t.Fatal(err)
+	}
+	return &policyEnv{db: db, app: app, pol: policy.NewService(policy.Options{DB: app}), org: org, kek: kek, rc: notifytest.NewReceiver(t), dsp: conn}
+}
+
+// exec runs a statement as the dispatcher would (past the guard).
+func (p *policyEnv) exec(t *testing.T, sql string, args ...any) {
+	t.Helper()
+	if _, err := p.dsp.Exec(itestCtx(t), sql, args...); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+func (p *policyEnv) save(t *testing.T, tree string) {
+	t.Helper()
+	rc := &core.RequestCtx{Org: p.org, Actor: core.LocalActor(), RequestID: "itest"}
+	v, err := p.pol.Get(itestCtx(t), rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.pol.Save(itestCtx(t), rc, v.Version, []byte(tree)); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+}
+
+// emitEvent writes a firing outbox event of rule (no rule row: no evaluator reads it).
+func (p *policyEnv) emitEvent(t *testing.T, rule uuid.UUID, lh byte) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"v": 1, "rule": "r", "ruleId": rule.String(), "version": 1, "placeholder": false,
+		"labels": map[string]string{"series": "s"}, "from": "pending", "to": "firing", "flags": []string{}, "data": "ok",
+		"t": time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), "value": 1, "severity": "SEV2", "notify": true})
+	idem := make([]byte, 32)
+	_, _ = rand.Read(idem)
+	storetest.Exec(t, p.db.SuperURL, `INSERT INTO alert_events (org_id, rule_id, labels_hash, kind, idem_key, fencing, body, visible_at)
+		VALUES ($1, $2, $3, 'transition', $4, 1, $5::jsonb, now())`, uuid.UUID(p.org), rule, []byte{0, 0, 0, 0, 0, 0, 0, lh}, idem, string(body))
+}
+
+// state is a digest of every dispatcher table of the organisation.
+func (p *policyEnv) state(t *testing.T) string {
+	t.Helper()
+	return storetest.QueryString(t, p.db.SuperURL, `SELECT concat_ws('|',
+		(SELECT string_agg(encode(group_hash, 'hex') || next_flush_at::text, ',' ORDER BY group_hash) FROM notify_groups WHERE org_id = $1),
+		(SELECT string_agg(encode(alert_key, 'hex') || coalesce(ends_at::text, '-'), ',' ORDER BY alert_key, starts_at) FROM notify_alerts WHERE org_id = $1),
+		(SELECT count(*)::text FROM nflog_lineages WHERE org_id = $1), (SELECT count(*)::text FROM nflog WHERE org_id = $1),
+		(SELECT count(*)::text FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL))`, uuid.UUID(p.org))
+}
+
+// startLeader starts this release with delivery on as the alerting leader.
+func (p *policyEnv) startLeader(t *testing.T) *served {
+	t.Helper()
+	cfg, env := dbConfig(t, p.db, seedYAML+"kek:\n  provider: file\n  key_ref: file:"+p.kek+"\n"+
+		"egress:\n  allow_http: true\n  exceptions: [{org: "+p.org.String()+", cidr: 127.0.0.0/8}]\n")
+	s := startServe(t, cfg, append(env, deliveryOn))
+	s.waitReady(t)
+	return s
+}
+
+// TestDispatchGuardOldLeader (N2): the previous release leading the alerting (a) delivers for an
+// organisation at version 0; (b) once a first version is saved (pending) its dispatcher changes
+// nothing of that organisation (groups, deadlines, episodes, lineages, nflog, consumption); (c) a
+// retained legacy group due for a repeat only under the new version's timings is left alone too.
+// After the upgrade each firing is sent once and the legacy group repeats at the new version's
+// repeat interval.
+func TestDispatchGuardOldLeader(t *testing.T) {
+	bin := oldBinary(t)
+	if oldSchema(t) >= policyMigration {
+		t.Skip("the dispatch guard needs a previous release before migration 16")
+	}
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			p := newPolicyEnv(t, c)
+			old := startOldLeader(t, bin, p.db, p.org.String(), p.kek)
+			cp := []byte(`{"uid":"cp-a","name":"cp-a","isDefault":true,"delivery":{"retries":2,"timeoutSeconds":5,"sendResolved":true},
+				"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"value":"` + p.rc.URL + `/a"}}}]}`)
+			if code, _, b := doAt(t, old.addr, "POST", "/api/dash/v1/alerting/contact-points", cp); code != 201 {
+				t.Fatalf("old create contact point = %d %s", code, b)
+			}
+			r1, r2 := uuid.New(), uuid.New()
+			p.emitEvent(t, r1, 1)
+			p.rc.Wait(t, 1, 60*time.Second) // (a) delivered at version 0
+			p.save(t, `{"groupInterval":"10s","repeatInterval":"1m","routes":[]}`)
+			p.emitEvent(t, r2, 1)
+			// (c) The legacy group is due now; only the new version's repeat (1 m) would send.
+			p.exec(t, "UPDATE notify_groups SET next_flush_at = now() WHERE org_id = $1", uuid.UUID(p.org))
+			p.exec(t, "UPDATE nflog SET sent_at = sent_at - interval '2 minutes' WHERE org_id = $1", uuid.UUID(p.org))
+			before := p.state(t)
+			time.Sleep(15 * time.Second) // many passes of the previous release
+			if after := p.state(t); after != before {
+				t.Fatalf("the previous release changed the dispatcher's state:\n%s\n%s", before, after)
+			}
+			if n := p.rc.Count(); n != 1 {
+				t.Fatalf("%d POSTs while the first version is pending, want 1", n)
+			}
+			old.stop()
+			s := p.startLeader(t)
+			defer s.stop(t)
+			ps := p.rc.Wait(t, 3, 90*time.Second)
+			time.Sleep(3 * time.Second)
+			if n := p.rc.Count(); n != 3 {
+				t.Fatalf("%d POSTs after the upgrade, want 3 (r2's first, r1's repeat)", n)
+			}
+			var got []string
+			for _, x := range ps[1:] {
+				var b map[string]any
+				_ = json.Unmarshal(x.Body, &b)
+				got = append(got, b["notificationReason"].(string))
+			}
+			slices.Sort(got)
+			if strings.Join(got, ",") != "first,repeat" {
+				t.Errorf("after the upgrade %v, want first and repeat", got)
+			}
+		})
+	}
+}
+
+// TestOldReleaseDeleteInUse (R3-4): the previous release's API cannot delete a contact point
+// named by (a) a pending head, (b) the routed version, or (c) an open group: each DELETE is
+// refused (PD409 from the trigger), the contact point stays live, and a firing routed to it is
+// delivered after the upgrade.
+func TestOldReleaseDeleteInUse(t *testing.T) {
+	bin := oldBinary(t)
+	if oldSchema(t) >= policyMigration {
+		t.Skip("the in-use trigger needs a previous release before migration 16")
+	}
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			p := newPolicyEnv(t, c)
+			old := startOldLeader(t, bin, p.db, p.org.String(), p.kek)
+			cp := []byte(`{"uid":"x","name":"x","delivery":{"retries":2,"timeoutSeconds":5,"sendResolved":true},
+				"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"value":"` + p.rc.URL + `/x"}}}]}`)
+			code, h, b := doAt(t, old.addr, "POST", "/api/dash/v1/alerting/contact-points", cp)
+			if code != 201 {
+				t.Fatalf("old create contact point = %d %s", code, b)
+			}
+			etag := h.Get("ETag")
+			refused := func(what string) {
+				t.Helper()
+				if code, _, b := doAt(t, old.addr, "DELETE", "/api/dash/v1/alerting/contact-points/x", nil, "If-Match", etag); code >= 200 && code < 300 {
+					t.Fatalf("%s: the old DELETE = %d %s, want refused", what, code, b)
+				}
+				if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM contact_points WHERE uid = 'x' AND deleted_at IS NULL"); n != 1 {
+					t.Fatalf("%s: x is not live", what)
+				}
+			}
+			p.save(t, `{"receiver":"x","routes":[]}`)
+			refused("(a) pending head")
+			p.exec(t, `INSERT INTO dispatch_state (org_id, enabled_at, policy_version) VALUES ($1, now(), 1)
+				ON CONFLICT (org_id) DO UPDATE SET policy_version = 1`, uuid.UUID(p.org))
+			p.save(t, `{"routes":[]}`)
+			refused("(b) routed version")
+			p.exec(t, "UPDATE dispatch_state SET policy_version = 2 WHERE org_id = $1", uuid.UUID(p.org))
+			p.exec(t, `INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, next_flush_at, created_at, fencing, receiver_ref, decided)
+				VALUES ($1, sha256('g'::bytea), 'r', 'r1|x|{}', now() + interval '1 hour', now(), 0, 'x', true)`, uuid.UUID(p.org))
+			refused("(c) open group")
+			p.exec(t, "DELETE FROM notify_groups WHERE org_id = $1", uuid.UUID(p.org))
+			p.save(t, `{"receiver":"x","groupWait":"1s","routes":[]}`)
+			old.stop()
+			s := p.startLeader(t)
+			defer s.stop(t)
+			p.emitEvent(t, uuid.New(), 1)
+			ps := p.rc.Wait(t, 1, 60*time.Second)
+			if ps[0].Path != "/x" {
+				t.Errorf("delivered to %s, want x", ps[0].Path)
+			}
+		})
+	}
+}

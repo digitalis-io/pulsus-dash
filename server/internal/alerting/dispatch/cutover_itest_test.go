@@ -1,0 +1,463 @@
+//go:build itest
+
+package dispatch
+
+import (
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// The cutover itests (#575 §4.1, §4.4): the dispatcher assigns the boundary B of a saved policy,
+// finishes the pre-B work under the routed version and switches in one fenced transaction.
+
+// TestSaveHeldOpen (N1): a save held open across three passes changes nothing (the passes route
+// under v); after its commit the next pass picks B after the commit: the events up to E_B are
+// placed under v, then the switch moves them, and later ones go under P.
+func TestSaveHeldOpen(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-r1", false)
+			e.cp(t, e.org, "cp-r2", false)
+			r := e.ruleT(t, e.org, "a", "A")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"receiver":"cp-r1","groupInterval":"10s","routes":[]}`)
+			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{})
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			inTx, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			e.hookMu.Lock()
+			e.saveHook = func(context.Context) error {
+				once.Do(func() { close(inTx) })
+				<-release
+				return nil
+			}
+			e.hookMu.Unlock()
+			saved := make(chan error, 1)
+			go func() {
+				_, err := e.pol.Save(itestCtx(t), rcOf(e.org), 1, []byte(`{"receiver":"cp-r2","groupInterval":"10s","routes":[]}`))
+				saved <- err
+			}()
+			<-inTx
+			e.emitL(t, e.org, r, 2, "firing", t0.Add(20*time.Second), map[string]string{})
+			e.passAt(t, d, w, t0.Add(20*time.Second))
+			e.passAt(t, d, w, t0.Add(30*time.Second))
+			e.emitL(t, e.org, r, 3, "firing", t0.Add(40*time.Second), map[string]string{})
+			e.passAt(t, d, w, t0.Add(40*time.Second))
+			if e.routedVersion(e.org) != 1 {
+				t.Fatal("switched while the save was open")
+			}
+			before := summary(e.sent(t, e.org))
+			want := fmt.Sprintf("first@cp-r1[%s|] new_alerts@cp-r1[%s|] new_alerts@cp-r1[%s|]", fp(r, 1),
+				strings.Join(sorted(fp(r, 1), fp(r, 2)), ","), strings.Join(sorted(fp(r, 1), fp(r, 2), fp(r, 3)), ","))
+			if before != want {
+				t.Fatalf("while the save was open: %s, want %s", before, want)
+			}
+			close(release)
+			if err := <-saved; err != nil {
+				t.Fatalf("save: %v", err)
+			}
+			commit := t0.Add(45 * time.Second)
+			e.emitL(t, e.org, r, 4, "firing", commit, map[string]string{})
+			e.passAt(t, d, w, commit)
+			if e.routedVersion(e.org) != 2 {
+				t.Fatal("not switched after the commit")
+			}
+			if sw := e.q(`SELECT (switched_at >= $2)::text FROM dispatch_state WHERE org_id = $1`, e.org, commit); sw != "true" {
+				t.Errorf("B is before the commit")
+			}
+			e.emitL(t, e.org, r, 5, "firing", t0.Add(50*time.Second), map[string]string{})
+			e.passTimes(t, d, w, t0, 50*time.Second, 55*time.Second, 70*time.Second)
+			js := e.sent(t, e.org)
+			if got := summary(to(js, "cp-r1")); got != before {
+				t.Errorf("R1 after the switch: %s, want nothing new", got)
+			}
+			r2 := to(js, "cp-r2")
+			if len(r2) != 1 || r2[0].N.Reason != "first" || len(r2[0].N.Firing) != 5 {
+				t.Errorf("R2 %s, want first with the five alerts", summary(r2))
+			}
+		})
+	}
+}
+
+// TestBoundaryBothSides (R1-2): after a takeover with a group overdue at W1 and events pending on
+// both sides of where B falls, ingest stops at E_B, W1 is decided under v with its cutoff at most
+// E_B (an event after E_B never holds it), the switch commits, and the later events and deadlines
+// go under P.
+func TestBoundaryBothSides(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-r1", false)
+			e.cp(t, e.org, "cp-r2", false)
+			r := e.ruleT(t, e.org, "a", "A")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"receiver":"cp-r1","routes":[]}`)
+			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{})
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			f := t0.Add(10 * time.Second)
+			e.emitL(t, e.org, r, 2, "firing", f.Add(time.Minute), map[string]string{}) // pending across the outage
+			e.put(t, e.org, `{"receiver":"cp-r2","routes":[]}`)
+			d2, _ := e.dispatcher(t, tt)
+			w2 := e.leader(t)
+			b := f.Add(10 * time.Minute)
+			emitted := false
+			d2.withHook(func(_ context.Context, p hookPoint, _ string) error {
+				if p == hookCutAssigned && !emitted {
+					emitted = true
+					e.emitL(t, e.org, r, 3, "firing", b, map[string]string{}) // after E_B
+				}
+				return nil
+			})
+			e.passAt(t, d2, w2, b)
+			if !emitted || e.routedVersion(e.org) != 2 {
+				t.Fatalf("cut assigned %v, routed %d", emitted, e.routedVersion(e.org))
+			}
+			js := e.sent(t, e.org)
+			want := fmt.Sprintf("first@cp-r1[%s|] new_alerts@cp-r1[%s|]", fp(r, 1), strings.Join(sorted(fp(r, 1), fp(r, 2)), ","))
+			if got := summary(js); got != want {
+				t.Fatalf("after the takeover pass: %s, want %s", got, want)
+			}
+			e.passTimes(t, d2, w2, b, 10*time.Second, 5*time.Minute)
+			js = e.sent(t, e.org)
+			if got := summary(to(js, "cp-r1")); got != want {
+				t.Errorf("R1 %s, want nothing after the switch", got)
+			}
+			if r2 := to(js, "cp-r2"); len(r2) != 1 || r2[0].N.Reason != "first" || len(r2[0].N.Firing) != 3 {
+				t.Errorf("R2 %s, want first with three alerts", summary(r2))
+			}
+		})
+	}
+}
+
+// TestTakeoverMoveInOutbox (N3): an event re-opening A, pending at a takeover, is folded under v:
+// A's new episode goes to R1 and is decided there at W < B; the switch withdraws it from R1 (no
+// resolved to R1) and R2 gets first.
+func TestTakeoverMoveInOutbox(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-r1", false)
+			e.cp(t, e.org, "cp-r2", false)
+			r := e.ruleT(t, e.org, "a", "A")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"receiver":"cp-r1","routes":[]}`)
+			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{})
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			f := t0.Add(10 * time.Second)
+			e.emitL(t, e.org, r, 1, "resolved", f.Add(time.Minute), map[string]string{})
+			e.emitL(t, e.org, r, 1, "firing", f.Add(2*time.Minute), map[string]string{})
+			e.put(t, e.org, `{"receiver":"cp-r2","routes":[]}`)
+			d2, _ := e.dispatcher(t, tt)
+			w2 := e.leader(t)
+			e.passTimes(t, d2, w2, f, 7*time.Minute, 7*time.Minute+10*time.Second, 10*time.Minute, 15*time.Minute)
+			js := e.sent(t, e.org)
+			a := fp(r, 1)
+			if got, want := summary(to(js, "cp-r1")), fmt.Sprintf("first@cp-r1[%s|] new_alerts@cp-r1[%s|%s]", a, a, a); got != want {
+				t.Errorf("R1 %s, want %s", got, want)
+			}
+			if r2 := to(js, "cp-r2"); len(r2) != 1 || r2[0].N.Reason != "first" {
+				t.Errorf("R2 %s, want first", summary(r2))
+			}
+		})
+	}
+}
+
+// TestCutoverStallDeferred (R4-1): a pre-B group that fails every flush does not block the others:
+// the leader drops B, counts the deferral and runs the old version's pass, so a healthy group's new
+// firing and resolution are delivered under v; the switch commits once the failing group clears.
+func TestCutoverStallDeferred(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-r1", false)
+			e.cp(t, e.org, "cp-r2", false)
+			r := e.ruleT(t, e.org, "a", "A")
+			d, reg := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"receiver":"cp-r1","groupBy":["team"],"groupInterval":"10s","routes":[]}`)
+			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{"team": "g1"})
+			e.emitL(t, e.org, r, 2, "firing", t0, map[string]string{"team": "g2"})
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			e.put(t, e.org, `{"receiver":"cp-r2","groupBy":["team"],"groupInterval":"10s","routes":[]}`)
+			var mu sync.Mutex
+			failing := true
+			d.withHook(func(_ context.Context, p hookPoint, reason string) error {
+				mu.Lock()
+				defer mu.Unlock()
+				if p == hookFlushBeforeSnapshot && failing && reason == `r1|cp-r1|{team="g1"}` {
+					return errCrash
+				}
+				return nil
+			})
+			e.passAt(t, d, w, t0.Add(25*time.Second))
+			e.emitL(t, e.org, r, 3, "firing", t0.Add(26*time.Second), map[string]string{"team": "g2"})
+			e.passAt(t, d, w, t0.Add(31*time.Second))
+			e.emitL(t, e.org, r, 3, "resolved", t0.Add(35*time.Second), map[string]string{"team": "g2"})
+			e.passAt(t, d, w, t0.Add(41*time.Second))
+			if e.routedVersion(e.org) != 1 {
+				t.Fatal("switched while a pre-B group failed")
+			}
+			if n := counter(t, reg, "dash_alerting_policy_cutover_deferred_total"); n < 1 {
+				t.Errorf("deferred %v, want > 0", n)
+			}
+			g2 := `r1|cp-r1|{team="g2"}`
+			var healthy []string
+			for _, j := range to(e.sent(t, e.org), "cp-r1") {
+				if j.N.GroupKey == g2 {
+					healthy = append(healthy, j.N.Reason)
+				}
+			}
+			if strings.Join(healthy, ",") != "first,new_alerts,some_resolved" {
+				t.Errorf("the healthy group got %v under v, want first,new_alerts,some_resolved", healthy)
+			}
+			mu.Lock()
+			failing = false
+			mu.Unlock()
+			e.passAt(t, d, w, t0.Add(51*time.Second))
+			e.passAt(t, d, w, t0.Add(52*time.Second))
+			if e.routedVersion(e.org) != 2 {
+				t.Errorf("not switched once the failing group cleared")
+			}
+		})
+	}
+}
+
+// TestPruneUsesMaxRepeat (§4.4): the retention cut of a routed organisation is now − (the longest
+// repeat of its routed version, at least 4 h, + 24 h): a dead lineage 2.5 days old is kept with a
+// repeat of 2 d, and pruned in an organisation at version 0 (cut 28 h).
+func TestPruneUsesMaxRepeat(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			e.cp(t, e.orgP, "cp-p", true)
+			r := e.ruleT(t, e.org, "a", "A")
+			p := e.ruleT(t, e.orgP, "p", "P")
+			d, _ := e.dispatcher(t, Timing{GroupWait: 200 * time.Millisecond, GroupInterval: time.Minute, RepeatInterval: time.Hour})
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"repeatInterval":"2d","routes":[]}`)
+			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{})
+			e.emit(t, e.orgP, p, 1, "firing", t0, time.Time{})
+			e.passTimes(t, d, w, t0, 0, 200*time.Millisecond, 10*time.Second)
+			e.emitL(t, e.org, r, 1, "resolved", t0.Add(time.Minute), map[string]string{})
+			e.emit(t, e.orgP, p, 1, "resolved", t0.Add(time.Minute), time.Time{})
+			e.passTimes(t, d, w, t0, time.Minute, 2*time.Minute, 6*time.Minute)
+			lineages := func(org core.OrgID) int {
+				return e.n(t, "SELECT count(*) FROM nflog_lineages WHERE org_id = $1", uuid.UUID(org))
+			}
+			if lineages(e.org) != 1 || lineages(e.orgP) != 1 {
+				t.Fatalf("lineages %d/%d before the prune", lineages(e.org), lineages(e.orgP))
+			}
+			if _, err := d.Prune(itestCtx(t), t0.Add(60*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			if lineages(e.org) != 1 {
+				t.Errorf("the routed organisation's lineage was pruned (cut 3 d)")
+			}
+			if lineages(e.orgP) != 0 {
+				t.Errorf("the version-0 organisation's lineage was kept (cut 28 h)")
+			}
+		})
+	}
+}
+
+// cutTrees are the policy versions TestCutoverLeaderKilled moves between.
+var cutTrees = []string{
+	`{"groupBy":["team"],"routes":[{"name":"x","matchers":[{"name":"team","op":"=","value":"x"}],"receiver":"cp-a"},{"name":"y","receiver":"cp-b"}]}`,
+	`{"groupBy":["team"],"routes":[{"name":"x","matchers":[{"name":"team","op":"=","value":"x"}],"receiver":"cp-b","continue":true},{"name":"all","receiver":"cp-c","groupWait":"30s"}]}`,
+	`{"groupBy":["alertname"],"routes":[{"name":"x","matchers":[{"name":"team","op":"=~","value":"x|y"}],"receiver":"cp-a","groupInterval":"2m"}]}`,
+	`{"receiver":"cp-c","groupBy":["..."],"routes":[]}`,
+}
+
+// killRun is one run of the scenario: the decisions per (receiver, group key), the jobs and the
+// receiver's replay.
+type killRun struct {
+	decisions map[string][]string
+	jobs      []sentJob
+	e         *henv
+}
+
+func runKillScenario(t *testing.T, c storetest.Cluster, kill bool) killRun {
+	e := newEnv(t, c)
+	for _, uid := range []string{"cp-a", "cp-b", "cp-c"} {
+		e.cp(t, e.org, uid, false)
+	}
+	e.cp(t, e.org, "cp-d", true)
+	rules := []uuid.UUID{e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")}
+	newLeader := func() (*Dispatcher, *twriter) {
+		d, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", Timing: tt, Budget: 60 * time.Second,
+			Logger: e.logger})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d, e.leader(t)
+	}
+	d, w := newLeader()
+	scen := rand.New(rand.NewPCG(575, 1))
+	kills := rand.New(rand.NewPCG(575, 2))
+	t0 := e.clock.Now()
+	e.clock.Set(t0)
+	e.route(t, d, w, e.org, `{"groupBy":["team"],"routes":[]}`)
+	firing := map[byte]bool{}
+	now := t0
+	// pass runs passes at now until one completes, killing the leader at the hook points in the kill
+	// run (a killed pass is retried at the same clock by a new leader), then one more pass.
+	pass := func() {
+		for {
+			ctx, cancel := context.WithCancel(itestCtx(t))
+			crashed := false
+			if kill {
+				d.withHook(func(_ context.Context, p hookPoint, _ string) error {
+					if (p == hookSwitchBeforeCommit || p == hookSwitchCommitted || p == hookFlushAfterNflog) && kills.IntN(5) == 0 {
+						crashed = true
+						cancel()
+						return errCrash
+					}
+					return nil
+				})
+				w.mu.Lock()
+				w.twice = kills.IntN(6) == 0 // a lost reply: the work is retried in a second transaction
+				w.mu.Unlock()
+			}
+			e.clock.Set(now)
+			err := d.work(ctx, w)
+			cancel()
+			if !crashed {
+				if err != nil {
+					t.Fatalf("pass: %v", err)
+				}
+				break
+			}
+			d, w = newLeader()
+		}
+		if kill {
+			d.withHook(nil)
+			w.mu.Lock()
+			w.twice = false
+			w.mu.Unlock()
+		}
+		e.clock.Set(now)
+		e.pass(t, d, w)
+	}
+	for range 200 {
+		switch x := scen.IntN(100); {
+		case x < 40:
+			lh := byte(1 + scen.IntN(8))
+			team := []string{"x", "y", "z"}[scen.IntN(3)]
+			e.emitL(t, e.org, rules[int(lh)%2], lh, "firing", now, map[string]string{"team": team})
+			firing[lh] = true
+		case x < 65:
+			lh := byte(1 + scen.IntN(8))
+			if firing[lh] {
+				e.emitL(t, e.org, rules[int(lh)%2], lh, "resolved", now, map[string]string{})
+				delete(firing, lh)
+			}
+		case x < 80:
+			e.put(t, e.org, cutTrees[scen.IntN(len(cutTrees))])
+		}
+		now = now.Add(time.Duration(1+scen.IntN(40)) * time.Second)
+		pass()
+	}
+	for range 12 {
+		now = now.Add(time.Minute)
+		pass()
+	}
+	rows, err := e.super.Rows(`SELECT p.uid || ' ' || n.group_key, n.reason || ' ' || n.firing::text || ' ' || n.resolved::text || ' ' ||
+		to_char(n.window_start AT TIME ZONE 'UTC', 'HH24:MI:SS.MS') FROM nflog n JOIN nflog_lineages l ON l.org_id = n.org_id AND l.id = n.lineage_id
+		JOIN contact_points p ON p.org_id = l.org_id AND p.id = l.receiver WHERE n.org_id = $1 ORDER BY n.window_start, n.group_key, n.seq`, e.org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := killRun{decisions: map[string][]string{}, jobs: e.sent(t, e.org), e: e}
+	for _, r := range rows {
+		out.decisions[r[0]] = append(out.decisions[r[0]], r[1])
+	}
+	return out
+}
+
+// TestCutoverLeaderKilled (itest:alert-ha-failover, T16-013, ENT-029): 200 random firings,
+// resolutions and policy edits, with the leader killed at random before and after the switch's
+// commit and after a flush's nflog row, and lost commit replies: per group, the decisions equal
+// those of the same scenario without kills; every decision's job reaches each integration once;
+// at the fake receiver each resolution closes an open firing, and every active member is firing at
+// the receiver of its group (R4-4).
+func TestCutoverLeaderKilled(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ref := runKillScenario(t, c, false)
+			got := runKillScenario(t, c, true)
+			keys := map[string]bool{}
+			for k := range ref.decisions {
+				keys[k] = true
+			}
+			for k := range got.decisions {
+				keys[k] = true
+			}
+			sorted := make([]string, 0, len(keys))
+			for k := range keys {
+				sorted = append(sorted, k)
+			}
+			sort.Strings(sorted)
+			for _, k := range sorted {
+				if a, b := strings.Join(ref.decisions[k], "\n"), strings.Join(got.decisions[k], "\n"); a != b {
+					t.Errorf("group %s:\nwithout kills:\n%s\nwith kills:\n%s", k, a, b)
+				}
+			}
+			e := got.e
+			if n := e.n(t, "SELECT count(*) - count(DISTINCT idem_key) FROM delivery_jobs WHERE org_id = $1", e.org); n != 0 {
+				t.Errorf("%d duplicate job keys", n)
+			}
+			if a, b := e.n(t, "SELECT coalesce(sum(jobs), 0) FROM nflog WHERE org_id = $1", e.org),
+				e.n(t, "SELECT count(*) FROM delivery_jobs WHERE org_id = $1 AND kind = 'notification'", e.org); a != b {
+				t.Errorf("nflog counts %d jobs, %d enqueued", a, b)
+			}
+			s := replay(got.jobs)
+			if len(s.unmatched) != 0 {
+				t.Errorf("resolutions without an open firing: %v", s.unmatched)
+			}
+			rows, err := e.super.Rows(`SELECT p.uid, g.group_key, encode(a.alert_key, 'hex') FROM notify_alerts a
+				JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
+				JOIN contact_points p ON p.org_id = g.org_id AND p.id = g.receiver WHERE a.org_id = $1 AND a.ends_at IS NULL`, e.org)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range rows {
+				var rule uuid.UUID
+				copy(rule[:], hexBytes(t, r[2])[:16])
+				k := fireKey{r[0], r[1], fp(rule, hexBytes(t, r[2])[23])}
+				if !s.open[k] {
+					t.Errorf("active member %v is not firing at its receiver", k)
+				}
+			}
+		})
+	}
+}
+
+func hexBytes(t *testing.T, s string) []byte {
+	t.Helper()
+	out := make([]byte, len(s)/2)
+	if _, err := fmt.Sscanf(s, "%x", &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}

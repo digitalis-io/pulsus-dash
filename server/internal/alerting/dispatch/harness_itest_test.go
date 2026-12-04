@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
@@ -128,6 +129,10 @@ type henv struct {
 	logs   *syncBuffer
 	logger *slog.Logger
 	worker *notify.Worker
+	// pol is the notification policy service (#575); savers set its hook through saveHook.
+	pol      *policy.Service
+	saveHook func(ctx context.Context) error
+	hookMu   sync.Mutex
 }
 
 func newEnv(t *testing.T, c storetest.Cluster) *henv {
@@ -196,6 +201,15 @@ func newEnv(t *testing.T, c storetest.Cluster) *henv {
 		t.Fatal(err)
 	}
 	e.worker = w
+	e.pol = policy.NewService(policy.Options{DB: db, Clock: e.clock.Now, Logger: logger, BeforeCommit: func(ctx context.Context) error {
+		e.hookMu.Lock()
+		h := e.saveHook
+		e.hookMu.Unlock()
+		if h == nil {
+			return nil
+		}
+		return h(ctx)
+	}})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -217,10 +231,11 @@ func newEnv(t *testing.T, c storetest.Cluster) *henv {
 	return e
 }
 
-// cp seeds a contact point of org with one webhook integration posting to the receiver.
+// cp seeds a contact point of org with one webhook integration posting to the receiver; its uid
+// and name are name.
 func (e *henv) cp(t *testing.T, org core.OrgID, name string, def bool, opts ...func(*notifytest.ContactPoint)) uuid.UUID {
 	t.Helper()
-	c := notifytest.ContactPoint{Name: name, Retries: 2, Default: def, Hook: notifytest.Hook{URL: e.rc.URL + "/" + name}}
+	c := notifytest.ContactPoint{Name: name, UID: name, Retries: 2, Default: def, Hook: notifytest.Hook{URL: e.rc.URL + "/" + name}}
 	for _, o := range opts {
 		o(&c)
 	}
