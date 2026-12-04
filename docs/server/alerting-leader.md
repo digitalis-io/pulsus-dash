@@ -92,6 +92,10 @@ ADR-0073 §9):
    (`pg_terminate_backend`) and wait until it is gone from `pg_stat_activity` (≤ 300 ms), so it
    cannot commit later.
 4. Release by holder (this also covers a lease the terminated transaction committed) and `NOTIFY`.
+   The release sets `expires_at = '-infinity'` and stamps `vacant_since = now()` (#577): the
+   [pipeline watchdog](alert-watchdog.md#detection) measures the leader gap from it. An expiry, a
+   lease never held and an older release's release (no stamp) are stamped by the watchdog's first
+   pass that sees them.
 5. A standby woken by the `NOTIFY` acquires within its 500 ms attempt.
 6. Stop the heartbeat and delete this process's `members` row (2 s).
 
@@ -211,5 +215,7 @@ lease row every 20 ms.
 ## Not built yet
 
 - The yield to a candidate that can reach PulsusDB when the leader cannot (ADR-0073 §8): #593.
-- Routing, grouping and the timers that ADR-0073 §3 also puts on the leader: #575, #577.
+- Routing, grouping and the timers that ADR-0073 §3 also puts on the leader: #575. The
+  evaluation watchdog of ADR-0073 §3 runs lease-free on every replica instead
+  ([pipeline watchdog](alert-watchdog.md), ADR-0078); the `alerting/watchdog` lease row is unused.
 - The watchdog lease holder (`alerting/watchdog` is only seeded).

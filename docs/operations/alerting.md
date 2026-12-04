@@ -73,6 +73,7 @@ flowchart LR
 | Delivery workers | every replica | claim jobs from `delivery_jobs` per organisation, render and store the body once, send it, record every attempt ([alert delivery](../server/alert-delivery.md)) |
 | Egress client | every replica | the only way out for deliveries: refuses private, loopback, link-local and cluster addresses, follows no redirect, uses no proxy ([egress](../server/egress.md)) |
 | Secret store | every replica | decrypts contact point secrets only inside the send, under the key-encryption key (KEK) you mount ([KEK runbook](secrets-kek.md)) |
+| Pipeline watchdog | every replica, every 30 s, no lease | checks alerting itself per organisation (one replica at a time, by a row lock): rules not evaluating, no leader, a stalled outbox or dispatcher, failing contact points; records them as pipeline alerts and sends meta-alerts to the organisation's **fallback contact point** itself, so they need neither the leader nor the dispatcher ([pipeline watchdog](../server/alert-watchdog.md)) |
 
 A **fenced** transaction first checks, under a share lock on the lease row, that this process
 still holds the lease with its token. A leader that was paused or cut off and replaced therefore
@@ -330,6 +331,16 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_policy_cutover_deferred_total` | counter | policy switches put off because a group due before the boundary failed or was not reached |
 | `dash_alerting_dispatch_cutover_total` | counter; `outcome` (`switched`, `waiting`, `deferred`, `failed`) | policy switch attempts (`waiting`: events before the boundary still to fold) |
 
+### The pipeline watchdog
+
+| Metric | Type and labels | Meaning |
+|---|---|---|
+| `dash_alerting_watchdog_passes_total` | counter; `outcome` (`ok`, `error`) | this replica's watchdog passes |
+| `dash_alerting_watchdog_last_pass_timestamp_seconds` | gauge | when this replica last completed a pass |
+| `dash_alerting_leader_gap_seconds` | gauge | how long the leader lease has been vacant, as this replica's last visit saw it (0 while held) |
+| `dash_alerting_watchdog_visit_gap_seconds` | histogram | time between two watchdog visits of one organisation, by any replica (G in the bounds) |
+| `dash_alerting_pipeline_notifications_total` | counter; `outcome` (`enqueued`, `delivered`, `failed`, `no_fallback`, `no_destination`, `self`) | meta notifications enqueued and settled; visits that could not send (no fallback, no enabled fallback integration); visits where the fallback itself was failing |
+
 ### What to alert on
 
 Alert on the metrics; the logs and tables in the third column find the cause
@@ -345,7 +356,9 @@ Alert on the metrics; the logs and tables in the third column find the cause
 | Clock offset | `max(abs(dash_alerting_clock_offset_seconds)) > 2` for 5 min | `alerting_clock_offset`; NTP |
 | Evaluation behind | `histogram_quantile(0.99, sum by (le) (rate(dash_alerting_tick_lag_seconds_bucket[10m]))) > 10` for 10 min | `late` and `missed` in `rule_eval_stats`; `alerting_query_abandoned`, `alerting_query_source_wedged` |
 | Ticks missed | `sum(increase(dash_alerting_ticks_total{outcome="missed"}[15m])) > 0` | `missed_ranges` in `rule_eval_stats` ([evaluation behind](#evaluation-falling-behind)) |
-| Rules not evaluated | — (the watchdog is [#577](https://github.com/digitalis-io/pulsus-dash/issues/577)) | `evaluation.neverEvaluated` and `oldestEvalAgeMs` in the status; `alerting_rule_skipped`, `alerting_rule_plan_refused` |
+| Rules not evaluated | the watchdog's `rule_not_evaluating` and `evaluation_stalled` meta-alerts reach the fallback contact point ([pipeline alerts](#pipeline-meta-alerts)) | `evaluation.neverEvaluated` and `oldestEvalAgeMs`, and `pipeline.alerts` in the status; `alerting_rule_skipped`, `alerting_rule_plan_refused` |
+| Watchdog not running | `max(time() - dash_alerting_watchdog_last_pass_timestamp_seconds) > 120`, or `sum(increase(dash_alerting_watchdog_passes_total{outcome="error"}[15m])) > 3` | `alerting_watchdog_org_failed`, `alerting_watchdog_failed` |
+| Meta-alerts cannot be sent | `sum(increase(dash_alerting_pipeline_notifications_total{outcome=~"no_fallback\|no_destination"}[15m])) > 0` | `pipeline.blocked` in the status: set a fallback contact point, or enable one of its integrations |
 | Dispatch behind | `max(dash_alerting_outbox_oldest_pending_seconds) > 60` | unconsumed `alert_events` ([nothing is sent](#nothing-is-sent)) |
 | Notifications with nowhere to go | `sum(increase(dash_alerting_dispatch_skipped_total[15m])) > 0` | `alerting_dispatch_no_receiver` (hourly per organisation) |
 | Dispatcher failing | `sum(increase(dash_alerting_dispatch_failed_total[15m])) > 0` | `alerting_dispatch_failed` with `stage` |
@@ -433,8 +446,9 @@ WHERE hour >= now() - interval '6 hours' AND missed > 0;
 | a rule never evaluates (`last_eval_at` old in `alert_rules`) | `alerting_rule_skipped` (`decode`, `schema_too_new`, `unsupported`, `invalid`, `unknown_binding`) or `alerting_rule_plan_refused` | fix the rule; `schema_too_new` means a replica runs an older binary than the one that saved it |
 | `errors` high | queries fail at PulsusDB (`alerting_query_failed` with `kind` and `status`) | check PulsusDB and the tenant binding |
 
-The evaluation watchdog that pages "rule not evaluating" is
-[#577](https://github.com/digitalis-io/pulsus-dash/issues/577).
+The [pipeline watchdog](#pipeline-meta-alerts) pages `rule_not_evaluating` to the fallback contact
+point once a rule has gone 2 intervals without a completed tick, and `evaluation_stalled` when many
+do.
 
 ### Nothing is sent
 
@@ -544,9 +558,10 @@ Each contact point's `health` (`healthy`, `degraded`, `failing`, `unknown`), suc
 deliveries and failures in the last hour, and pending jobs are in the status's `contactPoints`.
 `failing` means its newest attempt in the hour failed (sends are failing now, whatever succeeded
 earlier) or fewer than half succeeded; an ongoing redaction policy-read failure counts as a
-failing attempt ([details](../server/alerting-status.md#contact-point-health)). The health badge in the screens and
-the meta-alert on a failing contact point are
-[#577](https://github.com/digitalis-io/pulsus-dash/issues/577).
+failing attempt ([details](../server/alerting-status.md#contact-point-health)). A contact point
+whose integration fails 3 notifications in a row, or delivers fewer than half of its notifications
+in 15 minutes, raises `integration_failing` to the fallback contact point
+([pipeline meta-alerts](#pipeline-meta-alerts)). The health badge in the screens is still to come.
 
 **Test sends.** `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`
 enqueues a test job and answers by the contact point's timeout
@@ -558,6 +573,36 @@ pool exhausted, or the contact point's row locked by another write. With
 `expires_at` is set from the server's clock and checked on the workers' and Postgres's, so keep
 the clocks NTP-synchronised. Logs: `contact point test` (`contact_point`, `integration`, `job`,
 `outcome`, `elapsed_ms`).
+
+### Pipeline meta-alerts
+
+The [pipeline watchdog](../server/alert-watchdog.md) sends these to the organisation's fallback
+contact point (the one with `isFallback`, set through the contact points API). Each is also in the
+status's `pipeline.alerts`, with what each fallback integration has received (`delivered`).
+
+| `pulsus_meta` | Meaning | Look at |
+|---|---|---|
+| `rule_not_evaluating` (label `rule_uid`) | the rule has had no completed tick for 2 intervals | [evaluation falling behind](#evaluation-falling-behind); `alerting_rule_skipped`, `alerting_query_abandoned` |
+| `evaluation_stalled` (critical) | 10 or more rules lag, half of 4 or more, or there is no leader | [no leader](#no-leader-or-leadership-flapping), [evaluation falling behind](#evaluation-falling-behind) |
+| `no_leader` (critical, bootstrap organisation only) | no replica has held the leader lease for more than 30 s | [no leader](#no-leader-or-leadership-flapping); `pipeline.leaderGapMs` |
+| `outbox_stalled` | the oldest pending outbox event became visible more than 60 s ago, with a live leader | [nothing is sent](#nothing-is-sent); `alerting_dispatch_failed stage=ingest` |
+| `dispatch_stalled` (critical) | the dispatcher has completed no flush pass for 120 s while the outbox drains | `alerting_dispatch_failed stage=flush`; locks on `notify_groups` (`pg_locks`) |
+| `integration_failing` (labels `contact_point`, `integration`; annotation `why`) | `consecutive`: 3 failed notifications in a row; `ratio`: fewer than half delivered in 15 min | [receiver unhealthy](#receiver-unhealthy); it resolves after 10 min healthy |
+
+**Cadence.** A fallback integration gets one notification at once, then at most one per 5 minutes
+while something changes, and a repeat every 4 hours while anything fires. Each carries the full
+current state, at most 50 alerts (`commonAnnotations.truncated` counts the rest), and a resolution
+with its end. A notification that fails or expires (10 minutes) is followed by one carrying the same
+state: nothing is lost, and nothing is sent out of order.
+
+**No fallback.** Without one, or with all its integrations disabled, `pipeline.blocked` is
+`no_fallback` or `no_destination` and nothing is sent; the alerts wait and go out once a fallback can
+receive them. Choose a fallback that does not share the failure modes of your default contact point
+(another channel, another provider). A failing fallback is never reported to itself: that is the
+heartbeat's job ([#645](https://github.com/digitalis-io/pulsus-dash/issues/645)).
+
+**Changing the fallback.** The new fallback receives a `first` notification with every active
+alert; a notification already queued for the old one may still arrive there.
 
 ### Egress denied
 

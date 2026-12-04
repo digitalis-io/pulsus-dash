@@ -285,7 +285,9 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 ## Limits
 
 - One process evaluates every rule. Sharding is ADR-0073 §12.
-- Silences, maintenance windows, the watchdog and meta-alerts are not built yet (#577). The tick
+- Silences and maintenance windows are not built yet. The [pipeline watchdog](alert-watchdog.md)
+  (#577) pages `rule_not_evaluating` when a rule's `last_eval_at` (or its creation or last resume)
+  is more than 2 intervals old, whatever the cause. The tick
   metrics (`dash_alerting_ticks_total`, `dash_alerting_tick_lag_seconds`) count as ticks commit
   and are served on the [admin listener](alerting-status.md#lease-and-tick-metrics). The [dispatcher](alert-dispatcher.md) runs after the evaluator in the
   same leader pass (#601) and the [delivery engine](alert-delivery.md) sends its jobs (#572).

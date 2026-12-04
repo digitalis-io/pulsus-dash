@@ -284,8 +284,10 @@ payload of `notify.TestNotification`. The worker runs it like any job, with thre
 
 So a test sends at most once and never after the API answered. `notify.TestReason` maps a job's
 fixed `last_error` to the API's `reason` (`secret_unusable`, `expired`, …). Expired test jobs
-write `expired` decision rows like any job: the health badge and meta-alert (T16 §4.9 row 13,
-#577) must leave `kind=test` jobs out.
+write `expired` decision rows like any job: the health badge leaves `kind=test` jobs out, and the
+[pipeline watchdog](alert-watchdog.md#integration-health)'s outcome trigger records only
+`kind=notification` jobs. The watchdog also expires an overdue, unclaimed meta job itself, with the
+same decision row ("not sent within delivery lifetime") the worker writes.
 
 ## Shutdown and failures
 
