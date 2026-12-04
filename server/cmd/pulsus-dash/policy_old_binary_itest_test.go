@@ -341,11 +341,12 @@ func TestRetentionGuardOldBinary(t *testing.T) {
 	}
 }
 
-// TestHeldPayloadOldBinary (review r7, orchestrator decision): the previous release's worker, the
-// only claimant, handles a routed job as this release does: A, held at the decision, is listed
-// firing with an empty ruleId (its rule in heldRuleId), so with A paused the worker still delivers
-// B's resolution exactly once; a second such job whose eligible rule B is paused before the send is
-// held, not sent.
+// TestHeldPayloadOldBinary (review r7 and r8): a rollback after routing ran. This release saved and
+// switched a policy and queued a routed job (A, held at the decision, listed firing with an empty
+// ruleId and its rule in heldRuleId; B resolved); the documented rollback cleanup removes the
+// organisation's routing state; then the previous release's worker, the only claimant, delivers
+// the job once, A firing and B resolved, while A stays paused, and records it delivered. A second
+// such job whose eligible rule B is paused before the send is held, not sent.
 func TestHeldPayloadOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= policyMigration {
@@ -354,13 +355,18 @@ func TestHeldPayloadOldBinary(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			p := newPolicyEnv(t, c)
-			old := startOldLeader(t, bin, p.db, p.org.String(), p.kek)
+			// This release first: the contact point, two rules, a saved and switched policy.
+			cur := p.startLeader(t)
 			cpBody := []byte(`{"uid":"cp-a","name":"cp-a","isDefault":true,"delivery":{"retries":2,"timeoutSeconds":5,"sendResolved":true},
 				"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"value":"` + p.rc.URL + `/a"}}}]}`)
-			if code, _, b := doAt(t, old.addr, "POST", "/api/dash/v1/alerting/contact-points", cpBody); code != 201 {
-				t.Fatalf("old create contact point = %d %s", code, b)
+			if code, _, b := doAt(t, cur.addr, "POST", "/api/dash/v1/alerting/contact-points", cpBody); code != 201 {
+				t.Fatalf("create contact point = %d %s", code, b)
 			}
-			a, b := p.quietRule(t, old.addr, "A"), p.quietRule(t, old.addr, "B")
+			a, b := p.quietRule(t, cur.addr, "A"), p.quietRule(t, cur.addr, "B")
+			p.save(t, `{"routes":[]}`)
+			p.exec(t, `INSERT INTO dispatch_state (org_id, enabled_at, policy_version) VALUES ($1, now(), 1)
+				ON CONFLICT (org_id) DO UPDATE SET policy_version = 1`, uuid.UUID(p.org))
+			cur.stop(t)
 			cp := uuid.MustParse(storetest.QueryString(t, p.db.SuperURL, "SELECT id::text FROM contact_points WHERE uid = 'cp-a'"))
 			storetest.Exec(t, p.db.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", a)
 			job := func() uuid.UUID {
@@ -375,15 +381,35 @@ func TestHeldPayloadOldBinary(t *testing.T) {
 				id, _ := notifytest.Enqueue(t, p.app, p.org, cp, notifytest.Job{Notification: n})
 				return id
 			}
-			job()
+			first := job() // queued before the previous release starts
+			// The documented rollback cleanup (docs/server/database.md, rolling back migration 17).
+			for _, q := range []string{"DELETE FROM notify_alerts WHERE org_id = $1", "DELETE FROM notify_groups WHERE org_id = $1",
+				"DELETE FROM nflog WHERE org_id = $1", "DELETE FROM nflog_lineages WHERE org_id = $1",
+				"DELETE FROM notification_policies WHERE org_id = $1", "UPDATE dispatch_state SET policy_version = 0 WHERE org_id = $1"} {
+				p.exec(t, q, uuid.UUID(p.org))
+			}
+			old := startOldLeader(t, bin, p.db, p.org.String(), p.kek)
 			ps := p.rc.Wait(t, 1, 60*time.Second)
 			time.Sleep(2 * time.Second)
 			if n := p.rc.Count(); n != 1 {
-				t.Fatalf("%d POSTs, want B's resolution exactly once", n)
+				t.Fatalf("%d POSTs, want the job exactly once", n)
 			}
-			var body map[string]any
-			if err := json.Unmarshal(ps[0].Body, &body); err != nil || body["status"] != "firing" {
-				t.Fatalf("delivered %s (%v)", ps[0].Body, err)
+			var body struct {
+				Status string `json:"status"`
+				Alerts []struct {
+					Status string `json:"status"`
+				} `json:"alerts"`
+			}
+			if err := json.Unmarshal(ps[0].Body, &body); err != nil || body.Status != "firing" || len(body.Alerts) != 2 ||
+				body.Alerts[0].Status != "firing" || body.Alerts[1].Status != "resolved" {
+				t.Fatalf("delivered %s (%v), want A firing and B resolved", ps[0].Body, err)
+			}
+			deadline := time.Now().Add(30 * time.Second)
+			for storetest.QueryString(t, p.db.SuperURL, "SELECT status FROM delivery_jobs WHERE id = $1", first) != "delivered" {
+				if time.Now().After(deadline) {
+					t.Fatalf("the job is %s, want delivered", storetest.QueryString(t, p.db.SuperURL, "SELECT status FROM delivery_jobs WHERE id = $1", first))
+				}
+				time.Sleep(100 * time.Millisecond)
 			}
 			if storetest.QueryString(t, p.db.SuperURL, "SELECT paused::text FROM alert_rules WHERE id = $1", a) != "true" {
 				t.Fatal("A is no longer paused")

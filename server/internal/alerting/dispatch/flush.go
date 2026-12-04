@@ -431,15 +431,24 @@ func (f *flusher) send(open *store.Lineage, rt route, dec Decision, win Window, 
 	if jobs == 0 {
 		return l, nil
 	}
-	note := buildNotification(info, dec, win, rt.sendResolved, f.d.o.PublicURL)
-	// The lineage's thread (its first row's key) and Message-ID domain (#574, ADR-0076).
+	payload, err := f.payload(l, buildNotification(info, dec, win, rt.sendResolved, f.d.o.PublicURL))
+	if err != nil {
+		return nil, err
+	}
+	return f.enqueue(l, key, rt, jobs, payload)
+}
+
+// payload is a notification's job payload on the lineage l: every send path sets the lineage's
+// thread (its first row's key) and Message-ID domain (#574, ADR-0076) here, so a threaded
+// integration's update replies to the lineage's first message at its original domain.
+func (f *flusher) payload(l *store.Lineage, n notify.Notification) ([]byte, error) {
 	first := NflogKey(f.org, l.ID, 1)
-	note.Thread, note.MsgDomain = hex.EncodeToString(first[:]), l.MsgDomain
-	payload, err := json.Marshal(note)
+	n.Thread, n.MsgDomain = hex.EncodeToString(first[:]), l.MsgDomain
+	b, err := json.Marshal(n)
 	if err != nil {
 		return nil, fmt.Errorf("dispatch: payload: %w", err)
 	}
-	return f.enqueue(l, key, rt, jobs, payload)
+	return b, nil
 }
 
 // sendRouted writes a routed decision's row (firing with H, the resolved members) and enqueues the
@@ -453,9 +462,9 @@ func (f *flusher) sendRouted(open *store.Lineage, rt route, dec Decision, firing
 	if err != nil || jobs == 0 {
 		return l, err
 	}
-	payload, err := json.Marshal(n)
+	payload, err := f.payload(l, n)
 	if err != nil {
-		return nil, fmt.Errorf("dispatch: payload: %w", err)
+		return nil, err
 	}
 	return f.enqueue(l, key, rt, jobs, payload)
 }
