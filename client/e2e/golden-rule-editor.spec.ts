@@ -23,7 +23,8 @@ const SPEC = {
     { ref: 'C', lang: 'expression', text: 'A / B' },
   ],
   condition: { type: 'threshold', ref: 'C', op: 'above', value: 1.5 },
-  interval: '1m',
+  // On the transcripts' 30 min samples, so the preview draws a line.
+  interval: '30m',
   for: '5m',
   severity: 'SEV1',
   labels: { team: 'payments' },
@@ -92,10 +93,18 @@ test.describe('golden:rule-editor (fake)', () => {
         expect(await card.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
         const footer = page.locator('[data-rule-footer]');
         expect(await footer.evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
+        // The whole page in the viewport, so the sticky footer sits at its foot.
+        const height = await page.evaluate(() => document.documentElement.scrollHeight);
+        await page.setViewportSize({ width, height });
+        await page.evaluate(() => {
+          document.getAnimations().forEach((a) => {
+            a.finish();
+          });
+        });
         await expect(page).toHaveScreenshot(`rule-editor-${String(width)}-${t}.png`, {
-          fullPage: true,
           mask: [page.locator('[data-relative-time]')],
         });
+        await page.setViewportSize({ width, height: 1000 });
         if (width === 1440) {
           await page.getByRole('button', { name: 'Pin to a board…' }).click();
           const pin = page.getByRole('dialog', { name: 'Pin to a board' });
