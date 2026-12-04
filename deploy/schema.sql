@@ -249,6 +249,23 @@ END $_$;
 
 
 --
+-- Name: pulsus_delivery_template_fallback(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.pulsus_delivery_template_fallback() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+  IF NEW.job_id IS NOT NULL AND NEW.template_fallback IS NULL THEN
+    SELECT j.template_fallback INTO NEW.template_fallback FROM public.delivery_jobs j
+      WHERE j.org_id = NEW.org_id AND j.id = NEW.job_id;
+  END IF;
+  RETURN NEW;
+END $$;
+
+
+--
 -- Name: pulsus_floor(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2141,6 +2158,13 @@ CREATE TRIGGER alert_rules_notify_revision BEFORE UPDATE OF head_version ON publ
 --
 
 CREATE TRIGGER contact_points_route_revision AFTER INSERT OR DELETE OR UPDATE ON public.contact_points FOR EACH ROW EXECUTE FUNCTION public.pulsus_route_revision();
+
+
+--
+-- Name: notification_deliveries notification_deliveries_template_fallback; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER notification_deliveries_template_fallback BEFORE INSERT ON public.notification_deliveries FOR EACH ROW EXECUTE FUNCTION public.pulsus_delivery_template_fallback();
 
 
 --

@@ -544,11 +544,10 @@ func (q *Queries) InsertContactPoint(ctx context.Context, arg InsertContactPoint
 
 const insertDelivery = `-- name: InsertDelivery :exec
 INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id,
-  integration_idx, integration_kind, attempt, status, reason, payload_hash, error, error_class, job_id, fencing, template_fallback)
+  integration_idx, integration_kind, attempt, status, reason, payload_hash, error, error_class, job_id, fencing)
 VALUES ($1, 13, now(), $2, $3, $4, $5::text[],
   $6, $7, $8, $9, $10,
-  $11, $12, $13, $14, $15, $16,
-  (SELECT j.template_fallback FROM delivery_jobs j WHERE j.org_id = $1 AND j.id = $15))
+  $11, $12, $13, $14, $15, $16)
 `
 
 type InsertDeliveryParams struct {

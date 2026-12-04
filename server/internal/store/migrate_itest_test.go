@@ -17,8 +17,8 @@ var templateColumns = [][2]string{{"contact_points", "templates"}, {"delivery_jo
 	{"notification_deliveries", "template_fallback"}}
 
 // TestMigration14 (T11-012, #573): the three columns are nullable without a default (no
-// rewrite); dropping them (the documented reverse, there is no Down section) leaves a schema
-// migration 14 applies to again.
+// rewrite); dropping the trigger, its function and the columns (the documented reverse, there is
+// no Down section) leaves a schema migration 14 applies to again.
 func TestMigration14(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -47,6 +47,8 @@ func TestMigration14(t *testing.T) {
 			}
 			migrate()
 			check(true)
+			storetest.Exec(t, db.SuperURL, "DROP TRIGGER notification_deliveries_template_fallback ON notification_deliveries")
+			storetest.Exec(t, db.SuperURL, "DROP FUNCTION pulsus_delivery_template_fallback()")
 			for i := len(templateColumns) - 1; i >= 0; i-- {
 				storetest.Exec(t, db.SuperURL, "ALTER TABLE "+templateColumns[i][0]+" DROP COLUMN "+templateColumns[i][1])
 			}

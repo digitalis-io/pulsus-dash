@@ -22,7 +22,8 @@ const templatesMigration = 14
 // TestTemplatesOldBinary (T11-012, #573): the previous release (schema 13) runs on schema 14
 // with a contact point whose templates are set: it ignores the new columns and delivers a
 // firing notification, its body without title or message, and its job and rows leave
-// template_fallback NULL.
+// template_fallback NULL. A body a schema-14 worker stored with a fallback, sent by the old
+// worker, keeps the flag on its attempt row.
 func TestTemplatesOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= templatesMigration {
@@ -53,6 +54,12 @@ func TestTemplatesOldBinary(t *testing.T) {
 			defer app.Close()
 			id, _ := notifytest.Enqueue(t, app, core.OrgID(uuid.MustParse(org)), cpID, notifytest.Job{Notification: notifytest.Fixture(1)})
 			ps := rc.Wait(t, 1, 60*time.Second)
+			// A body a schema-14 worker rendered with a fallback, sent by the old worker: its
+			// delivery row records the job's flag (migration 14's trigger).
+			rendered, _ := notifytest.Enqueue(t, app, core.OrgID(uuid.MustParse(org)), cpID, notifytest.Job{Notification: notifytest.Fixture(1)})
+			storetest.Exec(t, db.SuperURL, `UPDATE delivery_jobs SET body = convert_to('{"version":"4","title":"t","message":"m"}', 'UTF8'),
+				body_hash = sha256(convert_to('{"version":"4","title":"t","message":"m"}', 'UTF8')), template_fallback = 'steps' WHERE id = $1`, rendered)
+			rc.Wait(t, 2, 60*time.Second)
 			var body map[string]any
 			if err := json.Unmarshal(ps[0].Body, &body); err != nil || body["status"] != "firing" {
 				t.Fatalf("old POST %s (%v), want a firing notification", ps[0].Body, err)
@@ -68,6 +75,13 @@ func TestTemplatesOldBinary(t *testing.T) {
 			if n := storetest.QueryInt(t, db.SuperURL, `SELECT count(*) FROM delivery_jobs j WHERE j.id = $1 AND j.status = 'delivered'
 				AND j.template_fallback IS NULL AND NOT EXISTS (SELECT 1 FROM notification_deliveries d WHERE d.job_id = j.id AND d.template_fallback IS NOT NULL)`, id); n != 1 {
 				t.Errorf("the job is not delivered with NULL template_fallback on it and its rows")
+			}
+			for ctx.Err() == nil && storetest.QueryString(t, db.SuperURL, "SELECT status FROM delivery_jobs WHERE id = $1", rendered) == "pending" {
+				time.Sleep(100 * time.Millisecond)
+			}
+			if n := storetest.QueryInt(t, db.SuperURL, `SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND attempt >= 1
+				AND template_fallback = 'steps'`, rendered); n < 1 {
+				t.Errorf("the old worker's attempt row of a fallback body lost the flag")
 			}
 		})
 	}
