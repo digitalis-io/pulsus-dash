@@ -303,6 +303,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/rules/{uid}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Pauses the rule when If-Match equals its ETag (#616): no new version; the ETag moves, an alert_rule.pause audit event and a dash_alerting_rules notification at commit. The evaluator's next tick runs no query and moves every instance to Paused; no notification is sent while paused. Hand-written handler; excluded from server generation. */
+        post: operations["pauseAlertRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/{uid}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Resumes a paused rule when If-Match equals its ETag (#616): no new version; the ETag moves, an alert_rule.resume audit event and a dash_alerting_rules notification at commit. The evaluator's next tick evaluates again from Normal; an alert still firing is not notified again. Hand-written handler; excluded from server generation. */
+        post: operations["resumeAlertRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/redaction-policy": {
         parameters: {
             query?: never;
@@ -1672,6 +1706,8 @@ export interface components {
                 /** Format: int64 */
                 count: number;
             };
+            /** @description The rule is paused (#616): no query runs and no notification is sent; set by POST …/pause and …/resume */
+            paused: boolean;
         };
         AlertRule: {
             uid: string;
@@ -1687,6 +1723,8 @@ export interface components {
                 /** Format: int64 */
                 count: number;
             };
+            /** @description The rule is paused (#616): no query runs and no notification is sent; set by POST …/pause and …/resume */
+            paused: boolean;
             etag: string;
             /** Format: int64 */
             schemaVersion: number;
@@ -1923,7 +1961,7 @@ export interface components {
             settings?: components["schemas"]["WebhookSettings"];
             unsupported?: boolean;
         };
-        /** @description A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt and updatedAt are type-checked and ignored, so a GET body is a valid PUT body. */
+        /** @description A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt and health are type-checked and ignored, so a GET body is a valid PUT body. */
         ContactPointWrite: {
             uid?: string;
             name: string;
@@ -1938,6 +1976,8 @@ export interface components {
             readonly createdAt?: string;
             /** Format: date-time */
             readonly updatedAt?: string;
+            /** @description The read health; ignored */
+            readonly health?: Record<string, never>;
         };
         /** @description A contact point as created (uid absent = generated). As ContactPointWrite, with each integration's required secrets. */
         ContactPointCreate: {
@@ -1954,6 +1994,8 @@ export interface components {
             readonly createdAt?: string;
             /** Format: date-time */
             readonly updatedAt?: string;
+            /** @description The read health; ignored */
+            readonly health?: Record<string, never>;
         };
         ContactPoint: {
             uid: string;
@@ -1968,6 +2010,39 @@ export interface components {
             updatedAt: string;
             delivery: components["schemas"]["ContactPointDelivery"];
             integrations: components["schemas"]["Integration"][];
+            health?: components["schemas"]["ContactPointHealth"];
+        };
+        /** @description The delivery health over the last windowSeconds (T16-016; GET only, read-only), derived as AlertingContactPointHealth (the alerting status) from the same rows, so both agree: test sends are not counted. reason and reasonAt are present when the newest finished notification row was refused (#615); the reason is a fixed token, never the URL or the address. */
+        ContactPointHealth: {
+            /** Format: int64 */
+            windowSeconds: number;
+            /** @enum {string} */
+            state: "healthy" | "degraded" | "failing" | "unknown";
+            successRatio: number | null;
+            /** Format: int64 */
+            delivered: number;
+            /**
+             * Format: int64
+             * @description failed, expired, retrying, rate_limited and unknown rows
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description ms since the epoch; null is none
+             */
+            lastDeliveredAt: number | null;
+            /**
+             * Format: int64
+             * @description ms since the epoch; null is none
+             */
+            lastFailedAt: number | null;
+            /** @enum {string} */
+            reason?: "mode" | "scheme" | "host" | "denied_cidr" | "cluster_cidr" | "redirect";
+            /**
+             * Format: int64
+             * @description ms since the epoch
+             */
+            reasonAt?: number;
         };
         IntegrationSummary: {
             uid: components["schemas"]["IntegrationUid"];
@@ -3414,6 +3489,148 @@ export interface operations {
             };
             /** @description Rule or version not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable or a rule saved by a newer server version */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    pauseAlertRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Changed, or unchanged when the rule is already in that state (changed false: nothing written) */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the rule head */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleSaveResult"];
+                };
+            };
+            /** @description Invalid If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule changed since it was read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleConflict"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable or a rule saved by a newer server version */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    resumeAlertRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Changed, or unchanged when the rule is already in that state (changed false: nothing written) */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the rule head */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleSaveResult"];
+                };
+            };
+            /** @description Invalid If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule changed since it was read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleConflict"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
                 headers: {
                     [name: string]: unknown;
                 };

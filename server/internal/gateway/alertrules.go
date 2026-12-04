@@ -38,7 +38,7 @@ var (
 	versionPattern    = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 )
 
-// ruleRoutes serves the seven alert rule routes over Deps.AlertRules.
+// ruleRoutes serves the nine alert rule routes over Deps.AlertRules.
 type ruleRoutes struct{ d Deps }
 
 func (a *ruleRoutes) mount(r chi.Router) {
@@ -49,6 +49,8 @@ func (a *ruleRoutes) mount(r chi.Router) {
 	r.Delete(rulesRoute+"/{uid}", a.remove)
 	r.Get(rulesRoute+"/{uid}/versions", a.versions)
 	r.Get(rulesRoute+"/{uid}/versions/{n}", a.version)
+	r.Post(rulesRoute+"/{uid}/pause", a.pause(core.PauseOn))
+	r.Post(rulesRoute+"/{uid}/resume", a.pause(core.PauseOff))
 }
 
 // available writes 503 and returns false without a service or an organisation.
@@ -78,6 +80,7 @@ type (
 		UpdatedAt time.Time         `json:"updatedAt"`
 		UpdatedBy api.Author        `json:"updatedBy"`
 		Links     ruleLinkCountJSON `json:"links"`
+		Paused    bool              `json:"paused"`
 	}
 	ruleLinkStatusJSON struct {
 		Board      string  `json:"board"`
@@ -136,7 +139,7 @@ type (
 
 func toRuleSummaryJSON(s core.RuleSummary) ruleSummaryJSON {
 	return ruleSummaryJSON{UID: s.UID, Title: s.Title, Kind: s.Kind, Severity: s.Severity, Version: s.Version,
-		UpdatedAt: s.UpdatedAt.UTC(), UpdatedBy: author(s.UpdatedBy), Links: ruleLinkCountJSON{Count: s.Links}}
+		UpdatedAt: s.UpdatedAt.UTC(), UpdatedBy: author(s.UpdatedBy), Links: ruleLinkCountJSON{Count: s.Links}, Paused: s.Paused}
 }
 
 func toRuleJSON(r core.AlertRule) ruleJSON {
@@ -198,19 +201,10 @@ func ruleUID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return uid, true
 }
 
-// ruleIfMatch is the request's If-Match ETag, or false after a 428 (absent) or 400 (malformed).
-func ruleIfMatch(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	var v *string
-	if h, ok := r.Header["If-Match"]; ok && len(h) > 0 {
-		v = &h[0]
-	}
-	n, status, msg := parseIfMatch(v)
-	if status != 0 {
-		WriteError(w, status, api.Invalid, msg)
-		return 0, false
-	}
-	return n, true
-}
+// ruleIfMatch is the request's single strong If-Match ETag, checked as the contact points check
+// it (contactIfMatch): absent → 428; empty, repeated (two header lines or a list), * or malformed
+// → 400.
+func ruleIfMatch(w http.ResponseWriter, r *http.Request) (int64, bool) { return contactIfMatch(w, r) }
 
 // ruleBody reads an AlertRuleWrite body to its end (413 past the 2 MiB limit of bodyLimit),
 // checks it with CheckEnvelope (400 "invalid request" with fields) and returns its spec's bytes.
@@ -419,6 +413,34 @@ func (a *ruleRoutes) remove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// pause serves POST …/{uid}/pause and …/resume (#616): no body is read; If-Match is required.
+func (a *ruleRoutes) pause(p core.Pause) http.HandlerFunc {
+	op := "resume"
+	if p == core.PauseOn {
+		op = "pause"
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.available(w) {
+			return
+		}
+		uid, ok := ruleUID(w, r)
+		if !ok {
+			return
+		}
+		ifMatch, ok := ruleIfMatch(w, r)
+		if !ok {
+			return
+		}
+		res, err := a.d.AlertRules.SetPaused(r.Context(), ruleRC(r.Context()), uid, ifMatch, p)
+		if err != nil {
+			a.fail(r.Context(), w, op, err, nil)
+			return
+		}
+		w.Header().Set("ETag", etag(res.Rule.ETag))
+		writeJSON(w, http.StatusOK, ruleSaveResultJSON{Rule: toRuleJSON(res.Rule), Changed: res.Changed})
+	}
 }
 
 func (a *ruleRoutes) versions(w http.ResponseWriter, r *http.Request) {

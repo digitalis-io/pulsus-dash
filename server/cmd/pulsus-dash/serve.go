@@ -245,7 +245,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		if c, err := disp.Prune(ctx, time.Now()); err != nil {
 			logger.ErrorContext(ctx, "alerting_dispatch_prune_failed", "error", err.Error())
 		} else {
-			logger.InfoContext(ctx, "dispatch state pruned", "events", c.Events, "nflog", c.Nflog, "lineages", c.Lineages, "episodes", c.Episodes)
+			logger.InfoContext(ctx, "dispatch state pruned", "events", c.Events, "nflog", c.Nflog, "lineages", c.Lineages, "episodes", c.Episodes, "pause_spans", c.PauseSpans)
 		}
 	}
 	go func() {

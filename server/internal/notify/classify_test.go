@@ -126,3 +126,22 @@ func TestClassify(t *testing.T) {
 		}
 	}
 }
+
+// TestClassifyRefusal (#615): an egress refusal keeps its reason and is permanent; a 3xx answer
+// is refused as a redirect (never followed); every other outcome has no refusal.
+func TestClassifyRefusal(t *testing.T) {
+	o := Classify(&secrets.SendError{Class: secrets.ClassInternal, Refusal: "cluster_cidr", Detail: "egress policy refused the receiver"}, false)
+	if o.Kind != KindPermanent || o.Refusal != "cluster_cidr" || o.Class != secrets.ClassInternal {
+		t.Errorf("refusal: %+v, want permanent internal cluster_cidr", o)
+	}
+	for _, code := range []int{301, 302, 307, 308} {
+		if o := Classify(httpErr(code, 0), false); o.Kind != KindPermanent || o.Refusal != "redirect" {
+			t.Errorf("%d: %+v, want permanent redirect", code, o)
+		}
+	}
+	for _, err := range []error{nil, httpErr(400, 0), httpErr(503, 0), classErr(secrets.ClassInternal), classErr(secrets.ClassDNS), errors.New("x")} {
+		if o := Classify(err, false); o.Refusal != "" {
+			t.Errorf("%v: refusal %q, want none", err, o.Refusal)
+		}
+	}
+}

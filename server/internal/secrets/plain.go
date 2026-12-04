@@ -21,6 +21,8 @@ import (
 	"encoding/base64"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/telemetry"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
 // redacted is how a Plain prints in every form.
@@ -133,18 +135,34 @@ var details = map[SendClass]string{
 	ClassInternal:        "internal error during send",
 }
 
+// refusedDetail is the fixed text of an internal failure that is an egress refusal (#615).
+const refusedDetail = "egress policy refused the receiver"
+
+// Refuser is an error that refuses a send for a fixed, non-secret reason (the egress client's
+// *egress.DeniedError). classify keeps the reason only when it is one of core.DeliveryRefusals.
+type Refuser interface {
+	error
+	Refusal() string
+}
+
+// safeRefusal reports whether r is one of the six refusal reasons (core.DeliveryRefusals): any
+// other value, however token-shaped, is dropped inside UseAll and never leaves it.
+func safeRefusal(r string) bool { return core.ValidRefusal(r) }
+
 // SendError is the only error Use and UseAll return for a failed fn. Error() is "send failed: "
 // + Detail: fixed text plus at most one number. It keeps nothing of fn's error: classify records
 // only the class, the numbers and which of a few sentinel errors the chain held, so Is answers
 // errors.Is(err, context.Canceled), context.DeadlineExceeded, os.ErrDeadlineExceeded and
 // ErrBodyTooLarge, and As reaches only a copy of the *HTTPStatus numbers. It has no Unwrap, and
-// every fmt verb prints only Class, Status, RetryAfter and Detail. Logs and stored rows keep those
-// and, for panics, Stack().
+// every fmt verb prints only Class, Status, RetryAfter, Detail and Refusal. Logs and stored rows
+// keep those and, for panics, Stack(). Refusal is set only for class internal, from a Refuser
+// whose reason is one of core.DeliveryRefusals (#615); Detail is then the refusal's fixed text.
 type SendError struct {
 	Class      SendClass
 	Status     int           // http_status only
 	RetryAfter time.Duration // http_status only
 	Detail     string        // fixed per class, never derived from fn's error text
+	Refusal    string        // internal only: the egress refusal reason (#615), one of core.DeliveryRefusals
 	stack      string        // panics only: "function file:line" lines
 	sentinels  sentinel      // which sentinel errors fn's error matched
 }
@@ -192,8 +210,8 @@ func (e *SendError) As(target any) bool {
 
 // GoString prints the safe fields only.
 func (e *SendError) GoString() string {
-	return fmt.Sprintf("&secrets.SendError{Class:%q, Status:%d, RetryAfter:%d, Detail:%q}", string(e.Class), e.Status,
-		int64(e.RetryAfter), e.Detail)
+	return fmt.Sprintf("&secrets.SendError{Class:%q, Status:%d, RetryAfter:%d, Detail:%q, Refusal:%q}", string(e.Class), e.Status,
+		int64(e.RetryAfter), e.Detail, e.Refusal)
 }
 
 // Format prints Error() for %v and %s, GoString for %#v and %+v, and the quoted or hex form of
@@ -258,6 +276,12 @@ func classify(err error) *SendError {
 		se.Class = ClassInternal
 	}
 	se.Detail = details[se.Class]
+	var rf Refuser
+	if se.Class == ClassInternal && errors.As(err, &rf) {
+		if r := rf.Refusal(); safeRefusal(r) {
+			se.Refusal, se.Detail = r, refusedDetail
+		}
+	}
 	return se
 }
 

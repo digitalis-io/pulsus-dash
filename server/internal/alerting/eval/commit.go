@@ -30,6 +30,13 @@ func (e *Evaluator) commit(ctx context.Context, t *term, w writer, start time.Ti
 			e.resultTaken(r.j.rule.ID) // stale generation: the rule left the snapshot meanwhile
 			continue
 		}
+		if r.skip {
+			// Its pause read failed (#616): no query ran and nothing is written; the tick is still
+			// due (lastDone unchanged), so a pass at least retryAfterCommit later runs it again.
+			t.rules[r.j.rule.ID].retryAt = e.o.Clock().Add(retryAfterCommit)
+			e.resultTaken(r.j.rule.ID)
+			continue
+		}
 		keep = append(keep, r)
 	}
 	t.queue = keep

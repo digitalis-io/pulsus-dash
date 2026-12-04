@@ -99,13 +99,13 @@ DELETE FROM notify_groups WHERE org_id = $1 AND group_hash = $2;
 
 -- RouteSnapshot reads, in one statement and so one snapshot, the route revision, the live default
 -- contact point and the group's rule with its head spec's title, severity, annotations and notify
--- (default true): a default switch and a rule edit are seen whole or not at all, and in their
+-- (default true), and its pause flag (#616): a default switch and a rule edit are seen whole or not at all, and in their
 -- commit order. found and rule_found are false when there is no default or no rule.
 -- name: RouteSnapshot :one
 WITH s AS (SELECT r.revision FROM notify_route_state r WHERE r.org_id = $1),
   c AS (SELECT p.id, p.name, p.delivery, p.integrations FROM contact_points p
         WHERE p.org_id = $1 AND p.is_default AND p.deleted_at IS NULL),
-  h AS (SELECT a.uid, a.title, a.deleted_at, a.notify_revision, v.spec FROM alert_rules a
+  h AS (SELECT a.uid, a.title, a.deleted_at, a.notify_revision, a.paused, v.spec FROM alert_rules a
         JOIN alert_rule_versions v ON v.org_id = a.org_id AND v.rule_id = a.id AND v.version = a.head_version
         WHERE a.org_id = $1 AND a.id = sqlc.arg(rule_id)::uuid)
 SELECT coalesce((SELECT revision FROM s), 0)::bigint AS revision, (c.id IS NOT NULL)::boolean AS found,
@@ -114,8 +114,29 @@ SELECT coalesce((SELECT revision FROM s), 0)::bigint AS revision, (c.id IS NOT N
   (h.uid IS NOT NULL)::boolean AS rule_found, coalesce(h.uid, '')::text AS rule_uid, coalesce(h.title, '')::text AS rule_title,
   h.deleted_at AS rule_deleted_at, coalesce(h.notify_revision, 0)::bigint AS notify_revision,
   coalesce(h.spec->>'severity', '')::text AS severity, coalesce(h.spec->'annotations', '{}'::jsonb)::text AS annotations,
-  coalesce((h.spec->>'notify')::boolean, true)::boolean AS notify
+  coalesce((h.spec->>'notify')::boolean, true)::boolean AS notify, coalesce(h.paused, false)::boolean AS paused
 FROM (SELECT 1) AS one LEFT JOIN c ON true LEFT JOIN h ON true;
+
+-- RulePauseSpans (#616) are the rule's pause spans that can still hold a deadline at or after w:
+-- open, unsettled, or settled after w; with the rule's deleted_at, which ends every span (a deleted
+-- rule's deadlines at or after its deletion are decided, and its episodes ended, by closeDeleted).
+-- name: RulePauseSpans :many
+SELECT s.paused_at, s.resumed_at, s.settled_at, a.deleted_at FROM rule_pause_spans s
+JOIN alert_rules a ON a.org_id = s.org_id AND a.id = s.rule_id
+WHERE s.org_id = $1 AND s.rule_id = sqlc.arg(rule_id)::uuid AND (s.settled_at IS NULL OR s.settled_at > sqlc.arg(w)::timestamptz);
+
+-- PrunePauseSpans (#616) deletes spans settled (or ended by the rule's deletion) longer than keep
+-- ago that no deadline can still reach: no group of the rule is due before the span's end, and no
+-- unconsumed outbox event of the rule became visible before it (folding one could create a group
+-- whose first deadline falls inside the span).
+-- name: PrunePauseSpans :execrows
+DELETE FROM rule_pause_spans s USING alert_rules a
+WHERE s.org_id = $1 AND a.org_id = s.org_id AND a.id = s.rule_id
+  AND coalesce(s.settled_at, a.deleted_at) < now() - make_interval(secs => sqlc.arg(keep_s)::bigint)
+  AND NOT EXISTS (SELECT 1 FROM notify_groups g WHERE g.org_id = s.org_id AND g.rule_id = s.rule_id
+                  AND g.next_flush_at < coalesce(s.settled_at, a.deleted_at))
+  AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.org_id = s.org_id AND e.rule_id = s.rule_id AND e.consumed_at IS NULL
+                  AND coalesce(e.visible_at, e.created_at) < coalesce(s.settled_at, a.deleted_at));
 
 -- name: OpenLineage :one
 SELECT id, last_seq FROM nflog_lineages

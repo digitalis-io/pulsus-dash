@@ -29,6 +29,7 @@ type RuleHead struct {
 	UpdatedAt                    time.Time
 	Author                       core.Actor
 	Links                        int64
+	Paused                       bool
 }
 
 // NewRuleVersion is one immutable rule version, written with source 'ui'.
@@ -101,13 +102,76 @@ func (t *OrgTx) RuleHead(ctx context.Context, uid string) (RuleHead, error) {
 	}
 	return RuleHead{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Title: r.Title, Kind: r.Kind, Version: r.HeadVersion, ETag: r.Etag,
 		SchemaVersion: r.SchemaVersion, Spec: r.Spec, ContentHash: r.ContentHash, UpdatedAt: r.CreatedAt.Time,
-		Author: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links}, nil
+		Author: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links, Paused: r.Paused}, nil
 }
 
 // MoveRuleHead points the rule at version, sets its title and kind, and increments its ETag.
 func (t *OrgTx) MoveRuleHead(ctx context.Context, id uuid.UUID, version int64, title, kind string) error {
 	if err := t.q.MoveRuleHead(ctx, dbgen.MoveRuleHeadParams{OrgID: pgUUID(t.org), ID: pgUUID(id), HeadVersion: version, Title: title, Kind: kind}); err != nil {
 		return fmt.Errorf("store: move rule head: %w", err)
+	}
+	return nil
+}
+
+// RulePausedForMark reads a live rule's pause flag under FOR KEY SHARE (#616): held until the
+// transaction ends, it serialises with SetPaused's FOR UPDATE. A deleted or missing rule is false.
+func (t *OrgTx) RulePausedForMark(ctx context.Context, id uuid.UUID) (bool, error) {
+	rows, err := t.q.RulePausedForMark(ctx, dbgen.RulePausedForMarkParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})
+	if err != nil {
+		return false, fmt.Errorf("store: rule paused for mark: %w", err)
+	}
+	return len(rows) > 0 && rows[0], nil
+}
+
+// SetRulePaused sets the rule's pause flag and increments its ETag; no version is written (#616).
+func (t *OrgTx) SetRulePaused(ctx context.Context, id uuid.UUID, paused bool) error {
+	if err := t.q.SetRulePaused(ctx, dbgen.SetRulePausedParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Paused: paused}); err != nil {
+		return fmt.Errorf("store: set rule paused: %w", err)
+	}
+	return nil
+}
+
+// OpenPauseSpan opens the rule's pause span at now() (#616).
+func (t *OrgTx) OpenPauseSpan(ctx context.Context, rule uuid.UUID) error {
+	id, err := core.NewID()
+	if err != nil {
+		return fmt.Errorf("store: pause span id: %w", err)
+	}
+	if err := t.q.OpenPauseSpan(ctx, dbgen.OpenPauseSpanParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), SpanID: pgUUID(id)}); err != nil {
+		return fmt.Errorf("store: open pause span: %w", err)
+	}
+	return nil
+}
+
+// ClosePauseSpan records the resume on the rule's open pause span (#616).
+func (t *OrgTx) ClosePauseSpan(ctx context.Context, rule uuid.UUID) error {
+	if err := t.q.ClosePauseSpan(ctx, dbgen.ClosePauseSpanParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)}); err != nil {
+		return fmt.Errorf("store: close pause span: %w", err)
+	}
+	return nil
+}
+
+// WakeHeldJobs makes the rule's notification jobs held for its pause (last_error held) due now
+// and, when there are any, notifies dash_delivery_jobs at commit (#616); it returns how many.
+func (t *OrgTx) WakeHeldJobs(ctx context.Context, rule uuid.UUID, held string) (int64, error) {
+	n, err := t.q.WakeHeldJobs(ctx, dbgen.WakeHeldJobsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), Held: held})
+	if err != nil {
+		return 0, fmt.Errorf("store: wake held jobs: %w", err)
+	}
+	if n > 0 {
+		// The delivery workers' wake-up, delivered at commit (as an enqueue sends it): an idle
+		// worker claims the woken jobs at once, not at its next poll.
+		if err := t.q.NotifyDeliveryJobs(ctx); err != nil {
+			return 0, fmt.Errorf("store: notify delivery jobs: %w", err)
+		}
+	}
+	return n, nil
+}
+
+// EndPauseSpans ends the rule's unsettled pause spans at now(), its deletion (#616).
+func (t *OrgTx) EndPauseSpans(ctx context.Context, rule uuid.UUID) error {
+	if err := t.q.EndPauseSpans(ctx, dbgen.EndPauseSpansParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)}); err != nil {
+		return fmt.Errorf("store: end pause spans: %w", err)
 	}
 	return nil
 }
@@ -176,7 +240,7 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleSu
 	out := make([]core.RuleSummary, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, core.RuleSummary{UID: r.Uid, Title: r.Title, Kind: r.Kind, Severity: r.Severity, Version: r.HeadVersion,
-			UpdatedAt: r.CreatedAt.Time, UpdatedBy: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links})
+			UpdatedAt: r.CreatedAt.Time, UpdatedBy: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links, Paused: r.Paused})
 	}
 	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board})
 	if err != nil {

@@ -35,13 +35,14 @@ const (
 )
 
 // RuleSummary is a rule's head as the list shows it: Severity is the head spec's, Links the number
-// of its stored link rows.
+// of its stored link rows, Paused the head's pause flag (#616).
 type RuleSummary struct {
 	UID, Title, Kind, Severity string
 	Version                    int64
 	UpdatedAt                  time.Time
 	UpdatedBy                  Actor
 	Links                      int64
+	Paused                     bool
 }
 
 // RuleLinkStatus is one stored link of a rule (RuleLinkStatus, T16 §5.3): Drift and Reason are
@@ -127,7 +128,20 @@ type AlertRules interface {
 	// first.
 	ListVersions(ctx context.Context, rc *RequestCtx, uid string, before int64, limit int) ([]RuleVersionInfo, error)
 	GetVersion(ctx context.Context, rc *RequestCtx, uid string, n int64) (RuleVersion, error)
+	// SetPaused pauses (PauseOn) or resumes (PauseOff) a rule when ifMatch equals its ETag (#616):
+	// no new version; the ETag moves, one alert_rule.pause or alert_rule.resume audit event, and a
+	// notification at commit. A rule already in that state is unchanged (Changed false).
+	SetPaused(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, p Pause) (RuleSaveResult, error)
 }
+
+// Pause is the target of a pause or resume (#616).
+type Pause int
+
+// The pause targets.
+const (
+	PauseOff Pause = iota // resume: the evaluator runs the rule again, from Normal
+	PauseOn               // pause: no query, every instance Paused, no notification
+)
 
 // NotifyChannel is a Postgres NOTIFY channel the server LISTENs on (a constant identifier).
 type NotifyChannel string
@@ -166,6 +180,9 @@ type EvalMark struct {
 	Rule   uuid.UUID
 	At     time.Time
 	Status string
+	// Settle reports that the tick ran unpaused and left no instance Paused or awaiting damping
+	// confirmation: it settles the rule's resumed pause spans (#616).
+	Settle bool
 }
 
 // The reasons of a missed range: the rule was not run, or its previous query had not returned.

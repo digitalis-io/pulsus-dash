@@ -336,3 +336,88 @@ func TestRuleRoutes(t *testing.T) {
 		}
 	})
 }
+
+func (f *fakeRules) SetPaused(_ context.Context, rc *core.RequestCtx, uid string, ifMatch int64, p core.Pause) (core.RuleSaveResult, error) {
+	name := "resume "
+	if p == core.PauseOn {
+		name = "pause "
+	}
+	f.record(name+uid, rc)
+	f.ifMatch = ifMatch
+	r := f.rule
+	r.Paused = p == core.PauseOn
+	return core.RuleSaveResult{Rule: r, Changed: true}, f.err
+}
+
+// TestRulePauseRoutes (#616): POST …/pause and …/resume need If-Match (428 absent, 400 weak),
+// answer {rule, changed} with the ETag, 409 with the current rule on a stale ETag, 404 for a
+// uid off the pattern; rules read paused.
+func TestRulePauseRoutes(t *testing.T) {
+	for _, op := range []string{"pause", "resume"} {
+		path := rulesPath + "/r1/" + op
+		f := &fakeRules{rule: testRule()}
+		if r := doRule(t, ruleServer(f), http.MethodPost, path, "", nil); r.status != http.StatusPreconditionRequired || len(f.calls) != 0 {
+			t.Errorf("%s without If-Match: %d calls %v, want 428 and no call", op, r.status, f.calls)
+		}
+		if r := doRule(t, ruleServer(f), http.MethodPost, path, "", map[string]string{"If-Match": `W/"3"`}); r.status != http.StatusBadRequest {
+			t.Errorf("%s weak If-Match: %d, want 400", op, r.status)
+		}
+		if r := doRule(t, ruleServer(f), http.MethodPost, rulesPath+"/A_B/"+op, "", map[string]string{"If-Match": `"3"`}); r.status != http.StatusNotFound {
+			t.Errorf("%s A_B: %d, want 404", op, r.status)
+		}
+		r := doRule(t, ruleServer(f), http.MethodPost, path, "", map[string]string{"If-Match": `"3"`})
+		rule, _ := r.body["rule"].(map[string]any)
+		if r.status != http.StatusOK || r.header.Get("ETag") != `"3"` || r.body["changed"] != true || f.ifMatch != 3 ||
+			rule["paused"] != (op == "pause") || len(f.calls) != 1 || f.calls[0] != op+" r1" {
+			t.Errorf("%s: %d %s calls %v", op, r.status, r.raw, f.calls)
+		}
+		f = &fakeRules{err: &core.RuleConflictError{Current: testRule()}}
+		r = doRule(t, ruleServer(f), http.MethodPost, path, "", map[string]string{"If-Match": `"2"`})
+		if cur, _ := r.body["current"].(map[string]any); r.status != http.StatusConflict || cur["etag"] != "3" || r.body["submitted"] != nil {
+			t.Errorf("%s stale: %d %s, want 409 with current and no submitted", op, r.status, r.raw)
+		}
+		f = &fakeRules{err: core.ErrNotFound}
+		if r := doRule(t, ruleServer(f), http.MethodPost, path, "", map[string]string{"If-Match": `"3"`}); r.status != http.StatusNotFound {
+			t.Errorf("%s missing: %d, want 404", op, r.status)
+		}
+	}
+	f := &fakeRules{rule: testRule(), items: []core.RuleSummary{testRule().RuleSummary}}
+	f.rule.Paused = true
+	if r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"/r1", "", nil); r.body["paused"] != true {
+		t.Errorf("GET: %s, want paused true", r.raw)
+	}
+	r := doRule(t, ruleServer(f), http.MethodGet, rulesPath, "", nil)
+	if items, _ := r.body["items"].([]any); len(items) != 1 || items[0].(map[string]any)["paused"] != false {
+		t.Errorf("list: %s, want paused false on the item", r.raw)
+	}
+}
+
+// TestRuleIfMatchStrict (#632 review r1 #7): every mutating rule route takes one strong If-Match
+// as the contact points do: absent → 428; empty, two header lines, a list or * → 400; no service
+// call in any of these cases.
+func TestRuleIfMatchStrict(t *testing.T) {
+	body := validRuleBody(t)
+	routes := [][2]string{{http.MethodPut, rulesPath + "/r1"}, {http.MethodDelete, rulesPath + "/r1"},
+		{http.MethodPost, rulesPath + "/r1/pause"}, {http.MethodPost, rulesPath + "/r1/resume"}}
+	for _, rt := range routes {
+		for name, c := range map[string]struct {
+			values []string
+			want   int
+		}{
+			"absent": {nil, http.StatusPreconditionRequired}, "empty": {[]string{""}, http.StatusBadRequest},
+			"two lines": {[]string{`"3"`, `"4"`}, http.StatusBadRequest}, "list": {[]string{`"3", "4"`}, http.StatusBadRequest},
+			"star": {[]string{"*"}, http.StatusBadRequest},
+		} {
+			f := &fakeRules{rule: testRule()}
+			req := httptest.NewRequest(rt[0], rt[1], strings.NewReader(body))
+			for _, v := range c.values {
+				req.Header.Add("If-Match", v)
+			}
+			rec := httptest.NewRecorder()
+			ruleServer(f).ServeHTTP(rec, req)
+			if rec.Code != c.want || len(f.calls) != 0 {
+				t.Errorf("%s %s, If-Match %s: %d calls %v, want %d and no call", rt[0], rt[1], name, rec.Code, f.calls, c.want)
+			}
+		}
+	}
+}

@@ -17,6 +17,11 @@ JOIN ROWS FROM (
     unnest(sqlc.arg(vers)::bigint[])) AS u(id, ver) ON v.rule_id = u.id AND v.version = u.ver
 WHERE v.org_id = sqlc.arg(org_id);
 
+-- RulePausedNow is a live rule's pause flag as a tick starts (#616): the tick does not trust the
+-- cached rule, whose refresh is debounced. No row (deleted) reads as false.
+-- name: RulePausedNow :one
+SELECT coalesce((SELECT paused FROM alert_rules WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL), false)::boolean AS paused;
+
 -- name: RuleEvalMarks :many
 SELECT id, last_eval_at FROM alert_rules WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::uuid[]);
 
@@ -33,6 +38,13 @@ RETURNING r.id;
 
 -- UpsertInstances writes the leader's columns; it never writes acked_by, acked_at, incident_id or
 -- entity_id, and keeps the API's ack bit (T16 §4.3). flap_ring comes as a JSON array of unix ms.
+-- SettlePauseSpans (#616) settles each given rule's resumed, unsettled pause spans at its tick: the
+-- tick ran unpaused after the resume and left no instance Paused or awaiting damping confirmation.
+-- name: SettlePauseSpans :exec
+UPDATE rule_pause_spans s SET settled_at = u.at
+FROM ROWS FROM (unnest(sqlc.arg(ids)::uuid[]), unnest(sqlc.arg(ats)::timestamptz[])) AS u(id, at)
+WHERE s.org_id = pulsus_org() AND s.rule_id = u.id AND s.settled_at IS NULL AND s.resumed_at IS NOT NULL AND s.resumed_at < u.at;
+
 -- name: UpsertInstances :exec
 INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, is_placeholder, state, state_since, active_at,
   last_eval_at, last_value, fired_at, resolved_at, flags, flap_ring, fencing, eval_state, history_since, idle_since)

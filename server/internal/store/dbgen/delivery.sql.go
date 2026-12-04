@@ -196,6 +196,35 @@ func (q *Queries) ContactPointByID(ctx context.Context, arg ContactPointByIDPara
 	return i, err
 }
 
+const contactPointLatest = `-- name: ContactPointLatest :one
+SELECT coalesce(d.reason, '')::text AS reason, d.at FROM notification_deliveries d
+LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
+WHERE d.org_id = $1 AND d.contact_point_id = $2::uuid AND d.at >= $3
+  AND d.status NOT IN ('in_flight', 'test') AND NOT coalesce(j.kind = 'test', false)
+ORDER BY d.at DESC LIMIT 1
+`
+
+type ContactPointLatestParams struct {
+	OrgID          pgtype.UUID
+	ContactPointID pgtype.UUID
+	At             pgtype.Timestamptz
+}
+
+type ContactPointLatestRow struct {
+	Reason string
+	At     pgtype.Timestamptz
+}
+
+// ContactPointLatest is the contact point's newest finished notification row since at (#615),
+// test sends left out as in DeliveryOutcomes: its reason and time; the health reason when the
+// reason is a refusal.
+func (q *Queries) ContactPointLatest(ctx context.Context, arg ContactPointLatestParams) (ContactPointLatestRow, error) {
+	row := q.db.QueryRow(ctx, contactPointLatest, arg.OrgID, arg.ContactPointID, arg.At)
+	var i ContactPointLatestRow
+	err := row.Scan(&i.Reason, &i.At)
+	return i, err
+}
+
 const countLostResend = `-- name: CountLostResend :exec
 UPDATE delivery_jobs SET lost_resends = lost_resends + 1, unknown_pending = true WHERE org_id = $1 AND id = $2
 `
@@ -348,8 +377,9 @@ func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJo
 const finishAttempt = `-- name: FinishAttempt :execrows
 UPDATE notification_deliveries SET status = $1, response_code = $2,
   response_content_type = $3, response_length = $4,
-  latency_ms = $5, error = $6, error_class = $7
-WHERE org_id = $8 AND job_id = $9 AND attempt = $10 AND status IN ('in_flight', 'unknown')
+  latency_ms = $5, error = $6, error_class = $7,
+  reason = coalesce($8, reason)
+WHERE org_id = $9 AND job_id = $10 AND attempt = $11 AND status IN ('in_flight', 'unknown')
 `
 
 type FinishAttemptParams struct {
@@ -360,6 +390,7 @@ type FinishAttemptParams struct {
 	LatencyMs           pgtype.Int8
 	Error               pgtype.Text
 	ErrorClass          pgtype.Text
+	Reason              pgtype.Text
 	OrgID               pgtype.UUID
 	JobID               pgtype.UUID
 	Attempt             int64
@@ -374,6 +405,7 @@ func (q *Queries) FinishAttempt(ctx context.Context, arg FinishAttemptParams) (i
 		arg.LatencyMs,
 		arg.Error,
 		arg.ErrorClass,
+		arg.Reason,
 		arg.OrgID,
 		arg.JobID,
 		arg.Attempt,
@@ -401,6 +433,38 @@ type FinishDeliveryJobParams struct {
 func (q *Queries) FinishDeliveryJob(ctx context.Context, arg FinishDeliveryJobParams) (int64, error) {
 	result, err := q.db.Exec(ctx, finishDeliveryJob,
 		arg.Status,
+		arg.LastError,
+		arg.OrgID,
+		arg.ID,
+		arg.Token,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const holdDeliveryJob = `-- name: HoldDeliveryJob :execrows
+UPDATE delivery_jobs SET due_at = least(now() + make_interval(secs => $1::bigint / 1000.0), expires_at),
+  last_error = $2, claim_expires_at = NULL, unknown_pending = false
+WHERE org_id = $3 AND id = $4 AND claim_token = $5 AND done_at IS NULL
+  AND expires_at > now()
+`
+
+type HoldDeliveryJobParams struct {
+	WaitMs    int64
+	LastError pgtype.Text
+	OrgID     pgtype.UUID
+	ID        pgtype.UUID
+	Token     int64
+}
+
+// HoldDeliveryJob (#616) defers a claimed job whose rule is paused, in the mark transaction that
+// read the rule FOR KEY SHARE: due again after wait, never later than its expires_at. Decided on
+// the database clock: a job at or past expires_at is not held (0 rows), and the worker expires it.
+func (q *Queries) HoldDeliveryJob(ctx context.Context, arg HoldDeliveryJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, holdDeliveryJob,
+		arg.WaitMs,
 		arg.LastError,
 		arg.OrgID,
 		arg.ID,

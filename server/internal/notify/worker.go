@@ -36,7 +36,8 @@ type Options struct {
 	// Rand is the jitter source in [0, 1) (nil = math/rand/v2).
 	Rand func() float64
 
-	hooks hooks
+	hooks        hooks
+	pauseRecheck time.Duration // how long a paused rule's job is deferred (tests; 0 = 30 s)
 }
 
 // hookPoint is a point of a run where a test hook is called.
@@ -50,6 +51,7 @@ const (
 	hookAfterSend                    // after the send, before the finalise
 	hookFinalise                     // inside the finalise transaction, with the job and attempt rows locked
 	hookInMark                       // inside the mark transaction, after the mark, before COMMIT
+	hookClaimStart                   // a claim pass's entry for one organisation, after the organisation lookup, before its connection (info nil)
 )
 
 // HookInfo describes the run at a hook point.
@@ -243,6 +245,7 @@ func (w *Worker) pass(ctx, runCtx context.Context) bool {
 			return false
 		}
 		org := orgs[i]
+		w.at(hookClaimStart, nil)
 		t0 := time.Now()
 		var jobs []store.ClaimedJob
 		cctx, cancel := context.WithTimeout(ctx, claimLimit)

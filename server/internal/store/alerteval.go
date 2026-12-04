@@ -39,6 +39,15 @@ func (t *OrgTx) RuleSpecsAt(ctx context.Context, refs []core.EvalRuleRef) ([]cor
 	return out, nil
 }
 
+// RulePaused reads a live rule's pause flag now; false for a deleted or missing rule (#616).
+func (t *OrgTx) RulePaused(ctx context.Context, id uuid.UUID) (bool, error) {
+	p, err := t.q.RulePausedNow(ctx, dbgen.RulePausedNowParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})
+	if err != nil {
+		return false, fmt.Errorf("store: rule paused: %w", err)
+	}
+	return p, nil
+}
+
 // RuleEvalMarks reads last_eval_at of the given rules; a rule never evaluated is left out.
 func (t *OrgTx) RuleEvalMarks(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error) {
 	rows, err := t.q.RuleEvalMarks(ctx, dbgen.RuleEvalMarksParams{OrgID: pgUUID(t.org), Ids: uuids(ids)})
@@ -120,6 +129,17 @@ func (t *OrgTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.In
 	}
 	if err := t.upsertInstances(ctx, b, in); err != nil {
 		return nil, nil, err
+	}
+	var sp dbgen.SettlePauseSpansParams
+	for _, m := range b.Marks {
+		if m.Settle && in[m.Rule] {
+			sp.Ids, sp.Ats = append(sp.Ids, pgUUID(m.Rule)), append(sp.Ats, stamp(m.At))
+		}
+	}
+	if len(sp.Ids) > 0 {
+		if err := t.q.SettlePauseSpans(ctx, sp); err != nil {
+			return nil, nil, fmt.Errorf("store: settle pause spans: %w", err)
+		}
 	}
 	deleted, err := t.deleteInstances(ctx, b, in)
 	if err != nil {

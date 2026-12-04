@@ -73,6 +73,8 @@ episodes in id order (`Fold`):
 | open in s | active in s | the labels are updated; start and state are kept |
 | open in s | active in s′ ≠ s | the episode ends at t; a new one `(t, s′)` starts |
 | open | inactive | the episode ends at t |
+| open | a move to `paused` | held: the episode stays open (#616); only its event id moves |
+| none, or ended | a move to `paused` | unchanged |
 | any | its id is not newer than the latest episode's event | ignored (a replay) |
 
 t is the event's tick. Every event read is consumed (`consumed_at`), `heartbeat` and `meta`
@@ -100,28 +102,30 @@ a first enablement: the backlog is replayed with its original deadlines.
 A due group's deadline W is decided as of W in one fenced transaction, in this order:
 
 1. Lock the group; stop if it is gone or not due.
-2. **Cutoff.** The first try of a deadline records the rule's newest pending event id
+2. **Hold** a deadline inside a pause span of the rule: nothing below runs
+   ([paused rules](#paused-rules)).
+3. **Cutoff.** The first try of a deadline records the rule's newest pending event id
    (`cutoff_event_id`). While an event of the rule at or below it is unconsumed, the deadline is
    deferred (`dash_alerting_dispatch_deferred_total`); newer events never hold it. A rule that
    keeps adding events still flushes.
-3. Read the episodes, then the **snapshot**: the route revision, the default contact point and
-   the rule's head (`notify`, `notify_revision`, title, severity, annotations, `deleted_at`) in
-   one statement, so one snapshot. A rule switched to `notify: false` and a default switched
+4. Read the episodes, then the **snapshot**: the route revision, the default contact point and
+   the rule's head (`notify`, `notify_revision`, `paused`, title, severity, annotations,
+   `deleted_at`) in one statement, so one snapshot. A rule switched to `notify: false` and a default switched
    afterwards are seen together or not at all, never as "notifying, to the new default". A
    deleted rule's open episodes end at `max(starts_at, deleted_at)`.
-4. **Retire** the lineage of the receiver recorded on the group when the receiver, the route
+5. **Retire** the lineage of the receiver recorded on the group when the receiver, the route
    revision or the rule's `notify_revision` changed, or the rule does not notify: write a `reset`
    row (no firing, no jobs) and close the lineage at W.
-5. Record the new receiver and revisions on the group. A rule with `notify: false` sends nothing
+6. Record the new receiver and revisions on the group. A rule with `notify: false` sends nothing
    and counts nothing (T16-029). With no default contact point, a deadline at which the group has
    something active (it would have sent) counts `skipped{no_receiver}`, once per such deadline, so
    a rule firing across two deadlines counts twice (logged `alerting_dispatch_no_receiver` at most
    hourly per organisation).
-6. **Decide** from the open lineage's latest row (below). A sending decision writes an `nflog`
+7. **Decide** from the open lineage's latest row (below). A sending decision writes an `nflog`
    row and enqueues one job per enabled integration. With every integration disabled, a firing
    decision is `skipped{no_integration}` and writes nothing; an `all_resolved` is still recorded
    (no jobs).
-7. **Cleanup.** Episodes that ended by W are deleted, except the identities the open lineage's
+8. **Cleanup.** Episodes that ended by W are deleted, except the identities the open lineage's
    latest row still holds as firing. A group with nothing active at W and nothing retained closes
    its open lineage (a `reset` row, closed at W) and is deleted; if episodes that start after W
    remain, a new group is created for them with `next_flush_at = max(min(origin) + GroupWait,
@@ -153,6 +157,55 @@ The first matching row decides:
 An episode born and ended between two deadlines is in neither set and is never sent. With
 `sendResolved: false` (row 4) the `all_resolved` row is written with no jobs, so the lineage still
 knows nothing is firing.
+
+### Paused rules
+
+A rule paused through the [rules API](alert-rules-api.md) (#616) sends nothing until it is resumed:
+
+- **Episodes are held.** The evaluator's move to `paused` neither ends nor opens an episode: an
+  open episode stays open across the pause, so a resume into the same state is the same identity
+  (`New` stays empty) and is not sent again. A resume into another state, Pending (a rule with a
+  `for`) or Normal folds as any event: the episode ends at the resume tick.
+- **Pause spans.** Every pause of a rule is a row of `rule_pause_spans`: `paused_at`, written by
+  the pause route; `resumed_at`, written by the resume route on the open span (both in the route's
+  transaction, under its `FOR UPDATE` on the rule); and `settled_at`, written by the evaluator in
+  the tick transaction of the first tick after `resumed_at` that ran unpaused and left no instance
+  Paused or awaiting damping confirmation (an instance whose last notified state, flags or data
+  differ from its current ones). So a damped resume settles only when its confirmation commits,
+  and a pause tick that wrote history only, with no outbox record, is held all the same.
+- **Deadlines are held.** Before the cutoff is taken, one statement (`RulePauseSpans`) reads the
+  rule's spans that are open, unsettled or settled after W, with the rule's `deleted_at`. A
+  deadline W decides nothing while the rule has an open span (it is paused now: every deadline,
+  also an overdue one from before the pause, so a receiver change made during the pause is not
+  acted on), and when a span has `paused_at ≤ W` and is unsettled or `W < settled_at`: no row, no job, no `repeat`, no
+  `skipped`, no retirement and no cleanup, for every span, so a catch-up across several pauses
+  never sends from any of them. The group keeps its episodes and its recorded receiver, route
+  revision and notify revision; its next deadline is W + GroupInterval, with no cutoff.
+- **The route snapshot agrees.** The hold is the OR of the span read and the pause flag of the
+  route snapshot used for reconciliation: a pause (and a receiver switch) committed between the two
+  reads is held all the same, so the recorded lineage is never retired for a paused rule.
+- **Folded before decided.** The spans are read before the cutoff, so once a deadline passes them
+  the settling tick has committed and the cutoff covers its events: they are folded first.
+- **A deleted rule.** The delete ends the rule's unsettled spans in its transaction
+  (`resumed_at`, if unset, and `settled_at` become `deleted_at`). Deadlines before the deletion
+  that a span covers stay held; no deadline at or after `deleted_at` is held, and `closeDeleted`
+  ends the episodes at `deleted_at`, Paused instances or not. A span left open by an older binary's
+  delete ends at `deleted_at` the same way.
+- **Retention.** The daily retention run deletes spans settled (or ended by the rule's deletion)
+  more than 2 × RepeatInterval ago that no deadline can still reach: no group of the rule is due
+  before the span's end, and no unconsumed outbox event of the rule became visible before it (its
+  folding could create a group whose first deadline falls inside the span).
+- **The first eligible deadline reconciles.** A receiver, route or notify change made during the
+  pause retires the old lineage then (a `reset` row), and the new default gets a `first`. An
+  episode that ended before or during the pause is sent as resolved then.
+- A paused rule that is deleted ends its episodes at `deleted_at` as any deleted rule.
+
+Jobs enqueued before the pause are held by the delivery worker, which checks the rule's flag before
+marking each attempt ([alert delivery](alert-delivery.md#one-job)).
+
+So pausing a firing rule sends no resolution; the receiver hears of the alert again only when it
+resolves or changes after the resume. A pause and resume between two evaluations is invisible to
+the receiver.
 
 ### The timings
 
@@ -298,6 +351,20 @@ retention, the shared prune allowance, a slow ingest beside a due group).
 `TestLoneSlowRecoveredGroup`, `TestSlowRecoveredGroupUnderLoad` (a 900 ms flush gets its job
 within three turns) and `TestLeadingTurnIsOneDeadline` the leading turn's deadline and its single
 flush; the unit test `TestStalledTurns` the turn bound. `TestNotifyOffThenNewDefault` interleaves a notify switch and a default switch inside a flush.
+`TestPausedRuleHoldsNotifications` (no send while paused, a held episode resumed without a
+duplicate, the resolution held until the resume), `TestPauseKeepsReceiverAndLineage` (a default
+switch during the pause reconciled only after the resume), `TestResumeNoStaleRepeat` (no stale
+repeat between the resume and the resumed evaluation), `TestResumeCatchUpNoStaleRepeat` (deadlines
+from the pause caught up after the resumed evaluation), `TestResumeWithoutTickHeld` (no tick in
+between), `TestResumeDampedOfflineUntilConfirmation` (offline until a damped confirmation),
+`TestFlappingPauseHistoryOnly` (a pause tick with history only), `TestTwoPausesOneOutage` (two
+pauses in one outage), `TestNoDefaultAndDeletedRule` (a paused rule deleted), `TestPausedOverdueDeadlineHeld` (an
+overdue pre-pause deadline after a receiver switch during the pause), `TestDeletePausedRuleNoStaleRepeat`
+(overdue repeats before a deletion), `TestPruneKeepsSpanForUnconsumedEvent` (retention before
+ingestion), `TestPauseBetweenHoldAndSnapshot` (a pause committed between the span read and the
+snapshot) and `TestPauseResumeEvaluator` (the routes'
+service on the real evaluator) cover pausing (#616); the unit tests `TestFoldPaused` and
+`TestParseEventPaused` the fold.
 `TestRouteSnapshotOneStatement` (store), `TestServeFiringReachesWebhook`,
 `TestServeRefusesDeliveryWithoutKEK`, `TestRetentionWithDeliveryDisabled`,
 `TestDisabledDeliveryManagesWebhooks` (a fresh process: webhook contact points are created,

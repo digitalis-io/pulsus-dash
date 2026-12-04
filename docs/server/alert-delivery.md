@@ -15,7 +15,7 @@ send marks, stored bodies and the delivery guarantee), which amends
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §4. Also ADR-0073 §9 (the
 drain) and §11 (metrics); T16-014, T16-016, T16-019, T16-022 and T16-038 in
 [T16](../../designs/technical/T16-alert-evaluator.md); T11 §4.6 and §4.13.2 in
-[T11](../../designs/technical/T11-postgres-schema.md); T18-021 and T18-024 in
+[T11](../../designs/technical/T11-postgres-schema.md) (migration 14 grants `UPDATE (reason)`); T18-021 and T18-024 in
 [T18](../../designs/technical/T18-security.md); ALR-055, ALR-060 and ALR-068 in
 [07](../../designs/product/07-alerting.md).
 
@@ -74,7 +74,7 @@ UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1
 | Claimed after `expires_at` | An `expired` decision row (`not sent within delivery lifetime`); the job ends `expired` |
 | Load | Read the contact point and the integration (by uid), look up its kind, and `Validate` the settings. If the job has no body yet, compute the group id under the organisation's group key (created on first use), load the organisation's redaction policy, `Render`, and store the body with its SHA-256 (fenced, only while `body IS NULL`). Then `GetForUse` each secret field |
 | Local deadline | The claim time plus `3T + 10 s − 1 s`. If less than `3T` is left, the secrets are released and the claim is released (no row, no attempt) |
-| Send mark | One fenced transaction: `attempt = attempt + 1`, then an `in_flight` row with that attempt number. If the token no longer matches, nothing is sent |
+| Send mark | One fenced transaction: first the pause flag of each rule the notification's alerts come from (a paused rule's job is held, below), then `attempt = attempt + 1` and an `in_flight` row with that attempt number. If the token no longer matches, nothing is sent |
 | Send | One `secrets.UseAll` over the integration's secrets wraps the whole request, with a deadline of `T` |
 | Finalise | One transaction (past cancellation, 5 s): lock the job row, write the attempt row's outcome, then the job's next state. The job row comes first, as in the claim, so a late finalise and a reclaim never deadlock; a transaction Postgres aborts for a deadlock or serialisation failure is retried (at most 3 runs) with the same result |
 
@@ -91,6 +91,25 @@ redaction outcomes write a decision row, attempt 0):
 | Redaction policy could not be read (the version read failed, or the run was cancelled) | `redaction policy unavailable` | retried; nothing stored or sent; one `retrying` decision row per job, `error_class` `redaction_unavailable` |
 | `GetForUse`: `ErrNotFound`, `ErrBinding`, `ErrDisabled`, `ErrKEKUnavailable` | `secret not usable` | permanent |
 | `GetForUse`: any other error | `secret store unavailable` | retried |
+
+**Paused rules (#616).** A notification whose rule is paused is never sent: a first attempt
+queued before the pause, a retry falling due during it (after a 429, say) and a resend of an
+unknown outcome alike. The mark transaction reads the rule's `paused` flag with `FOR KEY SHARE`,
+held until it commits. `SetPaused` locks the rule `FOR UPDATE`, so the two serialise: a pause
+issued while a mark is in flight commits after it (that attempt was decided before the pause and
+is sent), and a mark that starts while a pause holds the rule waits, then reads `paused`. The lock
+does not conflict with the evaluator's updates of the rule. When the flag is set, the same
+transaction defers the job (`HoldDeliveryJob`): no attempt is marked or counted, no row is
+written, `last_error` is `rule paused` (logged `alerting_delivery_held`), and the job is due again
+after 30 s, but never after its `expires_at`. The decision is taken on the database clock: a job
+at or past `expires_at` is not deferred but ends `expired`, unsent, so an early expiry cannot come
+from a slow claim. A resume makes the rule's unexpired held jobs due at once in its own transaction (a job already
+due stays due) and, when there are any, notifies `dash_delivery_jobs` at commit, so an idle worker claims them at once rather than at its
+next poll; because
+the deferral happens under the rule's `KEY SHARE`, which the resume's `FOR UPDATE` waits for, no
+deferral can land after a resume. So a held job is sent after a resume within its lifetime, and
+a pause through its `expires_at` ends it `expired`, never earlier. Test jobs have no rule and are
+never held.
 
 **Stored bodies.** The body is rendered once and stored in `delivery_jobs.body` (at most 4 MiB).
 Every retry and resend sends those bytes, even if the contact point changes meanwhile. One key
@@ -137,7 +156,7 @@ The contact point's `delivery` is `{"retries": 5, "timeoutSeconds": 10, "sendRes
 | 3xx (redirects are never followed), 1xx, other 4xx | permanent | `failed` |
 | class `timeout`, `dns`, `connect_refused`, `connection_reset` | retryable | `retrying` |
 | class `canceled` | retryable; at once when the drain cancelled it | `retrying` |
-| class `tls`, `body_too_large`, `internal` (panics, egress denials, all else) | permanent | `failed` |
+| class `tls`, `body_too_large`, `internal` (panics, egress refusals, all else) | permanent | `failed` |
 
 A test job's final row is `test`.
 
@@ -153,6 +172,33 @@ A test job's final row is `test`.
   fails mid-read keeps its status and headers: a 2xx is delivered, a 429 keeps its `Retry-After`.
 - **Lifetime.** If a wait would pass `expires_at`, the job ends `expired`, with a decision row
   `retry-after beyond delivery lifetime`.
+
+### Refusals
+
+A send the egress policy refused, or a 3xx answer (never followed), is a *refusal* (#615). Its
+attempt row keeps the class and the fixed error text as above, and its `reason` column holds the
+refusal reason, one of `core.DeliveryRefusals`:
+
+| `reason` | Cause | Row |
+|---|---|---|
+| `mode` | `egress.mode: deny` | class `internal`, `send failed: egress policy refused the receiver` |
+| `scheme` | not `https` (or `http` without `egress.allow_http`) | as above |
+| `host` | mode `allowlist` and the host is not in `egress.allow_hosts` | as above |
+| `denied_cidr` | the host resolved to an address in the fixed deny list that no exception of the organisation covers | as above |
+| `cluster_cidr` | the host resolved to an address in `alerting.delivery.egress.cluster_cidrs` | as above |
+| `redirect` | the receiver answered 3xx | class `http_status` with the code |
+
+The secret store keeps the egress client's reason on the `SendError` only when it is exactly one
+of `core.DeliveryRefusals`: any other value is dropped inside `UseAll`, and nothing else of the
+error is kept. The worker logs one `alerting_delivery_refused` line per refused attempt with
+the organisation, the contact point and integration uids, the job, the attempt and the reason.
+The URL, its host and the address it resolved to are never logged or stored.
+
+**Health.** `OrgTx.ContactPointHealth(cp, since)` returns the contact point's rows from the shared
+`DeliveryOutcomes` query (which `core.DeliveryHealth` reads, as the alerting status does) and,
+when its newest finished notification row since `since` (test sends left out) carries a refusal
+reason, that reason and the row's time. A later delivered (or otherwise failed) row
+clears it. The [contact-point API](contact-points.md#health) serves it over the last hour.
 
 **Status codes.** A receiver code outside 100–599 is not kept: the webhook fails the send
 (class `internal`, not retried) and the row has no
@@ -230,7 +276,8 @@ write `expired` decision rows like any job: the health badge and meta-alert (T16
   marks the row `unknown` and resends with the same key.
 - **Health counts.** `DeliveryOutcomeCounts(cp, since)` counts a contact point's rows by status,
   `in_flight` excluded. `expired` decision rows count with the failures; the health badge and the
-  meta-alert read them (T16 §4.9 row 13).
+  meta-alert read them (T16 §4.9 row 13). `ContactPointHealth` adds the refusal reason
+  ([refusals](#refusals)).
 - **Pruning.** `serve`'s 24 h maintenance run deletes finished jobs older than
   `alerting.delivery.keep_done`, at most 10 000 per organisation and run. Attempt rows stay for
   the `alert_history` retention (13 months).
@@ -248,13 +295,15 @@ also with delivery disabled.
 | `dash_alerting_delivery_duration_seconds` | histogram 0.05–30 s; `integration` |
 | `dash_alerting_delivery_in_flight` | gauge |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` = `true`, `false` |
-| `dash_egress_denied_total` | counter; `reason` = `scheme`, `host`, `address`, `mode` |
+| `dash_egress_denied_total` | counter; `reason` = `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` |
 
 ## Logs
 
 | Message | Level | Fields |
 |---|---|---|
 | `alerting_delivery_failed` | warn | `org`, `contact_point` (uid), `kind`, `attempt`, `code`, `class`, `error` (`SendError.Error()` or a fixed message), `content_type` (the class) |
+| `alerting_delivery_refused` | warn | `org`, `contact_point` (uid), `integration` (uid), `job`, `attempt`, `reason` (a refusal reason, [above](#refusals)) |
+| `alerting_delivery_held` | info | `org`, `job`, `contact_point`, `retry_in`; the job's rule is paused |
 | `alerting_delivery_claim_expired` | warn | `org`, `job`, `marked` |
 | `alerting_delivery_expired` | warn | `org`, `job`, `reason` |
 | `alerting_delivery_send_panic`, `alerting_delivery_panic` | error | `org`, `job`, `error`, `frames` |
@@ -296,6 +345,18 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
 
 - `itest:delivery-attempt-record` is `TestDeliveryRetriesThenDelivers`.
 - `itest:delivery-claim-expiry` is `TestDeliveryClaimExpiryResends`.
+- `TestDeliveryEgressRefusalReason` (#615): a webhook whose host resolves to a denied address,
+  then to a cluster CIDR, records the reason on the row, logs it with the uids, shows it as the
+  health reason, and leaves no URL, host or address in the rows or logs;
+  `TestContactPointHealthReasonClears` the reason cleared by a later delivery;
+  `TestWebhookRedirectNotFollowed` the `redirect` reason.
+- `TestDeliveryHeldWhilePaused` (#616): a rate-limited notification whose retry falls due after its
+  rule is paused sends nothing while paused and is delivered once after the resume.
+  `TestPauseSerialisesWithMark` the commit order of a pause and an in-flight mark, both ways;
+  `TestPausedJobUntilExpiry` a held job pending to its `expires_at` (4 s lifetime, 10 s recheck),
+  and one woken by the resume; `TestHeldJobExpiryOnDatabaseClock` a claim whose connection is delayed longer than half the
+  lifetime; `TestResumeWakesIdleWorker` an idle worker (10 s poll) woken by a resume, also for a held job
+  already due.
 - Others cover stale sends, fenced marks, crashes before and after the mark, expiry, frozen
   bodies, redirects, every send error class, echoed secrets, panics, redaction and the drain.
 

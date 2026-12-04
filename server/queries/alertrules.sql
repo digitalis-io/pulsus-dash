@@ -17,7 +17,7 @@ SELECT id, etag FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at I
 SELECT id FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL;
 
 -- name: GetRuleHead :one
-SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, v.spec, v.schema_version, v.content_hash, v.created_at,
+SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, r.paused, v.spec, v.schema_version, v.content_hash, v.created_at,
        v.author_kind, v.author_id,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
@@ -25,6 +25,41 @@ WHERE r.org_id = $1 AND r.uid = $2 AND r.deleted_at IS NULL;
 
 -- name: MoveRuleHead :exec
 UPDATE alert_rules SET head_version = $3, etag = etag + 1, title = $4, kind = $5 WHERE org_id = $1 AND id = $2;
+
+-- name: RulePausedForMark :many
+-- #616: the delivery worker's read of a notification's rule inside its mark transaction. FOR KEY
+-- SHARE conflicts with SetPaused's FOR UPDATE (LockRule), so a pause and a mark serialise: a pause
+-- waits for an in-flight mark to commit, and a mark waits for an in-flight pause and then reads it.
+-- It does not conflict with the evaluator's updates of the rule's marks. No row: a deleted rule.
+SELECT paused FROM alert_rules WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL FOR KEY SHARE;
+
+-- name: SetRulePaused :exec
+-- #616: no new version; the ETag moves, so a client holding the old one must read again.
+UPDATE alert_rules SET paused = $3, etag = etag + 1 WHERE org_id = $1 AND id = $2;
+
+-- name: OpenPauseSpan :exec
+-- #616: a pause opens the rule's span (in SetPaused's transaction, under its FOR UPDATE).
+INSERT INTO rule_pause_spans (org_id, rule_id, span_id, paused_at) VALUES ($1, $2, $3, now());
+
+-- name: ClosePauseSpan :exec
+-- #616: a resume records resumed_at on the open span; the evaluator settles it later.
+UPDATE rule_pause_spans SET resumed_at = now() WHERE org_id = $1 AND rule_id = $2 AND resumed_at IS NULL;
+
+-- name: EndPauseSpans :exec
+-- #616: a deleted rule's unsettled spans end at its deletion (in the delete's transaction, so
+-- deleted_at = now()): deadlines before it stay held, later ones are closeDeleted's.
+UPDATE rule_pause_spans SET resumed_at = coalesce(resumed_at, now()), settled_at = now()
+WHERE org_id = $1 AND rule_id = $2 AND settled_at IS NULL;
+
+-- name: WakeHeldJobs :execrows
+-- #616: a resume makes the rule's held notification jobs due now, so a job deferred to its
+-- expires_at is sent before it. The worker defers a job in the transaction that read the rule FOR
+-- KEY SHARE, which this resume's FOR UPDATE waited for: no deferral can land after this.
+-- Every unexpired held pending job counts, also one already due, so the resume's wake-up reaches
+-- an idle worker that would otherwise sleep to its next poll past the job's expiry.
+UPDATE delivery_jobs SET due_at = least(due_at, now())
+WHERE org_id = sqlc.arg(org_id) AND done_at IS NULL AND last_error = sqlc.arg(held)::text AND expires_at > now()
+  AND payload->'alerts' @> jsonb_build_array(jsonb_build_object('ruleId', sqlc.arg(rule_id)::uuid::text));
 
 -- name: SoftDeleteRule :exec
 UPDATE alert_rules SET deleted_at = now(), etag = etag + 1 WHERE org_id = $1 AND id = $2;
@@ -48,7 +83,7 @@ WHERE l.org_id = $1 AND l.rule_id = $2 ORDER BY l.board_uid, l.panel_id;
 -- or a label value; strpos: % and _ are literal), board (a link row with the uid) and link
 -- (linked: at least one stored row; standalone: none); "" is absent. Keyset: newest head first,
 -- then uid ascending, strictly after the cursor.
-SELECT r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, v.created_at,
+SELECT r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
        v.author_kind, v.author_id,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version

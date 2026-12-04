@@ -71,11 +71,14 @@ type Response struct {
 	Truncated bool
 }
 
-// DeniedError is a request the policy refused. Reason is scheme, host, address or mode; it
-// carries no URL or address.
+// DeniedError is a request the policy refused. Reason is scheme, host, mode, denied_cidr or
+// cluster_cidr; it carries no URL or address.
 type DeniedError struct{ Reason string }
 
 func (e *DeniedError) Error() string { return "egress: request denied (" + e.Reason + ")" }
+
+// Refusal is the reason as the delivery records it (#615): one of core.DeliveryRefusals.
+func (e *DeniedError) Refusal() string { return e.Reason }
 
 // Resolver resolves host names (net.DefaultResolver in production).
 type Resolver interface {
@@ -101,12 +104,14 @@ const (
 	transportCap   = 64
 )
 
-// The denial reasons.
+// The denial reasons (#615): fixed tokens, the delivery's refusal reasons (core.DeliveryRefusals).
+// The address rule refuses with denied_cidr (the fixed deny list, no exception) or cluster_cidr.
 const (
-	ReasonScheme  = "scheme"
-	ReasonHost    = "host"
-	ReasonAddress = "address"
-	ReasonMode    = "mode"
+	ReasonScheme      = string(core.RefusalScheme)
+	ReasonHost        = string(core.RefusalHost)
+	ReasonMode        = string(core.RefusalMode)
+	ReasonDeniedCIDR  = string(core.RefusalDeniedCIDR)
+	ReasonClusterCIDR = string(core.RefusalClusterCIDR)
 )
 
 // fixedDenied are the ranges no delivery reaches unless the request's organisation has an
@@ -180,16 +185,17 @@ func (c *Client) deny(reason string) error {
 }
 
 // check is the address rule: cluster CIDRs are denied; the fixed list is allowed only where the
-// organisation's exceptions cover the address; anything else is allowed.
-func (c *Client) check(org core.OrgID, a netip.Addr) bool {
+// organisation's exceptions cover the address; anything else is allowed. It returns "" for an
+// allowed address, else the reason.
+func (c *Client) check(org core.OrgID, a netip.Addr) string {
 	a = a.Unmap()
 	if covered(c.p.ClusterCIDRs, a) {
-		return false
+		return ReasonClusterCIDR
 	}
-	if covered(fixedDenied, a) {
-		return covered(c.p.Exceptions[org], a)
+	if covered(fixedDenied, a) && !covered(c.p.Exceptions[org], a) {
+		return ReasonDeniedCIDR
 	}
-	return true
+	return ""
 }
 
 func (c *Client) hostAllowed(host string) bool {
@@ -206,8 +212,11 @@ func (c *Client) hostAllowed(host string) bool {
 	return false
 }
 
-// errDenied marks a dial refused by the address rule; Do maps it to DeniedError.
-var errDenied = errors.New("egress: address denied")
+// addressDenied marks a dial refused by the address rule, with its reason; Do maps it to a
+// DeniedError. It names no address.
+type addressDenied struct{ reason string }
+
+func (e *addressDenied) Error() string { return "egress: address denied (" + e.reason + ")" }
 
 // dial resolves addr's host and dials the first allowed address. The rule is applied before the
 // dial and again in Control on the connected address, so the checked address is the dialled one.
@@ -231,14 +240,23 @@ func (c *Client) dial(org core.OrgID) func(ctx context.Context, network, addr st
 		}
 		d := net.Dialer{Timeout: connectTimeout, Control: func(_, address string, _ syscall.RawConn) error {
 			ap, err := netip.ParseAddrPort(address)
-			if err != nil || !c.check(org, ap.Addr()) {
-				return errDenied
+			if err != nil {
+				return &addressDenied{reason: ReasonDeniedCIDR}
+			}
+			if r := c.check(org, ap.Addr()); r != "" {
+				return &addressDenied{reason: r}
 			}
 			return nil
 		}}
-		lastErr := errDenied
+		// A failed dial's error wins; with every answer refused, the first refused address's
+		// reason is returned (an empty answer is denied_cidr, as before: nothing may be dialled).
+		var dialErr error
+		var refused *addressDenied
 		for _, a := range addrs {
-			if !c.check(org, a) {
+			if r := c.check(org, a); r != "" {
+				if refused == nil {
+					refused = &addressDenied{reason: r}
+				}
 				continue
 			}
 			ap := netip.AddrPortFrom(a.Unmap(), uint16(p))
@@ -249,9 +267,15 @@ func (c *Client) dial(org core.OrgID) func(ctx context.Context, network, addr st
 			if err == nil {
 				return conn, nil
 			}
-			lastErr = err
+			dialErr = err
 		}
-		return nil, lastErr
+		switch {
+		case dialErr != nil:
+			return nil, dialErr
+		case refused != nil:
+			return nil, refused
+		}
+		return nil, &addressDenied{reason: ReasonDeniedCIDR}
 	}
 }
 
@@ -362,14 +386,15 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 }
 
 // unwrap drops the *url.Error wrapper (it holds the URL) and maps a refused address to a
-// DeniedError.
+// DeniedError with the address rule's reason.
 func (c *Client) unwrap(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
 		err = ue.Err
 	}
-	if errors.Is(err, errDenied) {
-		return c.deny(ReasonAddress)
+	var ad *addressDenied
+	if errors.As(err, &ad) {
+		return c.deny(ad.reason)
 	}
 	return err
 }

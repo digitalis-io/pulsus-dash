@@ -100,6 +100,7 @@ type AttemptOutcome struct {
 	LatencyMs      int64
 	Error          string
 	ErrorClass     string
+	Refusal        string // the refusal reason, kept in the row's reason (#615); "" for none
 }
 
 // ContactPointRow is a contact_points row. Integrations and Delivery are JSON.
@@ -294,7 +295,7 @@ func (t *OrgTx) LockDeliveryJob(ctx context.Context, id uuid.UUID) error {
 // paused worker updates its own row).
 func (t *OrgTx) FinishAttempt(ctx context.Context, job uuid.UUID, attempt int64, o AttemptOutcome) (int64, error) {
 	p := dbgen.FinishAttemptParams{Status: o.Status, LatencyMs: pgtype.Int8{Int64: o.LatencyMs, Valid: !o.Unsent}, Error: optText(o.Error),
-		ErrorClass: optText(o.ErrorClass), OrgID: pgUUID(t.org), JobID: pgUUID(job), Attempt: attempt}
+		ErrorClass: optText(o.ErrorClass), Reason: optText(o.Refusal), OrgID: pgUUID(t.org), JobID: pgUUID(job), Attempt: attempt}
 	if o.Answered {
 		p.ResponseCode = pgtype.Int8{Int64: int64(o.ResponseCode), Valid: true}
 		p.ResponseContentType = optText(o.ContentType)
@@ -324,6 +325,18 @@ func (t *OrgTx) RetryDeliveryJob(ctx context.Context, id uuid.UUID, token int64,
 		OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
 	if err != nil {
 		return 0, fmt.Errorf("store: retry delivery job: %w", err)
+	}
+	return n, nil
+}
+
+// HoldDeliveryJob defers a claimed job of a paused rule (#616): due after wait, but never after its
+// expires_at; 0 rows when the token no longer matches or the job is at or past expires_at on the
+// database clock.
+func (t *OrgTx) HoldDeliveryJob(ctx context.Context, id uuid.UUID, token int64, wait time.Duration, lastErr string) (int64, error) {
+	n, err := t.q.HoldDeliveryJob(ctx, dbgen.HoldDeliveryJobParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token,
+		WaitMs: wait.Milliseconds(), LastError: optText(lastErr)})
+	if err != nil {
+		return 0, fmt.Errorf("store: hold delivery job: %w", err)
 	}
 	return n, nil
 }
@@ -390,6 +403,29 @@ func (t *OrgTx) deliveryOutcomes(ctx context.Context, cp *uuid.UUID, since time.
 		out[id] = o
 	}
 	return out, nil
+}
+
+// ContactPointHealth is the contact point's health since since (T16-016, #615): its rows from the
+// shared DeliveryOutcomes query and, when its newest finished notification row (test sends left
+// out) carries a refusal reason, that reason and the row's time.
+func (t *OrgTx) ContactPointHealth(ctx context.Context, cp uuid.UUID, since time.Time) (core.ContactPointHealth, error) {
+	all, err := t.deliveryOutcomes(ctx, &cp, since)
+	if err != nil {
+		return core.ContactPointHealth{}, err
+	}
+	h := core.ContactPointHealth{Outcomes: all[cp]}
+	r, err := t.q.ContactPointLatest(ctx, dbgen.ContactPointLatestParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), At: ts(since)})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return h, nil
+	case err != nil:
+		return core.ContactPointHealth{}, fmt.Errorf("store: contact point latest delivery: %w", err)
+	}
+	if core.ValidRefusal(r.Reason) {
+		at := r.At.Time.UTC()
+		h.Reason, h.ReasonAt = core.DeliveryRefusal(r.Reason), &at
+	}
+	return h, nil
 }
 
 // ContactPointByID reads a live contact point; core.ErrNotFound when absent or deleted.

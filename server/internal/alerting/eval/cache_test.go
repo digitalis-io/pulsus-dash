@@ -1,6 +1,7 @@
 package eval_test
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 	"testing/synctest"
@@ -159,6 +160,88 @@ func TestSkippedRules(t *testing.T) {
 			if !seen[id.String()] {
 				t.Errorf("rule %s not logged", id)
 			}
+		}
+	})
+}
+
+// TestPauseReadAtTick (#632 review r1 #3): a tick reads the rule's pause flag itself, so a pause
+// committed before a due tick is honoured even while the cache still holds the unpaused rule (no
+// refresh), and so is a resume.
+func TestPauseReadAtTick(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := newFakeDB()
+		src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {
+			return eval.Answer{Series: []eval.Series{series(jobA, 1)}}, nil
+		}}
+		id := db.addRule(t, uuid.UUID{}, defaultSpec())
+		h := newHarness(t, db, src, eval.Options{Workers: 4})
+		h.until(5*time.Second, "first tick", func() bool { return len(h.commitsOf(id)) == 1 })
+		db.setRef(id, func(r *core.EvalRuleRef) { r.Paused = true }) // committed; the cache is not refreshed
+		if r, _ := h.ev.Rule(id); r.Paused {
+			t.Fatal("the cache already holds the pause")
+		}
+		before := src.CallsOf(id)
+		next := grid(id, 30*time.Second, time.Now())
+		h.until(40*time.Second, "paused tick", func() bool { return h.committed(id, next) })
+		if n := src.CallsOf(id); n != before {
+			t.Errorf("the source was called %d times after the pause committed, want 0", n-before)
+		}
+		if _, st, ok := db.instance(id, jobA, false); !ok || st.State != "paused" {
+			t.Errorf("instance state %q (%v), want paused", st.State, ok)
+		}
+		db.setRef(id, func(r *core.EvalRuleRef) { r.Paused = false })
+		next = next.Add(30 * time.Second)
+		h.until(40*time.Second, "resumed tick", func() bool { return h.committed(id, next) })
+		if src.Calls(id, next) != 1 {
+			t.Errorf("the resumed tick called the source %d times, want 1", src.Calls(id, next))
+		}
+	})
+}
+
+// TestPauseReadFailureSkipsTick (#632 review r2 R1-3): with a stale unpaused cache and a failing
+// pause read, a due tick runs no query and writes nothing; once the read recovers while the rule
+// is still paused, the tick commits Paused, still with no query; after the resume the query runs.
+func TestPauseReadFailureSkipsTick(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := newFakeDB()
+		src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {
+			return eval.Answer{Series: []eval.Series{series(jobA, 1)}}, nil
+		}}
+		id := db.addRule(t, uuid.UUID{}, defaultSpec())
+		h := newHarness(t, db, src, eval.Options{Workers: 4})
+		h.until(5*time.Second, "first tick", func() bool { return len(h.commitsOf(id)) == 1 })
+		db.setRef(id, func(r *core.EvalRuleRef) { r.Paused = true }) // committed; the cache still reads unpaused
+		db.mu.Lock()
+		db.pauseErr = errors.New("read failed")
+		db.mu.Unlock()
+		before := src.CallsOf(id)
+		next := grid(id, 30*time.Second, time.Now())
+		time.Sleep(time.Until(next) + 5*time.Second)
+		for range 6 {
+			_ = h.pass()
+			time.Sleep(500 * time.Millisecond)
+		}
+		if n := src.CallsOf(id); n != before {
+			t.Fatalf("the source was called %d times with a failing pause read, want 0", n-before)
+		}
+		if h.committed(id, next) {
+			t.Fatal("the tick was committed with a failing pause read")
+		}
+		db.mu.Lock()
+		db.pauseErr = nil
+		db.mu.Unlock()
+		h.until(10*time.Second, "the paused tick after recovery", func() bool { return h.committed(id, next) })
+		if n := src.CallsOf(id); n != before {
+			t.Errorf("the source was called %d times for the still-paused rule, want 0", n-before)
+		}
+		if _, st, ok := db.instance(id, jobA, false); !ok || st.State != "paused" {
+			t.Errorf("instance state %q (%v), want paused", st.State, ok)
+		}
+		db.setRef(id, func(r *core.EvalRuleRef) { r.Paused = false })
+		next = next.Add(30 * time.Second)
+		h.until(40*time.Second, "resumed tick", func() bool { return h.committed(id, next) })
+		if src.Calls(id, next) != 1 {
+			t.Errorf("the resumed tick called the source %d times, want 1", src.Calls(id, next))
 		}
 	})
 }

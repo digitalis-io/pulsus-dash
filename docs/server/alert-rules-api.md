@@ -9,7 +9,7 @@ alerting leader evaluates the saved head versions; link states are computed by #
 [alerting overview](alerting.md) places this page among the other alerting pages, and the
 [user guide](../user/alerting.md) explains the rule's fields for rule authors.
 
-The contract is in `api/openapi.yaml` (tag `alerting`). The seven routes have hand-written handlers
+The contract is in `api/openapi.yaml` (tag `alerting`). The nine routes have hand-written handlers
 (`server/internal/gateway/alertrules.go`) so that the raw request body reaches the strict
 validator, and are excluded from the generated server; the client's TypeScript types are generated
 from the same document. The designs are [T16](../../designs/technical/T16-alert-evaluator.md)
@@ -23,7 +23,7 @@ Rules belong to the organisation (T11-002). There is no authentication yet (deci
 [the designs README](../../designs/README.md)): every request acts as the fixed local principal,
 which owns every rule it creates (`owner_sa_id`) and authors every version and audit event. The
 routes declare `x-permission` `alert.rule.read` (list, get, versions) and `alert.rule.write`
-(create, save, delete) for when permissions arrive; a link also needs `board.read` on its board
+(create, save, delete, pause, resume) for when permissions arrive; a link also needs `board.read` on its board
 (#393), which the local principal holds.
 
 **Data scope (T16-036).** Before anything is written, a create or save checks that the caller's
@@ -137,6 +137,8 @@ which lands before any screen shows a link state.
 | `DELETE …/rules/{uid}` with `If-Match` | 204 |
 | `GET …/rules/{uid}/versions?before&limit` | 200 `{items}`, newest first |
 | `GET …/rules/{uid}/versions/{n}` | 200 the version with its spec |
+| `POST …/rules/{uid}/pause` with `If-Match` | 200 `{rule, changed}` with `ETag` |
+| `POST …/rules/{uid}/resume` with `If-Match` | 200 `{rule, changed}` with `ETag` |
 
 A rule reads:
 
@@ -145,14 +147,26 @@ A rule reads:
   "uid": "k3v9q2x7m1p0ab", "title": "Checkout 5xx ratio", "kind": "threshold", "severity": "SEV2",
   "version": 2, "updatedAt": "2026-12-02T10:00:00.123456Z",
   "updatedBy": { "kind": "local", "name": "Local user" },
-  "links": { "count": 1 }, "etag": "2", "schemaVersion": 1, "spec": { "…": "…" },
+  "links": { "count": 1 }, "paused": false, "etag": "2", "schemaVersion": 1, "spec": { "…": "…" },
   "linkStatus": [ { "board": "checkout", "panel": "p-1", "state": "unverified", "boardTitle": "Checkout" } ]
 }
 ```
 
-**Saving.** `If-Match` takes the strong ETag from the last read (`"2"`), as boards do: absent → 428,
-weak, `*` or a list → 400. A stale ETag is `409` with `{error, current, submitted}`: the current
+**Saving.** `If-Match` takes exactly one strong ETag from the last read (`"2"`), checked as the
+contact points check it, before any service call: absent → 428; empty, weak, `*`, a list or two
+header lines → 400 (on `PUT`, `DELETE`, pause and resume). A stale ETag is `409` with `{error, current, submitted}`: the current
 rule and the spec that was sent. A uid off `^[a-z0-9-]{1,40}$` is 404.
+
+**Pausing (#616).** `POST …/pause` and `POST …/resume` take no body and the same `If-Match` as a
+save (absent → 428; empty, weak, `*`, a list or two header lines → 400; stale → 409 with `current` and no `submitted`).
+They set the head's `paused` flag; a pause opens the rule's pause span (`rule_pause_spans`), a
+resume records `resumed_at` on it and makes the rule's held notification jobs due at once, all in
+the same transaction; no version is written, so `version` stays and the ETag moves
+by one. A rule already in that state answers 200 with `changed: false` and the unchanged ETag:
+nothing is written, audited or notified. Every rule and list item reads `paused`. While a rule is
+paused the evaluator runs no query and every known instance is Paused, and no notification is
+sent; after a resume the next tick evaluates from Normal
+([evaluator](alert-evaluator.md#pause-and-resume), [dispatcher](alert-dispatcher.md#paused-rules)).
 
 **Listing.** `q` (1 to 100 characters, no control character) matches a substring of the title, a
 query text, a label key or a label value, ASCII case-insensitive (`%` and `_` are literal). `link`
@@ -173,7 +187,7 @@ is `linked` (at least one link row) or `standalone` (none); `drifted` and `unlin
 | 404 `not_found` | no live rule with the uid in the organisation, or no such version |
 | 409 `conflict` | a stale `If-Match`, with the current rule |
 | 413 | a body over 2 MiB |
-| 428 | `If-Match` missing on `PUT` or `DELETE` |
+| 428 | `If-Match` missing on `PUT`, `DELETE`, pause or resume |
 | 503 `unavailable` | the configuration store failed, or the rule was saved by a newer server version ("alert rule saved by a newer server version"; nothing is written) |
 
 ## What a write does
@@ -187,12 +201,16 @@ One organisation-bound transaction per write; the rule row is the only row locke
 3. A `tenant` that names no binding of the organisation is `400 rule.tenant.unknown`, rolled back.
 4. Insert the version, move the head (save), rewrite the link rows.
 5. Append the audit event: `alert_rule.create` (the diff adds the whole spec), `alert_rule.update`
-   (the RFC 6902 diff from the locked head's canonical spec) or `alert_rule.delete`; resource kind
+   (the RFC 6902 diff from the locked head's canonical spec), `alert_rule.delete`, or
+   `alert_rule.pause` and `alert_rule.resume` (one `replace` of `/paused`); resource kind
    `alert_rule`, id the uid (T11-017).
 6. `NOTIFY dash_alerting_rules` with `<org id>:<rule id>`, delivered at commit only (a rollback, a
    409 and an unchanged save notify nothing). The alerting leader (ADR-0073) reloads the rule.
 
-A delete soft-deletes the rule, deletes its link rows, keeps its versions, audits and notifies.
+A delete soft-deletes the rule, ends its unsettled pause spans at the deletion, deletes its link
+rows, keeps its versions, audits and notifies. A
+pause or resume locks the rule, checks the ETag, sets `paused` and moves the ETag
+(`SetRulePaused`), audits and notifies.
 Cancelling the request rolls back.
 
 ## Limits
@@ -206,9 +224,8 @@ Cancelling the request rolls back.
 Link states, board-save recompute, drift and re-sync, pin and detach, the `drifted` and `unlinked`
 filters (#579); the anomaly and SLO conditions and the fan-out label check against the answer
 (#525; the bound variables, All and the `rule.fanout.partialUse` check are built); team, folder,
-kind, severity and state filters, export and import (#529); permission checks (#530, #393); a route
-to pause and resume a rule ([#616](https://github.com/digitalis-io/pulsus-dash/issues/616); `alert_rules.paused` is honoured by the evaluator, but
-no route sets it yet). Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
+kind, severity and state filters, export and import (#529); permission checks (#530, #393).
+Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
 [evaluator loop](alert-evaluator.md) (#569) and the [PulsusDB query source](alert-query-source.md)
 (#570).
 
@@ -245,9 +262,11 @@ ALR-060 to ALR-063):
 `unit:rule-spec-links`, `unit:rule-spec-raw`, `unit:rule-text-roundtrip` (Go
 `server/internal/alerting/spec/validate_test.go`, TS `client/src/alerts/spec.test.ts`);
 `unit:rule-query-hash` (`server/internal/alertlinks/hash_test.go`,
-`client/src/alerts/links/{hash,sha256}.test.ts`); `unit:rule-scope-gate`; `unit:rule-routes` and
+`client/src/alerts/links/{hash,sha256}.test.ts`); `unit:rule-scope-gate`; `unit:rule-routes`, `TestRulePauseRoutes`, `TestRuleIfMatchStrict` and
 `unit:rule-permission-declared` (`server/internal/gateway`); `itest:rule-store`
-(`server/internal/alerting/rules/rules_itest_test.go`, PostgreSQL 15 and 16).
+(`server/internal/alerting/rules/rules_itest_test.go`, PostgreSQL 15 and 16) and
+`TestRulePauseResume` (`pause_itest_test.go`: the flag, the ETag, the audit events, the notifications,
+an unchanged repeat and a stale ETag).
 
 ## Designs
 

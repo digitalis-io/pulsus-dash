@@ -82,6 +82,7 @@ History tables add a retention floor to `USING`.
 | `job_leases` | 7 | the `alerting/leader` lease (and the seeded, unused `alerting/watchdog`) | the lease statements | none: no organisation data |
 | `members` | 7 | one row per live `serve` process | the heartbeat | none |
 | `alert_rules` | 8, 13 | the rule head: uid, title, kind, head version, ETag, `paused`, `shard`, `last_eval_at`, `last_eval_status`, `notify_revision` (13) | rules API; the evaluator writes `last_eval_*`; a trigger bumps `notify_revision` | template |
+| `rule_pause_spans` | 14 | one row per pause of a rule: `paused_at`, `resumed_at`, `settled_at` | the pause and resume routes; the evaluator settles; the dispatcher's retention prunes | template |
 | `alert_rule_versions` | 8 | every version's canonical spec and hash (immutable) | rules API | template |
 | `alert_rule_links` | 8 | the links derived from the head spec | rules API | template |
 | `alert_instances` | 9 | live state per rule × series label set, with `eval_state` for takeover | evaluator (fenced); the ack columns are the API's (#576) | template |
@@ -92,7 +93,7 @@ History tables add a retention floor to `USING`.
 | `secrets` | 10, 11 | sealed values owned by a contact point or an organisation | secret store | template |
 | `contact_points` | 11 | name, integrations, delivery settings | contact points API (#600) | template |
 | `delivery_jobs` | 11 | one job per notification and integration: key, body, claim, status | dispatcher enqueues; workers claim and finish | template |
-| `notification_deliveries` | 11 | one row per attempt or decision, monthly partitions, 13 months | delivery workers | template + `alert_history` floor |
+| `notification_deliveries` | 11, 14 | one row per attempt or decision, monthly partitions, 13 months; `reason` holds a refusal reason (14 grants its update) | delivery workers | template + `alert_history` floor |
 | `notify_route_state` | 13 | the organisation's default-route revision | the `contact_points` trigger | template |
 | `dispatch_state` | 13 | the organisation's first ingest (`enabled_at`) | dispatcher (fenced) | template |
 | `notify_groups` | 13 | one aggregation group per rule: next deadline, cutoff, receiver and revisions | dispatcher (fenced) | template |

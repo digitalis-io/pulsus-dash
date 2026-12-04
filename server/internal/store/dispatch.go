@@ -71,6 +71,7 @@ type GroupRule struct {
 	Severity       string
 	Annotations    []byte
 	Notify         bool
+	Paused         bool // alert_rules.paused (#616): the dispatcher holds the group's decisions
 }
 
 // RouteSnapshot is the route revision, the live default contact point and the group's rule, read
@@ -121,6 +122,7 @@ type NflogRow struct {
 // PruneDispatchCounts are the rows one retention run deleted.
 type PruneDispatchCounts struct {
 	Events, Nflog, Lineages, Episodes int64
+	PauseSpans                        int64 // settled rule pause spans no deadline can reach (#616)
 }
 
 func optInt8(p *int64) pgtype.Int8 {
@@ -386,6 +388,61 @@ func (t *OrgTx) DeleteNotifyGroup(ctx context.Context, group [32]byte) error {
 	return nil
 }
 
+// PauseSpan is one pause of a rule (#616): from PausedAt; ResumedAt and SettledAt nil while open
+// or unsettled. DeletedAt is the rule's deletion, which ends the span.
+type PauseSpan struct {
+	PausedAt                        time.Time
+	ResumedAt, SettledAt, DeletedAt *time.Time
+}
+
+// PauseHold is the rule's spans that can still hold a deadline.
+type PauseHold []PauseSpan
+
+// Holds reports whether the deadline w decides nothing (#616). A deadline at or after the rule's
+// deletion is never held (closeDeleted decides it). Otherwise it is held while a span is open (the
+// rule is paused now: every deadline, also an overdue one from before the pause, so a receiver
+// change made during the pause is not acted on), and when a span covers it: paused_at <= w and
+// the span unsettled or w before settled_at.
+func (h PauseHold) Holds(w time.Time) bool {
+	for _, s := range h {
+		if s.DeletedAt != nil && !w.Before(*s.DeletedAt) {
+			continue
+		}
+		if s.ResumedAt == nil && s.DeletedAt == nil {
+			return true
+		}
+		if !w.Before(s.PausedAt) && (s.SettledAt == nil || w.Before(*s.SettledAt)) {
+			return true
+		}
+	}
+	return false
+}
+
+// RulePauseHold reads the rule's pause spans that are open, unsettled or settled after w, with
+// the rule's deletion, in one statement (#616).
+func (t *OrgTx) RulePauseHold(ctx context.Context, rule uuid.UUID, w time.Time) (PauseHold, error) {
+	rows, err := t.q.RulePauseSpans(ctx, dbgen.RulePauseSpansParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), W: ts(w)})
+	if err != nil {
+		return nil, fmt.Errorf("store: rule pause spans: %w", err)
+	}
+	out := make(PauseHold, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, PauseSpan{PausedAt: r.PausedAt.Time.UTC(), ResumedAt: stampPtr(r.ResumedAt), SettledAt: stampPtr(r.SettledAt),
+			DeletedAt: stampPtr(r.DeletedAt)})
+	}
+	return out, nil
+}
+
+// PrunePauseSpans deletes the settled pause spans older than keep that no group deadline of their
+// rule can reach any more (#616).
+func (t *OrgTx) PrunePauseSpans(ctx context.Context, keep time.Duration) (int64, error) {
+	n, err := t.q.PrunePauseSpans(ctx, dbgen.PrunePauseSpansParams{OrgID: pgUUID(t.org), KeepS: int64(keep / time.Second)})
+	if err != nil {
+		return 0, fmt.Errorf("store: prune pause spans: %w", err)
+	}
+	return n, nil
+}
+
 // RouteSnapshot reads the route revision, the default contact point and the group's rule with its
 // head spec's fields in one statement (one snapshot, #601 r1 #1).
 func (t *OrgTx) RouteSnapshot(ctx context.Context, rule uuid.UUID) (RouteSnapshot, error) {
@@ -397,7 +454,8 @@ func (t *OrgTx) RouteSnapshot(ctx context.Context, rule uuid.UUID) (RouteSnapsho
 		Delivery: []byte(r.Delivery), Integrations: []byte(r.Integrations)}
 	if r.RuleFound {
 		out.Rule = GroupRule{Found: true, UID: r.RuleUid, Title: r.RuleTitle, DeletedAt: stampPtr(r.RuleDeletedAt),
-			NotifyRevision: r.NotifyRevision, Severity: r.Severity, Annotations: []byte(r.Annotations), Notify: r.Notify}
+			NotifyRevision: r.NotifyRevision, Severity: r.Severity, Annotations: []byte(r.Annotations), Notify: r.Notify,
+			Paused: r.Paused}
 	}
 	return out, nil
 }

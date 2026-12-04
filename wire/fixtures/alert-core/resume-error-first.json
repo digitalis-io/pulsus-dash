@@ -1,0 +1,89 @@
+{
+ "version": 1,
+ "name": "resume-error-first",
+ "about": "Resuming always leaves Paused for Normal: the first error after a resume is skipped under error alert, yet the instance is Normal; the second enters Error (#616)",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 0.02
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1",
+  "error": "alert"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "result": {
+    "kind": "paused"
+   }
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "result": {
+    "kind": "paused"
+   }
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "result": {
+    "kind": "error"
+   }
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "result": {
+    "kind": "error"
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "from": "firing",
+   "to": "paused",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "from": "paused",
+   "to": "normal",
+   "flags": [],
+   "data": "error",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "from": "normal",
+   "to": "error",
+   "flags": [],
+   "data": "error",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

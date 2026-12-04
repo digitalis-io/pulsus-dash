@@ -5,9 +5,9 @@ generate: { chi-server: true, strict-server: true, models: true }
 # postCspReport (internal/gateway/cspreport.go), the two streamed PromQL query routes
 # (internal/gateway/query.go), the two LogQL query routes (internal/gateway/logql.go), the variable
 # values route (internal/gateway/variables.go) and the three
-# annotation routes (internal/gateway/annotations.go) and the seven alert rule routes
+# annotation routes (internal/gateway/annotations.go) and the nine alert rule routes
 # (internal/gateway/alertrules.go), the three redaction policy routes (internal/gateway/redaction.go)
 # the six contact-point routes (internal/gateway/contactpoints.go) and the alerting status route
 # (internal/gateway/alertingstatus.go) have hand-written
 # handlers; the client types keep them.
-output-options: { skip-prune: true, exclude-operation-ids: [postCspReport, postPromqlRange, postPromqlInstant, postLogqlRange, postLogqlVolume, postVariableValues, listAnnotations, createAnnotation, deleteAnnotation, listAlertRules, createAlertRule, getAlertRule, updateAlertRule, deleteAlertRule, listAlertRuleVersions, getAlertRuleVersion, getRedactionPolicy, putRedactionPolicy, testRedactionPolicy, listContactPoints, createContactPoint, getContactPoint, updateContactPoint, deleteContactPoint, testContactPointIntegration, getAlertingStatus] }
+output-options: { skip-prune: true, exclude-operation-ids: [postCspReport, postPromqlRange, postPromqlInstant, postLogqlRange, postLogqlVolume, postVariableValues, listAnnotations, createAnnotation, deleteAnnotation, listAlertRules, createAlertRule, getAlertRule, updateAlertRule, deleteAlertRule, listAlertRuleVersions, getAlertRuleVersion, pauseAlertRule, resumeAlertRule, getRedactionPolicy, putRedactionPolicy, testRedactionPolicy, listContactPoints, createContactPoint, getContactPoint, updateContactPoint, deleteContactPoint, testContactPointIntegration, getAlertingStatus] }

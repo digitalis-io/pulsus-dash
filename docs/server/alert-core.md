@@ -79,7 +79,9 @@ The caller owns:
    kind, where absence is the condition); error is error.
 4. If the outcome is *skip*, the lifecycle is not evaluated: the state stays, and the `for`,
    keep-firing and Resolved-hold clocks freeze (each set timer moves forward by the time since the
-   last evaluation). Otherwise the next state comes from the base state and the outcome.
+   last evaluation). A Paused instance is the exception: a skipped first result after
+   a resume (no series under *ignore*, a first error under *alert*) still moves it to Normal, with
+   a record, so a resumed instance never stays Paused (#616). Otherwise the next state comes from the base state and the outcome.
 5. A state change sets `Since` and adds the time to `Flaps` (the newest 16). Every state change
    counts, Paused included.
 6. The flags are recomputed on every tick, skipped ones included: `silenced` and `maintenance` from

@@ -280,8 +280,8 @@ func TestWebhookRedirectNotFollowed(t *testing.T) {
 			}
 			rows := e.rows(t, id)
 			if len(rows) != 1 || rows[0].status != "failed" || rows[0].class != "http_status" || rows[0].code != "307" ||
-				rows[0].err != "send failed: receiver answered HTTP 307" {
-				t.Errorf("rows %+v, want one failed 307", rows)
+				rows[0].err != "send failed: receiver answered HTTP 307" || rows[0].reason != "redirect" {
+				t.Errorf("rows %+v, want one failed 307 refused as redirect (#615)", rows)
 			}
 			bu, _ := url.Parse(b.URL)
 			for i, h := range e.dump(t) {
@@ -379,7 +379,7 @@ func TestDeliverySendErrorClasses(t *testing.T) {
 				{"dns", "http://nohost.example.test", "dns", "retrying", "send failed: receiver host name did not resolve", e.org},
 				{"reset", resetURL, "connection_reset", "retrying", "send failed: receiver reset the connection", e.org},
 				{"tls", tlsSrv.URL, "tls", "failed", "send failed: TLS handshake with the receiver failed", e.org},
-				{"denied", plain.URL, "internal", "failed", "send failed: internal error during send", other},
+				{"denied", plain.URL, "internal", "failed", "send failed: egress policy refused the receiver", other},
 			}
 			w := e.start(t, wopts{})
 			for _, tc := range cases {

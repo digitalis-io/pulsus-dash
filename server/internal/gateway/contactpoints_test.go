@@ -256,3 +256,36 @@ func TestContactPointRoutes(t *testing.T) {
 		})
 	}
 }
+
+// TestContactPointHealthJSON (#615): GET carries the health over the last hour as the alerting
+// status derives it (core.DeliveryHealth over the sends; test sends left out), with the refusal
+// reason of the newest finished notification row; a write's answer carries none.
+func TestContactPointHealthJSON(t *testing.T) {
+	cp := testContactPoint()
+	at := time.Date(2026, 12, 3, 12, 30, 0, 0, time.UTC)
+	cp.Health = &core.ContactPointHealth{Outcomes: core.DeliveryOutcomes{
+		Sends: map[string]core.OutcomeCount{"failed": {N: 1, Last: at}, "delivered": {N: 3, Last: at.Add(-time.Minute)}},
+		Tests: map[string]core.OutcomeCount{"test": {N: 5, Last: at}}}, Reason: core.RefusalDeniedCIDR, ReasonAt: &at}
+	f := &fakeContacts{cp: cp}
+	r := doRule(t, contactServer(f), http.MethodGet, cpPath+"/pager", "", nil)
+	h, _ := r.body["health"].(map[string]any)
+	if r.status != http.StatusOK || h["windowSeconds"] != float64(3600) || h["state"] != "failing" || h["successRatio"] != 0.75 ||
+		h["delivered"] != float64(3) || h["failed"] != float64(1) || h["lastFailedAt"] != float64(at.UnixMilli()) ||
+		h["reason"] != "denied_cidr" || h["reasonAt"] != float64(at.UnixMilli()) {
+		t.Fatalf("GET: %d %s, want failing 0.75 with reason denied_cidr", r.status, r.raw)
+	}
+	cp.Health = &core.ContactPointHealth{}
+	f.cp = cp
+	r = doRule(t, contactServer(f), http.MethodGet, cpPath+"/pager", "", nil)
+	if h, _ := r.body["health"].(map[string]any); h == nil || h["state"] != "unknown" || h["successRatio"] != nil || h["reason"] != nil ||
+		h["reasonAt"] != nil {
+		t.Fatalf("GET without rows: %s, want unknown health without reason", r.raw)
+	}
+	cp.Health = nil
+	f.cp = cp
+	if r := doRule(t, contactServer(f), http.MethodPut, cpPath+"/pager", `{"name":"x","integrations":[]}`, map[string]string{"If-Match": `"2"`}); r.status != http.StatusOK {
+		t.Fatalf("PUT: %d", r.status)
+	} else if c, _ := r.body["contactPoint"].(map[string]any); c["health"] != nil {
+		t.Fatalf("PUT answer carries health: %s", r.raw)
+	}
+}

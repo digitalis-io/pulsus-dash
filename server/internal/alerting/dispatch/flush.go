@@ -131,6 +131,27 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	wd := g.NextFlushAt
 	out.lag = now.Sub(wd)
 	g.Fencing = fence.Token
+	// A deadline inside a pause span of the rule decides nothing (#616): from paused_at until the
+	// span is settled (the first resumed evaluation with no instance Paused or awaiting damping
+	// confirmation), for every span, also when deadlines are caught up late across several pauses:
+	// no row, no job, no retirement, no cleanup. The group keeps its recorded receiver and
+	// revisions and its episodes; the next deadline is W + GroupInterval, with no cutoff. The spans
+	// are read before the cutoff is taken, so once a deadline passes them the settling tick has
+	// committed and the cutoff covers its events: they are folded before the deadline is decided.
+	// The first eligible deadline reconciles a receiver, route or notify change made meanwhile. A
+	// deleted rule has no spans: closeDeleted ends its episodes.
+	hold, err := tx.RulePauseHold(ctx, g.Rule, wd)
+	if err != nil {
+		return err
+	}
+	holdDeadline := func() error {
+		g.NextFlushAt, g.Cutoff = wd.Add(d.o.Timing.GroupInterval), nil
+		out.again = !g.NextFlushAt.After(now)
+		return tx.UpdateNotifyGroup(ctx, g)
+	}
+	if hold.Holds(wd) {
+		return holdDeadline()
+	}
 	// The ingestion cutoff: the rule's events up to the newest pending one when the deadline was
 	// first tried must be folded before it is decided; newer events wait for the next deadline.
 	if g.Cutoff == nil {
@@ -184,6 +205,12 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 		return err
 	}
 	rule := snap.Rule
+	// The hold is the OR of the span read above and this snapshot's pause flag: a pause (and a
+	// receiver switch) committed between the two reads is seen here, in the snapshot used for
+	// reconciliation, so the recorded lineage is never retired for a paused rule (#616).
+	if rule.Found && rule.DeletedAt == nil && rule.Paused {
+		return holdDeadline()
+	}
 	if err := d.closeDeleted(ctx, tx, gh, g.Rule, rule, wd, eps); err != nil {
 		return err
 	}

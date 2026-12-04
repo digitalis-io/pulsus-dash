@@ -163,13 +163,34 @@ No series is ever matched to it.
 A paused rule runs no query: every known instance gets `paused`. Each instance is stepped by
 `alertcore.Step` at the tick. Silenced and maintenance inputs are not built yet.
 
+## Pause and resume
+
+`POST …/rules/{uid}/pause` and `…/resume` ([rules API](alert-rules-api.md), #616) set
+`alert_rules.paused` and notify `dash_alerting_rules` at commit. The cache refresh gives the rule
+a fresh `Rule` with the new flag (no new version, no reload of its state), but a tick does not wait
+for it: each tick reads the rule's flag itself as it starts, in its own short organisation-bound
+transaction (`RulePaused`, at most 2 s), so a pause or resume committed before a due tick is
+honoured even while the debounced refresh is still pending, and so is a tick queued with an older
+snapshot. A failed read skips the tick: no query runs, nothing is written, the tick stays due and
+runs again on a pass at least 1 s later (`alerting_pause_read_failed`). So:
+
+| Tick | What happens |
+|---|---|
+| first tick after the pause | no query; every known instance gets the `paused` result and moves to Paused (07 Table 3.2): one transition each, its outbox event `to: "paused"`. Timers, the error count and the absence run are cleared; flags are still recomputed |
+| later paused ticks | no query; a Paused instance stays Paused and writes no transition. The tick is still committed (`last_eval_at`, `rule_eval_stats`), so a paused rule is never "not evaluating" |
+| first tick after the resume | the query runs; each Paused instance starts again from Normal (the core's base state for a Paused instance), so a true condition gives Pending, or Firing with `for` 0, and its event reads `from: "paused"`. A skipped first result (no series under `ignore`, a first error under `alert`) still moves it to Normal, with a transition ([core](alert-core.md#one-tick)) |
+
+A paused rule with no instance creates none. The [dispatcher](alert-dispatcher.md#paused-rules)
+sends nothing while the rule is paused, and a resume into the state the instance had before the
+pause is not sent again.
+
 ## What a tick writes
 
 One rule tick writes these rows in its chunk's fenced transaction (T16-006, T16-007):
 
 | Row | When |
 |---|---|
-| `alert_rules.last_eval_at`, `last_eval_status` (`ok`, `error`, `noData`) | always; it moves forward only, and the other rows are written only for the rules whose mark moved |
+| `alert_rules.last_eval_at`, `last_eval_status` (`ok`, `error`, `noData`) | always; it moves forward only, and the other rows are written only for the rules whose mark moved. A tick that ran unpaused and left no instance Paused or awaiting damping confirmation settles the rule's resumed pause spans (`rule_pause_spans.settled_at`, #616) |
 | `alert_instances` upsert | the instance has a record, any state field other than `lastEval` changed, it is new, its `idle_since` moved, or this is its checkpoint tick |
 | `alert_transitions` | each record with `History`: kind `state` when from ≠ to, else `flag`; `from_since` is the instance's last transitions row time |
 | `alert_events` | each record with `Outbox`: kind `transition` when from ≠ to, else `flag`; `ON CONFLICT (org_id, idem_key) DO NOTHING` |
@@ -250,6 +271,7 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 | `msg` | Level | Fields |
 |---|---|---|
 | `alerting_rule_skipped` | warn | `rule`, `version`, `reason`, `error` |
+| `alerting_pause_read_failed` | warn | `rule`, `error`; the tick was skipped and runs again |
 | `alerting_rules_refresh_failed` | error | `error` (and `org`) |
 | `alerting_rules_listen_failed` | error | `error`; the cache still refreshes every 60 s |
 | `alerting_load_failed` | warn | `token`, `retry_in`, `error` |
@@ -288,6 +310,8 @@ writes, and the cache.
 The itests (`make itest`, PostgreSQL 15 and 16) are:
 
 - `itest:leader-catchup`: `TestLeaderCatchupKill`, `TestLeaderCatchupWritesPaused`;
+- pause and resume through the routes' service on the real evaluator and dispatcher:
+  `TestPauseResumeEvaluator` (`internal/alerting/dispatch`, #616);
 - `itest:outbox-idempotency`: `TestOutboxDoubleCommit`, `TestOutboxAmbiguousCommit`;
 - `itest:rule-links-not-evaluated`: `TestRuleLinksNotEvaluated`;
 - the rest: snapshot re-entry, the acked-delete race, retention across takeovers, the placeholder,

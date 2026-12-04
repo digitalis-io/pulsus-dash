@@ -78,6 +78,7 @@ var fixtures = map[string]rlsFixture{
 	"dispatch_state":     {"org_id", "INSERT INTO dispatch_state (org_id, enabled_at) SELECT $1, now() WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
 	"notify_groups":      {"org_id", "INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, rule_id, next_flush_at, created_at, fencing) SELECT $1, sha256($3::text::bytea), 'default', $3, $2, now(), now(), 1"},
 	"notify_alerts":      {"org_id", "INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, event_id, origin) SELECT $1, sha256($3::text::bytea), substring(sha512($3::text::bytea) from 1 for 24), now(), 'firing', $2, '{}', 1, now()"},
+	"rule_pause_spans":   {"org_id", "INSERT INTO rule_pause_spans (org_id, rule_id, span_id, paused_at) SELECT $1, r.id, $2, now() FROM alert_rules r WHERE r.org_id = $1 AND $3::text <> ''"},
 	"nflog_lineages":     {"org_id", "INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq) VALUES ($1, $2, $2, sha256($3::text::bytea), 1)"},
 	"nflog":              {"org_id", "INSERT INTO nflog (org_id, lineage_id, seq, idem_key, route_id, group_key, firing, resolved, firing_set_hash, resolved_set_hash, reason, jobs, window_start, sent_at, fence) SELECT $1, l.id, 1, sha256($3::text::bytea || $2::uuid::text::bytea), 'default', $3, '[]', '[]', '\\x00', '\\x00', 'first', 0, now(), now(), 1 FROM nflog_lineages l WHERE l.org_id = $1"},
 }
@@ -85,7 +86,7 @@ var fixtures = map[string]rlsFixture{
 // insertOrder respects foreign keys.
 var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
 	"alert_instances", "alert_transitions", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
-	"notification_deliveries", "redaction_policies", "notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog"}
+	"notification_deliveries", "redaction_policies", "notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog", "rule_pause_spans"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).

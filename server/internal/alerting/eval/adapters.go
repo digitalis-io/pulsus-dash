@@ -29,6 +29,8 @@ type orgReader interface {
 	RuleSpecsAt(ctx context.Context, refs []core.EvalRuleRef) ([]core.RuleVersion, error)
 	RuleEvalMarks(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error)
 	Instances(ctx context.Context, ids []uuid.UUID, fn func(core.InstanceRow) error) error
+	// RulePaused reads a live rule's pause flag now (#616); false for a deleted rule.
+	RulePaused(ctx context.Context, id uuid.UUID) (bool, error)
 }
 
 // writer is the term's fenced writer (*leader.Writer).

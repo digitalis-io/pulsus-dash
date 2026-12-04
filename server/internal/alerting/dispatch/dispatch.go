@@ -494,6 +494,13 @@ func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, err
 			total.Nflog += c.Nflog
 			total.Lineages += c.Lineages
 			total.Episodes += c.Episodes
+			// Settled pause spans are kept for 2 × RepeatInterval, and while a group of the rule is
+			// still due before the span settled (#616).
+			n, err := tx.PrunePauseSpans(ctx, 2*d.o.Timing.RepeatInterval)
+			if err != nil {
+				return err
+			}
+			total.PauseSpans += n
 			return nil
 		})
 		if err != nil {

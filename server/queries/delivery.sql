@@ -88,7 +88,8 @@ SELECT 1 FROM delivery_jobs WHERE org_id = $1 AND id = $2 FOR UPDATE;
 -- name: FinishAttempt :execrows
 UPDATE notification_deliveries SET status = sqlc.arg(status), response_code = sqlc.narg(response_code),
   response_content_type = sqlc.narg(response_content_type), response_length = sqlc.narg(response_length),
-  latency_ms = sqlc.narg(latency_ms), error = sqlc.narg(error), error_class = sqlc.narg(error_class)
+  latency_ms = sqlc.narg(latency_ms), error = sqlc.narg(error), error_class = sqlc.narg(error_class),
+  reason = coalesce(sqlc.narg(reason), reason)
 WHERE org_id = sqlc.arg(org_id) AND job_id = sqlc.arg(job_id) AND attempt = sqlc.arg(attempt) AND status IN ('in_flight', 'unknown');
 
 -- name: FinishDeliveryJob :execrows
@@ -101,9 +102,28 @@ UPDATE delivery_jobs SET due_at = now() + make_interval(secs => sqlc.arg(wait_ms
   last_error = sqlc.narg(last_error), claim_expires_at = NULL, unknown_pending = false
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
 
+-- HoldDeliveryJob (#616) defers a claimed job whose rule is paused, in the mark transaction that
+-- read the rule FOR KEY SHARE: due again after wait, never later than its expires_at. Decided on
+-- the database clock: a job at or past expires_at is not held (0 rows), and the worker expires it.
+-- name: HoldDeliveryJob :execrows
+UPDATE delivery_jobs SET due_at = least(now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0), expires_at),
+  last_error = sqlc.narg(last_error), claim_expires_at = NULL, unknown_pending = false
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL
+  AND expires_at > now();
+
 -- name: ReleaseDeliveryJob :execrows
 UPDATE delivery_jobs SET claim_expires_at = NULL
 WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL;
+
+-- ContactPointLatest is the contact point's newest finished notification row since at (#615),
+-- test sends left out as in DeliveryOutcomes: its reason and time; the health reason when the
+-- reason is a refusal.
+-- name: ContactPointLatest :one
+SELECT coalesce(d.reason, '')::text AS reason, d.at FROM notification_deliveries d
+LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
+WHERE d.org_id = sqlc.arg(org_id) AND d.contact_point_id = sqlc.arg(contact_point_id)::uuid AND d.at >= sqlc.arg(at)
+  AND d.status NOT IN ('in_flight', 'test') AND NOT coalesce(j.kind = 'test', false)
+ORDER BY d.at DESC LIMIT 1;
 
 -- DeliveryOutcomes is the one contact-point health query (T16-016, #580 code review r1, r2): the rows
 -- since at by contact point, final status (in_flight excluded) and whether they belong to a test

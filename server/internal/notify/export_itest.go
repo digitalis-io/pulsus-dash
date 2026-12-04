@@ -2,6 +2,8 @@
 
 package notify
 
+import "time"
+
 // Itest access to the worker's hooks (this package's itests and the contact-point itests);
 // compiled only with -tags itest.
 
@@ -17,9 +19,13 @@ const (
 	HookAfterSend   = hookAfterSend
 	HookFinalise    = hookFinalise
 	HookInMark      = hookInMark
+	HookClaimStart  = hookClaimStart
 )
 
 // SetHooks installs the test hooks on o.
 func SetHooks(o *Options, at func(HookPoint, *HookInfo) bool, finalised func(*HookInfo, int64)) {
 	o.hooks = hooks{at: at, finalised: finalised}
 }
+
+// SetPauseRecheck sets how long a job of a paused rule is deferred on o.
+func SetPauseRecheck(o *Options, d time.Duration) { o.pauseRecheck = d }

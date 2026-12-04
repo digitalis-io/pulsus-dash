@@ -284,6 +284,10 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 			if _, ok := v.(string); !ok {
 				is.add(ptr, "contact.etag.invalid")
 			}
+		case "health": // read-only (#615): a GET body is a valid PUT body
+			if _, ok := v.(map[string]any); !ok {
+				is.add(ptr, "contact.health.invalid")
+			}
 		case "createdAt", "updatedAt":
 			s, _ := v.(string)
 			if _, err := time.Parse(time.RFC3339Nano, s); err != nil {

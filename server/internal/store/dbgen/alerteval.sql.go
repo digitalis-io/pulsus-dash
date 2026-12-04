@@ -259,6 +259,24 @@ func (q *Queries) RuleEvalMarks(ctx context.Context, arg RuleEvalMarksParams) ([
 	return items, nil
 }
 
+const rulePausedNow = `-- name: RulePausedNow :one
+SELECT coalesce((SELECT paused FROM alert_rules WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL), false)::boolean AS paused
+`
+
+type RulePausedNowParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// RulePausedNow is a live rule's pause flag as a tick starts (#616): the tick does not trust the
+// cached rule, whose refresh is debounced. No row (deleted) reads as false.
+func (q *Queries) RulePausedNow(ctx context.Context, arg RulePausedNowParams) (bool, error) {
+	row := q.db.QueryRow(ctx, rulePausedNow, arg.OrgID, arg.ID)
+	var paused bool
+	err := row.Scan(&paused)
+	return paused, err
+}
+
 const ruleSpecsAt = `-- name: RuleSpecsAt :many
 SELECT v.rule_id, v.version, v.spec, v.schema_version
 FROM alert_rule_versions v
@@ -358,6 +376,26 @@ func (q *Queries) RulesForEval(ctx context.Context) ([]RulesForEvalRow, error) {
 	return items, nil
 }
 
+const settlePauseSpans = `-- name: SettlePauseSpans :exec
+UPDATE rule_pause_spans s SET settled_at = u.at
+FROM ROWS FROM (unnest($1::uuid[]), unnest($2::timestamptz[])) AS u(id, at)
+WHERE s.org_id = pulsus_org() AND s.rule_id = u.id AND s.settled_at IS NULL AND s.resumed_at IS NOT NULL AND s.resumed_at < u.at
+`
+
+type SettlePauseSpansParams struct {
+	Ids []pgtype.UUID
+	Ats []pgtype.Timestamptz
+}
+
+// UpsertInstances writes the leader's columns; it never writes acked_by, acked_at, incident_id or
+// entity_id, and keeps the API's ack bit (T16 §4.3). flap_ring comes as a JSON array of unix ms.
+// SettlePauseSpans (#616) settles each given rule's resumed, unsettled pause spans at its tick: the
+// tick ran unpaused after the resume and left no instance Paused or awaiting damping confirmation.
+func (q *Queries) SettlePauseSpans(ctx context.Context, arg SettlePauseSpansParams) error {
+	_, err := q.db.Exec(ctx, settlePauseSpans, arg.Ids, arg.Ats)
+	return err
+}
+
 const stampEventsVisible = `-- name: StampEventsVisible :exec
 UPDATE alert_events SET visible_at = clock_timestamp() WHERE org_id = $1 AND id = ANY($2::bigint[])
 `
@@ -434,8 +472,6 @@ type UpsertInstancesParams struct {
 	IdleSinces    []pgtype.Timestamptz
 }
 
-// UpsertInstances writes the leader's columns; it never writes acked_by, acked_at, incident_id or
-// entity_id, and keeps the API's ack bit (T16 §4.3). flap_ring comes as a JSON array of unix ms.
 func (q *Queries) UpsertInstances(ctx context.Context, arg UpsertInstancesParams) error {
 	_, err := q.db.Exec(ctx, upsertInstances,
 		arg.Fencing,

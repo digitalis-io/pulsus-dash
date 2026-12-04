@@ -569,6 +569,19 @@ binding.
 | `SELECT, INSERT, DELETE` | `nflog` (rows are never updated) |
 | `DELETE` | `alert_events` (the retention run prunes consumed events) |
 
+## Schema (migration 14)
+
+`server/migrations/00014_delivery_refusal.sql` (#615, #616, T16-016):
+
+| Change | Detail |
+|---|---|
+| `GRANT UPDATE (reason) ON notification_deliveries TO pulsus_app` | the delivery worker records a refusal reason (`denied_cidr`, `cluster_cidr`, `scheme`, `host`, `mode`, `redirect`) in the attempt row's existing `reason` column when it writes the outcome ([refusals](alert-delivery.md#refusals)) |
+| `rule_pause_spans` | new table, key `(org_id, rule_id, span_id)`, foreign key to `alert_rules`; `paused_at` (the pause route), `resumed_at` (the resume route; at least `paused_at`), `settled_at` (the evaluator's settling tick; at least `resumed_at`, only once resumed); partial unique index `rule_pause_spans_open` on `(org_id, rule_id) WHERE resumed_at IS NULL` (one open span per rule); RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE` ([dispatcher](alert-dispatcher.md#paused-rules)) |
+
+A new, empty table and a privilege: no backfill and no lock on an existing table's data (T11-012,
+T11-013). A schema-13 binary serves schema 14: it never reads or writes the table or updates
+`reason`.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

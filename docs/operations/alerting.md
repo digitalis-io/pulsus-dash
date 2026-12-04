@@ -117,7 +117,7 @@ transitions from the lost window (ADR-0073 §8). With more than one live replica
 
 ## Requirements
 
-- **Postgres 15 or 16**, schema 13 or newer ([upgrade](#upgrading-to-schema-13)). With more than
+- **Postgres 15 or 16**, schema 14 or newer ([upgrade](#upgrading-to-schema-14)). With more than
   one replica (the M and L profiles), a **synchronous standby** (T19-019): see above.
 - **NTP on the Postgres hosts.** Lease expiry uses the Postgres clock only, and every replica
   schedules ticks in Postgres time. A clock jumping forward expires the lease early (one extra,
@@ -312,7 +312,7 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_delivery_duration_seconds` | histogram, 0.05 s to 30 s; `integration` | send latency |
 | `dash_alerting_delivery_in_flight` | gauge | sends in flight in this process |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` (`true`, `false`) | claims taken over after they expired; `true` means a send had started (outcome unknown) |
-| `dash_egress_denied_total` | counter; `reason` (`scheme`, `host`, `address`, `mode`) | outbound requests the egress policy refused |
+| `dash_egress_denied_total` | counter; `reason` (`mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr`) | outbound requests the egress policy refused |
 | `pulsus_redaction_policy_failures_total` | counter; `stage` (`read`, `compile`, `apply`) | redaction policy failures: a failed version read (the job is retried), an unusable stored document, a failed `Apply` (the job fails) |
 | `dash_alerting_dispatch_groups` | gauge | aggregation groups |
 | `dash_alerting_notifications_total` | counter; `reason` (`first`, `new_alerts`, `some_resolved`, `all_resolved`, `repeat`, `reset`) | `nflog` rows written |
@@ -343,7 +343,7 @@ Alert on the metrics; the logs and tables in the third column find the cause
 | Dispatcher failing | `sum(increase(dash_alerting_dispatch_failed_total[15m])) > 0` | `alerting_dispatch_failed` with `stage` |
 | Deliveries backing up | `max(dash_alerting_delivery_oldest_due_seconds) > 60` | `delivery_jobs` pending count and oldest `due_at` |
 | Deliveries failing or expiring | `sum(increase(dash_alerting_delivery_attempts_total{outcome=~"failed\|expired"}[15m])) > 0` | `alerting_delivery_failed`, `alerting_delivery_expired`; `contactPoints[].health` in the status |
-| Egress denials | `sum by (reason) (increase(dash_egress_denied_total[15m])) > 0` | [egress denied](#egress-denied), by `reason` |
+| Egress denials | `sum by (reason) (increase(dash_egress_denied_total[15m])) > 0` | `alerting_delivery_refused` with its `reason`; [egress denied](#egress-denied) |
 | Redaction policy | `sum by (stage) (increase(pulsus_redaction_policy_failures_total[15m])) > 0` | `alerting_delivery_failed class=redaction`, `alerting_delivery_deferred class=redaction_unavailable`, `redaction_policy_unusable` |
 | Metrics not scraped | `up{job="pulsus-dash-admin"} == 0` (your scrape job) | the admin listener: `admin listening` at start-up |
 | No synchronous standby | — (a setting, checked at start) | `alerting_sync_standby_missing`; `postgres.synchronousStandby` in the status |
@@ -455,6 +455,8 @@ ORDER BY n.window_start DESC LIMIT 20;
 | no default contact point; `alerting_dispatch_no_receiver` | nothing to send to | make one contact point the default (`isDefault: true`) |
 | a group whose `next_flush_at` is in the past and does not move; `dash_alerting_dispatch_deferred_total` grows | the rule's events up to the cutoff are not ingested yet: the dispatcher is behind | check `alerting_dispatch_failed` and the outbox backlog; the group flushes once they are ingested |
 | no group for the rule | the rule has `notify: false`, or its firing resolved within the first 10 s (`GroupWait`), or the dispatcher never saw an event | check the rule; an episode born and ended inside `GroupWait` is never sent |
+| the group's deadlines pass with no `nflog` row; the rule's instances are `paused` | the rule is paused (`SELECT uid, paused FROM alert_rules`), or was resumed and its first resumed evaluation is not folded yet: nothing is decided until then | resume it (`POST …/rules/{uid}/resume`) if that was not intended; after a resume, check that the rule is evaluated (no leader, evaluation behind) |
+| jobs pending with `last_error` `rule paused`; `alerting_delivery_held` | the notification's rule is paused: the worker holds it, rechecking every 30 s (or at its expiry, if sooner) | expected; the resume makes it due at once, or it expires at its `expires_at` |
 | `nflog` rows with `jobs` 0 | the decision was `all_resolved` with `sendResolved: false`, or a `reset` | expected |
 | no `nflog` row while firing, `dash_alerting_dispatch_skipped_total{reason="no_integration"}` | every integration of the default is disabled | enable one |
 | `nflog` rows with jobs, nothing received | the delivery side | see [deliveries expiring](#deliveries-expiring) and [receiver unhealthy](#receiver-unhealthy) |
@@ -499,12 +501,12 @@ and a fixed error text; the receiver's answer is never logged or stored.
 |---|---|---|
 | 429 | rate limited; `Retry-After` honoured | yes |
 | 408, 425, 5xx | receiver error | yes |
-| 3xx | a redirect, never followed: point the URL at the final address | no |
+| 3xx | a redirect, never followed (the row's `reason` is `redirect`): point the URL at the final address | no |
 | other 4xx | the receiver refused the request: check its URL, authentication and signature settings | no |
 | `timeout`, `dns`, `connect_refused`, `connection_reset` | network | yes |
 | `tls` | certificate not trusted, or wrong server name: add the CA or set the server name on the integration | no |
 | `body_too_large` | the answer exceeded 10 MiB | no |
-| `internal` | an egress denial, a URL that fails the checks at send time, or a fault | no |
+| `internal` | an egress refusal (the row's `reason` names it: [egress denied](#egress-denied)), a URL that fails the checks at send time, or a fault | no |
 
 Each contact point's `health` (`healthy`, `degraded`, `failing`, `unknown`), success ratio,
 deliveries and failures in the last hour, and pending jobs are in the status's `contactPoints`.
@@ -527,19 +529,42 @@ the clocks NTP-synchronised. Logs: `contact point test` (`contact_point`, `integ
 
 ### Egress denied
 
-A denial is a failed attempt with class `internal` and error `send failed: internal error during
-send`, and it counts in `dash_egress_denied_total{reason}`. The worker does not log the reason:
-read it from that metric on the admin listener (`curl -s http://127.0.0.1:9090/metrics | grep
-dash_egress_denied_total` on the replica), then check the configuration against the receiver.
-Surfacing the reason on the delivery row is
-[#615](https://github.com/digitalis-io/pulsus-dash/issues/615).
+A refusal is a failed attempt with class `internal` and error `send failed: egress policy refused
+the receiver` (or, for a redirect, class `http_status` with the 3xx code). The attempt row's
+`reason` names the rule that refused, the worker logs one `alerting_delivery_refused` line per
+refused attempt, and the contact point's `GET` shows the newest one as `health.reason`
+([contact points API](../server/contact-points.md#health)). The reason is a fixed token: the URL,
+its host and the address it resolved to are never logged or stored, so match the reason against
+the receiver's URL yourself.
+
+```text
+{"level":"WARN","msg":"alerting_delivery_refused","org":"…","contact_point":"sre-pager",
+ "integration":"hook","job":"…","attempt":1,"reason":"denied_cidr"}
+```
+
+```sql
+-- The refused attempts of the last day, by contact point and reason (as the organisation, RLS).
+SELECT p.uid, d.integration_idx, d.reason, count(*), max(d.at)
+FROM notification_deliveries d JOIN contact_points p ON p.org_id = d.org_id AND p.id = d.contact_point_id
+WHERE d.at > now() - interval '1 day'
+  AND d.reason IN ('mode', 'scheme', 'host', 'denied_cidr', 'cluster_cidr', 'redirect')
+GROUP BY 1, 2, 3 ORDER BY 5 DESC;
+```
+
+`dash_egress_denied_total{reason}` on the admin listener counts the same refusals per replica.
 
 | Reason | Cause | Fix |
 |---|---|---|
 | `mode` | `egress.mode: deny` | change the mode |
 | `scheme` | an `http://` URL without `egress.allow_http` | use `https`, or allow `http` |
 | `host` | mode `allowlist` and the host is not in `egress.allow_hosts` | add it |
-| `address` | the host resolves to a denied address (private, loopback, link-local, a cluster CIDR) | for a legitimate private receiver, add an `egress.exceptions` entry for that organisation; cluster CIDRs and link-local can never be opened |
+| `denied_cidr` | the host resolves to an address in the fixed deny list (private, loopback, link-local, CGNAT, multicast, unique-local) and no exception of that organisation covers it | for a legitimate private receiver, add an `egress.exceptions` entry for that organisation; link-local (the metadata service) and multicast can never be opened. If the host should be public, check its DNS answer from the server's network |
+| `cluster_cidr` | the host resolves to an address in `alerting.delivery.egress.cluster_cidrs` | the receiver is inside the cluster and can never be reached: put it outside, or behind a public address |
+| `redirect` | the receiver answered 3xx; redirects are never followed | point the URL at the final address |
+
+A refusal is permanent: the job ends `failed` at its first attempt, with no retry. After the fix,
+a test send (`POST …/integrations/{integration}/test`) confirms it; the health reason clears with
+the next delivery.
 
 ### KEK missing or lost
 
@@ -567,6 +592,14 @@ the rows of a contact point:
 SELECT at, job_id, status, error_class, error FROM notification_deliveries
 WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unavailable') ORDER BY at DESC LIMIT 20;
 ```
+
+## Upgrading to schema 14
+
+Migration 14 grants `UPDATE (reason)` on `notification_deliveries` to the application, so the
+delivery worker can record a refusal reason on an attempt row (#615), and adds the new, empty
+table `rule_pause_spans` for pausing rules (#616). No backfill and no lock on an existing table's
+data. Run `pulsus-dash migrate` with the new
+binary, then roll the replicas; replicas on schema 13 keep serving and never use the new columns.
 
 ## Upgrading to schema 13
 

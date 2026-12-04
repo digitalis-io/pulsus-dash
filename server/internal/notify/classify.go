@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 )
 
@@ -31,6 +32,7 @@ type Outcome struct {
 	RetryAfter time.Duration
 	RetryNow   bool
 	Error      string
+	Refusal    string // the delivery refusal reason (core.DeliveryRefusals), "" when not refused (#615)
 }
 
 // RetryAfterBeyond is the Retry-After of a value too large to represent: beyond any lifetime.
@@ -82,7 +84,8 @@ func ParseRetryAfter(value, date string, now time.Time) (time.Duration, bool) {
 }
 
 // Classify maps Send's error, after UseAll, to its Outcome (T16-014, plan §3.3). drained reports
-// that the worker's drain cancelled the send: it is retried at once.
+// that the worker's drain cancelled the send: it is retried at once. An egress refusal keeps its
+// reason, and a 3xx answer is refused as redirect (#615).
 func Classify(err error, drained bool) Outcome {
 	if err == nil {
 		return Outcome{Kind: KindOK}
@@ -92,9 +95,14 @@ func Classify(err error, drained bool) Outcome {
 		return Outcome{Kind: KindPermanent, Class: secrets.ClassInternal, Error: internalText}
 	}
 	o := Outcome{Kind: KindPermanent, Class: se.Class, Status: se.Status, RetryAfter: se.RetryAfter, Error: se.Error()}
+	if core.ValidRefusal(se.Refusal) {
+		o.Refusal = se.Refusal
+	}
 	switch se.Class {
 	case secrets.ClassHTTPStatus:
 		switch c := se.Status; {
+		case c >= 300 && c <= 399:
+			o.Refusal = string(core.RefusalRedirect) // never followed (T18-021)
 		case c == http.StatusTooManyRequests:
 			o.Kind = KindRateLimited
 		case c == http.StatusRequestTimeout, c == http.StatusTooEarly, c >= 500 && c <= 599:

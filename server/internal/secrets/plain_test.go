@@ -348,3 +348,51 @@ func TestNoKeyBytesPrinted(t *testing.T) {
 		t.Errorf("the keyring does not name its id: %s", out.String())
 	}
 }
+
+// refuser is an egress refusal as the egress client returns it: a fixed reason, and text that
+// must never leave UseAll.
+type refuser struct{ reason, host string }
+
+func (r refuser) Error() string   { return "refused " + r.host + " (" + r.reason + ")" }
+func (r refuser) Refusal() string { return r.reason }
+
+// TestSendErrorRefusal (#615): a refusal keeps only its fixed reason, under class internal with
+// its own fixed text; a reason off the safe pattern is dropped, and nothing else of the error is
+// printed.
+func TestSendErrorRefusal(t *testing.T) {
+	err := newPlain([]byte(freeV)).Use(func([]byte) error { return fmt.Errorf("post: %w", refuser{"denied_cidr", freeV}) })
+	var se *SendError
+	if !errors.As(err, &se) {
+		t.Fatalf("%T, want *SendError", err)
+	}
+	if se.Class != ClassInternal || se.Refusal != "denied_cidr" || err.Error() != "send failed: egress policy refused the receiver" {
+		t.Fatalf("class %q refusal %q Error %q, want internal, denied_cidr, the refusal text", se.Class, se.Refusal, err.Error())
+	}
+	var out bytes.Buffer
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
+		_, _ = fmt.Fprintf(&out, verb+"\n", err)
+	}
+	if !strings.Contains(out.String(), "denied_cidr") {
+		t.Errorf("%%#v does not show the refusal: %s", out.String())
+	}
+	secretstest.AssertAbsent(t, []byte(freeV), out.Bytes())
+	// Token-shaped values outside the six refusal reasons (a single-label host, a lower-case
+	// credential) never leave UseAll (#632 review r1 #1).
+	for _, bad := range []string{freeV, "", "Denied", "a b", strings.Repeat("x", 33), "intranet", "hunter_two", "address"} {
+		err := newPlain([]byte(freeV)).Use(func([]byte) error { return refuser{bad, freeV} })
+		if !errors.As(err, &se) || se.Refusal != "" || se.Class != ClassInternal || err.Error() != "send failed: internal error during send" {
+			t.Errorf("reason %q: refusal %q class %q Error %q, want none, internal", bad, se.Refusal, se.Class, err.Error())
+		}
+		if bad == "" {
+			continue
+		}
+		var out bytes.Buffer
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
+			_, _ = fmt.Fprintf(&out, verb+"\n", err)
+		}
+		_, _ = fmt.Fprintf(&out, "%#v %+v", *se, *se)
+		if strings.Contains(out.String(), bad) {
+			t.Errorf("reason %q is printed: %s", bad, out.String())
+		}
+	}
+}
