@@ -156,46 +156,43 @@ type slot struct {
 // exec renders one slot: the override, then on its *gotmpl.Error the default. failed is the
 // override's error when it fell back.
 func (e *Engine) exec(ctx context.Context, s slot, d *Data, p redact.Policy) (out string, failed *gotmpl.Error, err error) {
-	out, _, failed, err = e.execPlain(ctx, s, d, p)
+	out, _, _, failed, err = e.execPlain(ctx, s, d, p)
 	return out, failed, err
 }
 
 // execPlain is exec that, for a slot asking for it, also returns the override's output escaped
-// as plain text from the same evaluation ("" when the override fell back, there is none, or the
-// plain output overflowed its own budget).
-func (e *Engine) execPlain(ctx context.Context, s slot, d *Data, p redact.Policy) (out, plain string, failed *gotmpl.Error, err error) {
+// as plain text from the same evaluation; plainOK is false when the override fell back, there is
+// none, or the plain output overflowed its own budget (an empty plain output is valid).
+func (e *Engine) execPlain(ctx context.Context, s slot, d *Data, p redact.Policy) (out, plain string, plainOK bool, failed *gotmpl.Error, err error) {
 	o := gotmpl.Options{Mode: s.mode, Limits: gotmpl.DefaultLimits, Hook: hook(p)}
 	if s.override != nil {
 		var set *gotmpl.Set
 		if set, err = e.set.With(s.name, *s.override); err == nil {
 			if s.plain {
-				var ok bool
-				// The plain output has its own budget: when it overflows, only it is lost ("").
-				if out, plain, ok, err = set.ExecuteBoth(ctx, s.name, d, o, gotmpl.ModeText); !ok {
-					plain = ""
-				}
+				// The plain output has its own budget: when it overflows, only it is lost.
+				out, plain, plainOK, err = set.ExecuteBoth(ctx, s.name, d, o, gotmpl.ModeText)
 			} else {
 				out, err = set.Execute(ctx, s.name, d, o)
 			}
 		}
 		switch {
 		case err == nil:
-			return out, plain, nil, nil
+			return out, plain, plainOK, nil, nil
 		case errors.Is(err, gotmpl.ErrHook):
-			return "", "", nil, redact.ErrPolicy
+			return "", "", false, nil, redact.ErrPolicy
 		case errors.As(err, &failed):
 		default:
-			return "", "", nil, err
+			return "", "", false, nil, err
 		}
 	}
 	out, err = e.set.Execute(ctx, s.def, d, o)
 	switch {
 	case errors.Is(err, gotmpl.ErrHook):
-		return "", "", nil, redact.ErrPolicy
+		return "", "", false, nil, redact.ErrPolicy
 	case err != nil:
-		return "", "", nil, ErrRender
+		return "", "", false, nil, ErrRender
 	}
-	return out, "", failed, nil
+	return out, "", false, failed, nil
 }
 
 func (e *Engine) runOverride(ctx context.Context, name, src string, d *Data, o gotmpl.Options) (string, error) {
@@ -267,6 +264,7 @@ func (e *Engine) renderData(ctx context.Context, in model.RenderInput, d *Data, 
 // asked for, and the override's error, if it fell back.
 type slotResult struct {
 	raw, plain string
+	plainOK    bool
 	failed     *gotmpl.Error
 }
 
@@ -285,11 +283,11 @@ func (e *Engine) renderSlots(ctx context.Context, in model.RenderInput, d *Data,
 	res := make([]string, len(slots))
 	runs := make([]slotResult, len(slots))
 	for i, s := range slots {
-		raw, plain, failed, err := e.execPlain(ctx, s, d, p)
+		raw, plain, plainOK, failed, err := e.execPlain(ctx, s, d, p)
 		if err != nil {
 			return model.RenderOutput{}, nil, err
 		}
-		runs[i] = slotResult{raw: raw, plain: plain, failed: failed}
+		runs[i] = slotResult{raw: raw, plain: plain, plainOK: plainOK, failed: failed}
 		if failed != nil && out.Fallback == "" {
 			out.Fallback = string(failed.Code)
 		}

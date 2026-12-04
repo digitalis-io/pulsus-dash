@@ -156,7 +156,7 @@ func (e *Engine) Preview(ctx context.Context, kind string, o model.TemplateOverr
 	sms := runs[1].raw
 	if specOf(kind).mode != gotmpl.ModeText {
 		sms = runs[1].plain
-		if o.Text == nil || runs[1].failed != nil || sms == "" {
+		if !runs[1].plainOK {
 			if sms, _, err = e.exec(rctx, slot{def: "pulsus.text", mode: gotmpl.ModeText, limit: SMSLimit}, d, p); err != nil {
 				return PreviewResult{}, err
 			}

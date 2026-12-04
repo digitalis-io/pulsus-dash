@@ -129,3 +129,12 @@ func TestPreviewMatchesRender(t *testing.T) {
 		t.Errorf("preview: ok %v fallback %q, text %d bytes, sms %q, %v", res.OK, res.Fallback, len(res.Outputs.Text), res.Outputs.SMS, err)
 	}
 }
+
+// TestPreviewEmptyPlain (#573 review r4 #2): an override whose output is empty succeeds, with an
+// empty text and an empty SMS, not the default's.
+func TestPreviewEmptyPlain(t *testing.T) {
+	res, err := New().Preview(context.Background(), "slack", model.TemplateOverrides{Text: ptr("{{if .Test}}test{{end}}")}, redact.Default())
+	if err != nil || !res.OK || res.Fallback != "" || res.Outputs.Text != "" || res.Outputs.SMS != "" {
+		t.Errorf("preview: ok %v fallback %q text %q sms %q (%v)", res.OK, res.Fallback, res.Outputs.Text, res.Outputs.SMS, err)
+	}
+}
