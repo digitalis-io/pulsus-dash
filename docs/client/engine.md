@@ -1238,17 +1238,20 @@ fetched again:
 
 | The engine | The open decodes |
 |---|---|
-| restarts (a trap after a `drawn`, WebGPU trapping before its first, or a pool worker's panic or error) | each session keeps the reads it posted until its result, up to 16 MiB and 4 096 reads (`RETAIN_BYTES`, `RETAIN_READS`); the new worker begins it again with the kept reads, then the live ones in order behind them, each posted while that worker holds under 8 MiB uncredited (`REPLAY_WINDOW_BYTES`), and its end. The credits it repeats for bytes already credited are not passed on. A body opened while the engine restarts waits for the new worker. A session past either bound keeps nothing (a long stream of empty `PING` frames, say): a restart ends it `gone`, one JSON retry |
+| restarts (a trap after a `drawn`, WebGPU trapping before its first, or a pool worker's panic or error) | each session keeps the reads it posted until its result, up to 16 MiB and 4 096 reads (`RETAIN_BYTES`, `RETAIN_READS`); the new worker begins it again with the kept reads, then the live ones in order behind them, each posted while that worker holds under 8 MiB uncredited (`REPLAY_WINDOW_BYTES`), and its end. The credits it repeats for bytes already credited are not passed on. A body opened while the engine restarts waits for the new worker. The bounds count the reads queued for the worker with the kept ones. A session past either bound keeps nothing more (a long stream of empty `PING` frames, say): a restart ends it `gone`, one JSON retry; past either while no worker can drain it (the engine restarting), or with its queue alone past them, it ends `gone` at once and its bytes are dropped |
 | reports `fatal` (a second device loss within 60 s, or a restore that found no device) | the worker is still running, only its GPU is gone: it stays as the page's DSF decoder. Its frames are disposed there (their data freed) and move to Canvas 2D as before; the decodes in flight finish there, later range bodies still ask for DSF and decode there, and the results reach the Canvas 2D frames by value. Collected arrays still release their chunks there |
 | ends on a trap (a second trap, a trap before any `drawn` on WebGL2, a restart that never reached a status), or its kept decoder fails (its render or a pool worker) | no engine is left to decode: the open decodes end `gone` (one JSON retry each) and the decoder slot is cleared (`onDecoderLost`); later range requests ask for JSON. This is the accepted behaviour, outside #611's scope |
 
 A kept session holds its reads until its result (a copy goes to the worker), so it takes its bytes
 twice for that long: at most 2 decodes × 16 MiB. The render worker's loop keeps ticking while a dead
-engine still decodes (`engine_wants_frame`). Every worker callback carries its boot epoch: a retired
-worker's late credit, failure or error is dropped, so it never touches the replacement's sessions.
-A panic (render or pool worker) and a pool worker's error (its error event, or the `pool-error` its
-script posts when the thread's promise rejects) fail the worker set like a render trap, once per
-boot.
+engine still decodes (`engine_wants_frame`). A worker handle is retired before its workers are
+ended, and from then on drops every message and error at the listener (a late credit, failure,
+`spawn-pool` or probe reply); every host callback also checks its boot epoch, so a retired worker
+never touches the replacement. A panic (render or pool worker), a pool worker's error (its error
+event, or the `pool-error` its script posts when the thread's promise rejects), and a pool
+factory or startup post that throws, fail the worker set like a render trap, once per boot. A
+replacement that cannot start (its factory or its boot post throws) ends what it made; the held
+decodes end `gone` and the frames fall back, marked `restore-failed`.
 
 **The probe** (fault builds, `?probe=1`) adds `decodes()` (begun, done, failed, aborted, retried as
 JSON (in all and by decline reason), queued for a decode slot, paused at the queue's byte bound, body bytes the pool consumed, by-reference `setData`), `chunks()` (the table's count, bytes and unheld bytes, and the decodes in flight, through
@@ -1655,9 +1658,9 @@ which may hold labels, identifiers or source paths.
 | `restore-failed` | a device restore that found no device |
 
 The text itself (the panic's payload and location, the error's message, the driver's message) is
-logged only by a debug engine build (`cfg(debug_assertions)`) and by the dev server's client
-(`MODE === 'development'`). An uncaptured GPU error logs `pulsus engine: gpu error: oom |
-validation | internal`, its text likewise only there.
+never logged, in any build or mode. The worker's lines come from `dash-core`
+`recovery::lines`, which take a category only. An uncaptured GPU error logs `pulsus engine: gpu
+error: oom | validation | internal`.
 
 **Software adapters (#611).** On the host's headless Chromium with a software adapter (ANGLE on
 SwiftShader, or Dawn's SwiftShader adapter), presenting any WebGPU canvas loses the device (the
