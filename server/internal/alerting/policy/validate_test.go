@@ -133,7 +133,7 @@ func TestValidateTree(t *testing.T) {
 // TestParseRejectsNUL (review r4 #16): a NUL in a member stored as is (a route name, a receiver, a
 // groupBy label, a duration) is policy.schema.invalid at its pointer: jsonb cannot hold it.
 func TestParseRejectsNUL(t *testing.T) {
-	for raw, ptr := range map[string]string{
+	for raw, ptr := range map[string]string{ //nolint:gosec // JSON trees and pointers, not credentials
 		`{"routes":[{"name":"a\u0000b"}]}`:      "/routes/0/name",
 		`{"routes":[{"receiver":"cp\u0000"}]}`:  "/routes/0/receiver",
 		`{"receiver":"cp\u0000"}`:               "/receiver",
