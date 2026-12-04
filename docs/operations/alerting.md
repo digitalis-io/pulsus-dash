@@ -117,7 +117,7 @@ transitions from the lost window (ADR-0073 §8). With more than one live replica
 
 ## Requirements
 
-- **Postgres 15 or 16**, schema 14 or newer ([upgrade](#upgrading-to-schema-14)). With more than
+- **Postgres 15 or 16**, schema 15 or newer ([upgrade](#upgrading-to-schema-15)). With more than
   one replica (the M and L profiles), a **synchronous standby** (T19-019): see above.
 - **NTP on the Postgres hosts.** Lease expiry uses the Postgres clock only, and every replica
   schedules ticks in Postgres time. A clock jumping forward expires the lease early (one extra,
@@ -592,6 +592,16 @@ the rows of a contact point:
 SELECT at, job_id, status, error_class, error FROM notification_deliveries
 WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unavailable') ORDER BY at DESC LIMIT 20;
 ```
+
+## Upgrading to schema 15
+Migration 15 brings notification templates (#573). It only adds three nullable columns without a
+default (metadata only, under a 5 s lock timeout): `contact_points.templates`,
+`delivery_jobs.template_fallback` and `notification_deliveries.template_fallback`. Run
+`pulsus-dash migrate` with the new binary; replicas on schema 14 keep serving and delivering, they
+never read the new columns, and their notifications have no `title` or `message` in the webhook
+body (the defaults start with the first job a schema-15 worker renders). A job whose body a
+schema-14 worker stored is sent as stored. Roll the replicas.
+
 
 ## Upgrading to schema 14
 
