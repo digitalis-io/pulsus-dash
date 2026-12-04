@@ -179,7 +179,9 @@ func TestRegexBudget(t *testing.T) {
 		out, err := run(t, `{{ match "`+p+`" "x" }}`, nil, gotmpl.Options{})
 		wantCode(t, p, out, err, gotmpl.CodeMemory)
 	}
-	for src, want := range map[string]string{`{{ match "a{999}b{990}" "x" }}`: "false", `{{ match "a{0,700}" "aaa" }}`: "true"} {
+	for src, want := range map[string]string{`{{ match "a{999}b{990}" "x" }}`: "false", `{{ match "a{0,700}" "aaa" }}`: "true",
+		// x{0} is discarded before expansion (#573 review r5 #1).
+		`{{ match "(?:(?:abcde){1000}){0}" "" }}`: "true"} {
 		if out, err := run(t, src, nil, gotmpl.Options{}); err != nil || out != want {
 			t.Errorf("%s under the cap: %q %v, want %s", src, out, err, want)
 		}

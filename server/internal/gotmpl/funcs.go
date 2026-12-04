@@ -195,7 +195,7 @@ func build(c *Call, elems []any, extra any, hasExtra bool) (any, error) {
 		if err := c.Alloc(headerSize); err != nil {
 			return nil, err
 		}
-		return &seq{}, nil
+		return &seq{items: []any{}, size: headerSize}, nil
 	}
 	size := headerSize
 	items, err := c.Slice(n)
@@ -525,6 +525,9 @@ func satMul(a, b int) int {
 }
 
 func regexBound(re *syntax.Regexp) bound {
+	if re.Op == syntax.OpRepeat && re.Max == 0 {
+		return bound{nodes: 1} // x{0} matches empty: the compiler discards x
+	}
 	var b bound
 	for _, s := range re.Sub {
 		x := regexBound(s)
