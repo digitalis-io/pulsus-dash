@@ -180,21 +180,29 @@ func (kv KV) TmplField(c *gotmpl.Call, name string, args []any) (any, error) {
 		if !ok {
 			return nil, errArgs
 		}
-		if err := c.Alloc(48); err != nil {
-			return nil, err
-		}
-		out := make(KV, len(kv))
-		for _, k := range kv.Keys() {
+		// The kept entries are counted and charged (with the map's buckets) before the copy is
+		// made; nothing is sorted.
+		kept, size := 0, 48
+		for k, v := range kv {
 			if err := c.Visit(); err != nil {
 				return nil, err
 			}
-			if contains(drop, k) {
-				continue
-			}
-			if err := c.Alloc(entryHeader + len(k) + len(kv[k])); err != nil {
+			if err := c.Step(len(drop) / 64); err != nil {
 				return nil, err
 			}
-			out[k] = kv[k]
+			if !contains(drop, k) {
+				kept++
+				size += entryHeader + len(k) + len(v)
+			}
+		}
+		if err := c.Alloc(size + entryHeader*kept); err != nil {
+			return nil, err
+		}
+		out := make(KV, kept)
+		for k, v := range kv {
+			if !contains(drop, k) {
+				out[k] = v
+			}
 		}
 		return out, nil
 	}

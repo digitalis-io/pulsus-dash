@@ -129,3 +129,27 @@ func TestDefaultsBounded(t *testing.T) {
 		t.Errorf("text does not end with the remainder: %q", out.Text[max(0, len(out.Text)-60):])
 	}
 }
+
+// TestDefaultsLargeGroup (#573 review r1 #5): the defaults stop after the tenth alert, so a group
+// far larger than the step budget allows to visit renders, with the remainder counted.
+func TestDefaultsLargeGroup(t *testing.T) {
+	n := Sample()
+	base := n.Alerts[0]
+	n.Alerts = nil
+	for i := range 40000 {
+		a := base
+		a.Labels = map[string]string{"alertname": "x"}
+		a.Annotations = map[string]string{}
+		a.Fingerprint = strconv.FormatInt(int64(i), 16)
+		n.Alerts = append(n.Alerts, a)
+	}
+	for _, kind := range []string{"webhook", "slack", "email"} {
+		out, err := New().Render(context.Background(), model.RenderInput{Kind: kind, N: n, Receiver: "r"}, redact.Default())
+		if err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		if !strings.Contains(out.Text+out.HTML, "… and 39990 more") {
+			t.Errorf("%s: no remainder count", kind)
+		}
+	}
+}
