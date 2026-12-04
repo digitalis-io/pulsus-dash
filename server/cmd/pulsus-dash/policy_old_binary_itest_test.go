@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -103,7 +102,7 @@ type policyEnv struct {
 	org core.OrgID
 	kek string
 	rc  *notifytest.Receiver
-	dsp *pgx.Conn // a superuser session marked as the dispatcher
+	dsp *storetest.Session // a superuser session marked as the dispatcher
 }
 
 func newPolicyEnv(t *testing.T, c storetest.Cluster) *policyEnv {
@@ -119,21 +118,15 @@ func newPolicyEnv(t *testing.T, c storetest.Cluster) *policyEnv {
 	t.Cleanup(app.Close)
 	org := core.OrgID(uuid.MustParse(storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")))
 	kek, _ := kekFile(t, t.TempDir(), "kek")
-	conn, err := pgx.Connect(itestCtx(t), db.SuperURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-	if _, err := conn.Exec(itestCtx(t), "SELECT set_config('pulsus.dispatcher', '2', false)"); err != nil {
-		t.Fatal(err)
-	}
+	conn := storetest.OpenSession(t, db.SuperURL)
+	conn.String("SELECT set_config('pulsus.dispatcher', '2', false)")
 	return &policyEnv{db: db, app: app, pol: policy.NewService(policy.Options{DB: app}), org: org, kek: kek, rc: notifytest.NewReceiver(t), dsp: conn}
 }
 
 // exec runs a statement as the dispatcher would (past the guard).
 func (p *policyEnv) exec(t *testing.T, sql string, args ...any) {
 	t.Helper()
-	if _, err := p.dsp.Exec(itestCtx(t), sql, args...); err != nil {
+	if _, err := p.dsp.Rows(sql, args...); err != nil {
 		t.Fatalf("%s: %v", sql, err)
 	}
 }

@@ -134,7 +134,7 @@ func TestPolicySaveConcurrent(t *testing.T) {
 				go func() {
 					defer wg.Done()
 					<-start
-					_, errs[i] = e.svc.Save(itestCtx(t), rc(e.org), 0, []byte(`{"groupBy":["n`+string(rune('a'+i))+`"],"routes":[]}`))
+					_, errs[i] = e.svc.Save(itestCtx(t), rc(e.org), 0, []byte(`{"groupBy":["`+[]string{"na", "nb"}[i]+`"],"routes":[]}`))
 				}()
 			}
 			close(start)

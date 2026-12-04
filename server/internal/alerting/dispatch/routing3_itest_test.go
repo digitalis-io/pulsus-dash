@@ -241,7 +241,7 @@ func TestSimulatorParity(t *testing.T) {
 				tc := t0.Add(time.Duration(2+n) * time.Hour)
 				e.clock.Set(tc)
 				e.route(t, d, w, org, string(fxs[name].Tree))
-				r := rand.New(rand.NewPCG(uint64(n), 575))
+				r := rand.New(rand.NewPCG(uint64(n), 575)) //nolint:gosec // reproducible label sets, not a secret
 				want := map[string]map[string]bool{}
 				for k := range 60 {
 					title := []string{"A", "B", "C", "D"}[r.IntN(4)]

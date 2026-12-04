@@ -271,7 +271,7 @@ func (a *policyRoutes) simulate(w http.ResponseWriter, r *http.Request) {
 	for _, m := range res.Matches {
 		out.Matches = append(out.Matches, simMatchJSON{RouteID: m.RouteID, RoutePath: m.RoutePath, Name: m.Name,
 			Receiver: simReceiverJSON{Ref: m.Receiver.Ref, UID: m.Receiver.UID, Name: m.Receiver.Name, Missing: m.Receiver.Missing},
-			GroupBy: m.GroupBy, GroupLabels: m.GroupLabels, GroupKey: m.GroupKey,
+			GroupBy:  m.GroupBy, GroupLabels: m.GroupLabels, GroupKey: m.GroupKey,
 			Timings: simTimingsJSON{GroupWaitMs: m.Timing.GroupWait.Milliseconds(), GroupIntervalMs: m.Timing.GroupInterval.Milliseconds(),
 				RepeatIntervalMs: m.Timing.RepeatInterval.Milliseconds()}})
 	}

@@ -107,7 +107,7 @@ func ids(c *Compiled, t Tree) []string {
 // three calls; adding a sibling with a fresh matcher set changes no other node's id.
 func TestRouteDeterministicProperty(t *testing.T) {
 	for seed := uint64(1); seed <= 2000; seed++ {
-		r := rand.New(rand.NewPCG(seed, 575))
+		r := rand.New(rand.NewPCG(seed, 575)) //nolint:gosec // reproducible random trees, not a secret
 		tree := randomTree(r)
 		c, fe := Compile(tree, 1)
 		if fe != nil {

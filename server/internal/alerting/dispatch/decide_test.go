@@ -203,7 +203,7 @@ func TestDecideTableRouted(t *testing.T) {
 		for _, e := range ms {
 			l.Firing = append(l.Firing, e.Member)
 			if n, ok := revs[e.Key]; ok {
-				l.Revs[e.Member.Bytes()] = n
+				l.Revs[e.Bytes()] = n
 			}
 		}
 		return l
