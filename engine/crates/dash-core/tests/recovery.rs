@@ -95,7 +95,10 @@ fn the_worker_failure_lines_are_fixed_texts() {
     );
     for (k, want) in [
         (GpuErrorKind::OutOfMemory, "pulsus engine: gpu error: oom"),
-        (GpuErrorKind::Validation, "pulsus engine: gpu error: validation"),
+        (
+            GpuErrorKind::Validation,
+            "pulsus engine: gpu error: validation",
+        ),
         (GpuErrorKind::Internal, "pulsus engine: gpu error: internal"),
     ] {
         assert_eq!(lines::gpu_error(k), want);
