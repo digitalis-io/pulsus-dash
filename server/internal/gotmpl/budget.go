@@ -280,12 +280,13 @@ func (c *Call) Strings(n int) ([]string, error) {
 	return make([]string, 0, n), nil
 }
 
-// MapOf returns an empty map[string]any for n entries; the caller charges the entries.
-func (c *Call) MapOf(n int) (map[string]any, error) {
+// MapOf returns an empty map[string]any, its header charged and no room reserved: the caller
+// charges each entry before inserting it, so the map grows only by what was charged.
+func (c *Call) MapOf() (map[string]any, error) {
 	if err := c.Alloc(48); err != nil {
 		return nil, err
 	}
-	return make(map[string]any, n), nil
+	return map[string]any{}, nil
 }
 
 // scratchBuf is printf's scratch, charged once per execution.

@@ -171,7 +171,15 @@ func TestRegexBudget(t *testing.T) {
 	if d := after.TotalAlloc - before.TotalAlloc; d > 256<<10 {
 		t.Errorf("the refused pattern allocated %d bytes: it was compiled", d)
 	}
-	if out, err := run(t, `{{ match "a{990}b{990}" "x" }}`, nil, gotmpl.Options{}); err != nil || out != "false" {
+	// A repeated multi-rune literal compiles to one instruction per rune: refused, uncompiled.
+	runtime.ReadMemStats(&before)
+	out, err = run(t, `{{ match "(?:abcdefghij){300}" "x" }}`, nil, gotmpl.Options{})
+	runtime.ReadMemStats(&after)
+	wantCode(t, "multi-rune literal", out, err, gotmpl.CodeMemory)
+	if d := after.TotalAlloc - before.TotalAlloc; d > 256<<10 {
+		t.Errorf("the refused multi-rune pattern allocated %d bytes: it was compiled", d)
+	}
+	if out, err := run(t, `{{ match "a{600}b{600}" "x" }}`, nil, gotmpl.Options{}); err != nil || out != "false" {
 		t.Errorf("a pattern under the cap: %q %v", out, err)
 	}
 	out, err = run(t, `{{ match "a{1000}" .S }}`, map[string]any{"S": strings.Repeat("b", 256<<10)}, gotmpl.Options{})
@@ -197,5 +205,31 @@ func TestCancelledContext(t *testing.T) {
 	}, Limits: gotmpl.Limits{Deadline: time.Millisecond}})
 	if err == nil || out != "" {
 		t.Errorf("past the deadline: %q %v", out, err)
+	}
+}
+
+// TestDictGrowsByCharge (#573 review r2 #5): with memory for the arguments and the map header
+// but not the entries, dict fails memory before the map grows.
+func TestDictGrowsByCharge(t *testing.T) {
+	var dict gotmpl.Func
+	for _, f := range gotmpl.Builtins() {
+		if f.Name == "dict" {
+			dict = f
+		}
+	}
+	args := make([]any, 0, 40000)
+	for i := range 20000 {
+		args = append(args, strconv.Itoa(i), i)
+	}
+	c := gotmpl.NewCall(context.Background(), gotmpl.Limits{Memory: 48 + 100, Items: 1e9, Steps: 1e9})
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := dict.Fn(c, args)
+	runtime.ReadMemStats(&after)
+	if err == nil || !strings.Contains(err.Error(), "memory") {
+		t.Fatalf("error %v, want memory", err)
+	}
+	if d := after.TotalAlloc - before.TotalAlloc; d > 64<<10 {
+		t.Errorf("a refused dict allocated %d bytes", d)
 	}
 }

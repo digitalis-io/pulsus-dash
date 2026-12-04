@@ -248,12 +248,13 @@ func fnAppend(c *Call, args []any) (any, error) {
 	return build(c, elems, args[1], true)
 }
 
-// fnDict is dict k v …: a Visit and Alloc(16 + len(k) + DeepSize(v)) per entry.
+// fnDict is dict k v …: a Visit and Alloc(2 × (16 + len(k)) + DeepSize(v)) per entry, charged
+// before the entry is inserted (the map's growth is within the doubled entry charge).
 func fnDict(c *Call, args []any) (any, error) {
 	if len(args)%2 != 0 {
 		return nil, errExec
 	}
-	m, err := c.MapOf(len(args) / 2)
+	m, err := c.MapOf()
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +266,7 @@ func fnDict(c *Call, args []any) (any, error) {
 		if err := c.Visit(); err != nil {
 			return nil, err
 		}
-		if err := c.Alloc(entrySize + len(k) + DeepSize(args[i+1])); err != nil {
+		if err := c.Alloc(2*(entrySize+len(k)) + DeepSize(args[i+1])); err != nil {
 			return nil, err
 		}
 		m[k] = args[i+1]
@@ -477,7 +478,7 @@ func compile(c *Call, pattern string) (*regexp.Regexp, int, error) {
 	if err != nil {
 		return nil, 0, errExec
 	}
-	n := expandedNodes(tree)
+	n := expandedNodes(tree) + 1 // and the match instruction
 	if n > maxRegexNodes {
 		return nil, 0, c.fail(CodeMemory)
 	}
@@ -494,28 +495,41 @@ func compile(c *Call, pattern string) (*regexp.Regexp, int, error) {
 	return re, n, nil
 }
 
-// expandedNodes counts a parsed pattern's nodes with every counted repetition expanded,
-// saturating past the cap.
+// expandedNodes is a conservative bound on the compiled program of a parsed pattern, before
+// anything is compiled: one node per literal rune and per other leaf (empty-width ops included),
+// one more per alternation, capture and repeat wrapper, and a counted repetition's body times
+// its expanded count; saturating past the cap.
 func expandedNodes(re *syntax.Regexp) int {
+	const over = maxRegexNodes + 1
 	subs := 0
 	for _, s := range re.Sub {
 		subs += expandedNodes(s)
 		if subs > maxRegexNodes {
-			return maxRegexNodes + 1
+			return over
 		}
 	}
-	if re.Op == syntax.OpRepeat {
+	var n int
+	switch re.Op {
+	case syntax.OpLiteral:
+		n = max(len(re.Rune), 1)
+	case syntax.OpAlternate:
+		n = subs + len(re.Sub) // a split per alternative
+	case syntax.OpCapture, syntax.OpStar, syntax.OpPlus, syntax.OpQuest:
+		n = subs + 1
+	case syntax.OpRepeat:
 		count := re.Max
 		if count < 0 {
 			count = re.Min + 1
 		}
 		count = max(count, 1)
-		if subs > (maxRegexNodes+1)/count {
-			return maxRegexNodes + 1
+		if subs > over/count {
+			return over
 		}
-		return 1 + subs*count
+		n = count*subs + 1
+	default:
+		n = 1 + subs
 	}
-	return 1 + subs
+	return min(n, over)
 }
 
 // matchWork charges a match of a pattern of n nodes over an input as steps: (len + 1) × n /
