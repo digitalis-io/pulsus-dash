@@ -640,8 +640,8 @@ func (q *Queries) TenantBindingExists(ctx context.Context, arg TenantBindingExis
 }
 
 const wakeHeldJobs = `-- name: WakeHeldJobs :execrows
-UPDATE delivery_jobs SET due_at = now()
-WHERE org_id = $1 AND done_at IS NULL AND last_error = $2::text AND due_at > now()
+UPDATE delivery_jobs SET due_at = least(due_at, now())
+WHERE org_id = $1 AND done_at IS NULL AND last_error = $2::text AND expires_at > now()
   AND payload->'alerts' @> jsonb_build_array(jsonb_build_object('ruleId', $3::uuid::text))
 `
 
@@ -654,6 +654,8 @@ type WakeHeldJobsParams struct {
 // #616: a resume makes the rule's held notification jobs due now, so a job deferred to its
 // expires_at is sent before it. The worker defers a job in the transaction that read the rule FOR
 // KEY SHARE, which this resume's FOR UPDATE waited for: no deferral can land after this.
+// Every unexpired held pending job counts, also one already due, so the resume's wake-up reaches
+// an idle worker that would otherwise sleep to its next poll past the job's expiry.
 func (q *Queries) WakeHeldJobs(ctx context.Context, arg WakeHeldJobsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, wakeHeldJobs, arg.OrgID, arg.Held, arg.RuleID)
 	if err != nil {

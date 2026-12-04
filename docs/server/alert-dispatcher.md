@@ -181,6 +181,9 @@ A rule paused through the [rules API](alert-rules-api.md) (#616) sends nothing u
   `skipped`, no retirement and no cleanup, for every span, so a catch-up across several pauses
   never sends from any of them. The group keeps its episodes and its recorded receiver, route
   revision and notify revision; its next deadline is W + GroupInterval, with no cutoff.
+- **The route snapshot agrees.** The hold is the OR of the span read and the pause flag of the
+  route snapshot used for reconciliation: a pause (and a receiver switch) committed between the two
+  reads is held all the same, so the recorded lineage is never retired for a paused rule.
 - **Folded before decided.** The spans are read before the cutoff, so once a deadline passes them
   the settling tick has committed and the cutoff covers its events: they are folded first.
 - **A deleted rule.** The delete ends the rule's unsettled spans in its transaction
@@ -358,7 +361,8 @@ between), `TestResumeDampedOfflineUntilConfirmation` (offline until a damped con
 pauses in one outage), `TestNoDefaultAndDeletedRule` (a paused rule deleted), `TestPausedOverdueDeadlineHeld` (an
 overdue pre-pause deadline after a receiver switch during the pause), `TestDeletePausedRuleNoStaleRepeat`
 (overdue repeats before a deletion), `TestPruneKeepsSpanForUnconsumedEvent` (retention before
-ingestion) and `TestPauseResumeEvaluator` (the routes'
+ingestion), `TestPauseBetweenHoldAndSnapshot` (a pause committed between the span read and the
+snapshot) and `TestPauseResumeEvaluator` (the routes'
 service on the real evaluator) cover pausing (#616); the unit tests `TestFoldPaused` and
 `TestParseEventPaused` the fold.
 `TestRouteSnapshotOneStatement` (store), `TestServeFiringReachesWebhook`,

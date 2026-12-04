@@ -103,8 +103,8 @@ transaction defers the job (`HoldDeliveryJob`): no attempt is marked or counted,
 written, `last_error` is `rule paused` (logged `alerting_delivery_held`), and the job is due again
 after 30 s, but never after its `expires_at`. The decision is taken on the database clock: a job
 at or past `expires_at` is not deferred but ends `expired`, unsent, so an early expiry cannot come
-from a slow claim. A resume makes the rule's held jobs due at once in its own transaction and, when there are any,
-notifies `dash_delivery_jobs` at commit, so an idle worker claims them at once rather than at its
+from a slow claim. A resume makes the rule's unexpired held jobs due at once in its own transaction (a job already
+due stays due) and, when there are any, notifies `dash_delivery_jobs` at commit, so an idle worker claims them at once rather than at its
 next poll; because
 the deferral happens under the rule's `KEY SHARE`, which the resume's `FOR UPDATE` waits for, no
 deferral can land after a resume. So a held job is sent after a resume within its lifetime, and
@@ -355,7 +355,8 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   `TestPauseSerialisesWithMark` the commit order of a pause and an in-flight mark, both ways;
   `TestPausedJobUntilExpiry` a held job pending to its `expires_at` (4 s lifetime, 10 s recheck),
   and one woken by the resume; `TestHeldJobExpiryOnDatabaseClock` a claim whose connection is delayed longer than half the
-  lifetime; `TestResumeWakesIdleWorker` an idle worker (10 s poll) woken by a resume.
+  lifetime; `TestResumeWakesIdleWorker` an idle worker (10 s poll) woken by a resume, also for a held job
+  already due.
 - Others cover stale sends, fenced marks, crashes before and after the mark, expiry, frozen
   bodies, redirects, every send error class, echoed secrets, panics, redaction and the drain.
 

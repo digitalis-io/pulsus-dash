@@ -55,8 +55,10 @@ WHERE org_id = $1 AND rule_id = $2 AND settled_at IS NULL;
 -- #616: a resume makes the rule's held notification jobs due now, so a job deferred to its
 -- expires_at is sent before it. The worker defers a job in the transaction that read the rule FOR
 -- KEY SHARE, which this resume's FOR UPDATE waited for: no deferral can land after this.
-UPDATE delivery_jobs SET due_at = now()
-WHERE org_id = sqlc.arg(org_id) AND done_at IS NULL AND last_error = sqlc.arg(held)::text AND due_at > now()
+-- Every unexpired held pending job counts, also one already due, so the resume's wake-up reaches
+-- an idle worker that would otherwise sleep to its next poll past the job's expiry.
+UPDATE delivery_jobs SET due_at = least(due_at, now())
+WHERE org_id = sqlc.arg(org_id) AND done_at IS NULL AND last_error = sqlc.arg(held)::text AND expires_at > now()
   AND payload->'alerts' @> jsonb_build_array(jsonb_build_object('ruleId', sqlc.arg(rule_id)::uuid::text));
 
 -- name: SoftDeleteRule :exec

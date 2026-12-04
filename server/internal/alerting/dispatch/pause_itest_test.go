@@ -6,6 +6,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -626,6 +627,44 @@ func TestPruneKeepsSpanForUnconsumedEvent(t *testing.T) {
 			}
 			if rows[0].Reason != "first" || rows[0].WindowStart.Before(base.Add(5*time.Second)) {
 				t.Errorf("first row %s at %v, want first after the span settled", rows[0].Reason, rows[0].WindowStart.Sub(base))
+			}
+		})
+	}
+}
+
+// TestPauseBetweenHoldAndSnapshot (#632 review r5 R5-1): a pause and a default receiver switch
+// commit between the flush's span read and its route snapshot; the snapshot's pause flag holds the
+// deadline, so the original lineage stays open and the new receiver gets no job.
+func TestPauseBetweenHoldAndSnapshot(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			a := e.cp(t, e.org, "cp-a", true)
+			b := e.cp(t, e.org, "cp-b", false)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: time.Second, RepeatInterval: time.Second})
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			var once sync.Once
+			d.hooks.at = func(_ context.Context, p hookPoint, _ string) error {
+				if p == hookFlushBeforeSnapshot {
+					once.Do(func() {
+						e.pauseAt(t, r, t0.Add(time.Second))
+						e.setDefault(t, e.org, a, false)
+						e.setDefault(t, e.org, b, true)
+					})
+				}
+				return nil
+			}
+			e.passAt(t, d, w, t0.Add(ms2(1200)))
+			rows := e.nflog(t, e.org)
+			if len(rows) != 1 || rows[0].Reason != "first" || rows[0].Closed != nil || rows[0].Receiver != a.String() {
+				t.Fatalf("nflog %s, want the one open first to cp-a", fmtRows(rows))
+			}
+			if n := e.n(t, "SELECT count(*) FROM delivery_jobs WHERE contact_point_id = $1", b); n != 0 {
+				t.Fatalf("%d jobs for cp-b, want 0", n)
 			}
 		})
 	}

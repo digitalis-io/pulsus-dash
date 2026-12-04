@@ -144,10 +144,13 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	if err != nil {
 		return err
 	}
-	if hold.Holds(wd) {
+	holdDeadline := func() error {
 		g.NextFlushAt, g.Cutoff = wd.Add(d.o.Timing.GroupInterval), nil
 		out.again = !g.NextFlushAt.After(now)
 		return tx.UpdateNotifyGroup(ctx, g)
+	}
+	if hold.Holds(wd) {
+		return holdDeadline()
 	}
 	// The ingestion cutoff: the rule's events up to the newest pending one when the deadline was
 	// first tried must be folded before it is decided; newer events wait for the next deadline.
@@ -202,6 +205,12 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 		return err
 	}
 	rule := snap.Rule
+	// The hold is the OR of the span read above and this snapshot's pause flag: a pause (and a
+	// receiver switch) committed between the two reads is seen here, in the snapshot used for
+	// reconciliation, so the recorded lineage is never retired for a paused rule (#616).
+	if rule.Found && rule.DeletedAt == nil && rule.Paused {
+		return holdDeadline()
+	}
 	if err := d.closeDeleted(ctx, tx, gh, g.Rule, rule, wd, eps); err != nil {
 		return err
 	}
