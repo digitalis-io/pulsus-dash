@@ -751,6 +751,40 @@ func (q *Queries) RuleMaxPending(ctx context.Context, arg RuleMaxPendingParams) 
 	return id, err
 }
 
+const rulePauseHold = `-- name: RulePauseHold :one
+SELECT coalesce(a.paused, false)::boolean AS paused, a.paused_at, a.resume_eval_at,
+  EXISTS (SELECT 1 FROM alert_instances i WHERE i.org_id = $1 AND i.rule_id = $2::uuid
+          AND (i.state = 'paused' OR i.eval_state->>'notified' = 'paused'))::boolean AS instance_paused
+FROM (SELECT 1) one LEFT JOIN alert_rules a ON a.org_id = $1 AND a.id = $2::uuid AND a.deleted_at IS NULL
+`
+
+type RulePauseHoldParams struct {
+	OrgID  pgtype.UUID
+	RuleID pgtype.UUID
+}
+
+type RulePauseHoldRow struct {
+	Paused         bool
+	PausedAt       pgtype.Timestamptz
+	ResumeEvalAt   pgtype.Timestamptz
+	InstancePaused bool
+}
+
+// RulePauseHold (#616) reads, in one statement, what decides whether a deadline of the rule is
+// held: the pause flag, paused_at and resume_eval_at, and whether an instance is still Paused or
+// last notified as Paused (its resumed evaluation not committed, or held back by damping).
+func (q *Queries) RulePauseHold(ctx context.Context, arg RulePauseHoldParams) (RulePauseHoldRow, error) {
+	row := q.db.QueryRow(ctx, rulePauseHold, arg.OrgID, arg.RuleID)
+	var i RulePauseHoldRow
+	err := row.Scan(
+		&i.Paused,
+		&i.PausedAt,
+		&i.ResumeEvalAt,
+		&i.InstancePaused,
+	)
+	return i, err
+}
+
 const rulePendingThrough = `-- name: RulePendingThrough :one
 SELECT EXISTS (SELECT 1 FROM alert_events WHERE org_id = $1 AND rule_id = $2
   AND consumed_at IS NULL AND id <= $3::bigint)::boolean AS pending
@@ -764,28 +798,6 @@ type RulePendingThroughParams struct {
 
 func (q *Queries) RulePendingThrough(ctx context.Context, arg RulePendingThroughParams) (bool, error) {
 	row := q.db.QueryRow(ctx, rulePendingThrough, arg.OrgID, arg.RuleID, arg.Cutoff)
-	var pending bool
-	err := row.Scan(&pending)
-	return pending, err
-}
-
-const ruleResumePending = `-- name: RuleResumePending :one
-SELECT (EXISTS (SELECT 1 FROM alert_instances i WHERE i.org_id = $1 AND i.rule_id = $2::uuid AND i.state = 'paused')
-     OR EXISTS (SELECT 1 FROM alert_events e WHERE e.org_id = $1 AND e.rule_id = $2::uuid AND e.consumed_at IS NULL
-                AND e.body->>'from' = 'paused'))::boolean AS pending
-`
-
-type RuleResumePendingParams struct {
-	OrgID  pgtype.UUID
-	RuleID pgtype.UUID
-}
-
-// RuleResumePending (#616): in one statement, so one snapshot, whether the rule still has a
-// Paused instance (its resumed evaluation has not committed) or an unconsumed event out of Paused
-// (committed, not yet folded). The evaluator writes both in one transaction, so a resumed rule's
-// held episodes stay ineligible until its first resumed evaluation is folded.
-func (q *Queries) RuleResumePending(ctx context.Context, arg RuleResumePendingParams) (bool, error) {
-	row := q.db.QueryRow(ctx, ruleResumePending, arg.OrgID, arg.RuleID)
 	var pending bool
 	err := row.Scan(&pending)
 	return pending, err

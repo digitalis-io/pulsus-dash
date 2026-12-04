@@ -34,8 +34,14 @@ UPDATE alert_rules SET head_version = $3, etag = etag + 1, title = $4, kind = $5
 SELECT paused FROM alert_rules WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL FOR KEY SHARE;
 
 -- name: SetRulePaused :exec
--- #616: no new version; the ETag moves, so a client holding the old one must read again.
-UPDATE alert_rules SET paused = $3, etag = etag + 1 WHERE org_id = $1 AND id = $2;
+-- #616: no new version; the ETag moves, so a client holding the old one must read again. A pause
+-- records paused_at; a resume records resumed_at and clears resume_eval_at, which the evaluator
+-- sets at its first unpaused tick after resumed_at.
+UPDATE alert_rules SET paused = sqlc.arg(paused)::boolean, etag = etag + 1,
+  paused_at = CASE WHEN sqlc.arg(paused)::boolean THEN now() ELSE paused_at END,
+  resumed_at = CASE WHEN sqlc.arg(paused)::boolean THEN resumed_at ELSE now() END,
+  resume_eval_at = CASE WHEN sqlc.arg(paused)::boolean THEN resume_eval_at ELSE NULL END
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
 
 -- name: SoftDeleteRule :exec
 UPDATE alert_rules SET deleted_at = now(), etag = etag + 1 WHERE org_id = $1 AND id = $2;

@@ -123,7 +123,8 @@ func (t *OrgTx) RulePausedForMark(ctx context.Context, id uuid.UUID) (bool, erro
 	return len(rows) > 0 && rows[0], nil
 }
 
-// SetRulePaused sets the rule's pause flag and increments its ETag; no version is written (#616).
+// SetRulePaused sets the rule's pause flag and its pause or resume time, and increments its ETag;
+// no version is written (#616).
 func (t *OrgTx) SetRulePaused(ctx context.Context, id uuid.UUID, paused bool) error {
 	if err := t.q.SetRulePaused(ctx, dbgen.SetRulePausedParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Paused: paused}); err != nil {
 		return fmt.Errorf("store: set rule paused: %w", err)

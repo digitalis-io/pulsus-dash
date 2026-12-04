@@ -464,7 +464,7 @@ func (e *Evaluator) runJob(ctx context.Context, j *job) *result {
 		return res
 	}
 	return &result{j: j, started: started, next: j.insts,
-		b: core.EvalBatch{Marks: []core.EvalMark{{Rule: j.rule.ID, At: j.tick, Status: statusError}}}}
+		b: core.EvalBatch{Marks: []core.EvalMark{{Rule: j.rule.ID, At: j.tick, Status: statusError, Live: !paused}}}}
 }
 
 // pauseReadLimit bounds a tick's read of its rule's pause flag.

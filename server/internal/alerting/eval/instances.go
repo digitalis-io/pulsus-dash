@@ -265,7 +265,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 			return nil, err
 		}
 	}
-	out.b.Marks = []core.EvalMark{{Rule: r.ID, At: tick, Status: status}}
+	out.b.Marks = []core.EvalMark{{Rule: r.ID, At: tick, Status: status, Live: !paused}}
 	out.b.Stats = []core.EvalStat{{Rule: r.ID, Hour: tick.UTC().Truncate(time.Hour), Err: qerr != nil,
 		Late: started.Sub(tick) > lateAfter || j.missed != nil, Missed: j.missed, DurMs: dur.Milliseconds()}}
 	out.rows = len(out.b.Upserts) + len(out.b.Deletes) + len(out.b.Transitions) + len(out.b.Events)

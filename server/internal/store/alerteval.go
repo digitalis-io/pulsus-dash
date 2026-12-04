@@ -115,6 +115,7 @@ func (t *OrgTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.In
 		mp.Ids = append(mp.Ids, pgUUID(m.Rule))
 		mp.Ats = append(mp.Ats, stamp(m.At))
 		mp.Sts = append(mp.Sts, m.Status)
+		mp.Lives = append(mp.Lives, m.Live)
 	}
 	moved, err := t.q.MarkEvaluated(ctx, mp)
 	if err != nil {

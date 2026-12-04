@@ -117,14 +117,14 @@ SELECT coalesce((SELECT revision FROM s), 0)::bigint AS revision, (c.id IS NOT N
   coalesce((h.spec->>'notify')::boolean, true)::boolean AS notify, coalesce(h.paused, false)::boolean AS paused
 FROM (SELECT 1) AS one LEFT JOIN c ON true LEFT JOIN h ON true;
 
--- RuleResumePending (#616): in one statement, so one snapshot, whether the rule still has a
--- Paused instance (its resumed evaluation has not committed) or an unconsumed event out of Paused
--- (committed, not yet folded). The evaluator writes both in one transaction, so a resumed rule's
--- held episodes stay ineligible until its first resumed evaluation is folded.
--- name: RuleResumePending :one
-SELECT (EXISTS (SELECT 1 FROM alert_instances i WHERE i.org_id = $1 AND i.rule_id = sqlc.arg(rule_id)::uuid AND i.state = 'paused')
-     OR EXISTS (SELECT 1 FROM alert_events e WHERE e.org_id = $1 AND e.rule_id = sqlc.arg(rule_id)::uuid AND e.consumed_at IS NULL
-                AND e.body->>'from' = 'paused'))::boolean AS pending;
+-- RulePauseHold (#616) reads, in one statement, what decides whether a deadline of the rule is
+-- held: the pause flag, paused_at and resume_eval_at, and whether an instance is still Paused or
+-- last notified as Paused (its resumed evaluation not committed, or held back by damping).
+-- name: RulePauseHold :one
+SELECT coalesce(a.paused, false)::boolean AS paused, a.paused_at, a.resume_eval_at,
+  EXISTS (SELECT 1 FROM alert_instances i WHERE i.org_id = $1 AND i.rule_id = sqlc.arg(rule_id)::uuid
+          AND (i.state = 'paused' OR i.eval_state->>'notified' = 'paused'))::boolean AS instance_paused
+FROM (SELECT 1) one LEFT JOIN alert_rules a ON a.org_id = $1 AND a.id = sqlc.arg(rule_id)::uuid AND a.deleted_at IS NULL;
 
 -- name: OpenLineage :one
 SELECT id, last_seq FROM nflog_lineages

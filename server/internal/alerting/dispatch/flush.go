@@ -131,6 +131,23 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	wd := g.NextFlushAt
 	out.lag = now.Sub(wd)
 	g.Fencing = fence.Token
+	// A paused rule's deadlines decide nothing (#616), and neither does any deadline W from
+	// paused_at to the first resumed evaluation (resume_eval_at), nor one while an instance is
+	// still, or still notified as, Paused: no row, no job, no retirement, no cleanup, also for a
+	// deadline caught up late. The group keeps its recorded receiver and revisions and its
+	// episodes; the next deadline is W + GroupInterval, with no cutoff. This check runs before
+	// the cutoff is taken, so once it passes the resumed evaluation has committed and the cutoff
+	// covers its events: they are folded before the deadline is decided. The first eligible
+	// deadline reconciles a receiver, route or notify change made meanwhile.
+	hold, err := tx.RulePauseHold(ctx, g.Rule)
+	if err != nil {
+		return err
+	}
+	if hold.Holds(wd) {
+		g.NextFlushAt, g.Cutoff = wd.Add(d.o.Timing.GroupInterval), nil
+		out.again = !g.NextFlushAt.After(now)
+		return tx.UpdateNotifyGroup(ctx, g)
+	}
 	// The ingestion cutoff: the rule's events up to the newest pending one when the deadline was
 	// first tried must be folded before it is decided; newer events wait for the next deadline.
 	if g.Cutoff == nil {
@@ -192,25 +209,6 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 		return err
 	}
 	f := &flusher{c: ctx, d: d, tx: tx, org: org, g: &g, w: wd, now: now, fence: fence, out: out}
-
-	// A paused rule's deadlines decide nothing (#616), and neither do a resumed rule's until its
-	// first resumed evaluation has been folded: no row, no job, no retirement, no cleanup. The
-	// group keeps its recorded receiver and revisions and its episodes; the next deadline is
-	// W + GroupInterval, judged afresh (no cutoff). The first eligible deadline reconciles a
-	// receiver, route or notify change made meanwhile.
-	if rule.Found && rule.DeletedAt == nil {
-		held := rule.Paused
-		if !held {
-			if held, err = tx.RuleResumePending(ctx, g.Rule); err != nil {
-				return err
-			}
-		}
-		if held {
-			g.NextFlushAt, g.Cutoff = wd.Add(d.o.Timing.GroupInterval), nil
-			out.again = !g.NextFlushAt.After(now)
-			return tx.UpdateNotifyGroup(ctx, g)
-		}
-	}
 
 	// Retire the recorded receiver's lineage when the route, the rule's notify revision or the
 	// receiver changed, or the rule does not notify (T16-029): a reset row, then closed at W.

@@ -546,18 +546,24 @@ func (q *Queries) RulePausedForMark(ctx context.Context, arg RulePausedForMarkPa
 }
 
 const setRulePaused = `-- name: SetRulePaused :exec
-UPDATE alert_rules SET paused = $3, etag = etag + 1 WHERE org_id = $1 AND id = $2
+UPDATE alert_rules SET paused = $1::boolean, etag = etag + 1,
+  paused_at = CASE WHEN $1::boolean THEN now() ELSE paused_at END,
+  resumed_at = CASE WHEN $1::boolean THEN resumed_at ELSE now() END,
+  resume_eval_at = CASE WHEN $1::boolean THEN resume_eval_at ELSE NULL END
+WHERE org_id = $2 AND id = $3
 `
 
 type SetRulePausedParams struct {
+	Paused bool
 	OrgID  pgtype.UUID
 	ID     pgtype.UUID
-	Paused bool
 }
 
-// #616: no new version; the ETag moves, so a client holding the old one must read again.
+// #616: no new version; the ETag moves, so a client holding the old one must read again. A pause
+// records paused_at; a resume records resumed_at and clears resume_eval_at, which the evaluator
+// sets at its first unpaused tick after resumed_at.
 func (q *Queries) SetRulePaused(ctx context.Context, arg SetRulePausedParams) error {
-	_, err := q.db.Exec(ctx, setRulePaused, arg.OrgID, arg.ID, arg.Paused)
+	_, err := q.db.Exec(ctx, setRulePaused, arg.Paused, arg.OrgID, arg.ID)
 	return err
 }
 

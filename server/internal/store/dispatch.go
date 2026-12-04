@@ -387,14 +387,37 @@ func (t *OrgTx) DeleteNotifyGroup(ctx context.Context, group [32]byte) error {
 	return nil
 }
 
-// RuleResumePending reports, in one snapshot, whether the rule has a Paused instance or an
-// unconsumed event out of Paused (#616): its first resumed evaluation is not folded yet.
-func (t *OrgTx) RuleResumePending(ctx context.Context, rule uuid.UUID) (bool, error) {
-	p, err := t.q.RuleResumePending(ctx, dbgen.RuleResumePendingParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)})
-	if err != nil {
-		return false, fmt.Errorf("store: rule resume pending: %w", err)
+// PauseHold is what decides whether a deadline of a rule is held (#616): the pause flag,
+// paused_at, resume_eval_at (the first unpaused tick after the last resume) and whether an
+// instance is still Paused or last notified as Paused.
+type PauseHold struct {
+	Paused               bool
+	PausedAt, ResumeEval *time.Time
+	InstancePaused       bool
+}
+
+// Holds reports whether the deadline W decides nothing: the rule is paused, an instance is still
+// (notified as) Paused, or W lies in [paused_at, resume_eval_at), resume_eval_at being unset
+// until the first resumed evaluation.
+func (h PauseHold) Holds(w time.Time) bool {
+	if h.Paused || h.InstancePaused {
+		return true
 	}
-	return p, nil
+	if h.PausedAt == nil || w.Before(*h.PausedAt) {
+		return false
+	}
+	return h.ResumeEval == nil || w.Before(*h.ResumeEval)
+}
+
+// RulePauseHold reads the rule's pause hold in one statement (#616). A deleted or missing rule
+// holds nothing.
+func (t *OrgTx) RulePauseHold(ctx context.Context, rule uuid.UUID) (PauseHold, error) {
+	r, err := t.q.RulePauseHold(ctx, dbgen.RulePauseHoldParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)})
+	if err != nil {
+		return PauseHold{}, fmt.Errorf("store: rule pause hold: %w", err)
+	}
+	return PauseHold{Paused: r.Paused, PausedAt: stampPtr(r.PausedAt), ResumeEval: stampPtr(r.ResumeEvalAt),
+		InstancePaused: r.InstancePaused}, nil
 }
 
 // RouteSnapshot reads the route revision, the default contact point and the group's rule with its

@@ -159,7 +159,8 @@ rule and the spec that was sent. A uid off `^[a-z0-9-]{1,40}$` is 404.
 
 **Pausing (#616).** `POST …/pause` and `POST …/resume` take no body and the same `If-Match` as a
 save (absent → 428; empty, weak, `*`, a list or two header lines → 400; stale → 409 with `current` and no `submitted`).
-They set the head's `paused` flag; no version is written, so `version` stays and the ETag moves
+They set the head's `paused` flag and record `paused_at` or `resumed_at` (a resume also clears
+`resume_eval_at`); no version is written, so `version` stays and the ETag moves
 by one. A rule already in that state answers 200 with `changed: false` and the unchanged ETag:
 nothing is written, audited or notified. Every rule and list item reads `paused`. While a rule is
 paused the evaluator runs no query and every known instance is Paused, and no notification is

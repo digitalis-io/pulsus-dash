@@ -28,11 +28,15 @@ SELECT id, last_eval_at FROM alert_rules WHERE org_id = sqlc.arg(org_id) AND id 
 -- MarkEvaluated moves each rule's mark forward only; the rules it returns are the ones whose
 -- other rows the batch writes (a batch committed twice writes nothing the second time).
 -- name: MarkEvaluated :many
-UPDATE alert_rules r SET last_eval_at = u.at, last_eval_status = u.st
+-- resume_eval_at (#616) is set once, by the first tick after resumed_at that ran unpaused (live).
+UPDATE alert_rules r SET last_eval_at = u.at, last_eval_status = u.st,
+  resume_eval_at = coalesce(r.resume_eval_at,
+    CASE WHEN u.live AND r.resumed_at IS NOT NULL AND u.at > r.resumed_at THEN u.at END)
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
     unnest(sqlc.arg(ats)::timestamptz[]),
-    unnest(sqlc.arg(sts)::text[])) AS u(id, at, st)
+    unnest(sqlc.arg(sts)::text[]),
+    unnest(sqlc.arg(lives)::boolean[])) AS u(id, at, st, live)
 WHERE r.org_id = pulsus_org() AND r.id = u.id AND (r.last_eval_at IS NULL OR r.last_eval_at < u.at)
 RETURNING r.id;
 

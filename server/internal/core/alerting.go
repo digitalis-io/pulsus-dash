@@ -180,6 +180,7 @@ type EvalMark struct {
 	Rule   uuid.UUID
 	At     time.Time
 	Status string
+	Live   bool // the tick ran unpaused (#616: the first live tick after a resume sets resume_eval_at)
 }
 
 // The reasons of a missed range: the rule was not run, or its previous query had not returned.

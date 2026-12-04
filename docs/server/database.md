@@ -571,12 +571,17 @@ binding.
 
 ## Schema (migration 14)
 
-`server/migrations/00014_delivery_refusal.sql` (#615, T16-016) grants `UPDATE (reason)` on
-`notification_deliveries` to `pulsus_app`: the delivery worker records a refusal reason
-(`denied_cidr`, `cluster_cidr`, `scheme`, `host`, `mode`, `redirect`) in the attempt row's
-existing `reason` column when it writes the outcome ([refusals](alert-delivery.md#refusals)). A
-privilege only: no column, no lock on the table's data (T11-012, T11-013). A schema-13 binary
-serves schema 14; it never updates the column.
+`server/migrations/00014_delivery_refusal.sql` (#615, #616, T16-016):
+
+| Change | Detail |
+|---|---|
+| `GRANT UPDATE (reason) ON notification_deliveries TO pulsus_app` | the delivery worker records a refusal reason (`denied_cidr`, `cluster_cidr`, `scheme`, `host`, `mode`, `redirect`) in the attempt row's existing `reason` column when it writes the outcome ([refusals](alert-delivery.md#refusals)) |
+| `alert_rules.paused_at`, `resumed_at` | `timestamptz`, NULL until the first pause and resume; written by the pause and resume routes ([rules API](alert-rules-api.md)) |
+| `alert_rules.resume_eval_at` | `timestamptz`; cleared by a resume and set by the evaluator's first unpaused tick after `resumed_at`, in the tick transaction ([dispatcher](alert-dispatcher.md#paused-rules)) |
+
+Three nullable columns without a default and a privilege: metadata only, no rewrite and no lock
+on the table's data (T11-012, T11-013). A schema-13 binary serves schema 14: it never reads or
+writes the new columns or updates `reason`.
 
 ## Row-level security
 

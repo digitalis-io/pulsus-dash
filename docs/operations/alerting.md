@@ -530,10 +530,11 @@ WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unav
 
 ## Upgrading to schema 14
 
-Migration 14 only grants `UPDATE (reason)` on `notification_deliveries` to the application, so
-the delivery worker can record a refusal reason on an attempt row (#615). It takes no lock on the
-table's data. Run `pulsus-dash migrate` with the new binary, then roll the replicas; replicas
-on schema 13 keep serving and never write the column.
+Migration 14 grants `UPDATE (reason)` on `notification_deliveries` to the application, so the
+delivery worker can record a refusal reason on an attempt row (#615), and adds three nullable
+columns to `alert_rules` (`paused_at`, `resumed_at`, `resume_eval_at`) for pausing rules (#616).
+Metadata only: no rewrite and no lock on the tables' data. Run `pulsus-dash migrate` with the new
+binary, then roll the replicas; replicas on schema 13 keep serving and never use the new columns.
 
 ## Upgrading to schema 13
 
