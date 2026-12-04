@@ -484,8 +484,8 @@ once every outbox event up to the boundary is folded and no group due before it 
 - `outcome="waiting"` rising: the outbox backlog up to the boundary is not yet folded; see
   [evaluation falling behind](#evaluation-falling-behind) and the backlog gauges.
 - `outcome="failed"`: the switch transaction itself fails (`stage=cutover`); the log says why.
-- No leader, or a schema-15 leader during a roll: see
-  [upgrading to schema 16](#upgrading-to-schema-16).
+- No leader, or a schema-16 leader during a roll: see
+  [upgrading to schema 17](#upgrading-to-schema-17).
 
 ### The `GroupWait` contract
 
@@ -625,6 +625,32 @@ SELECT at, job_id, status, error_class, error FROM notification_deliveries
 WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unavailable') ORDER BY at DESC LIMIT 20;
 ```
 
+## Upgrading to schema 17
+
+Migration 17 brings notification policies (#575): the new table `notification_policies`, new
+nullable or constant-default columns on `dispatch_state` (`policy_version`, `switched_at`),
+`notify_groups` (`receiver_ref`, `group_labels`, `receiver_revision`, `cutoff_holds`, `decided`;
+`rule_id` becomes nullable), `notify_alerts` (`route_ids`) and `contact_points`
+(`receiver_revision`), and three triggers. One transaction under a 5 s lock timeout, no backfill.
+Run `pulsus-dash migrate` with the new binary, then roll the replicas. After the migrations,
+`migrate` builds the index `notify_alerts_key` with `CREATE INDEX CONCURRENTLY` and validates the
+`route_ids` CHECK the migration added `NOT VALID` (writers keep going); if that build is interrupted, the next `migrate` drops the invalid leftover and builds it
+again. Routing works without it, only slower. To roll back, see
+[rolling back migration 17](../server/database.md#rolling-back-migration-17): before the first
+policy save it is a plain binary rollback; after it, it costs the routed organisations' history.
+
+During the roll, replicas on schema 16 keep serving. Until an organisation saves a policy nothing
+changes for it, whichever binary leads. Once one is saved:
+
+- a schema-16 **leader** cannot write that organisation's dispatcher state (the guard trigger
+  refuses it, `alerting_dispatch_failed` in its log): its notifications wait for the upgraded
+  leader, which sends them once, late. Finish the roll promptly after a first save;
+- a schema-16 replica's **contact point delete** of a contact point a policy names is refused
+  (its API answers an error), as on this release.
+
+Saving a policy before every replica runs the new binary is safe but delays notifications; the
+safe order is migrate, roll, then save.
+
 ## Upgrading to schema 16
 
 Migration 16 brings the Slack and email integrations (#574). It adds
@@ -636,30 +662,6 @@ replica still serves and delivers webhooks, but it cannot send the new kinds (it
 such a job `integration kind not supported`), and its contact-point API refuses them. Existing
 jobs read `integration_kind` `webhook`. From schema 16 on, an integration's kind cannot change
 under the same uid (`contact.integrations.kind.immutable`): remove it and add a new one.
-Migration 16 brings notification policies (#575): the new table `notification_policies`, new
-nullable or constant-default columns on `dispatch_state` (`policy_version`, `switched_at`),
-`notify_groups` (`receiver_ref`, `group_labels`, `receiver_revision`, `cutoff_holds`, `decided`;
-`rule_id` becomes nullable), `notify_alerts` (`route_ids`) and `contact_points`
-(`receiver_revision`), and three triggers. One transaction under a 5 s lock timeout, no backfill.
-Run `pulsus-dash migrate` with the new binary, then roll the replicas. After the migrations,
-`migrate` builds the index `notify_alerts_key` with `CREATE INDEX CONCURRENTLY` and validates the
-`route_ids` CHECK the migration added `NOT VALID` (writers keep going); if that build is interrupted, the next `migrate` drops the invalid leftover and builds it
-again. Routing works without it, only slower. To roll back, see
-[rolling back migration 16](../server/database.md#rolling-back-migration-16): before the first
-policy save it is a plain binary rollback; after it, it costs the routed organisations' history.
-
-During the roll, replicas on schema 15 keep serving. Until an organisation saves a policy nothing
-changes for it, whichever binary leads. Once one is saved:
-
-- a schema-15 **leader** cannot write that organisation's dispatcher state (the guard trigger
-  refuses it, `alerting_dispatch_failed` in its log): its notifications wait for the upgraded
-  leader, which sends them once, late. Finish the roll promptly after a first save;
-- a schema-15 replica's **contact point delete** of a contact point a policy names is refused
-  (its API answers an error), as on this release.
-
-Saving a policy before every replica runs the new binary is safe but delays notifications; the
-safe order is migrate, roll, then save.
-
 ## Upgrading to schema 15
 Migration 15 brings notification templates (#573). It only adds three nullable columns without a
 default (metadata only, under a 5 s lock timeout): `contact_points.templates`,

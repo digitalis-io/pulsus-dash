@@ -93,7 +93,7 @@ func TestMigration16(t *testing.T) {
 			}
 			migrate := func() {
 				t.Helper()
-				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 16), Seed: seed}); err != nil { // up to 16: the later ones apply on top
 					t.Fatalf("migrate: %v", err)
 				}
 			}
@@ -212,7 +212,7 @@ func TestFollowUpIndex(t *testing.T) {
 	}
 }
 
-// TestFollowUpConstraint (review r2 #4, r3 #14): right after migration 16 the route_ids CHECK is
+// TestFollowUpConstraint (review r2 #4, r3 #14): right after migration 17 the route_ids CHECK is
 // NOT VALID and already refuses a new empty route_ids; the follow-up step then validates it.
 func TestFollowUpConstraint(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
@@ -236,7 +236,7 @@ func TestFollowUpConstraint(t *testing.T) {
 			}
 			migrate(true)
 			if got := validated(); got != "false" {
-				t.Fatalf("right after migration 16 the CHECK is validated %s, want false (no scan in the migration)", got)
+				t.Fatalf("right after migration 17 the CHECK is validated %s, want false (no scan in the migration)", got)
 			}
 			code := storetest.ExecCode(t, db.SuperURL, `INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels,
 				event_id, origin, route_ids) SELECT bootstrap_org_id, sha256('g'::bytea), substring(sha512('k'::bytea) from 1 for 24), now(), 'firing',

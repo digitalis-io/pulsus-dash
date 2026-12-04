@@ -299,7 +299,7 @@ func isSeeded(ctx context.Context, conn *sql.Conn) (bool, error) {
 // the migration that needs it stays metadata only, within the previous binary's N+1 window.
 // Queries are correct without them, only slower. An INVALID leftover of a failed build is dropped
 // and built again; a valid one is left alone. notify_alerts_key (#575) is built once the schema
-// has notification policies, and migration 16's NOT VALID route_ids CHECK is validated.
+// has notification policies, and migration 17's NOT VALID route_ids CHECK is validated.
 func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
 	var routing bool
 	if err := db.QueryRowContext(ctx, "SELECT to_regclass('public.notification_policies') IS NOT NULL").Scan(&routing); err != nil {
@@ -319,7 +319,7 @@ func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("store: follow-up indexes: %w", err)
 	}
-	// The route_ids CHECK added NOT VALID by migration 16: validated in its own transaction (a
+	// The route_ids CHECK added NOT VALID by migration 17: validated in its own transaction (a
 	// scan under SHARE UPDATE EXCLUSIVE, which blocks no writer); validating twice is harmless.
 	var pending bool
 	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'notify_alerts_route_ids_check'

@@ -848,6 +848,11 @@ func TestLineageMsgDomain(t *testing.T) {
 			}
 			if moved != 1 {
 				t.Errorf("%d messages under the new domain, want 1", moved)
+			}
+		})
+	}
+}
+
 // TestReceiverRevisionScopes (N8): an @default group retires on the route revision (the default
 // switched away from X: reset, then first to the new default) while an explicit X group is
 // untouched; toggling X's integration bumps X's receiver revision and retires only the explicit

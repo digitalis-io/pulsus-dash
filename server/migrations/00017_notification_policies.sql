@@ -6,12 +6,12 @@
 -- default columns, one NOT NULL dropped, three functions and their triggers: metadata only, no
 -- rewrite and no backfill (T11-012, T11-013). The routed dispatcher's index notify_alerts_key is not
 -- built here: `migrate` builds it concurrently after the migrations (T11-013's 2026-12-04 note), so
--- this transaction holds its locks only briefly and a schema-15 binary stays within its window. A
--- schema-15 binary serves this schema: it never reads the new
+-- this transaction holds its locks only briefly and a schema-16 binary stays within its window. A
+-- schema-16 binary serves this schema: it never reads the new
 -- columns; once an organisation saves a policy, the guard trigger refuses its dispatcher's writes
 -- for that organisation (it would route by the interim route), and the in-use trigger refuses its
 -- deletion of a contact point a policy names. There is no Down section (T11-012); to roll back,
--- follow docs/server/database.md "Rolling back migration 16" (before and after the first save).
+-- follow docs/server/database.md "Rolling back migration 17" (before and after the first save).
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '5min';
 
@@ -34,7 +34,7 @@ ALTER TABLE dispatch_state ADD COLUMN policy_version bigint NOT NULL DEFAULT 0, 
 -- decision, the held rules when its cutoff was taken, the deadline that cutoff was taken for (a
 -- deferred deadline is decided before the next is computed), and decided = false until its first
 -- decision.
--- Dropping NOT NULL breaks no client: a schema-15 binary only writes rule_id, and the guard
+-- Dropping NOT NULL breaks no client: a schema-16 binary only writes rule_id, and the guard
 -- refuses its writes to a routed organisation, the only one with NULLs.
 -- squawk-ignore ban-drop-not-null
 ALTER TABLE notify_groups ALTER COLUMN rule_id DROP NOT NULL,
@@ -52,7 +52,7 @@ ALTER TABLE contact_points ADD COLUMN receiver_revision bigint NOT NULL DEFAULT 
 -- +goose StatementBegin
 -- An update of deleted_at or of the integrations' (uid, disabled) list bumps the contact point's
 -- receiver revision; is_default does not (an explicit reference names the contact point, not the
--- default). Runs as the invoker, for every writer's update, a schema-15 binary's included.
+-- default). Runs as the invoker, for every writer's update, a schema-16 binary's included.
 CREATE FUNCTION pulsus_receiver_revision() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
@@ -96,7 +96,7 @@ CREATE TRIGGER contact_points_in_use BEFORE UPDATE OF deleted_at ON contact_poin
 -- +goose StatementBegin
 -- The dispatcher of this release marks each of its write transactions
 -- (set_config('pulsus.dispatcher', '2', true)); any other write to the dispatcher's state of an
--- organisation that has saved a policy fails (P0001): a schema-15 leader, which routes by the
+-- organisation that has saved a policy fails (P0001): a schema-16 leader, which routes by the
 -- interim route only, then changes nothing of that organisation (N2), its retention included. An
 -- unmarked write first takes the organisation's routing lock in shared mode for the rest of its
 -- transaction: the first save holds it exclusively, so a write committing after the save has seen

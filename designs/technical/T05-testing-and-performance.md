@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.119-rc · 2026-12-04 |
+| **Version** | 1.120-rc · 2026-12-04 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1776,4 +1776,4 @@ Meta-testing:
 | 1.117-rc | 2026-12-03 | #601: §7.1 adds `itest:dispatch-webhook` and the dispatch part of `itest:alert-ha-failover`; `itest:outbox-idempotency` asserts one `nflog` row and one job per integration for a twice-committed flush |
 | 1.118-rc | 2026-12-04 | #573: §7.1 adds `golden:gotmpl-differential`, `golden:default-templates-rca` (named in T16, missing from the catalogue until now), `fuzz:gotmpl-sandbox`, `itest:template-delivery`, `itest:template-preview` and `bench:template-render` (report-only); `itest:redaction-all-payloads` gains the template cases |
 | 1.119-rc | 2026-12-04 | #574: §7.1 adds the Slack and email part of `contract:endpoints-v1`, `itest:slack-delivery` and `itest:email-delivery`; `contract:test-notification` gains Slack and email, `itest:contact-point-crud` the kind immutability |
-| 1.119-rc | 2026-12-04 | #575: §7.1 adds `itest:routing-parity` (the captured routing corpus delivered by the dispatcher) and `itest:routing-simulator-parity` (the simulator equals the dispatcher) |
+| 1.120-rc | 2026-12-04 | #575: §7.1 adds `itest:routing-parity` (the captured routing corpus delivered by the dispatcher) and `itest:routing-simulator-parity` (the simulator equals the dispatcher) |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-12-04 |
+| **Version** | 1.19-rc · 2026-12-04 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1698,7 +1698,7 @@ credentials.
 | 1.16-rc | 2026-12-04 | #573 part A: §4.11 as built (packages, the narrowed `printf`, injection into the stored body, overrides and their save check, the template preview route, the defaults); T16-019 the three redaction passes and the finishing order with the exempt `[TEST] ` marker; T16-020 the budgets, total charging and the stored fallback flag; T16-027 the chat, email and webhook defaults (push deferred to #630); §5.1 the template preview route |
 | 1.17-rc | 2026-12-04 | #528 (Part A): §5.1 `POST …/alerting/rules/preview` (a draft's condition ref planned as a tick, run on the exact grid of its step); §4.17 under Table 4.17b, pin and detach as saves of `links` until #579's link routes; Satisfies ALR-099 adds `itest:rule-preview` |
 | 1.18-rc | 2026-12-04 | #574 part A: §4.9 the Slack (incoming webhook) and email (SMTP relay) notifiers as built, the kind binding of jobs; T16-014 SMTP replies (4xx retried, 5xx and local stops permanent); T16-019 `TestSlackFieldsClosed` and `TestEmailFieldsClosed`, only mailbox addresses exempt, display names never sent |
-| 1.18-rc | 2026-12-04 | #575 part A, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) (Proposed): §4.8 routing (groups by receiver reference and label set, copies, placement at open and switch, the dispatcher-assigned boundary, merged timings, catch-up, per-rule notify and holds); T16-013 the boundary; T16-025 defaults only for unset root timings, durations at most 365 days; T16-029 per rule in a shared group; §3 and §10 `itest:routing-parity` |
+| 1.19-rc | 2026-12-04 | #575 part A, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) (Proposed): §4.8 routing (groups by receiver reference and label set, copies, placement at open and switch, the dispatcher-assigned boundary, merged timings, catch-up, per-rule notify and holds); T16-013 the boundary; T16-025 defaults only for unset root timings, durations at most 365 days; T16-029 per rule in a shared group; §3 and §10 `itest:routing-parity` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

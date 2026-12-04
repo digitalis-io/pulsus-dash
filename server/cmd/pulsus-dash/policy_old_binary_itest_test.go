@@ -25,7 +25,7 @@ import (
 )
 
 // policyMigration is the schema version that added notification policies (#575).
-const policyMigration = 16
+const policyMigration = 17
 
 // oldLeader is a previous release serving (and leading the alerting) until stop.
 type oldLeader struct {
@@ -199,7 +199,7 @@ func (p *policyEnv) startLeader(t *testing.T) *served {
 func TestDispatchGuardOldLeaderOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= policyMigration {
-		t.Skip("the dispatch guard needs a previous release before migration 16")
+		t.Skip("the dispatch guard needs a previous release before migration 17")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -259,7 +259,7 @@ func TestDispatchGuardOldLeaderOldBinary(t *testing.T) {
 func TestOldReleaseDeleteInUseOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= policyMigration {
-		t.Skip("the in-use trigger needs a previous release before migration 16")
+		t.Skip("the in-use trigger needs a previous release before migration 17")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -312,7 +312,7 @@ func TestOldReleaseDeleteInUseOldBinary(t *testing.T) {
 func TestRetentionGuardOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= policyMigration {
-		t.Skip("the retention guard needs a previous release before migration 16")
+		t.Skip("the retention guard needs a previous release before migration 17")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -349,7 +349,7 @@ func TestRetentionGuardOldBinary(t *testing.T) {
 func TestHeldPayloadOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= policyMigration {
-		t.Skip("the held payload needs a previous release before migration 16")
+		t.Skip("the held payload needs a previous release before migration 17")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {

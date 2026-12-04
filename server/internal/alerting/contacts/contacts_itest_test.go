@@ -889,6 +889,11 @@ func TestKindImmutable(t *testing.T) {
 			body.Integrations = []map[string]any{hook("w", map[string]any{"url": value("https://hooks.example.test/x")})}
 			if r := e.do(t, http.MethodPut, cpRoute+"/kinds", body.json(t), "If-Match", `"1"`); r.status != http.StatusOK {
 				t.Errorf("a new uid: %d %s", r.status, r.raw)
+			}
+		})
+	}
+}
+
 // TestContactPointInUse (R1-9, #575 §3.4): a contact point named by a policy version in
 // [routed, head] or by a group's receiver reference cannot be deleted (409
 // contact_point_in_use with the references); once nothing names it the delete succeeds. A

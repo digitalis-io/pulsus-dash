@@ -9,7 +9,7 @@ tree (`policy.Compiled.Route`), so a simulation is what the dispatcher does. The
 
 This page is item 6d of the [alerting reading order](alerting.md#reading-order). The user's view
 is [Alerting](../user/alerting.md#routing-notifications); the operator's is
-[Operating alerting](../operations/alerting.md#upgrading-to-schema-16).
+[Operating alerting](../operations/alerting.md#upgrading-to-schema-17).
 
 Design: [ADR-0077](../../designs/adr/0077-policy-groups-by-receiver-and-label-set.md) (groups by
 receiver and label set, the dispatcher-assigned cutover, durations),

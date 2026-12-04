@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-12-04 |
+| **Version** | 1.21-rc · 2026-12-04 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -716,7 +716,7 @@ set at open from `server.public_url`, never changed; NULL for an older writer's 
 `pulsus_route_revision()` compares each integration's `(uid, disabled, kind)`, so a kind switched
 in place on the live default bumps the route revision and retires the lineage. No new grant. The
 delivery payload gains `thread` (hex of the lineage's first nflog key) and `msgDomain`.
-**#575 notification policies** (migration 16,
+**#575 notification policies** (migration 17,
 [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)), one transaction:
 
 ```sql
@@ -749,7 +749,7 @@ DELETE` on `alert_events` and `rule_pause_spans`) raises P0001 unless `current_s
 true) = '2'` (each write transaction of the routing dispatcher sets it) or the row's organisation has
 no saved policy; an unmarked write first takes the routing lock in shared mode for its transaction,
 so it serialises with the first save. Metadata only, no
-backfill (T11-012, T11-013); a schema-15 binary serves the schema, and its dispatcher writes for a
+backfill (T11-012, T11-013); a schema-16 binary serves the schema, and its dispatcher writes for a
 routed organisation are refused.
 
 **#601 dispatcher** (migration 13, [ADR-0076](../adr/0076-notification-episodes-and-lineages.md)):
@@ -943,7 +943,7 @@ CONCURRENTLY IF NOT EXISTS` outside any transaction, an `INVALID` leftover of a 
 (`DROP INDEX CONCURRENTLY`) and built again. The migration then stays metadata only and adds no
 schema version for the index, so the previous binary keeps its N+1 window; queries are correct
 without the index, only slower, until it exists. The same step validates a `CHECK` a migration added
-`NOT VALID` (`VALIDATE CONSTRAINT` in its own transaction, SHARE UPDATE EXCLUSIVE). Migration 16's
+`NOT VALID` (`VALIDATE CONSTRAINT` in its own transaction, SHARE UPDATE EXCLUSIVE). Migration 17's
 `notify_alerts_key` and `notify_alerts_route_ids_check` are handled this way
 (the leader runs as `pulsus_app`, which cannot create an index, so it is `migrate`, run as the owner).
 
@@ -1670,4 +1670,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.18-rc | 2026-12-03 | #601 (migration 13), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) (Proposed): §4.6 `notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes), `nflog_lineages` and `nflog` (random-id lineages, `(lineage, seq)` keys, sent identities) replace the earlier `nflog` sketch; `alert_rules.notify_revision` and `alert_events.visible_at`; the notify and route revision triggers; `alert_events_pending`; §4.11 lineage retention; T11-013 note on the plain `alert_events_pending` build |
 | 1.19-rc | 2026-12-04 | #573 (migration 15): §4.6 `contact_points.templates`, `delivery_jobs.template_fallback` and `notification_deliveries.template_fallback`, nullable without a default, and the trigger copying the job's flag to its delivery rows |
 | 1.20-rc | 2026-12-04 | #574 (migration 16): §4.6 `delivery_jobs.integration_kind` (constant default `webhook`) and `nflog_lineages.msgid_domain`; the route revision trigger compares each integration's kind; the payload's `thread` and `msgDomain` |
-| 1.20-rc | 2026-12-04 | #575 (migration 16), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) (Proposed): §4.6 `notification_policies`; `dispatch_state.policy_version`, `switched_at`; `notify_groups` routed columns and nullable `rule_id`; `notify_alerts.route_ids` and `notify_alerts_key`; `contact_points.receiver_revision`; the receiver revision, in-use and dispatch guard triggers |
+| 1.21-rc | 2026-12-04 | #575 (migration 17), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) (Proposed): §4.6 `notification_policies`; `dispatch_state.policy_version`, `switched_at`; `notify_groups` routed columns and nullable `rule_id`; `notify_alerts.route_ids` and `notify_alerts_key`; `contact_points.receiver_revision`; the receiver revision, in-use and dispatch guard triggers |

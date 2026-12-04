@@ -622,7 +622,10 @@ supported`), so finish the roll before adding those integrations
 ([operating alerting](../operations/alerting.md#upgrading-to-schema-16)). There is no Down
 section (T11-012); the reverse is restoring migration 13's `pulsus_route_revision` and dropping
 the two columns (`TestMigration16`, as the production owner role).
-`server/migrations/00016_notification_policies.sql` (#575, T11 §4.6, [alert routing](alert-routing.md),
+
+## Schema (migration 17)
+
+`server/migrations/00017_notification_policies.sql` (#575, T11 §4.6, [alert routing](alert-routing.md),
 [dispatcher](alert-dispatcher.md#routing)) adds one table, nullable or constant-default columns,
 one dropped NOT NULL and three functions with their triggers, in one transaction under a 5 s lock
 timeout: metadata only, no rewrite and no backfill (T11-012, T11-013). The routed dispatcher's
@@ -632,9 +635,9 @@ IF NOT EXISTS`, outside any transaction, dropping and rebuilding an `INVALID` le
 build (`TestFollowUpIndex`). The `route_ids` CHECK is added `NOT VALID` (enforced on new writes at
 once, no scan under the migration's locks) and `migrate` validates it afterwards in its own
 transaction (`TestFollowUpConstraint`). Until the index exists the dispatcher's reads by alert key
-are correct, only slower. A schema-15 binary serves schema 16 (`TestDispatchGuardOldLeaderOldBinary`,
+are correct, only slower. A schema-16 binary serves schema 17 (`TestDispatchGuardOldLeaderOldBinary`,
 `TestOldReleaseDeleteInUseOldBinary`, `TestRetentionGuardOldBinary`, `make itest-old-binary`).
-There is no Down section; see [rolling back](#rolling-back-migration-16).
+There is no Down section; see [rolling back](#rolling-back-migration-17).
 
 | Object | Definition |
 |---|---|
@@ -654,14 +657,14 @@ an unmarked write: an old release's dispatcher write that passed the guard holds
 until it commits, and one that starts while a save holds the lock waits for the save and is then
 refused.
 
-### Rolling back migration 16
+### Rolling back migration 17
 
-- **Before any organisation saves a policy**, the schema is a superset of schema 15 and every
+- **Before any organisation saves a policy**, the schema is a superset of schema 16 and every
   routed column is unused (groups keep `rule_id`, copies `route_ids` NULL): roll the replicas back
-  to the previous release and leave the schema as it is (it serves schema 16). To remove it as
+  to the previous release and leave the schema as it is (it serves schema 17). To remove it as
   well, drop the triggers (`*_dispatch_guard`, `contact_points_in_use`,
   `contact_points_receiver_revision`), their functions, `notify_alerts_key`, the new columns and
-  `notification_policies`, restore `notify_groups.rule_id NOT NULL`, and delete version 16 from
+  `notification_policies`, restore `notify_groups.rule_id NOT NULL`, and delete version 17 from
   `goose_db_version`.
 - **After a first save**, the previous release cannot take over the routed organisations: the
   guard refuses its dispatcher writes and its retention there, so their notifications stop until a
