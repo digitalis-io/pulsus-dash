@@ -61,6 +61,12 @@ async function paste(user: User, el: HTMLElement, text: string) {
   await user.paste(text);
 }
 
+/** Chooses the condition's query; nothing chooses it but the author (review r3 New 1). */
+async function pickCondition(user: User, option: string) {
+  await user.click(screen.getByRole('button', { name: /Condition query/ }));
+  await user.click(await screen.findByRole('option', { name: option }));
+}
+
 async function typeAc1(user: User) {
   await user.type(await field('Title'), 'Checkout 5xx ratio');
   await user.type(await field('Owner team'), 'payments');
@@ -69,6 +75,7 @@ async function typeAc1(user: User) {
   await paste(user, await field('Query B'), B);
   await user.click(screen.getByRole('button', { name: 'Add expression' }));
   await user.type(await field('Expression C'), 'A / B');
+  await pickCondition(user, 'C · A / B');
   await user.type(await field('Threshold value'), '0.02');
   await user.click(screen.getByRole('radio', { name: 'SEV2' }));
 }
@@ -108,7 +115,7 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
     expect(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).toBeTruthy();
   });
 
-  it('keeps the condition query the author picked (review r2 New 1)', async () => {
+  it('keeps the condition query the author chose, current or not (review r3 New 1)', async () => {
     const api = new StubApi();
     const create = vi.spyOn(api, 'createAlertRule');
     const preview = vi.spyOn(api, 'previewAlertRule');
@@ -118,21 +125,54 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
     await paste(user, await field('Query A'), A);
     await user.click(screen.getByRole('button', { name: 'Add query' }));
     await paste(user, await field('Query B'), B);
-    await user.click(screen.getByRole('button', { name: /Condition query/ }));
-    await user.click(await screen.findByRole('option', { name: 'A' }));
+    // Adding a query does not move the condition: it stays on A until the author chooses.
+    expect(screen.getByRole('button', { name: /Condition query/ }).textContent).toContain('A');
+    await pickCondition(user, 'B');
+    // B again, now that it is current.
+    await pickCondition(user, 'B');
     await user.click(screen.getByRole('button', { name: 'Add query' }));
-    await paste(user, await field('Query C'), B);
+    await paste(user, await field('Query C'), A);
     await user.type(await field('Threshold value'), '0.02');
     await user.click(screen.getByRole('radio', { name: 'SEV2' }));
     await waitFor(() => {
-      expect(preview.mock.calls.at(-1)?.[0].draft.condition.ref).toBe('A');
+      expect(preview.mock.calls.at(-1)?.[0].draft.queries.map((q) => q.ref)).toContain('C');
     });
-    expect(preview.mock.calls.at(-1)?.[0].draft.queries.map((q) => q.ref)).toContain('C');
+    expect(preview.mock.calls.at(-1)?.[0].draft.condition.ref).toBe('B');
     await user.click(screen.getByRole('button', { name: /^Save rule/ }));
     await waitFor(() => {
       expect(create).toHaveBeenCalledTimes(1);
     });
-    expect(create.mock.calls[0]?.[0].condition.ref).toBe('A');
+    expect(create.mock.calls[0]?.[0].condition.ref).toBe('B');
+  });
+
+  it('falls back to the first query when the condition’s query is removed', async () => {
+    const { user } = open(NEW);
+    await paste(user, await field('Query A'), A);
+    await user.click(screen.getByRole('button', { name: 'Add query' }));
+    await paste(user, await field('Query B'), B);
+    await pickCondition(user, 'B');
+    await user.click(screen.getByRole('button', { name: 'Remove B' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Condition query/ }).textContent).toContain('A');
+    });
+  });
+
+  it('a custom annotation named summary stays a custom row (review r3 R3-2)', async () => {
+    const { user } = open(NEW);
+    await user.type(await field('Summary'), 'Checkout is failing');
+    await user.click(await screen.findByRole('button', { name: 'Add annotation' }));
+    await user.type(await field('Annotation name 4'), 'summary');
+    await user.type(await field('Annotation value 4'), 'other');
+    // Still a name field and a Remove button: the author can rename it…
+    await user.clear(await field('Annotation name 4'));
+    await user.type(await field('Annotation name 4'), 'summary_2');
+    expect(((await field('Annotation name 4')) as HTMLInputElement).value).toBe('summary_2');
+    await user.clear(await field('Annotation name 4'));
+    await user.type(await field('Annotation name 4'), 'summary');
+    // …or remove it, and the Summary row keeps its value.
+    await user.click(screen.getByRole('button', { name: 'Remove annotation 4' }));
+    expect(screen.queryByRole('textbox', { name: 'Annotation name 4' })).toBeNull();
+    expect(((await field('Summary')) as HTMLInputElement).value).toBe('Checkout is failing');
   });
 
   it.each([
@@ -330,6 +370,38 @@ describe('uncertain create (#528 §4.3)', () => {
       preview.mock.calls.slice(calls).some((c) => c[0].draft.queries.some((q) => q.ref === 'B')),
     ).toBe(false);
     expect(screen.getByText('Write the condition’s query to preview it')).toBeTruthy();
+  });
+
+  it('a new attempt drops the last search answer (review r3 R3-1)', async () => {
+    const api = new StubApi();
+    const real = api.createAlertRule.bind(api);
+    let n = 0;
+    const create = vi.spyOn(api, 'createAlertRule').mockImplementation(async (s) => {
+      n += 1;
+      // The first attempt never reaches the store; the retry commits and loses its answer.
+      if (n > 1) await real(s);
+      throw new ApiError('network', 'the BFF could not be reached');
+    });
+    const { user } = open(NEW, api);
+    await typeAc1(user);
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await user.click(await screen.findByRole('button', { name: 'Check Rules list' }));
+    expect(
+      await screen.findByText('No rule with this title was created in the last minute'),
+    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Create anyway' }));
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByText('No rule with this title was created in the last minute'),
+      ).toBeNull();
+    });
+    expect(screen.getByText(/The rule may have been created/)).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: 'Check Rules list' }));
+    expect(await screen.findByRole('link', { name: 'Open Checkout 5xx ratio' })).toBeTruthy();
+    expect(create).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the first unknown attempt after a refused Create anyway (review r2 R1-1)', async () => {

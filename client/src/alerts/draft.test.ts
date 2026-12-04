@@ -79,8 +79,8 @@ function typedStandalone(): RuleDraft {
     for: '5m',
     severity: 'SEV2',
     labels: [
-      { name: 'env', value: 'prod' },
-      { name: 'team', value: 'payments' },
+      { name: 'env', value: 'prod', fixed: false },
+      { name: 'team', value: 'payments', fixed: false },
     ],
     // Carried verbatim (the fixture's bound variables; the editor never edits them).
     keep: { vars: { env: [] }, varAll: { env: 'prod-.+' } },
@@ -149,9 +149,9 @@ describe('draft checks (#528 §3.2, ALR-099, ALR-100)', () => {
     const d: RuleDraft = {
       ...base,
       labels: [
-        { name: 'team', value: 'a' },
-        { name: 'team', value: 'b' },
-        { name: '', value: 'x' },
+        { name: 'team', value: 'a', fixed: false },
+        { name: 'team', value: 'b', fixed: false },
+        { name: '', value: 'x', fixed: false },
       ],
     };
     expect(checkDraft(d)).toEqual([
@@ -161,7 +161,10 @@ describe('draft checks (#528 §3.2, ALR-099, ALR-100)', () => {
   });
 
   it('drops empty rows', () => {
-    const d: RuleDraft = { ...base, labels: [...base.labels, { name: '', value: '' }] };
+    const d: RuleDraft = {
+      ...base,
+      labels: [...base.labels, { name: '', value: '', fixed: false }],
+    };
     expect(checkDraft(d)).toEqual([]);
     expect(specFromDraft(d).labels).toEqual({ env: 'prod', team: 'payments' });
   });

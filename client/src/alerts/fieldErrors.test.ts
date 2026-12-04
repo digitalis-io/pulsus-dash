@@ -8,8 +8,8 @@ import { errorMessage, errorTarget } from './fieldErrors';
 const d: RuleDraft = {
   ...emptyDraft('demo', 'demo', ''),
   labels: [
-    { name: 'team', value: 'a' },
-    { name: 'a/b', value: 'x' },
+    { name: 'team', value: 'a', fixed: false },
+    { name: 'a/b', value: 'x', fixed: false },
   ],
 };
 

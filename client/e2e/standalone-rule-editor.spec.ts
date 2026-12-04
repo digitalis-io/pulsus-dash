@@ -59,6 +59,9 @@ async function typeRule(page: Page, title: string): Promise<void> {
   const c = page.getByRole('textbox', { name: 'Expression C' });
   await c.fill('A / B');
   await c.press('Enter');
+  // Nothing moves the condition to the last query: the author chooses it.
+  await page.getByRole('button', { name: /Condition query/ }).click();
+  await page.getByRole('option', { name: 'C · A / B' }).click();
   await page.getByRole('textbox', { name: 'Threshold value' }).fill('2');
   await page.getByRole('textbox', { name: 'For', exact: true }).fill('5m');
 }

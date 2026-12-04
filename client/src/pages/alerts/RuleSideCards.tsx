@@ -6,7 +6,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useId, type JSX, type ReactNode } from 'react';
 import { queryHash } from '../../alerts/links/hash';
-import { DEFAULT_ANNOTATIONS, SEVERITIES, type Row, type RuleDraft } from '../../alerts/draft';
+import { SEVERITIES, type Row, type RuleDraft } from '../../alerts/draft';
 import { severityState } from '../../alerts/condition';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import type { AlertRule, Board } from '../../api/types';
@@ -137,7 +137,7 @@ function RowList(p: {
         const n = i + 1;
         const target = `row:${p.list}:${String(i)}`;
         const error = p.errorOf(target);
-        const fixed = !labels && DEFAULT_ANNOTATIONS.includes(r.name) ? FIXED[r.name] : undefined;
+        const fixed = r.fixed ? (FIXED[r.name] ?? 'alerts.rows.annotations') : undefined;
         if (fixed !== undefined) {
           return (
             <div key={i} className={cx(styles['fixedRow'])} data-target={target}>
@@ -225,7 +225,7 @@ export function RowsCard(p: {
         <Button
           variant="ghost"
           onPress={() => {
-            onChange({ labels: [...draft.labels, { name: '', value: '' }] });
+            onChange({ labels: [...draft.labels, { name: '', value: '', fixed: false }] });
           }}
         >
           <Icon name="plus" />
@@ -245,7 +245,9 @@ export function RowsCard(p: {
         <Button
           variant="ghost"
           onPress={() => {
-            onChange({ annotations: [...draft.annotations, { name: '', value: '' }] });
+            onChange({
+              annotations: [...draft.annotations, { name: '', value: '', fixed: false }],
+            });
           }}
         >
           <Icon name="plus" />

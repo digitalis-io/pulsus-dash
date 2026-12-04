@@ -150,7 +150,6 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   const [runTexts, setRunTexts] = useState<Record<string, string>>(() =>
     initial !== null || arrived.prefill !== undefined ? textsOf(draft) : {},
   );
-  const picked = useRef(initial !== null);
   const [saving, setSaving] = useState(false);
   /**
    * A pin, detach or create in flight: its answer replaces the draft (or leaves the page), so the
@@ -168,6 +167,12 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState<AlertRule | null>(null);
   const [uncertain, setUncertain] = useState<{ attemptAt: number; title: string } | null>(null);
+  /**
+   * Counts create attempts: the outcome-unknown panel is keyed on it, so a new attempt drops the
+   * last search's answer (it says nothing of the new one) while the first attempt is kept
+   * (review r3 R3-1).
+   */
+  const [attempts, setAttempts] = useState(0);
   const [pinOpen, setPinOpen] = useState(false);
   const [linkNotice, setLinkNotice] = useState<Notice>(null);
   const [deleting, setDeleting] = useState<{ error: string | null } | null>(null);
@@ -243,14 +248,11 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     }
     setDraft((d) => {
       const next = { ...d, ...patch };
-      // The author chose the condition's query: it stays, whatever is added later (review r2 New 1).
-      if (patch.condition !== undefined && patch.condition.ref !== d.condition.ref) {
-        picked.current = true;
-      }
+      // The condition's query is the draft's own: only the author changes it, and removing its
+      // query falls back to the first one left (review r3 New 1). Nothing follows the last ref.
       const refs = next.queries.map((q) => q.ref);
-      const last = refs.at(-1) ?? 'A';
-      if (!refs.includes(next.condition.ref) || (!picked.current && next.condition.ref !== last)) {
-        return { ...next, condition: { ...next.condition, ref: last } };
+      if (!refs.includes(next.condition.ref)) {
+        return { ...next, condition: { ...next.condition, ref: refs[0] ?? 'A' } };
       }
       return next;
     });
@@ -348,6 +350,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     const attemptAt = Date.now();
     setSaving(true);
     lock(true);
+    setAttempts((n) => n + 1);
     // `uncertain` stays until a create succeeds: a refused or lost Create anyway says nothing of
     // the first attempt, so Save stays off (review r2 R1-1).
     try {
@@ -555,6 +558,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       )}
       {uncertain !== null && (
         <UncertainCreate
+          key={attempts}
           title={uncertain.title}
           attemptAt={uncertain.attemptAt}
           tenant={tenant}

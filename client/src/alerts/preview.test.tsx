@@ -78,7 +78,7 @@ describe('preview hook (#528 §3.6, ALR-099)', () => {
       {
         ...draft,
         queries: [{ ref: 'A', kind: 'query', text: 'up + 1', rate: 'off' }],
-        labels: [{ name: 'a', value: 'b' }],
+        labels: [{ name: 'a', value: 'b', fixed: false }],
       },
       { A: 'up' },
     );

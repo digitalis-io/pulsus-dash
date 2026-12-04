@@ -56,13 +56,17 @@ verbatim in `keep`. `present` records which optional members (`keepFiringFor`, `
 `notify`, `damping`) the loaded spec had, so `specFromDraft(draftFromSpec(s))` equals `s` for every
 valid fixture; a default member is otherwise omitted. A row without a name is dropped, and so is a
 new rule's Summary, Description or Runbook URL row (`placeholder`) left without a value; a loaded
-label or annotation keeps its value, the empty string included.
+label or annotation keeps its value, the empty string included. Each row's `fixed` is set when the row is made
+(a new rule's three rows, or a loaded annotation with one of those names) and never changes: a
+fixed row shows only its value, and every other row, a custom one named `summary` included, keeps
+its name field and Remove.
 
 A new draft is query A in PromQL, above on A, every `1m` for `5m`, keep firing `0`, SEV3, the
 `alert` policies, notifications on and the Summary, Description and Runbook URL rows; its `tenant`
 is the route's tenant only when that is not the session's default; the owner team is the last one
-saved in this browser (`localStorage` `pulsus-dash.alerts.ownerTeam`). The condition's ref follows
-the last ref until it is picked. The kind is `absence` for No data, else `threshold`, and each
+saved in this browser (`localStorage` `pulsus-dash.alerts.ownerTeam`). The condition's ref is the
+draft's own: A for a new rule, the loaded one otherwise; it changes only when the author chooses a
+query or the chosen query is removed (then the first query left). The kind is `absence` for No data, else `threshold`, and each
 condition type writes only its members (threshold `{type, ref, op, value}`, range `{…, low, high}`,
 change `{…, by, byMode, over}`, no data `{type, ref, over}`).
 
@@ -122,7 +126,8 @@ in the card.
 
 **Outcome unknown.** The draft is kept and nothing is retried: Save rule and Mod+S are disabled
 until the page is left or the rule is created; a Create anyway that is refused or loses its answer
-keeps the first attempt and its search. **Check Rules list** lists with `q` = the title's
+keeps the first attempt and its search. Each new attempt clears the last search's answer (it says nothing of the new attempt); the first
+attempt's time stays the search's cutoff. **Check Rules list** lists with `q` = the title's
 first 100 code points (the route's limit), follows `nextCursor` until it is exhausted or the items
 predate the attempt by more than 60 s, and lists the rules whose title is exactly the draft's with
 **Open**. One check reads at most 50 pages: past that it says "Search incomplete" and **Continue**

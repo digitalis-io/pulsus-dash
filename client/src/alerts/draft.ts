@@ -30,6 +30,12 @@ export interface Row {
    * not saved while its value is empty. A loaded row never has it, so a stored empty value stays.
    */
   readonly placeholder?: true;
+  /**
+   * Set when the row is made and never changed: a Summary, Description or Runbook URL row of a new
+   * rule, or a loaded annotation with one of those names. A fixed row shows only its value; any
+   * other row (a custom annotation named `summary` included) keeps its name field and Remove.
+   */
+  readonly fixed: boolean;
 }
 
 export interface DraftQuery {
@@ -138,7 +144,12 @@ export function emptyDraft(
     notify: true,
     damping: false,
     labels: [],
-    annotations: DEFAULT_ANNOTATIONS.map((name) => ({ name, value: '', placeholder: true })),
+    annotations: DEFAULT_ANNOTATIONS.map((name) => ({
+      name,
+      value: '',
+      placeholder: true,
+      fixed: true,
+    })),
     links: [],
     keep: {},
     present: new Set(),
@@ -151,8 +162,15 @@ const isSeverity = (s: string): s is Severity => (SEVERITIES as readonly string[
 const isPolicy = (s: string | undefined): s is Policy =>
   s !== undefined && (POLICIES as readonly string[]).includes(s);
 const numText = (n: number | undefined): string => (n === undefined ? '' : String(n));
-const rows = (m: Readonly<Record<string, string>> | undefined): Row[] =>
-  Object.entries(m ?? {}).map(([name, value]) => ({ name, value }));
+const rows = (
+  m: Readonly<Record<string, string>> | undefined,
+  fixedNames: readonly string[],
+): Row[] =>
+  Object.entries(m ?? {}).map(([name, value]) => ({
+    name,
+    value,
+    fixed: fixedNames.includes(name),
+  }));
 
 function conditionOf(c: RuleCondition, fallbackRef: QueryRef): DraftCondition {
   const type: ConditionType =
@@ -201,7 +219,7 @@ export function draftFromSpec(s: AlertRuleSpec): RuleDraft {
     ...(s.tenant === undefined ? {} : { tenant: s.tenant }),
     lang: data?.lang === 'logql' ? 'logql' : 'promql',
     queries,
-    condition: conditionOf(s.condition, queries.at(-1)?.ref ?? 'A'),
+    condition: conditionOf(s.condition, queries[0]?.ref ?? 'A'),
     interval: s.interval,
     for: s.for,
     keepFiringFor: s.keepFiringFor ?? '0',
@@ -210,8 +228,8 @@ export function draftFromSpec(s: AlertRuleSpec): RuleDraft {
     error: isPolicy(s.error) ? s.error : 'alert',
     notify: s.notify ?? true,
     damping: s.damping ?? false,
-    labels: rows(s.labels),
-    annotations: rows(s.annotations),
+    labels: rows(s.labels, []),
+    annotations: rows(s.annotations, DEFAULT_ANNOTATIONS),
     links: s.links ?? [],
     keep,
     present,
