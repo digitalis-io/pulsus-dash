@@ -152,13 +152,28 @@ func (t *OrgTx) ClosePauseSpan(ctx context.Context, rule uuid.UUID) error {
 }
 
 // WakeHeldJobs makes the rule's notification jobs held for its pause (last_error held) due now
-// (#616), and returns how many.
+// and, when there are any, notifies dash_delivery_jobs at commit (#616); it returns how many.
 func (t *OrgTx) WakeHeldJobs(ctx context.Context, rule uuid.UUID, held string) (int64, error) {
 	n, err := t.q.WakeHeldJobs(ctx, dbgen.WakeHeldJobsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), Held: held})
 	if err != nil {
 		return 0, fmt.Errorf("store: wake held jobs: %w", err)
 	}
+	if n > 0 {
+		// The delivery workers' wake-up, delivered at commit (as an enqueue sends it): an idle
+		// worker claims the woken jobs at once, not at its next poll.
+		if err := t.q.NotifyDeliveryJobs(ctx); err != nil {
+			return 0, fmt.Errorf("store: notify delivery jobs: %w", err)
+		}
+	}
 	return n, nil
+}
+
+// EndPauseSpans ends the rule's unsettled pause spans at now(), its deletion (#616).
+func (t *OrgTx) EndPauseSpans(ctx context.Context, rule uuid.UUID) error {
+	if err := t.q.EndPauseSpans(ctx, dbgen.EndPauseSpansParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)}); err != nil {
+		return fmt.Errorf("store: end pause spans: %w", err)
+	}
+	return nil
 }
 
 // SoftDeleteRule marks the rule deleted and increments its ETag; its versions are kept.

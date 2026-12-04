@@ -160,6 +160,7 @@ type wopts struct {
 	publicURL    string        // "" = https://dash.example.test
 	db           *store.Db     // nil = the env's pool
 	pauseRecheck time.Duration // 0 = the worker's default
+	poll         time.Duration // 0 = 200 ms
 }
 
 // running is a started worker; kill stops its claiming at once (a crash), stop shuts it down.
@@ -196,7 +197,10 @@ func (e *env) start(t *testing.T, o wopts) *running {
 	if o.db != nil {
 		db = o.db
 	}
-	opts := notify.Options{DB: db, Secrets: e.sec, Egress: e.eg, Redaction: o.redaction, Workers: o.workers, Poll: 200 * time.Millisecond,
+	if o.poll == 0 {
+		o.poll = 200 * time.Millisecond
+	}
+	opts := notify.Options{DB: db, Secrets: e.sec, Egress: e.eg, Redaction: o.redaction, Workers: o.workers, Poll: o.poll,
 		PublicURL: o.publicURL, Version: "1.0.0-test", Logger: e.logger, Registerer: reg, Rand: func() float64 { return 0 }}
 	notify.SetHooks(&opts, o.at, o.finalised)
 	if o.pauseRecheck > 0 {

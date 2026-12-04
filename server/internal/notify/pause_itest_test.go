@@ -220,9 +220,12 @@ func TestPausedJobUntilExpiry(t *testing.T) {
 	}
 }
 
-// TestHeldJobExpiryOnDatabaseClock (#632 review r3 R3-3): a claim whose connection is delayed
-// (replies held for 2.5 s) does not make a held job's lifetime look spent: the expiry is decided on
-// the database clock, so the job ends expired no earlier than its expires_at.
+// TestHeldJobExpiryOnDatabaseClock (#632 review r3 R3-3, r4 R4-3): the worker's pool has one
+// connection, and after the worker has started the test holds it for 4 s, so the claim of a held
+// job (6 s lifetime) waits for its connection longer than half the lifetime: its local start
+// predates the claim's database time by that wait. The job is held (pending, deferred to its
+// expires_at) after that claim, and ends expired no earlier than its expires_at: the expiry is
+// decided on the database clock.
 func TestHeldJobExpiryOnDatabaseClock(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -233,21 +236,77 @@ func TestHeldJobExpiryOnDatabaseClock(t *testing.T) {
 			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 3, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
 			n := notifytest.Fixture(1)
 			n.Alerts[0].RuleID = rule
-			px := newHoldProxy(t, e.tdb.AppURL)
-			db, err := store.Open(context.Background(), px.url, 4)
+			db, err := store.Open(context.Background(), e.tdb.AppURL, 1)
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(db.Close)
-			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, Lifetime: 6 * time.Second})
-			px.hold(time.Now().Add(2500 * time.Millisecond))
 			e.start(t, wopts{db: db, pauseRecheck: 10 * time.Second})
+			time.Sleep(500 * time.Millisecond) // the worker's first passes (organisations listed)
+			held := make(chan struct{})
+			go func() {
+				_ = db.Tx(context.Background(), e.org, func(context.Context, *store.OrgTx) error {
+					close(held)
+					time.Sleep(4 * time.Second)
+					return nil
+				})
+			}()
+			<-held
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, Lifetime: 6 * time.Second})
+			waitFor(t, 15*time.Second, "the claim after the wait", func() bool {
+				js := e.job(t, id)
+				return js.token > 0 && (js.lastErr != "NULL" || js.status != "pending")
+			})
+			if js := e.job(t, id); js.status != "pending" || js.lastErr != core.DeliveryHeldRulePaused {
+				t.Fatalf("job after the delayed claim %+v, want pending and held", js)
+			}
 			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
 			if js := e.job(t, id); js.status != "expired" || rc.count() != 0 {
 				t.Fatalf("job %+v with %d requests, want expired, unsent", js, rc.count())
 			}
 			if early := storetest.QueryString(t, e.tdb.SuperURL, "SELECT (done_at < expires_at)::text FROM delivery_jobs WHERE id = $1", id); early != "false" {
 				t.Fatal("the held job ended before its expires_at")
+			}
+		})
+	}
+}
+
+// TestResumeWakesIdleWorker (#632 review r4 N2): the worker polls every 10 s and listens on
+// dash_delivery_jobs; a held job has 4 s of lifetime left when the rule is resumed. The resume
+// wakes it and notifies the workers at commit, so it is delivered once, before its expiry.
+func TestResumeWakesIdleWorker(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			if err := e.db.UseLeaseURL(context.Background(), e.tdb.AppURL); err != nil {
+				t.Fatal(err)
+			}
+			rc := newReceiver(t, status(200))
+			rule := e.seedRule(t)
+			uid := storetest.QueryString(t, e.tdb.SuperURL, "SELECT uid FROM alert_rules WHERE id = $1", rule)
+			svc := rules.New(e.db, nil)
+			rctx := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), RequestID: "itest-wake", Principal: core.LocalPrincipal, Scope: core.FullTenantScope()}
+			res, err := svc.SetPaused(context.Background(), rctx, uid, 1, core.PauseOn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 3, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			n := notifytest.Fixture(1)
+			n.Alerts[0].RuleID = rule
+			e.start(t, wopts{poll: 10 * time.Second, pauseRecheck: 10 * time.Second})
+			time.Sleep(time.Second) // the worker is idle, listening
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, Lifetime: 5 * time.Second})
+			waitFor(t, 3*time.Second, "the job to be held", func() bool { return e.job(t, id).lastErr == core.DeliveryHeldRulePaused })
+			left := time.Until(time.Unix(0, int64(e.job(t, id).expires*1e9)))
+			if left < 3*time.Second {
+				t.Fatalf("%v left after the hold, want about 4 s", left)
+			}
+			if _, err := svc.SetPaused(context.Background(), rctx, uid, res.Rule.ETag, core.PauseOff); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, left, "the woken job to finish", e.done(t, id))
+			if js := e.job(t, id); js.status != "delivered" || rc.count() != 1 {
+				t.Fatalf("job %+v with %d requests, want delivered once", js, rc.count())
 			}
 		})
 	}

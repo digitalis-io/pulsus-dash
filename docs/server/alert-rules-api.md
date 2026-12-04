@@ -207,7 +207,8 @@ One organisation-bound transaction per write; the rule row is the only row locke
 6. `NOTIFY dash_alerting_rules` with `<org id>:<rule id>`, delivered at commit only (a rollback, a
    409 and an unchanged save notify nothing). The alerting leader (ADR-0073) reloads the rule.
 
-A delete soft-deletes the rule, deletes its link rows, keeps its versions, audits and notifies. A
+A delete soft-deletes the rule, ends its unsettled pause spans at the deletion, deletes its link
+rows, keeps its versions, audits and notifies. A
 pause or resume locks the rule, checks the ETag, sets `paused` and moves the ETag
 (`SetRulePaused`), audits and notifies.
 Cancelling the request rolls back.

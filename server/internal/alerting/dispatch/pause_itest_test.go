@@ -3,6 +3,7 @@
 package dispatch
 
 import (
+	"context"
 	"maps"
 	"slices"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -493,6 +495,137 @@ func TestTwoPausesOneOutage(t *testing.T) {
 			}
 			if got := reasons(rows, false); got != "first,repeat,all_resolved" {
 				t.Fatalf("nflog %s, want first, the repeat at +3.2 s between the spans, all_resolved\n%s", got, fmtRows(rows))
+			}
+		})
+	}
+}
+
+// TestPausedOverdueDeadlineHeld (#632 review r4 R1-6): the dispatcher is down from before its
+// pre-pause deadline; the rule is paused and the default receiver switched; a new dispatcher
+// starting during the pause processes the overdue pre-pause deadline and decides nothing: the
+// original lineage stays open and no job is created.
+func TestPausedOverdueDeadlineHeld(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			a := e.cp(t, e.org, "cp-a", true)
+			b := e.cp(t, e.org, "cp-b", false)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: time.Second, RepeatInterval: time.Second})
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			jobs := len(e.jobs(t, e.org))
+			// Down; the next deadline (+1.2 s) is overdue. The pause at +3 s, then the switch.
+			e.pauseAt(t, r, t0.Add(3*time.Second))
+			e.setDefault(t, e.org, a, false)
+			e.setDefault(t, e.org, b, true)
+			d2, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: time.Second, RepeatInterval: time.Second})
+			for range 3 {
+				e.passAt(t, d2, w, t0.Add(5*time.Second))
+			}
+			rows := e.nflog(t, e.org)
+			if len(rows) != 1 || rows[0].Reason != "first" || rows[0].Closed != nil || rows[0].Receiver != a.String() {
+				t.Fatalf("nflog %s, want the one open first to cp-a", fmtRows(rows))
+			}
+			if got := len(e.jobs(t, e.org)); got != jobs {
+				t.Fatalf("%d jobs, want %d (none new)", got, jobs)
+			}
+		})
+	}
+}
+
+// TestDeletePausedRuleNoStaleRepeat (#632 review r4 R4-1): the dispatcher is down from the pause
+// through the rule's deletion; the delete ends the span at deleted_at, so the overdue repeat
+// deadlines before it stay held and the first deadline after it resolves the alert at deleted_at:
+// the receiver gets the original firing and one resolution.
+func TestDeletePausedRuleNoStaleRepeat(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			uid := e.q("SELECT uid FROM alert_rules WHERE id = $1", r)
+			d, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: time.Second, RepeatInterval: time.Second})
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			e.rc.Wait(t, 1, 15*time.Second)
+			e.pauseAt(t, r, t0.Add(ms2(500)))
+			e.emit(t, e.org, r, 1, "paused", t0.Add(ms2(600)), time.Time{})
+			time.Sleep(time.Until(t0.Add(4 * time.Second))) // repeats fall due at +1.2, +2.2, +3.2 s
+			rc := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), RequestID: "itest-delete", Principal: core.LocalPrincipal, Scope: core.FullTenantScope()}
+			if err := rules.New(e.db, nil).DeleteRule(itestCtx(t), rc, uid, 1); err != nil {
+				t.Fatalf("delete: %v", err)
+			}
+			deleted, err := time.Parse(time.RFC3339Nano, e.q(`SELECT to_char(deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') FROM alert_rules WHERE id = $1`, r))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := e.q(`SELECT (resumed_at = $2::timestamptz AND settled_at = $2::timestamptz)::text FROM rule_pause_spans WHERE rule_id = $1`, r, deleted); got != "true" {
+				t.Fatalf("the span is not ended at deleted_at: %s", got)
+			}
+			for range 4 {
+				e.passAt(t, d, w, t0.Add(8*time.Second))
+			}
+			if got := reasons(e.nflog(t, e.org), false); got != "first,all_resolved" {
+				t.Fatalf("nflog %s, want first,all_resolved", got)
+			}
+			ps := e.rc.Wait(t, 2, 15*time.Second)
+			e.quiet(t, 2, 500*time.Millisecond)
+			last := posted(t, ps[1:])[0]
+			if a := alertsOf(last); last["notificationReason"] != "all_resolved" || len(a) != 1 || a[0]["endsAt"] != rfc(deleted) {
+				t.Fatalf("resolution %v %v, want all_resolved ending at %s", last["notificationReason"], a, rfc(deleted))
+			}
+		})
+	}
+}
+
+// TestPruneKeepsSpanForUnconsumedEvent (#632 review r4 R4-2): a settled pause span, no group yet,
+// and an old unconsumed firing event visible before the span settled: the retention run keeps the
+// span (folding the event creates a group whose first deadline falls inside it), and the catch-up
+// sends nothing inside the span.
+func TestPruneKeepsSpanForUnconsumedEvent(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			r := e.rule(t, e.org, "r", nil)
+			base := e.clock.Now().Add(-30 * time.Second)
+			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO dispatch_state (org_id, enabled_at) VALUES ($1, $2)", uuid.UUID(e.org), base.Add(-time.Hour))
+			e.emit(t, e.org, r, 1, "firing", base, time.Time{})
+			e.pauseAt(t, r, base.Add(ms2(100)))
+			e.resumeAt(t, r, base.Add(4*time.Second))
+			e.settleAt(t, r, base.Add(5*time.Second))
+			var pruned int64
+			if err := e.db.Tx(itestCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+				var err error
+				pruned, err = tx.PrunePauseSpans(ctx, time.Second)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if pruned != 0 || e.n(t, "SELECT count(*) FROM rule_pause_spans WHERE rule_id = $1", r) != 1 {
+				t.Fatalf("pruned %d, want the span kept", pruned)
+			}
+			d, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: 2 * time.Second, RepeatInterval: time.Hour})
+			w := e.leader(t)
+			for range 4 {
+				e.passAt(t, d, w, e.clock.Now())
+			}
+			rows := e.nflog(t, e.org)
+			if len(rows) == 0 {
+				t.Fatal("nothing sent after the span")
+			}
+			for _, x := range rows {
+				if !x.WindowStart.Before(base.Add(ms2(100))) && x.WindowStart.Before(base.Add(5*time.Second)) {
+					t.Errorf("row %s at %v is inside the span", x.Reason, x.WindowStart.Sub(base))
+				}
+			}
+			if rows[0].Reason != "first" || rows[0].WindowStart.Before(base.Add(5*time.Second)) {
+				t.Errorf("first row %s at %v, want first after the span settled", rows[0].Reason, rows[0].WindowStart.Sub(base))
 			}
 		})
 	}

@@ -174,17 +174,24 @@ A rule paused through the [rules API](alert-rules-api.md) (#616) sends nothing u
   differ from its current ones). So a damped resume settles only when its confirmation commits,
   and a pause tick that wrote history only, with no outbox record, is held all the same.
 - **Deadlines are held.** Before the cutoff is taken, one statement (`RulePauseSpans`) reads the
-  live rule's spans that are unsettled or settled after W. A deadline W decides nothing when a span
-  has `paused_at ≤ W` and is unsettled or `W < settled_at`: no row, no job, no `repeat`, no
+  rule's spans that are open, unsettled or settled after W, with the rule's `deleted_at`. A
+  deadline W decides nothing while the rule has an open span (it is paused now: every deadline,
+  also an overdue one from before the pause, so a receiver change made during the pause is not
+  acted on), and when a span has `paused_at ≤ W` and is unsettled or `W < settled_at`: no row, no job, no `repeat`, no
   `skipped`, no retirement and no cleanup, for every span, so a catch-up across several pauses
   never sends from any of them. The group keeps its episodes and its recorded receiver, route
   revision and notify revision; its next deadline is W + GroupInterval, with no cutoff.
 - **Folded before decided.** The spans are read before the cutoff, so once a deadline passes them
   the settling tick has committed and the cutoff covers its events: they are folded first.
-- **A deleted rule** has no spans (the statement joins the live rule): its episodes end at
-  `deleted_at` as for any deleted rule, Paused instances or not.
-- **Retention.** The daily retention run deletes settled spans older than 2 × RepeatInterval that
-  no group of the rule can still reach (no group due before `settled_at`).
+- **A deleted rule.** The delete ends the rule's unsettled spans in its transaction
+  (`resumed_at`, if unset, and `settled_at` become `deleted_at`). Deadlines before the deletion
+  that a span covers stay held; no deadline at or after `deleted_at` is held, and `closeDeleted`
+  ends the episodes at `deleted_at`, Paused instances or not. A span left open by an older binary's
+  delete ends at `deleted_at` the same way.
+- **Retention.** The daily retention run deletes spans settled (or ended by the rule's deletion)
+  more than 2 × RepeatInterval ago that no deadline can still reach: no group of the rule is due
+  before the span's end, and no unconsumed outbox event of the rule became visible before it (its
+  folding could create a group whose first deadline falls inside the span).
 - **The first eligible deadline reconciles.** A receiver, route or notify change made during the
   pause retires the old lineage then (a `reset` row), and the new default gets a `first`. An
   episode that ended before or during the pause is sent as resolved then.
@@ -348,7 +355,10 @@ repeat between the resume and the resumed evaluation), `TestResumeCatchUpNoStale
 from the pause caught up after the resumed evaluation), `TestResumeWithoutTickHeld` (no tick in
 between), `TestResumeDampedOfflineUntilConfirmation` (offline until a damped confirmation),
 `TestFlappingPauseHistoryOnly` (a pause tick with history only), `TestTwoPausesOneOutage` (two
-pauses in one outage), `TestNoDefaultAndDeletedRule` (a paused rule deleted) and `TestPauseResumeEvaluator` (the routes'
+pauses in one outage), `TestNoDefaultAndDeletedRule` (a paused rule deleted), `TestPausedOverdueDeadlineHeld` (an
+overdue pre-pause deadline after a receiver switch during the pause), `TestDeletePausedRuleNoStaleRepeat`
+(overdue repeats before a deletion), `TestPruneKeepsSpanForUnconsumedEvent` (retention before
+ingestion) and `TestPauseResumeEvaluator` (the routes'
 service on the real evaluator) cover pausing (#616); the unit tests `TestFoldPaused` and
 `TestParseEventPaused` the fold.
 `TestRouteSnapshotOneStatement` (store), `TestServeFiringReachesWebhook`,

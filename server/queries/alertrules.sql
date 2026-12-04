@@ -45,6 +45,12 @@ INSERT INTO rule_pause_spans (org_id, rule_id, span_id, paused_at) VALUES ($1, $
 -- #616: a resume records resumed_at on the open span; the evaluator settles it later.
 UPDATE rule_pause_spans SET resumed_at = now() WHERE org_id = $1 AND rule_id = $2 AND resumed_at IS NULL;
 
+-- name: EndPauseSpans :exec
+-- #616: a deleted rule's unsettled spans end at its deletion (in the delete's transaction, so
+-- deleted_at = now()): deadlines before it stay held, later ones are closeDeleted's.
+UPDATE rule_pause_spans SET resumed_at = coalesce(resumed_at, now()), settled_at = now()
+WHERE org_id = $1 AND rule_id = $2 AND settled_at IS NULL;
+
 -- name: WakeHeldJobs :execrows
 -- #616: a resume makes the rule's held notification jobs due now, so a job deferred to its
 -- expires_at is sent before it. The worker defers a job in the transaction that read the rule FOR

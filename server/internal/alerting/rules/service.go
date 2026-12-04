@@ -384,6 +384,11 @@ func (s *Service) DeleteRule(ctx context.Context, rc *core.RequestCtx, uid strin
 		if err := tx.SoftDeleteRule(ctx, id); err != nil {
 			return err
 		}
+		// A paused rule's spans end at its deletion (#616): earlier deadlines stay held, later ones
+		// resolve the rule's alerts at deleted_at.
+		if err := tx.EndPauseSpans(ctx, id); err != nil {
+			return err
+		}
 		if err := tx.ReplaceRuleLinks(ctx, id, nil); err != nil {
 			return err
 		}

@@ -40,6 +40,23 @@ func (q *Queries) DeleteRuleLinks(ctx context.Context, arg DeleteRuleLinksParams
 	return err
 }
 
+const endPauseSpans = `-- name: EndPauseSpans :exec
+UPDATE rule_pause_spans SET resumed_at = coalesce(resumed_at, now()), settled_at = now()
+WHERE org_id = $1 AND rule_id = $2 AND settled_at IS NULL
+`
+
+type EndPauseSpansParams struct {
+	OrgID  pgtype.UUID
+	RuleID pgtype.UUID
+}
+
+// #616: a deleted rule's unsettled spans end at its deletion (in the delete's transaction, so
+// deleted_at = now()): deadlines before it stay held, later ones are closeDeleted's.
+func (q *Queries) EndPauseSpans(ctx context.Context, arg EndPauseSpansParams) error {
+	_, err := q.db.Exec(ctx, endPauseSpans, arg.OrgID, arg.RuleID)
+	return err
+}
+
 const getRuleHead = `-- name: GetRuleHead :one
 SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, r.paused, v.spec, v.schema_version, v.content_hash, v.created_at,
        v.author_kind, v.author_id,

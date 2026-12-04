@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/migrations"
@@ -194,5 +195,41 @@ func TestScrub(t *testing.T) {
 	}
 	if scrub(nil, "x") != nil {
 		t.Error("scrub(nil) != nil")
+	}
+}
+
+// TestPauseHold (#632 review r4 R1-6, R4-1): an open span of a live rule holds every deadline,
+// also one from before the pause; a span holds the deadlines it covers; a deletion ends every span,
+// and no deadline at or after it is held.
+func TestPauseHold(t *testing.T) {
+	base := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	at := func(s int) time.Time { return base.Add(time.Duration(s) * time.Second) }
+	p := func(s int) *time.Time { v := at(s); return &v }
+	cases := []struct {
+		name string
+		h    PauseHold
+		w    int
+		want bool
+	}{
+		{"no span", nil, 5, false},
+		{"open span, deadline before the pause", PauseHold{{PausedAt: at(10)}}, 5, true},
+		{"open span, deadline in it", PauseHold{{PausedAt: at(10)}}, 15, true},
+		{"resumed, unsettled, before the pause", PauseHold{{PausedAt: at(10), ResumedAt: p(20)}}, 5, false},
+		{"resumed, unsettled, in it", PauseHold{{PausedAt: at(10), ResumedAt: p(20)}}, 25, true},
+		{"settled, before settling", PauseHold{{PausedAt: at(10), ResumedAt: p(20), SettledAt: p(30)}}, 29, true},
+		{"settled, at settling", PauseHold{{PausedAt: at(10), ResumedAt: p(20), SettledAt: p(30)}}, 30, false},
+		{"deleted while open, before the deletion", PauseHold{{PausedAt: at(10), DeletedAt: p(40)}}, 35, true},
+		{"deleted while open, before the pause", PauseHold{{PausedAt: at(10), DeletedAt: p(40)}}, 5, false},
+		{"deleted, at the deletion", PauseHold{{PausedAt: at(10), DeletedAt: p(40)}}, 40, false},
+		{"ended by the deletion", PauseHold{{PausedAt: at(10), ResumedAt: p(40), SettledAt: p(40), DeletedAt: p(40)}}, 39, true},
+		{"two spans, the second covers", PauseHold{{PausedAt: at(10), ResumedAt: p(12), SettledAt: p(13)},
+			{PausedAt: at(20), ResumedAt: p(25), SettledAt: p(30)}}, 22, true},
+		{"two spans, between them", PauseHold{{PausedAt: at(10), ResumedAt: p(12), SettledAt: p(13)},
+			{PausedAt: at(20), ResumedAt: p(25), SettledAt: p(30)}}, 15, false},
+	}
+	for _, c := range cases {
+		if got := c.h.Holds(at(c.w)); got != c.want {
+			t.Errorf("%s: Holds %v, want %v", c.name, got, c.want)
+		}
 	}
 }

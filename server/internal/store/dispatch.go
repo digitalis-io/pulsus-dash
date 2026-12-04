@@ -388,20 +388,29 @@ func (t *OrgTx) DeleteNotifyGroup(ctx context.Context, group [32]byte) error {
 	return nil
 }
 
-// PauseSpan is one pause of a rule (#616): from PausedAt until SettledAt, nil while the rule is
-// paused or its resumed evaluation has not settled yet.
+// PauseSpan is one pause of a rule (#616): from PausedAt; ResumedAt and SettledAt nil while open
+// or unsettled. DeletedAt is the rule's deletion, which ends the span.
 type PauseSpan struct {
-	PausedAt  time.Time
-	SettledAt *time.Time
+	PausedAt                        time.Time
+	ResumedAt, SettledAt, DeletedAt *time.Time
 }
 
-// PauseHold is the live rule's spans that can still hold a deadline.
+// PauseHold is the rule's spans that can still hold a deadline.
 type PauseHold []PauseSpan
 
-// Holds reports whether the deadline w decides nothing: a span has paused_at <= w and is
-// unsettled or settled after w.
+// Holds reports whether the deadline w decides nothing (#616). A deadline at or after the rule's
+// deletion is never held (closeDeleted decides it). Otherwise it is held while a span is open (the
+// rule is paused now: every deadline, also an overdue one from before the pause, so a receiver
+// change made during the pause is not acted on), and when a span covers it: paused_at <= w and
+// the span unsettled or w before settled_at.
 func (h PauseHold) Holds(w time.Time) bool {
 	for _, s := range h {
+		if s.DeletedAt != nil && !w.Before(*s.DeletedAt) {
+			continue
+		}
+		if s.ResumedAt == nil && s.DeletedAt == nil {
+			return true
+		}
 		if !w.Before(s.PausedAt) && (s.SettledAt == nil || w.Before(*s.SettledAt)) {
 			return true
 		}
@@ -409,8 +418,8 @@ func (h PauseHold) Holds(w time.Time) bool {
 	return false
 }
 
-// RulePauseHold reads the live rule's pause spans unsettled or settled after w, in one statement
-// (#616). A deleted or missing rule has none.
+// RulePauseHold reads the rule's pause spans that are open, unsettled or settled after w, with
+// the rule's deletion, in one statement (#616).
 func (t *OrgTx) RulePauseHold(ctx context.Context, rule uuid.UUID, w time.Time) (PauseHold, error) {
 	rows, err := t.q.RulePauseSpans(ctx, dbgen.RulePauseSpansParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), W: ts(w)})
 	if err != nil {
@@ -418,7 +427,8 @@ func (t *OrgTx) RulePauseHold(ctx context.Context, rule uuid.UUID, w time.Time) 
 	}
 	out := make(PauseHold, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, PauseSpan{PausedAt: r.PausedAt.Time.UTC(), SettledAt: stampPtr(r.SettledAt)})
+		out = append(out, PauseSpan{PausedAt: r.PausedAt.Time.UTC(), ResumedAt: stampPtr(r.ResumedAt), SettledAt: stampPtr(r.SettledAt),
+			DeletedAt: stampPtr(r.DeletedAt)})
 	}
 	return out, nil
 }

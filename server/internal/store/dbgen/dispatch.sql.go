@@ -669,9 +669,13 @@ func (q *Queries) PruneOrphanEpisodes(ctx context.Context, arg PruneOrphanEpisod
 }
 
 const prunePauseSpans = `-- name: PrunePauseSpans :execrows
-DELETE FROM rule_pause_spans s
-WHERE s.org_id = $1 AND s.settled_at IS NOT NULL AND s.settled_at < now() - make_interval(secs => $2::bigint)
-  AND NOT EXISTS (SELECT 1 FROM notify_groups g WHERE g.org_id = s.org_id AND g.rule_id = s.rule_id AND g.next_flush_at < s.settled_at)
+DELETE FROM rule_pause_spans s USING alert_rules a
+WHERE s.org_id = $1 AND a.org_id = s.org_id AND a.id = s.rule_id
+  AND coalesce(s.settled_at, a.deleted_at) < now() - make_interval(secs => $2::bigint)
+  AND NOT EXISTS (SELECT 1 FROM notify_groups g WHERE g.org_id = s.org_id AND g.rule_id = s.rule_id
+                  AND g.next_flush_at < coalesce(s.settled_at, a.deleted_at))
+  AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.org_id = s.org_id AND e.rule_id = s.rule_id AND e.consumed_at IS NULL
+                  AND coalesce(e.visible_at, e.created_at) < coalesce(s.settled_at, a.deleted_at))
 `
 
 type PrunePauseSpansParams struct {
@@ -679,8 +683,10 @@ type PrunePauseSpansParams struct {
 	KeepS int64
 }
 
-// PrunePauseSpans (#616) deletes settled spans older than keep that no group deadline of their rule
-// can still reach (no group of the rule is due before settled_at).
+// PrunePauseSpans (#616) deletes spans settled (or ended by the rule's deletion) longer than keep
+// ago that no deadline can still reach: no group of the rule is due before the span's end, and no
+// unconsumed outbox event of the rule became visible before it (folding one could create a group
+// whose first deadline falls inside the span).
 func (q *Queries) PrunePauseSpans(ctx context.Context, arg PrunePauseSpansParams) (int64, error) {
 	result, err := q.db.Exec(ctx, prunePauseSpans, arg.OrgID, arg.KeepS)
 	if err != nil {
@@ -773,8 +779,8 @@ func (q *Queries) RuleMaxPending(ctx context.Context, arg RuleMaxPendingParams) 
 }
 
 const rulePauseSpans = `-- name: RulePauseSpans :many
-SELECT s.paused_at, s.settled_at FROM rule_pause_spans s
-JOIN alert_rules a ON a.org_id = s.org_id AND a.id = s.rule_id AND a.deleted_at IS NULL
+SELECT s.paused_at, s.resumed_at, s.settled_at, a.deleted_at FROM rule_pause_spans s
+JOIN alert_rules a ON a.org_id = s.org_id AND a.id = s.rule_id
 WHERE s.org_id = $1 AND s.rule_id = $2::uuid AND (s.settled_at IS NULL OR s.settled_at > $3::timestamptz)
 `
 
@@ -786,11 +792,14 @@ type RulePauseSpansParams struct {
 
 type RulePauseSpansRow struct {
 	PausedAt  pgtype.Timestamptz
+	ResumedAt pgtype.Timestamptz
 	SettledAt pgtype.Timestamptz
+	DeletedAt pgtype.Timestamptz
 }
 
-// RulePauseSpans (#616) are the live rule's pause spans that can still hold a deadline at or after
-// w: unsettled, or settled after w. A deleted rule has none (its episodes are ended instead).
+// RulePauseSpans (#616) are the rule's pause spans that can still hold a deadline at or after w:
+// open, unsettled, or settled after w; with the rule's deleted_at, which ends every span (a deleted
+// rule's deadlines at or after its deletion are decided, and its episodes ended, by closeDeleted).
 func (q *Queries) RulePauseSpans(ctx context.Context, arg RulePauseSpansParams) ([]RulePauseSpansRow, error) {
 	rows, err := q.db.Query(ctx, rulePauseSpans, arg.OrgID, arg.RuleID, arg.W)
 	if err != nil {
@@ -800,7 +809,12 @@ func (q *Queries) RulePauseSpans(ctx context.Context, arg RulePauseSpansParams) 
 	var items []RulePauseSpansRow
 	for rows.Next() {
 		var i RulePauseSpansRow
-		if err := rows.Scan(&i.PausedAt, &i.SettledAt); err != nil {
+		if err := rows.Scan(
+			&i.PausedAt,
+			&i.ResumedAt,
+			&i.SettledAt,
+			&i.DeletedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
