@@ -175,6 +175,9 @@ func (s *session) do(cmd string) (int, []string, error) {
 // restored.
 var afterHandshake = func() {}
 
+// cancelClosed is a test hook: it runs once the send's cancellation has closed the connection.
+var cancelClosed = func() {}
+
 // secretWritten is a test hook: it sees each credential buffer right after it was written.
 var secretWritten = func([]byte) {}
 
@@ -319,7 +322,10 @@ func (n *Notifier) deliver(ctx context.Context, dc *notify.DeliveryCtx, c *confi
 	}
 	// The context's end closes the connection: irreversible, so no later deadline (a handshake
 	// restoring the send's) can revive a cancelled send.
-	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
+	defer context.AfterFunc(ctx, func() {
+		_ = conn.Close()
+		cancelClosed()
+	})()
 	s := &session{ctx: ctx}
 	s.wrap(conn)
 	refuse := func(code int) (int, error) { return code, s.stop(code, "") }

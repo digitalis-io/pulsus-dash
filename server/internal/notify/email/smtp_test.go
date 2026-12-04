@@ -526,12 +526,19 @@ func TestSMTPCancelAfterHandshake(t *testing.T) {
 	dc.Secrets = map[string][]byte{"auth.password": []byte("pw-0123456789")}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	old := afterHandshake
+	closed := make(chan struct{})
+	oldClosed, oldHandshake := cancelClosed, afterHandshake
+	cancelClosed = func() { close(closed) }
 	afterHandshake = func() {
 		cancel()
-		time.Sleep(100 * time.Millisecond) // the cancellation's callback runs before the restore
+		// The cancellation's callback has closed the connection before the deadline is restored.
+		select {
+		case <-closed:
+		case <-time.After(5 * time.Second):
+			t.Error("the cancellation did not close the connection within 5 s")
+		}
 	}
-	t.Cleanup(func() { afterHandshake = old })
+	t.Cleanup(func() { cancelClosed, afterHandshake = oldClosed, oldHandshake })
 	start := time.Now()
 	_, err = nt.Send(ctx, &notify.RenderedNotification{}, dc)
 	if el := time.Since(start); el > 2*time.Second {

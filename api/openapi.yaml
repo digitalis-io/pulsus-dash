@@ -2183,7 +2183,7 @@ components:
       properties:
         username: { type: string, minLength: 1, maxLength: 256 }
         password: { $ref: '#/components/schemas/SecretStatus' }
-        relay: { type: string, readOnly: true, description: 'The relay identity the password is bound to (hex SHA-256 of host, port, security, TLS server name and CAs), written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).' }
+        relay: { type: string, readOnly: true, description: 'The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).' }
     EmailAuthWrite:
       type: object
       additionalProperties: false
@@ -2192,7 +2192,7 @@ components:
       properties:
         username: { type: string, minLength: 1, maxLength: 256 }
         password: { $ref: '#/components/schemas/SecretInput' }
-        relay: { type: string, readOnly: true, description: 'The relay identity the password is bound to (hex SHA-256 of host, port, security, TLS server name and CAs), written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).' }
+        relay: { type: string, readOnly: true, description: 'The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).' }
     EmailAuthCreate:
       type: object
       additionalProperties: false
@@ -2200,7 +2200,7 @@ components:
       properties:
         username: { type: string, minLength: 1, maxLength: 256 }
         password: { $ref: '#/components/schemas/SecretInput' }
-        relay: { type: string, readOnly: true, description: 'The relay identity the password is bound to (hex SHA-256 of host, port, security, TLS server name and CAs), written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).' }
+        relay: { type: string, readOnly: true, description: 'The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).' }
     EmailSettings:
       type: object
       additionalProperties: false

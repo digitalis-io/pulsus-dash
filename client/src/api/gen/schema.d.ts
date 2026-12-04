@@ -2122,20 +2122,20 @@ export interface components {
         EmailAuth: {
             username: string;
             password?: components["schemas"]["SecretStatus"];
-            /** @description The relay identity the password is bound to (hex SHA-256 of host, port, security, TLS server name and CAs), written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574). */
+            /** @description The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574). */
             readonly relay?: string;
         };
         /** @description On update, password may be omitted to keep the stored one. */
         EmailAuthWrite: {
             username: string;
             password?: components["schemas"]["SecretInput"];
-            /** @description The relay identity the password is bound to (hex SHA-256 of host, port, security, TLS server name and CAs), written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574). */
+            /** @description The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574). */
             readonly relay?: string;
         };
         EmailAuthCreate: {
             username: string;
             password: components["schemas"]["SecretInput"];
-            /** @description The relay identity the password is bound to (hex SHA-256 of host, port, security, TLS server name and CAs), written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574). */
+            /** @description The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574). */
             readonly relay?: string;
         };
         /** @description An email integration's settings as read (#574); the password is a SecretStatus. */
