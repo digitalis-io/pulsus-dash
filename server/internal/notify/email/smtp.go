@@ -1,6 +1,7 @@
 package email
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -42,6 +43,9 @@ var (
 	errReplyTooLarge = errors.New("email: an SMTP reply is too large")
 	// errMalformed is a reply line that is not "ddd", "ddd text" or "ddd-text" with one code.
 	errMalformed = errors.New("email: a malformed SMTP reply")
+	// errRelayUnbound is a password whose recorded relay identity is not the settings' (class
+	// internal, nothing dialled).
+	errRelayUnbound = errors.New("email: the password is not bound to this relay")
 	// errNoSecret is an auth password missing inside the send (class internal).
 	errNoSecret = errors.New("email: the SMTP password is missing")
 )
@@ -91,16 +95,39 @@ type session struct {
 	ctx  context.Context
 	conn net.Conn // the current stream: the TCP connection, or TLS over it
 	b    *bounded
-	tp   *textproto.Conn
+	r    *bufio.Reader     // replies, over the bounded reader
+	w    *textproto.Writer // commands and the dot-stuffed message
 	ext  map[string]string // the EHLO keywords (upper case) and their parameters
 	mail bool              // a mail transaction has begun (RSET on cleanup)
 }
 
-// wrap puts a new bounded reader and textproto connection over c.
+// wrap puts a new bounded reader, a reply reader and a command writer over c.
 func (s *session) wrap(c net.Conn) {
 	s.conn = c
 	s.b = &bounded{c: c}
-	s.tp = textproto.NewConn(s.b)
+	s.r = bufio.NewReaderSize(s.b, maxReply+1)
+	s.w = textproto.NewWriter(bufio.NewWriter(s.b))
+}
+
+// readLine reads one complete reply line, CRLF-terminated, and returns it without the CRLF. A
+// line cut by the end of the connection is io.ErrUnexpectedEOF (an unknown outcome, retried),
+// never a shorter reply; a line ending without CR is malformed.
+func (s *session) readLine() (string, error) {
+	l, err := s.r.ReadSlice('\n')
+	// The bound first: a reader that hit it may still hand back a cut line.
+	if s.b.err != nil {
+		return "", s.b.err
+	}
+	if err != nil {
+		if errors.Is(err, io.EOF) && len(l) > 0 {
+			return "", io.ErrUnexpectedEOF
+		}
+		return "", err
+	}
+	if len(l) < 2 || l[len(l)-2] != '\r' {
+		return "", errMalformed
+	}
+	return string(l[:len(l)-2]), nil
 }
 
 // read reads one reply and returns its code and its lines' texts after the code (EHLO parses
@@ -109,11 +136,7 @@ func (s *session) read() (int, []string, error) {
 	code := 0
 	var lines []string
 	for {
-		l, err := s.tp.ReadLine()
-		// The bound first: a reader that hit it may still hand back a cut line without an error.
-		if s.b.err != nil {
-			return 0, nil, s.b.err
-		}
+		l, err := s.readLine()
 		if err != nil {
 			return 0, nil, err
 		}
@@ -142,18 +165,27 @@ func (s *session) read() (int, []string, error) {
 
 // do sends one command line and reads its reply.
 func (s *session) do(cmd string) (int, []string, error) {
-	if err := s.tp.PrintfLine("%s", cmd); err != nil {
+	if err := s.w.PrintfLine("%s", cmd); err != nil {
 		return 0, nil, err
 	}
 	return s.read()
 }
 
-// secretLine writes a credential line straight to the connection (never through a buffer that
-// outlives it), clears it, and reads the reply.
-func (s *session) secretLine(line []byte) (int, error) {
+// secretWritten is a test hook: it sees each credential buffer right after it was written.
+var secretWritten = func([]byte) {}
+
+// secretLine encodes v in base64 into one buffer with room for CRLF, writes that buffer straight
+// to the connection (never through a buffer that outlives it), zeroes the whole buffer on every
+// outcome, and reads the reply.
+func (s *session) secretLine(v []byte) (int, error) {
+	n := base64.StdEncoding.EncodedLen(len(v))
+	line := make([]byte, n+2)
 	defer clear(line)
-	line = append(line, '\r', '\n')
-	if _, err := s.b.Write(line); err != nil {
+	base64.StdEncoding.Encode(line[:n], v)
+	line[n], line[n+1] = '\r', '\n'
+	_, err := s.b.Write(line)
+	secretWritten(line)
+	if err != nil {
 		return 0, err
 	}
 	code, _, err := s.read()
@@ -260,6 +292,10 @@ func (n *Notifier) deliver(ctx context.Context, dc *notify.DeliveryCtx, c *confi
 		}
 	}
 	var password []byte
+	if c.auth != nil && !n.SecretsBound(dc.Settings) {
+		// The password was set for another relay (an edit outside the API): never sent here.
+		return 0, errRelayUnbound
+	}
 	if c.auth != nil {
 		p, ok := dc.Secrets["auth.password"]
 		if !ok {
@@ -345,10 +381,9 @@ func (n *Notifier) deliver(ctx context.Context, dc *notify.DeliveryCtx, c *confi
 			}
 			cred := make([]byte, 0, 2+len(c.auth.Username)+len(password))
 			cred = append(append(append(append(cred, 0), c.auth.Username...), 0), password...)
-			line := make([]byte, base64.StdEncoding.EncodedLen(len(cred)))
-			base64.StdEncoding.Encode(line, cred)
+			code, err = s.secretLine(cred)
 			clear(cred)
-			if code, err = s.secretLine(line); err != nil {
+			if err != nil {
 				return 0, s.lost(err)
 			}
 		case strings.Contains(mechs, " LOGIN "):
@@ -359,9 +394,7 @@ func (n *Notifier) deliver(ctx context.Context, dc *notify.DeliveryCtx, c *confi
 				if code != 334 {
 					return refuse(code)
 				}
-				line := make([]byte, base64.StdEncoding.EncodedLen(len(v)))
-				base64.StdEncoding.Encode(line, v)
-				if code, err = s.secretLine(line); err != nil {
+				if code, err = s.secretLine(v); err != nil {
 					return 0, s.lost(err)
 				}
 			}
@@ -396,18 +429,19 @@ func (n *Notifier) deliver(ctx context.Context, dc *notify.DeliveryCtx, c *confi
 	if code != 354 {
 		return refuse(code)
 	}
-	dw := s.tp.DotWriter()
+	dw := s.w.DotWriter()
 	if _, err := dw.Write(mime); err != nil {
 		return 0, s.lost(err)
 	}
 	if err := dw.Close(); err != nil {
 		return 0, s.lost(err)
 	}
-	// A reply lost after the terminator is a transport class (retried; ADR-0074's same bytes).
+	// A reply lost or cut after the terminator is a transport class: an unknown outcome, retried
+	// with the same bytes (ADR-0074). Only a complete 250 is delivered.
 	if code, _, err = s.read(); err != nil {
 		return 0, s.lost(err)
 	}
-	if code < 200 || code > 299 {
+	if code != 250 {
 		return refuse(code)
 	}
 	_ = conn.SetDeadline(time.Now().Add(cleanupLimit))

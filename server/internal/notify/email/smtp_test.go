@@ -3,6 +3,7 @@ package email
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"net"
@@ -343,5 +344,95 @@ func TestEmailFrame(t *testing.T) {
 	if b := renderBody(t, nt, firing(""), deliveryCtx(t, s, nflogKey(0x21), fixedNow)); bytes.Contains(b, []byte("In-Reply-To:")) ||
 		testutil.ToFloat64(nt.threadInvalid)-before != 2 {
 		t.Error("an absent thread replies or counts")
+	}
+}
+
+// TestSMTPFinalReplyComplete (#574 review r1 #2): after DATA only a complete, CRLF-terminated 250
+// is delivered. A final reply cut after 1, 2 or 4 bytes is an unknown outcome (connection_reset,
+// retried), never delivered and never permanent; another 2xx is not delivered.
+func TestSMTPFinalReplyComplete(t *testing.T) {
+	for _, partial := range []string{"2", "25", "250 "} {
+		t.Run(strconv.Itoa(len(partial))+" bytes", func(t *testing.T) {
+			srv := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{On: onAt(1, "DOT", notifytest.SMTPStep{Reply: partial, Cut: true})})
+			rc, _, err := send(t, lax(t), relaySettings(srv, "none"), firing(""), nil)
+			if o := notify.Classify(err, false); o.Kind != notify.KindRetryable || o.Class != secrets.ClassConnectionReset || rc.Status != 0 {
+				t.Errorf("outcome %+v status %d, want a retryable connection_reset and no status", o, rc.Status)
+			}
+		})
+	}
+	srv := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{On: onAt(1, "DOT", notifytest.SMTPStep{Reply: "251 2.0.0 queued elsewhere"})})
+	rc, _, err := send(t, lax(t), relaySettings(srv, "none"), firing(""), nil)
+	if err == nil || rc.Status != 251 {
+		t.Errorf("a final 251: %v, status %d; want not delivered", err, rc.Status)
+	}
+}
+
+// onAt answers at point at of connection conn with step.
+func onAt(conn int, at string, step notifytest.SMTPStep) func(int, string) notifytest.SMTPStep {
+	return func(c int, a string) notifytest.SMTPStep {
+		if c == conn && a == at {
+			return step
+		}
+		return notifytest.SMTPStep{}
+	}
+}
+
+// TestSMTPAuthBufferZeroed (#574 review r1 #3): each credential line, AUTH PLAIN's and both of
+// AUTH LOGIN's, is written from one buffer that is all zeros once the send returns, whatever the
+// outcome.
+func TestSMTPAuthBufferZeroed(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ext  []string
+		on   func(int, string) notifytest.SMTPStep
+		n    int
+	}{
+		{"PLAIN accepted", []string{"AUTH PLAIN"}, nil, 1},
+		{"LOGIN accepted", []string{"AUTH LOGIN"}, nil, 2},
+		{"PLAIN refused", []string{"AUTH PLAIN"}, onAt(1, "AUTH-RESPONSE", notifytest.SMTPStep{Reply: "535 5.7.8 no"}), 1},
+		{"PLAIN dropped", []string{"AUTH PLAIN"}, onAt(1, "AUTH-RESPONSE", notifytest.SMTPStep{Drop: true}), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var written [][]byte
+			old := secretWritten
+			secretWritten = func(b []byte) { written = append(written, b) }
+			t.Cleanup(func() { secretWritten = old })
+			srv := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS, Ext: tc.ext, On: tc.on})
+			s := relaySettings(srv, "tls")
+			s["auth"] = map[string]any{"username": "relay-user", "password": map[string]any{"ref": "01890000-0000-7000-8000-0000000000ab"}}
+			id, err := RelayIdentity(raw(t, s))
+			if err != nil {
+				t.Fatal(err)
+			}
+			s["auth"].(map[string]any)["relay"] = id
+			nt := newNotifier(t)
+			dc := deliveryCtx(t, s, nflogKey(1), fixedNow)
+			body := renderBody(t, nt, firing(""), dc)
+			dc.Body, dc.Org, dc.Timeout = body, testOrg, 10*time.Second
+			dc.Egress = egress.New(egress.Policy{Mode: egress.ModeOpen, Exceptions: map[core.OrgID][]netip.Prefix{testOrg: {netip.MustParsePrefix("127.0.0.0/8")}}},
+				egress.Options{Resolver: resolver{}})
+			dc.Secrets = map[string][]byte{"auth.password": []byte("pass-SENTINEL-0123")}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_, _ = nt.Send(ctx, &notify.RenderedNotification{}, dc)
+			if len(written) != tc.n {
+				t.Fatalf("%d credential lines written, want %d", len(written), tc.n)
+			}
+			for i, b := range written {
+				if len(b) < 2 || bytes.Count(b, []byte{0}) != len(b) {
+					t.Errorf("credential buffer %d is not zeroed: %q", i, b)
+				}
+			}
+		})
+	}
+}
+
+// TestSMTPTLSVersionAlert (#574 review r1 #6): a relay that refuses every TLS version the client
+// offers answers with a protocol-version alert over TCP; the send is the permanent class tls.
+func TestSMTPTLSVersionAlert(t *testing.T) {
+	srv := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS, MaxTLS: tls.VersionTLS11})
+	_, _, err := send(t, newNotifier(t), relaySettings(srv, "tls"), firing(""), nil)
+	if o := notify.Classify(err, false); o.Class != secrets.ClassTLS || o.Kind != notify.KindPermanent {
+		t.Errorf("outcome %+v, want permanent tls", o)
 	}
 }

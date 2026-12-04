@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 )
 
 // with returns the base settings with the given members replaced (nil deletes).
@@ -129,5 +131,64 @@ func TestEmailSettings(t *testing.T) {
 	}
 	if err := strict.Validate(json.RawMessage(`null`)); err == nil {
 		t.Error("null settings are valid")
+	}
+}
+
+// TestEmailRelayBinding (#574 review r1 #1): a password set at save records the relay identity;
+// a kept password is refused (contact.secret.rebind_required) when the host, port, security, TLS
+// server name or CAs change, or nothing was recorded; a client's relay member is never kept; and
+// Send never authenticates to a relay other than the recorded one: it fails before any dial.
+func TestEmailRelayBinding(t *testing.T) {
+	nt := newNotifier(t)
+	tree := func(kv ...any) map[string]any {
+		var m map[string]any
+		_ = json.Unmarshal(raw(t, with(kv...)), &m)
+		return m
+	}
+	auth := func(pw map[string]any) map[string]any { return map[string]any{"username": "relay", "password": pw} }
+	set := map[string]any{"value": "pw"}
+	kept := map[string]any{"ref": "01890000-0000-7000-8000-0000000000ab"}
+	first := tree("auth", auth(set))
+	first["auth"].(map[string]any)["relay"] = "forged"
+	if bad := nt.BindSecrets(first, nil); bad != nil {
+		t.Fatalf("set: %v", bad)
+	}
+	recorded, _ := first["auth"].(map[string]any)["relay"].(string)
+	if recorded == "" || recorded == "forged" {
+		t.Fatalf("set: relay %q, want the identity", recorded)
+	}
+	stored := first
+	if bad := nt.BindSecrets(tree("auth", auth(kept), "to", []any{"other@example.test"}), stored); bad != nil {
+		t.Errorf("kept, same relay: %v", bad)
+	}
+	for name, s := range map[string]map[string]any{
+		"host":       tree("auth", auth(kept), "host", "evil.example.test"),
+		"port":       tree("auth", auth(kept), "port", 2525),
+		"security":   tree("auth", auth(kept), "security", "tls"),
+		"serverName": tree("auth", auth(kept), "tls", map[string]any{"serverName": "evil.example.test"}),
+		"CA":         tree("auth", auth(kept), "tls", map[string]any{"caCertPem": "x"}),
+	} {
+		bad := nt.BindSecrets(s, stored)
+		if len(bad) != 1 || bad[0] != (notify.FieldError{Pointer: "/auth/password", MessageKey: "contact.secret.rebind_required"}) {
+			t.Errorf("kept, %s changed: %v, want rebind_required", name, bad)
+		}
+		if bad := nt.BindSecrets(tree("auth", auth(set), "host", "evil.example.test"), stored); bad != nil {
+			t.Errorf("set again, %s changed: %v", name, bad)
+		}
+	}
+	if bad := nt.BindSecrets(tree("auth", auth(kept)), tree("auth", auth(kept))); len(bad) != 1 {
+		t.Errorf("kept with nothing recorded: %v, want rebind_required", bad)
+	}
+
+	// Send: settings edited outside the API (the host moved) keep the old relay: no dial.
+	srv := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS})
+	s := relaySettings(srv, "tls")
+	s["auth"] = map[string]any{"username": "relay", "password": kept, "relay": recorded}
+	_, rawErr, err := send(t, nt, s, firing(""), nil)
+	if !errors.Is(rawErr, errRelayUnbound) || notify.Classify(err, false).Class != secrets.ClassInternal || srv.Conns() != 0 {
+		t.Errorf("unbound relay: %v (%v), %d connections; want internal and none", rawErr, err, srv.Conns())
+	}
+	if nt.SecretsBound(raw(t, s)) {
+		t.Error("SecretsBound is true for another relay")
 	}
 }

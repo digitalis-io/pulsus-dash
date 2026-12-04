@@ -5,10 +5,14 @@ package email
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
@@ -71,6 +75,9 @@ func (n *Notifier) Caps() notify.Caps { return notify.Caps{Resolve: true} }
 type Auth struct {
 	Username string            `json:"username"`
 	Password *form.SecretField `json:"password,omitempty"`
+	// Relay is written by the server, never taken from a request: the hex SHA-256 of the relay
+	// identity the password was set for (BindSecrets). The password is used only with it.
+	Relay string `json:"relay,omitempty"`
 }
 
 // Settings are an email integration's settings (§3.3).
@@ -107,7 +114,7 @@ var (
 	settingsShape = &form.Shape{Kind: form.KObject, Fields: map[string]*form.Shape{
 		"host": str, "port": {Kind: form.KNumber}, "security": {Kind: form.KString, Enum: []string{secStartTLS, secTLS, secNone}},
 		"from": str, "to": {Kind: form.KArray, Max: maxRecipients, Elem: str}, "cc": {Kind: form.KArray, Max: maxRecipients, Elem: str},
-		"auth": {Kind: form.KObject, Nullable: true, Fields: map[string]*form.Shape{"username": str, "password": {Kind: form.KSecret}}},
+		"auth": {Kind: form.KObject, Nullable: true, Fields: map[string]*form.Shape{"username": str, "password": {Kind: form.KSecret}, "relay": str}},
 		"tls":  {Kind: form.KObject, Nullable: true, Fields: map[string]*form.Shape{"caCertPem": str, "serverName": str}},
 		"helo": str,
 	}}
@@ -171,4 +178,106 @@ func (n *Notifier) Wire(body []byte) []byte {
 		return mime
 	}
 	return body
+}
+
+// relayIdentity is the hex SHA-256 of what the password is entrusted to (#574 review r1 #1): the
+// relay host (lower case), the effective port and security mode, the TLS server name and the
+// SHA-256 of the extra CAs. Changing any of them changes who could receive the credentials.
+func relayIdentity(s *Settings) string {
+	security := s.Security
+	if security == "" {
+		security = secStartTLS
+	}
+	port := 0
+	switch {
+	case s.Port != nil:
+		port = *s.Port
+	case security == secTLS:
+		port = 465
+	case security == secNone:
+		port = 25
+	default:
+		port = 587
+	}
+	var serverName, ca string
+	if s.TLS != nil {
+		serverName = strings.ToLower(s.TLS.ServerName)
+		if s.TLS.CACertPEM != "" {
+			h := sha256.Sum256([]byte(s.TLS.CACertPEM))
+			ca = hex.EncodeToString(h[:])
+		}
+	}
+	h := sha256.New()
+	for _, part := range []string{"relay-v1", strings.ToLower(strings.TrimSuffix(s.Host, ".")), strconv.Itoa(port), security, serverName, ca} {
+		h.Write([]byte(part))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// settingsOfTree decodes a settings tree (any secret form) for relayIdentity.
+func settingsOfTree(tree map[string]any) (*Settings, bool) {
+	raw, err := json.Marshal(tree)
+	if err != nil {
+		return nil, false
+	}
+	var s Settings
+	if json.Unmarshal(raw, &s) != nil {
+		return nil, false
+	}
+	return &s, true
+}
+
+// BindSecrets binds the password to the relay identity (notify.SecretBinder): a password set
+// now records the new settings' identity; a kept password must have been recorded for exactly
+// that identity, else the save is refused with contact.secret.rebind_required at /auth/password
+// (supply the password again, or drop auth). A client's own relay member is never kept.
+func (n *Notifier) BindSecrets(settings, stored map[string]any) []notify.FieldError {
+	auth, ok := settings["auth"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	delete(auth, "relay")
+	pw, _ := auth["password"].(map[string]any)
+	s, ok := settingsOfTree(settings)
+	if !ok || pw == nil {
+		return nil
+	}
+	id := relayIdentity(s)
+	if _, set := pw["value"]; set {
+		auth["relay"] = id
+		return nil
+	}
+	if _, kept := pw["ref"]; !kept {
+		return nil
+	}
+	var was string
+	if sa, ok := stored["auth"].(map[string]any); ok {
+		was, _ = sa["relay"].(string)
+	}
+	if was == "" || was != id {
+		return []notify.FieldError{{Pointer: "/auth/password", MessageKey: "contact.secret.rebind_required"}}
+	}
+	auth["relay"] = id
+	return nil
+}
+
+// SecretsBound reports whether stored settings' password is bound to their relay identity
+// (true without auth).
+func (n *Notifier) SecretsBound(raw json.RawMessage) bool {
+	s, err := parse(raw)
+	if err != nil {
+		return false
+	}
+	return s.Auth == nil || (s.Auth.Relay != "" && s.Auth.Relay == relayIdentity(s))
+}
+
+// RelayIdentity is the relay identity of raw settings (any secret form): what BindSecrets records
+// in auth.relay. Seeding code that writes settings outside the API uses it.
+func RelayIdentity(raw json.RawMessage) (string, error) {
+	var s Settings
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", err
+	}
+	return relayIdentity(&s), nil
 }

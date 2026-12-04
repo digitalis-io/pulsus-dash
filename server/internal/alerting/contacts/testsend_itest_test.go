@@ -817,3 +817,85 @@ func TestTestSendSlackAndEmail(t *testing.T) {
 		})
 	}
 }
+
+// TestEmailPasswordRebind (#574 review r1 #1): a save that keeps the SMTP password while the relay
+// identity changes (host, port, security, TLS server name or CAs) is refused with
+// contact.secret.rebind_required; a save that supplies the password again or drops auth is
+// accepted, as is one that changes only the recipients. Settings edited outside the API (the host
+// moved under the stored password) make the test send answer the same 422, and nothing reaches the
+// new relay.
+func TestEmailPasswordRebind(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.worker(t)
+			relay := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS})
+			other := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPImplicitTLS})
+			mail := func(srv *notifytest.SMTPServer, pw any, extra ...any) map[string]any {
+				s := map[string]any{"host": "127.0.0.1", "port": int(srv.Port), "security": "tls", "from": "alerts@example.test",
+					"to": []any{"ops@example.test"}, "tls": map[string]any{"caCertPem": srv.CAPEM}}
+				if pw != nil {
+					s["auth"] = map[string]any{"username": "relay-user", "password": pw}
+				}
+				for i := 0; i+1 < len(extra); i += 2 {
+					s[extra[i].(string)] = extra[i+1]
+				}
+				return s
+			}
+			body := func(settings map[string]any) string {
+				return cp{UID: "mail", Name: "Mail", Delivery: map[string]any{"timeoutSeconds": 5},
+					Integrations: []map[string]any{{"uid": "m", "kind": "email", "settings": settings}}}.json(t)
+			}
+			const ptr = "/integrations/0/settings/auth/password contact.secret.rebind_required"
+			if r := e.do(t, http.MethodPost, cpRoute, body(mail(relay, value("pw-0123456789")))); r.status != http.StatusCreated {
+				t.Fatalf("create: %d %s", r.status, r.raw)
+			}
+			if r := e.test(t, "mail", "m"); r.body["outcome"] != "success" {
+				t.Fatalf("test send to the bound relay: %s", r.raw)
+			}
+			version := 1
+			put := func(settings map[string]any) resp {
+				t.Helper()
+				r := e.do(t, http.MethodPut, cpRoute+"/mail", body(settings), "If-Match", `"`+strconv.Itoa(version)+`"`)
+				if r.status == http.StatusOK {
+					version++
+				}
+				return r
+			}
+			keep := map[string]any{"keep": true}
+			for name, s := range map[string]map[string]any{
+				"host":       mail(relay, keep, "host", notifytest.SMTPName),
+				"port":       mail(other, keep),
+				"security":   mail(relay, keep, "security", "starttls"),
+				"serverName": mail(relay, keep, "tls", map[string]any{"caCertPem": relay.CAPEM, "serverName": "other.example.test"}),
+				"CA":         mail(relay, keep, "tls", map[string]any{"caCertPem": other.CAPEM}),
+			} {
+				if r := put(s); r.status != http.StatusUnprocessableEntity || !contains(fields(r), ptr) {
+					t.Errorf("%s changed, password kept: %d %s, want 422 rebind_required", name, r.status, r.raw)
+				}
+			}
+			if r := put(mail(relay, keep, "to", []any{"lead@example.test"})); r.status != http.StatusOK {
+				t.Errorf("recipients changed, password kept: %d %s", r.status, r.raw)
+			}
+			if r := put(mail(other, value("pw-for-the-other-relay"))); r.status != http.StatusOK {
+				t.Errorf("relay changed, password supplied: %d %s", r.status, r.raw)
+			}
+			if r := put(mail(relay, nil)); r.status != http.StatusOK {
+				t.Errorf("relay changed, auth dropped: %d %s", r.status, r.raw)
+			}
+			if r := put(mail(relay, value("pw-0123456789"))); r.status != http.StatusOK {
+				t.Fatalf("back to the first relay: %d %s", r.status, r.raw)
+			}
+			// An edit outside the API moves the relay under the stored password.
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE contact_points SET integrations = jsonb_set(integrations, '{0,settings,port}', to_jsonb($1::int))
+				WHERE uid = 'mail'`, int(other.Port))
+			before := other.Conns()
+			if r := e.test(t, "mail", "m"); r.status != http.StatusUnprocessableEntity || !contains(fields(r), "/integrations/0/settings/auth/password contact.secret.rebind_required") {
+				t.Errorf("test send with an unbound password: %d %s, want 422 rebind_required", r.status, r.raw)
+			}
+			if other.Conns() != before {
+				t.Errorf("%d connections to the moved relay, want none", other.Conns()-before)
+			}
+		})
+	}
+}

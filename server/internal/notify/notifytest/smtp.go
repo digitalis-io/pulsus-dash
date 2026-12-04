@@ -35,12 +35,14 @@ const SMTPName = "smtp.example.test"
 
 // SMTPStep overrides the server's answer at one point of a session. Reply is the raw reply
 // without its final CRLF ("" = the default answer); Stall waits before answering; Drop closes the
-// connection instead; Chunk writes the reply in pieces of that many bytes, 10 ms apart.
+// connection instead; Chunk writes the reply in pieces of that many bytes, 10 ms apart; Cut writes
+// Reply exactly as given (no CRLF added) and then closes the connection.
 type SMTPStep struct {
 	Reply string
 	Stall time.Duration
 	Drop  bool
 	Chunk int
+	Cut   bool
 }
 
 // SMTPSession is what one connection did: every line received (commands, the AUTH responses
@@ -70,7 +72,9 @@ func (s SMTPSession) Commands() []string {
 // (after the terminator), RSET, NOOP or QUIT. MaxLine refuses longer command lines (default 512
 // octets with the CRLF) with 500; AUTH responses are not command lines.
 type SMTPOptions struct {
-	Mode    SMTPMode
+	Mode SMTPMode
+	// MaxTLS, when set, is the highest TLS version the server offers (and its lowest is TLS 1.0).
+	MaxTLS  uint16
 	Ext     []string
 	On      func(conn int, at string) SMTPStep
 	MaxLine int
@@ -217,6 +221,10 @@ func (x *smtpConn) replyWith(st SMTPStep, def string) bool {
 	if st.Reply != "" {
 		r = st.Reply
 	}
+	if st.Cut {
+		_, _ = x.c.Write([]byte(r))
+		return false
+	}
 	b := []byte(r + "\r\n")
 	if st.Chunk > 0 {
 		for len(b) > 0 {
@@ -241,7 +249,11 @@ func (x *smtpConn) startTLS() bool {
 	if st.Drop {
 		return false
 	}
-	tc := tls.Server(x.c, &tls.Config{Certificates: []tls.Certificate{x.s.cert}, MinVersion: tls.VersionTLS12})
+	cfg := &tls.Config{Certificates: []tls.Certificate{x.s.cert}, MinVersion: tls.VersionTLS12}
+	if x.s.o.MaxTLS != 0 {
+		cfg.MinVersion, cfg.MaxVersion = tls.VersionTLS10, x.s.o.MaxTLS //nolint:gosec // a test relay that offers only old versions
+	}
+	tc := tls.Server(x.c, cfg)
 	_ = tc.SetDeadline(time.Now().Add(10 * time.Second))
 	if err := tc.Handshake(); err != nil {
 		return false

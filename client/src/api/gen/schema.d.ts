@@ -2122,15 +2122,21 @@ export interface components {
         EmailAuth: {
             username: string;
             password?: components["schemas"]["SecretStatus"];
+            /** @description The relay identity the password is bound to (hex SHA-256 of host, port, security, TLS server name and CAs), written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574). */
+            readonly relay?: string;
         };
         /** @description On update, password may be omitted to keep the stored one. */
         EmailAuthWrite: {
             username: string;
             password?: components["schemas"]["SecretInput"];
+            /** @description The relay identity the password is bound to (hex SHA-256 of host, port, security, TLS server name and CAs), written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574). */
+            readonly relay?: string;
         };
         EmailAuthCreate: {
             username: string;
             password: components["schemas"]["SecretInput"];
+            /** @description The relay identity the password is bound to (hex SHA-256 of host, port, security, TLS server name and CAs), written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574). */
+            readonly relay?: string;
         };
         /** @description An email integration's settings as read (#574); the password is a SecretStatus. */
         EmailSettings: {
@@ -4536,6 +4542,15 @@ export interface operations {
             };
             /** @description A test of the integration is running (hint.reason test_running), the integration is disabled (integration_disabled), or delivery is disabled by alerting.delivery.enabled false (delivery_disabled) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The integration's stored secret is no longer bound to its settings (contact.secret.rebind_required at /integrations/<i>/settings/auth/password, #574): save the password again */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

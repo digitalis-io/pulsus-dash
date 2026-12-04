@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -223,11 +224,17 @@ func (r *testRun) enqueue(ctx context.Context, tx *store.OrgTx, row store.Contac
 		return &core.ContactPointConflictError{Reason: core.ConflictTestRunning}
 	}
 	if nt, ok := notify.Lookup(in.Kind); ok {
+		raw, err := json.Marshal(in.Settings)
+		if err != nil {
+			return err
+		}
+		// A secret no longer bound to these settings (#574: email's password and another relay,
+		// after an edit outside the API) is never tested: supply it again first.
+		if b, ok := nt.(notify.SecretBinder); ok && !b.SecretsBound(raw) {
+			return &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/integrations/" + strconv.Itoa(idx) + "/settings/auth/password",
+				Key: "contact.secret.rebind_required"}}}
+		}
 		if sf, ok := nt.(notify.SecretFields); ok {
-			raw, err := json.Marshal(in.Settings)
-			if err != nil {
-				return err
-			}
 			refs, err := sf.SecretRefs(raw)
 			if err == nil && len(refs) > 0 && !r.s.sec.Enabled() {
 				return core.ErrSecretStoreUnconfigured

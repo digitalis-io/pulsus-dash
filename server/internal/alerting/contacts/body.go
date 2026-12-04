@@ -627,6 +627,20 @@ func (p *prepared) resolve(i int, stored []integ, is *issues) {
 			p.Inputs[field] = clearInput()
 		}
 	}
+	// A secret bound to part of the settings (email's password and its relay, #574): a kept one
+	// whose binding the new settings break must be supplied again or dropped.
+	if b, ok := nt.(notify.SecretBinder); ok {
+		var was map[string]any
+		if j := slices.IndexFunc(stored, func(s integ) bool { return s.UID == in.UID && s.Kind == in.Kind }); j >= 0 {
+			was, _ = stored[j].Settings.(map[string]any)
+		}
+		if bad := b.BindSecrets(settings, was); len(bad) > 0 {
+			for _, f := range bad {
+				is.add(base+f.Pointer, f.MessageKey)
+			}
+			return
+		}
+	}
 	raw, err := json.Marshal(settings)
 	if err != nil {
 		is.add(base, "contact.settings.invalid")

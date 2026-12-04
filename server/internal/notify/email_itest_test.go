@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -38,6 +40,16 @@ func emailHook(srv *notifytest.SMTPServer, security string, extra map[string]any
 			continue
 		}
 		s[k] = v
+	}
+	if a, ok := s["auth"].(map[string]any); ok {
+		// As the API's save records it (BindSecrets): the password is bound to this relay.
+		b, _ := json.Marshal(s)
+		id, _ := email.RelayIdentity(b)
+		bound := map[string]any{"relay": id}
+		for k, v := range a {
+			bound[k] = v
+		}
+		s["auth"] = bound
 	}
 	return notifytest.Hook{Kind: "email", Email: s}
 }
@@ -421,6 +433,40 @@ func TestKindBackfillUIDReuse(t *testing.T) {
 			}
 			if slackRC.count() != 0 || otherRC.count() != 0 {
 				t.Errorf("%d requests to the Slack receiver and %d to the other organisation's, want 0", slackRC.count(), otherRC.count())
+			}
+		})
+	}
+}
+
+// TestEmailPartialFinalReplyResends (#574 review r1 #2): a final reply cut after 1, 2 or 4 bytes
+// ("2", "25", "250 ") is an unknown outcome: retried (connection_reset), then delivered, with the
+// same MIME bytes and so the same Message-ID.
+func TestEmailPartialFinalReplyResends(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			type run struct {
+				srv *notifytest.SMTPServer
+				id  uuid.UUID
+			}
+			var runs []run
+			for _, partial := range []string{"2", "25", "250 "} {
+				srv := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{On: onAt(1, "DOT", notifytest.SMTPStep{Reply: partial, Cut: true})})
+				id, _ := e.emailJob(t, e.org, emailHook(srv, "none", nil), 3, notifytest.Job{})
+				runs = append(runs, run{srv, id})
+			}
+			e.start(t, wopts{})
+			for i, r := range runs {
+				waitFor(t, 60*time.Second, "the email job", e.done(t, r.id))
+				if got := statusesOf(e.rows(t, r.id)); got != "retrying/connection_reset/NULL delivered/NULL/250" {
+					t.Errorf("partial %d: rows %s", i, got)
+				}
+				d := r.srv.Data()
+				if len(d) != 2 || !bytes.Equal(d[0], d[1]) || !bytes.Contains(d[0], []byte("\r\nMessage-ID: <")) {
+					t.Errorf("partial %d: %d messages, want 2 byte-equal with one Message-ID", i, len(d))
+				}
 			}
 		})
 	}

@@ -3764,21 +3764,30 @@ type DatasourceStatusState string
 type EmailAuth struct {
 	// Password The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
 	Password *SecretStatus `json:"password,omitempty"`
-	Username string        `json:"username"`
+
+	// Relay The relay identity the password is bound to (hex SHA-256 of host, port, security, TLS server name and CAs), written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).
+	Relay    *string `json:"relay,omitempty"`
+	Username string  `json:"username"`
 }
 
 // EmailAuthCreate defines model for EmailAuthCreate.
 type EmailAuthCreate struct {
 	// Password Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 	Password *SecretInput `json:"password"`
-	Username string       `json:"username"`
+
+	// Relay The relay identity the password is bound to (hex SHA-256 of host, port, security, TLS server name and CAs), written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).
+	Relay    *string `json:"relay,omitempty"`
+	Username string  `json:"username"`
 }
 
 // EmailAuthWrite On update, password may be omitted to keep the stored one.
 type EmailAuthWrite struct {
 	// Password Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 	Password *SecretInput `json:"password,omitempty"`
-	Username string       `json:"username"`
+
+	// Relay The relay identity the password is bound to (hex SHA-256 of host, port, security, TLS server name and CAs), written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).
+	Relay    *string `json:"relay,omitempty"`
+	Username string  `json:"username"`
 }
 
 // EmailIntegration defines model for EmailIntegration.
