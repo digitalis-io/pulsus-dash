@@ -310,6 +310,7 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 		is.add("/integrations", "contact.integrations.invalid")
 	}
 	p.Integrations = decodeIntegrations(rawIntegs, is)
+	immutableKinds(p.Integrations, stored, is)
 	for i := range p.Integrations {
 		p.resolve(i, stored, is)
 	}
@@ -493,6 +494,20 @@ func decodeIntegrations(arr []any, is *issues) []integ {
 		}
 	}
 	return out
+}
+
+// immutableKinds refuses an integration whose uid is stored with another kind (#574 §4.2, every
+// kind): a job bound to the stored kind must never meet another notifier under the same uid.
+// Changing a kind is removing the integration and adding one under a new uid.
+func immutableKinds(integs []integ, stored []integ, is *issues) {
+	for i, in := range integs {
+		if in.UID == "" || in.Kind == "" {
+			continue
+		}
+		if j := slices.IndexFunc(stored, func(s integ) bool { return s.UID == in.UID }); j >= 0 && stored[j].Kind != in.Kind {
+			is.add("/integrations/"+strconv.Itoa(i)+"/kind", "contact.integrations.kind.immutable")
+		}
+	}
 }
 
 // takeBadUTF8 removes and reports the bad-UTF-8 strings at or below the slot pointer ptr.

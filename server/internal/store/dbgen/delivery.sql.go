@@ -71,7 +71,7 @@ WITH c AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost FROM delivery_j
 UPDATE delivery_jobs j SET claimed_by = $1::uuid, claim_token = j.claim_token + 1,
   claim_expires_at = now() + make_interval(secs => 3 * j.timeout_ms / 1000.0 + 10)
 FROM c WHERE j.org_id = $2 AND j.id = c.id
-RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration_idx, j.kind, j.due_at, j.attempt,
+RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration_idx, j.integration_kind, j.kind, j.due_at, j.attempt,
   j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
   j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, now()::timestamptz AS db_now
 `
@@ -83,27 +83,28 @@ type ClaimDeliveryJobsParams struct {
 }
 
 type ClaimDeliveryJobsRow struct {
-	ID             pgtype.UUID
-	IdemKey        []byte
-	ContactPointID pgtype.UUID
-	IntegrationUid string
-	IntegrationIdx int16
-	Kind           string
-	DueAt          pgtype.Timestamptz
-	Attempt        int64
-	MaxAttempts    int64
-	LostResends    int64
-	TimeoutMs      int64
-	ExpiresAt      pgtype.Timestamptz
-	Body           []byte
-	BodyHash       []byte
-	ClaimToken     int64
-	Fencing        int64
-	Payload        string
-	CreatedAt      pgtype.Timestamptz
-	UnknownPending bool
-	Lost           bool
-	DbNow          pgtype.Timestamptz
+	ID              pgtype.UUID
+	IdemKey         []byte
+	ContactPointID  pgtype.UUID
+	IntegrationUid  string
+	IntegrationIdx  int16
+	IntegrationKind string
+	Kind            string
+	DueAt           pgtype.Timestamptz
+	Attempt         int64
+	MaxAttempts     int64
+	LostResends     int64
+	TimeoutMs       int64
+	ExpiresAt       pgtype.Timestamptz
+	Body            []byte
+	BodyHash        []byte
+	ClaimToken      int64
+	Fencing         int64
+	Payload         string
+	CreatedAt       pgtype.Timestamptz
+	UnknownPending  bool
+	Lost            bool
+	DbNow           pgtype.Timestamptz
 }
 
 // ClaimDeliveryJobs claims due jobs whose claim is absent or expired: claim_token + 1 and a claim
@@ -123,6 +124,7 @@ func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsPa
 			&i.ContactPointID,
 			&i.IntegrationUid,
 			&i.IntegrationIdx,
+			&i.IntegrationKind,
 			&i.Kind,
 			&i.DueAt,
 			&i.Attempt,
@@ -315,9 +317,9 @@ func (q *Queries) DeliveryOutcomes(ctx context.Context, arg DeliveryOutcomesPara
 }
 
 const enqueueDeliveryJobs = `-- name: EnqueueDeliveryJobs :execrows
-INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at,
+INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
   max_attempts, timeout_ms, expires_at, fencing, payload)
-SELECT $1::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.kind, now(), u.max_attempts, u.timeout_ms,
+SELECT $1::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.ikind, u.kind, now(), u.max_attempts, u.timeout_ms,
   COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)), u.fencing, u.payload::jsonb
 FROM ROWS FROM (
     unnest($2::uuid[]),
@@ -326,30 +328,32 @@ FROM ROWS FROM (
     unnest($5::text[]),
     unnest($6::smallint[]),
     unnest($7::text[]),
-    unnest($8::bigint[]),
+    unnest($8::text[]),
     unnest($9::bigint[]),
     unnest($10::bigint[]),
-    unnest($11::timestamptz[]),
-    unnest($12::bigint[]),
-    unnest($13::text[]))
-  AS u(id, idem_key, cp, iuid, iidx, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload)
+    unnest($11::bigint[]),
+    unnest($12::timestamptz[]),
+    unnest($13::bigint[]),
+    unnest($14::text[]))
+  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload)
 ON CONFLICT (org_id, idem_key) DO NOTHING
 `
 
 type EnqueueDeliveryJobsParams struct {
-	OrgID           pgtype.UUID
-	Ids             []pgtype.UUID
-	IdemKeys        [][]byte
-	ContactPoints   []pgtype.UUID
-	IntegrationUids []string
-	IntegrationIdxs []int16
-	Kinds           []string
-	MaxAttempts     []int64
-	TimeoutsMs      []int64
-	LifetimesMs     []int64
-	ExpiresAts      []pgtype.Timestamptz
-	Fencings        []int64
-	Payloads        []string
+	OrgID            pgtype.UUID
+	Ids              []pgtype.UUID
+	IdemKeys         [][]byte
+	ContactPoints    []pgtype.UUID
+	IntegrationUids  []string
+	IntegrationIdxs  []int16
+	IntegrationKinds []string
+	Kinds            []string
+	MaxAttempts      []int64
+	TimeoutsMs       []int64
+	LifetimesMs      []int64
+	ExpiresAts       []pgtype.Timestamptz
+	Fencings         []int64
+	Payloads         []string
 }
 
 // EnqueueDeliveryJobs: expires_at is the absolute expires_ats element when not NULL (a test job's
@@ -362,6 +366,7 @@ func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJo
 		arg.ContactPoints,
 		arg.IntegrationUids,
 		arg.IntegrationIdxs,
+		arg.IntegrationKinds,
 		arg.Kinds,
 		arg.MaxAttempts,
 		arg.TimeoutsMs,

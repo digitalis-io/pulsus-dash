@@ -72,22 +72,25 @@ func (q *Queries) CreateDispatchState(ctx context.Context, arg CreateDispatchSta
 }
 
 const createLineage = `-- name: CreateLineage :exec
-INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq) VALUES ($1, $2, $3, $4, 0)
+INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq, msgid_domain) VALUES ($1, $2, $3, $4, 0, $5)
 `
 
 type CreateLineageParams struct {
-	OrgID     pgtype.UUID
-	ID        pgtype.UUID
-	Receiver  pgtype.UUID
-	GroupHash []byte
+	OrgID       pgtype.UUID
+	ID          pgtype.UUID
+	Receiver    pgtype.UUID
+	GroupHash   []byte
+	MsgidDomain pgtype.Text
 }
 
+// CreateLineage opens a lineage with its Message-ID domain (#574), never changed.
 func (q *Queries) CreateLineage(ctx context.Context, arg CreateLineageParams) error {
 	_, err := q.db.Exec(ctx, createLineage,
 		arg.OrgID,
 		arg.ID,
 		arg.Receiver,
 		arg.GroupHash,
+		arg.MsgidDomain,
 	)
 	return err
 }
@@ -477,7 +480,7 @@ func (q *Queries) LockNotifyGroup(ctx context.Context, arg LockNotifyGroupParams
 }
 
 const openLineage = `-- name: OpenLineage :one
-SELECT id, last_seq FROM nflog_lineages
+SELECT id, last_seq, msgid_domain FROM nflog_lineages
 WHERE org_id = $1 AND receiver = $2 AND group_hash = $3 AND closed_at IS NULL FOR UPDATE
 `
 
@@ -488,14 +491,15 @@ type OpenLineageParams struct {
 }
 
 type OpenLineageRow struct {
-	ID      pgtype.UUID
-	LastSeq int64
+	ID          pgtype.UUID
+	LastSeq     int64
+	MsgidDomain pgtype.Text
 }
 
 func (q *Queries) OpenLineage(ctx context.Context, arg OpenLineageParams) (OpenLineageRow, error) {
 	row := q.db.QueryRow(ctx, openLineage, arg.OrgID, arg.Receiver, arg.GroupHash)
 	var i OpenLineageRow
-	err := row.Scan(&i.ID, &i.LastSeq)
+	err := row.Scan(&i.ID, &i.LastSeq, &i.MsgidDomain)
 	return i, err
 }
 

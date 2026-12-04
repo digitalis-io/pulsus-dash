@@ -132,10 +132,16 @@ func optText(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != "
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
 // EnqueueDeliveryJobs inserts jobs (due now, expires_at = ExpiresAt or now() + Lifetime) ON CONFLICT (org_id,
-// idem_key) DO NOTHING and notifies dash_delivery_jobs; it returns the number inserted.
+// idem_key) DO NOTHING and notifies dash_delivery_jobs; it returns the number inserted. Every job
+// names its integration kind (#574).
 func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) (int64, error) {
 	if len(jobs) == 0 {
 		return 0, nil
+	}
+	for _, j := range jobs {
+		if j.IntegrationKind == "" {
+			return 0, errors.New("store: a delivery job without its integration kind")
+		}
 	}
 	p := dbgen.EnqueueDeliveryJobsParams{OrgID: pgUUID(t.org)}
 	for _, j := range jobs {
@@ -144,6 +150,7 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 		p.ContactPoints = append(p.ContactPoints, pgUUID(j.ContactPointID))
 		p.IntegrationUids = append(p.IntegrationUids, j.IntegrationUID)
 		p.IntegrationIdxs = append(p.IntegrationIdxs, j.IntegrationIdx)
+		p.IntegrationKinds = append(p.IntegrationKinds, j.IntegrationKind)
 		p.Kinds = append(p.Kinds, j.Kind)
 		p.MaxAttempts = append(p.MaxAttempts, j.MaxAttempts)
 		p.TimeoutsMs = append(p.TimeoutsMs, j.TimeoutMs)
@@ -176,7 +183,7 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) 
 	out := make([]ClaimedJob, 0, len(rows))
 	for _, r := range rows {
 		j := ClaimedJob{ID: uuid.UUID(r.ID.Bytes), ContactPointID: uuid.UUID(r.ContactPointID.Bytes), IntegrationUID: r.IntegrationUid,
-			IntegrationIdx: r.IntegrationIdx, Kind: r.Kind, DueAt: r.DueAt.Time, Attempt: r.Attempt, MaxAttempts: r.MaxAttempts,
+			IntegrationIdx: r.IntegrationIdx, IntegrationKind: r.IntegrationKind, Kind: r.Kind, DueAt: r.DueAt.Time, Attempt: r.Attempt, MaxAttempts: r.MaxAttempts,
 			LostResends: r.LostResends, TimeoutMs: r.TimeoutMs, ExpiresAt: r.ExpiresAt.Time, Body: r.Body, BodyHash: r.BodyHash,
 			ClaimToken: r.ClaimToken, Fencing: r.Fencing, Payload: []byte(r.Payload), CreatedAt: r.CreatedAt.Time, Lost: r.Lost,
 			Marked: r.UnknownPending, DBNow: r.DbNow.Time, Local: local}

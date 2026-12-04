@@ -246,7 +246,7 @@ func (r *testRun) enqueue(ctx context.Context, tx *store.OrgTx, row store.Contac
 	kind := in.Kind
 	r.kind.Store(&kind)
 	n, err := tx.EnqueueDeliveryJobs(ctx, []store.NewDeliveryJob{{ID: r.job, IdemKey: notify.JobKey([]byte("test:"+r.job.String()), idx),
-		ContactPointID: row.ID, IntegrationUID: in.UID, IntegrationIdx: int16(idx), Kind: "test", MaxAttempts: 1, // #nosec G115 -- at most 20 integrations
+		ContactPointID: row.ID, IntegrationUID: in.UID, IntegrationIdx: int16(idx), IntegrationKind: in.Kind, Kind: "test", MaxAttempts: 1, // #nosec G115 -- at most 20 integrations
 		TimeoutMs: max(minTimeoutMs, send.Milliseconds()), ExpiresAt: d.Add(-expiryMargin), Fencing: 0, Payload: payload}})
 	if err != nil {
 		return err

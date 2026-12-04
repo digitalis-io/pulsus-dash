@@ -176,17 +176,19 @@ func TestResolve(t *testing.T) {
 		}
 	})
 	t.Run("g kind changed", func(t *testing.T) {
-		p, err := prepare(body(`[{"uid":"a1","kind":"fake","settings":{"token":{"set":true}}}]`), "", storedA1(t))
+		// #574 §4.2: a stored uid keeps its kind; changing it is remove + a new uid.
+		_, err := prepare(body(`[{"uid":"a1","kind":"fake","settings":{"token":{"set":true}}}]`), "", storedA1(t))
+		if fs := fieldsOf(t, err); !hasField(fs, "/integrations/0/kind", "contact.integrations.kind.immutable") {
+			t.Errorf("fields %v, want /integrations/0/kind contact.integrations.kind.immutable", fs)
+		}
+		p, err := prepare(body(`[{"uid":"a2","kind":"fake","settings":{"token":{"value":"t0123456789"}}}]`), "", storedA1(t))
 		if err != nil {
 			t.Fatalf("prepare: %v", err)
 		}
-		for _, f := range []string{"a1.url", "a1.header.x-key", "a1.signing.secret", "a1.token"} {
+		for _, f := range []string{"a1.url", "a1.header.x-key", "a1.signing.secret"} {
 			if o, ok := op(p, f); !ok || o != secrets.OpClear {
 				t.Errorf("%s op %v (%v), want clear", f, o, ok)
 			}
-		}
-		if _, ok := pointerGet(p.Integrations[0].Settings, "/token"); ok {
-			t.Error("/token kept after a kind change")
 		}
 	})
 	t.Run("h value and keep", func(t *testing.T) {

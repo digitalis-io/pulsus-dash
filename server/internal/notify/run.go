@@ -26,6 +26,7 @@ const (
 	msgRemoved        = "integration removed"
 	msgDisabled       = "integration disabled"
 	msgKind           = "integration kind not supported"
+	msgKindChanged    = "integration kind changed"
 	msgSettings       = "invalid integration settings"
 	msgPayload        = "invalid notification payload"
 	msgRender         = "notification could not be rendered"
@@ -188,7 +189,12 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	}
 	mark := r.base
 	mark.IntegrationKind = r.integ.Kind
-	ph := sha256.Sum256(r.body)
+	// The payload hash is of the bytes the receiver gets: email's MIME suffix, not its frame.
+	wire := r.body
+	if wp, ok := r.nt.(WirePayload); ok {
+		wire = wp.Wire(r.body)
+	}
+	ph := sha256.Sum256(wire)
 	mark.PayloadHash = ph[:]
 	var attempt int64
 	var ok, held bool
@@ -301,6 +307,11 @@ func (r *job) load(ctx context.Context) bool {
 		switch {
 		case i < 0:
 			permanent = msgRemoved
+			return errStop
+		case integs[i].Kind != r.j.IntegrationKind:
+			// The uid now names another kind (an older writer's in-place edit, or a removed
+			// integration's uid reused, #574 §4.2): never rendered or sent by the other notifier.
+			permanent = msgKindChanged
 			return errStop
 		case integs[i].Disabled:
 			permanent = msgDisabled
@@ -480,7 +491,7 @@ func (r *job) render(ctx context.Context, policy redact.Policy, groupID string) 
 		}
 		return out.Title, out.Text, out.Fallback, nil
 	}
-	res, err := r.nt.Render(&RenderedNotification{Notification: sel, Title: rd.Title, Body: rd.Text, GroupID: groupID, Fallback: rd.Fallback,
+	res, err := r.nt.Render(&RenderedNotification{Notification: sel, Title: rd.Title, Body: rd.Text, HTML: rd.HTML, GroupID: groupID, Fallback: rd.Fallback,
 		Truncated: trunc, Rerender: rerender}, dc, policy)
 	if o := outcomeOf(err); o != renderOK {
 		return RenderResult{}, o
@@ -575,7 +586,7 @@ func (r *job) fetchSecrets(ctx context.Context, tx *store.OrgTx, permanent, retr
 
 // ctx is the job's DeliveryCtx (without secrets).
 func (r *job) ctx(attempt int64) *DeliveryCtx {
-	return &DeliveryCtx{Org: r.org, IdemKey: r.j.IdemKey, Attempt: attempt, Test: r.j.Kind == "test", Timeout: r.T,
+	return &DeliveryCtx{Org: r.org, Job: r.j.ID, Integration: int(r.j.IntegrationIdx), IdemKey: r.j.IdemKey, Attempt: attempt, Test: r.j.Kind == "test", Timeout: r.T,
 		Receiver: r.cp.Name, Settings: r.integ.Settings, Body: r.body, Egress: r.w.o.Egress, PublicURL: r.w.o.PublicURL,
 		Version: r.w.o.Version, Now: time.Now}
 }
