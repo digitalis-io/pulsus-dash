@@ -1,13 +1,18 @@
-// Package templates renders notification titles and texts (#573). Stubs for the failing tests:
-// the engine arrives in a later commit.
+// Package templates renders notification titles and texts (#573, T16 §4.11, ALR-064, ALR-065,
+// T16-019, T16-020, T16-027): the default templates, a contact point's overrides, the data
+// model, the finishing of every output and the preview. Redaction runs three times: over the
+// data, over each action value (the executor's hook) and over each finished output.
 package templates
 
 import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
 
-	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gotmpl"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -16,29 +21,128 @@ import (
 //go:embed defaults/*.tmpl
 var defaultFS embed.FS
 
-// The output limits and the test marker.
+// The output limits (runes) and the test marker (T16-028).
 const (
-	TitleLimit       = 250
-	SMSLimit         = 160
-	TextLimit        = 256 << 10
-	TestPrefix       = "[TEST] "
-	MaxTemplateBytes = 16384
+	TitleLimit = 250
+	SMSLimit   = 160
+	TextLimit  = 256 << 10
+	TestPrefix = "[TEST] "
 )
 
-// ErrRender is a default template that failed.
+// The override template names.
+const (
+	overrideTitle = "override.title"
+	overrideText  = "override.text"
+)
+
+// ErrRender is a default template that failed: the job fails with "notification could not be
+// rendered".
 var ErrRender = errors.New("templates: the default template failed")
 
-var errArgs = errors.New("templates: wrong arguments")
+// kindSpec is what a kind renders: its text template and mode, and its HTML template ("" none).
+type kindSpec struct {
+	text string
+	mode gotmpl.Mode
+	html string
+}
+
+var kinds = map[string]kindSpec{
+	"webhook": {text: "pulsus.text", mode: gotmpl.ModeText},
+	"slack":   {text: "slack.text", mode: gotmpl.ModeMrkdwn},
+	"email":   {text: "pulsus.text", mode: gotmpl.ModeText, html: "email.html"},
+}
 
 // PreviewKinds are the kinds the preview renders.
 var PreviewKinds = []string{"email", "slack", "webhook"}
 
-// Engine renders notifications (stub).
-type Engine struct{}
+func specOf(kind string) kindSpec {
+	if k, ok := kinds[kind]; ok {
+		return k
+	}
+	return kinds["webhook"]
+}
 
-// New returns the engine (stub).
-func New() *Engine { return &Engine{} }
+// Engine renders notifications; one is shared by the worker, the preview and the contact point
+// service. It is immutable and safe for concurrent use.
+type Engine struct {
+	set *gotmpl.Set
+}
 
+// New parses the embedded defaults; it panics if one fails to parse (a build defect).
+func New() *Engine {
+	entries, err := defaultFS.ReadDir("defaults")
+	if err != nil {
+		panic(err)
+	}
+	src := map[string]string{}
+	for _, e := range entries {
+		b, err := defaultFS.ReadFile("defaults/" + e.Name())
+		if err != nil {
+			panic(err)
+		}
+		src["defaults/"+e.Name()] = string(b)
+	}
+	set, err := gotmpl.Parse(src, funcs())
+	if err != nil {
+		panic(fmt.Sprintf("templates: a default template does not parse: %v", err))
+	}
+	return &Engine{set: set}
+}
+
+// hook is the policy over one action value.
+func hook(p redact.Policy) func(string) (string, error) {
+	return func(s string) (string, error) { return p.Apply("", s) }
+}
+
+// buildData is step 1: the data model with every tenant string redacted (statuses,
+// fingerprints and times are service values, exempt).
+func buildData(n *model.Notification, receiver, externalURL string, test bool, p redact.Policy) (*Data, error) {
+	var err error
+	str := func(v string) string {
+		if err != nil {
+			return ""
+		}
+		var out string
+		if out, err = p.Apply("", v); err != nil {
+			err = redact.ErrPolicy
+		}
+		return out
+	}
+	kv := func(m map[string]string) KV {
+		if err != nil {
+			return KV{}
+		}
+		var out map[string]string
+		if out, err = redact.Map(p, m); err != nil {
+			return KV{}
+		}
+		return KV(out)
+	}
+	d := &Data{Receiver: str(receiver), Status: n.Status, NotificationReason: str(n.Reason), ExternalURL: str(externalURL),
+		GroupLabels: kv(n.GroupLabels), CommonLabels: kv(n.CommonLabels), CommonAnnotations: kv(n.CommonAnnotations), RouteLabels: KV{},
+		RCA: RCA{Evidence: []string{}}, Test: test, Alerts: make(Alerts, 0, len(n.Alerts))}
+	for _, a := range n.Alerts {
+		x := Alert{Status: a.Status, Labels: kv(a.Labels), Annotations: kv(a.Annotations), StartsAt: a.StartsAt.UTC(),
+			GeneratorURL: str(a.GeneratorURL), Fingerprint: a.Fingerprint}
+		if a.EndsAt != nil {
+			x.EndsAt = a.EndsAt.UTC()
+		}
+		switch a.Status {
+		case "firing":
+			d.FiringCount++
+		case "resolved":
+			d.ResolvedCount++
+		}
+		d.Alerts = append(d.Alerts, x)
+	}
+	if err != nil {
+		return nil, redact.ErrPolicy
+	}
+	return d, nil
+}
+
+// slot is one output's render: the override's source (nil: none), the default template, its
+// mode and limit.
 type slot struct {
 	override *string
 	name     string
@@ -48,68 +152,159 @@ type slot struct {
 	title    bool
 }
 
-type session struct{}
-
-func (session) Render(context.Context, int) (model.RenderOutput, error) {
-	return model.RenderOutput{}, nil
+// exec renders one slot: the override, then on its *gotmpl.Error the default. fallback is the
+// override's code when it fell back.
+func (e *Engine) exec(ctx context.Context, s slot, d *Data, p redact.Policy) (out string, fallback gotmpl.Code, err error) {
+	o := gotmpl.Options{Mode: s.mode, Limits: gotmpl.DefaultLimits, Hook: hook(p)}
+	if s.override != nil {
+		out, err = e.runOverride(ctx, s.name, *s.override, d, o)
+		var te *gotmpl.Error
+		switch {
+		case err == nil:
+			return out, "", nil
+		case errors.Is(err, gotmpl.ErrHook):
+			return "", "", redact.ErrPolicy
+		case errors.As(err, &te):
+			fallback = te.Code
+		default:
+			return "", "", err
+		}
+	}
+	out, err = e.set.Execute(ctx, s.def, d, o)
+	switch {
+	case errors.Is(err, gotmpl.ErrHook):
+		return "", "", redact.ErrPolicy
+	case err != nil:
+		return "", "", ErrRender
+	}
+	return out, fallback, nil
 }
 
-// Render renders a notification (stub).
-func (e *Engine) Render(context.Context, model.RenderInput, redact.Policy) (model.RenderOutput, error) {
-	return model.RenderOutput{}, nil
+func (e *Engine) runOverride(ctx context.Context, name, src string, d *Data, o gotmpl.Options) (string, error) {
+	set, err := e.set.With(name, src)
+	if err != nil {
+		return "", err
+	}
+	return set.Execute(ctx, name, d, o)
 }
 
-// Session builds a render session (stub).
-func (e *Engine) Session(model.RenderInput, redact.Policy) (model.RenderSession, error) {
-	return session{}, nil
+// Render renders in under p (§4.2): the data, each output (an override that fails falls back to
+// the default and sets Fallback), then the finishing. Any error returns empty output: it wraps
+// redact.ErrPolicy, model.ErrTestMarker or ErrRender.
+func (e *Engine) Render(ctx context.Context, in model.RenderInput, p redact.Policy) (model.RenderOutput, error) {
+	s, err := e.Session(in, p)
+	if err != nil {
+		return model.RenderOutput{}, err
+	}
+	return s.Render(ctx, len(in.N.Alerts))
 }
 
-func (e *Engine) renderData(context.Context, model.RenderInput, *Data, redact.Policy) (model.RenderOutput, error) {
-	return model.RenderOutput{}, nil
+// Session builds the redacted data of in once (step 1); its Render renders over a prefix of the
+// alerts. An error wraps redact.ErrPolicy.
+func (e *Engine) Session(in model.RenderInput, p redact.Policy) (model.RenderSession, error) {
+	if p == nil {
+		return nil, redact.ErrPolicy
+	}
+	d, err := buildData(in.N, in.Receiver, in.ExternalURL, in.Test, p)
+	if err != nil {
+		return nil, err
+	}
+	return &session{e: e, in: in, d: d, p: p}, nil
 }
 
-func (e *Engine) exec(context.Context, slot, *Data, redact.Policy) (string, gotmpl.Code, error) {
-	return "", "", nil
+// session is one notification's built data.
+type session struct {
+	e  *Engine
+	in model.RenderInput
+	d  *Data
+	p  redact.Policy
 }
 
-func buildData(*model.Notification, string, string, bool, redact.Policy) (*Data, error) {
-	return &Data{}, nil
+// Render is steps 2 and 3 over the first k alerts, within renderDeadline.
+func (s *session) Render(ctx context.Context, k int) (model.RenderOutput, error) {
+	k = min(max(k, 0), len(s.d.Alerts))
+	d := *s.d
+	d.Alerts = s.d.Alerts[:k:k]
+	d.FiringCount, d.ResolvedCount = 0, 0
+	for _, a := range d.Alerts {
+		switch a.Status {
+		case "firing":
+			d.FiringCount++
+		case "resolved":
+			d.ResolvedCount++
+		}
+	}
+	rctx, cancel := context.WithTimeout(ctx, renderDeadline)
+	defer cancel()
+	return s.e.renderData(rctx, s.in, &d, s.p)
 }
 
-// Finish finishes one output (stub).
-func Finish(o string, _ int, _, _ bool, _ redact.Policy) (string, error) { return o, nil }
-
-// Truncate cuts s (stub).
-func Truncate(s string, _ int) string { return s }
-
-func funcs() []gotmpl.Func { return nil }
-
-// Funcs is the notification function table (stub).
-func Funcs() []gotmpl.Func { return nil }
-
-// PreviewOutputs are a preview's outputs.
-type PreviewOutputs struct{ Title, Text, HTML, SMS string }
-
-// PreviewError is one override's failure.
-type PreviewError struct {
-	Template  string
-	Code      string
-	Line, Col int
-	Context   string
+// renderData is steps 2 and 3 over built data.
+func (e *Engine) renderData(ctx context.Context, in model.RenderInput, d *Data, p redact.Policy) (model.RenderOutput, error) {
+	ks := specOf(in.Kind)
+	slots := []slot{
+		{override: in.Overrides.Title, name: overrideTitle, def: "pulsus.title", mode: gotmpl.ModeText, limit: TitleLimit, title: true},
+		{override: in.Overrides.Text, name: overrideText, def: ks.text, mode: ks.mode, limit: TextLimit},
+	}
+	if ks.html != "" {
+		slots = append(slots, slot{name: "html", def: ks.html, mode: gotmpl.ModeHTML, limit: TextLimit})
+	}
+	var out model.RenderOutput
+	res := make([]string, len(slots))
+	for i, s := range slots {
+		raw, fb, err := e.exec(ctx, s, d, p)
+		if err != nil {
+			return model.RenderOutput{}, err
+		}
+		if fb != "" && out.Fallback == "" {
+			out.Fallback = string(fb)
+		}
+		if res[i], err = Finish(raw, s.limit, s.title, in.Test, p); err != nil {
+			return model.RenderOutput{}, err
+		}
+	}
+	out.Title, out.Text = res[0], res[1]
+	if len(res) > 2 {
+		out.HTML = res[2]
+	}
+	return out, nil
 }
 
-// PreviewResult is a preview.
-type PreviewResult struct {
-	OK       bool
-	Fallback string
-	Outputs  PreviewOutputs
-	Errors   []PreviewError
+// Finish is the finishing of one output (§3.5), in order: normalise a title, fit to the limit
+// (less the marker on a test job), add the marker, redact, replace an over-long result with the
+// redacted "[redacted-oversize]" (fail closed when that is still too long), and put the marker
+// back when redaction removed it. Every byte is a policy result or the exempt marker.
+func Finish(o string, limit int, title, test bool, p redact.Policy) (string, error) {
+	if title {
+		o = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(o))
+	}
+	reserve := 0
+	if test {
+		reserve = utf8.RuneCountInString(TestPrefix)
+	}
+	o = Truncate(o, limit-reserve)
+	prefix := ""
+	if test {
+		prefix = TestPrefix
+		o = prefix + o
+	}
+	o, err := p.Apply("", o)
+	if err != nil {
+		return "", redact.ErrPolicy
+	}
+	if utf8.RuneCountInString(o) > limit {
+		if o, err = p.Apply("", prefix+redact.MaskOversize); err != nil || utf8.RuneCountInString(o) > limit {
+			return "", redact.ErrPolicy
+		}
+	}
+	if test && !strings.HasPrefix(o, TestPrefix) {
+		o = TestPrefix + o
+		if utf8.RuneCountInString(o) > limit {
+			return "", model.ErrTestMarker
+		}
+	}
+	return o, nil
 }
 
-// Validate checks overrides (stub).
-func (e *Engine) Validate([]string, model.TemplateOverrides) []core.FieldIssue { return nil }
-
-// Preview renders the sample (stub).
-func (e *Engine) Preview(context.Context, string, model.TemplateOverrides, redact.Policy) (PreviewResult, error) {
-	return PreviewResult{}, nil
-}
+// renderDeadline bounds the template executions of one render (§4.1).
+const renderDeadline = 2 * time.Second
