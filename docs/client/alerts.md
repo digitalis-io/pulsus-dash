@@ -28,7 +28,7 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/alerts/links/hash.ts`, `pin.ts` | the query hash (T16-032); `pinCandidate`, `applyIntent` |
 | `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | the rule, contact-point and preview methods; the stub's rule store and preview, loaded on first use (the stub is in the initial bundle, the rule validator is not) |
 | `src/data/decode.ts` | `decodeRulePreview` |
-| `src/state/useRuleListParams.ts` | the Rules room's `q` and `link` URL keys |
+| `src/state/useRuleListParams.ts` | the Rules room's `q`, `link` and `state` URL keys; `RULE_STATES` |
 | `src/state/useLeaving.ts` | `isLeaving(router, path)`, `useIsLeaving()`, `stillOn(router, key)`: the data router (provided by `App`), read live, has left `path` or is on its way elsewhere |
 | `src/pages/alerts/` | `RulesPage`, `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `RulePreview`, `RuleSideCards`, `PinDialog`, `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
 | `src/i18n/messages.alerts.ts`, `src/alerts/t.ts` | the `alerts.*` strings and `ta()`, their own catalogue so they load with the alerts route chunks (the sidebar's and Explore's few are in `messages.en-GB.ts`) |
@@ -37,7 +37,7 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 
 | Path under `/t/:tenant/` | Route id | Page |
 |---|---|---|
-| `alerts/rules?q&link` | `alertRules` | `RulesPage` |
+| `alerts/rules?q&link&state` | `alertRules` | `RulesPage` |
 | `alerts/rules/new` | `alertRuleNew` | `RuleEditorPage` (new) |
 | `alerts/rules/:uid` | `alertRule` | `RuleEditorPage` (edit) |
 
@@ -168,11 +168,24 @@ author has left the editor. Sign-in, sessions and sign-out are deferred to #60 (
 principal, no sign-out); when they land, these cache writes must be tied to the session that sent
 the request and dropped once it has ended.
 
+## Rule state in the list (#576 part A)
+
+Each row of the Rules room shows the rule's **State** and **Last evaluated** columns from the list
+item (`AlertRuleListItem`, [alert rules API](../server/alert-rules-api.md)): `RuleStateTag` draws
+the state's glyph and name, with the count of instances in that state when there are any (`■
+firing · 3`), in the state's colour from `theme/stateEncoding` (normal and resolved ok, pending
+watch, error degraded, firing failing, no data and paused unknown), never colour alone; the cell
+carries `data-rule-state`. **Last evaluated** is the age relative to the room's time anchor, with
+the exact date and time in its tooltip, or **Never** (`data-last-eval`). The **State** select
+(`kit/Select`) in the toolbar writes `state` to the URL (one of the seven states; **All states**
+removes it) and the list request sends it as `state`. The stub keeps a rule's state with
+`StubApi.setStubRuleState` (tests and the demo); a rule it never set is `normal`.
+
 ## Keyboard and accessibility
 
 Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
 type's arrows skip Anomaly and SLO burn, which are disabled and described by why; `/` focuses the
-Rules search. Fields are labelled as they read ("Query B", "Threshold value", "Label name 2");
+Rules search. A rule's state is a glyph and a name, never colour alone. Fields are labelled as they read ("Query B", "Threshold value", "Label name 2");
 outcomes are announced in a polite live region; severity is a glyph and a name, never colour alone.
 
 ## Look

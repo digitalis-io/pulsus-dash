@@ -3,8 +3,9 @@
 This page is for operators who run PulsusIX alerting: how the parts fit together, how failover
 behaves, what to configure, how to size it, what to watch and what to do when something breaks. It
 covers alerting as built through the dispatcher and the default route (#601), the delivery
-engine (#572) with the webhook, Slack and email integrations (#574), and the status route, admin
-metrics listener and synchronous-standby warning (#580). The user's view is
+engine (#572) with the webhook, Slack and email integrations (#574), the status route, admin
+metrics listener and synchronous-standby warning (#580), and the alert state and history API
+(#576 part A). The user's view is
 [Alerting](../user/alerting.md); the developer's is the
 [alerting server overview](../server/alerting.md). Deployment in general is
 [Deploying Pulsus Dash](deploy.md).
@@ -251,8 +252,9 @@ fenced transaction per deadline (about 70 groups per second at 20 000 groups). A
 **Postgres.** Per replica, up to `postgres.pool_max` (default 32) connections on the main URL and
 five on the lease URL.
 
-**Storage.** `alert_transitions` and `notification_deliveries` are kept 13 months in monthly
-partitions, and `rule_eval_stats` 30 days in daily partitions; `serve`'s 24 h maintenance run
+**Storage.** `alert_transitions`, `notification_deliveries`, `notification_job_log` and
+`alert_notifications` are kept 13 months in monthly partitions, and `rule_eval_stats` 30 days in
+daily partitions; `serve`'s 24 h maintenance run
 creates the leaves ahead and drops old ones. The same run prunes finished delivery jobs and the
 dispatcher's state, also with `alerting.delivery.enabled: false`: consumed outbox events after 7
 days, and `nflog` rows and closed lineages 28 hours (the repeat interval plus 24 h) after their
@@ -357,6 +359,15 @@ Alert on the metrics; the logs and tables in the third column find the cause
 | No synchronous standby | — (a setting, checked at start) | `alerting_sync_standby_missing`; `postgres.synchronousStandby` in the status |
 | Secret store | — | `secret not usable` warnings; `secret store disabled` at start-up |
 | Partitions | — | `alerting_partitions_failed` |
+
+**Alert history (#576).** Each notification job adds one `notification_job_log` row (about 0.3 KB)
+when its body is frozen, and one `alert_notifications` row (about 0.1 KB) per alert the body
+carries: a 4-alert notification to two integrations is two log rows and eight members. Over 13
+months, budget the history at about (notifications × integrations × (0.3 KB + 0.1 KB × alerts per
+notification)). The reads are bounded: every page statement reaches these tables and
+`alert_transitions` by index and stays under the 5 s statement timeout; a slow one answers `503`
+`query_timeout`, never a partial page. The history reads need the KEK: without it every
+id-bearing route answers `503 secret_store_unconfigured` (the rule list keeps working).
 
 ## Looking at the tables
 
@@ -624,6 +635,47 @@ the rows of a contact point:
 SELECT at, job_id, status, error_class, error FROM notification_deliveries
 WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unavailable') ORDER BY at DESC LIMIT 20;
 ```
+
+### Alert history reads failing
+
+The state and history routes ([alert state and history API](../server/alert-history-api.md))
+answer `503` with a `hint.reason` and log `alert history unavailable` with it:
+
+| `hint.reason` | Cause | Action |
+|---|---|---|
+| `secret_store_unconfigured` | no KEK, or the organisation's instance key (`orgs/<org>/alerting.instance-key`) cannot be opened | configure the KEK as for delivery ([KEK runbook](secrets-kek.md)); a lost KEK loses the key too, and new ids and cursors start after it is provisioned again |
+| `redaction_policy_failed` | the organisation's redaction policy is unusable | as for [redaction failures](#redaction-failures): `PUT` a valid policy |
+| `query_timeout` | a statement ran past 5 s | check that the follow-up indexes are built and valid (below); look for a very large window or a busy Postgres |
+| `store_unavailable` | Postgres trouble | fix Postgres; the reads are retried by the client |
+
+**Follow-up indexes.** `pulsus-dash migrate` builds two indexes after the migrations, concurrently
+(no writer is blocked): `alert_instances_active` (the default instance list) and
+`alert_transitions_rule` (a rule's history, built on each monthly leaf and attached). A run that
+was interrupted leaves an `INVALID` index; the next `migrate` drops and builds it again, and
+`migrate` fails until every one is valid. Until they are built the routes are correct, only
+slower. To check:
+
+```sql
+SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+WHERE c.relname IN ('alert_instances_active', 'alert_transitions_rule', 'alert_transitions_r13_rule');
+```
+
+**Masking is display-only.** The history routes mask labels, annotations, titles, contact point
+names and attempt reasons with the organisation's redaction policy before showing them. A user who
+can read a rule can still infer a masked value (from the row order, or by trying values against
+the label filter); grant `alert.rule.read` accordingly.
+
+## Upgrading to schema 18
+
+Migration 17 brings the alert history tables (#576 part A): `notification_job_log` and
+`alert_notifications` (new, empty, partitioned monthly), the `delivery_jobs_job_log` trigger, and
+the alerting maintenance functions replaced with the same signatures to keep their leaves. It is
+metadata only, under a 5 s lock timeout; the two follow-up indexes are built by `migrate`
+afterwards, concurrently. Run `pulsus-dash migrate` with the new binary; replicas on schema 17 keep
+serving and delivering: they never read the new tables, and their job updates fire the trigger, so
+a notification a schema-18 worker froze stays correct (outcome, attempts, finish time) whichever
+replica retries, finishes or prunes it. During the roll, jobs frozen by a schema-17 worker, and
+payloads built by a schema-17 dispatcher, have no history rows. Roll the replicas.
 
 ## Upgrading to schema 17
 

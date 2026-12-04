@@ -113,6 +113,17 @@ deferral can land after a resume. So a held job is sent after a resume within it
 a pause through its `expires_at` ends it `expired`, never earlier. Test jobs have no rule and are
 never held.
 
+**Membership at freeze (#576).** The transaction that stores a notification job's body also
+writes its `notification_job_log` row and one `alert_notifications` row per alert the body
+carries: the prefix of the selected alerts the integration kept (`RenderResult.Kept`, after its
+`maxAlerts` and the 4 MiB limit); the alerts it dropped are counted in the log's `truncated`. An
+alert is recorded by the payload's `key` (the hex of its episode key, rule id ‖ `labels_hash`, set
+by the dispatcher and never emitted by an integration) and its `pulsus_state` label. A payload
+whose alerts lack a key (an older dispatcher) and a test job record nothing. The log's `outcome`,
+`attempts` and `finished_at` are kept by the `delivery_jobs_job_log` trigger on every change of
+the job's status, attempt or `done_at`, whichever binary makes it, so they are final before the
+job can be pruned ([alert state and history API](alert-history-api.md#tables)).
+
 **Stored bodies.** The body is rendered once and stored in `delivery_jobs.body` (at most 4 MiB).
 Every retry and resend sends those bytes, even if the contact point or its templates change
 meanwhile. One key therefore always carries one body. A body stored by a schema-14 binary (no
