@@ -470,3 +470,24 @@ export class RuleConflictError extends ApiError {
     this.submitted = submitted;
   }
 }
+
+/** A linked rule on a board (`AlertRuleOverlay`, T16-035, #526 §3.1). */
+export type AlertRuleOverlay = S['AlertRuleOverlay'];
+/** A rule's state on a board: paused, else its worst live state, else normal. */
+export type OverlayRuleState = AlertRuleOverlay['state'];
+export type AlertOverlaySpan = S['AlertOverlaySpan'];
+export type AlertOverlayStep = S['AlertOverlayStep'];
+export type AlertOverlayMark = S['AlertOverlayMark'];
+export type AlertOverlayPanel = S['AlertOverlayPanel'];
+
+/**
+ * `GET /alerting/boards/{uid}/overlays` (#526 §3.1) with the response's weak ETag (null without
+ * one): the tag is sent back as `If-None-Match`, and a 304 answers the same object.
+ */
+export interface BoardAlertOverlays {
+  readonly board: string;
+  readonly from: number;
+  readonly to: number;
+  readonly rules: readonly AlertRuleOverlay[];
+  readonly etag: string | null;
+}

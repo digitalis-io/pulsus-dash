@@ -565,6 +565,23 @@ paths:
         '403': { description: A restricted data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Unknown rule or instance, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/boards/{uid}/overlays:
+    get:
+      operationId: getBoardAlertOverlays
+      tags: [alerting]
+      description: 'The board''s linked rules the caller can read, each once with its panels, live state and counts, and its proven lane history in [from, to): spans, firing steps, onset and resolution marks and problem series keys (T16-035, ALR-091 to ALR-094, #526). One READ ONLY snapshot. Rules the caller cannot read are absent; a restricted data scope answers no rules. The weak ETag is computed over the body after the scope, the rule filter and redaction made it. Hand-written handler; excluded from server generation.'
+      x-permission: board.read
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: from, in: query, required: true, schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: to, in: query, required: true, schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: If-None-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: The board's overlays, headers: { ETag: { description: Weak entity tag of the response, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/BoardAlertOverlays' } } } }
+        '304': { description: Not modified (If-None-Match) }
+        '400': { description: 'overlays.window.invalid at /from or /to: a bound absent or not ms, from ≥ to, to past now + 1 min, or over 400 days', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Unknown or deleted board, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason redaction_policy_failed, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/jobs/{job}/attempts:
     get:
       operationId: listJobAttempts
@@ -2090,6 +2107,91 @@ components:
         flaps: { type: integer, format: int64, description: Flap onsets (the flapping flag set) in the window }
         lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
         lastEvalStatus: { type: string, enum: [ok, error, noData] }
+    BoardAlertOverlays:
+      type: object
+      additionalProperties: false
+      description: 'One board''s alert overlays in [from, to) (T16-035, #526): every readable linked rule once, in uid order, no cap.'
+      required: [board, from, to, rules]
+      properties:
+        board: { type: string }
+        from: { $ref: '#/components/schemas/EpochMs' }
+        to: { $ref: '#/components/schemas/EpochMs' }
+        rules: { type: array, items: { $ref: '#/components/schemas/AlertRuleOverlay' } }
+    AlertRuleOverlay:
+      type: object
+      additionalProperties: false
+      description: 'A linked rule on a board: its head fields, its panels with their link state, its live state and counts, and its proven history in the window. problem is unknown, and problemKeys empty, when a cap was hit or some time is unproven.'
+      required: [uid, kind, for, title, severity, paused, condition, queryRefs, panels, state, counts, problem, problemKeys, spans, steps, marks, truncated]
+      properties:
+        uid: { type: string }
+        kind: { type: string }
+        for: { type: string, description: The head spec's for }
+        title: { type: string, description: Redacted for display }
+        severity: { type: string, enum: [SEV1, SEV2, SEV3, SEV4] }
+        paused: { type: boolean }
+        condition: { type: object, additionalProperties: true, description: The head spec's condition verbatim }
+        queryRefs: { type: array, items: { type: string }, description: The refs of the rule's own queries, in spec order }
+        panels: { type: array, items: { $ref: '#/components/schemas/AlertOverlayPanel' } }
+        state: { type: string, enum: [firing, error, nodata, pending, silenced, maintenance, paused, normal], description: 'Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal' }
+        counts: { $ref: '#/components/schemas/AlertOverlayCounts' }
+        problem: { type: string, enum: [exact, unknown] }
+        problemKeys: { type: array, items: { type: string, pattern: '^[0-9a-f]{16}$' }, description: 'The raw series keys (labels hash) with a proven firing, silenced or maintenance segment; no cap' }
+        spans: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/AlertOverlaySpan' } }
+        steps: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/AlertOverlayStep' } }
+        marks: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/AlertOverlayMark' } }
+        truncated: { type: boolean, description: A span, step or mark cap was hit }
+    AlertOverlayPanel:
+      type: object
+      additionalProperties: false
+      required: [panel, refs, link]
+      properties:
+        panel: { type: string }
+        refs: { type: array, items: { type: string } }
+        link:
+          type: object
+          additionalProperties: false
+          required: [state]
+          properties:
+            state: { type: string, enum: [unverified, inSync, drifted] }
+            drift: { type: string, enum: [panel, rule, both] }
+    AlertOverlayCounts:
+      type: object
+      additionalProperties: false
+      description: 'Live instances: in total; firing neither silenced nor in maintenance; firing silenced; firing in maintenance; pending, nodata and error'
+      required: [total, firing, silenced, maintenance, pending, nodata, error]
+      properties:
+        total: { type: integer, format: int64 }
+        firing: { type: integer, format: int64 }
+        silenced: { type: integer, format: int64 }
+        maintenance: { type: integer, format: int64 }
+        pending: { type: integer, format: int64 }
+        nodata: { type: integer, format: int64 }
+        error: { type: integer, format: int64 }
+    AlertOverlaySpan:
+      type: object
+      additionalProperties: false
+      description: 'One interval of the lane: to null is open (the state holds now); clipped began before the proven start.'
+      required: [from, to, clipped, state]
+      properties:
+        from: { $ref: '#/components/schemas/EpochMs' }
+        to: { type: [integer, 'null'], format: int64 }
+        clipped: { type: boolean }
+        state: { type: string, enum: [firing, silenced, maintenance, pending, nodata, error, unknown] }
+    AlertOverlayStep:
+      type: object
+      additionalProperties: false
+      description: The firing instances from at on (silenced and in maintenance included); n null is unproven
+      required: [at, n]
+      properties:
+        at: { $ref: '#/components/schemas/EpochMs' }
+        n: { type: [integer, 'null'] }
+    AlertOverlayMark:
+      type: object
+      additionalProperties: false
+      required: [at, kind]
+      properties:
+        at: { $ref: '#/components/schemas/EpochMs' }
+        kind: { type: string, enum: [onset, resolved] }
     AlertHistoryPage:
       type: object
       additionalProperties: false

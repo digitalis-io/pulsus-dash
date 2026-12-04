@@ -528,6 +528,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/boards/{uid}/overlays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The board's linked rules the caller can read, each once with its panels, live state and counts, and its proven lane history in [from, to): spans, firing steps, onset and resolution marks and problem series keys (T16-035, ALR-091 to ALR-094, #526). One READ ONLY snapshot. Rules the caller cannot read are absent; a restricted data scope answers no rules. The weak ETag is computed over the body after the scope, the rule filter and redaction made it. Hand-written handler; excluded from server generation. */
+        get: operations["getBoardAlertOverlays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/jobs/{job}/attempts": {
         parameters: {
             query?: never;
@@ -2035,6 +2052,93 @@ export interface components {
             lastEvalAt?: components["schemas"]["EpochMs"];
             /** @enum {string} */
             lastEvalStatus?: "ok" | "error" | "noData";
+        };
+        /** @description One board's alert overlays in [from, to) (T16-035, #526): every readable linked rule once, in uid order, no cap. */
+        BoardAlertOverlays: {
+            board: string;
+            from: components["schemas"]["EpochMs"];
+            to: components["schemas"]["EpochMs"];
+            rules: components["schemas"]["AlertRuleOverlay"][];
+        };
+        /** @description A linked rule on a board: its head fields, its panels with their link state, its live state and counts, and its proven history in the window. problem is unknown, and problemKeys empty, when a cap was hit or some time is unproven. */
+        AlertRuleOverlay: {
+            uid: string;
+            kind: string;
+            /** @description The head spec's for */
+            for: string;
+            /** @description Redacted for display */
+            title: string;
+            /** @enum {string} */
+            severity: "SEV1" | "SEV2" | "SEV3" | "SEV4";
+            paused: boolean;
+            /** @description The head spec's condition verbatim */
+            condition: {
+                [key: string]: unknown;
+            };
+            /** @description The refs of the rule's own queries */
+            queryRefs: string[];
+            panels: components["schemas"]["AlertOverlayPanel"][];
+            /**
+             * @description Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal
+             * @enum {string}
+             */
+            state: "firing" | "error" | "nodata" | "pending" | "silenced" | "maintenance" | "paused" | "normal";
+            counts: components["schemas"]["AlertOverlayCounts"];
+            /** @enum {string} */
+            problem: "exact" | "unknown";
+            /** @description The raw series keys (labels hash) with a proven firing, silenced or maintenance segment; no cap */
+            problemKeys: string[];
+            spans: components["schemas"]["AlertOverlaySpan"][];
+            steps: components["schemas"]["AlertOverlayStep"][];
+            marks: components["schemas"]["AlertOverlayMark"][];
+            /** @description A span */
+            truncated: boolean;
+        };
+        AlertOverlayPanel: {
+            panel: string;
+            refs: string[];
+            link: {
+                /** @enum {string} */
+                state: "unverified" | "inSync" | "drifted";
+                /** @enum {string} */
+                drift?: "panel" | "rule" | "both";
+            };
+        };
+        /** @description Live instances: in total; firing neither silenced nor in maintenance; firing silenced; firing in maintenance; pending, nodata and error */
+        AlertOverlayCounts: {
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            firing: number;
+            /** Format: int64 */
+            silenced: number;
+            /** Format: int64 */
+            maintenance: number;
+            /** Format: int64 */
+            pending: number;
+            /** Format: int64 */
+            nodata: number;
+            /** Format: int64 */
+            error: number;
+        };
+        /** @description One interval of the lane: to null is open (the state holds now); clipped began before the proven start. */
+        AlertOverlaySpan: {
+            from: components["schemas"]["EpochMs"];
+            /** Format: int64 */
+            to: number | null;
+            clipped: boolean;
+            /** @enum {string} */
+            state: "firing" | "silenced" | "maintenance" | "pending" | "nodata" | "error" | "unknown";
+        };
+        /** @description The firing instances from at on (silenced and in maintenance included); n null is unproven */
+        AlertOverlayStep: {
+            at: components["schemas"]["EpochMs"];
+            n: number | null;
+        };
+        AlertOverlayMark: {
+            at: components["schemas"]["EpochMs"];
+            /** @enum {string} */
+            kind: "onset" | "resolved";
         };
         AlertHistoryPage: {
             rule: components["schemas"]["AlertRuleRef"];
@@ -5347,6 +5451,69 @@ export interface operations {
                 };
             };
             /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getBoardAlertOverlays: {
+        parameters: {
+            query: {
+                from: components["schemas"]["EpochMs"];
+                to: components["schemas"]["EpochMs"];
+            };
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The board's overlays */
+            200: {
+                headers: {
+                    /** @description Weak entity tag of the response */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardAlertOverlays"];
+                };
+            };
+            /** @description Not modified (If-None-Match) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description overlays.window.invalid at /from or /to: a bound absent or not ms, from ≥ to, to past now + 1 min, or over 400 days */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown or deleted board */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason redaction_policy_failed, query_timeout or store_unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

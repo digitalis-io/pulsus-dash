@@ -1,0 +1,58 @@
+-- The board overlay read (#526 part A, T16-035): every statement runs in the request's
+-- organisation-bound READ ONLY snapshot (RLS, the alert_history floor) and names org_id
+-- explicitly (T11-002).
+
+-- BoardLinkBatch is one batch of a board's links to live rules (unlinked links are not shown on
+-- any board), each with its rule's head fields, keyset on (rule_id, panel_id) ascending. The
+-- query refs are the head spec's queries' refs in spec order.
+-- name: BoardLinkBatch :many
+SELECT l.rule_id, l.panel_id, l.refs, l.link_state, coalesce(l.drift, '')::text AS drift,
+       r.uid, r.kind, r.title, r.paused,
+       coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->>'for', '0')::text AS for_dur,
+       coalesce(v.spec->'condition', '{}'::jsonb)::text AS condition,
+       coalesce(ARRAY(SELECT q.value->>'ref' FROM jsonb_array_elements(coalesce(v.spec->'queries', '[]'::jsonb)) WITH ORDINALITY AS q(value, n)
+                      ORDER BY q.n), '{}')::text[] AS query_refs
+FROM alert_rule_links l
+JOIN alert_rules r ON r.org_id = l.org_id AND r.id = l.rule_id AND r.deleted_at IS NULL
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE l.org_id = sqlc.arg(org_id) AND l.board_uid = sqlc.arg(board_uid) AND l.link_state <> 'unlinked'
+  AND (l.rule_id, l.panel_id) > (sqlc.arg(after_rule)::uuid, sqlc.arg(after_panel)::text)
+ORDER BY l.rule_id, l.panel_id
+LIMIT sqlc.arg(lim);
+
+-- RuleInstanceCounts counts the live instances of the given rules by state and the silenced and
+-- maintenance bits (flags & 6).
+-- name: RuleInstanceCounts :many
+SELECT i.rule_id, i.state, (i.flags & 6)::smallint AS flags, count(*)::bigint AS n
+FROM alert_instances i
+WHERE i.org_id = sqlc.arg(org_id) AND i.rule_id = ANY(sqlc.arg(rule_ids)::uuid[])
+GROUP BY i.rule_id, i.state, (i.flags & 6);
+
+-- RuleWindowRows is a rule's rows of either kind in [from, to), newest first (served by
+-- alert_transitions_rule); the caller reads one more than its cap.
+-- name: RuleWindowRows :many
+SELECT t.at, t.labels_hash, t.from_state, t.to_state, t.flags_before, t.flags_after
+FROM alert_transitions t
+WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.at >= sqlc.arg(from_at) AND t.at < sqlc.arg(to_at)
+ORDER BY t.at DESC, t.id DESC
+LIMIT sqlc.arg(lim);
+
+-- RuleBoundaryRows is the raw scan of a rule's rows of either kind at to or later, oldest first;
+-- the caller keeps each key's first row and reads one more than its cap to know the scan was
+-- complete.
+-- name: RuleBoundaryRows :many
+SELECT t.at, t.labels_hash, t.from_state, t.to_state, t.flags_before, t.flags_after
+FROM alert_transitions t
+WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.at >= sqlc.arg(to_at)
+ORDER BY t.at, t.id
+LIMIT sqlc.arg(lim);
+
+-- RuleLiveInstances is a rule's live instances: key, state, flags and the time of its last row.
+-- name: RuleLiveInstances :many
+SELECT i.labels_hash, i.state, i.flags, i.history_since, i.is_placeholder
+FROM alert_instances i
+WHERE i.org_id = sqlc.arg(org_id) AND i.rule_id = sqlc.arg(rule_id);
+
+-- HistoryFloor is the transaction's alert history floor: rows before it are hidden by RLS.
+-- name: HistoryFloor :one
+SELECT pulsus_floor('alert_history')::timestamptz AS floor;

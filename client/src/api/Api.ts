@@ -10,6 +10,7 @@ import type {
 import type {
   AlertRule,
   AnnotationList,
+  BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
   RuleListRequest,
@@ -147,4 +148,15 @@ export interface Api {
     body: { readonly draft: PreviewDraft; readonly from: number; readonly to: number },
     signal?: AbortSignal,
   ): Promise<RulePreview>;
+  /**
+   * The board's alert overlays in the window (#526 §3.1, T16-035): `prior`, the last answer of
+   * the same window, sends its ETag as `If-None-Match`, and a 304 resolves to `prior` itself.
+   * 400 `invalid`, 404 `notFound`, 503 `unavailable`; an abort is re-thrown.
+   */
+  getBoardAlertOverlays(
+    uid: string,
+    w: { readonly fromMs: number; readonly toMs: number },
+    prior?: BoardAlertOverlays,
+    signal?: AbortSignal,
+  ): Promise<BoardAlertOverlays>;
 }

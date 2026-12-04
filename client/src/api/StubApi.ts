@@ -96,6 +96,7 @@ import {
 } from './types';
 import type {
   AlertRule,
+  BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
   RuleListRequest,
@@ -1121,5 +1122,17 @@ export class StubApi implements Api {
   ): Promise<RulePreview> {
     const r = await this.rules();
     return settle(() => r.preview(body, stubSeries, completeness(false)), signal);
+  }
+
+  async getBoardAlertOverlays(
+    uid: string,
+    w: { readonly fromMs: number; readonly toMs: number },
+    _prior?: BoardAlertOverlays,
+    signal?: AbortSignal,
+  ): Promise<BoardAlertOverlays> {
+    return settle(
+      () => ({ board: uid, from: w.fromMs, to: w.toMs, rules: [], etag: null }),
+      signal,
+    );
   }
 }

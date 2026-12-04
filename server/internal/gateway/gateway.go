@@ -59,6 +59,8 @@ type Deps struct {
 	// AlertHistory is the alert state and history read side (#576); nil (or a zero Org) answers
 	// every state and history route with 503.
 	AlertHistory core.AlertHistory
+	// AlertOverlays is the board overlay read (#526); nil (or a zero Org) answers it with 503.
+	AlertOverlays core.AlertOverlays
 	// Redaction is the redaction policy service; nil (or a zero Org) answers every redaction
 	// policy route with 503.
 	Redaction RedactionPolicies

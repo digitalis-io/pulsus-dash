@@ -277,3 +277,22 @@ type EvalBatch struct {
 	Events      []EventRow
 	Stats       []EvalStat
 }
+
+// RuleReadFilter keeps the rules of ruleIDs the caller may read (alert.rule.read, T16-036), in
+// any order; the overlay read passes each batch of linked rules through it before any other read
+// of them (T16-035). An error fails the whole read.
+type RuleReadFilter func(ctx context.Context, rc *RequestCtx, ruleIDs []uuid.UUID) ([]uuid.UUID, error)
+
+// AllRulesReadable is the filter of D12: the local principal reads every rule of its organisation.
+func AllRulesReadable(_ context.Context, _ *RequestCtx, ruleIDs []uuid.UUID) ([]uuid.UUID, error) {
+	return ruleIDs, nil
+}
+
+// AlertOverlays is the board overlay read (internal/alerting/overlays, T16-035): one JSON body
+// (BoardAlertOverlays) per board and window [from, to) holding every readable linked rule once.
+// Errors: ErrNotFound (an unknown or deleted board), ErrScopeDenied (an unset scope),
+// *HistoryUnavailable (503 with its reason), or a store error. A restricted scope answers a body
+// without rules.
+type AlertOverlays interface {
+	BoardOverlays(ctx context.Context, rc *RequestCtx, boardUID string, from, to time.Time) ([]byte, error)
+}

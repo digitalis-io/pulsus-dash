@@ -57,6 +57,7 @@ import {
 } from './types';
 import type {
   AlertRule,
+  BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
   RuleListRequest,
@@ -1054,5 +1055,14 @@ export class HttpApi implements Api {
       200,
     );
     return decoded(decodeRulePreview, data);
+  }
+
+  getBoardAlertOverlays(
+    _uid: string,
+    _w: { readonly fromMs: number; readonly toMs: number },
+    _prior?: BoardAlertOverlays,
+    _signal?: AbortSignal,
+  ): Promise<BoardAlertOverlays> {
+    return Promise.reject(new ApiError('unknown', 'not implemented'));
   }
 }
