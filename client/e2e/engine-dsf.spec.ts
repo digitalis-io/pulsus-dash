@@ -61,6 +61,7 @@ declare global {
       clear(): void;
     };
     __bodyReads: string[];
+    __dashProbeRangeStore?: { dropTenant(tenant: string): void };
   }
 }
 
@@ -642,6 +643,25 @@ test.describe('e2e:engine-dsf', () => {
           { timeout: 30_000 },
         )
         .toBe('within');
+      // Every owner dropped (#613 review): the frames (a page without charts), the query cache and
+      // the range store. Each chunk's array is collected and released: the table returns to its
+      // baseline, empty. A broken `chunk-release` keeps them.
+      await navigate(page, `/t/demo/boards?refresh=off${ENGINE}`);
+      await expect(page.locator('[data-chart-frame]')).toHaveCount(0);
+      await page.evaluate(() => {
+        window.__dashProbeRangeStore?.dropTenant('demo');
+        window.__dashProbeQueries?.clear();
+      });
+      await expect
+        .poll(
+          async () => {
+            await cdp.send('HeapProfiler.collectGarbage');
+            await page.evaluate(() => new Promise((r) => setTimeout(r, 100)));
+            return (await chunkStats(page))?.count ?? -1;
+          },
+          { message: 'the table empties once every owner is gone', timeout: 30_000 },
+        )
+        .toBe(0);
     });
   });
 
