@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.11-rc · 2026-12-03 |
+| **Version** | 1.12-rc · 2026-12-04 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -470,7 +470,7 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
     retention job lag, replication lag, connection use;
   - Board "AI": runs, tokens, cost, latency, budget exhaustion;
   - Board "Client experience": frame-time p99 by tier, cold-load p75;
-  - **Alert pack**:
+  - **Alert pack** (installed by #645, part B of #577):
     - evaluator lag > 2 intervals;
     - no alerting leader for > 30 s, or more than one for > 20 s ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §11);
     - Postgres clock offset > 2 s for 5 min; alert outbox oldest pending > 60 s;
@@ -481,6 +481,16 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
     - Postgres replication lag > 30 s;
     - partition horizon < 1 grain ([T11](T11-postgres-schema.md) T11-021);
     - Postgres free disk < 2 × projected 30-day derived-state growth (T19-016).
+
+- **Leader and pipeline conditions Postgres can see (#577 part A).** The pack's rows that
+  Postgres alone can judge are pipeline watchdog kinds
+  ([ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [T16](T16-alert-evaluator.md)
+  T16-011): evaluator lag beyond 2 intervals (`rule_not_evaluating`, `evaluation_stalled`), no
+  leader for more than 30 s (`no_leader`, from `job_leases.vacant_since`), the outbox oldest pending
+  above 60 s (`outbox_stalled`) and a stuck dispatcher (`dispatch_stalled`), and a failing contact
+  point (`integration_failing`, T16-017). They page the fallback contact point from any replica,
+  with no leader and no dispatcher. More than one leader and the clock offset are metric rules of
+  the alert pack (T19-011, #645).
 
 #### T19-012 — Self-telemetry never blocks
 **MUST** — If the self-telemetry target is down, self-telemetry MUST be buffered (bounded at
@@ -715,3 +725,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.9-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) (owner direction 2026-12-02): §4.1 the `evaluator` role is a leader candidate (one leader, hot standbys; every `all` replica until split roles ship); §4.3 NTP on Postgres hosts; §4.4 Helm `evaluator.shards: 1`; §4.5 and T19-008 the leader's SIGTERM handover; §4.6 HA diagram, Postgres failover behaviour and new T19-019 (synchronous standby for the no-duplicate guarantee); §4.7 L sizing: one 8 vCPU leader + standby, within ADR-0073 §12; §4.8 per-org budgets on the leader; §4.10 pipeline board and leader alerts; §5, §7, §10, §11 updated. Removed: shard leases and "32 shards" from the role table, Helm values and diagram. #568 plan review: T19-008 the leader cancels tick transactions in flight and releases so a standby leads within 2 s of SIGTERM (was: wait ≤ 5 s); §4.3 no transaction-mode pooler in front of the lease connection |
 | 1.10-rc | 2026-12-03 | #571: §4.9 `[kek]` uses `key_ref` (a secret reference) and unwrap-only `extra_key_refs`, replacing `path` |
 | 1.11-rc | 2026-12-03 | #580: T19-019 the warning is checked after each members heartbeat until it has warned once (the first replica warns when a second joins); T19-018 built as `server.admin_listen` |
+| 1.12-rc | 2026-12-04 | #577 part A, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md): §4.10 the leader and pipeline rows Postgres can see are pipeline watchdog kinds that page the fallback contact point from any replica; the alert pack (more than one leader, the clock offset) is #645 |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-12-04 |
+| **Version** | 1.22-rc · 2026-12-04 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -706,6 +706,33 @@ insert by the invoker trigger `notification_deliveries_template_fallback`, so a 
 rows carry it too). Three nullable columns without a default: metadata only, no rewrite, no new grant
 (T11-012); a schema-14 binary ignores them and leaves them NULL. The template library
 (`notification_templates`) is #573 part B.
+
+**#577 pipeline watchdog** (migration 18, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)):
+`job_leases.vacant_since timestamptz` (when `alerting/leader` became vacant: a graceful release
+stamps its `now()`, the watchdog's first observation of an expired lease `expires_at`, or `now()`
+for a lease never held or released by an older binary; a stamp older than `acquired_at` is
+stale); `dispatch_state.flush_stamp_capable boolean`, `flush_progress_at timestamptz`,
+`flush_progress_token bigint` (the dispatcher's capability, written with its term's token at its
+first fenced write per organisation in a term, and its progress stamp). Six new tables with the
+RLS template and `SELECT, INSERT, UPDATE, DELETE` for `pulsus_app`: `pipeline_alerts (org_id,
+kind, subject)` (the six kinds, `state` firing or resolved, `since`, `clear_since`, `resolved_at`,
+`detail jsonb`); `pipeline_notify_state (org_id)` (`checked_at`, `fallback_uid`, `blocked`
+`no_fallback` or `no_destination`; its row lock admits one watchdog per organisation);
+`pipeline_lanes (org_id, fallback_uid, integration_uid)` (`retired`, `lineage_id`, `seq NOT NULL
+DEFAULT 0`, `first_key`, the outstanding `job_id` and `job_members`, the trigger's copy
+`job_outcome` and `job_done_at`, `last_sent_at`; partial index `pipeline_lanes_job (org_id,
+job_id) WHERE job_id IS NOT NULL`); `pipeline_member_sent (org_id, fallback_uid, integration_uid,
+kind, subject)` (`sent_state`, `delivered_at`); `pipeline_integration_health (org_id,
+contact_point_id, integration_uid)` (`consecutive_failures`); `pipeline_integration_outcomes
+(org_id, job_id)` (`contact_point_id`, `integration_uid`, `at`, `outcome` delivered or failed; 16
+minutes kept). The invoker trigger `delivery_jobs_integration_outcome` (`AFTER UPDATE OF status`
+when a `notification` job leaves `pending`) logs the outcome once (`delivered`; `failed` at any
+attempt count; `expired` after a send as `failed`; an unsent expiry nothing), moves the run only
+when it logged, and copies every terminal status to the job's lane. Nullable column adds and new
+tables: metadata only (T11-012); a schema-17 binary never reads the columns and its workers fire
+the trigger. migrate's follow-up step (T11-013) builds `contact_points_fallback`, `UNIQUE (org_id)
+WHERE is_fallback AND deleted_at IS NULL`, concurrently; the contact-point API also checks it under
+the advisory lock `hashtextextended('pulsus.cpflags:' ‖ org, 0)`.
 
 **#574 Slack and email** (migration 16): `delivery_jobs.integration_kind text NOT NULL DEFAULT
 'webhook'` (the kind a job was enqueued for: written by every enqueue, returned by the claim; a
@@ -1671,3 +1698,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.19-rc | 2026-12-04 | #573 (migration 15): §4.6 `contact_points.templates`, `delivery_jobs.template_fallback` and `notification_deliveries.template_fallback`, nullable without a default, and the trigger copying the job's flag to its delivery rows |
 | 1.20-rc | 2026-12-04 | #574 (migration 16): §4.6 `delivery_jobs.integration_kind` (constant default `webhook`) and `nflog_lineages.msgid_domain`; the route revision trigger compares each integration's kind; the payload's `thread` and `msgDomain` |
 | 1.21-rc | 2026-12-04 | #575 (migration 17), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) (Proposed): §4.6 `notification_policies`; `dispatch_state.policy_version`, `switched_at`; `notify_groups` routed columns and nullable `rule_id`; `notify_alerts.route_ids` and `notify_alerts_key`; `contact_points.receiver_revision`; the receiver revision, in-use and dispatch guard triggers |
+| 1.22-rc | 2026-12-04 | #577 part A (migration 18), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md): §4.6 `job_leases.vacant_since`, the dispatcher's progress columns on `dispatch_state`, the six pipeline tables (alerts, notify state, lanes, member sent, integration health and outcomes), the outcome trigger on `delivery_jobs`, `pipeline_lanes_job`, and the follow-up unique index `contact_points_fallback` |
