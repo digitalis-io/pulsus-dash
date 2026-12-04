@@ -4,8 +4,10 @@ The dispatcher (`internal/alerting/dispatch`, #601) turns the evaluator's outbox
 notifications. It runs on the alerting leader after the evaluator in every pass, writes only in
 fenced, organisation-bound transactions, and hands each notification to the
 [delivery engine](alert-delivery.md) as `delivery_jobs` rows in the same transaction that
-records it in `nflog`. Until routing (#575) there is one route, the organisation's **default
-contact point**, and one aggregation group per rule.
+records it in `nflog`. An organisation that never saved a
+[notification policy](alert-routing.md) (version 0) has the **interim route**: the default
+contact point and one aggregation group per rule. Once it saves one, the dispatcher switches to it
+at a boundary it assigns and routes by it ([Routing](#routing)).
 
 This page is item 6b of the [alerting reading order](alerting.md#reading-order). The operator's
 view is [Operating alerting](../operations/alerting.md); the user's is
@@ -13,6 +15,8 @@ view is [Operating alerting](../operations/alerting.md); the user's is
 
 Design: [ADR-0076](../../designs/adr/0076-notification-episodes-and-lineages.md) (episodes,
 deadlines, lineages, triggers),
+[ADR-0077](../../designs/adr/0077-policy-groups-by-receiver-and-label-set.md) (routed groups, the
+cutover, merged timings, per-rule notify, catch-up),
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §3 to §5 (the leader, the
 outbox, the keys), [T16](../../designs/technical/T16-alert-evaluator.md) §4.8 (T16-013,
 T16-029, T16-040), [T11](../../designs/technical/T11-postgres-schema.md) §4.6 and §4.11.
@@ -209,8 +213,112 @@ the receiver.
 
 ### The timings
 
-`dispatch.DefaultTiming`: GroupWait 10 s, GroupInterval 5 min, RepeatInterval 4 h (T16 §4.8).
-They are constants until routing brings per-route timings (#575).
+At version 0, `dispatch.DefaultTiming`: GroupWait 10 s, GroupInterval 5 min, RepeatInterval 4 h
+(T16 §4.8). A routed organisation takes its policy's ([Routing](#routing)).
+
+## Routing
+
+From an organisation's first saved [policy](alert-routing.md) on, every one of its groups is
+decided by the rules below (#575, ADR-0077); at version 0 the rules above apply unchanged.
+
+**Groups and copies.** A routed group is a (receiver reference, group labels) pair: key
+`r1|<ref>|{labels}`, `rule_id` NULL, `receiver_ref` the contact point uid or `@default`,
+`group_labels` its labels. An episode has one **copy** (`notify_alerts` row) in each group it is
+placed in, with `route_ids`: every route of the routed version that places it there (one alert
+matching two `continue` siblings of one receiver and labels is one copy with both ids). Every copy
+of an episode carries its content; a fold updates them all. The interim route's groups that an
+organisation had at its first save stay as they are (`route_ids` NULL, reference `@default`).
+
+**Placement** happens only when an episode opens and at a switch (`FoldPlaced`, `Place`):
+
+| Event | Placement |
+|---|---|
+| An episode opens | it joins every match of `Route(routed version, routing labels)`, one copy per group; a label change or a same-tick restate inside the open episode moves nothing |
+| A new group | created with `next_flush_at = max(visible + the shortest wait of its routes, enabled_at)` and `decided = false`; while undecided, each new copy lowers its deadline to that copy's value; a decided group keeps its deadline |
+| The switch | per receiver reference of the new version's matches: a copy in a group of that reference is kept (its `route_ids` recomputed); otherwise copies are added in the matched groups (deadline from `max(origin, B) + wait`); copies in groups of references no longer routed to are deleted (withdrawn) |
+
+### The cutover
+
+The policy save writes only the version; the leader applies it (§4.1):
+
+1. At the start of a pass, an organisation whose head is ahead of `dispatch_state.policy_version`
+   gets a cut, in the term's memory: B = the leader's clock, E_B = its newest outbox event id.
+2. Until the switch, its ingest folds only events up to E_B, and its flushes take only deadlines
+   before B, with cutoffs at most E_B (the routed version still applies).
+3. After the flush phase, the **switch** is one fenced transaction: it locks `dispatch_state` and
+   every group (hash order), re-checks that no event up to E_B is pending and no deadline before
+   B is left, then (a0) ends a deleted rule's open copies at `max(start, deleted_at)` keeping
+   their placement, (a) places every open episode (in alert-key order) under the new version,
+   (b) clears every cutoff, and (d) sets `policy_version` and `switched_at = B`.
+4. **Stall.** When a deadline before B is left at the end of the pass (a group failed or was not
+   reached), the cut is dropped (`dash_alerting_policy_cutover_deferred_total`) and the
+   organisation's normal pass runs at once, with no E_B or B limit; the next pass assigns a fresh
+   B. With only events up to E_B pending, the cut is kept for the next pass.
+
+A crash rolls the switch back and a new term assigns its own B; a committed switch is seen by the
+next term (`policy_version` = P).
+
+### The routed flush
+
+A due group of a routed organisation (a routed group or a retained legacy one) is decided once,
+in one fenced transaction:
+
+1. **Catch-up.** W* is the latest `next_flush_at + k·GroupInterval` at or before now, and before B
+   while a cut is pending; skipped deadlines are subsumed and repeats coalesce. The same W* drives
+   the hold, the decision and the next deadline (W* + GroupInterval).
+2. **Contributing rules** are the rules of the group's copies and of the latest row's members.
+   **Held** are those with a pause span holding W* (`RulePauseHolds`, #616); when all are held,
+   nothing is decided and the cutoff is cleared.
+3. **Cutoff.** A routed group's is organisation-wide (its newest pending event; a legacy group's:
+   its rule's), at most E_B during a cut, stored with `cutoff_holds` and re-taken when the held
+   rules change; while an event up to it is pending, the deadline is deferred.
+4. **`RoutedSnapshot`**, one statement: the reference's contact point (the live default for
+   `@default`, else the live contact point of that uid) with its `receiver_revision`, the
+   organisation's route revision, and the rules' heads. A rule the snapshot shows paused is held
+   too. A deleted rule's open copies end at `max(start, deleted_at)` (a rule gone at W*) and stay
+   eligible.
+5. **Retire** the recorded receiver's lineage when the contact point changed, or its revision:
+   `@default` compares `notify_route_state.revision`, an explicit uid its own `receiver_revision`
+   (bumped by `pulsus_receiver_revision` on a change of `deleted_at` or the integrations'
+   `(uid, disabled)`, not of `is_default`). So switching the default away retires only `@default`
+   groups, and toggling an integration only the explicit groups that name it.
+6. **Per-rule notify.** Each nflog member records its rule's `notify_revision` as `n`; a latest
+   member whose rule's revision differs (a legacy member without `n` reads the group's
+   `notify_revision`) is **fresh**: neither kept nor resolved. No lineage is retired for notify.
+7. **Timings.** The shortest GroupInterval and RepeatInterval over every route in every present
+   copy's `route_ids` (a NULL or unknown route counts as the root).
+8. **Window.** Eligible are the copies of notifying, non-held rules. Active: the eligible copies
+   running at W*. **H**: the latest firing members of held, still-notifying rules whose copy is
+   still in the group and whose `n` is the rule's revision. Resolved: the eligible, non-fresh
+   latest firing members that ended. A latest member whose copy left the group (**withdrawn**) is
+   in none of them.
+9. **Decide** (first match), then the row's firing set is Active ∪ H; cleanup as above; `decided`
+   is set.
+
+| # | Condition | Reason, status |
+|---|---|---|
+| 1 | no latest row (or one with no firing member), nothing eligible active | none |
+| 2 | no latest row (or one with no firing member), or an active member is fresh | `first`, firing, in the open lineage (resolved members ride along) |
+| 3 | an active member is not in the latest firing set | `new_alerts`, firing |
+| 4 | nothing active, H empty, Resolved not empty | `all_resolved`, resolved (jobs only with `sendResolved`) |
+| 5 | Resolved not empty and `sendResolved` | `some_resolved`, firing (H stays firing: a partial resolve) |
+| 6 | something active and W* − the latest `sent_at` ≥ RepeatInterval | `repeat`, firing |
+| 7 | otherwise | none; cleanup resets a group with nothing active and nothing retained (a withdrawn group ends with a `reset` row, no resolved) |
+
+The payload of a routed group carries its `groupKey`, `groupLabels`, the `routeId`/`routePath` of
+its first copy's route, the routed fingerprints (16 hex of SHA-256("fp1" ‖ rule ‖ labels hash))
+and each alert's own rule fields; a retained legacy group keeps its payload fields and
+fingerprints.
+
+### The dispatch guard
+
+Every write transaction of this dispatcher (ingest, flush, switch, prune) first runs
+`SELECT set_config('pulsus.dispatcher', '2', true)`. The `pulsus_dispatch_guard` trigger on
+`notify_groups`, `notify_alerts`, `nflog_lineages`, `nflog`, `dispatch_state` and on
+`alert_events.consumed_at` (when it becomes set) refuses (P0001) any other write for an
+organisation that has saved a policy: a leader of the previous release, which knows only the
+interim route, changes nothing of it during a roll (its retention too). Its work is done late, and
+once, by the upgraded leader.
 
 ## nflog and lineages
 
@@ -223,7 +331,7 @@ lineage with a `first`.
 
 | Column | Meaning |
 |---|---|
-| `firing`, `resolved` | the sent identities, `[{"k": hex(key), "s": state, "t": start ms}]` |
+| `firing`, `resolved` | the sent identities, `[{"k": hex(key), "s": state, "t": start ms, "n": notify revision}]`; `n` (the rule's `notify_revision` when sent) is written by the routed flush only and is not part of the identity |
 | `firing_set_hash`, `resolved_set_hash` | `SetHash` of those members |
 | `reason` | `first`, `new_alerts`, `some_resolved`, `all_resolved`, `repeat`, `reset` |
 | `jobs` | the jobs enqueued with the row (0 for `reset` and an unsent `all_resolved`) |
@@ -287,7 +395,8 @@ it as a v4-compatible body ([webhook](webhook.md)); `notificationReason` carries
 
 Every replica's 24 h maintenance run calls `Prune`, whether `alerting.delivery.enabled` is true
 or not (finished delivery jobs are pruned in the same run); it needs no lease. With
-`cut = now − (RepeatInterval + 24 h)` it deletes, per organisation:
+`cut = now − (RepeatInterval + 24 h)` — for a routed organisation, the longest RepeatInterval of
+its routed version (at least 4 h) — it deletes, per organisation:
 
 - at most 10,000 consumed events with `consumed_at` older than 7 days (unconsumed events stay,
   for a later enablement);
@@ -315,7 +424,10 @@ by the dispatcher:
 | `dash_alerting_dispatch_jobs_total` | counter | delivery jobs enqueued |
 | `dash_alerting_dispatch_skipped_total` | counter; `reason` (`no_receiver`, `no_integration`) | deadlines that would have notified but had nowhere to go |
 | `dash_alerting_dispatch_deferred_total` | counter | deadlines waiting for their rule's events up to the cutoff |
-| `dash_alerting_dispatch_failed_total` | counter; `stage` (`orgs`, `ingest`, `decode`, `due`, `flush`, `gauges`) | failed steps |
+| `dash_alerting_dispatch_failed_total` | counter; `stage` (`orgs`, `ingest`, `decode`, `due`, `flush`, `gauges`, `cutover`) | failed steps |
+| `dash_alerting_policy_pending_seconds` | gauge | how long the oldest saved policy not yet switched to has been seen pending by this leader term |
+| `dash_alerting_policy_cutover_deferred_total` | counter | cuts dropped because a deadline before B was left (a failing or unreached group) |
+| `dash_alerting_dispatch_cutover_total` | counter; `outcome` (`switched`, `waiting`, `deferred`, `failed`) | switch attempts |
 | `dash_alerting_dispatch_flush_lag_seconds` | histogram | time from a deadline to its decision |
 
 The gauges read 0 whenever the term ends (the candidate calls `EndTerm` on every exit of a term,
@@ -371,3 +483,20 @@ service on the real evaluator) cover pausing (#616); the unit tests `TestFoldPau
 read and updated with delivery disabled) and
 `TestSchema13OldBinary` (`make itest-old-binary`) run the server; `TestTermEndHook` (leader) the
 term-end hook.
+
+Routing (#575): the unit tests `TestFoldPlacedTable` and `TestDecideTableRouted`; the itests
+`routing_itest_test.go` to `routing4_itest_test.go` (`TestFourteenAlertsOneNotification`,
+`TestRouteGroupWaitImported`, `TestMergedRoutesTimings`, `TestOneAlertTwoSiblings`,
+`TestKeptCopyRouteIdsRefreshed`, `TestShortIntervalBounded`, `TestCutCatchUpBeforeB`,
+`itest:routing-parity` `TestRoutingParity`, `itest:routing-simulator-parity`
+`TestSimulatorParity`, `TestSameEndpointTwoRefs`, `TestTwoRulesSameSeries`,
+`TestMigrationNoRepage`, `TestEditTwoRoutesOneReceiver`, `TestRoutedNotifyOffOn`,
+`TestRoutedRuleDeleted`, `TestDeletedBeforeSwitch`), `TestReceiverRevisionScopes`,
+`cutover_itest_test.go` (`TestSaveHeldOpen`, `TestBoundaryBothSides`, `TestTakeoverMoveInOutbox`,
+`TestCutoverStallDeferred`, `TestPruneUsesMaxRepeat`, and `itest:alert-ha-failover`'s routing part
+`TestCutoverLeaderKilled`: 200 random firings, resolutions and policy edits with the leader killed
+before and after the switch's commit and after an nflog row, and lost replies, decide exactly as
+without kills) and `pause_routed_itest_test.go` (`TestRoutedPauseCatchUp`,
+`TestRoutedHeldPartialResolve`, `TestHeldWithdrawn`, `TestHeldDisabledNotListed`);
+`TestDispatchGuardOldLeaderOldBinary` and `TestOldReleaseDeleteInUseOldBinary`
+(`make itest-old-binary`).

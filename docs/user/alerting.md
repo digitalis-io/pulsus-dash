@@ -283,10 +283,10 @@ gets the same `Idempotency-Key` and the same bytes, so it can drop the duplicate
 
 ### When a notification is sent
 
-Until notification policies arrive ([#575](https://github.com/digitalis-io/pulsus-dash/issues/575)),
-every notification goes to the organisation's **default contact point**, and the alerts of one
-rule form one group: one notification carries all of a rule's alerts. With no default contact
-point, nothing is sent (the operator sees `alerting_dispatch_no_receiver`).
+Until your organisation saves a [notification policy](#routing-notifications), every
+notification goes to the organisation's **default contact point**, and the alerts of one rule form
+one group: one notification carries all of a rule's alerts. With no default contact point, nothing
+is sent (the operator sees `alerting_dispatch_no_receiver`).
 
 | Timing | Value | Meaning |
 |---|---|---|
@@ -294,8 +294,8 @@ point, nothing is sent (the operator sees `alerting_dispatch_no_receiver`).
 | Group interval | 5 min | after that, the group is looked at every 5 minutes: new alerts and resolutions are sent at the next look |
 | Repeat interval | 4 h | a group whose alerts keep firing unchanged is sent again every 4 hours |
 
-These timings are fixed in this release. Each notification says why it was sent
-(`notificationReason`):
+These are the defaults; a notification policy sets them per route. Each notification says why it
+was sent (`notificationReason`):
 
 | Reason | When |
 |---|---|
@@ -318,6 +318,40 @@ a maintenance window do not notify.
 **A fresh start.** Changing the default contact point (another one, its integrations switched on or
 off, or the default removed and set again), or switching a rule's `notify` off and on, ends the
 current notifications of the affected groups and starts over with a `first` while alerts fire.
+With a notification policy, a group that names a contact point itself starts over only when that
+contact point changes (its integrations, or its deletion), and a rule's `notify` switched off and
+on is a `first` for that rule's alerts only, in the same group.
+
+### Routing notifications
+
+A **notification policy** (#575) decides, for every alert, which contact points get it and how
+alerts are grouped. It is a tree of routes: the root catches every alert; each route has
+matchers on the alert's labels (`=`, `!=`, `=~`, `!~`, regexes anchored), an optional contact
+point, and its own grouping and timings; a route without them inherits its parent's. Alerts go to
+the first matching route, or to every matching one when routes have `continue`. Alerts with the
+same contact point and the same values of the route's `groupBy` labels are one notification:
+`groupBy: ["service"]` sends one notification for all the alerts of a service, whichever rules
+raised them. The policy is set through the [notification policy API](../server/alert-routing.md)
+(the editor screen is coming), and its **simulator** shows where a set of labels would go, under
+the routed version, the saved head or a draft.
+
+- **When an edit applies.** A save is applied by the alerting leader within a few seconds: the
+  alerts already queued are notified under the previous version, then every firing alert is
+  placed under the new one. The API shows both versions (`version` and `routedVersion`).
+- **No re-page.** An alert that still goes to the same contact point with the same grouping keeps
+  its notification thread: no new `first`. Your first save, if it still sends to the default
+  contact point, moves nothing. An alert the new version sends elsewhere is dropped quietly by
+  the old contact point (no resolved notification) and arrives at the new one as `first`. Changing
+  a route's grouping does not move alerts that are already firing; new alerts use the new
+  grouping.
+- **Shortest timings win.** When alerts of several routes share one notification (same contact
+  point and group labels), the group waits the shortest `groupWait` before its first
+  notification, and uses the shortest `groupInterval` and `repeatInterval`.
+- **Durations** are written like `30s`, `5m`, `1h30m`, `2w` or `1y` (units `ms`, `s`, `m`, `h`,
+  `d`, `w`, `y`), at most 365 days; `groupInterval` is at least `1s`, and `repeatInterval` is at
+  least the `groupInterval`. A late look-up after an outage decides once, at the latest due time.
+- **Contact points in use.** A contact point a policy (or a current notification group) names
+  cannot be deleted: change the policy first.
 
 The operator can turn all notifications off (`alerting.delivery.enabled: false`); a test send
 then answers `409` with the reason `delivery_disabled`.
@@ -564,6 +598,7 @@ contact point editor.
 | States, NoData and Error policies, `for`, keep-firing, the Resolved hold, flapping and damping | available |
 | Delivery engine and the generic webhook, with retries, idempotency keys, signing and redaction | available |
 | Notifications: firing, NoData and Error alerts sent to the default contact point, one group per rule, 10 s / 5 min / 4 h, resolved notifications, no duplicate across failover | available ([when a notification is sent](#when-a-notification-is-sent)) |
+| Notification policy tree: routing to contact points, label grouping, per-route timings, the simulator (API) | available ([routing notifications](#routing-notifications)) |
 | Built-in redaction floor and the organisation's redaction policy (API; audited) | available ([redaction policy](../server/redaction.md)) |
 | Contact points API (create, edit, delete, write-only secrets), health with the refusal reason, and test send | available ([contact points API](../server/contact-points.md)) |
 | Pausing and resuming a rule | available ([pausing a rule](#pausing-a-rule)) |
@@ -574,7 +609,7 @@ contact point editor.
 | Per-receiver rate limits and the email digest | coming, [#633](https://github.com/digitalis-io/pulsus-dash/issues/633) |
 | The Slack app (threads, buttons) | designed (ALR-057), not yet scheduled |
 | Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
-| Notification policy tree: routing, grouping, per-route timings and inhibition | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
+| Inhibition, the policy's used-by view and import, the policy editor screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Alert state and history API, acknowledgement | coming, [#576](https://github.com/digitalis-io/pulsus-dash/issues/576) |
 | Evaluation watchdog, heartbeat, contact-point meta-alert | coming, [#577](https://github.com/digitalis-io/pulsus-dash/issues/577) |
 | Backtest | coming, [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |

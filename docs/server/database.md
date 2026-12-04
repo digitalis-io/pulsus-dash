@@ -622,6 +622,29 @@ supported`), so finish the roll before adding those integrations
 ([operating alerting](../operations/alerting.md#upgrading-to-schema-16)). There is no Down
 section (T11-012); the reverse is restoring migration 13's `pulsus_route_revision` and dropping
 the two columns (`TestMigration16`, as the production owner role).
+`server/migrations/00016_notification_policies.sql` (#575, T11 §4.6, [alert routing](alert-routing.md),
+[dispatcher](alert-dispatcher.md#routing)) adds one table, nullable or constant-default columns,
+one dropped NOT NULL, one index and three functions with their triggers, in one transaction under
+a 5 s lock timeout: no rewrite and no backfill (T11-012, T11-013). The index on `notify_alerts` is
+a plain build (the table is small, as for migration 13's pending-events index). A schema-15 binary
+serves schema 16 (`TestDispatchGuardOldLeaderOldBinary`, `TestOldReleaseDeleteInUseOldBinary`,
+`make itest-old-binary`). There is no Down section; the reverse is dropping the triggers,
+functions, index, columns and table, which loses only policies.
+
+| Object | Definition |
+|---|---|
+| `notification_policies` | `(org_id, version)` primary key; `tree jsonb` (at most 2 MiB, the API's JSON without route ids); `created_at`, `created_by_kind`, `created_by`. RLS template; `pulsus_app` has SELECT, INSERT, DELETE |
+| `dispatch_state.policy_version`, `.switched_at` | the version the dispatcher routes by (0: the interim route) and the boundary B of its switch |
+| `notify_groups.rule_id` | now nullable: NULL on a routed group |
+| `notify_groups.receiver_ref`, `.group_labels`, `.receiver_revision`, `.cutoff_holds`, `.decided` | a routed group's receiver reference (a uid or `@default`; NULL on a legacy group reads `@default`), its labels, the explicit receiver's revision of its last decision, the held rules when its cutoff was taken, and `false` until its first decision |
+| `notify_alerts.route_ids` | `text[]`, the routes placing a routed copy (CHECK: NULL or not empty); NULL on a legacy copy |
+| `notify_alerts_key` | index `(org_id, alert_key)`: a fingerprint's copies across groups |
+| `contact_points.receiver_revision` | `bigint NOT NULL DEFAULT 0`, bumped by `contact_points_receiver_revision` (`BEFORE UPDATE`, `pulsus_receiver_revision`) when `deleted_at` or the integrations' `(uid, disabled)` change; `is_default` does not count |
+| `contact_points_in_use` | `BEFORE UPDATE OF deleted_at ON contact_points` when it becomes set (`pulsus_contact_in_use`): takes the organisation's routing lock, then raises SQLSTATE `PD409` when a policy version in `[policy_version, head]` (`jsonb_path_exists(tree, 'strict $.**.receiver ? (@ == $u)')`) or a group's `receiver_ref` names the uid |
+| `*_dispatch_guard` | `BEFORE INSERT OR UPDATE OR DELETE` on `notify_groups`, `notify_alerts`, `nflog_lineages`, `nflog`, `dispatch_state`, and `BEFORE UPDATE OF consumed_at ON alert_events` when it becomes set (`pulsus_dispatch_guard`): raises P0001 unless `current_setting('pulsus.dispatcher', true) = '2'` (set by this release's dispatcher in each write transaction) or the row's organisation has no saved policy |
+
+The routing lock is `pg_advisory_xact_lock(hashtextextended('pulsus.routing:' || org_id, 0))`,
+taken by the policy save and by the in-use trigger.
 
 ## Row-level security
 

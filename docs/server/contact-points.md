@@ -200,6 +200,7 @@ A create or save runs in one transaction of the organisation, in the secret stor
 | invalid members | 422 | `invalid` | envelope with `fields[]` |
 | stale `If-Match` | 409 | `conflict` | `ContactPointConflict {error, current}` (read under the lock) |
 | uid taken (also a deleted one), second default, test running, integration disabled, test send with `alerting.delivery.enabled: false` | 409 | `conflict` | envelope, `hint.reason` `uid_taken`, `default_taken`, `test_running`, `integration_disabled`, `delivery_disabled` |
+| delete of a contact point a notification policy version in `[routedVersion, head]` or a group's receiver reference names (#575) | 409 | `conflict` | envelope, `hint.reason` `contact_point_in_use`, `hint.refs` `{versions: [...], groups: n}` |
 | `If-Match` absent | 428 | `invalid` | envelope |
 | a value written with no KEK configured (possible only with `alerting.delivery.enabled: false`, since delivery needs a KEK, #617) | 503 | `unavailable` | `hint.reason: secret_store_unconfigured` |
 | test send not enqueued by its deadline | 503 | `unavailable` | `hint.reason: test_timeout` |
@@ -213,7 +214,12 @@ is refused, and nothing is written.
 **Delete.** `DELETE` with `If-Match` deletes every secret of the contact point (`secret.delete`
 each), sets `deleted_at` and clears `isDefault`, then appends `contact_point.delete`. The uid stays
 reserved (a create with it answers `uid_taken`), and pending jobs of the contact point fail as
-`contact point deleted`.
+`contact point deleted`. A contact point that a [notification policy](alert-routing.md) version in
+`[routedVersion, head]` or a notification group's receiver reference names cannot be deleted: the
+`contact_points_in_use` trigger refuses the update (SQLSTATE `PD409`), whichever binary runs it,
+after taking the organisation's routing lock (so a delete racing a save that names the contact
+point lets exactly one commit), and the API answers 409 `contact_point_in_use` with the versions
+and the number of groups (read after the refused transaction; logged as `contact point in use`).
 
 **Audit order.** A create with two secrets appends `secret.set`, `secret.set`,
 `contact_point.create`; a delete `secret.delete` for each secret, then `contact_point.delete`. All

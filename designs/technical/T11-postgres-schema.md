@@ -716,6 +716,36 @@ set at open from `server.public_url`, never changed; NULL for an older writer's 
 `pulsus_route_revision()` compares each integration's `(uid, disabled, kind)`, so a kind switched
 in place on the live default bumps the route revision and retires the lineage. No new grant. The
 delivery payload gains `thread` (hex of the lineage's first nflog key) and `msgDomain`.
+**#575 notification policies** (migration 16,
+[ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)), one transaction:
+
+```sql
+CREATE TABLE notification_policies (org_id uuid NOT NULL REFERENCES orgs (id),
+  version bigint NOT NULL CHECK (version >= 1),
+  tree jsonb NOT NULL CHECK (octet_length(tree::text) <= 2097152),
+  created_at timestamptz NOT NULL DEFAULT now(), created_by_kind text NOT NULL, created_by uuid,
+  PRIMARY KEY (org_id, version));                      -- RLS template; SELECT, INSERT, DELETE
+ALTER TABLE dispatch_state ADD COLUMN policy_version bigint NOT NULL DEFAULT 0, ADD COLUMN switched_at timestamptz;
+ALTER TABLE notify_groups ALTER COLUMN rule_id DROP NOT NULL,       -- NULL for routed groups
+  ADD COLUMN receiver_ref text, ADD COLUMN group_labels jsonb, ADD COLUMN receiver_revision bigint,
+  ADD COLUMN cutoff_holds uuid[], ADD COLUMN decided boolean NOT NULL DEFAULT true;
+ALTER TABLE notify_alerts ADD COLUMN route_ids text[] CHECK (route_ids IS NULL OR cardinality(route_ids) >= 1);
+ALTER TABLE contact_points ADD COLUMN receiver_revision bigint NOT NULL DEFAULT 0;
+CREATE INDEX notify_alerts_key ON notify_alerts (org_id, alert_key);  -- plain: the table is small
+```
+
+Three invoker triggers: `contact_points_receiver_revision` (`BEFORE UPDATE`) adds 1 to
+`receiver_revision` when `deleted_at` or the integrations' `(uid, disabled)` change (not
+`is_default`); `contact_points_in_use` (`BEFORE UPDATE OF deleted_at`, when it becomes set) takes
+the organisation's routing lock (`pg_advisory_xact_lock(hashtextextended('pulsus.routing:' ||
+org_id, 0))`, also taken by a policy save) and raises SQLSTATE `PD409` when a version in
+`[policy_version, head]` or a group's `receiver_ref` names the uid; `*_dispatch_guard` (`BEFORE
+INSERT OR UPDATE OR DELETE` on `notify_groups`, `notify_alerts`, `nflog_lineages`, `nflog`,
+`dispatch_state`, and `BEFORE UPDATE OF consumed_at ON alert_events` when it becomes set) raises
+P0001 unless `current_setting('pulsus.dispatcher', true) = '2'` (each write transaction of the
+routing dispatcher sets it) or the row's organisation has no saved policy. Metadata only, no
+backfill (T11-012, T11-013); a schema-15 binary serves the schema, and its dispatcher writes for a
+routed organisation are refused.
 
 **#601 dispatcher** (migration 13, [ADR-0076](../adr/0076-notification-episodes-and-lineages.md)):
 `notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes),
@@ -1625,3 +1655,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.18-rc | 2026-12-03 | #601 (migration 13), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) (Proposed): §4.6 `notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes), `nflog_lineages` and `nflog` (random-id lineages, `(lineage, seq)` keys, sent identities) replace the earlier `nflog` sketch; `alert_rules.notify_revision` and `alert_events.visible_at`; the notify and route revision triggers; `alert_events_pending`; §4.11 lineage retention; T11-013 note on the plain `alert_events_pending` build |
 | 1.19-rc | 2026-12-04 | #573 (migration 15): §4.6 `contact_points.templates`, `delivery_jobs.template_fallback` and `notification_deliveries.template_fallback`, nullable without a default, and the trigger copying the job's flag to its delivery rows |
 | 1.20-rc | 2026-12-04 | #574 (migration 16): §4.6 `delivery_jobs.integration_kind` (constant default `webhook`) and `nflog_lineages.msgid_domain`; the route revision trigger compares each integration's kind; the payload's `thread` and `msgDomain` |
+| 1.20-rc | 2026-12-04 | #575 (migration 16), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) (Proposed): §4.6 `notification_policies`; `dispatch_state.policy_version`, `switched_at`; `notify_groups` routed columns and nullable `rule_id`; `notify_alerts.route_ids` and `notify_alerts_key`; `contact_points.receiver_revision`; the receiver revision, in-use and dispatch guard triggers |
