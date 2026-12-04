@@ -712,11 +712,9 @@ class EngineHost implements Backend {
       this.render.terminate();
       this.state = 'dead';
       showStatus(4, this.mode);
-      const why =
-        s === null
-          ? this.render.failure()
-          : `${String(s.status)}${s.reason === undefined ? '' : ` (${s.reason})`}`;
-      throw new Error(`engine status ${why}`);
+      // #611: a category only (`timeout`, `load-timeout`, `worker-error`, or the status number).
+      const why = s === null ? this.render.failure() : String(s.status);
+      throw Object.assign(new Error(`engine status ${why}`), { name: 'EngineBoot' });
     }
     this.up(s);
   }
@@ -995,10 +993,18 @@ class EngineHost implements Backend {
     markFailure('rum:engine_restart', { reason, mode: this.mode, tier: this.tier });
   }
 
-  /** The probe build: a restart or a failure ends every pending `synth()` and `chunk()`. */
+  /**
+   * The probe build: a restart or a failure ends every pending `synth()`, `chunk()`,
+   * `inputLog()` (no records) and test hook (`null`), so a replacement's reply never answers a
+   * retired worker's request (#611).
+   */
   private failSynths(reason: 'restart' | 'fatal'): void {
     for (const w of this.synthWaits.splice(0)) w.resolve({ ok: false, bytes: 0, reason });
     for (const w of this.chunkWaits.splice(0)) w.resolve(null);
+    for (const w of this.probeWaits.splice(0)) w('[]');
+    const hooks = [...this.hookWaits.values()];
+    this.hookWaits.clear();
+    for (const w of hooks) w('null');
   }
 
   private async restart(): Promise<void> {

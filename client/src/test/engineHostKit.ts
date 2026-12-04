@@ -5,7 +5,12 @@
 import { afterEach, beforeEach, vi } from 'vitest';
 import type { ChartEngine, FrameData, VisSpec } from '../engine/api';
 import { RoutingEngine } from '../engine/route';
-import { loadBackend, type Backend, type WorkerLike } from '../engine/wasm/engine';
+import {
+  loadBackend,
+  type Backend,
+  type EngineProbe,
+  type WorkerLike,
+} from '../engine/wasm/engine';
 import { fakeEngine } from './fakeEngine';
 import { CB, memory, RingView } from './ringView';
 
@@ -97,6 +102,8 @@ export interface Page {
 /** Page options: the decoder slot's callback; worker factory hooks (may throw, or fail posts). */
 export interface PageOptions {
   readonly onDecoderLost?: () => void;
+  /** The probe's hooks (a fault build: stub `VITE_ENGINE_FAULTS`). */
+  readonly probe?: EngineProbe;
   readonly spawn?: {
     readonly render?: (i: number, w: FakeWorker) => void;
     readonly pool?: (i: number, w: FakeWorker) => void;
@@ -147,6 +154,12 @@ export async function page(
   f.setTheme('dark');
   f.resize(300, 150, 1);
   await flush();
+  // A fault build's boot loads its faults first: wait for the render worker.
+  for (let i = 0; i < 50 && render.length === 0; i++) {
+    await new Promise((r) => {
+      setTimeout(r, 0);
+    });
+  }
   render[0]?.status(status);
   await flush();
   return {

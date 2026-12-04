@@ -133,7 +133,8 @@ describe('unit:boot-tiers', () => {
     expect(workers.map((w) => w.sent[0]?.forceT2)).toEqual([false, true]);
     expect(log.mock.calls).toEqual([
       [
-        'pulsus engine: mt failed: engine status 4 (requestDevice rejected: limit maxStorageBuffersPerShaderStage); trying mt-webgl2',
+        // #611: the status's category only, never the driver's words.
+        'pulsus engine: mt failed: engine status 4; trying mt-webgl2',
       ],
     ]);
   });
@@ -151,9 +152,7 @@ describe('unit:boot-tiers', () => {
     );
     expect(r.attempt).toEqual({ mode: 'mt', forceT2: true });
     expect(log.mock.calls).toEqual([
-      [
-        'pulsus engine: mt failed: engine status worker error: unreachable executed; trying mt-webgl2',
-      ],
+      ['pulsus engine: mt failed: engine status worker-error; trying mt-webgl2'],
     ]);
   });
 
@@ -194,9 +193,8 @@ describe('unit:boot-tiers', () => {
       log,
     );
     await expect(chain).rejects.toThrow(
-      'mt: engine status worker error: the script did not load or threw; ' +
-        'mt-webgl2: engine status worker error: the script did not load or threw; ' +
-        'st-webgl2: engine status worker error: the script did not load or threw',
+      'mt: engine status worker-error; mt-webgl2: engine status worker-error; ' +
+        'st-webgl2: engine status worker-error',
     );
     expect(log).toHaveBeenCalledTimes(2);
   });
@@ -213,9 +211,7 @@ describe('unit:boot-tiers', () => {
       ),
       vi.fn(),
     );
-    await expect(chain).rejects.toThrow(
-      'mt-webgl2: pulsus-engine: not an engine worker script; st-webgl2: pulsus-engine: not an engine worker script',
-    );
+    await expect(chain).rejects.toThrow('mt-webgl2: startup-error; st-webgl2: startup-error');
   });
 
   it('a wasm the manifest refuses stops the chain at once (no other tier fetched)', async () => {
@@ -246,5 +242,79 @@ describe('unit:boot-tiers', () => {
     expect(canvas2dReason({ ...ALL, failedThisSession: true }, 'mt: engine status timeout')).toBe(
       'boot-failed:mt: engine status timeout',
     );
+  });
+});
+
+describe('boot failures name categories only (#611, T05-013)', () => {
+  const SENTINELS = [
+    'SENTINEL_LABEL_job=checkout',
+    'SENTINEL_TOKEN_s3cr3t',
+    '/src/SENTINEL/path.rs',
+  ];
+  const leaky = `boom ${SENTINELS.join(' ')}`;
+  const REASON = 'pulsus-dash.engine-failed-reason';
+
+  afterEach(() => {
+    sessionStorage.clear();
+  });
+
+  /** Each tier fails a different way, each carrying the sentinels; `bootsAt` boots instead. */
+  const failing =
+    (bootsAt: string | null) =>
+    (w: Worker, a: Attempt): void => {
+      const name = a.forceT2 ? `${a.mode}-webgl2` : a.mode;
+      if (name === bootsAt) {
+        status(w, 2);
+        return;
+      }
+      if (name === 'mt') status(w, 4, leaky);
+      else {
+        w.message({ t: 'loaded' });
+        w.emit('error', { message: leaky, filename: '/src/SENTINEL/path.rs' });
+      }
+    };
+
+  /** The tier whose worker factory throws, the sentinels in its message. */
+  const spawnThrows = (inner: (a: Attempt) => Promise<Backend>) => (a: Attempt) =>
+    a.mode === 'st'
+      ? boot(
+          () => undefined,
+          [],
+          () => {
+            throw new TypeError(leaky);
+          },
+        )(a)
+      : inner(a);
+
+  it('a retry that boots: the log names categories, nothing is stored', async () => {
+    const { markOnFailure } = await import('./failFlag');
+    const log = vi.fn();
+    const r = await markOnFailure(() =>
+      bootChain(attemptsFor({ mode: 'mt', forceT2: false }), boot(failing('mt-webgl2')), log),
+    )();
+    expect(r.attempt).toEqual({ mode: 'mt', forceT2: true });
+    const out = log.mock.calls.flat().map(String).join('\n');
+    expect(out).toBe('pulsus engine: mt failed: engine status 4; trying mt-webgl2');
+    for (const x of SENTINELS) expect(out).not.toContain(x);
+    expect(sessionStorage.getItem(REASON)).toBeNull();
+  });
+
+  it('exhausted retries: the log, the rejection and the stored reason name categories only', async () => {
+    const { markOnFailure, sessionFailedReason, clearSessionFailed } = await import('./failFlag');
+    clearSessionFailed();
+    const log = vi.fn();
+    const chain = markOnFailure(() =>
+      bootChain(attemptsFor({ mode: 'mt', forceT2: false }), spawnThrows(boot(failing(null))), log),
+    )();
+    const want =
+      'mt: engine status 4; mt-webgl2: engine status worker-error; st-webgl2: startup-error';
+    await expect(chain).rejects.toThrow(want);
+    expect(sessionStorage.getItem(REASON)).toBe(want);
+    expect(sessionFailedReason()).toBe(want);
+    const out = [...log.mock.calls.flat().map(String), sessionStorage.getItem(REASON) ?? ''].join(
+      '\n',
+    );
+    for (const x of SENTINELS) expect(out).not.toContain(x);
+    clearSessionFailed();
   });
 });

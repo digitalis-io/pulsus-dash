@@ -1658,7 +1658,15 @@ which may hold labels, identifiers or source paths.
 | `restore-failed` | a device restore that found no device |
 
 The text itself (the panic's payload and location, the error's message, the driver's message) is
-never logged, in any build or mode. The worker's lines come from `dash-core`
+never logged, in any build or mode. The boot path is reduced the same way before anything is
+logged or stored in the session flag: a boot without a status is `engine status timeout`,
+`engine status load-timeout` or `engine status worker-error`; a failed status is `engine status
+<n>` (its reason is not posted); anything else that throws at startup (a worker the policy refuses,
+a compile error, an import that failed) is `startup-error` (`bootChain.ts` `bootReason`,
+`safeBootError`). A startup step after the status that throws (the pool's start) posts
+`startup-failed`, with no payload, and the host fails the worker set through recovery. A restart
+or a fatal failure also settles the probe build's pending `inputLog()` calls (no records) and test
+hooks (`null`). The worker's lines come from `dash-core`
 `recovery::lines`, which take a category only. An uncaptured GPU error logs `pulsus engine: gpu
 error: oom | validation | internal`.
 
@@ -1681,7 +1689,7 @@ Dawn SwiftShader adapter shows the same loss, which is why its WebGPU leg is rep
   `pulsus-dash.engine-failed`, or a new tab). A frame host's `data-engine-reason` says why a
   frame is not on the engine.
 - The console: `pulsus engine: ready on <tier>`, `pulsus engine: failed: <reason>` (e.g.
-  `mt: engine status worker error: …`), `pulsus engine: restarting after a trap: <category>`,
+  `mt: engine status worker-error`), `pulsus engine: restarting after a trap: <category>`,
   `pulsus engine: fatal: <category>`, `pulsus engine: device-lost:<reason>`,
   `pulsus engine: panic`, `pulsus engine: retrying:<count>:<reason>`,
   `pulsus engine: off: <reason>`, `pulsus engine: <tier>

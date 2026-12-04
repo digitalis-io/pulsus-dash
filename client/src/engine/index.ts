@@ -22,7 +22,7 @@ import { createContext } from 'react';
 import { setRangeDecoder, streamDecoder, type DecodeSession } from '../api/rangeDecoder';
 import type { ChartEngine } from './api';
 import { Canvas2DEngine } from './canvas2d/Canvas2DEngine';
-import { attemptsFor, bootChain } from './bootChain';
+import { attemptsFor, bootChain, safeBootError } from './bootChain';
 import {
   asRetry,
   bootPolicy,
@@ -106,7 +106,9 @@ export function defaultChartEngine(): ChartEngine {
             }
             return b;
           },
-          (e: unknown) => {
+          (err: unknown) => {
+            // #611: only categories go on (the route's log and reason, the session flag).
+            const e = safeBootError(err);
             setMode(
               countsAsFailure(e) ? { mode: 'canvas2d', reason: 'failed' } : { mode: 'canvas2d' },
             );

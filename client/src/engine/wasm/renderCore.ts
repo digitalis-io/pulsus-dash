@@ -567,12 +567,12 @@ export function runRender(b: RenderBindings): void {
   scope.addEventListener('message', (e) => {
     const m = e.data;
     if (m.t === 'boot') {
-      boot(m).catch((e: unknown) => {
-        // A throw before the status (the engine's start, its instantiation): Failed, with why, at
-        // once rather than at the boot timeout. A later throw is the engine's (a trap).
-        if (statusPosted) throw e;
-        const reason = e instanceof Error ? e.message : String(e);
-        scope.postMessage({ t: 'status', status: 4, adapter: '', cb: 0, reason });
+      boot(m).catch(() => {
+        // #611: only a category leaves the worker, never the error's text. A throw before the
+        // status (the engine's start, its instantiation) is status 4 at once rather than at the
+        // boot timeout; one after it (the pool's start) fails the worker set (`startup-failed`).
+        if (statusPosted) scope.postMessage({ t: 'startup-failed' });
+        else scope.postMessage({ t: 'status', status: 4, adapter: '', cb: 0 });
       });
       return;
     }

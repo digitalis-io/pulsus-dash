@@ -7,11 +7,16 @@
  * to decode).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeEngine } from '../../test/fakeEngine';
+import { CB, memory } from '../../test/ringView';
+import { RoutingEngine } from '../route';
+import { runRender, type RenderBindings } from './renderCore';
 import {
   canvases,
   flush,
   page,
   installEngineHost,
+  S,
   type FakeWorker,
   type PageOptions,
 } from '../../test/engineHostKit';
@@ -20,8 +25,11 @@ import {
   failureCategory,
   REPLAY_WINDOW_BYTES,
   RETAIN_READS,
+  loadBackend,
   type Backend,
   type DecodeSessionLike,
+  type ProbeHost,
+  type WorkerLike,
 } from './engine';
 
 installEngineHost();
@@ -491,4 +499,148 @@ describe('worker startup throws (#611 r2)', () => {
       if (how === 'post') expect(p.render[1]?.terminated).toBe(true);
     },
   );
+});
+
+describe('a startup step after the status throws (#611 r3)', () => {
+  /** A render worker running the real `runRender` on stub bindings; its posts wait for `deliver`. */
+  class BridgeWorker implements WorkerLike {
+    terminated = false;
+    readonly outbox: unknown[] = [];
+    private readonly listeners = new Map<string, ((e: unknown) => void)[]>();
+    private readonly inner: ((e: { data: unknown }) => void)[] = [];
+    constructor(b: RenderBindings) {
+      vi.stubGlobal('self', {
+        postMessage: (m: unknown) => this.outbox.push(m),
+        addEventListener: (_t: string, cb: (e: { data: unknown }) => void) => this.inner.push(cb),
+        requestAnimationFrame: () => 0,
+      });
+      runRender(b);
+      vi.unstubAllGlobals();
+    }
+    postMessage(msg: unknown): void {
+      for (const cb of this.inner) cb({ data: msg });
+    }
+    terminate(): void {
+      this.terminated = true;
+    }
+    addEventListener(type: string, cb: (e: unknown) => void): void {
+      this.listeners.set(type, [...(this.listeners.get(type) ?? []), cb]);
+    }
+    /** Hands the worker's first `n` posts (all, by default) to the host. */
+    deliver(n = this.outbox.length): void {
+      for (const m of this.outbox.splice(0, n)) {
+        for (const cb of this.listeners.get('message') ?? []) cb({ data: m });
+      }
+    }
+  }
+
+  /** Bindings whose `pool_start` throws (the sentinels in its message); every other call a no-op. */
+  const bindings = (status: number): RenderBindings => {
+    const own: Record<string, unknown> = {
+      mode: 'mt',
+      init: () => Promise.resolve({ memory: memory() }),
+      engine_start: () => Promise.resolve({ status, cb: CB, adapter: 'gpu' }),
+      engine_tick: () => '',
+      engine_wants_frame: () => false,
+      engine_decode_take: () => [],
+      pool_start: () => {
+        throw new Error(leaky);
+      },
+      probe: () => Promise.reject(new Error('no probe')),
+    };
+    return new Proxy(own, {
+      get: (t, k) => (typeof k === 'string' && k in t ? t[k] : () => undefined),
+    }) as unknown as RenderBindings;
+  };
+
+  it('a throwing pool_start: the worker says so (no text), the frame falls back, the decode settles', async () => {
+    const spies = quietConsole();
+    const lost = vi.fn();
+    const workers: BridgeWorker[] = [];
+    const { markSessionFailed } = await import('../failFlag');
+    const slot: { loaded: Promise<Backend> | null } = { loaded: null };
+    const c2d = fakeEngine();
+    const engine = new RoutingEngine(
+      () =>
+        (slot.loaded = loadBackend({
+          forceT2: false,
+          markFailed: markSessionFailed,
+          onDecoderLost: lost,
+          compile: () => Promise.resolve({} as WebAssembly.Module),
+          spawnRender: () => {
+            const w = new BridgeWorker(bindings(2));
+            workers.push(w);
+            return w;
+          },
+          spawnPool: () => {
+            throw new Error('no pool is asked for');
+          },
+          timeoutMs: 10_000,
+        })),
+      c2d,
+    );
+    const host = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    host.append(canvas);
+    document.body.append(host);
+    engine.createFrame(canvas, { timeZone: 'UTC', keyTarget: null, id: 'f1' }).setSpec(S);
+    await flush();
+    const w = workers[0];
+    expect(w?.outbox.map((m) => (m as { t: string }).t)).toEqual([
+      'loaded',
+      'status',
+      'startup-failed',
+    ]);
+    // The status first: the engine is up, and a decode opens.
+    w?.deliver(2);
+    const b = await (slot.loaded ?? Promise.reject(new Error('no backend')));
+    await flush();
+    const s = b.openDecode();
+    s.post(new Uint8Array(3).buffer);
+    // Then the failure: WebGL2, nothing drawn, so the engine ends.
+    w?.deliver();
+    await flush();
+    await expect(s.result).rejects.toMatchObject({ reason: 'gone' });
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(w?.terminated).toBe(true);
+    expect(canvases(host).at(-1)?.dataset['engine']).toBe('canvas2d');
+    expect(marks('rum:engine_fatal')).toEqual([{ reason: 'error', mode: 'mt', tier: 't2' }]);
+    const out = outputs(spies);
+    for (const x of SENTINELS) expect(out).not.toContain(x);
+  });
+});
+
+describe('probe waiters across a restart (#611 r3)', () => {
+  it('a hook and an input log pending at the restart settle; the replacement answers its own', async () => {
+    quietConsole();
+    vi.stubEnv('VITE_ENGINE_FAULTS', '1');
+    // The fault build's boot imports its faults first: loaded here, so the boot does not wait.
+    await import('../faults');
+    const hosts: ProbeHost[] = [];
+    const { p, b } = await decoding({
+      probe: {
+        onHost: (h) => {
+          hosts.push(h);
+        },
+      },
+    });
+    const oldHook = b.hook((req) => ({ t: 'probe-device', req }));
+    const oldLog = hosts[0]?.inputLog();
+    p.render[0]?.drawn(1);
+    p.render[0]?.trap();
+    await flush();
+    await expect(oldHook).resolves.toBe('null');
+    await expect(oldLog).resolves.toEqual([]);
+    const w2 = p.render[1];
+    w2?.status();
+    await flush();
+    const hook = b.hook((req) => ({ t: 'probe-device', req }));
+    const log = hosts[1]?.inputLog();
+    const req = (w2?.sent.find((m) => m.t === 'probe-device')?.['req'] ?? 0) as number;
+    w2?.message({ t: 'probe-reply', req, json: '"new"' });
+    w2?.message({ t: 'probe-input', json: '[{"kind":1}]' });
+    await expect(hook).resolves.toBe('"new"');
+    await expect(log).resolves.toEqual([{ kind: 1 }]);
+    vi.unstubAllEnvs();
+  });
 });

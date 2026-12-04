@@ -77,17 +77,17 @@ export interface RenderHandle {
   readonly worker: WorkerLike;
   /** The first status, or null when none came in time. */
   readonly status: Promise<Status | null>;
-  /** Why `status` is null: `timeout`, `worker load timeout` or `worker error: …`. */
-  failure(): string;
+  /**
+   * Why `status` is null, as a category (#611: never the error's text): `timeout`,
+   * `load-timeout` or `worker-error`.
+   */
+  failure(): BootFailure;
   /** Ends the render and pool workers. */
   terminate(): void;
 }
 
-/** An error event's message, if it has one. */
-export function errorMessage(e: unknown): string | null {
-  const msg = (e as { message?: unknown } | null)?.message;
-  return typeof msg === 'string' && msg !== '' ? msg : null;
-}
+/** Why a boot found no status (#611): a category, never the error's text. */
+export type BootFailure = 'timeout' | 'load-timeout' | 'worker-error';
 
 /** `clamp(hwc − 3 − clamp(⌊hwc/4⌋, 1, 3), 1, 6)`: the pool beside render, data and main. */
 export function poolSize(hwc: number): number {
@@ -137,7 +137,7 @@ export function startRender(o: RenderOptions): RenderHandle {
   const status = new Promise<Status | null>((resolve) => {
     settle = resolve;
   });
-  let why = 'timeout';
+  let why: BootFailure = 'timeout';
   // The boot timeout runs from the worker's `loaded`, not its spawn: fetching the worker's script
   // (on a dev server, its whole module graph) over a slow network is not a slow boot (T03 §9.3).
   // The load itself has its own, longer, ceiling.
@@ -148,7 +148,7 @@ export function startRender(o: RenderOptions): RenderHandle {
    */
   let retired = false;
   let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
-    why = 'worker load timeout';
+    why = 'load-timeout';
     settle(null);
   }, o.loadTimeoutMs ?? LOAD_TIMEOUT_MS);
   const end = (): void => {
@@ -186,6 +186,10 @@ export function startRender(o: RenderOptions): RenderHandle {
         return;
       case 'panic':
         o.onPanic?.();
+        return;
+      case 'startup-failed':
+        // #611: a step after the status threw (the pool's start): the worker set has failed.
+        o.onError(m);
         return;
       case 'pool-error':
         return;
@@ -237,7 +241,7 @@ export function startRender(o: RenderOptions): RenderHandle {
     if (retired) return;
     clearTimeout(timer);
     // Before a status this is the boot's failure (a script that did not load, or a throw).
-    why = `worker error: ${errorMessage(e) ?? 'the script did not load or threw'}`;
+    why = 'worker-error';
     settle(null);
     o.onError(e);
   });
