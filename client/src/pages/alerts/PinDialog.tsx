@@ -16,6 +16,7 @@ import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog } from '../../kit/Dialog';
 import { Select } from '../../kit/Select';
+import { TextField } from '../../kit/TextField';
 import { useBoards } from '../../shell/SidebarBoards';
 import { isDataPanel } from '../../widgets/spec';
 import styles from './Alerts.module.css';
@@ -43,7 +44,18 @@ function note(c: PinCandidate, ref: string): string {
 export function PinDialog(p: PinDialogProps): JSX.Element {
   const api = useApi();
   const boards = useBoards(p.tenant);
+  // The list stops at the 1 000 most recent boards: past that, the server searches (review r1 #9).
+  const truncated = boards.data?.truncated === true;
+  const [q, setQ] = useState('');
+  const found = useQuery({
+    queryKey: ['boards', p.tenant, { q }],
+    queryFn: ({ signal }) => api.listBoards(p.tenant, signal, { q }),
+    enabled: truncated && q.trim() !== '',
+  });
+  const listed = q.trim() !== '' && found.data !== undefined ? found.data : boards.data;
   const [boardUid, setBoardUid] = useState<string | null>(null);
+  // The chosen board stays an option while another search is shown.
+  const [chosenTitle, setChosenTitle] = useState<string | null>(null);
   const [panel, setPanel] = useState<string | null>(null);
   const board = useQuery({
     queryKey: ['board', p.tenant, boardUid],
@@ -71,13 +83,34 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
       }}
     >
       <div className={cx(styles['dialogBody'])}>
+        {truncated && (
+          <>
+            <p className={cx(styles['hint'])}>{ta('alerts.pin.truncated')}</p>
+            <TextField
+              label={ta('alerts.pin.search')}
+              type="search"
+              value={q}
+              placeholder={ta('alerts.pin.searchHint')}
+              autoComplete="off"
+              onChange={setQ}
+            />
+          </>
+        )}
         <Select
           label={ta('alerts.pin.board')}
           value={boardUid}
           placeholder={ta('alerts.pin.boardHint')}
-          options={(boards.data?.items ?? []).map((b) => ({ id: b.uid, label: b.title }))}
+          options={[
+            ...(boardUid !== null &&
+            chosenTitle !== null &&
+            !(listed?.items ?? []).some((b) => b.uid === boardUid)
+              ? [{ id: boardUid, label: chosenTitle }]
+              : []),
+            ...(listed?.items ?? []).map((b) => ({ id: b.uid, label: b.title })),
+          ]}
           onChange={(uid) => {
             setBoardUid(uid);
+            setChosenTitle(listed?.items.find((b) => b.uid === uid)?.title ?? null);
             setPanel(null);
           }}
         />
