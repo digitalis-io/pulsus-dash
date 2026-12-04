@@ -421,15 +421,15 @@ describe('uncertain create (#528 §4.3)', () => {
     await waitFor(async () => {
       expect(((await field('Title')) as HTMLInputElement).value).toBe(SPEC.title);
     });
-    await user.click(screen.getByRole('button', { name: 'Rule actions' }));
+    await user.click(await screen.findByRole('button', { name: 'Rule actions' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete rule…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete this rule?' });
     await user.click(within(dialog).getByRole('button', { name: 'Delete rule' }));
     await waitFor(() => {
       expect(del).toHaveBeenCalledTimes(1);
     });
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await user.click(screen.getByRole('link', { name: 'Boards' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Cancel' }));
+    await user.click(await screen.findByRole('link', { name: 'Boards' }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/t/demo/boards');
     });
