@@ -1649,8 +1649,9 @@ SwiftShader, or Dawn's SwiftShader adapter), presenting any WebGPU canvas loses 
 GPU process has no shared-image backing for a WebGPU swap buffer); a 20-line page with one WebGPU
 canvas does the same. The engine then reports `fatal` (`device-lost: Unknown: A valid external
 Instance reference no longer exists.`) at its first frame. With the same browser on the host's GPU
-(`--enable-features=Vulkan --use-angle=vulkan`) the engine stays on WebGPU. The engine e2e image's
-SwiftShader project is not affected.
+(`--enable-features=Vulkan --use-angle=vulkan`) the engine stays on WebGPU. The engine web image's
+Dawn SwiftShader adapter shows the same loss, which is why its WebGPU leg is report-only
+(`make engine-gpu-smoke`).
 
 ### Debugging
 
