@@ -128,9 +128,15 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	tm := routedTiming(comp, rows)
 	w := catchUp(g.NextFlushAt, now, tm.GroupInterval, c)
 	if g.Cutoff != nil && g.CutoffDeadline != nil {
-		// A deadline deferred for its cutoff is decided first, by this leader or the next: the
-		// catch-up never skips past it while its cutoff is pending (#575 review r3).
-		w = g.CutoffDeadline.UTC()
+		if d := g.CutoffDeadline.UTC(); !d.After(now) && (c == nil || d.Before(c.b)) {
+			// A deadline deferred for its cutoff is decided first, by this leader or the next: the
+			// catch-up never skips past it while its cutoff is pending (#575 review r3).
+			w = d
+		} else {
+			// Not due here, or at or past this cut's B (another leader's clock): the stale cutoff
+			// and its deadline are dropped and the bounded deadline's cutoff is taken afresh.
+			g.Cutoff, g.CutoffHolds, g.CutoffDeadline = nil, nil, nil
+		}
 	}
 	out.lag = now.Sub(w)
 	ref := policy.DefaultRef
