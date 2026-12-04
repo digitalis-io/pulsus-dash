@@ -220,6 +220,9 @@ func refFuncs() template.FuncMap {
 		},
 		"causalSentence": func(d *Data) string { return d.RCA.Sentence },
 		"truncate": func(n int, s string) string {
+			if n <= 0 {
+				return ""
+			}
 			r := []rune(s)
 			if len(r) <= n {
 				return s
