@@ -93,6 +93,12 @@ func TestTemplatePreview(t *testing.T) {
 			if st, _ := post(`{"kind":"email","extra":1}`); st != http.StatusBadRequest {
 				t.Errorf("unknown member: %d", st)
 			}
+			if st, _ := post(`{"kind":"email","templates":{"Title":"x"}}`); st != http.StatusBadRequest {
+				t.Errorf("a case variant of a member: %d, want 400", st)
+			}
+			if st, m := post(`{"kind":"email","templates":{"title":null,"text":"x"}}`); st != http.StatusOK || m["ok"] != true {
+				t.Errorf("a null member: %d %v", st, m)
+			}
 		})
 	}
 }

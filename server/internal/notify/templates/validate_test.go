@@ -1,12 +1,19 @@
 package templates
 
 import (
+	"context"
+	"errors"
 	"reflect"
+	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gotmpl"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 )
 
 // TestValidate (ALR-064): the save check's message keys.
@@ -33,5 +40,62 @@ func TestValidate(t *testing.T) {
 		if got := e.Validate([]string{"webhook", "slack"}, tc.o); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// TestKVRemoveBudget (#573 review r1 #4): Remove charges the copy before it makes it.
+func TestKVRemoveBudget(t *testing.T) {
+	kv := KV{}
+	for i := range 20000 {
+		kv[strconv.Itoa(i)] = strings.Repeat("v", 32)
+	}
+	set, err := gotmpl.Parse(map[string]string{"t": `{{ $r := .CommonLabels.Remove (stringSlice "1") }}`}, funcs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err = set.Execute(context.Background(), "t", &Data{CommonLabels: kv}, gotmpl.Options{Limits: gotmpl.Limits{Memory: 4096, Items: 1e9, Steps: 1e9}})
+	runtime.ReadMemStats(&after)
+	var te *gotmpl.Error
+	if !errors.As(err, &te) || te.Code != gotmpl.CodeMemory {
+		t.Fatalf("error %v, want memory", err)
+	}
+	if d := after.TotalAlloc - before.TotalAlloc; d > 256<<10 {
+		t.Errorf("a refused Remove allocated %d bytes", d)
+	}
+}
+
+// failFirst is a policy that fails its first call only.
+type failFirst struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (p *failFirst) Apply(_, v string) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls++
+	if p.calls == 1 {
+		return "", errors.New("transient")
+	}
+	return v, nil
+}
+
+// TestPreview (#573 review r1 #7): one execution gives the outputs and the diagnostics; a policy
+// failure returns no preview, even a transient one.
+func TestPreview(t *testing.T) {
+	e := New()
+	res, err := e.Preview(context.Background(), "webhook", model.TemplateOverrides{Text: ptr("{{ .Foo")}, redact.Default())
+	if err != nil || res.OK || res.Fallback != "parse" || len(res.Errors) != 1 || res.Errors[0].Template != "text" || res.Outputs.Text == "" {
+		t.Errorf("parse error preview: %+v %v", res, err)
+	}
+	res, err = e.Preview(context.Background(), "slack", model.TemplateOverrides{Title: ptr("{{ .CommonLabels.team }} down")}, redact.Default())
+	if err != nil || !res.OK || res.Outputs.Title != "payments down" || res.Outputs.SMS == "" || strings.Contains(res.Outputs.SMS, "*") {
+		t.Errorf("slack preview: %+v %v", res, err)
+	}
+	res, err = e.Preview(context.Background(), "email", model.TemplateOverrides{Text: ptr("x")}, &failFirst{})
+	if !errors.Is(err, redact.ErrPolicy) || res.OK || res.Outputs != (PreviewOutputs{}) {
+		t.Errorf("policy failure: %+v %v, want ErrPolicy and no preview", res, err)
 	}
 }

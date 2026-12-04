@@ -36,6 +36,10 @@ const (
 
 type templateRoutes struct{ d Deps }
 
+// previewShape is the request's member names.
+var previewShape = &redact.Shape{Keys: map[string]*redact.Shape{"kind": nil,
+	"templates": {Keys: map[string]*redact.Shape{"title": nil, "text": nil}}}}
+
 func (a *templateRoutes) mount(r chi.Router) { r.Post(templatesPreviewRoute, a.preview) }
 
 // The JSON images of §3.3.
@@ -85,6 +89,11 @@ func strictDecode(body []byte, v any) bool {
 func previewRequest(body []byte) (string, core.ContactPointTemplates, *reqError) {
 	var req previewRequestJSON
 	var o core.ContactPointTemplates
+	// Exact member names first (encoding/json alone accepts any case), as the contact point
+	// decoder requires.
+	if fe := redact.ExactKeys(body, previewShape); fe != nil {
+		return "", o, fieldError(fe.Pointer, "templates.preview.invalid", msgInvalidPreview)
+	}
 	if !strictDecode(body, &req) || req.Kind == nil {
 		return "", o, fieldError("", "templates.preview.invalid", msgInvalidPreview)
 	}

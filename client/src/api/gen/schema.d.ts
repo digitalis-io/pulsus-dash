@@ -1980,10 +1980,10 @@ export interface components {
         };
         /** @description A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget. */
         ContactPointTemplates: {
-            /** @description The title template; finished to at most 250 characters */
-            title?: string;
-            /** @description The text template; finished to at most 256 KiB */
-            text?: string;
+            /** @description The title template (null = the default); finished to at most 250 characters */
+            title?: string | null;
+            /** @description The text template (null = the default); finished to at most 256 KiB */
+            text?: string | null;
         };
         TemplatePreviewRequest: {
             /**

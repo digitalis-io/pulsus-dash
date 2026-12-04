@@ -2064,8 +2064,8 @@ components:
       additionalProperties: false
       description: 'A contact point''s template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget.'
       properties:
-        title: { type: string, minLength: 1, maxLength: 16384, description: The title template; finished to at most 250 characters }
-        text: { type: string, minLength: 1, maxLength: 16384, description: The text template; finished to at most 256 KiB }
+        title: { type: [string, 'null'], minLength: 1, maxLength: 16384, description: The title template (null = the default); finished to at most 250 characters }
+        text: { type: [string, 'null'], minLength: 1, maxLength: 16384, description: The text template (null = the default); finished to at most 256 KiB }
     TemplatePreviewRequest:
       type: object
       additionalProperties: false

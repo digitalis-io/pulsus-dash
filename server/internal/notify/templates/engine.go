@@ -152,32 +152,30 @@ type slot struct {
 	title    bool
 }
 
-// exec renders one slot: the override, then on its *gotmpl.Error the default. fallback is the
-// override's code when it fell back.
-func (e *Engine) exec(ctx context.Context, s slot, d *Data, p redact.Policy) (out string, fallback gotmpl.Code, err error) {
+// exec renders one slot: the override, then on its *gotmpl.Error the default. failed is the
+// override's error when it fell back.
+func (e *Engine) exec(ctx context.Context, s slot, d *Data, p redact.Policy) (out string, failed *gotmpl.Error, err error) {
 	o := gotmpl.Options{Mode: s.mode, Limits: gotmpl.DefaultLimits, Hook: hook(p)}
 	if s.override != nil {
 		out, err = e.runOverride(ctx, s.name, *s.override, d, o)
-		var te *gotmpl.Error
 		switch {
 		case err == nil:
-			return out, "", nil
+			return out, nil, nil
 		case errors.Is(err, gotmpl.ErrHook):
-			return "", "", redact.ErrPolicy
-		case errors.As(err, &te):
-			fallback = te.Code
+			return "", nil, redact.ErrPolicy
+		case errors.As(err, &failed):
 		default:
-			return "", "", err
+			return "", nil, err
 		}
 	}
 	out, err = e.set.Execute(ctx, s.def, d, o)
 	switch {
 	case errors.Is(err, gotmpl.ErrHook):
-		return "", "", redact.ErrPolicy
+		return "", nil, redact.ErrPolicy
 	case err != nil:
-		return "", "", ErrRender
+		return "", nil, ErrRender
 	}
-	return out, fallback, nil
+	return out, failed, nil
 }
 
 func (e *Engine) runOverride(ctx context.Context, name, src string, d *Data, o gotmpl.Options) (string, error) {
@@ -241,6 +239,19 @@ func (s *session) Render(ctx context.Context, k int) (model.RenderOutput, error)
 
 // renderData is steps 2 and 3 over built data.
 func (e *Engine) renderData(ctx context.Context, in model.RenderInput, d *Data, p redact.Policy) (model.RenderOutput, error) {
+	out, _, err := e.renderSlots(ctx, in, d, p)
+	return out, err
+}
+
+// slotResult is one slot's execution: its raw output and the override's error, if it fell back.
+type slotResult struct {
+	raw    string
+	failed *gotmpl.Error
+}
+
+// renderSlots runs the title, the text and the kind's HTML once each, then finishes them; the
+// results are the executions the outputs came from (the preview's diagnostics).
+func (e *Engine) renderSlots(ctx context.Context, in model.RenderInput, d *Data, p redact.Policy) (model.RenderOutput, []slotResult, error) {
 	ks := specOf(in.Kind)
 	slots := []slot{
 		{override: in.Overrides.Title, name: overrideTitle, def: "pulsus.title", mode: gotmpl.ModeText, limit: TitleLimit, title: true},
@@ -251,23 +262,25 @@ func (e *Engine) renderData(ctx context.Context, in model.RenderInput, d *Data, 
 	}
 	var out model.RenderOutput
 	res := make([]string, len(slots))
+	runs := make([]slotResult, len(slots))
 	for i, s := range slots {
-		raw, fb, err := e.exec(ctx, s, d, p)
+		raw, failed, err := e.exec(ctx, s, d, p)
 		if err != nil {
-			return model.RenderOutput{}, err
+			return model.RenderOutput{}, nil, err
 		}
-		if fb != "" && out.Fallback == "" {
-			out.Fallback = string(fb)
+		runs[i] = slotResult{raw: raw, failed: failed}
+		if failed != nil && out.Fallback == "" {
+			out.Fallback = string(failed.Code)
 		}
 		if res[i], err = Finish(raw, s.limit, s.title, in.Test, p); err != nil {
-			return model.RenderOutput{}, err
+			return model.RenderOutput{}, nil, err
 		}
 	}
 	out.Title, out.Text = res[0], res[1]
 	if len(res) > 2 {
 		out.HTML = res[2]
 	}
-	return out, nil
+	return out, runs, nil
 }
 
 // Finish is the finishing of one output (§3.5), in order: normalise a title, fit to the limit

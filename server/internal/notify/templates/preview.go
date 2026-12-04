@@ -127,36 +127,36 @@ func (e *Engine) Validate(kinds []string, o model.TemplateOverrides) []core.Fiel
 }
 
 // Preview renders Sample() for kind with the overrides under p, as the worker would (not a test
-// job): the outputs, and each override's failure with its position.
+// job), once: the outputs, and the diagnostics of the very executions that produced them. A
+// policy failure returns no preview.
 func (e *Engine) Preview(ctx context.Context, kind string, o model.TemplateOverrides, p redact.Policy) (PreviewResult, error) {
-	res := PreviewResult{OK: true, Errors: []PreviewError{}}
-	for _, m := range []struct {
-		name string
-		src  *string
-	}{{"title", o.Title}, {"text", o.Text}} {
-		if m.src == nil {
-			continue
-		}
-		if te := e.check(ctx, m.name, *m.src, kind, p); te != nil {
-			line, col := position(te.Loc)
-			res.OK = false
-			res.Errors = append(res.Errors, PreviewError{Template: m.name, Code: string(te.Code), Line: line, Col: col, Context: te.Context})
-		}
-	}
-	out, err := e.Render(ctx, model.RenderInput{Kind: kind, N: Sample(), Receiver: "Preview", ExternalURL: SampleURL, Overrides: o}, p)
-	if err != nil {
-		return PreviewResult{}, err
-	}
-	res.Fallback = out.Fallback
-	res.Outputs = PreviewOutputs{Title: out.Title, Text: out.Text, HTML: out.HTML}
-	// SMS: the plain text, finished at 160.
 	d, err := buildData(Sample(), "Preview", SampleURL, false, p)
 	if err != nil {
 		return PreviewResult{}, err
 	}
-	sms, _, err := e.exec(ctx, slot{override: o.Text, name: overrideText, def: "pulsus.text", mode: gotmpl.ModeText, limit: SMSLimit}, d, p)
+	rctx, cancel := context.WithTimeout(ctx, renderDeadline)
+	defer cancel()
+	in := model.RenderInput{Kind: kind, N: Sample(), Receiver: "Preview", ExternalURL: SampleURL, Overrides: o}
+	out, runs, err := e.renderSlots(rctx, in, d, p)
 	if err != nil {
 		return PreviewResult{}, err
+	}
+	res := PreviewResult{OK: true, Fallback: out.Fallback, Errors: []PreviewError{},
+		Outputs: PreviewOutputs{Title: out.Title, Text: out.Text, HTML: out.HTML}}
+	for i, member := range []string{"title", "text"} {
+		if f := runs[i].failed; f != nil {
+			line, col := position(f.Loc)
+			res.OK = false
+			res.Errors = append(res.Errors, PreviewError{Template: member, Code: string(f.Code), Line: line, Col: col, Context: f.Context})
+		}
+	}
+	// SMS: the plain text, finished at 160. A kind whose text is plain reuses the text's
+	// execution; for chat markup the default plain text runs, or the override's own output.
+	sms := runs[1].raw
+	if specOf(kind).mode != gotmpl.ModeText && o.Text == nil {
+		if sms, _, err = e.exec(rctx, slot{def: "pulsus.text", mode: gotmpl.ModeText, limit: SMSLimit}, d, p); err != nil {
+			return PreviewResult{}, err
+		}
 	}
 	if res.Outputs.SMS, err = Finish(sms, SMSLimit, false, false, p); err != nil {
 		return PreviewResult{}, err
