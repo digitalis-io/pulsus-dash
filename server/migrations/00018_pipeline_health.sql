@@ -4,7 +4,7 @@
 -- alerts, per-organisation state, lanes and their receivers' state, the integrations' health and
 -- outcome log, and the trigger that records every finished notification job's outcome. Three
 -- nullable column adds (metadata only, no default, T11-012), six new empty tables, one partial
--- index on a new table and one trigger: no backfill and no rewrite. A schema-16 binary serves this
+-- index on a new table and one trigger: no backfill and no rewrite. A schema-17 binary serves this
 -- schema: it never reads the new columns, its releases leave vacant_since alone (the watchdog
 -- stamps the vacancy at its first observation), and the trigger records its workers' outcomes
 -- too. There is no Down section (T11-012); the reverse is dropping the trigger, its function, the

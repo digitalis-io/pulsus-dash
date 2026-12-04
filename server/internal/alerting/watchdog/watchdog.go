@@ -525,8 +525,9 @@ func (p *pass) enqueue(ctx context.Context, fbID uuid.UUID, l Lane, plan LanePla
 	return true, nil
 }
 
-// cleanup deletes the resolved rows no receiver is owed: none held firing by any lane (retired ones
-// included) and none in an outstanding job; then forgets the resolutions held of rows now gone.
+// cleanup deletes the resolved rows no receiver is owed (none held firing by any lane, retired ones
+// included, and none in an outstanding job) once they resolved more than ResolvedKeep ago (the
+// status route lists them until then); then forgets the resolutions held of rows now gone.
 func (p *pass) cleanup(ctx context.Context) error {
 	owed := map[Key]bool{}
 	for _, list := range p.sent {
@@ -543,7 +544,7 @@ func (p *pass) cleanup(ctx context.Context) error {
 	}
 	kept := p.rows[:0]
 	for _, r := range p.rows {
-		if r.State == StateResolved && !owed[r.Key] {
+		if r.State == StateResolved && !owed[r.Key] && r.ResolvedAt != nil && p.now.Sub(*r.ResolvedAt) > ResolvedKeep {
 			if err := p.tx.DeletePipelineAlert(ctx, string(r.Kind), r.Subject); err != nil {
 				return err
 			}

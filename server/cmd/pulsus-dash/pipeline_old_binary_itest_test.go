@@ -23,7 +23,7 @@ import (
 )
 
 // pipelineMigration is the schema version that added the pipeline watchdog's tables (#577).
-const pipelineMigration = 17
+const pipelineMigration = 18
 
 // TestPipelineOldBinary (T11-012, plan #577 review r1 #12): the previous release runs on this
 // schema during a roll. Its contact-point PUT, which knows no fallback flag, keeps it; its worker

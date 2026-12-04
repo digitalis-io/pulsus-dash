@@ -670,6 +670,19 @@ SELECT at, job_id, status, error_class, error FROM notification_deliveries
 WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unavailable') ORDER BY at DESC LIMIT 20;
 ```
 
+## Upgrading to schema 18
+
+Migration 18 brings the pipeline watchdog (#577 part A). It adds the nullable
+`job_leases.vacant_since` and three nullable columns of `dispatch_state`, six new tables and a
+trigger on `delivery_jobs`, all metadata only under a 5 s lock timeout; `pulsus-dash migrate` then
+builds the unique index `contact_points_fallback` concurrently (no writer waits). Run the migration
+with the new binary, then roll the replicas. A schema-17 replica keeps serving: its workers deliver
+the watchdog's meta notifications and its contact-point PUT keeps the fallback flag. Integration
+health starts empty at the upgrade: `integration_failing` counts only notifications finished after
+it. Mark one contact point as the fallback (`"isFallback": true`) once the roll is done, or the
+status shows `pipeline.blocked: no_fallback`. The heartbeat and the alert pack follow in
+[#645](https://github.com/digitalis-io/pulsus-dash/issues/645).
+
 ## Upgrading to schema 17
 
 Migration 17 brings notification policies (#575): the new table `notification_policies`, new

@@ -38,7 +38,7 @@ organisations to the next replica's pass. The visit then:
 | Detect | the input is read and `Detect` finds the conditions ([detection](#detection)) |
 | Record | `Reconcile` fires, keeps, holds or resolves `pipeline_alerts` rows |
 | Decide and enqueue | each lane of the live fallback decides (`DecideLane`) and may enqueue one job |
-| Clean up | resolved rows no receiver is owed are deleted; outcomes older than 16 min are pruned |
+| Clean up | resolved rows no receiver is owed are deleted 24 h after they resolved; outcomes older than 16 min are pruned |
 | Finish | `checked_at = now()`, the fallback uid and `blocked` are written |
 
 The lock order is: the organisation row, the lanes' pending jobs, the lanes, then the fallback
@@ -145,7 +145,8 @@ is the heartbeat's to report (part B, T19-013).
 the watchdog detects and records, and enqueues nothing.
 
 **Cleanup.** A resolved row is kept while any lane (retired ones included) holds it firing, or an
-outstanding job carries it; otherwise it is deleted. There is no age limit on an owed resolution.
+outstanding job carries it: there is no age limit on an owed resolution. A resolution no receiver
+is owed is kept for 24 hours after it resolved, so the status route can list it, and then deleted.
 
 ## Meta jobs
 
@@ -194,12 +195,12 @@ Logs: `alerting_meta_enqueued` (organisation, integration, reason, status, membe
 
 ## Tables
 
-Migration 17 (`00017_pipeline_health.sql`): `job_leases.vacant_since`; `dispatch_state`
+Migration 18 (`00018_pipeline_health.sql`): `job_leases.vacant_since`; `dispatch_state`
 `flush_stamp_capable`, `flush_progress_at`, `flush_progress_token`; six tables with the RLS
 template (`pipeline_alerts`, `pipeline_notify_state`, `pipeline_lanes`, `pipeline_member_sent`,
 `pipeline_integration_health`, `pipeline_integration_outcomes`); the trigger. migrate's follow-up
 step builds `contact_points_fallback` (unique, one live fallback per organisation) concurrently.
-See [Server database](database.md#schema-migration-17).
+See [Server database](database.md#schema-migration-18).
 
 ## Tests
 

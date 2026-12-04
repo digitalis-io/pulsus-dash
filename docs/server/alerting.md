@@ -42,7 +42,7 @@ Design: [07](../../designs/product/07-alerting.md),
 
 Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
 and [Deploying Pulsus Dash](../operations/deploy.md#alerting-leader-and-poolers). The tables are in
-[Server database](database.md), migrations 7 to 17.
+[Server database](database.md), migrations 7 to 18.
 
 ## From a rule to a webhook
 
@@ -93,7 +93,7 @@ History tables add a retention floor to `USING`.
 
 | Table | Migration | Holds | Written by | RLS |
 |---|---|---|---|---|
-| `job_leases` | 7, 17 | the `alerting/leader` lease with `vacant_since` (17), and the seeded, unused `alerting/watchdog` | the lease statements; the watchdog stamps a vacancy | none: no organisation data |
+| `job_leases` | 7, 18 | the `alerting/leader` lease with `vacant_since` (18), and the seeded, unused `alerting/watchdog` | the lease statements; the watchdog stamps a vacancy | none: no organisation data |
 | `members` | 7 | one row per live `serve` process | the heartbeat | none |
 | `alert_rules` | 8, 13 | the rule head: uid, title, kind, head version, ETag, `paused`, `shard`, `last_eval_at`, `last_eval_status`, `notify_revision` (13) | rules API; the evaluator writes `last_eval_*`; a trigger bumps `notify_revision` | template |
 | `rule_pause_spans` | 14 | one row per pause of a rule: `paused_at`, `resumed_at`, `settled_at` | the pause and resume routes; the evaluator settles; the dispatcher's retention prunes | template |
@@ -109,13 +109,13 @@ History tables add a retention floor to `USING`.
 | `delivery_jobs` | 11, 15, 16 | one job per notification and integration: key, body, claim, status, `template_fallback` (15), `integration_kind` (16) | dispatcher enqueues; workers claim and finish | template |
 | `notification_deliveries` | 11, 14, 15 | one row per attempt or decision, monthly partitions, 13 months; `reason` holds a refusal reason (14 grants its update); `template_fallback` (15) | delivery workers | template + `alert_history` floor |
 | `notify_route_state` | 13 | the organisation's default-route revision | the `contact_points` trigger | template |
-| `dispatch_state` | 13, 17 | the organisation's first ingest (`enabled_at`); the progress stamp and its capability (17) | dispatcher (fenced) | template |
+| `dispatch_state` | 13, 17, 18 | the organisation's first ingest (`enabled_at`); the policy switch (17); the progress stamp and its capability (18) | dispatcher (fenced) | template |
 | `notify_groups` | 13 | one aggregation group per rule: next deadline, cutoff, receiver and revisions | dispatcher (fenced) | template |
 | `notify_alerts` | 13 | episodes: one run of a fingerprint in one state | dispatcher (fenced) | template |
 | `nflog_lineages`, `nflog` | 13, 16 | each receiver's lineage per group (`msgid_domain`, 16: its emails' Message-ID domain) and its numbered rows | dispatcher (fenced); retention on every replica | template |
-| `pipeline_alerts`, `pipeline_notify_state` | 17 | the pipeline alerts; each organisation's last watchdog visit, fallback and block | the watchdog | template |
-| `pipeline_lanes`, `pipeline_member_sent` | 17 | one lane per fallback integration (lineage, seq, outstanding job, its outcome); what each lane's receiver holds | the watchdog; the outcome trigger copies a job's outcome | template |
-| `pipeline_integration_health`, `pipeline_integration_outcomes` | 17 | each integration's run of failures; 16 minutes of outcomes | the outcome trigger on `delivery_jobs`; the watchdog prunes | template |
+| `pipeline_alerts`, `pipeline_notify_state` | 18 | the pipeline alerts; each organisation's last watchdog visit, fallback and block | the watchdog | template |
+| `pipeline_lanes`, `pipeline_member_sent` | 18 | one lane per fallback integration (lineage, seq, outstanding job, its outcome); what each lane's receiver holds | the watchdog; the outcome trigger copies a job's outcome | template |
+| `pipeline_integration_health`, `pipeline_integration_outcomes` | 18 | each integration's run of failures; 16 minutes of outcomes | the outcome trigger on `delivery_jobs`; the watchdog prunes | template |
 
 **Cross-organisation reads.** Two `SECURITY DEFINER` functions, executable by `pulsus_app` only,
 return ids and metadata and never tenant content: `rules_for_eval(n, k)` (the live rules of every
