@@ -17,6 +17,8 @@ const TO = '2026-01-01T01:00:00.000Z';
 const WINDOW = `from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&refresh=off`;
 const RULES_API = '/api/dash/v1/alerting/rules';
 const RATIO = '(queries_select_rate\n) / (queries_insert_rate\n)';
+/** A saved rule's editor URL (not `…/new`). */
+const SAVED = /\/alerts\/rules\/(?!new\b)[a-z0-9-]+\?/;
 
 interface WireRule {
   uid: string;
@@ -99,7 +101,7 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
       .toBeGreaterThan(before);
     await expect(page.getByText('Step 1m (the rule’s)')).toBeVisible();
     await page.getByRole('button', { name: /^Save rule/ }).click();
-    await expect(page).toHaveURL(/\/alerts\/rules\/[a-z0-9-]+/);
+    await expect(page).toHaveURL(SAVED);
     rule = uidOf(page);
     const saved = await getRule(request, rule ?? '');
     expect(saved.version).toBe(1);
@@ -155,7 +157,7 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
       )
       .toBeGreaterThan(0);
     await page.getByRole('button', { name: /^Save rule/ }).click();
-    await expect(page).toHaveURL(/\/alerts\/rules\/[a-z0-9-]+\?/);
+    await expect(page).toHaveURL(SAVED);
     rule = uidOf(page);
     const saved = await getRule(request, rule ?? '');
     expect(saved.spec['queries']).toEqual([
@@ -185,7 +187,7 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     await page.goto(`/t/demo/alerts/rules/new?${WINDOW}`);
     await typeRule(page, `Pinned ${crypto.randomUUID()}`);
     await page.getByRole('button', { name: /^Save rule/ }).click();
-    await expect(page).toHaveURL(/\/alerts\/rules\/[a-z0-9-]+\?/);
+    await expect(page).toHaveURL(SAVED);
     rule = uidOf(page);
 
     await page.getByRole('button', { name: 'Pin to a board…' }).click();

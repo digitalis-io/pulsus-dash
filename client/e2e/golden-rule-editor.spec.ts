@@ -69,8 +69,10 @@ test.describe('golden:rule-editor (fake)', () => {
       await page.setViewportSize({ width, height: 1000 });
       for (const t of ['dark', 'light'] as const) {
         await page.goto(`/t/demo/alerts/rules/${uid}?${WINDOW}`);
-        await theme(page, t);
         await ready(page);
+        // After the app has mounted: its own theme setting runs on mount.
+        await theme(page, t);
+        await page.waitForTimeout(300);
         const strip = page.locator('[data-condition-strip]');
         expect(await strip.evaluate((el) => getComputedStyle(el).height)).toBe('3px');
         const failing = await page.evaluate(() =>
