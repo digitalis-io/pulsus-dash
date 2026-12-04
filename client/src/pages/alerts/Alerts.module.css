@@ -400,13 +400,19 @@
 .timingRow {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2);
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.whenRow {
+  align-items: flex-end;
+}
+
+.whenRow .whenWord {
+  padding-bottom: var(--space-1);
 }
 
 .whenWord {
-  align-self: center;
-  padding-top: var(--space-4);
   color: var(--text-muted);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
@@ -422,18 +428,17 @@
 }
 
 .numberField {
-  width: calc(var(--size-control) * 4.5);
+  width: calc(var(--size-control) * 4);
 }
 
-.durationField {
-  width: calc(var(--size-control) * 4);
+.durationField input {
+  width: calc(var(--size-control) * 2.5);
 }
 
 .dampingField {
   display: flex;
   flex-direction: column;
   gap: var(--space-0-5);
-  padding-top: var(--space-4);
 }
 
 /* Details */
@@ -783,4 +788,33 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Form rows as the mockup's (50): a label before its control on one line. */
+.inline > div {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.inline [slot='errorMessage'] {
+  flex-basis: 100%;
+}
+
+.formRow > div {
+  display: grid;
+  grid-template-columns: calc(var(--space-16) + var(--space-6)) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-2);
+}
+
+.formRow [slot='errorMessage'] {
+  grid-column: 2;
+}
+
+.formRow.severityField {
+  display: grid;
+  grid-template-columns: calc(var(--space-16) + var(--space-6)) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-2);
 }

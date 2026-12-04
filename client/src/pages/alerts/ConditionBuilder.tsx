@@ -69,7 +69,7 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
     </div>
   );
   const duration = (key: 'for' | 'keepFiringFor' | 'interval', label: MessageId): JSX.Element => (
-    <div data-target={`field:${key}`} className={cx(styles['durationField'])}>
+    <div data-target={`field:${key}`} className={cx(styles['durationField'], styles['inline'])}>
       <TextField
         label={t(label)}
         value={draft[key]}
@@ -191,7 +191,7 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
           </>
         )}
         {(c.type === 'change' || noData) && (
-          <div data-target="condition:over" className={cx(styles['durationField'])}>
+          <div data-target="condition:over" className={cx(styles['durationField'], styles['inline'])}>
             <TextField
               label={t(noData ? 'alerts.condition.noDataFor' : 'alerts.condition.over')}
               value={c.over}
@@ -211,7 +211,7 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
         {duration('interval', 'alerts.condition.interval')}
       </div>
       <div className={cx(styles['timingRow'])}>
-        <div data-target="field:noData" className={cx(styles['policyField'])}>
+        <div data-target="field:noData" className={cx(styles['policyField'], styles['inline'])}>
           <Select
             label={t('alerts.condition.noDataPolicy')}
             value={noData ? null : draft.noData}
@@ -224,7 +224,7 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
             error={errorOf('field:noData')}
           />
         </div>
-        <div data-target="field:error" className={cx(styles['policyField'])}>
+        <div data-target="field:error" className={cx(styles['policyField'], styles['inline'])}>
           <Select
             label={t('alerts.condition.errorPolicy')}
             value={draft.error}

@@ -61,7 +61,7 @@ export function DetailsCard(p: {
   const { draft, onChange } = p;
   return (
     <RuleCard title={t('alerts.details.title')}>
-      <div data-target="field:title">
+      <div data-target="field:title" className={cx(styles['formRow'])}>
         <TextField
           label={t('alerts.details.name')}
           value={draft.title}
@@ -72,7 +72,7 @@ export function DetailsCard(p: {
           error={p.errorOf('field:title')}
         />
       </div>
-      <div data-target="field:ownerTeam">
+      <div data-target="field:ownerTeam" className={cx(styles['formRow'])}>
         <TextField
           label={t('alerts.details.owner')}
           value={draft.ownerTeam}
@@ -85,7 +85,7 @@ export function DetailsCard(p: {
           error={p.errorOf('field:ownerTeam')}
         />
       </div>
-      <div data-target="field:severity" className={cx(styles['severityField'])}>
+      <div data-target="field:severity" className={cx(styles['severityField'], styles['formRow'])}>
         <span className={cx(styles['fieldLabel'])} aria-hidden="true">
           {t('alerts.details.severity')}
         </span>
