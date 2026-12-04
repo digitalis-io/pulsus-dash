@@ -150,7 +150,21 @@ func (p *policyEnv) save(t *testing.T, tree string) {
 	}
 }
 
-// emitEvent writes a firing outbox event of rule (no rule row: no evaluator reads it).
+// quietRule creates a rule through the API at addr whose errors and no-data keep it Normal (the
+// datasource is unreachable), so the evaluator writes no transition of its own; it returns the
+// rule's id.
+func (p *policyEnv) quietRule(t *testing.T, addr, title string) uuid.UUID {
+	t.Helper()
+	body := []byte(`{"spec":{"title":"` + title + `","ownerTeam":"sre","kind":"threshold","queries":[{"ref":"A","lang":"promql","text":"up"}],
+		"condition":{"type":"threshold","ref":"A","op":"above","value":0.5},"interval":"30s","for":"0","severity":"SEV2","noData":"ok","error":"ok"}}`)
+	code, _, b := doAt(t, addr, "POST", "/api/dash/v1/alerting/rules", body)
+	if code != 201 {
+		t.Fatalf("create rule = %d %s", code, b)
+	}
+	return uuid.MustParse(storetest.QueryString(t, p.db.SuperURL, "SELECT id::text FROM alert_rules WHERE title = $1", title))
+}
+
+// emitEvent writes a firing outbox event of rule's series lh, as the evaluator would.
 func (p *policyEnv) emitEvent(t *testing.T, rule uuid.UUID, lh byte) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]any{"v": 1, "rule": "r", "ruleId": rule.String(), "version": 1, "placeholder": false,
@@ -169,7 +183,7 @@ func (p *policyEnv) state(t *testing.T) string {
 		(SELECT string_agg(encode(group_hash, 'hex') || next_flush_at::text, ',' ORDER BY group_hash) FROM notify_groups WHERE org_id = $1),
 		(SELECT string_agg(encode(alert_key, 'hex') || coalesce(ends_at::text, '-'), ',' ORDER BY alert_key, starts_at) FROM notify_alerts WHERE org_id = $1),
 		(SELECT count(*)::text FROM nflog_lineages WHERE org_id = $1), (SELECT count(*)::text FROM nflog WHERE org_id = $1),
-		(SELECT count(*)::text FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL))`, uuid.UUID(p.org))
+		(SELECT count(*)::text FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL AND kind IN ('transition', 'flag')))`, uuid.UUID(p.org))
 }
 
 // startLeader starts this release with delivery on as the alerting leader.
@@ -182,13 +196,13 @@ func (p *policyEnv) startLeader(t *testing.T) *served {
 	return s
 }
 
-// TestDispatchGuardOldLeader (N2): the previous release leading the alerting (a) delivers for an
+// TestDispatchGuardOldLeaderOldBinary (N2): the previous release leading the alerting (a) delivers for an
 // organisation at version 0; (b) once a first version is saved (pending) its dispatcher changes
 // nothing of that organisation (groups, deadlines, episodes, lineages, nflog, consumption); (c) a
 // retained legacy group due for a repeat only under the new version's timings is left alone too.
 // After the upgrade each firing is sent once and the legacy group repeats at the new version's
 // repeat interval.
-func TestDispatchGuardOldLeader(t *testing.T) {
+func TestDispatchGuardOldLeaderOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= policyMigration {
 		t.Skip("the dispatch guard needs a previous release before migration 16")
@@ -202,7 +216,7 @@ func TestDispatchGuardOldLeader(t *testing.T) {
 			if code, _, b := doAt(t, old.addr, "POST", "/api/dash/v1/alerting/contact-points", cp); code != 201 {
 				t.Fatalf("old create contact point = %d %s", code, b)
 			}
-			r1, r2 := uuid.New(), uuid.New()
+			r1, r2 := p.quietRule(t, old.addr, "R1"), p.quietRule(t, old.addr, "R2")
 			p.emitEvent(t, r1, 1)
 			p.rc.Wait(t, 1, 60*time.Second) // (a) delivered at version 0
 			p.save(t, `{"groupInterval":"10s","repeatInterval":"1m","routes":[]}`)
@@ -219,6 +233,10 @@ func TestDispatchGuardOldLeader(t *testing.T) {
 				t.Fatalf("%d POSTs while the first version is pending, want 1", n)
 			}
 			old.stop()
+			// After the switch the legacy group's next deadline comes (not before the boundary B
+			// the upgraded leader assigns at its first pass): only the new version's repeat sends.
+			p.exec(t, "UPDATE notify_groups SET next_flush_at = now() + interval '40 seconds' WHERE org_id = $1 AND rule_id = $2",
+				uuid.UUID(p.org), r1)
 			s := p.startLeader(t)
 			defer s.stop(t)
 			ps := p.rc.Wait(t, 3, 90*time.Second)
@@ -240,11 +258,11 @@ func TestDispatchGuardOldLeader(t *testing.T) {
 	}
 }
 
-// TestOldReleaseDeleteInUse (R3-4): the previous release's API cannot delete a contact point
+// TestOldReleaseDeleteInUseOldBinary (R3-4): the previous release's API cannot delete a contact point
 // named by (a) a pending head, (b) the routed version, or (c) an open group: each DELETE is
 // refused (PD409 from the trigger), the contact point stays live, and a firing routed to it is
 // delivered after the upgrade.
-func TestOldReleaseDeleteInUse(t *testing.T) {
+func TestOldReleaseDeleteInUseOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= policyMigration {
 		t.Skip("the in-use trigger needs a previous release before migration 16")
@@ -281,10 +299,11 @@ func TestOldReleaseDeleteInUse(t *testing.T) {
 			refused("(c) open group")
 			p.exec(t, "DELETE FROM notify_groups WHERE org_id = $1", uuid.UUID(p.org))
 			p.save(t, `{"receiver":"x","groupWait":"1s","routes":[]}`)
+			r := p.quietRule(t, old.addr, "R")
 			old.stop()
 			s := p.startLeader(t)
 			defer s.stop(t)
-			p.emitEvent(t, uuid.New(), 1)
+			p.emitEvent(t, r, 1)
 			ps := p.rc.Wait(t, 1, 60*time.Second)
 			if ps[0].Path != "/x" {
 				t.Errorf("delivered to %s, want x", ps[0].Path)

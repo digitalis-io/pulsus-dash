@@ -3,9 +3,9 @@
 -- each organisation, the routed version and boundary the dispatcher switched to, the receiver
 -- reference, group labels and first-decision flag of a routed group, the routes placing an
 -- episode's copy, and a contact point's receiver revision. One new table, nullable or constant-
--- default columns, one NOT NULL dropped, three functions and their triggers: metadata only, no
--- rewrite and no backfill (T11-012, T11-013); the route_ids CHECK is added NOT VALID and
--- validated by migration 17. A schema-15 binary serves this schema: it never reads the new
+-- default columns, one NOT NULL dropped, three functions and their triggers, and one index on the
+-- small notify_alerts: no rewrite and no backfill (T11-012, T11-013). One migration, so a schema-15
+-- binary is within its window during the roll. A schema-15 binary serves this schema: it never reads the new
 -- columns; once an organisation saves a policy, the guard trigger refuses its dispatcher's writes
 -- for that organisation (it would route by the interim route), and the in-use trigger refuses its
 -- deletion of a contact point a policy names. There is no Down section (T11-012); the reverse is
@@ -36,10 +36,15 @@ ALTER TABLE dispatch_state ADD COLUMN policy_version bigint NOT NULL DEFAULT 0, 
 ALTER TABLE notify_groups ALTER COLUMN rule_id DROP NOT NULL,
   ADD COLUMN receiver_ref text, ADD COLUMN group_labels jsonb, ADD COLUMN receiver_revision bigint,
   ADD COLUMN cutoff_holds uuid[], ADD COLUMN decided boolean NOT NULL DEFAULT true;
--- Every route of the routed version placing this copy (R3-1); NULL on a legacy copy.
-ALTER TABLE notify_alerts ADD COLUMN route_ids text[];
-ALTER TABLE notify_alerts ADD CONSTRAINT notify_alerts_route_ids_check
-  CHECK (route_ids IS NULL OR cardinality(route_ids) >= 1) NOT VALID;
+-- Every route of the routed version placing this copy (R3-1); NULL on a legacy copy. The column's
+-- CHECK holds for every existing row (all NULL).
+ALTER TABLE notify_alerts ADD COLUMN route_ids text[] CHECK (route_ids IS NULL OR cardinality(route_ids) >= 1);
+-- The routed dispatcher reads a fingerprint's copies across groups by alert key. notify_alerts is
+-- small (an episode lives until its group's next deadline past its end): a plain build under the 5
+-- s lock timeout, as migration 13's pending-events index; a dispatcher write it blocks fails and is
+-- retried at the next pass.
+-- squawk-ignore require-concurrent-index-creation
+CREATE INDEX notify_alerts_key ON notify_alerts (org_id, alert_key);
 -- Bumped by pulsus_receiver_revision: an explicit receiver's lineages are retired when it changes.
 ALTER TABLE contact_points ADD COLUMN receiver_revision bigint NOT NULL DEFAULT 0;
 

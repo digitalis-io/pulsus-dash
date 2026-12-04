@@ -249,6 +249,28 @@ END $_$;
 
 
 --
+-- Name: pulsus_contact_in_use(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.pulsus_contact_in_use() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $_$
+DECLARE
+  routed bigint;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('pulsus.routing:' || NEW.org_id::text, 0));
+  SELECT COALESCE((SELECT s.policy_version FROM public.dispatch_state s WHERE s.org_id = NEW.org_id), 0) INTO routed;
+  IF EXISTS (SELECT 1 FROM public.notification_policies p WHERE p.org_id = NEW.org_id AND p.version >= routed
+             AND jsonb_path_exists(p.tree, 'strict $.**.receiver ? (@ == $u)', jsonb_build_object('u', NEW.uid)))
+     OR EXISTS (SELECT 1 FROM public.notify_groups g WHERE g.org_id = NEW.org_id AND g.receiver_ref = NEW.uid) THEN
+    RAISE EXCEPTION 'contact point % is in use by a notification policy', NEW.uid USING ERRCODE = 'PD409';
+  END IF;
+  RETURN NEW;
+END $_$;
+
+
+--
 -- Name: pulsus_delivery_template_fallback(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -260,6 +282,34 @@ BEGIN
   IF NEW.job_id IS NOT NULL AND NEW.template_fallback IS NULL THEN
     SELECT j.template_fallback INTO NEW.template_fallback FROM public.delivery_jobs j
       WHERE j.org_id = NEW.org_id AND j.id = NEW.job_id;
+  END IF;
+  RETURN NEW;
+END $$;
+
+
+--
+-- Name: pulsus_dispatch_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.pulsus_dispatch_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+DECLARE
+  org uuid;
+BEGIN
+  IF current_setting('pulsus.dispatcher', true) IS DISTINCT FROM '2' THEN
+    IF TG_OP = 'DELETE' THEN
+      org := OLD.org_id;
+    ELSE
+      org := NEW.org_id;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.notification_policies p WHERE p.org_id = org) THEN
+      RAISE EXCEPTION 'the dispatcher of an earlier release cannot write a routed organisation''s state' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
   END IF;
   RETURN NEW;
 END $$;
@@ -307,6 +357,27 @@ END $$;
 CREATE FUNCTION public.pulsus_org() RETURNS uuid
     LANGUAGE sql STABLE
     AS $$ SELECT nullif(current_setting('pulsus.org_id', true), '')::uuid $$;
+
+
+--
+-- Name: pulsus_receiver_revision(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.pulsus_receiver_revision() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+  IF OLD.deleted_at IS DISTINCT FROM NEW.deleted_at
+     OR (SELECT COALESCE(jsonb_agg(jsonb_build_array(x.e->'uid', COALESCE(x.e->'disabled', 'false'::jsonb)) ORDER BY x.n), '[]'::jsonb)
+           FROM jsonb_array_elements(OLD.integrations) WITH ORDINALITY AS x(e, n))
+        IS DISTINCT FROM
+        (SELECT COALESCE(jsonb_agg(jsonb_build_array(x.e->'uid', COALESCE(x.e->'disabled', 'false'::jsonb)) ORDER BY x.n), '[]'::jsonb)
+           FROM jsonb_array_elements(NEW.integrations) WITH ORDINALITY AS x(e, n)) THEN
+    NEW.receiver_revision := OLD.receiver_revision + 1;
+  END IF;
+  RETURN NEW;
+END $$;
 
 
 --
@@ -822,6 +893,7 @@ CREATE TABLE public.contact_points (
     updated_at timestamp with time zone NOT NULL,
     deleted_at timestamp with time zone,
     templates jsonb,
+    receiver_revision bigint DEFAULT 0 NOT NULL,
     CONSTRAINT contact_points_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100))),
     CONSTRAINT contact_points_uid_check CHECK ((uid ~ '^[a-z0-9-]{1,40}$'::text))
 );
@@ -897,7 +969,9 @@ ALTER TABLE ONLY public.delivery_jobs FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE public.dispatch_state (
     org_id uuid NOT NULL,
-    enabled_at timestamp with time zone NOT NULL
+    enabled_at timestamp with time zone NOT NULL,
+    policy_version bigint DEFAULT 0 NOT NULL,
+    switched_at timestamp with time zone
 );
 
 ALTER TABLE ONLY public.dispatch_state FORCE ROW LEVEL SECURITY;
@@ -1116,6 +1190,24 @@ ALTER TABLE ONLY public.notification_deliveries_r13 FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: notification_policies; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notification_policies (
+    org_id uuid NOT NULL,
+    version bigint NOT NULL,
+    tree jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_kind text NOT NULL,
+    created_by uuid,
+    CONSTRAINT notification_policies_tree_check CHECK ((octet_length((tree)::text) <= 2097152)),
+    CONSTRAINT notification_policies_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.notification_policies FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: notify_alerts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1130,8 +1222,10 @@ CREATE TABLE public.notify_alerts (
     ends_at timestamp with time zone,
     event_id bigint NOT NULL,
     origin timestamp with time zone NOT NULL,
+    route_ids text[],
     CONSTRAINT notify_alerts_alert_key_check CHECK ((octet_length(alert_key) = 24)),
     CONSTRAINT notify_alerts_check CHECK ((ends_at >= starts_at)),
+    CONSTRAINT notify_alerts_route_ids_check CHECK (((route_ids IS NULL) OR (cardinality(route_ids) >= 1))),
     CONSTRAINT notify_alerts_state_check CHECK ((state = ANY (ARRAY['firing'::text, 'nodata'::text, 'error'::text])))
 );
 
@@ -1147,7 +1241,7 @@ CREATE TABLE public.notify_groups (
     group_hash bytea NOT NULL,
     route_id text NOT NULL,
     group_key text NOT NULL,
-    rule_id uuid NOT NULL,
+    rule_id uuid,
     next_flush_at timestamp with time zone NOT NULL,
     cutoff_event_id bigint,
     receiver uuid,
@@ -1155,6 +1249,11 @@ CREATE TABLE public.notify_groups (
     route_revision bigint,
     created_at timestamp with time zone NOT NULL,
     fencing bigint NOT NULL,
+    receiver_ref text,
+    group_labels jsonb,
+    receiver_revision bigint,
+    cutoff_holds uuid[],
+    decided boolean DEFAULT true NOT NULL,
     CONSTRAINT notify_groups_group_hash_check CHECK ((octet_length(group_hash) = 32))
 );
 
@@ -1678,6 +1777,14 @@ ALTER TABLE ONLY public.notification_deliveries_r13
 
 
 --
+-- Name: notification_policies notification_policies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_policies
+    ADD CONSTRAINT notification_policies_pkey PRIMARY KEY (org_id, version);
+
+
+--
 -- Name: notify_alerts notify_alerts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2016,6 +2123,13 @@ CREATE INDEX notification_deliveries_r13_org_id_rule_id_labels_hash_at_idx ON ON
 
 
 --
+-- Name: notify_alerts_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX notify_alerts_key ON public.notify_alerts USING btree (org_id, alert_key);
+
+
+--
 -- Name: notify_groups_due; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2149,10 +2263,31 @@ ALTER INDEX public.rule_eval_stats_pkey ATTACH PARTITION public.rule_eval_stats_
 
 
 --
+-- Name: alert_events alert_events_dispatch_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER alert_events_dispatch_guard BEFORE UPDATE OF consumed_at ON public.alert_events FOR EACH ROW WHEN (((old.consumed_at IS NULL) AND (new.consumed_at IS NOT NULL))) EXECUTE FUNCTION public.pulsus_dispatch_guard();
+
+
+--
 -- Name: alert_rules alert_rules_notify_revision; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER alert_rules_notify_revision BEFORE UPDATE OF head_version ON public.alert_rules FOR EACH ROW EXECUTE FUNCTION public.pulsus_notify_revision();
+
+
+--
+-- Name: contact_points contact_points_in_use; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER contact_points_in_use BEFORE UPDATE OF deleted_at ON public.contact_points FOR EACH ROW WHEN (((old.deleted_at IS NULL) AND (new.deleted_at IS NOT NULL))) EXECUTE FUNCTION public.pulsus_contact_in_use();
+
+
+--
+-- Name: contact_points contact_points_receiver_revision; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER contact_points_receiver_revision BEFORE UPDATE ON public.contact_points FOR EACH ROW EXECUTE FUNCTION public.pulsus_receiver_revision();
 
 
 --
@@ -2163,10 +2298,45 @@ CREATE TRIGGER contact_points_route_revision AFTER INSERT OR DELETE OR UPDATE ON
 
 
 --
+-- Name: dispatch_state dispatch_state_dispatch_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER dispatch_state_dispatch_guard BEFORE INSERT OR DELETE OR UPDATE ON public.dispatch_state FOR EACH ROW EXECUTE FUNCTION public.pulsus_dispatch_guard();
+
+
+--
+-- Name: nflog nflog_dispatch_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER nflog_dispatch_guard BEFORE INSERT OR DELETE OR UPDATE ON public.nflog FOR EACH ROW EXECUTE FUNCTION public.pulsus_dispatch_guard();
+
+
+--
+-- Name: nflog_lineages nflog_lineages_dispatch_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER nflog_lineages_dispatch_guard BEFORE INSERT OR DELETE OR UPDATE ON public.nflog_lineages FOR EACH ROW EXECUTE FUNCTION public.pulsus_dispatch_guard();
+
+
+--
 -- Name: notification_deliveries notification_deliveries_template_fallback; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER notification_deliveries_template_fallback BEFORE INSERT ON public.notification_deliveries FOR EACH ROW EXECUTE FUNCTION public.pulsus_delivery_template_fallback();
+
+
+--
+-- Name: notify_alerts notify_alerts_dispatch_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER notify_alerts_dispatch_guard BEFORE INSERT OR DELETE OR UPDATE ON public.notify_alerts FOR EACH ROW EXECUTE FUNCTION public.pulsus_dispatch_guard();
+
+
+--
+-- Name: notify_groups notify_groups_dispatch_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER notify_groups_dispatch_guard BEFORE INSERT OR DELETE OR UPDATE ON public.notify_groups FOR EACH ROW EXECUTE FUNCTION public.pulsus_dispatch_guard();
 
 
 --
@@ -2278,6 +2448,14 @@ ALTER TABLE ONLY public.folders
 
 ALTER TABLE ONLY public.install_state
     ADD CONSTRAINT install_state_bootstrap_org_id_fkey FOREIGN KEY (bootstrap_org_id) REFERENCES public.orgs(id);
+
+
+--
+-- Name: notification_policies notification_policies_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_policies
+    ADD CONSTRAINT notification_policies_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.orgs(id);
 
 
 --
@@ -2469,6 +2647,12 @@ ALTER TABLE public.notification_deliveries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notification_deliveries_r13 ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: notification_policies; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.notification_policies ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: notify_alerts; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -2638,6 +2822,13 @@ CREATE POLICY org_isolation ON public.notification_deliveries USING (((org_id = 
 --
 
 CREATE POLICY org_isolation ON public.notification_deliveries_r13 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)))) WITH CHECK ((org_id = public.pulsus_org()));
+
+
+--
+-- Name: notification_policies org_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY org_isolation ON public.notification_policies USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
 
 
 --
@@ -2848,6 +3039,7 @@ GRANT UPDATE(response_length) ON TABLE public.notification_deliveries TO pulsus_
 GRANT UPDATE(latency_ms) ON TABLE public.notification_deliveries TO pulsus_app;
 GRANT UPDATE(error) ON TABLE public.notification_deliveries TO pulsus_app;
 GRANT UPDATE(error_class) ON TABLE public.notification_deliveries TO pulsus_app;
+GRANT SELECT,INSERT,DELETE ON TABLE public.notification_policies TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.notify_alerts TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.notify_groups TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.notify_route_state TO pulsus_app;
