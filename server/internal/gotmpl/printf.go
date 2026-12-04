@@ -111,7 +111,7 @@ func runFormat(c *Call, w sink, scratch []byte, f string, args []any) error {
 		}
 		sp, next, ok := nextSpec(f, i)
 		if !ok {
-			return errExec
+			return errNarrow
 		}
 		i, start = next, next
 		if sp.verb == '%' {
@@ -121,7 +121,7 @@ func runFormat(c *Call, w sink, scratch []byte, f string, args []any) error {
 			continue
 		}
 		if arg >= len(args) {
-			return errExec
+			return errNarrow
 		}
 		if err := fmtVerb(c, w, scratch, sp, args[arg]); err != nil {
 			return err
@@ -134,7 +134,7 @@ func runFormat(c *Call, w sink, scratch []byte, f string, args []any) error {
 		}
 	}
 	if arg != len(args) {
-		return errExec
+		return errNarrow
 	}
 	return nil
 }
@@ -179,7 +179,7 @@ func fmtVerb(c *Call, w sink, scratch []byte, sp verbSpec, v any) error {
 		return fmtText(c, w, sp, x.str())
 	case time.Time:
 		if sp.verb != 's' && sp.verb != 'v' {
-			return errExec
+			return errNarrow
 		}
 		if err := c.Alloc(2 * len(timeLayout)); err != nil {
 			return err
@@ -187,12 +187,12 @@ func fmtVerb(c *Call, w sink, scratch []byte, sp verbSpec, v any) error {
 		return fmtText(c, w, sp, x.Format(timeLayout))
 	case nil:
 		if sp.verb != 'v' {
-			return errExec
+			return errNarrow
 		}
 		return fmtText(c, w, verbSpec{minus: sp.minus, zero: sp.zero, wid: sp.wid, widOK: sp.widOK, verb: 's'}, "<nil>")
 	case bool:
 		if sp.verb != 'v' {
-			return errExec
+			return errNarrow
 		}
 		s := "false"
 		if x {
@@ -207,7 +207,7 @@ func fmtVerb(c *Call, w sink, scratch []byte, sp verbSpec, v any) error {
 		return fmtFloat(w, scratch, sp, x)
 	}
 	if sp.verb != 'v' || sp.widOK || sp.precOK || sp.minus || sp.zero {
-		return errExec
+		return errNarrow
 	}
 	return fmtValue(c, w, v)
 }
@@ -274,7 +274,7 @@ func fmtText(c *Call, w sink, sp verbSpec, s string) error {
 		}
 		return nil
 	}
-	return errExec
+	return errNarrow
 }
 
 // writeQuoted writes s as strconv.Quote does, in runs.
@@ -351,7 +351,7 @@ func fmtInt(w sink, scratch []byte, sp verbSpec, n int64) error {
 	case 'x':
 		base = 16
 	default:
-		return errExec
+		return errNarrow
 	}
 	neg := n < 0
 	u := uint64(n) //nolint:gosec // the two's complement bits; negated below for the magnitude
@@ -412,7 +412,7 @@ func fmtFloat(w sink, scratch []byte, sp verbSpec, f float64) error {
 	case 'v':
 		verb = 'g'
 	default:
-		return errExec
+		return errNarrow
 	}
 	if sp.precOK {
 		prec = sp.prec

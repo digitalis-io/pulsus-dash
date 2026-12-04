@@ -4,3 +4,4 @@ map
 {{ humanizeDuration 0 }}|{{ humanizeDuration 1.5 }}|{{ humanizeDuration 90 }}|{{ humanizeDuration 3725 }}|{{ humanizeDuration 93784 }}|{{ humanizeDuration 0.25 }}|{{ humanizeDuration 0.0005 }}|{{ humanizeDuration -61 }}
 -- want --
 0s|1.5s|1m 30s|1h 2m 5s|1d 2h 3m 4s|250ms|500µs|-1m 1s
+-- end --

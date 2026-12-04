@@ -8,3 +8,4 @@ https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000a1&fro
 https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000b2&from=1767222000000&to=now
 https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000c3&from=1767222000000&to=1767228300000
 
+-- end --

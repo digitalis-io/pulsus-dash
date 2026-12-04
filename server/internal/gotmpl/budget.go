@@ -101,6 +101,18 @@ func (c *Call) Step(n int) error {
 	return nil
 }
 
+// Check fails deadline when the context is done or the wall-clock budget is spent: at entry,
+// after an expensive call (the hook, a regular expression) and before a successful return.
+func (c *Call) Check() error {
+	if c.err != nil {
+		return c.err
+	}
+	if c.ctx.Err() != nil || !time.Now().Before(c.until) {
+		return c.fail(CodeDeadline)
+	}
+	return nil
+}
+
 // Alloc charges n bytes before they are allocated.
 func (c *Call) Alloc(n int) error {
 	if c.err != nil {
@@ -294,13 +306,18 @@ func (c *Call) Regexp(pattern string) error {
 	}
 	c.res++
 	if c.res > maxRegexps || len(pattern) > maxPattern {
-		return errExecLimit
+		return c.fail(CodeMemory)
 	}
 	return c.Alloc(64 * len(pattern))
 }
 
-// The regular expression limits.
+// The regular expression limits: at most 32 per execution, 1 KiB of pattern, 2 000 nodes once
+// counted repetitions are expanded (the redaction policy's program cap), and the matching work
+// (input bytes × nodes) charged as steps.
 const (
-	maxRegexps = 32
-	maxPattern = 1 << 10
+	maxRegexps    = 32
+	maxPattern    = 1 << 10
+	maxRegexNodes = 2000
+	instSize      = 64
+	matchPerStep  = 1024
 )

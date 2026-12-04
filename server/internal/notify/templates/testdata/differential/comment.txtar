@@ -4,3 +4,4 @@ sample
 a{{/* a comment */}}b{{- /* trimmed */ -}} c
 -- want --
 abc
+-- end --

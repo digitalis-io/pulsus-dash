@@ -68,8 +68,14 @@ func (s *Set) Execute(ctx context.Context, name string, data any, o Options) (ou
 			out, err = "", &Error{Code: CodeExec, Loc: name}
 		}
 	}()
+	if err := c.Check(); err != nil {
+		return "", st.result(st.fail(err))
+	}
 	if err := st.walk(data, t.Root); err != nil {
 		return "", st.result(err)
+	}
+	if err := c.Check(); err != nil {
+		return "", st.result(st.fail(err))
 	}
 	return string(st.out.b), nil
 }
@@ -347,6 +353,10 @@ func (s *state) notAFunction(args []parse.Node, final any) error {
 }
 
 func (s *state) evalCommand(dot any, cmd *parse.CommandNode, final any) (any, error) {
+	s.at(cmd)
+	if err := s.c.Step(1); err != nil {
+		return nil, s.fail(err)
+	}
 	first := cmd.Args[0]
 	switch n := first.(type) {
 	case *parse.FieldNode:
@@ -433,6 +443,9 @@ func (s *state) evalVariableNode(dot any, vn *parse.VariableNode, args []parse.N
 
 func (s *state) evalFieldChain(dot, recv any, node parse.Node, ident []string, args []parse.Node, final any) (any, error) {
 	n := len(ident)
+	if err := s.c.Step(n); err != nil {
+		return nil, s.fail(err)
+	}
 	for i := 0; i < n-1; i++ {
 		var err error
 		if recv, err = s.evalField(dot, ident[i], node, nil, missing, recv); err != nil {
@@ -453,6 +466,9 @@ func (s *state) evalArgs(dot any, args []parse.Node, final any) ([]any, error) {
 	}
 	if n == 0 {
 		return nil, nil
+	}
+	if err := s.c.Alloc(boxSize * n); err != nil {
+		return nil, s.fail(err)
 	}
 	argv := make([]any, 0, n)
 	for _, a := range args[1:] {
@@ -564,6 +580,9 @@ func (s *state) andOr(dot any, or bool, args []parse.Node, final any) (any, erro
 
 func (s *state) evalArg(dot any, n parse.Node) (any, error) {
 	s.at(n)
+	if err := s.c.Step(1); err != nil {
+		return nil, s.fail(err)
+	}
 	switch a := n.(type) {
 	case *parse.DotNode:
 		return dot, nil
@@ -612,6 +631,9 @@ func (s *state) printValue(n parse.Node, v any) error {
 		h, err := s.o.Hook(str)
 		if err != nil {
 			return ErrHook
+		}
+		if err := s.c.Check(); err != nil {
+			return s.fail(err)
 		}
 		str = h
 	}

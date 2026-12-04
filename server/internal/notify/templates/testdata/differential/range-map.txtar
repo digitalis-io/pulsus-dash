@@ -4,3 +4,4 @@ map
 {{ range $k, $v := .M }}{{ $k }}={{ $v }};{{ end }}
 -- want --
 a=1;b=two;c=3.5;
+-- end --

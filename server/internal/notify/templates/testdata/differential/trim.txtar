@@ -2,7 +2,8 @@
 sample
 -- template --
 x  {{- .Status -}}  y
-{{ .Status }} 
+{{ .Status }} |
 -- want --
 xfiringy
-firing 
+firing |
+-- end --

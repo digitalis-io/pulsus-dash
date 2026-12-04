@@ -4,3 +4,4 @@ sample
 {{ (index .Alerts 2).EndsAt }}
 -- want --
 2026-01-01 00:30:00 +0000 UTC
+-- end --

@@ -34,9 +34,32 @@ func fuzzNotification(n int) *model.Notification {
 	return s
 }
 
+// limitCodes are the in-house failures that are documented limits, not differences: the budgets
+// and the forms templates may not use (forbidden functions, the narrowed printf).
+var limitCodes = map[gotmpl.Code]bool{gotmpl.CodeSteps: true, gotmpl.CodeOutput: true, gotmpl.CodeMemory: true, gotmpl.CodeDepth: true,
+	gotmpl.CodeDeadline: true, gotmpl.CodeForbidden: true}
+
+// inHouseRun parses and runs src over d without a hook: the output, or the failure's code (a
+// typed error is required).
+func inHouseRun(src string, d *Data) (string, gotmpl.Code) {
+	set, err := gotmpl.Parse(map[string]string{"t": src}, funcs())
+	if err == nil {
+		var out string
+		if out, err = set.Execute(context.Background(), "t", d, gotmpl.Options{}); err == nil {
+			return out, ""
+		}
+	}
+	var te *gotmpl.Error
+	if !errors.As(err, &te) {
+		panic("untyped error: " + err.Error())
+	}
+	return "", te.Code
+}
+
 // FuzzExecute (fuzz:gotmpl-sandbox, ALR-067): any source over any notification never panics,
-// ends within 2 s with a typed error or an output; where both executors succeed (identity run)
-// they agree byte for byte; under the floor (masking run) the sentinel never leaves.
+// ends within 2 s with a typed error or an output; under the floor (masking run) the sentinel
+// never leaves. The identity run compares with text/template: the same output, or both fail,
+// unless the in-house failure is a documented limit.
 func FuzzExecute(f *testing.F) {
 	files, _ := filepath.Glob(filepath.Join("testdata", "differential", "*.txtar"))
 	for _, p := range files {
@@ -72,31 +95,28 @@ func FuzzExecute(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		set, err := gotmpl.Parse(map[string]string{"t": src}, funcs())
-		if err != nil {
-			var te *gotmpl.Error
-			if !errors.As(err, &te) {
-				t.Fatalf("untyped parse error %v", err)
-			}
-			return
-		}
-		got, err := set.Execute(context.Background(), "t", d, gotmpl.Options{})
-		if err != nil {
-			var te *gotmpl.Error
-			if !errors.As(err, &te) {
-				t.Fatalf("untyped execution error %v", err)
-			}
-			return
+		got, gotCode := inHouseRun(src, d)
+		if limitCodes[gotCode] {
+			return // a documented limit: budgets, and the forms templates may not use
 		}
 		ref, err := template.New("t").Option("missingkey=zero").Funcs(refFuncs()).Parse(src)
 		if err != nil {
-			t.Fatalf("in-house parsed what text/template refuses: %v", err)
+			if gotCode != gotmpl.CodeParse {
+				t.Fatalf("text/template refuses to parse (%v), in-house gives %q", err, gotCode)
+			}
+			return
+		}
+		if gotCode == gotmpl.CodeParse {
+			t.Fatalf("in-house refuses to parse what text/template parses")
 		}
 		var b bytes.Buffer
-		if err := ref.Execute(&b, d); err != nil {
-			return // the in-house executor is allowed to accept what the reference functions refuse
-		}
-		if b.String() != got {
+		refErr := ref.Execute(&b, d)
+		switch {
+		case refErr != nil && gotCode == "":
+			t.Fatalf("text/template fails (%v), in-house succeeds with %q", refErr, got)
+		case refErr == nil && gotCode != "":
+			t.Fatalf("text/template succeeds with %q, in-house fails with %s", b.String(), gotCode)
+		case refErr == nil && b.String() != got:
 			t.Fatalf("identity run differs:\n got %q\nwant %q", got, b.String())
 		}
 	})

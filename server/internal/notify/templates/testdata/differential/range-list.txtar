@@ -4,3 +4,4 @@ map
 {{ range .L }}<{{ . }}>{{ end }}
 -- want --
 <a><b><c>
+-- end --

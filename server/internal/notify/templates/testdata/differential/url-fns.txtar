@@ -4,3 +4,4 @@ map
 {{ safeUrl "https://x.test/?a=b" }} {{ urlUnescape "a%20b+c" }}
 -- want --
 https://x.test/?a=b a b c
+-- end --

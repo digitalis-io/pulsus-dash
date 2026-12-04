@@ -4,3 +4,4 @@ rca
 {{ causalSentence . }}|{{ truncate 10 .RCA.Impact }}|{{ truncate 100 "short" }}|{{ truncate 3 "héllo" }}{{ chartImage . }}
 -- want --
 Checkout errors rose after deploy 4512 of payments-api.|2.1% of c…|short|hé…
+-- end --

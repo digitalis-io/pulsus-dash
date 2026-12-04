@@ -4,3 +4,4 @@ map
 {{ printf "%q|%6q|%x|%.1q" .U .U .U .U }}
 -- want --
 "Grüße ✓"|"Grüße ✓"|4772c3bcc39f6520e29c93|"G"
+-- end --

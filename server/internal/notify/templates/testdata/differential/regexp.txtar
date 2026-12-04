@@ -4,3 +4,4 @@ map
 {{ match "^a.c$" "abc" }} {{ match "x" "abc" }} {{ reReplaceAll "(a+)" "<$1>" "caab" }}
 -- want --
 true false c<aa>b
+-- end --

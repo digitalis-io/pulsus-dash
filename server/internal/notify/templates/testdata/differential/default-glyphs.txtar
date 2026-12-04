@@ -4,3 +4,4 @@ sample
 {{ range .Alerts }}{{ template "pulsus.glyph" . }};{{ end }}
 -- want --
 ● Firing;⊘ NoData;✓ Resolved;
+-- end --

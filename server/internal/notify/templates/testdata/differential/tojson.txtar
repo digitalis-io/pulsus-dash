@@ -4,3 +4,4 @@ map
 {{ toJson .M }} {{ toJson .L }} {{ toJson .Tags }} {{ toJson (list 1 1.5 true nil) }} {{ toJson .F }}
 -- want --
 {"a":1,"b":"two","c":3.5} ["a","b","c"] "\u003ca href='x'\u003e\u0026\"y\"\u003c/a\u003e=" [1,1.5,true,null] 1.25
+-- end --

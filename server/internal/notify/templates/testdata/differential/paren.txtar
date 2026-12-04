@@ -4,3 +4,4 @@ map
 {{ (printf "%d" .N) }} {{ (index .L 1) | toUpper }}
 -- want --
 42 B
+-- end --

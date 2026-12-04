@@ -4,3 +4,4 @@ map
 {{ "dq" }} {{ `raw\n` }}
 -- want --
 dq raw\n
+-- end --

@@ -4,3 +4,4 @@ sample
 {{ template "pulsus.title" . }}
 -- want --
 ● Firing (2): Checkout error rate · critical
+-- end --

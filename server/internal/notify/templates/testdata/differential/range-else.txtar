@@ -4,3 +4,4 @@ map
 {{ range .E }}x{{ else }}empty{{ end }}
 -- want --
 empty
+-- end --

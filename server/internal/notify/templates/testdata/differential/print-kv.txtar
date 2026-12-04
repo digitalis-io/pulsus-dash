@@ -4,3 +4,4 @@ sample
 {{ .GroupLabels }}
 -- want --
 map[alertname:Checkout error rate]
+-- end --

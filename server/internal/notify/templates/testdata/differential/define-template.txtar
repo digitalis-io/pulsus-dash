@@ -4,3 +4,4 @@ map
 {{ define "x" }}<{{ . }}>{{ end }}{{ template "x" .S }}{{ template "x" }}
 -- want --
 <héllo><<no value>>
+-- end --

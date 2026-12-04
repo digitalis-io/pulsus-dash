@@ -5,3 +5,4 @@ map
  lt true false }}
 -- error --
 exec t:2:1
+-- end --

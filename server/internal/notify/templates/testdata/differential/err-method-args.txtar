@@ -4,3 +4,4 @@ sample
 {{ .Alerts.Firing 1 }}
 -- error --
 exec t:1:10
+-- end --

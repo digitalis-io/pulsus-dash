@@ -1,6 +1,7 @@
 -- data --
 sample
 -- template --
-{{ range .Alerts }}{{ .Status }}:{{ .Fingerprint }} {{ end }}
+{{ range .Alerts }}{{ .Status }}:{{ .Fingerprint }};{{ end }}
 -- want --
-firing:00000000000000a1 firing:00000000000000b2 resolved:00000000000000c3 
+firing:00000000000000a1;firing:00000000000000b2;resolved:00000000000000c3;
+-- end --

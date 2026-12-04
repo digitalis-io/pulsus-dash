@@ -112,8 +112,10 @@ func DeepSize(v any) int {
 // errExec is a failure without a budget class: the executor reports it as exec.
 var errExec = errors.New("gotmpl: execution failed")
 
-// errExecLimit is a fixed limit of a function (regular expressions).
-var errExecLimit = errors.New("gotmpl: function limit")
+// errNarrow is a printf operand outside the narrowed forms (a verb that does not fit its
+// operand, a missing or extra operand): forbidden, where the standard formatter would print a
+// %!verb marker.
+var errNarrow error = &budgetError{code: CodeForbidden}
 
 // kind is a comparison class.
 type kind int

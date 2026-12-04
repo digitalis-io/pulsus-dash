@@ -4,3 +4,4 @@ sample
 {{ range $k, $v := .CommonLabels }}{{ $k }}={{ $v }},{{ end }}
 -- want --
 alertname=Checkout error rate,alertstate=firing,owner=oncall@example.test,pulsus_rule_uid=checkout-errors,severity=critical,team=payments,
+-- end --

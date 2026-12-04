@@ -4,3 +4,4 @@ sample
 {{ len .Alerts.Firing }} {{ len .Alerts.Resolved }} {{ range .Alerts.Resolved }}{{ .Labels.instance }}{{ end }}
 -- want --
 2 1 checkout-3
+-- end --

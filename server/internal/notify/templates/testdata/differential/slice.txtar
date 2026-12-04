@@ -4,3 +4,4 @@ map
 {{ slice .S 1 3 }} {{ slice .L 1 }} {{ slice .L }} {{ slice .S 2 }}
 -- want --
 Ã© [b c] [a b c] ©llo
+-- end --

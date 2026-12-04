@@ -4,3 +4,4 @@ map
 {{ list 1 "a" }} {{ append .L "z" }} {{ dict "k" 1 "j" "v" }} {{ list }}
 -- want --
 [1 a] [a b c z] map[j:v k:1] []
+-- end --

@@ -4,3 +4,4 @@ map
 {{ block "b" .N }}[{{ . }}]{{ end }}
 -- want --
 [42]
+-- end --

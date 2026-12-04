@@ -4,3 +4,4 @@ sample
 {{ .Incident }}{{ .RCA }}
 -- want --
 { }{     []}
+-- end --

@@ -4,3 +4,4 @@ map
 {{ len .L }} {{ len .M }} {{ len .S }} {{ len .E }}
 -- want --
 3 3 6 0
+-- end --

@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ slice .S 0 1 2 }}
+-- error --
+exec t:1:3
+-- end --

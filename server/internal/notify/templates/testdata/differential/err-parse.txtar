@@ -2,6 +2,7 @@
 map
 -- template --
 line one
-{{ .S 
+{{ .S
 -- error --
 parse t:2
+-- end --

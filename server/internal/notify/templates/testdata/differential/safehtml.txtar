@@ -4,3 +4,4 @@ map
 {{ safeHtml "<b>x</b>" }}
 -- want --
 <b>x</b>
+-- end --

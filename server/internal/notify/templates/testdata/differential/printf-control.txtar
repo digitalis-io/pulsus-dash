@@ -4,3 +4,4 @@ map
 {{ printf "%q" .Ctl }}
 -- want --
 "a\tb\x01ÿ😀\xff"
+-- end --

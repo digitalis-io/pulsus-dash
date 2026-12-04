@@ -5,3 +5,4 @@ ok
 {{ index .Alerts 9 }}
 -- error --
 exec t:2:3
+-- end --

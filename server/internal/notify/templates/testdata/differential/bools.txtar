@@ -4,3 +4,4 @@ map
 {{ true }} {{ false }} {{ not true }}
 -- want --
 true false false
+-- end --

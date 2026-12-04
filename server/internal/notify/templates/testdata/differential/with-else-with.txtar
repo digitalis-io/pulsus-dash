@@ -4,3 +4,4 @@ map
 {{ with .Z }}z{{ else with .S }}s={{ . }}{{ end }}
 -- want --
 s=héllo
+-- end --

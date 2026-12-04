@@ -4,3 +4,4 @@ sample
 {{ .Receiver }}|{{ .Status }}|{{ .NotificationReason }}|{{ .ExternalURL }}
 -- want --
 Payments on-call|firing|first|https://dash.example.test
+-- end --

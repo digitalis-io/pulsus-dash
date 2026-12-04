@@ -4,6 +4,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"regexp/syntax"
 	"strconv"
 	"strings"
 	"time"
@@ -436,15 +437,17 @@ func arith(c *Call, args []any, sign int64) (any, error) {
 			return nil, errExec
 		}
 		a, b := asInt(args[0]), asInt(args[1])
+		var r int64
 		if sign < 0 {
-			if b == math.MinInt64 {
+			r = a - b
+			if (b > 0 && r > a) || (b < 0 && r < a) {
 				return nil, errExec
 			}
-			b = -b
-		}
-		r := a + b
-		if (a > 0 && b > 0 && r < 0) || (a < 0 && b < 0 && r >= 0) {
-			return nil, errExec
+		} else {
+			r = a + b
+			if (b > 0 && r < a) || (b < 0 && r > a) {
+				return nil, errExec
+			}
 		}
 		return c.Int64(r)
 	}
@@ -453,22 +456,72 @@ func arith(c *Call, args []any, sign int64) (any, error) {
 	if !ok1 || !ok2 {
 		return nil, errExec
 	}
-	return c.Float(a + float64(sign)*b)
+	r := a + float64(sign)*b
+	if math.IsInf(r, 0) || math.IsNaN(r) {
+		return nil, errExec
+	}
+	return c.Float(r)
 }
 
 func fnAdd(c *Call, args []any) (any, error) { return arith(c, args, 1) }
 func fnSub(c *Call, args []any) (any, error) { return arith(c, args, -1) }
 
-// compile compiles an RE2 pattern of at most 1 KiB, at most 32 per execution.
-func compile(c *Call, pattern string) (*regexp.Regexp, error) {
+// compile compiles an RE2 pattern of at most 1 KiB, at most 32 per execution. The parsed pattern
+// is sized before anything is compiled: its node count with counted repetitions expanded (what
+// Simplify and the compiler would build) must be at most 2 000, and that size is charged.
+func compile(c *Call, pattern string) (*regexp.Regexp, int, error) {
 	if err := c.Regexp(pattern); err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	tree, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return nil, 0, errExec
+	}
+	n := expandedNodes(tree)
+	if n > maxRegexNodes {
+		return nil, 0, c.fail(CodeMemory)
+	}
+	if err := c.Alloc(instSize * n); err != nil {
+		return nil, 0, err
 	}
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		return nil, errExec
+		return nil, 0, errExec
 	}
-	return re, nil
+	if err := c.Check(); err != nil {
+		return nil, 0, err
+	}
+	return re, n, nil
+}
+
+// expandedNodes counts a parsed pattern's nodes with every counted repetition expanded,
+// saturating past the cap.
+func expandedNodes(re *syntax.Regexp) int {
+	subs := 0
+	for _, s := range re.Sub {
+		subs += expandedNodes(s)
+		if subs > maxRegexNodes {
+			return maxRegexNodes + 1
+		}
+	}
+	if re.Op == syntax.OpRepeat {
+		count := re.Max
+		if count < 0 {
+			count = re.Min + 1
+		}
+		count = max(count, 1)
+		if subs > (maxRegexNodes+1)/count {
+			return maxRegexNodes + 1
+		}
+		return 1 + subs*count
+	}
+	return 1 + subs
+}
+
+// matchWork charges a match of a pattern of n nodes over an input as steps: (len + 1) × n /
+// 1024, before it runs.
+func matchWork(c *Call, input string, n int) error {
+	return c.Step((len(input)+1)*n/matchPerStep + 1)
 }
 
 // fnMatch is match pattern text.
@@ -477,11 +530,18 @@ func fnMatch(c *Call, args []any) (any, error) {
 	if !ok {
 		return nil, errExec
 	}
-	re, err := compile(c, p)
+	re, n, err := compile(c, p)
 	if err != nil {
 		return nil, err
 	}
-	return re.MatchString(s), nil
+	if err := matchWork(c, s, n); err != nil {
+		return nil, err
+	}
+	m := re.MatchString(s)
+	if err := c.Check(); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
 
 // fnReReplaceAll is reReplaceAll pattern replacement text: the worst case is charged first.
@@ -505,11 +565,18 @@ func fnReReplaceAll(c *Call, args []any) (any, error) {
 	if err := c.Alloc(worst); err != nil {
 		return nil, err
 	}
-	re, err := compile(c, p)
+	re, n, err := compile(c, p)
 	if err != nil {
 		return nil, err
 	}
-	return re.ReplaceAllString(s, repl), nil
+	if err := matchWork(c, s, n); err != nil {
+		return nil, err
+	}
+	out := re.ReplaceAllString(s, repl)
+	if err := c.Check(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // fnToDate is toDate layout text, parsed in UTC whatever the process's zone.

@@ -4,3 +4,4 @@ map
 {{ define "inner" }}<{{ $ }}>{{ end }}{{ $v := 1 }}{{ template "inner" .S }}{{ $v }}
 -- want --
 <héllo>1
+-- end --

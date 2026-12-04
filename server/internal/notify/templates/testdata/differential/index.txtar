@@ -4,3 +4,4 @@ map
 {{ index .L 0 }} {{ index .M "a" }} {{ index .M "zz" }} {{ index .S 1 }} {{ index .Nested 1 0 }}
 -- want --
 a 1 <no value> 195 y
+-- end --

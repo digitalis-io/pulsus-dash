@@ -5,3 +5,4 @@ sample
   {{ .Nope }}
 -- error --
 exec t:2:5
+-- end --

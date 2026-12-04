@@ -356,6 +356,7 @@ func TestDifferential(t *testing.T) {
 				} else {
 					fmt.Fprintf(&b, "-- want --\n%s\n", want)
 				}
+				b.WriteString("-- end --\n")
 				if err := os.WriteFile(f, []byte(b.String()), 0o600); err != nil {
 					t.Fatal(err)
 				}

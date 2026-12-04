@@ -4,3 +4,4 @@ map
 {{ printf "%s %d %v %q %x %x %f %.2f" .S .N .L .S .S 255 1.5 3.14159 }}
 -- want --
 héllo 42 [a b c] "héllo" 68c3a96c6c6f ff 1.500000 3.14
+-- end --

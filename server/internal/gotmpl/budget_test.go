@@ -99,7 +99,8 @@ func TestScalarExpansion(t *testing.T) {
 }
 
 // TestChargeBoundaries: the exact charge succeeds and one byte less fails memory. printf's
-// first use charges its 9,216-byte scratch.
+// first use charges its 9,216-byte scratch, and its argument list 16 bytes per argument (#573
+// review r1 #1).
 func TestChargeBoundaries(t *testing.T) {
 	alert := templates.Alert{Status: "firing", Labels: templates.KV{"a": "1", "bb": "22"}, Annotations: templates.KV{},
 		StartsAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), GeneratorURL: "https://dash.example.test/x", Fingerprint: "00000000000000a1"}
@@ -109,8 +110,8 @@ func TestChargeBoundaries(t *testing.T) {
 		data      any
 		exact     int
 	}{
-		{"a", `{{$x := printf "%1024s" .S}}`, map[string]any{"S": strings.Repeat("€", 256)}, 9216 + 1536},
-		{"b", `{{$x := printf "%q" .E}}`, map[string]any{"E": "€"}, 9216 + 5},
+		{"a", `{{$x := printf "%1024s" .S}}`, map[string]any{"S": strings.Repeat("€", 256)}, 9216 + 1536 + 2*16},
+		{"b", `{{$x := printf "%q" .E}}`, map[string]any{"E": "€"}, 9216 + 5 + 2*16},
 		{"c", `{{$f := .Alerts.Firing}}`, &templates.Data{Alerts: templates.Alerts{alert}}, alertSize},
 	}
 	for _, tc := range cases {
@@ -144,5 +145,57 @@ func TestRepeatedCollectionMethods(t *testing.T) {
 		}
 		out, err := s.Execute(context.Background(), "t", d, gotmpl.Options{Limits: gotmpl.Limits{Steps: 1e12}})
 		wantCode(t, src, out, err, gotmpl.CodeMemory)
+	}
+}
+
+// TestCommandBudget (#573 review r1 #1): commands, arguments and field chains are charged as
+// steps, and every argument list as memory, before they are evaluated, even with no output.
+func TestCommandBudget(t *testing.T) {
+	args := strings.Repeat(" 1", 300)
+	out, err := run(t, `{{ $x := and`+args+` }}`, nil, gotmpl.Options{Limits: gotmpl.Limits{Steps: 200}})
+	wantCode(t, "steps", out, err, gotmpl.CodeSteps)
+	out, err = run(t, `{{ $x := eq 1`+strings.Repeat(" 2", 100)+` }}`, nil, gotmpl.Options{Limits: gotmpl.Limits{Memory: 1000}})
+	wantCode(t, "memory", out, err, gotmpl.CodeMemory)
+	out, err = run(t, `{{ range 100 }}{{ $x := $.A.B.C.D.E.F.G.H }}{{ end }}`, map[string]any{}, gotmpl.Options{Limits: gotmpl.Limits{Steps: 500}})
+	wantCode(t, "chain", out, err, gotmpl.CodeSteps)
+}
+
+// TestRegexBudget (#573 review r1 #2): a pattern's expanded size is checked before it is
+// compiled, and matching is charged by input size × pattern size.
+func TestRegexBudget(t *testing.T) {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	out, err := run(t, `{{ match "a{1000}b{1000}c{1000}" "x" }}`, nil, gotmpl.Options{})
+	runtime.ReadMemStats(&after)
+	wantCode(t, "expanded", out, err, gotmpl.CodeMemory)
+	if d := after.TotalAlloc - before.TotalAlloc; d > 256<<10 {
+		t.Errorf("the refused pattern allocated %d bytes: it was compiled", d)
+	}
+	if out, err := run(t, `{{ match "a{990}b{990}" "x" }}`, nil, gotmpl.Options{}); err != nil || out != "false" {
+		t.Errorf("a pattern under the cap: %q %v", out, err)
+	}
+	out, err = run(t, `{{ match "a{1000}" .S }}`, map[string]any{"S": strings.Repeat("b", 256<<10)}, gotmpl.Options{})
+	wantCode(t, "match work", out, err, gotmpl.CodeSteps)
+}
+
+// TestCancelledContext (#573 review r1 #3): a short render on a done context fails deadline.
+func TestCancelledContext(t *testing.T) {
+	s, err := gotmpl.Parse(map[string]string{"t": "hi"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out, err := s.Execute(ctx, "t", nil, gotmpl.Options{})
+	wantCode(t, "cancelled", out, err, gotmpl.CodeDeadline)
+	if s, err = gotmpl.Parse(map[string]string{"t": `{{ "hi" }}`}, nil); err != nil {
+		t.Fatal(err)
+	}
+	out, err = s.Execute(context.Background(), "t", nil, gotmpl.Options{Hook: func(v string) (string, error) {
+		time.Sleep(20 * time.Millisecond)
+		return v, nil
+	}, Limits: gotmpl.Limits{Deadline: time.Millisecond}})
+	if err == nil || out != "" {
+		t.Errorf("past the deadline: %q %v", out, err)
 	}
 }

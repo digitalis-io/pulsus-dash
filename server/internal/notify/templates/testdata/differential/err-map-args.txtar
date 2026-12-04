@@ -4,3 +4,4 @@ map
 {{ .M.a 1 }}
 -- error --
 exec t:1:5
+-- end --

@@ -4,3 +4,4 @@ map
 {{ template "missing" }}
 -- error --
 exec t:1:12
+-- end --
