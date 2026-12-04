@@ -6,9 +6,9 @@
  * alone), whether it is standalone or linked, its version and when it was saved.
  */
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { Input, SearchField } from 'react-aria-components';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import type { AlertRuleSummary, RuleListRequest } from '../../api/types';
 import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
@@ -94,33 +94,46 @@ export function RulesPage(): JSX.Element {
   }, []);
 
   // The search goes to the URL a moment after typing stops.
-  const written = useRef(q);
+  const location = useLocation();
+  /** Navigations this page made and has not seen arrive yet (the search write, the facets). */
+  const own = useRef(0);
+  const ownSet = useCallback(
+    (p: Parameters<typeof set>[0], o: Parameters<typeof set>[1]): void => {
+      own.current += 1;
+      set(p, o);
+    },
+    [set],
+  );
   const pending = useRef<number | null>(null);
   useEffect(() => {
     if (text === q) return undefined;
     const id = window.setTimeout(() => {
       pending.current = null;
-      const next = Array.from(text.trim()).slice(0, 100).join('');
-      written.current = next;
-      set({ q: next }, { replace: true });
+      ownSet({ q: Array.from(text.trim()).slice(0, 100).join('') }, { replace: true });
     }, 250);
     pending.current = id;
     return () => {
       window.clearTimeout(id);
       if (pending.current === id) pending.current = null;
     };
-  }, [text, q, set]);
-  // A `q` this page did not write (Back, Forward, a link) wins over the input: the input shows
-  // it and a write still waiting from the previous entry is dropped (review r5 R5-2).
+  }, [text, q, ownSet]);
+  // Any location this page did not make (Back, Forward, a link, the time picker) is the URL's to
+  // say: the input shows its `q` and a write still waiting from the previous entry is dropped,
+  // even when both entries have the same `q` (review r5 R5-2). Keyed on the location's key.
+  const seenKey = useRef(location.key);
   useEffect(() => {
-    if (q === written.current) return;
-    written.current = q;
+    if (location.key === seenKey.current) return;
+    seenKey.current = location.key;
+    if (own.current > 0) {
+      own.current -= 1;
+      return;
+    }
     if (pending.current !== null) {
       window.clearTimeout(pending.current);
       pending.current = null;
     }
     setText(q);
-  }, [q]);
+  }, [location.key, q]);
 
   const req: RuleListRequest = {
     ...(q === '' ? {} : { q }),
@@ -254,7 +267,7 @@ export function RulesPage(): JSX.Element {
             },
           ]}
           onChange={(v) => {
-            set({ link: v }, { replace: false });
+            ownSet({ link: v }, { replace: false });
           }}
         />
         <span className={cx(styles['spacer'])} />

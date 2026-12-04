@@ -101,4 +101,28 @@ describe('Rules room (#528 §4.1, ALR-099)', () => {
     expect(new URLSearchParams(router.state.location.search).get('link')).toBeNull();
     expect(box.value).toBe('alpha');
   });
+
+  it('Back to an entry with the same q drops the waiting write (review r6 R5-2)', async () => {
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    const { user, router } = renderApp('/t/demo/alerts/rules?q=alpha', { api });
+    const box = await screen.findByRole<HTMLInputElement>('searchbox', { name: 'Search rules' });
+    const facets = await screen.findByRole('radiogroup', { name: 'Links' });
+    await user.click(await within(facets).findByRole('radio', { name: /^Standalone/ }));
+    await waitFor(() => {
+      expect(locationOf(router)).toContain('link=standalone');
+    });
+    // Both entries say q=alpha; x is typed and Back comes before the write.
+    await user.type(box, 'x');
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    const params = new URLSearchParams(router.state.location.search);
+    expect(params.get('q')).toBe('alpha');
+    expect(params.get('link')).toBeNull();
+    expect(box.value).toBe('alpha');
+  });
 });
