@@ -157,7 +157,7 @@ func fnJoin(c *Call, args []any) (any, error) {
 				return nil, err
 			}
 		}
-		if err := fmtValue(c, b, listAt(args[1], i)); err != nil {
+		if err := fmtTop(c, b, listAt(args[1], i)); err != nil {
 			return nil, err
 		}
 	}
@@ -468,8 +468,9 @@ func fnAdd(c *Call, args []any) (any, error) { return arith(c, args, 1) }
 func fnSub(c *Call, args []any) (any, error) { return arith(c, args, -1) }
 
 // compile compiles an RE2 pattern of at most 1 KiB, at most 32 per execution, whose program has
-// at most 2 000 instructions. A cheap bound taken from the parsed pattern first refuses what is
-// over the cap before anything is compiled; then the simplified pattern is compiled by regexp/syntax and its
+// at most 2 000 instructions. A cheap count taken from the parsed pattern (each node, literal
+// rune, capture and optional copy once, counted repetitions multiplied out) first refuses what
+// would explode, past twice the cap, before anything is compiled; then the simplified pattern is compiled by regexp/syntax and its
 // exact instruction count checked and charged before regexp.Compile builds the matcher.
 func compile(c *Call, pattern string) (*regexp.Regexp, int, error) {
 	if err := c.Regexp(pattern); err != nil {
@@ -480,7 +481,7 @@ func compile(c *Call, pattern string) (*regexp.Regexp, int, error) {
 		return nil, 0, errExec
 	}
 	b := regexBound(tree)
-	if b.nodes+2*b.captures+2*b.copies > maxRegexNodes {
+	if b.nodes+b.captures+b.copies > 2*maxRegexNodes {
 		return nil, 0, c.fail(CodeMemory)
 	}
 	if err := c.Alloc(instSize * (b.nodes + b.captures + b.copies + 1)); err != nil {
@@ -508,10 +509,8 @@ func compile(c *Call, pattern string) (*regexp.Regexp, int, error) {
 }
 
 // bound is a parsed pattern's expanded size: nodes (one per literal rune and per other node),
-// capture groups (two instructions each) and optional repetition copies (a split each), each
-// multiplied out through counted repetitions and saturating. It approximates the program from
-// above but for its two fixed instructions: a pattern over the cap by it is refused before
-// anything is compiled, and the exact count decides the rest.
+// capture groups and optional repetition copies, each multiplied out through counted repetitions
+// and saturating. It is only an explosion guard; the exact compiled count decides.
 type bound struct{ nodes, captures, copies int }
 
 const boundOver = 3*maxRegexNodes + 1

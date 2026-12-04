@@ -163,35 +163,31 @@ func TestCommandBudget(t *testing.T) {
 // TestRegexBudget (#573 review r1 #2): a pattern's expanded size is checked before it is
 // compiled, and matching is charged by input size × pattern size.
 func TestRegexBudget(t *testing.T) {
+	// What would explode is refused before anything is compiled.
 	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	out, err := run(t, `{{ match "a{1000}b{1000}c{1000}" "x" }}`, nil, gotmpl.Options{})
-	runtime.ReadMemStats(&after)
-	wantCode(t, "expanded", out, err, gotmpl.CodeMemory)
-	if d := after.TotalAlloc - before.TotalAlloc; d > 256<<10 {
-		t.Errorf("the refused pattern allocated %d bytes: it was compiled", d)
+	for _, p := range []string{"a{1000}b{1000}c{1000}d{1000}e{1000}", "(?:abcdefghij){500}"} {
+		runtime.ReadMemStats(&before)
+		out, err := run(t, `{{ match "`+p+`" "x" }}`, nil, gotmpl.Options{})
+		runtime.ReadMemStats(&after)
+		wantCode(t, p, out, err, gotmpl.CodeMemory)
+		if d := after.TotalAlloc - before.TotalAlloc; d > 256<<10 {
+			t.Errorf("%s allocated %d bytes: it was compiled", p, d)
+		}
 	}
-	// A repeated multi-rune literal compiles to one instruction per rune: refused, uncompiled.
-	runtime.ReadMemStats(&before)
-	out, err = run(t, `{{ match "(?:abcdefghij){300}" "x" }}`, nil, gotmpl.Options{})
-	runtime.ReadMemStats(&after)
-	wantCode(t, "multi-rune literal", out, err, gotmpl.CodeMemory)
-	if d := after.TotalAlloc - before.TotalAlloc; d > 256<<10 {
-		t.Errorf("the refused multi-rune pattern allocated %d bytes: it was compiled", d)
-	}
-	// Captures and optional copies are counted exactly: Go compiles these to 2 102 and 2 003
-	// instructions, over the cap.
-	for _, p := range []string{"(a){700}", "ab{0,1000}"} {
-		out, err = run(t, `{{ match "`+p+`" "x" }}`, nil, gotmpl.Options{})
+	// The exact program decides: over the cap refused, under accepted.
+	for _, p := range []string{"(a){700}", "ab{0,1000}", "a{1000}b{1000}c{1000}", "(?:abcdefghij){300}"} {
+		out, err := run(t, `{{ match "`+p+`" "x" }}`, nil, gotmpl.Options{})
 		wantCode(t, p, out, err, gotmpl.CodeMemory)
 	}
-	if out, err := run(t, `{{ match "a{999}b{990}" "x" }}`, nil, gotmpl.Options{}); err != nil || out != "false" {
-		t.Errorf("a pattern just under the cap: %q %v", out, err)
+	for src, want := range map[string]string{`{{ match "a{999}b{990}" "x" }}`: "false", `{{ match "a{0,700}" "aaa" }}`: "true"} {
+		if out, err := run(t, src, nil, gotmpl.Options{}); err != nil || out != want {
+			t.Errorf("%s under the cap: %q %v, want %s", src, out, err, want)
+		}
 	}
 	if out, err := run(t, `{{ match "a{600}b{600}" "x" }}`, nil, gotmpl.Options{}); err != nil || out != "false" {
 		t.Errorf("a pattern under the cap: %q %v", out, err)
 	}
-	out, err = run(t, `{{ match "a{1000}" .S }}`, map[string]any{"S": strings.Repeat("b", 256<<10)}, gotmpl.Options{})
+	out, err := run(t, `{{ match "a{1000}" .S }}`, map[string]any{"S": strings.Repeat("b", 256<<10)}, gotmpl.Options{})
 	wantCode(t, "match work", out, err, gotmpl.CodeSteps)
 }
 
