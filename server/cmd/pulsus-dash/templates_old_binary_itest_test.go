@@ -53,13 +53,22 @@ func TestTemplatesOldBinary(t *testing.T) {
 			}
 			defer app.Close()
 			id, _ := notifytest.Enqueue(t, app, core.OrgID(uuid.MustParse(org)), cpID, notifytest.Job{Notification: notifytest.Fixture(1)})
-			ps := rc.Wait(t, 1, 60*time.Second)
-			// A body a schema-14 worker rendered with a fallback, sent by the old worker: its
-			// delivery row records the job's flag (migration 14's trigger).
-			rendered, _ := notifytest.Enqueue(t, app, core.OrgID(uuid.MustParse(org)), cpID, notifytest.Job{Notification: notifytest.Fixture(1)})
-			storetest.Exec(t, db.SuperURL, `UPDATE delivery_jobs SET body = convert_to('{"version":"4","title":"t","message":"m"}', 'UTF8'),
-				body_hash = sha256(convert_to('{"version":"4","title":"t","message":"m"}', 'UTF8')), template_fallback = 'steps' WHERE id = $1`, rendered)
-			rc.Wait(t, 2, 60*time.Second)
+			rc.Wait(t, 1, 60*time.Second)
+			// A body a schema-14 worker rendered with a fallback, sent by the old worker: the job is
+			// inserted in one statement with its frozen body and flag, so it is never claimable
+			// without them.
+			frozen := `{"version":"4","status":"firing","title":"t","message":"m"}`
+			rendered := storetest.QueryString(t, db.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id,
+				integration_uid, integration_idx, kind, due_at, max_attempts, timeout_ms, expires_at, fencing, payload, body, body_hash,
+				template_fallback)
+				SELECT org_id, gen_random_uuid(), sha256(idem_key), contact_point_id, integration_uid, integration_idx, kind, now(),
+				  max_attempts, timeout_ms, now() + interval '1 hour', fencing, payload, convert_to($2, 'UTF8'), sha256(convert_to($2, 'UTF8')),
+				  'steps'
+				FROM delivery_jobs WHERE id = $1 RETURNING id::text`, id, frozen)
+			ps := rc.Wait(t, 2, 60*time.Second)
+			if string(ps[1].Body) != frozen {
+				t.Errorf("the old worker sent %s, want the frozen body %s", ps[1].Body, frozen)
+			}
 			var body map[string]any
 			if err := json.Unmarshal(ps[0].Body, &body); err != nil || body["status"] != "firing" {
 				t.Fatalf("old POST %s (%v), want a firing notification", ps[0].Body, err)
