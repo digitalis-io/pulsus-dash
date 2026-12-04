@@ -62,7 +62,11 @@ func writeFloat(c *Call, w sink, f float64) error {
 
 // fmtValue writes v as fmt's %v: containers in brackets, maps sorted, structs in braces. A
 // container's elements are visited (shared ones on every visit) one walk level deeper.
-func fmtValue(c *Call, w sink, v any) error {
+func fmtValue(c *Call, w sink, v any) error { return fmtAt(c, w, v, 0) }
+
+// fmtAt is fmtValue at a formatting depth (0: an operand itself), tracked apart from the
+// budget's walk depth.
+func fmtAt(c *Call, w sink, v any, depth int) error {
 	switch x := v.(type) {
 	case nil:
 		_, err := w.WriteString("<nil>")
@@ -90,16 +94,16 @@ func fmtValue(c *Call, w sink, v any) error {
 		return writeTime(c, w, x)
 	}
 	if n, ok := listLen(v); ok {
-		return fmtSeq(c, w, v, n)
+		return fmtSeq(c, w, v, n, depth)
 	}
 	if isMap(v) {
-		return fmtMap(c, w, v)
+		return fmtMap(c, w, v, depth)
 	}
-	if _, ok := v.(Pointer); ok && c.walk > 0 {
+	if _, ok := v.(Pointer); ok && depth > 0 {
 		return errExec // fmt prints a nested pointer as its address
 	}
 	if s, ok := v.(Struct); ok {
-		return fmtStruct(c, w, s)
+		return fmtStruct(c, w, s, depth)
 	}
 	return errExec
 }
@@ -115,7 +119,7 @@ func fmtTop(c *Call, w sink, v any) error {
 	return fmtValue(c, w, v)
 }
 
-func fmtSeq(c *Call, w sink, v any, n int) error {
+func fmtSeq(c *Call, w sink, v any, n, depth int) error {
 	if err := c.Enter(); err != nil {
 		return err
 	}
@@ -132,7 +136,7 @@ func fmtSeq(c *Call, w sink, v any, n int) error {
 				return err
 			}
 		}
-		if err := fmtValue(c, w, listAt(v, i)); err != nil {
+		if err := fmtAt(c, w, listAt(v, i), depth+1); err != nil {
 			return err
 		}
 	}
@@ -140,7 +144,7 @@ func fmtSeq(c *Call, w sink, v any, n int) error {
 	return err
 }
 
-func fmtMap(c *Call, w sink, v any) error {
+func fmtMap(c *Call, w sink, v any, depth int) error {
 	if err := c.Enter(); err != nil {
 		return err
 	}
@@ -168,7 +172,7 @@ func fmtMap(c *Call, w sink, v any) error {
 			return err
 		}
 		x, _ := mapGet(v, k)
-		if err := fmtValue(c, w, x); err != nil {
+		if err := fmtAt(c, w, x, depth+1); err != nil {
 			return err
 		}
 	}
@@ -176,7 +180,7 @@ func fmtMap(c *Call, w sink, v any) error {
 	return err
 }
 
-func fmtStruct(c *Call, w sink, s Struct) error {
+func fmtStruct(c *Call, w sink, s Struct, depth int) error {
 	if err := c.Enter(); err != nil {
 		return err
 	}
@@ -197,7 +201,7 @@ func fmtStruct(c *Call, w sink, s Struct) error {
 		if err != nil {
 			return err
 		}
-		if err := fmtValue(c, w, x); err != nil {
+		if err := fmtAt(c, w, x, depth+1); err != nil {
 			return err
 		}
 	}
