@@ -209,7 +209,8 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		// (#616): a paused rule's notification is deferred, never sent, whether it is a first
 		// attempt queued before the pause or a retry falling due during it.
 		for _, rule := range r.rules() {
-			paused, err := tx.RulePaused(ctx, rule)
+			// FOR KEY SHARE until COMMIT: a pause committing after this read waits for this mark.
+			paused, err := tx.RulePausedForMark(ctx, rule)
 			if err != nil {
 				return err
 			}
@@ -761,17 +762,20 @@ func (r *job) rules() []uuid.UUID {
 }
 
 // holdPaused defers the job of a paused rule (#616): no attempt is marked or counted, and the job
-// is due again after the recheck interval, still bounded by its delivery lifetime (past it, the
-// job ends expired with nothing sent).
+// is due again after min(recheck interval, the lifetime left), so it stays pending until its
+// actual expires_at and a resume during the last partial interval still sends it. A job with no
+// lifetime left ends expired with nothing sent.
 func (r *job) holdPaused(ctx context.Context) {
 	wait := r.w.o.pauseRecheck
 	if wait <= 0 {
 		wait = pauseRecheckDefault
 	}
-	if wait > r.remaining() {
+	left := r.remaining()
+	if left <= 0 {
 		r.expire(ctx, msgNotSent)
 		return
 	}
+	wait = min(wait, left)
 	r.w.logger.Info("alerting_delivery_held", "org", r.org.String(), "job", r.j.ID.String(), "contact_point", r.cp.UID,
 		"retry_in", wait.String())
 	r.retry(ctx, wait, msgRulePaused)

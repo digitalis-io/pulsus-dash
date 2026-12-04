@@ -3,12 +3,19 @@
 package notify_test
 
 import (
+	"context"
 	"net/http"
+	"os"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -21,6 +28,12 @@ func (e *env) seedRule(t *testing.T) uuid.UUID {
 	storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard)
 		SELECT $1, $2, $3, f.id, gen_random_uuid(), 'Paused rule', 'threshold', 1, 1, 0 FROM folders f WHERE f.org_id = $1 AND f.uid = 'root'`,
 		uuid.UUID(e.org), id, "r-"+id.String()[:8])
+	spec, err := os.ReadFile("../../../wire/fixtures/alert-rule-spec/valid-standalone.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source)
+		VALUES ($1, $2, 1, $3::text::jsonb, 1, sha256(convert_to($3::text, 'UTF8')), 'local', 'ui')`, uuid.UUID(e.org), id, string(spec))
 	return id
 }
 
@@ -63,6 +76,138 @@ func TestDeliveryHeldWhilePaused(t *testing.T) {
 			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
 			if js := e.job(t, id); js.status != "delivered" || rc.count() != 2 || rc.keys()[quotedKey(key)] != 2 {
 				t.Fatalf("after the resume: job %+v, %d requests, keys %v; want delivered, 2 with one key", js, rc.count(), rc.keys())
+			}
+		})
+	}
+}
+
+// TestPauseSerialisesWithMark (#632 review r2 R1-2): the worker's rule read in the mark
+// transaction and SetPaused's row lock serialise. (a) A pause issued while a mark is in flight
+// commits only after the mark commits (that attempt is sent). (b) A mark that starts while a pause
+// holds the rule waits for it, reads paused and sends nothing.
+func TestPauseSerialisesWithMark(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			rule := e.seedRule(t)
+			uid := storetest.QueryString(t, e.tdb.SuperURL, "SELECT uid FROM alert_rules WHERE id = $1", rule)
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 3, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			svc := rules.New(e.db, nil)
+			rctx := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), RequestID: "itest-mark", Principal: core.LocalPrincipal, Scope: core.FullTenantScope()}
+
+			// (a) The mark first.
+			var mu sync.Mutex
+			var order []string
+			pauseDone := make(chan error, 1)
+			first := true
+			at := func(p notify.HookPoint, _ *notify.HookInfo) bool {
+				if p != notify.HookInMark {
+					return true
+				}
+				mu.Lock()
+				run := first
+				first = false
+				mu.Unlock()
+				if run {
+					go func() {
+						_, err := svc.SetPaused(context.Background(), rctx, uid, 1, core.PauseOn)
+						mu.Lock()
+						order = append(order, "pause")
+						mu.Unlock()
+						pauseDone <- err
+					}()
+					time.Sleep(time.Second) // the pause is issued and waits on the rule row
+					mu.Lock()
+					order = append(order, "mark")
+					mu.Unlock()
+				}
+				return true
+			}
+			n := notifytest.Fixture(1)
+			n.Alerts[0].RuleID = rule
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n})
+			w := e.start(t, wopts{at: at, pauseRecheck: 300 * time.Millisecond})
+			if err := <-pauseDone; err != nil {
+				t.Fatalf("pause: %v", err)
+			}
+			mu.Lock()
+			got := strings.Join(order, ",")
+			mu.Unlock()
+			if got != "mark,pause" {
+				t.Fatalf("commit order %s, want mark,pause (the pause waits for the mark)", got)
+			}
+			waitFor(t, 30*time.Second, "the marked job to finish", e.done(t, id))
+			if rc.count() != 1 {
+				t.Fatalf("receiver got %d requests, want 1 (the attempt marked before the pause)", rc.count())
+			}
+			w.stop()
+
+			// (b) The pause first: it holds the rule row (as SetPaused does) while a job is claimed.
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = false WHERE id = $1", rule)
+			s := storetest.OpenSession(t, e.tdb.SuperURL)
+			for _, q := range []string{"BEGIN", "SELECT id::text FROM alert_rules WHERE id = '" + rule.String() + "' FOR UPDATE",
+				"UPDATE alert_rules SET paused = true WHERE id = '" + rule.String() + "'"} {
+				if _, err := s.Rows(q); err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+			}
+			id2, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n})
+			e.start(t, wopts{pauseRecheck: 300 * time.Millisecond})
+			time.Sleep(2 * time.Second)
+			if rc.count() != 1 {
+				t.Fatalf("receiver got %d requests while the pause held the rule, want 1", rc.count())
+			}
+			if _, err := s.Rows("COMMIT"); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, 10*time.Second, "the job to be held", func() bool { return e.job(t, id2).lastErr == "rule paused" })
+			time.Sleep(time.Second)
+			if rc.count() != 1 || len(e.rows(t, id2)) != 0 {
+				t.Fatalf("after the pause committed: %d requests, rows %+v; want 1 and none for the held job", rc.count(), e.rows(t, id2))
+			}
+		})
+	}
+}
+
+// TestPausedJobUntilExpiry (#632 review r2 N2): a paused rule's job stays pending until its actual
+// expires_at, even when the recheck interval is longer than the lifetime left, and then expires
+// unsent; a resume before expiry sends it.
+func TestPausedJobUntilExpiry(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			rule := e.seedRule(t)
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", rule)
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 3, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			n := notifytest.Fixture(1)
+			n.Alerts[0].RuleID = rule
+
+			// Paused through expiry, with a recheck (10 s) longer than the lifetime (4 s).
+			idB, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, Lifetime: 4 * time.Second})
+			w := e.start(t, wopts{pauseRecheck: 10 * time.Second})
+			time.Sleep(2 * time.Second)
+			if js := e.job(t, idB); js.status != "pending" || js.lastErr != "rule paused" {
+				t.Fatalf("job 2 s into a 4 s lifetime: %+v, want pending and held", js)
+			}
+			waitFor(t, 30*time.Second, "the held job to expire", e.done(t, idB))
+			if js := e.job(t, idB); js.status != "expired" {
+				t.Fatalf("job %+v, want expired", js)
+			}
+			if early := storetest.QueryString(t, e.tdb.SuperURL, "SELECT (done_at < expires_at)::text FROM delivery_jobs WHERE id = $1", idB); early != "false" {
+				t.Fatal("the held job ended before its expires_at")
+			}
+			w.stop()
+
+			// Resumed before expiry: sent.
+			idA, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n, Lifetime: 6 * time.Second})
+			e.start(t, wopts{pauseRecheck: 500 * time.Millisecond})
+			waitFor(t, 10*time.Second, "the job to be held", func() bool { return e.job(t, idA).lastErr == "rule paused" })
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = false WHERE id = $1", rule)
+			waitFor(t, 30*time.Second, "the resumed job to finish", e.done(t, idA))
+			if js := e.job(t, idA); js.status != "delivered" || rc.count() != 1 {
+				t.Fatalf("job %+v with %d requests, want delivered once", js, rc.count())
 			}
 		})
 	}

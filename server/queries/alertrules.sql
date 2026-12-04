@@ -26,6 +26,13 @@ WHERE r.org_id = $1 AND r.uid = $2 AND r.deleted_at IS NULL;
 -- name: MoveRuleHead :exec
 UPDATE alert_rules SET head_version = $3, etag = etag + 1, title = $4, kind = $5 WHERE org_id = $1 AND id = $2;
 
+-- name: RulePausedForMark :many
+-- #616: the delivery worker's read of a notification's rule inside its mark transaction. FOR KEY
+-- SHARE conflicts with SetPaused's FOR UPDATE (LockRule), so a pause and a mark serialise: a pause
+-- waits for an in-flight mark to commit, and a mark waits for an in-flight pause and then reads it.
+-- It does not conflict with the evaluator's updates of the rule's marks. No row: a deleted rule.
+SELECT paused FROM alert_rules WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL FOR KEY SHARE;
+
 -- name: SetRulePaused :exec
 -- #616: no new version; the ETag moves, so a client holding the old one must read again.
 UPDATE alert_rules SET paused = $3, etag = etag + 1 WHERE org_id = $1 AND id = $2;

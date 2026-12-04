@@ -512,6 +512,39 @@ func (q *Queries) RuleIDByUID(ctx context.Context, arg RuleIDByUIDParams) (pgtyp
 	return id, err
 }
 
+const rulePausedForMark = `-- name: RulePausedForMark :many
+SELECT paused FROM alert_rules WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL FOR KEY SHARE
+`
+
+type RulePausedForMarkParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// #616: the delivery worker's read of a notification's rule inside its mark transaction. FOR KEY
+// SHARE conflicts with SetPaused's FOR UPDATE (LockRule), so a pause and a mark serialise: a pause
+// waits for an in-flight mark to commit, and a mark waits for an in-flight pause and then reads it.
+// It does not conflict with the evaluator's updates of the rule's marks. No row: a deleted rule.
+func (q *Queries) RulePausedForMark(ctx context.Context, arg RulePausedForMarkParams) ([]bool, error) {
+	rows, err := q.db.Query(ctx, rulePausedForMark, arg.OrgID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []bool
+	for rows.Next() {
+		var paused bool
+		if err := rows.Scan(&paused); err != nil {
+			return nil, err
+		}
+		items = append(items, paused)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setRulePaused = `-- name: SetRulePaused :exec
 UPDATE alert_rules SET paused = $3, etag = etag + 1 WHERE org_id = $1 AND id = $2
 `

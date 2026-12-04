@@ -113,6 +113,16 @@ func (t *OrgTx) MoveRuleHead(ctx context.Context, id uuid.UUID, version int64, t
 	return nil
 }
 
+// RulePausedForMark reads a live rule's pause flag under FOR KEY SHARE (#616): held until the
+// transaction ends, it serialises with SetPaused's FOR UPDATE. A deleted or missing rule is false.
+func (t *OrgTx) RulePausedForMark(ctx context.Context, id uuid.UUID) (bool, error) {
+	rows, err := t.q.RulePausedForMark(ctx, dbgen.RulePausedForMarkParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})
+	if err != nil {
+		return false, fmt.Errorf("store: rule paused for mark: %w", err)
+	}
+	return len(rows) > 0 && rows[0], nil
+}
+
 // SetRulePaused sets the rule's pause flag and increments its ETag; no version is written (#616).
 func (t *OrgTx) SetRulePaused(ctx context.Context, id uuid.UUID, paused bool) error {
 	if err := t.q.SetRulePaused(ctx, dbgen.SetRulePausedParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Paused: paused}); err != nil {

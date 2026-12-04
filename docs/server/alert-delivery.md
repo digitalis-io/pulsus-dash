@@ -94,12 +94,16 @@ redaction outcomes write a decision row, attempt 0):
 
 **Paused rules (#616).** A notification whose rule is paused is never sent: a first attempt
 queued before the pause, a retry falling due during it (after a 429, say) and a resend of an
-unknown outcome alike. The mark transaction reads the rule's `paused` flag; when it is set, the
-secrets are released, no attempt is marked or counted, no row is written, and the job is due again
-after 30 s with `last_error` `rule paused` (logged `alerting_delivery_held`). The delivery lifetime
-still applies: when less than 30 s is left, the job ends `expired` with nothing sent. After the
-resume the next claim sends it with its key and stored body. Test jobs have no rule and are never
-held.
+unknown outcome alike. The mark transaction reads the rule's `paused` flag with `FOR KEY SHARE`,
+held until it commits. `SetPaused` locks the rule `FOR UPDATE`, so the two serialise: a pause
+issued while a mark is in flight commits after it (that attempt was decided before the pause and
+is sent), and a mark that starts while a pause holds the rule waits, then reads `paused`. The lock
+does not conflict with the evaluator's updates of the rule. When the flag is set, the secrets are
+released, no attempt is marked or counted, no row is written, and the job is due again after
+`min(30 s, the lifetime left)` with `last_error` `rule paused` (logged `alerting_delivery_held`). So
+it stays pending until its actual `expires_at`: a resume before then sends it with its key and
+stored body; a pause through it ends the job `expired`, unsent. Test jobs have no rule and are
+never held.
 
 **Stored bodies.** The body is rendered once and stored in `delivery_jobs.body` (at most 4 MiB).
 Every retry and resend sends those bytes, even if the contact point changes meanwhile. One key
@@ -339,6 +343,8 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   `TestWebhookRedirectNotFollowed` the `redirect` reason.
 - `TestDeliveryHeldWhilePaused` (#616): a rate-limited notification whose retry falls due after its
   rule is paused sends nothing while paused and is delivered once after the resume.
+  `TestPauseSerialisesWithMark` the commit order of a pause and an in-flight mark, both ways;
+  `TestPausedJobUntilExpiry` a held job pending to its `expires_at`, and one resumed before it.
 - Others cover stale sends, fenced marks, crashes before and after the mark, expiry, frozen
   bodies, redirects, every send error class, echoed secrets, panics, redaction and the drain.
 
