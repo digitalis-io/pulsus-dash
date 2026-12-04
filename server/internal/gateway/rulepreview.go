@@ -27,8 +27,8 @@ import (
 // PulsusDB call. It answers no verdict: the backtest is #627.
 const (
 	rulePreviewRoute = rulesRoute + "/preview"
-	// maxPreviewBody bounds a preview body (§3.6 step 1).
-	maxPreviewBody = 256 << 10
+	// maxRulePreviewBody bounds a preview body (§3.6 step 1).
+	maxRulePreviewBody = 256 << 10
 	// maxPreviewStepMs is the largest step a preview runs at: 7 d (§3.6 step 3).
 	maxPreviewStepMs = 604_800_000
 	// previewTimeout is a preview's deadline, the data routes' default.
@@ -53,51 +53,51 @@ func (p *previewRoutes) mount(r interface {
 	r.Post(rulePreviewRoute, p.serve)
 }
 
-// previewRequest is a decoded body of step 1.
-type previewRequest struct {
+// rulePreviewRequest is a decoded body of step 1.
+type rulePreviewRequest struct {
 	draft    json.RawMessage
 	from, to int64
 }
 
 // readPreviewBody is step 1: at most 256 KiB, one object with exactly the keys draft, from and to,
 // from and to JSON integers.
-func readPreviewBody(w http.ResponseWriter, r *http.Request) (previewRequest, *reqError) {
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPreviewBody))
+func readPreviewBody(w http.ResponseWriter, r *http.Request) (rulePreviewRequest, *reqError) {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRulePreviewBody))
 	if err != nil {
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
-			return previewRequest{}, &reqError{status: http.StatusRequestEntityTooLarge,
+			return rulePreviewRequest{}, &reqError{status: http.StatusRequestEntityTooLarge,
 				body: api.ErrorBody{Code: api.Invalid, Message: "request body too large"}}
 		}
-		return previewRequest{}, fieldError("", "body.invalid", "the body is not a JSON object")
+		return rulePreviewRequest{}, fieldError("", "body.invalid", "the body is not a JSON object")
 	}
 	bodyInvalid := fieldError("", "body.invalid", "the body is not a JSON object")
 	dec := json.NewDecoder(bytes.NewReader(b))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return previewRequest{}, bodyInvalid
+		return rulePreviewRequest{}, bodyInvalid
 	}
-	var out previewRequest
+	var out rulePreviewRequest
 	seen := map[string]bool{}
 	for dec.More() {
 		tok, err := dec.Token()
 		if err != nil {
-			return previewRequest{}, bodyInvalid
+			return rulePreviewRequest{}, bodyInvalid
 		}
 		key, _ := tok.(string)
 		var v json.RawMessage
 		if err := dec.Decode(&v); err != nil {
-			return previewRequest{}, bodyInvalid
+			return rulePreviewRequest{}, bodyInvalid
 		}
 		p := "/" + key
 		switch {
 		case seen[key]:
-			return previewRequest{}, fieldError(p, "field.duplicate", "repeated field")
+			return rulePreviewRequest{}, fieldError(p, "field.duplicate", "repeated field")
 		case key == "draft":
 			out.draft = v
 		case key == "from" || key == "to":
 			n, e := integerOf(p, v)
 			if e != nil {
-				return previewRequest{}, e
+				return rulePreviewRequest{}, e
 			}
 			if key == "from" {
 				out.from = n
@@ -105,19 +105,19 @@ func readPreviewBody(w http.ResponseWriter, r *http.Request) (previewRequest, *r
 				out.to = n
 			}
 		default:
-			return previewRequest{}, fieldError(p, "field.unknown", "unknown field")
+			return rulePreviewRequest{}, fieldError(p, "field.unknown", "unknown field")
 		}
 		seen[key] = true
 	}
 	if _, err := dec.Token(); err != nil { // '}'
-		return previewRequest{}, bodyInvalid
+		return rulePreviewRequest{}, bodyInvalid
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return previewRequest{}, bodyInvalid
+		return rulePreviewRequest{}, bodyInvalid
 	}
 	for _, k := range []string{"draft", "from", "to"} {
 		if !seen[k] {
-			return previewRequest{}, fieldError("/"+k, "field.required", k+" is required")
+			return rulePreviewRequest{}, fieldError("/"+k, "field.required", k+" is required")
 		}
 	}
 	return out, nil
