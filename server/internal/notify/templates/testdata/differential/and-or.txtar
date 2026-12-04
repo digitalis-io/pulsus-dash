@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ and 1 2 }} {{ and 0 2 }} {{ or 0 "" }} {{ or 0 3 }} {{ .S | and 1 }}
+-- want --
+2 0  3 héllo

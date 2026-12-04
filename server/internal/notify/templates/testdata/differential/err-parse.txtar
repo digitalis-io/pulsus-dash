@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+line one
+{{ .S 
+-- error --
+parse t:2

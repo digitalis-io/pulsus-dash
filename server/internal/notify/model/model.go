@@ -1,0 +1,73 @@
+// Package model holds the leaf types of notification delivery (#573): the notification payload
+// of a delivery job and the input and output of a render. Package notify aliases them; package
+// notify/templates renders them without importing the delivery engine.
+package model
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+)
+
+// Notification is the payload of a delivery job (delivery_jobs.payload, written by #601): one
+// aggregation group's alerts, already filtered by sendResolved.
+type Notification struct {
+	V                 int               `json:"v"` // 1
+	GroupKey          string            `json:"groupKey"`
+	Status            string            `json:"status"` // firing | resolved
+	RouteID           string            `json:"routeId"`
+	Reason            string            `json:"reason"`
+	RoutePath         []string          `json:"routePath"`
+	GroupLabels       map[string]string `json:"groupLabels"`
+	CommonLabels      map[string]string `json:"commonLabels"`
+	CommonAnnotations map[string]string `json:"commonAnnotations"`
+	Alerts            []Alert           `json:"alerts"`
+}
+
+// Alert is one alert of a notification. Fingerprint is 16 hex of the instance's labels_hash.
+type Alert struct {
+	Status       string            `json:"status"`
+	Labels       map[string]string `json:"labels"`
+	Annotations  map[string]string `json:"annotations"`
+	StartsAt     time.Time         `json:"startsAt"`
+	EndsAt       *time.Time        `json:"endsAt,omitempty"`
+	GeneratorURL string            `json:"generatorURL"`
+	Fingerprint  string            `json:"fingerprint"`
+	RuleID       uuid.UUID         `json:"ruleId"`
+}
+
+// TemplateOverrides are a contact point's own title and text templates (nil: the default).
+type TemplateOverrides = core.ContactPointTemplates
+
+// RenderInput is what one render needs: the integration kind, the notification with the alerts
+// actually sent, the receiver (the contact point's name), the public URL, whether the job is a
+// test send, and the contact point's overrides.
+type RenderInput struct {
+	Kind        string
+	N           *Notification
+	Receiver    string
+	ExternalURL string
+	Test        bool
+	Overrides   TemplateOverrides
+}
+
+// RenderOutput is a render's finished outputs. Fallback is the code of the first override that
+// failed (its default was rendered instead), or "".
+type RenderOutput struct {
+	Title, Text, HTML string
+	Fallback          string
+}
+
+// ErrTestMarker is a test job whose "[TEST] " marker could not be kept within the output's
+// limit after redaction (T16-028): the job fails with "test marker could not be preserved".
+var ErrTestMarker = errors.New("test marker could not be preserved")
+
+// RenderSession renders one notification's title and text over the first k of its alerts: the
+// data is redacted once per session, so a body that drops alerts renders again cheaply.
+type RenderSession interface {
+	Render(ctx context.Context, k int) (RenderOutput, error)
+}

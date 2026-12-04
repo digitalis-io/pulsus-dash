@@ -1,0 +1,6 @@
+-- data --
+sample
+-- template --
+{{ range .Alerts }}{{ template "pulsus.glyph" . }};{{ end }}
+-- want --
+● Firing;⊘ NoData;✓ Resolved;

@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ join ", " .L }}|{{ join "-" (list 1 "a" 2.5) }}|{{ stringSlice "a" "b" | join "+" }}
+-- want --
+a, b, c|1-a-2.5|a+b

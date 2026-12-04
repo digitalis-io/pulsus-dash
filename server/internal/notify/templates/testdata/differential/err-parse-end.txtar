@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ if .S }}x
+-- error --
+parse t:1

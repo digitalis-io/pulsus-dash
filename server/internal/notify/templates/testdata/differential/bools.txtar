@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ true }} {{ false }} {{ not true }}
+-- want --
+true false false

@@ -1,0 +1,6 @@
+-- data --
+sample
+-- template --
+{{ $t := (index .Alerts 2).EndsAt }}{{ $t.Format "15:04" }} {{ $t.IsZero }} {{ (index .Alerts 0).EndsAt.IsZero }} {{ $t.UTC }}
+-- want --
+00:30 false true 2026-01-01 00:30:00 +0000 UTC

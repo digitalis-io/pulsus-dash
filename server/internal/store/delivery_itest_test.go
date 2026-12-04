@@ -97,7 +97,7 @@ func TestDeliveryClaimTenancy(t *testing.T) {
 						func() (int64, error) { return tx.FinishDeliveryJob(ctx, id, 0, "failed", "x") },
 						func() (int64, error) { return tx.RetryDeliveryJob(ctx, id, 0, time.Second, "x") },
 						func() (int64, error) { return tx.ReleaseDeliveryJob(ctx, id, 0) },
-						func() (int64, error) { return tx.SetDeliveryJobBody(ctx, id, 0, []byte("{}"), sha256.Sum256(nil)) },
+						func() (int64, error) { return tx.SetDeliveryJobBody(ctx, id, 0, []byte("{}"), sha256.Sum256(nil), "") },
 						func() (int64, error) { return tx.FinishAttempt(ctx, id, 1, AttemptOutcome{Status: "failed"}) },
 					} {
 						n, err := f()

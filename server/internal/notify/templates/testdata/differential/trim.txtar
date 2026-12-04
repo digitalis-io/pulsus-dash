@@ -1,0 +1,8 @@
+-- data --
+sample
+-- template --
+x  {{- .Status -}}  y
+{{ .Status }} 
+-- want --
+xfiringy
+firing 

@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ toUpper .U }} {{ toLower "ÀB" }} {{ title "hello wide world" }}
+-- want --
+GRÜßE ✓ àb Hello Wide World

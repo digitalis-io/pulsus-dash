@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ if .N }}n{{ end }}{{ if .Z }}z{{ else }}notz{{ end }}{{ if .E }}e{{ else if .S }}s{{ else }}none{{ end }}
+-- want --
+nnotzs

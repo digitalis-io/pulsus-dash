@@ -1,0 +1,6 @@
+-- data --
+sample
+-- template --
+{{ .CommonLabels.Remove (stringSlice "owner" "team") }}
+-- want --
+map[alertname:Checkout error rate alertstate:firing pulsus_rule_uid:checkout-errors severity:critical]

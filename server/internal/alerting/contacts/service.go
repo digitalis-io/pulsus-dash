@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -66,7 +67,7 @@ var _ core.ContactPoints = (*Service)(nil)
 // New returns the service over db (the pulsus_app pool) and sec, the secret store the delivery
 // worker uses too; a nil logger discards. deliveryEnabled is alerting.delivery.enabled: without
 // it a test send answers ErrDeliveryDisabled (#617).
-func New(db *store.Db, sec *secrets.Store, logger *slog.Logger, deliveryEnabled bool) *Service {
+func New(db *store.Db, sec *secrets.Store, logger *slog.Logger, deliveryEnabled bool, _ *templates.Engine) *Service {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
@@ -386,4 +387,9 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 	}
 	s.logger.InfoContext(ctx, "contact point deleted", "op", "delete", "contact_point", uid, "request_id", rc.RequestID)
 	return nil
+}
+
+// PreviewTemplates renders the sample (stub: the preview arrives in a later commit).
+func (s *Service) PreviewTemplates(context.Context, *core.RequestCtx, string, core.ContactPointTemplates) (templates.PreviewResult, error) {
+	return templates.PreviewResult{}, nil
 }

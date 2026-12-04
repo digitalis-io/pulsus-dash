@@ -1,0 +1,6 @@
+-- data --
+sample
+-- template --
+{{ .Incident }}{{ .RCA }}
+-- want --
+{ }{     []}

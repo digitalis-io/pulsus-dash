@@ -1,0 +1,9 @@
+{{ define "slack.text" }}{{ with .RCA.Sentence }}*{{ truncate 280 . }}*
+{{ end }}{{ with .RCA.Impact }}*Impact:* {{ truncate 200 . }}
+{{ end }}{{ with .RCA.Origin }}*⊕ Origin:* {{ truncate 200 . }}
+{{ end }}{{ with .RCA.Change }}*Change:* {{ truncate 200 . }}
+{{ end }}{{ range $i, $a := .Alerts }}{{ if lt $i 10 }}{{ template "pulsus.glyph" $a }} *{{ $a.Labels.alertname }}*{{ with $a.Annotations.summary }}: {{ truncate 200 . }}{{ end }}
+  since {{ date "2006-01-02 15:04 MST" $a.StartsAt }}{{ if eq $a.Status "resolved" }}, resolved {{ date "2006-01-02 15:04 MST" $a.EndsAt }}{{ end }}{{ with lensLink $a }}
+  <{{ . }}|Open in Alert Lens>{{ end }}
+{{ end }}{{ end }}{{ if gt (len .Alerts) 10 }}… and {{ sub (len .Alerts) 10 }} more
+{{ end }}{{ end }}

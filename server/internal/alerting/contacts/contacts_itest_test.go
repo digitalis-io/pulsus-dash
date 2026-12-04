@@ -486,7 +486,7 @@ func TestContactPointStoreDisabled(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c, envOpts{})
 			e.create(t, newCP("pager", 10, map[string]any{"url": value("https://hook.example.test/0123456789abcdef")}))
-			srv := e.server(t, contacts.New(e.svcDB, secrets.New(e.svcDB, nil, e.logger), e.logger, true))
+			srv := e.server(t, contacts.New(e.svcDB, secrets.New(e.svcDB, nil, e.logger), e.logger, true, nil))
 			g := e.call(t, srv, http.MethodGet, cpRoute+"/pager", "")
 			if g.status != http.StatusOK {
 				t.Fatalf("get: %d %s", g.status, g.raw)
@@ -799,6 +799,68 @@ func TestContactPointSchemaConformance(t *testing.T) {
 					!contains(fields(r), "/integrations/0/settings"+want) {
 					t.Errorf("update %s: %d %v", want, r.status, fields(r))
 				}
+			}
+		})
+	}
+}
+
+// TestContactPointTemplates (itest:contact-point-crud, #573 §3.3, ALR-064): templates are
+// created, echoed and saved as canonical JSON; {} and null clear them (one version); an empty,
+// oversized, unparsable or over-budget template is a 422 with its member's key.
+func TestContactPointTemplates(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			body := newCP("tpl", 10, map[string]any{"url": value("https://hook.example.test/tpl")})
+			raw := strings.TrimSuffix(body.json(t), "}") + `,"templates":{"title":"{{ .CommonLabels.team }} down","text":null}}`
+			r := e.do(t, http.MethodPost, cpRoute, raw)
+			if r.status != http.StatusCreated {
+				t.Fatalf("create: %d %s", r.status, r.raw)
+			}
+			if tpl, _ := r.body["templates"].(map[string]any); len(tpl) != 1 || tpl["title"] != "{{ .CommonLabels.team }} down" {
+				t.Errorf("create echo templates %v", r.body["templates"])
+			}
+			if s := storetest.QueryString(t, e.tdb.SuperURL, "SELECT templates::text FROM contact_points WHERE uid = 'tpl'"); s != `{"title": "{{ .CommonLabels.team }} down"}` {
+				t.Errorf("stored %s", s)
+			}
+			g := e.do(t, http.MethodGet, cpRoute+"/tpl", "")
+			if p := e.do(t, http.MethodPut, cpRoute+"/tpl", string(g.raw), "If-Match", `"1"`); p.status != http.StatusOK || p.body["changed"] != false {
+				t.Errorf("echo save: %d %s", p.status, p.raw)
+			}
+			cleared := strings.Replace(string(g.raw), `"templates":{"title":"{{ .CommonLabels.team }} down"}`, `"templates":{}`, 1)
+			p := e.do(t, http.MethodPut, cpRoute+"/tpl", cleared, "If-Match", `"1"`)
+			if p.status != http.StatusOK || p.body["changed"] != true || p.header.Get("ETag") != `"2"` {
+				t.Fatalf("clear: %d %s", p.status, p.raw)
+			}
+			cp, _ := p.body["contactPoint"].(map[string]any)
+			if tpl, ok := cp["templates"].(map[string]any); !ok || len(tpl) != 0 {
+				t.Errorf("cleared templates %v, want {}", cp["templates"])
+			}
+			if n := e.count(t, "SELECT count(*) FROM contact_points WHERE uid = 'tpl' AND templates IS NULL"); n != 1 {
+				t.Errorf("cleared column is not NULL")
+			}
+			nulled := strings.Replace(cleared, `"templates":{}`, `"templates":null`, 1)
+			if p := e.do(t, http.MethodPut, cpRoute+"/tpl", nulled, "If-Match", `"2"`); p.status != http.StatusOK || p.body["changed"] != false {
+				t.Errorf("null on none: %d %s", p.status, p.raw)
+			}
+			for _, tc := range []struct {
+				templates string
+				want      []string
+			}{
+				{`{"title":"","text":"{{"}`, []string{"/templates/title contact.templates.title.invalid"}},
+				{`{"title":"` + strings.Repeat("x", 16385) + `"}`, []string{"/templates/title contact.templates.title.invalid"}},
+				{`{"text":"{{"}`, []string{"/templates/text contact.templates.text.invalid"}},
+				{`{"title":"{{ .Foo","text":"{{ range 1000000000 }}x{{ end }}"}`,
+					[]string{"/templates/text contact.templates.text.budget", "/templates/title contact.templates.title.invalid"}},
+			} {
+				bad := strings.Replace(cleared, `"templates":{}`, `"templates":`+tc.templates, 1)
+				r := e.do(t, http.MethodPut, cpRoute+"/tpl", bad, "If-Match", `"2"`)
+				if r.status != http.StatusUnprocessableEntity || strings.Join(fields(r), ",") != strings.Join(tc.want, ",") {
+					t.Errorf("%.60s: %d %v, want 422 %v", tc.templates, r.status, fields(r), tc.want)
+				}
+			}
+			if v := storetest.QueryString(t, e.tdb.SuperURL, "SELECT version::text FROM contact_points WHERE uid = 'tpl'"); v != "2" {
+				t.Errorf("version %s after refused saves, want 2", v)
 			}
 		})
 	}

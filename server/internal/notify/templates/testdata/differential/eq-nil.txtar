@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ eq .Missing nil }} {{ eq .S nil }}
+-- want --
+true false

@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ printf "%q" .Ctl }}
+-- want --
+"a\tb\x01ÿ😀\xff"

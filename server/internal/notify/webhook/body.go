@@ -109,7 +109,18 @@ func (r *redactor) kv(m map[string]string) map[string]string {
 // with redact.ErrPolicy, and nothing is rendered. Alerts are ordered firing first, then by
 // startsAt and fingerprint; maxAlerts keeps the first N and the 4 MiB limit drops from the end,
 // both counted in truncatedAlerts.
-func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCtx, policy redact.Policy) ([]byte, error) {
+// SelectAlerts keeps every alert (stub: the selection arrives in a later commit).
+func (n *Notifier) SelectAlerts(rn *notify.Notification, _ *notify.DeliveryCtx) ([]notify.Alert, int) {
+	return rn.Alerts, 0
+}
+
+// Render builds the body (stub wrapper over the #572 body).
+func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCtx, policy redact.Policy) (notify.RenderResult, error) {
+	b, err := n.render(rn, dc, policy)
+	return notify.RenderResult{Body: b}, err
+}
+
+func (n *Notifier) render(rn *notify.RenderedNotification, dc *notify.DeliveryCtx, policy redact.Policy) ([]byte, error) {
 	s, err := parse(dc.Settings)
 	if err != nil {
 		return nil, err

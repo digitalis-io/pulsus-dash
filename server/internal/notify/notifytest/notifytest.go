@@ -57,6 +57,8 @@ type ContactPoint struct {
 	Hook           Hook
 	Default        bool
 	NoSendResolved bool
+	// Templates is the stored templates column as is ("" NULL), never checked (#573).
+	Templates string
 }
 
 func secretInput(t testing.TB, v string) secrets.Input {
@@ -135,8 +137,12 @@ func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Org
 		integ, _ := json.Marshal([]map[string]any{{"uid": "hook", "kind": h.Kind, "disabled": h.Disabled, "settings": settings}})
 		delivery, _ := json.Marshal(map[string]any{"retries": cp.Retries, "timeoutSeconds": cp.TimeoutSeconds, "sendResolved": !cp.NoSendResolved})
 		now := time.Now().UTC()
+		var tpl []byte
+		if cp.Templates != "" {
+			tpl = []byte(cp.Templates)
+		}
 		return tx.InsertContactPoint(c, store.ContactPointRow{ID: id, UID: uid, Name: cp.Name, Integrations: integ, Delivery: delivery,
-			IsDefault: cp.Default, Version: 1, CreatedAt: now, UpdatedAt: now})
+			IsDefault: cp.Default, Version: 1, CreatedAt: now, UpdatedAt: now, Templates: tpl})
 	})
 	if err != nil {
 		t.Fatalf("seed contact point: %v", err)

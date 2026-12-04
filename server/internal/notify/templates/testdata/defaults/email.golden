@@ -1,0 +1,27 @@
+-- title --
+● Firing (2): Checkout error rate · critical
+-- text --
+● Firing Checkout error rate: 5xx ratio 4.2% over 5 minutes
+  since 2026-01-01 00:00 UTC
+  https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000a1&from=1767222000000&to=now
+⊘ NoData Checkout error rate: no samples for 5 minutes
+  since 2026-01-01 00:00 UTC
+  https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000b2&from=1767222000000&to=now
+✓ Resolved Checkout error rate: 5xx ratio back under 1%
+  since 2026-01-01 00:00 UTC, resolved 2026-01-01 00:30 UTC
+  https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000c3&from=1767222000000&to=1767228300000
+
+-- html --
+<!doctype html>
+<html><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;color:#1d1d1f">
+<h2 style="margin:0 0 12px">● Firing (2): Checkout error rate · critical</h2>
+<table style="border-collapse:collapse">
+<tr><td style="padding:4px 8px">● Firing</td><td style="padding:4px 8px"><strong>Checkout error rate</strong>: 5xx ratio 4.2% over 5 minutes</td><td style="padding:4px 8px">since 2026-01-01 00:00 UTC</td><td style="padding:4px 8px"><a href="https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000a1&amp;from=1767222000000&amp;to=now">Open in Alert Lens</a></td></tr>
+<tr><td style="padding:4px 8px">⊘ NoData</td><td style="padding:4px 8px"><strong>Checkout error rate</strong>: no samples for 5 minutes</td><td style="padding:4px 8px">since 2026-01-01 00:00 UTC</td><td style="padding:4px 8px"><a href="https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000b2&amp;from=1767222000000&amp;to=now">Open in Alert Lens</a></td></tr>
+<tr><td style="padding:4px 8px">✓ Resolved</td><td style="padding:4px 8px"><strong>Checkout error rate</strong>: 5xx ratio back under 1%</td><td style="padding:4px 8px">since 2026-01-01 00:00 UTC, resolved 2026-01-01 00:30 UTC</td><td style="padding:4px 8px"><a href="https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000c3&amp;from=1767222000000&amp;to=1767228300000">Open in Alert Lens</a></td></tr>
+</table>
+</body></html>
+-- sms --
+● Firing Checkout error rate: 5xx ratio 4.2% over 5 minutes
+  since 2026-01-01 00:00 UTC
+  https://dash.example.test/alerting/rules/checkout-errors?fp=00000000…

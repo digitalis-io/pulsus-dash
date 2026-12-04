@@ -31,6 +31,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static"
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -143,6 +144,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	reg := telemetry.NewRegistry()
 	sec := secrets.New(db, ring, logger)
 	delivery := cfg.Alerting.Delivery.Enabled
+	// One template engine (#573) for the worker, the contact points' save check and the preview.
+	tpl := templates.New()
 	// The dispatcher (#601) runs on the leader after the evaluator, on the lease's Postgres clock
 	// (pgClock, set once the lease exists), only with delivery enabled (dispRun); its retention
 	// runs on every replica whether delivery is enabled or not.
@@ -174,7 +177,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		<-blDone
 	}()
 	if delivery {
-		if worker, err = newDeliveryWorker(cfg, db, sec, reg, logger); err != nil {
+		if worker, err = newDeliveryWorker(cfg, db, sec, tpl, reg, logger); err != nil {
 			return fail(e, exitRuntime, err.Error())
 		}
 		dispRun = disp
@@ -202,13 +205,14 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	partitions := &core.PartitionState{}
 	// The status route (T16-039) answers 503 until the candidate exists (step 8c).
 	status := &statusRef{}
+	cps := contacts.New(db, sec, logger, delivery, tpl)
 	srv := &http.Server{
 		Handler: gateway.New(gateway.Deps{
 			Logger: logger, Probe: db, SchemaLatest: store.SchemaLatest(),
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: rules.New(db, logger), Redaction: redact.NewService(db, logger),
-			ContactPoints: contacts.New(db, sec, logger, delivery), Org: install.BootstrapOrg, AuditPartitions: partitions,
+			ContactPoints: cps, Templates: cps, Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status,
 			HTTP2Limits:    gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),
@@ -371,7 +375,8 @@ func registerIntegrations(cfg *config.Config) error {
 // newDeliveryWorker builds the delivery worker (#572): the egress client under the configured
 // policy (denials counted on reg) and the worker on db and the secret
 // store.
-func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, reg prometheus.Registerer, logger *slog.Logger) (*notify.Worker, error) {
+func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, tpl *templates.Engine, reg prometheus.Registerer,
+	logger *slog.Logger) (*notify.Worker, error) {
 	policy, err := cfg.EgressPolicy()
 	if err != nil {
 		return nil, err
@@ -388,7 +393,7 @@ func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, reg
 	}
 	d := cfg.Alerting.Delivery
 	return notify.NewWorker(notify.Options{DB: db, Secrets: sec, Egress: egress.New(policy, egress.Options{Denied: denied}),
-		Redaction: loader, Workers: int(d.Workers), Poll: time.Duration(d.Poll), PublicURL: cfg.Server.PublicURL, Version: core.Version,
+		Redaction: loader, Templates: tpl, Workers: int(d.Workers), Poll: time.Duration(d.Poll), PublicURL: cfg.Server.PublicURL, Version: core.Version,
 		Logger: logger, Registerer: reg})
 }
 

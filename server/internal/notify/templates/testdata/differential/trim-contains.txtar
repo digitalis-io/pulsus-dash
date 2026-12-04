@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+[{{ trimSpace "  a b  " }}] {{ contains "b" "abc" }} {{ hasPrefix "ab" "abc" }} {{ hasSuffix "x" "abc" }}
+-- want --
+[a b] true true false

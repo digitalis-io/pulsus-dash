@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+a {{ len 3 }}
+-- error --
+exec t:1:5

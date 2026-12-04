@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ $i := 0 }}{{ $e := "" }}{{ range $i, $e = .L }}{{ end }}{{ $i }}{{ $e }}
+-- want --
+2c

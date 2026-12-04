@@ -1,0 +1,6 @@
+-- data --
+sample
+-- template --
+{{ .GroupLabels.alertname }}/{{ .CommonLabels.team }}/{{ .CommonLabels.missing }}/
+-- want --
+Checkout error rate/payments//

@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ range .E }}x{{ else }}empty{{ end }}
+-- want --
+empty

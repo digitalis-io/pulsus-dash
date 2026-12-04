@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ .S 1 }}
+-- error --
+exec t:1:3

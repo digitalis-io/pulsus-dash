@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ .L }} {{ .E }}
+-- want --
+[a b c] []

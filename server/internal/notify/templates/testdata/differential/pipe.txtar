@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ .S | printf "%s!" }} {{ "x" | printf "%s-%s" "y" }}
+-- want --
+héllo! y-x

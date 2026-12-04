@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -98,6 +99,7 @@ func TestDeliveryTenantRedaction(t *testing.T) {
 			if b.Reason != "for [redacted-email] [redacted-customer-ref]" || b.ExternalURL != "https://dash.example.test/?ref=[redacted-customer-ref]" {
 				t.Errorf("reason %q externalURL %q, want the masks", b.Reason, b.ExternalURL)
 			}
+			tenantRedactionTemplates(t, c)
 		})
 	}
 }
@@ -286,4 +288,27 @@ func TestDeliveryPolicyReadErrorRetries(t *testing.T) {
 			}
 		})
 	}
+}
+
+// tenantRedactionTemplates is TestDeliveryTenantRedaction's template part (#573, ALR-067
+// acceptance 2): an address in a label, in an override's literal text and built across actions,
+// and a phrase a rule masks written over two lines of a title, appear in neither the stored nor
+// the sent body.
+func tenantRedactionTemplates(t *testing.T, c storetest.Cluster) {
+	t.Helper()
+	t.Run("templates", func(t *testing.T) {
+		e := newEnv(t, c)
+		e.savePolicy(t, e.org, 0, `{"schemaVersion":1,"rules":[{"name":"private","match":"value","pattern":"private value"}]}`)
+		n := notifytest.Fixture(1)
+		n.CommonLabels["owner"] = "ops@example.test"
+		n.Alerts[0].Labels["owner"] = "ops@example.test"
+		id, rc := e.deliver(t, tplJSON("private\nvalue", `{{ .CommonLabels.owner }} ops@example.test ops{{ "@" }}example.test`), 0, n, wopts{}, "")
+		stored := sentIsStored(t, e, id, rc)
+		for _, b := range [][]byte{stored, rc.all()[0].body} {
+			assertAbsent(t, "delivered", b, "ops@example.test", "private value")
+		}
+		if s := decodeBody(t, stored); s.Title != "[redacted-private]" || utf8.RuneCountInString(s.Title) > 250 {
+			t.Errorf("title %q", s.Title)
+		}
+	})
 }

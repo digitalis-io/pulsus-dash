@@ -53,8 +53,9 @@ type Notifier interface {
 	Kind() string
 	Caps() Caps
 	Validate(settings json.RawMessage) error
-	// Render builds the body once per job; policy is applied to every value (T16-019).
-	Render(n *RenderedNotification, dc *DeliveryCtx, policy redact.Policy) ([]byte, error)
+	// Render builds the body once per job; policy is applied to every value (T16-019). The
+	// result's Fallback is that of the title and text the body encodes (#573).
+	Render(n *RenderedNotification, dc *DeliveryCtx, policy redact.Policy) (RenderResult, error)
 	Send(ctx context.Context, n *RenderedNotification, dc *DeliveryCtx) (Receipt, error)
 	Update(ctx context.Context, prior Receipt, n *RenderedNotification, dc *DeliveryCtx) (Receipt, error)
 }

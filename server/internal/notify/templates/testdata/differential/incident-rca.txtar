@@ -1,0 +1,6 @@
+-- data --
+rca
+-- template --
+{{ .RCA.Sentence }}|{{ .RCA.Confidence }}|{{ .RCA.Evidence }}|{{ .Incident.ID }}
+-- want --
+Checkout errors rose after deploy 4512 of payments-api.|high|[https://dash.example.test/e/1]|inc-42

@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ range 4 }}{{ . }}{{ end }}{{ range $i := 3 }}[{{ $i }}]{{ end }}
+-- want --
+0123[0][1][2]

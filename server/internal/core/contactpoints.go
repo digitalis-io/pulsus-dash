@@ -20,6 +20,16 @@ type ContactPointDelivery struct {
 	SendResolved   bool `json:"sendResolved"`
 }
 
+// ContactPointTemplates are a contact point's template overrides (#573, ALR-064): nil members
+// render the defaults.
+type ContactPointTemplates struct {
+	Title *string `json:"title,omitempty"`
+	Text  *string `json:"text,omitempty"`
+}
+
+// IsZero reports whether no member is set.
+func (t ContactPointTemplates) IsZero() bool { return t.Title == nil && t.Text == nil }
+
 // ContactPointIntegration is one integration as the API reads it: Settings is its read view,
 // where each secret slot is a SecretStatus. Unsupported is set, with no Settings, for a stored
 // integration this server cannot show safely (its kind is not available here).
@@ -84,6 +94,7 @@ type ContactPoint struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	Delivery     ContactPointDelivery
+	Templates    ContactPointTemplates
 	Integrations []ContactPointIntegration
 	Health       *ContactPointHealth // GET only
 }

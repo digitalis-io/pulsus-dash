@@ -30,6 +30,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -200,7 +201,7 @@ func (e *env) start(t *testing.T, o wopts) *running {
 	if o.poll == 0 {
 		o.poll = 200 * time.Millisecond
 	}
-	opts := notify.Options{DB: db, Secrets: e.sec, Egress: e.eg, Redaction: o.redaction, Workers: o.workers, Poll: o.poll,
+	opts := notify.Options{DB: db, Secrets: e.sec, Egress: e.eg, Redaction: o.redaction, Templates: templates.New(), Workers: o.workers, Poll: o.poll,
 		PublicURL: o.publicURL, Version: "1.0.0-test", Logger: e.logger, Registerer: reg, Rand: func() float64 { return 0 }}
 	notify.SetHooks(&opts, o.at, o.finalised)
 	if o.pauseRecheck > 0 {

@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+{{ add 1 2 }} {{ sub 10 4 }} {{ add 1 2.5 }} {{ sub 1.5 1 }} {{ add .N 1 }}
+-- want --
+3 6 3.5 0.5 43

@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{ print 1 2 "a" "b" 3 }}|{{ print .L .N }}|{{ println .S 1 }}|
+-- want --
+1 2ab3|[a b c] 42|héllo 1
+|

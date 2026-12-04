@@ -1,0 +1,6 @@
+-- data --
+sample
+-- template --
+{{ .FiringCount }} {{ .ResolvedCount }} {{ .Test }}
+-- want --
+2 1 false

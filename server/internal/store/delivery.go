@@ -117,6 +117,8 @@ type ContactPointRow struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	DeletedAt    *time.Time
+	// Templates is the contact point's overrides (stub: stored from migration 14, a later commit).
+	Templates []byte
 }
 
 func optText(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} }
@@ -206,7 +208,7 @@ func (t *OrgTx) MarkLostUnknown(ctx context.Context, job uuid.UUID) (bool, error
 
 // SetDeliveryJobBody stores the rendered body while the claim is token's and no body is stored;
 // 0 rows means the job was taken over (or already has a body).
-func (t *OrgTx) SetDeliveryJobBody(ctx context.Context, id uuid.UUID, token int64, body []byte, hash [32]byte) (int64, error) {
+func (t *OrgTx) SetDeliveryJobBody(ctx context.Context, id uuid.UUID, token int64, body []byte, hash [32]byte, _ string) (int64, error) {
 	n, err := t.q.SetDeliveryJobBody(ctx, dbgen.SetDeliveryJobBodyParams{Body: body, BodyHash: hash[:], OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
 	if err != nil {
 		return 0, fmt.Errorf("store: set delivery body: %w", err)

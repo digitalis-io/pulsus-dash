@@ -1,0 +1,6 @@
+-- data --
+map
+-- template --
+[{{ .Missing }}][{{ .M.nope }}]
+-- want --
+[<no value>][<no value>]

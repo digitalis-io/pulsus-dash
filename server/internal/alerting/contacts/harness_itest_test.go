@@ -34,6 +34,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -168,7 +169,7 @@ func newEnv(t *testing.T, c storetest.Cluster, o envOpts) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(e.svcDB.Close)
-	e.svc = contacts.New(e.svcDB, secrets.New(e.svcDB, e.ring, logger), logger, true)
+	e.svc = contacts.New(e.svcDB, secrets.New(e.svcDB, e.ring, logger), logger, true, nil)
 	e.srv = e.server(t, e.svc)
 	return e
 }
@@ -454,7 +455,7 @@ func (e *env) worker(t *testing.T) *running { return e.workerOn(t, e.db, 4, nil)
 // workerOn starts a worker on db with n runs and the worker hook at (nil: none).
 func (e *env) workerOn(t *testing.T, db *store.Db, n int, at func(notify.HookPoint, *notify.HookInfo) bool) *running {
 	t.Helper()
-	opts := notify.Options{DB: db, Secrets: secrets.New(db, e.ring, e.logger), Egress: e.eg, Workers: n, Poll: 200 * time.Millisecond,
+	opts := notify.Options{DB: db, Secrets: secrets.New(db, e.ring, e.logger), Egress: e.eg, Templates: templates.New(), Workers: n, Poll: 200 * time.Millisecond,
 		PublicURL: "https://dash.example.test", Version: "1.0.0-test", Logger: e.logger, Registerer: prometheus.NewRegistry(),
 		Rand: func() float64 { return 0 }}
 	if db == e.db {

@@ -1,0 +1,6 @@
+-- data --
+sample
+-- template --
+{{ toJson .CommonLabels }} {{ toJson (index .Alerts 0) }} {{ toJson .RCA }}
+-- want --
+{"alertname":"Checkout error rate","alertstate":"firing","owner":"oncall@example.test","pulsus_rule_uid":"checkout-errors","severity":"critical","team":"payments"} {"Status":"firing","Labels":{"alertname":"Checkout error rate","alertstate":"firing","instance":"checkout-1","owner":"oncall@example.test","pulsus_rule_uid":"checkout-errors","pulsus_state":"firing","severity":"critical","team":"payments"},"Annotations":{"summary":"5xx ratio 4.2% over 5 minutes"},"StartsAt":"2026-01-01T00:00:00Z","EndsAt":"0001-01-01T00:00:00Z","GeneratorURL":"https://dash.example.test/alerting/rules/checkout-errors","Fingerprint":"00000000000000a1"} {"Sentence":"","Impact":"","Origin":"","Change":"","Confidence":"","Evidence":[]}

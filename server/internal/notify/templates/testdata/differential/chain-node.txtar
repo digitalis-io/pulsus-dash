@@ -1,0 +1,6 @@
+-- data --
+sample
+-- template --
+{{ (index .Alerts 0).Labels.instance }}
+-- want --
+checkout-1

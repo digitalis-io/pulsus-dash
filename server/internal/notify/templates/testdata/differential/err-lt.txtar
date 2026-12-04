@@ -1,0 +1,7 @@
+-- data --
+map
+-- template --
+{{
+ lt true false }}
+-- error --
+exec t:2:1

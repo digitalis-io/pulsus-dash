@@ -28,6 +28,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -180,7 +181,7 @@ func newEnv(t *testing.T, c storetest.Cluster) *henv {
 	loop := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
 	eg := egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true, Exceptions: map[core.OrgID][]netip.Prefix{e.org: loop, e.orgP: loop}},
 		egress.Options{})
-	w, err := notify.NewWorker(notify.Options{DB: db, Secrets: e.sec, Egress: eg, Workers: 4, Poll: 100 * time.Millisecond,
+	w, err := notify.NewWorker(notify.Options{DB: db, Secrets: e.sec, Egress: eg, Templates: templates.New(), Workers: 4, Poll: 100 * time.Millisecond,
 		PublicURL: "https://dash.example.test", Version: "1.0.0-test", Logger: logger, Registerer: prometheus.NewRegistry(),
 		Rand: func() float64 { return 0 }})
 	if err != nil {

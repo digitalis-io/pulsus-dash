@@ -351,7 +351,7 @@ func (r *job) load(ctx context.Context) bool {
 				permanent = msgRender
 				return errStop
 			}
-			n, err := tx.SetDeliveryJobBody(ctx, r.j.ID, r.j.ClaimToken, body, sha256.Sum256(body))
+			n, err := tx.SetDeliveryJobBody(ctx, r.j.ID, r.j.ClaimToken, body, sha256.Sum256(body), "")
 			if err != nil {
 				return err
 			}
@@ -400,7 +400,8 @@ func (r *job) render(policy redact.Policy, groupID string) ([]byte, bool, error)
 		return nil, true, nil
 	}
 	dc := r.ctx(0)
-	body, err := r.nt.Render(&RenderedNotification{Notification: r.n, GroupID: groupID}, dc, policy)
+	res, err := r.nt.Render(&RenderedNotification{Notification: r.n, GroupID: groupID}, dc, policy)
+	body := res.Body
 	if errors.Is(err, redact.ErrPolicy) {
 		return nil, true, nil
 	}

@@ -1,0 +1,6 @@
+-- data --
+sample
+-- template --
+a{{/* a comment */}}b{{- /* trimmed */ -}} c
+-- want --
+abc

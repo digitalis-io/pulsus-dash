@@ -1,0 +1,13 @@
+{{ define "pulsus.glyph" }}{{ if eq .Status "resolved" }}✓ Resolved{{ else if eq .Labels.pulsus_state "nodata" }}⊘ NoData{{ else if eq .Labels.pulsus_state "error" }}✖ Error{{ else }}● Firing{{ end }}{{ end }}
+{{ define "pulsus.title" }}{{ if eq .Status "firing" }}● Firing ({{ .FiringCount }}){{ else }}✓ Resolved{{ end }}: {{ .GroupLabels.alertname }}{{ with .CommonLabels.severity }} · {{ . }}{{ end }}{{ end }}
+{{ define "pulsus.rca" }}{{ with .RCA.Sentence }}{{ truncate 280 . }}
+{{ end }}{{ with .RCA.Impact }}Impact: {{ truncate 200 . }}
+{{ end }}{{ with .RCA.Origin }}⊕ Origin: {{ truncate 200 . }}
+{{ end }}{{ with .RCA.Change }}Change: {{ truncate 200 . }}
+{{ end }}{{ end }}
+{{ define "pulsus.alert" }}{{ template "pulsus.glyph" . }} {{ .Labels.alertname }}{{ with .Annotations.summary }}: {{ truncate 200 . }}{{ end }}
+  since {{ date "2006-01-02 15:04 MST" .StartsAt }}{{ if eq .Status "resolved" }}, resolved {{ date "2006-01-02 15:04 MST" .EndsAt }}{{ end }}{{ with lensLink . }}
+  {{ . }}{{ end }}{{ end }}
+{{ define "pulsus.text" }}{{ template "pulsus.rca" . }}{{ range $i, $a := .Alerts }}{{ if lt $i 10 }}{{ template "pulsus.alert" $a }}
+{{ end }}{{ end }}{{ if gt (len .Alerts) 10 }}… and {{ sub (len .Alerts) 10 }} more
+{{ end }}{{ end }}

@@ -1,0 +1,6 @@
+-- data --
+sample
+-- template --
+{{ (index .Alerts 0).StartsAt | date "2006-01-02 15:04:05 MST" }} {{ tz "Asia/Tokyo" (index .Alerts 0).StartsAt | date "15:04 MST" }}
+-- want --
+2026-01-01 00:00:00 UTC 09:00 JST
