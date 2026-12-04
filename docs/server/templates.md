@@ -19,7 +19,8 @@ body sent verbatim).
 
 ## The language
 
-A template is Go template syntax: actions, pipelines, variables (`:=` and `=`), `if`/`else if`,
+A template is Go template syntax: actions, pipelines, variables (`:=` and `=`; assigning to a
+variable never declared is an exec error), `if`/`else if`,
 `range` (lists, sorted maps, integers; `break`, `continue`, `else`), `with` and `else with`,
 `define`, `template` and `block`. The trees come from the standard library's
 `text/template/parse`, so syntax and error positions are Go's own. The executor is in-house: its
