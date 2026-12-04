@@ -166,6 +166,8 @@ export class StubRules {
       updatedAt: new Date(r.updatedAt).toISOString(),
       updatedBy: { kind: 'local', name: this.author() },
       links: { count: (r.spec.links ?? []).length },
+      // The stub has no pause route; every rule runs (#632).
+      paused: false,
     };
   }
 

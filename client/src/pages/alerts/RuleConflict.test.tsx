@@ -25,6 +25,7 @@ const summary = (uid: string, title: string): AlertRuleSummary => ({
   updatedAt: new Date(NOW).toISOString(),
   updatedBy: { kind: 'local', name: 'Local user' },
   links: { count: 0 },
+  paused: false,
 });
 
 /** Pages of recent rules titled `other`, the last holding `title` (uid r-target). */
