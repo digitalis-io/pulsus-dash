@@ -157,3 +157,8 @@ Itests (PG 15 and 16): `TestPolicySaveAndGet`, `TestPolicySaveConcurrent`, `Test
 `itest:routing-parity` (`TestRoutingParity`: every fixture tree saved, switched and delivered) and
 `itest:routing-simulator-parity` (`TestSimulatorParity`) in `internal/alerting/dispatch`; the
 dispatcher's routing itests are listed on its page.
+
+Benches (report-only): `bench:policy-route` is `BenchmarkPolicyRoute` (one alert through 500 routes
+with regexes; budget 50 µs); `bench:policy-cutover` is `TestPolicyCutoverBench` in
+`internal/alerting/dispatch`, an itest run with `DASH_BENCH=1` (the pass that switches 20 000 open
+episodes in 200 groups; budget 1 s).
