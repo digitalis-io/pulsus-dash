@@ -1,3 +1,5 @@
+import { act } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   installIntersectionObserver,
@@ -142,26 +144,27 @@ describe('visibility tracker', () => {
       width: 400,
       height: 200,
     } as DOMRect);
-    function Probe({ on }: { on: boolean }) {
+    let setOn: (on: boolean) => void = () => undefined;
+    function Probe() {
+      const [on, set] = useState(true);
+      setOn = set;
       const [ref, visible] = useInViewportRef();
       states.push(visible);
       return on ? <div ref={ref} /> : null;
     }
     const { view } = renderRouted(
       <BoardRunProvider tenant="demo" vars={new Map()} timeReady={false}>
-        <Probe on />
+        <Probe />
       </BoardRunProvider>,
       { url: '/?from=now-1h&to=now&refresh=off' },
     );
     // The mount render, then one render with the seed: no frame and no effect in between.
-    expect(states.filter((v) => v)).not.toHaveLength(0);
+    expect(states.indexOf(true)).toBeGreaterThan(0);
     expect(states.indexOf(true)).toBeLessThanOrEqual(2);
     expect(observedCount()).toBe(1);
-    view.rerender(
-      <BoardRunProvider tenant="demo" vars={new Map()} timeReady={false}>
-        <Probe on={false} />
-      </BoardRunProvider>,
-    );
+    act(() => {
+      setOn(false);
+    });
     expect(observedCount()).toBe(0);
     view.unmount();
   });

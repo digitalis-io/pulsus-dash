@@ -9,11 +9,10 @@
  * the server's limits and overlaps nothing; otherwise the grid is reset to the draft and
  * `onBlocked` announces it.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   GridLayout,
   noCompactor,
-  useContainerWidth,
   type Compactor,
   type EventCallback,
   type Layout,
@@ -22,12 +21,38 @@ import 'react-grid-layout/css/styles.css';
 import type { PanelSpec } from '../../api/types';
 import type { LayoutItem } from '../../boards/editorState';
 import { COLS, GAP, GRID_LIMITS, placeable, ROW } from '../../boards/layout';
+import { contentWidth } from '../../explore/useElementWidth';
 import { cx } from '../../kit/cx';
 import styles from './Board.module.css';
 
 /** `(y, x)` order. */
 export function readingOrder(panels: readonly PanelSpec[]): PanelSpec[] {
   return [...panels].sort((a, b) => a.grid.y - b.grid.y || a.grid.x - b.grid.x);
+}
+
+/**
+ * The grid's content width (#649): measured in a layout effect before the grid mounts, so the
+ * panels mount at their own widths in the same synchronous re-render, not at a default width a
+ * frame earlier (none plans a query for a width it is about to lose); a `ResizeObserver` follows.
+ */
+function useGridWidth() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const node = containerRef.current;
+    if (node === null) return undefined;
+    setWidth(contentWidth(node));
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver((entries) => {
+      const w = Math.round(entries[0]?.contentRect.width ?? 0);
+      setWidth((prev) => (prev === w ? prev : w));
+    });
+    ro.observe(node);
+    return () => {
+      ro.disconnect();
+    };
+  }, []);
+  return { width: width ?? 0, containerRef, mounted: width !== null };
 }
 
 export interface BoardGridProps {
@@ -82,7 +107,7 @@ export function BoardGrid({
   const edit = mode === 'edit';
   const live = edit && !readOnly;
   useDraggableStyleElement(edit);
-  const { width, containerRef, mounted } = useContainerWidth();
+  const { width, containerRef, mounted } = useGridWidth();
   // Bumped when a drop is refused: a fresh grid shows the draft again.
   const [revision, setRevision] = useState(0);
   const layout: Layout = useMemo(
