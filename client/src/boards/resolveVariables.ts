@@ -109,6 +109,19 @@ function selectionOf(def: BoardVariable, raw: readonly string[] | undefined): Se
   return { values: def.multi === true ? literals : literals.slice(0, 1) };
 }
 
+/**
+ * Whether `def`'s selection needs its fetched value list (#649): only a query variable with no
+ * selection from the address (`raw`) or its saved default, which takes its first listed value.
+ * All is sent as its regex (`allValue`, else `.*`) and never expanded, so it needs no list.
+ */
+export function selectionNeedsList(
+  def: BoardVariable,
+  raw: readonly string[] | undefined,
+): boolean {
+  if (def.kind !== 'query') return false;
+  return (selectionOf(def, raw) ?? selectionOf(def, def.default)) === null;
+}
+
 /** The list of a custom variable: its values in its order. */
 export function customList(def: BoardVariable): VariableList {
   return { status: 'ready', values: sortValues(def.values ?? [], def.sort), truncated: false };
@@ -145,10 +158,13 @@ function resolveOne(
     const v = def.values?.[0] ?? '';
     return ready({ values: [v] }, def);
   }
-  const blocked = dependencyBlock(def, earlier);
-  if (blocked !== null) return blocked;
   // Step 1: the address over the saved default, else the first listed value.
   const chosen = selectionOf(def, address.get(def.name)) ?? selectionOf(def, def.default);
+  // Step 0: a dependency that is waiting, failed, too large or unset blocks; one whose list is
+  // still loading blocks only a variable that needs its own list (#649): a chosen selection does
+  // not depend on any list, so the panels that send it do not wait for one.
+  const blocked = dependencyBlock(def, earlier);
+  if (blocked !== null && (blocked.kind !== 'loading' || chosen === null)) return blocked;
   if (chosen !== null) return ready(chosen, def);
   const l = def.kind === 'custom' ? customList(def) : list;
   if (l === undefined || l.status === 'loading') return { kind: 'loading' };

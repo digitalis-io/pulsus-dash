@@ -83,6 +83,39 @@ const flush = async (): Promise<void> => {
 const methods = (f: FakeFrame): string[] => f.calls.map((c) => c.method);
 
 describe('RoutingEngine (D-ROUTE)', () => {
+  it('#649: start() boots once, before any frame; the first frame reuses that boot', async () => {
+    const b = backend();
+    const load = vi.fn(() => Promise.resolve<WasmBackend>(b));
+    const e = new RoutingEngine(load, fakeEngine());
+    e.start();
+    e.start();
+    expect(load).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(e.bootSettled()).toBe(true);
+    expect(e.bootedNow()).toBe(b);
+    // The first chart binds to the booted engine at once: no second load.
+    const f = e.createFrame(document.createElement('canvas'), INIT);
+    f.setSpec(LINE_A);
+    await flush();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(b.inner.frames).toHaveLength(1);
+  });
+
+  it('#649: start() after the first frame does not boot again; a failed early boot still falls back', async () => {
+    const load = vi.fn(() => Promise.reject<WasmBackend>(new Error('webgpu: no adapter')));
+    const c2d = fakeEngine();
+    const e = new RoutingEngine(load, c2d);
+    e.start();
+    await flush();
+    expect(e.bootFailed()).not.toBeNull();
+    const f = e.createFrame(document.createElement('canvas'), INIT);
+    f.setSpec(LINE_A);
+    await flush();
+    e.start();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(c2d.frames).toHaveLength(1);
+  });
+
   it('a line frame binds to the engine after boot and replays the latest state once, in order (C2a2: the window as a camera)', async () => {
     const b = backend();
     const c2d = fakeEngine();

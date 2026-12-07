@@ -115,6 +115,18 @@ const names = (calls: readonly Call[]) =>
   calls.map((c) => /label_values\((?:.*, )?(\w+)\)/.exec(c.req.query)?.[1]);
 
 describe('unit:variable-lists', () => {
+  it('#649: a chosen selection is ready while the list it depends on is in flight', async () => {
+    // A takes its first listed value (it needs its list); B's address value does not need A's list,
+    // so B is ready and C's list goes out with it; B's own list waits for A's value.
+    const b: BoardVariable = { ...B, default: ['$__all'], includeAll: true };
+    const { calls } = mount([A, b, C], new Map([['b', ['b9']]]));
+    await waitFor(() => {
+      expect(names(calls)).toEqual(['a', 'c']);
+    });
+    expect(calls[1]?.req.vars).toEqual({ b: { values: ['b9'] } });
+    expect(screen.getByText('a:loading b:ready c:loading')).toBeTruthy();
+  });
+
   it('fetches B after A is ready, then C', async () => {
     const { calls } = mount([A, B, C]);
     await waitFor(() => {

@@ -35,6 +35,13 @@ export interface RouterDeps {
   timeZone: string;
   /** The page's range store (#304); absent: the providers make one on `api`. */
   rangeStore?: RangeStore;
+  /**
+   * Called with each navigation's pathname as it starts (#649): by the tenant loader before the
+   * session resolves, and by the chart routes' loaders (the board, Explore › Metrics), which run on
+   * a navigation inside the tenant too. The app's chart route warm-up (`chartWarmup.ts`), which
+   * acts once per page. Absent: nothing (tests).
+   */
+  warmRoute?: (pathname: string) => void;
 }
 
 export type RouterHistory = { kind: 'browser' } | { kind: 'memory'; initialEntries: string[] };
@@ -84,6 +91,10 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
           path: 't/:tenant',
           Component: AppShell,
           loader: async ({ request, params }: LoaderFunctionArgs) => {
+            // Beside the session, not after it: a chart route's language and engine (#649). The
+            // chart routes' own loaders call it too, for navigations that reuse this loader; the
+            // warm-up runs once per page.
+            deps.warmRoute?.(new URL(request.url).pathname);
             const s = await session();
             if (!s.tenants.some((t) => t.slug === params['tenant'])) {
               throw data(null, { status: 404 });
@@ -115,6 +126,12 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
             {
               id: 'board',
               path: 'board/:uid',
+              // The chart route's own warm-up (#649): the tenant loader is not run again on a
+              // navigation inside the tenant (Boards → a board), this one is.
+              loader: ({ request }: LoaderFunctionArgs) => {
+                deps.warmRoute?.(new URL(request.url).pathname);
+                return null;
+              },
               lazy: () => routeModules.board().then((m) => ({ Component: m.BoardPage })),
             },
             {
@@ -123,6 +140,8 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               // The explore keys `q`, `vis`, `rate` in canonical form (plan #63 §3.5).
               loader: ({ request }: LoaderFunctionArgs) => {
                 const url = new URL(request.url);
+                // As the board route's (#649): a navigation inside the tenant warms here.
+                deps.warmRoute?.(url.pathname);
                 const n = normalisedExploreSearch(url.search, env());
                 if (n !== null) throw replace(url.pathname + n);
                 return null;

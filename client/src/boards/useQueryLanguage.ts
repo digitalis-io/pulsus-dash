@@ -2,7 +2,8 @@
  * One `LANGUAGES[id]()` per page load, as state (plan #64 §3.2; ADR-0018): a board's panels share
  * one import. A language that has loaded is returned on the first render, so a warm board has no
  * render without it; a rejection is kept as `failed` and never retried until the page reloads.
- * A null id (a panel of another language, plan #67) loads nothing and stays loading.
+ * A null id (a panel of another language, plan #67) loads nothing and stays loading. A chart route
+ * starts the PromQL import as it opens (`preloadQueryLanguage`, #649).
  */
 import { useEffect, useState } from 'react';
 import { LANGUAGES } from '../editor/lang/index';
@@ -64,6 +65,15 @@ export function useQueryLanguage(id: LangId | null): LoadedLanguage {
     };
   }, [id]);
   return current;
+}
+
+/**
+ * Starts `id`'s import now (#649): a chart route calls it as it opens, so the language is there
+ * when the board's panels mount and their first queries are not held behind its chunk. The same
+ * one import per page; a rejection is kept as `failed`, as a panel's own load keeps it.
+ */
+export function preloadQueryLanguage(id: LangId): void {
+  void load(id);
 }
 
 /** Forgets every load, so the next panel imports again (tests only). */

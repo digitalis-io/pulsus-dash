@@ -7,7 +7,10 @@ import { installResizeObserver, resizeAll } from '../test/fakeResizeObserver';
 import '../test/editorDom';
 import { locationOf, renderApp } from '../test/renderApp';
 import type { RouteObject } from 'react-router';
-import { createRoutes, type RouterDeps } from './router';
+import { StubApi } from '../api/StubApi';
+import { createClock } from '../state/clock';
+import { QueryClient } from '@tanstack/react-query';
+import { createAppRouter, createRoutes, type RouterDeps } from './router';
 
 async function settled(
   router: ReturnType<typeof renderApp>['router'],
@@ -259,4 +262,61 @@ describe('unit:widget-gallery-route', () => {
       vi.unstubAllEnvs();
     }
   });
+});
+
+describe('chart route warm-up (#649)', () => {
+  it('a board path warms before the session (bootstrap) answers', () => {
+    const api = new StubApi();
+    const getSession = vi
+      .spyOn(api, 'getSession')
+      .mockImplementation(() => new Promise(() => undefined));
+    const warmRoute = vi.fn();
+    const deps: RouterDeps = {
+      api,
+      queryClient: new QueryClient(),
+      clock: createClock(() => 0),
+      timeZone: 'UTC',
+      warmRoute,
+    };
+    createAppRouter(deps, {
+      kind: 'memory',
+      initialEntries: ['/t/demo/board/b-1?from=now-1h&to=now'],
+    });
+    expect(warmRoute).toHaveBeenCalledWith('/t/demo/board/b-1');
+    expect(getSession).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a board', '/t/demo/board/b-1'],
+    ['Explore › Metrics', '/t/demo/explore/metrics'],
+  ])(
+    'an in-tenant navigation from Boards to %s warms, the tenant loader reused (review r1)',
+    async (_name, path) => {
+      const warmRoute = vi.fn<(pathname: string) => void>();
+      const deps: RouterDeps = {
+        api: new StubApi(),
+        queryClient: new QueryClient(),
+        clock: createClock(() => 0),
+        timeZone: 'UTC',
+        warmRoute,
+      };
+      const search = '?from=now-1h&to=now&refresh=off';
+      const router = createAppRouter(deps, {
+        kind: 'memory',
+        initialEntries: [`/t/demo/boards${search}`],
+      });
+      await waitFor(() => {
+        expect(router.state.initialized).toBe(true);
+        expect(router.state.navigation.state).toBe('idle');
+      });
+      const before = warmRoute.mock.calls.length;
+      // The same search: React Router does not run the tenant loader again.
+      await act(async () => {
+        await router.navigate(`${path}${search}`);
+      });
+      expect(router.state.location.pathname).toBe(path);
+      expect(warmRoute.mock.calls.slice(before).map((c) => c[0])).toContain(path);
+      router.dispose();
+    },
+  );
 });

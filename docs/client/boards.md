@@ -20,7 +20,7 @@ widget never reaches anything on this page.
 | `src/boards/boardEvents.ts` | `useBoardEvents`, `BoardEventsContext`, `NO_EVENTS`, `toMarkers` (event markers) |
 | `src/boards/boardHealth.ts` | `BoardHealthContext`, `useBoardHealthStore`, `useReportHealth` (the health status line, [below](#panel-chrome-and-the-health-status-line-282-part-2a)) |
 | `src/boards/exploreLink.ts` | `exploreHref` |
-| `src/boards/useQueryLanguage.ts` | one `LANGUAGES[id]()` per language per page load; `null` loads none |
+| `src/boards/useQueryLanguage.ts` | one `LANGUAGES[id]()` per language per page load; `null` loads none; `preloadQueryLanguage` starts it before any panel mounts (#649) |
 | `src/pages/board/PanelFrame.tsx`, `PanelNotices.tsx`, `PanelEditor.tsx` | the panel chrome (a widget's `WidgetFrame`, else `DataPanelFrame`), the completeness badge, the editor |
 | `src/pages/board/PanelQueryField.tsx`, `PanelLogqlField.tsx`, `useQueryFieldRun.ts` | the editor's Query field per language and their shared run rules |
 
@@ -203,6 +203,51 @@ when the window changes, and sets the target. `timeReady` latches while renderin
 target's); until then every panel and the preview use the idle key, whatever the language, board
 and query caches hold. The board query itself and the picker's metadata are not gated.
 
+## Opening a board: what starts when (#649)
+
+A board's first charts wait on three things besides their data: the board spec, the PromQL language
+module (a panel plans no query until it knows the query's shape, `runKind`) and, for a line chart,
+the chart engine. None of them waits for another any more:
+
+1. **The route warm-up** (`app/chartWarmup.ts`). `main.tsx` passes `createChartWarmup()` to the
+   router as `warmRoute`; the tenant loader calls it with each navigation's pathname before it
+   awaits the session, so it runs beside `/bootstrap`, and the board and Explore › Metrics
+   loaders call it too, because a navigation inside the tenant (Boards → a board) does not run
+   the tenant loader again. On a chart route (`/t/:tenant/board/:uid`
+   or `/t/:tenant/explore/metrics`, `isChartPath`) it starts, once per page:
+   - `preloadQueryLanguage('promql')` at once: the language chunk loads beside the session and the
+     board fetch, and the panels' first render already has it (`useQueryLanguage` returns a settled
+     language on the first render);
+   - `startChartEngine()` (`engine/index.ts`) after the first paint (a frame callback, then a
+     task): the engine module, the wasm, the render worker and the pool workers. The wasm is
+     fetched at `priority: 'low'` (`wasm/integrity.ts`), so it does not hold back the board, the
+     variable lists or the panel queries on a shared connection.
+   Any other route (Boards, Logs, Alerts, Admin) starts nothing early, so a page without charts
+   loads no engine
+   ([PRF-009](../../designs/product/09-performance-contract.md#prf-009--core-bundle-size-and-lazy-loading)).
+2. **The board fetch** and, when it answers, **the variable lists** (`variables/values`) and **the
+   panel queries**, together: a panel waits for a variable only while that variable has no value
+   (see Board variables below: a variable on All, its default or a URL value is ready at once).
+   Nothing between the board's answer and the panels' queries waits for a frame or an observer:
+   - the grid component renders directly once its chunk has loaded (`loadedGrid` in
+     `BoardPage.tsx`; the chunk is requested as the route mounts, beside the board fetch), so the
+     first render with the board does not suspend on `lazy`;
+   - the grid measures its width in a layout effect before it mounts (`useGridWidth` in
+     `BoardGrid.tsx`), so the panels mount at their own widths;
+   - a panel measures its body width as the body attaches (`useElementWidth`), and its root is
+     observed for the viewport as it attaches, with a synchronous check for a box already in view
+     (`useInViewportRef`, `createVisibilityTracker`); both land in the one synchronous re-render
+     after the mount commit, and the panel's query goes out from that commit. The observers'
+     reports follow and change nothing when they agree.
+3. **The first chart frame** binds to the engine that is already up: `RoutingEngine.start()` is
+   idempotent, so `createFrame` reuses the warm-up's boot and never loads the engine twice.
+
+The engine's tiers and fallbacks are unchanged ([engine.md](engine.md), "The routing engine"):
+WebGPU, then WebGL2, then the single-thread engine, then Canvas 2D; a page that cannot run the
+engine, forces Canvas 2D or is off after three failures makes `startChartEngine()` a no-op and
+requests no engine file. A boot that fails during the warm-up marks the session and logs its
+category as a first frame's would, and the frames go to Canvas 2D.
+
 ## The range store (#304)
 
 A PromQL range panel whose saved vis is `line` and that is eligible (no `@ start()` / `@ end()`,
@@ -229,8 +274,9 @@ finish into the store, so scrolling back sends nothing again.
 
 `BoardRunProvider` owns one `IntersectionObserver` for the board (`createVisibilityTracker`: root
 the viewport, `rootMargin` `0px`, threshold 0; no prefetch). Each `PanelFrame` observes its root
-element (`useInViewport`); a panel queries while it intersects the viewport or is at full screen,
-and the editor's preview always. Without `IntersectionObserver` every panel is visible. A visible
+element as it attaches (`useInViewportRef`; a box already in the viewport is reported at once,
+#649); a panel queries while it intersects the viewport or is at full screen, and the editor's
+preview always. Without `IntersectionObserver` every panel is visible. A visible
 line panel's flank and ladder requests (outside its window, #304) run behind its visible run at
 prefetch and background priority. A collapsed
 section renders no grid, so its panels mount nothing and query nothing. A panel scrolled out keeps
@@ -616,8 +662,12 @@ decoded value, so the parameter may be 201. A variable the board does not define
 before. The saved `default` uses the same encoding.
 
 **Resolution** (`resolveVariables`, pure): a query variable that references an earlier variable
-waits (`waiting{on}`) while that one is waiting, failed, too large or unset, and loads while it
-loads. Then the selection S: a constant's value; the decoded address values, over the saved
+waits (`waiting{on}`) while that one is waiting, failed, too large or unset. While that one loads,
+only a variable that needs its own list loads too (`selectionNeedsList`, #649): a query variable
+with no address value and no usable default, which takes its first listed value. A variable whose
+selection comes from the address or its default is ready at once, so the panels that send it do
+not wait for any `variables/values` answer (All is its regex and never expanded, so it needs no
+list, with or without `allValue`). Then the selection S: a constant's value; the decoded address values, over the saved
 default, over the first listed value (`unset` when the list is empty); a single-select variable
 keeps S[0]. S = All gives `{all: allValue ?? '.*'}`, never the expanded list. Otherwise
 `{values: S}`, or `tooMany` when S has more than 200 values or `selectionBytes(S)` (UTF-8 bytes of
@@ -633,7 +683,8 @@ under `['varValues', tenant, uid, name, lang, text, varsJson, range, fromMs, toM
 the time range's generation with its expressions and zone; `staleTime: Infinity`, no
 retry; the fallback list below stands in for a placeholder). The request's `vars` are the earlier variables' values and, for a name the board does not define,
 its URL value (such a name also has the legacy text chip). The key exists only once the variables
-its query references are ready, so lists load in spec order and a dependent fetches again when a value it uses changes. `refresh:
+its query references are ready (a variable on its address value or default is ready while its own
+list loads), so lists load in spec order and a dependent fetches again when a value it uses changes. `refresh:
 load` keeps the window of the board's first ready render; `timeChange` takes the window again on
 every change of the time range (`from`, `to`, the zone or the URL's `tz`: the picker, the window
 keys, a brush, a zoom or pan commit), each change a new generation in the key, so a zone change

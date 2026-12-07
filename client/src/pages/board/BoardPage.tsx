@@ -100,8 +100,21 @@ import { WidgetEditor } from './WidgetEditor';
 // panels stay mounted across the modes (#111). It is a lazy chunk of its own, requested when the
 // board route mounts, alongside the board's own read.
 const NO_VARIABLES: readonly BoardVariable[] = Object.freeze([]);
-const loadGrid = () => import('./BoardGrid');
-const BoardGrid = lazy(loadGrid);
+// Once the chunk has loaded, the grid renders directly (#649): `lazy` suspends a first render even
+// on a chunk that has arrived, and React holds the retry back, so the panels would mount (and send
+// their queries) a beat after the board's data.
+let loadedGrid: typeof import('./BoardGrid').BoardGrid | null = null;
+const loadGrid = () =>
+  import('./BoardGrid').then((m) => {
+    loadedGrid = m.BoardGrid;
+    return m;
+  });
+const LazyBoardGrid = lazy(loadGrid);
+
+/** Starts loading the grid chunk (the board route requests it as it mounts; tests). */
+export function preloadBoardGrid(): Promise<unknown> {
+  return loadGrid();
+}
 
 const PANEL_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)(?:\/|$)/;
 /** A section title's error shows under its field, not under the status line. */
@@ -207,6 +220,10 @@ function BoardEditor({
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
+  // The grid component for this editor's life: the loaded one when its chunk has arrived, else the
+  // lazy one (#649). Fixed at mount, so a chunk arriving later never swaps the type (and remounts
+  // every panel).
+  const [BoardGrid] = useState(() => loadedGrid ?? LazyBoardGrid);
   const time = useTimeContext();
   const clock = useClock();
   const location = useLocation();

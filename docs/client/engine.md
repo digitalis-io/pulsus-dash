@@ -937,8 +937,10 @@ One routing frame per `ChartFrame`, bound on its first spec:
 - **Bind.** A line spec waits for the engine to boot, then transfers the canvas
   (`transferControlToOffscreen`) to the render worker; any other kind, or an engine that did not
   boot on any tier (status 4, a compile or integrity failure, or no status in 10 s), goes to
-  Canvas 2D on the same canvas. The engine loads on the first chart frame: `wasm/engine.ts` is a
-  lazy chunk.
+  Canvas 2D on the same canvas. `wasm/engine.ts` is a lazy chunk. The engine starts loading as a
+  chart route opens (`startChartEngine()` → `RoutingEngine.start()`, after the first paint, #649;
+  see [boards.md](boards.md), "Opening a board"), else on the first chart frame; `start()` is
+  idempotent, so the first frame reuses a boot already under way or done.
 - **State.** The routing frame keeps the latest spec, data, time window, theme, events, selection
   and size, and its listeners, and replays them, in that order, at every bind.
 - **Kinds.** `ENGINE_KINDS` lists the kinds the engine draws (Part 1: `line`). An engine frame

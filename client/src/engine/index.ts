@@ -1,8 +1,9 @@
 /**
  * The chart engine the application uses (ADR-0014 §3). The WASM engine is the default (ADR-0031):
  * when the page can run it and no `canvas2d` flag forces Canvas 2D (`select.ts`), a routing engine
- * loads the engine on the first chart frame and keeps Canvas 2D for the kinds it does not draw and
- * for every fallback (`route.ts`, D-ROUTE); otherwise Canvas 2D. A failed boot marks the session
+ * loads the engine as a chart route opens (`startChartEngine`, #649), else on the first chart
+ * frame, and keeps Canvas 2D for the kinds it does not draw and for every fallback (`route.ts`,
+ * D-ROUTE); otherwise Canvas 2D. A failed boot marks the session
  * (`markOnFailure`, plan #256 §4.2) with a count: a later page retries the engine in the
  * background, on Canvas 2D until it boots, and only three failures in a row keep the session on
  * Canvas 2D (`failFlag.ts` `bootPolicy`; the banner's Retry GPU clears them). #68 changes only
@@ -37,6 +38,8 @@ import { setMode, type EngineMode } from './mode';
 import { canvas2dReason, chooseEngine, probe, stReason } from './select';
 
 let engine: ChartEngine | null = null;
+/** The routing engine's early start (#649); null when the page draws on Canvas 2D only. */
+let routing: RoutingEngine | null = null;
 
 /** The MT engine's DSF decoder in the API layer's slot (plan #68 D2 §3.3). */
 function fillDecoder(b: Backend): void {
@@ -67,7 +70,7 @@ export function defaultChartEngine(): ChartEngine {
   const retrying =
     choice.kind === 'wasm' && policy.kind === 'retry' ? retryingReason(policy) : null;
   if (retrying !== null) console.info(`pulsus engine: ${retrying}`);
-  const routing = retrying === null ? {} : { retrying };
+  const options = retrying === null ? {} : { retrying };
   if (choice.kind === 'wasm') {
     const load = (probe?: EngineProbe) =>
       import('./wasm/engine')
@@ -133,9 +136,9 @@ export function defaultChartEngine(): ChartEngine {
       const probed = eagerLoader(
         import('../dev/engineProbe').then((p) => p.installProbe(load, search)),
       );
-      engine = new RoutingEngine(markOnFailure(asRetry(policy, probed)), canvas2d, routing);
+      routing = new RoutingEngine(markOnFailure(asRetry(policy, probed)), canvas2d, options);
     } else {
-      engine = new RoutingEngine(
+      routing = new RoutingEngine(
         markOnFailure(
           asRetry(
             policy,
@@ -143,9 +146,10 @@ export function defaultChartEngine(): ChartEngine {
           ),
         ),
         canvas2d,
-        routing,
+        options,
       );
     }
+    engine = routing;
   } else if (
     import.meta.env.VITE_ENGINE_FAULTS === '1' &&
     typeof location !== 'undefined' &&
@@ -177,6 +181,18 @@ export function defaultChartEngine(): ChartEngine {
     };
   }
   return engine;
+}
+
+/**
+ * Starts the chart engine's boot now, before any chart frame (#649): a chart route calls it as it
+ * opens, so the module, the wasm, the render worker and the pool workers load beside the board and
+ * its queries, and the first chart binds to the engine that is already up. Once per page; a page
+ * that draws on Canvas 2D (unsupported, forced, or off after failures) loads nothing. The
+ * WebGPU → WebGL2 → Canvas 2D order and every fallback are the routing engine's, unchanged.
+ */
+export function startChartEngine(): void {
+  defaultChartEngine();
+  routing?.start();
 }
 
 export const ChartEngineContext = createContext<ChartEngine>(defaultChartEngine());

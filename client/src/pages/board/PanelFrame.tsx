@@ -57,7 +57,7 @@ import type { RankEntry } from '../../boards/rank';
 import { PanelInstantNote, PanelUnitsNote } from './PanelInstantNote';
 import { PanelRankNote } from './PanelRankNote';
 import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
-import { useInViewport } from '../../boards/visibility';
+import { useInViewportRef } from '../../boards/visibility';
 import { GaugePanel } from './GaugePanel';
 import { CategoryChart } from '../../charts/CategoryChart';
 import { HistogramChart } from '../../charts/HistogramChart';
@@ -1147,7 +1147,8 @@ const DataPanelFrame = forwardRef<
   const [table, setTable] = useState(false);
   // The root element, for the board's viewport tracker.
   const [el, setEl] = useState<HTMLElement | null>(null);
-  const visible = useInViewport(el);
+  // Observed as the root attaches (#649): a panel in view runs on the render after its mount.
+  const [viewportRef, visible] = useInViewportRef();
   const [bodyRef, widthPx] = useElementWidth<HTMLDivElement>();
   // The body's 3D chart reports to the header's 3D tool (owner request 2026-11-30).
   const [view3d, view3dSlot] = useView3dSlot();
@@ -1301,9 +1302,10 @@ const DataPanelFrame = forwardRef<
   const rootRef = useCallback(
     (node: HTMLElement | null): void => {
       assignRef(ref, node);
+      viewportRef(node);
       if (node !== null) setEl(node);
     },
-    [ref],
+    [ref, viewportRef],
   );
 
   const onLayoutKey = (e: Parameters<NonNullable<ButtonProps['onKeyDown']>>[0]): void => {
