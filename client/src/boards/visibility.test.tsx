@@ -7,7 +7,7 @@ import {
 } from '../test/fakeIntersectionObserver';
 import { renderRouted } from '../test/routedHarness';
 import { BoardRunProvider } from './boardRun';
-import { createVisibilityTracker, useInViewport } from './visibility';
+import { createVisibilityTracker, useInViewport, useInViewportRef } from './visibility';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -129,5 +129,40 @@ describe('visibility tracker', () => {
     expect(states.at(-1)).toBe(true);
     view.unmount();
     host.remove();
+  });
+
+  it('#649: useInViewportRef reports a panel in view on the first render after its commit, and stops on detach', () => {
+    installIntersectionObserver();
+    const states: boolean[] = [];
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      bottom: 200,
+      left: 0,
+      right: 400,
+      width: 400,
+      height: 200,
+    } as DOMRect);
+    function Probe({ on }: { on: boolean }) {
+      const [ref, visible] = useInViewportRef();
+      states.push(visible);
+      return on ? <div ref={ref} /> : null;
+    }
+    const { view } = renderRouted(
+      <BoardRunProvider tenant="demo" vars={new Map()} timeReady={false}>
+        <Probe on />
+      </BoardRunProvider>,
+      { url: '/?from=now-1h&to=now&refresh=off' },
+    );
+    // The mount render, then one render with the seed: no frame and no effect in between.
+    expect(states.filter((v) => v)).not.toHaveLength(0);
+    expect(states.indexOf(true)).toBeLessThanOrEqual(2);
+    expect(observedCount()).toBe(1);
+    view.rerender(
+      <BoardRunProvider tenant="demo" vars={new Map()} timeReady={false}>
+        <Probe on={false} />
+      </BoardRunProvider>,
+    );
+    expect(observedCount()).toBe(0);
+    view.unmount();
   });
 });
