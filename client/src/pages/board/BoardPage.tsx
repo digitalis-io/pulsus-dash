@@ -103,6 +103,11 @@ const NO_VARIABLES: readonly BoardVariable[] = Object.freeze([]);
 const loadGrid = () => import('./BoardGrid');
 const BoardGrid = lazy(loadGrid);
 
+/** #649 stub. */
+export function preloadBoardGrid(): Promise<unknown> {
+  return loadGrid();
+}
+
 const PANEL_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)(?:\/|$)/;
 /** A section title's error shows under its field, not under the status line. */
 const SECTION_TITLE_POINTER = /^\/sections\/(\d+)\/title$/;
