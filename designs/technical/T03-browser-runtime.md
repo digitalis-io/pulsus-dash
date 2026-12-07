@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.22-rc · 2026-12-03 |
+| **Version** | 1.23-rc · 2026-12-07 |
 | **Milestone** | Engine runtime from the engine issue ([12 §2.1](../product/12-roadmap.md#21-delivery-order-2026-11-19)); the TS keymap and URL codec ship with the M-UI1 application |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md) (CSP and the engine's worker policy), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md) (the engine is the default renderer), [ADR-0033](../adr/0033-st-render-worker-script.md) (the ST render worker script), [ADR-0042](../adr/0042-app-worker-policy.md) (application workers) |
 | **Source draft** | plans/tech/T03-browser-runtime.md (not tracked) |
@@ -17,7 +17,7 @@ is the React application.
 
 | Section | Status |
 |---|---|
-| §4.1 artefacts | `dash-core-mt`/`-st` become the engine, loaded on the first chart frame. `dash-shell.wasm` and `dash-rooms-admin.wasm` are withdrawn (React app, lazy route chunks); `dash-editor.wasm` now only carries PulsusDB's parser crates for later editor diagnostics ([T09](T09-query-editors.md) §0). T03-001 revised; T03-002 applies to the engine's satellites |
+| §4.1 artefacts | `dash-core-mt`/`-st` become the engine, loaded as a chart route opens or on the first chart frame (#649). `dash-shell.wasm` and `dash-rooms-admin.wasm` are withdrawn (React app, lazy route chunks); `dash-editor.wasm` now only carries PulsusDB's parser crates for later editor diagnostics ([T09](T09-query-editors.md) §0). T03-001 revised; T03-002 applies to the engine's satellites |
 | §4.2, §4.3 worker topology and shared memory | Stand, for the engine, from the engine issue on |
 | §4.4 state ownership | Revised: semantic state is owned by the TS application (ADR-0014 §2); the engine owns render-local state. T03-009 revised; T03-010 applies to the TS Context store |
 | §4.1, §4.2, §4.4, §6 camera ownership | *(ADR-0030, #68 C2a2.)* 2D charts: the camera controller on main (ADR-0030); render: the applied camera, hover, decoded columns; Space and 3D controllers (#94) may read the ring in render |
@@ -135,7 +135,7 @@ TS application, ADR-0014), and every engine thread that shares data runs one sha
 |---|---|---|---|---|
 | `shim/*.js` | main + every worker | — | §5.1 | eagerly, inline module preload |
 | ~~`dash-shell.wasm`~~ | — | — | *Withdrawn (ADR-0014): the React application on the main thread* | — |
-| `dash-core-mt.wasm` (the engine, `dash-engine.wasm` in ADR-0014 §8) | render, data × n, layout, pool × m | **one shared `WebAssembly.Memory`** (max 2 GiB) | render-local state (2D charts: the applied camera, the controller being on main, ADR-0030; hover; Space and 3D controllers (#94) may read the ring in render), scene graph, wgpu renderer, marks M1–M10, scales, decimation, Arrow decode, IndexedDB chunk cache, local engine | lazily, on the first chart frame (one of mt/st) |
+| `dash-core-mt.wasm` (the engine, `dash-engine.wasm` in ADR-0014 §8) | render, data × n, layout, pool × m | **one shared `WebAssembly.Memory`** (max 2 GiB) | render-local state (2D charts: the applied camera, the controller being on main, ADR-0030; hover; Space and 3D controllers (#94) may read the ring in render), scene graph, wgpu renderer, marks M1–M10, scales, decimation, Arrow decode, IndexedDB chunk cache, local engine | lazily, as a chart route opens (after its first paint, the wasm at low priority, #649) or on the first chart frame (one of mt/st) |
 | `dash-core-st.wasm` | one worker (or main in MT-R) | own, non-shared | same code built without `+atomics`; §9 fallback | only when not cross-origin isolated, isolated without `Atomics.waitAsync`, or forced (`?mode=st`); MT-R (no OffscreenCanvas) draws with Canvas 2D until #269 (§9.2) |
 | `dash-editor.wasm` | `editor` worker | own | Later: PulsusDB's parser crates for editor diagnostics ([T09](T09-query-editors.md) §0); tokenising and completion are TS | on first focus of a query bar, once it exists |
 | ~~`dash-rooms-admin.wasm`~~ | — | — | *Withdrawn (ADR-0014): admin rooms are lazy React route chunks* | — |
@@ -785,8 +785,8 @@ MUST switch affected viewports to rollups within 1 s, and MUST NOT let `memory.g
 ### 7.1 Startup sequence (warm HTTP cache, reference (a))
 
 *(Revised, ADR-0014.)* "shell" below is the React application's JS entry (ADR-0014 §8), not a WASM
-module; the engine (core-mt) loads with the first chart frame, and the timeline shows a route that
-opens with one.
+module; the engine (core-mt) starts loading as a chart route opens (#649), and the timeline shows a
+route that opens with a chart.
 
 ```
  t(ms) 0        50        150       300       450       600        800      1000
@@ -1070,6 +1070,7 @@ which forces a reload.
 | 1.13-rc | 2026-11-26 | #68 Part C2c1: §4.2 main → render message `events{id, atMs}` (the event markers' times; a layer input, not a ring record) |
 | 1.14-rc | 2026-11-26 | #256 ([ADR-0031](../adr/0031-gpu-engine-default-renderer.md)): §9.2 the Part C1 note: the engine is the default renderer, not opt-in; `?engine=canvas2d` or a `VITE_ENGINE=canvas2d` build forces Canvas 2D; the recovery table adds the boot failure that marks the session (not for a build without the engine) |
 | 1.15-rc | 2026-11-26 | #68 Part C2c2: §4.2 main → render message `selection{id, keys, fromMs, toMs}` (the page selection; a layer input, not a ring record) |
+| 1.23-rc | 2026-12-07 | #649: §4.1 the engine loads as a chart route opens (after its first paint, the wasm at low priority) or on the first chart frame, the first frame reusing that boot; §7.1 the startup timeline's engine starts with the chart route |
 | 1.22-rc | 2026-12-03 | #611, #613: §9.2 note: each restart and session-ending failure names its reason (console, `rum:engine_restart`, `rum:engine_fatal`); after a second device loss the worker stays as the page's DSF decoder; the renderers of one device share its pipelines |
 | 1.21-rc | 2026-11-30 | A past engine failure no longer keeps the tab on Canvas 2D: §9.2 the session mark counts consecutive failures; below three a page retries the engine in the background and a retry that boots clears the mark; the banner's Retry GPU clears it by hand |
 | 1.20-rc | 2026-11-30 | Charts reached Canvas 2D for good over a slow network: §9.3 the boot timeout runs from the render worker's new `loaded` message (§5.2), and its script has 60 s to arrive; §9.2 a failed boot tries every tier (MT, MT on WebGL2, ST) before Canvas 2D, a WebGPU trap before any `drawn` restarts on WebGL2, and the session flag keeps its reason for `data-engine-reason` |

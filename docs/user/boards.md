@@ -881,7 +881,10 @@ The filter bar (**Board filters**) sits left of the toolbar, in both modes:
   large; use All or narrow the search". **Reset to default** goes back to the
   board's saved choice, Escape closes without changing anything, and **Retry** asks again when the
   values could not be loaded ("Values unavailable"). A variable whose values depend on another one
-  reads "Waiting for ‹label›" until that one has a value. Picked values match exactly, including
+  reads "Waiting for ‹label›" until that one has a value. Panels do not wait for the value lists
+  when they do not need them: a variable on **All**, on its default or on a value from the address
+  is used at once while its list loads for the picker; only a variable with no default and no
+  value in the address waits for its list, to take the first value. Picked values match exactly, including
   case, even where the query ignores case. A board variable may appear in a query in a label
   matcher's value (`{instance=~"$node"}`, `{job="$job"}`), in a LogQL line or label filter
   (`|= "$x"`, `| level=~"$x"`), and in PromQL as a number or duration (`offset $d`); a variable with

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.4-rc · 2026-12-03 |
+| **Version** | 1.5-rc · 2026-12-07 |
 | **Requirement area** | `PRF` |
 | **Source draft** | plans/09-performance-contract.md (not tracked); mobile targets from T20 (draft) §6 |
 | **Depends on** | [01](01-vision-and-principles.md), [03](03-interaction-model.md), [08](08-visual-language.md), [T04](../technical/T04-wire-format-and-data-plane.md), [T05](../technical/T05-testing-and-performance.md), [T07](../technical/T07-scene-query-planner.md), [pulsusdb-requirements](../technical/pulsusdb-requirements.md) |
@@ -148,12 +148,13 @@ shell accepting `⌘K`/`Ctrl+K` is < 1.0 s at p75 over 20 runs.
 The client core (the initial JS and CSS of the web application plus the chart engine, its WASM and
 adapter) MUST be < 3 MB brotli-compressed, within the per-artefact budgets of
 [ADR-0014](../adr/0014-typescript-react-web-client.md) §8. Signal workbenches and query editors MUST
-be lazy-loaded route chunks, and the chart engine MUST load on the first chart frame; none of them
-MAY be part of the initial download.
+be lazy-loaded route chunks, and the chart engine MUST load only on a route that shows charts (a
+board, Explore › Metrics): it MAY start as that route opens, before its first chart frame (#649);
+none of them MAY be part of the initial download.
 
 *Acceptance:* The CI bundle gate reports the brotli size of initial JS + initial CSS + engine < 3 MB
 and every ADR-0014 §8 budget met, and a network trace of a cold load that opens no workbench fetches
-no workbench chunk and, with no chart on screen, no engine.
+no workbench chunk and, on a route without charts, no engine.
 
 #### PRF-010 — Warm navigation to first coarse Lens data
 **MUST** · M-UI2 · SRE, Platform, Engineer
@@ -666,3 +667,4 @@ a requestAnimationFrame loop.
 | 1.2-rc | 2026-11-21 | #61 Part C (D-INP-interim; open questions Q4, Q5 of the plan): PRF-033 measures INP with scripted interactions on the DOM rooms, per page load (Event Timing, the data Lighthouse reads); a room above 200 ms fails the reference-lab gate, and shared CI runners report a warning until the lab exists (#68), as T05-006 requires; acceptance revised to match |
 | 1.3-rc | 2026-11-21 | PRF-016 restated for #68: CPU-derived column positions, per-draw Float32 value encoding from the exact span, GPU-resident decimation except the far-line CPU fallback and T2; acceptance unchanged |
 | 1.4-rc | 2026-12-03 | #562 ([ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)): PRF-028 v1 note: on a board the pre-fetch begins once every on-screen panel has its data and the page has been quiet for 1 s; "fully refined" means the flank data for the pan's direction is held |
+| 1.5-rc | 2026-12-07 | #649: PRF-009: the chart engine loads only on a route that shows charts and may start as that route opens, before its first chart frame (beside the board and its queries); acceptance: no engine on a route without charts |
