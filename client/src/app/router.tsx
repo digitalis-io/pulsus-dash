@@ -35,7 +35,10 @@ export interface RouterDeps {
   timeZone: string;
   /** The page's range store (#304); absent: the providers make one on `api`. */
   rangeStore?: RangeStore;
-  /** #649 stub. */
+  /**
+   * Called with each navigation's pathname as it starts, before the session resolves (#649): the
+   * app's chart route warm-up (`chartWarmup.ts`). Absent: nothing (tests).
+   */
   warmRoute?: (pathname: string) => void;
 }
 
@@ -86,6 +89,8 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
           path: 't/:tenant',
           Component: AppShell,
           loader: async ({ request, params }: LoaderFunctionArgs) => {
+            // Beside the session, not after it: a chart route's language and engine (#649).
+            deps.warmRoute?.(new URL(request.url).pathname);
             const s = await session();
             if (!s.tenants.some((t) => t.slug === params['tenant'])) {
               throw data(null, { status: 404 });

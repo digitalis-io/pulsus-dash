@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { createApi } from './api';
 import { App } from './app/App';
 import { createQueryClient } from './app/queryClient';
+import { createChartWarmup } from './app/chartWarmup';
 import { createAppRouter, type RouterDeps } from './app/router';
 import { browserTimeZone } from './i18n/format';
 import { createClock } from './state/clock';
@@ -46,6 +47,8 @@ const deps: RouterDeps = {
   queryClient: createQueryClient(),
   clock: createClock(),
   timeZone: browserTimeZone(),
+  // A chart route starts its language and the chart engine as it opens (#649).
+  warmRoute: createChartWarmup(),
 };
 const router = createAppRouter(deps, { kind: 'browser' });
 

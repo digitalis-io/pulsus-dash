@@ -168,6 +168,16 @@ export class RoutingEngine implements ChartEngine {
   }
 
   createFrame(canvas: HTMLCanvasElement, init: FrameInit): ChartFrame {
+    this.start();
+    return new RoutingFrame(this, canvas, init);
+  }
+
+  /**
+   * Starts the boot if it has not started (#649): a chart route calls this as it opens, before any
+   * frame, so the engine loads beside the board and its queries; the first frame reuses that boot.
+   * Idempotent: the backend is loaded once per page.
+   */
+  start(): void {
     // The boot's outcome is logged once, at info, in every build.
     this.backend ??= this.load().then(
       (b) => {
@@ -185,12 +195,6 @@ export class RoutingEngine implements ChartEngine {
         return null;
       },
     );
-    return new RoutingFrame(this, canvas, init);
-  }
-
-  /** Starts the boot before any frame (#649). Stub. */
-  start(): void {
-    return;
   }
 
   /** The boot has settled (booted or failed). */
