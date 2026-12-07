@@ -69,4 +69,65 @@ describe('visibility tracker', () => {
     expect(observedCount()).toBe(0);
     host.remove();
   });
+
+  it('#649: an element already in the viewport is visible at once; one below it waits for the observer', () => {
+    installIntersectionObserver();
+    const tracker = createVisibilityTracker();
+    const inView = document.createElement('div');
+    const below = document.createElement('div');
+    const empty = document.createElement('div');
+    vi.spyOn(inView, 'getBoundingClientRect').mockReturnValue({
+      top: 100,
+      bottom: 300,
+      left: 0,
+      right: 400,
+      width: 400,
+      height: 200,
+    } as DOMRect);
+    vi.spyOn(below, 'getBoundingClientRect').mockReturnValue({
+      top: window.innerHeight + 10,
+      bottom: window.innerHeight + 210,
+      left: 0,
+      right: 400,
+      width: 400,
+      height: 200,
+    } as DOMRect);
+    const seen = { inView: [] as boolean[], below: [] as boolean[], empty: [] as boolean[] };
+    tracker.observe(inView, (v) => seen.inView.push(v));
+    tracker.observe(below, (v) => seen.below.push(v));
+    tracker.observe(empty, (v) => seen.empty.push(v));
+    expect(seen).toEqual({ inView: [true], below: [], empty: [] });
+    // The observer still reports every change after the seed.
+    setVisible(below, true);
+    setVisible(inView, false);
+    expect(seen).toEqual({ inView: [true, false], below: [true], empty: [] });
+  });
+
+  it('#649: useInViewport is true on the render after mount for a panel in view', () => {
+    installIntersectionObserver();
+    const states: boolean[] = [];
+    function Probe({ el }: { el: Element | null }) {
+      states.push(useInViewport(el));
+      return null;
+    }
+    const host = document.createElement('div');
+    vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      bottom: 200,
+      left: 0,
+      right: 400,
+      width: 400,
+      height: 200,
+    } as DOMRect);
+    document.body.append(host);
+    const { view } = renderRouted(
+      <BoardRunProvider tenant="demo" vars={new Map()} timeReady={false}>
+        <Probe el={host} />
+      </BoardRunProvider>,
+      { url: '/?from=now-1h&to=now&refresh=off' },
+    );
+    expect(states.at(-1)).toBe(true);
+    view.unmount();
+    host.remove();
+  });
 });
