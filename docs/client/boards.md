@@ -211,7 +211,9 @@ the chart engine. None of them waits for another any more:
 
 1. **The route warm-up** (`app/chartWarmup.ts`). `main.tsx` passes `createChartWarmup()` to the
    router as `warmRoute`; the tenant loader calls it with each navigation's pathname before it
-   awaits the session, so it runs beside `/bootstrap`. On a chart route (`/t/:tenant/board/:uid`
+   awaits the session, so it runs beside `/bootstrap`, and the board and Explore › Metrics
+   loaders call it too, because a navigation inside the tenant (Boards → a board) does not run
+   the tenant loader again. On a chart route (`/t/:tenant/board/:uid`
    or `/t/:tenant/explore/metrics`, `isChartPath`) it starts, once per page:
    - `preloadQueryLanguage('promql')` at once: the language chunk loads beside the session and the
      board fetch, and the panels' first render already has it (`useQueryLanguage` returns a settled

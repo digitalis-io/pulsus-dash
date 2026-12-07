@@ -292,7 +292,7 @@ describe('chart route warm-up (#649)', () => {
   ])(
     'an in-tenant navigation from Boards to %s warms, the tenant loader reused (review r1)',
     async (_name, path) => {
-      const warmRoute = vi.fn();
+      const warmRoute = vi.fn<(pathname: string) => void>();
       const deps: RouterDeps = {
         api: new StubApi(),
         queryClient: new QueryClient(),
