@@ -7,7 +7,10 @@ import { installResizeObserver, resizeAll } from '../test/fakeResizeObserver';
 import '../test/editorDom';
 import { locationOf, renderApp } from '../test/renderApp';
 import type { RouteObject } from 'react-router';
-import { createRoutes, type RouterDeps } from './router';
+import { StubApi } from '../api/StubApi';
+import { createClock } from '../state/clock';
+import { QueryClient } from '@tanstack/react-query';
+import { createAppRouter, createRoutes, type RouterDeps } from './router';
 
 async function settled(
   router: ReturnType<typeof renderApp>['router'],
@@ -258,5 +261,26 @@ describe('unit:widget-gallery-route', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe('chart route warm-up (#649)', () => {
+  it('a board path warms before the session (bootstrap) answers', () => {
+    const api = new StubApi();
+    vi.spyOn(api, 'getSession').mockImplementation(() => new Promise(() => undefined));
+    const warmRoute = vi.fn();
+    const deps: RouterDeps = {
+      api,
+      queryClient: new QueryClient(),
+      clock: createClock(() => 0),
+      timeZone: 'UTC',
+      warmRoute,
+    };
+    createAppRouter(deps, {
+      kind: 'memory',
+      initialEntries: ['/t/demo/board/b-1?from=now-1h&to=now'],
+    });
+    expect(warmRoute).toHaveBeenCalledWith('/t/demo/board/b-1');
+    expect(api.getSession).toHaveBeenCalled();
   });
 });

@@ -109,6 +109,14 @@ function selectionOf(def: BoardVariable, raw: readonly string[] | undefined): Se
   return { values: def.multi === true ? literals : literals.slice(0, 1) };
 }
 
+/** Whether `def`'s selection needs its fetched value list (#649). Stub. */
+export function selectionNeedsList(
+  _def: BoardVariable,
+  _address: readonly string[] | undefined,
+): boolean {
+  return false;
+}
+
 /** The list of a custom variable: its values in its order. */
 export function customList(def: BoardVariable): VariableList {
   return { status: 'ready', values: sortValues(def.values ?? [], def.sort), truncated: false };

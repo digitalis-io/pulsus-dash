@@ -188,6 +188,11 @@ export class RoutingEngine implements ChartEngine {
     return new RoutingFrame(this, canvas, init);
   }
 
+  /** Starts the boot before any frame (#649). Stub. */
+  start(): void {
+    return;
+  }
+
   /** The boot has settled (booted or failed). */
   bootSettled(): boolean {
     return this.booted !== null || this.bootFailure !== null;

@@ -36,7 +36,10 @@ describe('engine wasm integrity (T18-006)', () => {
     const f = fakeFetch('ok', wasm);
     const r = await fetchEngineWasm(WASM, { fetch: f.fn, dev: false });
     expect(f.wasmCalls).toHaveLength(calls);
-    for (const init of f.wasmCalls) expect(init).toEqual({ integrity: 'sha384-Zm9v' });
+    // #649: the wasm goes at low priority, behind the board and its queries.
+    for (const init of f.wasmCalls) {
+      expect(init).toEqual({ integrity: 'sha384-Zm9v', priority: 'low' });
+    }
     expect(r.ok).toBe(ok);
     if (!r.ok) expect(r.reason).toBe('engine_integrity_failed');
   });
@@ -49,7 +52,7 @@ describe('engine wasm integrity (T18-006)', () => {
     const dev = fakeFetch(404, ['ok']);
     const d = await fetchEngineWasm(WASM, { fetch: dev.fn, dev: true });
     expect(d.ok).toBe(true);
-    expect(dev.wasmCalls).toEqual([undefined]);
+    expect(dev.wasmCalls).toEqual([{ priority: 'low' }]);
   });
 
   it('a wasm file the manifest does not list is unavailable', async () => {

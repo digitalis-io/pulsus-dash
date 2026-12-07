@@ -35,6 +35,8 @@ export interface RouterDeps {
   timeZone: string;
   /** The page's range store (#304); absent: the providers make one on `api`. */
   rangeStore?: RangeStore;
+  /** #649 stub. */
+  warmRoute?: (pathname: string) => void;
 }
 
 export type RouterHistory = { kind: 'browser' } | { kind: 'memory'; initialEntries: string[] };

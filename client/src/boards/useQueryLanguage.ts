@@ -66,6 +66,11 @@ export function useQueryLanguage(id: LangId | null): LoadedLanguage {
   return current;
 }
 
+/** #649 stub. */
+export function preloadQueryLanguage(_id: LangId): void {
+  return;
+}
+
 /** Forgets every load, so the next panel imports again (tests only). */
 export function resetQueryLanguages(): void {
   loads.clear();

@@ -7,6 +7,7 @@ import type { BoardSpec, BoardVariable } from '../api/types';
 import {
   resolveVariables,
   selectionBytes,
+  selectionNeedsList,
   sortValues,
   type VariableList,
   type VarState,
@@ -112,12 +113,78 @@ describe('unit:resolve-variables', () => {
       const s = resolveVariables([a, b], new Map(), new Map([['a', list]]));
       expect(s.get('b')).toEqual({ kind: 'waiting', on: 'a' });
     }
+    // #649: a dependent whose own selection is chosen (here its default) does not wait for a list
+    // that loads; one that takes its first listed value does.
     const loading = resolveVariables([a, b], new Map(), new Map([['a', LOADING]]));
-    expect(loading.get('b')).toEqual({ kind: 'loading' });
+    expect(valueOf(loading.get('b'))).toEqual({ all: '.+' });
+    const bFirst: BoardVariable = { ...b };
+    delete bFirst.default;
+    const loadingFirst = resolveVariables([a, bFirst], new Map(), new Map([['a', LOADING]]));
+    expect(loadingFirst.get('b')).toEqual({ kind: 'loading' });
     const many = Array.from({ length: 201 }, (_, i) => `v${String(i)}`);
     const tooMany = resolveVariables([a, b], new Map([['a', many]]), new Map());
     expect(tooMany.get('a')?.kind).toBe('tooMany');
     expect(tooMany.get('b')).toEqual({ kind: 'waiting', on: 'a' });
+  });
+
+  // #649: which selections need the fetched value list. Only a query variable whose value is its
+  // first listed value (no address value and no usable default) does; All is sent as its regex
+  // (`allValue`, else `.*`) and never expanded, so it needs no list, with or without `allValue`.
+  it.each<[string, Partial<BoardVariable> | 'noDefault', readonly string[] | undefined, boolean]>([
+    ['All with allValue (default)', {}, undefined, false],
+    ['All without allValue (default)', { allValue: undefined }, undefined, false],
+    ['All from the address', 'noDefault', ['$__all'], false],
+    ['a literal from the address', 'noDefault', ['n1'], false],
+    ['a literal default', { default: ['n1'] }, undefined, false],
+    ['no address and no default', 'noDefault', undefined, true],
+    [
+      '$__all without includeAll and no default',
+      { includeAll: false, default: ['$__all'] },
+      undefined,
+      true,
+    ],
+    ['an empty address and no default', 'noDefault', [], true],
+  ])('selectionNeedsList: %s', (_name, patch, address, needs) => {
+    const def: BoardVariable = { ...NODE };
+    if (patch === 'noDefault') delete def.default;
+    else Object.assign(def, patch);
+    if (def.allValue === undefined) delete def.allValue;
+    expect(selectionNeedsList(def, address)).toBe(needs);
+  });
+
+  it('selectionNeedsList: custom and constant variables never fetch a list', () => {
+    const env = DEFS[1] as BoardVariable;
+    const dc = DEFS[2] as BoardVariable;
+    expect(selectionNeedsList(env, undefined)).toBe(false);
+    expect(selectionNeedsList(dc, undefined)).toBe(false);
+  });
+
+  it('the Kubernetes cascade on All: every variable is ready while all three lists load (#649)', () => {
+    const ns: BoardVariable = { ...NODE, name: 'namespace', label: 'Namespace' };
+    const node: BoardVariable = {
+      ...NODE,
+      name: 'node',
+      query: { lang: 'promql', text: 'label_values(kube_pod_info{namespace=~"$namespace"}, node)' },
+    };
+    const pod: BoardVariable = {
+      ...NODE,
+      name: 'pod',
+      label: 'Pod',
+      query: {
+        lang: 'promql',
+        text: 'label_values(kube_pod_info{namespace=~"$namespace", node=~"$node"}, pod)',
+      },
+    };
+    const lists = new Map([
+      ['namespace', LOADING],
+      ['node', LOADING],
+      ['pod', LOADING],
+    ]);
+    const s = resolveVariables([ns, node, pod], new Map(), lists);
+    for (const n of ['namespace', 'node', 'pod']) expect(valueOf(s.get(n))).toEqual({ all: '.+' });
+    // A URL selection is ready too, with its upstream on All and loading.
+    const url = resolveVariables([ns, node, pod], new Map([['pod', ['p1']]]), lists);
+    expect(valueOf(url.get('pod'))).toEqual({ values: ['p1'] });
   });
 
   it('sorts: numbers by value, the rest last in code-unit order', () => {
