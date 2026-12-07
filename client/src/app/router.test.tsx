@@ -267,7 +267,9 @@ describe('unit:widget-gallery-route', () => {
 describe('chart route warm-up (#649)', () => {
   it('a board path warms before the session (bootstrap) answers', () => {
     const api = new StubApi();
-    vi.spyOn(api, 'getSession').mockImplementation(() => new Promise(() => undefined));
+    const getSession = vi
+      .spyOn(api, 'getSession')
+      .mockImplementation(() => new Promise(() => undefined));
     const warmRoute = vi.fn();
     const deps: RouterDeps = {
       api,
@@ -281,6 +283,6 @@ describe('chart route warm-up (#649)', () => {
       initialEntries: ['/t/demo/board/b-1?from=now-1h&to=now'],
     });
     expect(warmRoute).toHaveBeenCalledWith('/t/demo/board/b-1');
-    expect(api.getSession).toHaveBeenCalled();
+    expect(getSession).toHaveBeenCalled();
   });
 });

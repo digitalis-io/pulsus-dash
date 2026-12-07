@@ -130,9 +130,16 @@ describe('unit:resolve-variables', () => {
   // #649: which selections need the fetched value list. Only a query variable whose value is its
   // first listed value (no address value and no usable default) does; All is sent as its regex
   // (`allValue`, else `.*`) and never expanded, so it needs no list, with or without `allValue`.
-  it.each<[string, Partial<BoardVariable> | 'noDefault', readonly string[] | undefined, boolean]>([
+  it.each<
+    [
+      string,
+      Partial<BoardVariable> | 'noDefault' | 'noAllValue',
+      readonly string[] | undefined,
+      boolean,
+    ]
+  >([
     ['All with allValue (default)', {}, undefined, false],
-    ['All without allValue (default)', { allValue: undefined }, undefined, false],
+    ['All without allValue (default)', 'noAllValue', undefined, false],
     ['All from the address', 'noDefault', ['$__all'], false],
     ['a literal from the address', 'noDefault', ['n1'], false],
     ['a literal default', { default: ['n1'] }, undefined, false],
@@ -147,8 +154,8 @@ describe('unit:resolve-variables', () => {
   ])('selectionNeedsList: %s', (_name, patch, address, needs) => {
     const def: BoardVariable = { ...NODE };
     if (patch === 'noDefault') delete def.default;
+    else if (patch === 'noAllValue') delete def.allValue;
     else Object.assign(def, patch);
-    if (def.allValue === undefined) delete def.allValue;
     expect(selectionNeedsList(def, address)).toBe(needs);
   });
 
