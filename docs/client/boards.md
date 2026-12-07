@@ -226,6 +226,17 @@ the chart engine. None of them waits for another any more:
 2. **The board fetch** and, when it answers, **the variable lists** (`variables/values`) and **the
    panel queries**, together: a panel waits for a variable only while that variable has no value
    (see Board variables below: a variable on All, its default or a URL value is ready at once).
+   Nothing between the board's answer and the panels' queries waits for a frame or an observer:
+   - the grid component renders directly once its chunk has loaded (`loadedGrid` in
+     `BoardPage.tsx`; the chunk is requested as the route mounts, beside the board fetch), so the
+     first render with the board does not suspend on `lazy`;
+   - the grid measures its width in a layout effect before it mounts (`useGridWidth` in
+     `BoardGrid.tsx`), so the panels mount at their own widths;
+   - a panel measures its body width as the body attaches (`useElementWidth`), and its root is
+     observed for the viewport as it attaches, with a synchronous check for a box already in view
+     (`useInViewportRef`, `createVisibilityTracker`); both land in the one synchronous re-render
+     after the mount commit, and the panel's query goes out from that commit. The observers'
+     reports follow and change nothing when they agree.
 3. **The first chart frame** binds to the engine that is already up: `RoutingEngine.start()` is
    idempotent, so `createFrame` reuses the warm-up's boot and never loads the engine twice.
 
@@ -261,8 +272,9 @@ finish into the store, so scrolling back sends nothing again.
 
 `BoardRunProvider` owns one `IntersectionObserver` for the board (`createVisibilityTracker`: root
 the viewport, `rootMargin` `0px`, threshold 0; no prefetch). Each `PanelFrame` observes its root
-element (`useInViewport`); a panel queries while it intersects the viewport or is at full screen,
-and the editor's preview always. Without `IntersectionObserver` every panel is visible. A visible
+element as it attaches (`useInViewportRef`; a box already in the viewport is reported at once,
+#649); a panel queries while it intersects the viewport or is at full screen, and the editor's
+preview always. Without `IntersectionObserver` every panel is visible. A visible
 line panel's flank and ladder requests (outside its window, #304) run behind its visible run at
 prefetch and background priority. A collapsed
 section renders no grid, so its panels mount nothing and query nothing. A panel scrolled out keeps
