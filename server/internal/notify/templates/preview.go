@@ -128,8 +128,10 @@ func (e *Engine) Validate(kinds []string, o model.TemplateOverrides) []core.Fiel
 }
 
 // Preview renders Sample() for kind with the overrides under p, as the worker would (not a test
-// job), once: the outputs, and the diagnostics of the very executions that produced them. A
-// policy failure returns no preview.
+// job), once: the outputs (the push with PushBase SampleURL at SampleAt, #630), and the
+// diagnostics of the very executions that produced them. A policy failure returns no preview; a
+// push link that cannot be built or kept (model.ErrPushLink, model.ErrPushLinkRedacted) fails it
+// as ErrRender does.
 func (e *Engine) Preview(ctx context.Context, kind string, o model.TemplateOverrides, p redact.Policy) (PreviewResult, error) {
 	d, err := buildData(Sample(), "Preview", SampleURL, false, p)
 	if err != nil {
@@ -137,13 +139,13 @@ func (e *Engine) Preview(ctx context.Context, kind string, o model.TemplateOverr
 	}
 	rctx, cancel := context.WithTimeout(ctx, renderDeadline)
 	defer cancel()
-	in := model.RenderInput{Kind: kind, N: Sample(), Receiver: "Preview", ExternalURL: SampleURL, Overrides: o}
+	in := model.RenderInput{Kind: kind, N: Sample(), Receiver: "Preview", ExternalURL: SampleURL, Overrides: o, PushBase: SampleURL, At: SampleAt}
 	out, runs, err := e.renderSlots(rctx, in, d, p, true)
 	if err != nil {
 		return PreviewResult{}, err
 	}
 	res := PreviewResult{OK: true, Fallback: out.Fallback, Errors: []PreviewError{},
-		Outputs: PreviewOutputs{Title: out.Title, Text: out.Text, HTML: out.HTML}}
+		Outputs: PreviewOutputs{Title: out.Title, Text: out.Text, HTML: out.HTML, Push: out.Push}}
 	for i, member := range []string{"title", "text"} {
 		if f := runs[i].failed; f != nil {
 			line, col := position(f.Loc)

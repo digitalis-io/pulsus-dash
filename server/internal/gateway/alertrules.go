@@ -7,13 +7,16 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -41,7 +44,8 @@ var (
 	versionPattern    = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 )
 
-// ruleRoutes serves the nine alert rule routes over Deps.AlertRules.
+// ruleRoutes serves the nine alert rule routes and the push link's redirect (#630) over
+// Deps.AlertRules.
 type ruleRoutes struct{ d Deps }
 
 func (a *ruleRoutes) mount(r chi.Router) {
@@ -54,6 +58,31 @@ func (a *ruleRoutes) mount(r chi.Router) {
 	r.Get(rulesRoute+"/{uid}/versions/{n}", a.version)
 	r.Post(rulesRoute+"/{uid}/pause", a.pause(core.PauseOn))
 	r.Post(rulesRoute+"/{uid}/resume", a.pause(core.PauseOff))
+	r.Get(alertLinkRoute, a.openLink)
+	r.Handle("/a/*", http.HandlerFunc(linkNotFound))
+}
+
+// readRule is the rule read of getAlertRule and the push link (#630 §3.3): GetRule under the
+// request's context, then Deps.RuleRead on the rule's id (nil: core.AllRulesReadable, D12). A
+// rule the filter drops is core.ErrNotFound, the same answer as an unknown rule (T16-036).
+func (a *ruleRoutes) readRule(ctx context.Context, uid string) (core.AlertRule, error) {
+	rc := ruleRC(ctx)
+	rule, err := a.d.AlertRules.GetRule(ctx, rc, uid)
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	read := a.d.RuleRead
+	if read == nil {
+		read = core.AllRulesReadable
+	}
+	ids, err := read(ctx, rc, []uuid.UUID{rule.ID})
+	if err != nil {
+		return core.AlertRule{}, fmt.Errorf("rule read filter: %w", err)
+	}
+	if !slices.Contains(ids, rule.ID) {
+		return core.AlertRule{}, core.ErrNotFound
+	}
+	return rule, nil
 }
 
 // available writes 503 and returns false without a service or an organisation.
@@ -447,7 +476,7 @@ func (a *ruleRoutes) get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rule, err := a.d.AlertRules.GetRule(r.Context(), ruleRC(r.Context()), uid)
+	rule, err := a.readRule(r.Context(), uid)
 	if err != nil {
 		a.fail(r.Context(), w, "get", err, nil)
 		return

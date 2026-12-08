@@ -57,6 +57,7 @@ type (
 		Text  string `json:"text"`
 		HTML  string `json:"html"`
 		SMS   string `json:"sms"`
+		Push  string `json:"push"`
 	}
 	previewErrorJSON struct {
 		Template string `json:"template"`
@@ -151,7 +152,7 @@ func (a *templateRoutes) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := previewJSON{OK: res.OK, Outputs: previewOutputsJSON{Title: res.Outputs.Title, Text: res.Outputs.Text, HTML: res.Outputs.HTML,
-		SMS: res.Outputs.SMS}, Errors: make([]previewErrorJSON, 0, len(res.Errors))}
+		SMS: res.Outputs.SMS, Push: res.Outputs.Push}, Errors: make([]previewErrorJSON, 0, len(res.Errors))}
 	if res.Fallback != "" {
 		fb := res.Fallback
 		out.Fallback = &fb

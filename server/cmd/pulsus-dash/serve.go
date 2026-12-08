@@ -245,7 +245,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger}),
-			AlertHistory: history.New(db, loader, sec), AlertOverlays: overlays.New(db, loader, core.AllRulesReadable), Org: install.BootstrapOrg, AuditPartitions: partitions,
+			AlertHistory: history.New(db, loader, sec), AlertOverlays: overlays.New(db, loader, core.AllRulesReadable), RuleRead: core.AllRulesReadable, Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status,
 			HTTP2Limits:    gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),

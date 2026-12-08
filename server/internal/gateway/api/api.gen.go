@@ -5827,9 +5827,10 @@ type TemplatePreview struct {
 	Fallback *TemplateErrorCode `json:"fallback"`
 	Ok       bool               `json:"ok"`
 
-	// Outputs The finished outputs; html is empty for a kind without one (only email has one).
+	// Outputs The finished outputs; html is empty for a kind without one (only email has one). push is the sample's push body (#630), at most 178 characters, ending with its compact link.
 	Outputs struct {
 		Html  string `json:"html"`
+		Push  string `json:"push"`
 		Sms   string `json:"sms"`
 		Text  string `json:"text"`
 		Title string `json:"title"`

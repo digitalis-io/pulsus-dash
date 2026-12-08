@@ -334,6 +334,9 @@ func (r *job) load(ctx context.Context) bool {
 			case renderFailed:
 				permanent = msgRender
 				return errStop
+			case renderLink, renderLinkRedacted:
+				permanent = linkMessage(outcome)
+				return errStop
 			}
 			n, err := tx.SetDeliveryJobBody(ctx, r.j.ID, r.j.ClaimToken, res.Body, sha256.Sum256(res.Body), res.Fallback)
 			if err != nil {
@@ -459,15 +462,21 @@ func (r *job) loaded(ctx context.Context, err error, permanent, retry string, re
 type renderOutcome int
 
 const (
-	renderOK     renderOutcome = iota
-	renderPolicy               // the policy failed: failed, redaction (T16-019)
-	renderMarker               // a test job's marker could not be kept (T16-028)
-	renderFailed               // a default template or the body failed: msgRender
-	renderLink
-	renderLinkRedacted
+	renderOK           renderOutcome = iota
+	renderPolicy                     // the policy failed: failed, redaction (T16-019)
+	renderMarker                     // a test job's marker could not be kept (T16-028)
+	renderFailed                     // a default template or the body failed: msgRender
+	renderLink                       // the push link cannot be built or does not fit: msgPushLink (#630)
+	renderLinkRedacted               // the policy would alter the push link: msgPushLinkRedacted (#630)
 )
 
-func linkMessage(o renderOutcome) string { return "" }
+// linkMessage is the job's message of a push link outcome: the error's own text.
+func linkMessage(o renderOutcome) string {
+	if o == renderLinkRedacted {
+		return msgPushLinkRedacted
+	}
+	return msgPushLink
+}
 
 // outcomeOf classifies a render error.
 func outcomeOf(err error) renderOutcome {
@@ -478,6 +487,10 @@ func outcomeOf(err error) renderOutcome {
 		return renderPolicy
 	case errors.Is(err, model.ErrTestMarker):
 		return renderMarker
+	case errors.Is(err, model.ErrPushLink):
+		return renderLink
+	case errors.Is(err, model.ErrPushLinkRedacted):
+		return renderLinkRedacted
 	}
 	return renderFailed
 }

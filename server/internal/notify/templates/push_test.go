@@ -238,14 +238,18 @@ func policyMatching(t *testing.T, pattern string) redact.Policy {
 // TestPushRedaction (T16-019, ALR-067, #630 review r1 #4): the parts are policy results; the link
 // passes the policy unchanged or the render fails, never altered nor replaced.
 func TestPushRedaction(t *testing.T) {
-	// (a) the floor masks the e-mail address in the impact; the test marker and the link stay.
-	out, err := renderPushOf(t, redact.Default(), RCA{Impact: "owner oncall@example.test failing"}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out.Push, "@example.test") || utf8.RuneCountInString(out.Push) > pushlink.PushLimit ||
-		!strings.HasPrefix(out.Push, TestPrefix) || !strings.HasSuffix(out.Push, " "+sampleLink) {
-		t.Errorf("(a) push %q", out.Push)
+	// (a) the floor masks the e-mail address in the impact; the test marker and the link stay (a
+	// test job links the rules page, §3.2; a notification its compact link).
+	for test, link := range map[bool]string{true: SampleURL + pushlink.RulesPage, false: sampleLink} {
+		out, err := renderPushOf(t, redact.Default(), RCA{Impact: "owner oncall@example.test failing"}, test)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.Push, "@example.test") || !strings.Contains(out.Push, "owner [redacted-") ||
+			utf8.RuneCountInString(out.Push) > pushlink.PushLimit || strings.HasPrefix(out.Push, TestPrefix) != test ||
+			!strings.HasSuffix(out.Push, " "+link) {
+			t.Errorf("(a) test %v: push %q", test, out.Push)
+		}
 	}
 	// (b), (c) a policy over the link's rule uid or host.
 	for _, pat := range []string{"checkout-errors", `dash\.example\.test`} {
@@ -255,7 +259,7 @@ func TestPushRedaction(t *testing.T) {
 		}
 	}
 	// (d) a match across a separator: the render fails, or the link is kept unchanged.
-	out, err = renderPushOf(t, policyMatching(t, ` · ⊕`), rcaCard, false)
+	out, err := renderPushOf(t, policyMatching(t, ` · ⊕`), rcaCard, false)
 	switch {
 	case errors.Is(err, model.ErrPushLinkRedacted):
 	case err != nil:
