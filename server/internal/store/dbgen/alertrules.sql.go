@@ -11,6 +11,37 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimRuleIdempotencyKey = `-- name: ClaimRuleIdempotencyKey :one
+INSERT INTO alert_rule_idempotency (org_id, idem_key, request_hash, rule_id, created_at)
+VALUES ($1, $2, $3, $4, now())
+ON CONFLICT (org_id, idem_key) DO UPDATE
+  SET request_hash = EXCLUDED.request_hash, rule_id = EXCLUDED.rule_id, created_at = EXCLUDED.created_at
+  WHERE alert_rule_idempotency.created_at <= now() - interval '24 hours'
+RETURNING rule_id
+`
+
+type ClaimRuleIdempotencyKeyParams struct {
+	OrgID       pgtype.UUID
+	IdemKey     string
+	RequestHash []byte
+	RuleID      pgtype.UUID
+}
+
+// #629: claims an Idempotency-Key for the rule about to be created. A live row of the key (under
+// 24 hours old) is kept and nothing is returned; an expired one is replaced. A concurrent create
+// with the same key waits here for the other's COMMIT or ROLLBACK.
+func (q *Queries) ClaimRuleIdempotencyKey(ctx context.Context, arg ClaimRuleIdempotencyKeyParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, claimRuleIdempotencyKey,
+		arg.OrgID,
+		arg.IdemKey,
+		arg.RequestHash,
+		arg.RuleID,
+	)
+	var rule_id pgtype.UUID
+	err := row.Scan(&rule_id)
+	return rule_id, err
+}
+
 const closePauseSpan = `-- name: ClosePauseSpan :exec
 UPDATE rule_pause_spans SET resumed_at = now() WHERE org_id = $1 AND rule_id = $2 AND resumed_at IS NULL
 `
@@ -106,6 +137,30 @@ func (q *Queries) GetRuleHead(ctx context.Context, arg GetRuleHeadParams) (GetRu
 		&i.AuthorID,
 		&i.Links,
 	)
+	return i, err
+}
+
+const getRuleIdempotencyKey = `-- name: GetRuleIdempotencyKey :one
+SELECT k.request_hash, r.uid
+FROM alert_rule_idempotency k JOIN alert_rules r ON r.org_id = k.org_id AND r.id = k.rule_id
+WHERE k.org_id = $1 AND k.idem_key = $2 AND k.created_at > now() - interval '24 hours'
+`
+
+type GetRuleIdempotencyKeyParams struct {
+	OrgID   pgtype.UUID
+	IdemKey string
+}
+
+type GetRuleIdempotencyKeyRow struct {
+	RequestHash []byte
+	Uid         string
+}
+
+// #629: the live row of a key with the uid of the rule it created (deleted or not).
+func (q *Queries) GetRuleIdempotencyKey(ctx context.Context, arg GetRuleIdempotencyKeyParams) (GetRuleIdempotencyKeyRow, error) {
+	row := q.db.QueryRow(ctx, getRuleIdempotencyKey, arg.OrgID, arg.IdemKey)
+	var i GetRuleIdempotencyKeyRow
+	err := row.Scan(&i.RequestHash, &i.Uid)
 	return i, err
 }
 
@@ -540,6 +595,22 @@ type OpenPauseSpanParams struct {
 func (q *Queries) OpenPauseSpan(ctx context.Context, arg OpenPauseSpanParams) error {
 	_, err := q.db.Exec(ctx, openPauseSpan, arg.OrgID, arg.RuleID, arg.SpanID)
 	return err
+}
+
+const pruneRuleIdempotencyKeys = `-- name: PruneRuleIdempotencyKeys :execrows
+DELETE FROM alert_rule_idempotency d WHERE d.org_id = $1 AND d.idem_key IN (
+  SELECT e.idem_key FROM alert_rule_idempotency e
+  WHERE e.org_id = $1 AND e.created_at <= now() - interval '24 hours'
+  ORDER BY e.created_at LIMIT 100)
+`
+
+// #629: deletes up to 100 of the organisation's expired keys, oldest first.
+func (q *Queries) PruneRuleIdempotencyKeys(ctx context.Context, orgID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneRuleIdempotencyKeys, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const ruleFacets = `-- name: RuleFacets :one

@@ -120,7 +120,17 @@ type IdempotencyKey string
 const MaxIdempotencyKeyLen = 255
 
 // Valid reports whether k is 1 to MaxIdempotencyKeyLen characters from U+0021 to U+007E.
-func (k IdempotencyKey) Valid() bool { return true } // stub (#629)
+func (k IdempotencyKey) Valid() bool {
+	if len(k) == 0 || len(k) > MaxIdempotencyKeyLen {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		if k[i] < 0x21 || k[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
 
 // ErrIdempotencyKeyReused is a create whose Idempotency-Key was used in the last 24 h with
 // another spec (422, #629); nothing is written.

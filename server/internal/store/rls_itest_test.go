@@ -56,9 +56,10 @@ var fixtures = map[string]rlsFixture{
 	"audit_chain_heads": {"org_id", "INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, now(), $2, sha256($3::text::bytea))"},
 	"annotations":       {"org_id", "INSERT INTO annotations (org_id, id, at, kind, text, author_kind) VALUES ($1, $2, now(), 'deploy', $3, 'local')"},
 	// The alert rule store (#524 Part A).
-	"alert_rules":         {"org_id", "INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard) SELECT $1, $2, $3, f.id, $2, $3, 'threshold', 1, 1, 0 FROM folders f WHERE f.org_id = $1"},
-	"alert_rule_versions": {"org_id", "INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source) SELECT $1, r.id, 1, '{}', 1, sha256($3::text::bytea), 'local', 'ui' FROM alert_rules r WHERE r.org_id = $1 AND $2::uuid IS NOT NULL"},
-	"alert_rule_links":    {"org_id", "INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash) SELECT $1, r.id, $3, 'p-1', '{A}', true, 1, sha256($3::text::bytea), sha256($3::text::bytea) FROM alert_rules r WHERE r.org_id = $1 AND $2::uuid IS NOT NULL"},
+	"alert_rules":            {"org_id", "INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard) SELECT $1, $2, $3, f.id, $2, $3, 'threshold', 1, 1, 0 FROM folders f WHERE f.org_id = $1"},
+	"alert_rule_versions":    {"org_id", "INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source) SELECT $1, r.id, 1, '{}', 1, sha256($3::text::bytea), 'local', 'ui' FROM alert_rules r WHERE r.org_id = $1 AND $2::uuid IS NOT NULL"},
+	"alert_rule_idempotency": {"org_id", "INSERT INTO alert_rule_idempotency (org_id, idem_key, request_hash, rule_id) SELECT $1, $3 || '-' || $2::uuid::text, sha256($3::text::bytea), r.id FROM alert_rules r WHERE r.org_id = $1"},
+	"alert_rule_links":       {"org_id", "INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash) SELECT $1, r.id, $3, 'p-1', '{A}', true, 1, sha256($3::text::bytea), sha256($3::text::bytea) FROM alert_rules r WHERE r.org_id = $1 AND $2::uuid IS NOT NULL"},
 	// The evaluator's tables (#569).
 	"alert_instances":   {"org_id", "INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since, fencing, eval_state, history_since) SELECT $1, r.id, substring(sha256($3::text::bytea) from 1 for 8), '{}', '{}', 'normal', now(), 1, '{}', now() FROM alert_rules r WHERE r.org_id = $1 AND $2::uuid IS NOT NULL"},
 	"alert_transitions": {"org_id", "INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state, from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status) SELECT $1, 13, now(), $2, r.id, 1, '\\x0102030405060708', 'state', 'normal', 'firing', now(), 0, 0, 'SEV2', $2, '{}', 1, 'ok' FROM alert_rules r WHERE r.org_id = $1 AND $3::text IS NOT NULL"},
@@ -97,7 +98,7 @@ var fixtures = map[string]rlsFixture{
 
 // insertOrder respects foreign keys.
 var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
-	"alert_instances", "alert_transitions", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
+	"alert_rule_idempotency", "alert_instances", "alert_transitions", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
 	"notification_deliveries", "redaction_policies", "notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog", "rule_pause_spans",
 	"notification_job_log", "alert_notifications",
 	"pipeline_alerts", "pipeline_notify_state", "pipeline_lanes", "pipeline_member_sent", "pipeline_integration_health", "pipeline_integration_outcomes",

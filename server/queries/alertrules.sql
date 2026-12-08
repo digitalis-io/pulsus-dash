@@ -149,3 +149,27 @@ SELECT EXISTS (SELECT 1 FROM tenant_bindings WHERE org_id = $1 AND slug = $2);
 -- name: NotifyRules :exec
 -- ADR-0073: the alerting leader reloads the rule; delivered at commit only.
 SELECT pg_notify('dash_alerting_rules', sqlc.arg(org_id)::uuid::text || ':' || sqlc.arg(rule_id)::uuid::text);
+
+-- name: ClaimRuleIdempotencyKey :one
+-- #629: claims an Idempotency-Key for the rule about to be created. A live row of the key (under
+-- 24 hours old) is kept and nothing is returned; an expired one is replaced. A concurrent create
+-- with the same key waits here for the other's COMMIT or ROLLBACK.
+INSERT INTO alert_rule_idempotency (org_id, idem_key, request_hash, rule_id, created_at)
+VALUES ($1, $2, $3, $4, now())
+ON CONFLICT (org_id, idem_key) DO UPDATE
+  SET request_hash = EXCLUDED.request_hash, rule_id = EXCLUDED.rule_id, created_at = EXCLUDED.created_at
+  WHERE alert_rule_idempotency.created_at <= now() - interval '24 hours'
+RETURNING rule_id;
+
+-- name: GetRuleIdempotencyKey :one
+-- #629: the live row of a key with the uid of the rule it created (deleted or not).
+SELECT k.request_hash, r.uid
+FROM alert_rule_idempotency k JOIN alert_rules r ON r.org_id = k.org_id AND r.id = k.rule_id
+WHERE k.org_id = $1 AND k.idem_key = $2 AND k.created_at > now() - interval '24 hours';
+
+-- name: PruneRuleIdempotencyKeys :execrows
+-- #629: deletes up to 100 of the organisation's expired keys, oldest first.
+DELETE FROM alert_rule_idempotency d WHERE d.org_id = @org_id AND d.idem_key IN (
+  SELECT e.idem_key FROM alert_rule_idempotency e
+  WHERE e.org_id = @org_id AND e.created_at <= now() - interval '24 hours'
+  ORDER BY e.created_at LIMIT 100);

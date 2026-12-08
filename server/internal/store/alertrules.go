@@ -299,3 +299,45 @@ func (t *OrgTx) NotifyRules(ctx context.Context, rule uuid.UUID) error {
 	}
 	return nil
 }
+
+// RuleKeyHolder is the live row of an Idempotency-Key (#629): the hash of the spec it was sent
+// with and the uid of the rule it created.
+type RuleKeyHolder struct {
+	RequestHash []byte
+	UID         string
+}
+
+// ClaimRuleIdempotencyKey claims key for the rule id about to be created with a spec of hash. It
+// returns true when the key is now this create's (new, or its row had expired); false when a
+// live row holds it, which RuleIdempotencyKey then reads. A concurrent claim of the same key
+// waits for the other transaction to end.
+func (t *OrgTx) ClaimRuleIdempotencyKey(ctx context.Context, key core.IdempotencyKey, hash []byte, id uuid.UUID) (bool, error) {
+	_, err := t.q.ClaimRuleIdempotencyKey(ctx, dbgen.ClaimRuleIdempotencyKeyParams{OrgID: pgUUID(t.org), IdemKey: string(key),
+		RequestHash: hash, RuleID: pgUUID(id)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: claim rule idempotency key: %w", err)
+	}
+	return true, nil
+}
+
+// RuleIdempotencyKey reads the live row of key, or core.ErrNotFound.
+func (t *OrgTx) RuleIdempotencyKey(ctx context.Context, key core.IdempotencyKey) (RuleKeyHolder, error) {
+	r, err := t.q.GetRuleIdempotencyKey(ctx, dbgen.GetRuleIdempotencyKeyParams{OrgID: pgUUID(t.org), IdemKey: string(key)})
+	if err != nil {
+		return RuleKeyHolder{}, notFound("rule idempotency key", err)
+	}
+	return RuleKeyHolder{RequestHash: r.RequestHash, UID: r.Uid}, nil
+}
+
+// PruneRuleIdempotencyKeys deletes up to 100 of the organisation's expired keys and returns how
+// many it deleted.
+func (t *OrgTx) PruneRuleIdempotencyKeys(ctx context.Context) (int64, error) {
+	n, err := t.q.PruneRuleIdempotencyKeys(ctx, pgUUID(t.org))
+	if err != nil {
+		return 0, fmt.Errorf("store: prune rule idempotency keys: %w", err)
+	}
+	return n, nil
+}
