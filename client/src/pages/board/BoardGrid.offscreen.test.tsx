@@ -68,7 +68,8 @@ function grid() {
 
 const placeholder = (id: string) =>
   document.querySelector<HTMLElement>(`[data-panel-placeholder="${id}"]`);
-const rendered = (id: string) => document.querySelector(`[data-panel="${id}"]`) !== null;
+const rendered = (id: string) =>
+  document.querySelector(`[data-panel="${id}"]:not([data-panel-placeholder])`) !== null;
 
 let restore: () => void = () => undefined;
 beforeEach(() => {
@@ -100,6 +101,15 @@ describe('BoardGrid off-screen panels (#652)', () => {
       expect(item?.style.height).toBe(`${String(8 * ROW + 7 * GAP)}px`);
     }
     expect(placeholder('A')).toBeNull();
+  });
+
+  it("a placeholder is the panel's card to the page: its id and cell, so a lookup scrolls to it", () => {
+    installIntersectionObserver();
+    restore = installGridBox(1200);
+    render(grid());
+    const ph = placeholder('C');
+    expect(ph?.dataset['panel']).toBe('C');
+    expect(ph?.dataset['grid']).toBe('0,16,6,8');
   });
 
   it('a placeholder renders its panel as it nears the viewport, and the panel stays', () => {
