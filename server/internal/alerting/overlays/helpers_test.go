@@ -106,6 +106,8 @@ func marksText(ms []Mark) string {
 type want struct {
 	spans, steps, marks string
 	problem             string
+	// truncated: "yes" or "no" is asserted; "" is not checked.
+	truncated string
 }
 
 func check(t *testing.T, name string, h History, w want) {
@@ -123,5 +125,8 @@ func check(t *testing.T, name string, h History, w want) {
 	}
 	if w.problem != "" && h.Problem != w.problem {
 		t.Errorf("%s: problem %q, want %q", name, h.Problem, w.problem)
+	}
+	if w.truncated != "" && h.Truncated != (w.truncated == "yes") {
+		t.Errorf("%s: truncated %v, want %s", name, h.Truncated, w.truncated)
 	}
 }

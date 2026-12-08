@@ -2091,7 +2091,7 @@ export interface components {
             spans: components["schemas"]["AlertOverlaySpan"][];
             steps: components["schemas"]["AlertOverlayStep"][];
             marks: components["schemas"]["AlertOverlayMark"][];
-            /** @description A span */
+            /** @description A cap was hit: the window or boundary scan (5 000 rows), or the span, step or mark cap */
             truncated: boolean;
         };
         AlertOverlayPanel: {

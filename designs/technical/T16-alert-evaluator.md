@@ -1337,7 +1337,8 @@ linked to with the refs, link state and drift reason, its state (`paused`, else 
 state, else `normal`), live instance counts by state, and its proven history in `[from, to)`:
 `spans` (≤ 200; past that the newest 199 behind one `unknown` span), `steps` of the firing count
 (`null` where unproven; ≤ 1 000), `onset` and `resolved` `marks` (≤ 200), `problemKeys` with
-`problem` `exact` or `unknown`, and `truncated` when a cap was hit. Each batch of linked rules
+`problem` `exact` or `unknown`, and `truncated` when a cap was hit (an output cap, the window
+scan's cut or the boundary scan's overflow). Each batch of linked rules
 MUST pass the rule read filter before any other read of them; rules the caller cannot read MUST be
 absent from rows, counts and `truncated`. A restricted data scope MUST answer `200 {rules: []}`.
 The read is one `READ ONLY REPEATABLE READ` snapshot with a 5 s statement timeout; `503` as the

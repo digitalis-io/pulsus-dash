@@ -312,11 +312,13 @@ func Cap(h *History, from time.Time) bool {
 
 // Build is a rule's history from its evidence: spans, steps, marks and problem keys, capped.
 // Problem membership is exact only when every time of the window is proven and no cap was hit.
+// Truncated reports any cap: an output cap (Cap), the window scan's (Cut) or the boundary scan's
+// (Overflow).
 func Build(in Input) History {
 	p := Evidence(in)
 	spans, steps, keys := LaneSpans(p)
 	h := History{Spans: spans, Steps: steps, Marks: Episodes(p), ProblemKeys: keys, Problem: ProblemExact}
-	h.Truncated = Cap(&h, in.From)
+	h.Truncated = Cap(&h, in.From) || p.Cut || p.Overflow
 	if h.Truncated || p.Cut || p.Empty || p.Unconstrained || p.Start.After(in.From) {
 		h.Problem, h.ProblemKeys = ProblemUnknown, []string{}
 	}

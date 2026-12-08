@@ -134,7 +134,7 @@ uid order, with no cap. A rule (`AlertRuleOverlay`) is:
 | `spans` | the lane: `{from, to, clipped, state}`, `to` null while open, `clipped` when it began before the proven start; ≤ 200 |
 | `steps` | `{at, n}`: the firing instances (silenced and maintenance included) from `at`; `n` null where unproven; ≤ 1 000 |
 | `marks` | `{at, kind}`: proven `onset` and `resolved` events in `[from, to)`; ≤ 200 |
-| `truncated` | a cap above was hit |
+| `truncated` | a cap was hit: the window or boundary scan's 5 001 rows (the cut or the overflow below), or a span, step or mark cap above |
 
 **What is proven.** The read is one `READ ONLY REPEATABLE READ` snapshot with a 5 s statement
 timeout. Per rule it reads the window's transitions (state and flag rows, newest 5 001), the first
@@ -151,8 +151,8 @@ a proven instance fires (else `unknown`). The lane takes the worst instance at e
 with no row; otherwise it ends at `to`. An `onset` mark is a proven 0 becoming ≥ 1 firing; a
 `resolved` mark a proven ≥ 1 becoming 0 where every instance leaving firing went to `resolved` or
 `normal`. Any cap, the cut or a late start makes `problem` `unknown`. Past 200 spans the newest 199
-are kept behind one `unknown` span from `from`; steps and marks keep the newest; each sets
-`truncated`.
+are kept behind one `unknown` span from `from`; steps and marks keep the newest; each of these
+caps, the window cut and the boundary overflow sets `truncated`.
 
 **ETag.** Weak, the first 16 hex of SHA-256 over the body, computed after the scope, the rule
 filter and the redaction made it; `304` only when that fresh tag matches `If-None-Match`. A change

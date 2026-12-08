@@ -49,15 +49,15 @@ func TestEvidence(t *testing.T) {
 			in.Floor = floor(at(12, 30))
 			return in
 		}(), want{spans: "unknown 12:00:00–12:30:00; firing 12:30:00–12:40:00 clipped", steps: "12:00:00=? 12:30:00=1 12:40:00=0",
-			marks: "✓ 12:40:00", problem: ProblemUnknown}},
+			marks: "✓ 12:40:00", problem: ProblemUnknown, truncated: "no"}},
 		{"d1 split tick, boundary complete", window(tick(WindowCap+1, at(12, 30)), nil, liveAll(WindowCap+1, "firing", at(12, 30))...),
 			want{spans: "unknown 12:00:00–12:30:00; firing 12:30:00–… clipped", steps: "12:00:00=? 12:30:00=5001", marks: "",
-				problem: ProblemUnknown}},
+				problem: ProblemUnknown, truncated: "yes"}},
 		{"d2 split tick, boundary overflow", window(tick(WindowCap+1, at(12, 30)), overflow, liveAll(WindowCap+1, "firing", at(12, 30))...),
 			want{spans: "unknown 12:00:00–12:30:00; firing 12:30:00–13:00:00 clipped", steps: "12:00:00=?", marks: "",
-				problem: ProblemUnknown}},
+				problem: ProblemUnknown, truncated: "yes"}},
 		{"e one onset", window([]Row{row(1, at(12, 40), "normal", "firing")}, nil, live(1, "firing", 0, at(12, 40))),
-			want{spans: "firing 12:40:00–…", steps: "12:00:00=0 12:40:00=1", marks: "⚠ 12:40:00", problem: ProblemExact}},
+			want{spans: "firing 12:40:00–…", steps: "12:00:00=0 12:40:00=1", marks: "⚠ 12:40:00", problem: ProblemExact, truncated: "no"}},
 		{"f one resolution", window([]Row{row(1, at(12, 31), "firing", "resolved")}, nil, live(1, "resolved", 0, at(12, 31))),
 			want{spans: "firing 12:00:00–12:31:00 clipped", steps: "12:00:00=1 12:31:00=0", marks: "✓ 12:31:00"}},
 		{"g resolved after a closed end", Input{From: at(12, 0), To: at(12, 59).Add(30 * time.Second), Now: at(13, 0),
@@ -76,14 +76,14 @@ func TestEvidence(t *testing.T) {
 				b[i] = flagRow(1, at(13, 0).Add(time.Duration(i)*time.Second), "firing", 0, 0)
 			}
 			return window(nil, b, live(1, "firing", 0, at(15, 0)))
-		}(), want{spans: "firing 12:00:00–13:00:00 clipped", steps: "12:00:00=?", marks: "", problem: ProblemUnknown}},
+		}(), want{spans: "firing 12:00:00–13:00:00 clipped", steps: "12:00:00=?", marks: "", problem: ProblemUnknown, truncated: "yes"}},
 		{"k overflow, proven pending", func() Input {
 			b := make([]Row, BoundaryCap+1)
 			for i := range b {
 				b[i] = flagRow(1, at(13, 0).Add(time.Duration(i)*time.Second), "pending", 0, 0)
 			}
 			return window(nil, b, live(1, "pending", 0, at(15, 0)))
-		}(), want{spans: "unknown 12:00:00–13:00:00 clipped", steps: "12:00:00=?", marks: "", problem: ProblemUnknown}},
+		}(), want{spans: "unknown 12:00:00–13:00:00 clipped", steps: "12:00:00=?", marks: "", problem: ProblemUnknown, truncated: "yes"}},
 		{"l floor at to", func() Input {
 			in := window(nil, nil, live(1, "firing", 0, at(11, 0)))
 			in.Floor = floor(at(13, 0))

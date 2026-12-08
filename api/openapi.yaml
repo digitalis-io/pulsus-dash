@@ -2139,7 +2139,7 @@ components:
         spans: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/AlertOverlaySpan' } }
         steps: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/AlertOverlayStep' } }
         marks: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/AlertOverlayMark' } }
-        truncated: { type: boolean, description: A span, step or mark cap was hit }
+        truncated: { type: boolean, description: 'A cap was hit: the window or boundary scan (5 000 rows), or the span, step or mark cap' }
     AlertOverlayPanel:
       type: object
       additionalProperties: false

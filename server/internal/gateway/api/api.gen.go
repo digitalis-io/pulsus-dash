@@ -3779,7 +3779,7 @@ type AlertRuleOverlay struct {
 	// Title Redacted for display
 	Title string `json:"title"`
 
-	// Truncated A span
+	// Truncated A cap was hit: the window or boundary scan (5 000 rows), or the span, step or mark cap
 	Truncated bool   `json:"truncated"`
 	Uid       string `json:"uid"`
 }
