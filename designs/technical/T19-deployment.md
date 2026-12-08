@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-12-08 |
+| **Version** | 1.15-rc · 2026-12-08 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -252,6 +252,15 @@ Templates included:
 T11-015) and be expand-only for release N+1; contract migrations MUST be delayed by one release so
 `helm rollback` to N works. API and schema compatibility is N ↔ N+1, and a replica refuses to start
 against a schema older than its minimum, or newer than its maximum plus 1.
+
+*As built (#633):* a feature an N binary cannot obey is gated on capabilities, not on the schema:
+notification rate limits, `alerting.delivery.host_limits` (per organisation and destination host,
+`{}` by default until the providers' limits are measured; every replica MUST configure the same
+map) and email digest mode activate only once every live replica advertises `rate_limits_v1` and
+the last one without it was seen more than 115 s ago ([T16](T16-alert-evaluator.md) T16-015).
+Running an N binary while limits are configured is unsupported (it deactivates them and pages
+`rate_limits_inactive`); the rollback to N first removes the limits and digest mode and waits for
+the alerting status's `openDigests` and `pendingDigestJobs` to be 0.
 
 #### T19-008 — Graceful drain and lease release
 **MUST** — On `SIGTERM` a replica MUST stop accepting requests, finish streams for ≤ 30 s, close
@@ -750,3 +759,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.12-rc | 2026-12-04 | #577 part A, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md): §4.10 the leader and pipeline rows Postgres can see are pipeline watchdog kinds that page the fallback contact point from any replica; the alert pack (more than one leader, the clock offset) is #645 |
 | 1.13-rc | 2026-12-08 | #630 part A: T19-002 `server.public_url` is at most 40 characters (the push link's base); a longer URL fails start-up |
 | 1.14-rc | 2026-12-08 | #645, [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md): §4.4 `heartbeat.receiverSecret` (keys `url`, `token`) is mounted on the evaluator pods as `alerting.heartbeat` references; §4.6 the deployment Watchdog is provisioned only by the fenced leader as `dash-deployment-heartbeat`, reported in `deployment_heartbeat`, never deleted automatically; §4.10 the alert pack's install path (built in #659) |
+| 1.15-rc | 2026-12-08 | #633: T19-007 as built: capability-gated features, `alerting.delivery.host_limits` (empty by default, the same on every replica) and the rate-limit rollback procedure |
