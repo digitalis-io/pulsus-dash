@@ -178,8 +178,13 @@ describe('rule routes (#528 §3.1, ALR-099)', () => {
 
   it('sends the Idempotency-Key and maps a reused key (#629)', async () => {
     const { api: a, requests } = api(() => Promise.resolve(json(201, wireRule(1))));
-    await a.createAlertRule(SPEC, 'draft-key-1');
+    const first = await a.createAlertRule(SPEC, 'draft-key-1');
     expect(requests[0]?.headers.get('Idempotency-Key')).toBe('draft-key-1');
+    expect(first.replayed).toBeUndefined();
+    const replay = api(() =>
+      Promise.resolve(json(201, wireRule(1), { 'Idempotent-Replayed': 'true' })),
+    );
+    expect((await replay.api.createAlertRule(SPEC, 'draft-key-1')).replayed).toBe(true);
     await a.createAlertRule(SPEC);
     expect(requests[1]?.headers.get('Idempotency-Key')).toBeNull();
     const reused = api(() =>

@@ -57,6 +57,7 @@ import {
 } from './types';
 import type {
   AlertRule,
+  CreatedAlertRule,
   BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
@@ -1000,18 +1001,20 @@ export class HttpApi implements Api {
     return toRule(r);
   }
 
-  async createAlertRule(spec: AlertRuleSpec, idempotencyKey?: string): Promise<AlertRule> {
-    const r = await callRule(
-      () =>
-        this.client.POST('/api/dash/v1/alerting/rules', {
-          ...(idempotencyKey === undefined
-            ? {}
-            : { params: { header: { 'Idempotency-Key': idempotencyKey } } }),
-          body: { spec: wireSpec(spec) },
-        }),
-      201,
-    );
-    return toRule(r);
+  async createAlertRule(spec: AlertRuleSpec, idempotencyKey?: string): Promise<CreatedAlertRule> {
+    // Set inside the request (#629): the header of the 201 that answered it.
+    const seen = { replayed: false };
+    const r = await callRule(async () => {
+      const res = await this.client.POST('/api/dash/v1/alerting/rules', {
+        ...(idempotencyKey === undefined
+          ? {}
+          : { params: { header: { 'Idempotency-Key': idempotencyKey } } }),
+        body: { spec: wireSpec(spec) },
+      });
+      seen.replayed = res.response.headers.get('Idempotent-Replayed') === 'true';
+      return res;
+    }, 201);
+    return seen.replayed ? { ...toRule(r), replayed: true } : toRule(r);
   }
 
   async saveAlertRule(

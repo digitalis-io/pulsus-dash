@@ -34,6 +34,13 @@ describe('stub rule store (#528 §3.1)', () => {
     const r1 = await api.createAlertRule(SPEC, 'k1');
     const again = await api.createAlertRule(SPEC, 'k1');
     expect(again.uid).toBe(r1.uid);
+    expect(again.replayed).toBe(true);
+    expect(r1.replayed).toBeUndefined();
+    // After an edit and a delete the replay is still the first answer.
+    await api.saveAlertRule(r1.uid, r1.etag, { ...SPEC, for: '10m' });
+    await api.deleteAlertRule(r1.uid, '2');
+    const late = await api.createAlertRule(SPEC, 'k1');
+    expect([late.uid, late.version, late.etag, late.replayed]).toEqual([r1.uid, 1, '1', true]);
     const other = await rejection(api.createAlertRule({ ...SPEC, for: '10m' }, 'k1'));
     expect((other as ApiError).kind).toBe('conflict');
     expect((other as ApiError).detail.hint?.['reason']).toBe('idempotency_key_reused');
@@ -41,7 +48,7 @@ describe('stub rule store (#528 §3.1)', () => {
     expect(r2.uid).not.toBe(r1.uid);
     const r3 = await api.createAlertRule(SPEC);
     expect(r3.uid).not.toBe(r2.uid);
-    expect((await api.listAlertRules({})).items).toHaveLength(3);
+    expect((await api.listAlertRules({})).items).toHaveLength(2);
   });
 
   it('creates, saves, conflicts and lists with facets', async () => {

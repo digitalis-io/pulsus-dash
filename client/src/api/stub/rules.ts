@@ -17,6 +17,7 @@ import {
   ApiError,
   RuleConflictError,
   type AlertRule,
+  type CreatedAlertRule,
   type AlertRuleListItem,
   type AlertRuleSummary,
   type ContactPointPage,
@@ -147,7 +148,7 @@ export class StubRules {
   private readonly rules = new Map<string, Stored>();
   private readonly states = new Map<string, StubRuleState>();
   /** Idempotency-Keys of creates (#629): the canonical spec each was sent with and its rule. */
-  private readonly keys = new Map<string, { readonly canon: string; readonly uid: string }>();
+  private readonly keys = new Map<string, { readonly canon: string; readonly answer: AlertRule }>();
   private next = 1;
   private last = 0;
 
@@ -244,11 +245,11 @@ export class StubRules {
   }
 
   /**
-   * As the server (#629): a key sent again with the same canonical spec answers the rule it made
-   * (`notFound` once deleted); with another spec `conflict` (`idempotency_key_reused`). The stub's
-   * keys never expire.
+   * As the server (#629): a key sent again with the same canonical spec answers the first
+   * create's answer as it was (`replayed`, whatever the rule became since); with another spec
+   * `conflict` (`idempotency_key_reused`). The stub's keys never expire.
    */
-  create(spec: AlertRuleSpec, idempotencyKey?: string): AlertRule {
+  create(spec: AlertRuleSpec, idempotencyKey?: string): CreatedAlertRule {
     this.check(spec);
     const canon = canonicalJson(spec);
     if (idempotencyKey !== undefined) {
@@ -259,14 +260,17 @@ export class StubRules {
             detail: { hint: { reason: 'idempotency_key_reused' } },
           });
         }
-        return this.get(held.uid);
+        return { ...structuredClone(held.answer), replayed: true };
       }
     }
     const uid = `r-${String(this.next++)}`;
     const r: Stored = { uid, version: 1, updatedAt: this.tick(), spec: structuredClone(spec) };
     this.rules.set(uid, r);
-    if (idempotencyKey !== undefined) this.keys.set(idempotencyKey, { canon, uid });
-    return this.rule(r);
+    const answer = this.rule(r);
+    if (idempotencyKey !== undefined) {
+      this.keys.set(idempotencyKey, { canon, answer: structuredClone(answer) });
+    }
+    return answer;
   }
 
   save(uid: string, etag: string, spec: AlertRuleSpec): { rule: AlertRule; changed: boolean } {

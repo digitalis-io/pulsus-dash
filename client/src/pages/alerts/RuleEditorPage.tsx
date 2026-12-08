@@ -408,7 +408,10 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       // Kept after the author navigates away. Sessions are deferred (#60, one fixed local
       // principal, no sign-out); once they land, this write must be tied to the session that sent
       // the request and dropped when it has ended.
-      queryClient.setQueryData(['alertRule', r.uid], r);
+      // A replay (#629) is the first create's answer as it was: the rule is read afresh instead (it
+      // may have been edited or deleted since; a deleted one is the page's not-found).
+      if (r.replayed === true) queryClient.removeQueries({ queryKey: ['alertRule', r.uid] });
+      else queryClient.setQueryData(['alertRule', r.uid], r);
       void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
       if (!mayRedirect(from)) return;
       allowNav.current = true;

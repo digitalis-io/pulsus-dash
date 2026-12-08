@@ -408,6 +408,12 @@ export function isApiError(e: unknown, kind?: ApiErrorKind): e is ApiError {
 
 /** An alert rule head (#528 §3.1): the route's `AlertRule` with the client's spec type. */
 export type AlertRule = Omit<S['AlertRule'], 'spec'> & { readonly spec: AlertRuleSpec };
+
+/**
+ * A create's answer (#629): `replayed` when an earlier create with the same Idempotency-Key made
+ * the rule, and this is that create's answer as it was then (the rule may have changed or gone).
+ */
+export type CreatedAlertRule = AlertRule & { readonly replayed?: true };
 export type AlertRuleSummary = S['AlertRuleSummary'];
 /**
  * A rule of the list with its state, counts and last evaluation (#576 §4.6). The four fields are

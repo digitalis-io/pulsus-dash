@@ -716,4 +716,35 @@ describe('uncertain create (#528 §4.3)', () => {
     expect(keys[2]).not.toBe(keys[0]);
     expect((await api.listAlertRules({})).items).toHaveLength(2);
   });
+
+  it('a replay opens the rule as it is now, or its not-found once deleted (#629)', async () => {
+    for (const after of ['edited', 'deleted'] as const) {
+      cleanup();
+      const api = new StubApi();
+      const real = api.createAlertRule.bind(api);
+      let n = 0;
+      vi.spyOn(api, 'createAlertRule').mockImplementation(async (s, key) => {
+        n += 1;
+        const r = await real(s, key);
+        if (n === 1) {
+          // The lost answer; then someone else edits or deletes the rule.
+          if (after === 'edited') await api.saveAlertRule(r.uid, r.etag, { ...s, for: '10m' });
+          else await api.deleteAlertRule(r.uid, r.etag);
+          throw new ApiError('network', 'the BFF could not be reached');
+        }
+        expect(r.replayed).toBe(true);
+        expect(r.version).toBe(1);
+        return r;
+      });
+      const { user, router } = open(NEW, api);
+      await typeAc1(user);
+      await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+      await user.click(await screen.findByRole('button', { name: 'Create anyway' }));
+      await waitFor(() => {
+        expect(locationOf(router)).toMatch(/^\/t\/demo\/alerts\/rules\/r-1/);
+      });
+      if (after === 'edited') expect(await screen.findByText(/^v2 ·/)).toBeTruthy();
+      else expect(await screen.findByText('This rule does not exist')).toBeTruthy();
+    }
+  });
 });
