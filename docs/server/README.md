@@ -161,7 +161,7 @@ its default.
 | `server.listen` | `0.0.0.0:8080` | `host:port` | — |
 | `server.admin_listen` | `127.0.0.1:9090` | `host:port`, or `""` (no admin listener). Error: `must be host:port` | the [admin listener](alerting-status.md#the-admin-listener) (`GET` and `HEAD /metrics`, T19-018) |
 | `server.shutdown_grace` | `15s` | 1 s to 30 s | — |
-| `server.public_url` | `""` | optional: an absolute `http` or `https` URL with a host and no credentials, query or fragment; a trailing `/` is removed. Errors: `must be an absolute http or https URL`, `must not contain credentials, a query or a fragment` | the [self-check](#public-url-self-check) |
+| `server.public_url` | `""` | optional: an absolute `http` or `https` URL with a host and no credentials, query or fragment; a trailing `/` is removed; then at most 40 characters (the base of push links, #630). Errors: `must be an absolute http or https URL`, `must not contain credentials, a query or a fragment`, `too long for push links (at most 40 characters); use a shorter URL that reaches this server` | the [self-check](#public-url-self-check), notification links and [push links](alert-links.md) |
 | `postgres.app_url_ref` | — | secret reference | `serve` |
 | `postgres.owner_url_ref` | — | secret reference | `migrate` |
 | `postgres.pool_max` | `32` | 1 to 512 | — |
@@ -256,6 +256,7 @@ Requests are matched in this order:
 | `/api/dash/v1/boards…`, `/api/dash/v1/me/starred-boards…`, `/api/dash/v1/me/recent-boards…` | the [boards API](boards-api.md) |
 | `GET`, `POST /api/dash/v1/annotations`, `DELETE /api/dash/v1/annotations/{id}` | the [annotations API](annotations-api.md) |
 | `/api/dash/v1/alerting/rules…` | the [alert rules API](alert-rules-api.md) |
+| `GET /a/{uid}/{fp}/{win}`; any other path under `/a/` | a push's compact link: a relative 302 to the Alert Lens, or a JSON error; never the client document ([push links](alert-links.md#the-route)) |
 | `GET`/`PUT /api/dash/v1/redaction-policy`, `POST …/redaction-policy/test` | the [redaction policy](redaction.md#api) |
 | `/api/dash/v1/alerting/contact-points…` | the [contact points API](contact-points.md) |
 | `POST /api/dash/v1/csp-report` | [CSP reports](#csp-reports) |

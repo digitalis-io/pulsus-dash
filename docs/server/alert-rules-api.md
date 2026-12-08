@@ -132,7 +132,7 @@ which lands before any screen shows a link state.
 |---|---|
 | `GET /api/dash/v1/alerting/rules?q&link&board&state&limit&cursor` | 200 `AlertRuleList` (items are `AlertRuleListItem`) |
 | `POST /api/dash/v1/alerting/rules`, optionally with `Idempotency-Key` | 201 `AlertRule` with `ETag` and `Location` (and `Idempotent-Replayed: true` on a replay, [below](#idempotent-create)) |
-| `GET …/rules/{uid}` | 200 `AlertRule` with `ETag` |
+| `GET …/rules/{uid}` | 200 `AlertRule` with `ETag`; 404 when the rule read filter drops it ([below](#reading-a-rule)) |
 | `PUT …/rules/{uid}` with `If-Match` | 200 `{rule, changed}` with `ETag` |
 | `DELETE …/rules/{uid}` with `If-Match` | 204 |
 | `GET …/rules/{uid}/versions?before&limit` | 200 `{items}`, newest first |
@@ -152,6 +152,12 @@ A rule reads:
   "linkStatus": [ { "board": "checkout", "panel": "p-1", "state": "unverified", "boardTitle": "Checkout" } ]
 }
 ```
+
+**Reading a rule.** `GET …/rules/{uid}` reads the rule in the caller's organisation, then passes
+its id through the rule read filter (`alert.rule.read`, T16-036; `Deps.RuleRead`, which is
+`core.AllRulesReadable` until roles land, D12). A rule the filter drops answers the same 404 as an
+unknown rule. The push link's redirect `GET /a/{uid}/{fp}/{win}` shares this read
+([push links](alert-links.md#the-route)).
 
 **Saving.** `If-Match` takes exactly one strong ETag from the last read (`"2"`), checked as the
 contact points check it, before any service call: absent → 428; empty, weak, `*`, a list or two
@@ -285,7 +291,7 @@ header (#629): one key per draft, the same on every retry of it. The rule editor
 | 400 `invalid` "invalid Idempotency-Key" | the create's `Idempotency-Key` is empty, sent twice, longer than 255 or outside U+0021 to U+007E (`hint.reason` `idempotency_key_invalid`) |
 | 400 `invalid` "invalid alert rule" | the spec, with `fields` relative to the spec (`/title rule.text.nul`, `/links/1 rule.links.duplicate`, `/tenant rule.tenant.unknown`) |
 | 403 `scope_denied` | the data scope does not cover the queries |
-| 404 `not_found` | no live rule with the uid in the organisation, or no such version |
+| 404 `not_found` | no live rule with the uid in the organisation, a rule the read filter drops (the read), or no such version |
 | 409 `conflict` | a stale `If-Match`, with the current rule |
 | 422 `conflict` | a create's `Idempotency-Key` was used in the last 24 hours with another spec (`hint.reason` `idempotency_key_reused`) |
 | 413 | a body over 2 MiB |
@@ -368,7 +374,8 @@ ALR-060 to ALR-063):
 `unit:rule-preview-route` and the preview pre-checks (`server/internal/gateway/rulepreview_test.go`), `unit:rule-preview-plan-parity` and the preview priority (`server/internal/alerting/pdbsource/preview_test.go`), `unit:exact-grid` and `unit:prom-step-seconds` (`server/internal/pulsusdb`), `itest:rule-preview` (`server/internal/gateway/rulepreview_itest_test.go`);
 `unit:rule-query-hash` (`server/internal/alertlinks/hash_test.go`,
 `client/src/alerts/links/{hash,sha256}.test.ts`); `unit:rule-scope-gate`; `unit:rule-routes`, `TestRulePauseRoutes`, `TestRuleIfMatchStrict` and
-`unit:rule-permission-declared` (`server/internal/gateway`); `itest:rule-store`
+`unit:rule-permission-declared` (`server/internal/gateway`); `TestAlertLinkDenied` (the read
+filter on the read and on the push link, `alertlink_test.go`); `itest:rule-store`
 (`server/internal/alerting/rules/rules_itest_test.go`, PostgreSQL 15 and 16) and
 `TestRulePauseResume` (`pause_itest_test.go`: the flag, the ETag, the audit events, the notifications,
 an unchanged repeat and a stale ETag); `unit:rule-create-idempotency-key`
