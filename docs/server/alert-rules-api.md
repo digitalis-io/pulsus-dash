@@ -255,12 +255,14 @@ header (#629): one key per draft, the same on every retry of it. The rule editor
 - **What is kept.** One row per organisation and key in `alert_rule_idempotency`
   ([migration 20](database.md#schema-migration-20)): the key, the SHA-256 of the canonical spec
   (`content_hash` of the version; two bodies that differ only in whitespace or member order are
-  the same request), the rule it created and the time. Keys are the organisation's: another
+  the same request), the rule it created, the time, and the create's answer: the uid, the ETag
+  and the 201 body byte for byte, written in the create's transaction. Keys are the organisation's: another
   organisation's same key is unrelated.
 - **A repeat within 24 hours with the same spec** writes nothing (no version, audit event or
-  notification) and answers 201 with the rule the key created *as it is now* (its current version
-  and `ETag`, the original uid and `Location`) and `Idempotent-Replayed: true`. A rule deleted
-  since answers 404. Every check of a create (the body, the spec, the data scope) still runs first,
+  notification) and answers the first create's 201 verbatim: the same body (version 1, as it was
+  created), `ETag` and `Location`, plus `Idempotent-Replayed: true`. This holds for the key's 24
+  hours even if the rule has been edited or deleted since; read the rule (`GET …/rules/{uid}`) for
+  its current head, or a 404 once deleted. Every check of a create (the body, the spec, the data scope) still runs first,
   so a repeat the caller may no longer make is refused like a create.
 - **The same key with another spec** is `422 conflict` "Idempotency-Key was used with another
   request" with `hint.reason` `idempotency_key_reused`; nothing is written.
@@ -370,8 +372,8 @@ an unchanged repeat and a stale ETag); `unit:rule-create-idempotency-key`
 (`server/internal/gateway/alertrules_idem_test.go`: the header's checks, the replay headers, the
 422) and `itest:rule-create-idempotency` (`idempotency_itest_test.go`: a create whose answer is
 dropped and its retry make one rule with one uid; another spec 422 with nothing written; per
-organisation; a deleted rule 404; expiry and pruning; eight concurrent creates with one key make
-one rule).
+organisation; after an edit and after a delete the replay is still the first answer byte for byte;
+expiry and pruning; eight concurrent creates with one key make one rule with one answer).
 
 ## Designs
 

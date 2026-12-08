@@ -746,12 +746,13 @@ adds one table and its index: new and empty, no lock on an existing table and no
 
 | Change | Detail |
 |---|---|
-| `alert_rule_idempotency` | `(org_id, idem_key)`: `idem_key` 1 to 255 characters from `!` to `~`, `request_hash` (SHA-256 of the canonical spec, 32 bytes), `rule_id`, `created_at`. `(org_id, rule_id)` references `alert_rules` `DEFERRABLE INITIALLY DEFERRED`: the create claims the key before it inserts the rule, in one transaction. A row older than 24 hours is expired |
+| `alert_rule_idempotency` | `(org_id, idem_key)`: `idem_key` 1 to 255 characters from `!` to `~`, `request_hash` (SHA-256 of the canonical spec, 32 bytes), `rule_id`, `created_at`, and the create's answer: `rule_uid`, `etag` and `response` (the 201 body, `bytea`), null only inside the claiming transaction (one CHECK keeps the three null together). `(org_id, rule_id)` references `alert_rules` `DEFERRABLE INITIALLY DEFERRED`: the create claims the key before it inserts the rule, in one transaction. A row older than 24 hours is expired |
 | `alert_rule_idempotency_created` | `(org_id, created_at)`: the pruning of expired keys |
 
 The table carries the RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE` (a claim
 replaces an expired row; pruning deletes). The statements are `ClaimRuleIdempotencyKey`
-(`INSERT … ON CONFLICT … DO UPDATE … WHERE` the row is expired), `GetRuleIdempotencyKey` and
+(`INSERT … ON CONFLICT … DO UPDATE … WHERE` the row is expired, clearing the answer),
+`SetRuleIdempotencyResponse` (the answer, after the rule's insert), `GetRuleIdempotencyKey` and
 `PruneRuleIdempotencyKeys` (up to 100 expired rows per keyed create). A schema-19 binary serves
 schema 20 during a roll: it never reads the table and its creates take no key, so a key sent to an
 old replica is ignored. There is no Down section (T11-012); the reverse is dropping the table, which

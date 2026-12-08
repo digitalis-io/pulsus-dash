@@ -726,9 +726,9 @@ create deletes up to 100 of its organisation's expired keys. To see an organisat
 (after binding it as in [looking at the tables](#looking-at-the-tables)):
 
 ```sql
-SELECT k.idem_key, r.uid, k.created_at FROM alert_rule_idempotency k
-JOIN alert_rules r ON r.org_id = k.org_id AND r.id = k.rule_id
-WHERE k.created_at > now() - interval '24 hours' ORDER BY k.created_at DESC;
+SELECT idem_key, rule_uid, etag, octet_length(response) AS answer_bytes, created_at
+FROM alert_rule_idempotency
+WHERE created_at > now() - interval '24 hours' ORDER BY created_at DESC;
 ```
 
 ## Upgrading to schema 19

@@ -149,7 +149,9 @@ says "Saving… the rule cannot be edited until the save finishes".
 **Idempotency-Key (#629).** The editor makes one key per draft (`newCreateKey`, 128 random bits
 from `crypto.getRandomValues`, so it also works outside a secure context) at the draft's first
 create and sends it with every create of it (`createAlertRule(spec, key)`). Create anyway of the
-unchanged draft therefore answers the rule the lost attempt made and the editor opens it. A 422
+unchanged draft therefore answers the lost attempt's answer (`replayed: true`, read from
+`Idempotent-Replayed`); the editor opens its uid without seeding the cache with that old answer,
+so the page reads the rule as it is now (a deleted one shows the page's not-found). A 422
 (`conflict` with `hint.reason` `idempotency_key_reused`: the draft changed after the lost attempt)
 keeps the outcome-unknown panel, says "This draft was sent before with other content and may have
 been created…", and drops the key, so the next Create anyway is a new create. The stub keeps keys

@@ -266,7 +266,8 @@ list** looks for rules with exactly this title saved in the last minute and list
 the draft again once the search has finished.
 
 Every create of a draft carries the same key, so sending the unchanged draft again cannot make a
-second rule: if the first attempt was saved, **Create anyway** opens that rule. If you changed the
+second rule: if the first attempt was saved, **Create anyway** opens that rule (as it is now: if
+someone has changed it meanwhile you see their version, and if it was deleted, the page says so). If you changed the
 draft after the lost attempt, the editor says "This draft was sent before with other content and
 may have been created"; check the Rules list, because the next **Create anyway** makes a new rule.
 The server keeps a key for 24 hours.
