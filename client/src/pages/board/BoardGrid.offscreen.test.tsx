@@ -123,6 +123,15 @@ describe('BoardGrid off-screen panels (#652)', () => {
     expect(rendered('C')).toBe(true);
   });
 
+  it('the grid holds its height from its first render, so a grid below it places its panels', () => {
+    installIntersectionObserver();
+    restore = installGridBox(1200);
+    render(grid());
+    const box = document.querySelector<HTMLElement>('[data-board-grid]');
+    // D ends at row 48: 48 rows and 47 gaps.
+    expect(box?.style.minHeight).toBe(`${String(48 * ROW + 47 * GAP)}px`);
+  });
+
   it('every panel renders when the grid has no box to place them against', () => {
     installIntersectionObserver();
     restore = installGridBox(0);

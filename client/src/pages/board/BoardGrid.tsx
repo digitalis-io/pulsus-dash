@@ -82,7 +82,8 @@ export const NEAR_MARGIN = '100% 0px';
  * `inView` those whose cells meet the viewport then; `all` when there is nothing to place them
  * against (no IntersectionObserver, or the grid has no box).
  */
-type FirstView = 'all' | { readonly known: ReadonlySet<string>; readonly inView: ReadonlySet<string> };
+type FirstView =
+  'all' | { readonly known: ReadonlySet<string>; readonly inView: ReadonlySet<string> };
 
 /** Which `panels` meet the viewport, from the grid's box and their rows (a layout read). */
 export function firstView(node: HTMLElement, panels: readonly PanelSpec[]): FirstView {
