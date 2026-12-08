@@ -154,11 +154,16 @@ SELECT id, uid, name, integrations::text AS integrations, delivery::text AS deli
 FROM contact_points WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL;
 
 -- name: InsertContactPoint :exec
-INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, is_heartbeat, version, managed_by,
+INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, managed_by,
   created_at, updated_at, templates)
 VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid), sqlc.arg(name), sqlc.arg(integrations)::jsonb, sqlc.arg(delivery)::jsonb,
-  sqlc.arg(is_default), sqlc.arg(is_fallback), sqlc.arg(is_heartbeat), sqlc.arg(version), sqlc.narg(managed_by), sqlc.arg(created_at), sqlc.arg(updated_at),
+  sqlc.arg(is_default), sqlc.arg(is_fallback), sqlc.arg(version), sqlc.narg(managed_by), sqlc.arg(created_at), sqlc.arg(updated_at),
   sqlc.narg(templates)::jsonb);
+
+-- SetContactPointHeartbeat flags a contact point as the heartbeat point (the itests' seeding; a
+-- separate statement so seeding an older schema never names the column).
+-- name: SetContactPointHeartbeat :exec
+UPDATE contact_points SET is_heartbeat = true WHERE org_id = $1 AND id = $2;
 
 -- name: DeliveryJobsStats :one
 SELECT count(*)::bigint AS pending, min(coalesce(send_at, due_at))::timestamptz AS oldest_due

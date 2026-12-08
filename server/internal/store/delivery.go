@@ -482,13 +482,18 @@ func (t *OrgTx) ContactPointByID(ctx context.Context, id uuid.UUID) (ContactPoin
 // InsertContactPoint inserts a contact point (the itests; the contact-point API is #600).
 func (t *OrgTx) InsertContactPoint(ctx context.Context, r ContactPointRow) error {
 	p := dbgen.InsertContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID), Uid: r.UID, Name: r.Name, Integrations: r.Integrations,
-		Delivery: r.Delivery, IsDefault: r.IsDefault, IsFallback: r.IsFallback, IsHeartbeat: r.IsHeartbeat, Version: r.Version, CreatedAt: ts(r.CreatedAt),
+		Delivery: r.Delivery, IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: ts(r.CreatedAt),
 		UpdatedAt: ts(r.UpdatedAt), Templates: r.Templates}
 	if r.ManagedBy != nil {
 		p.ManagedBy = pgtype.Text{String: *r.ManagedBy, Valid: true}
 	}
 	if err := t.q.InsertContactPoint(ctx, p); err != nil {
 		return fmt.Errorf("store: insert contact point: %w", err)
+	}
+	if r.IsHeartbeat {
+		if err := t.q.SetContactPointHeartbeat(ctx, dbgen.SetContactPointHeartbeatParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID)}); err != nil {
+			return fmt.Errorf("store: flag heartbeat contact point: %w", err)
+		}
 	}
 	return nil
 }

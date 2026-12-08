@@ -368,8 +368,11 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 					}
 					t.Cleanup(db.Close)
 					o.db = db
+					// Claims wait from just before the target until it has passed (the hook below),
+					// so the first claim statement after the proxy is armed is the one that takes
+					// the job.
 					go func() {
-						time.Sleep(time.Until(target.Add(50 * time.Millisecond)))
+						time.Sleep(time.Until(target.Add(-50 * time.Millisecond)))
 						x.proxy(p, exp)
 					}()
 				}
@@ -382,6 +385,11 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 				}
 				lost := x.timeout == 1000
 				o.at = func(pt notify.HookPoint, info *notify.HookInfo) bool {
+					if pt == notify.HookClaimStart && p != nil {
+						if now := time.Now(); now.After(target.Add(-200*time.Millisecond)) && now.Before(target.Add(100*time.Millisecond)) {
+							time.Sleep(time.Until(target.Add(100 * time.Millisecond)))
+						}
+					}
 					if pt == notify.HookClaimed && info.Job == id {
 						mu.Lock()
 						locals = append(locals, info.Local)

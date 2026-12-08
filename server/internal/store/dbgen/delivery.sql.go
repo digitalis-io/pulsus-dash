@@ -511,11 +511,11 @@ func (q *Queries) InFlightAttempt(ctx context.Context, arg InFlightAttemptParams
 }
 
 const insertContactPoint = `-- name: InsertContactPoint :exec
-INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, is_heartbeat, version, managed_by,
+INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, version, managed_by,
   created_at, updated_at, templates)
 VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb,
-  $7, $8, $9, $10, $11, $12, $13,
-  $14::jsonb)
+  $7, $8, $9, $10, $11, $12,
+  $13::jsonb)
 `
 
 type InsertContactPointParams struct {
@@ -527,7 +527,6 @@ type InsertContactPointParams struct {
 	Delivery     []byte
 	IsDefault    bool
 	IsFallback   bool
-	IsHeartbeat  bool
 	Version      int64
 	ManagedBy    pgtype.Text
 	CreatedAt    pgtype.Timestamptz
@@ -545,7 +544,6 @@ func (q *Queries) InsertContactPoint(ctx context.Context, arg InsertContactPoint
 		arg.Delivery,
 		arg.IsDefault,
 		arg.IsFallback,
-		arg.IsHeartbeat,
 		arg.Version,
 		arg.ManagedBy,
 		arg.CreatedAt,
@@ -759,6 +757,22 @@ func (q *Queries) RetryDeliveryJob(ctx context.Context, arg RetryDeliveryJobPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setContactPointHeartbeat = `-- name: SetContactPointHeartbeat :exec
+UPDATE contact_points SET is_heartbeat = true WHERE org_id = $1 AND id = $2
+`
+
+type SetContactPointHeartbeatParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// SetContactPointHeartbeat flags a contact point as the heartbeat point (the itests' seeding; a
+// separate statement so seeding an older schema never names the column).
+func (q *Queries) SetContactPointHeartbeat(ctx context.Context, arg SetContactPointHeartbeatParams) error {
+	_, err := q.db.Exec(ctx, setContactPointHeartbeat, arg.OrgID, arg.ID)
+	return err
 }
 
 const setDeliveryJobBody = `-- name: SetDeliveryJobBody :execrows
