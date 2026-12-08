@@ -132,6 +132,29 @@ describe('BoardGrid off-screen panels (#652)', () => {
     expect(box?.style.minHeight).toBe(`${String(48 * ROW + 47 * GAP)}px`);
   });
 
+  it('a panel added later renders at once, and the change renders the grid once', () => {
+    installIntersectionObserver();
+    restore = installGridBox(1200);
+    let calls = 0;
+    const props = (panels: readonly PanelSpec[]) => ({
+      mode: 'view' as const,
+      panels,
+      readOnly: false,
+      onLayout: () => undefined,
+      onBlocked: () => undefined,
+      renderPanel: (p: PanelSpec) => {
+        calls += 1;
+        return <Probe id={p.id} />;
+      },
+    });
+    const view = render(<BoardGrid {...props(PANELS)} />);
+    calls = 0;
+    const added = [...PANELS, panel('E', 60)];
+    view.rerender(<BoardGrid {...props(added)} />);
+    expect(rendered('E')).toBe(true);
+    expect(calls).toBe(added.length);
+  });
+
   it('every panel renders when the grid has no box to place them against', () => {
     installIntersectionObserver();
     restore = installGridBox(0);
