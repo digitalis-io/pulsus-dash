@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.24-rc · 2026-12-03 |
+| **Version** | 1.25-rc · 2026-12-08 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -555,6 +555,14 @@ until no panel or Explore query has fetched for 1 s, and the ladder until it is 
 a chart, a window key, or 5 s of an open gate); a flank or ladder request in flight under the same
 refresh epoch, at an anchor up to 2 min older, covers its buckets, so a refresh tick neither
 resubmits nor cancels it. Context requests are capped at ⌊L / 2⌋ and Refine is never preempted.
+
+*v1 (#652):* a panel more than one viewport-height off-screen does not render either: its grid cell
+shows a placeholder (the card and its title, at the panel's size, so the layout does not shift)
+until a second observer (`rootMargin` one viewport-height above and below) reports it near; it then
+renders and stays rendered. The panels in view render with the grid's first render, placed from the
+grid's box and their rows, so their queries go out before the near ones render. Without an
+`IntersectionObserver`, or with no box to place them against, every panel renders. Querying is
+unchanged: a rendered panel still queries only while it intersects the viewport.
 
 #### T07-013 — Changes re-plan only dependents
 **MUST** — A change to a Context member or a Board variable MUST re-bind only the viewports the
@@ -1390,4 +1398,5 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.21-rc | 2026-12-02 | #554: §4.6 v1 note: the scheduler's cap is 6 over HTTP/1.1 or an unknown protocol and the bootstrap's `http2_limits` (default 16) over HTTP/2 or HTTP/3 |
 | 1.22-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): the alert evaluation budget row names the T16 alerting leader as the capacity unit, sharded per ADR-0073 §12 |
 | 1.24-rc | 2026-12-03 | #562 ([ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)): §4.6 and T07-012 v1 notes: the flanks wait for 1 s with no panel or Explore query fetching, the ladder until armed (a gesture, a window key or 5 s of an open gate), context capped at ⌊L / 2⌋, Refine never preempted, flank and ladder requests cover their buckets across refresh ticks; §3 PRF-028 row: `e2e:board-context` |
+| 1.25-rc | 2026-12-08 | #652: T07-012 v1 note: a board panel more than one viewport-height off-screen renders a placeholder until it nears the viewport; the panels in view render first |
 | 1.23-rc | 2026-12-03 | #570: §4.8 the alert evaluation row: above Interactive, its own per-binding lane, never shed (it said "after Interactive", contradicting T16-010); T07-031 note: `RegexVars` for an alert rule's fan-out (the whole-value rule, `rule.fanout.partialUse`, `=` written `=~` with several values or All) and `VarUses` |

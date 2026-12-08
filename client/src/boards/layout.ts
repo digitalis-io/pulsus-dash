@@ -17,6 +17,17 @@ export const GAP = size['board-gap'];
  */
 export const GRID_LIMITS = { cols: 12, maxY: 9999, maxH: 100, maxBottom: 9999 + 100 } as const;
 
+/** The px height of `n` rows: `n × ROW + (n − 1) × GAP`; 0 for none. */
+export function rowsPx(n: number): number {
+  return n <= 0 ? 0 : n * ROW + (n - 1) * GAP;
+}
+
+/** A grid's height for `panels` (no padding), as a CSS length; '' without panels (#652). */
+export function gridHeightCss(panels: readonly { grid: GridPos }[]): string {
+  const rows = panels.reduce((m, p) => Math.max(m, p.grid.y + p.grid.h), 0);
+  return rows === 0 ? '' : `${String(rowsPx(rows))}px`;
+}
+
 export type LayoutOp =
   'left' | 'right' | 'up' | 'down' | 'narrower' | 'wider' | 'shorter' | 'taller';
 

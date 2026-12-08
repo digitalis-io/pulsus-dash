@@ -49,7 +49,7 @@ export function BoardRunProvider({
   const queryClient = useQueryClient();
   const { window } = useTimeContext();
   const [widths] = useState(createWidthStore);
-  const [visibility] = useState(createVisibilityTracker);
+  const [visibility] = useState(() => createVisibilityTracker());
   // One query cache subscription for the board: which panels have a request in flight.
   const busy = useMemo(() => createBusyPanels(queryClient, tenant), [queryClient, tenant]);
   useEffect(

@@ -97,8 +97,9 @@ import { PanelFrame, type PanelFrameProps } from './PanelFrame';
 import { WidgetEditor } from './WidgetEditor';
 
 // The grid chunk (react-grid-layout, ADR-0014 §8): one grid serves View and Edit mode, so the
-// panels stay mounted across the modes (#111). It is a lazy chunk of its own, requested when the
-// board route mounts, alongside the board's own read.
+// panels stay mounted across the modes (#111). It is a lazy chunk of its own, requested as the
+// board route's module loads (#652), before the board's own read, and again (a no-op once loaded)
+// when the page mounts.
 const NO_VARIABLES: readonly BoardVariable[] = Object.freeze([]);
 // Once the chunk has loaded, the grid renders directly (#649): `lazy` suspends a first render even
 // on a chunk that has arrived, and React holds the retry back, so the panels would mount (and send
@@ -111,7 +112,7 @@ const loadGrid = () =>
   });
 const LazyBoardGrid = lazy(loadGrid);
 
-/** Starts loading the grid chunk (the board route requests it as it mounts; tests). */
+/** Starts loading the grid chunk: the board route, as its module loads (#652), and tests. */
 export function preloadBoardGrid(): Promise<unknown> {
   return loadGrid();
 }
