@@ -4544,8 +4544,11 @@ type ContactPointCreate struct {
 	IsFallback *bool `json:"isFallback,omitempty"`
 
 	// IsHeartbeat The organisation's heartbeat contact point (#645, ALR-070). At most one live contact point per organisation (409 heartbeat_taken); never the fallback too (422 contact.isHeartbeat.fallback)
-	IsHeartbeat *bool  `json:"isHeartbeat,omitempty"`
-	Name        string `json:"name"`
+	IsHeartbeat *bool `json:"isHeartbeat,omitempty"`
+
+	// LimitsState The read view's rate-limit activation (#633); ignored
+	LimitsState *string `json:"limitsState,omitempty"`
+	Name        string  `json:"name"`
 
 	// Templates The template overrides; absent, null or {} = the defaults
 	Templates *ContactPointTemplates `json:"templates,omitempty"`
@@ -4654,8 +4657,11 @@ type ContactPointWrite struct {
 	IsFallback *bool `json:"isFallback,omitempty"`
 
 	// IsHeartbeat The organisation's heartbeat contact point (#645, ALR-070): it receives the Watchdog heartbeat about once a minute while the alerting pipeline works. At most one live contact point per organisation (409 heartbeat_taken); never the fallback too (422 contact.isHeartbeat.fallback). Absent keeps the stored flag; only an explicit false clears it
-	IsHeartbeat *bool  `json:"isHeartbeat,omitempty"`
-	Name        string `json:"name"`
+	IsHeartbeat *bool `json:"isHeartbeat,omitempty"`
+
+	// LimitsState The read view's rate-limit activation (#633); ignored
+	LimitsState *string `json:"limitsState,omitempty"`
+	Name        string  `json:"name"`
 
 	// Templates The template overrides; absent, null or {} = the defaults
 	Templates *ContactPointTemplates `json:"templates,omitempty"`

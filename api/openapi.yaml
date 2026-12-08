@@ -2900,6 +2900,7 @@ components:
         createdAt: { type: string, format: date-time, readOnly: true }
         updatedAt: { type: string, format: date-time, readOnly: true }
         health: { type: object, readOnly: true, description: The read health; ignored }
+        limitsState: { type: string, readOnly: true, description: The read view's rate-limit activation (#633); ignored }
     ContactPointCreate:
       type: object
       additionalProperties: false
@@ -2919,6 +2920,7 @@ components:
         createdAt: { type: string, format: date-time, readOnly: true }
         updatedAt: { type: string, format: date-time, readOnly: true }
         health: { type: object, readOnly: true, description: The read health; ignored }
+        limitsState: { type: string, readOnly: true, description: The read view's rate-limit activation (#633); ignored }
     ContactPoint:
       type: object
       additionalProperties: false

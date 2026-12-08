@@ -2847,6 +2847,8 @@ export interface components {
             readonly updatedAt?: string;
             /** @description The read health; ignored */
             readonly health?: Record<string, never>;
+            /** @description The read view's rate-limit activation (#633); ignored */
+            readonly limitsState?: string;
         };
         /** @description A contact point as created (uid absent = generated). As ContactPointWrite, with each integration's required secrets. */
         ContactPointCreate: {
@@ -2877,6 +2879,8 @@ export interface components {
             readonly updatedAt?: string;
             /** @description The read health; ignored */
             readonly health?: Record<string, never>;
+            /** @description The read view's rate-limit activation (#633); ignored */
+            readonly limitsState?: string;
         };
         ContactPoint: {
             uid: string;

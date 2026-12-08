@@ -316,6 +316,10 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 			if _, ok := v.(map[string]any); !ok {
 				is.add(ptr, "contact.health.invalid")
 			}
+		case "limitsState": // read-only (#633), ignored
+			if _, ok := v.(string); !ok {
+				is.add(ptr, "contact.limitsState.invalid")
+			}
 		case "createdAt", "updatedAt":
 			s, _ := v.(string)
 			if _, err := time.Parse(time.RFC3339Nano, s); err != nil {
