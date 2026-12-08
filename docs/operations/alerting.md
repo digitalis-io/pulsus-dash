@@ -714,6 +714,23 @@ names and attempt reasons with the organisation's redaction policy before showin
 can read a rule can still infer a masked value (from the row order, or by trying values against
 the label filter); grant `alert.rule.read` accordingly.
 
+## Upgrading to schema 20
+
+Migration 20 adds `alert_rule_idempotency` (#629): the `Idempotency-Key`s of rule creates, kept 24
+hours, so a create retried after a lost answer makes one rule
+([alert rules API](../server/alert-rules-api.md#idempotent-create)). It is one new, empty table and
+its index under a 5 s lock timeout. Run `pulsus-dash migrate` with the new binary, then roll the
+replicas. A schema-19 replica keeps serving but ignores the header: during the roll, a retry that
+reaches an old replica can still make a second rule. The table needs no maintenance: each keyed
+create deletes up to 100 of its organisation's expired keys. To see an organisation's live keys
+(after binding it as in [looking at the tables](#looking-at-the-tables)):
+
+```sql
+SELECT k.idem_key, r.uid, k.created_at FROM alert_rule_idempotency k
+JOIN alert_rules r ON r.org_id = k.org_id AND r.id = k.rule_id
+WHERE k.created_at > now() - interval '24 hours' ORDER BY k.created_at DESC;
+```
+
 ## Upgrading to schema 19
 
 Migration 19 brings the pipeline watchdog (#577 part A). It adds the nullable

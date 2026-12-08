@@ -262,8 +262,14 @@ impossible, the card says why and offers **Pin again** or **Detach again**.
 If creating a rule fails without an answer (the network dropped, or the server failed), the rule
 may have been created. The draft is kept and nothing is retried (Save rule waits): **Check Rules
 list** looks for rules with exactly this title saved in the last minute and lists them with
-**Open**; a long search stops with "Search incomplete" and **Continue**. **Create anyway** creates
-it again once the search has finished.
+**Open**; a long search stops with "Search incomplete" and **Continue**. **Create anyway** sends
+the draft again once the search has finished.
+
+Every create of a draft carries the same key, so sending the unchanged draft again cannot make a
+second rule: if the first attempt was saved, **Create anyway** opens that rule. If you changed the
+draft after the lost attempt, the editor says "This draft was sent before with other content and
+may have been created"; check the Rules list, because the next **Create anyway** makes a new rule.
+The server keeps a key for 24 hours.
 
 ## Contact points and notifications
 

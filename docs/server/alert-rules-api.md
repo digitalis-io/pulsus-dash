@@ -131,7 +131,7 @@ which lands before any screen shows a link state.
 | Route | Answer |
 |---|---|
 | `GET /api/dash/v1/alerting/rules?q&link&board&state&limit&cursor` | 200 `AlertRuleList` (items are `AlertRuleListItem`) |
-| `POST /api/dash/v1/alerting/rules` | 201 `AlertRule` with `ETag` and `Location` |
+| `POST /api/dash/v1/alerting/rules`, optionally with `Idempotency-Key` | 201 `AlertRule` with `ETag` and `Location` (and `Idempotent-Replayed: true` on a replay, [below](#idempotent-create)) |
 | `GET …/rules/{uid}` | 200 `AlertRule` with `ETag` |
 | `PUT …/rules/{uid}` with `If-Match` | 200 `{rule, changed}` with `ETag` |
 | `DELETE …/rules/{uid}` with `If-Match` | 204 |
@@ -242,15 +242,47 @@ PulsusDB failures are answered as on the query routes: 429 `budget_exhausted` wi
 when the tenant's interactive queries are at their limit, also when that refusal came while reading
 the metric types the plan needs; 503 when PulsusDB or the metric types are otherwise unavailable.
 
+## Idempotent create
+
+A create whose answer is lost may still have committed; sent again, it would make a second rule
+with a new uid, and both would be evaluated. A client that may retry sends an `Idempotency-Key`
+header (#629): one key per draft, the same on every retry of it. The rule editor sends one.
+
+- **The key.** 1 to 255 characters from U+0021 to U+007E (no spaces), sent once. Anything else,
+  an empty value or two header lines is `400 invalid` "invalid Idempotency-Key" with
+  `hint.reason` `idempotency_key_invalid`, before the body is read and before any write. Without
+  the header a create behaves as before.
+- **What is kept.** One row per organisation and key in `alert_rule_idempotency`
+  ([migration 20](database.md#schema-migration-20)): the key, the SHA-256 of the canonical spec
+  (`content_hash` of the version; two bodies that differ only in whitespace or member order are
+  the same request), the rule it created and the time. Keys are the organisation's: another
+  organisation's same key is unrelated.
+- **A repeat within 24 hours with the same spec** writes nothing (no version, audit event or
+  notification) and answers 201 with the rule the key created *as it is now* (its current version
+  and `ETag`, the original uid and `Location`) and `Idempotent-Replayed: true`. A rule deleted
+  since answers 404. Every check of a create (the body, the spec, the data scope) still runs first,
+  so a repeat the caller may no longer make is refused like a create.
+- **The same key with another spec** is `422 conflict` "Idempotency-Key was used with another
+  request" with `hint.reason` `idempotency_key_reused`; nothing is written.
+- **Concurrent repeats.** The create claims its key (`INSERT … ON CONFLICT`) before it inserts the
+  rule, in the same transaction, so a second create with the key waits for the first to commit and
+  then replays it, or takes the key if the first rolled back. A create that fails (a 400, a 403, a
+  rollback) keeps no key.
+- **Expiry.** After 24 hours (Postgres time) the key is free: a create with it replaces the old
+  row and makes a new rule. Each keyed create also deletes up to 100 of the organisation's other
+  expired keys, oldest first; there is no background job.
+
 ## Errors
 
 | Status | When |
 |---|---|
 | 400 `invalid` "invalid request" | the envelope: not one JSON object `{"spec": …}` (`rule.json.*` at body pointers such as `/x`), a malformed body (`"" rule.text.malformed`); a list or versions parameter (`rules.{q,link,board,limit,cursor,before}.invalid`) |
+| 400 `invalid` "invalid Idempotency-Key" | the create's `Idempotency-Key` is empty, sent twice, longer than 255 or outside U+0021 to U+007E (`hint.reason` `idempotency_key_invalid`) |
 | 400 `invalid` "invalid alert rule" | the spec, with `fields` relative to the spec (`/title rule.text.nul`, `/links/1 rule.links.duplicate`, `/tenant rule.tenant.unknown`) |
 | 403 `scope_denied` | the data scope does not cover the queries |
 | 404 `not_found` | no live rule with the uid in the organisation, or no such version |
 | 409 `conflict` | a stale `If-Match`, with the current rule |
+| 422 `conflict` | a create's `Idempotency-Key` was used in the last 24 hours with another spec (`hint.reason` `idempotency_key_reused`) |
 | 413 | a body over 2 MiB |
 | 428 | `If-Match` missing on `PUT`, `DELETE`, pause or resume |
 | 503 `unavailable` | the configuration store failed, or the rule was saved by a newer server version ("alert rule saved by a newer server version"; nothing is written) |
@@ -260,7 +292,8 @@ the metric types the plan needs; 503 when PulsusDB or the metric types are other
 One organisation-bound transaction per write; the rule row is the only row locked:
 
 1. Before the transaction: parse, canonicalise, hash, check the data scope.
-2. Create: ensure the root folder, insert the head (version 1, ETag 1, a 14-character uid with up to
+2. Create: with an `Idempotency-Key`, prune expired keys and claim the key; a live key ends the
+   write here (a replay or a 422, [above](#idempotent-create)). Ensure the root folder, insert the head (version 1, ETag 1, a 14-character uid with up to
    5 attempts, `shard = xxh3(id) % 256`). Save: lock the rule; a stale ETag is 409; an unchanged spec
    returns the head with nothing written.
 3. A `tenant` that names no binding of the organisation is `400 rule.tenant.unknown`, rolled back.
@@ -333,7 +366,12 @@ ALR-060 to ALR-063):
 `unit:rule-permission-declared` (`server/internal/gateway`); `itest:rule-store`
 (`server/internal/alerting/rules/rules_itest_test.go`, PostgreSQL 15 and 16) and
 `TestRulePauseResume` (`pause_itest_test.go`: the flag, the ETag, the audit events, the notifications,
-an unchanged repeat and a stale ETag).
+an unchanged repeat and a stale ETag); `unit:rule-create-idempotency-key`
+(`server/internal/gateway/alertrules_idem_test.go`: the header's checks, the replay headers, the
+422) and `itest:rule-create-idempotency` (`idempotency_itest_test.go`: a create whose answer is
+dropped and its retry make one rule with one uid; another spec 422 with nothing written; per
+organisation; a deleted rule 404; expiry and pruning; eight concurrent creates with one key make
+one rule).
 
 ## Designs
 

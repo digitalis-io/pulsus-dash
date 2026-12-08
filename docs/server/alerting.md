@@ -101,6 +101,7 @@ History tables add a retention floor to `USING`.
 | `rule_pause_spans` | 14 | one row per pause of a rule: `paused_at`, `resumed_at`, `settled_at` | the pause and resume routes; the evaluator settles; the dispatcher's retention prunes | template |
 | `alert_rule_versions` | 8 | every version's canonical spec and hash (immutable) | rules API | template |
 | `alert_rule_links` | 8 | the links derived from the head spec | rules API | template |
+| `alert_rule_idempotency` | 20 | each create's `Idempotency-Key` for 24 hours: the spec's hash and the rule it made (#629) | rules API (claimed in the create's transaction, expired rows pruned by later keyed creates) | template |
 | `alert_instances` | 9 | live state per rule × series label set, with `eval_state` for takeover | evaluator (fenced); the ack columns are the API's (#576) | template |
 | `alert_transitions` | 9 | every state or flag change, monthly partitions, 13 months | evaluator (fenced) | template + `alert_history` floor |
 | `alert_events` | 9, 13 | the outbox, unique `idem_key`; `visible_at` (13) | evaluator (fenced); consumed by the dispatcher | template |

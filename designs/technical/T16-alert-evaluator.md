@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-12-04 |
+| **Version** | 1.22-rc · 2026-12-08 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1387,7 +1387,7 @@ creates all or none.
 
 | Interface | Purpose |
 |---|---|
-| `GET/POST/PUT /api/dash/v1/alerting/rules`, `…/rules/{id}/versions` | CRUD, versions (JSON; T11 versioning) |
+| `GET/POST/PUT /api/dash/v1/alerting/rules`, `…/rules/{id}/versions` | CRUD, versions (JSON; T11 versioning). A create may carry an `Idempotency-Key` (#629; 1–255 visible ASCII characters): the organisation's key is kept 24 h with the SHA-256 of the canonical spec; a repeat with the same spec writes nothing and answers 201 with the rule the key made, as it is now, and `Idempotent-Replayed: true` (404 once deleted); another spec is 422 `idempotency_key_reused`; concurrent repeats wait on the key's claim and replay (T11 §4.6 `alert_rule_idempotency`) |
 | `POST /api/dash/v1/alerting/rules/prefill` | `{viewport query, entity, context, source?: {board, panel, refs, vars, filters}, promote?: {ref, steps}}` → draft rule (one per step when promoting) with kind (SLO burn if the entity has an SLO), suggested threshold from the visible data, route from owner, runbook and, with `source`, the link of §4.17 |
 | `POST /api/dash/v1/alerting/rules/preview` | `{draft, from, to}` → the draft's condition ref planned as a tick of the saved rule (the evaluator's planner, `PlanWith`, in the interactive class) and run as a range query on the exact grid of the planned step (`planned`, `window`, range frames). No verdict; the backtest is `…/alerting/backtest`. `alert.rule.write`; at most 256 KiB, 7 d steps and 11 000 steps; every refusal before the run makes no PulsusDB call (#528) |
 | `POST /api/dash/v1/alerting/rules/blast-radius` | Template → instantiation count + currently-breaching list |
@@ -1705,6 +1705,7 @@ credentials.
   | `itest:rule-conditions` | One rule per 07 Table 4.3 condition on the replay corpus | Each fires at its expected timestamp; anomaly on an unmapped metric refused with its reason |
   | `itest:board-overlays-read` | 20 linked rules × 300 spans, 1 rule unreadable by the caller | One request; ≤ 200 spans per rule with `truncated`; the hidden rule absent from rows and counts; ≤ 50 ms server time |
   | `itest:rule-list-filters` | 85 rules: 34 linked, 51 standalone, 2 unlinked, 3 drifted | Facet counts; board filter; query-text search |
+  | `itest:rule-create-idempotency` | A keyed create whose answer is dropped, its retry, the key with another spec, 8 concurrent creates with one key (#629) | One rule and both answers carry its uid; 422 with nothing written; one rule for the 8 |
   | `itest:rule-yaml-roundtrip` | One linked, one standalone rule | Export → import → export byte-identical; unknown board → `boardMissing`; Git-managed pin → `409 managed` |
   | `itest:rule-link-rbac` | Principals per 07 Table 4.4 (fixture principals until #393's matrix generator) | Each row's allow and deny; detach by a board editor authored as them |
   | `e2e:panel-add-alert` | Board with a multi-query panel | Panel menu "Add alert…" prefilled; save → badge within one delta; disabled with its reason while the panel is unsaved |
@@ -1781,6 +1782,7 @@ credentials.
 | 1.19-rc | 2026-12-04 | #575 part A, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) (Proposed): §4.8 routing (groups by receiver reference and label set, copies, placement at open and switch, the dispatcher-assigned boundary, merged timings, catch-up, per-rule notify and holds); T16-013 the boundary; T16-025 defaults only for unset root timings, durations at most 365 days; T16-029 per rule in a shared group; §3 and §10 `itest:routing-parity` |
 | 1.20-rc | 2026-12-04 | #576 part A: §4.7 membership at freeze (the alerts each frozen body carries, the payload's alert `key`) and the job outcome kept by a `delivery_jobs` trigger, `notification_job_log` and `alert_notifications` in the T16-009 table; §4.16 the flap count is flap onsets on either kind of row; §5.1 the instance, instance list, history, notification and attempt routes (`state-at` and the live feed are part B); §6 the two tables |
 | 1.21-rc | 2026-12-04 | #577 part A, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md): T16-011 the pipeline watchdog runs lease-free on every replica (one per organisation through a row lock), pages `rule_not_evaluating` after 2 intervals, collapses into `evaluation_stalled`, and raises `no_leader`, `outbox_stalled` and `dispatch_stalled`; the leader gap from `vacant_since`; T16-017 the integration verdict (consecutive failures from a trigger, the exact 15-minute ratio, no floor) and meta-alerts enqueued directly on serialised lanes to the fallback contact point; T16-039 the status's `pipeline` member; T16-018 moves to #645 (part B); §3, §9 and §10 (`itest:meta-alert-fallback`, `chaos:rule-not-evaluating`, `chaos:leader-paging`) |
+| 1.22-rc | 2026-12-08 | #629: §5.1 the rule create's `Idempotency-Key` (24 h, replay with the same canonical spec, 422 with another, concurrent repeats serialised on the key); §10 `itest:rule-create-idempotency` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to
