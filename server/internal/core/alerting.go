@@ -56,9 +56,10 @@ type RuleLinkStatus struct {
 }
 
 // AlertRule is a rule's head with its spec: canonical JSON of AlertRuleSpec at SchemaVersion, and
-// its link rows.
+// its link rows. ID is the rule's id, never sent: the rule read filter's key (T16-036).
 type AlertRule struct {
 	RuleSummary
+	ID            uuid.UUID
 	ETag          int64
 	SchemaVersion int64
 	Spec          []byte

@@ -25,3 +25,5 @@
 ● Firing Checkout error rate: 5xx ratio 4.2% over 5 minutes
   since 2026-01-01 00:00 UTC
   https://dash.example.test/alerting/rules/checkout-errors?fp=00000000…
+-- push --
+● Firing (2): Checkout error rate · critical https://dash.example.test/a/checkout-errors/00000000000000a1/hjamc.hjap9

@@ -363,6 +363,33 @@ func TestPublicURLKey(t *testing.T) {
 	}
 }
 
+// TestPublicURLPushBudget (#630 §3.4, T19-002): server.public_url is at most 40 characters (the
+// push link's base), whether or not delivery runs; the trailing slash is trimmed first; empty is
+// valid; the message never holds the URL.
+func TestPublicURLPushBudget(t *testing.T) {
+	url40 := "https://" + strings.Repeat("x", 28) + ".com" // 40
+	url41 := "https://" + strings.Repeat("x", 29) + ".com"
+	if c := mustLoad(t, "", "PULSUS_DASH_SERVER_PUBLIC_URL="+url40); c.Server.PublicURL != url40 {
+		t.Errorf("40 characters: %q", c.Server.PublicURL)
+	}
+	if c := mustLoad(t, "", "PULSUS_DASH_SERVER_PUBLIC_URL="+url40+"/"); c.Server.PublicURL != url40 {
+		t.Errorf("40 characters and a slash: %q, want %q", c.Server.PublicURL, url40)
+	}
+	if c := mustLoad(t, ""); c.Server.PublicURL != "" {
+		t.Errorf("empty: %q", c.Server.PublicURL)
+	}
+	want := "config: server.public_url: too long for push links (at most 40 characters); use a shorter URL that reaches this server"
+	for name, env := range map[string][]string{
+		"41 characters":                    {"PULSUS_DASH_SERVER_PUBLIC_URL=" + url41},
+		"41 characters, delivery disabled": {"PULSUS_DASH_SERVER_PUBLIC_URL=" + url41, "PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false"},
+	} {
+		_, err := load(t, "", env...)
+		if err == nil || err.Error() != want || strings.Contains(err.Error(), "xxxx") {
+			t.Errorf("%s: error %v, want %q", name, err, want)
+		}
+	}
+}
+
 // unit:config-strict (extended, T06-019): pulsusdb.tenant_concurrency.
 func TestTenantConcurrency(t *testing.T) {
 	if c := mustLoad(t, ""); c.Pulsusdb.TenantConcurrency != 16 {

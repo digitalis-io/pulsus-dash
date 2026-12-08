@@ -16,9 +16,10 @@ import (
 // MaxTemplateBytes is the largest override.
 const MaxTemplateBytes = 16384
 
-// PreviewOutputs are a preview's finished outputs; HTML is "" for a kind without one.
+// PreviewOutputs are a preview's finished outputs; HTML is "" for a kind without one. Push is the
+// sample's push body (#630).
 type PreviewOutputs struct {
-	Title, Text, HTML, SMS string
+	Title, Text, HTML, SMS, Push string
 }
 
 // PreviewError is one override's failure: which (title or text), its code and position, and at

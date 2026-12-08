@@ -22,27 +22,29 @@ import (
 // The worker's fixed messages: the only texts besides SendError.Error() that reach last_error,
 // the attempt rows and the logs.
 const (
-	msgDeleted        = "contact point deleted"
-	msgRemoved        = "integration removed"
-	msgDisabled       = "integration disabled"
-	msgKind           = "integration kind not supported"
-	msgKindChanged    = "integration kind changed"
-	msgSettings       = "invalid integration settings"
-	msgPayload        = "invalid notification payload"
-	msgRender         = "notification could not be rendered"
-	msgRedaction      = "redaction policy failed"
-	msgTestMarker     = "test marker could not be preserved"
-	msgRedactionRead  = "redaction policy unavailable"
-	msgRedactionOK    = "redaction policy recovered"
-	msgSecret         = "secret not usable"
-	msgSecretStore    = "secret store unavailable"
-	msgTestUnknown    = "test outcome unknown"
-	msgLostUnknown    = "claim expired; outcome unknown"
-	msgBeyondLifetime = "retry-after beyond delivery lifetime"
-	msgNotSent        = "not sent within delivery lifetime"
-	msgInternal       = "internal error"
-	msgMarkFailed     = "mark failed"
-	msgRulePaused     = core.DeliveryHeldRulePaused
+	msgDeleted          = "contact point deleted"
+	msgRemoved          = "integration removed"
+	msgDisabled         = "integration disabled"
+	msgKind             = "integration kind not supported"
+	msgKindChanged      = "integration kind changed"
+	msgSettings         = "invalid integration settings"
+	msgPayload          = "invalid notification payload"
+	msgRender           = "notification could not be rendered"
+	msgRedaction        = "redaction policy failed"
+	msgTestMarker       = "test marker could not be preserved"
+	msgPushLink         = "push link unavailable"
+	msgPushLinkRedacted = "push link could not be preserved"
+	msgRedactionRead    = "redaction policy unavailable"
+	msgRedactionOK      = "redaction policy recovered"
+	msgSecret           = "secret not usable"
+	msgSecretStore      = "secret store unavailable"
+	msgTestUnknown      = "test outcome unknown"
+	msgLostUnknown      = "claim expired; outcome unknown"
+	msgBeyondLifetime   = "retry-after beyond delivery lifetime"
+	msgNotSent          = "not sent within delivery lifetime"
+	msgInternal         = "internal error"
+	msgMarkFailed       = "mark failed"
+	msgRulePaused       = core.DeliveryHeldRulePaused
 )
 
 // pauseRecheckDefault is how long a job of a paused rule is deferred before it is looked at again.
@@ -461,7 +463,11 @@ const (
 	renderPolicy               // the policy failed: failed, redaction (T16-019)
 	renderMarker               // a test job's marker could not be kept (T16-028)
 	renderFailed               // a default template or the body failed: msgRender
+	renderLink
+	renderLinkRedacted
 )
+
+func linkMessage(o renderOutcome) string { return "" }
 
 // outcomeOf classifies a render error.
 func outcomeOf(err error) renderOutcome {

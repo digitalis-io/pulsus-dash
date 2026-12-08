@@ -461,8 +461,8 @@ func TestOpenAPIIntegrationOneOf(t *testing.T) {
 	}
 }
 
-// TestHistoryPermissionDeclared (T06-023 declaration, #576 §3.2): the five state and history
-// operations are GETs under /api/dash/v1/alerting that declare alert.rule.read, and their
+// TestHistoryPermissionDeclared (T06-023 declaration, #576 §3.2, #630 §3.3): the five state and
+// history operations and the push link's redirect are GETs that declare alert.rule.read, and their
 // handlers are hand-written (excluded from server generation).
 func TestHistoryPermissionDeclared(t *testing.T) {
 	b, err := os.ReadFile("../../../api/openapi.yaml")
@@ -484,6 +484,8 @@ func TestHistoryPermissionDeclared(t *testing.T) {
 		"getAlertRuleHistory":    "/api/dash/v1/alerting/rules/{uid}/history",
 		"listAlertNotifications": "/api/dash/v1/alerting/rules/{uid}/notifications",
 		"listJobAttempts":        "/api/dash/v1/alerting/jobs/{job}/attempts",
+		// The push's compact link (#630 §3.3): a rule read.
+		"openAlertLink": "/a/{uid}/{fp}/{win}",
 	}
 	found := map[string]bool{}
 	for path, ops := range spec.Paths {

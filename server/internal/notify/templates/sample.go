@@ -17,6 +17,10 @@ const (
 	sampleStart = "2026-01-01T00:00:00Z"
 )
 
+// SampleAt is the sample's render time (2026-01-01T00:30Z): the preview's and the goldens' At,
+// which ends the firing alert's push window (#630).
+var SampleAt = time.Date(2026, 1, 1, 0, 30, 0, 0, time.UTC)
+
 // Sample is the notification previews and save-time checks render: rule "Checkout error rate"
 // (checkout-errors) with team=payments, severity=critical and owner=oncall@example.test; from
 // 2026-01-01T00:00Z one firing alert, one NoData and one resolved at 00:30Z, each with a

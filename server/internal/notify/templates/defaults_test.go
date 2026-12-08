@@ -20,6 +20,13 @@ import (
 var rcaCard = RCA{Sentence: "Checkout errors rose after deploy 4512 of payments-api.", Impact: "2.1% of checkouts failing in eu-west",
 	Origin: "payments-api pod checkout-7f9", Change: "deploy 4512 (config: retry budget 0)", Confidence: "high", Evidence: []string{}}
 
+// The sample's pushes (#630 §3.2): with the RCA card every part and the link in 178 runes; without
+// it, the title and the link (117 runes).
+const (
+	pushRCA   = "● Fi…cal · 2.1%…est · ⊕ payments-api pod checkout-7f9 · Δ deploy 4512 (config: retry budget 0) · Chec…pi. " + sampleLink
+	pushNoRCA = "● Firing (2): Checkout error rate · critical " + sampleLink
+)
+
 // renderKind renders Sample() for kind, with or without the card, and its SMS preview.
 func renderKind(t *testing.T, e *Engine, kind string, rca bool) (model.RenderOutput, string) {
 	t.Helper()
@@ -31,7 +38,7 @@ func renderKind(t *testing.T, e *Engine, kind string, rca bool) (model.RenderOut
 	if rca {
 		d.RCA = rcaCard
 	}
-	out, err := e.renderData(context.Background(), model.RenderInput{Kind: kind}, d, p)
+	out, err := e.renderData(context.Background(), model.RenderInput{Kind: kind, N: Sample(), PushBase: SampleURL, At: SampleAt}, d, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +53,8 @@ func renderKind(t *testing.T, e *Engine, kind string, rca bool) (model.RenderOut
 }
 
 // TestDefaultsGolden (golden:default-templates-rca, T16-027, ALR-065, ALR-005): the default
-// title, text, Slack text, email HTML and SMS of the sample, with and without the RCA card.
+// title, text, Slack text, email HTML, SMS and push (#630) of the sample, with and without the RCA
+// card.
 func TestDefaultsGolden(t *testing.T) {
 	e := New()
 	link := "https://dash.example.test/alerting/rules/checkout-errors?fp=00000000000000a1&from=1767222000000&to=now"
@@ -57,7 +65,7 @@ func TestDefaultsGolden(t *testing.T) {
 			if rca {
 				name += "-rca"
 			}
-			got := "-- title --\n" + out.Title + "\n-- text --\n" + out.Text + "\n-- html --\n" + out.HTML + "\n-- sms --\n" + sms + "\n"
+			got := "-- title --\n" + out.Title + "\n-- text --\n" + out.Text + "\n-- html --\n" + out.HTML + "\n-- sms --\n" + sms + "\n-- push --\n" + out.Push + "\n"
 			path := filepath.Join("testdata", "defaults", name+".golden")
 			if *update {
 				if err := os.WriteFile(path, []byte(got), 0o600); err != nil {
@@ -82,6 +90,13 @@ func TestDefaultsGolden(t *testing.T) {
 				if !strings.Contains(out.Text, g) {
 					t.Errorf("%s: text lacks %s", name, g)
 				}
+			}
+			wantPush := pushNoRCA
+			if rca {
+				wantPush = pushRCA
+			}
+			if out.Push != wantPush || utf8.RuneCountInString(out.Push) != map[bool]int{false: 117, true: 178}[rca] {
+				t.Errorf("%s: push\n got %q\nwant %q", name, out.Push, wantPush)
 			}
 			if !rca {
 				continue
