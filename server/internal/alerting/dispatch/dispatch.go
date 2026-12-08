@@ -90,9 +90,12 @@ type Options struct {
 	// Timing are the default route's timings (default DefaultTiming).
 	Timing Timing
 	// Budget bounds one pass (default 1.5 s).
-	Budget     time.Duration
-	Logger     *slog.Logger
-	Registerer prometheus.Registerer
+	Budget time.Duration
+	// DeliveryPoll is alerting.delivery.poll (default 1 s): the heartbeat's budget (#645) is
+	// derived from it.
+	DeliveryPoll time.Duration
+	Logger       *slog.Logger
+	Registerer   prometheus.Registerer
 }
 
 // Dispatcher is the leader's dispatcher. Work is called by one pass at a time.
@@ -185,11 +188,14 @@ const (
 	hookSwitchBeforeCommit                   // inside a switch transaction, after its writes
 	hookSwitchCommitted                      // after a switch committed
 	hookPolicyRead                           // inside an ingest transaction, after the policy state was read
+	hookBeforeEnqueue                        // inside an ingest transaction, after the heartbeat's clock read, before its enqueue
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.
 type hooks struct {
 	at func(ctx context.Context, p hookPoint, reason string) error
+	// enqueued gets each heartbeat enqueue's freshness (#645).
+	enqueued func(fresh bool)
 }
 
 func (h hooks) call(ctx context.Context, p hookPoint, reason string) error {

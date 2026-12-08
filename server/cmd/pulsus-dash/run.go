@@ -17,6 +17,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 )
 
 // Exit codes.
@@ -56,6 +57,11 @@ type runEnv struct {
 	LeaseStore func(lease.Store) lease.Store
 	// BacklogEvery replaces the backlog gauges' refresh interval (tests; 0 = 15 s).
 	BacklogEvery time.Duration
+	// NotifyHooks installs itest hooks on the delivery worker's options; HeartbeatEvery replaces
+	// the deployment heartbeat's re-check interval (#645; tests only, nil and 0 = 5 min in
+	// production).
+	NotifyHooks    func(*notify.Options)
+	HeartbeatEvery time.Duration
 }
 
 // signalContext is cancelled by SIGINT or SIGTERM. The process exits when run returns, so the

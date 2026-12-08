@@ -37,6 +37,9 @@ type NewDeliveryJob struct {
 	ExpiresAt       time.Time
 	Fencing         int64
 	Payload         []byte
+	// SendAt parks a heartbeat send (#645): claimed from SendAt, expiring at ExpiresAt, its due_at
+	// past ExpiresAt so an older worker never claims it before it expired.
+	SendAt time.Time
 }
 
 // ClaimedJob is a job this worker claimed. Lost is true when the job's previous claim expired.
@@ -69,6 +72,8 @@ type ClaimedJob struct {
 	Lost, Marked    bool
 	Converted       bool
 	DBNow           time.Time
+	// SendAt is a parked job's send time (#645); nil otherwise.
+	SendAt *time.Time
 	// Local is the local monotonic instant taken when the claim's rows arrived, inside the claim
 	// transaction: the anchor of every local deadline derived from expires_at − DBNow (#600).
 	Local time.Time
@@ -118,6 +123,7 @@ type ContactPointRow struct {
 	Delivery     []byte
 	IsDefault    bool
 	IsFallback   bool
+	IsHeartbeat  bool
 	Version      int64
 	ManagedBy    *string
 	CreatedAt    time.Time

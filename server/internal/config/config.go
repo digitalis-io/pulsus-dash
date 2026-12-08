@@ -49,6 +49,15 @@ type Alerting struct {
 	Lease     AlertingLease     `yaml:"lease"`
 	Evaluator AlertingEvaluator `yaml:"evaluator"`
 	Delivery  AlertingDelivery  `yaml:"delivery"`
+	Heartbeat AlertingHeartbeat `yaml:"heartbeat"`
+}
+
+// AlertingHeartbeat is the deployment heartbeat (#645, T19 §4.6): the receiver's URL and optional
+// bearer token, as references. Only the alerting leader provisions the contact point from them;
+// "" provisions nothing.
+type AlertingHeartbeat struct {
+	ReceiverURLRef   SecretRef `yaml:"receiver_url_ref"`
+	ReceiverTokenRef SecretRef `yaml:"receiver_token_ref"`
 }
 
 // AlertingDelivery is the notification delivery engine (#572, docs/server/alert-delivery.md):

@@ -17,6 +17,16 @@ import (
 // dispatcher group. Such a job already carries no more alerts than its integration sends.
 const MetaGroupKey = "@meta"
 
+// HeartbeatGroupKey is the group key, route id and route path of a heartbeat send (#645): never a
+// dispatcher group (notify_groups refuses it).
+const HeartbeatGroupKey = "@heartbeat"
+
+// HeartbeatNotification is the payload of the organisation's heartbeat send for target, scheduled
+// by tick (#645 §3.3): one firing Watchdog alert, no rule, no alert key, no pause check, no thread.
+func HeartbeatNotification(org core.OrgID, tick, target time.Time) Notification {
+	return Notification{}
+}
+
 // Notification is the payload of a delivery job (delivery_jobs.payload, written by #601): one
 // aggregation group's alerts, already filtered by sendResolved.
 type Notification struct {

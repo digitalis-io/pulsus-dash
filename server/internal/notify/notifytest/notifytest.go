@@ -65,6 +65,8 @@ type ContactPoint struct {
 	Templates string
 	// UID is the contact point's uid; "" is a random cp-<hex>.
 	UID string
+	// Heartbeat makes it the organisation's heartbeat contact point (#645).
+	Heartbeat bool
 }
 
 func secretInput(t testing.TB, v string) secrets.Input {
@@ -171,7 +173,7 @@ func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Org
 			tpl = []byte(cp.Templates)
 		}
 		return tx.InsertContactPoint(c, store.ContactPointRow{ID: id, UID: uid, Name: cp.Name, Integrations: integ, Delivery: delivery,
-			IsDefault: cp.Default, Version: 1, CreatedAt: now, UpdatedAt: now, Templates: tpl})
+			IsDefault: cp.Default, IsHeartbeat: cp.Heartbeat, Version: 1, CreatedAt: now, UpdatedAt: now, Templates: tpl})
 	})
 	if err != nil {
 		t.Fatalf("seed contact point: %v", err)

@@ -15,7 +15,8 @@
 # whenever it predates migration 16 (the jobs' integration kind, #574) and this one has it, and
 # TestDispatchGuardOldLeaderOldBinary, TestOldReleaseDeleteInUseOldBinary, TestRetentionGuardOldBinary, TestHeldPayloadOldBinary pass whenever it predates migration 17 (notification policies, #575) and this one has it, and
 # TestHistoryOldBinary whenever it predates migration 18 (the alert history tables, #576) and this one has it, and
-# TestPipelineOldBinary and TestPipelineMaxAlertsOldBinary whenever it predates migration 19 (the pipeline watchdog, #577) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
+# TestPipelineOldBinary and TestPipelineMaxAlertsOldBinary whenever it predates migration 19 (the pipeline watchdog, #577) and this one has it, and
+# TestHeartbeatOldBinaryRoll, TestHeartbeatOldWorker and TestContactOldBinaryPut whenever it predates migration 20 (the heartbeat, #645) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -26,10 +27,11 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 
 # RUN_PATTERN selects every Test*OldBinary test (any valid Go identifier between Test and
-# OldBinary, digits and _ included); PASS_PATTERN is a top-level PASS line of one of them.
+# OldBinary, digits and _ included) and the heartbeat's two named ones (#645); PASS_PATTERN is a
+# top-level PASS line of one of them.
 # The selector assumes ASCII Test*OldBinary names (the repository's test names are ASCII).
-RUN_PATTERN='^Test[A-Za-z0-9_]*OldBinary$'
-PASS_PATTERN='^--- PASS: Test[A-Za-z0-9_]*OldBinary \('
+RUN_PATTERN='^(Test[A-Za-z0-9_]*OldBinary|TestHeartbeatOldWorker|TestContactOldBinaryPut)$'
+PASS_PATTERN='^--- PASS: (Test[A-Za-z0-9_]*OldBinary|TestHeartbeatOldWorker|TestContactOldBinaryPut) \('
 
 # self_test checks both patterns: Go's -run selection over a fixture package of test names (in
 # build/, removed on exit), and the PASS lines over sample go test output.
@@ -111,7 +113,7 @@ echo "itest-old-binary: previous schema $OLD_SCHEMA, current $CUR_SCHEMA"
 LOG="$DIR/test.log"
 rc=0
 DASH_OLD_BINARY="$DIR/pulsus-dash" DASH_OLD_SPEC_VERSION="$OLD_SPEC" DASH_OLD_FIXTURE="$OLD_FIXTURE" DASH_OLD_SCHEMA="$OLD_SCHEMA" \
-  CGO_ENABLED=1 go -C "$ROOT/server" test -race -tags itest -count=1 -v \
+  CGO_ENABLED=1 go -C "$ROOT/server" test -race -tags itest -count=1 -v -timeout 60m \
   -run "$RUN_PATTERN" ./cmd/pulsus-dash >"$LOG" 2>&1 || rc=$?
 cat "$LOG"
 fail() {
@@ -144,6 +146,11 @@ fi
 for t in TestPipelineOldBinary TestPipelineMaxAlertsOldBinary; do
   if [ "$OLD_SCHEMA" -lt 19 ] && [ "$CUR_SCHEMA" -ge 19 ] && ! grep -qE -- "^--- PASS: $t \\(" "$LOG"; then
     fail "$t did not pass for schema $OLD_SCHEMA < 19 <= $CUR_SCHEMA"
+  fi
+done
+for t in TestHeartbeatOldBinaryRoll TestHeartbeatOldWorker TestContactOldBinaryPut; do
+  if [ "$OLD_SCHEMA" -lt 20 ] && [ "$CUR_SCHEMA" -ge 20 ] && ! grep -qE -- "^--- PASS: $t \\(" "$LOG"; then
+    fail "$t did not pass for schema $OLD_SCHEMA < 20 <= $CUR_SCHEMA"
   fi
 done
 echo "itest-old-binary: PASS"

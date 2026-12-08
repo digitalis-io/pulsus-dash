@@ -115,7 +115,7 @@ func (r *job) sendDeadline(start time.Time) time.Time {
 // run delivers one claimed job (plan #572 §4).
 func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0 time.Time) {
 	r := &job{w: w, org: org, j: j, t0: t0, T: time.Duration(j.TimeoutMs) * time.Millisecond,
-		info: &HookInfo{Job: j.ID, Token: j.ClaimToken, Attempt: j.Attempt}}
+		info: &HookInfo{Job: j.ID, Token: j.ClaimToken, Attempt: j.Attempt, Local: j.Local}}
 	defer func() {
 		if p := recover(); p != nil {
 			// The panic value is never logged: it can hold anything (T18-030).

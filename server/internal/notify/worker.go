@@ -62,6 +62,8 @@ type HookInfo struct {
 	Token   int64
 	Attempt int64
 	Plains  []secrets.Plain
+	// Local is the claim's local anchor (ClaimedJob.Local, #645).
+	Local time.Time
 }
 
 // hooks are itest hooks; nil in production. at returning false ends the run there without

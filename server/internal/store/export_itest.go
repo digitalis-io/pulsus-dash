@@ -38,3 +38,27 @@ func (t *OrgTx) ContactPointListPayloadsForTest(ctx context.Context) ([]string, 
 	}
 	return out, nil
 }
+
+// QueryInt64sForTest runs a query whose every column is an integer and returns its rows (itests
+// only, #645: an older release's claim statement).
+func (t *OrgTx) QueryInt64sForTest(ctx context.Context, sql string, args ...any) ([][]int64, error) {
+	rows, err := t.tx.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][]int64
+	for rows.Next() {
+		vals, err := rows.Values()
+		if err != nil {
+			return nil, err
+		}
+		r := make([]int64, len(vals))
+		for i, v := range vals {
+			n, _ := v.(int64)
+			r[i] = n
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
