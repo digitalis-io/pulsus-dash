@@ -37,6 +37,7 @@ contract (`contract:endpoints-v1`).
 | `auth` | `null` or `{username (1 to 256 bytes), password (1 to 1024 bytes)}`; refused with `none` | `auth.password` |
 | `tls` | `null` or `{caCertPem, serverName}` as the webhook's (extra CAs, at most 64 KiB; the name to verify); refused with `none` | — |
 | `helo` | optional host name for `EHLO`, default `localhost` | — |
+| `digest` | optional digest mode (#633, ALR-055): `{severities, intervalSeconds}`, 1 to 16 distinct severities of 1 to 64 bytes, 60 to 86 400 s. A notification whose alerts all carry a listed `severity` is collected into a digest mailed `intervalSeconds` after the first one ([rate limits and digests](contact-points.md#rate-limits-and-digests)); a digest mail is not threaded | — |
 
 **Mailboxes.** A display name (`Alerts <alerts@example.test>`) is accepted and **never sent**:
 not in the envelope, not in `From`, `To` or `Cc`, so a team name never leaves through a header.

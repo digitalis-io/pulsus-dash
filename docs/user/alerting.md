@@ -285,6 +285,7 @@ the organisation's default, and one its **fallback** ([when alerting itself fail
 | `retries` | 5 (so 6 attempts) | 0 to 10 |
 | `timeoutSeconds` | 10 | 1 to 30 |
 | `sendResolved` | `true` | send a notification when alerts resolve |
+| `rateLimit` | none | at most `count` notifications per `intervalSeconds` to each integration ([rate limits](#rate-limits-and-digests)) |
 
 A failed attempt is retried after a random wait of up to 1 s, then up to 2 s, 4 s and so on, never
 more than 5 minutes, or longer when the receiver's `Retry-After` asks for it. A redirect, a 4xx other than 408, 425 and
@@ -433,6 +434,64 @@ the operator to open it to your organisation ([details](../server/email.md)).
 
 **Kinds.** An integration keeps its kind: to change a Slack integration to email, remove it and add
 a new one.
+
+### Rate limits and digests
+
+A burst of alerts should not flood a channel, and nothing should be lost when it is held back.
+Two limits cap how often notifications go out, and anything over them is **coalesced into a
+digest**: one message that carries every held notification in full.
+
+- **The contact point's limit.** `delivery.rateLimit` is `{"count": 30, "intervalSeconds": 60}`
+  for at most 30 notifications per minute to **each** integration of the contact point (count 1
+  to 1000, interval 1 to 3600 seconds). Without it there is no limit.
+- **The host limit.** The operator can cap every organisation's notifications to one destination
+  host (for example a chat provider's webhook host), whatever contact point sends them. None is set
+  until the operator sets one.
+
+The window is a sliding one: with 30 per minute, the 31st notification within any 60 seconds is
+held, and it goes out as soon as one of the 30 is a minute old. Held notifications of one
+integration collect in **one digest** that is sent when a token is free: its title is
+`Digest: 15 notifications`, its text says why (`15 notifications held by a rate limit, from … to
+… UTC.`), then each notification in order, numbered `[1/15]`, `[2/15]` and so on, with its own
+title and text. A webhook receives every alert of the digest in `alerts`, with
+`notificationReason` `digest`. While a digest waits, later notifications to the same integration
+join it rather than overtake it, so they arrive in order.
+
+**Nothing is cut.** A digest that would be too large for its integration (a webhook's
+`maxAlerts`, Slack's ten sections, the message size limits) carries as many notifications as fit
+whole, and the rest follow in the next digest. A single notification that does not fit even alone
+is sent on its own, as it would have been without the limit.
+
+**Retries count too.** Every attempt takes a token, retries and resends included, so a receiver
+never gets more than the limit; a retry may wait for a token, and a notification that cannot be
+sent within its delivery lifetime still ends `expired`.
+
+**Email digest mode.** An email integration can collect low-severity notifications into a
+scheduled digest instead of sending each one:
+
+```json
+{"uid": "mail", "kind": "email", "settings": {"host": "smtp.example.test", "from": "alerts@example.test",
+  "to": ["ops@example.test"], "digest": {"severities": ["SEV4", "SEV5"], "intervalSeconds": 3600}}}
+```
+
+A notification whose alerts all carry one of the listed `severity` values (1 to 16 of them) waits
+for the next digest, sent `intervalSeconds` (60 to 86400) after the first one collected; any other
+notification is mailed at once. A digest mail (`Digest: 2 notifications`, `2 notifications
+collected for this digest, …`) does not reply to an earlier message, and its HTML part has a
+heading per notification.
+
+**In the history.** A held notification has an attempt row `coalesced` with the reason
+`rate_limit`, `schedule` (digest mode), `host_unknown` (the destination host was not yet known:
+it is sent as a digest at once, under the host limit) or `digest_split` (it moves to the next
+digest), naming the digest's job. The digest's own attempts are those of an ordinary
+notification. A rule's notifications list (`…/rules/{uid}/notifications`) lists the alert under
+the digest that carried it.
+
+**Pending cluster upgrade.** Limits and digest mode take effect only once every server of the
+installation runs a release that obeys them. Until then they are stored but not enforced:
+`limitsState` on the contact point and `rateLimits.state` in the alerting status read
+`pending_upgrade` (or `deactivated` if an older server joined later), and the fallback contact
+point is told (`rate_limits_inactive`) when that lasts.
 
 ### When a contact point is refused
 
@@ -712,6 +771,7 @@ your usual one: another channel or another provider, so a broken Slack token can
 | `outbox_stalled` | alerts have waited more than a minute to be grouped into notifications | the queue moves again |
 | `dispatch_stalled` | notifications have not been decided for 2 minutes | they are decided again |
 | `integration_failing` | an integration of a contact point failed 3 notifications in a row, or fewer than half of its notifications in the last 15 minutes were delivered | it has been healthy for 10 minutes |
+| `rate_limits_inactive` | your contact points have a [rate limit or email digest](#rate-limits-and-digests) that is not enforced: an older server joined (`deactivated`), or the upgrade has been pending for 10 minutes | every server obeys the limits again |
 
 A pipeline notification looks like any other: `alertname` `PipelineHealth`, the label
 `pulsus_meta` with the kind, `severity` `critical` or `warning`, and labels naming what failed
@@ -791,7 +851,7 @@ here.
 | Push message and its compact Alert Lens link (shown in the template preview) | available ([push notifications](#push-notifications)) |
 | Push notifications to phones and browsers (Web Push) | coming, [#662](https://github.com/digitalis-io/pulsus-dash/issues/662) |
 | Slack (incoming webhook) and email (SMTP relay) integrations | available ([Slack](#slack), [email](#email)) |
-| Per-receiver rate limits and the email digest | coming, [#633](https://github.com/digitalis-io/pulsus-dash/issues/633) |
+| Per-receiver rate limits, host limits and the email digest | available ([rate limits and digests](#rate-limits-and-digests)) |
 | The Slack app (threads, buttons) | designed (ALR-057), not yet scheduled |
 | Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
 | Inhibition, the policy's used-by view and import, the policy editor screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |

@@ -19,7 +19,8 @@ deadlines, lineages, triggers),
 cutover, merged timings, per-rule notify, catch-up),
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §3 to §5 (the leader, the
 outbox, the keys), [T16](../../designs/technical/T16-alert-evaluator.md) §4.8 (T16-013,
-T16-029, T16-040), [T11](../../designs/technical/T11-postgres-schema.md) §4.6 and §4.11.
+T16-029, T16-040) and §4.9 (T16-015: rate limits and digests, #633),
+[T11](../../designs/technical/T11-postgres-schema.md) §4.6 and §4.11.
 
 ## The pass
 
@@ -428,6 +429,59 @@ A job is `kind` `notification`, with `max_attempts` = the contact point's `retri
 timeout, `alerting.delivery.job_lifetime` and the leader's token as `fencing`. The webhook renders
 it as a v4-compatible body ([webhook](webhook.md)); `notificationReason` carries the reason.
 
+## Rate limits and digests
+
+The dispatcher is the admission side of the notification rate limits (#633, T16-015,
+[T16 §4.9](../../designs/technical/T16-alert-evaluator.md)); the send side is the worker's
+([delivery](alert-delivery.md#the-send-log-and-digests)). The limiter (`notify.Take`,
+`notify.TakeAll`, `notify.Limits`, aliased in `dispatch/limit.go`) keeps a log of spent tokens per
+limit in `notify_rate_buckets`: `Take` drops the tokens at least `Interval` old; with fewer than
+`Count` left it appends now, else the next token returns at `out[len−Count] + Interval`. `TakeAll`
+locks the logs in key order (missing rows inserted first; a row pruned in between is inserted
+again once) and writes only when every log has a token; a probe writes nothing.
+
+**Activation** (`activation.go`). Each pass starts with `Db.Activate`: `pending` or `deactivated`
+becomes `active` once no live member (heartbeat within 15 s) lacks `rate_limits_v1` and the last
+non-capable heartbeat (`delivery_activation.last_noncapable_at`) is older than 15 s + 100 s; it
+never deactivates (a non-capable heartbeat's trigger does, in that heartbeat's transaction). A
+change logs `alerting_rate_limits_state` and sets `dash_alerting_rate_limits_active`. Every
+admission, flush and mark transaction reads the row with `LimitsActive()` `FOR SHARE`, held to
+COMMIT, so a deactivation waits for every transaction that decided to enforce.
+
+**Admission** (`admit` in `digest.go`, called from `enqueue`). While active, each enabled
+integration of a notification goes through the first row that matches:
+
+| # | Condition | Result |
+|---|---|---|
+| 1 | email, its `digest` set and every alert's `severity` listed | coalesced `schedule`, due now + `intervalSeconds` |
+| 2 | `host_limits` set and no `notify_integration_hosts` row at the contact point's version | coalesced `rate_limit` (row reason `host_unknown`), due now; `dash_alerting_host_unknown_total`, `alerting_host_unknown` |
+| 3 | no limit (`delivery.rateLimit` absent, host not limited) | a job |
+| 4 | a pending `rate_limit` digest of the integration or of its host (open, or sending with no body yet) | coalesced, due no earlier than it and the tokens' return (probe; no token taken) |
+| 5 | `TakeAll` of the `a:` logs is ok | a job |
+| 6 | otherwise | coalesced, due when the tokens return |
+
+Coalescing adds the payload to the integration's unsealed digest of the cause (`notify_digests`,
+opened with fresh ids and the row's due time, never before its sealed digests) as a member with
+the job's key (`notify.JobKey`), and writes a `coalesced` attempt row (reason the cause or
+`host_unknown`) naming the digest's job id; a key already a member adds nothing. A digest seals at
+100 members. Test jobs and the watchdog's meta jobs never pass here.
+
+**The digest phase** (`flushDigests`). After the cut-over block each pass reads, per
+organisation, up to 32 digests by due time (`DueDigests`): the due ones, every open one while the
+limits are not active, and those whose limits are gone (a deleted contact point; no `rateLimit` and
+the host not limited; no `digest` left). Each is flushed in its own fenced transaction, until the
+flush budget ends (at least a tenth of the budget): a digest with limits waits for its due time and
+a token of every `a:` log (else `MoveDigest` to the tokens' return); then its job is enqueued with
+`DigestDue` (`due_at` and `expires_at` `infinity`, `digest_due_at` now, `digest_lifetime` the job
+lifetime), key `notify.JobKey(DigestKey(org, digest), idx)`, and the digest is marked `sending`,
+pending until the worker freezes the job's body. Failures are `stage=digest`;
+`alerting_digest_flushed` logs each job.
+
+The digest payload is a `Notification` with group key `@digest|<contact point>|<integration>`,
+route and reason `digest`, the union of the members' pause rules in `pauseCheckRules`, no
+`thread`, and `digest` = `{cause, host, from, to, members, keys}`: every member's full payload and
+key, by seq.
+
 ## Retention
 
 Every replica's 24 h maintenance run calls `Prune`, whether `alerting.delivery.enabled` is true
@@ -442,7 +496,9 @@ its routed version (at least 4 h) — it deletes, per organisation:
   latest row is `all_resolved`, once that row or the close is older than `cut`); then dead
   lineages whose latest row is their only one, with it. A dead lineage's latest row stays until
   the lineage goes;
-- at most 10,000 episodes of deleted groups.
+- at most 10,000 episodes of deleted groups;
+- the rate logs not written for 24 hours, and the `sending` digests no longer pending (their job
+  done, gone or frozen); an open digest is never pruned (#633).
 
 It logs `dispatch state pruned` with the counts of rows actually deleted, or
 `alerting_dispatch_prune_failed`.
@@ -466,6 +522,10 @@ by the dispatcher:
 | `dash_alerting_policy_cutover_deferred_total` | counter | cuts dropped because a deadline before B was left (a failing or unreached group) |
 | `dash_alerting_dispatch_cutover_total` | counter; `outcome` (`switched`, `waiting`, `deferred`, `failed`) | switch attempts |
 | `dash_alerting_dispatch_flush_lag_seconds` | histogram | time from a deadline to its decision |
+| `dash_alerting_coalesced_total` | counter; `cause` (`rate_limit`, `schedule`) | notifications coalesced into digests (#633) |
+| `dash_alerting_digest_jobs_total` | counter; `cause` | digest jobs enqueued |
+| `dash_alerting_host_unknown_total` | counter | notifications coalesced for an unknown host |
+| `dash_alerting_rate_limits_active` | gauge | 1 while the rate limits are active |
 
 The gauges read 0 whenever the term ends (the candidate calls `EndTerm` on every exit of a term,
 `leader.Deps.OnTermEnd`) and when `serve` shuts down.
@@ -478,7 +538,8 @@ delivery worker and the dispatcher, and needs a KEK: `serve` and `config check -
 not run (its retention still does, and the integrations are still registered, so webhook
 contact points can be created, read and updated), the outbox is left unconsumed, start-up logs `alerting delivery disabled: no notification is enqueued
 or sent`, and a test send answers `409 delivery_disabled`. The dispatcher also uses
-`server.public_url` and `alerting.delivery.job_lifetime`.
+`server.public_url`, `alerting.delivery.job_lifetime` and `alerting.delivery.host_limits`
+(#633; [operating](../operations/alerting.md#rate-limits-and-digests)).
 
 ## Tests
 

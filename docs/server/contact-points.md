@@ -117,6 +117,12 @@ its OpenAPI response schema.
 | `/isDefault` | boolean, default `false`; one default per organisation | `contact.isDefault.invalid` |
 | `/isFallback` | boolean (#577): the organisation's fallback contact point, which receives the pipeline meta-alerts ([pipeline watchdog](alert-watchdog.md)); one live fallback per organisation. Create: absent is `false`. Save: absent keeps the stored flag (an older client never clears it); only an explicit `false` clears it | `contact.isFallback.invalid` |
 | `/delivery/retries`, `/delivery/timeoutSeconds`, `/delivery/sendResolved` | 0 to 10 (default 5), 1 to 30 (default 10), boolean (default `true`) | `contact.delivery.<name>.invalid` |
+| `/delivery/rateLimit` | absent or `null` (no limit), or exactly `{count, intervalSeconds}` (#633, [rate limits](#rate-limits-and-digests)) | `contact.delivery.rateLimit.invalid` |
+| `/delivery/rateLimit/count`, `/delivery/rateLimit/intervalSeconds` | integers, 1 to 1000 and 1 to 3600 | `contact.delivery.rateLimit.<member>.invalid` |
+| `/integrations/<i>/settings/digest` | email only: absent, or `{severities, intervalSeconds}` ([email digest mode](#rate-limits-and-digests)); the object's shape is checked first | `contact.settings.unknown` and the shape's keys |
+| `/integrations/<i>/settings/digest/severities` | 1 to 16 distinct strings | `contact.digest.severities.invalid` |
+| `/integrations/<i>/settings/digest/severities/<j>` | 1 to 64 bytes | `contact.digest.severities.invalid` |
+| `/integrations/<i>/settings/digest/intervalSeconds` | 60 to 86 400 | `contact.digest.intervalSeconds.invalid` |
 | `/templates` | absent, `null` or an object (#573) | `contact.templates.invalid` |
 | `/templates/title`, `/templates/text` | absent, `null` or 1 to 16 384 bytes; then the template check below | `contact.templates.<member>.invalid` |
 | `/integrations` | required, at most 20 | `contact.integrations.invalid` |
@@ -313,6 +319,26 @@ until `D` (the outcome reads), and an issued commit for at most 5 s more (the bu
 COMMIT is issued, so a long lock wait with send time left still commits); every rollback is
 bounded at 5 s (`store.Db.TxWith`), so a stalled connection is dropped by then.
 
+## Rate limits and digests
+
+`delivery.rateLimit` (#633, T16-015) caps the notifications to **each** integration of the contact
+point at `count` per `intervalSeconds`; an email integration's `settings.digest` collects the
+notifications whose alerts all carry one of `severities` into a digest every `intervalSeconds`
+(ALR-055). Both are stored and returned as written; the dispatcher and the workers enforce them
+([dispatcher](alert-dispatcher.md#rate-limits-and-digests), [delivery](alert-delivery.md#the-send-log-and-digests)).
+
+Every read view (create, get, save) carries `limitsState`, the deployment's activation:
+`pending_upgrade` until every replica runs a release that obeys limits (and 115 s have passed),
+`active`, or `deactivated` after an older replica joined. Limits are enforced only while `active`.
+
+**Host rows.** A create or save records, in its transaction, each integration's destination host
+(`notify_integration_hosts`, at the contact point's new `version`): the host of a URL the request
+sets (webhook, Slack), or the email relay's `host`; an integration whose URL is kept has its row
+moved to the new version; a removed integration's row is deleted. With
+`alerting.delivery.host_limits` set, a notification whose integration has no row at the current
+version is coalesced as `host_unknown` and its digest job records the host from the URL before it
+is sent. A save that changes nothing writes nothing.
+
 ## Logs
 
 `contact point saved` (`op` create or update, `contact_point`, `version`, `integrations`,
@@ -322,6 +348,6 @@ bounded at 5 s (`store.Db.TxWith`), so a stalled connection is dropped by then.
 ## Not built yet
 
 The editor screen (ALR-060), "used by" (ALR-063), import (ALR-059), testing unsaved settings,
-`managed_by` beyond the deployment heartbeat's point, name uniqueness, the Slack app (ALR-057), email digests and per-receiver rate limits
-(#633), webhook mTLS and OAuth2 (#602),
+`managed_by` beyond the deployment heartbeat's point, name uniqueness, the Slack app (ALR-057), a
+default rate limit for new contact points, webhook mTLS and OAuth2 (#602),
 the template library and the rule preview (#628), and permission enforcement (#393).
