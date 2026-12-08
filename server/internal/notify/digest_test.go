@@ -123,7 +123,7 @@ func TestComposeDigest(t *testing.T) {
 	d := digestOf(ms)
 	for _, kind := range []string{webhook.Kind, slack.Kind, email.Kind} {
 		title, text, html := notify.ComposeDigest(kind, d, ms)
-		got := title + "\n---\n" + text + "\n---\n" + html + "\n"
+		got := strings.TrimRight(title+"\n---\n"+text+"\n---\n"+html, "\n") + "\n"
 		path := filepath.Join("testdata", "digest", kind+".golden")
 		want, err := os.ReadFile(path) //nolint:gosec // the test's own golden
 		if err != nil {

@@ -187,7 +187,7 @@ and the digest payload are the [dispatcher's](alert-dispatcher.md#rate-limits-an
 code is `internal/notify/limited.go`, `digest.go` and `sendlimit.go`.
 
 **The send log.** In the mark transaction, after the pause check and before the mark, a
-notification job (never a test or a meta job) reads the activation with `LimitsActive()` (`FOR
+notification job (never a test, a meta or a heartbeat send) reads the activation with `LimitsActive()` (`FOR
 SHARE` to COMMIT). While active it takes one token of each `s:` log of the integration (the
 contact point's `rateLimit`, and its host's limit) at Postgres's `clock_timestamp()`, under its
 claim token; the logs are locked in key order, so concurrent workers serialise. Without a token

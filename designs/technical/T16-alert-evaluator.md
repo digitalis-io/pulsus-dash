@@ -912,7 +912,7 @@ coalesced notification gets a `coalesced` decision row.
 - **Email digest mode** (ALR-055). An email integration's `digest {severities, intervalSeconds}`
   coalesces the notifications whose alerts all carry a listed `severity` into a scheduled digest,
   sent unthreaded.
-- **Exempt.** Test sends and the watchdog's meta jobs pass neither log.
+- **Exempt.** Test sends, the watchdog's meta jobs and heartbeat sends (#645) pass neither log.
 - **Capability-gated activation.** Limits, host limits and digest mode are enforced only while
   every live member advertises `rate_limits_v1` (`members.capabilities`) and the last member
   without it was seen more than the liveness TTL (15 s) plus the longest claim (100 s) ago; the
