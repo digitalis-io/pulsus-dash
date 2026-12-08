@@ -157,7 +157,7 @@ and with their exact rules in the [server configuration table](README.md#configu
 | Routing, grouping and per-route timings | [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Acks, the live feed, MTTA and replay (`state-at`) | [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) (#576 part B) |
 | Per-organisation retention classes | [#641](https://github.com/digitalis-io/pulsus-dash/issues/641) |
-| Heartbeat and the alert pack | [#645](https://github.com/digitalis-io/pulsus-dash/issues/645) |
+| The alert pack (self-alerts on leader and clock problems) | [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
 | Backtest and the TS core twin | [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
 | Link states, drift and re-sync | [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
 | Leader-kill chaos gate and capacity bench | [#591](https://github.com/digitalis-io/pulsus-dash/issues/591) |

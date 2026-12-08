@@ -69,7 +69,9 @@ type prepared struct {
 	IsDefault bool
 	// IsFallback is the body's isFallback (#577); nil when absent: a create takes false, a save
 	// keeps the stored flag (an older client never clears it).
-	IsFallback   *bool
+	IsFallback *bool
+	// IsHeartbeat is the body's isHeartbeat (#645), with IsFallback's absent-means-keep rule.
+	IsHeartbeat  *bool
 	Delivery     core.ContactPointDelivery
 	Integrations []integ
 	// Templates are the overrides (#573); nil members are the defaults.
@@ -281,6 +283,13 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 				continue
 			}
 			p.IsFallback = &b
+		case "isHeartbeat":
+			b, ok := v.(bool)
+			if !ok {
+				is.add(ptr, "contact.isHeartbeat.invalid")
+				continue
+			}
+			p.IsHeartbeat = &b
 		case "delivery":
 			decodeDelivery(v, &p.Delivery, is)
 		case "templates":

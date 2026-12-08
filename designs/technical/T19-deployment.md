@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.12-rc · 2026-12-04 |
+| **Version** | 1.14-rc · 2026-12-08 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -206,7 +206,8 @@ kek:        { provider: awsKms, keyId: arn:… }       # awsKms|gcpKms|azureKv|v
 pulsusdb:   [ { name: prod, url: https://pulsusdb.example:3100, credentialsSecret: pdb-prod, tenants: [...] } ]
 selfTelemetry: { enabled: true, binding: prod, tenant: pulsus-dash-self }
 auditExport:   { enabled: false }                   # syslog | otlp (may be a PulsusDB tenant)
-heartbeat:     { receiverSecret: pulsus-dash-heartbeat }   # deployment Watchdog receiver
+heartbeat:     { receiverSecret: pulsus-dash-heartbeat }   # deployment Watchdog receiver: keys url, token;
+                                                          # mounted on the evaluator pods as alerting.heartbeat refs
 airGapped:  false
 ingress:    { className: nginx, tls: { secretName: … } }   # headers are NOT configured here (set by binary)
 networkPolicy: { enabled: true }                            # egress only to PG, Redis, PulsusDB, KMS, allowlisted hosts
@@ -312,9 +313,18 @@ and report `postgres.synchronousStandby: false` in `GET /api/dash/v1/alerting/st
     viewports show "PulsusDB unreachable", and evaluators mark rules `Error`, which notify per error
     policy.
 - **Heartbeat** ([07](../product/07-alerting.md) ALR-070): each org's Watchdog, and a
-  **deployment Watchdog** in the system org for the operator, traverse evaluator → dispatcher →
-  delivery worker and reach an *external* receiver ([T16](T16-alert-evaluator.md) T16-018). That is
-  the only signal that survives a total Dash outage.
+  **deployment Watchdog** in the bootstrap org for the operator, traverse evaluator → dispatcher →
+  delivery worker and reach an *external* receiver ([T16](T16-alert-evaluator.md) T16-018,
+  [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md)). That is the only signal
+  that survives a total Dash outage. The deployment Watchdog is the bootstrap organisation's
+  heartbeat on the contact point `dash-deployment-heartbeat` (`managed_by provisioning:heartbeat`):
+  Helm's `heartbeat.receiverSecret` becomes `alerting.heartbeat.receiver_url_ref` and
+  `receiver_token_ref` on **every evaluator pod**; only the **fenced leader** provisions the point
+  from its own references (a term's first pass, then every 5 min), reports the outcome in
+  `deployment_heartbeat` (`unconfigured`, `pending`, `conflict`, `provisioned`) for every replica's
+  status route, and **never deletes it**. Removal is the operator's: unset the references, roll,
+  `DELETE` the point; a configured leader restores a deleted managed point. API replicas, standbys
+  and workers never provision.
 
 ### 4.7 Sizing guide
 
@@ -499,6 +509,14 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
 #### T19-012 — Self-telemetry never blocks
 **MUST** — If the self-telemetry target is down, self-telemetry MUST be buffered (bounded at
 50 MiB, then dropped with a counter) and MUST NOT block or slow any request, evaluation or delivery.
+
+**The alert pack's install path** (decided in #645, built in
+[#659](https://github.com/digitalis-io/pulsus-dash/issues/659)): the same leader step upserts, through
+the rule service in the bootstrap organisation, the rules `dash-pack-multi-leader`
+(`sum(dash_alerting_leader{service_name="pulsus-dash"}) > 1` for 20 s) and `dash-pack-clock-offset`
+(`max(abs(dash_alerting_clock_offset_seconds)) > 2` for 5 min), `managed_by
+provisioning:alert-pack`, on the binding `pulsus-dash-self` (T19-011), else the configured slug
+(neither: `alertPack: no_binding`), labelled `pulsus_route=fallback` (T19-013).
 
 #### T19-013 — Dash-about-Dash alerts avoid recursion
 **MUST** — Alerts about Dash itself MUST route via the external heartbeat and a `fallback` contact
@@ -731,3 +749,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.11-rc | 2026-12-03 | #580: T19-019 the warning is checked after each members heartbeat until it has warned once (the first replica warns when a second joins); T19-018 built as `server.admin_listen` |
 | 1.12-rc | 2026-12-04 | #577 part A, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md): §4.10 the leader and pipeline rows Postgres can see are pipeline watchdog kinds that page the fallback contact point from any replica; the alert pack (more than one leader, the clock offset) is #645 |
 | 1.13-rc | 2026-12-08 | #630 part A: T19-002 `server.public_url` is at most 40 characters (the push link's base); a longer URL fails start-up |
+| 1.14-rc | 2026-12-08 | #645, [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md): §4.4 `heartbeat.receiverSecret` (keys `url`, `token`) is mounted on the evaluator pods as `alerting.heartbeat` references; §4.6 the deployment Watchdog is provisioned only by the fenced leader as `dash-deployment-heartbeat`, reported in `deployment_heartbeat`, never deleted automatically; §4.10 the alert pack's install path (built in #659) |

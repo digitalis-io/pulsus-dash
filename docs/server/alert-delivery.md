@@ -44,12 +44,19 @@ under RLS. There is no cross-organisation claim.
 
 ```sql
 WITH c AS (SELECT id, (claim_expires_at IS NOT NULL) AS lost FROM delivery_jobs
-  WHERE org_id = $org AND done_at IS NULL AND due_at <= now()
+  WHERE org_id = $org AND done_at IS NULL AND coalesce(send_at, due_at) <= now()
     AND (claim_expires_at IS NULL OR claim_expires_at <= now())
-  ORDER BY due_at LIMIT $n FOR UPDATE SKIP LOCKED)
+  ORDER BY coalesce(send_at, due_at) LIMIT $n FOR UPDATE SKIP LOCKED)
 UPDATE delivery_jobs j SET claimed_by = $worker, claim_token = j.claim_token + 1,
   claim_expires_at = now() + 3 · timeout + 10 s …
+RETURNING …, j.send_at, clock_timestamp() AS db_now
 ```
+
+A heartbeat job is **parked** (#645): due at its `send_at`, with `due_at` past its `expires_at`
+(`delivery_jobs_parked`), so a schema-20 worker, which claims by `due_at` only, reaches it only once
+it expired. `db_now` is the claim statement's `clock_timestamp()`, and the worker's local anchor
+(`ClaimedJob.Local`) is taken just before that statement is sent: see [strict
+expiry](#test-jobs-and-heartbeat-jobs).
 
 - `n` is the number of free slots, at most 32 per organisation and pass. A pass repeats at once
   while it claimed jobs and slots remain free. Otherwise the worker waits for a `NOTIFY` on
@@ -265,7 +272,7 @@ own `recover` logs `alerting_delivery_panic` with the job id, the text `internal
 `secrets.Frames()`, then ends the job `failed`. Neither logs the panic value or a goroutine dump.
 `forbidigo` refuses `debug.Stack` and `runtime.Stack` in `internal/notify` and `internal/egress`.
 
-## Test jobs
+## Test jobs and heartbeat jobs
 
 The [contact points API](contact-points.md#test-send) enqueues a `kind=test` job (#600): one
 attempt (`max_attempts` 1), an absolute `expires_at` (`NewDeliveryJob.ExpiresAt`, the API's
@@ -293,6 +300,20 @@ payload of `notify.TestNotification`. The worker runs it like any job, with thre
 - The send's deadline is `min(start + timeout_ms, expires_at)`, so a send is cut at `expires_at`.
 - Its final attempt row has status `test`; an unknown outcome is never resent (`test outcome
   unknown`).
+
+**Heartbeat jobs (#645)** are *strict* like test jobs (`kind = 'test' OR send_at IS NOT NULL`):
+the claim, the mark (`BumpAttempt`'s guard, the mark's deadline and `lock_timeout`) and the check
+after the mark all refuse a send at or after the local expiry, and a retry whose wait passes it
+expires the job; otherwise a retry moves `send_at` and keeps `due_at`. For both, the expiry is
+checked once more immediately before the notifier is called (past it, the marked attempt and the job
+end `expired`, nothing sent). Unlike a test job, whose send's deadline is min(start + timeout,
+expiry), a heartbeat that started before its expiry runs its full timeout (start + at most 5 s), and
+its mark error before the expiry is
+left to the claim's expiry (whose re-claim, at least 13 s later, is past it), and its rows are
+ordinary notification rows. **The local expiry** is `Local + (expires_at − db_now)` for every job:
+`Local` is taken after the connection and `BEGIN`, just before the claim statement, and `db_now` is
+that statement's clock, so any delay after `Local` only brings the instant earlier, and the checks
+need no Postgres ([heartbeat](alert-heartbeat.md#strict-expiry)).
 
 So a test sends at most once and never after the API answered. `notify.TestReason` maps a job's
 fixed `last_error` to the API's `reason` (`secret_unusable`, `expired`, …). Expired test jobs

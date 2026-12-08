@@ -18,6 +18,8 @@ type metrics struct {
 	pending  prometheus.Gauge
 	deferCut prometheus.Counter
 	cutover  *prometheus.CounterVec
+	// The heartbeat's schedule steps by outcome (#645 §3.6).
+	hbEnqueued *prometheus.CounterVec
 }
 
 func newMetrics(reg prometheus.Registerer) (*metrics, error) {
@@ -43,11 +45,17 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 			Help: "Policy cutovers whose boundary was dropped because pre-boundary work was left (a failed or still due group)."}),
 		cutover: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_dispatch_cutover_total",
 			Help: "Policy switch attempts, by outcome (switched, waiting, deferred, failed)."}, []string{"outcome"}),
+		hbEnqueued: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_heartbeat_enqueued_total",
+			Help: "Heartbeat schedule steps by outcome: enqueued, ahead (nothing new to schedule), stale (the tick was too old), restarted (the schedule began again now), no_destination."},
+			[]string{"outcome"}),
+	}
+	for _, o := range []string{hbEnqueued, hbAhead, hbStale, hbRestarted, hbNoDestination} {
+		m.hbEnqueued.WithLabelValues(o)
 	}
 	if reg == nil {
 		return m, nil
 	}
-	for _, c := range []prometheus.Collector{m.groups, m.sent, m.jobs, m.skipped, m.deferred, m.failed, m.lag, m.pending, m.deferCut, m.cutover} {
+	for _, c := range []prometheus.Collector{m.groups, m.sent, m.jobs, m.skipped, m.deferred, m.failed, m.lag, m.pending, m.deferCut, m.cutover, m.hbEnqueued} {
 		if err := reg.Register(c); err != nil {
 			return nil, err
 		}

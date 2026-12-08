@@ -105,6 +105,7 @@ by `_`. The ones a deployment sets:
 | `kek.provider`, `kek.key_ref`, `kek.extra_key_refs` | `PULSUS_DASH_KEK_PROVIDER`, `PULSUS_DASH_KEK_KEY_REF`, `PULSUS_DASH_KEK_EXTRA_KEY_REFS` | contact point secrets | `file` and a reference to the key-encryption key; unset, the secret store is disabled ([KEK runbook](secrets-kek.md)) |
 | `alerting.lease.ttl`, `.renew`, `.poll` | `PULSUS_DASH_ALERTING_LEASE_TTL`, … | optional | `15s`, `5s`, `2s` ([bounds](../server/alerting-leader.md#configuration)) |
 | `client.http2_low_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_LOW_IN_FLIGHT` | optional | of them, the non-interactive queries (refine, prefetch and background): at least 1 and less than `client.http2_in_flight`, default `10` |
+| `alerting.heartbeat.receiver_url_ref`, `.receiver_token_ref` | `PULSUS_DASH_ALERTING_HEARTBEAT_RECEIVER_URL_REF`, `PULSUS_DASH_ALERTING_HEARTBEAT_RECEIVER_TOKEN_REF` | recommended | secret references to the [deployment heartbeat](#the-deployment-heartbeat)'s receiver URL and optional bearer token |
 
 **Secrets are references, not values.** A `*_ref` key holds `env:NAME` (the value of variable
 `NAME`) or `file:/absolute/path` (the file's contents, one trailing newline removed). A literal is
@@ -133,6 +134,23 @@ Check a configuration without connecting to anything:
 pulsus-dash config check --config pulsus.yaml --for migrate
 pulsus-dash config check --config pulsus.yaml              # for serve
 ```
+
+### The deployment heartbeat
+
+Recommended for every installation: an external dead-man's-switch check that alarms when alerting
+stops ([operating it](alerting.md#the-deployment-heartbeat)). Create a check with a 60 s period and
+a 2 minute grace, put its URL (key `url`) and optional bearer token (key `token`) in a secret, and
+mount it on **every evaluator replica** (with Helm: `heartbeat.receiverSecret` names that secret).
+This release runs every replica with the role `all`, so every replica gets it:
+
+```bash
+PULSUS_DASH_ALERTING_HEARTBEAT_RECEIVER_URL_REF=file:/var/run/secrets/heartbeat/url
+PULSUS_DASH_ALERTING_HEARTBEAT_RECEIVER_TOKEN_REF=file:/var/run/secrets/heartbeat/token
+```
+
+It needs `alerting.delivery.enabled` (and so a KEK). `serve` resolves the references at start and
+refuses to start when a file or variable is missing. Only the alerting leader provisions the
+contact point from them; give every replica the same values.
 
 ## First start
 

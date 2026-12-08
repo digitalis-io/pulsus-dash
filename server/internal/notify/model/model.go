@@ -17,6 +17,30 @@ import (
 // dispatcher group. Such a job already carries no more alerts than its integration sends.
 const MetaGroupKey = "@meta"
 
+// HeartbeatGroupKey is the group key, route id and route path of a heartbeat send (#645): never a
+// dispatcher group (notify_groups refuses it).
+const HeartbeatGroupKey = "@heartbeat"
+
+// HeartbeatNotification is the payload of the organisation's heartbeat send for target, scheduled
+// by tick (#645 §3.3): one firing Watchdog alert, no rule, no alert key, no pause check, no thread.
+func HeartbeatNotification(org core.OrgID, tick, target time.Time) Notification {
+	labels := map[string]string{"alertname": "Watchdog", "pulsus_system": "heartbeat", "severity": "none", "pulsus_state": "firing"}
+	ann := map[string]string{"summary": "The alerting pipeline is working: this notification is sent about once a minute while it does.",
+		"tick": tick.UTC().Format(time.RFC3339Nano), "target": target.UTC().Format(time.RFC3339Nano)}
+	common := make(map[string]string, len(labels))
+	for k, v := range labels {
+		common[k] = v
+	}
+	commonAnn := make(map[string]string, len(ann))
+	for k, v := range ann {
+		commonAnn[k] = v
+	}
+	return Notification{V: 1, GroupKey: HeartbeatGroupKey, Status: "firing", RouteID: HeartbeatGroupKey, Reason: "heartbeat",
+		RoutePath: []string{HeartbeatGroupKey}, GroupLabels: map[string]string{"alertname": "Watchdog"}, CommonLabels: common,
+		CommonAnnotations: commonAnn,
+		Alerts:            []Alert{{Status: "firing", Labels: labels, Annotations: ann, StartsAt: target.UTC(), Fingerprint: core.HeartbeatFingerprint(org)}}}
+}
+
 // Notification is the payload of a delivery job (delivery_jobs.payload, written by #601): one
 // aggregation group's alerts, already filtered by sendResolved.
 type Notification struct {

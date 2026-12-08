@@ -33,18 +33,21 @@ ON CONFLICT (org_id, idem_key) DO NOTHING;
 SELECT pg_notify('dash_delivery_jobs', '');
 
 -- ClaimDeliveryJobs claims due jobs whose claim is absent or expired: claim_token + 1 and a claim
--- of 3·timeout + 10 s (ADR-0074). lost is true when a previous claim expired.
+-- of 3·timeout + 10 s (ADR-0074). lost is true when a previous claim expired. A parked heartbeat
+-- job (#645) is due at its send_at. db_now is clock_timestamp() while this statement runs, not
+-- the transaction's start: the worker's local expiry anchor is taken just before it is sent.
 -- name: ClaimDeliveryJobs :many
 WITH c AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost FROM delivery_jobs d
-  WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND d.due_at <= now()
+  WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND coalesce(d.send_at, d.due_at) <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
-  ORDER BY d.due_at LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED)
+  ORDER BY coalesce(d.send_at, d.due_at) LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED)
 UPDATE delivery_jobs j SET claimed_by = sqlc.arg(worker)::uuid, claim_token = j.claim_token + 1,
   claim_expires_at = now() + make_interval(secs => 3 * j.timeout_ms / 1000.0 + 10)
 FROM c WHERE j.org_id = sqlc.arg(org_id) AND j.id = c.id
 RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration_idx, j.integration_kind, j.kind, j.due_at, j.attempt,
   j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
-  j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, now()::timestamptz AS db_now;
+  j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, j.send_at,
+  clock_timestamp()::timestamptz AS db_now;
 
 -- name: MarkLostUnknown :execrows
 UPDATE notification_deliveries SET status = 'unknown', error_class = 'lost', error = 'claim expired; outcome unknown'
@@ -58,13 +61,14 @@ UPDATE delivery_jobs SET body = sqlc.arg(body), body_hash = sqlc.arg(body_hash),
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND body IS NULL AND done_at IS NULL;
 
 -- BumpAttempt counts a send started, under the claim's token; the row lock serialises the numbers.
--- A test job is never marked at or after its expires_at (#600): the guard reads the clock when
+-- A test job and a parked heartbeat job are never marked at or after their expires_at (#600,
+-- #645): the guard reads the clock when
 -- the row is evaluated (clock_timestamp, re-evaluated when a concurrent update made the statement
 -- wait on the row), and the caller bounds the wait itself (lock_timeout and its context).
 -- name: BumpAttempt :one
 UPDATE delivery_jobs SET attempt = attempt + 1
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL
-  AND (kind <> 'test' OR expires_at > clock_timestamp())
+  AND (NOT (kind = 'test' OR send_at IS NOT NULL) OR expires_at > clock_timestamp())
 RETURNING attempt;
 
 -- name: InsertDelivery :exec
@@ -98,8 +102,11 @@ UPDATE delivery_jobs SET status = sqlc.arg(status), done_at = now(), last_error 
   unknown_pending = false
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
 
+-- RetryDeliveryJob makes the job due again after wait; a parked heartbeat job (#645) moves its
+-- send_at and keeps its due_at (past its expires_at).
 -- name: RetryDeliveryJob :execrows
-UPDATE delivery_jobs SET due_at = now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0),
+UPDATE delivery_jobs SET due_at = CASE WHEN send_at IS NULL THEN now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0) ELSE due_at END,
+  send_at = CASE WHEN send_at IS NULL THEN NULL ELSE now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0) END,
   last_error = sqlc.narg(last_error), claim_expires_at = NULL, unknown_pending = false
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
 
@@ -153,8 +160,13 @@ VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid), sqlc.arg(name), sqlc.arg(
   sqlc.arg(is_default), sqlc.arg(is_fallback), sqlc.arg(version), sqlc.narg(managed_by), sqlc.arg(created_at), sqlc.arg(updated_at),
   sqlc.narg(templates)::jsonb);
 
+-- SetContactPointHeartbeat flags a contact point as the heartbeat point (the itests' seeding; a
+-- separate statement so seeding an older schema never names the column).
+-- name: SetContactPointHeartbeat :exec
+UPDATE contact_points SET is_heartbeat = true WHERE org_id = $1 AND id = $2;
+
 -- name: DeliveryJobsStats :one
-SELECT count(*)::bigint AS pending, min(due_at)::timestamptz AS oldest_due
+SELECT count(*)::bigint AS pending, min(coalesce(send_at, due_at))::timestamptz AS oldest_due
 FROM delivery_jobs WHERE org_id = $1 AND done_at IS NULL;
 
 -- name: PruneDeliveryJobs :execrows

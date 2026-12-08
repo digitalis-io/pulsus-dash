@@ -3993,6 +3993,16 @@ type AlertingContactPointHealth struct {
 	Uid          string   `json:"uid"`
 }
 
+// AlertingDeploymentHeartbeat The deployment heartbeat (#645 §3.8): unconfigured (the leader has no alerting.heartbeat refs), pending (its last attempt failed: reason egress, kek or db), conflict (reason uid_taken or heartbeat_taken: nothing was written) or provisioned; when the leader reported it; the live managed contact point's uid (dash-deployment-heartbeat), null when there is none.
+type AlertingDeploymentHeartbeat struct {
+	ContactPoint *string `json:"contactPoint"`
+	Reason       *string `json:"reason"`
+
+	// ReportedAt ms since the Unix epoch
+	ReportedAt EpochMs `json:"reportedAt"`
+	State      string  `json:"state"`
+}
+
 // AlertingEvaluation The organisation's rule evaluation. evals, errors, late and missed count rule ticks since `since`, the start of the previous whole hour.
 type AlertingEvaluation struct {
 	Errors    int64 `json:"errors"`
@@ -4016,6 +4026,22 @@ type AlertingEvaluation struct {
 
 	// Since ms since the Unix epoch
 	Since EpochMs `json:"since"`
+}
+
+// AlertingHeartbeat The heartbeat (#645, ALR-070): the live heartbeat contact point's uid, whether one of its integrations is enabled, the last tick the dispatcher routed, its last enqueue, the next pending send, and why nothing is scheduled: no_destination (no enabled integration), stale (the last tick routed was too old to schedule, more than 40 s), null when the schedule runs.
+type AlertingHeartbeat struct {
+	Blocked      *string `json:"blocked"`
+	ContactPoint string  `json:"contactPoint"`
+
+	// LastEnqueuedAt ms since the epoch; null is never
+	LastEnqueuedAt *int64 `json:"lastEnqueuedAt"`
+
+	// LastTickAt ms since the epoch; null is never
+	LastTickAt *int64 `json:"lastTickAt"`
+
+	// NextSendAt ms since the epoch; null is none pending
+	NextSendAt *int64 `json:"nextSendAt"`
+	Usable     bool   `json:"usable"`
 }
 
 // AlertingLeader defines model for AlertingLeader.
@@ -4059,8 +4085,14 @@ type AlertingPipeline struct {
 	AlertsTruncated bool    `json:"alertsTruncated"`
 	Blocked         *string `json:"blocked"`
 
+	// DeploymentHeartbeat The deployment heartbeat as the alerting leader last reported it (#645, T19 §4.6), bootstrap organisation only; null without a report or in another organisation. Never this process's own configuration
+	DeploymentHeartbeat *AlertingDeploymentHeartbeat `json:"deploymentHeartbeat"`
+
 	// Fallback null without a live fallback contact point
 	Fallback *AlertingPipelineFallback `json:"fallback"`
+
+	// Heartbeat The organisation's heartbeat (#645); null without a live heartbeat contact point
+	Heartbeat *AlertingHeartbeat `json:"heartbeat"`
 
 	// LastPassAt ms since the epoch; null is never
 	LastPassAt  *int64 `json:"lastPassAt"`
@@ -4469,8 +4501,11 @@ type ContactPoint struct {
 	IsDefault    bool                `json:"isDefault"`
 
 	// IsFallback The organisation's fallback contact point (#577)
-	IsFallback bool   `json:"isFallback"`
-	Name       string `json:"name"`
+	IsFallback bool `json:"isFallback"`
+
+	// IsHeartbeat The organisation's heartbeat contact point (#645)
+	IsHeartbeat bool   `json:"isHeartbeat"`
+	Name        string `json:"name"`
 
 	// Templates A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget.
 	Templates ContactPointTemplates `json:"templates"`
@@ -4497,8 +4532,11 @@ type ContactPointCreate struct {
 	IsDefault    *bool                   `json:"isDefault,omitempty"`
 
 	// IsFallback The organisation's fallback contact point (#577, T16-017): it receives the pipeline meta-alerts. At most one live contact point per organisation (409 fallback_taken)
-	IsFallback *bool  `json:"isFallback,omitempty"`
-	Name       string `json:"name"`
+	IsFallback *bool `json:"isFallback,omitempty"`
+
+	// IsHeartbeat The organisation's heartbeat contact point (#645, ALR-070). At most one live contact point per organisation (409 heartbeat_taken); never the fallback too (422 contact.isHeartbeat.fallback)
+	IsHeartbeat *bool  `json:"isHeartbeat,omitempty"`
+	Name        string `json:"name"`
 
 	// Templates The template overrides; absent, null or {} = the defaults
 	Templates *ContactPointTemplates `json:"templates,omitempty"`
@@ -4552,6 +4590,7 @@ type ContactPointSummary struct {
 	Integrations []IntegrationSummary `json:"integrations"`
 	IsDefault    bool                 `json:"isDefault"`
 	IsFallback   bool                 `json:"isFallback"`
+	IsHeartbeat  bool                 `json:"isHeartbeat"`
 	Name         string               `json:"name"`
 	Uid          string               `json:"uid"`
 	UpdatedAt    time.Time            `json:"updatedAt"`
@@ -4595,8 +4634,11 @@ type ContactPointWrite struct {
 	IsDefault    *bool                   `json:"isDefault,omitempty"`
 
 	// IsFallback The organisation's fallback contact point (#577, T16-017): it receives the pipeline meta-alerts. At most one live contact point per organisation (409 fallback_taken). Absent keeps the stored flag; only an explicit false clears it
-	IsFallback *bool  `json:"isFallback,omitempty"`
-	Name       string `json:"name"`
+	IsFallback *bool `json:"isFallback,omitempty"`
+
+	// IsHeartbeat The organisation's heartbeat contact point (#645, ALR-070): it receives the Watchdog heartbeat about once a minute while the alerting pipeline works. At most one live contact point per organisation (409 heartbeat_taken); never the fallback too (422 contact.isHeartbeat.fallback). Absent keeps the stored flag; only an explicit false clears it
+	IsHeartbeat *bool  `json:"isHeartbeat,omitempty"`
+	Name        string `json:"name"`
 
 	// Templates The template overrides; absent, null or {} = the defaults
 	Templates *ContactPointTemplates `json:"templates,omitempty"`

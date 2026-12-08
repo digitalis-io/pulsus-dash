@@ -90,9 +90,12 @@ type Options struct {
 	// Timing are the default route's timings (default DefaultTiming).
 	Timing Timing
 	// Budget bounds one pass (default 1.5 s).
-	Budget     time.Duration
-	Logger     *slog.Logger
-	Registerer prometheus.Registerer
+	Budget time.Duration
+	// DeliveryPoll is alerting.delivery.poll (default 1 s): the heartbeat's budget (#645) is
+	// derived from it.
+	DeliveryPoll time.Duration
+	Logger       *slog.Logger
+	Registerer   prometheus.Registerer
 }
 
 // Dispatcher is the leader's dispatcher. Work is called by one pass at a time.
@@ -128,6 +131,8 @@ type Dispatcher struct {
 	// term; stampedAt is each organisation's last progress stamp (#577).
 	termStamped map[core.OrgID]bool
 	stampedAt   map[core.OrgID]time.Time
+	// hb is the heartbeat's budget for the delivery poll (#645).
+	hb core.HeartbeatBudget
 
 	hooks hooks
 }
@@ -185,11 +190,14 @@ const (
 	hookSwitchBeforeCommit                   // inside a switch transaction, after its writes
 	hookSwitchCommitted                      // after a switch committed
 	hookPolicyRead                           // inside an ingest transaction, after the policy state was read
+	hookBeforeEnqueue                        // inside an ingest transaction, after the heartbeat's clock read, before its enqueue
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.
 type hooks struct {
 	at func(ctx context.Context, p hookPoint, reason string) error
+	// enqueued gets each heartbeat enqueue's freshness (#645).
+	enqueued func(fresh bool)
 }
 
 func (h hooks) call(ctx context.Context, p hookPoint, reason string) error {
@@ -216,6 +224,9 @@ func New(o Options) (*Dispatcher, error) {
 	if o.JobLifetime <= 0 {
 		o.JobLifetime = defaultJobLifetime
 	}
+	if o.DeliveryPoll <= 0 {
+		o.DeliveryPoll = time.Second
+	}
 	logger := o.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -227,7 +238,7 @@ func New(o Options) (*Dispatcher, error) {
 	return &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{}, stalled: map[groupRef]bool{},
 		stallCursor: map[core.OrgID][32]byte{}, stallTries: map[groupRef]int{},
 		pruneBatch: pruneBatch, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache(),
-		termStamped: map[core.OrgID]bool{}, stampedAt: map[core.OrgID]time.Time{}}, nil
+		termStamped: map[core.OrgID]bool{}, stampedAt: map[core.OrgID]time.Time{}, hb: core.NewHeartbeatBudget(o.DeliveryPoll)}, nil
 }
 
 // writer is the term's fenced writer (*leader.Writer; the itests' own).

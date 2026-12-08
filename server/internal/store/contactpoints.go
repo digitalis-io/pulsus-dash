@@ -50,6 +50,7 @@ type contactPointCols struct {
 	Delivery     string
 	IsDefault    bool
 	IsFallback   bool
+	IsHeartbeat  bool
 	Version      int64
 	ManagedBy    pgtype.Text
 	CreatedAt    pgtype.Timestamptz
@@ -59,8 +60,8 @@ type contactPointCols struct {
 
 func contactPointRow(r contactPointCols) ContactPointRow {
 	out := ContactPointRow{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Name: r.Name, Integrations: []byte(r.Integrations), Delivery: []byte(r.Delivery),
-		IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
-		Templates: optBytes(r.Templates)}
+		IsDefault: r.IsDefault, IsFallback: r.IsFallback, IsHeartbeat: r.IsHeartbeat, Version: r.Version, CreatedAt: r.CreatedAt.Time,
+		UpdatedAt: r.UpdatedAt.Time, Templates: optBytes(r.Templates)}
 	if r.ManagedBy.Valid {
 		m := r.ManagedBy.String
 		out.ManagedBy = &m
@@ -74,6 +75,7 @@ type ContactPointSummaryRow struct {
 	Name         string
 	IsDefault    bool
 	IsFallback   bool
+	IsHeartbeat  bool
 	Version      int64
 	UpdatedAt    time.Time
 	Integrations []IntegrationSummary
@@ -95,7 +97,8 @@ func (t *OrgTx) ListContactPoints(ctx context.Context) ([]ContactPointSummaryRow
 	}
 	out := make([]ContactPointSummaryRow, 0, len(rows))
 	for _, r := range rows {
-		row := ContactPointSummaryRow{UID: r.Uid, Name: r.Name, IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, UpdatedAt: r.UpdatedAt.Time}
+		row := ContactPointSummaryRow{UID: r.Uid, Name: r.Name, IsDefault: r.IsDefault, IsFallback: r.IsFallback, IsHeartbeat: r.IsHeartbeat, Version: r.Version,
+			UpdatedAt: r.UpdatedAt.Time}
 		if err := json.Unmarshal([]byte(r.Integrations), &row.Integrations); err != nil {
 			return nil, fmt.Errorf("store: list contact points: integrations of %s: %w", r.Uid, err)
 		}
@@ -128,13 +131,18 @@ func (t *OrgTx) ContactPointByUID(ctx context.Context, uid string) (ContactPoint
 	return contactPointRow(contactPointCols(r)), nil
 }
 
-// CreateContactPoint inserts r (ID, UID, Name, Delivery, IsDefault, IsFallback, Templates) at
-// version 1 with no integrations; false when the uid is taken (live or deleted). A second default
-// fails with 23505 on contact_points_default, a second fallback on contact_points_fallback
-// (UniqueConstraint).
+// CreateContactPoint inserts r (ID, UID, Name, Delivery, IsDefault, IsFallback, IsHeartbeat,
+// ManagedBy, Templates) at version 1 with no integrations; false when the uid is taken (live or
+// deleted). A second default fails with 23505 on contact_points_default, a second fallback on
+// contact_points_fallback, a second heartbeat point on contact_points_heartbeat
+// (UniqueConstraint); both flags with 23514.
 func (t *OrgTx) CreateContactPoint(ctx context.Context, r ContactPointRow) (bool, error) {
-	n, err := t.q.CreateContactPoint(ctx, dbgen.CreateContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID), Uid: r.UID, Name: r.Name,
-		Delivery: r.Delivery, IsDefault: r.IsDefault, IsFallback: r.IsFallback, Templates: r.Templates})
+	p := dbgen.CreateContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID), Uid: r.UID, Name: r.Name,
+		Delivery: r.Delivery, IsDefault: r.IsDefault, IsFallback: r.IsFallback, IsHeartbeat: r.IsHeartbeat, Templates: r.Templates}
+	if r.ManagedBy != nil {
+		p.ManagedBy = pgtype.Text{String: *r.ManagedBy, Valid: true}
+	}
+	n, err := t.q.CreateContactPoint(ctx, p)
 	if err != nil {
 		return false, fmt.Errorf("store: create contact point: %w", err)
 	}
@@ -150,11 +158,12 @@ func (t *OrgTx) SetContactPointIntegrations(ctx context.Context, id uuid.UUID, i
 	return nil
 }
 
-// UpdateContactPoint writes r's name, integrations, delivery, default and fallback flags and
-// templates (nil: none) at version + 1.
+// UpdateContactPoint writes r's name, integrations, delivery, default, fallback and heartbeat flags
+// and templates (nil: none) at version + 1.
 func (t *OrgTx) UpdateContactPoint(ctx context.Context, r ContactPointRow) error {
 	if err := t.q.UpdateContactPoint(ctx, dbgen.UpdateContactPointParams{Name: r.Name, Integrations: r.Integrations, Delivery: r.Delivery,
-		IsDefault: r.IsDefault, IsFallback: r.IsFallback, Templates: r.Templates, OrgID: pgUUID(t.org), ID: pgUUID(r.ID)}); err != nil {
+		IsDefault: r.IsDefault, IsFallback: r.IsFallback, IsHeartbeat: r.IsHeartbeat, Templates: r.Templates, OrgID: pgUUID(t.org),
+		ID: pgUUID(r.ID)}); err != nil {
 		return fmt.Errorf("store: update contact point: %w", err)
 	}
 	return nil

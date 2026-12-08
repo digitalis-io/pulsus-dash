@@ -60,6 +60,22 @@ type fakeDB struct {
 	writeHook    func(n int) (apply bool, err error)
 	instanceHook func(ctx context.Context, ids []uuid.UUID) error
 	pauseErr     error // RulePaused fails with it when set
+
+	// The heartbeat (#645): the organisations with a heartbeat contact point, the error of their
+	// read, and every heartbeat event inserted (by idem key), with the Write that inserted it.
+	hbOrgs    []core.OrgID
+	hbOrgsErr error
+	hbEvents  map[[32]byte]hbEvent
+	hbWrites  []hbEvent // every InsertHeartbeatEvent call, applied or not
+}
+
+// hbEvent is one heartbeat event insert: its tick, fencing and the Write it ran in (from 1).
+type hbEvent struct {
+	org     core.OrgID
+	tick    time.Time
+	fencing int64
+	write   int
+	at      time.Time
 }
 
 func newFakeDB() *fakeDB {
@@ -73,7 +89,45 @@ func newFakeDB() *fakeDB {
 		acked:    map[core.InstanceKey]bool{},
 		trans:    map[uuid.UUID]core.TransitionRow{},
 		events:   map[[32]byte]core.EventRow{},
+		hbEvents: map[[32]byte]hbEvent{},
 	}
+}
+
+func (f *fakeDB) HeartbeatOrgIDs(context.Context) ([]core.OrgID, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.hbOrgs), f.hbOrgsErr
+}
+
+// InsertHeartbeatEvent records the insert; an applied one inserts the event unless its key is
+// taken (a replay inserts nothing).
+func (x *fakeTx) InsertHeartbeatEvent(_ context.Context, ev core.HeartbeatEvent) (int64, bool, error) {
+	f := x.f
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e := hbEvent{org: x.org, tick: ev.Tick, fencing: ev.Fencing, write: x.n, at: time.Now()}
+	f.hbWrites = append(f.hbWrites, e)
+	if !x.apply {
+		return 0, false, nil
+	}
+	k := core.HeartbeatEventKey(x.org, ev.Tick)
+	if _, ok := f.hbEvents[k]; ok {
+		return 0, false, nil
+	}
+	f.hbEvents[k] = e
+	return int64(1000 + len(f.hbEvents)), true, nil
+}
+
+// heartbeats returns the committed heartbeat events, by tick.
+func (f *fakeDB) heartbeats() []hbEvent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]hbEvent, 0, len(f.hbEvents))
+	for _, e := range f.hbEvents {
+		out = append(out, e)
+	}
+	slices.SortFunc(out, func(a, b hbEvent) int { return a.tick.Compare(b.tick) })
+	return out
 }
 
 // addRule stores spec as the next version of rule id (a new rule when id is zero) and returns id.
@@ -232,7 +286,7 @@ func (f *fakeDB) Write(ctx context.Context, org core.OrgID, fn func(ctx context.
 	if hook != nil {
 		apply, herr = hook(n)
 	}
-	tx := &fakeTx{f: f, apply: apply}
+	tx := &fakeTx{f: f, apply: apply, org: org, n: n}
 	if err := fn(ctx, tx); err != nil {
 		return err
 	}
@@ -242,6 +296,8 @@ func (f *fakeDB) Write(ctx context.Context, org core.OrgID, fn func(ctx context.
 type fakeTx struct {
 	f     *fakeDB
 	apply bool
+	org   core.OrgID
+	n     int // the Write's number
 }
 
 func (x *fakeTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.InstanceKey, []int64, error) {

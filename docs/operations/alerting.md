@@ -166,6 +166,8 @@ checks them without connecting to anything.
 | `alerting.delivery.keep_done` | `24h` | 1 h to 168 h | finished jobs older than this are deleted by the 24 h maintenance run (attempt rows stay 13 months) |
 | `alerting.delivery.job_lifetime` | `24h` | 1 h to 168 h | a notification not sent within this ends `expired`. The dispatcher sets it at enqueue |
 | `alerting.delivery.egress.cluster_cidrs` | `[]` | CIDRs | your cluster's pod, service and node ranges: always denied to deliveries, never excepted |
+| `alerting.heartbeat.receiver_url_ref` | `""` | a secret reference (`env:NAME`, `file:/path`; inline only with `allow_inline_secrets`); needs `alerting.delivery.enabled` | the [deployment heartbeat](#the-deployment-heartbeat)'s receiver URL. Set the same value on every evaluator replica. `""`: this replica provisions nothing |
+| `alerting.heartbeat.receiver_token_ref` | `""` | a secret reference; needs `receiver_url_ref` | an optional bearer token sent with each heartbeat |
 
 Related keys outside `alerting.*`:
 
@@ -373,6 +375,17 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_watchdog_visit_gap_seconds` | histogram | time between two watchdog visits of one organisation, by any replica (G in the bounds) |
 | `dash_alerting_pipeline_notifications_total` | counter; `outcome` (`enqueued`, `delivered`, `failed`, `no_fallback`, `no_destination`, `self`) | meta notifications enqueued and settled; visits that could not send (no fallback, no enabled fallback integration); visits where the fallback itself was failing |
 
+### The heartbeat
+
+| Metric | Type and labels | Meaning |
+|---|---|---|
+| `dash_alerting_heartbeat_ticks_total` | counter; `outcome` (`committed`, `failed`, `fenced`) | heartbeat ticks on the leader; a failed one is retried after 1 s |
+| `dash_alerting_heartbeat_enqueued_total` | counter; `outcome` (`enqueued`, `ahead`, `stale`, `restarted`, `no_destination`) | the dispatcher's schedule steps: jobs enqueued, nothing new needed, a tick too old to schedule, the schedule begun again, no enabled heartbeat integration |
+| `dash_alerting_heartbeat_age_seconds` | gauge | on the leader, the largest time since an organisation's last committed tick (0 elsewhere) |
+| `dash_alerting_heartbeat_deployment` | gauge; `state` (`unconfigured`, `pending`, `conflict`, `provisioned`) | on the leader, 1 on the deployment heartbeat's last reported state |
+
+The heartbeat's real alarm is the external receiver's: these metrics explain it.
+
 ### What to alert on
 
 Alert on the metrics; the logs and tables in the third column find the cause
@@ -391,6 +404,9 @@ Alert on the metrics; the logs and tables in the third column find the cause
 | Rules not evaluated | the watchdog's `rule_not_evaluating` and `evaluation_stalled` meta-alerts reach the fallback contact point ([pipeline alerts](#pipeline-meta-alerts)) | `evaluation.neverEvaluated` and `oldestEvalAgeMs`, and `pipeline.alerts` in the status; `alerting_rule_skipped`, `alerting_rule_plan_refused` |
 | Watchdog not running | `max(time() - dash_alerting_watchdog_last_pass_timestamp_seconds) > 120`, or `sum(increase(dash_alerting_watchdog_passes_total{outcome="error"}[15m])) > 3` | `alerting_watchdog_org_failed`, `alerting_watchdog_failed` |
 | Meta-alerts cannot be sent | `sum(increase(dash_alerting_pipeline_notifications_total{outcome=~"no_fallback\|no_destination"}[15m])) > 0` | `pipeline.blocked` in the status: set a fallback contact point, or enable one of its integrations |
+| Heartbeat (the external receiver) | the receiver's own alarm: no Watchdog notification for its period (60 s) plus its grace (2 min) | [heartbeat runbook](#heartbeat-runbook) |
+| Heartbeat ticks stale | `sum(increase(dash_alerting_heartbeat_enqueued_total{outcome=~"stale\|no_destination"}[15m])) > 0`, or `max(dash_alerting_heartbeat_age_seconds) > 60` | `alerting_heartbeat_stale`, `alerting_heartbeat_commit_failed`; `pipeline.heartbeat.blocked` in the status |
+| Deployment heartbeat not provisioned | `max(dash_alerting_heartbeat_deployment{state=~"pending\|conflict"}) > 0` for 10 min | `pipeline.deploymentHeartbeat` in the status; `alerting_deployment_heartbeat_failed` (reason `egress`, `kek` or `db`), `alerting_deployment_heartbeat_conflict` |
 | Dispatch behind | `max(dash_alerting_outbox_oldest_pending_seconds) > 60` | unconsumed `alert_events` ([nothing is sent](#nothing-is-sent)) |
 | Notifications with nowhere to go | `sum(increase(dash_alerting_dispatch_skipped_total[15m])) > 0` | `alerting_dispatch_no_receiver` (hourly per organisation) |
 | Dispatcher failing | `sum(increase(dash_alerting_dispatch_failed_total[15m])) > 0` | `alerting_dispatch_failed` with `stage` |
@@ -640,10 +656,74 @@ state: nothing is lost, and nothing is sent out of order.
 `no_fallback` or `no_destination` and nothing is sent; the alerts wait and go out once a fallback can
 receive them. Choose a fallback that does not share the failure modes of your default contact point
 (another channel, another provider). A failing fallback is never reported to itself: that is the
-heartbeat's job ([#645](https://github.com/digitalis-io/pulsus-dash/issues/645)).
+[heartbeat](#the-deployment-heartbeat)'s job.
 
 **Changing the fallback.** The new fallback receives a `first` notification with every active
 alert; a notification already queued for the old one may still arrive there.
+
+### The deployment heartbeat
+
+The deployment heartbeat is a dead-man's switch for the whole installation: while alerting works
+end to end, an external receiver gets a Watchdog notification at most every 60 s (about every 52 s
+with the default poll); when any stage stops, it stops, and the receiver alarms
+([heartbeat](../server/alert-heartbeat.md)). Organisations can run their own the same way (a
+contact point with `isHeartbeat`); this one is the operator's.
+
+1. Create a check in an external dead-man's-switch service with a **period of 60 s and a grace of
+   2 minutes**. Keep its URL (and a bearer token, if it wants one) in a secret.
+2. Give **every evaluator replica** the same `alerting.heartbeat.receiver_url_ref` (and
+   `receiver_token_ref`): with Helm, `heartbeat.receiverSecret` names a secret with keys `url` and
+   `token`, mounted on the evaluator pods ([deploying](deploy.md#the-deployment-heartbeat)). It
+   needs `alerting.delivery.enabled` (and so a KEK).
+3. Roll. The **alerting leader, and only it**, creates the contact point `dash-deployment-heartbeat`
+   in the bootstrap organisation (`Deployment heartbeat`, `managed_by provisioning:heartbeat`, one
+   webhook with the URL and bearer token, sealed in the secret store) on its first pass, then
+   checks it every 5 minutes. API replicas, standbys and workers never write it; a leader whose
+   references differ applies its own once per term. A `PUT` of the point is refused
+   (`409 contact_point_managed`).
+
+The leader reports the outcome in `pipeline.deploymentHeartbeat` of `GET …/alerting/status`, read
+from Postgres by any replica:
+
+| `state` | `reason` | Meaning and action |
+|---|---|---|
+| `provisioned` | — | the point matches the leader's references |
+| `unconfigured` | — | the leader has no references; a point already there keeps beating (`contactPoint` set). Logged once per term: `alerting_deployment_heartbeat_unconfigured` |
+| `pending` | `egress` | the webhook refused the URL or token (an `http://` URL without `egress.allow_http`, an unusable token): fix the secret |
+| `pending` | `kek` | the secret store could not seal or read (no KEK, a lost key): [KEK runbook](secrets-kek.md) |
+| `pending` | `db` | a Postgres error; retried after 5 s, doubling to 60 s |
+| `conflict` | `uid_taken` | another contact point holds the uid `dash-deployment-heartbeat` (a deleted one keeps it reserved): it is never touched. Use that point as the bootstrap organisation's heartbeat instead (`isHeartbeat`), or have the database administrator free the uid |
+| `conflict` | `heartbeat_taken` | the bootstrap organisation already has a heartbeat contact point: clear its `isHeartbeat`, or use it instead of the deployment heartbeat |
+
+**Removing it.** Nothing removes the point automatically. Unset the references on every evaluator,
+roll, then `DELETE /api/dash/v1/alerting/contact-points/dash-deployment-heartbeat` (with `If-Match`);
+the heartbeat stops within about a minute and the receiver alarms, so pause the check first. A
+leader that still has the references restores a deleted point (the same id, new secrets, audited
+`contact_point.restore`) on its next pass.
+
+### Heartbeat runbook
+
+The receiver alarmed: no Watchdog notification for more than its grace. Find the stage that stopped:
+
+| Check | Points at |
+|---|---|
+| `GET …/alerting/status`: `leader` is `null` | no leader: [no leader](#no-leader-or-leadership-flapping). The last notification came about a minute after the leader stopped |
+| `pipeline.heartbeat.blocked` is `no_destination` | the heartbeat contact point has no enabled integration |
+| `pipeline.heartbeat.blocked` is `stale`, or `dash_alerting_heartbeat_enqueued_total{outcome="stale"}` grows | ticks reach the dispatcher more than 40 s late: the dispatcher's ingest is blocked or slow (`alerting_dispatch_failed stage=ingest`; locks on `heartbeat_state` or `contact_points` in `pg_locks`) |
+| `dash_alerting_heartbeat_ticks_total{outcome="failed"}` grows | the leader cannot commit its ticks (`alerting_heartbeat_commit_failed`): Postgres errors or locks on `alert_events` |
+| `pipeline.heartbeat.nextSendAt` is in the past and `delivery` pending grows | the workers are not claiming: [nothing is sent](#nothing-is-sent), [deliveries expiring](#deliveries-expiring) |
+| `GET …/contact-points/<uid>` health is failing | the receiver refuses: [receiver unhealthy](#receiver-unhealthy); the fallback also gets `integration_failing` |
+| only previous-release workers are running (a roll) | they never send a heartbeat: finish the roll |
+
+```sql
+-- The schedule and the pending sends (as the organisation, RLS).
+SELECT routed_tick_at, sched_at, enqueued_at, jobs, stale_at, blocked, fencing FROM heartbeat_state;
+SELECT send_at, expires_at, status, attempt, last_error FROM delivery_jobs
+WHERE send_at IS NOT NULL ORDER BY send_at DESC LIMIT 10;
+```
+
+After the repair the heartbeat resumes within about 40 s (a tick, the dispatch and the send); work
+that went stale during the outage is never sent late.
 
 ### Egress denied
 
@@ -744,6 +824,32 @@ names and attempt reasons with the organisation's redaction policy before showin
 can read a rule can still infer a masked value (from the row order, or by trying values against
 the label filter); grant `alert.rule.read` accordingly.
 
+## Upgrading to schema 21
+
+Migration 21 brings the heartbeat (#645). It adds `contact_points.is_heartbeat` (constant default)
+and `delivery_jobs.send_at` (nullable), three `NOT VALID` CHECKs (a heartbeat point is never the
+fallback; a parked job is due only after it expired; no group uses the `@heartbeat` route), the new
+tables `heartbeat_state` and `deployment_heartbeat`, and the definer `heartbeat_org_ids()`: metadata
+only, under a 5 s lock timeout. `pulsus-dash migrate` then builds `contact_points_heartbeat` (one
+live heartbeat point per organisation) and `delivery_jobs_ready` (the claim order) concurrently and
+validates the three CHECKs. Run the migration with the new binary, then roll the replicas.
+
+During the roll:
+
+- While a schema-20 replica leads, the heartbeat pauses (it writes no heartbeat tick). The jobs
+  already scheduled (up to about a minute ahead) are still sent by new workers; a lead longer than
+  about 2 minutes makes the receiver alarm. When a new replica leads again, the schedule restarts
+  at its first tick, and no notification is sent twice.
+- A schema-20 worker never sends a heartbeat: it reaches a heartbeat job only after the job
+  expired. With only old workers, nothing is sent and the receiver alarms: roll the workers within
+  2 minutes, or pause the receiver's check for the roll.
+- A schema-20 API keeps `isHeartbeat` on a PUT that does not know it. It can edit the deployment
+  heartbeat's point; the next leader pass (at most 5 minutes) puts it back. Making the heartbeat
+  point the fallback through an old API fails with a 500 (the CHECK).
+
+Then configure the [deployment heartbeat](#the-deployment-heartbeat), and tell organisations they
+can mark a heartbeat contact point.
+
 ## Upgrading to schema 20
 
 Migration 20 adds `alert_rule_idempotency` (#629): the `Idempotency-Key`s of rule creates, kept 24
@@ -771,8 +877,8 @@ with the new binary, then roll the replicas. A schema-18 replica keeps serving: 
 the watchdog's meta notifications and its contact-point PUT keeps the fallback flag. Integration
 health starts empty at the upgrade: `integration_failing` counts only notifications finished after
 it. Mark one contact point as the fallback (`"isFallback": true`) once the roll is done, or the
-status shows `pipeline.blocked: no_fallback`. The heartbeat and the alert pack follow in
-[#645](https://github.com/digitalis-io/pulsus-dash/issues/645).
+status shows `pipeline.blocked: no_fallback`. The heartbeat follows in schema 21; the alert pack in
+[#659](https://github.com/digitalis-io/pulsus-dash/issues/659).
 
 ## Upgrading to schema 18
 

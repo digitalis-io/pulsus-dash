@@ -35,14 +35,25 @@ func itestCtx(t *testing.T) context.Context {
 
 // fakeClock is a settable Postgres clock.
 type fakeClock struct {
-	mu sync.Mutex
-	t  time.Time
+	mu   sync.Mutex
+	t    time.Time
+	real bool
 }
 
 func (c *fakeClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.real {
+		return time.Now()
+	}
 	return c.t
+}
+
+// Real makes the clock the wall clock (#645: the heartbeat itests run in real time).
+func (c *fakeClock) Real() {
+	c.mu.Lock()
+	c.real = true
+	c.mu.Unlock()
 }
 
 func (c *fakeClock) Set(t time.Time) {

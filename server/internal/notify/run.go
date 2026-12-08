@@ -82,15 +82,15 @@ type job struct {
 // errStop ends a load whose outcome is already decided (written or not).
 var errStop = errors.New("notify: run ended")
 
-// remaining is the job's delivery lifetime left, on the local monotonic clock from the claim.
-func (r *job) remaining() time.Duration {
-	return r.j.ExpiresAt.Sub(r.j.DBNow) - time.Since(r.t0)
-}
+// remaining is the job's delivery lifetime left, to its local expiry.
+func (r *job) remaining() time.Duration { return time.Until(r.expiry()) }
 
-// expiry is a test job's expires_at as one absolute instant on the local monotonic clock: the
-// time Postgres reported left at the claim (expires_at − DBNow), from the local instant taken
-// inside the claim transaction when its rows arrived. The wait for a connection before the
-// claim is never charged (#600). Every check and the send's deadline use this one instant.
+// expiry is the job's expires_at as one absolute instant on the local monotonic clock (#600,
+// #645 §4.3): the time Postgres reported left at the claim (expires_at − DBNow, DBNow the claim
+// statement's clock_timestamp()), from the local instant taken just before the claim statement
+// was sent. The wait for a connection and BEGIN come before that instant and are never charged;
+// every delay after it only makes the instant earlier, so it is never later than the true
+// expires_at, and it holds without Postgres. Every strict check uses this one instant.
 func (r *job) expiry() time.Time {
 	at := r.j.Local
 	if at.IsZero() {
@@ -99,11 +99,16 @@ func (r *job) expiry() time.Time {
 	return at.Add(r.j.ExpiresAt.Sub(r.j.DBNow))
 }
 
-// testExpired reports whether the job is a test job at or past its expires_at.
-func (r *job) testExpired() bool { return r.j.Kind == "test" && !time.Now().Before(r.expiry()) }
+// strict reports whether the job's expires_at is a hard limit on every send start: a test job
+// (#600) or a parked heartbeat job (#645).
+func (r *job) strict() bool { return r.j.Kind == "test" || r.j.SendAt != nil }
+
+// strictExpired reports whether the job is strict and at or past its local expiry.
+func (r *job) strictExpired() bool { return r.strict() && !time.Now().Before(r.expiry()) }
 
 // sendDeadline is the send's deadline: start + the job's timeout, and for a test job no later
-// than its expires_at.
+// than its expires_at. A heartbeat that started before its expiry runs its full timeout (≤ 5 s,
+// #645 §4.3): only its start is bounded by the expiry.
 func (r *job) sendDeadline(start time.Time) time.Time {
 	d := start.Add(r.T)
 	if r.j.Kind == "test" && r.expiry().Before(d) {
@@ -115,7 +120,7 @@ func (r *job) sendDeadline(start time.Time) time.Time {
 // run delivers one claimed job (plan #572 §4).
 func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0 time.Time) {
 	r := &job{w: w, org: org, j: j, t0: t0, T: time.Duration(j.TimeoutMs) * time.Millisecond,
-		info: &HookInfo{Job: j.ID, Token: j.ClaimToken, Attempt: j.Attempt}}
+		info: &HookInfo{Job: j.ID, Token: j.ClaimToken, Attempt: j.Attempt, Local: j.Local}}
 	defer func() {
 		if p := recover(); p != nil {
 			// The panic value is never logged: it can hold anything (T18-030).
@@ -159,9 +164,10 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.retry(ctx, wait, msgLostUnknown)
 		return
 	}
-	// A test job is never sent at or after its expires_at (#600): the API answers its caller by
-	// then. Its clock is the claim's db_now plus the monotonic time since.
-	if j.DBNow.After(j.ExpiresAt) || r.testExpired() {
+	// A strict job (a test job, #600; a heartbeat, #645) is never sent at or after its expires_at:
+	// the API answers its caller by then, a receiver's silence means the pipeline stopped. Its
+	// clock is the local expiry instant.
+	if j.DBNow.After(j.ExpiresAt) || r.strictExpired() {
 		r.expire(ctx, msgNotSent)
 		return
 	}
@@ -180,7 +186,7 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.releaseClaim(ctx)
 		return
 	}
-	if r.testExpired() {
+	if r.strictExpired() {
 		r.releasePlains()
 		r.expire(ctx, msgNotSent)
 		return
@@ -201,15 +207,15 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	var attempt int64
 	var ok, held bool
 	var heldRows int64
-	// A test job's mark runs under its expiry (#600 review r2): the pool acquire, the lock wait and
-	// the statement all end by then (its context and lock_timeout), and the statement re-checks
-	// expires_at against the clock.
+	// A strict job's mark runs under its expiry (#600 review r2, #645): the pool acquire, the lock
+	// wait and the statement all end by then (its context and lock_timeout), and the statement
+	// re-checks expires_at against the clock.
 	mctx, cancelMark := ctx, context.CancelFunc(func() {})
-	if j.Kind == "test" {
+	if r.strict() {
 		mctx, cancelMark = context.WithDeadline(ctx, r.expiry())
 	}
 	err := w.o.DB.Tx(mctx, org, func(ctx context.Context, tx *store.OrgTx) error {
-		if j.Kind == "test" {
+		if r.strict() {
 			if err := tx.SetLockTimeout(ctx, time.Until(r.expiry())); err != nil {
 				return err
 			}
@@ -250,12 +256,13 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		// zeroed first, then the fenced outcome is written (a job another worker holds is left).
 		r.releasePlains()
 		switch {
-		case j.Kind == "test" && err == nil:
+		case r.strict() && err == nil:
 			r.expire(ctx, msgNotSent) // the mark was refused: nothing was written
 			return
-		case j.Kind == "test":
+		case j.Kind == "test", r.strict() && r.strictExpired():
 			// An error leaves the mark ambiguous (its COMMIT may have landed with the answer lost):
-			// reconciled under the job lock and the claim token.
+			// reconciled under the job lock and the claim token. A heartbeat past its expiry ends
+			// expired the same way; before it, it is left to its claim's expiry like any job.
 			r.reconcileMark(ctx)
 			return
 		}
@@ -269,14 +276,19 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.releasePlains()
 		return
 	}
-	if r.testExpired() {
+	if r.strictExpired() {
 		// Marked, but expired before dispatch: nothing is sent; the attempt row and the job end
-		// expired.
+		// expired (#600, #645: no send starts at or after the local expiry).
 		r.releasePlains()
 		r.expireMarked(ctx, attempt)
 		return
 	}
-	rc, o := r.send(ctx, attempt)
+	rc, o, started := r.send(ctx, attempt)
+	if !started {
+		// The local expiry passed at the notifier's boundary (#645 review r1): nothing was sent.
+		r.expireMarked(ctx, attempt)
+		return
+	}
 	if !w.at(hookAfterSend, r.info) {
 		return
 	}
@@ -662,28 +674,42 @@ func (r *job) ctx(attempt int64) *DeliveryCtx {
 }
 
 // send runs Send inside one UseAll over the integration's secrets (T16-022): the values exist
-// only inside it and are zeroed when it returns; its error is the secret store's SendError.
-func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome) {
+// only inside it and are zeroed when it returns; its error is the secret store's SendError. A
+// strict job's expiry is checked once more immediately before the notifier is called: started is
+// false when the send did not start. The send's start and deadline are taken at that boundary,
+// after the secrets are open, so no delay before it shortens the timeout (a test job's deadline is
+// still capped at its expiry, sendDeadline).
+func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool) {
 	w := r.w
 	dc := r.ctx(attempt)
-	start := time.Now()
-	dl := r.sendDeadline(start)
-	dc.Timeout = max(dl.Sub(start), 0)
-	sctx, cancel := context.WithDeadline(ctx, dl)
-	defer cancel()
 	w.m.inFlight.Inc()
 	var rc Receipt
+	var start time.Time
+	notStarted := false
 	err := secrets.UseAll(r.plain, func(bs [][]byte) error {
 		dc.Secrets = make(map[string][]byte, len(bs))
 		for i, k := range r.keys {
 			dc.Secrets[k] = bs[i]
 		}
 		defer func() { dc.Secrets = nil }()
+		w.at(hookBeforeSend, r.info)
+		if r.strictExpired() {
+			notStarted = true
+			return nil
+		}
+		start = time.Now()
+		dl := r.sendDeadline(start)
+		dc.Timeout = max(dl.Sub(start), 0)
+		sctx, cancel := context.WithDeadline(ctx, dl)
+		defer cancel()
 		var err error
 		rc, err = r.nt.Send(sctx, &RenderedNotification{Notification: r.n}, dc)
 		return err
 	})
 	w.m.inFlight.Dec()
+	if notStarted {
+		return Receipt{}, Outcome{}, false
+	}
 	if rc.Latency == 0 {
 		rc.Latency = time.Since(start)
 	}
@@ -692,7 +718,7 @@ func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome) {
 	if errors.As(err, &se) && se.Stack() != "" {
 		w.logger.Error("alerting_delivery_send_panic", "org", r.org.String(), "job", r.j.ID.String(), "error", se.Error(), "frames", se.Stack())
 	}
-	return rc, Classify(err, w.drained.Load() && ctx.Err() != nil)
+	return rc, Classify(err, w.drained.Load() && ctx.Err() != nil), true
 }
 
 // finalise records the attempt's outcome on its row and then decides the job (plan §4).
@@ -825,7 +851,7 @@ func (r *job) expire(ctx context.Context, reason string) {
 // the job expired early (#600 review r4).
 func (r *job) reconcileMark(ctx context.Context) {
 	w := r.w
-	expired := r.testExpired()
+	expired := r.strictExpired()
 	status, lastErr, class := "failed", msgMarkFailed, string(secrets.ClassInternal)
 	if expired {
 		status, lastErr, class = "expired", msgNotSent, ""

@@ -737,3 +737,34 @@ func TestAdminListen(t *testing.T) {
 	_, err := load(t, "server:\n  admin_listen: x\n")
 	wantErr(t, err, "config: server.admin_listen: must be host:port")
 }
+
+// TestHeartbeatConfig (#645 §3.8): alerting.heartbeat's references in YAML and env, the token
+// needing the URL, inline values per allow_inline_secrets, and delivery being required.
+func TestHeartbeatConfig(t *testing.T) {
+	if c := mustLoad(t, ""); c.Alerting.Heartbeat.ReceiverURLRef != "" || c.Alerting.Heartbeat.ReceiverTokenRef != "" {
+		t.Errorf("default heartbeat = %+v, want empty", c.Alerting.Heartbeat)
+	}
+	c := mustLoad(t, "alerting:\n  heartbeat:\n    receiver_url_ref: env:HB_URL\n")
+	if c.Alerting.Heartbeat.ReceiverURLRef != "env:HB_URL" || c.Alerting.Heartbeat.ReceiverTokenRef != "" {
+		t.Errorf("URL only = %+v", c.Alerting.Heartbeat)
+	}
+	c = mustLoad(t, "", "PULSUS_DASH_ALERTING_HEARTBEAT_RECEIVER_URL_REF=file:/run/hb/url", "PULSUS_DASH_ALERTING_HEARTBEAT_RECEIVER_TOKEN_REF=env:HB_TOKEN")
+	if c.Alerting.Heartbeat.ReceiverURLRef != "file:/run/hb/url" || c.Alerting.Heartbeat.ReceiverTokenRef != "env:HB_TOKEN" {
+		t.Errorf("URL and token from env = %+v", c.Alerting.Heartbeat)
+	}
+	_, err := load(t, "alerting:\n  heartbeat:\n    receiver_token_ref: env:HB_TOKEN\n")
+	wantErr(t, err, "config: alerting.heartbeat.receiver_token_ref requires receiver_url_ref")
+	_, err = load(t, "", "PULSUS_DASH_ALERTING_HEARTBEAT_RECEIVER_TOKEN_REF=env:HB_TOKEN")
+	wantErr(t, err, "config: alerting.heartbeat.receiver_token_ref requires receiver_url_ref")
+	_, err = load(t, "alerting:\n  heartbeat:\n    receiver_url_ref: \"https://hb.example.test/ping\"\n")
+	wantErr(t, err, "config: alerting.heartbeat.receiver_url_ref: inline secrets are refused; use env:NAME or file:PATH (or set allow_inline_secrets: true for development)")
+	_, err = load(t, "alerting:\n  heartbeat:\n    receiver_url_ref: env:HB_URL\n    receiver_token_ref: \"s3cret-token\"\n")
+	wantErr(t, err, "config: alerting.heartbeat.receiver_token_ref: inline secrets are refused; use env:NAME or file:PATH (or set allow_inline_secrets: true for development)")
+	if _, err := load(t, "allow_inline_secrets: true\nalerting:\n  heartbeat:\n    receiver_url_ref: \"https://hb.example.test/ping\"\n"); err != nil {
+		t.Errorf("inline with allow_inline_secrets: %v", err)
+	}
+	_, err = load(t, "alerting:\n  delivery:\n    enabled: false\n  heartbeat:\n    receiver_url_ref: env:HB_URL\n")
+	wantErr(t, err, "config: alerting.heartbeat requires alerting.delivery.enabled")
+	_, err = load(t, "alerting:\n  heartbeat:\n    receiver_url_ref: env:HB_URL\n", "PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false")
+	wantErr(t, err, "config: alerting.heartbeat requires alerting.delivery.enabled")
+}

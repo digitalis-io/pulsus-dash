@@ -191,11 +191,19 @@ A create or save runs in one transaction of the organisation, in the secret stor
 6. Write the row (refs only). Setting the fallback flag first takes the organisation's
    contact-point flag lock (`pg_advisory_xact_lock(hashtextextended('pulsus.cpflags:' ‖ org, 0))`)
    and refuses `fallback_taken` while another live contact point holds it; the unique index
-   `contact_points_fallback` backs the check (a 23505 on it maps the same). A save with an equal
-   row and no set or clear of a stored secret is rolled back and answers `changed: false`.
+   `contact_points_fallback` backs the check (a 23505 on it maps the same). Setting the heartbeat
+   flag (`isHeartbeat`, #645) does the same under the same lock: `heartbeat_taken` while another
+   live point holds it, backed by `contact_points_heartbeat`. A point that would be both the
+   heartbeat point and the fallback is a field error at `/isHeartbeat`
+   (`contact.isHeartbeat.fallback`; the CHECK `contact_points_heartbeat_not_fallback`'s 23514 maps
+   the same). A PUT without `isHeartbeat` keeps the stored flag; `false` clears it. A create, save,
+   delete or restore that changes a flagged point notifies `dash_alerting_rules`, so the evaluators
+   discover the organisation's heartbeat within one tick. A save with an equal row and no set or
+   clear of a stored secret is rolled back and answers `changed: false`.
 7. Append `contact_point.create` or `contact_point.update`, whose diff is the RFC 6902 patch of the
    audit images (each slot `{"set": true}`, never `last4` or `rotated_at`, T11-004; `isFallback`
-   appears only while set, so a legacy save that keeps the flag audits no change of it).
+   and `isHeartbeat` appear only while set, so a legacy save that keeps a flag audits no change of
+   it).
 8. Read back the row and its statuses.
 
 | Cause | Status | `code` | Body |
@@ -204,7 +212,8 @@ A create or save runs in one transaction of the organisation, in the secret stor
 | unknown or malformed uid or integration uid | 404 | `not_found` | envelope |
 | invalid members | 422 | `invalid` | envelope with `fields[]` |
 | stale `If-Match` | 409 | `conflict` | `ContactPointConflict {error, current}` (read under the lock) |
-| uid taken (also a deleted one), second default, second fallback, test running, integration disabled, test send with `alerting.delivery.enabled: false` | 409 | `conflict` | envelope, `hint.reason` `uid_taken`, `default_taken`, `fallback_taken`, `test_running`, `integration_disabled`, `delivery_disabled` |
+| uid taken (also a deleted one), second default, second fallback, second heartbeat point, test running, integration disabled, test send with `alerting.delivery.enabled: false` | 409 | `conflict` | envelope, `hint.reason` `uid_taken`, `default_taken`, `fallback_taken`, `heartbeat_taken`, `test_running`, `integration_disabled`, `delivery_disabled` |
+| PUT of a provisioned contact point (`managed_by` starts `provisioning:`, #645), or DELETE of one other than the deployment heartbeat's | 409 | `conflict` | envelope, `hint.reason` `contact_point_managed` |
 | delete of a contact point a notification policy version in `[routedVersion, head]` or a group's receiver reference names (#575) | 409 | `conflict` | envelope, `hint.reason` `contact_point_in_use`, `hint.refs` `{versions: [...], groups: n}` |
 | `If-Match` absent | 428 | `invalid` | envelope |
 | a value written with no KEK configured (possible only with `alerting.delivery.enabled: false`, since delivery needs a KEK, #617) | 503 | `unavailable` | `hint.reason: secret_store_unconfigured` |
@@ -225,6 +234,13 @@ reserved (a create with it answers `uid_taken`), and pending jobs of the contact
 after taking the organisation's routing lock (so a delete racing a save that names the contact
 point lets exactly one commit), and the API answers 409 `contact_point_in_use` with the versions
 and the number of groups (read after the refused transaction; logged as `contact point in use`).
+
+**Provisioned contact points (#645).** The alerting leader provisions the deployment heartbeat's
+point `dash-deployment-heartbeat` (`managed_by provisioning:heartbeat`) from its own
+configuration, as the system actor: `contact_point.create`, `contact_point.update` or
+`contact_point.restore` (a deleted managed point brought back with the same id), with the secret
+events of `ApplyAll` ([heartbeat](alert-heartbeat.md#the-deployment-heartbeat)). Through the API it
+can be read and deleted (the operator's removal step), never edited.
 
 **Audit order.** A create with two secrets appends `secret.set`, `secret.set`,
 `contact_point.create`; a delete `secret.delete` for each secret, then `contact_point.delete`. All
@@ -306,6 +322,6 @@ bounded at 5 s (`store.Db.TxWith`), so a stalled connection is dropped by then.
 ## Not built yet
 
 The editor screen (ALR-060), "used by" (ALR-063), import (ALR-059), testing unsaved settings,
-`managed_by`, name uniqueness, the Slack app (ALR-057), email digests and per-receiver rate limits
+`managed_by` beyond the deployment heartbeat's point, name uniqueness, the Slack app (ALR-057), email digests and per-receiver rate limits
 (#633), webhook mTLS and OAuth2 (#602),
 the template library and the rule preview (#628), and permission enforcement (#393).

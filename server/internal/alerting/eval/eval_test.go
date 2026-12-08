@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -497,5 +498,99 @@ func TestRemovalBeforeCommit(t *testing.T) {
 		if len(h.commitsOf(id)) != 0 {
 			t.Error("the removed rule's result was committed")
 		}
+	})
+}
+
+// TestEvalHeartbeatTicks (#645 §4.1, T16-018): an organisation with a heartbeat contact point and
+// no rules ticks its synthetic rule every 30 s on its own grid, from the newest tick at the term's
+// start; a tick runs no query and commits in its own fenced Write (no WriteEvalBatch); a failed
+// commit retries the same tick after 1 s (lastDone moves only on a commit); a fenced commit ends
+// the term.
+func TestEvalHeartbeatTicks(t *testing.T) {
+	t.Run("ticks", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			db := newFakeDB()
+			db.hbOrgs = []core.OrgID{testOrg}
+			db.writeHook = func(n int) (bool, error) {
+				if n == 3 {
+					return false, errors.New("connection reset")
+				}
+				return true, nil
+			}
+			src := &evaltest.FakeSource{Fn: valueA}
+			h := newHarness(t, db, src, eval.Options{Workers: 2})
+			start := time.Now()
+			h.run(2 * time.Minute)
+			id, off := core.HeartbeatRuleID(testOrg), core.HeartbeatOffset(testOrg)
+			first := time.UnixMilli((start.Add(-off).UnixMilli() / 30000) * 30000).Add(off).UTC()
+			hb := db.heartbeats()
+			if len(hb) < 4 {
+				t.Fatalf("%d heartbeat events in 2 min, want at least 4", len(hb))
+			}
+			writes := map[int]bool{}
+			for i, e := range hb {
+				if want := first.Add(time.Duration(i) * 30 * time.Second); !e.tick.Equal(want) {
+					t.Errorf("event %d tick %v, want %v", i, e.tick, want)
+				}
+				if e.fencing != 1 || e.org != testOrg {
+					t.Errorf("event %d: fencing %d org %v", i, e.fencing, e.org)
+				}
+				if writes[e.write] {
+					t.Errorf("event %d shares Write %d with another event", i, e.write)
+				}
+				writes[e.write] = true
+			}
+			if n := src.Live() + src.MaxLive(); n != 0 {
+				t.Errorf("a heartbeat tick ran a query (%d)", n)
+			}
+			if n := src.CallsOf(id); n != 0 {
+				t.Errorf("%d query calls for the heartbeat rule, want 0", n)
+			}
+			db.mu.Lock()
+			evalBatches, all := len(db.writes), slices.Clone(db.hbWrites)
+			db.mu.Unlock()
+			if evalBatches != 0 {
+				t.Errorf("%d WriteEvalBatch calls, want 0", evalBatches)
+			}
+			var failed *hbEvent
+			for i := range all {
+				if all[i].write == 3 {
+					failed = &all[i]
+				}
+			}
+			if failed == nil {
+				t.Fatal("the third Write inserted no heartbeat event")
+			}
+			var retry *hbEvent
+			for i := range all {
+				if all[i].write > 3 && (retry == nil || all[i].write < retry.write) {
+					retry = &all[i]
+				}
+			}
+			if retry == nil || !retry.tick.Equal(failed.tick) || retry.at.Sub(failed.at) < time.Second {
+				t.Errorf("after the failed commit of %v at %v the next insert is %+v, want the same tick at least 1 s later", failed.tick, failed.at, retry)
+			}
+		})
+	})
+	t.Run("fenced", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			db := newFakeDB()
+			db.hbOrgs = []core.OrgID{testOrg}
+			db.writeHook = func(int) (bool, error) { return false, core.ErrFenced }
+			h := newHarness(t, db, &evaltest.FakeSource{Fn: valueA}, eval.Options{Workers: 2})
+			var err error
+			for range 80 {
+				if err = h.pass(); err != nil && !errors.Is(err, errNoProgress) {
+					break
+				}
+				time.Sleep(500 * time.Millisecond)
+			}
+			if !errors.Is(err, core.ErrFenced) {
+				t.Fatalf("pass returned %v, want core.ErrFenced", err)
+			}
+			if n := len(db.heartbeats()); n != 0 {
+				t.Errorf("%d heartbeat events, want 0", n)
+			}
+		})
 	})
 }

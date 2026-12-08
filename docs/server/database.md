@@ -758,6 +758,31 @@ schema 20 during a roll: it never reads the table and its creates take no key, s
 old replica is ignored. There is no Down section (T11-012); the reverse is dropping the table, which
 loses only the replays of keys under 24 hours old.
 
+## Schema (migration 21)
+
+`server/migrations/00021_heartbeat.sql` (#645, T11 §4.6, ADR-0079, [heartbeat](alert-heartbeat.md))
+adds two columns, three `NOT VALID` CHECKs, two tables and one definer: metadata only, no rewrite
+and no backfill (T11-012), under a 5 s lock timeout.
+
+| Change | Detail |
+|---|---|
+| `contact_points.is_heartbeat` | `boolean NOT NULL DEFAULT false` (a constant default): the organisation's heartbeat point. CHECK `contact_points_heartbeat_not_fallback`: `NOT (is_heartbeat AND is_fallback)` |
+| `delivery_jobs.send_at` | `timestamptz`: a parked heartbeat job's target (NULL for every other job). CHECK `delivery_jobs_parked`: `send_at IS NULL OR due_at > expires_at` |
+| `notify_groups` | CHECK `notify_groups_no_heartbeat`: `route_id <> '@heartbeat'` |
+| `heartbeat_state` | `(org_id)` → `orgs`: `routed_tick_at`, `routed_event_id`, `sched_at`, `sched_tick_at`, `enqueued_at`, `jobs bigint`, `stale_at`, `blocked` (`no_destination` or NULL), `fencing NOT NULL` |
+| `deployment_heartbeat` | `(org_id)` → `orgs`: `state` (`unconfigured`, `pending`, `conflict`, `provisioned`), `reason`, `reported_at`, `fencing` |
+| `heartbeat_org_ids()` | `SECURITY DEFINER`, executable by `pulsus_app` only: the organisations with a live heartbeat point, ids only; it reads each organisation's contact points under its own `pulsus.org_id` (the list of organisations as `rules_for_eval()` reads it) |
+
+Both tables carry the RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE` on each.
+migrate's follow-up step builds `contact_points_heartbeat` (`UNIQUE (org_id) WHERE is_heartbeat AND
+deleted_at IS NULL`) and `delivery_jobs_ready` (`(org_id, coalesce(send_at, due_at)) WHERE done_at
+IS NULL`, the claim order) `CONCURRENTLY`, and validates the three CHECKs. A schema-20 binary serves
+schema 21 during a roll: it never writes `is_heartbeat` or `send_at` (its PUT keeps the flag) and
+never reads the new tables, and its workers' claim (`due_at` only) reaches a parked job only after
+it expired ([operating alerting](../operations/alerting.md#upgrading-to-schema-21)). There is no
+Down section; the reverse is dropping the definer, the two tables, the three CHECKs and the two
+columns, which loses only the heartbeat's own state.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

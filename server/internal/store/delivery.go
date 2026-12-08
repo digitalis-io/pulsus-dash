@@ -37,13 +37,16 @@ type NewDeliveryJob struct {
 	ExpiresAt       time.Time
 	Fencing         int64
 	Payload         []byte
+	// SendAt parks a heartbeat send (#645): claimed from SendAt, expiring at ExpiresAt, its due_at
+	// past ExpiresAt so an older worker never claims it before it expired.
+	SendAt time.Time
 }
 
 // ClaimedJob is a job this worker claimed. Lost is true when the job's previous claim expired.
 // Converted is true when this claim's MarkLostUnknown turned that claim's send mark into an unknown
 // row. Marked is true when an unknown outcome waits for its decision: converted now, or converted
 // by an earlier claimant that died before deciding (delivery_jobs.unknown_pending). DBNow is
-// Postgres's now() at the claim.
+// Postgres's clock_timestamp() while the claim statement ran.
 type ClaimedJob struct {
 	ID             uuid.UUID
 	IdemKey        [32]byte
@@ -69,8 +72,11 @@ type ClaimedJob struct {
 	Lost, Marked    bool
 	Converted       bool
 	DBNow           time.Time
-	// Local is the local monotonic instant taken when the claim's rows arrived, inside the claim
-	// transaction: the anchor of every local deadline derived from expires_at − DBNow (#600).
+	// SendAt is a parked job's send time (#645); nil otherwise.
+	SendAt *time.Time
+	// Local is the local monotonic instant taken inside the claim transaction just before the
+	// claim statement was sent: the anchor of every local deadline derived from expires_at − DBNow
+	// (#600, #645). The wait for a connection and BEGIN come before it.
 	Local time.Time
 }
 
@@ -118,6 +124,7 @@ type ContactPointRow struct {
 	Delivery     []byte
 	IsDefault    bool
 	IsFallback   bool
+	IsHeartbeat  bool
 	Version      int64
 	ManagedBy    *string
 	CreatedAt    time.Time
@@ -175,8 +182,11 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 // a claim of 3·timeout + 10 s), then runs MarkLostUnknown for each job whose previous claim
 // expired and records whether that claim had written a send mark (Marked).
 func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) ([]ClaimedJob, error) {
-	rows, err := t.q.ClaimDeliveryJobs(ctx, dbgen.ClaimDeliveryJobsParams{Worker: pgUUID(worker), OrgID: pgUUID(t.org), N: int32(min(n, 1024))}) // #nosec G115 -- bounded above
+	// The local anchor is taken after the connection and BEGIN, just before the claim statement is
+	// sent; db_now is clock_timestamp() while the statement runs, so db_now ≥ local in real time
+	// and every delay after local only shortens local + (expires_at − db_now) (#645 §4.3).
 	local := time.Now()
+	rows, err := t.q.ClaimDeliveryJobs(ctx, dbgen.ClaimDeliveryJobsParams{Worker: pgUUID(worker), OrgID: pgUUID(t.org), N: int32(min(n, 1024))}) // #nosec G115 -- bounded above
 	if err != nil {
 		return nil, fmt.Errorf("store: claim delivery jobs: %w", err)
 	}
@@ -187,6 +197,10 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) 
 			LostResends: r.LostResends, TimeoutMs: r.TimeoutMs, ExpiresAt: r.ExpiresAt.Time, Body: r.Body, BodyHash: r.BodyHash,
 			ClaimToken: r.ClaimToken, Fencing: r.Fencing, Payload: []byte(r.Payload), CreatedAt: r.CreatedAt.Time, Lost: r.Lost,
 			Marked: r.UnknownPending, DBNow: r.DbNow.Time, Local: local}
+		if r.SendAt.Valid {
+			at := r.SendAt.Time
+			j.SendAt = &at
+		}
 		copy(j.IdemKey[:], r.IdemKey)
 		if j.Lost {
 			if j.Converted, err = t.MarkLostUnknown(ctx, j.ID); err != nil {
@@ -468,13 +482,18 @@ func (t *OrgTx) ContactPointByID(ctx context.Context, id uuid.UUID) (ContactPoin
 // InsertContactPoint inserts a contact point (the itests; the contact-point API is #600).
 func (t *OrgTx) InsertContactPoint(ctx context.Context, r ContactPointRow) error {
 	p := dbgen.InsertContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID), Uid: r.UID, Name: r.Name, Integrations: r.Integrations,
-		Delivery: r.Delivery, IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: ts(r.CreatedAt), UpdatedAt: ts(r.UpdatedAt),
-		Templates: r.Templates}
+		Delivery: r.Delivery, IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, CreatedAt: ts(r.CreatedAt),
+		UpdatedAt: ts(r.UpdatedAt), Templates: r.Templates}
 	if r.ManagedBy != nil {
 		p.ManagedBy = pgtype.Text{String: *r.ManagedBy, Valid: true}
 	}
 	if err := t.q.InsertContactPoint(ctx, p); err != nil {
 		return fmt.Errorf("store: insert contact point: %w", err)
+	}
+	if r.IsHeartbeat {
+		if err := t.q.SetContactPointHeartbeat(ctx, dbgen.SetContactPointHeartbeatParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID)}); err != nil {
+			return fmt.Errorf("store: flag heartbeat contact point: %w", err)
+		}
 	}
 	return nil
 }

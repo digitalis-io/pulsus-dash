@@ -308,7 +308,8 @@ const (
 )
 
 // followUps are the steps, in order.
-var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteIDs, ensureNotifyAlertsKey, ensureInstancesActive, ensureTransitionsRule, ensureContactFallback}
+var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteIDs, ensureNotifyAlertsKey, ensureInstancesActive, ensureTransitionsRule, ensureContactFallback,
+	ensureContactHeartbeat}
 
 // ensureFollowUpIndexes runs every follow-up step on one connection of db.
 func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
@@ -536,4 +537,48 @@ func ensureContactFallback(ctx context.Context, conn *sql.Conn) error {
 	return ensurePlainIndex(ctx, conn, "contact_points_fallback",
 		"CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS contact_points_fallback ON public.contact_points (org_id) WHERE is_fallback AND deleted_at IS NULL",
 		"CREATE UNIQUE INDEX contact_points_fallback ON public.contact_points USING btree (org_id) WHERE (is_fallback AND (deleted_at IS NULL))")
+}
+
+// ensureContactHeartbeat (#645, T11 §4.6), once the schema has the heartbeat: one live heartbeat
+// contact point per organisation (the API checks it under the contact-point flag lock; a 23505 on
+// this index maps to heartbeat_taken), the workers' claim order over coalesce(send_at, due_at), and
+// the three CHECKs migration 21 adds NOT VALID.
+func ensureContactHeartbeat(ctx context.Context, conn *sql.Conn) error {
+	if ok, err := relExists(ctx, conn, "heartbeat_state"); err != nil || !ok {
+		return err
+	}
+	if err := ensurePlainIndex(ctx, conn, "contact_points_heartbeat",
+		"CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS contact_points_heartbeat ON public.contact_points (org_id) WHERE is_heartbeat AND deleted_at IS NULL",
+		"CREATE UNIQUE INDEX contact_points_heartbeat ON public.contact_points USING btree (org_id) WHERE (is_heartbeat AND (deleted_at IS NULL))"); err != nil {
+		return err
+	}
+	if err := ensurePlainIndex(ctx, conn, "delivery_jobs_ready",
+		"CREATE INDEX CONCURRENTLY IF NOT EXISTS delivery_jobs_ready ON public.delivery_jobs (org_id, (coalesce(send_at, due_at))) WHERE done_at IS NULL",
+		"CREATE INDEX delivery_jobs_ready ON public.delivery_jobs USING btree (org_id, COALESCE(send_at, due_at)) WHERE (done_at IS NULL)"); err != nil {
+		return err
+	}
+	for _, c := range []struct{ table, name string }{{"contact_points", "contact_points_heartbeat_not_fallback"},
+		{"delivery_jobs", "delivery_jobs_parked"}, {"notify_groups", "notify_groups_no_heartbeat"}} {
+		if err := validateConstraint(ctx, conn, c.table, c.name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateConstraint validates a NOT VALID CHECK of a follow-up (a scan under SHARE UPDATE
+// EXCLUSIVE, which blocks no writer); a valid one is left alone.
+func validateConstraint(ctx context.Context, conn *sql.Conn, table, name string) error {
+	var pending bool
+	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = $1
+		AND conrelid = to_regclass('public.' || $2) AND NOT convalidated)`, name, table).Scan(&pending); err != nil {
+		return fmt.Errorf("store: follow-up constraint %s: %w", name, err)
+	}
+	if !pending {
+		return nil
+	}
+	if _, err := conn.ExecContext(ctx, "ALTER TABLE public."+table+" VALIDATE CONSTRAINT "+name); err != nil {
+		return fmt.Errorf("store: follow-up constraint %s: %w", name, err)
+	}
+	return nil
 }

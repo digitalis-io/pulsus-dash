@@ -286,3 +286,94 @@ func TestStatusPipeline(t *testing.T) {
 		})
 	}
 }
+
+// TestStatusHeartbeat (T16-039, #645 §3.5): pipeline.heartbeat is null without a heartbeat point,
+// else its point, usability, last routed tick, last enqueue, next send and block (stale for an
+// organisation whose last tick was stale); pipeline.deploymentHeartbeat is the leader's row of the
+// bootstrap organisation with the live managed point, null without a row and outside the
+// bootstrap organisation.
+func TestStatusHeartbeat(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db, _, _ := migratedDB(t, c, "")
+			org := storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")
+			none, stale := uuid.New(), uuid.New()
+			storetest.Exec(t, db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'org-none', 'None'), ($2, 'org-stale', 'Stale')", none, stale)
+			point := func(o, uid string, disabled bool) string {
+				id := uuid.New()
+				storetest.Exec(t, db.SuperURL, `INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_heartbeat, version, created_at, updated_at)
+					VALUES ($1, $2, $3, $3, jsonb_build_array(jsonb_build_object('uid', 'hook', 'kind', 'webhook', 'disabled', $4::boolean, 'settings', '{}'::jsonb)),
+					'{}', true, 1, now(), now())`, o, id, uid, disabled)
+				return id.String()
+			}
+			hb := point(org, "hb", false)
+			point(stale.String(), "hb-s", false)
+			storetest.Exec(t, db.SuperURL, `INSERT INTO heartbeat_state (org_id, routed_tick_at, routed_event_id, sched_at, sched_tick_at, enqueued_at, jobs, fencing)
+				VALUES ($1, now() - interval '5 seconds', 7, now() + interval '50 seconds', now() - interval '5 seconds', now() - interval '4 seconds', 2, 3)`, org)
+			storetest.Exec(t, db.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind,
+				send_at, due_at, expires_at, max_attempts, timeout_ms, fencing, payload)
+				VALUES ($1, gen_random_uuid(), sha256('a'), $2, 'hook', 0, 'webhook', 'notification', now() + interval '10 seconds',
+				now() + interval '14.4 seconds', now() + interval '13.4 seconds', 3, 5000, 3, '{}'),
+				($1, gen_random_uuid(), sha256('b'), $2, 'hook', 0, 'webhook', 'notification', now() + interval '50 seconds',
+				now() + interval '54.4 seconds', now() + interval '53.4 seconds', 3, 5000, 3, '{}')`, org, hb)
+			storetest.Exec(t, db.SuperURL, `INSERT INTO heartbeat_state (org_id, routed_tick_at, stale_at, fencing) VALUES ($1, now() - interval '50 seconds', now() - interval '5 seconds', 3)`, stale)
+			storetest.Exec(t, db.SuperURL, `INSERT INTO deployment_heartbeat (org_id, state, reason, reported_at, fencing) VALUES ($1, 'provisioned', NULL, now(), 3)`, stale)
+			app, err := store.Open(itestCtx(t), db.AppURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer app.Close()
+			read := func(o string) (*heartbeatJSON, *deploymentJSON, string) {
+				t.Helper()
+				srv := httptest.NewServer(gateway.New(gateway.Deps{Org: core.OrgID(uuid.MustParse(o)), AlertingStatus: app.AlertingStatus}))
+				defer srv.Close()
+				code, b := httpGet(t, srv.URL+"/api/dash/v1/alerting/status")
+				var st struct {
+					Pipeline struct {
+						Heartbeat           *heartbeatJSON  `json:"heartbeat"`
+						DeploymentHeartbeat *deploymentJSON `json:"deploymentHeartbeat"`
+					} `json:"pipeline"`
+				}
+				if code != http.StatusOK || json.Unmarshal(b, &st) != nil {
+					t.Fatalf("status of %s: %d %s", o, code, b)
+				}
+				return st.Pipeline.Heartbeat, st.Pipeline.DeploymentHeartbeat, string(b)
+			}
+			h, d, raw := read(org)
+			if h == nil || h.ContactPoint != "hb" || !h.Usable || h.LastTickAt == nil || h.LastEnqueuedAt == nil || h.NextSendAt == nil || h.Blocked != nil {
+				t.Errorf("running: heartbeat %+v (%s)", h, raw)
+			} else if next := time.UnixMilli(*h.NextSendAt); time.Until(next) < 5*time.Second || time.Until(next) > 15*time.Second {
+				t.Errorf("running: nextSendAt %v from now, want the earliest pending send (about 10 s)", time.Until(next))
+			}
+			if d != nil || !strings.Contains(raw, `"deploymentHeartbeat":null`) {
+				t.Errorf("no row: deploymentHeartbeat %+v, want null", d)
+			}
+			if h, d, raw := read(none.String()); h != nil || d != nil || !strings.Contains(raw, `"heartbeat":null`) {
+				t.Errorf("none: heartbeat %+v deployment %+v, want both null", h, d)
+			}
+			if h, d, _ := read(stale.String()); h == nil || h.Blocked == nil || *h.Blocked != "stale" || d != nil {
+				t.Errorf("stale: heartbeat %+v deployment %+v, want blocked stale and no deployment outside the bootstrap organisation", h, d)
+			}
+			storetest.Exec(t, db.SuperURL, "UPDATE contact_points SET integrations = jsonb_set(integrations, '{0,disabled}', 'true') WHERE uid = 'hb'")
+			if h, _, _ := read(org); h == nil || h.Usable || h.Blocked == nil || *h.Blocked != "no_destination" {
+				t.Errorf("disabled: heartbeat %+v, want unusable and no_destination", h)
+			}
+			for _, tc := range []struct{ state, reason string }{{"unconfigured", ""}, {"pending", "egress"}, {"conflict", "uid_taken"}, {"provisioned", ""}} {
+				storetest.Exec(t, db.SuperURL, `INSERT INTO deployment_heartbeat (org_id, state, reason, reported_at, fencing) VALUES ($1, $2, NULLIF($3, ''), now(), 4)
+					ON CONFLICT (org_id) DO UPDATE SET state = excluded.state, reason = excluded.reason, reported_at = excluded.reported_at`, org, tc.state, tc.reason)
+				_, d, raw := read(org)
+				if d == nil || d.State != tc.state || (tc.reason == "") != (d.Reason == nil) || (d.Reason != nil && *d.Reason != tc.reason) || d.ReportedAt == 0 {
+					t.Errorf("%s: deploymentHeartbeat %+v (%s)", tc.state, d, raw)
+				}
+				if d != nil && d.ContactPoint != nil {
+					t.Errorf("%s: contactPoint %s without a managed point", tc.state, *d.ContactPoint)
+				}
+			}
+			storetest.Exec(t, db.SuperURL, `INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, managed_by, version, created_at, updated_at)
+				VALUES ($1, gen_random_uuid(), 'dash-deployment-heartbeat', 'Deployment heartbeat', '[]', '{}', 'provisioning:heartbeat', 1, now(), now())`, org)
+			if _, d, _ := read(org); d == nil || d.ContactPoint == nil || *d.ContactPoint != "dash-deployment-heartbeat" {
+				t.Errorf("managed point live: deploymentHeartbeat %+v, want its contactPoint", d)
+			}
+		})
+	}
+}

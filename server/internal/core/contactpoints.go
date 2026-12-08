@@ -91,6 +91,7 @@ type ContactPoint struct {
 	Name         string
 	IsDefault    bool
 	IsFallback   bool
+	IsHeartbeat  bool // the organisation's heartbeat point (#645)
 	Version      int64
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
@@ -113,6 +114,7 @@ type ContactPointSummary struct {
 	Name         string
 	IsDefault    bool
 	IsFallback   bool
+	IsHeartbeat  bool
 	Version      int64
 	UpdatedAt    time.Time
 	Integrations []ContactPointIntegrationSummary
@@ -153,10 +155,14 @@ func (e *FieldsError) Error() string { return "invalid contact point" }
 
 // The reasons of a ContactPointConflictError.
 const (
-	ConflictStale               = "stale"
-	ConflictUIDTaken            = "uid_taken"
-	ConflictDefaultTaken        = "default_taken"
-	ConflictFallbackTaken       = "fallback_taken"
+	ConflictStale          = "stale"
+	ConflictUIDTaken       = "uid_taken"
+	ConflictDefaultTaken   = "default_taken"
+	ConflictFallbackTaken  = "fallback_taken"
+	ConflictHeartbeatTaken = "heartbeat_taken" // #645: one heartbeat point per organisation
+	// ConflictManaged: a provisioned contact point (managed_by provisioning:…) is not edited
+	// through the API (#645); the deployment heartbeat's may be deleted.
+	ConflictManaged             = "contact_point_managed"
 	ConflictTestRunning         = "test_running"
 	ConflictIntegrationDisabled = "integration_disabled"
 	// ConflictInUse: a notification policy version in [routed, head] or a group's receiver

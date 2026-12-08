@@ -40,6 +40,10 @@ func (e *Evaluator) commit(ctx context.Context, t *term, w writer, start time.Ti
 		keep = append(keep, r)
 	}
 	t.queue = keep
+	// The heartbeat ticks leave the queue first: each commits in its own fenced Write (#645 §4.1).
+	if err := e.commitHeartbeats(ctx, t, w); err != nil {
+		return err
+	}
 	for len(t.queue) > 0 {
 		if time.Since(start) > commitBudget {
 			return nil
@@ -128,5 +132,61 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 			e.o.OnCommit(CommitInfo{Rule: id, Tick: r.j.tick, Started: r.started, Committed: committed, TxDur: txDur})
 		}
 	}
+	return nil
+}
+
+// commitHeartbeats takes the heartbeat results out of the queue and commits each in its own fenced
+// Write: the organisation's heartbeat event (a replay inserts nothing), stamped visible as the
+// last statement (ADR-0076). core.ErrFenced and leader.ErrNotLeader end the term; any other error
+// leaves the tick due (lastDone unchanged) and retries it after 1 s; a commit moves lastDone.
+func (e *Evaluator) commitHeartbeats(ctx context.Context, t *term, w writer) error {
+	keep := t.queue[:0]
+	var hbs []*result
+	for _, r := range t.queue {
+		if r.hb {
+			hbs = append(hbs, r)
+			continue
+		}
+		keep = append(keep, r)
+	}
+	t.queue = keep
+	for i, r := range hbs {
+		id := r.j.rule.ID
+		txStart := time.Now()
+		err := w.Write(ctx, r.j.rule.Org, func(ctx context.Context, tx evalTx) error {
+			evID, ok, err := tx.InsertHeartbeatEvent(ctx, core.HeartbeatEvent{Tick: r.j.tick, Fencing: t.fence.Token})
+			if err != nil || !ok {
+				return err
+			}
+			return tx.StampEventsVisible(ctx, []int64{evID})
+		})
+		txDur := time.Since(txStart)
+		switch {
+		case err == nil:
+		case errors.Is(err, core.ErrFenced), errors.Is(err, leader.ErrNotLeader), ctx.Err() != nil:
+			e.o.Metrics.heartbeatTick("fenced")
+			for _, rest := range hbs[i:] {
+				e.resultTaken(rest.j.rule.ID)
+			}
+			return err
+		default:
+			e.o.Metrics.heartbeatTick("failed")
+			e.log.Warn("alerting_heartbeat_commit_failed", "org", r.j.rule.Org.String(), "tick", r.j.tick.UnixMilli(), "error", err.Error())
+			if rs := t.rules[id]; rs != nil {
+				rs.retryAt = e.o.Clock().Add(retryAfterCommit)
+			}
+			e.resultTaken(id)
+			continue
+		}
+		e.o.Metrics.heartbeatTick("committed")
+		if rs := t.rules[id]; rs != nil {
+			rs.lastDone, rs.held = r.j.tick, false
+		}
+		e.resultTaken(id)
+		if e.o.OnCommit != nil {
+			e.o.OnCommit(CommitInfo{Rule: id, Tick: r.j.tick, Started: r.started, Committed: e.o.Clock(), TxDur: txDur})
+		}
+	}
+	e.o.Metrics.heartbeatAges(t, e.o.Clock())
 	return nil
 }

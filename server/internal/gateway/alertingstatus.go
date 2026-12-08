@@ -92,13 +92,29 @@ type (
 		Delivered  map[string]string `json:"delivered"`
 		Detail     map[string]string `json:"detail"`
 	}
+	alertingHeartbeatJSON struct {
+		ContactPoint   string  `json:"contactPoint"`
+		Usable         bool    `json:"usable"`
+		LastTickAt     *int64  `json:"lastTickAt"`
+		LastEnqueuedAt *int64  `json:"lastEnqueuedAt"`
+		NextSendAt     *int64  `json:"nextSendAt"`
+		Blocked        *string `json:"blocked"`
+	}
+	alertingDeploymentHeartbeatJSON struct {
+		State        string  `json:"state"`
+		Reason       *string `json:"reason"`
+		ReportedAt   int64   `json:"reportedAt"`
+		ContactPoint *string `json:"contactPoint"`
+	}
 	alertingPipelineJSON struct {
-		LastPassAt      *int64                      `json:"lastPassAt"`
-		LeaderGapMs     int64                       `json:"leaderGapMs"`
-		Fallback        *alertingFallbackJSON       `json:"fallback"`
-		Blocked         *string                     `json:"blocked"`
-		Alerts          []alertingPipelineAlertJSON `json:"alerts"`
-		AlertsTruncated bool                        `json:"alertsTruncated"`
+		LastPassAt          *int64                           `json:"lastPassAt"`
+		LeaderGapMs         int64                            `json:"leaderGapMs"`
+		Fallback            *alertingFallbackJSON            `json:"fallback"`
+		Blocked             *string                          `json:"blocked"`
+		Alerts              []alertingPipelineAlertJSON      `json:"alerts"`
+		AlertsTruncated     bool                             `json:"alertsTruncated"`
+		Heartbeat           *alertingHeartbeatJSON           `json:"heartbeat"`
+		DeploymentHeartbeat *alertingDeploymentHeartbeatJSON `json:"deploymentHeartbeat"`
 	}
 	alertingStatusJSON struct {
 		Mode                   string                     `json:"mode"`
@@ -188,6 +204,21 @@ func pipelineJSON(p core.PipelineStatus) alertingPipelineJSON {
 		b := p.Blocked
 		out.Blocked = &b
 	}
+	if h := p.Heartbeat; h != nil {
+		out.Heartbeat = &alertingHeartbeatJSON{ContactPoint: h.ContactPoint, Usable: h.Usable, LastTickAt: epochPtr(h.LastTickAt),
+			LastEnqueuedAt: epochPtr(h.LastEnqueuedAt), NextSendAt: epochPtr(h.NextSendAt)}
+		if h.Blocked != "" {
+			b := h.Blocked
+			out.Heartbeat.Blocked = &b
+		}
+	}
+	if d := p.DeploymentHeartbeat; d != nil {
+		out.DeploymentHeartbeat = &alertingDeploymentHeartbeatJSON{State: string(d.State), ReportedAt: d.ReportedAt.UnixMilli(), ContactPoint: d.ContactPoint}
+		if d.Reason != "" {
+			r := d.Reason
+			out.DeploymentHeartbeat.Reason = &r
+		}
+	}
 	for _, a := range p.Alerts {
 		delivered, detail := a.Delivered, a.Detail
 		if delivered == nil {
@@ -204,6 +235,14 @@ func pipelineJSON(p core.PipelineStatus) alertingPipelineJSON {
 
 func queueJSON(q core.QueueStatus, now time.Time) alertingQueueJSON {
 	return alertingQueueJSON{Pending: q.Pending, OldestAgeMs: ageOrNil(q.Oldest, now)}
+}
+
+// epochPtr is *t in ms since the epoch, or nil.
+func epochPtr(t *time.Time) *int64 {
+	if t == nil {
+		return nil
+	}
+	return epochOrNil(*t)
 }
 
 // epochOrNil is t in ms since the epoch, or nil for the zero time.

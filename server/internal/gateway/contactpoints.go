@@ -69,6 +69,7 @@ type (
 		Name         string                     `json:"name"`
 		IsDefault    bool                       `json:"isDefault"`
 		IsFallback   bool                       `json:"isFallback"`
+		IsHeartbeat  bool                       `json:"isHeartbeat"`
 		Version      int64                      `json:"version"`
 		ETag         string                     `json:"etag"`
 		CreatedAt    time.Time                  `json:"createdAt"`
@@ -101,6 +102,7 @@ type (
 		Name         string                     `json:"name"`
 		IsDefault    bool                       `json:"isDefault"`
 		IsFallback   bool                       `json:"isFallback"`
+		IsHeartbeat  bool                       `json:"isHeartbeat"`
 		Version      int64                      `json:"version"`
 		UpdatedAt    time.Time                  `json:"updatedAt"`
 		Integrations []cpIntegrationSummaryJSON `json:"integrations"`
@@ -132,7 +134,8 @@ type (
 )
 
 func toCPJSON(c core.ContactPoint) cpJSON {
-	out := cpJSON{UID: c.UID, Name: c.Name, IsDefault: c.IsDefault, IsFallback: c.IsFallback, Version: c.Version, ETag: strconv.FormatInt(c.Version, 10),
+	out := cpJSON{UID: c.UID, Name: c.Name, IsDefault: c.IsDefault, IsFallback: c.IsFallback, IsHeartbeat: c.IsHeartbeat, Version: c.Version,
+		ETag:      strconv.FormatInt(c.Version, 10),
 		CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(), Delivery: c.Delivery, Templates: c.Templates, Integrations: make([]cpIntegrationJSON, 0, len(c.Integrations))}
 	for _, i := range c.Integrations {
 		out.Integrations = append(out.Integrations, cpIntegrationJSON{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled, Settings: i.Settings,
@@ -261,7 +264,8 @@ func (a *contactRoutes) list(w http.ResponseWriter, r *http.Request) {
 		for _, i := range s.Integrations {
 			integs = append(integs, cpIntegrationSummaryJSON{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled})
 		}
-		out.Items = append(out.Items, cpSummaryJSON{UID: s.UID, Name: s.Name, IsDefault: s.IsDefault, IsFallback: s.IsFallback, Version: s.Version,
+		out.Items = append(out.Items, cpSummaryJSON{UID: s.UID, Name: s.Name, IsDefault: s.IsDefault, IsFallback: s.IsFallback, IsHeartbeat: s.IsHeartbeat,
+			Version:   s.Version,
 			UpdatedAt: s.UpdatedAt.UTC(), Integrations: integs})
 	}
 	writeJSON(w, http.StatusOK, out)

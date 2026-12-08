@@ -48,6 +48,7 @@ const STUB_CONTACT_POINTS: ContactPointPage = {
       name: 'Ops webhook',
       isDefault: true,
       isFallback: false,
+      isHeartbeat: false,
       version: 1,
       updatedAt: '2026-11-18T09:30:00.000Z',
       integrations: [],

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.22-rc · 2026-12-08 |
+| **Version** | 1.24-rc · 2026-12-08 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -135,7 +135,7 @@ SCN-007).
 | [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy`, `fuzz:gotmpl-sandbox` |
 | [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.9 T16-016; T11 `notification_deliveries`; §4.7 membership at freeze and the per-alert notification route (#576 part A) | `itest:delivery-attempt-record` |
 | [ALR-069](../product/07-alerting.md#alr-069--meta-alert-to-a-fallback-route) | §4.9 T16-017; §4.2 T16-011 the watchdog's lanes ([ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)) | `itest:meta-alert-fallback` |
-| [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.9 T16-018 Watchdog through evaluate → route → deliver | `chaos:heartbeat-stops` (evaluator, router, Postgres each stopped → no heartbeat in 2 min) |
+| [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.9 T16-018 Watchdog through evaluate → schedule → deliver ([ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md)) | `chaos:heartbeat-stops` (leader, ingest, commits, workers, Postgres each stopped → the last arrival by F + 73.4 s or F + W, the receiver alarms) |
 | [ALR-071](../product/07-alerting.md#alr-071--policy-tree-editor-with-traffic-sankey) | §4.8 Sankey over `notification_deliveries` route paths | `itest:sankey-vs-deliveries` |
 | [ALR-072](../product/07-alerting.md#alr-072--routing-simulator) | §4.8 simulator on the dispatcher's compiled tree ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); silences, mute timings, maintenance later | `itest:routing-simulator-parity` |
 | [ALR-073](../product/07-alerting.md#alr-073--route-to-the-owner-of-the-origin-entity) | §4.8 `owner_of_origin` | `itest:route-owner-of-origin` |
@@ -276,7 +276,8 @@ escalation timers only while it holds `job_leases('alerting/leader')`. Every ins
 transition row, outbox row, `nflog` row and delivery-job insert MUST be made in a transaction whose
 first statement is the guard of ADR-0073 §2 (holder, token and expiry checked, the lease row locked
 `FOR SHARE`); a guard that finds no row MUST roll the transaction back and the process MUST stop
-leading. The token MUST increment only on acquisition. A crashed leader MUST be replaced within
+leading. The heartbeat's events, `heartbeat_state`, its jobs and the deployment heartbeat's point and
+`deployment_heartbeat` row (#645) are leader writes too. The token MUST increment only on acquisition. A crashed leader MUST be replaced within
 ttl + poll + state load (≤ 20 s at the default 15 s TTL), which is less than the 30 s minimum
 interval.
 
@@ -380,7 +381,11 @@ snapshot (no organisation sees another's counts), and its `pipeline` health (#57
 watchdog's last visit (`lastPassAt`), the leader gap (`leaderGapMs`), the fallback contact point
 (`uid`, `usable`) or `null`, why meta-alerts are `blocked` (`no_fallback`, `no_destination`) or
 `null`, and the pipeline alerts (firing, then resolved in the last 24 h, at most 100) with what each
-lane's receiver holds. Tick lag p99 is the metric
+lane's receiver holds; and (#645) `pipeline.heartbeat` (`null` without a heartbeat contact point, else
+its uid, `usable`, the last routed tick, the last enqueue, the next send and `blocked`:
+`no_destination`, `stale` or `null`) and `pipeline.deploymentHeartbeat` (the bootstrap
+organisation's `deployment_heartbeat` row as the leader wrote it, with the live managed point;
+`null` without one or in another organisation; never the answering replica's configuration). Tick lag p99 is the metric
 `dash_alerting_tick_lag_seconds`. Every process MUST export the metrics of ADR-0073 §11 on the
 admin port. Leadership MUST NOT affect `/readyz`.
 
@@ -907,14 +912,18 @@ members ([ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)). Integra
 recorded by a trigger on `delivery_jobs` (T11 §4.6); the clear holds 10 min.
 
 #### T16-018 — Heartbeat through the whole pipeline
-*Built by [#645](https://github.com/digitalis-io/pulsus-dash/issues/645) (part B of #577).*
-**MUST** — For every org with a heartbeat receiver (and for the deployment, [T19](T19-deployment.md)
-§4.6), an always-firing internal **Watchdog** rule MUST be evaluated by the alerting leader every 30 s
-and MUST emit a fenced `heartbeat` outbox event each tick; the dispatcher routes it on a dedicated
-route (`group_wait 0`, `repeat_interval 1m`) and a delivery worker sends it to the external receiver
-(PagerDuty, Healthchecks.io-style, Better Stack). There MUST be no side channel that pings the
-receiver directly, so stopping the evaluator, the router or Postgres stops the heartbeat. The
-receiver's grace period SHOULD be set to 2 minutes.
+*Built by [#645](https://github.com/digitalis-io/pulsus-dash/issues/645) (part B of #577),
+[ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md).*
+**MUST** — For every org with a heartbeat contact point (`isHeartbeat`, one per org; and for the
+deployment, [T19](T19-deployment.md) §4.6), an always-firing internal **Watchdog** MUST be ticked by
+the alerting leader every 30 s as a synthetic rule (no `alert_rules` row) and MUST commit a fenced
+`heartbeat` outbox event each tick in its own transaction. The dispatcher MUST turn a tick that is
+still fresh (≤ 40 s) **at its enqueue statement's own clock** into the `@heartbeat` send schedule:
+target-keyed jobs `P = 60 s − W` apart up to the tick + 65 s, outside every group, policy, silence
+and pause; a delivery worker MUST never start a heartbeat send at or after its target + E (parked
+jobs, strict expiry). There MUST be no side channel that pings the receiver directly, so stopping
+the evaluator, the router, the workers or Postgres stops the heartbeat. Two arrivals are at most
+60 s apart; the receiver's period SHOULD be 60 s and its grace 2 minutes.
 
 - **Interactive updates**: integrations with `update_in_place` (Slack `chat.update`, Teams card
   update, PagerDuty dedup key) edit the same message as the incident evolves (acked, origin found,
@@ -1827,6 +1836,7 @@ credentials.
 | 1.21-rc | 2026-12-04 | #577 part A, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md): T16-011 the pipeline watchdog runs lease-free on every replica (one per organisation through a row lock), pages `rule_not_evaluating` after 2 intervals, collapses into `evaluation_stalled`, and raises `no_leader`, `outbox_stalled` and `dispatch_stalled`; the leader gap from `vacant_since`; T16-017 the integration verdict (consecutive failures from a trigger, the exact 15-minute ratio, no floor) and meta-alerts enqueued directly on serialised lanes to the fallback contact point; T16-039 the status's `pipeline` member; T16-018 moves to #645 (part B); §3, §9 and §10 (`itest:meta-alert-fallback`, `chaos:rule-not-evaluating`, `chaos:leader-paging`) |
 | 1.22-rc | 2026-12-08 | #629: §5.1 the rule create's `Idempotency-Key` (24 h, replay with the same canonical spec, 422 with another, concurrent repeats serialised on the key); §10 `itest:rule-create-idempotency` |
 | 1.23-rc | 2026-12-08 | #630 part A: §4.11 as built (the push composition and budget, the compact link and its fixed window, `MaxBase` = 40, the preview's `push`), replacing the "push follow-up" sentence; T16-027 the push default as built (transport #662); T16-019 the push link passes the policy unchanged or the render fails; §5.1 `GET /a/{uid}/{fp}/{win}`; §12 the rejected push link alternatives |
+| 1.24-rc | 2026-12-08 | #645 (part B of #577), [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md): T16-018 the Watchdog is a synthetic per-organisation rule whose tick commits in its own fenced transaction; the dispatcher's `@heartbeat` send schedule (targets P = 60 s − W apart, freshness decided at the enqueue statement's clock) replaces the dedicated route; parked jobs with strict expiry; T16-006 names the heartbeat's leader writes; T16-039 `pipeline.heartbeat` and `pipeline.deploymentHeartbeat`; the alert pack moves to #659 |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

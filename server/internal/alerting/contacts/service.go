@@ -40,9 +40,15 @@ const contactPointUIDs = 12
 // defaultIndex is the unique index of the organisation's default contact point; fallbackIndex
 // that of its fallback (#577, built by migrate's follow-up step).
 const (
-	defaultIndex  = "contact_points_default"
-	fallbackIndex = "contact_points_fallback"
+	defaultIndex   = "contact_points_default"
+	fallbackIndex  = "contact_points_fallback"
+	heartbeatIndex = "contact_points_heartbeat" // #645
+	// heartbeatCheck refuses a contact point both the heartbeat and the fallback (#645).
+	heartbeatCheck = "contact_points_heartbeat_not_fallback"
 )
+
+// errHeartbeatFallback is a body making the heartbeat point the fallback too (#645 §3.5).
+var errHeartbeatFallback = &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/isHeartbeat", Key: "contact.isHeartbeat.fallback"}}}
 
 // errUnchanged rolls back a save that changes nothing.
 var errUnchanged = errors.New("contacts: unchanged")
@@ -140,6 +146,10 @@ func mapErr(err error) error {
 		return &core.ContactPointConflictError{Reason: core.ConflictDefaultTaken}
 	case store.UniqueConstraint(err) == fallbackIndex:
 		return &core.ContactPointConflictError{Reason: core.ConflictFallbackTaken}
+	case store.UniqueConstraint(err) == heartbeatIndex:
+		return &core.ContactPointConflictError{Reason: core.ConflictHeartbeatTaken}
+	case store.CheckConstraint(err) == heartbeatCheck:
+		return errHeartbeatFallback
 	case errors.Is(err, secrets.ErrDisabled):
 		return core.ErrSecretStoreUnconfigured
 	case errors.Is(err, secrets.ErrKEKUnavailable), errors.Is(err, secrets.ErrBinding):
@@ -202,7 +212,8 @@ func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([
 	}
 	out := make([]core.ContactPointSummary, 0, len(rows))
 	for _, r := range rows {
-		sum := core.ContactPointSummary{UID: r.UID, Name: r.Name, IsDefault: r.IsDefault, IsFallback: r.IsFallback, Version: r.Version, UpdatedAt: r.UpdatedAt.UTC(),
+		sum := core.ContactPointSummary{UID: r.UID, Name: r.Name, IsDefault: r.IsDefault, IsFallback: r.IsFallback, IsHeartbeat: r.IsHeartbeat,
+			Version: r.Version, UpdatedAt: r.UpdatedAt.UTC(),
 			Integrations: make([]core.ContactPointIntegrationSummary, 0, len(r.Integrations))}
 		for _, i := range r.Integrations {
 			sum.Integrations = append(sum.Integrations, core.ContactPointIntegrationSummary{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled})
@@ -283,14 +294,23 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 			return fmt.Errorf("contacts: new id: %w", err)
 		}
 		fallback := p.IsFallback != nil && *p.IsFallback
+		heartbeat := p.IsHeartbeat != nil && *p.IsHeartbeat
+		if fallback && heartbeat {
+			return errHeartbeatFallback
+		}
 		if fallback {
 			if err := fallbackFree(ctx, tx, id); err != nil {
 				return err
 			}
 		}
+		if heartbeat {
+			if err := heartbeatFree(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		// The insert locks the new row: ApplyAll's precondition.
 		ok, err := tx.CreateContactPoint(ctx, store.ContactPointRow{ID: id, UID: p.UID, Name: p.Name, Delivery: delivery, IsDefault: p.IsDefault,
-			IsFallback: fallback, Templates: tpl})
+			IsFallback: fallback, IsHeartbeat: heartbeat, Templates: tpl})
 		if err != nil {
 			return err
 		}
@@ -304,7 +324,7 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 		if err := tx.SetContactPointIntegrations(ctx, id, integs); err != nil {
 			return err
 		}
-		view, err := auditView(p.UID, p.Name, p.IsDefault, fallback, p.Delivery, p.Integrations, p.Templates)
+		view, err := auditView(p.UID, p.Name, p.IsDefault, flags{fallback, heartbeat}, p.Delivery, p.Integrations, p.Templates)
 		if err != nil {
 			return err
 		}
@@ -314,6 +334,12 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 		}
 		if err := s.audit(ctx, tx, rc, "contact_point.create", p.UID, diff); err != nil {
 			return err
+		}
+		if heartbeat {
+			// The evaluators discover the new heartbeat organisation at once (#645 §4.1).
+			if err := tx.NotifyAlertingRules(ctx); err != nil {
+				return err
+			}
 		}
 		out, err = s.read(ctx, tx, p.UID)
 		return err
@@ -335,6 +361,9 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		row, err := tx.LockContactPoint(ctx, uid)
 		if err != nil {
 			return err
+		}
+		if provisioned(row) {
+			return &core.ContactPointConflictError{Reason: core.ConflictManaged}
 		}
 		if row.Version != ifMatch {
 			return s.stale(ctx, tx, row)
@@ -397,12 +426,25 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if p.IsFallback != nil {
 			fallback = *p.IsFallback
 		}
+		heartbeat := row.IsHeartbeat
+		if p.IsHeartbeat != nil {
+			heartbeat = *p.IsHeartbeat
+		}
+		if fallback && heartbeat {
+			return errHeartbeatFallback
+		}
 		if fallback && !row.IsFallback {
 			if err := fallbackFree(ctx, tx, row.ID); err != nil {
 				return err
 			}
 		}
-		if p.Name == row.Name && p.IsDefault == row.IsDefault && fallback == row.IsFallback && bytes.Equal(delivery, oldDelivery) &&
+		if heartbeat && !row.IsHeartbeat {
+			if err := heartbeatFree(ctx, tx, row.ID); err != nil {
+				return err
+			}
+		}
+		if p.Name == row.Name && p.IsDefault == row.IsDefault && fallback == row.IsFallback && heartbeat == row.IsHeartbeat &&
+			bytes.Equal(delivery, oldDelivery) &&
 			bytes.Equal(integs, oldIntegs) &&
 			bytes.Equal(tpl, oldTpl) && !secretsChanged(p) {
 			// Nothing to write: the transaction rolls back (no secret SQL wrote anything either).
@@ -412,14 +454,19 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 			return errUnchanged
 		}
 		if err := tx.UpdateContactPoint(ctx, store.ContactPointRow{ID: row.ID, Name: p.Name, Integrations: integs, Delivery: delivery,
-			IsDefault: p.IsDefault, IsFallback: fallback, Templates: tpl}); err != nil {
+			IsDefault: p.IsDefault, IsFallback: fallback, IsHeartbeat: heartbeat, Templates: tpl}); err != nil {
 			return err
 		}
-		before, err := auditView(uid, row.Name, row.IsDefault, row.IsFallback, storedDel, stored, storedTpl)
+		if heartbeat != row.IsHeartbeat {
+			if err := tx.NotifyAlertingRules(ctx); err != nil {
+				return err
+			}
+		}
+		before, err := auditView(uid, row.Name, row.IsDefault, flags{row.IsFallback, row.IsHeartbeat}, storedDel, stored, storedTpl)
 		if err != nil {
 			return err
 		}
-		after, err := auditView(uid, p.Name, p.IsDefault, fallback, p.Delivery, p.Integrations, p.Templates)
+		after, err := auditView(uid, p.Name, p.IsDefault, flags{fallback, heartbeat}, p.Delivery, p.Integrations, p.Templates)
 		if err != nil {
 			return err
 		}
@@ -467,6 +514,11 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 		if err != nil {
 			return err
 		}
+		// The deployment heartbeat's point may be deleted: that is the operator's removal step
+		// (#645 §3.8); any other provisioned point is not the API's to delete.
+		if provisioned(row) && (row.ManagedBy == nil || *row.ManagedBy != core.DeploymentHeartbeatOwner) {
+			return &core.ContactPointConflictError{Reason: core.ConflictManaged}
+		}
 		if row.Version != ifMatch {
 			return s.stale(ctx, tx, row)
 		}
@@ -475,6 +527,11 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 		}
 		if err := tx.SoftDeleteContactPoint(ctx, row.ID); err != nil {
 			return err
+		}
+		if row.IsHeartbeat {
+			if err := tx.NotifyAlertingRules(ctx); err != nil {
+				return err
+			}
 		}
 		return s.audit(ctx, tx, rc, "contact_point.delete", uid, nil)
 	})
@@ -521,4 +578,23 @@ func fallbackFree(ctx context.Context, tx *store.OrgTx, id uuid.UUID) error {
 		return &core.ContactPointConflictError{Reason: core.ConflictFallbackTaken}
 	}
 	return nil
+}
+
+// heartbeatFree takes the organisation's contact-point flag lock and refuses with heartbeat_taken
+// when a live contact point other than id is the heartbeat point (#645; the unique index
+// contact_points_heartbeat backs it).
+func heartbeatFree(ctx context.Context, tx *store.OrgTx, id uuid.UUID) error {
+	taken, err := tx.HeartbeatTaken(ctx, id)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return &core.ContactPointConflictError{Reason: core.ConflictHeartbeatTaken}
+	}
+	return nil
+}
+
+// provisioned reports whether row is a provisioned contact point (managed_by provisioning:…).
+func provisioned(row store.ContactPointRow) bool {
+	return row.ManagedBy != nil && strings.HasPrefix(*row.ManagedBy, core.ProvisioningPrefix)
 }

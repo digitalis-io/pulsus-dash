@@ -53,4 +53,7 @@ type Rule struct {
 	Binding   uuid.UUID          // spec.tenant's binding, else the organisation's first by slug
 	Tenant    core.TenantBinding // the row of Binding this refresh read (Binding == Tenant.ID): the source queries through it (#570)
 	Notify    bool               // spec.notify, default true
+	// Heartbeat marks the organisation's synthetic heartbeat rule (#645 §4.1): no row, no spec, no
+	// query; its tick commits the organisation's heartbeat event.
+	Heartbeat bool
 }

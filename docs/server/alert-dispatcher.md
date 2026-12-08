@@ -91,6 +91,15 @@ episodes in id order (`Fold`):
 t is the event's tick. Every event read is consumed (`consumed_at`), `heartbeat` and `meta`
 events and bodies this release cannot read too.
 
+**The heartbeat's schedule (#645).** Before the batch is consumed, the newest `heartbeat` event of
+the batch becomes the organisation's send schedule: `heartbeat_state` locked `FOR UPDATE`, the
+heartbeat contact point `FOR SHARE`, the Postgres clock read after both, then targets `P = 60 s − W`
+apart up to the tick + 65 s, enqueued as parked jobs by `EnqueueHeartbeatJobs` only while the
+statement's own clock is within 40 s of the tick. No group, episode or nflog row is written, and no
+policy applies ([heartbeat](alert-heartbeat.md#the-schedule-step)). Its budget follows
+`Options.DeliveryPoll` (`alerting.delivery.poll`). Metric:
+`dash_alerting_heartbeat_enqueued_total{outcome}`.
+
 **The first deadline.** A group that gains an episode is created with `next_flush_at =
 max(visible + GroupWait, enabled_at)`, where `visible` is the event's `visible_at` (or
 `created_at` when no stamp reached it) and `enabled_at` is the time of the organisation's first

@@ -113,6 +113,9 @@ func (c *Config) validate() error {
 	if err := c.validateDelivery(); err != nil {
 		return err
 	}
+	if err := c.validateHeartbeat(); err != nil {
+		return err
+	}
 	if !slices.Contains(logLevels, c.Log.Level) {
 		return &Error{Key: "log.level", Msg: errLogLevel}
 	}
@@ -358,3 +361,28 @@ func (c *Config) validateDelivery() error {
 }
 
 var hostPattern = regexp.MustCompile(`^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$`)
+
+// validateHeartbeat checks alerting.heartbeat (#645, T19 §4.6): each reference's syntax (inline per
+// allow_inline_secrets), the token only with the URL, and delivery enabled (the heartbeat is a
+// delivery, so it needs the dispatcher, the workers and a KEK).
+func (c *Config) validateHeartbeat() error {
+	h := c.Alerting.Heartbeat
+	for _, r := range []struct {
+		key string
+		ref SecretRef
+	}{{"alerting.heartbeat.receiver_url_ref", h.ReceiverURLRef}, {"alerting.heartbeat.receiver_token_ref", h.ReceiverTokenRef}} {
+		if r.ref == "" {
+			continue
+		}
+		if err := r.ref.check(c.AllowInlineSecrets); err != nil {
+			return &Error{Key: r.key, Msg: err.Error()}
+		}
+	}
+	if h.ReceiverTokenRef != "" && h.ReceiverURLRef == "" {
+		return &Error{Msg: "alerting.heartbeat.receiver_token_ref requires receiver_url_ref"}
+	}
+	if h.ReceiverURLRef != "" && !c.Alerting.Delivery.Enabled {
+		return &Error{Msg: "alerting.heartbeat requires alerting.delivery.enabled"}
+	}
+	return nil
+}

@@ -82,7 +82,9 @@ embedded in the binary.
    named but not available in this release:
    `role "api" is not available in this release: only "all" is supported`. Any other value is
    `unknown role "bogus" (want all, api, worker, evaluator, notifier or ai)`. Both exit 2.
-3. Build the logger and resolve the app role's URL, and `alerting.lease.dsn_ref` when set (exit 2).
+3. Build the logger and resolve the app role's URL, and `alerting.lease.dsn_ref` and the
+   [deployment heartbeat](alert-heartbeat.md#the-deployment-heartbeat)'s
+   `alerting.heartbeat.receiver_url_ref` and `receiver_token_ref` when set (exit 2).
    An invalid lease URL exits 2 with `config: alerting.lease.dsn_ref: invalid connection string`
    once the pool is opened in step 5.
 4. Verify the client assets before Postgres is contacted or a listener opens
@@ -116,7 +118,8 @@ embedded in the binary.
    `msg=listening addr=…`. If `server.public_url` is set, start the
    [public-URL self-check](#public-url-self-check).
 10. Start the [alerting leader candidate](alerting-leader.md): the lease, the term loop and the
-   `members` heartbeat; the leader's pass is the evaluator, then the dispatcher. A replica whose
+   `members` heartbeat; the leader's pass is the evaluator, then the dispatcher, then (delivery
+   enabled) the [deployment heartbeat](alert-heartbeat.md#the-deployment-heartbeat)'s step. A replica whose
    lease connections are not session-affine keeps serving without candidacy. From here
    `GET /api/dash/v1/alerting/status` answers ([status](alerting-status.md)); before, it is 503.
    The heartbeat runs the [synchronous-standby check](alerting-status.md#the-synchronous-standby-warning).

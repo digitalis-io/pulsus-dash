@@ -72,6 +72,10 @@ type PipelineStatus struct {
 	Blocked    string // "", no_fallback or no_destination
 	Alerts     []PipelineAlert
 	Truncated  bool
+	// Heartbeat is the organisation's heartbeat (#645); nil without a heartbeat contact point.
+	Heartbeat *HeartbeatStatus
+	// DeploymentHeartbeat is the leader's last deployment-heartbeat report (#645); nil without one.
+	DeploymentHeartbeat *DeploymentHeartbeatStatus
 }
 
 // PipelineFallback is the organisation's live fallback contact point: its uid and whether it has
