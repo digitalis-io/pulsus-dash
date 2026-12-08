@@ -59,7 +59,15 @@ WHERE org_id = $1 AND rule_id = $2 AND settled_at IS NULL;
 -- an idle worker that would otherwise sleep to its next poll past the job's expiry.
 UPDATE delivery_jobs SET due_at = least(due_at, now())
 WHERE org_id = sqlc.arg(org_id) AND done_at IS NULL AND last_error = sqlc.arg(held)::text AND expires_at > now()
+  AND digest_due_at IS NULL
   AND payload->'alerts' @> jsonb_build_array(jsonb_build_object('ruleId', sqlc.arg(rule_id)::uuid::text));
+
+-- name: WakeHeldDigestJobs :execrows
+-- #633 §4.7: a resume wakes the held digest jobs that carry the rule among their members' pause
+-- rules (payload.pauseCheckRules, the union); their due_at stays 'infinity'.
+UPDATE delivery_jobs SET digest_due_at = least(digest_due_at, now())
+WHERE org_id = sqlc.arg(org_id) AND done_at IS NULL AND digest_due_at IS NOT NULL AND last_error = sqlc.arg(held)::text
+  AND expires_at > now() AND payload->'pauseCheckRules' @> to_jsonb(sqlc.arg(rule_id)::uuid::text);
 
 -- name: SoftDeleteRule :exec
 UPDATE alert_rules SET deleted_at = now(), etag = etag + 1 WHERE org_id = $1 AND id = $2;

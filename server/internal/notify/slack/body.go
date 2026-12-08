@@ -77,12 +77,13 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	// prefix of the alerts whose text fits (fittingPrefix), so every alert the message names is a
 	// member of it and none beyond (#576 review r2 R2-3: Kept is what the body carries).
 	kept, fallback := len(rn.Alerts), rn.Fallback
+	cut := left
 	if left && rn.Rerender != nil {
-		k, t, ss, fb, err := fittingPrefix(ctx, rn)
+		k, t, ss, fb, fits, err := fittingPrefix(ctx, rn)
 		if err != nil {
 			return notify.RenderResult{}, err
 		}
-		kept, fallback, secs = k, fb, ss
+		kept, fallback, secs, cut = k, fb, ss, !fits
 		if title = t; strings.TrimSpace(title) == "" {
 			title = fallbackTitle
 		}
@@ -100,7 +101,7 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	if err := enc.Encode(&b); err != nil {
 		return notify.RenderResult{}, err
 	}
-	return notify.RenderResult{Body: bytes.TrimSuffix(buf.Bytes(), []byte("\n")), Fallback: fallback, Kept: kept}, nil
+	return notify.RenderResult{Body: bytes.TrimSuffix(buf.Bytes(), []byte("\n")), Fallback: fallback, Kept: kept, Cut: cut}, nil
 }
 
 // maxPrefixTries bounds the downward search of fittingPrefix (each try is one render within the
@@ -114,8 +115,8 @@ const maxPrefixTries = 64
 // assumes a longer prefix never fits where a shorter one does not: best-effort for such
 // templates over more than 64 alerts. When not even the empty prefix fits, the empty render's text
 // is cut as sections cuts it. It returns the prefix length, the title, the sections and the
-// fallback code of that render.
-func fittingPrefix(ctx context.Context, rn *notify.RenderedNotification) (int, string, []string, string, error) {
+// fallback code of that render, and whether it fits (false: the empty render, cut).
+func fittingPrefix(ctx context.Context, rn *notify.RenderedNotification) (int, string, []string, string, bool, error) {
 	try := func(k int) (bool, string, []string, string, error) {
 		t, x, fb, err := rn.Rerender(rn.Alerts[:k])
 		if err != nil {
@@ -129,10 +130,10 @@ func fittingPrefix(ctx context.Context, rn *notify.RenderedNotification) (int, s
 	for k := n - 1; k > low; k-- {
 		ok, t, ss, fb, err := try(k)
 		if err != nil {
-			return 0, "", nil, "", err
+			return 0, "", nil, "", false, err
 		}
 		if ok {
-			return k, t, ss, fb, nil
+			return k, t, ss, fb, true, nil
 		}
 	}
 	// Best-effort past the cap: the largest k in [0, low] that fits by binary search.
@@ -141,7 +142,7 @@ func fittingPrefix(ctx context.Context, rn *notify.RenderedNotification) (int, s
 		k := (lo + hi) / 2
 		ok, t, ss, fb, err := try(k)
 		if err != nil {
-			return 0, "", nil, "", err
+			return 0, "", nil, "", false, err
 		}
 		if ok {
 			best, bt, bss, bfb, lo = k, t, ss, fb, k+1
@@ -150,11 +151,11 @@ func fittingPrefix(ctx context.Context, rn *notify.RenderedNotification) (int, s
 		}
 	}
 	if best >= 0 {
-		return best, bt, bss, bfb, nil
+		return best, bt, bss, bfb, true, nil
 	}
 	// No prefix fits: the empty render, cut.
 	_, t, ss, fb, err := try(0)
-	return 0, t, ss, fb, err
+	return 0, t, ss, fb, false, err
 }
 
 // escape escapes Slack's three control characters.

@@ -34,6 +34,9 @@ const (
 	minTimeout      = 1
 	maxTimeout      = 30
 	integrationUIDs = 8 // characters of a generated integration uid
+	// The integration limit's bounds (#633 §3.3).
+	maxLimitCount    = 1000
+	maxLimitInterval = 3600
 )
 
 // The delivery defaults.
@@ -433,10 +436,37 @@ func decodeDelivery(v any, d *core.ContactPointDelivery, is *issues) {
 				is.add(ptr, "contact.delivery.sendResolved.invalid")
 			}
 			d.SendResolved = b
+		case "rateLimit":
+			d.RateLimit = decodeRateLimit(x, is)
 		default:
 			is.add(ptr, "contact.body.unknown")
 		}
 	}
+}
+
+// decodeRateLimit checks delivery.rateLimit (#633 §3.3): null is none; otherwise exactly
+// {count 1–1000, intervalSeconds 1–3600}. A bad object is /delivery/rateLimit, a broken bound the
+// member's pointer.
+func decodeRateLimit(x any, is *issues) *core.ContactPointRateLimit {
+	if x == nil {
+		return nil
+	}
+	m, ok := x.(map[string]any)
+	_, hasCount := m["count"]
+	_, hasInterval := m["intervalSeconds"]
+	if !ok || len(m) != 2 || !hasCount || !hasInterval {
+		is.add("/delivery/rateLimit", "contact.delivery.rateLimit.invalid")
+		return nil
+	}
+	count, okCount := integer(m["count"], 1, maxLimitCount)
+	every, okEvery := integer(m["intervalSeconds"], 1, maxLimitInterval)
+	if !okCount {
+		is.add("/delivery/rateLimit/count", "contact.delivery.rateLimit.count.invalid")
+	}
+	if !okEvery {
+		is.add("/delivery/rateLimit/intervalSeconds", "contact.delivery.rateLimit.intervalSeconds.invalid")
+	}
+	return &core.ContactPointRateLimit{Count: count, IntervalSeconds: every}
 }
 
 // decodeIntegrations checks each IntegrationWrite; an integration whose kind is unknown or whose

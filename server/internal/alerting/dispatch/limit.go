@@ -3,22 +3,16 @@ package dispatch
 import (
 	"time"
 
-	"github.com/google/uuid"
-
-	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 )
 
-// RateLimit is one limit (notify.RateLimit).
+// The limiter (#633 §3.5) is notify's: the worker's send log uses it too, and notify cannot import
+// this package. These are its names here.
+
+// RateLimit is one limit (notify.RateLimit): at most Count tokens per Interval.
 type RateLimit = notify.RateLimit
 
-// Take is notify.Take.
+// Take is notify.Take: the log at now, whether a token was taken, and when the next one returns.
 func Take(log []time.Time, now time.Time, rl RateLimit) ([]time.Time, bool, time.Time) {
 	return notify.Take(log, now, rl)
 }
-
-// scheduleMatch reports whether an email digest of severities sev takes n (stub).
-func scheduleMatch(n *notify.Notification, sev []string) bool { return false }
-
-// DigestKey is a digest's key (stub).
-func DigestKey(org core.OrgID, digest uuid.UUID) [32]byte { return [32]byte{} }

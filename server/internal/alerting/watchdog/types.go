@@ -52,6 +52,9 @@ const (
 	// ResolvedKeep is how long a resolution no receiver is owed stays listed (the status route's
 	// last 24 hours); an owed one is kept until it is delivered, whatever its age.
 	ResolvedKeep = 24 * time.Hour
+	// LimitsPendingAfter is how long configured rate limits may stay pending an upgrade before
+	// rate_limits_inactive pages (#633).
+	LimitsPendingAfter = 10 * time.Minute
 )
 
 // The alert states. StateMaybeFiring is a receiver state only: a firing whose job's outcome is

@@ -2502,6 +2502,17 @@ export interface components {
             timeoutSeconds: number;
             /** @default true */
             sendResolved: boolean;
+            rateLimit?: components["schemas"]["ContactPointRateLimit"];
+        };
+        /** @description The integration limit (#633, T16-015): at most count notifications per intervalSeconds to each integration of the contact point; the excess is coalesced into one digest per integration, sent when tokens return (nothing is dropped). Absent: no limit. Enforced only while the alerting status rateLimits.state is active. */
+        ContactPointRateLimit: {
+            count: number;
+            intervalSeconds: number;
+        };
+        /** @description Email digest mode (#633, ALR-055): notifications whose alerts all carry one of the severities are collected and mailed as one digest every intervalSeconds; other notifications are mailed at once. */
+        EmailDigest: {
+            severities: string[];
+            intervalSeconds: number;
         };
         IntegrationUid: string;
         /** @description Exactly one of value (plain) or secretValue. */
@@ -2694,6 +2705,7 @@ export interface components {
             auth?: components["schemas"]["EmailAuth"] | null;
             tls?: components["schemas"]["WebhookTLS"] | null;
             helo?: string;
+            digest?: components["schemas"]["EmailDigest"];
         };
         /** @description An email integration's settings on update (#574 §3.3): the relay (host, an LDH name or an IP literal, no MX lookup; port, default 587, 465 or 25 by security; security starttls, tls, or none with egress.allow_plain_smtp); from, to (1 to 50) and cc (0 to 50) mailboxes, display names accepted and never sent; auth and tls only with TLS; helo, default localhost. */
         EmailSettingsWrite: {
@@ -2710,6 +2722,7 @@ export interface components {
             auth?: components["schemas"]["EmailAuthWrite"] | null;
             tls?: components["schemas"]["WebhookTLS"] | null;
             helo?: string;
+            digest?: components["schemas"]["EmailDigest"];
         };
         /** @description An email integration's settings on create; with auth, its password is required. */
         EmailSettingsCreate: {
@@ -2726,6 +2739,7 @@ export interface components {
             auth?: components["schemas"]["EmailAuthCreate"] | null;
             tls?: components["schemas"]["WebhookTLS"] | null;
             helo?: string;
+            digest?: components["schemas"]["EmailDigest"];
         };
         EmailIntegrationWrite: {
             uid?: components["schemas"]["IntegrationUid"];
@@ -2883,6 +2897,11 @@ export interface components {
             templates: components["schemas"]["ContactPointTemplates"];
             integrations: components["schemas"]["Integration"][];
             health?: components["schemas"]["ContactPointHealth"];
+            /**
+             * @description The deployment's rate-limit activation (#633): rateLimit and email digest mode are enforced only while active; pending_upgrade until every replica runs a release that obeys them
+             * @enum {string}
+             */
+            readonly limitsState?: "pending_upgrade" | "active" | "deactivated";
         };
         /** @description The delivery health over the last windowSeconds (T16-016; GET only, read-only), derived as AlertingContactPointHealth (the alerting status) from the same rows, so both agree: test sends are not counted. reason and reasonAt are present when the newest finished notification row was refused (#615); the reason is a fixed token, never the URL or the address. */
         ContactPointHealth: {
@@ -2998,6 +3017,25 @@ export interface components {
             /** @description More than 1000 contact points */
             contactPointsTruncated: boolean;
             pipeline: components["schemas"]["AlertingPipeline"];
+            rateLimits: components["schemas"]["RateLimitsState"];
+        };
+        /** @description The deployment's rate-limit activation (#633, T16-015). Rate limits, host limits and email digest mode are enforced only while state is active: every live member advertises rate_limits_v1 and the last member without it was seen more than 115 s ago. A member without it deactivates them at once. openDigests and pendingDigestJobs are deployment-wide; the rollback procedure waits for both to be 0. */
+        RateLimitsState: {
+            /** @enum {string} */
+            state: "pending_upgrade" | "active" | "deactivated";
+            since: components["schemas"]["EpochMs"];
+            /**
+             * Format: int64
+             * @description Live members without rate_limits_v1
+             */
+            nonCapableMembers: number;
+            /** Format: int64 */
+            openDigests: number;
+            /**
+             * Format: int64
+             * @description Unfinished digest jobs, deployment-wide
+             */
+            pendingDigestJobs: number;
         };
         /** @description The organisation's alerting pipeline health (#577, T16-011, T16-017), from the same snapshot: the pipeline watchdog's last visit, the leader gap, the fallback contact point and its pipeline alerts. lastPassAt is the last visit by any replica (null: never). leaderGapMs is 0 while the alerting/leader lease is held, else the time since it became vacant. blocked says why meta-alerts are not sent: no_fallback (no live fallback contact point) or no_destination (none of its integrations enabled); null when they can be. */
         AlertingPipeline: {
@@ -3057,10 +3095,10 @@ export interface components {
             /** @description At least one of its integrations is enabled */
             usable: boolean;
         };
-        /** @description One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled), deployment (no_leader) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding's details (fixed keys, string values). */
+        /** @description One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled), deployment (no_leader, rate_limits_inactive) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding's details (fixed keys, string values). */
         AlertingPipelineAlert: {
             /** @enum {string} */
-            kind: "rule_not_evaluating" | "evaluation_stalled" | "no_leader" | "outbox_stalled" | "dispatch_stalled" | "integration_failing";
+            kind: "rule_not_evaluating" | "evaluation_stalled" | "no_leader" | "outbox_stalled" | "dispatch_stalled" | "integration_failing" | "rate_limits_inactive";
             subject: string;
             /** @enum {string} */
             state: "firing" | "resolved";
@@ -3096,6 +3134,8 @@ export interface components {
             instance: string;
             name: string;
             roles: string[];
+            /** @description The features the member's binary obeys (#633): rate_limits_v1; [] for an older release */
+            capabilities: string[];
             version: string;
             startedAt: components["schemas"]["EpochMs"];
             heartbeatAt: components["schemas"]["EpochMs"];

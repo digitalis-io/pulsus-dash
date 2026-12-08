@@ -63,6 +63,9 @@ alerting:
     egress:
       cluster_cidrs: []         # the cluster's own ranges (pods, services, nodes): always denied,
                                 # never excepted, for example [10.96.0.0/12, 10.244.0.0/16]
+    host_limits: {}             # per organisation and destination host (lowercase, no port), at most
+                                # count notifications per interval (#633); the same on every replica,
+                                # for example {hooks.example.net: {count: 60, interval: 1m}}
   heartbeat:                    # the deployment heartbeat (docs/operations/alerting.md, T19 §4.6): set
                                 # on every evaluator; only the alerting leader provisions the
                                 # dash-deployment-heartbeat contact point from them. Needs delivery.

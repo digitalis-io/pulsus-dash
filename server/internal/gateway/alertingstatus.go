@@ -46,6 +46,17 @@ type (
 		StartedAt   int64     `json:"startedAt"`
 		HeartbeatAt int64     `json:"heartbeatAt"`
 		IsLeader    bool      `json:"isLeader"`
+		// Capabilities are the features the member's binary obeys (#633); [] for an older one.
+		Capabilities []string `json:"capabilities"`
+	}
+	// rateLimitsJSON is the RateLimitsState schema (#633): the activation and the deployment-wide
+	// digest backlog the rollback waits on.
+	rateLimitsJSON struct {
+		State             string `json:"state"`
+		Since             int64  `json:"since"`
+		NonCapableMembers int64  `json:"nonCapableMembers"`
+		OpenDigests       int64  `json:"openDigests"`
+		PendingDigestJobs int64  `json:"pendingDigestJobs"`
 	}
 	alertingEvaluationJSON struct {
 		Rules           int64  `json:"rules"`
@@ -130,6 +141,7 @@ type (
 		ContactPoints          []alertingContactPointJSON `json:"contactPoints"`
 		ContactPointsTruncated bool                       `json:"contactPointsTruncated"`
 		Pipeline               alertingPipelineJSON       `json:"pipeline"`
+		RateLimits             rateLimitsJSON             `json:"rateLimits"`
 	}
 )
 
@@ -175,8 +187,18 @@ func toStatusJSON(st core.AlertingStatus) alertingStatusJSON {
 		if roles == nil {
 			roles = []string{}
 		}
+		caps := m.Capabilities
+		if caps == nil {
+			caps = []string{}
+		}
 		out.Members = append(out.Members, alertingMemberJSON{Instance: m.Instance, Name: m.Name, Roles: roles, Version: m.Version,
-			StartedAt: m.StartedAt.UnixMilli(), HeartbeatAt: m.Heartbeat.UnixMilli(), IsLeader: leads})
+			StartedAt: m.StartedAt.UnixMilli(), HeartbeatAt: m.Heartbeat.UnixMilli(), IsLeader: leads, Capabilities: caps})
+	}
+	rl := st.RateLimits
+	out.RateLimits = rateLimitsJSON{State: rl.State, Since: rl.Since.UnixMilli(), NonCapableMembers: rl.NonCapable, OpenDigests: rl.OpenDigests,
+		PendingDigestJobs: rl.PendingDigestJobs}
+	if out.RateLimits.State == "" {
+		out.RateLimits.State = core.LimitsPendingUpgrade
 	}
 	ev := st.Evaluation
 	out.Evaluation = alertingEvaluationJSON{Rules: ev.Rules, Paused: ev.Paused, NeverEvaluated: ev.NeverEvaluated, Instances: ev.Instances,

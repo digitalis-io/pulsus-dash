@@ -47,6 +47,9 @@ type Options struct {
 	DeliveryEnabled bool
 	// PublicURL is server.public_url (the meta notifications' Message-ID domain).
 	PublicURL string
+	// HostLimits is set when alerting.delivery.host_limits is not empty (#633): the bootstrap
+	// organisation is paged rate_limits_inactive while they are not enforced.
+	HostLimits bool
 	// Every is the pass interval (0: Every); MinRevisit the skip window of an organisation another
 	// replica checked (0: MinRevisit).
 	Every, MinRevisit time.Duration
@@ -352,17 +355,21 @@ func upsertSent(list []Sent, s Sent) []Sent {
 
 // integration is one element of contact_points.integrations as the watchdog needs it.
 type integration struct {
-	UID      string `json:"uid"`
-	Kind     string `json:"kind"`
-	Disabled bool   `json:"disabled"`
-	Settings struct {
-		MaxAlerts int `json:"maxAlerts"`
-	} `json:"settings"`
+	UID      string          `json:"uid"`
+	Kind     string          `json:"kind"`
+	Disabled bool            `json:"disabled"`
+	Settings json.RawMessage `json:"settings"`
 }
 
 // maxAlerts is the integration's own cap on a notification's alerts (a webhook's maxAlerts; 0
 // none).
-func (i integration) maxAlerts() int { return max(i.Settings.MaxAlerts, 0) }
+func (i integration) maxAlerts() int {
+	var s struct {
+		MaxAlerts int `json:"maxAlerts"`
+	}
+	_ = json.Unmarshal(i.Settings, &s) // settings that do not decode cap nothing
+	return max(s.MaxAlerts, 0)
+}
 
 // input reads the organisation's detection input and its alert rows, in the pass's transaction.
 func (p *pass) input(ctx context.Context) (OrgInput, []store.PipelineContactPoint, error) {
@@ -396,11 +403,17 @@ func (p *pass) input(ctx context.Context) (OrgInput, []store.PipelineContactPoin
 	if err != nil {
 		return in, nil, err
 	}
+	act, err := tx.Activation(ctx)
+	if err != nil {
+		return in, nil, err
+	}
+	in.Limits = LimitsInput{State: act.State, Since: act.Since, NonCapable: act.NonCapable, HostLimits: p.w.o.HostLimits}
 	for _, cp := range cps {
 		var integs []integration
 		if json.Unmarshal(cp.Integrations, &integs) != nil {
 			continue
 		}
+		in.Limits.Configured = in.Limits.Configured || limitsConfigured(cp.Delivery, integs)
 		for _, i := range integs {
 			if i.Disabled {
 				continue
@@ -731,4 +744,21 @@ func expireOverdue(ctx context.Context, tx *store.OrgTx, id uuid.UUID) error {
 	}
 	return tx.InsertDeliveryDecision(ctx, store.DeliveryAttempt{JobID: id, ContactPointID: j.ContactPointID, IntegrationIdx: j.IntegrationIdx,
 		GroupKey: gk[:], RouteID: n.RouteID, RoutePath: n.RoutePath, Fencing: token, Status: "expired", Reason: reason})
+}
+
+// limitsConfigured reports whether a contact point configures a rate limit, or an enabled email
+// integration of it a digest mode (#633).
+func limitsConfigured(delivery []byte, integs []integration) bool {
+	var d struct {
+		RateLimit *json.RawMessage `json:"rateLimit"`
+	}
+	if json.Unmarshal(delivery, &d) == nil && d.RateLimit != nil && string(*d.RateLimit) != "null" {
+		return true
+	}
+	for _, i := range integs {
+		if !i.Disabled && i.Kind == email.Kind && email.DigestOf(i.Settings) != nil {
+			return true
+		}
+	}
+	return false
 }

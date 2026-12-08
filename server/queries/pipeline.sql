@@ -63,7 +63,8 @@ SELECT min(coalesce(visible_at, created_at))::timestamptz AS oldest FROM alert_e
 SELECT flush_stamp_capable, flush_progress_token, flush_progress_at FROM dispatch_state WHERE org_id = $1;
 
 -- name: PipelineContactPoints :many
-SELECT id, uid, name, integrations::text AS integrations, is_fallback, fallback_generation FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL;
+SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_fallback, fallback_generation FROM contact_points
+WHERE org_id = $1 AND deleted_at IS NULL;
 
 -- name: PipelineHealth :many
 SELECT contact_point_id, integration_uid, consecutive_failures FROM pipeline_integration_health WHERE org_id = $1;

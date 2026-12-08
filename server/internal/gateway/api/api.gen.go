@@ -4064,6 +4064,9 @@ type AlertingLeader struct {
 
 // AlertingMember defines model for AlertingMember.
 type AlertingMember struct {
+	// Capabilities The features the member's binary obeys (#633): rate_limits_v1; [] for an older release
+	Capabilities []string `json:"capabilities"`
+
 	// HeartbeatAt ms since the Unix epoch
 	HeartbeatAt EpochMs            `json:"heartbeatAt"`
 	Instance    openapi_types.UUID `json:"instance"`
@@ -4099,7 +4102,7 @@ type AlertingPipeline struct {
 	LeaderGapMs int64  `json:"leaderGapMs"`
 }
 
-// AlertingPipelineAlert One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled), deployment (no_leader) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding's details (fixed keys, string values).
+// AlertingPipelineAlert One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled), deployment (no_leader, rate_limits_inactive) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding's details (fixed keys, string values).
 type AlertingPipelineAlert struct {
 	Delivered map[string]string `json:"delivered"`
 	Detail    map[string]string `json:"detail"`
@@ -4163,6 +4166,9 @@ type AlertingStatus struct {
 		// SynchronousStandby synchronous_standby_names is set (T19-019)
 		SynchronousStandby bool `json:"synchronousStandby"`
 	} `json:"postgres"`
+
+	// RateLimits The deployment's rate-limit activation (#633, T16-015). Rate limits, host limits and email digest mode are enforced only while state is active: every live member advertises rate_limits_v1 and the last member without it was seen more than 115 s ago. A member without it deactivates them at once. openDigests and pendingDigestJobs are deployment-wide; the rollback procedure waits for both to be 0.
+	RateLimits RateLimitsState `json:"rateLimits"`
 
 	// Self The answering replica's instance id
 	Self   openapi_types.UUID `json:"self"`
@@ -4504,8 +4510,11 @@ type ContactPoint struct {
 	IsFallback bool `json:"isFallback"`
 
 	// IsHeartbeat The organisation's heartbeat contact point (#645)
-	IsHeartbeat bool   `json:"isHeartbeat"`
-	Name        string `json:"name"`
+	IsHeartbeat bool `json:"isHeartbeat"`
+
+	// LimitsState The deployment's rate-limit activation (#633): rateLimit and email digest mode are enforced only while active; pending_upgrade until every replica runs a release that obeys them
+	LimitsState *string `json:"limitsState,omitempty"`
+	Name        string  `json:"name"`
 
 	// Templates A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget.
 	Templates ContactPointTemplates `json:"templates"`
@@ -4547,9 +4556,11 @@ type ContactPointCreate struct {
 
 // ContactPointDelivery defines model for ContactPointDelivery.
 type ContactPointDelivery struct {
-	Retries        *int  `json:"retries,omitempty"`
-	SendResolved   *bool `json:"sendResolved,omitempty"`
-	TimeoutSeconds *int  `json:"timeoutSeconds,omitempty"`
+	// RateLimit The integration limit (#633, T16-015): at most count notifications per intervalSeconds to each integration of the contact point; the excess is coalesced into one digest per integration, sent when tokens return (nothing is dropped). Absent: no limit. Enforced only while the alerting status rateLimits.state is active.
+	RateLimit      *ContactPointRateLimit `json:"rateLimit,omitempty"`
+	Retries        *int                   `json:"retries,omitempty"`
+	SendResolved   *bool                  `json:"sendResolved,omitempty"`
+	TimeoutSeconds *int                   `json:"timeoutSeconds,omitempty"`
 }
 
 // ContactPointHealth The delivery health over the last windowSeconds (T16-016; GET only, read-only), derived as AlertingContactPointHealth (the alerting status) from the same rows, so both agree: test sends are not counted. reason and reasonAt are present when the newest finished notification row was refused (#615); the reason is a fixed token, never the URL or the address.
@@ -4577,6 +4588,12 @@ type ContactPointHealth struct {
 type ContactPointList struct {
 	Items     []ContactPointSummary `json:"items"`
 	Truncated bool                  `json:"truncated"`
+}
+
+// ContactPointRateLimit The integration limit (#633, T16-015): at most count notifications per intervalSeconds to each integration of the contact point; the excess is coalesced into one digest per integration, sent when tokens return (nothing is dropped). Absent: no limit. Enforced only while the alerting status rateLimits.state is active.
+type ContactPointRateLimit struct {
+	Count           int `json:"count"`
+	IntervalSeconds int `json:"intervalSeconds"`
 }
 
 // ContactPointSaveResult defines model for ContactPointSaveResult.
@@ -4686,6 +4703,12 @@ type EmailAuthWrite struct {
 	Username string  `json:"username"`
 }
 
+// EmailDigest Email digest mode (#633, ALR-055): notifications whose alerts all carry one of the severities are collected and mailed as one digest every intervalSeconds; other notifications are mailed at once.
+type EmailDigest struct {
+	IntervalSeconds int      `json:"intervalSeconds"`
+	Severities      []string `json:"severities"`
+}
+
 // EmailIntegration defines model for EmailIntegration.
 type EmailIntegration struct {
 	Disabled bool                 `json:"disabled"`
@@ -4727,41 +4750,50 @@ type EmailIntegrationWriteKind string
 
 // EmailSettings An email integration's settings as read (#574); the password is a SecretStatus.
 type EmailSettings struct {
-	Auth     *EmailAuth  `json:"auth,omitempty"`
-	Cc       *[]string   `json:"cc,omitempty"`
-	From     string      `json:"from"`
-	Helo     *string     `json:"helo,omitempty"`
-	Host     string      `json:"host"`
-	Port     *int        `json:"port,omitempty"`
-	Security *string     `json:"security,omitempty"`
-	Tls      *WebhookTLS `json:"tls,omitempty"`
-	To       []string    `json:"to"`
+	Auth *EmailAuth `json:"auth,omitempty"`
+	Cc   *[]string  `json:"cc,omitempty"`
+
+	// Digest Email digest mode (#633, ALR-055): notifications whose alerts all carry one of the severities are collected and mailed as one digest every intervalSeconds; other notifications are mailed at once.
+	Digest   *EmailDigest `json:"digest,omitempty"`
+	From     string       `json:"from"`
+	Helo     *string      `json:"helo,omitempty"`
+	Host     string       `json:"host"`
+	Port     *int         `json:"port,omitempty"`
+	Security *string      `json:"security,omitempty"`
+	Tls      *WebhookTLS  `json:"tls,omitempty"`
+	To       []string     `json:"to"`
 }
 
 // EmailSettingsCreate An email integration's settings on create; with auth, its password is required.
 type EmailSettingsCreate struct {
-	Auth     *EmailAuthCreate `json:"auth,omitempty"`
-	Cc       *[]string        `json:"cc,omitempty"`
-	From     string           `json:"from"`
-	Helo     *string          `json:"helo,omitempty"`
-	Host     string           `json:"host"`
-	Port     *int             `json:"port,omitempty"`
-	Security *string          `json:"security,omitempty"`
-	Tls      *WebhookTLS      `json:"tls,omitempty"`
-	To       []string         `json:"to"`
+	Auth *EmailAuthCreate `json:"auth,omitempty"`
+	Cc   *[]string        `json:"cc,omitempty"`
+
+	// Digest Email digest mode (#633, ALR-055): notifications whose alerts all carry one of the severities are collected and mailed as one digest every intervalSeconds; other notifications are mailed at once.
+	Digest   *EmailDigest `json:"digest,omitempty"`
+	From     string       `json:"from"`
+	Helo     *string      `json:"helo,omitempty"`
+	Host     string       `json:"host"`
+	Port     *int         `json:"port,omitempty"`
+	Security *string      `json:"security,omitempty"`
+	Tls      *WebhookTLS  `json:"tls,omitempty"`
+	To       []string     `json:"to"`
 }
 
 // EmailSettingsWrite An email integration's settings on update (#574 §3.3): the relay (host, an LDH name or an IP literal, no MX lookup; port, default 587, 465 or 25 by security; security starttls, tls, or none with egress.allow_plain_smtp); from, to (1 to 50) and cc (0 to 50) mailboxes, display names accepted and never sent; auth and tls only with TLS; helo, default localhost.
 type EmailSettingsWrite struct {
-	Auth     *EmailAuthWrite `json:"auth,omitempty"`
-	Cc       *[]string       `json:"cc,omitempty"`
-	From     string          `json:"from"`
-	Helo     *string         `json:"helo,omitempty"`
-	Host     string          `json:"host"`
-	Port     *int            `json:"port,omitempty"`
-	Security *string         `json:"security,omitempty"`
-	Tls      *WebhookTLS     `json:"tls,omitempty"`
-	To       []string        `json:"to"`
+	Auth *EmailAuthWrite `json:"auth,omitempty"`
+	Cc   *[]string       `json:"cc,omitempty"`
+
+	// Digest Email digest mode (#633, ALR-055): notifications whose alerts all carry one of the severities are collected and mailed as one digest every intervalSeconds; other notifications are mailed at once.
+	Digest   *EmailDigest `json:"digest,omitempty"`
+	From     string       `json:"from"`
+	Helo     *string      `json:"helo,omitempty"`
+	Host     string       `json:"host"`
+	Port     *int         `json:"port,omitempty"`
+	Security *string      `json:"security,omitempty"`
+	Tls      *WebhookTLS  `json:"tls,omitempty"`
+	To       []string     `json:"to"`
 }
 
 // EntityId The XXH3-128 of the canonical bytes of (binding, kind, identifying values) as a lower-case UUID (T12-010)
@@ -5418,6 +5450,20 @@ type QueryVars_AdditionalProperties struct {
 
 // RankBy defines model for RankBy.
 type RankBy string
+
+// RateLimitsState The deployment's rate-limit activation (#633, T16-015). Rate limits, host limits and email digest mode are enforced only while state is active: every live member advertises rate_limits_v1 and the last member without it was seen more than 115 s ago. A member without it deactivates them at once. openDigests and pendingDigestJobs are deployment-wide; the rollback procedure waits for both to be 0.
+type RateLimitsState struct {
+	// NonCapableMembers Live members without rate_limits_v1
+	NonCapableMembers int64 `json:"nonCapableMembers"`
+	OpenDigests       int64 `json:"openDigests"`
+
+	// PendingDigestJobs Unfinished digest jobs, deployment-wide
+	PendingDigestJobs int64 `json:"pendingDigestJobs"`
+
+	// Since ms since the Unix epoch
+	Since EpochMs `json:"since"`
+	State string  `json:"state"`
+}
 
 // Ready defines model for Ready.
 type Ready struct {

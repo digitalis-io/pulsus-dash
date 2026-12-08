@@ -32,7 +32,8 @@ func liveStatus() core.AlertingStatus {
 			PGNow: statusNow, Live: true},
 		Now: statusNow,
 		Members: []core.Member{
-			{Instance: memberA, Name: "host-a", Version: "1.0.0", Roles: []string{"all"}, StartedAt: statusNow.Add(-2 * time.Hour), Heartbeat: statusNow.Add(-time.Second)},
+			{Instance: memberA, Name: "host-a", Version: "1.0.0", Roles: []string{"all"}, StartedAt: statusNow.Add(-2 * time.Hour), Heartbeat: statusNow.Add(-time.Second),
+				Capabilities: []string{core.CapRateLimitsV1}},
 			{Instance: memberB, Name: "host-b", Version: "1.0.0", Roles: []string{"all"}, StartedAt: statusNow.Add(-time.Hour), Heartbeat: statusNow.Add(-2 * time.Second)},
 		},
 		Evaluation: core.EvaluationStatus{Rules: 4, Paused: 1, NeverEvaluated: 1, Instances: 9, LastEvalAt: statusTick,
@@ -49,6 +50,7 @@ func liveStatus() core.AlertingStatus {
 		Pipeline: core.PipelineStatus{LastPassAt: statusNow.Add(-10 * time.Second), Fallback: &core.PipelineFallback{UID: "pager", Usable: true},
 			Alerts: []core.PipelineAlert{{Kind: core.PipelineIntegrationFailing, Subject: "ops/hook", State: "firing", Since: statusTick,
 				Delivered: map[string]string{"hook": "firing"}, Detail: map[string]string{"why": "ratio"}}}},
+		RateLimits: core.RateLimitsState{State: core.LimitsActive, Since: statusNow.Add(-time.Hour)},
 	}
 }
 
@@ -85,12 +87,13 @@ func TestAlertingStatusRoute(t *testing.T) {
 			`"delivery":{"oldestAgeMs":0,"pending":1},` +
 			`"evaluation":{"errors":2,"evals":100,"instances":9,"lastEvalAt":1799999980000,"late":3,"missed":4,"neverEvaluated":1,"oldestEvalAgeMs":90000,"paused":1,"rules":4,"since":1799996400000},` +
 			`"leader":{"instance":"01938a3b-0000-7000-8000-00000000000a","leaseExpiresAt":1800000010000,"name":"host-a","since":1799996400000,"token":7,"version":"1.0.0"},` +
-			`"members":[{"heartbeatAt":1799999999000,"instance":"01938a3b-0000-7000-8000-00000000000a","isLeader":true,"name":"host-a","roles":["all"],"startedAt":1799992800000,"version":"1.0.0"},` +
-			`{"heartbeatAt":1799999998000,"instance":"01938a3b-0000-7000-8000-00000000000b","isLeader":false,"name":"host-b","roles":["all"],"startedAt":1799996400000,"version":"1.0.0"}],` +
+			`"members":[{"capabilities":["rate_limits_v1"],"heartbeatAt":1799999999000,"instance":"01938a3b-0000-7000-8000-00000000000a","isLeader":true,"name":"host-a","roles":["all"],"startedAt":1799992800000,"version":"1.0.0"},` +
+			`{"capabilities":[],"heartbeatAt":1799999998000,"instance":"01938a3b-0000-7000-8000-00000000000b","isLeader":false,"name":"host-b","roles":["all"],"startedAt":1799996400000,"version":"1.0.0"}],` +
 			`"mode":"leader","outbox":{"oldestAgeMs":5000,"pending":2},` +
 			`"pipeline":{"alerts":[{"delivered":{"hook":"firing"},"detail":{"why":"ratio"},"kind":"integration_failing","resolvedAt":null,` +
 			`"since":1799999980000,"state":"firing","subject":"ops/hook"}],"alertsTruncated":false,"blocked":null,` +
 			`"deploymentHeartbeat":null,"fallback":{"uid":"pager","usable":true},"heartbeat":null,"lastPassAt":1799999990000,"leaderGapMs":0},"postgres":{"synchronousStandby":false},` +
+			`"rateLimits":{"nonCapableMembers":0,"openDigests":0,"pendingDigestJobs":0,"since":1799996400000,"state":"active"},` +
 			`"self":"01938a3b-0000-7000-8000-00000000000b","shards":1}`
 		if string(got) != want {
 			t.Errorf("body\n%s\nwant\n%s", got, want)

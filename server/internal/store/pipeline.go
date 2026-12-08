@@ -162,6 +162,7 @@ type PipelineContactPoint struct {
 	ID           uuid.UUID
 	UID, Name    string
 	Integrations []byte
+	Delivery     []byte
 	IsFallback   bool
 	FallbackGen  int64
 }
@@ -174,7 +175,7 @@ func (t *OrgTx) PipelineContactPoints(ctx context.Context) ([]PipelineContactPoi
 	}
 	out := make([]PipelineContactPoint, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, PipelineContactPoint{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Name: r.Name, Integrations: []byte(r.Integrations),
+		out = append(out, PipelineContactPoint{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Name: r.Name, Integrations: []byte(r.Integrations), Delivery: []byte(r.Delivery),
 			IsFallback: r.IsFallback, FallbackGen: r.FallbackGeneration})
 	}
 	return out, nil

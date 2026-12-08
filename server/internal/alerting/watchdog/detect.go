@@ -99,6 +99,15 @@ func Detect(in OrgInput) []Finding {
 		}
 	}
 
+	// Rate limits (#633 §4.1): configured but not enforced: deactivated, or pending an upgrade for
+	// LimitsPendingAfter. An organisation with a rate limit or an email digest, and the bootstrap
+	// organisation for host limits.
+	if l := in.Limits; (l.Configured || (in.Bootstrap && l.HostLimits)) &&
+		(l.State == "deactivated" || (l.State == "pending" && !l.Since.IsZero() && now.Sub(l.Since) >= LimitsPendingAfter)) {
+		out = append(out, Finding{Key: Key{core.PipelineRateLimitsInactive, subjectDeployment}, Detail: map[string]string{
+			"state": l.State, "nonCapableMembers": strconv.FormatInt(l.NonCapable, 10)}})
+	}
+
 	// Integrations: the T16-017 verdict on every enabled integration of a live contact point.
 	for _, i := range in.Integrations {
 		failing, why := core.IntegrationVerdict(i.Consecutive, i.Outcomes, now)

@@ -34,10 +34,12 @@ UPDATE job_leases SET expires_at = '-infinity', vacant_since = now() WHERE job_k
 -- name: NotifyLease :exec
 SELECT pg_notify('dash_alerting_lease', @job_key::text);
 
+-- UpsertMember writes the member's capabilities on every heartbeat (#633): a heartbeat without
+-- rate_limits_v1 deactivates the rate limits in its own transaction (members_noncapable).
 -- name: UpsertMember :exec
-INSERT INTO members (instance, name, roles, version, started_at, heartbeat, stats)
-VALUES (@instance, @name, @roles, @version, @started_at, now(), sqlc.narg(stats)::jsonb)
-ON CONFLICT (instance) DO UPDATE SET heartbeat = now(), stats = EXCLUDED.stats;
+INSERT INTO members (instance, name, roles, version, started_at, heartbeat, stats, capabilities)
+VALUES (@instance, @name, @roles, @version, @started_at, now(), sqlc.narg(stats)::jsonb, @capabilities::text[])
+ON CONFLICT (instance) DO UPDATE SET heartbeat = now(), stats = EXCLUDED.stats, capabilities = EXCLUDED.capabilities;
 
 -- name: PruneMembers :exec
 DELETE FROM members WHERE heartbeat < now() - interval '1 hour';

@@ -169,20 +169,23 @@ func (q *Queries) TryAcquireLease(ctx context.Context, arg TryAcquireLeaseParams
 }
 
 const upsertMember = `-- name: UpsertMember :exec
-INSERT INTO members (instance, name, roles, version, started_at, heartbeat, stats)
-VALUES ($1, $2, $3, $4, $5, now(), $6::jsonb)
-ON CONFLICT (instance) DO UPDATE SET heartbeat = now(), stats = EXCLUDED.stats
+INSERT INTO members (instance, name, roles, version, started_at, heartbeat, stats, capabilities)
+VALUES ($1, $2, $3, $4, $5, now(), $6::jsonb, $7::text[])
+ON CONFLICT (instance) DO UPDATE SET heartbeat = now(), stats = EXCLUDED.stats, capabilities = EXCLUDED.capabilities
 `
 
 type UpsertMemberParams struct {
-	Instance  pgtype.UUID
-	Name      string
-	Roles     []string
-	Version   string
-	StartedAt pgtype.Timestamptz
-	Stats     []byte
+	Instance     pgtype.UUID
+	Name         string
+	Roles        []string
+	Version      string
+	StartedAt    pgtype.Timestamptz
+	Stats        []byte
+	Capabilities []string
 }
 
+// UpsertMember writes the member's capabilities on every heartbeat (#633): a heartbeat without
+// rate_limits_v1 deactivates the rate limits in its own transaction (members_noncapable).
 func (q *Queries) UpsertMember(ctx context.Context, arg UpsertMemberParams) error {
 	_, err := q.db.Exec(ctx, upsertMember,
 		arg.Instance,
@@ -191,6 +194,7 @@ func (q *Queries) UpsertMember(ctx context.Context, arg UpsertMemberParams) erro
 		arg.Version,
 		arg.StartedAt,
 		arg.Stats,
+		arg.Capabilities,
 	)
 	return err
 }

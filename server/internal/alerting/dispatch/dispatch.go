@@ -135,6 +135,8 @@ type Dispatcher struct {
 	stampedAt   map[core.OrgID]time.Time
 	// hb is the heartbeat's budget for the delivery poll (#645).
 	hb core.HeartbeatBudget
+	// activeRead: the rate-limit gauge was read in this term (#633).
+	activeRead bool
 
 	hooks hooks
 }
@@ -270,6 +272,7 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 		d.fence = f
 	}
 	start := time.Now()
+	d.activate(ctx)
 	orgs, err := d.orgList(ctx)
 	if err != nil {
 		if fatal(ctx, err) {
@@ -360,6 +363,10 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 		if err := d.flushRounds(ctx, w, dropped, end, func(core.OrgID) time.Time { return farFuture }); err != nil {
 			return d.stop(err)
 		}
+	}
+	// The digests (#633 §4.3): what is left of the flush budget, at least a tenth of the budget.
+	if err := d.flushDigests(ctx, w, order, time.Now().Add(max(time.Until(flushEnd), d.o.Budget/10))); err != nil {
+		return d.stop(err)
 	}
 	d.refreshGauges(ctx, orgs)
 	var oldest time.Duration
@@ -557,6 +564,7 @@ func (d *Dispatcher) endTermLocked() {
 	clear(d.pendingSince)
 	clear(d.termStamped)
 	clear(d.stampedAt)
+	d.activeRead = false
 	d.m.groups.Set(0)
 	d.m.pending.Set(0)
 }
@@ -714,6 +722,13 @@ func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, err
 				return err
 			}
 			total.PauseSpans += n
+			// The rate logs not written for 24 hours and the digests no longer pending (#633).
+			buckets, stale, err := tx.PruneDigests(ctx, now)
+			if err != nil {
+				return err
+			}
+			total.RateBuckets += buckets
+			total.Digests += stale
 			return nil
 		})
 		if err != nil {

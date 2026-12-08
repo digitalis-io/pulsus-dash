@@ -8,7 +8,7 @@ SELECT holder, fencing, acquired_at, expires_at, (expires_at > now())::bool AS l
 FROM job_leases WHERE job_key = sqlc.arg(job_key);
 
 -- name: StatusMembers :many
-SELECT instance, name, roles, version, started_at, heartbeat FROM members
+SELECT instance, name, roles, version, started_at, heartbeat, capabilities FROM members
 WHERE heartbeat > now() - sqlc.arg(liveness_ms)::bigint * interval '1 millisecond'
 ORDER BY started_at, instance;
 
@@ -55,5 +55,5 @@ SELECT
   greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(coalesce(e.visible_at, e.created_at))) FROM alert_events e
     WHERE e.org_id = sqlc.arg(org_id) AND e.consumed_at IS NULL), 0))::float8 AS events_age_s,
   (SELECT count(*) FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.done_at IS NULL)::bigint AS jobs,
-  greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(coalesce(j.send_at, j.due_at))) FROM delivery_jobs j
+  greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(coalesce(j.digest_due_at, j.send_at, j.due_at))) FROM delivery_jobs j
     WHERE j.org_id = sqlc.arg(org_id) AND j.done_at IS NULL), 0))::float8 AS jobs_due_age_s;

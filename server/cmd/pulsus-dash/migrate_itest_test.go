@@ -13,7 +13,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
-const aheadText = "pulsus-dash: database schema version 23 is ahead of this binary (latest 21); refusing to migrate outside the N+1 window\n"
+const aheadText = "pulsus-dash: database schema version 24 is ahead of this binary (latest 22); refusing to migrate outside the N+1 window\n"
 
 func itestCtx(t *testing.T) context.Context {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -92,7 +92,7 @@ func TestMigrateIdempotent(t *testing.T) {
 			if r.code != 0 {
 				t.Fatalf("second: exit %d stderr %q", r.code, r.stderr)
 			}
-			wantLines(t, "second migrate", r.stdout, "schema at version 21; nothing to apply", "organisation already seeded")
+			wantLines(t, "second migrate", r.stdout, "schema at version 22; nothing to apply", "organisation already seeded")
 			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM orgs"); n != 1 {
 				t.Errorf("%d orgs, want 1", n)
 			}
@@ -125,16 +125,16 @@ func TestMigrateRefusesAhead(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db := storetest.NewDB(t, c)
-			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 23), Seed: staticSeed}); err != nil {
-				t.Fatalf("migrate to v23: %v", err)
+			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 24), Seed: staticSeed}); err != nil {
+				t.Fatalf("migrate to v24: %v", err)
 			}
 			cfg, env := dbConfig(t, db, seedYAML)
 			r := migrateCLI(t, cfg, env)
 			if r.code != 1 || r.stderr != aheadText {
 				t.Errorf("exit %d stderr %q, want 1 %q", r.code, r.stderr, aheadText)
 			}
-			if v := versionOf(t, db); v != 23 {
-				t.Errorf("version %d, want 23", v)
+			if v := versionOf(t, db); v != 24 {
+				t.Errorf("version %d, want 24", v)
 			}
 		})
 	}
@@ -144,15 +144,15 @@ func TestNPlusOneAccepted(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db := storetest.NewDB(t, c)
-			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 22), Seed: staticSeed}); err != nil {
-				t.Fatalf("migrate to v22: %v", err)
+			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 23), Seed: staticSeed}); err != nil {
+				t.Fatalf("migrate to v23: %v", err)
 			}
 			cfg, env := dbConfig(t, db, seedYAML)
 			r := migrateCLI(t, cfg, env)
 			if r.code != 0 {
 				t.Fatalf("exit %d stderr %q", r.code, r.stderr)
 			}
-			wantLines(t, "migrate", r.stdout, "schema at version 22 (one ahead of this binary); nothing to apply")
+			wantLines(t, "migrate", r.stdout, "schema at version 23 (one ahead of this binary); nothing to apply")
 			s := startServe(t, cfg, env)
 			s.waitReady(t)
 			s.stop(t)
@@ -174,8 +174,8 @@ func TestConcurrentMigrate(t *testing.T) {
 					t.Errorf("exit %d stderr %q", r.code, r.stderr)
 				}
 			}
-			if v := versionOf(t, db); v != 21 {
-				t.Errorf("version %d, want 21", v)
+			if v := versionOf(t, db); v != 22 {
+				t.Errorf("version %d, want 22", v)
 			}
 			for _, table := range []string{"orgs", "install_state"} {
 				if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM "+table); n != 1 {
@@ -195,7 +195,7 @@ func TestMigrateSchemaAdvancedWhileWaiting(t *testing.T) {
 			bDone := make(chan error, 1)
 			go func() {
 				_, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{
-					FS: storetest.AheadFS(t, 23), Seed: staticSeed,
+					FS: storetest.AheadFS(t, 24), Seed: staticSeed,
 					AfterLock: func() { close(locked); <-release },
 				})
 				bDone <- err
@@ -232,8 +232,8 @@ func TestMigrateSchemaAdvancedWhileWaiting(t *testing.T) {
 			if strings.Contains(out.String(), "applied") || strings.Contains(out.String(), "seeded") {
 				t.Errorf("A applied or seeded: %q", out.String())
 			}
-			if v := versionOf(t, db); v != 23 {
-				t.Errorf("version %d, want 23", v)
+			if v := versionOf(t, db); v != 24 {
+				t.Errorf("version %d, want 24", v)
 			}
 			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM orgs"); n != 1 {
 				t.Errorf("%d orgs, want 1", n)
@@ -297,7 +297,7 @@ func TestSeedValuesIgnoredWhenSeeded(t *testing.T) {
 				if r.code != 0 {
 					t.Errorf("plain: exit %d stderr %q", r.code, r.stderr)
 				}
-				wantLines(t, "plain", r.stdout, "schema at version 21; nothing to apply", "organisation already seeded")
+				wantLines(t, "plain", r.stdout, "schema at version 22; nothing to apply", "organisation already seeded")
 				r = migrateCLI(t, cfg, env, "--dry-run")
 				if r.code != 0 || !strings.Contains(r.stdout, "dry run: nothing changed\n") || strings.Contains(r.stdout, "would seed") {
 					t.Errorf("dry run: exit %d stdout %q stderr %q", r.code, r.stdout, r.stderr)

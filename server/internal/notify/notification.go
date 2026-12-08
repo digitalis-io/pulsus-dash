@@ -3,6 +3,8 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"net/url"
+	"strings"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -70,4 +72,14 @@ type HostOf interface {
 // its own maxAlerts, and how many that dropped. The templates render these alerts only.
 type AlertSelector interface {
 	SelectAlerts(n *Notification, dc *DeliveryCtx) (kept []Alert, truncated int)
+}
+
+// URLHost is the destination host of a receiver URL (#633, T16-015): its host name, lowercase,
+// without port, brackets or a trailing dot; "" when the URL is unparsable or has no host.
+func URLHost(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 }

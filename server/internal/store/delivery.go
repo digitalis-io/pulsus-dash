@@ -169,6 +169,7 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 		p.ExpiresAts = append(p.ExpiresAts, pgtype.Timestamptz{Time: j.ExpiresAt, Valid: !j.ExpiresAt.IsZero()})
 		p.Fencings = append(p.Fencings, j.Fencing)
 		p.Payloads = append(p.Payloads, string(j.Payload))
+		p.Digests = append(p.Digests, j.DigestDue)
 	}
 	n, err := t.q.EnqueueDeliveryJobs(ctx, p)
 	if err != nil {

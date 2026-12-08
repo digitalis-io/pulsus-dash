@@ -108,6 +108,8 @@ func summary(m Member) string {
 		return "the notification dispatcher is not flushing"
 	case core.PipelineIntegrationFailing:
 		return "contact point " + m.Detail["contactPoint"] + " failing"
+	case core.PipelineRateLimitsInactive:
+		return "notification rate limits are not enforced (" + m.Detail["state"] + ")"
 	}
 	return string(m.Kind)
 }

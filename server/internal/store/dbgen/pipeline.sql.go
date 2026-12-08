@@ -298,7 +298,8 @@ func (q *Queries) PipelineAlerts(ctx context.Context, orgID pgtype.UUID) ([]Pipe
 }
 
 const pipelineContactPoints = `-- name: PipelineContactPoints :many
-SELECT id, uid, name, integrations::text AS integrations, is_fallback, fallback_generation FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL
+SELECT id, uid, name, integrations::text AS integrations, delivery::text AS delivery, is_fallback, fallback_generation FROM contact_points
+WHERE org_id = $1 AND deleted_at IS NULL
 `
 
 type PipelineContactPointsRow struct {
@@ -306,6 +307,7 @@ type PipelineContactPointsRow struct {
 	Uid                string
 	Name               string
 	Integrations       string
+	Delivery           string
 	IsFallback         bool
 	FallbackGeneration int64
 }
@@ -324,6 +326,7 @@ func (q *Queries) PipelineContactPoints(ctx context.Context, orgID pgtype.UUID) 
 			&i.Uid,
 			&i.Name,
 			&i.Integrations,
+			&i.Delivery,
 			&i.IsFallback,
 			&i.FallbackGeneration,
 		); err != nil {

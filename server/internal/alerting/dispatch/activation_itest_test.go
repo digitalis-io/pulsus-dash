@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -163,7 +165,7 @@ func TestDeactivationAtomic(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c, noWorker)
 			cp := e.cp(t, e.org, "cp-a", true)
-			e.limit(t, cp, 1, 3600)
+			e.limit(t, cp, 1, Wsec)
 			e.activate(t)
 			for range 20 {
 				notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1)})
@@ -191,29 +193,39 @@ func TestDeactivationAtomic(t *testing.T) {
 			if st := e.q("SELECT state FROM delivery_activation"); st != "active" {
 				t.Fatalf("state %s before the heartbeat, want active", st)
 			}
+			// The heartbeat in its own transaction: its statement returns once every mark that read
+			// active has committed; the clock read then, before its COMMIT, bounds the attempts
+			// that read active (each started before it) from those that read deactivated (each
+			// started after the COMMIT).
+			sql, err := os.ReadFile(filepath.Join("testdata", "upsert_member_v21.sql"))
+			if err != nil {
+				t.Fatal(err)
+			}
 			var beat atomic.Int64
+			var cut time.Time
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				e.oldMember(t, uuid.New())
+				commit := storetest.InTx(t, e.tdb.AppURL, string(sql), uuid.New(), "old-host", []string{"all"}, "0.21.0", time.Now(), nil)
 				beat.Store(time.Now().UnixNano())
+				cut = e.ts(t, "SELECT clock_timestamp()")
+				commit()
 			}()
 			time.Sleep(time.Second)
 			if beat.Load() != 0 {
-				t.Fatal("the heartbeat committed while a mark that read active was open")
+				t.Fatal("the heartbeat went through while a mark that read active was open")
 			}
 			released := time.Now()
 			close(release)
 			<-done
 			if time.Unix(0, beat.Load()).Before(released) {
-				t.Error("the heartbeat committed before the paused mark")
+				t.Error("the heartbeat went through before the paused mark committed")
 			}
 			if st := e.q("SELECT state FROM delivery_activation"); st != "deactivated" {
 				t.Errorf("state %s after the heartbeat, want deactivated", st)
 			}
 			e.rc.Wait(t, 20, 30*time.Second)
-			active := e.count(t, `SELECT count(*) FROM notification_deliveries d, delivery_activation a WHERE d.org_id = $1 AND d.attempt >= 1
-				AND d.at < a.since`, uuid.UUID(e.org))
+			active := e.count(t, `SELECT count(*) FROM notification_deliveries WHERE org_id = $1 AND attempt >= 1 AND at < $2`, uuid.UUID(e.org), cut)
 			logged := e.count(t, "SELECT coalesce(sum(cardinality(sent_at)), 0) FROM notify_rate_buckets WHERE org_id = $1 AND bucket LIKE 's:%'", uuid.UUID(e.org))
 			if active != logged || active > 1 {
 				t.Errorf("%d attempts while active, %d send-log entries; want equal and at most 1", active, logged)

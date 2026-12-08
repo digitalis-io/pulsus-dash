@@ -32,8 +32,15 @@ func (d *Db) AlertingStatus(ctx context.Context, org core.OrgID) (core.AlertingS
 		st.Members = make([]core.Member, 0, len(members))
 		for _, m := range members {
 			st.Members = append(st.Members, core.Member{Instance: uuid.UUID(m.Instance.Bytes), Name: m.Name, Version: m.Version,
-				Roles: m.Roles, StartedAt: pgTime(m.StartedAt), Heartbeat: pgTime(m.Heartbeat)})
+				Roles: m.Roles, StartedAt: pgTime(m.StartedAt), Heartbeat: pgTime(m.Heartbeat), Capabilities: m.Capabilities})
 		}
+		// The rate-limit activation (#633), deployment-wide, from the same snapshot.
+		act, err := q.ActivationState(ctx, core.MemberLiveness.Milliseconds())
+		if err != nil {
+			return fmt.Errorf("store: status rate limits: %w", err)
+		}
+		st.RateLimits = core.RateLimitsState{State: APILimitsState(act.State), Since: pgTime(act.Since), NonCapable: act.NonCapable,
+			OpenDigests: act.OpenDigests, PendingDigestJobs: act.PendingDigestJobs}
 		ev, err := q.StatusEvaluation(ctx, o)
 		if err != nil {
 			return fmt.Errorf("store: status evaluation: %w", err)
@@ -96,4 +103,13 @@ func (t *OrgTx) BacklogProbe(ctx context.Context) (Backlog, error) {
 		return Backlog{}, fmt.Errorf("store: backlog probe: %w", err)
 	}
 	return Backlog{Events: r.Events, Jobs: r.Jobs, EventsAgeSec: r.EventsAgeS, JobsDueAgeSec: r.JobsDueAgeS}, nil
+}
+
+// APILimitsState is the API's name of a delivery_activation state (#633): pending is
+// pending_upgrade.
+func APILimitsState(state string) string {
+	if state == "pending" {
+		return core.LimitsPendingUpgrade
+	}
+	return state
 }

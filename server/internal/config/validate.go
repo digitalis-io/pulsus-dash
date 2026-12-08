@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"net/url"
@@ -315,6 +316,9 @@ func (c *Config) validateDelivery() error {
 			return &Error{Key: v.key, Msg: errHours}
 		}
 	}
+	if err := validateHostLimits(d.HostLimits); err != nil {
+		return err
+	}
 	var cluster []netip.Prefix
 	for i, s := range d.Egress.ClusterCIDRs {
 		p, err := netip.ParsePrefix(s)
@@ -385,4 +389,58 @@ func (c *Config) validateHeartbeat() error {
 		return &Error{Msg: "alerting.heartbeat requires alerting.delivery.enabled"}
 	}
 	return nil
+}
+
+// The host limits' bounds (#633 §3.3).
+const (
+	maxHostLimits   = 256
+	maxHostCount    = 1000
+	minHostInterval = time.Second
+	maxHostInterval = time.Hour
+)
+
+// validateHostLimits checks alerting.delivery.host_limits (#633, T16-015): at most 256 hosts, each
+// a lowercase LDH name of at most 253 characters without port or trailing dot, or an IP literal
+// in its canonical form, with a count of 1–1000 per 1 s–1 h.
+func validateHostLimits(hl map[string]HostLimit) error {
+	if len(hl) > maxHostLimits {
+		return &Error{Key: "alerting.delivery.host_limits", Msg: fmt.Sprintf("at most %d hosts", maxHostLimits)}
+	}
+	for _, host := range slices.Sorted(maps.Keys(hl)) {
+		key := "alerting.delivery.host_limits." + host
+		if !limitHost(host) {
+			return &Error{Key: key, Msg: "must be a lowercase host name or IP address, without port or trailing dot"}
+		}
+		l := hl[host]
+		if l.Count < 1 || l.Count > maxHostCount {
+			return &Error{Key: key, Msg: fmt.Sprintf("count must be 1 to %d", maxHostCount)}
+		}
+		if d := time.Duration(l.Interval); d < minHostInterval || d > maxHostInterval {
+			return &Error{Key: key, Msg: "interval must be 1s to 1h"}
+		}
+	}
+	return nil
+}
+
+// limitHost reports whether h is a host limit's key: an IP literal as netip prints it (no zone),
+// or a lowercase name of letters, digits and hyphens (labels of 1 to 63, no label starting or
+// ending with a hyphen, at most 253 in all).
+func limitHost(h string) bool {
+	if a, err := netip.ParseAddr(h); err == nil {
+		return a.Zone() == "" && a.String() == h
+	}
+	if h == "" || len(h) > 253 {
+		return false
+	}
+	for _, l := range strings.Split(h, ".") {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(l); i++ {
+			if c := l[i]; (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+				return false
+			}
+		}
+	}
+	return true
 }

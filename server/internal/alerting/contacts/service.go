@@ -182,7 +182,13 @@ func (s *Service) view(ctx context.Context, tx *store.OrgTx, row store.ContactPo
 	if err != nil {
 		return core.ContactPoint{}, err
 	}
-	return readView(row, st)
+	out, err := readView(row, st)
+	if err != nil {
+		return core.ContactPoint{}, err
+	}
+	// The deployment's rate-limit activation (#633): a limit or digest is enforced only while active.
+	out.LimitsState, err = tx.LimitsState(ctx)
+	return out, err
 }
 
 // stale is the conflict of a stale If-Match, with the contact point as it is under the lock.
@@ -317,6 +323,7 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 		if !ok {
 			return &core.ContactPointConflictError{Reason: core.ConflictUIDTaken}
 		}
+		dests := destinationsOf(p)
 		integs, err := s.apply(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: id}, p)
 		if err != nil {
 			return err
@@ -341,8 +348,10 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 				return err
 			}
 		}
-		out, err = s.read(ctx, tx, p.UID)
-		return err
+		if out, err = s.read(ctx, tx, p.UID); err != nil {
+			return err
+		}
+		return recordHosts(ctx, tx, id, dests, p.Integrations, 0, out.Version)
 	})
 	if err != nil {
 		return core.ContactPoint{}, mapErr(err)
@@ -406,6 +415,7 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 			fields = append(fields, f)
 		}
 		p.clearFields(fields)
+		dests := destinationsOf(p)
 		integs, err := s.apply(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: row.ID}, p)
 		if err != nil {
 			return err
@@ -477,9 +487,12 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if err := s.audit(ctx, tx, rc, "contact_point.update", uid, diff); err != nil {
 			return err
 		}
-		res.ContactPoint, err = s.read(ctx, tx, uid)
+		if res.ContactPoint, err = s.read(ctx, tx, uid); err != nil {
+			return err
+		}
 		res.Changed = true
-		return err
+		// The integrations' destination hosts at the new version (#633 §4.6).
+		return recordHosts(ctx, tx, row.ID, dests, p.Integrations, row.Version, res.ContactPoint.Version)
 	})
 	if errors.Is(err, errUnchanged) {
 		return res, nil

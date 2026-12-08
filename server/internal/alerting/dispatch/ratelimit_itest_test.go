@@ -194,8 +194,10 @@ func TestDigestPendingUntilFrozen(t *testing.T) {
 			rs := e.rules(t, e.org, "r", 3)
 			d, _ := e.limitDispatcher(t, nil, 0)
 			e.run(t, d, e.leader(t))
+			_, stop := e.startWorker(t, nil)
 			e.fire(t, e.org, rs[0])
-			waitFor(t, 5*time.Second, "the first job", func() bool { return e.plainJobs(t, e.org) == 1 })
+			e.rc.Wait(t, 1, 5*time.Second)
+			stop()
 			e.fire(t, e.org, rs[1])
 			waitFor(t, 10*time.Second, "the first digest job", func() bool { return e.digestJobs(t, e.org) == 1 })
 			first := e.q("SELECT id::text FROM delivery_jobs WHERE org_id = $1 AND digest_due_at IS NOT NULL", uuid.UUID(e.org))
@@ -211,6 +213,7 @@ func TestDigestPendingUntilFrozen(t *testing.T) {
 			}
 			e.startWorker(t, nil)
 			ps := e.rc.Wait(t, 3, 30*time.Second)
+			e.quiet(t, 3, 500*time.Millisecond)
 			if n := e.count(t, "SELECT count(*) FROM notify_digests WHERE org_id = $1 AND job_id = $2", uuid.UUID(e.org), first); n != 0 {
 				t.Errorf("the first digest's row is left after its freeze")
 			}

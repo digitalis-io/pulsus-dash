@@ -28,7 +28,7 @@ import (
 func digestMember(i int) notify.Notification {
 	r := uuid.New()
 	rules := []uuid.UUID{r}
-	key := hex.EncodeToString(append(r[:], 0, 0, 0, 0, 0, 0, 0, byte(i)))
+	key := hex.EncodeToString(append(r[:], 0, 0, 0, 0, 0, 0, 0, byte(i%256))) //nolint:gosec // bounded above
 	return notify.Notification{V: 1, GroupKey: fmt.Sprintf("g%d", i), Status: "firing", RouteID: "default", Reason: "first", RoutePath: []string{"default"},
 		GroupLabels: map[string]string{}, CommonLabels: map[string]string{}, CommonAnnotations: map[string]string{}, PauseCheckRules: &rules,
 		Alerts: []notify.Alert{{Status: "firing", Labels: map[string]string{"alertname": fmt.Sprintf("m%d", i), "pulsus_state": "firing"},

@@ -83,14 +83,15 @@ func TestSchemaConventions(t *testing.T) {
 				"notification_job_log", "notification_job_log_r13", "notification_job_log_r13_" + now.Format("2006_01"),
 				"alert_notifications", "alert_notifications_r13", "alert_notifications_r13_" + now.Format("2006_01"),
 				"pipeline_alerts", "pipeline_notify_state", "pipeline_lanes", "pipeline_member_sent", "pipeline_integration_health",
-				"pipeline_integration_outcomes", "alert_rule_idempotency", "heartbeat_state", "deployment_heartbeat"} {
+				"pipeline_integration_outcomes", "alert_rule_idempotency", "heartbeat_state", "deployment_heartbeat", "delivery_activation", "notify_rate_buckets",
+				"notify_integration_hosts", "notify_digests", "notify_digest_members"} {
 				if !seen[want] {
 					t.Errorf("table %s is missing", want)
 				}
 			}
 			for _, r := range tables {
 				// Not tenant tables: the install record and the coordination tables (T11 §4.6).
-				if r[0] == "goose_db_version" || r[0] == "install_state" || r[0] == "job_leases" || r[0] == "members" {
+				if r[0] == "goose_db_version" || r[0] == "install_state" || r[0] == "job_leases" || r[0] == "members" || r[0] == "delivery_activation" {
 					continue
 				}
 				if r[1] != "t" || r[2] != "t" || r[3] != "t" {
@@ -111,7 +112,7 @@ func TestSchemaConventions(t *testing.T) {
 				}
 			}
 			sort.Strings(exceptions)
-			want := "goose_db_version_pkey,install_state_pkey,job_leases_pkey,members_pkey,orgs_pkey,orgs_slug_key"
+			want := "delivery_activation_pkey,goose_db_version_pkey,install_state_pkey,job_leases_pkey,members_pkey,orgs_pkey,orgs_slug_key"
 			if got := strings.Join(exceptions, ","); got != want {
 				t.Errorf("indexes not leading with org_id = %s, want exactly %s", got, want)
 			}

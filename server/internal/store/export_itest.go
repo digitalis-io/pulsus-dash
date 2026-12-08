@@ -67,6 +67,7 @@ func (t *OrgTx) QueryInt64sForTest(ctx context.Context, sql string, args ...any)
 	}
 	return out, rows.Err()
 }
+
 // QueryStringsForTest runs a query in the transaction and returns its first column as text
 // (itests only, #633: a schema-21 claim's job ids).
 func (t *OrgTx) QueryStringsForTest(ctx context.Context, sql string, args ...any) ([]string, error) {

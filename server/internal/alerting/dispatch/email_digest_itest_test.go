@@ -31,7 +31,12 @@ func TestEmailDigestMode(t *testing.T) {
 			e.activate(t)
 			sev2 := e.rule(t, e.org, "sev2", map[string]any{"severity": "SEV2"})
 			sev4 := e.rule(t, e.org, "sev4", map[string]any{"severity": "SEV4"})
-			d, _ := e.limitDispatcher(t, nil, 0)
+			// A 5-minute group interval: the resolution at T+600 s is decided at the deadline T+600.2 s.
+			d, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", JobLifetime: 24 * time.Hour,
+				Timing: Timing{GroupWait: 200 * time.Millisecond, GroupInterval: 5 * time.Minute, RepeatInterval: 4 * time.Hour}, Logger: e.logger})
+			if err != nil {
+				t.Fatal(err)
+			}
 			w := e.leader(t)
 			t0 := e.clock.Now()
 			e.clock.Set(t0)
@@ -43,7 +48,6 @@ func TestEmailDigestMode(t *testing.T) {
 			}
 			e.emit(t, e.org, sev4, 1, "resolved", t0.Add(600*time.Second), time.Time{})
 			e.passAt(t, d, w, t0.Add(600*time.Second+200*time.Millisecond))
-			e.passAt(t, d, w, t0.Add(601*time.Second+200*time.Millisecond))
 			if n := e.coalesced(t, e.org, "schedule"); n != 2 {
 				t.Errorf("schedule rows %d, want 2", n)
 			}

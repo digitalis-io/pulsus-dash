@@ -16,11 +16,19 @@ const alertKeyLen = 24
 // one member per alert the body carries (kept, a prefix of the selection). It reports false, and
 // nothing is recorded, when any payload alert lacks a well-formed key or a recorded state (a
 // payload of an older dispatcher): the history never guesses an alert's identity.
+//
+// A digest's body (n.Digest set, #633 §4.5) carries its members' alerts in order: an alert that
+// appears in more than one member (firing, then resolved) is recorded once, as the last member
+// sent it.
 func frozenJob(n *Notification, kept []Alert, kind string) (store.FrozenJob, bool) {
 	for _, a := range n.Alerts {
 		if len(a.Key) != 2*alertKeyLen {
 			return store.FrozenJob{}, false
 		}
+	}
+	truncated := len(n.Alerts) - len(kept)
+	if n.Digest != nil {
+		kept = dedupeAlerts(kept)
 	}
 	members := make([]store.FrozenMember, 0, len(kept))
 	for _, a := range kept {
@@ -38,5 +46,5 @@ func frozenJob(n *Notification, kept []Alert, kind string) (store.FrozenJob, boo
 			SentAs: a.Status, AlertState: state})
 	}
 	return store.FrozenJob{IntegrationKind: kind, RouteID: n.RouteID, Reason: n.Reason, Alerts: int64(len(n.Alerts)),
-		Truncated: int64(len(n.Alerts) - len(kept)), Members: members}, true
+		Truncated: int64(truncated), Members: members}, true
 }
