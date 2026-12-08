@@ -730,22 +730,24 @@ class EngineHost implements Backend {
         };
       });
     });
-    let s: Status | null;
+    // #651 r2: a status that is null or not ready fails the boot at once, whatever the text is
+    // doing, so the next tier starts and this worker set ends now.
+    const status = render.status.then((st) => {
+      if (st === null || !ready(st)) {
+        // #611: a category only (`timeout`, `load-timeout`, `worker-error`, or the status number).
+        const why = st === null ? render.failure() : String(st.status);
+        throw Object.assign(new Error(`engine status ${why}`), { name: 'EngineBoot' });
+      }
+      return st;
+    });
+    let s: Status;
     try {
-      [s, this.text] = await Promise.race([Promise.all([render.status, text]), failed]);
+      [s, this.text] = await Promise.race([Promise.all([status, text]), failed]);
     } catch (e) {
       render.terminate();
       this.state = 'dead';
       showStatus(4, this.mode);
       throw e;
-    }
-    if (s === null || !ready(s)) {
-      render.terminate();
-      this.state = 'dead';
-      showStatus(4, this.mode);
-      // #611: a category only (`timeout`, `load-timeout`, `worker-error`, or the status number).
-      const why = s === null ? render.failure() : String(s.status);
-      throw Object.assign(new Error(`engine status ${why}`), { name: 'EngineBoot' });
     }
     this.up(s);
   }
