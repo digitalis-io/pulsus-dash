@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -363,5 +364,83 @@ func TestMetaShortBody(t *testing.T) {
 				t.Errorf("%d meta jobs, want the two firings sent again", len(jobs))
 			}
 		})
+	}
+}
+
+// TestWatchdogVisitOrderStuckFirst (#577 review r2 #1): the organisation first in the order times
+// out on every visit. Its attempt moves it behind the others, so every later organisation is
+// visited, and it is still retried on every pass.
+func TestWatchdogVisitOrderStuckFirst(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			for range 4 {
+				e.exec(t, "INSERT INTO orgs (id, slug, name) VALUES ($1, $2, 'Org')", uuid.New(), "org-"+uuid.NewString()[:8])
+			}
+			stuck := core.OrgID(uuid.MustParse(e.q(t, "SELECT id::text FROM orgs WHERE deleted_at IS NULL ORDER BY id LIMIT 1")))
+			w, err := New(Options{DB: e.db, Bootstrap: e.org, DeliveryEnabled: true, MinRevisit: time.Nanosecond, PassBudget: 1500 * time.Millisecond,
+				Registerer: prometheus.NewRegistry()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var attempts atomic.Int64
+			w.hooks.afterInput = func(ctx context.Context, org core.OrgID) {
+				if org == stuck {
+					attempts.Add(1)
+					<-ctx.Done() // the visit runs out of the pass budget
+				}
+			}
+			const passes = 4
+			for range passes {
+				_ = w.Pass(itestCtx(t)) // over budget: an error is expected
+			}
+			if n := e.n(t, "SELECT count(*) FROM orgs o WHERE o.deleted_at IS NULL AND o.id <> $1 AND NOT EXISTS (SELECT 1 FROM pipeline_notify_state s WHERE s.org_id = o.id AND s.checked_at IS NOT NULL)",
+				uuid.UUID(stuck)); n != 0 {
+				t.Errorf("%d organisations behind a stuck first one never visited across %d passes, want 0", n, passes)
+			}
+			if a := attempts.Load(); a != passes {
+				t.Errorf("the stuck organisation was attempted %d times in %d passes, want every pass", a, passes)
+			}
+		})
+	}
+}
+
+// TestMetaUnreadableBody (#577 review r2 #2): a delivered meta body that is not JSON, has no
+// alerts member, or whose alerts is not an array marks the outcome unknown; the members stay
+// pending (maybe_firing, sent again).
+func TestMetaUnreadableBody(t *testing.T) {
+	bodies := map[string]string{
+		"malformed":     `{"version":"4","alerts":[`,
+		"no alerts":     `{"version":"4"}`,
+		"alerts object": `{"version":"4","alerts":{"0":{"status":"firing"}}}`,
+	}
+	for _, c := range storetest.Clusters(t) {
+		for name, body := range bodies {
+			t.Run(c.Name+"/"+name, func(t *testing.T) {
+				e := newEnv(t, c)
+				rc := newRecv(t)
+				e.fallback(t, "fb", rc)
+				e.lagRule(t, "lag-1")
+				w := e.watchdog(t)
+				e.pass(t, w)
+				jobs := e.metaJobs(t)
+				if len(jobs) != 1 {
+					t.Fatalf("%d meta jobs, want 1", len(jobs))
+				}
+				e.exec(t, `UPDATE delivery_jobs SET status = 'delivered', done_at = now(), attempt = 1, body = convert_to($2, 'UTF8') WHERE id = $1`,
+					jobs[0].ID, body)
+				if u := e.q(t, "SELECT job_outcome || ' ' || job_unknown::text FROM pipeline_lanes WHERE job_id = $1", jobs[0].ID); u != "delivered true" {
+					t.Fatalf("the lane's outcome after an unreadable body is %q, want delivered and unknown", u)
+				}
+				e.pass(t, w)
+				if st := e.q(t, "SELECT string_agg(sent_state, ',') FROM pipeline_member_sent"); st != StateMaybeFiring {
+					t.Errorf("the receiver holds %q, want maybe_firing", st)
+				}
+				e.pass(t, w)
+				if jobs = e.metaJobs(t); len(jobs) != 2 || len(jobs[1].N.Alerts) != 1 {
+					t.Errorf("%d meta jobs, want the firing sent again", len(jobs))
+				}
+			})
+		}
 	}
 }
