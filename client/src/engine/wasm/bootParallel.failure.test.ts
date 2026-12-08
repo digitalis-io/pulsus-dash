@@ -291,3 +291,60 @@ describe('a worker-set failure while the text loads (#651 r1 #1)', () => {
     expect(render[0]?.terminated).toBe(true);
   });
 });
+
+describe('a failed status while the text loads (#651 r2)', () => {
+  const statusFailures: [string, (w: FakeWorker) => void][] = [
+    [
+      'the render worker errs before its status',
+      (w) => {
+        w.trap();
+      },
+    ],
+    [
+      'the render worker reports status 4',
+      (w) => {
+        w.message({ t: 'status', status: 4, adapter: '', cb: 0 });
+      },
+    ],
+  ];
+
+  it.each(statusFailures)(
+    '%s, the text held: the boot rejects at once and the next tier starts',
+    async (_, fail) => {
+      vi.spyOn(console, 'info').mockImplementation(() => undefined);
+      const render: FakeWorker[] = [];
+      // The first tier's text never settles.
+      const never = new Promise<TextResources>(() => undefined);
+      const r = bootChain(attemptsFor({ mode: 'mt', forceT2: false }), (a) =>
+        loadBackend({
+          forceT2: a.forceT2,
+          mode: a.mode,
+          markFailed: () => undefined,
+          compile: () => Promise.resolve(MODULE),
+          text: () => (render.length === 0 ? never : Promise.resolve({ atlases: [], faces: [] })),
+          spawnRender: () => {
+            const w = new FakeWorker();
+            render.push(w);
+            if (render.length > 1) {
+              queueMicrotask(() => {
+                w.status(2);
+              });
+            }
+            return w;
+          },
+          spawnPool: () => new FakeWorker(),
+          timeoutMs: 10_000,
+        }),
+      );
+      await flush();
+      const w = render[0];
+      if (w === undefined) throw new Error('no render worker');
+      fail(w);
+      await flush();
+      expect(w.terminated).toBe(true);
+      expect(render).toHaveLength(2);
+      const { attempt } = await r;
+      expect(attempt).toEqual({ mode: 'mt', forceT2: true });
+    },
+  );
+});
