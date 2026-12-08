@@ -140,7 +140,9 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const rerun = useCallback(() => {
     setDriftSeq((n) => n + 1);
   }, []);
-  const step = useStepWidth(window, timeReady ? widthPx : null);
+  // An inactive run (another language's panel) takes no width (#652): the step's update while
+  // rendering would run the panel's whole render again as its width arrives.
+  const step = useStepWidth(window, active && timeReady ? widthPx : null);
   const streamPath = active && path === 'stream';
   const next = useMemo<StreamRun | null>(
     () =>

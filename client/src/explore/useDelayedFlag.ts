@@ -3,12 +3,6 @@ import { useEffect, useState } from 'react';
 
 export function useDelayedFlag(on: boolean, delayMs: number): boolean {
   const [late, setLate] = useState(false);
-  const [wasOn, setWasOn] = useState(on);
-  // Adjusted while rendering (not in an effect): each new `on` period starts not late.
-  if (on !== wasOn) {
-    setWasOn(on);
-    setLate(false);
-  }
   useEffect(() => {
     if (!on) return;
     const id = setTimeout(() => {
@@ -16,6 +10,10 @@ export function useDelayedFlag(on: boolean, delayMs: number): boolean {
     }, delayMs);
     return () => {
       clearTimeout(id);
+      // Each new `on` period starts not late. Reset as the period ends (#652), not while rendering
+      // the next one: an update during render runs the caller's whole render again (a board panel's
+      // run hooks, as its query starts).
+      setLate(false);
     };
   }, [on, delayMs]);
   return on && late;
