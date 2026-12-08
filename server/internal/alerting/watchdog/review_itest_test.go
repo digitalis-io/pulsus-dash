@@ -328,3 +328,40 @@ func parseRFC(t *testing.T, s string) time.Time {
 	}
 	return at
 }
+
+// TestMetaShortBody (#577 review r1 #1): an older worker renders a meta job with the
+// integration's live maxAlerts, lowered after the enqueue, and its body carries fewer alerts than
+// the job's members. The trigger marks the delivered job's outcome unknown, so no member is
+// recorded as delivered: the firings are held maybe_firing and sent again.
+func TestMetaShortBody(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			rc := newRecv(t)
+			e.fallback(t, "fb", rc)
+			e.lagRule(t, "lag-1")
+			e.lagRule(t, "lag-2")
+			w := e.watchdog(t)
+			e.pass(t, w)
+			jobs := e.metaJobs(t)
+			if len(jobs) != 1 || len(jobs[0].N.Alerts) != 2 {
+				t.Fatalf("%d meta jobs, want one with both findings", len(jobs))
+			}
+			// The older worker's delivery of a body truncated to one alert.
+			e.exec(t, `UPDATE delivery_jobs SET status = 'delivered', done_at = now(), attempt = 1,
+				body = convert_to('{"version":"4","alerts":[{"status":"firing"}],"truncatedAlerts":1}', 'UTF8') WHERE id = $1`, jobs[0].ID)
+			if u := e.q(t, "SELECT job_unknown::text FROM pipeline_lanes WHERE job_id = $1", jobs[0].ID); u != "true" {
+				t.Fatalf("the lane's job_unknown after a short body is %s, want true", u)
+			}
+			e.pass(t, w)
+			if st := e.q(t, "SELECT string_agg(sent_state, ',' ORDER BY subject) FROM pipeline_member_sent"); st != "maybe_firing,maybe_firing" {
+				t.Errorf("the receiver holds %q, want both maybe_firing", st)
+			}
+			e.pass(t, w)
+			jobs = e.metaJobs(t)
+			if len(jobs) != 2 || len(jobs[1].N.Alerts) != 2 {
+				t.Errorf("%d meta jobs, want the two firings sent again", len(jobs))
+			}
+		})
+	}
+}

@@ -298,3 +298,34 @@ func TestSettleUnknown(t *testing.T) {
 		t.Fatalf("after the clear: %+v, want the resolution sent", p)
 	}
 }
+
+// TestSettleShortBody (#577 review r1 #1): a delivered job whose body carried fewer alerts than
+// its members (an older worker truncated it to a maxAlerts lowered after the enqueue) records no
+// member as delivered: its firings become maybe_firing and are sent again, and a held firing it
+// carried resolved stays owed.
+func TestSettleShortBody(t *testing.T) {
+	s := newSim(t)
+	a, b := ruleKey(1), ruleKey(2)
+	s.fire(a, t0)
+	s.send(t0, ReasonFirst)
+	s.resolve(a, t0.Add(time.Minute))
+	s.fire(b, t0.Add(time.Minute))
+	s.enqueue(s.decide(t0.Add(Window)))
+	s.lane.JobUnknown = true
+	s.finish("delivered", t0.Add(Window))
+	for _, x := range s.sent {
+		if x.Key == a && x.State != StateFiring {
+			t.Errorf("after a short body the receiver holds %s for the resolved alert, want firing (resolution owed)", x.State)
+		}
+		if x.Key == b && x.State != StateMaybeFiring {
+			t.Errorf("after a short body the receiver holds %s for the new firing, want maybe_firing", x.State)
+		}
+	}
+	p := s.decide(t0.Add(Window + time.Second))
+	if _, ok := memberOf(p, a); !p.Send || !ok {
+		t.Fatalf("after a short body: %+v, want both members sent again", p)
+	}
+	if _, ok := memberOf(p, b); !ok {
+		t.Fatalf("after a short body: %+v, want both members sent again", p)
+	}
+}

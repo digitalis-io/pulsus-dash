@@ -132,3 +132,125 @@ func TestPipelineOldBinary(t *testing.T) {
 		})
 	}
 }
+
+// pipelineRule inserts a threshold rule uid last evaluated 10 minutes ago (superuser SQL): a
+// rule_not_evaluating finding at the watchdog's next pass.
+func pipelineRule(t *testing.T, db *storetest.TestDB, org, uid string) {
+	t.Helper()
+	storetest.Exec(t, db.SuperURL, "INSERT INTO folders (org_id, id, uid, title, path) VALUES ($1, gen_random_uuid(), 'root', 'Root', '/') ON CONFLICT (org_id, uid) DO NOTHING", org)
+	storetest.Exec(t, db.SuperURL, `INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard, last_eval_at)
+		SELECT $1, gen_random_uuid(), $2, f.id, gen_random_uuid(), $2, 'threshold', 1, 1, 0, now() - interval '10 minutes' FROM folders f WHERE f.org_id = $1 AND f.uid = 'root'`, org, uid)
+	storetest.Exec(t, db.SuperURL, `INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source, created_at)
+		SELECT $1, id, 1, jsonb_build_object('title', uid, 'interval', '30s'), 1, sha256(convert_to(uid, 'UTF8')), 'local', 'ui', now() - interval '1 hour'
+		FROM alert_rules WHERE org_id = $1 AND uid = $2`, org, uid)
+}
+
+// TestPipelineMaxAlertsOldBinary (T11-012, #577 review r1 #1): the previous release's worker
+// delivers the meta jobs of a fallback webhook whose maxAlerts is lowered to 1 after a job with
+// two findings was enqueued. Its body carries one alert; the lane records no member as delivered,
+// and the receiver still gets both firings and both resolutions, each later body whole.
+func TestPipelineMaxAlertsOldBinary(t *testing.T) {
+	bin := oldBinary(t)
+	if oldSchema(t) >= pipelineMigration {
+		t.Skip("the pipeline watchdog needs a previous release before its migration")
+	}
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := storetest.NewDB(t, c)
+			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{Seed: staticSeed}); err != nil {
+				t.Fatalf("migrate: %v", err)
+			}
+			orgS := storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")
+			rc := notifytest.NewReceiver(t)
+			kek, _ := kekFile(t, t.TempDir(), "kek")
+			extra := "kek:\n  provider: file\n  key_ref: file:" + kek + "\negress:\n  allow_http: true\n  exceptions: [{org: " + orgS + ", cidr: 127.0.0.0/8}]\n"
+			old, stopOld := startOldStoppable(t, bin, db, extra)
+			cp := []byte(`{"uid":"fb","name":"Fallback","delivery":{"retries":2,"timeoutSeconds":5,"sendResolved":true},
+				"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"value":"` + rc.URL + `/fb"}}}]}`)
+			if code, _, b := doAt(t, old, "POST", "/api/dash/v1/alerting/contact-points", cp); code != 201 {
+				t.Fatalf("old create = %d %s", code, b)
+			}
+			stopOld()
+			storetest.Exec(t, db.SuperURL, "UPDATE contact_points SET is_fallback = true WHERE uid = 'fb'")
+			pipelineRule(t, db, orgS, "lag-1")
+			pipelineRule(t, db, orgS, "lag-2")
+			app, err := store.Open(itestCtx(t), db.AppURL, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer app.Close()
+			w, err := watchdog.New(watchdog.Options{DB: app, Bootstrap: core.OrgID(uuid.MustParse(orgS)), DeliveryEnabled: true,
+				MinRevisit: time.Nanosecond, Registerer: prometheus.NewRegistry()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pass := func() {
+				t.Helper()
+				if err := w.Pass(itestCtx(t)); err != nil {
+					t.Fatalf("pass: %v", err)
+				}
+			}
+			settled := func() {
+				t.Helper()
+				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+				defer cancel()
+				for storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM delivery_jobs WHERE payload->>'groupKey' = '@meta' AND done_at IS NULL") > 0 {
+					if ctx.Err() != nil {
+						t.Fatal("the meta jobs did not finish")
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
+			}
+			pass()
+			job := storetest.QueryString(t, db.SuperURL, "SELECT id::text FROM delivery_jobs WHERE payload->>'groupKey' = '@meta'")
+			if n := storetest.QueryInt(t, db.SuperURL, "SELECT jsonb_array_length(payload->'alerts') FROM delivery_jobs WHERE id = $1", job); n != 2 {
+				t.Fatalf("the first meta job carries %d alerts, want 2", n)
+			}
+			// maxAlerts lowered to 1 between the enqueue and the old worker's render.
+			storetest.Exec(t, db.SuperURL, `UPDATE contact_points SET integrations = jsonb_set(integrations, '{0,settings,maxAlerts}', '1') WHERE uid = 'fb'`)
+			startOldStoppable(t, bin, db, extra)
+			settled()
+			if u := storetest.QueryString(t, db.SuperURL, "SELECT coalesce((SELECT job_unknown::text FROM pipeline_lanes WHERE job_id = $1), 'none')", job); u != "true" {
+				t.Errorf("the lane's job_unknown after the old worker's truncated body is %s, want true", u)
+			}
+			cycle := func(n int) {
+				t.Helper()
+				for range n {
+					pass()
+					settled()
+					storetest.Exec(t, db.SuperURL, "UPDATE pipeline_lanes SET last_sent_at = last_sent_at - interval '6 minutes'")
+				}
+			}
+			cycle(5)
+			storetest.Exec(t, db.SuperURL, "UPDATE alert_rules SET last_eval_at = now() WHERE uid IN ('lag-1', 'lag-2')")
+			cycle(6)
+			got := map[string]int{}
+			for i, p := range rc.Posts() {
+				var body struct {
+					Alerts []struct {
+						Status string            `json:"status"`
+						Labels map[string]string `json:"labels"`
+					} `json:"alerts"`
+					TruncatedAlerts int `json:"truncatedAlerts"`
+				}
+				if err := json.Unmarshal(p.Body, &body); err != nil {
+					t.Fatalf("body %d: %v", i, err)
+				}
+				if i > 0 && (len(body.Alerts) != 1 || body.TruncatedAlerts != 0) {
+					t.Errorf("body %d carries %d alerts (%d truncated), want exactly 1: %s", i, len(body.Alerts), body.TruncatedAlerts, p.Body)
+				}
+				for _, a := range body.Alerts {
+					got[a.Labels["rule_uid"]+" "+a.Status]++
+				}
+			}
+			for _, want := range []string{"lag-1 firing", "lag-2 firing", "lag-1 resolved", "lag-2 resolved"} {
+				if got[want] < 1 {
+					t.Errorf("%s never received (all %v)", want, got)
+				}
+			}
+			if st := storetest.QueryString(t, db.SuperURL, "SELECT string_agg(DISTINCT sent_state, ',') FROM pipeline_member_sent"); st != "resolved" {
+				t.Errorf("the receiver holds %q, want every finding resolved", st)
+			}
+		})
+	}
+}
