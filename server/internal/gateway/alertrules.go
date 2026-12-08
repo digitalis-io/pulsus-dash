@@ -385,7 +385,8 @@ func (a *ruleRoutes) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rule, err := a.d.AlertRules.CreateRule(r.Context(), ruleRC(r.Context()), spec)
+	res, err := a.d.AlertRules.CreateRuleKeyed(r.Context(), ruleRC(r.Context()), spec, "")
+	rule := res.Rule
 	if err != nil {
 		a.fail(r.Context(), w, "create", err, nil)
 		return

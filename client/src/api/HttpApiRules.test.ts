@@ -176,6 +176,30 @@ describe('rule routes (#528 §3.1, ALR-099)', () => {
     expect(((await rejection(net.api.createAlertRule(SPEC))) as ApiError).kind).toBe('network');
   });
 
+  it('sends the Idempotency-Key and maps a reused key (#629)', async () => {
+    const { api: a, requests } = api(() => Promise.resolve(json(201, wireRule(1))));
+    await a.createAlertRule(SPEC, 'draft-key-1');
+    expect(requests[0]?.headers.get('Idempotency-Key')).toBe('draft-key-1');
+    await a.createAlertRule(SPEC);
+    expect(requests[1]?.headers.get('Idempotency-Key')).toBeNull();
+    const reused = api(() =>
+      Promise.resolve(
+        json(422, {
+          error: {
+            code: 'conflict',
+            message: 'Idempotency-Key was used with another request',
+            hint: { reason: 'idempotency_key_reused' },
+          },
+        }),
+      ),
+    );
+    const e = await rejection(reused.api.createAlertRule(SPEC, 'k'));
+    expect(e).toBeInstanceOf(ApiError);
+    expect(e).not.toBeInstanceOf(RuleConflictError);
+    expect((e as ApiError).kind).toBe('conflict');
+    expect((e as ApiError).detail.hint?.['reason']).toBe('idempotency_key_reused');
+  });
+
   it('reads the contact points and their truncation', async () => {
     const item = {
       uid: 'ops',

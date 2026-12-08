@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -111,6 +112,27 @@ type RuleSaveResult struct {
 	Changed bool
 }
 
+// IdempotencyKey is a rule create's Idempotency-Key header (#629): 1 to 255 visible ASCII
+// characters, scoped to the organisation; "" is none.
+type IdempotencyKey string
+
+// MaxIdempotencyKeyLen is the longest IdempotencyKey accepted.
+const MaxIdempotencyKeyLen = 255
+
+// Valid reports whether k is 1 to MaxIdempotencyKeyLen characters from U+0021 to U+007E.
+func (k IdempotencyKey) Valid() bool { return true } // stub (#629)
+
+// ErrIdempotencyKeyReused is a create whose Idempotency-Key was used in the last 24 h with
+// another spec (422, #629); nothing is written.
+var ErrIdempotencyKeyReused = errors.New("idempotency key used with another request")
+
+// RuleCreateResult is a create's rule; Replayed when an earlier create with the same
+// Idempotency-Key made it and nothing was written now.
+type RuleCreateResult struct {
+	Rule     AlertRule
+	Replayed bool
+}
+
 // RuleConflictError is returned when If-Match does not equal the rule's ETag (T11-005). Current is
 // the head the caller must merge with.
 type RuleConflictError struct{ Current AlertRule }
@@ -124,7 +146,10 @@ func (e *RuleConflictError) Error() string { return "alert rule changed since it
 type AlertRules interface {
 	ListRules(ctx context.Context, rc *RequestCtx, f RuleFilter) ([]RuleListItem, *RuleCursor, RuleFacets, error)
 	GetRule(ctx context.Context, rc *RequestCtx, uid string) (AlertRule, error)
-	CreateRule(ctx context.Context, rc *RequestCtx, spec []byte) (AlertRule, error)
+	// CreateRuleKeyed creates a rule at version 1. A non-empty key is the request's
+	// Idempotency-Key (#629): a repeat within 24 h with the same canonical spec answers the rule
+	// it created (Replayed), one with another spec is ErrIdempotencyKeyReused.
+	CreateRuleKeyed(ctx context.Context, rc *RequestCtx, spec []byte, key IdempotencyKey) (RuleCreateResult, error)
 	SaveRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, spec []byte) (RuleSaveResult, error)
 	DeleteRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64) error
 	// ListVersions returns at most limit versions older than before (0: from the head), newest

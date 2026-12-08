@@ -994,7 +994,7 @@ export class HttpApi implements Api {
     return toRule(r);
   }
 
-  async createAlertRule(spec: AlertRuleSpec): Promise<AlertRule> {
+  async createAlertRule(spec: AlertRuleSpec, _idempotencyKey?: string): Promise<AlertRule> {
     const r = await callRule(
       () => this.client.POST('/api/dash/v1/alerting/rules', { body: { spec: wireSpec(spec) } }),
       201,

@@ -247,6 +247,12 @@ func (s *Service) GetRule(ctx context.Context, rc *core.RequestCtx, uid string) 
 	return out, err
 }
 
+// CreateRuleKeyed is CreateRule with an Idempotency-Key (#629). Stub: the key is ignored.
+func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw []byte, key core.IdempotencyKey) (core.RuleCreateResult, error) {
+	r, err := s.CreateRule(ctx, rc, raw)
+	return core.RuleCreateResult{Rule: r}, err
+}
+
 // CreateRule validates spec and writes the rule at version 1 in the organisation's root folder,
 // owned by the caller, with its link rows, an alert_rule.create audit event whose diff adds the
 // whole spec, and a notification at commit.

@@ -31,6 +31,9 @@ type fakeRules struct {
 	spec    []byte
 	before  int64
 	limit   int
+	// key is the last create's Idempotency-Key; replayed is the create's answer (#629).
+	key      core.IdempotencyKey
+	replayed bool
 }
 
 func (f *fakeRules) record(call string, rc *core.RequestCtx) {
@@ -51,10 +54,10 @@ func (f *fakeRules) GetRule(_ context.Context, rc *core.RequestCtx, uid string) 
 	return f.rule, f.err
 }
 
-func (f *fakeRules) CreateRule(_ context.Context, rc *core.RequestCtx, spec []byte) (core.AlertRule, error) {
+func (f *fakeRules) CreateRuleKeyed(_ context.Context, rc *core.RequestCtx, spec []byte, key core.IdempotencyKey) (core.RuleCreateResult, error) {
 	f.record("create", rc)
-	f.spec = spec
-	return f.rule, f.err
+	f.spec, f.key = spec, key
+	return core.RuleCreateResult{Rule: f.rule, Replayed: f.replayed}, f.err
 }
 
 func (f *fakeRules) SaveRule(_ context.Context, rc *core.RequestCtx, uid string, ifMatch int64, spec []byte) (core.RuleSaveResult, error) {

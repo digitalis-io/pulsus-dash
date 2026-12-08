@@ -29,6 +29,21 @@ async function rejection(p: Promise<unknown>): Promise<unknown> {
 }
 
 describe('stub rule store (#528 §3.1)', () => {
+  it('replays a create with the same Idempotency-Key (#629)', async () => {
+    const api = new StubApi();
+    const r1 = await api.createAlertRule(SPEC, 'k1');
+    const again = await api.createAlertRule(SPEC, 'k1');
+    expect(again.uid).toBe(r1.uid);
+    const other = await rejection(api.createAlertRule({ ...SPEC, for: '10m' }, 'k1'));
+    expect((other as ApiError).kind).toBe('conflict');
+    expect((other as ApiError).detail.hint?.['reason']).toBe('idempotency_key_reused');
+    const r2 = await api.createAlertRule(SPEC, 'k2');
+    expect(r2.uid).not.toBe(r1.uid);
+    const r3 = await api.createAlertRule(SPEC);
+    expect(r3.uid).not.toBe(r2.uid);
+    expect((await api.listAlertRules({})).items).toHaveLength(3);
+  });
+
   it('creates, saves, conflicts and lists with facets', async () => {
     const api = new StubApi();
     const r1 = await api.createAlertRule(SPEC);
