@@ -707,17 +707,31 @@ class EngineHost implements Backend {
     };
   }
 
-  async boot(): Promise<void> {
+  /**
+   * Starts the render worker and waits for its status and for `text` (#651: the text loads beside
+   * the worker's boot, and reaches it in `up` before any frame). A text that fails ends the worker
+   * and rejects with the text's error (a stale atlas keeps the page on Canvas 2D, unmarked).
+   */
+  async boot(text: Promise<TextResources | null>): Promise<void> {
     showStatus(0, this.mode);
     this.faultOf = await bootFaults();
-    this.render = this.start(this.faultOf(false));
-    const s = await this.render.status;
+    const render = this.start(this.faultOf(false));
+    this.render = render;
+    let s: Status | null;
+    try {
+      [s, this.text] = await Promise.all([render.status, text]);
+    } catch (e) {
+      render.terminate();
+      this.state = 'dead';
+      showStatus(4, this.mode);
+      throw e;
+    }
     if (s === null || !ready(s)) {
-      this.render.terminate();
+      render.terminate();
       this.state = 'dead';
       showStatus(4, this.mode);
       // #611: a category only (`timeout`, `load-timeout`, `worker-error`, or the status number).
-      const why = s === null ? this.render.failure() : String(s.status);
+      const why = s === null ? render.failure() : String(s.status);
       throw Object.assign(new Error(`engine status ${why}`), { name: 'EngineBoot' });
     }
     this.up(s);
@@ -1107,14 +1121,14 @@ class EngineHost implements Backend {
 
 export async function loadBackend(o: EngineOptions): Promise<Backend> {
   // #69 Part 1 §4.1: the text resources load beside the module; a stale atlas or a file that does
-  // not load keeps the page on Canvas 2D.
-  const text = o.text ?? (o.compile === undefined ? loadText : () => Promise.resolve(null));
-  const [module, resources] = await Promise.all([
-    (o.compile ?? compileEngine)(o.mode ?? 'mt'),
-    text(),
-  ]);
+  // not load keeps the page on Canvas 2D. #651: the render worker starts as soon as the module is
+  // compiled, beside the text load, rather than after it; the text still reaches the worker before
+  // any frame. A text that fails first rejects at once, as before.
+  const load = o.text ?? (o.compile === undefined ? loadText : () => Promise.resolve(null));
+  const text = load();
+  const textFailed = text.then(() => new Promise<never>(() => undefined));
+  const module = await Promise.race([(o.compile ?? compileEngine)(o.mode ?? 'mt'), textFailed]);
   const host = new EngineHost(o, module);
-  host.text = resources;
-  await host.boot();
+  await host.boot(text);
   return host;
 }

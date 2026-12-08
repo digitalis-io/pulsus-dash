@@ -107,42 +107,61 @@ export class AtlasStale extends Error {
   override readonly name = 'AtlasStale';
 }
 
+/** One atlas: its JSON's bytes and font, its pages' bytes and its font's bytes. */
+interface LoadedAtlas {
+  readonly json: Uint8Array;
+  readonly source: AtlasSource;
+  readonly pages: Uint8Array[];
+  readonly face: Uint8Array;
+}
+
+/** An atlas JSON, then its pages and its UI face together (#651). */
+async function loadAtlas(
+  jsonUrl: string,
+  manifest: readonly ManifestFile[] | null,
+): Promise<LoadedAtlas> {
+  const json = await fetchVerified(jsonUrl, manifest);
+  const parsed = JSON.parse(new TextDecoder().decode(json)) as {
+    source: AtlasSource;
+    pages: { file: string }[];
+  };
+  const pageUrls = parsed.pages.map((p) => {
+    const url = byName(ATLAS_URLS, p.file);
+    if (url === undefined) throw new Error(`no atlas page ${p.file}`);
+    return url;
+  });
+  const faceUrl = byName(UI_FONT_URLS, parsed.source.file);
+  if (faceUrl === undefined) throw new Error(`no font ${parsed.source.file}`);
+  const [face, ...pages] = await Promise.all(
+    [faceUrl, ...pageUrls].map((u) => fetchVerified(u, manifest)),
+  );
+  if (face === undefined) throw new Error(`no font ${parsed.source.file}`);
+  return { json, source: parsed.source, pages, face };
+}
+
 /**
- * Loads and verifies the text resources (plan §4.1): the atlases' JSON first, each checked against
- * its font's manifest hash, then their pages and the two UI faces. Rejects with `AtlasStale` on a
- * stale atlas, with another error when a file does not load (both keep the page on Canvas 2D).
+ * Loads and verifies the text resources (plan §4.1): the manifest, then every atlas at once (#651):
+ * its JSON, then its pages and its UI face together. Each atlas's font is checked against its
+ * manifest hash once all are in. Rejects with `AtlasStale` on a stale atlas, with another error
+ * when a file does not load (both keep the page on Canvas 2D). The result keeps the files' order.
  */
 export async function loadText(): Promise<TextResources> {
   const manifest = await manifestFiles(globalThis.fetch.bind(globalThis));
   const jsonUrls = Object.entries(ATLAS_URLS).filter(([k]) => k.endsWith('.json'));
-  const atlases: { json: Uint8Array; pages: Uint8Array[] }[] = [];
-  const sources: AtlasSource[] = [];
-  for (const [, url] of jsonUrls) {
-    const json = await fetchVerified(url, manifest);
-    const parsed = JSON.parse(new TextDecoder().decode(json)) as {
-      source: AtlasSource;
-      pages: { file: string }[];
-    };
-    sources.push(parsed.source);
-    atlases.push({ json, pages: [] });
-    const at = atlases.at(-1);
-    for (const p of parsed.pages) {
-      const pageUrl = byName(ATLAS_URLS, p.file);
-      if (pageUrl === undefined) throw new Error(`no atlas page ${p.file}`);
-      at?.pages.push(await fetchVerified(pageUrl, manifest));
-    }
-  }
-  const check = verifyAtlas(manifest, sources, (m) => {
-    console.warn(m);
-  });
+  const loads = jsonUrls.map(([, url]) => loadAtlas(url, manifest));
+  const loaded = await Promise.all(loads);
+  const check = verifyAtlas(
+    manifest,
+    loaded.map((a) => a.source),
+    (m) => {
+      console.warn(m);
+    },
+  );
   if (!check.ok) throw new AtlasStale('atlas-stale');
-  const faces: { file: string; bytes: Uint8Array }[] = [];
-  for (const src of sources) {
-    const url = byName(UI_FONT_URLS, src.file);
-    if (url === undefined) throw new Error(`no font ${src.file}`);
-    faces.push({ file: src.file, bytes: await fetchVerified(url, manifest) });
-  }
-  return { atlases, faces };
+  return {
+    atlases: loaded.map((a) => ({ json: a.json, pages: a.pages })),
+    faces: loaded.map((a) => ({ file: a.source.file, bytes: a.face })),
+  };
 }
 
 /** A lazy fallback face (plan §4.1, T03 §7.3): its bytes, verified like every asset. */
