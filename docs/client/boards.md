@@ -231,8 +231,8 @@ the chart engine. None of them waits for another any more:
    (see Board variables below: a variable on All, its default or a URL value is ready at once).
    Nothing between the board's answer and the panels' queries waits for a frame or an observer:
    - the grid component renders directly once its chunk has loaded (`loadedGrid` in
-     `BoardPage.tsx`; the chunk is requested as the route mounts, beside the board fetch), so the
-     first render with the board does not suspend on `lazy`;
+     `BoardPage.tsx`; the board route starts the chunk as its own module loads, before the board
+     fetch, #652), so the first render with the board does not suspend on `lazy`;
    - the grid measures its width in a layout effect before it mounts (`useGridWidth` in
      `BoardGrid.tsx`), so the panels mount at their own widths;
    - in the same layout pass the grid works out which panels meet the viewport, from its own box

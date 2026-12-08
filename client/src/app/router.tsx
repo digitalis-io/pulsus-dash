@@ -132,7 +132,13 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
                 deps.warmRoute?.(new URL(request.url).pathname);
                 return null;
               },
-              lazy: () => routeModules.board().then((m) => ({ Component: m.BoardPage })),
+              // The grid chunk starts as the route's module arrives (#652), well before the board
+              // answers, so the board's first render with data mounts its panels directly.
+              lazy: () =>
+                routeModules.board().then((m) => {
+                  m.preloadBoardGrid().catch(() => undefined);
+                  return { Component: m.BoardPage };
+                }),
             },
             {
               id: 'metrics',
