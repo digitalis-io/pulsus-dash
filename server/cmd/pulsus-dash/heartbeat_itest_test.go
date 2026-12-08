@@ -92,10 +92,17 @@ func TestHeartbeatHealthyGaps(t *testing.T) {
 			b := p.start(t, replicaOpts{})
 			defer stopQuiet(b)
 			holdCommits(t, p.db.SuperURL, 20*time.Second)
+			created := time.Now()
 			p.hbPoint(t, a.addr)
 			first := p.hb.WaitArrival(t, time.Time{}, 2*time.Minute)
-			if lim := first.Tick.Add(20*time.Second + 2*time.Second + p.budget.W); first.At.After(lim) {
-				t.Errorf("first arrival %v after its tick, want ≤ 20 s + 2 s + W", first.At.Sub(first.Tick))
+			// The first tick is dispatched as the point is discovered, held 20 s, then committed (a
+			// failed commit is retried after 1 s, on a 500 ms pass).
+			committed := firstCommit(t, p.db.SuperURL, 0, time.Minute)
+			if lim := created.Add(20*time.Second + 2*time.Second); committed.After(lim) {
+				t.Errorf("first commit %v after the point's creation, want ≤ the 20 s hold + 2 s", committed.Sub(created))
+			}
+			if lim := committed.Add(2*time.Second + p.budget.W); first.At.After(lim) {
+				t.Errorf("first arrival %v after the first committed tick, want ≤ 2 s + W", first.At.Sub(committed))
 			}
 			start := time.Now()
 			time.Sleep(5 * time.Minute)
@@ -131,20 +138,24 @@ func TestHeartbeatOnlyOrgTakeover(t *testing.T) {
 			b := d.startPlain(t)
 			p.hbPoint(t, a.addr(t, "listening"))
 			first := p.hb.WaitArrival(t, time.Time{}, 90*time.Second)
-			if lim := first.Tick.Add(2*time.Second + p.budget.W); first.At.After(lim) {
-				t.Errorf("first arrival %v after its tick, want ≤ 2 s + W", first.At.Sub(first.Tick))
+			committed := firstCommit(t, p.db.SuperURL, 0, time.Minute)
+			if lim := committed.Add(2*time.Second + p.budget.W); first.At.After(lim) {
+				t.Errorf("first arrival %v after the first committed tick, want ≤ 2 s + W", first.At.Sub(committed))
 			}
 			for len(p.hb.Arrivals()) < 3 {
 				time.Sleep(time.Second)
 			}
 			a.signal(t, syscall.SIGKILL)
-			_, _ = waitLeader(t, p.db.SuperURL, holderA, 40*time.Second)
+			_, tokB := waitLeader(t, p.db.SuperURL, holderA, 40*time.Second)
 			term := leaseStart(t, p.db.SuperURL)
+			firstCommit(t, p.db.SuperURL, tokB, time.Minute)
+			ownTick, _ := time.Parse(time.RFC3339Nano, storetest.QueryString(t, p.db.SuperURL,
+				"SELECT min(body->>'t') FROM alert_events WHERE kind = 'heartbeat' AND fencing >= $1", tokB))
 			deadline := time.Now().Add(2 * time.Minute)
 			var own time.Time
 			for own.IsZero() {
 				for _, x := range p.hb.Arrivals() {
-					if !x.Tick.Before(term) {
+					if !x.Tick.Before(ownTick) {
 						own = x.At
 						break
 					}

@@ -83,7 +83,7 @@ func TestSchemaConventions(t *testing.T) {
 				"notification_job_log", "notification_job_log_r13", "notification_job_log_r13_" + now.Format("2006_01"),
 				"alert_notifications", "alert_notifications_r13", "alert_notifications_r13_" + now.Format("2006_01"),
 				"pipeline_alerts", "pipeline_notify_state", "pipeline_lanes", "pipeline_member_sent", "pipeline_integration_health",
-				"pipeline_integration_outcomes", "alert_rule_idempotency"} {
+				"pipeline_integration_outcomes", "alert_rule_idempotency", "heartbeat_state", "deployment_heartbeat"} {
 				if !seen[want] {
 					t.Errorf("table %s is missing", want)
 				}

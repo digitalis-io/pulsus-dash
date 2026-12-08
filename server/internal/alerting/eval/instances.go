@@ -66,6 +66,7 @@ type result struct {
 	b       core.EvalBatch        // this rule tick's rows (Fencing set at commit)
 	rows    int
 	skip    bool // the tick could not read its rule's pause flag: nothing ran, nothing is written (#616)
+	hb      bool // a heartbeat tick (#645): its own fenced Write commits the heartbeat event
 }
 
 // settles reports whether a rule's instances after an unpaused tick settle its resumed pause

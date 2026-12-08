@@ -199,6 +199,9 @@ func TestHeartbeatSchedule(t *testing.T) {
 			if n := hbMetric(t, reg, "restarted"); n != 1 {
 				t.Errorf("first tick: restarted %v, want 1", n)
 			}
+			if js := e.hbJobs(t, e.org); len(js) == 0 || js[0].Key != hexOf(core.HeartbeatJobKey(e.org, h, "hook", js[0].Target)) {
+				t.Errorf("first job's key is not HeartbeatJobKey(org, H, hook, target)")
+			}
 			for range 5 {
 				e.warp(t, e.org, 30*time.Second)
 				for i := range ticks {
@@ -221,9 +224,6 @@ func TestHeartbeatSchedule(t *testing.T) {
 				!j.Due.Equal(j.Expires.Add(time.Second)) || j.Timeout != cpTimeout || j.MaxAttempts != 3 || j.CP != h.String() || j.UID != "hook" {
 				t.Errorf("job fields %+v", j)
 			}
-			if key := core.HeartbeatJobKey(e.org, h, "hook", j.Target); j.Key != hexOf(key) {
-				t.Errorf("job key %s, want HeartbeatJobKey", j.Key)
-			}
 			p := j.Payload
 			if p.GroupKey != "@heartbeat" || p.RouteID != "@heartbeat" || p.Reason != "heartbeat" || p.PauseCheckRules != nil || len(p.Alerts) != 1 ||
 				p.Alerts[0].Labels["alertname"] != "Watchdog" || p.Alerts[0].Key != "" {
@@ -239,8 +239,9 @@ func TestHeartbeatSchedule(t *testing.T) {
 			step(500 * time.Millisecond)
 			checkSchedule(t, e.hbJobs(t, e.org))
 
-			// A tick 41 s old: stale, nothing enqueued, sched_at unchanged.
-			e.warp(t, e.org, 30*time.Second)
+			// A tick 41 s old (newer than the last one routed): stale, nothing enqueued, sched_at
+			// unchanged.
+			e.warp(t, e.org, 60*time.Second)
 			before, _, _ := e.hbState(t, e.org)
 			n0 := len(e.hbJobs(t, e.org))
 			step(41 * time.Second)
@@ -319,7 +320,7 @@ func TestHeartbeatFreshAtEnqueue(t *testing.T) {
 					// A first tick establishes the state row and a schedule.
 					e.emitHB(t, e.org, e.pgNow(t).Add(-time.Second).Truncate(time.Millisecond))
 					e.pass(t, d, w)
-					e.warp(t, e.org, 30*time.Second)
+					e.warp(t, e.org, 90*time.Second) // the last target 38.4 s ago: the next is due within the horizon
 					sched0, _, _ := e.hbState(t, e.org)
 					n0 := len(e.hbJobs(t, e.org))
 					var fresh []bool
@@ -423,6 +424,9 @@ func TestHeartbeatBypassesRouting(t *testing.T) {
 				t.Errorf("%d nflog rows for H", n)
 			}
 			err := e.db.Tx(itestCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+				if err := tx.MarkDispatcher(ctx); err != nil { // as this release's dispatcher: past the routing guard
+					return err
+				}
 				return tx.ExecForTest(ctx, `INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, next_flush_at, created_at, fencing)
 					VALUES (pulsus_org(), $1, '@heartbeat', '@heartbeat', now(), now(), 1)`, make([]byte, 32))
 			})

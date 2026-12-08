@@ -67,7 +67,13 @@ func (d *Db) AlertingStatus(ctx context.Context, org core.OrgID) (core.AlertingS
 			st.ContactPoints = append(st.ContactPoints, core.ContactPointStatus{ID: c.ID.Bytes, UID: c.Uid, Name: c.Name,
 				IsDefault: c.IsDefault, Pending: c.Pending, Outcomes: outcomes[uuid.UUID(c.ID.Bytes)]})
 		}
-		st.Pipeline, err = tx.pipelineStatus(ctx)
+		if st.Pipeline, err = tx.pipelineStatus(ctx); err != nil {
+			return err
+		}
+		if st.Pipeline.Heartbeat, err = tx.heartbeatStatus(ctx); err != nil {
+			return err
+		}
+		st.Pipeline.DeploymentHeartbeat, err = tx.DeploymentHeartbeat(ctx)
 		return err
 	})
 	if err != nil {

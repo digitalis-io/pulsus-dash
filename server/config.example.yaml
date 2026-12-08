@@ -63,6 +63,11 @@ alerting:
     egress:
       cluster_cidrs: []         # the cluster's own ranges (pods, services, nodes): always denied,
                                 # never excepted, for example [10.96.0.0/12, 10.244.0.0/16]
+  heartbeat:                    # the deployment heartbeat (docs/operations/alerting.md, T19 §4.6): set
+                                # on every evaluator; only the alerting leader provisions the
+                                # dash-deployment-heartbeat contact point from them. Needs delivery.
+    receiver_url_ref: ""        # env:NAME or file:PATH of the receiver's URL; "" provisions nothing
+    receiver_token_ref: ""      # optional: the bearer token sent with each heartbeat (needs the URL)
 
 # Outbound requests of deliveries (docs/server/egress.md, T18-021). Loopback, private, link-local,
 # CGNAT, multicast and the other fixed ranges are always denied, except where an exception opens a

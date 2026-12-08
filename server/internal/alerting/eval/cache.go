@@ -120,6 +120,12 @@ func (e *Evaluator) refresh(ctx context.Context) error {
 		e.log.Error("alerting_rules_refresh_failed", "error", err.Error())
 		return err
 	}
+	// The heartbeat organisations (#645 §4.1): a failed read keeps the previous snapshot.
+	hbOrgs, err := e.rd.HeartbeatOrgIDs(ctx)
+	if err != nil {
+		e.log.Error("alerting_rules_refresh_failed", "stage", "heartbeat", "error", err.Error())
+		return err
+	}
 	byOrg := map[core.OrgID][]core.EvalRuleRef{}
 	var orgs []core.OrgID
 	for _, r := range refs {
@@ -164,6 +170,11 @@ func (e *Evaluator) refresh(ctx context.Context) error {
 			return err
 		}
 	}
+	for _, org := range hbOrgs {
+		r := HeartbeatRule(org)
+		snap.rules[r.ID] = r
+		snap.list = append(snap.list, r)
+	}
 	for k := range e.compiled {
 		if !live[k] {
 			delete(e.compiled, k)
@@ -188,6 +199,13 @@ func (e *Evaluator) refresh(ctx context.Context) error {
 	})
 	e.snap.Store(snap)
 	return nil
+}
+
+// HeartbeatRule is the organisation's synthetic heartbeat rule (#645 §4.1): its id derived from
+// the organisation (never stored), a 30 s interval at the organisation's heartbeat offset.
+func HeartbeatRule(org core.OrgID) *Rule {
+	return &Rule{Org: org, ID: core.HeartbeatRuleID(org), UID: "@heartbeat", Interval: core.HeartbeatEvery, Offset: core.HeartbeatOffset(org),
+		Heartbeat: true}
 }
 
 // compile decodes and compiles one version: links removed (T16-030), the core rule, its interval

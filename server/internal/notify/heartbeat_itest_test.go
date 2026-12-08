@@ -277,12 +277,6 @@ func (c *proxyConn) server(down, up net.Conn) {
 	}
 }
 
-// sends counts the delivery rows of a job that started a send (attempt ≥ 1).
-func (e *env) sends(t *testing.T, id uuid.UUID) int64 {
-	t.Helper()
-	return storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND attempt >= 1", id)
-}
-
 // TestStrictExpiryDelayedClaim (#645 §4.3): a parked heartbeat job is never sent at or after its
 // expires_at: (a) claimed past it, (b) held before or in the mark past it, (d) held after the mark
 // past it, (e) a retry whose wait passes it, (g) a claim lost after the mark (re-claimed at least

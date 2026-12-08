@@ -161,6 +161,7 @@ type ruleState struct {
 	reloadFails int
 	retryAt     time.Time // not dispatched before
 	held        bool      // held back by the running guard in the current gap
+	heartbeat   bool      // the organisation's heartbeat rule (#645)
 }
 
 type reloadReq struct {
@@ -265,6 +266,7 @@ func (e *Evaluator) newTerm(ctx context.Context, f core.Fence) *term {
 // and job it still holds is discarded (taken), so the running guard clears.
 func (e *Evaluator) stopTerm(t *term) {
 	t.cancel()
+	e.o.Metrics.heartbeatAge(0)
 	queued := t.queue
 	t.queue = nil
 	go func() {
@@ -421,6 +423,10 @@ func (e *Evaluator) worker(t *term) {
 // the call, if it has not returned, is abandoned and keeps only its rule out of dispatch.
 func (e *Evaluator) runJob(ctx context.Context, j *job) *result {
 	started := e.o.Clock()
+	if j.rule.Heartbeat {
+		// No pause read and no query (#645 §4.1): the commit writes the heartbeat event.
+		return &result{j: j, started: started, hb: true}
+	}
 	var ans Answer
 	var qerr error
 	paused, ok := e.pausedNow(ctx, j.rule)
@@ -617,7 +623,9 @@ func (e *Evaluator) syncSnapshot(t *term, snap *snapshot) {
 		}
 		g := t.gens[r.ID] + 1
 		t.gens[r.ID] = g
-		t.rules[r.ID] = &ruleState{org: r.Org, gen: g, dirty: true}
+		// A heartbeat rule has nothing to reload (#645 §4.1): not dirty, lastDone zero, so a new
+		// term (or a new heartbeat organisation) ticks at once.
+		t.rules[r.ID] = &ruleState{org: r.Org, gen: g, dirty: !r.Heartbeat, heartbeat: r.Heartbeat}
 	}
 }
 

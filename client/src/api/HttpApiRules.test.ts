@@ -211,6 +211,7 @@ describe('rule routes (#528 §3.1, ALR-099)', () => {
       name: 'Ops webhook',
       isDefault: true,
       isFallback: false,
+      isHeartbeat: false,
       version: 1,
       updatedAt: '2026-12-02T10:00:00Z',
       integrations: [],

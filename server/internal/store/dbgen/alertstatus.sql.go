@@ -17,7 +17,7 @@ SELECT
   greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(coalesce(e.visible_at, e.created_at))) FROM alert_events e
     WHERE e.org_id = $1 AND e.consumed_at IS NULL), 0))::float8 AS events_age_s,
   (SELECT count(*) FROM delivery_jobs j WHERE j.org_id = $1 AND j.done_at IS NULL)::bigint AS jobs,
-  greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(j.due_at)) FROM delivery_jobs j
+  greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(coalesce(j.send_at, j.due_at))) FROM delivery_jobs j
     WHERE j.org_id = $1 AND j.done_at IS NULL), 0))::float8 AS jobs_due_age_s
 `
 

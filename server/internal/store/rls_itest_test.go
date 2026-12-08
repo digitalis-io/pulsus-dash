@@ -94,6 +94,9 @@ var fixtures = map[string]rlsFixture{
 	"pipeline_member_sent":          {"org_id", "INSERT INTO pipeline_member_sent (org_id, fallback_uid, fallback_generation, integration_uid, kind, subject, episode, sent_state, delivered_at) SELECT $1, $3, 1, $2::uuid::text, 'no_leader', 'deployment', 1, 'firing', now()"},
 	"pipeline_integration_health":   {"org_id", "INSERT INTO pipeline_integration_health (org_id, contact_point_id, integration_uid) SELECT $1, $2, $3"},
 	"pipeline_integration_outcomes": {"org_id", "INSERT INTO pipeline_integration_outcomes (org_id, job_id, contact_point_id, integration_uid, at, outcome) SELECT $1, $2, $2, $3, now(), 'failed'"},
+	// The heartbeat (#645).
+	"heartbeat_state":      {"org_id", "INSERT INTO heartbeat_state (org_id, fencing) SELECT $1, 1 WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
+	"deployment_heartbeat": {"org_id", "INSERT INTO deployment_heartbeat (org_id, state, reported_at, fencing) SELECT $1, 'unconfigured', now(), 1 WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
 }
 
 // insertOrder respects foreign keys.
@@ -102,7 +105,7 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 	"notification_deliveries", "redaction_policies", "notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog", "rule_pause_spans",
 	"notification_job_log", "alert_notifications",
 	"pipeline_alerts", "pipeline_notify_state", "pipeline_lanes", "pipeline_member_sent", "pipeline_integration_health", "pipeline_integration_outcomes",
-	"notification_policies"}
+	"heartbeat_state", "deployment_heartbeat", "notification_policies"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).

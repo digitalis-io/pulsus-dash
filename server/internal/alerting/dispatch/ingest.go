@@ -94,6 +94,10 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 		if err := fold(ctx, tx, parsed, rules, enabled, now, fence.Token); err != nil {
 			return err
 		}
+		// The heartbeat's schedule (#645 §4.2), before the batch is consumed.
+		if err := d.heartbeat(ctx, tx, org, evs, fence.Token); err != nil {
+			return err
+		}
 		if err := tx.ConsumeEvents(ctx, ids, now); err != nil {
 			return err
 		}

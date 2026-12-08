@@ -2818,6 +2818,8 @@ export interface components {
             isDefault: boolean;
             /** @description The organisation's fallback contact point (#577, T16-017): it receives the pipeline meta-alerts. At most one live contact point per organisation (409 fallback_taken). Absent keeps the stored flag; only an explicit false clears it */
             isFallback?: boolean;
+            /** @description The organisation's heartbeat contact point (#645, ALR-070): it receives the Watchdog heartbeat about once a minute while the alerting pipeline works. At most one live contact point per organisation (409 heartbeat_taken); never the fallback too (422 contact.isHeartbeat.fallback). Absent keeps the stored flag; only an explicit false clears it */
+            isHeartbeat?: boolean;
             delivery?: components["schemas"]["ContactPointDelivery"];
             /** @description The template overrides; absent, null or {} = the defaults */
             templates?: components["schemas"]["ContactPointTemplates"] | null;
@@ -2843,6 +2845,11 @@ export interface components {
              * @default false
              */
             isFallback: boolean;
+            /**
+             * @description The organisation's heartbeat contact point (#645, ALR-070). At most one live contact point per organisation (409 heartbeat_taken); never the fallback too (422 contact.isHeartbeat.fallback)
+             * @default false
+             */
+            isHeartbeat: boolean;
             delivery?: components["schemas"]["ContactPointDelivery"];
             /** @description The template overrides; absent, null or {} = the defaults */
             templates?: components["schemas"]["ContactPointTemplates"] | null;
@@ -2863,6 +2870,8 @@ export interface components {
             isDefault: boolean;
             /** @description The organisation's fallback contact point (#577) */
             isFallback: boolean;
+            /** @description The organisation's heartbeat contact point (#645) */
+            isHeartbeat: boolean;
             /** Format: int64 */
             version: number;
             etag: string;
@@ -2917,6 +2926,7 @@ export interface components {
             name: string;
             isDefault: boolean;
             isFallback: boolean;
+            isHeartbeat: boolean;
             /** Format: int64 */
             version: number;
             /** Format: date-time */
@@ -3006,6 +3016,41 @@ export interface components {
             alerts: components["schemas"]["AlertingPipelineAlert"][];
             /** @description More than 100 alerts */
             alertsTruncated: boolean;
+            /** @description The organisation's heartbeat (#645); null without a live heartbeat contact point */
+            heartbeat: components["schemas"]["AlertingHeartbeat"] | null;
+            /** @description The deployment heartbeat as the alerting leader last reported it (#645, T19 §4.6), bootstrap organisation only; null without a report or in another organisation. Never this process's own configuration */
+            deploymentHeartbeat: components["schemas"]["AlertingDeploymentHeartbeat"] | null;
+        };
+        /** @description The heartbeat (#645, ALR-070): the live heartbeat contact point's uid, whether one of its integrations is enabled, the last tick the dispatcher routed, its last enqueue, the next pending send, and why nothing is scheduled: no_destination (no enabled integration), stale (the last tick routed was too old to schedule, more than 40 s), null when the schedule runs. */
+        AlertingHeartbeat: {
+            contactPoint: string;
+            usable: boolean;
+            /**
+             * Format: int64
+             * @description ms since the epoch; null is never
+             */
+            lastTickAt: number | null;
+            /**
+             * Format: int64
+             * @description ms since the epoch; null is never
+             */
+            lastEnqueuedAt: number | null;
+            /**
+             * Format: int64
+             * @description ms since the epoch; null is none pending
+             */
+            nextSendAt: number | null;
+            /** @enum {string|null} */
+            blocked: "no_destination" | "stale" | null;
+        };
+        /** @description The deployment heartbeat (#645 §3.8): unconfigured (the leader has no alerting.heartbeat refs), pending (its last attempt failed: reason egress, kek or db), conflict (reason uid_taken or heartbeat_taken: nothing was written) or provisioned; when the leader reported it; the live managed contact point's uid (dash-deployment-heartbeat), null when there is none. */
+        AlertingDeploymentHeartbeat: {
+            /** @enum {string} */
+            state: "unconfigured" | "pending" | "conflict" | "provisioned";
+            /** @enum {string|null} */
+            reason: "egress" | "kek" | "db" | "uid_taken" | "heartbeat_taken" | null;
+            reportedAt: components["schemas"]["EpochMs"];
+            contactPoint: string | null;
         };
         AlertingPipelineFallback: {
             uid: string;
@@ -4864,7 +4909,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The uid is taken (hint.reason uid_taken; a deleted uid stays reserved), or another contact point is the default (default_taken) or the fallback (fallback_taken) */
+            /** @description The uid is taken (hint.reason uid_taken; a deleted uid stays reserved), or another contact point is the default (default_taken), the fallback (fallback_taken) or the heartbeat point (heartbeat_taken, #645) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4999,7 +5044,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Changed since it was read (ContactPointConflict with current), or default_taken or fallback_taken (ErrorEnvelope with hint.reason) */
+            /** @description Changed since it was read (ContactPointConflict with current), or default_taken, fallback_taken or heartbeat_taken, or contact_point_managed: a provisioned contact point (managed_by provisioning:…, #645) is not edited through the API (ErrorEnvelope with hint.reason) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5093,7 +5138,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Changed since it was read (ContactPointConflict), or named by a notification policy version in [routed, head] or a group's receiver reference (#575: an ErrorEnvelope with hint.reason contact_point_in_use and hint.refs {versions, groups}) */
+            /** @description Changed since it was read (ContactPointConflict), or named by a notification policy version in [routed, head] or a group's receiver reference (#575: an ErrorEnvelope with hint.reason contact_point_in_use and hint.refs {versions, groups}), or a provisioned contact point other than the deployment heartbeat's (hint.reason contact_point_managed, #645: the deployment heartbeat's point may be deleted, the operator's removal step) */
             409: {
                 headers: {
                     [name: string]: unknown;

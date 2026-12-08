@@ -90,7 +90,7 @@ func TestAlertingStatusRoute(t *testing.T) {
 			`"mode":"leader","outbox":{"oldestAgeMs":5000,"pending":2},` +
 			`"pipeline":{"alerts":[{"delivered":{"hook":"firing"},"detail":{"why":"ratio"},"kind":"integration_failing","resolvedAt":null,` +
 			`"since":1799999980000,"state":"firing","subject":"ops/hook"}],"alertsTruncated":false,"blocked":null,` +
-			`"fallback":{"uid":"pager","usable":true},"lastPassAt":1799999990000,"leaderGapMs":0},"postgres":{"synchronousStandby":false},` +
+			`"deploymentHeartbeat":null,"fallback":{"uid":"pager","usable":true},"heartbeat":null,"lastPassAt":1799999990000,"leaderGapMs":0},"postgres":{"synchronousStandby":false},` +
 			`"self":"01938a3b-0000-7000-8000-00000000000b","shards":1}`
 		if string(got) != want {
 			t.Errorf("body\n%s\nwant\n%s", got, want)

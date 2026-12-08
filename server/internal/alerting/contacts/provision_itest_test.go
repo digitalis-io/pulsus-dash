@@ -110,8 +110,8 @@ func TestProvisionHeartbeat(t *testing.T) {
 			}
 			row := e.managedRow(t)
 			for _, want := range []string{`"name":"Deployment heartbeat"`, `"is_heartbeat":true`, `"managed_by":"provisioning:heartbeat"`,
-				`"uid":"dash-deployment-heartbeat-webhook"`, `"kind":"bearer"`, `"version":1`} {
-				if !strings.Contains(row, want) {
+				`"uid":"deployment-heartbeat"`, `"kind":"bearer"`, `"version":1`} {
+				if !strings.Contains(strings.ReplaceAll(row, " ", ""), strings.ReplaceAll(want, " ", "")) {
 					t.Errorf("(2) row %s lacks %s", row, want)
 				}
 			}

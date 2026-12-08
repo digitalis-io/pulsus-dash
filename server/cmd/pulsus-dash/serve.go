@@ -24,6 +24,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/overlays"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/provision"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/watchdog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/annotations"
@@ -109,6 +110,28 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			logger.Warn("inline secret used", "key", "alerting.lease.dsn_ref")
 		}
 	}
+	// The deployment heartbeat's receiver (#645 §3.8): resolved now, so a missing variable or
+	// file refuses to start; only the alerting leader acts on it.
+	var hbSpec *contacts.HeartbeatSpec
+	if ref := cfg.Alerting.Heartbeat.ReceiverURLRef; ref != "" {
+		hbSpec = &contacts.HeartbeatSpec{}
+		if hbSpec.URL, err = cfg.ResolveRef("alerting.heartbeat.receiver_url_ref", ref, src); err != nil {
+			return fail(e, exitUsage, err.Error())
+		}
+		if tok := cfg.Alerting.Heartbeat.ReceiverTokenRef; tok != "" {
+			if hbSpec.Token, err = cfg.ResolveRef("alerting.heartbeat.receiver_token_ref", tok, src); err != nil {
+				return fail(e, exitUsage, err.Error())
+			}
+		}
+		for _, r := range []struct {
+			key string
+			ref config.SecretRef
+		}{{"alerting.heartbeat.receiver_url_ref", ref}, {"alerting.heartbeat.receiver_token_ref", cfg.Alerting.Heartbeat.ReceiverTokenRef}} {
+			if r.ref.IsInline() {
+				logger.Warn("inline secret used", "key", r.key)
+			}
+		}
+	}
 	// 3b. The client assets, verified before Postgres is contacted or a listener opens (ADR-0016).
 	set, code, msg := loadAssets(e, logger, *apiOnly)
 	if code != exitOK {
@@ -163,7 +186,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	pgClock := &clockRef{}
 	disp, err := dispatch.New(dispatch.Options{DB: db, Clock: pgClock.Now, PublicURL: cfg.Server.PublicURL,
 		JobLifetime: time.Duration(cfg.Alerting.Delivery.JobLifetime), Timing: dispatch.DefaultTiming, Logger: logger,
-		Registerer: reg})
+		Registerer: reg, DeliveryPoll: time.Duration(cfg.Alerting.Delivery.Poll)})
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
@@ -207,7 +230,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		<-wdDone
 	}()
 	if delivery {
-		if worker, err = newDeliveryWorker(cfg, db, sec, loader, tpl, reg, logger); err != nil {
+		if worker, err = newDeliveryWorker(cfg, db, sec, loader, tpl, reg, logger, e.NotifyHooks); err != nil {
 			return fail(e, exitRuntime, err.Error())
 		}
 		dispRun = disp
@@ -318,7 +341,16 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		<-maintDone
 	}()
 	// 8c. The alerting leader candidate (ADR-0073, plan #568): every serve process is a candidate.
-	cand, err := startCandidate(ctx, e, cfg, db, install, roles, pdb, dispRun, pgClock, reg, logger)
+	// The deployment heartbeat's step (#645 §3.8) runs on the leader after the dispatcher, only with
+	// delivery enabled.
+	var hb *provision.Heartbeat
+	if dispRun != nil {
+		if hb, err = provision.New(provision.Options{Contacts: cps, Spec: hbSpec, Every: e.HeartbeatEvery, Logger: logger, Registerer: reg}); err != nil {
+			_ = srv.Close()
+			return fail(e, exitRuntime, err.Error())
+		}
+	}
+	cand, err := startCandidate(ctx, e, cfg, db, install, roles, pdb, dispRun, hb, pgClock, reg, logger)
 	if err != nil {
 		_ = srv.Close()
 		return fail(e, exitRuntime, err.Error())
@@ -338,6 +370,9 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 				cand.stopEval()
 			}
 			disp.EndTerm()
+			if hb != nil {
+				hb.EndTerm()
+			}
 		})
 	}
 	defer func() {
@@ -416,7 +451,7 @@ func registerIntegrations(cfg *config.Config, reg prometheus.Registerer, logger 
 // policy (denials counted on reg) and the worker on db and the secret
 // store.
 func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, loader redact.Loader, tpl *templates.Engine, reg prometheus.Registerer,
-	logger *slog.Logger) (*notify.Worker, error) {
+	logger *slog.Logger, hooks func(*notify.Options)) (*notify.Worker, error) {
 	policy, err := cfg.EgressPolicy()
 	if err != nil {
 		return nil, err
@@ -426,9 +461,13 @@ func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, loa
 		return nil, fmt.Errorf("delivery metrics: %w", err)
 	}
 	d := cfg.Alerting.Delivery
-	return notify.NewWorker(notify.Options{DB: db, Secrets: sec, Egress: egress.New(policy, egress.Options{Denied: denied}),
+	o := notify.Options{DB: db, Secrets: sec, Egress: egress.New(policy, egress.Options{Denied: denied}),
 		Redaction: loader, Templates: tpl, Workers: int(d.Workers), Poll: time.Duration(d.Poll), PublicURL: cfg.Server.PublicURL, Version: core.Version,
-		Logger: logger, Registerer: reg})
+		Logger: logger, Registerer: reg}
+	if hooks != nil {
+		hooks(&o)
+	}
+	return notify.NewWorker(o)
 }
 
 // candidate is the running alerting candidate; done is closed when its Run returns. stopEval ends
@@ -442,7 +481,7 @@ type candidate struct {
 // startCandidate builds the lease and the candidate and starts them on a context that the signal
 // does not cancel (Shutdown ends them after the release).
 func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store.Db,
-	install store.InstallState, roles []string, pdb *pulsusdb.Client, disp *dispatch.Dispatcher, pgClock *clockRef,
+	install store.InstallState, roles []string, pdb *pulsusdb.Client, disp *dispatch.Dispatcher, hb *provision.Heartbeat, pgClock *clockRef,
 	reg prometheus.Registerer, logger *slog.Logger) (*candidate, error) {
 	lc := cfg.Alerting.Lease
 	self, err := selfMember(roles)
@@ -492,13 +531,23 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 			// The dispatcher (#601) after the evaluator, on the lease's Postgres clock.
 			pgClock.set(l.Clock().Now)
 			work = leader.Sequence(ev.Work, disp.Work)
+			if hb != nil {
+				// The deployment heartbeat's provisioning (#645 §3.8) last: leader-only, fenced.
+				work = leader.Sequence(ev.Work, disp.Work, hb.Work)
+			}
 		}
 	}
 	deps := leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger,
 		SyncStandby: db.SyncStandby}
 	if disp != nil {
-		// A term that ends between passes zeroes the dispatcher's gauges (code review r1 #7).
-		deps.OnTermEnd = disp.EndTerm
+		// A term that ends between passes zeroes the dispatcher's gauges (code review r1 #7) and the
+		// deployment heartbeat's.
+		deps.OnTermEnd = func() {
+			disp.EndTerm()
+			if hb != nil {
+				hb.EndTerm()
+			}
+		}
 	}
 	c = leader.New(deps)
 	done := make(chan struct{})

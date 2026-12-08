@@ -352,6 +352,20 @@ func dropTick(t *testing.T, superURL string) {
 	storetest.Exec(t, superURL, "UPDATE hb_fault SET drops = 1")
 }
 
+// firstCommit is when the first heartbeat event fenced by a token of at least minToken was
+// committed (its visible_at, stamped just before COMMIT), waiting up to within.
+func firstCommit(t *testing.T, superURL string, minToken int64, within time.Duration) time.Time {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for storetest.QueryInt(t, superURL, "SELECT count(*) FROM alert_events WHERE kind = 'heartbeat' AND fencing >= $1 AND visible_at IS NOT NULL", minToken) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("no heartbeat event of token ≥ %d within %v", minToken, within)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return pgTimeOf(t, superURL, "SELECT min(visible_at) FROM alert_events WHERE kind = 'heartbeat' AND fencing >= $1", minToken)
+}
+
 // leaseStart is the current term's acquired_at on the test's clock (Postgres's, same host).
 func leaseStart(t *testing.T, superURL string) time.Time {
 	t.Helper()

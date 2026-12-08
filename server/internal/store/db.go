@@ -126,6 +126,16 @@ func UniqueConstraint(err error) string {
 	return ""
 }
 
+// CheckConstraint returns the CHECK constraint a check violation (23514) in err's chain names, or
+// "".
+func CheckConstraint(err error) string {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23514" {
+		return pg.ConstraintName
+	}
+	return ""
+}
+
 func isUndefinedTable(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == sqlstateUndefinedTable
@@ -316,6 +326,20 @@ func (d *Db) AlertingOrgIDs(ctx context.Context) ([]core.OrgID, error) {
 	rows, err := dbgen.New(d.pool).AlertingOrgIDs(ctx)
 	if err != nil {
 		return nil, scrub(fmt.Errorf("store: alerting org ids: %w", err), d.password)
+	}
+	out := make([]core.OrgID, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, core.OrgID(r.Bytes))
+	}
+	return out, nil
+}
+
+// HeartbeatOrgIDs lists the organisations with a live heartbeat contact point (heartbeat_org_ids,
+// a definer that reads each organisation under its own pulsus.org_id): ids only.
+func (d *Db) HeartbeatOrgIDs(ctx context.Context) ([]core.OrgID, error) {
+	rows, err := dbgen.New(d.pool).HeartbeatOrgIDs(ctx)
+	if err != nil {
+		return nil, scrub(fmt.Errorf("store: heartbeat organisations: %w", err), d.password)
 	}
 	out := make([]core.OrgID, 0, len(rows))
 	for _, r := range rows {

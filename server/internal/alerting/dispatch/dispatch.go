@@ -131,6 +131,8 @@ type Dispatcher struct {
 	// term; stampedAt is each organisation's last progress stamp (#577).
 	termStamped map[core.OrgID]bool
 	stampedAt   map[core.OrgID]time.Time
+	// hb is the heartbeat's budget for the delivery poll (#645).
+	hb core.HeartbeatBudget
 
 	hooks hooks
 }
@@ -222,6 +224,9 @@ func New(o Options) (*Dispatcher, error) {
 	if o.JobLifetime <= 0 {
 		o.JobLifetime = defaultJobLifetime
 	}
+	if o.DeliveryPoll <= 0 {
+		o.DeliveryPoll = time.Second
+	}
 	logger := o.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -233,7 +238,7 @@ func New(o Options) (*Dispatcher, error) {
 	return &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{}, stalled: map[groupRef]bool{},
 		stallCursor: map[core.OrgID][32]byte{}, stallTries: map[groupRef]int{},
 		pruneBatch: pruneBatch, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache(),
-		termStamped: map[core.OrgID]bool{}, stampedAt: map[core.OrgID]time.Time{}}, nil
+		termStamped: map[core.OrgID]bool{}, stampedAt: map[core.OrgID]time.Time{}, hb: core.NewHeartbeatBudget(o.DeliveryPoll)}, nil
 }
 
 // writer is the term's fenced writer (*leader.Writer; the itests' own).

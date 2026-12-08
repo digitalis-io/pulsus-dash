@@ -160,17 +160,8 @@ func TestHeartbeatOldBinaryRoll(t *testing.T) {
 			setStall(t, stall, false)
 			stopOld()
 			_, tokBack := waitLeader(t, p.db.SuperURL, "", 40*time.Second)
-			deadline := time.Now().Add(90 * time.Second)
-			var R time.Time
-			for R.IsZero() {
-				if s := storetest.QueryString(t, p.db.SuperURL, "SELECT coalesce(min(body->>'t'), '') FROM alert_events WHERE kind = 'heartbeat' AND fencing = $1", tokBack); s != "" {
-					R, _ = time.Parse(time.RFC3339Nano, s)
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("no heartbeat tick after the hand-back")
-				}
-				time.Sleep(200 * time.Millisecond)
-			}
+			// R: the first fresh tick back, as committed (its visible_at).
+			R := firstCommit(t, p.db.SuperURL, tokBack, 90*time.Second)
 			resumed := p.hb.WaitArrival(t, R, time.Minute)
 			if lim := R.Add(2*time.Second + p.budget.W); resumed.At.After(lim) {
 				t.Errorf("resumed %v after R, want ≤ 2 s + W", resumed.At.Sub(R))
