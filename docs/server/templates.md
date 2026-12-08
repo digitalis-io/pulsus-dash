@@ -4,8 +4,9 @@ This page covers the template engine of alert notifications (#573 part A): the i
 `internal/gotmpl`, the data model and the default templates of `internal/notify/templates`, how
 the delivery worker renders a notification once into its stored body, a contact point's title and
 text overrides, and the preview route. The template library and the rule preview are #573 part B
-([#628](https://github.com/digitalis-io/pulsus-dash/issues/628)); the push default is
-[#630](https://github.com/digitalis-io/pulsus-dash/issues/630).
+([#628](https://github.com/digitalis-io/pulsus-dash/issues/628)). The push default and its compact
+link are #630 part A ([the push](#the-push), [push links](alert-links.md)); the push transport is
+[#662](https://github.com/digitalis-io/pulsus-dash/issues/662).
 
 The user's view is [Alerting](../user/alerting.md#notification-templates). The overview of all
 alerting pages is [Alerting in the server](alerting.md).
@@ -142,6 +143,54 @@ and end, and its Alert Lens link, then `… and N more`. The Slack and email def
 the [Slack](slack.md) and [email](email.md) integrations (#574): Slack escapes the title and cuts
 the text into sections; email writes the title as the Subject and the HTML as the document's body.
 
+## The push
+
+The push body (#630, ALR-065, T16-027) is composed in Go, not by a template: there is no push
+override. It is rendered with the other outputs when the render input has a `PushBase` (the
+worker passes `server.public_url` from #662; the preview passes the sample's URL), into the stored
+body, so a retry sends the same window.
+
+**Parts, in display order:** the title, the RCA card's impact, `⊕ ` + origin, `Δ ` + change, and
+the causal sentence, joined by ` · `, then one space and the [compact link](alert-links.md), which
+is never cut. An empty part is absent (no separator). CR, LF and TAB become spaces and each part is
+trimmed.
+
+**The budget.** At most 178 characters; 171 on a test send, which then gets `[TEST] ` in front.
+
+1. The link and its space are reserved.
+2. Each present part reserves its separator, its decoration and `min(length, 8)`. If that does not
+   fit, the render fails with `push link unavailable`.
+3. The spare characters go to origin, then change, impact, sentence and title, each up to its full
+   length.
+4. A part given `n` characters fewer than it has keeps its first ⌈(n−1)/2⌉ and last ⌊(n−1)/2⌋
+   characters around `…`, so both the head and the tail of a name survive.
+
+The sample with the golden's RCA card (178 characters):
+
+```text
+● Fi…cal · 2.1%…est · ⊕ payments-api pod checkout-7f9 · Δ deploy 4512 (config: retry budget 0) · Chec…pi. https://dash.example.test/a/checkout-errors/00000000000000a1/hjamc.hjap9
+```
+
+On a test send the change part is cut to `deploy 4512 (c…etry budget 0)` and the push starts with
+`[TEST] `. Without the RCA card the push is the title and the link:
+`● Firing (2): Checkout error rate · critical https://dash.example.test/a/…/hjamc.hjap9` (117
+characters).
+
+**Redaction (T16-019).** The title (the title slot's raw output, so a title override applies) and each RCA part pass the policy
+before they are measured, so the cut works on what is sent. The link must pass the policy
+unchanged; after composition the push is finished like every output (the marker, the policy over
+the whole, the oversize mask), and it must still end with the space and the link. Otherwise the
+render fails with `push link could not be preserved`: a link is never altered, cut or replaced by
+another.
+
+**Failures.** Both are recorded the way a lost test marker is: the job fails with the error's own
+message on its decision row, and nothing is stored or sent.
+
+| Error | Message | Test reason | When |
+|---|---|---|---|
+| `model.ErrPushLink` | `push link unavailable` | `settings_invalid` | the link cannot be built (no alert, a uid or fingerprint outside its pattern, no render time, a window past the codec's range), or the parts' minimum does not fit |
+| `model.ErrPushLinkRedacted` | `push link could not be preserved` | `redaction_failed` | the policy would alter the link, or the finished push no longer ends with it |
+
 ## Rendering a notification
 
 ```mermaid
@@ -217,8 +266,11 @@ send). Each template runs once: the errors are those of the execution whose outp
 and a policy failure answers 503 with no preview. The SMS is always plain text: for Slack, the
 same evaluation of the text override yields both its chat markup and its plain form (the plain
 form has its own output budget and never changes the text's result), and without an override,
-when it fell back, or when its plain form overflowed, the SMS is the plain default `pulsus.text`. Member names are exact (`Title` is a 400); a
-`null` member renders the default.
+when it fell back, or when its plain form overflowed, the SMS is the plain default `pulsus.text`.
+`outputs.push` is [the push](#the-push) of the sample, rendered at 2026-01-01T00:30Z with the
+sample's URL as its base; a push link the policy would alter fails the preview with 503, as a
+failed default does. Member names are exact (`Title` is a 400); a `null` member renders the
+default.
 
 ```json
 {"kind": "email", "templates": {"title": "{{ .CommonLabels.team }} down", "text": "{{ .Foo"}}
@@ -226,7 +278,8 @@ when it fell back, or when its plain form overflowed, the SMS is the plain defau
 
 ```json
 {"ok": false, "fallback": "parse",
- "outputs": {"title": "payments down", "text": "● Firing Checkout error rate: …", "html": "<!doctype html>…", "sms": "● Firing …"},
+ "outputs": {"title": "payments down", "text": "● Firing Checkout error rate: …", "html": "<!doctype html>…", "sms": "● Firing …",
+             "push": "payments down https://dash.example.test/a/checkout-errors/00000000000000a1/hjamc.hjap9"},
  "errors": [{"template": "text", "code": "parse", "line": 1, "col": 0, "context": "{{ .Foo"}]}
 ```
 
@@ -247,7 +300,8 @@ value or output is ever logged.
 |---|---|
 | `internal/gotmpl/` | the executor: parse checks, walk, budgets, built-ins, `printf`, value walks, escapers, the embedded zones (`tzdata/`, refreshed by `go generate`) |
 | `internal/notify/model/` | the payload and render types shared by the worker and the engine |
-| `internal/notify/templates/` | the data model, the defaults, `Engine` (render, session, finishing, validate, preview), the sample |
+| `internal/notify/templates/` | the data model, the defaults, `Engine` (render, session, finishing, validate, preview), the sample, the push (`push.go`) |
+| `internal/notify/pushlink/` | the compact link's codec and budget ([push links](alert-links.md)) |
 | `internal/notify/run.go` | the worker's render (selection, session, body, stored fallback) |
 | `internal/notify/webhook/body.go` | `SelectAlerts` and the body's size rounds |
 | `internal/gateway/templates.go` | the preview route |
@@ -257,13 +311,14 @@ value or output is ever logged.
 | Gate | Test |
 |---|---|
 | `golden:gotmpl-differential` | `TestDifferential`: 99 in-house cases (`testdata/differential/*.txtar`) over every node, function, method and default, byte-equal to `text/template` or failing at the same `name:line:col`; `go test -run TestDifferential -update` rewrites them from `text/template` |
-| `golden:default-templates-rca` | `TestDefaultsGolden` (`testdata/defaults/*.golden`), `TestDefaultsBounded` |
+| `golden:default-templates-rca` | `TestDefaultsGolden` (`testdata/defaults/*.golden`, with the `-- push --` section), `TestDefaultsBounded` |
+| push | `TestComposePushLongest`, `TestComposePushBound`, `TestComposePushOrder`, `TestComposePushNoRCA`, `TestComposePushShape`, `TestPushLinkChoice`, `TestPushRedaction`; `TestTestNotificationPush` and `TestOutcomeOfPushLink` in `internal/notify` |
 | `fuzz:gotmpl-sandbox` | `FuzzExecute` (an output must equal `text/template`'s, and a failure must be matched by one, unless it is a budget or `forbidden`): seeds on every run; `go test -fuzz FuzzExecute -fuzztime 5m ./internal/notify/templates/` nightly |
 | budgets | `TestBudgets`, `TestCommandBudget`, `TestRegexBudget`, `TestCancelledContext`, `TestArithmeticRange`, `TestKVRemoveBudget`, `TestDefaultsLargeGroup`, `TestWalkDepth`, `TestSharedNestedList`, `TestScalarExpansion`, `TestChargeBoundaries`, `TestRepeatedCollectionMethods`, `TestBuiltinsAllocOnlyViaBudget` |
 | sandbox | `TestSandboxFuncs`, `TestTZEmbedded`, `TestToDateZoneIndependent`, the depguard fixture `os_in_gotmpl` |
 | render | `TestRenderRedactionLayers`, `TestRenderFailClosed`, `TestRenderFinishOrder`, `TestRenderOverrideFallback`, `TestRenderDeterministic`, `TestValidate` |
 | `itest:template-delivery` | `internal/notify/templates_itest_test.go` |
-| `itest:template-preview` | `TestTemplatePreview` |
+| `itest:template-preview` | `TestTemplatePreview`, `TestTemplatePreviewPush` |
 | `itest:redaction-all-payloads` | `TestDeliveryTenantRedaction` (its template part) |
 | old binary | `TestTemplatesOldBinary` (`make itest-old-binary`) |
 | `bench:template-render` | `BenchmarkTemplateRender` (report-only) |

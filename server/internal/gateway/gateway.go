@@ -78,6 +78,9 @@ type Deps struct {
 	// Policies is the notification policy service (#575); nil (or a zero Org) answers its routes
 	// with 503.
 	Policies NotificationPolicies
+	// RuleRead keeps the rules the caller may read (alert.rule.read, T16-036): the rule read and
+	// the push link route (#630) pass the rule through it; nil is core.AllRulesReadable (D12).
+	RuleRead core.RuleReadFilter
 	// Org is the organisation of every request until authentication lands (D12).
 	Org core.OrgID
 	// Scope is the data scope of a principal, built once per request into its RequestCtx; nil is

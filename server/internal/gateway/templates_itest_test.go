@@ -102,3 +102,46 @@ func TestTemplatePreview(t *testing.T) {
 		})
 	}
 }
+
+// TestTemplatePreviewPush (ALR-065, #630 §3.3): the preview's outputs carry the sample's push, as
+// the default-template golden has it without the RCA card.
+func TestTemplatePreviewPush(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			tdb := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(ctx, tdb.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatal(err)
+			}
+			db, err := store.Open(ctx, tdb.AppURL, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			org := core.OrgID(uuid.MustParse(storetest.QueryString(t, tdb.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")))
+			svc := contacts.New(db, nil, slog.New(slog.DiscardHandler), true, nil)
+			srv := httptest.NewServer(gateway.New(gateway.Deps{Logger: slog.New(slog.DiscardHandler), ContactPoints: svc, Templates: svc, Org: org}))
+			t.Cleanup(srv.Close)
+			res, err := srv.Client().Post(srv.URL+"/api/dash/v1/alerting/templates/preview", "application/json", strings.NewReader(`{"kind":"slack"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = res.Body.Close() }()
+			var m struct {
+				Outputs map[string]any `json:"outputs"`
+			}
+			if err := json.NewDecoder(res.Body).Decode(&m); err != nil {
+				t.Fatal(err)
+			}
+			want := "● Firing (2): Checkout error rate · critical https://dash.example.test/a/checkout-errors/00000000000000a1/hjamc.hjap9"
+			if res.StatusCode != http.StatusOK || m.Outputs["push"] != want {
+				t.Errorf("preview %d push %q, want %q", res.StatusCode, m.Outputs["push"], want)
+			}
+		})
+	}
+}

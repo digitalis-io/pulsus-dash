@@ -131,7 +131,7 @@ SCN-007).
 | [ALR-062](../product/07-alerting.md#alr-062--secrets-are-write-only) | §8 secrets via `SecretStore` ([T18](T18-security.md) §4.8) | `itest:secret-write-only` |
 | [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree | `itest:contact-point-used-by` |
 | [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160 | `golden:gotmpl-differential`, `itest:template-delivery`, `itest:template-preview` |
-| [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body (push: #630) | `golden:default-templates-rca` |
+| [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body and its compact link (#630 part A; push transport #662) | `golden:default-templates-rca` |
 | [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy`, `fuzz:gotmpl-sandbox` |
 | [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.9 T16-016; T11 `notification_deliveries`; §4.7 membership at freeze and the per-alert notification route (#576 part A) | `itest:delivery-attempt-record` |
 | [ALR-069](../product/07-alerting.md#alr-069--meta-alert-to-a-fallback-route) | §4.9 T16-017; §4.2 T16-011 the watchdog's lanes ([ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)) | `itest:meta-alert-fallback` |
@@ -1018,7 +1018,34 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
 - **Defaults.** Title `● Firing (N): <alertname> · <severity>`; text: the RCA card when present,
   then at most ten alerts with glyph, summary, times and `lensLink`, then `… and N more`; Slack
   text in chat markup with `<url|Open in Alert Lens>`; email HTML with the card and the alerts as
-  tables. The push default (T16-027's 178 characters) is the push follow-up (#630).
+  tables. The push default (T16-027's 178 characters) is #630 part A, below.
+
+*As built (#630 part A):*
+
+- **Composition.** The push is composed in Go (no push override) when the render input has a push
+  base, into the stored body, so a retry keeps its window. Parts in display order: the title (the
+  title slot's raw output), the RCA impact, `⊕ ` origin, `Δ ` change and the causal sentence,
+  joined by ` · `, then one space and the compact link, never cut. CR, LF and TAB become spaces;
+  each part is trimmed; an empty part is absent. Within 178 runes (171 on a test send, then
+  `[TEST] `): the link is reserved; each present part reserves its separator, decoration and
+  `min(runes, 8)` (else `push link unavailable`); the spare runes go to origin, change, impact,
+  sentence, then title, each up to its length; a part given `n` runes keeps its first ⌈(n−1)/2⌉
+  and last ⌊(n−1)/2⌋ runes around `…`.
+- **The compact link** is `<server.public_url>/a/<rule uid>/<fingerprint>/<from>.<to>`: the
+  first firing alert of the rendered alerts (else the first), with the window fixed at render
+  time in whole minutes since the epoch, lowercase base 36 (from = start − 1 h rounded down; to =
+  the end, or the render time while firing, + 15 min rounded up). Six digits per end cover every
+  minute to the year 6108, the codec's whole range, so the longest path is 74 runes. A test send
+  and a meta notification (`@meta`) have no alert window and link `<base>/alerts/rules`; any other
+  link that cannot be built is `push link unavailable`.
+- **The base budget:** `MaxBase` = 178 − 7 (`[TEST] `) − 56 (the five parts' minimum: title 8;
+  impact 3 + 8; origin 3 + 2 + 8; change 3 + 2 + 8; sentence 3 + 8) − 1 (the space) − 74 = 40, so
+  `server.public_url` is at most 40 characters (T19-002).
+- **The route.** `GET /a/{uid}/{fp}/{win}` (§5.1) reads only the rule and answers a relative 302
+  to the Alert Lens with the link's window; it reads no episode or notification state, so the
+  link outlives their cleanup.
+- **Preview.** The template preview's outputs carry `push`, the sample's push rendered at
+  2026-01-01T00:30Z with the sample URL as its base.
 
 #### T16-019 — Redaction at output time
 **MUST** — Every interpolated value, including AI-generated text in `.RCA`, MUST pass the org's
@@ -1074,6 +1101,10 @@ closed.
   was lost, add it back (over `L`: `test marker could not be preserved`). `P` is exempt service
   text; every other stored byte is a policy result. The webhook's `title` and `message` are on its
   closed lists as rendered fields.
+- **Push link (#630).** The push's parts pass the policy before they are measured. Its compact link
+  MUST pass the policy unchanged, and the finished push MUST still end with it; otherwise the
+  render fails with `push link could not be preserved` (test reason `redaction_failed`), recorded
+  like a lost test marker. No other link is substituted.
 
 #### T16-020 — Template budgets
 **MUST** — A template execution MUST be bounded (10⁵ steps, 256 KiB output by default); exceeding
@@ -1103,8 +1134,15 @@ be ≤ 178 characters (ALR-065) and the default chat first line SHOULD fit a loc
 *As built (#573 part A):* the chat (webhook, Slack), email and webhook defaults carry the causal
 sentence, impact, `⊕` origin and change when present, and each alert's `lensLink` with its window
 (start − 1 h to end + 15 min, or `now`); the title starts with the state glyph and the firing
-count. Ack and silence buttons come with the interactive integrations; the push default and its
-178-character body come with the push integration (#630).
+count. Ack and silence buttons come with the interactive integrations.
+
+*As built (#630 part A):* the push default is the title, the impact, `⊕` origin, `Δ` change and
+the causal sentence, in that order, cut by priority (origin, change, impact, sentence, title; each
+keeps at least 8 runes and its head and tail around `…`), and the compact link, never cut: at most
+178 characters, 171 + `[TEST] ` on a test send. The link carries the alert's rule, fingerprint and
+a window fixed at render time (start − 1 h to the end, or the render time while firing, + 15 min);
+a test send and a meta notification link the rules page instead; no other substitute exists. The
+push transport (Web Push) is #662.
 
 ### 4.12 Server-side chart images
 
@@ -1393,7 +1431,8 @@ creates all or none.
 | `POST /api/dash/v1/alerting/rules/blast-radius` | Template → instantiation count + currently-breaching list |
 | `POST /api/dash/v1/alerting/backtest` | `{rule, window, versions?}` → Arrow series stream + incidents JSON |
 | `POST /api/dash/v1/alerting/preview` | `{rule, firing_ref, contact_point}` → rendered payload per integration (#573 part B) |
-| `POST /api/dash/v1/alerting/templates/preview` | `{kind, templates}` → the sample notification rendered for the kind under the organisation's policy: title, text, HTML, a 160-character SMS cut, and each override's error with its position (#573) |
+| `POST /api/dash/v1/alerting/templates/preview` | `{kind, templates}` → the sample notification rendered for the kind under the organisation's policy: title, text, HTML, a 160-character SMS cut, the push (#630), and each override's error with its position (#573) |
+| `GET /a/{uid}/{fp}/{win}` | A push's compact link (#630; `alert.rule.read`): reads only the rule, in the caller's organisation and through the rule read filter (a rule unknown, in another organisation or filtered is the same 404); a relative 302 to the Alert Lens with the link's fixed window (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); only the 302 has a `Location` |
 | `POST /api/dash/v1/alerting/routing/simulate` | Route simulator |
 | `GET /api/dash/v1/alerting/instances?rule&state&labels&limit&cursor` | The current instances of live rules (#576 part A): state, flags, data status, value, redacted labels; opaque instance ids and encrypted cursors under the organisation's instance key; label filters on the redacted labels; weak ETag |
 | `GET /api/dash/v1/alerting/rules/{uid}/instances/{instance}` | One instance with its last notification (#576 part A) |
@@ -1742,6 +1781,10 @@ credentials.
 | Materialising `ALERTS` as stored samples in Postgres | 500k instances × 1 sample/min is 7 × 10⁸ rows/day; intervals give the same answers at transition volume |
 | SLO burn via mandatory PulsusDB recording rules (the draft) | The ruler is off by default (ALR-004 requires evaluation with it disabled); kept only as an opt-in accelerator |
 | A direct heartbeat ping from a singleton (the draft) | Masks an evaluator or router outage, contradicting ALR-070 |
+| A retained `push_links` table behind a short push id (#630) | A migration, a write per push and a retention rule, for what a stateless path with a fixed window carries |
+| The full `lensLink` in a push (#630) | Over 85 characters plus the base, and `to=now` moves the window after the push |
+| Millisecond window tokens in the push link (#630) | Two more characters each, for precision the Alert Lens does not need |
+| A separate push link base key (#630) | `server.public_url` is the URL users open; one validated key instead of two |
 
 ## 13. Open questions
 
@@ -1783,6 +1826,7 @@ credentials.
 | 1.20-rc | 2026-12-04 | #576 part A: §4.7 membership at freeze (the alerts each frozen body carries, the payload's alert `key`) and the job outcome kept by a `delivery_jobs` trigger, `notification_job_log` and `alert_notifications` in the T16-009 table; §4.16 the flap count is flap onsets on either kind of row; §5.1 the instance, instance list, history, notification and attempt routes (`state-at` and the live feed are part B); §6 the two tables |
 | 1.21-rc | 2026-12-04 | #577 part A, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md): T16-011 the pipeline watchdog runs lease-free on every replica (one per organisation through a row lock), pages `rule_not_evaluating` after 2 intervals, collapses into `evaluation_stalled`, and raises `no_leader`, `outbox_stalled` and `dispatch_stalled`; the leader gap from `vacant_since`; T16-017 the integration verdict (consecutive failures from a trigger, the exact 15-minute ratio, no floor) and meta-alerts enqueued directly on serialised lanes to the fallback contact point; T16-039 the status's `pipeline` member; T16-018 moves to #645 (part B); §3, §9 and §10 (`itest:meta-alert-fallback`, `chaos:rule-not-evaluating`, `chaos:leader-paging`) |
 | 1.22-rc | 2026-12-08 | #629: §5.1 the rule create's `Idempotency-Key` (24 h, replay with the same canonical spec, 422 with another, concurrent repeats serialised on the key); §10 `itest:rule-create-idempotency` |
+| 1.23-rc | 2026-12-08 | #630 part A: §4.11 as built (the push composition and budget, the compact link and its fixed window, `MaxBase` = 40, the preview's `push`), replacing the "push follow-up" sentence; T16-027 the push default as built (transport #662); T16-019 the push link passes the policy unchanged or the render fails; §5.1 `GET /a/{uid}/{fp}/{win}`; §12 the rejected push link alternatives |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

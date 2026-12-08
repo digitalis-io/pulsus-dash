@@ -204,8 +204,9 @@ func (e *Engine) runOverride(ctx context.Context, name, src string, d *Data, o g
 }
 
 // Render renders in under p (§4.2): the data, each output (an override that fails falls back to
-// the default and sets Fallback), then the finishing. Any error returns empty output: it wraps
-// redact.ErrPolicy, model.ErrTestMarker or ErrRender.
+// the default and sets Fallback), then the finishing, and the push when in has a PushBase. Any
+// error returns empty output: it wraps redact.ErrPolicy, model.ErrTestMarker, ErrRender,
+// model.ErrPushLink or model.ErrPushLinkRedacted.
 func (e *Engine) Render(ctx context.Context, in model.RenderInput, p redact.Policy) (model.RenderOutput, error) {
 	s, err := e.Session(in, p)
 	if err != nil {
@@ -268,8 +269,9 @@ type slotResult struct {
 	failed     *gotmpl.Error
 }
 
-// renderSlots runs the title, the text and the kind's HTML once each, then finishes them; the
-// results are the executions the outputs came from (the preview's diagnostics).
+// renderSlots runs the title, the text and the kind's HTML once each, then finishes them, and
+// composes the push when in has a PushBase; the results are the executions the outputs came from
+// (the preview's diagnostics).
 func (e *Engine) renderSlots(ctx context.Context, in model.RenderInput, d *Data, p redact.Policy, plainText bool) (model.RenderOutput, []slotResult, error) {
 	ks := specOf(in.Kind)
 	slots := []slot{
@@ -298,6 +300,15 @@ func (e *Engine) renderSlots(ctx context.Context, in model.RenderInput, d *Data,
 	out.Title, out.Text = res[0], res[1]
 	if len(res) > 2 {
 		out.HTML = res[2]
+	}
+	if in.PushBase != "" {
+		// The push (#630) from the title slot's raw output: it errs with model.ErrPushLink,
+		// model.ErrPushLinkRedacted, model.ErrTestMarker or redact.ErrPolicy.
+		push, err := renderPush(in, d, runs[0].raw, p)
+		if err != nil {
+			return model.RenderOutput{}, nil, err
+		}
+		out.Push = push
 	}
 	return out, runs, nil
 }

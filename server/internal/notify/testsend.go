@@ -22,20 +22,22 @@ func TestNotification(cpUID, cpName string, now time.Time) Notification {
 // testReasons maps the worker's fixed messages to the reason of a test that was not sent or whose
 // outcome is unknown (T16-028).
 var testReasons = map[string]string{
-	msgDeleted:        "contact_point_deleted",
-	msgRemoved:        "integration_removed",
-	msgDisabled:       "integration_disabled",
-	msgKind:           "kind_unsupported",
-	msgKindChanged:    "integration_removed",
-	msgSettings:       "settings_invalid",
-	msgPayload:        "settings_invalid",
-	msgRender:         "settings_invalid",
-	msgRedaction:      "redaction_failed",
-	msgTestMarker:     "redaction_failed",
-	msgSecret:         "secret_unusable",
-	msgTestUnknown:    "outcome_unknown",
-	msgNotSent:        "expired",
-	msgBeyondLifetime: "expired",
+	msgDeleted:          "contact_point_deleted",
+	msgRemoved:          "integration_removed",
+	msgDisabled:         "integration_disabled",
+	msgKind:             "kind_unsupported",
+	msgKindChanged:      "integration_removed",
+	msgSettings:         "settings_invalid",
+	msgPayload:          "settings_invalid",
+	msgRender:           "settings_invalid",
+	msgRedaction:        "redaction_failed",
+	msgTestMarker:       "redaction_failed",
+	msgPushLink:         "settings_invalid",
+	msgPushLinkRedacted: "redaction_failed",
+	msgSecret:           "secret_unusable",
+	msgTestUnknown:      "outcome_unknown",
+	msgNotSent:          "expired",
+	msgBeyondLifetime:   "expired",
 }
 
 // TestReason is the test reason of a job's last_error: the reason of one of the worker's fixed

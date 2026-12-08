@@ -142,7 +142,11 @@ on any mismatch.
 optional `server.public_url` is set, a start-up self-check makes one request with a 2 s timeout
 right after the listener opens (`GET <public_url>/` as HTML, or `/healthz` without a client) and
 warns when it is unreachable, answers another status, or an ingress strips or changes COOP, COEP or
-the CSP. It never retries and never fails start-up.
+the CSP. It never retries and never fails start-up. `server.public_url` MUST be at most 40
+characters (after its trailing `/` is trimmed), because it is the base of a push's compact link
+([T16](T16-alert-evaluator.md) §4.11, #630); a longer URL fails start-up with
+`server.public_url: too long for push links (at most 40 characters); use a shorter URL that reaches
+this server`, whether or not delivery is enabled, and the message never contains the URL.
 
 **Build** *(revised 2026-11-19, [ADR-0015](../adr/0015-go-bff.md))*:
 - `CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 go build -trimpath -buildvcs=true`, statically linked,
@@ -726,3 +730,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.10-rc | 2026-12-03 | #571: §4.9 `[kek]` uses `key_ref` (a secret reference) and unwrap-only `extra_key_refs`, replacing `path` |
 | 1.11-rc | 2026-12-03 | #580: T19-019 the warning is checked after each members heartbeat until it has warned once (the first replica warns when a second joins); T19-018 built as `server.admin_listen` |
 | 1.12-rc | 2026-12-04 | #577 part A, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md): §4.10 the leader and pipeline rows Postgres can see are pipeline watchdog kinds that page the fallback contact point from any replica; the alert pack (more than one leader, the clock offset) is #645 |
+| 1.13-rc | 2026-12-08 | #630 part A: T19-002 `server.public_url` is at most 40 characters (the push link's base); a longer URL fails start-up |

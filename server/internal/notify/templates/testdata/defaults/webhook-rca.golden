@@ -22,3 +22,5 @@ Checkout errors rose after deploy 4512 of payments-api.
 Impact: 2.1% of checkouts failing in eu-west
 ⊕ Origin: payments-api pod checkout-7f9
 Change: deploy 451…
+-- push --
+● Fi…cal · 2.1%…est · ⊕ payments-api pod checkout-7f9 · Δ deploy 4512 (config: retry budget 0) · Chec…pi. https://dash.example.test/a/checkout-errors/00000000000000a1/hjamc.hjap9

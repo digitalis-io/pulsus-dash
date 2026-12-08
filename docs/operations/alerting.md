@@ -140,7 +140,9 @@ transitions from the lost window (ADR-0073 §8). With more than one live replica
   alerting.delivery.enabled: false)` ([KEK runbook](secrets-kek.md)).
 - **A default contact point** per organisation: until routing (#575) every notification goes to
   it. Without one, firing groups are skipped (`alerting_dispatch_no_receiver`).
-- **`server.public_url`** set to the address users open: notifications carry it as `externalURL`.
+- **`server.public_url`** set to the address users open, **at most 40 characters**: notifications
+  carry it as `externalURL`, and it is the base of a push's compact link
+  ([below](#serverpublic_url-and-push-links)).
 
 ## Configuration
 
@@ -170,7 +172,7 @@ Related keys outside `alerting.*`:
 | Key | Default | Rule | Meaning |
 |---|---|---|---|
 | `pulsusdb.alerting_concurrency` | `32` | 1 to 1024 | rule queries in flight per tenant binding, in a lane separate from board queries ([sizing](#capacity)) |
-| `server.public_url` | `""` | an absolute `http` or `https` URL | `externalURL` in notifications, and each alert's `generatorURL` (`<public_url>/alerting/rules/<uid>`) |
+| `server.public_url` | `""` | an absolute `http` or `https` URL of at most 40 characters (after its trailing `/` is trimmed) | `externalURL` in notifications, each alert's `generatorURL` (`<public_url>/alerting/rules/<uid>`), and the base of push links ([below](#serverpublic_url-and-push-links)) |
 | `server.shutdown_grace` | `15s` | 1 s to 30 s | how long sends in flight may finish on SIGTERM; a send cut short is retried at once with the same key |
 | `server.roles` | `[all]` | only `all` in this release | every replica is a candidate and runs delivery workers |
 | `server.admin_listen` | `127.0.0.1:9090` | `host:port`, or `""` to disable | the admin listener: `GET` and `HEAD /metrics` only, never the public listener ([scraping](#scraping)) |
@@ -221,6 +223,34 @@ kek:
 server:
   public_url: https://dash.example.test
 ```
+
+### `server.public_url` and push links
+
+A push notification ends with a compact link into the Alert Lens,
+`<public_url>/a/<rule uid>/<fingerprint>/<from>.<to>` ([push links](../server/alert-links.md)). A
+push is at most 178 characters and the link is never cut, so the longest link must leave room for
+the message: the URL is at most **40 characters**. The check runs at start-up and in
+`pulsus-dash config check`, whether or not delivery is enabled, and a longer URL stops `serve`:
+
+```text
+config: server.public_url: too long for push links (at most 40 characters); use a shorter URL that reaches this server
+```
+
+The message never repeats the URL. To fix it, use a shorter name that reaches the same server, for
+example a host alias such as `https://dash.example.test` instead of a long internal host name, or
+drop a path prefix; the scheme counts (`https://` is 8 of the 40). An empty `public_url` stays
+valid; push integrations ([#662](https://github.com/digitalis-io/pulsus-dash/issues/662)) will need
+it set.
+
+**Route `/a/` to the server.** The link's path `/a/…` must reach `pulsus-dash serve` through your
+proxy or ingress, like `/api/` and the client's paths. The server answers it with a relative
+`302` to the Alert Lens (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`), or a JSON
+404, 403 or 503; it reads only the rule, in the caller's organisation, so the link keeps working
+after the notification state is cleaned up.
+
+**Upgrading.** A deployment whose `server.public_url` is longer than 40 characters fails to start
+after this upgrade with the error above. Check it before you roll: `pulsus-dash config check --for
+serve` with the new binary reports it without connecting to anything.
 
 ## Capacity
 

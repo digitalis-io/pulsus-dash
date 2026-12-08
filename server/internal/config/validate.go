@@ -17,6 +17,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pushlink"
 )
 
 var (
@@ -68,6 +69,11 @@ func (c *Config) validate() error {
 			return &Error{Key: "server.public_url", Msg: msg}
 		}
 		c.Server.PublicURL = strings.TrimSuffix(c.Server.PublicURL, "/")
+	}
+	// The base of a push's compact link (#630): at most pushlink.MaxBase characters, whether or
+	// not delivery runs. The message never holds the URL.
+	if err := pushlink.CheckBase(c.Server.PublicURL); err != nil {
+		return &Error{Key: "server.public_url", Msg: err.Error() + "; use a shorter URL that reaches this server"}
 	}
 	for _, r := range []struct {
 		key string

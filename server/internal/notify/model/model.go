@@ -66,7 +66,9 @@ type TemplateOverrides = core.ContactPointTemplates
 
 // RenderInput is what one render needs: the integration kind, the notification with the alerts
 // actually sent, the receiver (the contact point's name), the public URL, whether the job is a
-// test send, and the contact point's overrides.
+// test send, and the contact point's overrides. PushBase is the base of the push's compact link
+// (server.public_url, #630): "" renders no push. At is the render time, which ends a firing
+// alert's push window; a push render with a zero At fails with ErrPushLink.
 type RenderInput struct {
 	Kind        string
 	N           *Notification
@@ -74,18 +76,30 @@ type RenderInput struct {
 	ExternalURL string
 	Test        bool
 	Overrides   TemplateOverrides
+	PushBase    string
+	At          time.Time
 }
 
-// RenderOutput is a render's finished outputs. Fallback is the code of the first override that
-// failed (its default was rendered instead), or "".
+// RenderOutput is a render's finished outputs. Push is the push body (at most 178 characters,
+// ending with the compact link), or "" when the input had no PushBase. Fallback is the code of
+// the first override that failed (its default was rendered instead), or "".
 type RenderOutput struct {
 	Title, Text, HTML string
+	Push              string
 	Fallback          string
 }
 
 // ErrTestMarker is a test job whose "[TEST] " marker could not be kept within the output's
 // limit after redaction (T16-028): the job fails with "test marker could not be preserved".
 var ErrTestMarker = errors.New("test marker could not be preserved")
+
+// ErrPushLink is a push whose compact link cannot be built, or does not fit with the minimum of
+// each part (#630): the job fails with "push link unavailable".
+var ErrPushLink = errors.New("push link unavailable")
+
+// ErrPushLinkRedacted is a push whose compact link the redaction policy would alter (#630,
+// T16-019): the job fails with "push link could not be preserved". No other link is substituted.
+var ErrPushLinkRedacted = errors.New("push link could not be preserved")
 
 // RenderSession renders one notification's title and text over the first k of its alerts: the
 // data is redacted once per session, so a body that drops alerts renders again cheaply.

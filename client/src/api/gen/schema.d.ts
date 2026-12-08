@@ -274,7 +274,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The rule head with its link rows. Hand-written handler; excluded from server generation. */
+        /** @description The rule head with its link rows. A rule the rule read filter drops (T16-036) is the unknown rule's 404. Hand-written handler; excluded from server generation. */
         get: operations["getAlertRule"];
         /** @description Saves the spec as the next version when If-Match equals the rule's ETag (unchanged spec, no version). Rewrites the link rows from spec.links. Also needs board.read on each link's board (#393). Hand-written handler; excluded from server generation. */
         put: operations["updateAlertRule"];
@@ -562,6 +562,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/a/{uid}/{fp}/{win}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A push notification's compact Alert Lens link (#630, T16-027): the rule, the alert's fingerprint and the window the push fixed when it was rendered (from.to, whole minutes since the epoch in base 36). Reads only the rule, in the caller's organisation and through the rule read filter (T16-036): a rule that is unknown, in another organisation or not readable is the same 404. Answers a relative 302 to the rule's Alert Lens (../../../alerting/rules/{uid}?fp&from&to, ms), with Cache-Control no-store and Referrer-Policy no-referrer; only the 302 has a Location, and no answer is the client document. Hand-written handler; excluded from server generation. */
+        get: operations["openAlertLink"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/templates/preview": {
         parameters: {
             query?: never;
@@ -571,7 +588,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Renders the sample notification (rule Checkout error rate: one firing, one NoData and one resolved alert) for an integration kind with the given title and text overrides, under the organisation's redaction policy, as the delivery worker would (#573, ALR-064). An override that fails is listed in errors (its code, line, column and at most 80 bytes of the template source, never data) and the outputs are the defaults'; ok is then false and fallback the first failed code. outputs.sms is the plain text cut at 160 characters. Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation. */
+        /** @description Renders the sample notification (rule Checkout error rate: one firing, one NoData and one resolved alert) for an integration kind with the given title and text overrides, under the organisation's redaction policy, as the delivery worker would (#573, ALR-064). An override that fails is listed in errors (its code, line, column and at most 80 bytes of the template source, never data) and the outputs are the defaults'; ok is then false and fallback the first failed code. outputs.sms is the plain text cut at 160 characters; outputs.push is the push body (#630). A push link the policy would alter fails the preview (503). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation. */
         post: operations["previewTemplates"];
         delete?: never;
         options?: never;
@@ -2783,12 +2800,13 @@ export interface components {
             ok: boolean;
             /** @description The first failed override's code (its default was rendered) */
             fallback: components["schemas"]["TemplateErrorCode"] | null;
-            /** @description The finished outputs; html is empty for a kind without one (only email has one). */
+            /** @description The finished outputs; html is empty for a kind without one (only email has one). push is the sample's push body (#630), at most 178 characters, ending with its compact link. */
             outputs: {
                 title: string;
                 text: string;
                 html: string;
                 sms: string;
+                push: string;
             };
             errors: components["schemas"]["TemplatePreviewError"][];
         };
@@ -5598,6 +5616,57 @@ export interface operations {
                 };
             };
             /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    openAlertLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                fp: string;
+                win: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rule's Alert Lens with the link's window */
+            302: {
+                headers: {
+                    /** @description Relative: ../../../alerting/rules/{uid}?fp={fp}&from={ms}&to={ms} */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A restricted data scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A malformed link, or a rule that is unknown, in another organisation or not readable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

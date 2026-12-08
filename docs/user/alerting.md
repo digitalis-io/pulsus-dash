@@ -533,8 +533,8 @@ The full list is in [templates](../server/templates.md#the-language). For exampl
 - Each template is checked at save on a sample notification; one that does not parse or fails is
   refused with the member's message key, and one that runs too long or builds too much
   (`contact.templates.text.budget`) too.
-- **Preview** (`POST /api/dash/v1/alerting/templates/preview`) shows the title, text, email HTML and
-  a 160-character SMS cut for a sample notification, masked by your redaction policy, and lists
+- **Preview** (`POST /api/dash/v1/alerting/templates/preview`) shows the title, text, email HTML,
+  a 160-character SMS cut and the [push](#push-notifications) for a sample notification, masked by your redaction policy, and lists
   each template's error with its line and column.
 - If a saved template fails when a notification is sent (it can depend on the data), that
   notification uses the default for that part, and the delivery history records the reason
@@ -547,6 +547,40 @@ The full list is in [templates](../server/templates.md#the-language). For exampl
 - **Test sends** start the title and the text with `[TEST] `, whatever your templates and redaction
   policy do. If the marker cannot be kept (a policy that rewrites it into something too long), the
   test fails with reason `redaction_failed` instead of sending an unmarked notification.
+
+### Push notifications
+
+A push to a phone or a browser has room for one short line, so its message is composed for you
+(there is no push template). The push integration itself is coming
+([#662](https://github.com/digitalis-io/pulsus-dash/issues/662)); the message and its link are
+ready, and the template preview shows the push of the sample notification (`outputs.push`).
+
+A push is at most **178 characters**:
+
+```text
+● Fi…cal · 2.1%…est · ⊕ payments-api pod checkout-7f9 · Δ deploy 4512 (config: retry budget 0) · Chec…pi. https://dash.example.test/a/checkout-errors/00000000000000a1/hjamc.hjap9
+```
+
+- **What it shows**, in this order: the title, then from the RCA card the impact, `⊕` the probable
+  origin, `Δ` the change and the causal sentence, separated by ` · `, then a link. Without an RCA
+  card it is the title and the link, for example
+  `● Firing (2): Checkout error rate · critical https://dash.example.test/a/…`.
+- **What is cut first.** Every part keeps at least 8 characters. The room left goes first to the
+  origin, then the change, the impact, the sentence and last the title. A part that does not fit
+  keeps its beginning and its end around `…` (`deploy 4512 (c…etry budget 0)`), so both a service
+  name's prefix and an ID's tail stay readable. The link is never cut.
+- **Where the link goes.** It opens the alert's rule in the Alert Lens, on the alert's own window:
+  from one hour before the alert started to 15 minutes after it resolved, or, while it was still
+  firing, 15 minutes after the push was sent. The window is fixed in the link, so an old push
+  still opens the moment it was about, even after the alert resolved and fired again. Opening it
+  needs access to the rule; a rule you cannot read, or that was deleted, answers `alert rule not found`.
+- **Masking.** Every part is masked by your redaction policy before it is measured. If your policy
+  would change the link itself (for example a rule that masks your server's host name or a rule
+  uid), the push is not sent and the delivery records `push link could not be preserved`
+  (`redaction_failed` for a test); a link that cannot be built at all records `push link
+  unavailable`.
+- **Test sends** start with `[TEST] ` and link the alert rules page, as do the pipeline's own
+  meta-alerts: they are not about one alert.
 
 ## Redaction: what is masked
 
@@ -721,7 +755,8 @@ The same alerts, and what each integration has received, are in the alerting sta
 | Pausing and resuming a rule | available ([pausing a rule](#pausing-a-rule)) |
 | Notification templates: defaults with the RCA card, contact point title and text overrides, preview | available ([notification templates](#notification-templates)) |
 | A shared template library and the preview of a rule with a past firing | coming, [#628](https://github.com/digitalis-io/pulsus-dash/issues/628) |
-| Push notifications | coming, [#630](https://github.com/digitalis-io/pulsus-dash/issues/630) |
+| Push message and its compact Alert Lens link (shown in the template preview) | available ([push notifications](#push-notifications)) |
+| Push notifications to phones and browsers (Web Push) | coming, [#662](https://github.com/digitalis-io/pulsus-dash/issues/662) |
 | Slack (incoming webhook) and email (SMTP relay) integrations | available ([Slack](#slack), [email](#email)) |
 | Per-receiver rate limits and the email digest | coming, [#633](https://github.com/digitalis-io/pulsus-dash/issues/633) |
 | The Slack app (threads, buttons) | designed (ALR-057), not yet scheduled |

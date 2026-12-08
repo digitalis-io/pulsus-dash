@@ -3,7 +3,8 @@
 This page is the developer's entry to alerting in the Pulsus Dash server (`pulsus-dash serve`). It
 lists the alerting pages in reading order, shows how a rule becomes a notification, and summarises
 the data model. It covers alerting as built through the dispatcher and the default route (#601),
-the delivery engine (#572), the contact points API (#600), notification templates (#573 part A) and the
+the delivery engine (#572), the contact points API (#600), notification templates (#573 part A), the
+push body and its compact link (#630 part A) and the
 alert state and history API (#576 part A) and the pipeline watchdog with its meta-alerts (#577
 part A). The user's view is
 [Alerting](../user/alerting.md); the operator's is [Operating alerting](../operations/alerting.md).
@@ -30,7 +31,8 @@ Design: [07](../../designs/product/07-alerting.md),
 | 6 | [Secret store](secrets.md) | the write-only store of contact point secrets: KEK, DEKs, `ApplyAll`, `GetForUse`, `UseAll`, `SendError` | `internal/secrets` |
 | 6a | [Contact points API](contact-points.md) | contact points, write-only secret slots, the six routes, the test send and its deadline | `internal/alerting/contacts`, `internal/gateway` |
 | 6b | [Alert dispatcher](alert-dispatcher.md) | episodes, groups and deadlines, the decision table, nflog lineages, the revision triggers, the interim route, routing: copies, the cutover, the routed flush, the dispatch guard; the payload | `internal/alerting/dispatch` |
-| 6c | [Notification templates](templates.md) | the in-house template executor, budgets, the data model, the defaults, rendering and finishing, overrides, the preview route | `internal/gotmpl`, `internal/notify/templates`, `internal/gateway` |
+| 6c | [Notification templates](templates.md) | the in-house template executor, budgets, the data model, the defaults, the push, rendering and finishing, overrides, the preview route | `internal/gotmpl`, `internal/notify/templates`, `internal/gateway` |
+| 6c2 | [Push links](alert-links.md) | the push's compact Alert Lens link: format, fixed window, budget, the rule-less pushes, the `/a/` redirect and its permission | `internal/notify/pushlink`, `internal/gateway` |
 | 6d | [Alert routing](alert-routing.md) | the notification policy tree: model, limits, ids and keys, the three routes, the simulator, the in-use trigger, the routing fixtures | `internal/alerting/policy`, `internal/gateway` |
 | 7 | [Alert delivery](alert-delivery.md) | the delivery engine: claims, send marks, stored bodies, redaction, retries, metrics | `internal/notify`, `internal/redact` |
 | 8 | [Generic webhook](webhook.md) | the first integration: settings, request, signature, body | `internal/notify/webhook` |
@@ -149,7 +151,7 @@ and with their exact rules in the [server configuration table](README.md#configu
 | Part | Issue |
 |---|---|
 | Template library and the rule preview | [#628](https://github.com/digitalis-io/pulsus-dash/issues/628) |
-| Push notifications and their default | [#630](https://github.com/digitalis-io/pulsus-dash/issues/630) |
+| Push notifications: the Web Push transport and subscriptions (the push body and its link are built) | [#662](https://github.com/digitalis-io/pulsus-dash/issues/662) |
 | Per-receiver rate limits and the email digest | [#633](https://github.com/digitalis-io/pulsus-dash/issues/633) |
 | The Slack app (buttons, threads) | ALR-057 |
 | Routing, grouping and per-route timings | [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
