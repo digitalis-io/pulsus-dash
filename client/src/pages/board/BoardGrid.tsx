@@ -37,7 +37,7 @@ import {
 import 'react-grid-layout/css/styles.css';
 import type { PanelSpec } from '../../api/types';
 import type { LayoutItem } from '../../boards/editorState';
-import { COLS, GAP, GRID_LIMITS, placeable, ROW } from '../../boards/layout';
+import { COLS, GAP, GRID_LIMITS, gridHeightCss, placeable, ROW, rowsPx } from '../../boards/layout';
 import { createVisibilityTracker, type VisibilityTracker } from '../../boards/visibility';
 import { contentWidth } from '../../explore/useElementWidth';
 import { t } from '../../i18n/t';
@@ -95,7 +95,7 @@ export function firstView(node: HTMLElement, panels: readonly PanelSpec[]): Firs
   const inView = new Set<string>();
   for (const p of panels) {
     const top = box.top + p.grid.y * (ROW + GAP);
-    const bottom = top + p.grid.h * ROW + Math.max(0, p.grid.h - 1) * GAP;
+    const bottom = top + rowsPx(p.grid.h);
     if (top < vh && bottom > 0) inView.add(p.id);
   }
   return { known: new Set(panels.map((p) => p.id)), inView };
@@ -214,6 +214,14 @@ export function BoardGrid({
   // #652: what the first render shows, read in the same layout pass as the width; the panels a
   // placeholder has rendered since (kept across a refused drop's fresh grid); the near observer.
   const [first, setFirst] = useState<FirstView | null>(null);
+  // The grid's height from its first render (#652): every grid of the board measures its place in
+  // the same layout pass, before any of them has mounted its panels, so each holds its own rows
+  // (set through the CSSOM, as the CSP allows; react-grid-layout's own height matches it).
+  const height = useMemo(() => gridHeightCss(panels), [panels]);
+  useLayoutEffect(() => {
+    const node = containerRef.current;
+    if (node !== null) node.style.minHeight = height;
+  }, [containerRef, height]);
   useLayoutEffect(() => {
     const node = containerRef.current;
     // Read once: later panel changes keep the first answer.
