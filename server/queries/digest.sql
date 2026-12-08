@@ -164,3 +164,6 @@ DELETE FROM notify_digests d WHERE d.org_id = sqlc.arg(org_id) AND d.state = 'se
 
 -- name: LimitsState :one
 SELECT state FROM delivery_activation;
+
+-- name: ActivationNow :one
+SELECT state FROM delivery_activation;

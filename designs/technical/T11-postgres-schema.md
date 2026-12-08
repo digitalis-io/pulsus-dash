@@ -775,7 +775,8 @@ IS NULL` (the claim order) concurrently, and validates the three CHECKs.
 '{}'` (the features a member's binary obeys; this release writes `rate_limits_v1` on every
 heartbeat); `delivery_activation`, one row of deployment state (no `org_id`, no RLS, like
 `members`; `pulsus_app` `SELECT, UPDATE`): `state` (`pending`, `active`, `deactivated`), `since`,
-`last_noncapable_at`. The invoker trigger `members_noncapable` (`AFTER INSERT OR UPDATE` on
+`last_noncapable_at` (the migration's time when any `members` row exists: every one is an earlier
+release's, so their claims drain before activation even without another heartbeat). The invoker trigger `members_noncapable` (`AFTER INSERT OR UPDATE` on
 `members` when the row lacks `rate_limits_v1`) stamps `last_noncapable_at` and turns `active` into
 `deactivated` in the heartbeat's own transaction; its UPDATE waits for every transaction holding
 the row `FOR SHARE` (each admission, flush and mark reads it so). `pulsus_limits_active(ttl, lease)`

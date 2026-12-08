@@ -135,8 +135,8 @@ type Dispatcher struct {
 	stampedAt   map[core.OrgID]time.Time
 	// hb is the heartbeat's budget for the delivery poll (#645).
 	hb core.HeartbeatBudget
-	// activeRead: the rate-limit gauge was read in this term (#633).
-	activeRead bool
+	// limitsState is the rate-limit activation state the last pass read (#633; "" none yet).
+	limitsState string
 
 	hooks hooks
 }
@@ -564,7 +564,6 @@ func (d *Dispatcher) endTermLocked() {
 	clear(d.pendingSince)
 	clear(d.termStamped)
 	clear(d.stampedAt)
-	d.activeRead = false
 	d.m.groups.Set(0)
 	d.m.pending.Set(0)
 }

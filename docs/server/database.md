@@ -793,7 +793,7 @@ limits and digests. Metadata only (T11-012): one constant-default column, two nu
 | Change | Detail |
 |---|---|
 | `members.capabilities` | `text[] NOT NULL DEFAULT '{}'`: the features the member's binary obeys; this release writes `rate_limits_v1` on every heartbeat |
-| `delivery_activation` | one row (`id` `true`), no RLS (deployment state like `members`): `state` (`pending`, `active`, `deactivated`), `since`, `last_noncapable_at`. `pulsus_app` holds `SELECT, UPDATE` |
+| `delivery_activation` | one row (`id` `true`), no RLS (deployment state like `members`): `state` (`pending`, `active`, `deactivated`), `since`, `last_noncapable_at`, which starts at the migration's time when any `members` row exists (they are all an earlier release's), so an older member that never heartbeats again still delays activation by the TTL plus the longest claim. `pulsus_app` holds `SELECT, UPDATE` |
 | `pulsus_activation_now()` | the activation clock, `now()` (the activation itest replaces it) |
 | trigger `members_noncapable` | `AFTER INSERT OR UPDATE` on `members`, when the row lacks `rate_limits_v1`: `pulsus_noncapable_seen()` stamps `last_noncapable_at` and turns `active` into `deactivated`, in the heartbeat's transaction; the UPDATE waits for every holder of the row `FOR SHARE` |
 | `pulsus_limits_active(ttl_ms, lease_ms)` | eligibility: no live member without the capability, and the last non-capable heartbeat older than ttl + lease |

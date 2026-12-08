@@ -153,6 +153,77 @@ func TestActivationDelay(t *testing.T) {
 			if g := gauge(t, reg, "dash_alerting_rate_limits_active"); g != 1 {
 				t.Errorf("gauge %v, want 1", g)
 			}
+			// An older binary rejoins: its heartbeat deactivates the limits, and the next pass's
+			// gauge follows (review r1 #2).
+			e.oldMember(t, uuid.New())
+			e.pass(t, d, w)
+			if st := e.q("SELECT state FROM delivery_activation"); st != "deactivated" {
+				t.Fatalf("after the rejoin: %s, want deactivated", st)
+			}
+			if g := gauge(t, reg, "dash_alerting_rate_limits_active"); g != 0 {
+				t.Errorf("gauge %v after the deactivation, want 0", g)
+			}
+		})
+	}
+}
+
+// TestActivationAfterUpgrade (review r1 #1): an older member and its claim that predate migration
+// 22, with no heartbeat on the new schema, still hold activation off for the TTL plus the longest
+// claim from the upgrade: pending at M+20 s and M+114 s, active at M+116 s (M the migration's time).
+func TestActivationAfterUpgrade(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			tdb := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(itestCtx(t), tdb.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 20), Seed: seed}); err != nil {
+				t.Fatalf("migrate to 20: %v", err)
+			}
+			// The older release: its member row and a job its worker holds a claim on.
+			b, err := os.ReadFile(filepath.Join("testdata", "upsert_member_v21.sql"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			storetest.Exec(t, tdb.AppURL, string(b), uuid.New(), "old-host", []string{"all"}, "0.20.0", time.Now(), nil)
+			storetest.Exec(t, tdb.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at,
+				max_attempts, timeout_ms, expires_at, claimed_by, claim_token, claim_expires_at, fencing, payload)
+				SELECT bootstrap_org_id, gen_random_uuid(), sha256('old'::bytea), gen_random_uuid(), 'hook', 0, 'notification', now(), 6, 30000,
+				now() + interval '1 day', gen_random_uuid(), 1, now() + interval '100 seconds', 1, '{}' FROM install_state`)
+			if _, err := store.Migrate(itestCtx(t), tdb.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatalf("migrate: %v", err)
+			}
+			lnc := storetest.QueryString(t, tdb.SuperURL,
+				`SELECT coalesce(to_char(last_noncapable_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), '') FROM delivery_activation`)
+			if lnc == "" {
+				t.Fatal("last_noncapable_at is NULL after an upgrade with older members: activation would not wait for their claims")
+			}
+			m, err := time.Parse("2006-01-02T15:04:05.000000Z", lnc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			storetest.Exec(t, tdb.SuperURL, "CREATE TABLE test_clock (t timestamptz NOT NULL)")
+			storetest.Exec(t, tdb.SuperURL, "GRANT SELECT ON test_clock TO pulsus_app")
+			storetest.Exec(t, tdb.SuperURL, `CREATE OR REPLACE FUNCTION pulsus_activation_now() RETURNS timestamptz LANGUAGE sql STABLE AS $$ SELECT t FROM public.test_clock $$`)
+			storetest.Exec(t, tdb.SuperURL, "INSERT INTO test_clock VALUES ($1)", m)
+			db, err := store.Open(itestCtx(t), tdb.AppURL, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			for _, step := range []struct {
+				after time.Duration
+				want  string
+			}{{20 * time.Second, "pending"}, {114 * time.Second, "pending"}, {116 * time.Second, "active"}} {
+				storetest.Exec(t, tdb.SuperURL, "UPDATE test_clock SET t = $1", m.Add(step.after))
+				if _, err := db.Activate(itestCtx(t)); err != nil {
+					t.Fatal(err)
+				}
+				if got := storetest.QueryString(t, tdb.SuperURL, "SELECT state FROM delivery_activation"); got != step.want {
+					t.Errorf("at M+%v: %s, want %s", step.after, got, step.want)
+				}
+			}
 		})
 	}
 }

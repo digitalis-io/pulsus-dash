@@ -398,3 +398,13 @@ func (d *Db) Activate(ctx context.Context) (bool, error) {
 	}
 	return n > 0, nil
 }
+
+// LimitsStateNow is the activation's state (pending, active or deactivated), read without a lock:
+// the leader's gauge, refreshed every pass.
+func (d *Db) LimitsStateNow(ctx context.Context) (string, error) {
+	s, err := dbgen.New(d.pool).ActivationNow(ctx)
+	if err != nil {
+		return "", scrub(fmt.Errorf("store: limits state: %w", err), d.password)
+	}
+	return s, nil
+}

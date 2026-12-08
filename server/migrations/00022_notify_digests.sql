@@ -24,7 +24,12 @@ ALTER TABLE members ADD COLUMN capabilities text[] NOT NULL DEFAULT '{}';
 CREATE TABLE delivery_activation (id boolean PRIMARY KEY DEFAULT true CHECK (id),
   state text NOT NULL CHECK (state IN ('pending','active','deactivated')), since timestamptz NOT NULL,
   last_noncapable_at timestamptz);
-INSERT INTO delivery_activation (state, since) VALUES ('pending', now());
+-- Every members row that exists now was written by an earlier release (none has the capability):
+-- last_noncapable_at starts at the migration's time when there is one, so an older member that
+-- never heartbeats on this schema still holds activation off for the full TTL plus the longest
+-- claim, and its claims drain first.
+INSERT INTO delivery_activation (state, since, last_noncapable_at)
+  SELECT 'pending', now(), CASE WHEN EXISTS (SELECT 1 FROM members) THEN now() END;
 
 -- +goose StatementBegin
 -- The activation clock: now() in production; the activation itest replaces it.

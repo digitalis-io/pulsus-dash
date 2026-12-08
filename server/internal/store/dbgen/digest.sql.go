@@ -35,6 +35,17 @@ func (q *Queries) Activate(ctx context.Context, arg ActivateParams) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const activationNow = `-- name: ActivationNow :one
+SELECT state FROM delivery_activation
+`
+
+func (q *Queries) ActivationNow(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, activationNow)
+	var state string
+	err := row.Scan(&state)
+	return state, err
+}
+
 const activationState = `-- name: ActivationState :one
 SELECT a.state, a.since,
   (SELECT count(*) FROM members m WHERE m.heartbeat > now() - $1::bigint * interval '1 millisecond'

@@ -443,8 +443,10 @@ again once) and writes only when every log has a token; a probe writes nothing.
 **Activation** (`activation.go`). Each pass starts with `Db.Activate`: `pending` or `deactivated`
 becomes `active` once no live member (heartbeat within 15 s) lacks `rate_limits_v1` and the last
 non-capable heartbeat (`delivery_activation.last_noncapable_at`) is older than 15 s + 100 s; it
-never deactivates (a non-capable heartbeat's trigger does, in that heartbeat's transaction). A
-change logs `alerting_rate_limits_state` and sets `dash_alerting_rate_limits_active`. Every
+never deactivates (a non-capable heartbeat's trigger does, in that heartbeat's transaction). The
+state is read every pass: it sets `dash_alerting_rate_limits_active` (so the gauge follows a
+deactivation by a heartbeat too), and a change logs `alerting_rate_limits_state`. Members that
+exist at migration 22 count as non-capable from the migration's time. Every
 admission, flush and mark transaction reads the row with `LimitsActive()` `FOR SHARE`, held to
 COMMIT, so a deactivation waits for every transaction that decided to enforce.
 
