@@ -152,6 +152,22 @@ func (r *job) repairHost(ctx context.Context, tx *store.OrgTx, permanent, retry 
 	return nil
 }
 
+// repairHostSettings repairs the host of an integration without secrets from its settings alone;
+// it reports whether the run goes on (a host that cannot be read fails the job).
+func (r *job) repairHostSettings(ctx context.Context) bool {
+	if !r.hostRepair {
+		return true
+	}
+	if hf, ok := r.nt.(HostOf); ok {
+		r.host = hf.HostOf(r.integ.Settings, nil)
+	}
+	if r.host == "" {
+		r.finish(ctx, "failed", msgSettings, "")
+		return false
+	}
+	return true
+}
+
 // overrides are the contact point's template overrides; false when they do not decode.
 func (r *job) overrides() (model.TemplateOverrides, bool) {
 	var tpl model.TemplateOverrides

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"slices"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -420,17 +419,7 @@ func (r *job) load(ctx context.Context) bool {
 		return false
 	}
 	if _, ok := r.nt.(SecretFields); !ok {
-		if r.hostRepair {
-			// No secret: the host comes from the settings alone.
-			if hf, ok := r.nt.(HostOf); ok {
-				r.host = hf.HostOf(r.integ.Settings, nil)
-			}
-			if r.host == "" {
-				r.finish(ctx, "failed", msgSettings, "")
-				return false
-			}
-		}
-		return true
+		return r.repairHostSettings(ctx)
 	}
 	// The secrets and the settings they are used with come from one REPEATABLE READ snapshot
 	// (#574 review r2 #1): a save that changes email's relay and password together is seen whole
@@ -1065,30 +1054,4 @@ func (r *job) releasePlains() {
 	if len(r.plain) > 0 {
 		_ = secrets.UseAll(r.plain, func([][]byte) error { return nil })
 	}
-}
-
-// memoPolicy memoises one job's policy results by key and value (a Policy is a pure function).
-// It holds at most the job's own values; errors are not memoised.
-type memoPolicy struct {
-	p  redact.Policy
-	mu sync.Mutex
-	m  map[[2]string]string
-}
-
-func (m *memoPolicy) Apply(key, value string) (string, error) {
-	k := [2]string{key, value}
-	m.mu.Lock()
-	out, ok := m.m[k]
-	m.mu.Unlock()
-	if ok {
-		return out, nil
-	}
-	out, err := m.p.Apply(key, value)
-	if err != nil {
-		return "", err
-	}
-	m.mu.Lock()
-	m.m[k] = out
-	m.mu.Unlock()
-	return out, nil
 }
