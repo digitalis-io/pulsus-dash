@@ -205,7 +205,7 @@ ALR-092 and ALR-094 in [07 Alerting](../../designs/product/07-alerting.md); T16-
 | `src/boards/mergeRuns.ts` | `displayedSource`: a displayed series' source ref and raw key |
 | `src/pages/board/PanelAlertBadge.tsx`, `PanelAlerts.tsx` | the badge; `PanelAlertsTool` (badge and list), `PanelAlertsList`, `AlertRuleRows` |
 | `src/inspector/AlertsSection.tsx` | the Inspector's Alerts section |
-| `src/api/HttpApi.ts`, `StubApi.ts` | `getBoardAlertOverlays(uid, window, prior?, signal?)`; the stub answers no rules |
+| `src/api/HttpApi.ts`, `StubApi.ts`, `stub/overlays.ts` | `getBoardAlertOverlays(uid, window, prior?, signal?)`; the stub answers its rules linked to the board (links `unverified`, the state of `setStubRuleState`, no history) |
 
 **The read.** `BoardPage` calls `useBoardAlerts(tenant, uid, enabled)` once for the board and
 provides the result through `BoardAlertsContext`; it is enabled once the board's time is ready and
