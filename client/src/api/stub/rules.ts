@@ -146,6 +146,8 @@ const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase())
 export class StubRules {
   private readonly rules = new Map<string, Stored>();
   private readonly states = new Map<string, StubRuleState>();
+  /** Idempotency-Keys of creates (#629): the canonical spec each was sent with and its rule. */
+  private readonly keys = new Map<string, { readonly canon: string; readonly uid: string }>();
   private next = 1;
   private last = 0;
 
@@ -241,11 +243,29 @@ export class StubRules {
     return this.rule(this.head(uid));
   }
 
-  create(spec: AlertRuleSpec): AlertRule {
+  /**
+   * As the server (#629): a key sent again with the same canonical spec answers the rule it made
+   * (`notFound` once deleted); with another spec `conflict` (`idempotency_key_reused`). The stub's
+   * keys never expire.
+   */
+  create(spec: AlertRuleSpec, idempotencyKey?: string): AlertRule {
     this.check(spec);
+    const canon = canonicalJson(spec);
+    if (idempotencyKey !== undefined) {
+      const held = this.keys.get(idempotencyKey);
+      if (held !== undefined) {
+        if (held.canon !== canon) {
+          throw new ApiError('conflict', 'Idempotency-Key was used with another request', {
+            detail: { hint: { reason: 'idempotency_key_reused' } },
+          });
+        }
+        return this.get(held.uid);
+      }
+    }
     const uid = `r-${String(this.next++)}`;
     const r: Stored = { uid, version: 1, updatedAt: this.tick(), spec: structuredClone(spec) };
     this.rules.set(uid, r);
+    if (idempotencyKey !== undefined) this.keys.set(idempotencyKey, { canon, uid });
     return this.rule(r);
   }
 
