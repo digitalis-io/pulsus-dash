@@ -114,7 +114,11 @@ function PanelPlaceholder({
       ref={attach}
       className={cx(styles['panel'])}
       aria-labelledby={id}
+      // The panel's card to the page (its id and cell, as a rendered panel's), so a lookup by
+      // `data-panel` finds it and can scroll it into view; `data-panel-placeholder` marks it.
+      data-panel={panel.id}
       data-panel-placeholder={panel.id}
+      data-grid={[panel.grid.x, panel.grid.y, panel.grid.w, panel.grid.h].join(',')}
     >
       <div className={cx(styles['panelHeader'])}>
         <div className={cx(styles['titles'])}>

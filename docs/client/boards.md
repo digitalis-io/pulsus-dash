@@ -287,7 +287,8 @@ A board grid renders a panel only once it nears the viewport
 ([T07-012](../../designs/technical/T07-scene-query-planner.md#t07-012--off-screen-and-collapsed-viewports-do-not-query)
 v1 note, #652). Until then its grid cell holds a placeholder (`PanelSlot` and `PanelPlaceholder`
 in `BoardGrid.tsx`): a `section` with the panel card's class and the panel's title as its `h3`,
-marked `data-panel-placeholder="<id>"` (not `data-panel`). The cell is react-grid-layout's, sized
+with the panel's `data-panel` and `data-grid` (so a lookup by panel id finds the card and can scroll
+it into view) and marked `data-panel-placeholder="<id>"`. The cell is react-grid-layout's, sized
 from the panel's grid, so the panel replaces the placeholder without moving anything; sections,
 collapse, drag and resize, and keyboard moves work on the same cells.
 
