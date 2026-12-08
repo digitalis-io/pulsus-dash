@@ -262,8 +262,11 @@ header (#629): one key per draft, the same on every retry of it. The rule editor
   notification) and answers the first create's 201 verbatim: the same body (version 1, as it was
   created), `ETag` and `Location`, plus `Idempotent-Replayed: true`. This holds for the key's 24
   hours even if the rule has been edited or deleted since; read the rule (`GET …/rules/{uid}`) for
-  its current head, or a 404 once deleted. Every check of a create (the body, the spec, the data scope) still runs first,
-  so a repeat the caller may no longer make is refused like a create.
+  its current head, or a 404 once deleted. Before the key is looked up, a repeat passes the same
+  checks as any create: the `Idempotency-Key` header, the body envelope, the spec's validation
+  passes and the data scope (T16-036); one the caller may no longer make is refused like a create.
+  The `tenant` binding check runs only after a key is newly claimed, so a repeat is not refused
+  when the tenant binding it names has been removed since the first create.
 - **The same key with another spec** is `422 conflict` "Idempotency-Key was used with another
   request" with `hint.reason` `idempotency_key_reused`; nothing is written.
 - **Concurrent repeats.** The create claims its key (`INSERT … ON CONFLICT`) before it inserts the
