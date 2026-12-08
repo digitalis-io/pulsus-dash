@@ -71,6 +71,9 @@ func TestRuleCreateIdempotency(t *testing.T) {
 				retry.header.Get("Location") != rulesPath+"/"+uidOf(first) {
 				t.Fatalf("retry headers %v, want Idempotent-Replayed, ETag \"1\" and the first Location", retry.header)
 			}
+			if !bytes.Equal(retry.raw, first.raw) {
+				t.Fatalf("retry body %s, want the first answer verbatim %s", retry.raw, first.raw)
+			}
 			if first.header.Get("Idempotent-Replayed") != "" {
 				t.Fatalf("first create marked replayed")
 			}
@@ -117,12 +120,32 @@ func TestRuleCreateIdempotency(t *testing.T) {
 				t.Fatalf("org B: %d %s, want its own rule", rb.status, rb.raw)
 			}
 
-			// A replay of a rule deleted since: 404.
-			if r := do(t, h, http.MethodDelete, rulesPath+"/"+uidOf(first), nil, `"1"`); r.status != http.StatusNoContent {
+			// A replay after an edit: the original 201 answer (version 1, ETag "1"), not the head.
+			edited := specMap(t, func(m map[string]any) { m["for"] = "10m" })
+			if r := do(t, h, http.MethodPut, rulesPath+"/"+uidOf(first), envelope(edited), `"1"`); r.status != http.StatusOK || r.header.Get("ETag") != `"2"` {
+				t.Fatalf("PUT: %d %s", r.status, r.raw)
+			}
+			before = e.counts(t)
+			r = createKeyed(t, h, spec, key)
+			if r.status != http.StatusCreated || !bytes.Equal(r.raw, first.raw) || r.header.Get("ETag") != `"1"` ||
+				r.header.Get("Location") != rulesPath+"/"+uidOf(first) || r.header.Get("Idempotent-Replayed") != "true" {
+				t.Fatalf("replay after an edit: %d %v %s, want the first answer %s", r.status, r.header, r.raw, first.raw)
+			}
+			if after := e.counts(t); after != before {
+				t.Fatalf("rows %v after a replay, want %v", after, before)
+			}
+
+			// A replay after a delete: still the original 201 answer.
+			if r := do(t, h, http.MethodDelete, rulesPath+"/"+uidOf(first), nil, `"2"`); r.status != http.StatusNoContent {
 				t.Fatalf("DELETE: %d %s", r.status, r.raw)
 			}
-			if r := createKeyed(t, h, spec, key); r.status != http.StatusNotFound {
-				t.Fatalf("replay of a deleted rule: %d %s, want 404", r.status, r.raw)
+			r = createKeyed(t, h, spec, key)
+			if r.status != http.StatusCreated || !bytes.Equal(r.raw, first.raw) || r.header.Get("ETag") != `"1"` ||
+				r.header.Get("Idempotent-Replayed") != "true" {
+				t.Fatalf("replay after a delete: %d %v %s, want the first answer %s", r.status, r.header, r.raw, first.raw)
+			}
+			if n := e.liveRules(t, uuid.UUID(e.org)); n != 2 {
+				t.Fatalf("%d live rules after the delete and its replay, want 2", n)
 			}
 
 			// After 24 h the key is free again: a new rule, and the expired row is replaced.
@@ -168,7 +191,7 @@ func TestRuleCreateIdempotencyConcurrent(t *testing.T) {
 			wg.Wait()
 			replayed := 0
 			for i, r := range out {
-				if r.status != http.StatusCreated || uidOf(r) != uidOf(out[0]) {
+				if r.status != http.StatusCreated || uidOf(r) != uidOf(out[0]) || !bytes.Equal(r.raw, out[0].raw) {
 					t.Fatalf("answer %d: %d uid %q, want 201 %q: %s", i, r.status, uidOf(r), uidOf(out[0]), r.raw)
 				}
 				if r.header.Get("Idempotent-Replayed") == "true" {

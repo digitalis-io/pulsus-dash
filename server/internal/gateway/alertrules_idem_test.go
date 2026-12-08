@@ -30,9 +30,21 @@ func TestRuleCreateIdempotencyKey(t *testing.T) {
 			t.Fatalf("status %d key %q, want 201 and no key", r.status, f.key)
 		}
 	})
-	t.Run("replay 201 with the same rule", func(t *testing.T) {
-		f := &fakeRules{rule: testRule(), replayed: true}
+	t.Run("first create body as rendered", func(t *testing.T) {
+		f := &fakeRules{rule: testRule()}
 		r := doRule(t, ruleServer(f), http.MethodPost, rulesPath, body, map[string]string{"Idempotency-Key": "k"})
+		want, _ := renderRule(testRule())
+		if r.status != http.StatusCreated || string(r.raw) != string(want) || r.header.Get("Content-Type") != "application/json" {
+			t.Fatalf("status %d body %s, want 201 %s", r.status, r.raw, want)
+		}
+	})
+	t.Run("replay 201 with the stored answer verbatim", func(t *testing.T) {
+		stored := []byte(`{"uid":"r1","version":1,"etag":"3"}` + "\n")
+		f := &fakeRules{rule: testRule(), replayed: true, replayBody: stored}
+		r := doRule(t, ruleServer(f), http.MethodPost, rulesPath, body, map[string]string{"Idempotency-Key": "k"})
+		if string(r.raw) != string(stored) {
+			t.Fatalf("body %s, want the stored %s", r.raw, stored)
+		}
 		if r.status != http.StatusCreated || r.body["uid"] != "r1" || r.header.Get("ETag") != `"3"` ||
 			r.header.Get("Location") != rulesPath+"/r1" || r.header.Get("Idempotent-Replayed") != "true" {
 			t.Fatalf("status %d uid %v header %v, want 201 r1 with ETag, Location and Idempotent-Replayed", r.status, r.body["uid"], r.header)
