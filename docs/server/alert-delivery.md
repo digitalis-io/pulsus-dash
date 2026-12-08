@@ -306,8 +306,9 @@ the claim, the mark (`BumpAttempt`'s guard, the mark's deadline and `lock_timeou
 after the mark all refuse a send at or after the local expiry, and a retry whose wait passes it
 expires the job; otherwise a retry moves `send_at` and keeps `due_at`. For both, the expiry is
 checked once more immediately before the notifier is called (past it, the marked attempt and the job
-end `expired`, nothing sent), and the send's deadline is min(start + timeout, expiry). Unlike a test
-job, a heartbeat's mark error before the expiry is
+end `expired`, nothing sent). Unlike a test job, whose send's deadline is min(start + timeout,
+expiry), a heartbeat that started before its expiry runs its full timeout (start + at most 5 s), and
+its mark error before the expiry is
 left to the claim's expiry (whose re-claim, at least 13 s later, is past it), and its rows are
 ordinary notification rows. **The local expiry** is `Local + (expires_at − db_now)` for every job:
 `Local` is taken after the connection and `BEGIN`, just before the claim statement, and `db_now` is

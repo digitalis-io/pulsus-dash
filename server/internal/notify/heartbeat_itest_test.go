@@ -328,6 +328,10 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 			{name: "k held at the send boundary", hook: sleepAt(notify.HookBeforeSend, pastExp)},
 			{name: "e backoff past expiry", answer: retryAfter("10"), reqs: 1},
 			{name: "f backoff inside E", answer: retryAfter("1"), sent: true, reqs: 2},
+			{name: "l sent before expiry, answered after it", answer: func(_ int, w http.ResponseWriter, _ *http.Request) {
+				time.Sleep(hbE + 500*time.Millisecond) // the send started at the target; its 5 s timeout outlasts the expiry
+				w.WriteHeader(http.StatusOK)
+			}, sent: true, reqs: 1},
 			{name: "g claim lost after the mark", timeout: 1000},
 			{name: "h claim reply held past expiry", proxy: func(p *claimProxy, exp time.Time) { p.arm(exp.Add(time.Second)) }},
 			{name: "i claim reply held then 1 s after the mark", proxy: func(p *claimProxy, exp time.Time) { p.arm(exp.Add(-500 * time.Millisecond)) },

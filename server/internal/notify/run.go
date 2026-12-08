@@ -106,11 +106,12 @@ func (r *job) strict() bool { return r.j.Kind == "test" || r.j.SendAt != nil }
 // strictExpired reports whether the job is strict and at or past its local expiry.
 func (r *job) strictExpired() bool { return r.strict() && !time.Now().Before(r.expiry()) }
 
-// sendDeadline is the send's deadline: start + the job's timeout, and for a strict job (a test
-// job, a heartbeat) no later than its expires_at.
+// sendDeadline is the send's deadline: start + the job's timeout, and for a test job no later
+// than its expires_at. A heartbeat that started before its expiry runs its full timeout (≤ 5 s,
+// #645 §4.3): only its start is bounded by the expiry.
 func (r *job) sendDeadline(start time.Time) time.Time {
 	d := start.Add(r.T)
-	if r.strict() && r.expiry().Before(d) {
+	if r.j.Kind == "test" && r.expiry().Before(d) {
 		d = r.expiry()
 	}
 	return d
