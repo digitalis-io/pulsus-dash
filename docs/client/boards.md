@@ -15,7 +15,8 @@ widget never reaches anything on this page.
 | `src/boards/panelRun.ts` | the key (`panelRunKey`, `panelIdleKey`, `sameExceptWindow`, `sameKey`) and `panelView` |
 | `src/boards/variableRefs.ts` | `referencedVariables`, `panelVars` |
 | `src/boards/boardRun.tsx`, `boardRunContext.ts` | `BoardRunProvider` and `BoardRunContext` (vars, widths, visibility, `timeReady`); the window epoch |
-| `src/boards/visibility.ts`, `panelWidths.ts` | the shared viewport tracker; the panel width store |
+| `src/boards/visibility.ts`, `panelWidths.ts` | the shared viewport tracker (and the grid's near tracker, #652); the panel width store |
+| `src/pages/board/BoardGrid.tsx` | the grid; a panel or its placeholder until it nears the viewport (#652) |
 | `src/boards/boardTime.ts` | `boardTimeInit`, `isTimeReady` (first open) |
 | `src/boards/boardEvents.ts` | `useBoardEvents`, `BoardEventsContext`, `NO_EVENTS`, `toMarkers` (event markers) |
 | `src/boards/boardHealth.ts` | `BoardHealthContext`, `useBoardHealthStore`, `useReportHealth` (the health status line, [below](#panel-chrome-and-the-health-status-line-282-part-2a)) |
@@ -234,6 +235,11 @@ the chart engine. None of them waits for another any more:
      first render with the board does not suspend on `lazy`;
    - the grid measures its width in a layout effect before it mounts (`useGridWidth` in
      `BoardGrid.tsx`), so the panels mount at their own widths;
+   - in the same layout pass the grid works out which panels meet the viewport, from its own box
+     and their rows (`firstView` in `BoardGrid.tsx`, #652); only those render with the grid's
+     first render, every other panel is a placeholder (see [Off-screen panels](#off-screen-panels-652)),
+     so the first-viewport panels plan and send their queries before the rest of the board
+     renders;
    - a panel measures its body width as the body attaches (`useElementWidth`), and its root is
      observed for the viewport as it attaches, with a synchronous check for a box already in view
      (`useInViewportRef`, `createVisibilityTracker`); both land in the one synchronous re-render
@@ -269,6 +275,33 @@ until the first press or zoom in a chart, a window key, or 5 s of quiet
 seconds, before its flanks are held, loads its window with the usual loading state instead of
 painting from held data. A panel scrolled out while its visible answer is already arriving lets it
 finish into the store, so scrolling back sends nothing again.
+
+## Off-screen panels (#652)
+
+A board grid renders a panel only once it nears the viewport
+([T07-012](../../designs/technical/T07-scene-query-planner.md#t07-012--off-screen-and-collapsed-viewports-do-not-query)
+v1 note, #652). Until then its grid cell holds a placeholder (`PanelSlot` and `PanelPlaceholder`
+in `BoardGrid.tsx`): a `section` with the panel card's class and the panel's title as its `h3`,
+marked `data-panel-placeholder="<id>"` (not `data-panel`). The cell is react-grid-layout's, sized
+from the panel's grid, so the panel replaces the placeholder without moving anything; sections,
+collapse, drag and resize, and keyboard moves work on the same cells.
+
+- **First render.** The grid measures its width and, in the same layout effect, which panels meet
+  the viewport (`firstView`: the grid's top plus `y × (ROW + GAP)`, the panel's height
+  `h × ROW + (h − 1) × GAP`). Those render at once; the others start as placeholders.
+- **Near the viewport.** Each placeholder is watched by the grid's near observer
+  (`createVisibilityTracker({ rootMargin: NEAR_MARGIN, seed: false })`, `NEAR_MARGIN` =
+  `100% 0px`: one viewport height above and below). Its first report, after the first paint,
+  renders the panels already near; later ones follow the scroll. A rendered panel stays rendered
+  (the grid keeps the ids, so a refused drop's fresh grid does not turn them back).
+- **Added panels.** A panel that was not on the board at the grid's first render (Add panel,
+  Duplicate) renders at once.
+- **Fallbacks.** Without `IntersectionObserver`, or when the grid has no box at its first measure
+  (jsdom), every panel renders, as before.
+- **Limits.** A placeholder has no menu, tools or body, so in-page search finds only its title and
+  Tab skips it; the near margin renders the panels below the viewport before the focus or the
+  scroll reaches them. Querying does not change: a rendered panel still queries only while it is
+  in the viewport (below).
 
 ## Visible-only queries (T07-012 v1)
 
