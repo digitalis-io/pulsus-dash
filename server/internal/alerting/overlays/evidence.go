@@ -75,6 +75,9 @@ type Proof struct {
 	Groups []Group
 	// Overflow: the boundary scan returned BoundaryCap + 1 rows.
 	Overflow bool
+	// ScanCapped: the window scan or the boundary scan returned more rows than its cap, whatever
+	// the rest of the proof (an Empty window too): the history is truncated.
+	ScanCapped bool
 	// Unconstrained: some key may exist that no evidence covers (Overflow, or a live key with
 	// rows the reads did not see).
 	Unconstrained bool
@@ -101,6 +104,10 @@ func Evidence(in Input) Proof {
 	if in.Floor != nil && in.Floor.After(p.Start) {
 		p.Start = *in.Floor
 	}
+	// The scans' caps first: every path below, the early one included, reports them.
+	p.Overflow = len(in.Boundary) > BoundaryCap
+	p.LaterRows = len(in.Boundary) > 0
+	p.ScanCapped = p.Overflow || len(in.Window) > WindowCap
 	if !p.Start.Before(in.To) {
 		p.Empty, p.Start = true, in.To
 		return p
@@ -115,8 +122,6 @@ func Evidence(in Input) Proof {
 		}
 		win, p.Start, p.Cut = kept[:n], c, true
 	}
-	p.Overflow = len(in.Boundary) > BoundaryCap
-	p.LaterRows = len(in.Boundary) > 0
 	p.Unconstrained = p.Overflow
 
 	// The window rows oldest first, grouped by time: each key's first row seeds it.

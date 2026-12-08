@@ -134,7 +134,7 @@ uid order, with no cap. A rule (`AlertRuleOverlay`) is:
 | `spans` | the lane: `{from, to, clipped, state}`, `to` null while open, `clipped` when it began before the proven start; ≤ 200 |
 | `steps` | `{at, n}`: the firing instances (silenced and maintenance included) from `at`; `n` null where unproven; ≤ 1 000 |
 | `marks` | `{at, kind}`: proven `onset` and `resolved` events in `[from, to)`; ≤ 200 |
-| `truncated` | a cap was hit: the window or boundary scan's 5 001 rows (the cut or the overflow below), or a span, step or mark cap above |
+| `truncated` | a cap was hit: the window or boundary scan's 5 001 rows (the cut or the overflow below; also when the floor leaves nothing of the window proven), or a span, step or mark cap above |
 
 **What is proven.** The read is one `READ ONLY REPEATABLE READ` snapshot with a 5 s statement
 timeout. Per rule it reads the window's transitions (state and flag rows, newest 5 001), the first

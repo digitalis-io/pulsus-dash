@@ -88,12 +88,27 @@ func TestEvidence(t *testing.T) {
 			in := window(nil, nil, live(1, "firing", 0, at(11, 0)))
 			in.Floor = floor(at(13, 0))
 			return in
-		}(), want{spans: "unknown 12:00:00–13:00:00", steps: "12:00:00=?", marks: "", problem: ProblemUnknown}},
+		}(), want{spans: "unknown 12:00:00–13:00:00", steps: "12:00:00=?", marks: "", problem: ProblemUnknown, truncated: "no"}},
 		{"m floor after to", func() Input {
 			in := window(nil, nil, live(1, "firing", 0, at(11, 0)))
 			in.Floor = floor(at(14, 0))
 			return in
-		}(), want{spans: "unknown 12:00:00–13:00:00", steps: "12:00:00=?", marks: "", problem: ProblemUnknown}},
+		}(), want{spans: "unknown 12:00:00–13:00:00", steps: "12:00:00=?", marks: "", problem: ProblemUnknown, truncated: "no"}},
+		{"l floor at to, boundary capped", func() Input {
+			in := window(nil, overflow, live(1, "firing", 0, at(11, 0)))
+			in.Floor = floor(at(13, 0))
+			return in
+		}(), want{spans: "unknown 12:00:00–13:00:00", steps: "12:00:00=?", marks: "", problem: ProblemUnknown, truncated: "yes"}},
+		{"m floor after to, boundary capped", func() Input {
+			in := window(nil, overflow, live(1, "firing", 0, at(11, 0)))
+			in.Floor = floor(at(14, 0))
+			return in
+		}(), want{spans: "unknown 12:00:00–13:00:00", steps: "12:00:00=?", marks: "", problem: ProblemUnknown, truncated: "yes"}},
+		{"m floor after to, window capped", func() Input {
+			in := window(tick(WindowCap+1, at(12, 30)), nil, live(1, "firing", 0, at(11, 0)))
+			in.Floor = floor(at(14, 0))
+			return in
+		}(), want{spans: "unknown 12:00:00–13:00:00", steps: "12:00:00=?", marks: "", problem: ProblemUnknown, truncated: "yes"}},
 	}
 	for _, c := range cases {
 		check(t, c.name, Build(c.in), c.w)
