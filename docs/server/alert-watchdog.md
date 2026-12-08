@@ -130,8 +130,10 @@ subject, kind and episode. An episode that fired again waits while the earlier e
 is owed, so the receiver gets the resolution first. The first 50 go, or fewer when the integration
 sends fewer: a webhook's `maxAlerts` caps a job at that many members, read again under the
 contact point's share lock at enqueue, so the job records exactly what the receiver gets (the
-webhook never truncates a meta notification further). `commonAnnotations.truncated` carries the
-number left.
+webhook never truncates a meta notification further). A worker of the previous release still
+applies the live `maxAlerts` when it renders; if it was lowered after the enqueue, the body
+carries fewer alerts than the job, and the trigger marks the job's outcome unknown (below).
+`commonAnnotations.truncated` carries the number left.
 
 **Reason**, first match: no successful delivery yet → `first`; a member firing that the receiver
 does not hold firing → `new_alerts`; nothing active after this job → `all_resolved`; resolved
@@ -142,8 +144,10 @@ delivery (a firing row, or a hold this job does not resolve), else `resolved`.
 job's `done_at` and sets `last_sent_at`; when nothing is held firing afterwards the lineage closes
 (`lineage_id`, `first_key`, `last_sent_at` NULL, `seq` 0). A failed or expired job leaves every
 member pending: the next job carries them again. A job whose outcome is unknown (the trigger's
-`job_unknown`: not delivered, and a lost resend was counted or it expired after a send) leaves its
-firing members `maybe_firing`: if the finding clears, the receiver still gets the resolution. The
+`job_unknown`: not delivered, and a lost resend was counted or it expired after a send; or a
+delivered webhook body with fewer alerts than the job, or one that cannot be read) leaves its
+firing members `maybe_firing` and every member pending: the next job carries them again, and if
+the finding clears, the receiver still gets the resolution. The
 outcome comes from the lane's copy, so a job pruned before settlement still settles.
 
 **Fallback change.** Lanes of another fallback, or of an integration the fallback no longer has,
@@ -229,11 +233,11 @@ See [Server database](database.md#schema-migration-19).
 |---|---|
 | `TestDetectRuleLag`, `TestDetectCollapse`, `TestDetectDispatchStalled` | detection and its collapse |
 | `TestIntegrationRatio` (`internal/core`) | the exact 15-minute cutoff, no floor, 0.5 is not below 0.5 |
-| `TestDecideLane`, `TestDecideLaneOutstanding`, `TestDecideTruncation`, `TestDecideRefire`, `TestDecideMaxMembers`, `TestSettleUnknown` | cadence, reasons, outstanding jobs, truncation, refires, integration caps, unknown outcomes |
+| `TestDecideLane`, `TestDecideLaneOutstanding`, `TestDecideTruncation`, `TestDecideRefire`, `TestDecideMaxMembers`, `TestSettleUnknown`, `TestSettleShortBody` | cadence, reasons, outstanding jobs, truncation, refires, integration caps, unknown outcomes, a short delivered body |
 | `TestIntegrationHealthTrigger` (`internal/store`) | the trigger's counts and log, across pruning |
 | `TestMetaAlertFallback` (`itest:meta-alert-fallback`) | a failing contact point pages the fallback once |
 | `TestMetaBackoffOrder`, `TestMetaWorkerStopped`, `TestLaneFirstFails`, `TestResolvedOwed`, `TestLaneOutcomePruned`, `TestLaneCloseReopen`, `TestFallbackABA`, `TestOverdueExpiry`, `TestMetaFallbackReplaced`, `TestMetaNoDestination` | the lane rules under backoff, stopped workers, failures, pruning, fallback changes and disabled destinations |
-| `TestMetaMaxAlerts`, `TestRefireOwed`, `TestOverdueExpiryAfterMark`, `TestUnknownOutcomeOwed`, `TestFallbackABABetweenVisits`, `TestWatchdogVisitOrder`, `TestStatusFallbackReplaced` | maxAlerts 1, a refire inside one window, expiry after a send mark equal to the worker's recovery, an accepted firing with its outcome lost, reselection between visits, visit order under overrun, the status after a replacement |
+| `TestMetaMaxAlerts`, `TestRefireOwed`, `TestOverdueExpiryAfterMark`, `TestUnknownOutcomeOwed`, `TestFallbackABABetweenVisits`, `TestWatchdogVisitOrder`, `TestStatusFallbackReplaced`, `TestMetaShortBody` | maxAlerts 1, a refire inside one window, expiry after a send mark equal to the worker's recovery, an accepted firing with its outcome lost, reselection between visits, visit order under overrun, the status after a replacement, a short body from an older worker marked unknown |
 | `TestLeaderVacancy` | the vacancy stamps |
 | `TestContactFallbackFlag` (`internal/alerting/contacts`) | the flag on the API |
 | `TestStatusPipeline`, `TestDispatchStalledItest`, `TestDispatchCapability` (`cmd/pulsus-dash`) | the status member and the dispatcher's stamp end to end |

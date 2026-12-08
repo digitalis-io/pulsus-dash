@@ -157,8 +157,9 @@ func DecideLane(l Lane, rows []Row, sent []Sent, now time.Time) LanePlan {
 // advances the receiver's state to the job's members and the lane's cadence, and closes the
 // lineage (lineage, first key and last delivery cleared, seq 0) when nothing is held afterwards.
 // A failed or expired job leaves the members pending; when its outcome is unknown (a send may
-// have reached the receiver) its firing members not already held firing become maybe_firing, so
-// their resolutions stay owed. It returns the lane with the job cleared and the sent rows to
+// have reached the receiver, or a delivered body carried fewer alerts than the job: an older
+// worker applied a maxAlerts lowered after the enqueue) its firing members not already held firing
+// become maybe_firing, so their resolutions stay owed, and every member stays pending. It returns the lane with the job cleared and the sent rows to
 // write. A lane with no settled outcome is returned unchanged.
 func Settle(l Lane, sent []Sent) (Lane, []Sent) {
 	if !l.Outstanding() || l.JobOutcome == "" {
@@ -171,7 +172,7 @@ func Settle(l Lane, sent []Sent) (Lane, []Sent) {
 	var ups []Sent
 	at := l.JobDoneAt
 	switch {
-	case l.JobOutcome == "delivered":
+	case l.JobOutcome == "delivered" && !l.JobUnknown:
 		for _, m := range l.JobMembers {
 			k := EKey{Key{m.Kind, m.Subject}, m.Episode}
 			ups = append(ups, Sent{Key: k.Key, Episode: k.Episode, State: m.State, DeliveredAt: at})

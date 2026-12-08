@@ -183,7 +183,7 @@ type Lane struct {
 	JobMembers []JobMember
 	JobOutcome string // "" while the job is outstanding
 	JobDoneAt  time.Time
-	JobUnknown bool // not delivered, but a send may have reached the receiver
+	JobUnknown bool // a send may have reached the receiver, or a delivered body dropped members
 	LastSentAt *time.Time
 }
 

@@ -374,6 +374,7 @@ CREATE FUNCTION public.pulsus_integration_outcome() RETURNS trigger
 DECLARE
   result text;
   n bigint;
+  unknown boolean;
 BEGIN
   IF NEW.status = 'delivered' THEN
     result := 'delivered';
@@ -392,8 +393,20 @@ BEGIN
         SET consecutive_failures = CASE WHEN result = 'delivered' THEN 0 ELSE h.consecutive_failures + 1 END;
     END IF;
   END IF;
-  UPDATE public.pipeline_lanes SET job_outcome = NEW.status, job_done_at = NEW.done_at,
-    job_unknown = (NEW.status <> 'delivered' AND (NEW.lost_resends > 0 OR (NEW.status = 'expired' AND NEW.attempt >= 1)))
+  unknown := NEW.status <> 'delivered' AND (NEW.lost_resends > 0 OR (NEW.status = 'expired' AND NEW.attempt >= 1));
+  -- A delivered meta body that carries fewer alerts than the job (an older worker applied a
+  -- maxAlerts lowered after the enqueue): no member is known delivered. An unreadable body too.
+  IF NEW.status = 'delivered' AND NEW.integration_kind = 'webhook' AND NEW.payload->>'groupKey' = '@meta'
+     AND EXISTS (SELECT 1 FROM public.pipeline_lanes l WHERE l.org_id = NEW.org_id AND l.job_id = NEW.id) THEN
+    BEGIN
+      unknown := pg_catalog.jsonb_array_length(pg_catalog.convert_from(NEW.body, 'UTF8')::jsonb -> 'alerts')
+        < pg_catalog.jsonb_array_length(NEW.payload -> 'alerts');
+    EXCEPTION WHEN OTHERS THEN
+      unknown := true;
+    END;
+    unknown := coalesce(unknown, true);
+  END IF;
+  UPDATE public.pipeline_lanes SET job_outcome = NEW.status, job_done_at = NEW.done_at, job_unknown = unknown
    WHERE org_id = NEW.org_id AND job_id = NEW.id;
   RETURN NULL;
 END $$;

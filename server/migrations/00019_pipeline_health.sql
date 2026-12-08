@@ -47,7 +47,7 @@ CREATE TABLE pipeline_lanes (org_id uuid NOT NULL, fallback_uid text NOT NULL, f
   retired boolean NOT NULL DEFAULT false, lineage_id uuid, seq bigint NOT NULL DEFAULT 0, first_key bytea,
   job_id uuid, job_members jsonb,  -- [{"k","s","st"}]: kind, subject, sent state
   job_outcome text, job_done_at timestamptz,  -- copied by the trigger; survives job pruning
-  job_unknown boolean NOT NULL DEFAULT false,  -- not delivered, but a send may have reached the receiver
+  job_unknown boolean NOT NULL DEFAULT false,  -- a send may have reached the receiver, or a delivered body dropped members
   last_sent_at timestamptz, PRIMARY KEY (org_id, fallback_uid, fallback_generation, integration_uid));
 CREATE INDEX pipeline_lanes_job ON pipeline_lanes (org_id, job_id) WHERE job_id IS NOT NULL;
 
@@ -72,7 +72,8 @@ CREATE TABLE pipeline_integration_outcomes (org_id uuid NOT NULL, job_id uuid NO
 -- A notification job leaving pending: delivered counts delivered; failed (at any attempt count) and
 -- expired after a send count failed; an unsent expiry counts nothing. The outcome is logged once
 -- per job, and only a new log row moves the run (concurrent completions serialise on the health
--- row). For every terminal status the job's lane, if any, gets a copy of the outcome. Runs as the
+-- row). For every terminal status the job's lane, if any, gets a copy of the outcome, marked unknown
+-- when a send may have reached the receiver or a delivered meta body dropped alerts. Runs as the
 -- invoker, inside the worker's (or the watchdog's) organisation-bound transaction, for workers of
 -- every release.
 CREATE FUNCTION pulsus_integration_outcome() RETURNS trigger
@@ -80,6 +81,7 @@ CREATE FUNCTION pulsus_integration_outcome() RETURNS trigger
 DECLARE
   result text;
   n bigint;
+  unknown boolean;
 BEGIN
   IF NEW.status = 'delivered' THEN
     result := 'delivered';
@@ -98,8 +100,20 @@ BEGIN
         SET consecutive_failures = CASE WHEN result = 'delivered' THEN 0 ELSE h.consecutive_failures + 1 END;
     END IF;
   END IF;
-  UPDATE public.pipeline_lanes SET job_outcome = NEW.status, job_done_at = NEW.done_at,
-    job_unknown = (NEW.status <> 'delivered' AND (NEW.lost_resends > 0 OR (NEW.status = 'expired' AND NEW.attempt >= 1)))
+  unknown := NEW.status <> 'delivered' AND (NEW.lost_resends > 0 OR (NEW.status = 'expired' AND NEW.attempt >= 1));
+  -- A delivered meta body that carries fewer alerts than the job (an older worker applied a
+  -- maxAlerts lowered after the enqueue): no member is known delivered. An unreadable body too.
+  IF NEW.status = 'delivered' AND NEW.integration_kind = 'webhook' AND NEW.payload->>'groupKey' = '@meta'
+     AND EXISTS (SELECT 1 FROM public.pipeline_lanes l WHERE l.org_id = NEW.org_id AND l.job_id = NEW.id) THEN
+    BEGIN
+      unknown := pg_catalog.jsonb_array_length(pg_catalog.convert_from(NEW.body, 'UTF8')::jsonb -> 'alerts')
+        < pg_catalog.jsonb_array_length(NEW.payload -> 'alerts');
+    EXCEPTION WHEN OTHERS THEN
+      unknown := true;
+    END;
+    unknown := coalesce(unknown, true);
+  END IF;
+  UPDATE public.pipeline_lanes SET job_outcome = NEW.status, job_done_at = NEW.done_at, job_unknown = unknown
    WHERE org_id = NEW.org_id AND job_id = NEW.id;
   RETURN NULL;
 END $$;

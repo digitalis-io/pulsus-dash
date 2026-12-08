@@ -49,10 +49,12 @@ shows that both choices defeat the watchdog's purpose:
    and the delivery history does not depend on who recovered the job. The enqueue re-reads the
    fallback `FOR SHARE`, so nothing new reaches a contact point once its fallback flag is cleared.
    A job carries at most what its integration sends (a webhook's `maxAlerts`), and the webhook
-   never truncates a meta notification, so the lane records exactly what the receiver got.
+   never truncates a meta notification, so the lane records exactly what the receiver got. A
+   previous release's worker may still truncate to a `maxAlerts` lowered after the enqueue; the
+   outcome trigger then marks the delivered job unknown, and no member counts as delivered.
    A refire after a resolution is a new **episode**; an episode's owed resolution is delivered
    before the next episode's firing. A firing whose job's outcome is unknown (a send mark, then a
-   lost claim or an expiry) is held `maybe_firing`: its resolution stays owed.
+   lost claim or an expiry, or a short body) is held `maybe_firing`: its resolution stays owed.
    Lanes are keyed by the fallback's **generation** (`contact_points.fallback_generation`, moved on
    by a trigger each time the flag is set), so reselecting a fallback between two visits starts a
    new lane; a destination still has at most one outstanding job across generations.

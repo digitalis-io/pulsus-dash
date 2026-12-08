@@ -728,7 +728,8 @@ contact_point_id, integration_uid)` (`consecutive_failures`); `pipeline_integrat
 minutes kept). The invoker trigger `delivery_jobs_integration_outcome` (`AFTER UPDATE OF status`
 when a `notification` job leaves `pending`) logs the outcome once (`delivered`; `failed` at any
 attempt count; `expired` after a send as `failed`; an unsent expiry nothing), moves the run only
-when it logged, and copies every terminal status to the job's lane. Nullable column adds and new
+when it logged, and copies every terminal status to the job's lane (`job_unknown` also when a
+delivered meta webhook body carries fewer alerts than the payload, or cannot be read). Nullable column adds and new
 tables: metadata only (T11-012); a schema-18 binary never reads the columns and its workers fire
 the trigger. migrate's follow-up step (T11-013) builds `contact_points_fallback`, `UNIQUE (org_id)
 WHERE is_fallback AND deleted_at IS NULL`, concurrently; the contact-point API also checks it under
