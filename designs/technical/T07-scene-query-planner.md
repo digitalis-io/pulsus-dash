@@ -558,7 +558,8 @@ resubmits nor cancels it. Context requests are capped at ⌊L / 2⌋ and Refine 
 
 *v1 (#652):* a panel more than one viewport-height off-screen does not render either: its grid cell
 shows a placeholder (the card and its title, at the panel's size, so the layout does not shift)
-until a second observer (`rootMargin` one viewport-height above and below) reports it near; it then
+until a second observer (`rootMargin` `100% 0px`, whose vertical percentages resolve against the
+viewport's height: one viewport-height above and below, #656) reports it near; it then
 renders and stays rendered. The panels in view render with the grid's first render, placed from the
 grid's box and their rows, so their queries go out before the near ones render. Without an
 `IntersectionObserver`, or with no box to place them against, every panel renders. Querying is

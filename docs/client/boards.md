@@ -297,9 +297,12 @@ collapse, drag and resize, and keyboard moves work on the same cells.
   `h × ROW + (h − 1) × GAP`). Those render at once; the others start as placeholders.
 - **Near the viewport.** Each placeholder is watched by the grid's near observer
   (`createVisibilityTracker({ rootMargin: NEAR_MARGIN, seed: false })`, `NEAR_MARGIN` =
-  `100% 0px`: one viewport height above and below). Its first report, after the first paint,
-  renders the panels already near; later ones follow the scroll. A rendered panel stays rendered
-  (the grid keeps the ids, so a refused drop's fresh grid does not turn them back).
+  `100% 0px`: one viewport height above and below; the observer resolves the top and bottom
+  percentages against the viewport's height, not its width, so the lead is one height on narrow
+  and wide windows alike, as `e2e:board-near-lead` checks at 600 × 1000 and 2400 × 800). Its first
+  report, after the first paint, renders the panels already near; later ones follow the scroll. A
+  rendered panel stays rendered (the grid keeps the ids, so a refused drop's fresh grid does not
+  turn them back).
 - **Added panels.** A panel that was not on the board at the grid's first render (Add panel,
   Duplicate) renders at once.
 - **Fallbacks.** Without `IntersectionObserver`, or when the grid has no box at its first measure

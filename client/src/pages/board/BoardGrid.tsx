@@ -74,7 +74,11 @@ function useGridWidth() {
   return { width: width ?? 0, containerRef, mounted: width !== null };
 }
 
-/** The margin around the viewport within which a placeholder renders its panel (#652). */
+/**
+ * The margin around the viewport within which a placeholder renders its panel (#652): one viewport
+ * height above and below. The observer resolves the top and bottom percentages against the root's
+ * height, not its width (#656, `e2e:board-near-lead` on non-square viewports).
+ */
 export const NEAR_MARGIN = '100% 0px';
 
 /**
