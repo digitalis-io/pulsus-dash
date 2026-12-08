@@ -2,7 +2,8 @@
  * The rule editor (#528 §4; ALR-099, ALR-100, ALR-101, ALR-088): `alerts/rules/new` and
  * `alerts/rules/:uid`. The page holds the draft (`alerts/draft.ts`) against its saved base (dirty →
  * the leave guard and `beforeunload`), the texts each query last ran (the preview's), and the save
- * flows of §4.3: create (outcome unknown → no retry, Check Rules list), save with `If-Match` (409 →
+ * flows of §4.3: create (outcome unknown → no retry, Check Rules list; one Idempotency-Key per draft,
+ * #629, so Create anyway of the same draft answers the rule it made), save with `If-Match` (409 →
  * load theirs or save mine), pin and detach as saves of `links` only (409 → re-applied to the rule
  * as it is now, at most three more rounds) and delete. Errors of the client's checks and the
  * server's `fields` share one summary and one target map (§4.4). Mod+S saves.
@@ -23,6 +24,7 @@ import {
   type QueryRef,
   type RuleDraft,
 } from '../../alerts/draft';
+import { newCreateKey } from '../../alerts/createKey';
 import { applyIntent, type IntentRefusal, type LinkIntent } from '../../alerts/links/pin';
 import {
   candidateStepMs,
@@ -174,6 +176,11 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
    * (review r3 R3-1).
    */
   const [attempts, setAttempts] = useState(0);
+  /**
+   * The draft's Idempotency-Key (#629): made at its first create and sent with every create of it.
+   * Dropped when the server says it was sent with other content, so the next create is a new one.
+   */
+  const createKey = useRef<string | null>(null);
   const titleLockedRef = useRef(false);
   useEffect(() => {
     titleLockedRef.current = uncertain !== null;
@@ -328,6 +335,17 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       setMessage(ta('alerts.editor.scopeDenied'));
       return;
     }
+    if (
+      create !== null &&
+      isApiError(e, 'conflict') &&
+      e.detail.hint?.['reason'] === 'idempotency_key_reused'
+    ) {
+      // An earlier create of this draft, with other content, may have been committed (#629).
+      createKey.current = null;
+      setUncertain((u) => u ?? create);
+      setMessage(ta('alerts.editor.keyReused'));
+      return;
+    }
     if (isApiError(e, 'busy')) {
       const after = e.detail.hint?.['retryAfter'];
       setMessage(
@@ -380,7 +398,8 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     // `uncertain` stays until a create succeeds: a refused or lost Create anyway says nothing of
     // the first attempt, so Save stays off (review r2 R1-1).
     try {
-      const r = await api.createAlertRule(spec);
+      createKey.current ??= newCreateKey();
+      const r = await api.createAlertRule(spec, createKey.current);
       try {
         localStorage.setItem(OWNER_TEAM_KEY, spec.ownerTeam);
       } catch {
@@ -389,7 +408,10 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       // Kept after the author navigates away. Sessions are deferred (#60, one fixed local
       // principal, no sign-out); once they land, this write must be tied to the session that sent
       // the request and dropped when it has ended.
-      queryClient.setQueryData(['alertRule', r.uid], r);
+      // A replay (#629) is the first create's answer as it was: the rule is read afresh instead (it
+      // may have been edited or deleted since; a deleted one is the page's not-found).
+      if (r.replayed === true) queryClient.removeQueries({ queryKey: ['alertRule', r.uid] });
+      else queryClient.setQueryData(['alertRule', r.uid], r);
       void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
       if (!mayRedirect(from)) return;
       allowNav.current = true;

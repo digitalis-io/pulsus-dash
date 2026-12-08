@@ -661,4 +661,90 @@ describe('uncertain create (#528 §4.3)', () => {
       expect(create).toHaveBeenCalledTimes(2);
     });
   });
+
+  it('sends one Idempotency-Key per draft: Create anyway replays the lost create (#629)', async () => {
+    const api = new StubApi();
+    const real = api.createAlertRule.bind(api);
+    let n = 0;
+    const create = vi.spyOn(api, 'createAlertRule').mockImplementation(async (s, key) => {
+      n += 1;
+      const r = await real(s, key);
+      if (n === 1) throw new ApiError('network', 'the BFF could not be reached');
+      return r;
+    });
+    const { user, router } = open(NEW, api);
+    await typeAc1(user);
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await user.click(await screen.findByRole('button', { name: 'Create anyway' }));
+    await waitFor(() => {
+      expect(locationOf(router)).toMatch(/^\/t\/demo\/alerts\/rules\/r-1/);
+    });
+    const keys = create.mock.calls.map((c) => c[1]);
+    expect(keys).toHaveLength(2);
+    expect(typeof keys[0]).toBe('string');
+    expect(keys[0]?.length).toBeGreaterThan(0);
+    expect(keys[1]).toBe(keys[0]);
+    expect((await api.listAlertRules({})).items).toHaveLength(1);
+  });
+
+  it('a key sent with other content: says so, and the next Create anyway is a new create (#629)', async () => {
+    const api = new StubApi();
+    const real = api.createAlertRule.bind(api);
+    let n = 0;
+    const create = vi.spyOn(api, 'createAlertRule').mockImplementation(async (s, key) => {
+      n += 1;
+      const r = await real(s, key);
+      if (n === 1) throw new ApiError('network', 'the BFF could not be reached');
+      return r;
+    });
+    const { user, router } = open(NEW, api);
+    await typeAc1(user);
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await screen.findByRole('button', { name: 'Create anyway' });
+    // The draft changes after the lost create: the same key now carries other content.
+    await user.clear(await field('Threshold value'));
+    await user.type(await field('Threshold value'), '0.05');
+    await user.click(screen.getByRole('button', { name: 'Create anyway' }));
+    expect(await screen.findByText(/sent before with other content/)).toBeTruthy();
+    expect(screen.getByText(/The rule may have been created/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Create anyway' }));
+    await waitFor(() => {
+      expect(locationOf(router)).toMatch(/^\/t\/demo\/alerts\/rules\/r-2/);
+    });
+    const keys = create.mock.calls.map((c) => c[1]);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect((await api.listAlertRules({})).items).toHaveLength(2);
+  });
+
+  it('a replay opens the rule as it is now, or its not-found once deleted (#629)', async () => {
+    for (const after of ['edited', 'deleted'] as const) {
+      cleanup();
+      const api = new StubApi();
+      const real = api.createAlertRule.bind(api);
+      let n = 0;
+      vi.spyOn(api, 'createAlertRule').mockImplementation(async (s, key) => {
+        n += 1;
+        const r = await real(s, key);
+        if (n === 1) {
+          // The lost answer; then someone else edits or deletes the rule.
+          if (after === 'edited') await api.saveAlertRule(r.uid, r.etag, { ...s, for: '10m' });
+          else await api.deleteAlertRule(r.uid, r.etag);
+          throw new ApiError('network', 'the BFF could not be reached');
+        }
+        expect(r.replayed).toBe(true);
+        expect(r.version).toBe(1);
+        return r;
+      });
+      const { user, router } = open(NEW, api);
+      await typeAc1(user);
+      await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+      await user.click(await screen.findByRole('button', { name: 'Create anyway' }));
+      await waitFor(() => {
+        expect(locationOf(router)).toMatch(/^\/t\/demo\/alerts\/rules\/r-1/);
+      });
+      if (after === 'edited') expect(await screen.findByText(/^v2 ·/)).toBeTruthy();
+      else expect(await screen.findByText('This rule does not exist')).toBeTruthy();
+    }
+  });
 });

@@ -96,6 +96,7 @@ import {
 } from './types';
 import type {
   AlertRule,
+  CreatedAlertRule,
   BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
@@ -1085,9 +1086,9 @@ export class StubApi implements Api {
     return settle(() => r.get(uid), signal);
   }
 
-  async createAlertRule(spec: AlertRuleSpec): Promise<AlertRule> {
+  async createAlertRule(spec: AlertRuleSpec, idempotencyKey?: string): Promise<CreatedAlertRule> {
     const r = await this.rules();
-    return settle(() => r.create(spec));
+    return settle(() => r.create(spec, idempotencyKey));
   }
 
   async saveAlertRule(

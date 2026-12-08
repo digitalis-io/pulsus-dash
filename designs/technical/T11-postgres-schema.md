@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-12-04 |
+| **Version** | 1.24-rc · 2026-12-08 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -594,6 +594,18 @@ CREATE TABLE alert_rule_links (org_id uuid, rule_id uuid, board_uid text, panel_
   PRIMARY KEY (org_id, rule_id, board_uid, panel_id));
 CREATE INDEX ON alert_rule_links (org_id, board_uid);              -- board save and overlays read
 CREATE INDEX ON alert_rule_links (org_id, link_state) WHERE link_state <> 'inSync';   -- list facets
+-- A rule create's Idempotency-Key (#629, T16 §5.1): live for 24 h; a create with the key and the
+-- same spec hash answers the stored 201 answer verbatim, another hash is refused. Claimed before the rule's insert
+-- in the create's transaction, hence the deferred foreign key; expired rows are replaced by a
+-- claim and pruned (at most 100) by each keyed create.
+CREATE TABLE alert_rule_idempotency (org_id uuid, idem_key text NOT NULL,   -- 1-255 chars U+0021-U+007E
+  request_hash bytea NOT NULL,                                     -- SHA-256 of the canonical spec
+  rule_id uuid NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+  rule_uid text, etag bigint, response bytea,                      -- the create's 201 answer, replayed verbatim;
+                                                                   -- null only inside the claiming transaction
+  PRIMARY KEY (org_id, idem_key),
+  FOREIGN KEY (org_id, rule_id) REFERENCES alert_rules (org_id, id) DEFERRABLE INITIALLY DEFERRED);
+CREATE INDEX ON alert_rule_idempotency (org_id, created_at);       -- pruning
 CREATE TABLE rule_routes (org_id uuid, rule_id uuid, route_id text, contact_point_id uuid,
   PRIMARY KEY (org_id, rule_id, route_id, contact_point_id));      -- derived; drives "Used by"
 CREATE INDEX ON rule_routes (org_id, contact_point_id);
@@ -819,6 +831,10 @@ are kept), `owner_team_id` null until teams (T10), and the T11-003 RLS template.
 is the §5.3 JSON at `schema_version` 1. Every link row is written `unverified` with null state
 columns until #579 computes the states. The `(shard, org_id)` index and `rules_for_eval()` come
 with the evaluator loop.
+
+**#629 rule create keys** (migration 20): `alert_rule_idempotency` as above, one new, empty table
+under the T11-003 RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE` (a claim
+replaces an expired row, a keyed create prunes). A schema-19 binary never reads it.
 
 **#569 evaluator loop** (migration 9): `alert_instances` gains `eval_state jsonb NOT NULL` (the
 evaluator core's instance state, restored by a new leader), `history_since` (the time of the
@@ -1760,3 +1776,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.21-rc | 2026-12-04 | #575 (migration 17), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) (Proposed): §4.6 `notification_policies`; `dispatch_state.policy_version`, `switched_at`; `notify_groups` routed columns and nullable `rule_id`; `notify_alerts.route_ids` and `notify_alerts_key`; `contact_points.receiver_revision`; the receiver revision, in-use and dispatch guard triggers |
 | 1.22-rc | 2026-12-04 | #576 part A (migration 18): §4.13.6 `notification_job_log` (one row per frozen notification job, its outcome kept by the `delivery_jobs_job_log` trigger) and `alert_notifications` (one row per alert in the frozen body); Table 4.11a adds both to `alert_history`; T11-007 names them; T11-013 note on the follow-up indexes built concurrently by `migrate` (`alert_instances_active`, `alert_transitions_rule`) |
 | 1.23-rc | 2026-12-04 | #577 part A (migration 19), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md): §4.6 `job_leases.vacant_since`, the dispatcher's progress columns on `dispatch_state`, the six pipeline tables (alerts, notify state, lanes, member sent, integration health and outcomes), the outcome trigger on `delivery_jobs`, `pipeline_lanes_job`, and the follow-up unique index `contact_points_fallback` |
+| 1.24-rc | 2026-12-08 | #629 (migration 20): §4.6 `alert_rule_idempotency`, a rule create's `Idempotency-Key` for 24 h with the spec hash, the rule it made and the create's 201 answer (replayed verbatim), claimed in the create's transaction (deferred foreign key), pruned by keyed creates |

@@ -9,6 +9,7 @@ import type {
 } from '../data/decode';
 import type {
   AlertRule,
+  CreatedAlertRule,
   AnnotationList,
   BoardAlertOverlays,
   ContactPointPage,
@@ -132,8 +133,13 @@ export interface Api {
   listAlertRules(req: RuleListRequest, signal?: AbortSignal): Promise<RulePage>;
   /** Unknown rule → `ApiError('notFound')`. */
   getAlertRule(uid: string, signal?: AbortSignal): Promise<AlertRule>;
-  /** 400 → `invalid` with spec-relative `fields`; 403 → `scopeDenied`. */
-  createAlertRule(spec: AlertRuleSpec): Promise<AlertRule>;
+  /**
+   * 400 → `invalid` with spec-relative `fields`; 403 → `scopeDenied`. With `idempotencyKey` (sent
+   * as `Idempotency-Key`, #629) a repeat with the same spec answers the rule the key created; the
+   * key sent with another spec → `conflict` with hint `reason` `idempotency_key_reused`. A repeat's
+   * answer is the first create's, verbatim, marked `replayed`.
+   */
+  createAlertRule(spec: AlertRuleSpec, idempotencyKey?: string): Promise<CreatedAlertRule>;
   /** As create; a stale `etag` → `RuleConflictError`. */
   saveAlertRule(
     uid: string,

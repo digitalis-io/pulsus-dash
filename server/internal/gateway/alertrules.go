@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -29,6 +30,8 @@ const (
 	msgNoRule          = "alert rule not found"
 	msgInvalidRule     = "invalid alert rule"
 	msgRuleTooNew      = "alert rule saved by a newer server version"
+	msgKeyInvalid      = "invalid Idempotency-Key"
+	msgKeyReused       = "Idempotency-Key was used with another request"
 	ruleCursorVersion  = 1
 	ruleCursorFixedLen = 9 // version byte + int64 µs
 )
@@ -240,6 +243,22 @@ func ruleUID(w http.ResponseWriter, r *http.Request) (string, bool) {
 // → 400.
 func ruleIfMatch(w http.ResponseWriter, r *http.Request) (int64, bool) { return contactIfMatch(w, r) }
 
+// ruleIdempotencyKey is the create's Idempotency-Key header (#629): "" when absent; false (after
+// a 400) when sent more than once or not 1 to 255 visible ASCII characters.
+func ruleIdempotencyKey(w http.ResponseWriter, r *http.Request) (core.IdempotencyKey, bool) {
+	vs := r.Header.Values("Idempotency-Key")
+	if len(vs) == 0 {
+		return "", true
+	}
+	k := core.IdempotencyKey(vs[0])
+	if len(vs) > 1 || !k.Valid() {
+		WriteErrorBody(w, http.StatusBadRequest, api.ErrorBody{Code: api.Invalid, Message: msgKeyInvalid,
+			Hint: hint("reason", "idempotency_key_invalid")})
+		return "", false
+	}
+	return k, true
+}
+
 // ruleBody reads an AlertRuleWrite body to its end (413 past the 2 MiB limit of bodyLimit),
 // checks it with CheckEnvelope (400 "invalid request" with fields) and returns its spec's bytes.
 func ruleBody(w http.ResponseWriter, r *http.Request) (json.RawMessage, bool) {
@@ -381,18 +400,43 @@ func (a *ruleRoutes) create(w http.ResponseWriter, r *http.Request) {
 	if !a.available(w) {
 		return
 	}
+	key, ok := ruleIdempotencyKey(w, r)
+	if !ok {
+		return
+	}
 	spec, ok := ruleBody(w, r)
 	if !ok {
 		return
 	}
-	rule, err := a.d.AlertRules.CreateRule(r.Context(), ruleRC(r.Context()), spec)
+	res, err := a.d.AlertRules.CreateRuleKeyed(r.Context(), ruleRC(r.Context()), spec, key, renderRule)
+	if errors.Is(err, core.ErrIdempotencyKeyReused) {
+		WriteErrorBody(w, http.StatusUnprocessableEntity, api.ErrorBody{Code: api.Conflict, Message: msgKeyReused,
+			Hint: hint("reason", "idempotency_key_reused")})
+		return
+	}
 	if err != nil {
 		a.fail(r.Context(), w, "create", err, nil)
 		return
 	}
-	w.Header().Set("ETag", etag(rule.ETag))
-	w.Header().Set("Location", rulesRoute+"/"+rule.UID)
-	writeJSON(w, http.StatusCreated, toRuleJSON(rule))
+	// A replay (#629) is the first create's answer verbatim: its uid, ETag and body.
+	if res.Replayed {
+		w.Header().Set("Idempotent-Replayed", "true")
+	}
+	w.Header().Set("ETag", etag(res.ETag))
+	w.Header().Set("Location", rulesRoute+"/"+res.UID)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_, _ = w.Write(res.Body)
+}
+
+// renderRule is a created rule's 201 body, as writeJSON writes it: stored with an Idempotency-Key
+// and replayed byte for byte (#629).
+func renderRule(rule core.AlertRule) ([]byte, error) {
+	var b bytes.Buffer
+	if err := json.NewEncoder(&b).Encode(toRuleJSON(rule)); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
 }
 
 func (a *ruleRoutes) get(w http.ResponseWriter, r *http.Request) {

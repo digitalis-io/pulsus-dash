@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -111,6 +112,44 @@ type RuleSaveResult struct {
 	Changed bool
 }
 
+// IdempotencyKey is a rule create's Idempotency-Key header (#629): 1 to 255 visible ASCII
+// characters, scoped to the organisation; "" is none.
+type IdempotencyKey string
+
+// MaxIdempotencyKeyLen is the longest IdempotencyKey accepted.
+const MaxIdempotencyKeyLen = 255
+
+// Valid reports whether k is 1 to MaxIdempotencyKeyLen characters from U+0021 to U+007E.
+func (k IdempotencyKey) Valid() bool {
+	if len(k) == 0 || len(k) > MaxIdempotencyKeyLen {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		if k[i] < 0x21 || k[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// ErrIdempotencyKeyReused is a create whose Idempotency-Key was used in the last 24 h with
+// another spec (422, #629); nothing is written.
+var ErrIdempotencyKeyReused = errors.New("idempotency key used with another request")
+
+// RuleRender renders a created rule as its 201 response body (the gateway's JSON).
+type RuleRender func(AlertRule) ([]byte, error)
+
+// RuleCreateResult is a create's 201 answer: the rule's uid, its ETag and the body render made.
+// Rule is the created rule, zero on a replay; Replayed when an earlier create with the same
+// Idempotency-Key made it, nothing was written now, and UID, ETag and Body are that create's.
+type RuleCreateResult struct {
+	Rule     AlertRule
+	UID      string
+	ETag     int64
+	Body     []byte
+	Replayed bool
+}
+
 // RuleConflictError is returned when If-Match does not equal the rule's ETag (T11-005). Current is
 // the head the caller must merge with.
 type RuleConflictError struct{ Current AlertRule }
@@ -124,7 +163,11 @@ func (e *RuleConflictError) Error() string { return "alert rule changed since it
 type AlertRules interface {
 	ListRules(ctx context.Context, rc *RequestCtx, f RuleFilter) ([]RuleListItem, *RuleCursor, RuleFacets, error)
 	GetRule(ctx context.Context, rc *RequestCtx, uid string) (AlertRule, error)
-	CreateRule(ctx context.Context, rc *RequestCtx, spec []byte) (AlertRule, error)
+	// CreateRuleKeyed creates a rule at version 1 and answers the 201 body render makes of it.
+	// A non-empty key is the request's Idempotency-Key (#629): the answer is kept with it, and a
+	// repeat within 24 h with the same canonical spec answers it again verbatim (Replayed; the
+	// rule may have changed or gone since); one with another spec is ErrIdempotencyKeyReused.
+	CreateRuleKeyed(ctx context.Context, rc *RequestCtx, spec []byte, key IdempotencyKey, render RuleRender) (RuleCreateResult, error)
 	SaveRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, spec []byte) (RuleSaveResult, error)
 	DeleteRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64) error
 	// ListVersions returns at most limit versions older than before (0: from the head), newest

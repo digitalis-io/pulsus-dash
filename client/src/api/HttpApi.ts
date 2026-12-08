@@ -57,6 +57,7 @@ import {
 } from './types';
 import type {
   AlertRule,
+  CreatedAlertRule,
   BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
@@ -414,8 +415,10 @@ function wireSpec(spec: AlertRuleSpec): components['schemas']['AlertRuleSpec'] {
 /**
  * Runs one alert rule request (#528 §3.1): a thrown fetch error is `network` (an abort is
  * re-thrown), 400 `invalid` with the spec-relative `fields`, 403 `scopeDenied`, 404 `notFound`,
- * 409 with `current` a `RuleConflictError`, 429 `busy` (Retry-After in `detail.hint.retryAfter`),
- * 503 `unavailable`; any other status, or none of the success body, `unknown`.
+ * 409 with `current` a `RuleConflictError`, 422 `conflict` with the envelope's hint (a create's
+ * Idempotency-Key sent with another spec, #629), 429 `busy` (Retry-After in
+ * `detail.hint.retryAfter`), 503 `unavailable`; any other status, or none of the success body,
+ * `unknown`.
  */
 async function callRule<T>(
   request: () => Promise<Result<T>>,
@@ -453,6 +456,10 @@ async function callRule<T>(
         );
       }
       break;
+    }
+    case 422: {
+      const hint = (r.error as Partial<ErrorEnvelope> | undefined)?.error?.hint;
+      throw new ApiError('conflict', message, hint === undefined ? {} : { detail: { hint } });
     }
     case 429: {
       const after = r.response.headers.get('Retry-After');
@@ -994,12 +1001,20 @@ export class HttpApi implements Api {
     return toRule(r);
   }
 
-  async createAlertRule(spec: AlertRuleSpec): Promise<AlertRule> {
-    const r = await callRule(
-      () => this.client.POST('/api/dash/v1/alerting/rules', { body: { spec: wireSpec(spec) } }),
-      201,
-    );
-    return toRule(r);
+  async createAlertRule(spec: AlertRuleSpec, idempotencyKey?: string): Promise<CreatedAlertRule> {
+    // Set inside the request (#629): the header of the 201 that answered it.
+    const seen = { replayed: false };
+    const r = await callRule(async () => {
+      const res = await this.client.POST('/api/dash/v1/alerting/rules', {
+        ...(idempotencyKey === undefined
+          ? {}
+          : { params: { header: { 'Idempotency-Key': idempotencyKey } } }),
+        body: { spec: wireSpec(spec) },
+      });
+      seen.replayed = res.response.headers.get('Idempotent-Replayed') === 'true';
+      return res;
+    }, 201);
+    return seen.replayed ? { ...toRule(r), replayed: true } : toRule(r);
   }
 
   async saveAlertRule(

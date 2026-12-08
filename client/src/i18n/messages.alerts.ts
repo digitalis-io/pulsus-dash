@@ -84,6 +84,8 @@ export const alertsMessages = {
   'alerts.editor.busy': 'The server is busy; try again in {s} s',
   'alerts.editor.busyNow': 'The server is busy; try again shortly',
   'alerts.editor.unavailable': 'The rule store is unavailable; your draft is kept',
+  'alerts.editor.keyReused':
+    'This draft was sent before with other content and may have been created. Check the Rules list; Create anyway now makes a new rule.',
   'alerts.editor.failed': 'The rule could not be saved: {message}',
 
   'alerts.summary.one': '1 problem',
@@ -237,7 +239,7 @@ export const alertsMessages = {
 
   'alerts.uncertain.title': 'The rule may have been created',
   'alerts.uncertain.body':
-    'The server did not answer. Check the Rules list before creating it again, so it is not created twice.',
+    'The server did not answer. Create anyway sends this draft again and cannot create it twice; if you have changed it since, check the Rules list first.',
   'alerts.uncertain.check': 'Check Rules list',
   'alerts.uncertain.checking': 'Looking for rules with this title…',
   'alerts.uncertain.found': 'Found: {title}',

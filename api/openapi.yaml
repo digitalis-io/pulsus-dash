@@ -223,18 +223,22 @@ paths:
     post:
       operationId: createAlertRule
       tags: [alerting]
-      description: Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Also needs board.read on each link's board (#393); the local principal holds every permission (D12). Hand-written handler; excluded from server generation.
+      description: "Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Also needs board.read on each link's board (#393); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too. Hand-written handler; excluded from server generation."
       x-permission: alert.rule.write
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, description: 'One key per draft, the same on every retry: 1 to 255 characters from U+0021 to U+007E, sent once', schema: { type: string, minLength: 1, maxLength: 255, pattern: '^[!-~]+$' } }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleWrite' } } } }
       responses:
         '201':
-          description: Rule created
+          description: Rule created, or replayed for its Idempotency-Key
           headers:
             ETag: { description: Strong entity tag of the rule head, schema: { type: string } }
             Location: { description: URL of the new rule, schema: { type: string } }
+            Idempotent-Replayed: { description: '"true" when this is the stored answer of an earlier create with the same Idempotency-Key and spec (its ETag and body as they were then); absent otherwise', schema: { type: string, enum: ['true'] } }
           content: { application/json: { schema: { $ref: '#/components/schemas/AlertRule' } } }
-        '400': { description: Invalid request or rule (fields), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'Invalid request or rule (fields), or an invalid Idempotency-Key (hint reason idempotency_key_invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: The data scope does not cover the rule's queries, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'The Idempotency-Key was used in the last 24 h with another spec (conflict, hint reason idempotency_key_reused); nothing written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/preview:

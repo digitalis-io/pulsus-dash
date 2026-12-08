@@ -144,8 +144,18 @@ checks first and waits while a search is running or incomplete.
 
 **While a save replaces the draft.** A create, pin, detach or detach all answers with a new draft
 (or a new page), so while one is in flight the cards are `inert`, edits are refused and the footer
-says "Saving… the rule cannot be edited until the save finishes". An `Idempotency-Key` is
-[#629](https://github.com/digitalis-io/pulsus-dash/issues/629).
+says "Saving… the rule cannot be edited until the save finishes".
+
+**Idempotency-Key (#629).** The editor makes one key per draft (`newCreateKey`, 128 random bits
+from `crypto.getRandomValues`, so it also works outside a secure context) at the draft's first
+create and sends it with every create of it (`createAlertRule(spec, key)`). Create anyway of the
+unchanged draft therefore answers the lost attempt's answer (`replayed: true`, read from
+`Idempotent-Replayed`); the editor opens its uid without seeding the cache with that old answer,
+so the page reads the rule as it is now (a deleted one shows the page's not-found). A 422
+(`conflict` with `hint.reason` `idempotency_key_reused`: the draft changed after the lost attempt)
+keeps the outcome-unknown panel, says "This draft was sent before with other content and may have
+been created…", and drops the key, so the next Create anyway is a new create. The stub keeps keys
+like the server, without expiry.
 
 **Conflict.** "Version ‹n› was saved by ‹who›. Your changes are kept." **Load their version** makes
 the current rule the base and the draft; **Save mine as version ‹n + 1›** saves the draft on the

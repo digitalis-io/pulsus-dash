@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/zeebo/xxh3"
 
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
@@ -36,6 +37,16 @@ const shards = 256
 
 // errNoFreeUID is returned when uidAttempts fresh uids were all taken.
 var errNoFreeUID = errors.New("rules: no free uid")
+
+// errInvalidKey is an Idempotency-Key outside core.IdempotencyKey.Valid; the gateway refuses one
+// with a 400 before the service is called.
+var errInvalidKey = errors.New("rules: invalid idempotency key")
+
+// errNoRender is a keyed create without a renderer: its answer could not be stored.
+var errNoRender = errors.New("rules: a keyed create needs its answer rendered")
+
+// errKeyUnreadable is a key the claim found held whose row the next statement did not read.
+var errKeyUnreadable = errors.New("rules: idempotency key held but not readable")
 
 // Service implements core.AlertRules over the store.
 type Service struct {
@@ -251,23 +262,52 @@ func (s *Service) GetRule(ctx context.Context, rc *core.RequestCtx, uid string) 
 // owned by the caller, with its link rows, an alert_rule.create audit event whose diff adds the
 // whole spec, and a notification at commit.
 func (s *Service) CreateRule(ctx context.Context, rc *core.RequestCtx, raw []byte) (core.AlertRule, error) {
+	res, err := s.CreateRuleKeyed(ctx, rc, raw, "", nil)
+	return res.Rule, err
+}
+
+// CreateRuleKeyed is CreateRule with its 201 body (render's; nil renders none) and an
+// Idempotency-Key (#629; "" is none, else render is required). After the checks of a create (the
+// spec, the data scope), the create's transaction deletes up to 100 of the organisation's expired
+// keys and claims key for the new rule before inserting it; the answer (uid, ETag, body) is
+// stored with the key before COMMIT. When a live key (under 24 h old) holds it, nothing else is
+// written: the same canonical spec answers the stored answer verbatim (Replayed), whatever the
+// rule has become since, and another spec is core.ErrIdempotencyKeyReused. A concurrent create
+// with the same key waits for the first to commit, then replays it.
+func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw []byte, key core.IdempotencyKey, render core.RuleRender) (core.RuleCreateResult, error) {
+	if key != "" && !key.Valid() {
+		return core.RuleCreateResult{}, errInvalidKey
+	}
+	if key != "" && render == nil {
+		return core.RuleCreateResult{}, errNoRender
+	}
 	p, err := s.prepare(ctx, rc, raw)
 	if err != nil {
-		return core.AlertRule{}, err
+		return core.RuleCreateResult{}, err
 	}
 	diff, err := spec.Diff(nil, p.canon)
 	if err != nil {
-		return core.AlertRule{}, err
+		return core.RuleCreateResult{}, err
 	}
 	var out core.AlertRule
+	var res core.RuleCreateResult
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		folder, err := tx.EnsureRootFolder(ctx)
-		if err != nil {
-			return err
-		}
 		id, err := core.NewID()
 		if err != nil {
 			return fmt.Errorf("rules: new rule id: %w", err)
+		}
+		if key != "" {
+			holder, claimed, err := claimKey(ctx, tx, key, p.hash, id)
+			if err != nil || !claimed {
+				if err == nil {
+					res = core.RuleCreateResult{UID: holder.UID, ETag: holder.ETag, Body: holder.Response, Replayed: true}
+				}
+				return err
+			}
+		}
+		folder, err := tx.EnsureRootFolder(ctx)
+		if err != nil {
+			return err
 		}
 		shard := int16(xxh3.Hash(id[:]) % shards) //nolint:gosec // < 256
 		uid := ""
@@ -312,15 +352,57 @@ func (s *Service) CreateRule(ctx context.Context, rc *core.RequestCtx, raw []byt
 		if err := tx.NotifyRules(ctx, id); err != nil {
 			return err
 		}
-		out, err = readBack(ctx, tx, uid)
-		return err
+		if out, err = readBack(ctx, tx, uid); err != nil {
+			return err
+		}
+		res = core.RuleCreateResult{Rule: out, UID: out.UID, ETag: out.ETag}
+		if render == nil {
+			return nil
+		}
+		if res.Body, err = render(out); err != nil {
+			return fmt.Errorf("rules: render the create's answer: %w", err)
+		}
+		if key == "" {
+			return nil
+		}
+		return tx.SetRuleIdempotencyResponse(ctx, key, out.UID, out.ETag, res.Body)
 	})
 	if err != nil {
-		return core.AlertRule{}, err
+		return core.RuleCreateResult{}, err
 	}
-	s.logger.InfoContext(ctx, "alert rule saved", "op", "create", "rule", out.UID, "version", out.Version,
-		"links", len(out.LinkStatus), "request_id", rc.RequestID)
-	return out, nil
+	if res.Replayed {
+		s.logger.InfoContext(ctx, "alert rule create replayed", "op", "create", "rule", res.UID, "request_id", rc.RequestID)
+	} else {
+		s.logger.InfoContext(ctx, "alert rule saved", "op", "create", "rule", out.UID, "version", out.Version,
+			"links", len(out.LinkStatus), "keyed", key != "", "request_id", rc.RequestID)
+	}
+	return res, nil
+}
+
+// claimKey prunes the organisation's expired keys and claims key for the rule id with the spec's
+// hash. When a live key holds it, claimed is false and holder is its row with the stored answer;
+// a holder sent with another spec is core.ErrIdempotencyKeyReused.
+func claimKey(ctx context.Context, tx *store.OrgTx, key core.IdempotencyKey, hash [32]byte, id uuid.UUID) (store.RuleKeyHolder, bool, error) {
+	var none store.RuleKeyHolder
+	if _, err := tx.PruneRuleIdempotencyKeys(ctx); err != nil {
+		return none, false, err
+	}
+	ok, err := tx.ClaimRuleIdempotencyKey(ctx, key, hash[:], id)
+	if err != nil || ok {
+		return none, ok, err
+	}
+	h, err := tx.RuleIdempotencyKey(ctx, key)
+	if errors.Is(err, core.ErrNotFound) {
+		// The claim found the key live as of this transaction's now(), so this is not a 404.
+		return none, false, errKeyUnreadable
+	}
+	if err != nil {
+		return none, false, err
+	}
+	if !bytes.Equal(h.RequestHash, hash[:]) {
+		return none, false, core.ErrIdempotencyKeyReused
+	}
+	return h, false, nil
 }
 
 // SaveRule saves spec as the next version when ifMatch equals the rule's ETag (T11-005). An

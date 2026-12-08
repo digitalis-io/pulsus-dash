@@ -242,7 +242,7 @@ export interface paths {
         /** @description The organisation's live alert rules matching q, link, board and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching q and board (ALR-102, plan */
         get: operations["listAlertRules"];
         put?: never;
-        /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are */
+        /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Also needs board.read on each link's board (#393); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too. Hand-written handler; excluded from server generation. */
         post: operations["createAlertRule"];
         delete?: never;
         options?: never;
@@ -4043,7 +4043,10 @@ export interface operations {
     createAlertRule: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description One key per draft, the same on every retry: 1 to 255 characters from U+0021 to U+007E, sent once */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4053,20 +4056,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Rule created */
+            /** @description Rule created, or replayed for its Idempotency-Key */
             201: {
                 headers: {
                     /** @description Strong entity tag of the rule head */
                     ETag?: string;
                     /** @description URL of the new rule */
                     Location?: string;
+                    /** @description "true" when this is the stored answer of an earlier create with the same Idempotency-Key and spec (its ETag and body as they were then); absent otherwise */
+                    "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["AlertRule"];
                 };
             };
-            /** @description Invalid request or rule (fields) */
+            /** @description Invalid request or rule (fields), or an invalid Idempotency-Key (hint reason idempotency_key_invalid) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4086,6 +4091,15 @@ export interface operations {
             };
             /** @description Request body too large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The Idempotency-Key was used in the last 24 h with another spec (conflict, hint reason idempotency_key_reused); nothing written */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
