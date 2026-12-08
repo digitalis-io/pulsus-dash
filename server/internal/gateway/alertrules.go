@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -407,7 +408,7 @@ func (a *ruleRoutes) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := a.d.AlertRules.CreateRuleKeyed(r.Context(), ruleRC(r.Context()), spec, key)
+	res, err := a.d.AlertRules.CreateRuleKeyed(r.Context(), ruleRC(r.Context()), spec, key, renderRule)
 	if errors.Is(err, core.ErrIdempotencyKeyReused) {
 		WriteErrorBody(w, http.StatusUnprocessableEntity, api.ErrorBody{Code: api.Conflict, Message: msgKeyReused,
 			Hint: hint("reason", "idempotency_key_reused")})
@@ -417,13 +418,25 @@ func (a *ruleRoutes) create(w http.ResponseWriter, r *http.Request) {
 		a.fail(r.Context(), w, "create", err, nil)
 		return
 	}
-	rule := res.Rule
+	// A replay (#629) is the first create's answer verbatim: its uid, ETag and body.
 	if res.Replayed {
 		w.Header().Set("Idempotent-Replayed", "true")
 	}
-	w.Header().Set("ETag", etag(rule.ETag))
-	w.Header().Set("Location", rulesRoute+"/"+rule.UID)
-	writeJSON(w, http.StatusCreated, toRuleJSON(rule))
+	w.Header().Set("ETag", etag(res.ETag))
+	w.Header().Set("Location", rulesRoute+"/"+res.UID)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_, _ = w.Write(res.Body)
+}
+
+// renderRule is a created rule's 201 body, as writeJSON writes it: stored with an Idempotency-Key
+// and replayed byte for byte (#629).
+func renderRule(rule core.AlertRule) ([]byte, error) {
+	var b bytes.Buffer
+	if err := json.NewEncoder(&b).Encode(toRuleJSON(rule)); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
 }
 
 func (a *ruleRoutes) get(w http.ResponseWriter, r *http.Request) {

@@ -242,7 +242,7 @@ export interface paths {
         /** @description The organisation's live alert rules matching q, link, board and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching q and board (ALR-102, plan */
         get: operations["listAlertRules"];
         put?: never;
-        /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Also needs board.read on each link's board (#393); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: a repeat with the same spec writes nothing and answers 201 with the rule the key created, as it is now, and Idempotent-Replayed: true (404 once that rule is deleted); the same key with another spec is 422. Every check of a create runs first on a repeat too. Hand-written handler; excluded from server generation. */
+        /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Also needs board.read on each link's board (#393); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too. Hand-written handler; excluded from server generation. */
         post: operations["createAlertRule"];
         delete?: never;
         options?: never;
@@ -4063,7 +4063,7 @@ export interface operations {
                     ETag?: string;
                     /** @description URL of the new rule */
                     Location?: string;
-                    /** @description "true" when an earlier create with the same Idempotency-Key and spec made the rule; absent otherwise */
+                    /** @description "true" when this is the stored answer of an earlier create with the same Idempotency-Key and spec (its ETag and body as they were then); absent otherwise */
                     "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
@@ -4082,15 +4082,6 @@ export interface operations {
             };
             /** @description The data scope does not cover the rule's queries */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description The rule the Idempotency-Key created has been deleted */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };

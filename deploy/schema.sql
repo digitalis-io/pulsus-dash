@@ -713,8 +713,14 @@ CREATE TABLE public.alert_rule_idempotency (
     request_hash bytea NOT NULL,
     rule_id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    rule_uid text,
+    etag bigint,
+    response bytea,
+    CONSTRAINT alert_rule_idempotency_check CHECK ((((rule_uid IS NULL) = (response IS NULL)) AND ((etag IS NULL) = (response IS NULL)))),
+    CONSTRAINT alert_rule_idempotency_etag_check CHECK ((etag >= 1)),
     CONSTRAINT alert_rule_idempotency_idem_key_check CHECK ((((char_length(idem_key) >= 1) AND (char_length(idem_key) <= 255)) AND (idem_key ~ '^[!-~]+$'::text))),
-    CONSTRAINT alert_rule_idempotency_request_hash_check CHECK ((octet_length(request_hash) = 32))
+    CONSTRAINT alert_rule_idempotency_request_hash_check CHECK ((octet_length(request_hash) = 32)),
+    CONSTRAINT alert_rule_idempotency_rule_uid_check CHECK ((rule_uid ~ '^[a-z0-9-]{1,40}$'::text))
 );
 
 ALTER TABLE ONLY public.alert_rule_idempotency FORCE ROW LEVEL SECURITY;

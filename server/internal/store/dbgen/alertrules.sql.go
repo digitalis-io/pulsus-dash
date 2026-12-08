@@ -15,7 +15,8 @@ const claimRuleIdempotencyKey = `-- name: ClaimRuleIdempotencyKey :one
 INSERT INTO alert_rule_idempotency (org_id, idem_key, request_hash, rule_id, created_at)
 VALUES ($1, $2, $3, $4, now())
 ON CONFLICT (org_id, idem_key) DO UPDATE
-  SET request_hash = EXCLUDED.request_hash, rule_id = EXCLUDED.rule_id, created_at = EXCLUDED.created_at
+  SET request_hash = EXCLUDED.request_hash, rule_id = EXCLUDED.rule_id, created_at = EXCLUDED.created_at,
+      rule_uid = NULL, etag = NULL, response = NULL
   WHERE alert_rule_idempotency.created_at <= now() - interval '24 hours'
 RETURNING rule_id
 `
@@ -28,8 +29,8 @@ type ClaimRuleIdempotencyKeyParams struct {
 }
 
 // #629: claims an Idempotency-Key for the rule about to be created. A live row of the key (under
-// 24 hours old) is kept and nothing is returned; an expired one is replaced. A concurrent create
-// with the same key waits here for the other's COMMIT or ROLLBACK.
+// 24 hours old) is kept and nothing is returned; an expired one is replaced (its answer cleared).
+// A concurrent create with the same key waits here for the other's COMMIT or ROLLBACK.
 func (q *Queries) ClaimRuleIdempotencyKey(ctx context.Context, arg ClaimRuleIdempotencyKeyParams) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, claimRuleIdempotencyKey,
 		arg.OrgID,
@@ -141,9 +142,8 @@ func (q *Queries) GetRuleHead(ctx context.Context, arg GetRuleHeadParams) (GetRu
 }
 
 const getRuleIdempotencyKey = `-- name: GetRuleIdempotencyKey :one
-SELECT k.request_hash, r.uid
-FROM alert_rule_idempotency k JOIN alert_rules r ON r.org_id = k.org_id AND r.id = k.rule_id
-WHERE k.org_id = $1 AND k.idem_key = $2 AND k.created_at > now() - interval '24 hours'
+SELECT request_hash, rule_uid, etag, response FROM alert_rule_idempotency
+WHERE org_id = $1 AND idem_key = $2 AND created_at > now() - interval '24 hours'
 `
 
 type GetRuleIdempotencyKeyParams struct {
@@ -153,14 +153,21 @@ type GetRuleIdempotencyKeyParams struct {
 
 type GetRuleIdempotencyKeyRow struct {
 	RequestHash []byte
-	Uid         string
+	RuleUid     pgtype.Text
+	Etag        pgtype.Int8
+	Response    []byte
 }
 
-// #629: the live row of a key with the uid of the rule it created (deleted or not).
+// #629: the live row of a key with the answer of the create that claimed it.
 func (q *Queries) GetRuleIdempotencyKey(ctx context.Context, arg GetRuleIdempotencyKeyParams) (GetRuleIdempotencyKeyRow, error) {
 	row := q.db.QueryRow(ctx, getRuleIdempotencyKey, arg.OrgID, arg.IdemKey)
 	var i GetRuleIdempotencyKeyRow
-	err := row.Scan(&i.RequestHash, &i.Uid)
+	err := row.Scan(
+		&i.RequestHash,
+		&i.RuleUid,
+		&i.Etag,
+		&i.Response,
+	)
 	return i, err
 }
 
@@ -695,6 +702,30 @@ func (q *Queries) RulePausedForMark(ctx context.Context, arg RulePausedForMarkPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const setRuleIdempotencyResponse = `-- name: SetRuleIdempotencyResponse :exec
+UPDATE alert_rule_idempotency SET rule_uid = $3, etag = $4, response = $5 WHERE org_id = $1 AND idem_key = $2
+`
+
+type SetRuleIdempotencyResponseParams struct {
+	OrgID    pgtype.UUID
+	IdemKey  string
+	RuleUid  pgtype.Text
+	Etag     pgtype.Int8
+	Response []byte
+}
+
+// #629: the create's 201 answer, written in the create's transaction after the rule.
+func (q *Queries) SetRuleIdempotencyResponse(ctx context.Context, arg SetRuleIdempotencyResponseParams) error {
+	_, err := q.db.Exec(ctx, setRuleIdempotencyResponse,
+		arg.OrgID,
+		arg.IdemKey,
+		arg.RuleUid,
+		arg.Etag,
+		arg.Response,
+	)
+	return err
 }
 
 const setRulePaused = `-- name: SetRulePaused :exec

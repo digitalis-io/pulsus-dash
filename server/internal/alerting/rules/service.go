@@ -42,6 +42,9 @@ var errNoFreeUID = errors.New("rules: no free uid")
 // with a 400 before the service is called.
 var errInvalidKey = errors.New("rules: invalid idempotency key")
 
+// errNoRender is a keyed create without a renderer: its answer could not be stored.
+var errNoRender = errors.New("rules: a keyed create needs its answer rendered")
+
 // errKeyUnreadable is a key the claim found held whose row the next statement did not read.
 var errKeyUnreadable = errors.New("rules: idempotency key held but not readable")
 
@@ -259,20 +262,24 @@ func (s *Service) GetRule(ctx context.Context, rc *core.RequestCtx, uid string) 
 // owned by the caller, with its link rows, an alert_rule.create audit event whose diff adds the
 // whole spec, and a notification at commit.
 func (s *Service) CreateRule(ctx context.Context, rc *core.RequestCtx, raw []byte) (core.AlertRule, error) {
-	res, err := s.CreateRuleKeyed(ctx, rc, raw, "")
+	res, err := s.CreateRuleKeyed(ctx, rc, raw, "", nil)
 	return res.Rule, err
 }
 
-// CreateRuleKeyed is CreateRule with an Idempotency-Key (#629; "" is none). After the checks of
-// a create (the spec, the data scope), the create's transaction deletes up to 100 of the
-// organisation's expired keys and claims key for the new rule before inserting it. When a live
-// key (under 24 h old) holds it, nothing else is written: the same canonical spec answers the
-// rule the key created, as it is now (Replayed; core.ErrNotFound once deleted), and another spec
-// is core.ErrIdempotencyKeyReused. A concurrent create with the same key waits for the first to
-// commit, then replays it.
-func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw []byte, key core.IdempotencyKey) (core.RuleCreateResult, error) {
+// CreateRuleKeyed is CreateRule with its 201 body (render's; nil renders none) and an
+// Idempotency-Key (#629; "" is none, else render is required). After the checks of a create (the
+// spec, the data scope), the create's transaction deletes up to 100 of the organisation's expired
+// keys and claims key for the new rule before inserting it; the answer (uid, ETag, body) is
+// stored with the key before COMMIT. When a live key (under 24 h old) holds it, nothing else is
+// written: the same canonical spec answers the stored answer verbatim (Replayed), whatever the
+// rule has become since, and another spec is core.ErrIdempotencyKeyReused. A concurrent create
+// with the same key waits for the first to commit, then replays it.
+func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw []byte, key core.IdempotencyKey, render core.RuleRender) (core.RuleCreateResult, error) {
 	if key != "" && !key.Valid() {
 		return core.RuleCreateResult{}, errInvalidKey
+	}
+	if key != "" && render == nil {
+		return core.RuleCreateResult{}, errNoRender
 	}
 	p, err := s.prepare(ctx, rc, raw)
 	if err != nil {
@@ -283,7 +290,7 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 		return core.RuleCreateResult{}, err
 	}
 	var out core.AlertRule
-	replayed := false
+	var res core.RuleCreateResult
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		id, err := core.NewID()
 		if err != nil {
@@ -293,8 +300,7 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 			holder, claimed, err := claimKey(ctx, tx, key, p.hash, id)
 			if err != nil || !claimed {
 				if err == nil {
-					replayed = true
-					out, err = readBack(ctx, tx, holder)
+					res = core.RuleCreateResult{UID: holder.UID, ETag: holder.ETag, Body: holder.Response, Replayed: true}
 				}
 				return err
 			}
@@ -346,44 +352,57 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 		if err := tx.NotifyRules(ctx, id); err != nil {
 			return err
 		}
-		out, err = readBack(ctx, tx, uid)
-		return err
+		if out, err = readBack(ctx, tx, uid); err != nil {
+			return err
+		}
+		res = core.RuleCreateResult{Rule: out, UID: out.UID, ETag: out.ETag}
+		if render == nil {
+			return nil
+		}
+		if res.Body, err = render(out); err != nil {
+			return fmt.Errorf("rules: render the create's answer: %w", err)
+		}
+		if key == "" {
+			return nil
+		}
+		return tx.SetRuleIdempotencyResponse(ctx, key, out.UID, out.ETag, res.Body)
 	})
 	if err != nil {
 		return core.RuleCreateResult{}, err
 	}
-	if replayed {
-		s.logger.InfoContext(ctx, "alert rule create replayed", "op", "create", "rule", out.UID, "request_id", rc.RequestID)
+	if res.Replayed {
+		s.logger.InfoContext(ctx, "alert rule create replayed", "op", "create", "rule", res.UID, "request_id", rc.RequestID)
 	} else {
 		s.logger.InfoContext(ctx, "alert rule saved", "op", "create", "rule", out.UID, "version", out.Version,
 			"links", len(out.LinkStatus), "keyed", key != "", "request_id", rc.RequestID)
 	}
-	return core.RuleCreateResult{Rule: out, Replayed: replayed}, nil
+	return res, nil
 }
 
 // claimKey prunes the organisation's expired keys and claims key for the rule id with the spec's
-// hash. When a live key holds it, claimed is false and holder is the uid of the rule it created;
+// hash. When a live key holds it, claimed is false and holder is its row with the stored answer;
 // a holder sent with another spec is core.ErrIdempotencyKeyReused.
-func claimKey(ctx context.Context, tx *store.OrgTx, key core.IdempotencyKey, hash [32]byte, id uuid.UUID) (string, bool, error) {
+func claimKey(ctx context.Context, tx *store.OrgTx, key core.IdempotencyKey, hash [32]byte, id uuid.UUID) (store.RuleKeyHolder, bool, error) {
+	var none store.RuleKeyHolder
 	if _, err := tx.PruneRuleIdempotencyKeys(ctx); err != nil {
-		return "", false, err
+		return none, false, err
 	}
 	ok, err := tx.ClaimRuleIdempotencyKey(ctx, key, hash[:], id)
 	if err != nil || ok {
-		return "", ok, err
+		return none, ok, err
 	}
 	h, err := tx.RuleIdempotencyKey(ctx, key)
 	if errors.Is(err, core.ErrNotFound) {
 		// The claim found the key live as of this transaction's now(), so this is not a 404.
-		return "", false, errKeyUnreadable
+		return none, false, errKeyUnreadable
 	}
 	if err != nil {
-		return "", false, err
+		return none, false, err
 	}
 	if !bytes.Equal(h.RequestHash, hash[:]) {
-		return "", false, core.ErrIdempotencyKeyReused
+		return none, false, core.ErrIdempotencyKeyReused
 	}
-	return h.UID, false, nil
+	return h, false, nil
 }
 
 // SaveRule saves spec as the next version when ifMatch equals the rule's ETag (T11-005). An

@@ -301,10 +301,13 @@ func (t *OrgTx) NotifyRules(ctx context.Context, rule uuid.UUID) error {
 }
 
 // RuleKeyHolder is the live row of an Idempotency-Key (#629): the hash of the spec it was sent
-// with and the uid of the rule it created.
+// with and the 201 answer of the create that claimed it (the rule's uid, its ETag then and the
+// body as sent).
 type RuleKeyHolder struct {
 	RequestHash []byte
 	UID         string
+	ETag        int64
+	Response    []byte
 }
 
 // ClaimRuleIdempotencyKey claims key for the rule id about to be created with a spec of hash. It
@@ -323,13 +326,28 @@ func (t *OrgTx) ClaimRuleIdempotencyKey(ctx context.Context, key core.Idempotenc
 	return true, nil
 }
 
-// RuleIdempotencyKey reads the live row of key, or core.ErrNotFound.
+// SetRuleIdempotencyResponse records the 201 answer of the create that claimed key, in its
+// transaction.
+func (t *OrgTx) SetRuleIdempotencyResponse(ctx context.Context, key core.IdempotencyKey, uid string, etag int64, body []byte) error {
+	err := t.q.SetRuleIdempotencyResponse(ctx, dbgen.SetRuleIdempotencyResponseParams{OrgID: pgUUID(t.org), IdemKey: string(key),
+		RuleUid: pgtype.Text{String: uid, Valid: true}, Etag: pgtype.Int8{Int64: etag, Valid: true}, Response: body})
+	if err != nil {
+		return fmt.Errorf("store: set rule idempotency response: %w", err)
+	}
+	return nil
+}
+
+// RuleIdempotencyKey reads the live row of key, or core.ErrNotFound (also for a row without its
+// answer, which no committed create leaves).
 func (t *OrgTx) RuleIdempotencyKey(ctx context.Context, key core.IdempotencyKey) (RuleKeyHolder, error) {
 	r, err := t.q.GetRuleIdempotencyKey(ctx, dbgen.GetRuleIdempotencyKeyParams{OrgID: pgUUID(t.org), IdemKey: string(key)})
 	if err != nil {
 		return RuleKeyHolder{}, notFound("rule idempotency key", err)
 	}
-	return RuleKeyHolder{RequestHash: r.RequestHash, UID: r.Uid}, nil
+	if !r.RuleUid.Valid || !r.Etag.Valid || r.Response == nil {
+		return RuleKeyHolder{}, core.ErrNotFound
+	}
+	return RuleKeyHolder{RequestHash: r.RequestHash, UID: r.RuleUid.String, ETag: r.Etag.Int64, Response: r.Response}, nil
 }
 
 // PruneRuleIdempotencyKeys deletes up to 100 of the organisation's expired keys and returns how

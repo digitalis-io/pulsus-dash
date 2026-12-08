@@ -136,10 +136,17 @@ func (k IdempotencyKey) Valid() bool {
 // another spec (422, #629); nothing is written.
 var ErrIdempotencyKeyReused = errors.New("idempotency key used with another request")
 
-// RuleCreateResult is a create's rule; Replayed when an earlier create with the same
-// Idempotency-Key made it and nothing was written now.
+// RuleRender renders a created rule as its 201 response body (the gateway's JSON).
+type RuleRender func(AlertRule) ([]byte, error)
+
+// RuleCreateResult is a create's 201 answer: the rule's uid, its ETag and the body render made.
+// Rule is the created rule, zero on a replay; Replayed when an earlier create with the same
+// Idempotency-Key made it, nothing was written now, and UID, ETag and Body are that create's.
 type RuleCreateResult struct {
 	Rule     AlertRule
+	UID      string
+	ETag     int64
+	Body     []byte
 	Replayed bool
 }
 
@@ -156,10 +163,11 @@ func (e *RuleConflictError) Error() string { return "alert rule changed since it
 type AlertRules interface {
 	ListRules(ctx context.Context, rc *RequestCtx, f RuleFilter) ([]RuleListItem, *RuleCursor, RuleFacets, error)
 	GetRule(ctx context.Context, rc *RequestCtx, uid string) (AlertRule, error)
-	// CreateRuleKeyed creates a rule at version 1. A non-empty key is the request's
-	// Idempotency-Key (#629): a repeat within 24 h with the same canonical spec answers the rule
-	// it created (Replayed), one with another spec is ErrIdempotencyKeyReused.
-	CreateRuleKeyed(ctx context.Context, rc *RequestCtx, spec []byte, key IdempotencyKey) (RuleCreateResult, error)
+	// CreateRuleKeyed creates a rule at version 1 and answers the 201 body render makes of it.
+	// A non-empty key is the request's Idempotency-Key (#629): the answer is kept with it, and a
+	// repeat within 24 h with the same canonical spec answers it again verbatim (Replayed; the
+	// rule may have changed or gone since); one with another spec is ErrIdempotencyKeyReused.
+	CreateRuleKeyed(ctx context.Context, rc *RequestCtx, spec []byte, key IdempotencyKey, render RuleRender) (RuleCreateResult, error)
 	SaveRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, spec []byte) (RuleSaveResult, error)
 	DeleteRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64) error
 	// ListVersions returns at most limit versions older than before (0: from the head), newest

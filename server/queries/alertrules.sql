@@ -152,20 +152,24 @@ SELECT pg_notify('dash_alerting_rules', sqlc.arg(org_id)::uuid::text || ':' || s
 
 -- name: ClaimRuleIdempotencyKey :one
 -- #629: claims an Idempotency-Key for the rule about to be created. A live row of the key (under
--- 24 hours old) is kept and nothing is returned; an expired one is replaced. A concurrent create
--- with the same key waits here for the other's COMMIT or ROLLBACK.
+-- 24 hours old) is kept and nothing is returned; an expired one is replaced (its answer cleared).
+-- A concurrent create with the same key waits here for the other's COMMIT or ROLLBACK.
 INSERT INTO alert_rule_idempotency (org_id, idem_key, request_hash, rule_id, created_at)
 VALUES ($1, $2, $3, $4, now())
 ON CONFLICT (org_id, idem_key) DO UPDATE
-  SET request_hash = EXCLUDED.request_hash, rule_id = EXCLUDED.rule_id, created_at = EXCLUDED.created_at
+  SET request_hash = EXCLUDED.request_hash, rule_id = EXCLUDED.rule_id, created_at = EXCLUDED.created_at,
+      rule_uid = NULL, etag = NULL, response = NULL
   WHERE alert_rule_idempotency.created_at <= now() - interval '24 hours'
 RETURNING rule_id;
 
+-- name: SetRuleIdempotencyResponse :exec
+-- #629: the create's 201 answer, written in the create's transaction after the rule.
+UPDATE alert_rule_idempotency SET rule_uid = $3, etag = $4, response = $5 WHERE org_id = $1 AND idem_key = $2;
+
 -- name: GetRuleIdempotencyKey :one
--- #629: the live row of a key with the uid of the rule it created (deleted or not).
-SELECT k.request_hash, r.uid
-FROM alert_rule_idempotency k JOIN alert_rules r ON r.org_id = k.org_id AND r.id = k.rule_id
-WHERE k.org_id = $1 AND k.idem_key = $2 AND k.created_at > now() - interval '24 hours';
+-- #629: the live row of a key with the answer of the create that claimed it.
+SELECT request_hash, rule_uid, etag, response FROM alert_rule_idempotency
+WHERE org_id = $1 AND idem_key = $2 AND created_at > now() - interval '24 hours';
 
 -- name: PruneRuleIdempotencyKeys :execrows
 -- #629: deletes up to 100 of the organisation's expired keys, oldest first.
