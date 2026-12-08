@@ -64,3 +64,8 @@ export function observedCount(): number {
   for (const o of live) n += o.targets.size;
   return n;
 }
+
+/** The `rootMargin` of every live observer watching `el`. */
+export function marginsOf(el: Element): string[] {
+  return [...live].filter((o) => o.targets.has(el)).map((o) => o.rootMargin);
+}
