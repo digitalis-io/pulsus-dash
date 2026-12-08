@@ -5,7 +5,8 @@ exists, that the outbox and the dispatcher move, and that contact points deliver
 records as pipeline alerts and sends, as meta-alerts, to the organisation's **fallback contact
 point**. This page covers part A of #577: the watchdog, the meta-alerts, integration health,
 leader vacancy and the status route's `pipeline` member. The heartbeat (a dead-man's switch to an
-external receiver) and the alert pack are part B, [#645](https://github.com/digitalis-io/pulsus-dash/issues/645).
+external receiver) is part B, [#645](https://github.com/digitalis-io/pulsus-dash/issues/645): see
+[heartbeat](alert-heartbeat.md); the alert pack is [#659](https://github.com/digitalis-io/pulsus-dash/issues/659).
 
 Design: [ADR-0078](../../designs/adr/0078-pipeline-watchdog-on-every-replica.md),
 [T16](../../designs/technical/T16-alert-evaluator.md) T16-011, T16-017 and T16-039,

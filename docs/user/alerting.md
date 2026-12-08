@@ -731,7 +731,7 @@ when the alert clears.
 **No fallback.** Without a fallback, or with all its integrations disabled, nothing can be sent;
 the alerting status shows why (`pipeline.blocked`) and every alert is sent once a fallback can
 receive it. The fallback never receives an alert about itself: a dead fallback is caught by the
-heartbeat, which is coming ([#645](https://github.com/digitalis-io/pulsus-dash/issues/645)).
+[heartbeat](#the-heartbeat-a-dead-mans-switch).
 
 **Changing the fallback.** The new fallback gets a first notification with every active alert;
 choosing the same fallback again later starts afresh too. A
@@ -739,6 +739,39 @@ notification already on its way to the old one may still arrive there; nothing n
 
 The same alerts, and what each integration has received, are in the alerting status
 (`GET /api/dash/v1/alerting/status`, its `pipeline` member).
+
+### The heartbeat (a dead-man's switch)
+
+Pipeline alerts need a working pipeline to reach you. The **heartbeat** covers the rest: while
+alerting works end to end, a receiver outside Pulsus Dash gets a **Watchdog** notification about
+every 52 seconds (never more than 60 s apart). When anything on the way stops (the server leading
+alerting, the queue, the notification dispatcher, the database, the delivery workers), the
+notifications stop, and the receiver raises its own alarm. Nothing pings the receiver except a
+notification that went through every stage.
+
+1. Create a check in an external dead-man's-switch service (a "cron" or "heartbeat" monitor) with a
+   **period of 60 seconds and a grace of 2 minutes**. It gives you a URL that expects a ping.
+2. Create a contact point with a webhook integration to that URL and `"isHeartbeat": true`. One
+   per organisation (a second is refused with `heartbeat_taken`). It cannot also be the fallback
+   (`contact.isHeartbeat.fallback`).
+
+The heartbeat contact point receives only Watchdog notifications: `alertname` `Watchdog`, labels
+`pulsus_system` `heartbeat` and `severity` `none`, always firing, with the `tick` and the `target`
+time as annotations. Policies, silences and pauses never apply to it, and it never gets your
+alerts. A PUT without `isHeartbeat` keeps the flag; `"isHeartbeat": false` clears it.
+
+When the receiver alarms, alerting stopped somewhere for longer than about 2 minutes: see the
+[runbook](../operations/alerting.md#heartbeat-runbook). If a heartbeat notification fails (for
+example the receiver answers an error), the heartbeat contact point's integration counts as
+failing like any other and the fallback is told (`integration_failing`); a heartbeat that could
+not be sent in time is simply not sent, and shows only as the receiver's alarm.
+
+The alerting status shows the heartbeat under `pipeline.heartbeat`: the contact point, whether it
+can send, the last tick and enqueue, the next send, and `blocked` (`no_destination` when no
+integration is enabled; `stale` when the last tick came too late to schedule). Your operators may
+also run a **deployment heartbeat** for the whole installation (`pipeline.deploymentHeartbeat`); it
+is the contact point `dash-deployment-heartbeat`, managed by the installation, and cannot be edited
+here.
 
 ## Available now and coming
 
@@ -766,7 +799,8 @@ The same alerts, and what each integration has received, are in the alerting sta
 | Acknowledgement, the live alert feed, MTTA and historical replay | coming, [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) |
 | History views in the app (rule history, per-instance grid, transition explorer) | coming, [#13](https://github.com/digitalis-io/pulsus-dash/issues/13) |
 | Evaluation watchdog and pipeline meta-alerts to the fallback contact point | available ([when alerting itself fails](#when-alerting-itself-fails)) |
-| Heartbeat (dead-man's switch) and the alert pack | coming, [#645](https://github.com/digitalis-io/pulsus-dash/issues/645) |
+| Heartbeat (dead-man's switch), per organisation and for the deployment | available ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) |
+| The alert pack (self-alerts on leader and clock problems) | coming, [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
 | Backtest | coming, [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
 | Link states, drift and re-sync | coming, [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
 | Anomaly and SLO conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |

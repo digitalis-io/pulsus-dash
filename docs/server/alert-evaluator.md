@@ -37,6 +37,17 @@ or a reload:
 A rule is dirty when it enters the cache, when it comes back after being left out, and after a
 failed commit. So no rule is ever evaluated from empty state while durable state exists.
 
+**The heartbeat rule (#645).** Each refresh also reads `heartbeat_org_ids()` (a failed read keeps
+the previous snapshot) and adds one synthetic rule per organisation with a live heartbeat contact
+point: id `HeartbeatRuleID(org)`, never stored; interval 30 s; offset `HeartbeatOffset(org)`. It
+is never dirty (it has no state), so a new term ticks it at once. Its job runs no pause read and no
+query, and its result leaves the commit queue before the chunks: each heartbeat tick commits in its
+own fenced transaction, `InsertHeartbeatEvent` then `StampEventsVisible`, with no
+`WriteEvalBatch`. `ErrFenced` and `ErrNotLeader` end the term; any other error retries the same
+tick after 1 s; only a commit moves its last tick. Metrics:
+`dash_alerting_heartbeat_ticks_total{outcome}` and `dash_alerting_heartbeat_age_seconds`
+([heartbeat](alert-heartbeat.md)).
+
 ## Ticks
 
 Each rule runs on a grid: `tick = ⌊(t − offset) / interval⌋ · interval + offset`. The offset is
