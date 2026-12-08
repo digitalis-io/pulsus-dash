@@ -53,7 +53,7 @@ RETURNING …, j.send_at, clock_timestamp() AS db_now
 ```
 
 A heartbeat job is **parked** (#645): due at its `send_at`, with `due_at` past its `expires_at`
-(`delivery_jobs_parked`), so a schema-19 worker, which claims by `due_at` only, reaches it only once
+(`delivery_jobs_parked`), so a schema-20 worker, which claims by `due_at` only, reaches it only once
 it expired. `db_now` is the claim statement's `clock_timestamp()`, and the worker's local anchor
 (`ClaimedJob.Local`) is taken just before that statement is sent: see [strict
 expiry](#test-jobs-and-heartbeat-jobs).

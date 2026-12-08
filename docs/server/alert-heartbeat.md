@@ -18,7 +18,7 @@ Code: `internal/core/heartbeat.go` (the budget, keys and status types),
 `internal/alerting/eval` (the tick), `internal/alerting/dispatch/heartbeat.go` (the schedule),
 `internal/notify/run.go` (strict expiry), `internal/alerting/contacts/provision.go` and
 `internal/alerting/provision` (the deployment heartbeat), `queries/heartbeat.sql`
-(`internal/store/heartbeat.go`), migration `00020_heartbeat.sql`.
+(`internal/store/heartbeat.go`), migration `00021_heartbeat.sql`.
 
 ## The pipeline
 
@@ -113,7 +113,7 @@ It never needs Postgres again: a worker cut off from Postgres after the claim st
 send. The host clock does not matter (both instants are Postgres's). Test jobs use the same
 deadline.
 
-A previous release's worker (schema 19) claims by `due_at` only, so it reaches a heartbeat job only
+A previous release's worker (schema 20) claims by `due_at` only, so it reaches a heartbeat job only
 once it is past `expires_at`, and expires it before the load. No write may un-park a job
 (`delivery_jobs_parked`).
 
@@ -230,7 +230,7 @@ Logs: `alerting_heartbeat_commit_failed`, `alerting_heartbeat_stale`,
 | `eval.TestEvalHeartbeatTicks` | a tick per 30 s, no query, its own Write, the 1 s retry, the fenced end |
 | `eval.TestHeartbeatFencedEvent`, `TestHeartbeatOrgDiscovery` | fencing and replay of the event; discovery per organisation (T16-006, tenancy) |
 | `dispatch.TestHeartbeatSchedule`, `TestHeartbeatFreshAtEnqueue`, `TestHeartbeatBypassesRouting` | the schedule, freshness at the enqueue statement, no groups |
-| `notify.TestStrictExpiryDelayedClaim`, `TestOldClaimSkipsHeartbeat` | strict expiry at every step; the schema-19 claim |
+| `notify.TestStrictExpiryDelayedClaim`, `TestOldClaimSkipsHeartbeat` | strict expiry at every step; the schema-20 claim |
 | `contacts.TestProvisionHeartbeat`, `TestContactHeartbeatFlag` | §3.8's table; the flag on the API |
 | `TestHeartbeatHealth`, `TestHeartbeatHealthyGaps`, `TestHeartbeatOnlyOrgTakeover` | health, 15-minute gaps, a heartbeat-only organisation's takeover |
 | `TestDeploymentHeartbeatLifecycle`, `TestDeploymentHeartbeatSplitConfig` | the deployment heartbeat's lifecycle; one authority with differing configs |

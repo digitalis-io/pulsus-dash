@@ -26,7 +26,7 @@ import (
 )
 
 // The heartbeat's delivery itests (#645 §4.3): a parked job (send_at set) is never sent at or
-// after its expires_at, whichever step a delay lands in, and a schema-19 claim (due_at only) never
+// after its expires_at, whichever step a delay lands in, and a schema-20 claim (due_at only) never
 // reaches one before it expired.
 
 // hbE is the itests' E (poll 2 s): a job may start its send until target + 3.4 s.
@@ -472,7 +472,7 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 	}
 }
 
-// oldClaim is the schema-19 ClaimDeliveryJobs (due_at only, db_now the transaction's now()).
+// oldClaim is the schema-20 ClaimDeliveryJobs (due_at only, db_now the transaction's now()).
 const oldClaim = `WITH c AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost FROM delivery_jobs d
   WHERE d.org_id = $1 AND d.done_at IS NULL AND d.due_at <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
@@ -482,7 +482,7 @@ UPDATE delivery_jobs j SET claimed_by = $2::uuid, claim_token = j.claim_token + 
 FROM c WHERE j.org_id = $1 AND j.id = c.id
 RETURNING (extract(epoch FROM now()) * 1e6)::bigint, (extract(epoch FROM j.expires_at) * 1e6)::bigint, (extract(epoch FROM j.due_at) * 1e6)::bigint`
 
-// TestOldClaimSkipsHeartbeat (#645 §4.3): the schema-19 claim, run every 100 ms from before the
+// TestOldClaimSkipsHeartbeat (#645 §4.3): the schema-20 claim, run every 100 ms from before the
 // target to expiry + 2 s, never returns a parked job before now() ≥ due_at, and then only past its
 // expires_at; un-parking a job (due_at = now()) is refused by delivery_jobs_parked (23514).
 func TestOldClaimSkipsHeartbeat(t *testing.T) {

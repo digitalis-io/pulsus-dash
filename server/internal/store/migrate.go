@@ -542,7 +542,7 @@ func ensureContactFallback(ctx context.Context, conn *sql.Conn) error {
 // ensureContactHeartbeat (#645, T11 §4.6), once the schema has the heartbeat: one live heartbeat
 // contact point per organisation (the API checks it under the contact-point flag lock; a 23505 on
 // this index maps to heartbeat_taken), the workers' claim order over coalesce(send_at, due_at), and
-// the three CHECKs migration 20 adds NOT VALID.
+// the three CHECKs migration 21 adds NOT VALID.
 func ensureContactHeartbeat(ctx context.Context, conn *sql.Conn) error {
 	if ok, err := relExists(ctx, conn, "heartbeat_state"); err != nil || !ok {
 		return err

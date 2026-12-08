@@ -5,7 +5,7 @@
 -- the leader's report of the deployment heartbeat, and the definer that lists the organisations
 -- with a heartbeat point. Two constant-default or nullable column adds (metadata only, T11-012),
 -- three NOT VALID CHECKs (no scan; migrate's follow-up validates them), two new empty tables and
--- one function: no backfill and no rewrite. A schema-19 binary serves this schema: it never
+-- one function: no backfill and no rewrite. A schema-20 binary serves this schema: it never
 -- writes is_heartbeat or send_at and never reads the new tables; its claim (due_at only) reaches a
 -- parked job only after the job expired. There is no Down section (T11-012); the reverse is
 -- dropping the function, the two tables, the three CHECKs and the two columns, which loses only
@@ -20,7 +20,7 @@ ALTER TABLE contact_points ADD CONSTRAINT contact_points_heartbeat_not_fallback
   CHECK (NOT (is_heartbeat AND is_fallback)) NOT VALID;
 
 -- A heartbeat send's due time (its target). Its due_at is past its expires_at, so a worker that
--- claims by due_at only (schema 19) reaches it only once it expired; no write may un-park it.
+-- claims by due_at only (schema 20) reaches it only once it expired; no write may un-park it.
 ALTER TABLE delivery_jobs ADD COLUMN send_at timestamptz;
 ALTER TABLE delivery_jobs ADD CONSTRAINT delivery_jobs_parked
   CHECK (send_at IS NULL OR due_at > expires_at) NOT VALID;

@@ -751,7 +751,7 @@ row becomes the fallback; the definer `pipeline_org_ids()` lists the organisatio
 ago first (`attempted_at`, stamped and committed before each visit), under the policy `pipeline_order` on `pipeline_notify_state` (`TO pulsus_owner` while
 `pulsus.rules_for_eval` is on).
 
-**#645 heartbeat** (migration 20, [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md)):
+**#645 heartbeat** (migration 21, [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md)):
 `contact_points.is_heartbeat boolean NOT NULL DEFAULT false` (the organisation's heartbeat point;
 CHECK `contact_points_heartbeat_not_fallback` `NOT (is_heartbeat AND is_fallback)`, `NOT VALID`);
 `delivery_jobs.send_at timestamptz` (a parked heartbeat job's target; CHECK `delivery_jobs_parked`
@@ -765,7 +765,7 @@ UPDATE, DELETE` for `pulsus_app`: `heartbeat_state (org_id → orgs)` (`routed_t
 `reason`, `reported_at`, `fencing`: the leader's report, read by the status route). The definer
 `heartbeat_org_ids()` (executable by `pulsus_app` only) lists, per organisation under its own
 `pulsus.org_id` as `rules_for_eval()` reads, the organisations with a live heartbeat point: ids
-only. Metadata only (T11-012): a schema-19 binary never writes `is_heartbeat` or `send_at` and never
+only. Metadata only (T11-012): a schema-20 binary never writes `is_heartbeat` or `send_at` and never
 reads the new tables. migrate's follow-up step (T11-013) builds `contact_points_heartbeat`, `UNIQUE
 (org_id) WHERE is_heartbeat AND deleted_at IS NULL` (also checked by the API under the
 `pulsus.cpflags:` lock), and `delivery_jobs_ready (org_id, coalesce(send_at, due_at)) WHERE done_at

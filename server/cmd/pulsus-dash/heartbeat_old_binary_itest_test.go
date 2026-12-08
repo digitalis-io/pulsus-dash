@@ -22,7 +22,7 @@ import (
 )
 
 // heartbeatMigration is the schema version that added the heartbeat (#645).
-const heartbeatMigration = 20
+const heartbeatMigration = 21
 
 // startOldHB runs the previous release's serve on the env's configuration, its pool on appURL
 // ("" = the database's), and returns its address and a stop.
@@ -107,7 +107,7 @@ func watchdogPosts(p *pipelineEnv) int {
 func TestHeartbeatOldBinaryRoll(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= heartbeatMigration {
-		t.Skip("the heartbeat roll needs a previous release before migration 20")
+		t.Skip("the heartbeat roll needs a previous release before migration 21")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -273,7 +273,7 @@ func (p *pauser) pipe(dst, src net.Conn, reply bool) {
 func TestHeartbeatOldWorker(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= heartbeatMigration {
-		t.Skip("the parked heartbeat jobs need a previous release before migration 20")
+		t.Skip("the parked heartbeat jobs need a previous release before migration 21")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -340,7 +340,7 @@ func TestHeartbeatOldWorker(t *testing.T) {
 func TestContactOldBinaryPut(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= heartbeatMigration {
-		t.Skip("the heartbeat flag needs a previous release before migration 20")
+		t.Skip("the heartbeat flag needs a previous release before migration 21")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
