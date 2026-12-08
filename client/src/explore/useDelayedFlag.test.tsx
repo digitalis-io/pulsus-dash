@@ -32,4 +32,22 @@ describe('useDelayedFlag', () => {
     });
     expect(result.current).toBe(true);
   });
+
+  it('#652: turning on renders once: no state update while rendering', () => {
+    vi.useFakeTimers();
+    let renders = 0;
+    const { rerender } = renderHook(
+      ({ on }) => {
+        renders += 1;
+        return useDelayedFlag(on, 300);
+      },
+      { initialProps: { on: false } },
+    );
+    renders = 0;
+    rerender({ on: true });
+    expect(renders).toBe(1);
+    renders = 0;
+    rerender({ on: false });
+    expect(renders).toBe(1);
+  });
 });
