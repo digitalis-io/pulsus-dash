@@ -436,15 +436,16 @@ On time-axis panels, each linked rule MUST draw an **alert lane**, 4 px, directl
 Pending hatched, Firing solid in the severity colour, Firing·Silenced at reduced opacity with 🔇,
 NoData and Error hatched Unknown, with ⚠ at each firing onset and ✓ at each resolution; and each
 Firing interval MUST be tinted across the plot behind the series. A multi-instance rule's lane is the
-union of its instances; hovering a lane MUST show the rule, state, start, end and "n of m instances".
+union of its instances; hovering a lane MUST show the rule, state, start, end and "n firing" where
+that count is proven (no total: instances are not counted over the window).
 A series whose labels equal a firing instance's labels MUST be drawn as a problem series
 ([T27](../technical/T27-time-series-style-axes-and-overlays.md) T27-009). With more than three linked
 rules, the fourth and later MUST fold into one lane of their worst state, labelled "+n".
 
 *Acceptance:* Given a rule that fired 12:22–12:31 and is firing again since 12:40 in a 12:00–13:00
 window, then the lane shows two solid spans with ⚠ at 12:22 and 12:40 and ✓ at 12:31, the plot is
-tinted over both spans, and hovering the second span shows "Firing · since 12:40 · 3 of 5
-instances"; with five linked rules, three lanes and a "+2" lane are drawn.
+tinted over both spans, and hovering the second span shows "Firing · since 12:40 · 3 firing"; with
+five linked rules, three lanes and a "+2" lane are drawn.
 
 #### ALR-094 — Linked rules listed in the panel menu and the Inspector
 **MUST** · M-UI4 · SRE, Engineer
