@@ -828,7 +828,8 @@ checked against the manifest first). The backend is ready once the worker's stat
 are both in, and the atlases and faces go to the worker before any frame's `create`. A worker-set
 failure after the status while the text still loads (the pool's start, a pool worker, a panic, a
 trap) fails the boot (`engine status worker-error`) and ends the worker set, so the next tier
-runs. A text that fails first (a stale atlas, a file that does not
+runs. A status that fails (status 3 or 4, a worker error before it, a timeout) fails the boot at
+once too, without waiting for the text. A text that fails first (a stale atlas, a file that does not
 load) rejects the boot at once, as before; one that fails after the worker started ends that worker
 and rejects with the text's error, so a stale atlas still stops the chain and leaves the session
 unmarked. A boot that compiles nothing (no engine in the build, a refused wasm) starts no worker.
