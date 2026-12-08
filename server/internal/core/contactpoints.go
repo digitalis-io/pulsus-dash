@@ -18,7 +18,25 @@ type ContactPointDelivery struct {
 	Retries        int  `json:"retries"`
 	TimeoutSeconds int  `json:"timeoutSeconds"`
 	SendResolved   bool `json:"sendResolved"`
+	// RateLimit is the integration limit (#633, T16-015): at most Count notifications per
+	// IntervalSeconds to each of the contact point's integrations; nil is no limit.
+	RateLimit *ContactPointRateLimit `json:"rateLimit,omitempty"`
 }
+
+// ContactPointRateLimit is a contact point's integration limit (#633): Count 1–1000 per
+// IntervalSeconds 1–3600.
+type ContactPointRateLimit struct {
+	Count           int `json:"count"`
+	IntervalSeconds int `json:"intervalSeconds"`
+}
+
+// The rate-limit activation states as the API shows them (#633, T16-015): limits are enforced
+// only while active.
+const (
+	LimitsPendingUpgrade = "pending_upgrade"
+	LimitsActive         = "active"
+	LimitsDeactivated    = "deactivated"
+)
 
 // ContactPointTemplates are a contact point's template overrides (#573, ALR-064): nil members
 // render the defaults.
@@ -99,6 +117,9 @@ type ContactPoint struct {
 	Templates    ContactPointTemplates
 	Integrations []ContactPointIntegration
 	Health       *ContactPointHealth // GET only
+	// LimitsState is the deployment's rate-limit activation state (#633): pending_upgrade,
+	// active or deactivated; a limit or digest is enforced only while active.
+	LimitsState string
 }
 
 // ContactPointIntegrationSummary is an integration as the list shows it (no settings).

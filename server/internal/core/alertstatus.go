@@ -25,6 +25,19 @@ type AlertingStatus struct {
 	// Pipeline is the organisation's pipeline health (#577): the watchdog's last pass, the
 	// leader gap, the fallback and the pipeline alerts, from the same snapshot.
 	Pipeline PipelineStatus
+	// RateLimits is the deployment's rate-limit activation (#633), from the same snapshot.
+	RateLimits RateLimitsState
+}
+
+// RateLimitsState is the rate-limit activation (#633, T16-015): the state (LimitsPendingUpgrade,
+// LimitsActive or LimitsDeactivated) and when it was entered, the live members without the
+// capability, and the deployment-wide open digests and unfinished digest jobs (the rollback waits
+// for both to be 0).
+type RateLimitsState struct {
+	State                          string
+	Since                          time.Time
+	NonCapable                     int64
+	OpenDigests, PendingDigestJobs int64
 }
 
 // MemberLiveness is how recent a members heartbeat must be for the member to count as live (three

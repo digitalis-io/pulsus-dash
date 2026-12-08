@@ -132,6 +132,20 @@ type OrgInput struct {
 	Integrations    []IntegrationInput
 	// Firing are the alerts firing before this pass (the hysteresis of evaluation_stalled).
 	Firing map[Key]bool
+	// Limits is the rate-limit activation and whether the organisation configures a limit (#633).
+	Limits LimitsInput
+}
+
+// LimitsInput is the deployment's rate-limit activation as the snapshot saw it (#633): its state
+// (pending, active or deactivated), since when, the live members without the capability, and
+// whether the organisation has a contact point rate limit or an email digest (Configured), or is
+// the bootstrap organisation with host limits set (HostLimits).
+type LimitsInput struct {
+	State      string
+	Since      time.Time
+	NonCapable int64
+	Configured bool
+	HostLimits bool
 }
 
 // Finding is one condition Detect found, with its details (the alert's annotations).

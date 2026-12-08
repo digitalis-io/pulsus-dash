@@ -176,3 +176,6 @@ func reasonOf(peek []byte, length int64, truncated bool) secrets.ReceiverReason 
 	}
 	return "other"
 }
+
+// HostOf is the url's host (stub).
+func (n *Notifier) HostOf(_ json.RawMessage, secrets map[string][]byte) string { return "" }

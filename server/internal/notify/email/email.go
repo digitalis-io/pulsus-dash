@@ -308,3 +308,16 @@ func RelayIdentity(raw json.RawMessage) (string, error) {
 	}
 	return relayIdentity(&s), nil
 }
+
+// Digest is an email integration's digest mode (#633, ALR-055): the notifications whose alerts all
+// carry one of Severities are collected and mailed together every IntervalSeconds.
+type Digest struct {
+	Severities      []string `json:"severities"`
+	IntervalSeconds int      `json:"intervalSeconds"`
+}
+
+// DigestOf is the digest mode of settings (stub).
+func DigestOf(settings json.RawMessage) *Digest { return nil }
+
+// HostOf is the relay host (stub).
+func (n *Notifier) HostOf(settings json.RawMessage, _ map[string][]byte) string { return "" }

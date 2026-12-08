@@ -41,6 +41,23 @@ func HeartbeatNotification(org core.OrgID, tick, target time.Time) Notification 
 		Alerts:            []Alert{{Status: "firing", Labels: labels, Annotations: ann, StartsAt: target.UTC(), Fingerprint: core.HeartbeatFingerprint(org)}}}
 }
 
+// DigestGroupKeyPrefix starts a digest job's group key (#633): the prefix, the contact point id,
+// "|" and the integration uid. Never a dispatcher group.
+const DigestGroupKeyPrefix = "@digest|"
+
+// Digest is a digest job's members (#633, T16-015): the notifications coalesced into it, each
+// with its full alerts, in coalescing order, and their delivery keys (hex, parallel to Members).
+// Cause is rate_limit or schedule; Host the destination host the limit was taken for ("" none);
+// From and To the first and last coalescing time. A member is never itself a digest.
+type Digest struct {
+	Cause   string         `json:"cause"`
+	Host    string         `json:"host,omitempty"`
+	From    time.Time      `json:"from"`
+	To      time.Time      `json:"to"`
+	Members []Notification `json:"members"`
+	Keys    []string       `json:"keys"`
+}
+
 // Notification is the payload of a delivery job (delivery_jobs.payload, written by #601): one
 // aggregation group's alerts, already filtered by sendResolved.
 type Notification struct {
@@ -63,6 +80,8 @@ type Notification struct {
 	// rules of the members that were eligible (not held) at the dispatch decision. Absent (a job
 	// queued before routing, or by an earlier release): every rule of the alerts is checked.
 	PauseCheckRules *[]uuid.UUID `json:"pauseCheckRules,omitempty"`
+	// Digest is set on a digest job (#633): its members; Alerts is then empty.
+	Digest *Digest `json:"digest,omitempty"`
 }
 
 // Alert is one alert of a notification. Fingerprint is 16 hex of the instance's labels_hash.

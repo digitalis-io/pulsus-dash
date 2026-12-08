@@ -142,3 +142,59 @@ func TestDetectDispatchStalled(t *testing.T) {
 		})
 	}
 }
+
+// TestPendingMetaAlert (#633 §4.1): an organisation with a rate limit or an email digest is paged
+// rate_limits_inactive (subject deployment) once the limits have been pending for 10 minutes, or
+// at once when deactivated; host limits alone page the bootstrap organisation only; the alert
+// resolves when the limits are active.
+func TestPendingMetaAlert(t *testing.T) {
+	key := Key{core.PipelineRateLimitsInactive, "deployment"}
+	has := func(fs []Finding) (Finding, bool) {
+		for _, f := range fs {
+			if f.Key == key {
+				return f, true
+			}
+		}
+		return Finding{}, false
+	}
+	in := healthy()
+	in.Bootstrap = false
+	in.Limits = LimitsInput{State: "pending", Since: t0.Add(-9 * time.Minute), NonCapable: 1, Configured: true}
+	if _, ok := has(Detect(in)); ok {
+		t.Error("fired after 9 minutes pending")
+	}
+	in.Limits.Since = t0.Add(-10 * time.Minute)
+	f, ok := has(Detect(in))
+	if !ok || f.Detail["state"] != "pending" || f.Detail["nonCapableMembers"] != "1" {
+		t.Fatalf("after 10 minutes pending: %+v %v, want firing with state pending, nonCapableMembers 1", f, ok)
+	}
+	rows := Reconcile(nil, Detect(in), t0)
+	if len(rows) != 1 || rows[0].Key != key || rows[0].State != StateFiring {
+		t.Fatalf("rows %+v, want one firing rate_limits_inactive", rows)
+	}
+	dea := in
+	dea.Limits = LimitsInput{State: "deactivated", Since: t0, NonCapable: 1, Configured: true}
+	if _, ok := has(Detect(dea)); !ok {
+		t.Error("deactivated does not fire at once")
+	}
+	host := in
+	host.Limits = LimitsInput{State: "pending", Since: t0.Add(-time.Hour), HostLimits: true}
+	if _, ok := has(Detect(host)); ok {
+		t.Error("host limits alone fire in a non-bootstrap organisation")
+	}
+	host.Bootstrap = true
+	if _, ok := has(Detect(host)); !ok {
+		t.Error("host limits alone do not fire in the bootstrap organisation")
+	}
+	none := in
+	none.Limits.Configured = false
+	if _, ok := has(Detect(none)); ok {
+		t.Error("fired without any limit configured")
+	}
+	act := in
+	act.Limits = LimitsInput{State: "active", Since: t0, Configured: true}
+	res := Reconcile(rows, Detect(act), t0.Add(time.Minute))
+	if len(res) != 1 || res[0].State != StateResolved {
+		t.Errorf("rows when active %+v, want the alert resolved", res)
+	}
+}

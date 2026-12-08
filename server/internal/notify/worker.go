@@ -36,6 +36,8 @@ type Options struct {
 	Registerer prometheus.Registerer
 	// Rand is the jitter source in [0, 1) (nil = math/rand/v2).
 	Rand func() float64
+	// HostLimits are alerting.delivery.host_limits (#633): the send log's destination host limits.
+	HostLimits map[string]RateLimit
 
 	hooks        hooks
 	pauseRecheck time.Duration // how long a paused rule's job is deferred (tests; 0 = 30 s)
@@ -55,6 +57,8 @@ const (
 	hookClaimStart                   // a claim pass's entry for one organisation, after the organisation lookup, before its connection (info nil)
 	hookLoadSecrets                  // inside the secrets' snapshot, after the contact point read, before the secrets are read
 	hookBeforeSend                   // inside the send's UseAll, immediately before the strict-expiry check and the notifier call (#645)
+	hookLimits                       // inside the mark transaction, after LimitsActive read the activation row (#633)
+	hookBuckets                      // inside the mark transaction, before the send log's buckets are read (#633)
 )
 
 // HookInfo describes the run at a hook point.

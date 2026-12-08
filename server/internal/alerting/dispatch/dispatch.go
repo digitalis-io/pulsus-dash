@@ -89,6 +89,8 @@ type Options struct {
 	JobLifetime time.Duration
 	// Timing are the default route's timings (default DefaultTiming).
 	Timing Timing
+	// HostLimits are alerting.delivery.host_limits (#633): the destination host limits.
+	HostLimits map[string]RateLimit
 	// Budget bounds one pass (default 1.5 s).
 	Budget time.Duration
 	// DeliveryPoll is alerting.delivery.poll (default 1 s): the heartbeat's budget (#645) is

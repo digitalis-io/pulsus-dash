@@ -55,4 +55,11 @@ type Member struct {
 	Roles                []string
 	StartedAt, Heartbeat time.Time
 	Stats                []byte
+	// Capabilities are the features this binary obeys (members.capabilities, #633): written on
+	// every heartbeat; a binary of an earlier release writes none.
+	Capabilities []string
 }
+
+// CapRateLimitsV1 is the capability of a binary that obeys notification rate limits, host limits
+// and email digest mode (#633, T16-015): they are enforced only while every live member has it.
+const CapRateLimitsV1 = "rate_limits_v1"

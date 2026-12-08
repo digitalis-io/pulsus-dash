@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -148,3 +149,6 @@ func (n *Notifier) Send(ctx context.Context, _ *notify.RenderedNotification, dc 
 func (n *Notifier) Update(ctx context.Context, _ notify.Receipt, rn *notify.RenderedNotification, dc *notify.DeliveryCtx) (notify.Receipt, error) {
 	return n.Send(ctx, rn, dc)
 }
+
+// HostOf is the url's host (stub).
+func (n *Notifier) HostOf(_ json.RawMessage, secrets map[string][]byte) string { return "" }
