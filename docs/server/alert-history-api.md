@@ -4,7 +4,8 @@ The read side of alert state and history (#576 part A): the current state of ale
 rule's transition history with its summary, what was sent for each alert, and the sends of a
 notification job. Every route is a hand-written `GET` in `internal/gateway/alerthistory.go` over
 `internal/alerting/history`; the rule list's state fields are in [Alert rules API](alert-rules-api.md).
-Acknowledgements, the live feed and historical replay (`state-at`) are part B.
+Acknowledgements, the live feed and historical replay (`state-at`) are part B. The board overlay
+read (#526) is [below](#board-overlay-read).
 
 Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.7, §4.16 and §5.1,
 [T11](../../designs/technical/T11-postgres-schema.md) §4.13.6,
@@ -98,6 +99,64 @@ Every route runs, in order:
    - the byte budget: at the last item sent;
    - the scan cap of a filtered page (a short page): at the last row scanned.
    Clients follow the cursor until there is none.
+
+## Board overlay read
+
+`GET /api/dash/v1/alerting/boards/{uid}/overlays?from=<ms>&to=<ms>` (#526 part A, T16-035) answers,
+in one request, every rule linked to a board's panels that the caller may read, once, with what a
+board needs to show it: its panels and link states, its live state and counts, and its proven
+history in the window. The board polls it every 15 s until the live feed
+([#640](https://github.com/digitalis-io/pulsus-dash/issues/640)) replaces the poll. It is a
+hand-written route in `internal/gateway/alertoverlays.go` over `internal/alerting/overlays`
+(`core.AlertOverlays`); the statements are `server/queries/alertoverlays.sql`.
+
+**Permissions.** The route needs `board.read` (`x-permission`); each batch of linked rules passes
+the rule read filter (`core.RuleReadFilter`, today `core.AllRulesReadable`: the local principal
+reads every rule, D12) before any other read of those rules, and a rule it drops is absent
+everywhere. A restricted data scope answers `200 {rules: []}`.
+
+**Window and errors.** `from` and `to` are both required: `from < to`, `to` at most 1 min after
+now, at most 400 days, else `400 overlays.window.invalid` with the offending parameter's pointer.
+An unknown or deleted board is `404`. `503` as the routes above (`redaction_policy_failed`,
+`query_timeout`, `store_unavailable`).
+
+**Body** (`BoardAlertOverlays`, every property required): `{board, from, to, rules}`, the rules in
+uid order, with no cap. A rule (`AlertRuleOverlay`) is:
+
+| Field | What it is |
+|---|---|
+| `uid`, `kind`, `for`, `title`, `severity`, `paused` | the rule head's; the title redacted (T16-019) |
+| `condition`, `queryRefs` | the head spec's condition verbatim; the refs of the rule's own queries |
+| `panels` | every panel of the board it is linked to: `{panel, refs, link: {state, drift?}}`, `state` `unverified`, `inSync` or `drifted` |
+| `state` | `paused` if paused, else the first of `firing`, `error`, `nodata`, `pending`, `silenced`, `maintenance` with a live instance, else `normal` |
+| `counts` | live instances: `total`, `firing`, `silenced`, `maintenance`, `pending`, `nodata`, `error` |
+| `problem`, `problemKeys` | `exact` with the raw `labels_hash` hex of every instance with a proven firing, silenced or maintenance time in the window, or `unknown` with `[]` |
+| `spans` | the lane: `{from, to, clipped, state}`, `to` null while open, `clipped` when it began before the proven start; ≤ 200 |
+| `steps` | `{at, n}`: the firing instances (silenced and maintenance included) from `at`; `n` null where unproven; ≤ 1 000 |
+| `marks` | `{at, kind}`: proven `onset` and `resolved` events in `[from, to)`; ≤ 200 |
+| `truncated` | a cap above was hit |
+
+**What is proven.** The read is one `READ ONLY REPEATABLE READ` snapshot with a 5 s statement
+timeout. Per rule it reads the window's transitions (state and flag rows, newest 5 001), the first
+row of each instance at or after `to` (a raw scan of 5 001 rows) and the live instances. The
+proven start is `from`, or the retention floor of `alert_history` when later; before it the lane is
+`unknown`. Each instance's state just before the start comes from its first row in the window,
+else its first row after the window, else its live row when that row was already current. When
+the window's rows hit the cap, the oldest kept time cuts the window: before and at it the lane is
+`unknown`, and proof starts after it. When the scan after the window hit its cap, instances may be
+unseen: their time is unconstrained, the steps there are null, and the lane is `firing` only where
+a proven instance fires (else `unknown`). The lane takes the worst instance at each instant
+(firing, error, nodata, pending, silenced, maintenance); equal neighbours join. A span reaching
+`to` is open only when `to` is within a minute of now and the scan after the window was complete
+with no row; otherwise it ends at `to`. An `onset` mark is a proven 0 becoming ≥ 1 firing; a
+`resolved` mark a proven ≥ 1 becoming 0 where every instance leaving firing went to `resolved` or
+`normal`. Any cap, the cut or a late start makes `problem` `unknown`. Past 200 spans the newest 199
+are kept behind one `unknown` span from `from`; steps and marks keep the newest; each sets
+`truncated`.
+
+**ETag.** Weak, the first 16 hex of SHA-256 over the body, computed after the scope, the rule
+filter and the redaction made it; `304` only when that fresh tag matches `If-None-Match`. A change
+of scope, of the readable rules or of the policy therefore changes the tag.
 
 ## Ids and cursors
 
@@ -226,6 +285,10 @@ them (`itest:history-old-binary`).
 `TestGroupKeyFirstUseOneConn`, `TestMembershipActual`, `TestOutcomeDurable` (`internal/notify`);
 `TestMembershipRouted` (`internal/alerting/dispatch`); `TestLargeLabelsPaging`
 (`internal/alerting/history`);
-`itest:rule-list-filters` (`TestRuleListState`); `itest:retention-drop` (`TestRetentionDrop`),
+`itest:rule-list-filters` (`TestRuleListState`); the overlay read's `TestEvidence`,
+`TestEvidenceCut`, `TestEpisodes`, `TestLaneSpans`, `TestCap`, `TestRuleState` (unit,
+`internal/alerting/overlays`), `TestParseOverlayQuery`, `TestOverlaysPermissionDeclared`
+(`internal/gateway`), `itest:board-overlays-read` (`TestBoardOverlaysRead`, ≤ 50 ms for 20 rules
+of 300 spans), `TestBoardOverlaysLinks` and `TestBoardOverlaysFailClosed`; `itest:retention-drop` (`TestRetentionDrop`),
 `TestFollowUpIndexes` (`internal/store`); `itest:history-old-binary` (`TestHistoryOldBinary`,
 `make itest-old-binary`).
