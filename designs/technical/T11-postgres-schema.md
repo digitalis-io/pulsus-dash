@@ -716,7 +716,7 @@ stale); `dispatch_state.flush_stamp_capable boolean`, `flush_progress_at timesta
 first fenced write per organisation in a term, and its progress stamp). Six new tables with the
 RLS template and `SELECT, INSERT, UPDATE, DELETE` for `pulsus_app`: `pipeline_alerts (org_id,
 kind, subject, episode)` (the six kinds, a refire is a new episode, `state` firing or resolved, `since`, `clear_since`, `resolved_at`,
-`detail jsonb`); `pipeline_notify_state (org_id)` (`checked_at`, `fallback_uid`, `blocked`
+`detail jsonb`); `pipeline_notify_state (org_id)` (`attempted_at`, `checked_at`, `fallback_uid`, `blocked`
 `no_fallback` or `no_destination`; its row lock admits one watchdog per organisation);
 `pipeline_lanes (org_id, fallback_uid, fallback_generation, integration_uid)` (`retired`, `lineage_id`, `seq NOT NULL
 DEFAULT 0`, `first_key`, the outstanding `job_id` and `job_members`, the trigger's copy
@@ -735,8 +735,8 @@ the trigger. migrate's follow-up step (T11-013) builds `contact_points_fallback`
 WHERE is_fallback AND deleted_at IS NULL`, concurrently; the contact-point API also checks it under
 the advisory lock `hashtextextended('pulsus.cpflags:' ‖ org, 0)`. `contact_points.fallback_generation`
 (constant default 0) is moved on by the trigger `contact_points_fallback_generation` each time the
-row becomes the fallback; the definer `pipeline_org_ids()` lists the organisations checked longest
-ago first, under the policy `pipeline_order` on `pipeline_notify_state` (`TO pulsus_owner` while
+row becomes the fallback; the definer `pipeline_org_ids()` lists the organisations attempted longest
+ago first (`attempted_at`, stamped and committed before each visit), under the policy `pipeline_order` on `pipeline_notify_state` (`TO pulsus_owner` while
 `pulsus.rules_for_eval` is on).
 
 **#574 Slack and email** (migration 16): `delivery_jobs.integration_kind text NOT NULL DEFAULT

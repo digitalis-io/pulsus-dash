@@ -58,8 +58,11 @@ shows that both choices defeat the watchdog's purpose:
    Lanes are keyed by the fallback's **generation** (`contact_points.fallback_generation`, moved on
    by a trigger each time the flag is set), so reselecting a fallback between two visits starts a
    new lane; a destination still has at most one outstanding job across generations.
-   The watchdog visits the organisations checked longest ago first (`pipeline_org_ids()`), so a
-   pass that runs out of time resumes where it stopped.
+   The watchdog visits the organisations attempted longest ago first (`pipeline_org_ids()`,
+   ordered by `attempted_at`, committed before each visit), so a pass that runs out of time
+   resumes where it stopped, and an organisation whose visit fails or times out every time goes
+   behind the others instead of starving them. A visit gets at most 10 s and starts only while
+   10 s of the 25 s pass remain, so it is never cut short by the visits before it.
 3. **Outcomes from a trigger.** A trigger on `delivery_jobs` records every finished notification
    job: a pruning-proof run of consecutive failures, a 16-minute outcome log for the exact
    15-minute ratio of T16-017, and the lane's copy of its own job's outcome. It fires for workers of

@@ -480,7 +480,7 @@ const pipelineOrgIDs = `-- name: PipelineOrgIDs :many
 SELECT x::uuid AS id FROM public.pipeline_org_ids() AS x
 `
 
-// PipelineOrgIDs lists the organisations, the one checked longest ago first (never first).
+// PipelineOrgIDs lists the organisations, the one attempted longest ago first (never first).
 func (q *Queries) PipelineOrgIDs(ctx context.Context) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, pipelineOrgIDs)
 	if err != nil {
@@ -708,6 +708,21 @@ type StampFlushTermParams struct {
 func (q *Queries) StampFlushTerm(ctx context.Context, arg StampFlushTermParams) error {
 	_, err := q.db.Exec(ctx, stampFlushTerm, arg.Token, arg.OrgID)
 	return err
+}
+
+const stampPipelineAttempt = `-- name: StampPipelineAttempt :execrows
+WITH free AS (SELECT f.org_id AS id FROM pipeline_notify_state f WHERE f.org_id = $1::uuid FOR UPDATE SKIP LOCKED)
+UPDATE pipeline_notify_state SET attempted_at = now() WHERE pipeline_notify_state.org_id IN (SELECT id FROM free)
+`
+
+// StampPipelineAttempt records a visit attempt on the organisation's watchdog row (created by
+// EnsurePipelineOrg), skipping the row when another replica holds it (no row affected).
+func (q *Queries) StampPipelineAttempt(ctx context.Context, orgID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, stampPipelineAttempt, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const statusPipelineAlerts = `-- name: StatusPipelineAlerts :many

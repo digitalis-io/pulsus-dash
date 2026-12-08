@@ -37,8 +37,10 @@ CREATE TABLE pipeline_alerts (org_id uuid NOT NULL,
   PRIMARY KEY (org_id, kind, subject, episode));
 
 -- The organisation's watchdog state: its row lock admits one replica per pass (FOR UPDATE SKIP
--- LOCKED); the time of the last pass, the fallback the lanes belong to, and why nothing is sent.
-CREATE TABLE pipeline_notify_state (org_id uuid PRIMARY KEY, checked_at timestamptz,
+-- LOCKED); the time of the last visit attempt (stamped and committed before the visit, so one
+-- that fails or times out still moves the organisation behind the others), of the last completed
+-- pass, the fallback the lanes belong to, and why nothing is sent.
+CREATE TABLE pipeline_notify_state (org_id uuid PRIMARY KEY, attempted_at timestamptz, checked_at timestamptz,
   fallback_uid text, fallback_generation bigint, blocked text CHECK (blocked IN ('no_fallback','no_destination')));
 
 -- One lane per fallback integration: its lineage, cadence and the one outstanding job.
@@ -156,9 +158,9 @@ CREATE POLICY org_isolation ON pipeline_integration_outcomes USING (org_id = pul
 GRANT SELECT, INSERT, UPDATE, DELETE ON pipeline_alerts, pipeline_notify_state, pipeline_lanes, pipeline_member_sent,
   pipeline_integration_health, pipeline_integration_outcomes TO pulsus_app;
 
--- The watchdog's organisation order (#577 review r1 #6): every live organisation, the one checked
--- longest ago (never first) first, so a pass that runs out of time resumes with the organisations
--- it left. Ids only. The two policies hold for pulsus_owner only while the function sets
+-- The watchdog's organisation order (#577 review r1 #6, r2 #1): every live organisation, the one
+-- attempted longest ago (never first) first, so a pass that runs out of time resumes with the
+-- organisations it left, and one whose visit fails or times out every time goes behind them. Ids only. The two policies hold for pulsus_owner only while the function sets
 -- pulsus.rules_for_eval, as rules_for_eval() does.
 CREATE POLICY pipeline_order ON pipeline_notify_state FOR SELECT TO pulsus_owner
   USING (pg_catalog.current_setting('pulsus.rules_for_eval', true) = 'on');
@@ -169,7 +171,7 @@ DECLARE
   ids uuid[];
 BEGIN
   PERFORM pg_catalog.set_config('pulsus.rules_for_eval', 'on', true);
-  SELECT pg_catalog.array_agg(o.id ORDER BY s.checked_at ASC NULLS FIRST, o.id) INTO ids
+  SELECT pg_catalog.array_agg(o.id ORDER BY s.attempted_at ASC NULLS FIRST, o.id) INTO ids
     FROM public.orgs o LEFT JOIN public.pipeline_notify_state s ON s.org_id = o.id WHERE o.deleted_at IS NULL;
   PERFORM pg_catalog.set_config('pulsus.rules_for_eval', '', true);
   RETURN QUERY SELECT u FROM pg_catalog.unnest(COALESCE(ids, '{}'::uuid[])) AS u;

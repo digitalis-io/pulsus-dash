@@ -256,7 +256,8 @@ func TestWatchdogVisitOrder(t *testing.T) {
 				e.exec(t, "INSERT INTO orgs (id, slug, name) VALUES ($1, $2, 'Org')", uuid.New(), "org-"+uuid.NewString()[:8])
 			}
 			w, err := New(Options{DB: e.db, Bootstrap: e.org, DeliveryEnabled: true, MinRevisit: time.Nanosecond, PassBudget: 1100 * time.Millisecond,
-				Registerer: prometheus.NewRegistry()})
+				VisitTimeout: 500 * time.Millisecond,
+				Registerer:   prometheus.NewRegistry()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -379,7 +380,8 @@ func TestWatchdogVisitOrderStuckFirst(t *testing.T) {
 			}
 			stuck := core.OrgID(uuid.MustParse(e.q(t, "SELECT id::text FROM orgs WHERE deleted_at IS NULL ORDER BY id LIMIT 1")))
 			w, err := New(Options{DB: e.db, Bootstrap: e.org, DeliveryEnabled: true, MinRevisit: time.Nanosecond, PassBudget: 1500 * time.Millisecond,
-				Registerer: prometheus.NewRegistry()})
+				VisitTimeout: 500 * time.Millisecond,
+				Registerer:   prometheus.NewRegistry()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -387,7 +389,7 @@ func TestWatchdogVisitOrderStuckFirst(t *testing.T) {
 			w.hooks.afterInput = func(ctx context.Context, org core.OrgID) {
 				if org == stuck {
 					attempts.Add(1)
-					<-ctx.Done() // the visit runs out of the pass budget
+					<-ctx.Done() // the visit runs out of its time
 				}
 			}
 			const passes = 4

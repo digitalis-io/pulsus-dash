@@ -25,6 +25,12 @@ FROM job_leases WHERE job_key = 'alerting/leader';
 -- name: EnsurePipelineOrg :exec
 INSERT INTO pipeline_notify_state (org_id) VALUES ($1) ON CONFLICT DO NOTHING;
 
+-- StampPipelineAttempt records a visit attempt on the organisation's watchdog row (created by
+-- EnsurePipelineOrg), skipping the row when another replica holds it (no row affected).
+-- name: StampPipelineAttempt :execrows
+WITH free AS (SELECT f.org_id AS id FROM pipeline_notify_state f WHERE f.org_id = sqlc.arg(org_id)::uuid FOR UPDATE SKIP LOCKED)
+UPDATE pipeline_notify_state SET attempted_at = now() WHERE pipeline_notify_state.org_id IN (SELECT id FROM free);
+
 -- LockPipelineOrg locks the organisation's watchdog row, skipping it when another replica holds
 -- it (no row).
 -- name: LockPipelineOrg :one
@@ -37,7 +43,7 @@ UPDATE pipeline_notify_state SET checked_at = now(), fallback_uid = sqlc.narg(fa
   fallback_generation = sqlc.narg(fallback_generation), blocked = sqlc.narg(blocked)
 WHERE org_id = sqlc.arg(org_id);
 
--- PipelineOrgIDs lists the organisations, the one checked longest ago first (never first).
+-- PipelineOrgIDs lists the organisations, the one attempted longest ago first (never first).
 -- name: PipelineOrgIDs :many
 SELECT x::uuid AS id FROM public.pipeline_org_ids() AS x;
 

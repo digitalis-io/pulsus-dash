@@ -21,9 +21,14 @@ import (
 )
 
 // PassBudget bounds one pass over every organisation (plan #577 §4.3: every organisation fits in
-// one 25 s pass). A pass that runs out resumes, on the next pass, with the organisations checked
+// one 25 s pass). A pass that runs out resumes, on the next pass, with the organisations attempted
 // longest ago.
 const PassBudget = 25 * time.Second
+
+// VisitTimeout bounds one organisation's visit. A visit starts only while this much of the pass
+// budget remains, so it is never cut short by the visits before it: only an organisation that is
+// itself slow times out, and its committed attempt moves it behind the others (#577 review r2 #1).
+const VisitTimeout = 10 * time.Second
 
 // msgBeyondLifetime is the worker's reason for an expired job whose send outcome is unknown.
 const msgBeyondLifetime = "retry-after beyond delivery lifetime"
@@ -45,10 +50,11 @@ type Options struct {
 	// Every is the pass interval (0: Every); MinRevisit the skip window of an organisation another
 	// replica checked (0: MinRevisit).
 	Every, MinRevisit time.Duration
-	// PassBudget bounds one pass (0: PassBudget).
-	PassBudget time.Duration
-	Logger     *slog.Logger
-	Registerer prometheus.Registerer
+	// PassBudget bounds one pass (0: PassBudget); VisitTimeout one visit (0: VisitTimeout, at most
+	// PassBudget).
+	PassBudget, VisitTimeout time.Duration
+	Logger                   *slog.Logger
+	Registerer               prometheus.Registerer
 }
 
 // Watchdog is one replica's pipeline watchdog. Pass may be called concurrently with another
@@ -80,6 +86,10 @@ func New(o Options) (*Watchdog, error) {
 	if o.PassBudget <= 0 {
 		o.PassBudget = PassBudget
 	}
+	if o.VisitTimeout <= 0 {
+		o.VisitTimeout = VisitTimeout
+	}
+	o.VisitTimeout = min(o.VisitTimeout, o.PassBudget)
 	logger := o.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -108,10 +118,13 @@ func (w *Watchdog) Run(ctx context.Context) {
 	}
 }
 
-// Pass stamps the leader's vacancy and visits every organisation once, the one checked longest ago
-// first, within the pass budget (25 s). An
-// organisation another replica holds, or checked less than MinRevisit ago, is skipped. It returns
-// the first error; the other organisations are still visited.
+// Pass stamps the leader's vacancy and visits every organisation once, the one attempted longest
+// ago first, within the pass budget (25 s). A visit starts only while VisitTimeout of the budget
+// remains and gets VisitTimeout; the rest wait for the next pass. Each attempt is committed before
+// its visit, so an organisation whose visit fails or times out goes behind the others on the next
+// pass and is still retried. An organisation another replica holds, or checked less than
+// MinRevisit ago, is skipped. It returns the first error; the other organisations are still
+// visited.
 func (w *Watchdog) Pass(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, w.o.PassBudget)
 	defer cancel()
@@ -128,12 +141,14 @@ func (w *Watchdog) Pass(ctx context.Context) error {
 	if err != nil {
 		fail(err)
 	}
-	for _, org := range orgs {
-		if ctx.Err() != nil {
-			fail(ctx.Err())
+	deadline, _ := ctx.Deadline()
+	for i, org := range orgs {
+		// The first visit always starts (VisitTimeout may equal the budget).
+		if ctx.Err() != nil || (i > 0 && time.Until(deadline) < w.o.VisitTimeout) {
+			fail(errPassBudget)
 			break
 		}
-		if err := w.visit(ctx, org); err != nil {
+		if err := w.attempt(ctx, org); err != nil {
 			w.log.Warn("alerting_watchdog_org_failed", "org", org.String(), "error", err.Error())
 			fail(fmt.Errorf("watchdog: organisation %s: %w", org, err))
 		}
@@ -145,6 +160,25 @@ func (w *Watchdog) Pass(ctx context.Context) error {
 	w.m.passes.WithLabelValues("ok").Inc()
 	w.m.lastPass.Set(float64(time.Now().UnixNano()) / 1e9)
 	return nil
+}
+
+// errPassBudget is a pass that left organisations for the next one.
+var errPassBudget = errors.New("watchdog: pass budget spent")
+
+// attempt commits the organisation's visit attempt, then visits it within VisitTimeout. An
+// organisation another replica holds is left alone.
+func (w *Watchdog) attempt(ctx context.Context, org core.OrgID) error {
+	ctx, cancel := context.WithTimeout(ctx, w.o.VisitTimeout)
+	defer cancel()
+	var held bool
+	if err := w.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		held, err = tx.StampPipelineAttempt(ctx)
+		return err
+	}); err != nil || held {
+		return err // held: another replica is visiting it
+	}
+	return w.visit(ctx, org)
 }
 
 // pass is one organisation's visit, inside its transaction.

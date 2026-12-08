@@ -21,11 +21,15 @@ Every `serve` replica runs the watchdog every 30 s, on the Postgres clock, leade
 no lease. Each pass:
 
 1. stamps the leader lease's vacancy (`MarkLeaderVacancy`, one autocommit statement);
-2. lists the organisations, the one checked longest ago first, never-checked ones before all
-   (`pipeline_org_ids()`, a definer that returns ids only);
-3. visits each organisation in one organisation-bound transaction, at most 25 s for the whole
-   pass. A pass that runs out of time stops; the next one starts with the organisations it left,
-   since they are now the ones checked longest ago.
+2. lists the organisations, the one attempted longest ago first, never-attempted ones before all
+   (`pipeline_org_ids()`, a definer that returns ids only, ordered by `attempted_at`);
+3. for each organisation, commits a visit attempt (`attempted_at = now()`, skipped with the visit
+   when another replica holds the row), then visits it in one organisation-bound transaction of at
+   most 10 s (`VisitTimeout`). The whole pass takes at most 25 s: a visit starts only while 10 s of
+   it remain, so no visit is cut short by the ones before it. A pass that runs out of time stops;
+   the next one starts with the organisations it left, since they are now the ones attempted
+   longest ago. An organisation whose visit fails or times out is still attempted, so it goes
+   behind the others on the next pass and is retried there: it cannot starve them.
 
 A visit starts by locking the organisation's `pipeline_notify_state` row `FOR UPDATE SKIP
 LOCKED`. A row another replica holds, or one checked less than 25 s ago (`checked_at`), is
@@ -195,8 +199,8 @@ uid, seq), index)` with `MetaKey = SHA-256("pm1" ‖ org ‖ lineage ‖ integra
 ## Bounds
 
 G is the largest gap between two visits of the organisation (successive `checked_at`; metric
-`dash_alerting_watchdog_visit_gap_seconds`). With every organisation fitting in one 25 s pass,
-G ≤ 30 + 2·5 + 25 = 65 s.
+`dash_alerting_watchdog_visit_gap_seconds`). With every organisation fitting in one 25 s pass
+(its visits starting within the first 15 s), G ≤ 30 + 2·5 + 25 = 65 s.
 
 | Step | Bound |
 |---|---|
@@ -237,7 +241,7 @@ See [Server database](database.md#schema-migration-19).
 | `TestIntegrationHealthTrigger` (`internal/store`) | the trigger's counts and log, across pruning |
 | `TestMetaAlertFallback` (`itest:meta-alert-fallback`) | a failing contact point pages the fallback once |
 | `TestMetaBackoffOrder`, `TestMetaWorkerStopped`, `TestLaneFirstFails`, `TestResolvedOwed`, `TestLaneOutcomePruned`, `TestLaneCloseReopen`, `TestFallbackABA`, `TestOverdueExpiry`, `TestMetaFallbackReplaced`, `TestMetaNoDestination` | the lane rules under backoff, stopped workers, failures, pruning, fallback changes and disabled destinations |
-| `TestMetaMaxAlerts`, `TestRefireOwed`, `TestOverdueExpiryAfterMark`, `TestUnknownOutcomeOwed`, `TestFallbackABABetweenVisits`, `TestWatchdogVisitOrder`, `TestStatusFallbackReplaced`, `TestMetaShortBody` | maxAlerts 1, a refire inside one window, expiry after a send mark equal to the worker's recovery, an accepted firing with its outcome lost, reselection between visits, visit order under overrun, the status after a replacement, a short body from an older worker marked unknown |
+| `TestMetaMaxAlerts`, `TestRefireOwed`, `TestOverdueExpiryAfterMark`, `TestUnknownOutcomeOwed`, `TestFallbackABABetweenVisits`, `TestWatchdogVisitOrder`, `TestStatusFallbackReplaced`, `TestMetaShortBody`, `TestWatchdogVisitOrderStuckFirst`, `TestMetaUnreadableBody` | maxAlerts 1, a refire inside one window, expiry after a send mark equal to the worker's recovery, an accepted firing with its outcome lost, reselection between visits, visit order under overrun, the status after a replacement, a short body from an older worker marked unknown, a first organisation that times out every pass, malformed or alert-less bodies marked unknown |
 | `TestLeaderVacancy` | the vacancy stamps |
 | `TestContactFallbackFlag` (`internal/alerting/contacts`) | the flag on the API |
 | `TestStatusPipeline`, `TestDispatchStalledItest`, `TestDispatchCapability` (`cmd/pulsus-dash`) | the status member and the dispatcher's stamp end to end |

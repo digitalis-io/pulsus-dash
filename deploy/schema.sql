@@ -68,7 +68,7 @@ DECLARE
   ids uuid[];
 BEGIN
   PERFORM pg_catalog.set_config('pulsus.rules_for_eval', 'on', true);
-  SELECT pg_catalog.array_agg(o.id ORDER BY s.checked_at ASC NULLS FIRST, o.id) INTO ids
+  SELECT pg_catalog.array_agg(o.id ORDER BY s.attempted_at ASC NULLS FIRST, o.id) INTO ids
     FROM public.orgs o LEFT JOIN public.pipeline_notify_state s ON s.org_id = o.id WHERE o.deleted_at IS NULL;
   PERFORM pg_catalog.set_config('pulsus.rules_for_eval', '', true);
   RETURN QUERY SELECT u FROM pg_catalog.unnest(COALESCE(ids, '{}'::uuid[])) AS u;
@@ -1604,6 +1604,7 @@ ALTER TABLE ONLY public.pipeline_member_sent FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE public.pipeline_notify_state (
     org_id uuid NOT NULL,
+    attempted_at timestamp with time zone,
     checked_at timestamp with time zone,
     fallback_uid text,
     fallback_generation bigint,

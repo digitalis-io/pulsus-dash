@@ -60,6 +60,20 @@ func (t *OrgTx) LockPipelineOrg(ctx context.Context) (PipelineOrgState, bool, er
 	return PipelineOrgState{CheckedAt: optTime(r.CheckedAt), FallbackUID: r.FallbackUid, FallbackGen: r.FallbackGeneration, Blocked: r.Blocked, Now: pgTime(r.PgNow).UTC()}, true, nil
 }
 
+// StampPipelineAttempt records a visit attempt (attempted_at = now(), the watchdog's visit order),
+// creating the organisation's watchdog row if needed. held is true, and nothing is stamped, when
+// another replica holds the row.
+func (t *OrgTx) StampPipelineAttempt(ctx context.Context) (held bool, err error) {
+	if err := t.q.EnsurePipelineOrg(ctx, pgUUID(t.org)); err != nil {
+		return false, fmt.Errorf("store: pipeline state: %w", err)
+	}
+	n, err := t.q.StampPipelineAttempt(ctx, pgUUID(t.org))
+	if err != nil {
+		return false, fmt.Errorf("store: pipeline attempt: %w", err)
+	}
+	return n == 0, nil
+}
+
 // FinishPipelineOrg records the pass: checked_at = now(), the fallback the lanes belong to and why
 // nothing is sent ("" for NULL).
 func (t *OrgTx) FinishPipelineOrg(ctx context.Context, fallbackUID string, fallbackGen int64, blocked string) error {
