@@ -26,9 +26,10 @@ SELECT 1::int FROM job_leases WHERE job_key = @job_key AND holder = @holder AND 
    AND expires_at > now() FOR SHARE;
 
 -- ReleaseLease is by holder, not token: a holder id is unique per process, so this releases
--- whatever this process holds, including a lease whose acquire response was lost.
+-- whatever this process holds, including a lease whose acquire response was lost. It stamps the
+-- vacancy at its own now() (#577: the leader gap).
 -- name: ReleaseLease :execrows
-UPDATE job_leases SET expires_at = '-infinity' WHERE job_key = @job_key AND holder = @holder AND expires_at > now();
+UPDATE job_leases SET expires_at = '-infinity', vacant_since = now() WHERE job_key = @job_key AND holder = @holder AND expires_at > now();
 
 -- name: NotifyLease :exec
 SELECT pg_notify('dash_alerting_lease', @job_key::text);

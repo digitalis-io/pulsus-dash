@@ -37,6 +37,7 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 	ictx, cancel := context.WithTimeout(ctx, left)
 	defer cancel()
 	began := time.Now()
+	termStamp := !d.termStamped[org]
 	err := w.Write(ictx, org, func(ctx context.Context, tx *store.OrgTx) error {
 		folded = 0
 		if err := tx.MarkDispatcher(ctx); err != nil {
@@ -54,6 +55,13 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 		}
 		if plan {
 			if err := d.planCut(ctx, tx, org); err != nil {
+				return err
+			}
+		}
+		// The term's first fenced write for the organisation: the progress stamp's capability and
+		// the term's token (#577). An older leader never writes it, so its rows are never judged.
+		if termStamp {
+			if err := tx.StampFlushTerm(ctx, fence.Token); err != nil {
 				return err
 			}
 		}
@@ -101,6 +109,9 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 			return fmt.Errorf("dispatch: ingest of %d events missed its share of the pass (%v): %w", size, left, err)
 		}
 		return err
+	}
+	if termStamp {
+		d.termStamped[org] = true
 	}
 	if time.Since(began) < left/2 {
 		d.batch[org] = min(size*2, ingestBatch)

@@ -10,6 +10,9 @@ import (
 // Notification is the payload of a delivery job (model.Notification).
 type Notification = model.Notification
 
+// MetaGroupKey is the meta notifications' group key (model.MetaGroupKey).
+const MetaGroupKey = model.MetaGroupKey
+
 // Alert is one alert of a notification (model.Alert).
 type Alert = model.Alert
 

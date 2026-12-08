@@ -6,11 +6,17 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -191,6 +197,91 @@ func TestAdminListener(t *testing.T) {
 			off.addr(t, "listening")
 			if off.logged("admin listening") != 0 || off.logged("admin listener disabled") != 1 {
 				t.Errorf("server.admin_listen \"\" opened an admin listener")
+			}
+		})
+	}
+}
+
+// TestStatusPipeline (T16-039, #577): the status route's pipeline member. Organisation 1 has a
+// fallback and a rule not evaluating: the last pass, a finite leader gap, the fallback usable, no
+// block, the firing alert. Organisation 2 has nothing: no alerts and fallback null.
+func TestStatusPipeline(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db, cfg, env := migratedDB(t, c, "")
+			org := storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")
+			org2 := uuid.New()
+			storetest.Exec(t, db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'org-2', 'Org 2')", org2)
+			storetest.Exec(t, db.SuperURL, `INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_fallback, version, created_at, updated_at)
+				VALUES ($1, gen_random_uuid(), 'fb', 'Fallback', '[{"uid":"hook","kind":"webhook","disabled":false,"settings":{}}]', '{}', true, 1, now(), now())`, org)
+			storetest.Exec(t, db.SuperURL, "INSERT INTO folders (org_id, id, uid, title, path) VALUES ($1, gen_random_uuid(), 'root', 'Root', '/') ON CONFLICT (org_id, uid) DO NOTHING", org)
+			rule := uuid.New()
+			storetest.Exec(t, db.SuperURL, `INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard, last_eval_at)
+				SELECT $1, $2, 'lag', f.id, gen_random_uuid(), 'Lag', 'threshold', 1, 1, 0, now() - interval '10 minutes' FROM folders f WHERE f.org_id = $1 AND f.uid = 'root'`, org, rule)
+			storetest.Exec(t, db.SuperURL, `INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source, created_at)
+				VALUES ($1, $2, 1, '{"title":"Lag","interval":"30s"}', 1, sha256('x'), 'local', 'ui', now() - interval '1 hour')`, org, rule)
+			s := startServe(t, cfg, env)
+			s.waitReady(t)
+			defer s.stop(t)
+			type pipelineJSON struct {
+				LastPassAt  *int64 `json:"lastPassAt"`
+				LeaderGapMs *int64 `json:"leaderGapMs"`
+				Fallback    *struct {
+					UID    string `json:"uid"`
+					Usable bool   `json:"usable"`
+				} `json:"fallback"`
+				Blocked *string `json:"blocked"`
+				Alerts  []struct {
+					Kind       string            `json:"kind"`
+					Subject    string            `json:"subject"`
+					State      string            `json:"state"`
+					Since      int64             `json:"since"`
+					ResolvedAt *int64            `json:"resolvedAt"`
+					Delivered  map[string]string `json:"delivered"`
+					Detail     map[string]string `json:"detail"`
+				} `json:"alerts"`
+				AlertsTruncated *bool `json:"alertsTruncated"`
+			}
+			var p pipelineJSON
+			deadline := time.Now().Add(20 * time.Second)
+			for {
+				code, b := httpGet(t, "http://"+s.addr+"/api/dash/v1/alerting/status")
+				var st struct {
+					Pipeline *pipelineJSON `json:"pipeline"`
+				}
+				if code == http.StatusOK && json.Unmarshal(b, &st) == nil && st.Pipeline != nil && len(st.Pipeline.Alerts) > 0 {
+					p = *st.Pipeline
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("status %d %s: no pipeline alert after 20 s", code, b)
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+			if p.LastPassAt == nil || p.LeaderGapMs == nil || *p.LeaderGapMs < 0 || p.Fallback == nil || p.Fallback.UID != "fb" ||
+				!p.Fallback.Usable || p.Blocked != nil || p.AlertsTruncated == nil || *p.AlertsTruncated {
+				t.Errorf("pipeline %+v, want a pass, a finite gap, fallback fb usable, no block, not truncated", p)
+			}
+			a := p.Alerts[0]
+			if len(p.Alerts) != 1 || a.Kind != "rule_not_evaluating" || a.Subject != rule.String() || a.State != "firing" || a.Since <= 0 ||
+				a.ResolvedAt != nil || a.Delivered == nil || a.Detail["ruleUid"] != "lag" {
+				t.Errorf("alerts %+v, want lag's rule_not_evaluating firing, nothing delivered", p.Alerts)
+			}
+			// Organisation 2 through the same handler.
+			app, err := store.Open(itestCtx(t), db.AppURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer app.Close()
+			srv := httptest.NewServer(gateway.New(gateway.Deps{Org: core.OrgID(org2), AlertingStatus: app.AlertingStatus}))
+			defer srv.Close()
+			code, b := httpGet(t, srv.URL+"/api/dash/v1/alerting/status")
+			var st2 struct {
+				Pipeline map[string]json.RawMessage `json:"pipeline"`
+			}
+			if code != http.StatusOK || json.Unmarshal(b, &st2) != nil || string(st2.Pipeline["alerts"]) != "[]" ||
+				string(st2.Pipeline["fallback"]) != "null" || string(st2.Pipeline["lastPassAt"]) == "" {
+				t.Errorf("org 2 status %d %s, want alerts [] and fallback null", code, b)
 			}
 		})
 	}

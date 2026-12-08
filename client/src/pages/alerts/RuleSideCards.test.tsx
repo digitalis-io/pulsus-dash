@@ -28,6 +28,7 @@ const cp = (name: string, isDefault: boolean) => ({
   uid: name.toLowerCase().replace(/ /g, '-'),
   name,
   isDefault,
+  isFallback: false,
   version: 1,
   updatedAt: '2026-12-02T10:00:00Z',
   integrations: [],

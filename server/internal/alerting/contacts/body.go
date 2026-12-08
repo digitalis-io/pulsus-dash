@@ -64,9 +64,12 @@ type setSlot struct {
 // {"value"}, a kept one {"ref"}, a cleared one is absent), the secret inputs by owner field, the
 // set slots, and the stored refs by owner field.
 type prepared struct {
-	UID          string // "" when a create names none
-	Name         string
-	IsDefault    bool
+	UID       string // "" when a create names none
+	Name      string
+	IsDefault bool
+	// IsFallback is the body's isFallback (#577); nil when absent: a create takes false, a save
+	// keeps the stored flag (an older client never clears it).
+	IsFallback   *bool
 	Delivery     core.ContactPointDelivery
 	Integrations []integ
 	// Templates are the overrides (#573); nil members are the defaults.
@@ -271,6 +274,13 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 				is.add(ptr, "contact.isDefault.invalid")
 			}
 			p.IsDefault = b
+		case "isFallback":
+			b, ok := v.(bool)
+			if !ok {
+				is.add(ptr, "contact.isFallback.invalid")
+				continue
+			}
+			p.IsFallback = &b
 		case "delivery":
 			decodeDelivery(v, &p.Delivery, is)
 		case "templates":

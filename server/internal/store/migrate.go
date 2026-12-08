@@ -308,7 +308,7 @@ const (
 )
 
 // followUps are the steps, in order.
-var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteIDs, ensureNotifyAlertsKey, ensureInstancesActive, ensureTransitionsRule}
+var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteIDs, ensureNotifyAlertsKey, ensureInstancesActive, ensureTransitionsRule, ensureContactFallback}
 
 // ensureFollowUpIndexes runs every follow-up step on one connection of db.
 func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
@@ -524,4 +524,16 @@ func unindexedLeaves(ctx context.Context, conn *sql.Conn) ([]string, error) {
 		out = append(out, n)
 	}
 	return out, rows.Err()
+}
+
+// ensureContactFallback: one live fallback contact point per organisation (#577, T16-017), once the
+// schema has the pipeline watchdog. The API checks it under the organisation's contact-point flag
+// lock; this index is the database's guarantee (a 23505 maps to fallback_taken).
+func ensureContactFallback(ctx context.Context, conn *sql.Conn) error {
+	if ok, err := relExists(ctx, conn, "pipeline_lanes"); err != nil || !ok {
+		return err
+	}
+	return ensurePlainIndex(ctx, conn, "contact_points_fallback",
+		"CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS contact_points_fallback ON public.contact_points (org_id) WHERE is_fallback AND deleted_at IS NULL",
+		"CREATE UNIQUE INDEX contact_points_fallback ON public.contact_points USING btree (org_id) WHERE (is_fallback AND (deleted_at IS NULL))")
 }

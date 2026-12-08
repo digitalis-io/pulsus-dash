@@ -4,7 +4,8 @@ This page is the developer's entry to alerting in the Pulsus Dash server (`pulsu
 lists the alerting pages in reading order, shows how a rule becomes a notification, and summarises
 the data model. It covers alerting as built through the dispatcher and the default route (#601),
 the delivery engine (#572), the contact points API (#600), notification templates (#573 part A) and the
-alert state and history API (#576 part A). The user's view is
+alert state and history API (#576 part A) and the pipeline watchdog with its meta-alerts (#577
+part A). The user's view is
 [Alerting](../user/alerting.md); the operator's is [Operating alerting](../operations/alerting.md).
 
 Design: [07](../../designs/product/07-alerting.md),
@@ -13,6 +14,7 @@ Design: [07](../../designs/product/07-alerting.md),
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
 [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md),
 [ADR-0076](../../designs/adr/0076-notification-episodes-and-lineages.md),
+[ADR-0078](../../designs/adr/0078-pipeline-watchdog-on-every-replica.md),
 [T11](../../designs/technical/T11-postgres-schema.md) §4.6, §4.7 and §4.13,
 [T18](../../designs/technical/T18-security.md) T18-019 to T18-024 and T18-030.
 
@@ -37,11 +39,12 @@ Design: [07](../../designs/product/07-alerting.md),
 | 9 | [Egress](egress.md) | the outbound client of deliveries (HTTP `Do`, TCP `Dial`) and its address rules | `internal/egress` |
 | 10 | [Redaction policy](redaction.md) | the built-in floor, the organisation's document, `Apply`, the version-checked loader, the policy routes and their audit | `internal/redact`, `internal/gateway` |
 | 10a | [Alert state and history API](alert-history-api.md) | the instance, history, notification and attempt routes; opaque ids and cursors under the organisation's instance key; display redaction; the ETag; membership at freeze and the outcome trigger | `internal/alerting/history`, `internal/gateway`, `internal/store`, `internal/notify` |
+| 10b | [Pipeline watchdog and meta-alerts](alert-watchdog.md) | the lease-free watchdog on every replica: detection, leader vacancy, the dispatcher's progress stamp, integration health and its trigger, lanes to the fallback contact point, meta jobs, bounds | `internal/alerting/watchdog`, `internal/core`, `internal/store` |
 | 11 | [Alerting status and metrics](alerting-status.md) | `GET /api/dash/v1/alerting/status`, the admin listener and its `/metrics`, the lease and tick metrics, the synchronous-standby warning | `internal/gateway`, `internal/alerting/leader`, `internal/telemetry`, `internal/lease` |
 
 Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
 and [Deploying Pulsus Dash](../operations/deploy.md#alerting-leader-and-poolers). The tables are in
-[Server database](database.md), migrations 7 to 18.
+[Server database](database.md), migrations 7 to 19.
 
 ## From a rule to a webhook
 
@@ -76,6 +79,12 @@ to the organisation's default contact point, one group per rule, with the timing
 4 h ([alert dispatcher](alert-dispatcher.md)). With `alerting.delivery.enabled: false` neither
 the dispatcher nor the workers run, and the outbox is left unconsumed.
 
+Beside this path, every replica runs the [pipeline watchdog](alert-watchdog.md) every 30 s,
+lease-free. It checks the path itself (rules not evaluating, no leader, a stalled outbox or
+dispatcher, failing contact points) and enqueues its own meta notifications to the organisation's
+fallback contact point, so they need neither the leader nor the dispatcher; any replica's worker
+sends them.
+
 ## Data model
 
 Every alerting table but `job_leases` and `members` is organisation-scoped and carries the RLS
@@ -86,7 +95,7 @@ History tables add a retention floor to `USING`.
 
 | Table | Migration | Holds | Written by | RLS |
 |---|---|---|---|---|
-| `job_leases` | 7 | the `alerting/leader` lease (and the seeded, unused `alerting/watchdog`) | the lease statements | none: no organisation data |
+| `job_leases` | 7, 19 | the `alerting/leader` lease with `vacant_since` (19), and the seeded, unused `alerting/watchdog` | the lease statements; the watchdog stamps a vacancy | none: no organisation data |
 | `members` | 7 | one row per live `serve` process | the heartbeat | none |
 | `alert_rules` | 8, 13 | the rule head: uid, title, kind, head version, ETag, `paused`, `shard`, `last_eval_at`, `last_eval_status`, `notify_revision` (13) | rules API; the evaluator writes `last_eval_*`; a trigger bumps `notify_revision` | template |
 | `rule_pause_spans` | 14 | one row per pause of a rule: `paused_at`, `resumed_at`, `settled_at` | the pause and resume routes; the evaluator settles; the dispatcher's retention prunes | template |
@@ -98,16 +107,19 @@ History tables add a retention floor to `USING`.
 | `rule_eval_stats` | 9 | per rule and hour: evals, errors, late, missed, durations, missed ranges; daily partitions, 30 days | evaluator (fenced) | template + `eval_health` floor |
 | `data_keys` | 10 | per-organisation data keys wrapped by the KEK | secret store | template |
 | `secrets` | 10, 11 | sealed values owned by a contact point or an organisation | secret store | template |
-| `contact_points` | 11, 15 | name, integrations (`webhook`, `slack`, `email`; a uid keeps its kind), delivery settings, `templates` (15) | contact points API (#600) | template |
+| `contact_points` | 11, 15 | name, integrations (`webhook`, `slack`, `email`; a uid keeps its kind), delivery settings, `templates` (15), `is_fallback` (one live per organisation, #577) | contact points API (#600) | template |
 | `delivery_jobs` | 11, 15, 16 | one job per notification and integration: key, body, claim, status, `template_fallback` (15), `integration_kind` (16) | dispatcher enqueues; workers claim and finish | template |
 | `notification_deliveries` | 11, 14, 15 | one row per attempt or decision, monthly partitions, 13 months; `reason` holds a refusal reason (14 grants its update); `template_fallback` (15) | delivery workers | template + `alert_history` floor |
 | `notify_route_state` | 13 | the organisation's default-route revision | the `contact_points` trigger | template |
-| `dispatch_state` | 13 | the organisation's first ingest (`enabled_at`) | dispatcher (fenced) | template |
+| `dispatch_state` | 13, 17, 19 | the organisation's first ingest (`enabled_at`); the policy switch (17); the progress stamp and its capability (19) | dispatcher (fenced) | template |
 | `notify_groups` | 13 | one aggregation group per rule: next deadline, cutoff, receiver and revisions | dispatcher (fenced) | template |
 | `notify_alerts` | 13 | episodes: one run of a fingerprint in one state | dispatcher (fenced) | template |
 | `nflog_lineages`, `nflog` | 13, 16 | each receiver's lineage per group (`msgid_domain`, 16: its emails' Message-ID domain) and its numbered rows | dispatcher (fenced); retention on every replica | template |
 | `notification_job_log` | 17 | one row per frozen notification job: integration, route, reason, alerts, `truncated`, `outcome`, `attempts`, `finished_at`; monthly partitions, 13 months | delivery workers, in the freeze transaction; the `delivery_jobs_job_log` trigger keeps the outcome | template + `alert_history` floor |
 | `alert_notifications` | 17 | one row per alert a frozen body carries: rule, `labels_hash`, `starts_at`, `sent_as`, `alert_state`; monthly partitions, 13 months | delivery workers, in the freeze transaction | template + `alert_history` floor |
+| `pipeline_alerts`, `pipeline_notify_state` | 19 | the pipeline alerts; each organisation's last watchdog visit, fallback and block | the watchdog | template |
+| `pipeline_lanes`, `pipeline_member_sent` | 19 | one lane per fallback integration (lineage, seq, outstanding job, its outcome); what each lane's receiver holds | the watchdog; the outcome trigger copies a job's outcome | template |
+| `pipeline_integration_health`, `pipeline_integration_outcomes` | 19 | each integration's run of failures; 16 minutes of outcomes | the outcome trigger on `delivery_jobs`; the watchdog prunes | template |
 
 **Cross-organisation reads.** Two `SECURITY DEFINER` functions, executable by `pulsus_app` only,
 return ids and metadata and never tenant content: `rules_for_eval(n, k)` (the live rules of every
@@ -142,7 +154,7 @@ and with their exact rules in the [server configuration table](README.md#configu
 | Routing, grouping and per-route timings | [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Acks, the live feed, MTTA and replay (`state-at`) | [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) (#576 part B) |
 | Per-organisation retention classes | [#641](https://github.com/digitalis-io/pulsus-dash/issues/641) |
-| Watchdog, heartbeat, meta-alerts | [#577](https://github.com/digitalis-io/pulsus-dash/issues/577) |
+| Heartbeat and the alert pack | [#645](https://github.com/digitalis-io/pulsus-dash/issues/645) |
 | Backtest and the TS core twin | [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
 | Link states, drift and re-sync | [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
 | Leader-kill chaos gate and capacity bench | [#591](https://github.com/digitalis-io/pulsus-dash/issues/591) |

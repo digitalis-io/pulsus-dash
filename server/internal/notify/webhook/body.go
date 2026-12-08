@@ -54,9 +54,14 @@ const zeroTime = "0001-01-01T00:00:00Z"
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
 // SelectAlerts orders the alerts firing first, then by startsAt and fingerprint, and keeps the
-// first maxAlerts (0: all); truncated counts the rest. The templates render only these.
+// first maxAlerts (0: all); truncated counts the rest. The templates render only these. A meta
+// notification (#577) is never truncated: the watchdog already capped it at maxAlerts, and its
+// lane records exactly the alerts it carries.
 func (n *Notifier) SelectAlerts(rn *notify.Notification, dc *notify.DeliveryCtx) ([]notify.Alert, int) {
 	alerts := append([]notify.Alert(nil), rn.Alerts...)
+	if rn.GroupKey == notify.MetaGroupKey {
+		return alerts, 0
+	}
 	sort.SliceStable(alerts, func(i, j int) bool {
 		fi, fj := alerts[i].Status == "firing", alerts[j].Status == "firing"
 		if fi != fj {

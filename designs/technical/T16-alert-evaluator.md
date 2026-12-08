@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-12-04 |
+| **Version** | 1.21-rc · 2026-12-04 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
 
 ## 0. Applicability under ADR-0015 and ADR-0014 (2026-11-19)
@@ -116,7 +116,7 @@ SCN-007).
 | [ALR-044](../product/07-alerting.md#alr-044--mobile-alert-handling) | §4.10 PWA push v1; §5.1 ack/silence/escalate API used by T20 (draft) | `e2e:mobile-ack-propagation` |
 | [ALR-045](../product/07-alerting.md#alr-045--rule-history-view) | §4.16 rule history + summary line; §5.1 `…/rules/{uid}/history` (#576 part A) | `itest:rule-history-summary` |
 | [ALR-046](../product/07-alerting.md#alr-046--rule-versions-and-beforeafter-backtest) | §4.5 before/after backtest of two versions | `itest:before-after-backtest` |
-| [ALR-047](../product/07-alerting.md#alr-047--per-instance-breakdown-and-evaluation-health) | §4.2 T16-011 missed-evaluation watchdog, T16-037 late and missed ticks; §4.16 per-instance grid; §5.1 per-instance history and the instance routes (#576 part A) | `chaos:rule-not-evaluating` (3 skipped intervals → alert); `itest:leader-catchup`; `itest:rule-history-summary` |
+| [ALR-047](../product/07-alerting.md#alr-047--per-instance-breakdown-and-evaluation-health) | §4.2 T16-011 pipeline watchdog ([ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)), T16-037 late and missed ticks; §4.16 per-instance grid; §5.1 per-instance history and the instance routes (#576 part A) | `chaos:rule-not-evaluating` (2 skipped intervals → alert within one visit gap); `itest:leader-catchup`; `itest:rule-history-summary` |
 | [ALR-048](../product/07-alerting.md#alr-048--calendar-heatmap-of-incidents) | §4.16 calendar aggregation over `incidents` | `itest:incident-calendar-counts` |
 | [ALR-049](../product/07-alerting.md#alr-049--transition-explorer) | §4.7 transition stream; §4.16 top flapping panel | `bench:transition-explorer-1e6` |
 | [ALR-050](../product/07-alerting.md#alr-050--segment-trends) | §4.16 incident-hours per segment | `itest:segment-trends-reference` |
@@ -134,7 +134,7 @@ SCN-007).
 | [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body (push: #630) | `golden:default-templates-rca` |
 | [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy`, `fuzz:gotmpl-sandbox` |
 | [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.9 T16-016; T11 `notification_deliveries`; §4.7 membership at freeze and the per-alert notification route (#576 part A) | `itest:delivery-attempt-record` |
-| [ALR-069](../product/07-alerting.md#alr-069--meta-alert-to-a-fallback-route) | §4.9 T16-017 | `itest:meta-alert-fallback` |
+| [ALR-069](../product/07-alerting.md#alr-069--meta-alert-to-a-fallback-route) | §4.9 T16-017; §4.2 T16-011 the watchdog's lanes ([ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)) | `itest:meta-alert-fallback` |
 | [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.9 T16-018 Watchdog through evaluate → route → deliver | `chaos:heartbeat-stops` (evaluator, router, Postgres each stopped → no heartbeat in 2 min) |
 | [ALR-071](../product/07-alerting.md#alr-071--policy-tree-editor-with-traffic-sankey) | §4.8 Sankey over `notification_deliveries` route paths | `itest:sankey-vs-deliveries` |
 | [ALR-072](../product/07-alerting.md#alr-072--routing-simulator) | §4.8 simulator on the dispatcher's compiled tree ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); silences, mute timings, maintenance later | `itest:routing-simulator-parity` |
@@ -172,7 +172,7 @@ SCN-007).
 | [IA-018](../product/02-information-architecture.md#ia-018--context-relevant-alert-count) | §4.15 `context_firing_count` (Context entity set + dependencies) | `e2e:context-alert-count` |
 | [ENT-002](../product/11-enterprise.md#ent-002--service-accounts) | §4.13 ack by service-account token audited as the SA | `itest:sa-token-ack` |
 | [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.13, §4.15 every ack, silence and callback action audited | `itest:audit-alert-actions` |
-| [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.2 one fenced leader lease ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)), takeover ≤ 20 s, T16-006, T16-037; §4.8 idempotent outbox and nflog, T16-013, T16-038, T16-040 ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)) | `chaos:leader-kill` (no missed interval, no duplicate page); `itest:alert-ha-failover`; `itest:dispatch-webhook`; `itest:lease-fencing`; `chaos:pg-failover` |
+| [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.2 one fenced leader lease ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)), takeover ≤ 20 s, T16-006, T16-037; §4.8 idempotent outbox and nflog, T16-013, T16-038, T16-040 ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)) | `chaos:leader-kill` (no missed interval, no duplicate page); `itest:alert-ha-failover`; `itest:dispatch-webhook`; `itest:lease-fencing`; `chaos:pg-failover`; `chaos:leader-paging` |
 | [PRF-041](../product/09-performance-contract.md#prf-041--push-handler-wall-time) | §4.10 PWA push payload pre-rendered as a binary envelope | `bench:push-handler` (with T20 (draft)) |
 | [SCN-006](../product/13-core-flow-storyboard.md#scn-006--one-incident-not-14-alerts) | §4.6 grouping before routing | `e2e:storyboard-f0` (INC-2041 with 14 alerts at 12:23:00) |
 | [SCN-007](../product/13-core-flow-storyboard.md#scn-007--the-page-answers-how-bad-where-what-changed) | §4.8 page deadline, §4.11 default template | `e2e:storyboard-f0` (page ≤ 15 s after first firing) |
@@ -263,7 +263,7 @@ same lease (§4.2.1).
    └─ leader:  ticks → fenced tx ───────── guard FOR SHARE ───►  alert_instances, alert_transitions,
                dispatcher, grouper, timers                         alert_events (idem_key), nflog, delivery_jobs
  every `notifier` replica: delivery workers ── claim SKIP LOCKED ─► delivery_jobs (claim_token)
- watchdog: job_leases('alerting/watchdog'), held off the leader while another candidate lives
+ every replica: pipeline watchdog, lease-free ── row lock SKIP LOCKED ─► pipeline_notify_state (ADR-0078)
 ```
 
 The protocol (acquire, renew, release, guard statements, parameters, local deadline,
@@ -346,14 +346,24 @@ evaluator's planned text is byte-identical to the panel's.
 #### T16-011 — Missed evaluations are recorded and alerted
 **MUST** — A tick that cannot start within one interval MUST be recorded as a **missed
 evaluation** in `rule_eval_stats` (with its scheduled timestamp), and `alert_rules.last_eval_at`
-MUST be updated on every completed tick. A singleton **evaluation watchdog** (every 30 s, under a
-`job_leases('alerting/watchdog')` lease, which the alerting leader MUST NOT hold while another
-candidate is alive) MUST raise the meta-alert "rule not evaluating" to the rule's fallback route for
-any unpaused rule whose `last_eval_at` is older than 3 intervals, so a rule that stops evaluating for
-any reason (stuck query, no leader) pages.
+MUST be updated on every completed tick. A **pipeline watchdog** MUST run on every serving replica
+every 30 s, lease-free, on the Postgres clock, one replica at a time per organisation (its
+`pipeline_notify_state` row locked `FOR UPDATE SKIP LOCKED`, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)).
+It MUST raise `rule_not_evaluating` to the organisation's fallback contact point (T16-017) for any
+live, unpaused rule whose reference time (the newest of `last_eval_at`, its first version's
+creation and its last resume) is more than **2 intervals** old, so a rule that stops evaluating for
+any reason (stuck query, no leader) pages within 3 intervals. Ten or more lagging rules, half of
+four or more live rules, or no leader collapse into one `evaluation_stalled`. The same watchdog
+raises `no_leader` (the bootstrap organisation, leader gap above 30 s), `outbox_stalled` (oldest
+pending event visible more than 60 s ago) and `dispatch_stalled` (a capable progress stamp of the
+current leader's term older than 120 s); detection and enqueue bounds are those of ADR-0078.
+
+*Clarification (#577):* the `alerting/watchdog` lease row stays seeded and unused. The leader gap
+is 0 while the lease is held, else `now − job_leases.vacant_since` (stamped by a graceful release
+and, once per vacancy, by the first watchdog pass that sees an expired lease), always finite.
 
 **Singleton work.** The incident grouper, escalation timers and silence expiry nudges run on the
-alerting leader under its token (T16-006). The evaluation watchdog has its own lease (above); the
+alerting leader under its token (T16-006). The pipeline watchdog runs on every replica (above); the
 hygiene report and retention run under their own `job_leases` leases on the `worker` role
 ([T06](T06-bff-architecture.md) primitive).
 
@@ -366,7 +376,11 @@ answering replica's clock offset, and the requesting organisation's evaluation (
 never evaluated, instances, last evaluation, age of the least recently evaluated rule, evaluations,
 errors, late and missed since the previous whole hour), outbox and delivery backlog (pending and
 oldest age) and per-contact-point delivery health, read under row-level security in one read-only
-snapshot (no organisation sees another's counts). Tick lag p99 is the metric
+snapshot (no organisation sees another's counts), and its `pipeline` health (#577): the
+watchdog's last visit (`lastPassAt`), the leader gap (`leaderGapMs`), the fallback contact point
+(`uid`, `usable`) or `null`, why meta-alerts are `blocked` (`no_fallback`, `no_destination`) or
+`null`, and the pipeline alerts (firing, then resolved in the last 24 h, at most 100) with what each
+lane's receiver holds. Tick lag p99 is the metric
 `dash_alerting_tick_lag_seconds`. Every process MUST export the metrics of ADR-0073 §11 on the
 admin port. Leadership MUST NOT affect `/readyz`.
 
@@ -880,12 +894,20 @@ retrying), "Last 7 d" counts and **contact point health** (success ratio over th
 `expired` counted with the failures, `in_flight` excluded).
 
 #### T16-017 — Meta-alert to the fallback route
-**MUST** — An integration with ≥ 3 consecutive permanent failures, or < 50 % success over 15 min,
-MUST raise a Dash-internal meta-alert ("contact point <name> failing") routed to the tenant's
-**fallback route** (a contact point with `is_fallback`), which MUST NOT be the failing contact
-point, so a broken Slack token can't silence production.
+**MUST** — An integration with ≥ 3 consecutive failed notifications (a failed job at any attempt
+count, an expired one only after a send), or < 50 % success over the last 15 min (outcomes strictly
+inside the window, at least one, no other floor), MUST raise a Dash-internal meta-alert
+`integration_failing` ("contact point <name> failing") to the tenant's **fallback contact point**
+(the one live contact point with `is_fallback`), which MUST NOT be the failing contact point, so a
+broken Slack token can't silence production. The pipeline watchdog (T16-011) enqueues meta-alerts
+itself, as ordinary notification jobs, on one lane per fallback integration with at most one
+outstanding job carrying the lane's full state; a lane advances only on a delivered job; the
+cadence is at once for a lineage's first, then a 5-minute window, a 4-hour repeat, at most 50
+members ([ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)). Integration health is
+recorded by a trigger on `delivery_jobs` (T11 §4.6); the clear holds 10 min.
 
 #### T16-018 — Heartbeat through the whole pipeline
+*Built by [#645](https://github.com/digitalis-io/pulsus-dash/issues/645) (part B of #577).*
 **MUST** — For every org with a heartbeat receiver (and for the deployment, [T19](T19-deployment.md)
 §4.6), an always-firing internal **Watchdog** rule MUST be evaluated by the alerting leader every 30 s
 and MUST emit a fenced `heartbeat` outbox event each tick; the dispatcher routes it on a dedicated
@@ -1516,7 +1538,7 @@ The rule paths above take `{uid}`, like boards; the §5.1 rows that say `{id}` m
 | Data | Store |
 |---|---|
 | Rules (versioned, with optional links), `alert_rule_links` (derived, §4.17), SLOs, contact points, routes, inhibition rules, silences, maintenance windows, mute timings, templates, escalation chains | Postgres |
-| `alert_instances` (current state); `job_leases` rows `alerting/leader` and `alerting/watchdog`, `members` ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)); shard leases only after §4.2.1 | Postgres |
+| `alert_instances` (current state); `job_leases` rows `alerting/leader` (with `vacant_since`) and `alerting/watchdog` (seeded, unused since ADR-0078), `members` ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)); shard leases only after §4.2.1 | Postgres |
 | `alert_events` outbox, `delivery_jobs`, `nflog`, `escalation_timers` | Postgres (outbox rows pruned 7 d after consumption) |
 | `alert_transitions`, `notification_deliveries`, `notification_job_log`, `alert_notifications` | Postgres, monthly partitions, 13-month default retention |
 | `rule_eval_stats`, `noise_reports`, incidents | Postgres |
@@ -1583,11 +1605,13 @@ credentials.
 | Leader crash or pause | Lease expires ≤ 15 s; a standby acquires, restores Pending timers, resumes the durable groups (ADR-0076) and evaluates immediately; a resumed old leader fails its guard and steps down |
 | Leader cut off from PulsusDB only | Rules go Error; the leader yields to a candidate that reaches PulsusDB (ADR-0073 §8) |
 | Delivery worker crash | The claim expires; another worker retries with the same idempotency key (T16-038) |
-| Endpoint failing | Retries, then meta-alert to fallback route; per-alert ✖ in List |
+| Endpoint failing | Retries, then `integration_failing` to the fallback contact point (T16-017); per-alert ✖ in List |
 | Rate limit exceeded | Excess coalesced into one digest (T16-015) |
 | T15 slow | Page sent at the deadline without the origin; updated in place when it arrives |
 | Renderer slow | Send without image |
-| Rule stops evaluating | Watchdog meta-alert after 3 intervals (T16-011) |
+| Rule stops evaluating | `rule_not_evaluating` after 2 intervals, seen within one watchdog visit gap (T16-011) |
+| No leader for more than 30 s | `no_leader` to the bootstrap organisation's fallback, from any replica (ADR-0078) |
+| Dispatcher stuck while the outbox drains | `dispatch_stalled` after 120 s without a progress stamp (ADR-0078) |
 
 ## 10. Testing
 
@@ -1618,7 +1642,14 @@ credentials.
   | `unit:lease-clock-offset` | Fake clocks with ±5 s skew between replicas | Both compute the same tick grid and idempotency keys |
   | `itest:alerting-status` | Single replica, then two | `members` 1 then 2; one `isLeader`; leader `null` while no lease is held |
   | `bench:leader-capacity` | One leader at 8 vCPU; 20k rules, 500k instances, 1 min interval, `pulsus-fake` answering in 50 ms; 2 % of instances change state per tick | Tick lag p99 < 10 s; leader write transactions p99 < 500 ms; renewals never late; state load on takeover ≤ 10 s |
-- `chaos:heartbeat-stops`: stop each of evaluator, dispatcher, delivery worker and Postgres in turn;
+- **Pipeline watchdog** (#577 part A, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)):
+
+  | Gate | Setup | Asserts |
+  |---|---|---|
+  | `itest:meta-alert-fallback` | Contact point A's webhook answers 400 after 10 deliveries; fallback B; 3 failing notifications | B gets one `first` with `pulsus_meta=integration_failing`, `contact_point=A`, `why=consecutive`; no meta job for A; the status shows A failing |
+  | `chaos:rule-not-evaluating` | 2 replicas; a 30 s rule whose query ignores cancellation | enqueued in (L + 60, L + 60 + G] of the last completed tick L, received within 11 s |
+  | `chaos:leader-paging` | 2 replicas: (a) SIGTERM, then kill -9, the leader; (b) every acquire stalled after the leader is killed | (a) no `no_leader`; (b) `no_leader` enqueued in (V + 30, V + 30 + G] of the vacancy V, received within 11 s |
+- `chaos:heartbeat-stops` (#645): stop each of evaluator, dispatcher, delivery worker and Postgres in turn;
   the fake heartbeat receiver sees no heartbeat within 2 min each time, and ≤ 60 s intervals when
   all run.
 - `itest:alerting-no-ingest`: the full alerting suite with a PulsusDB proxy that rejects every
@@ -1718,6 +1749,7 @@ credentials.
 | 1.18-rc | 2026-12-04 | #574 part A: §4.9 the Slack (incoming webhook) and email (SMTP relay) notifiers as built, the kind binding of jobs; T16-014 SMTP replies (4xx retried, 5xx and local stops permanent); T16-019 `TestSlackFieldsClosed` and `TestEmailFieldsClosed`, only mailbox addresses exempt, display names never sent |
 | 1.19-rc | 2026-12-04 | #575 part A, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) (Proposed): §4.8 routing (groups by receiver reference and label set, copies, placement at open and switch, the dispatcher-assigned boundary, merged timings, catch-up, per-rule notify and holds); T16-013 the boundary; T16-025 defaults only for unset root timings, durations at most 365 days; T16-029 per rule in a shared group; §3 and §10 `itest:routing-parity` |
 | 1.20-rc | 2026-12-04 | #576 part A: §4.7 membership at freeze (the alerts each frozen body carries, the payload's alert `key`) and the job outcome kept by a `delivery_jobs` trigger, `notification_job_log` and `alert_notifications` in the T16-009 table; §4.16 the flap count is flap onsets on either kind of row; §5.1 the instance, instance list, history, notification and attempt routes (`state-at` and the live feed are part B); §6 the two tables |
+| 1.21-rc | 2026-12-04 | #577 part A, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md): T16-011 the pipeline watchdog runs lease-free on every replica (one per organisation through a row lock), pages `rule_not_evaluating` after 2 intervals, collapses into `evaluation_stalled`, and raises `no_leader`, `outbox_stalled` and `dispatch_stalled`; the leader gap from `vacant_since`; T16-017 the integration verdict (consecutive failures from a trigger, the exact 15-minute ratio, no floor) and meta-alerts enqueued directly on serialised lanes to the fallback contact point; T16-039 the status's `pipeline` member; T16-018 moves to #645 (part B); §3, §9 and §10 (`itest:meta-alert-fallback`, `chaos:rule-not-evaluating`, `chaos:leader-paging`) |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

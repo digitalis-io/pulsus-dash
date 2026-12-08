@@ -50,6 +50,9 @@ const (
 	pruneBatch = 10000
 	// defaultJobLifetime is a delivery job's lifetime when Options.JobLifetime is 0.
 	defaultJobLifetime = 24 * time.Hour
+	// progressEvery is how often an organisation's completed flush passes are stamped (#577: the
+	// watchdog's dispatch_stalled reads the stamp).
+	progressEvery = 10 * time.Second
 )
 
 // Timing are a route's group timings (T16 §4.8): the first deadline of a group is GroupWait
@@ -121,6 +124,10 @@ type Dispatcher struct {
 	cuts         map[core.OrgID]*cut
 	pendingSince map[core.OrgID]time.Time
 	cache        *policy.Cache
+	// termStamped marks the organisations whose term-start capability write committed in this
+	// term; stampedAt is each organisation's last progress stamp (#577).
+	termStamped map[core.OrgID]bool
+	stampedAt   map[core.OrgID]time.Time
 
 	hooks hooks
 }
@@ -219,7 +226,8 @@ func New(o Options) (*Dispatcher, error) {
 	}
 	return &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{}, stalled: map[groupRef]bool{},
 		stallCursor: map[core.OrgID][32]byte{}, stallTries: map[groupRef]int{},
-		pruneBatch: pruneBatch, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache()}, nil
+		pruneBatch: pruneBatch, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache(),
+		termStamped: map[core.OrgID]bool{}, stampedAt: map[core.OrgID]time.Time{}}, nil
 }
 
 // writer is the term's fenced writer (*leader.Writer; the itests' own).
@@ -359,6 +367,8 @@ func (d *Dispatcher) flushRounds(ctx context.Context, w writer, order []core.Org
 	tail := map[core.OrgID]bool{}       // the organisation's trailing stalled retry was taken
 	capped := map[core.OrgID][32]byte{} // a group the cap cut short in the leading turn
 	cappedOK := map[core.OrgID]bool{}   // capped holds one
+	failedOrg := map[core.OrgID]bool{}  // a flush or due read of the organisation failed this pass
+	drained := map[core.OrgID]bool{}    // the organisation had no healthy due group left this pass
 	// attempt flushes one deadline of gh; limit > 0 bounds it. It reports whether it committed.
 	attempt := func(org core.OrgID, gh [32]byte, limit time.Duration) (bool, bool, error) {
 		ref := groupRef{org, gh}
@@ -373,6 +383,7 @@ func (d *Dispatcher) flushRounds(ctx context.Context, w writer, order []core.Org
 				return false, false, err
 			}
 			d.failed("flush", org, err)
+			failedOrg[org] = true
 			d.stalled[ref] = true
 			return false, false, nil
 		}
@@ -413,6 +424,7 @@ func (d *Dispatcher) flushRounds(ctx context.Context, w writer, order []core.Org
 							return err
 						}
 						d.failed("due", org, err)
+						failedOrg[org] = true
 						continue
 					}
 					if !inBudget() {
@@ -446,7 +458,11 @@ func (d *Dispatcher) flushRounds(ctx context.Context, w writer, order []core.Org
 					return err
 				}
 				d.failed("due", org, err)
+				failedOrg[org] = true
 				continue
+			}
+			if len(due) == 0 {
+				drained[org] = true
 			}
 			if len(due) == 0 && !tail[org] {
 				// No healthy due group left: one stalled group, with the normal deadline: the
@@ -467,6 +483,39 @@ func (d *Dispatcher) flushRounds(ctx context.Context, w writer, order []core.Org
 				}
 			}
 		}
+	}
+	if err := d.stampProgress(ctx, w, order, drained, failedOrg); err != nil {
+		return err
+	}
+	return nil
+}
+
+// stampProgress stamps the organisations whose flush pass completed (no healthy due group left,
+// nothing failed), each at most every 10 s, in one fenced write each (#577: dispatch_stalled). A
+// fenced or ended term is returned; any other failure is counted and left for the next pass.
+func (d *Dispatcher) stampProgress(ctx context.Context, w writer, order []core.OrgID, drained, failedOrg map[core.OrgID]bool) error {
+	token := w.Fence().Token
+	for _, org := range order {
+		if !drained[org] || failedOrg[org] {
+			continue
+		}
+		if at, ok := d.stampedAt[org]; ok && time.Since(at) < progressEvery {
+			continue
+		}
+		err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+			if err := tx.MarkDispatcher(ctx); err != nil { // dispatch_state is guarded (#575)
+				return err
+			}
+			return tx.StampFlushProgress(ctx, token)
+		})
+		if err != nil {
+			if fatal(ctx, err) {
+				return err
+			}
+			d.failed("stamp", org, err)
+			continue
+		}
+		d.stampedAt[org] = time.Now()
 	}
 	return nil
 }
@@ -493,6 +542,8 @@ func (d *Dispatcher) endTermLocked() {
 	clear(d.stallTries)
 	clear(d.cuts)
 	clear(d.pendingSince)
+	clear(d.termStamped)
+	clear(d.stampedAt)
 	d.m.groups.Set(0)
 	d.m.pending.Set(0)
 }

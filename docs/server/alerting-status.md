@@ -38,7 +38,18 @@ on leadership.
     { "uid": "ops", "name": "Ops", "isDefault": true, "health": "healthy", "successRatio": 1, "pending": 2,
       "delivered1h": 14, "failed1h": 0, "lastDeliveredAt": 1799999990000, "lastFailedAt": null }
   ],
-  "contactPointsTruncated": false
+  "contactPointsTruncated": false,
+  "pipeline": {
+    "lastPassAt": 1800000002000, "leaderGapMs": 0,
+    "fallback": { "uid": "pager", "usable": true }, "blocked": null,
+    "alerts": [
+      { "kind": "integration_failing", "subject": "ops/hook", "state": "firing", "since": 1799999700000,
+        "resolvedAt": null, "delivered": { "page": "firing" },
+        "detail": { "why": "consecutive", "contactPoint": "Ops", "consecutiveFailures": "3",
+                    "delivered15m": "1", "outcomes15m": "4" } }
+    ],
+    "alertsTruncated": false
+  }
 }
 ```
 
@@ -54,6 +65,7 @@ on leadership.
 | `outbox` | events the dispatcher has not ingested, and the age of the oldest since it became visible |
 | `delivery` | unfinished delivery jobs, and how long the oldest due one has waited (`0` while none is due yet, for example in a retry backoff) |
 | `contactPoints` | each live contact point, by name then uid, at most 1,000 (`contactPointsTruncated` beyond): its unfinished notification jobs (`pending`) and its [delivery health](#contact-point-health) over the last hour |
+| `pipeline` | the organisation's pipeline health (#577, [pipeline watchdog](alert-watchdog.md)): `lastPassAt`, the watchdog's last visit by any replica (`null`: never); `leaderGapMs`, 0 while the leader lease is held, else the time since it became vacant; `fallback`, the live fallback contact point and whether one of its integrations is enabled (`null`: none); `blocked`, `no_fallback` or `no_destination` while meta-alerts cannot be sent, else `null`, derived like `fallback` from this snapshot's live fallback contact point; `alerts`, the firing pipeline alerts then those resolved in the last 24 hours (at most 100, `alertsTruncated` beyond), each with what every lane of the fallback shown holds (`delivered`, by integration uid: `firing`, `maybe_firing` or `resolved`; empty for a fallback that has received nothing yet) and its `detail` |
 
 Times are ms since the epoch, ages ms on the Postgres clock, never negative.
 

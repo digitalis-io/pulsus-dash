@@ -108,6 +108,8 @@ embedded in the binary.
    built, the dispatcher does not run (its retention does) and `alerting delivery disabled: no
    notification is enqueued or sent` is logged at `warn`. The integrations (the webhook) are
    registered under the egress policy on every start, so the contact-point API works either way.
+   The [pipeline watchdog](alert-watchdog.md) starts on every replica, delivery enabled or not
+   (without delivery it detects and records, and enqueues nothing): one pass now, then every 30 s.
 9. Listen on `server.listen`. Open the [admin listener](alerting-status.md#the-admin-listener)
    on `server.admin_listen` (`GET` and `HEAD /metrics` only) and log `msg="admin listening" addr=…`, or
    `admin listener disabled` for `""`; a bind failure exits 1 (`admin listen: …`). Then log

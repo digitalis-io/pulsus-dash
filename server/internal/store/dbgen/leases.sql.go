@@ -69,7 +69,7 @@ func (q *Queries) PruneMembers(ctx context.Context) error {
 }
 
 const releaseLease = `-- name: ReleaseLease :execrows
-UPDATE job_leases SET expires_at = '-infinity' WHERE job_key = $1 AND holder = $2 AND expires_at > now()
+UPDATE job_leases SET expires_at = '-infinity', vacant_since = now() WHERE job_key = $1 AND holder = $2 AND expires_at > now()
 `
 
 type ReleaseLeaseParams struct {
@@ -78,7 +78,8 @@ type ReleaseLeaseParams struct {
 }
 
 // ReleaseLease is by holder, not token: a holder id is unique per process, so this releases
-// whatever this process holds, including a lease whose acquire response was lost.
+// whatever this process holds, including a lease whose acquire response was lost. It stamps the
+// vacancy at its own now() (#577: the leader gap).
 func (q *Queries) ReleaseLease(ctx context.Context, arg ReleaseLeaseParams) (int64, error) {
 	result, err := q.db.Exec(ctx, releaseLease, arg.JobKey, arg.Holder)
 	if err != nil {

@@ -46,6 +46,9 @@ func liveStatus() core.AlertingStatus {
 		},
 		Self:        memberB,
 		ClockOffset: 1500 * time.Microsecond,
+		Pipeline: core.PipelineStatus{LastPassAt: statusNow.Add(-10 * time.Second), Fallback: &core.PipelineFallback{UID: "pager", Usable: true},
+			Alerts: []core.PipelineAlert{{Kind: core.PipelineIntegrationFailing, Subject: "ops/hook", State: "firing", Since: statusTick,
+				Delivered: map[string]string{"hook": "firing"}, Detail: map[string]string{"why": "ratio"}}}},
 	}
 }
 
@@ -84,7 +87,10 @@ func TestAlertingStatusRoute(t *testing.T) {
 			`"leader":{"instance":"01938a3b-0000-7000-8000-00000000000a","leaseExpiresAt":1800000010000,"name":"host-a","since":1799996400000,"token":7,"version":"1.0.0"},` +
 			`"members":[{"heartbeatAt":1799999999000,"instance":"01938a3b-0000-7000-8000-00000000000a","isLeader":true,"name":"host-a","roles":["all"],"startedAt":1799992800000,"version":"1.0.0"},` +
 			`{"heartbeatAt":1799999998000,"instance":"01938a3b-0000-7000-8000-00000000000b","isLeader":false,"name":"host-b","roles":["all"],"startedAt":1799996400000,"version":"1.0.0"}],` +
-			`"mode":"leader","outbox":{"oldestAgeMs":5000,"pending":2},"postgres":{"synchronousStandby":false},` +
+			`"mode":"leader","outbox":{"oldestAgeMs":5000,"pending":2},` +
+			`"pipeline":{"alerts":[{"delivered":{"hook":"firing"},"detail":{"why":"ratio"},"kind":"integration_failing","resolvedAt":null,` +
+			`"since":1799999980000,"state":"firing","subject":"ops/hook"}],"alertsTruncated":false,"blocked":null,` +
+			`"fallback":{"uid":"pager","usable":true},"lastPassAt":1799999990000,"leaderGapMs":0},"postgres":{"synchronousStandby":false},` +
 			`"self":"01938a3b-0000-7000-8000-00000000000b","shards":1}`
 		if string(got) != want {
 			t.Errorf("body\n%s\nwant\n%s", got, want)

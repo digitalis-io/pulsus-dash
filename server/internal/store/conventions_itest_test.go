@@ -81,7 +81,9 @@ func TestSchemaConventions(t *testing.T) {
 				"contact_points", "delivery_jobs", "notification_deliveries", "notification_deliveries_r13", "notification_deliveries_r13_" + now.Format("2006_01"), "redaction_policies",
 				"notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog",
 				"notification_job_log", "notification_job_log_r13", "notification_job_log_r13_" + now.Format("2006_01"),
-				"alert_notifications", "alert_notifications_r13", "alert_notifications_r13_" + now.Format("2006_01")} {
+				"alert_notifications", "alert_notifications_r13", "alert_notifications_r13_" + now.Format("2006_01"),
+				"pipeline_alerts", "pipeline_notify_state", "pipeline_lanes", "pipeline_member_sent", "pipeline_integration_health",
+				"pipeline_integration_outcomes"} {
 				if !seen[want] {
 					t.Errorf("table %s is missing", want)
 				}

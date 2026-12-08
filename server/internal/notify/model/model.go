@@ -13,6 +13,10 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
+// MetaGroupKey is the group key of the pipeline watchdog's meta notifications (#577): never a
+// dispatcher group. Such a job already carries no more alerts than its integration sends.
+const MetaGroupKey = "@meta"
+
 // Notification is the payload of a delivery job (delivery_jobs.payload, written by #601): one
 // aggregation group's alerts, already filtered by sendResolved.
 type Notification struct {
