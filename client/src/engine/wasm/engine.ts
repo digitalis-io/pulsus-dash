@@ -383,6 +383,8 @@ class EngineHost implements Backend {
   private readonly statWaits: ((json: string) => void)[] = [];
   /** #69 Part 1: the text resources each worker gets at its start; the faces asked for. */
   text: TextResources | null = null;
+  /** While `boot` waits for the status and the text: fails the boot (#651 r1). */
+  private bootFailed: () => void = () => undefined;
   private readonly faces = new Map<string, Promise<Uint8Array | null>>();
   /** The test build's hooks waiting for their reply, by request. */
   private readonly hookWaits = new Map<number, (json: string) => void>();
@@ -717,9 +719,20 @@ class EngineHost implements Backend {
     this.faultOf = await bootFaults();
     const render = this.start(this.faultOf(false));
     this.render = render;
+    // #651 r1: after its status the worker set may still fail (the pool's start, a pool worker, a
+    // panic, a trap) while the text loads: that fails the boot, so the next tier runs. Before the
+    // status a failure settles the status itself, as it always did.
+    const failed = new Promise<never>((_, reject) => {
+      void render.status.then((st) => {
+        if (st === null) return;
+        this.bootFailed = () => {
+          reject(Object.assign(new Error('engine status worker-error'), { name: 'EngineBoot' }));
+        };
+      });
+    });
     let s: Status | null;
     try {
-      [s, this.text] = await Promise.all([render.status, text]);
+      [s, this.text] = await Promise.race([Promise.all([render.status, text]), failed]);
     } catch (e) {
       render.terminate();
       this.state = 'dead';
@@ -997,8 +1010,12 @@ class EngineHost implements Backend {
       return;
     }
     // While booting the status settles null and `boot` rejects with why: the caller tries the next
-    // tier (`bootChain.ts`), so the session is not marked here.
-    if (this.state === 'booting') return;
+    // tier (`bootChain.ts`), so the session is not marked here. A failure after a ready status
+    // (the text still loading, #651) rejects the boot the same way.
+    if (this.state === 'booting') {
+      this.bootFailed();
+      return;
+    }
     if (this.state === 'ready' && !this.drawn && !this.restarted && this.tier === 't1') {
       // WebGPU failed on its first frames (a shader, a pipeline, the driver): WebGL2 next, before
       // Canvas 2D (T03 §9.2).

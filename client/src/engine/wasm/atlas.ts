@@ -115,23 +115,29 @@ interface LoadedAtlas {
   readonly face: Uint8Array;
 }
 
-/** An atlas JSON, then its pages and its UI face together (#651). */
+/**
+ * An atlas JSON, then its pages and its UI face together (#651). Its font is checked first: one
+ * the manifest does not list, lists with another hash, or the build does not hold is
+ * `AtlasStale`, and its face is never fetched (`warn` once per load).
+ */
 async function loadAtlas(
   jsonUrl: string,
   manifest: readonly ManifestFile[] | null,
+  warn: (msg: string) => void,
 ): Promise<LoadedAtlas> {
   const json = await fetchVerified(jsonUrl, manifest);
   const parsed = JSON.parse(new TextDecoder().decode(json)) as {
     source: AtlasSource;
     pages: { file: string }[];
   };
+  if (!verifyAtlas(manifest, [parsed.source], warn).ok) throw new AtlasStale('atlas-stale');
+  const faceUrl = byName(UI_FONT_URLS, parsed.source.file);
+  if (faceUrl === undefined) throw new AtlasStale('atlas-stale');
   const pageUrls = parsed.pages.map((p) => {
     const url = byName(ATLAS_URLS, p.file);
     if (url === undefined) throw new Error(`no atlas page ${p.file}`);
     return url;
   });
-  const faceUrl = byName(UI_FONT_URLS, parsed.source.file);
-  if (faceUrl === undefined) throw new Error(`no font ${parsed.source.file}`);
   const [face, ...pages] = await Promise.all(
     [faceUrl, ...pageUrls].map((u) => fetchVerified(u, manifest)),
   );
@@ -141,23 +147,22 @@ async function loadAtlas(
 
 /**
  * Loads and verifies the text resources (plan §4.1): the manifest, then every atlas at once (#651):
- * its JSON, then its pages and its UI face together. Each atlas's font is checked against its
- * manifest hash once all are in. Rejects with `AtlasStale` on a stale atlas, with another error
- * when a file does not load (both keep the page on Canvas 2D). The result keeps the files' order.
+ * its JSON, its font checked against the manifest's hash, then its pages and its UI face together,
+ * each fetched with its manifest SHA-384. Rejects with `AtlasStale` on a stale atlas (a font the
+ * manifest does not list or lists with another hash, or that the build does not hold), with
+ * another error when a file does not load (both keep the page on Canvas 2D). The result keeps the
+ * files' order.
  */
 export async function loadText(): Promise<TextResources> {
   const manifest = await manifestFiles(globalThis.fetch.bind(globalThis));
   const jsonUrls = Object.entries(ATLAS_URLS).filter(([k]) => k.endsWith('.json'));
-  const loads = jsonUrls.map(([, url]) => loadAtlas(url, manifest));
-  const loaded = await Promise.all(loads);
-  const check = verifyAtlas(
-    manifest,
-    loaded.map((a) => a.source),
-    (m) => {
-      console.warn(m);
-    },
-  );
-  if (!check.ok) throw new AtlasStale('atlas-stale');
+  let warned = false;
+  const warn = (m: string): void => {
+    if (warned) return;
+    warned = true;
+    console.warn(m);
+  };
+  const loaded = await Promise.all(jsonUrls.map(([, url]) => loadAtlas(url, manifest, warn)));
   return {
     atlases: loaded.map((a) => ({ json: a.json, pages: a.pages })),
     faces: loaded.map((a) => ({ file: a.source.file, bytes: a.face })),

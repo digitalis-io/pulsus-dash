@@ -137,9 +137,9 @@ describe('a stale atlas is checked before its face (#651 r1 #2)', () => {
     expect(e).toBeInstanceOf(AtlasStale);
     const stale = setup.interFont ?? MONO;
     expect(f.requests.map((r) => r.name)).not.toContain(stale);
-    expect(warn.mock.calls.filter((c) => c[0] === 'pulsus engine: atlas-stale').length).toBe(
-      setup.noManifest ? 0 : 1,
-    );
+    // At most once: a font is warned about once per page (`verifyAtlas`), and the cases share it.
+    expect(warn.mock.calls.every((c) => c[0] === 'pulsus engine: atlas-stale')).toBe(true);
+    expect(warn.mock.calls.length).toBeLessThanOrEqual(1);
   });
 
   it.each(cases)(
