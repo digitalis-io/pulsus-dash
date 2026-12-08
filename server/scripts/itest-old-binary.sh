@@ -27,11 +27,11 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 
 # RUN_PATTERN selects every Test*OldBinary test (any valid Go identifier between Test and
-# OldBinary, digits and _ included) and the heartbeat's two named ones (#645); PASS_PATTERN is a
+# OldBinary, digits and _ included) and the heartbeat's three named ones (#645); PASS_PATTERN is a
 # top-level PASS line of one of them.
 # The selector assumes ASCII Test*OldBinary names (the repository's test names are ASCII).
-RUN_PATTERN='^(Test[A-Za-z0-9_]*OldBinary|TestHeartbeatOldWorker|TestContactOldBinaryPut)$'
-PASS_PATTERN='^--- PASS: (Test[A-Za-z0-9_]*OldBinary|TestHeartbeatOldWorker|TestContactOldBinaryPut) \('
+RUN_PATTERN='^(Test[A-Za-z0-9_]*OldBinary|TestHeartbeatOldBinaryRoll|TestHeartbeatOldWorker|TestContactOldBinaryPut)$'
+PASS_PATTERN='^--- PASS: (Test[A-Za-z0-9_]*OldBinary|TestHeartbeatOldBinaryRoll|TestHeartbeatOldWorker|TestContactOldBinaryPut) \('
 
 # self_test checks both patterns: Go's -run selection over a fixture package of test names (in
 # build/, removed on exit), and the PASS lines over sample go test output.
