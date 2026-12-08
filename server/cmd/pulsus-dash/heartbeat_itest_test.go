@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -148,25 +149,16 @@ func TestHeartbeatOnlyOrgTakeover(t *testing.T) {
 			a.signal(t, syscall.SIGKILL)
 			_, tokB := waitLeader(t, p.db.SuperURL, holderA, 40*time.Second)
 			term := leaseStart(t, p.db.SuperURL)
+			// The new leader continues the schedule (its first tick finds sched_at + P ahead): the
+			// heartbeat goes on from its term start, whichever leader scheduled the target.
 			firstCommit(t, p.db.SuperURL, tokB, time.Minute)
-			ownTick, _ := time.Parse(time.RFC3339Nano, storetest.QueryString(t, p.db.SuperURL,
-				"SELECT min(body->>'t') FROM alert_events WHERE kind = 'heartbeat' AND fencing >= $1", tokB))
-			deadline := time.Now().Add(2 * time.Minute)
-			var own time.Time
-			for own.IsZero() {
-				for _, x := range p.hb.Arrivals() {
-					if !x.Tick.Before(ownTick) {
-						own = x.At
-						break
-					}
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("no arrival scheduled by the new leader within 2 min of its term start")
-				}
-				time.Sleep(200 * time.Millisecond)
+			own := p.hb.WaitArrival(t, term, 2*time.Minute)
+			if lim := term.Add(30*time.Second + 2*time.Second + p.budget.W); own.At.After(lim) {
+				t.Errorf("the first arrival after the new term %v after its start, want ≤ 30 s + 2 s + W", own.At.Sub(term))
 			}
-			if lim := term.Add(30*time.Second + 2*time.Second + p.budget.W); own.After(lim) {
-				t.Errorf("the new leader's first arrival %v after its term start, want ≤ 30 s + 2 s + W", own.Sub(term))
+			time.Sleep(2 * time.Minute)
+			if as := p.hb.Between(own.At.Add(-time.Millisecond), time.Now()); notifytest.MaxGap(as) > 60*time.Second || len(as) < 2 {
+				t.Errorf("after the takeover: %d arrivals, largest gap %v; want the heartbeat to go on, gaps ≤ 60 s", len(as), notifytest.MaxGap(as))
 			}
 			if n := storetest.QueryInt(t, p.db.SuperURL, `SELECT count(*) FROM (SELECT send_at, integration_uid FROM delivery_jobs
 				WHERE send_at IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1) x`); n != 0 {
