@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -296,6 +298,11 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 			proxy   func(p *claimProxy, exp time.Time)
 			sent    bool
 			reqs    int // requests the receiver gets
+			// transit, when set, holds each request from its arrival until transit(arrival, expiry)
+			// before the receiver records and answers it; late: the record is past the expiry and
+			// within the 5 s send timeout of the arrival.
+			transit func(arrived, exp time.Time) time.Time
+			late    bool
 		}
 		sleepAt := func(at notify.HookPoint, until func(exp time.Time) time.Time) func(time.Time) func(notify.HookPoint, *notify.HookInfo) bool {
 			return func(exp time.Time) func(notify.HookPoint, *notify.HookInfo) bool {
@@ -328,10 +335,15 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 			{name: "k held at the send boundary", hook: sleepAt(notify.HookBeforeSend, pastExp)},
 			{name: "e backoff past expiry", answer: retryAfter("10"), reqs: 1},
 			{name: "f backoff inside E", answer: retryAfter("1"), sent: true, reqs: 2},
-			{name: "l sent before expiry, answered after it", answer: func(_ int, w http.ResponseWriter, _ *http.Request) {
-				time.Sleep(hbE + 500*time.Millisecond) // the send started at the target; its 5 s timeout outlasts the expiry
-				w.WriteHeader(http.StatusOK)
-			}, sent: true, reqs: 1},
+			// (l) The send starts before the expiry and reaches the receiver (recorded) only after it,
+			// within the send's 5 s timeout: delivered. (m) The run is held at the notifier boundary
+			// until 0.5 s before the expiry and the receiver answers 4 s after the send started: the
+			// timeout runs from that start, so it is delivered too.
+			{name: "l sent before expiry, received after it", transit: func(_, exp time.Time) time.Time { return exp.Add(500 * time.Millisecond) },
+				sent: true, reqs: 1, late: true},
+			{name: "m held at the boundary before expiry, answered within the timeout", transit: func(arrived, _ time.Time) time.Time {
+				return arrived.Add(4 * time.Second)
+			}, hook: sleepAt(notify.HookBeforeSend, func(exp time.Time) time.Time { return exp.Add(-500 * time.Millisecond) }), sent: true, reqs: 1, late: true},
 			{name: "g claim lost after the mark", timeout: 1000},
 			{name: "h claim reply held past expiry", proxy: func(p *claimProxy, exp time.Time) { p.arm(exp.Add(time.Second)) }},
 			{name: "i claim reply held then 1 s after the mark", proxy: func(p *claimProxy, exp time.Time) { p.arm(exp.Add(-500 * time.Millisecond)) },
@@ -351,7 +363,21 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 				if answer == nil {
 					answer = status(200)
 				}
-				rc := newReceiver(t, answer)
+				var rc *receiver
+				var arrivedMu sync.Mutex
+				var arrivals []time.Time
+				var expAt time.Time // set once the job is parked
+				if x.transit != nil {
+					rc = newTransitReceiver(t, func(arrived time.Time) {
+						arrivedMu.Lock()
+						arrivals = append(arrivals, arrived)
+						e := expAt
+						arrivedMu.Unlock()
+						time.Sleep(time.Until(x.transit(arrived, e)))
+					}, answer)
+				} else {
+					rc = newReceiver(t, answer)
+				}
 				cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 2, TimeoutSeconds: 5, Heartbeat: true,
 					Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
 				sendIn := x.sendIn
@@ -363,6 +389,9 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 					timeout = 5000
 				}
 				id, target, exp := e.parkHB(t, cp, sendIn, timeout)
+				arrivedMu.Lock()
+				expAt = exp
+				arrivedMu.Unlock()
 				o := wopts{workers: 2}
 				var p *claimProxy
 				if x.proxy != nil {
@@ -440,6 +469,15 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 					WHERE d.job_id = $1 AND d.attempt >= 1 AND d.at >= j.expires_at`, id)
 				if started != 0 {
 					t.Errorf("%d sends marked at or after expires_at", started)
+				}
+				if x.late {
+					reqs := rc.all()
+					arrivedMu.Lock()
+					got := append([]time.Time(nil), arrivals...)
+					arrivedMu.Unlock()
+					if len(reqs) != 1 || len(got) != 1 || !reqs[0].at.After(exp) || reqs[0].at.Sub(got[0]) > 5*time.Second {
+						t.Errorf("recorded %v, arrived %v, expiry %v: want recorded after the expiry, within 5 s of the arrival", reqs, got, exp)
+					}
 				}
 				switch x.name[0] {
 				case 'a', 'h', 'j':
@@ -534,4 +572,23 @@ func TestOldClaimSkipsHeartbeat(t *testing.T) {
 			_ = id
 		})
 	}
+}
+
+// newTransitReceiver is newReceiver whose every request is first held by hold(arrival) (a slow
+// network or receiver), then recorded and answered.
+func newTransitReceiver(t *testing.T, hold func(arrived time.Time), answer func(i int, w http.ResponseWriter, r *http.Request)) *receiver {
+	t.Helper()
+	rc := &receiver{}
+	rc.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived := time.Now()
+		b, _ := io.ReadAll(r.Body)
+		hold(arrived)
+		rc.mu.Lock()
+		i := len(rc.reqs)
+		rc.reqs = append(rc.reqs, req{at: time.Now(), header: r.Header.Clone(), body: b, path: r.URL.RequestURI()})
+		rc.mu.Unlock()
+		answer(i, w, r)
+	}))
+	t.Cleanup(rc.Close)
+	return rc
 }

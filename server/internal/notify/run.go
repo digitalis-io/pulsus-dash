@@ -675,18 +675,16 @@ func (r *job) ctx(attempt int64) *DeliveryCtx {
 
 // send runs Send inside one UseAll over the integration's secrets (T16-022): the values exist
 // only inside it and are zeroed when it returns; its error is the secret store's SendError. A
-// strict job's expiry is checked once more immediately before the notifier is called, and its
-// send's deadline is never past it: started is false when the send did not start.
+// strict job's expiry is checked once more immediately before the notifier is called: started is
+// false when the send did not start. The send's start and deadline are taken at that boundary,
+// after the secrets are open, so no delay before it shortens the timeout (a test job's deadline is
+// still capped at its expiry, sendDeadline).
 func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool) {
 	w := r.w
 	dc := r.ctx(attempt)
-	start := time.Now()
-	dl := r.sendDeadline(start)
-	dc.Timeout = max(dl.Sub(start), 0)
-	sctx, cancel := context.WithDeadline(ctx, dl)
-	defer cancel()
 	w.m.inFlight.Inc()
 	var rc Receipt
+	var start time.Time
 	notStarted := false
 	err := secrets.UseAll(r.plain, func(bs [][]byte) error {
 		dc.Secrets = make(map[string][]byte, len(bs))
@@ -699,6 +697,11 @@ func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool) 
 			notStarted = true
 			return nil
 		}
+		start = time.Now()
+		dl := r.sendDeadline(start)
+		dc.Timeout = max(dl.Sub(start), 0)
+		sctx, cancel := context.WithDeadline(ctx, dl)
+		defer cancel()
 		var err error
 		rc, err = r.nt.Send(sctx, &RenderedNotification{Notification: r.n}, dc)
 		return err
