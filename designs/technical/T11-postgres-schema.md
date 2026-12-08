@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.24-rc · 2026-12-08 |
+| **Version** | 1.25-rc · 2026-12-08 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -750,6 +750,26 @@ the advisory lock `hashtextextended('pulsus.cpflags:' ‖ org, 0)`. `contact_poi
 row becomes the fallback; the definer `pipeline_org_ids()` lists the organisations attempted longest
 ago first (`attempted_at`, stamped and committed before each visit), under the policy `pipeline_order` on `pipeline_notify_state` (`TO pulsus_owner` while
 `pulsus.rules_for_eval` is on).
+
+**#645 heartbeat** (migration 20, [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md)):
+`contact_points.is_heartbeat boolean NOT NULL DEFAULT false` (the organisation's heartbeat point;
+CHECK `contact_points_heartbeat_not_fallback` `NOT (is_heartbeat AND is_fallback)`, `NOT VALID`);
+`delivery_jobs.send_at timestamptz` (a parked heartbeat job's target; CHECK `delivery_jobs_parked`
+`send_at IS NULL OR due_at > expires_at`, `NOT VALID`, so no write un-parks a job and a claim by
+`due_at` only reaches it after it expired); `notify_groups` CHECK `notify_groups_no_heartbeat`
+`route_id <> '@heartbeat'` (`NOT VALID`). Two new tables with the RLS template and `SELECT, INSERT,
+UPDATE, DELETE` for `pulsus_app`: `heartbeat_state (org_id → orgs)` (`routed_tick_at`,
+`routed_event_id`, `sched_at`, `sched_tick_at`, `enqueued_at`, `jobs bigint`, `stale_at`, `blocked`
+`no_destination`, `fencing NOT NULL`: the dispatcher's schedule, locked `FOR UPDATE` per ingest) and
+`deployment_heartbeat (org_id → orgs)` (`state` unconfigured, pending, conflict or provisioned,
+`reason`, `reported_at`, `fencing`: the leader's report, read by the status route). The definer
+`heartbeat_org_ids()` (executable by `pulsus_app` only) lists, per organisation under its own
+`pulsus.org_id` as `rules_for_eval()` reads, the organisations with a live heartbeat point: ids
+only. Metadata only (T11-012): a schema-19 binary never writes `is_heartbeat` or `send_at` and never
+reads the new tables. migrate's follow-up step (T11-013) builds `contact_points_heartbeat`, `UNIQUE
+(org_id) WHERE is_heartbeat AND deleted_at IS NULL` (also checked by the API under the
+`pulsus.cpflags:` lock), and `delivery_jobs_ready (org_id, coalesce(send_at, due_at)) WHERE done_at
+IS NULL` (the claim order) concurrently, and validates the three CHECKs.
 
 **#574 Slack and email** (migration 16): `delivery_jobs.integration_kind text NOT NULL DEFAULT
 'webhook'` (the kind a job was enqueued for: written by every enqueue, returned by the claim; a
@@ -1777,3 +1797,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.22-rc | 2026-12-04 | #576 part A (migration 18): §4.13.6 `notification_job_log` (one row per frozen notification job, its outcome kept by the `delivery_jobs_job_log` trigger) and `alert_notifications` (one row per alert in the frozen body); Table 4.11a adds both to `alert_history`; T11-007 names them; T11-013 note on the follow-up indexes built concurrently by `migrate` (`alert_instances_active`, `alert_transitions_rule`) |
 | 1.23-rc | 2026-12-04 | #577 part A (migration 19), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md): §4.6 `job_leases.vacant_since`, the dispatcher's progress columns on `dispatch_state`, the six pipeline tables (alerts, notify state, lanes, member sent, integration health and outcomes), the outcome trigger on `delivery_jobs`, `pipeline_lanes_job`, and the follow-up unique index `contact_points_fallback` |
 | 1.24-rc | 2026-12-08 | #629 (migration 20): §4.6 `alert_rule_idempotency`, a rule create's `Idempotency-Key` for 24 h with the spec hash, the rule it made and the create's 201 answer (replayed verbatim), claimed in the create's transaction (deferred foreign key), pruned by keyed creates |
+| 1.25-rc | 2026-12-08 | #645 (migration 21), [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md): §4.6 `contact_points.is_heartbeat`, `delivery_jobs.send_at`, the CHECKs `contact_points_heartbeat_not_fallback`, `delivery_jobs_parked` and `notify_groups_no_heartbeat`, `heartbeat_state`, `deployment_heartbeat`, the definer `heartbeat_org_ids()`, the follow-up indexes `contact_points_heartbeat` and `delivery_jobs_ready` |
