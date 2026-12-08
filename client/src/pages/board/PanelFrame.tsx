@@ -1368,14 +1368,15 @@ const DataPanelFrame = forwardRef<
           <PanelInstantNote shown={instantIgnored(panel.vis, lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
         </PanelTitles>
+        {/* Always shown (#526): the tools appear on hover and focus only. */}
+        <PanelAlertsTool
+          panelId={panel.id}
+          title={title}
+          unit={originUnit}
+          isOpen={alertsOpen}
+          onOpenChange={setAlertsOpen}
+        />
         <div className={cx(styles['tools'])}>
-          <PanelAlertsTool
-            panelId={panel.id}
-            title={title}
-            unit={originUnit}
-            isOpen={alertsOpen}
-            onOpenChange={setAlertsOpen}
-          />
           <View3dTool entry={view3d} aria-label={t('panel.view3d', { title })} origin={() => el} />
           {explore === null ? (
             <IconButton

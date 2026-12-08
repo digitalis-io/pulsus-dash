@@ -182,7 +182,11 @@ test.describe('e2e:panel-alert-overlays (fake)', () => {
         await page.keyboard.press('Escape');
         await expect(list).toBeHidden();
 
-        // The Inspector of the same panel: the same rows.
+        // The Inspector of the same panel: the same rows. The list scrolled the board; p1's plot
+        // goes back clear of the sticky top bar before the click.
+        await panel(page, 'p1').evaluate((el) => {
+          el.scrollIntoView({ block: 'center' });
+        });
         await inspectP(page);
         await expect(heading(page)).toHaveText('p99 latency');
         const section = page.locator('[data-inspector] [data-section="alerts"]');
