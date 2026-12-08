@@ -41,6 +41,9 @@ linters:
         { pkg: text/template$, desc: "gotmpl-sandbox: the template executor is in-house; only text/template/parse is used (#573)" },
         { pkg: html/template, desc: "gotmpl-sandbox: the template executor is in-house; only text/template/parse is used (#573)" },
         { pkg: time/tzdata, desc: "gotmpl-sandbox: tz reads only the embedded zone copy (#573)" } ] },
+      # #630 §3.1: the push link codec is a leaf (the config check and the templates import it).
+      pushlink-leaf: { files: ["**/internal/notify/pushlink/**"], deny: [
+        { pkg: github.com/digitalis-io/pulsus-dash, desc: "pushlink-leaf: the push link codec imports only the standard library (#630)" } ] },
       modules-from-callers: { files: ["$all", "!**/internal/pulsusdb/prom/**", "!**/internal/pulsusdb/logs/**", "!**/internal/gateway/**",
           "!**/internal/alerting/pdbsource/**", "!**/internal/alerting/spec/**"], deny: [
         { pkg: github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom, desc: "only the language modules' callers import a language module: internal/gateway, the alert query source and the rule spec today (T06-028, ADR-0018 §3, §4)" },
