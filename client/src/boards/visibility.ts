@@ -24,8 +24,19 @@ function inViewport(el: Element): boolean {
   return r.top < vh && r.bottom > 0 && r.left < vw && r.right > 0;
 }
 
-/** One IntersectionObserver: root null (the viewport), rootMargin '0px', threshold 0. */
-export function createVisibilityTracker(): VisibilityTracker {
+export interface TrackerOptions {
+  /** The observer's `rootMargin`: '0px' (the viewport itself) by default. */
+  readonly rootMargin?: string;
+  /** Report an element already in the viewport at once (#649); true by default. */
+  readonly seed?: boolean;
+}
+
+/**
+ * One IntersectionObserver: root null (the viewport), threshold 0, rootMargin '0px' unless given
+ * (the board grid's near tracker watches a margin around the viewport, #652).
+ */
+export function createVisibilityTracker(opts: TrackerOptions = {}): VisibilityTracker {
+  const seed = opts.seed ?? true;
   const IO = (globalThis as { IntersectionObserver?: typeof IntersectionObserver })
     .IntersectionObserver;
   if (typeof IO !== 'function') return ALWAYS_VISIBLE;
@@ -34,7 +45,7 @@ export function createVisibilityTracker(): VisibilityTracker {
     (entries) => {
       for (const e of entries) targets.get(e.target)?.(e.isIntersecting);
     },
-    { root: null, rootMargin: '0px', threshold: 0 },
+    { root: null, rootMargin: opts.rootMargin ?? '0px', threshold: 0 },
   );
   return {
     observe(el, cb) {
@@ -43,7 +54,7 @@ export function createVisibilityTracker(): VisibilityTracker {
       // #649: an element already in the viewport is reported at once, so a panel in view runs on
       // the render after it mounts rather than a frame later, at the observer's first report (which
       // follows, as every change does). An element with no box waits for the observer.
-      if (inViewport(el)) cb(true);
+      if (seed && inViewport(el)) cb(true);
       return () => {
         if (targets.get(el) === cb) targets.delete(el);
         io.unobserve(el);

@@ -8,8 +8,25 @@
  * refused and gaps stay, as with the keyboard. A drop is reported only when the moved panel fits
  * the server's limits and overlaps nothing; otherwise the grid is reset to the draft and
  * `onBlocked` announces it.
+ *
+ * Off-screen panels (#652): a panel outside the viewport renders as a placeholder (its card and
+ * title, in its own grid cell, so nothing shifts) until it comes within a viewport's height of the
+ * viewport (`NEAR_MARGIN`); then it renders, and stays rendered. The panels in view render with the
+ * grid's first render, placed from the grid's box and their rows, so they plan and send their
+ * queries before the rest of the board renders; the ones near the viewport follow on the near
+ * observer's first report. Without an IntersectionObserver, or when the grid has no box to place
+ * them against, every panel renders. A panel added after the first render renders at once.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   GridLayout,
   noCompactor,
@@ -21,7 +38,9 @@ import 'react-grid-layout/css/styles.css';
 import type { PanelSpec } from '../../api/types';
 import type { LayoutItem } from '../../boards/editorState';
 import { COLS, GAP, GRID_LIMITS, placeable, ROW } from '../../boards/layout';
+import { createVisibilityTracker, type VisibilityTracker } from '../../boards/visibility';
 import { contentWidth } from '../../explore/useElementWidth';
+import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import styles from './Board.module.css';
 
@@ -53,6 +72,89 @@ function useGridWidth() {
     };
   }, []);
   return { width: width ?? 0, containerRef, mounted: width !== null };
+}
+
+/** The margin around the viewport within which a placeholder renders its panel (#652). */
+export const NEAR_MARGIN = '100% 0px';
+
+/**
+ * The panels the grid's first render shows (#652): `known` every panel at the first measure,
+ * `inView` those whose cells meet the viewport then; `all` when there is nothing to place them
+ * against (no IntersectionObserver, or the grid has no box).
+ */
+type FirstView = 'all' | { readonly known: ReadonlySet<string>; readonly inView: ReadonlySet<string> };
+
+/** Which `panels` meet the viewport, from the grid's box and their rows (a layout read). */
+export function firstView(node: HTMLElement, panels: readonly PanelSpec[]): FirstView {
+  if (typeof (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver !== 'function')
+    return 'all';
+  const box = node.getBoundingClientRect();
+  if (box.width <= 0) return 'all';
+  const vh = window.innerHeight || document.documentElement.clientHeight;
+  const inView = new Set<string>();
+  for (const p of panels) {
+    const top = box.top + p.grid.y * (ROW + GAP);
+    const bottom = top + p.grid.h * ROW + Math.max(0, p.grid.h - 1) * GAP;
+    if (top < vh && bottom > 0) inView.add(p.id);
+  }
+  return { known: new Set(panels.map((p) => p.id)), inView };
+}
+
+function PanelPlaceholder({
+  panel,
+  attach,
+}: {
+  panel: PanelSpec;
+  attach: (el: HTMLElement | null) => void;
+}) {
+  const id = useId();
+  return (
+    <section
+      ref={attach}
+      className={cx(styles['panel'])}
+      aria-labelledby={id}
+      data-panel-placeholder={panel.id}
+    >
+      <div className={cx(styles['panelHeader'])}>
+        <div className={cx(styles['titles'])}>
+          <h3
+            id={id}
+            className={cx(styles['title'], panel.title === '' ? styles['untitled'] : undefined)}
+          >
+            {panel.title === '' ? t('panel.untitled') : panel.title}
+          </h3>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** A panel, or its placeholder until it nears the viewport (#652). */
+function PanelSlot({
+  panel,
+  initial,
+  near,
+  onShown,
+  children,
+}: {
+  panel: PanelSpec;
+  initial: boolean;
+  near: VisibilityTracker;
+  onShown: (id: string) => void;
+  children: ReactNode;
+}) {
+  const [shown, setShown] = useState(initial);
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const id = panel.id;
+  useEffect(() => {
+    if (shown || el === null) return undefined;
+    return near.observe(el, (v) => {
+      if (!v) return;
+      onShown(id);
+      setShown(true);
+    });
+  }, [shown, el, near, id, onShown]);
+  return shown ? children : <PanelPlaceholder panel={panel} attach={setEl} />;
 }
 
 export interface BoardGridProps {
@@ -107,7 +209,31 @@ export function BoardGrid({
   const edit = mode === 'edit';
   const live = edit && !readOnly;
   useDraggableStyleElement(edit);
-  const { width, containerRef, mounted } = useGridWidth();
+  const { width, containerRef, mounted: measured } = useGridWidth();
+  // #652: what the first render shows, read in the same layout pass as the width; the panels a
+  // placeholder has rendered since (kept across a refused drop's fresh grid); the near observer.
+  const [first, setFirst] = useState<FirstView | null>(null);
+  useLayoutEffect(() => {
+    const node = containerRef.current;
+    // Read once: later panel changes keep the first answer.
+    setFirst((prev) => prev ?? (node === null ? 'all' : firstView(node, panels)));
+  }, [containerRef, panels]);
+  const [shownIds] = useState(() => new Set<string>());
+  const onShown = useCallback(
+    (id: string) => {
+      shownIds.add(id);
+    },
+    [shownIds],
+  );
+  // Each placeholder stops its own observation as it renders its panel or unmounts.
+  const [near] = useState(() => createVisibilityTracker({ rootMargin: NEAR_MARGIN, seed: false }));
+  const mounted = measured && first !== null;
+  const initiallyShown = (id: string): boolean =>
+    first === null ||
+    first === 'all' ||
+    !first.known.has(id) ||
+    first.inView.has(id) ||
+    shownIds.has(id);
   // Bumped when a drop is refused: a fresh grid shows the draft again.
   const [revision, setRevision] = useState(0);
   const layout: Layout = useMemo(
@@ -153,7 +279,9 @@ export function BoardGrid({
         >
           {ordered.map((p) => (
             <div key={p.id} className={cx(styles['item'])}>
-              {renderPanel(p)}
+              <PanelSlot panel={p} initial={initiallyShown(p.id)} near={near} onShown={onShown}>
+                {renderPanel(p)}
+              </PanelSlot>
             </div>
           ))}
         </GridLayout>
