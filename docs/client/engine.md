@@ -823,9 +823,12 @@ WebGL2 instead of failing the session.
 **The render worker starts as soon as the module compiles** (`loadBackend` in `wasm/engine.ts`,
 #651). The text resources (the Latin atlases and the two UI faces, [text](engine-text.md)) load
 beside the compile and the worker's boot rather than before it: the integrity manifest, then every
-atlas's JSON at once, then each atlas's pages and its face as soon as its JSON is in. The backend
-is ready once the worker's status and the text are both in, and the atlases and faces go to the
-worker before any frame's `create`. A text that fails first (a stale atlas, a file that does not
+atlas's JSON at once, then each atlas's pages and its face as soon as its JSON is in (its font
+checked against the manifest first). The backend is ready once the worker's status and the text
+are both in, and the atlases and faces go to the worker before any frame's `create`. A worker-set
+failure after the status while the text still loads (the pool's start, a pool worker, a panic, a
+trap) fails the boot (`engine status worker-error`) and ends the worker set, so the next tier
+runs. A text that fails first (a stale atlas, a file that does not
 load) rejects the boot at once, as before; one that fails after the worker started ends that worker
 and rejects with the text's error, so a stale atlas still stops the chain and leaves the session
 unmarked. A boot that compiles nothing (no engine in the build, a refused wasm) starts no worker.
