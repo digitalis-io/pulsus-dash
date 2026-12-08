@@ -44,10 +44,12 @@ func TestRateLimitDigest(t *testing.T) {
 			rs := e.rules(t, e.org, "r", 45)
 			d, _ := e.limitDispatcher(t, nil, 0)
 			w := e.leader(t)
-			e.clock.Real()
+			// Admission on the leader's clock, held still while the 45 groups are decided; the
+			// send log runs on the Postgres clock.
+			t0 := e.clock.Now()
+			e.clock.Set(t0)
 			e.fire(t, e.org, rs...)
-			e.run(t, d, w)
-			waitFor(t, 20*time.Second, "45 decisions", func() bool { return e.plainJobs(t, e.org)+e.coalesced(t, e.org, "") >= 45 })
+			e.passesAt(t, d, w, t0.Add(tt.GroupWait), func() bool { return e.plainJobs(t, e.org)+e.coalesced(t, e.org, "") >= 45 })
 			if j, n := e.plainJobs(t, e.org), e.coalesced(t, e.org, "rate_limit"); j != 30 || n != 15 {
 				t.Fatalf("jobs %d coalesced %d, want 30 and 15", j, n)
 			}
@@ -56,11 +58,16 @@ func TestRateLimitDigest(t *testing.T) {
 				t.Errorf("coalesced rows name %d digest jobs, want 1", n)
 			}
 			due := e.ts(t, "SELECT due_at FROM notify_digests WHERE org_id = $1", uuid.UUID(e.org))
-			if early := time.Until(due) - 500*time.Millisecond; early > 0 {
-				time.Sleep(early)
-				if n := e.digestJobs(t, e.org); n != 0 {
-					t.Errorf("%d digest jobs half a second before the due time, want 0", n)
-				}
+			if !due.Equal(t0.Add(tt.GroupWait + W)) {
+				t.Errorf("digest due %v, want the first token's return %v", due, t0.Add(tt.GroupWait+W))
+			}
+			e.passAt(t, d, w, due.Add(-time.Second))
+			if n := e.digestJobs(t, e.org); n != 0 {
+				t.Errorf("%d digest jobs a second before the due time, want 0", n)
+			}
+			e.passAt(t, d, w, due)
+			if n := e.digestJobs(t, e.org); n != 1 {
+				t.Errorf("%d digest jobs at the due time, want 1", n)
 			}
 			ps := e.rc.Wait(t, 31, 30*time.Second)
 			e.quiet(t, 31, 500*time.Millisecond)
@@ -101,11 +108,17 @@ func TestRateLimitSpread(t *testing.T) {
 			e.activate(t)
 			rs := e.rules(t, e.org, "r", 45)
 			d, _ := e.limitDispatcher(t, nil, 0)
-			e.run(t, d, e.leader(t))
-			for _, r := range rs {
+			w := e.leader(t)
+			// One rule every W/45 on the leader's clock, each decided at its deadline.
+			t0 := e.clock.Now()
+			step := W / 45
+			for i, r := range rs {
+				at := t0.Add(time.Duration(i) * step)
+				e.clock.Set(at)
 				e.fire(t, e.org, r)
-				time.Sleep(W / 50)
+				e.passAt(t, d, w, at.Add(tt.GroupWait))
 			}
+			e.passAt(t, d, w, t0.Add(tt.GroupWait+W))
 			ps := e.rc.Wait(t, 31, 30*time.Second)
 			e.quiet(t, 31, 500*time.Millisecond)
 			bs := bodiesOf(t, ps)
@@ -250,14 +263,18 @@ func TestHostLimit(t *testing.T) {
 			e.activate(t)
 			rs := e.rules(t, e.org, "r", 4)
 			d, _ := e.limitDispatcher(t, hosts, 0)
-			e.run(t, d, e.leader(t))
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.clock.Set(t0)
 			e.fire(t, e.org, rs[:3]...)
-			waitFor(t, 5*time.Second, "6 decisions", func() bool { return e.plainJobs(t, e.org)+e.coalesced(t, e.org, "") == 6 })
+			e.passesAt(t, d, w, t0.Add(tt.GroupWait), func() bool { return e.plainJobs(t, e.org)+e.coalesced(t, e.org, "") == 6 })
 			if j := e.plainJobs(t, e.org); j != 2 {
 				t.Errorf("jobs at T %d, want 2", j)
 			}
-			time.Sleep(W / 2)
+			e.clock.Set(t0.Add(W / 2))
 			e.fire(t, e.org, rs[3])
+			e.passAt(t, d, w, t0.Add(W/2+tt.GroupWait))
+			e.passAt(t, d, w, t0.Add(tt.GroupWait+W))
 			ps := e.rc.Wait(t, 4, 20*time.Second)
 			e.quiet(t, 4, W)
 			for idx, want := range map[int]int{0: 3, 1: 3} {
@@ -587,7 +604,9 @@ func TestDigestHeldByPause(t *testing.T) {
 			rs := e.rules(t, e.org, "r", 2)
 			d, _ := e.limitDispatcher(t, nil, 0)
 			e.run(t, d, e.leader(t))
-			e.fire(t, e.org, rs...)
+			e.fire(t, e.org, rs[0])
+			waitFor(t, 5*time.Second, "the first job", func() bool { return e.plainJobs(t, e.org) == 1 })
+			e.fire(t, e.org, rs[1])
 			waitFor(t, 5*time.Second, "the digest", func() bool { return e.coalesced(t, e.org, "") == 1 })
 			e.pauseAt(t, rs[1], time.Now())
 			waitFor(t, 15*time.Second, "the digest job held", func() bool {

@@ -150,6 +150,18 @@ func (e *henv) run(t *testing.T, d *Dispatcher, w writer) func() {
 	return stop
 }
 
+// passesAt runs passes with the clock at at until cond holds (at most 20).
+func (e *henv) passesAt(t *testing.T, d *Dispatcher, w writer, at time.Time, cond func() bool) {
+	t.Helper()
+	for range 20 {
+		e.passAt(t, d, w, at)
+		if cond() {
+			return
+		}
+	}
+	t.Fatalf("not done after 20 passes at %v", at)
+}
+
 // rules creates n rules of org named prefix-i.
 func (e *henv) rules(t *testing.T, org core.OrgID, prefix string, n int) []uuid.UUID {
 	t.Helper()
