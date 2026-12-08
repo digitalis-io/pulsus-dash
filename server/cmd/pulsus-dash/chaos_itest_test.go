@@ -231,41 +231,75 @@ func TestChaosHeartbeatStops(t *testing.T) {
 						F, short = time.Now(), true
 						repair = func() { pa.setDown(false); pb.setDown(false) }
 					case "4b-postgres-held":
-						// The next target with both integrations' jobs at least 3 s ahead.
-						var target time.Time
-						jobs := map[string]string{}
-						deadline := time.Now().Add(2 * time.Minute)
-						for len(jobs) < 2 {
-							r := storetest.QueryRows(t, p.db.SuperURL, `SELECT id::text, integration_uid, (extract(epoch FROM send_at) * 1e6)::bigint::text FROM delivery_jobs
-								WHERE send_at = (SELECT min(send_at) FROM delivery_jobs WHERE send_at > clock_timestamp() + interval '3 seconds' AND done_at IS NULL)`)
-							jobs = map[string]string{}
-							for _, x := range r {
-								jobs[x[0]] = x[1]
-								us, _ := strconv.ParseInt(x[2], 10, 64)
-								target = time.UnixMicro(us)
-							}
-							if time.Now().After(deadline) {
-								t.Fatal("no pending target with both integrations")
-							}
-							time.Sleep(200 * time.Millisecond)
+						// The first target whose w1 send is marked within 1.2 s of it (the claim follows
+						// the 2 s poll): F is that mark + 1 s, so the send is held after its mark from
+						// F − 1 s to F + 1 s and starts before its expiry (target + 3.4 s). The w2 send of
+						// the same target is held past its expiry. Earlier targets go through.
+						type jobOf struct {
+							uid    string
+							target time.Time
 						}
-						F = target.Add(time.Second)
-						exp := target.Add(p.budget.E)
+						var mu sync.Mutex
+						var chosen time.Time
+						fCh := make(chan time.Time, 1)
+						lookup := func(id string) jobOf {
+							r := storetest.QueryRows(t, p.db.SuperURL, `SELECT integration_uid, (extract(epoch FROM send_at) * 1e6)::bigint::text
+								FROM delivery_jobs WHERE id = $1 AND send_at IS NOT NULL`, id)
+							if len(r) != 1 {
+								return jobOf{}
+							}
+							us, _ := strconv.ParseInt(r[0][1], 10, 64)
+							return jobOf{uid: r[0][0], target: time.UnixMicro(us)}
+						}
 						hold := func(info *notify.HookInfo) {
-							switch jobs[info.Job.String()] {
+							j := lookup(info.Job.String())
+							now := time.Now()
+							switch j.uid {
 							case "w1":
-								time.Sleep(time.Until(F.Add(time.Second)))
+								mu.Lock()
+								take := chosen.IsZero() && now.Sub(j.target) < 1200*time.Millisecond
+								if take {
+									chosen = j.target
+								}
+								mu.Unlock()
+								if take {
+									f := now.Add(time.Second)
+									fCh <- f
+									time.Sleep(time.Until(f.Add(time.Second)))
+								}
 							case "w2":
-								time.Sleep(time.Until(exp.Add(time.Second)))
+								// Wait (to the target + 1.3 s) for w1 to choose this target.
+								for time.Now().Before(j.target.Add(1300 * time.Millisecond)) {
+									mu.Lock()
+									c := chosen
+									mu.Unlock()
+									if c.Equal(j.target) {
+										break
+									}
+									time.Sleep(20 * time.Millisecond)
+								}
+								mu.Lock()
+								c := chosen
+								mu.Unlock()
+								if c.Equal(j.target) {
+									time.Sleep(time.Until(j.target.Add(p.budget.E + time.Second)))
+								}
 							}
 						}
 						ca.setAfterMark(hold)
 						cb.setAfterMark(hold)
+						select {
+						case F = <-fCh:
+						case <-time.After(10 * time.Minute):
+							t.Fatal("no w1 send was marked within 1.2 s of its target in 10 min")
+						}
 						time.Sleep(time.Until(F))
 						pa.setDown(true)
 						pb.setDown(true)
 						short = true
-						heldAt = target
+						mu.Lock()
+						heldAt = chosen
+						mu.Unlock()
 						repair = func() {
 							ca.setAfterMark(nil)
 							cb.setAfterMark(nil)
@@ -322,8 +356,15 @@ func TestChaosHeartbeatStops(t *testing.T) {
 					repair()
 					fixed := time.Now()
 					back := p.hb.WaitArrival(t, fixed, 2*time.Minute)
-					if lim := fixed.Add(30*time.Second + 2*time.Second + p.budget.W); back.At.After(lim) {
-						t.Errorf("resumed %v after the repair, want ≤ 30 s + 2 s + W", back.At.Sub(fixed))
+					// With only the workers stopped or held, the leader kept the schedule going: the
+					// next target is at most P away (as TestHeartbeatOldWorker's J + P + W). Otherwise
+					// the schedule restarts at the next fresh tick.
+					resume := 30*time.Second + 2*time.Second + p.budget.W
+					if fault == "2-workers" || fault == "6-after-mark" {
+						resume = p.budget.P + p.budget.W
+					}
+					if lim := fixed.Add(resume); back.At.After(lim) {
+						t.Errorf("resumed %v after the repair, want ≤ %v", back.At.Sub(fixed), resume)
 					}
 					if back.Target.Before(fixed.Add(-p.budget.E)) {
 						t.Errorf("stale work sent after the repair: target %v, %v before it", back.Target, fixed.Sub(back.Target))

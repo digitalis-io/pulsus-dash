@@ -217,9 +217,11 @@ func checkGaps(t *testing.T, what string, as []notifytest.Arrival, lo, hi time.D
 				as[i-1].Target.Format("15:04:05.000"), as[i].Target.Format("15:04:05.000"), lo, hi)
 		}
 	}
-	for tg, n := range notifytest.Targets(as) {
-		if n > 1 {
-			t.Errorf("%s: target %v arrived %d times", what, tg, n)
+	seen := map[string]int{}
+	for _, a := range as {
+		k := a.Path + " " + a.Target.String() // one arrival per target and integration
+		if seen[k]++; seen[k] == 2 {
+			t.Errorf("%s: target %v arrived twice at %s", what, a.Target, a.Path)
 		}
 	}
 }
