@@ -102,3 +102,22 @@ describe('stub rule store (#528 §3.1)', () => {
     expect(p.series.length).toBeGreaterThan(0);
   });
 });
+
+describe('stub board overlays (#526 §3.1)', () => {
+  it('lists the rules linked to the board with their state; none before any rule', async () => {
+    const api = new StubApi();
+    const w = { fromMs: 0, toMs: 3_600_000 };
+    expect((await api.getBoardAlertOverlays('checkout', w)).rules).toEqual([]);
+    await api.createAlertRule(SPEC);
+    const linked = await api.createAlertRule(LINKED);
+    api.setStubRuleState(linked.uid, { state: 'firing', counts: { firing: 2 } });
+    const got = await api.getBoardAlertOverlays('checkout', w);
+    expect(got.rules.map((r) => [r.uid, r.state, r.counts.firing, r.counts.total])).toEqual([
+      [linked.uid, 'firing', 2, 2],
+    ]);
+    expect(got.rules[0]?.panels).toEqual([
+      { panel: 'p-1', refs: LINKED.links?.[0]?.refs, link: { state: 'unverified' } },
+    ]);
+    expect((await api.getBoardAlertOverlays('other', w)).rules).toEqual([]);
+  });
+});

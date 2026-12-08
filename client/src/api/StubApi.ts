@@ -96,6 +96,7 @@ import {
 } from './types';
 import type {
   AlertRule,
+  BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
   RuleListRequest,
@@ -1121,5 +1122,32 @@ export class StubApi implements Api {
   ): Promise<RulePreview> {
     const r = await this.rules();
     return settle(() => r.preview(body, stubSeries, completeness(false)), signal);
+  }
+
+  async getBoardAlertOverlays(
+    uid: string,
+    w: { readonly fromMs: number; readonly toMs: number },
+    _prior?: BoardAlertOverlays,
+    signal?: AbortSignal,
+  ): Promise<BoardAlertOverlays> {
+    // No rule exists before the rule store is first used: the board loads no rule chunk for none.
+    const store = this.rulesStore === null ? null : await this.rulesStore;
+    if (store === null) {
+      return settle(
+        () => ({ board: uid, from: w.fromMs, to: w.toMs, rules: [], etag: null }),
+        signal,
+      );
+    }
+    const { stubOverlays } = await import('./stub/overlays');
+    return settle(
+      () => ({
+        board: uid,
+        from: w.fromMs,
+        to: w.toMs,
+        rules: stubOverlays(store.linked(), uid),
+        etag: null,
+      }),
+      signal,
+    );
   }
 }

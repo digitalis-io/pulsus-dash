@@ -122,6 +122,99 @@ func (e AlertNotificationSentAs) Valid() bool {
 	}
 }
 
+// Defines values for AlertOverlayMarkKind.
+const (
+	AlertOverlayMarkKindOnset    AlertOverlayMarkKind = "onset"
+	AlertOverlayMarkKindResolved AlertOverlayMarkKind = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the AlertOverlayMarkKind enum.
+func (e AlertOverlayMarkKind) Valid() bool {
+	switch e {
+	case AlertOverlayMarkKindOnset:
+		return true
+	case AlertOverlayMarkKindResolved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertOverlayPanelLinkDrift.
+const (
+	AlertOverlayPanelLinkDriftBoth  AlertOverlayPanelLinkDrift = "both"
+	AlertOverlayPanelLinkDriftPanel AlertOverlayPanelLinkDrift = "panel"
+	AlertOverlayPanelLinkDriftRule  AlertOverlayPanelLinkDrift = "rule"
+)
+
+// Valid indicates whether the value is a known member of the AlertOverlayPanelLinkDrift enum.
+func (e AlertOverlayPanelLinkDrift) Valid() bool {
+	switch e {
+	case AlertOverlayPanelLinkDriftBoth:
+		return true
+	case AlertOverlayPanelLinkDriftPanel:
+		return true
+	case AlertOverlayPanelLinkDriftRule:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertOverlayPanelLinkState.
+const (
+	AlertOverlayPanelLinkStateDrifted    AlertOverlayPanelLinkState = "drifted"
+	AlertOverlayPanelLinkStateInSync     AlertOverlayPanelLinkState = "inSync"
+	AlertOverlayPanelLinkStateUnverified AlertOverlayPanelLinkState = "unverified"
+)
+
+// Valid indicates whether the value is a known member of the AlertOverlayPanelLinkState enum.
+func (e AlertOverlayPanelLinkState) Valid() bool {
+	switch e {
+	case AlertOverlayPanelLinkStateDrifted:
+		return true
+	case AlertOverlayPanelLinkStateInSync:
+		return true
+	case AlertOverlayPanelLinkStateUnverified:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertOverlaySpanState.
+const (
+	AlertOverlaySpanStateError       AlertOverlaySpanState = "error"
+	AlertOverlaySpanStateFiring      AlertOverlaySpanState = "firing"
+	AlertOverlaySpanStateMaintenance AlertOverlaySpanState = "maintenance"
+	AlertOverlaySpanStateNodata      AlertOverlaySpanState = "nodata"
+	AlertOverlaySpanStatePending     AlertOverlaySpanState = "pending"
+	AlertOverlaySpanStateSilenced    AlertOverlaySpanState = "silenced"
+	AlertOverlaySpanStateUnknown     AlertOverlaySpanState = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the AlertOverlaySpanState enum.
+func (e AlertOverlaySpanState) Valid() bool {
+	switch e {
+	case AlertOverlaySpanStateError:
+		return true
+	case AlertOverlaySpanStateFiring:
+		return true
+	case AlertOverlaySpanStateMaintenance:
+		return true
+	case AlertOverlaySpanStateNodata:
+		return true
+	case AlertOverlaySpanStatePending:
+		return true
+	case AlertOverlaySpanStateSilenced:
+		return true
+	case AlertOverlaySpanStateUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertRuleListAppliedLink.
 const (
 	Linked     AlertRuleListAppliedLink = "linked"
@@ -155,6 +248,84 @@ func (e AlertRuleListItemLastEvalStatus) Valid() bool {
 	case AlertRuleListItemLastEvalStatusNoData:
 		return true
 	case AlertRuleListItemLastEvalStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleOverlayProblem.
+const (
+	AlertRuleOverlayProblemExact   AlertRuleOverlayProblem = "exact"
+	AlertRuleOverlayProblemUnknown AlertRuleOverlayProblem = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleOverlayProblem enum.
+func (e AlertRuleOverlayProblem) Valid() bool {
+	switch e {
+	case AlertRuleOverlayProblemExact:
+		return true
+	case AlertRuleOverlayProblemUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleOverlaySeverity.
+const (
+	AlertRuleOverlaySeveritySEV1 AlertRuleOverlaySeverity = "SEV1"
+	AlertRuleOverlaySeveritySEV2 AlertRuleOverlaySeverity = "SEV2"
+	AlertRuleOverlaySeveritySEV3 AlertRuleOverlaySeverity = "SEV3"
+	AlertRuleOverlaySeveritySEV4 AlertRuleOverlaySeverity = "SEV4"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleOverlaySeverity enum.
+func (e AlertRuleOverlaySeverity) Valid() bool {
+	switch e {
+	case AlertRuleOverlaySeveritySEV1:
+		return true
+	case AlertRuleOverlaySeveritySEV2:
+		return true
+	case AlertRuleOverlaySeveritySEV3:
+		return true
+	case AlertRuleOverlaySeveritySEV4:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleOverlayState.
+const (
+	AlertRuleOverlayStateError       AlertRuleOverlayState = "error"
+	AlertRuleOverlayStateFiring      AlertRuleOverlayState = "firing"
+	AlertRuleOverlayStateMaintenance AlertRuleOverlayState = "maintenance"
+	AlertRuleOverlayStateNodata      AlertRuleOverlayState = "nodata"
+	AlertRuleOverlayStateNormal      AlertRuleOverlayState = "normal"
+	AlertRuleOverlayStatePaused      AlertRuleOverlayState = "paused"
+	AlertRuleOverlayStatePending     AlertRuleOverlayState = "pending"
+	AlertRuleOverlayStateSilenced    AlertRuleOverlayState = "silenced"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleOverlayState enum.
+func (e AlertRuleOverlayState) Valid() bool {
+	switch e {
+	case AlertRuleOverlayStateError:
+		return true
+	case AlertRuleOverlayStateFiring:
+		return true
+	case AlertRuleOverlayStateMaintenance:
+		return true
+	case AlertRuleOverlayStateNodata:
+		return true
+	case AlertRuleOverlayStateNormal:
+		return true
+	case AlertRuleOverlayStatePaused:
+		return true
+	case AlertRuleOverlayStatePending:
+		return true
+	case AlertRuleOverlayStateSilenced:
 		return true
 	default:
 		return false
@@ -301,22 +472,22 @@ func (e AlertRuleSpecNoData) Valid() bool {
 
 // Defines values for AlertRuleSpecSeverity.
 const (
-	SEV1 AlertRuleSpecSeverity = "SEV1"
-	SEV2 AlertRuleSpecSeverity = "SEV2"
-	SEV3 AlertRuleSpecSeverity = "SEV3"
-	SEV4 AlertRuleSpecSeverity = "SEV4"
+	AlertRuleSpecSeveritySEV1 AlertRuleSpecSeverity = "SEV1"
+	AlertRuleSpecSeveritySEV2 AlertRuleSpecSeverity = "SEV2"
+	AlertRuleSpecSeveritySEV3 AlertRuleSpecSeverity = "SEV3"
+	AlertRuleSpecSeveritySEV4 AlertRuleSpecSeverity = "SEV4"
 )
 
 // Valid indicates whether the value is a known member of the AlertRuleSpecSeverity enum.
 func (e AlertRuleSpecSeverity) Valid() bool {
 	switch e {
-	case SEV1:
+	case AlertRuleSpecSeveritySEV1:
 		return true
-	case SEV2:
+	case AlertRuleSpecSeveritySEV2:
 		return true
-	case SEV3:
+	case AlertRuleSpecSeveritySEV3:
 		return true
-	case SEV4:
+	case AlertRuleSpecSeveritySEV4:
 		return true
 	default:
 		return false
@@ -940,25 +1111,25 @@ func (e HealthStatus) Valid() bool {
 
 // Defines values for InstanceFlag.
 const (
-	Acked       InstanceFlag = "acked"
-	Flapping    InstanceFlag = "flapping"
-	Maintenance InstanceFlag = "maintenance"
-	Silenced    InstanceFlag = "silenced"
-	Stale       InstanceFlag = "stale"
+	InstanceFlagAcked       InstanceFlag = "acked"
+	InstanceFlagFlapping    InstanceFlag = "flapping"
+	InstanceFlagMaintenance InstanceFlag = "maintenance"
+	InstanceFlagSilenced    InstanceFlag = "silenced"
+	InstanceFlagStale       InstanceFlag = "stale"
 )
 
 // Valid indicates whether the value is a known member of the InstanceFlag enum.
 func (e InstanceFlag) Valid() bool {
 	switch e {
-	case Acked:
+	case InstanceFlagAcked:
 		return true
-	case Flapping:
+	case InstanceFlagFlapping:
 		return true
-	case Maintenance:
+	case InstanceFlagMaintenance:
 		return true
-	case Silenced:
+	case InstanceFlagSilenced:
 		return true
-	case Stale:
+	case InstanceFlagStale:
 		return true
 	default:
 		return false
@@ -1822,22 +1993,22 @@ func (e RuleLinkStatusReason) Valid() bool {
 
 // Defines values for RuleLinkStatusState.
 const (
-	Drifted    RuleLinkStatusState = "drifted"
-	InSync     RuleLinkStatusState = "inSync"
-	Unlinked   RuleLinkStatusState = "unlinked"
-	Unverified RuleLinkStatusState = "unverified"
+	RuleLinkStatusStateDrifted    RuleLinkStatusState = "drifted"
+	RuleLinkStatusStateInSync     RuleLinkStatusState = "inSync"
+	RuleLinkStatusStateUnlinked   RuleLinkStatusState = "unlinked"
+	RuleLinkStatusStateUnverified RuleLinkStatusState = "unverified"
 )
 
 // Valid indicates whether the value is a known member of the RuleLinkStatusState enum.
 func (e RuleLinkStatusState) Valid() bool {
 	switch e {
-	case Drifted:
+	case RuleLinkStatusStateDrifted:
 		return true
-	case InSync:
+	case RuleLinkStatusStateInSync:
 		return true
-	case Unlinked:
+	case RuleLinkStatusStateUnlinked:
 		return true
-	case Unverified:
+	case RuleLinkStatusStateUnverified:
 		return true
 	default:
 		return false
@@ -3445,6 +3616,63 @@ type AlertNotificationPage struct {
 	Rule       AlertRuleRef        `json:"rule"`
 }
 
+// AlertOverlayCounts Live instances: in total; firing neither silenced nor in maintenance; firing silenced; firing in maintenance; pending, nodata and error
+type AlertOverlayCounts struct {
+	Error       int64 `json:"error"`
+	Firing      int64 `json:"firing"`
+	Maintenance int64 `json:"maintenance"`
+	Nodata      int64 `json:"nodata"`
+	Pending     int64 `json:"pending"`
+	Silenced    int64 `json:"silenced"`
+	Total       int64 `json:"total"`
+}
+
+// AlertOverlayMark defines model for AlertOverlayMark.
+type AlertOverlayMark struct {
+	// At ms since the Unix epoch
+	At   EpochMs              `json:"at"`
+	Kind AlertOverlayMarkKind `json:"kind"`
+}
+
+// AlertOverlayMarkKind defines model for AlertOverlayMark.Kind.
+type AlertOverlayMarkKind string
+
+// AlertOverlayPanel defines model for AlertOverlayPanel.
+type AlertOverlayPanel struct {
+	Link struct {
+		Drift *AlertOverlayPanelLinkDrift `json:"drift,omitempty"`
+		State AlertOverlayPanelLinkState  `json:"state"`
+	} `json:"link"`
+	Panel string   `json:"panel"`
+	Refs  []string `json:"refs"`
+}
+
+// AlertOverlayPanelLinkDrift defines model for AlertOverlayPanel.Link.Drift.
+type AlertOverlayPanelLinkDrift string
+
+// AlertOverlayPanelLinkState defines model for AlertOverlayPanel.Link.State.
+type AlertOverlayPanelLinkState string
+
+// AlertOverlaySpan One interval of the lane: to null is open (the state holds now); clipped began before the proven start.
+type AlertOverlaySpan struct {
+	Clipped bool `json:"clipped"`
+
+	// From ms since the Unix epoch
+	From  EpochMs               `json:"from"`
+	State AlertOverlaySpanState `json:"state"`
+	To    *int64                `json:"to"`
+}
+
+// AlertOverlaySpanState defines model for AlertOverlaySpan.State.
+type AlertOverlaySpanState string
+
+// AlertOverlayStep The firing instances from at on (silenced and in maintenance included); n null is unproven
+type AlertOverlayStep struct {
+	// At ms since the Unix epoch
+	At EpochMs `json:"at"`
+	N  *int    `json:"n"`
+}
+
 // AlertRule defines model for AlertRule.
 type AlertRule struct {
 	Etag       string           `json:"etag"`
@@ -3519,6 +3747,51 @@ type AlertRuleListItem struct {
 
 // AlertRuleListItemLastEvalStatus defines model for AlertRuleListItem.LastEvalStatus.
 type AlertRuleListItemLastEvalStatus string
+
+// AlertRuleOverlay A linked rule on a board: its head fields, its panels with their link state, its live state and counts, and its proven history in the window. problem is unknown, and problemKeys empty, when a cap was hit or some time is unproven.
+type AlertRuleOverlay struct {
+	// Condition The head spec's condition verbatim
+	Condition map[string]interface{} `json:"condition"`
+
+	// Counts Live instances: in total; firing neither silenced nor in maintenance; firing silenced; firing in maintenance; pending, nodata and error
+	Counts AlertOverlayCounts `json:"counts"`
+
+	// For The head spec's for
+	For     string                  `json:"for"`
+	Kind    string                  `json:"kind"`
+	Marks   []AlertOverlayMark      `json:"marks"`
+	Panels  []AlertOverlayPanel     `json:"panels"`
+	Paused  bool                    `json:"paused"`
+	Problem AlertRuleOverlayProblem `json:"problem"`
+
+	// ProblemKeys The raw series keys (labels hash) with a proven firing, silenced or maintenance segment; no cap
+	ProblemKeys []string `json:"problemKeys"`
+
+	// QueryRefs The refs of the rule's own queries
+	QueryRefs []string                 `json:"queryRefs"`
+	Severity  AlertRuleOverlaySeverity `json:"severity"`
+	Spans     []AlertOverlaySpan       `json:"spans"`
+
+	// State Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal
+	State AlertRuleOverlayState `json:"state"`
+	Steps []AlertOverlayStep    `json:"steps"`
+
+	// Title Redacted for display
+	Title string `json:"title"`
+
+	// Truncated A cap was hit: the window or boundary scan (5 000 rows), or the span, step or mark cap
+	Truncated bool   `json:"truncated"`
+	Uid       string `json:"uid"`
+}
+
+// AlertRuleOverlayProblem defines model for AlertRuleOverlay.Problem.
+type AlertRuleOverlayProblem string
+
+// AlertRuleOverlaySeverity defines model for AlertRuleOverlay.Severity.
+type AlertRuleOverlaySeverity string
+
+// AlertRuleOverlayState Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal
+type AlertRuleOverlayState string
 
 // AlertRulePreviewDraft The members of a rule a preview plans with (#528 §3.6); no title, owner, severity, for, labels or links. The condition is its ref alone: the preview plans the ref as a tick of the saved rule would.
 type AlertRulePreviewDraft struct {
@@ -4025,6 +4298,18 @@ type Board struct {
 	UpdatedAt     time.Time       `json:"updated_at"`
 	UpdatedBy     Author          `json:"updated_by"`
 	Version       int64           `json:"version"`
+}
+
+// BoardAlertOverlays One board's alert overlays in [from, to) (T16-035, #526): every readable linked rule once, in uid order, no cap.
+type BoardAlertOverlays struct {
+	Board string `json:"board"`
+
+	// From ms since the Unix epoch
+	From  EpochMs            `json:"from"`
+	Rules []AlertRuleOverlay `json:"rules"`
+
+	// To ms since the Unix epoch
+	To EpochMs `json:"to"`
 }
 
 // BoardConflict defines model for BoardConflict.

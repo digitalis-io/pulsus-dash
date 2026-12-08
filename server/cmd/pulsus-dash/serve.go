@@ -21,6 +21,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/history"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/overlays"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
@@ -244,7 +245,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger}),
-			AlertHistory: history.New(db, loader, sec), Org: install.BootstrapOrg, AuditPartitions: partitions,
+			AlertHistory: history.New(db, loader, sec), AlertOverlays: overlays.New(db, loader, core.AllRulesReadable), Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status,
 			HTTP2Limits:    gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),

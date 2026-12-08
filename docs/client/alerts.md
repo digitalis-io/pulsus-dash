@@ -184,6 +184,67 @@ types these fields as optional (`AlertRuleListItem`), and `RulesPage.test.tsx` r
 previous-release answer (`src/api/testdata/rule-list-schema15.json`). The stub keeps a rule's state with
 `StubApi.setStubRuleState` (tests and the demo); a rule it never set is `normal`.
 
+## Linked rules on board panels (#526 part A)
+
+A board shows, on each panel, the rules linked to it: a badge in the header, the panel menu's
+**Alerts (n)**, a list of the rules and the same rows in the Inspector. How to use them is in
+[Alerting](../user/alerting.md#alerts-on-panels); the route is the
+[board overlay read](../server/alert-history-api.md#board-overlay-read). The chart layer (the
+alert line, lanes, glyphs and problem series) is part B. Designs: ALR-040 (board panels), ALR-091,
+ALR-092 and ALR-094 in [07 Alerting](../../designs/product/07-alerting.md); T16-035 in
+[T16](../../designs/technical/T16-alert-evaluator.md); T27-009 (problem series) in
+[T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md).
+
+| Path | What it holds |
+|---|---|
+| `src/alerts/boardAlerts.ts` | `useBoardAlerts`, `BoardAlertsContext`, `usePanelAlerts`, `rulesByPanel` |
+| `src/alerts/states.ts` | `ruleStateText`, `orderRules`, `panelBadge`, `severityHealth` |
+| `src/alerts/ruleChip.ts` | `ruleChip`: the condition chip |
+| `src/alerts/problemKeys.ts` | `problemSeriesKeys`: the displayed keys of a rule's problem series |
+| `src/alerts/linkIntent.ts` | `detachFromPanel` |
+| `src/boards/mergeRuns.ts` | `displayedSource`: a displayed series' source ref and raw key |
+| `src/pages/board/PanelAlertBadge.tsx`, `PanelAlerts.tsx` | the badge; `PanelAlertsTool` (badge and list), `PanelAlertsList`, `AlertRuleRows` |
+| `src/inspector/AlertsSection.tsx` | the Inspector's Alerts section |
+| `src/api/HttpApi.ts`, `StubApi.ts`, `stub/overlays.ts` | `getBoardAlertOverlays(uid, window, prior?, signal?)`; the stub answers its rules linked to the board (links `unverified`, the state of `setStubRuleState`, no history) |
+
+**The read.** `BoardPage` calls `useBoardAlerts(tenant, uid, enabled)` once for the board and
+provides the result through `BoardAlertsContext`; it is enabled once the board's time is ready and
+it has a panel. The query key is `['data', 'alerts', tenant, scopeEpoch, uid, fromMs, toMs]`, so a
+window or scope change is a new entry and a late answer of an old window fills only its own; Refresh
+now, as every `['data']` query, reads it again; it polls every 15 s while the page is visible
+(until the live feed, #640); an entry of a window no longer shown goes after 60 s. Each read passes
+the entry's last answer as `prior`: `HttpApi` sends its ETag as `If-None-Match` and a `304` resolves
+to `prior` itself, so the cache commits nothing and no panel renders.
+
+**Fail closed.** The read has no retry. Its first failure that is not an abort sets `failed`: every
+badge, menu entry and Inspector row goes at once (react-query keeps the last answer, which is not
+shown), an open list says **Alerts unavailable**, and the board's notice
+(`[data-board-alerts-notice]`) says **Alerts could not be loaded.** The next read that succeeds
+brings them back.
+
+**Order and badge.** A panel's rules are ordered by state (firing, error, nodata, pending,
+silenced, maintenance, paused, normal), then SEV1 to SEV4, title and uid. The badge is the first
+rule's glyph and name, with the rule count when there is more than one (`● Firing 2`). Firing takes
+the worst firing severity's health from `theme/stateEncoding` (SEV1 failing, SEV2 and SEV3
+degraded, SEV4 watch), Error and NoData unknown, others muted; Firing and Silenced are filled at
+`opacity.tag`. `≠` shows when any link has drifted. The badge's name is "Alerts: ‹state›, ‹n›
+rules[, query changed]".
+
+**Rows.** Each row (`[data-alert-rule]`) shows the state, title, severity, the condition chip in
+the panel's unit (`⚠ SEV2 > 1.5 s · 5m`; `inside 0.4k–1.6k`; `increase 10% over 15m`; `no data for
+10m`; other types `⚠ ‹SEV› ‹type›`; ` · ‹for›` left out when it is 0) and the link state (**In
+sync**, **Not checked**, or the drift messages with `≠`). **Edit** and **Open rule** go to
+`/t/{tenant}/alerts/rules/{uid}`, **Re-sync…** (drifted links) to its `#links`. **Detach** asks
+first, then reads the rule and saves it with `detachFromPanel` (the link of this board panel
+removed, every other kept), reading it again and retrying up to four times on a `409`; the board's
+live region announces the outcome and the read is refreshed. **History** and **Silence** are
+disabled ("Not available yet").
+
+**Problem series.** `problemSeriesKeys(outcome, ref, raw)` keeps a displayed series whose source
+ref is the rule's ref and whose raw key is a problem key: a merged run's keys are turned back with
+`refKey` (`displayedSource`), a single run's are raw. Without a ref (`condition.ref`, else the
+rule's single query ref) there is none. Part B draws them.
+
 ## Keyboard and accessibility
 
 Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
@@ -206,6 +267,10 @@ summary floats on `--surface-float` with `--elevation-state`; the footer is stic
 Unit (`npm test`): `src/alerts/{draft,condition,fieldErrors}.test.ts`, `preview.test.tsx`,
 `links/pin.test.ts`; `src/api/HttpApiRules.test.ts`, `StubApiRules.test.ts`;
 `src/pages/alerts/{RuleEditorPage,ConditionBuilder,PinDialog,RuleSideCards,RulesPage}.test.tsx`;
-`src/shell/Sidebar.test.tsx`; `src/pages/explore/MetricsPageCreateAlert.test.tsx`. End to end,
-Chromium only: `e2e:standalone-rule-editor` (`e2e/standalone-rule-editor.spec.ts`) and
-`golden:rule-editor` (`e2e/golden-rule-editor.spec.ts`).
+`src/shell/Sidebar.test.tsx`; `src/pages/explore/MetricsPageCreateAlert.test.tsx`; the board's
+linked rules: `src/alerts/{boardAlerts,states,ruleChip,problemKeys,linkIntent}.test.ts(x)`,
+`src/api/HttpApiOverlays.test.ts`, `src/pages/board/PanelAlerts.test.tsx`,
+`src/inspector/AlertsSection.test.tsx`. End to end,
+Chromium only: `e2e:standalone-rule-editor` (`e2e/standalone-rule-editor.spec.ts`),
+`golden:rule-editor` (`e2e/golden-rule-editor.spec.ts`) and `e2e:panel-alert-overlays`
+(`e2e/panel-alert-overlays.spec.ts`, part A).

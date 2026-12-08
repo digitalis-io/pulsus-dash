@@ -155,8 +155,8 @@ SCN-007).
 | [ALR-090](../product/07-alerting.md#alr-090--promote-display-thresholds-to-alerts) | §4.17 promotion: prefill per step, `rules/batch` all or none | `e2e:promote-thresholds` |
 | [ALR-091](../product/07-alerting.md#alr-091--alert-badge-in-the-panel-header) | T16-035 worst state per panel; §4.15 feed by `rule_uids` | `e2e:panel-alert-overlays`; `golden:panel-alert-overlays` |
 | [ALR-092](../product/07-alerting.md#alr-092--the-alert-line-is-not-a-display-threshold) | §4.17 overlay drawing; [T27](T27-time-series-style-axes-and-overlays.md) T27-013 | `golden:panel-alert-overlays` (dark, light, greyscale, forced colours) |
-| [ALR-093](../product/07-alerting.md#alr-093--firing-and-resolved-spans-on-the-time-axis) | T16-035 spans from `alert_transitions`; T27-013 lanes; problem series | `e2e:panel-alert-overlays`; `itest:board-overlays-read` |
-| [ALR-094](../product/07-alerting.md#alr-094--linked-rules-listed-in-the-panel-menu-and-the-inspector) | T16-035 rows per panel with link state | `e2e:panel-alert-overlays` |
+| [ALR-093](../product/07-alerting.md#alr-093--firing-and-resolved-spans-on-the-time-axis) | T16-035 spans from `alert_transitions`; T27-013 lanes; problem series | `e2e:panel-alert-overlays`; `itest:board-overlays-read`; `unit:overlay-evidence` (`TestEvidence`, `TestEvidenceCut`, `TestEpisodes`, `TestLaneSpans`, `TestCap`) |
+| [ALR-094](../product/07-alerting.md#alr-094--linked-rules-listed-in-the-panel-menu-and-the-inspector) | T16-035 rows per panel with link state | `e2e:panel-alert-overlays`; `unit:panel-alert-rows` (`PanelAlerts.test.tsx`, `AlertsSection.test.tsx`) |
 | [ALR-095](../product/07-alerting.md#alr-095--edit-the-alert-on-its-chart) | §4.17 inline editor: backtest drawn by the same chart | `e2e:alert-drawer-backtest`; `bench:backtest-drag` |
 | [ALR-096](../product/07-alerting.md#alr-096--the-rule-keeps-its-own-query-drift-is-shown-and-re-sync-is-versioned) | T16-031, T16-032; `…/drift`, `…/resync` | `itest:rule-link-lifecycle`; `e2e:rule-drift-resync`; `unit:rule-query-hash` |
 | [ALR-097](../product/07-alerting.md#alr-097--deleting-or-duplicating-panels-and-boards-never-loses-or-copies-rules) | T16-032, T16-033 | `itest:rule-link-lifecycle` |
@@ -1328,12 +1328,43 @@ literal) or All, its `varAll` marker holding the regex. Macros (`$__interval`, `
 `plan_step_ms` (§4.2).
 
 #### T16-035 — Overlays are one read per board, filtered by permission
-**MUST** — `GET …/alerting/boards/{uid}/overlays` MUST return, for the board head, every linked rule
-the caller can read (T16-036): per panel, the rules' uid, title, severity, condition chip, worst
-state, instance counts by state, link state and drift reason, and the state spans clipped to
-`[from, to]` from `alert_transitions` (≤ 200 spans per rule; past that, merged and marked
-`truncated`). Rules the caller cannot read MUST be absent from rows, counts and `truncated`. Live
-changes come from the §4.15 feed filtered by `rule_uids`.
+**MUST** — `GET …/alerting/boards/{uid}/overlays?from&to` (both required, ms, `from < to`, `to` at
+most 1 min after now, at most 400 days, else `400 overlays.window.invalid`; an unknown or deleted
+board `404`) MUST return every linked rule of the live board the caller can read (T16-036), once,
+in uid order and without a cap: its uid, kind, `for`, redacted title (T16-019), severity, `paused`,
+the head spec's condition verbatim (the client draws the chip), its query refs, every panel it is
+linked to with the refs, link state and drift reason, its state (`paused`, else the worst live
+state, else `normal`), live instance counts by state, and its proven history in `[from, to)`:
+`spans` (≤ 200; past that the newest 199 behind one `unknown` span), `steps` of the firing count
+(`null` where unproven; ≤ 1 000), `onset` and `resolved` `marks` (≤ 200), `problemKeys` with
+`problem` `exact` or `unknown`, and `truncated` when a cap was hit (an output cap, the window
+scan's cut or the boundary scan's overflow). Each batch of linked rules
+MUST pass the rule read filter before any other read of them; rules the caller cannot read MUST be
+absent from rows, counts and `truncated`. A restricted data scope MUST answer `200 {rules: []}`.
+The read is one `READ ONLY REPEATABLE READ` snapshot with a 5 s statement timeout; `503` as the
+history routes. Its weak ETag MUST be computed after the scope, the rule filter and the redaction
+have produced the body, and `304` answered only when that fresh tag matches `If-None-Match`.
+
+**Evidence** (what the history may claim; #526): the proven start `s` is `from`, or the
+`alert_history` floor when later, and `[from, s)` is `unknown` (a floor at or after `to` makes the
+whole window one `unknown` span, steps `null`, no marks). Each instance's state just before the
+proven start is its first window row's from-state, else its first row at or after `to` (either
+kind; this covers instances evicted since), else its live row when that row was current then.
+Window rows are read newest first up to 5 001: past the cap the oldest kept time `c` cuts the
+window, `[from, c]` is `unknown` and nothing at `c` makes a mark. The scan after `to` reads up to
+5 001 rows: when it overflows, unseen instances may exist, so time without full proof is
+unconstrained (steps `null`; the lane `firing` where a proven instance fires, else `unknown`). The
+lane takes, at each instant, the worst of firing, error, nodata, pending, silenced, maintenance;
+equal neighbours join. A span reaching `to` is open only when `to` is within a minute of now, the
+scan after `to` was complete and no instance has a row at or after `to`. An `onset` is a proven 0
+becoming ≥ 1 firing; a `resolved` a proven ≥ 1 becoming 0 where every row leaving firing goes to
+`resolved` or `normal`; flags, clipping and caps never make marks. Any cap, the cut, an overflow or
+a late start makes `problem` `unknown`; otherwise `problemKeys` are the raw `labels_hash` of every
+instance with a proven firing, silenced or maintenance segment.
+
+The board reads it once per window through its query cache and polls it every 15 s until the
+§4.15 feed (#640) replaces the poll; its first failure hides every badge, row and overlay (fail
+closed). Live changes then come from the §4.15 feed filtered by `rule_uids`.
 
 **Overlay drawing** (the client, [T27](T27-time-series-style-axes-and-overlays.md) T27-013): the
 alert line takes the rule's condition value on the left axis; a range rule two lines and a band;

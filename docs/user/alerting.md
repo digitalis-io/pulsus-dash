@@ -619,6 +619,29 @@ before they are shown, and the label filters compare the masks. Masking hides va
 does not stop someone who can read the rule from inferring a masked value, for example from the
 order alerts are listed in or by trying values against the filter.
 
+## Alerts on panels
+
+A board shows the alert rules linked to each of its panels (#526; the alert line, lanes and
+⚠/✓ marks on the chart come next).
+
+- **The badge.** A panel with linked rules has a badge in its header: the worst rule's state and,
+  with more than one rule, their count, for example **● Firing 2**. Firing is coloured by the worst
+  firing rule's severity (SEV1 failing, SEV2 and SEV3 degraded, SEV4 watch); Error and NoData are
+  grey; the other states are muted. **≠** means a link's query has changed since the rule was
+  linked. The states, worst first: Firing, Error, NoData, Pending, Firing·Silenced, In maintenance,
+  Paused, Normal.
+- **The list.** Press the badge, or choose **Alerts (n)** in the panel menu, to list every rule
+  linked to the panel: its state, title, severity, condition (`⚠ SEV2 > 1.5 s · 5m`: above 1.5
+  seconds for 5 minutes, in the panel's unit) and its link (**In sync**, **Not checked**, or what
+  changed). **Edit** and **Open rule** open the rule; **Re-sync…** opens its links when the query
+  changed; **Detach** removes the link to this panel after asking (the rule keeps running, and its
+  other links stay). History and Silence are not available yet.
+- **The Inspector.** Inspecting a panel shows the same rows in its **Alerts** section.
+- **Refresh.** The board reads the rules once for the whole board and again every 15 seconds, and
+  at once with **Refresh now**. If the read fails, every badge and row is removed, an open list says
+  **Alerts unavailable** and the board says **Alerts could not be loaded.**; they return with the
+  next read that succeeds. Rules you may not read are never shown.
+
 ## Test sends
 
 A test send of an integration sends a real notification marked as a test (`alertname` `TEST`,
@@ -705,7 +728,8 @@ The same alerts, and what each integration has received, are in the alerting sta
 | Backtest | coming, [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
 | Link states, drift and re-sync | coming, [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
 | Anomaly and SLO conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
-| Panel alert overlays | coming, [#526](https://github.com/digitalis-io/pulsus-dash/issues/526) |
+| Linked rules on board panels: badge, list, menu, Inspector, detach | available ([alerts on panels](#alerts-on-panels)) |
+| The alert line, lanes, ⚠/✓ marks and problem series on panel charts | coming, [#526](https://github.com/digitalis-io/pulsus-dash/issues/526) |
 | Authoring on the chart | coming, [#527](https://github.com/digitalis-io/pulsus-dash/issues/527) |
 | Rules list and the standalone rule editor: conditions, preview at the rule's step, labels, annotations, notifications, pin and detach | available ([writing a rule in the app](#writing-a-rule-in-the-app)) |
 | Backtest figures in the editor, alert line and lane, pin as a new panel | coming, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |

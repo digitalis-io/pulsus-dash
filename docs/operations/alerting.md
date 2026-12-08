@@ -684,7 +684,11 @@ WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unav
 ### Alert history reads failing
 
 The state and history routes ([alert state and history API](../server/alert-history-api.md))
-answer `503` with a `hint.reason` and log `alert history unavailable` with it:
+answer `503` with a `hint.reason` and log `alert history unavailable` with it; the board overlay
+read logs `board overlays unavailable` and answers `redaction_policy_failed`, `query_timeout` or
+`store_unavailable` alike. While it fails, boards hide their alert badges and lists and say
+**Alerts could not be loaded.** (they fail closed); each open board polls it every 15 s, one
+request per board, with a 5 s statement timeout:
 
 | `hint.reason` | Cause | Action |
 |---|---|---|

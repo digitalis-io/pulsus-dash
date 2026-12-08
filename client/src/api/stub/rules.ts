@@ -10,6 +10,7 @@
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { checkRuleSpec } from '../../alerts/spec';
 import { canonicalJson } from '../../boards/spec';
+import type { StubLinkedRule } from './overlays';
 import type { Completeness } from '../../data/decode';
 import type { SeriesFrame } from '../../data/frames';
 import {
@@ -225,6 +226,15 @@ export class StubRules {
     const r = this.rules.get(uid);
     if (r === undefined) throw new ApiError('notFound', 'alert rule not found');
     return r;
+  }
+
+  /** Every live rule with its evaluated state (the board overlay read, `stub/overlays.ts`). */
+  linked(): StubLinkedRule[] {
+    return [...this.rules.values()].map((r) => ({
+      uid: r.uid,
+      spec: r.spec,
+      state: this.states.get(r.uid),
+    }));
   }
 
   get(uid: string): AlertRule {

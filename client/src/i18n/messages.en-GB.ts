@@ -72,6 +72,7 @@ export const messages = {
   'board.reloadFailed': 'Could not reload this board. Your changes are kept.',
   'board.events.truncated': 'Showing the newest 500 events in this time range.',
   'board.events.failed': 'Events could not be loaded.',
+  'board.alerts.failed': 'Alerts could not be loaded.',
   'board.reloadGone':
     'This board was deleted elsewhere. Your changes are kept here but cannot be saved.',
   'board.saveStatus': 'Save status',
@@ -1496,6 +1497,7 @@ export const messages = {
   'inspector.section.pivots': 'Pivots',
   'inspector.section.query': 'Query',
   'inspector.section.actions': 'Actions',
+  'inspector.section.alerts': 'Alerts',
   'inspector.section.metadata': 'Metadata',
   'inspector.section.parsed': 'Parsed',
   'inspector.noLabels': 'No labels',
