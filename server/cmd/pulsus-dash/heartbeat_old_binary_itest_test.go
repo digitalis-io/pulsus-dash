@@ -199,6 +199,13 @@ type pauser struct {
 	url   string
 	mu    sync.Mutex
 	until time.Time
+	on    bool // pauses start once enabled (after the worker's process is ready)
+}
+
+func (p *pauser) enable() {
+	p.mu.Lock()
+	p.on = true
+	p.mu.Unlock()
 }
 
 func newPauser(t *testing.T, target string) *pauser {
@@ -220,7 +227,9 @@ func newPauser(t *testing.T, target string) *pauser {
 			case <-time.After(time.Duration(rand.Int64N(int64(10 * time.Second)))): // #nosec G404 -- a test schedule
 			}
 			p.mu.Lock()
-			p.until = time.Now().Add(time.Duration(rand.Int64N(int64(30 * time.Second)))) // #nosec G404 -- a test schedule
+			if p.on {
+				p.until = time.Now().Add(time.Duration(rand.Int64N(int64(30 * time.Second)))) // #nosec G404 -- a test schedule
+			}
 			p.mu.Unlock()
 		}
 	}()
@@ -301,6 +310,7 @@ func TestHeartbeatOldWorker(t *testing.T) {
 			px := newPauser(t, p.db.AppURL)
 			_, stopOld := startOldHB(t, bin, p, px.url)
 			defer stopOld()
+			px.enable()
 			time.Sleep(3 * time.Minute)
 			F := time.Now()
 			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM delivery_jobs WHERE send_at IS NOT NULL AND status = 'delivered' AND claimed_by <> $1", mine); n != 0 {
@@ -335,8 +345,9 @@ func TestHeartbeatOldWorker(t *testing.T) {
 }
 
 // TestContactOldBinaryPut (#645 §3.1): the previous release's PUT of the heartbeat point, which
-// knows no isHeartbeat, keeps the flag; its PUT making it the fallback is refused by the CHECK (a
-// 500 there) and leaves the row unchanged.
+// knows no isHeartbeat, keeps the flag; its PUT making it the fallback is refused by the CHECK (the
+// previous release answers an unexpected database error with a 5xx: 503) and leaves the row
+// unchanged.
 func TestContactOldBinaryPut(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= heartbeatMigration {
@@ -360,8 +371,8 @@ func TestContactOldBinaryPut(t *testing.T) {
 			}
 			row := storetest.QueryString(t, p.db.SuperURL, "SELECT row_to_json(c)::text FROM contact_points c WHERE uid = 'hb'")
 			fb := []byte(strings.Replace(string(body), `"name":"Heartbeat renamed"`, `"name":"Heartbeat renamed","isFallback":true`, 1))
-			if code, _, b := doAt(t, old, "PUT", "/api/dash/v1/alerting/contact-points/hb", fb, "If-Match", `"2"`); code != 500 {
-				t.Errorf("old PUT making the heartbeat point the fallback: %d %s, want 500", code, b)
+			if code, _, b := doAt(t, old, "PUT", "/api/dash/v1/alerting/contact-points/hb", fb, "If-Match", `"2"`); code < 500 {
+				t.Errorf("old PUT making the heartbeat point the fallback: %d %s, want a 5xx refusal", code, b)
 			}
 			if now := storetest.QueryString(t, p.db.SuperURL, "SELECT row_to_json(c)::text FROM contact_points c WHERE uid = 'hb'"); now != row {
 				t.Errorf("the refused PUT changed the row:\n%s\n%s", row, now)
