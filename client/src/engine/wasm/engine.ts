@@ -383,6 +383,8 @@ class EngineHost implements Backend {
   private readonly statWaits: ((json: string) => void)[] = [];
   /** #69 Part 1: the text resources each worker gets at its start; the faces asked for. */
   text: TextResources | null = null;
+  /** While `boot` waits for the status and the text: fails the boot (#651 r1). */
+  private bootFailed: () => void = () => undefined;
   private readonly faces = new Map<string, Promise<Uint8Array | null>>();
   /** The test build's hooks waiting for their reply, by request. */
   private readonly hookWaits = new Map<number, (json: string) => void>();
@@ -707,18 +709,45 @@ class EngineHost implements Backend {
     };
   }
 
-  async boot(): Promise<void> {
+  /**
+   * Starts the render worker and waits for its status and for `text` (#651: the text loads beside
+   * the worker's boot, and reaches it in `up` before any frame). A text that fails ends the worker
+   * and rejects with the text's error (a stale atlas keeps the page on Canvas 2D, unmarked).
+   */
+  async boot(text: Promise<TextResources | null>): Promise<void> {
     showStatus(0, this.mode);
     this.faultOf = await bootFaults();
-    this.render = this.start(this.faultOf(false));
-    const s = await this.render.status;
-    if (s === null || !ready(s)) {
-      this.render.terminate();
+    const render = this.start(this.faultOf(false));
+    this.render = render;
+    // #651 r1: after its status the worker set may still fail (the pool's start, a pool worker, a
+    // panic, a trap) while the text loads: that fails the boot, so the next tier runs. Before the
+    // status a failure settles the status itself, as it always did.
+    const failed = new Promise<never>((_, reject) => {
+      void render.status.then((st) => {
+        if (st === null) return;
+        this.bootFailed = () => {
+          reject(Object.assign(new Error('engine status worker-error'), { name: 'EngineBoot' }));
+        };
+      });
+    });
+    // #651 r2: a status that is null or not ready fails the boot at once, whatever the text is
+    // doing, so the next tier starts and this worker set ends now.
+    const status = render.status.then((st) => {
+      if (st === null || !ready(st)) {
+        // #611: a category only (`timeout`, `load-timeout`, `worker-error`, or the status number).
+        const why = st === null ? render.failure() : String(st.status);
+        throw Object.assign(new Error(`engine status ${why}`), { name: 'EngineBoot' });
+      }
+      return st;
+    });
+    let s: Status;
+    try {
+      [s, this.text] = await Promise.race([Promise.all([status, text]), failed]);
+    } catch (e) {
+      render.terminate();
       this.state = 'dead';
       showStatus(4, this.mode);
-      // #611: a category only (`timeout`, `load-timeout`, `worker-error`, or the status number).
-      const why = s === null ? this.render.failure() : String(s.status);
-      throw Object.assign(new Error(`engine status ${why}`), { name: 'EngineBoot' });
+      throw e;
     }
     this.up(s);
   }
@@ -983,8 +1012,12 @@ class EngineHost implements Backend {
       return;
     }
     // While booting the status settles null and `boot` rejects with why: the caller tries the next
-    // tier (`bootChain.ts`), so the session is not marked here.
-    if (this.state === 'booting') return;
+    // tier (`bootChain.ts`), so the session is not marked here. A failure after a ready status
+    // (the text still loading, #651) rejects the boot the same way.
+    if (this.state === 'booting') {
+      this.bootFailed();
+      return;
+    }
     if (this.state === 'ready' && !this.drawn && !this.restarted && this.tier === 't1') {
       // WebGPU failed on its first frames (a shader, a pipeline, the driver): WebGL2 next, before
       // Canvas 2D (T03 §9.2).
@@ -1107,14 +1140,14 @@ class EngineHost implements Backend {
 
 export async function loadBackend(o: EngineOptions): Promise<Backend> {
   // #69 Part 1 §4.1: the text resources load beside the module; a stale atlas or a file that does
-  // not load keeps the page on Canvas 2D.
-  const text = o.text ?? (o.compile === undefined ? loadText : () => Promise.resolve(null));
-  const [module, resources] = await Promise.all([
-    (o.compile ?? compileEngine)(o.mode ?? 'mt'),
-    text(),
-  ]);
+  // not load keeps the page on Canvas 2D. #651: the render worker starts as soon as the module is
+  // compiled, beside the text load, rather than after it; the text still reaches the worker before
+  // any frame. A text that fails first rejects at once, as before.
+  const load = o.text ?? (o.compile === undefined ? loadText : () => Promise.resolve(null));
+  const text = load();
+  const textFailed = text.then(() => new Promise<never>(() => undefined));
+  const module = await Promise.race([(o.compile ?? compileEngine)(o.mode ?? 'mt'), textFailed]);
   const host = new EngineHost(o, module);
-  host.text = resources;
-  await host.boot();
+  await host.boot(text);
   return host;
 }

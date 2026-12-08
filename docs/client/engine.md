@@ -820,6 +820,20 @@ clamped to the adapter's (`dash_gpu::requested_limits`), so an adapter below a W
 gets a device. A WebGPU engine whose worker throws before its first `drawn` restarts once on
 WebGL2 instead of failing the session.
 
+**The render worker starts as soon as the module compiles** (`loadBackend` in `wasm/engine.ts`,
+#651). The text resources (the Latin atlases and the two UI faces, [text](engine-text.md)) load
+beside the compile and the worker's boot rather than before it: the integrity manifest, then every
+atlas's JSON at once, then each atlas's pages and its face as soon as its JSON is in (its font
+checked against the manifest first). The backend is ready once the worker's status and the text
+are both in, and the atlases and faces go to the worker before any frame's `create`. A worker-set
+failure after the status while the text still loads (the pool's start, a pool worker, a panic, a
+trap) fails the boot (`engine status worker-error`) and ends the worker set, so the next tier
+runs. A status that fails (status 3 or 4, a worker error before it, a timeout) fails the boot at
+once too, without waiting for the text. A text that fails first (a stale atlas, a file that does not
+load) rejects the boot at once, as before; one that fails after the worker started ends that worker
+and rejects with the text's error, so a stale atlas still stops the chain and leaves the session
+unmarked. A boot that compiles nothing (no engine in the build, a refused wasm) starts no worker.
+
 **The boot timeout starts when the worker runs.** The render worker posts `loaded` as its script
 (with every import) starts; `BOOT_TIMEOUT_MS` (10 s) runs from there to its status. Fetching the
 worker's script is not timed by it, so a slow network (a tunnel, a dev server's unbundled module
