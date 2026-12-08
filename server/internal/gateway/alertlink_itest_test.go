@@ -78,8 +78,12 @@ func TestAlertLinkItest(t *testing.T) {
 			want := "../../../alerting/rules/" + rule.UID + "?fp=00000000000000a1&from=1767222000000&to=1767227100000"
 
 			client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-			open := func(org core.OrgID) (int, string) {
-				srv := httptest.NewServer(gateway.New(gateway.Deps{Logger: slog.New(slog.DiscardHandler), AlertRules: svc, Org: org}))
+			open := func(org core.OrgID, read ...core.RuleReadFilter) (int, string) {
+				d := gateway.Deps{Logger: slog.New(slog.DiscardHandler), AlertRules: svc, Org: org}
+				if len(read) > 0 {
+					d.RuleRead = read[0]
+				}
+				srv := httptest.NewServer(gateway.New(d))
 				defer srv.Close()
 				res, err := client.Get(srv.URL + path)
 				if err != nil {
@@ -98,6 +102,25 @@ func TestAlertLinkItest(t *testing.T) {
 			}
 			if st, loc := open(orgB); st != http.StatusNotFound || loc != "" {
 				t.Errorf("org B: %d Location %q, want 404 without a Location", st, loc)
+			}
+			// The read filter sees the stored rule's id: a filter keeping only it redirects, one
+			// keeping nothing is the unknown rule's 404.
+			id := uuid.MustParse(storetest.QueryString(t, tdb.SuperURL, "SELECT id::text FROM alert_rules WHERE uid = $1", rule.UID))
+			only := func(_ context.Context, _ *core.RequestCtx, ids []uuid.UUID) ([]uuid.UUID, error) {
+				out := []uuid.UUID{}
+				for _, x := range ids {
+					if x == id {
+						out = append(out, x)
+					}
+				}
+				return out, nil
+			}
+			none := func(context.Context, *core.RequestCtx, []uuid.UUID) ([]uuid.UUID, error) { return []uuid.UUID{}, nil }
+			if st, loc := open(orgA, only); st != http.StatusFound || loc != want {
+				t.Errorf("filter keeping the rule's id: %d %q, want 302 %q", st, loc, want)
+			}
+			if st, loc := open(orgA, none); st != http.StatusNotFound || loc != "" {
+				t.Errorf("filter keeping nothing: %d Location %q, want 404 without a Location", st, loc)
 			}
 		})
 	}
