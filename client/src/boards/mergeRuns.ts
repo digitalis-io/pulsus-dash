@@ -52,6 +52,20 @@ export function refKey(ref: QueryRef, key: string): string {
   return hex8(hi) + hex8(lo);
 }
 
+/**
+ * A displayed series' source ref and raw key (#526 §4.3): a merged outcome's from its per-key
+ * sources, the key turned back by `refKey` (an XOR, its own inverse); a single run's ref is
+ * `sources.all` (ref A without sources) and its keys are raw.
+ */
+export function displayedSource(
+  o: PanelOutcome,
+  key: string,
+): { readonly ref: QueryRef; readonly raw: string } {
+  const merged = o.sources?.byKey?.get(key);
+  if (merged !== undefined) return { ref: merged.ref, raw: refKey(merged.ref, key) };
+  return { ref: o.sources?.all.ref ?? 'A', raw: key };
+}
+
 const seriesOf = (r: ExploreResult): readonly SeriesFrame[] =>
   r.kind === 'series' ? r.series : [];
 

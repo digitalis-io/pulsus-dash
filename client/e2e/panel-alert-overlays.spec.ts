@@ -110,7 +110,7 @@ const badge = (page: Page, id: string) =>
 async function rowTexts(scope: ReturnType<Page['locator']>): Promise<string[]> {
   return scope
     .locator('[data-alert-rule]')
-    .evaluateAll((els) => els.map((e) => (e.textContent ?? '').replace(/\s+/g, ' ').trim()));
+    .evaluateAll((els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
 }
 
 async function axeClean(page: Page): Promise<void> {

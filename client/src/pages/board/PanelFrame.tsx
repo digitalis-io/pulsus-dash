@@ -36,6 +36,9 @@ import { MenuTrigger, RouterProvider, type ButtonProps } from 'react-aria-compon
 import { Link, useHref, useNavigate } from 'react-router';
 import type { DataPanelSpec, PanelSpec } from '../../api/types';
 import { BoardEventsContext } from '../../boards/boardEvents';
+import { usePanelAlerts } from '../../alerts/boardAlerts';
+import { ta } from '../../alerts/t';
+import { PanelAlertsTool } from './PanelAlerts';
 import { useReportHealth } from '../../boards/boardHealth';
 import { BoardFiltersContext } from '../../boards/boardFilters';
 import { BoardRunContext } from '../../boards/boardRunContext';
@@ -1216,6 +1219,9 @@ const DataPanelFrame = forwardRef<
   );
   const inspect = useChartInspect(origin);
   const inspected = useInspectedPanelId() === panel.id;
+  // The linked rules (#526): the header badge and list, and the menu's "Alerts (n)".
+  const alertRules = usePanelAlerts(panel.id);
+  const [alertsOpen, setAlertsOpen] = useState(false);
   const onNarrow = useCallback(() => {
     dispatch({ type: 'zoom', dir: 'in' });
   }, [dispatch]);
@@ -1363,6 +1369,13 @@ const DataPanelFrame = forwardRef<
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
         </PanelTitles>
         <div className={cx(styles['tools'])}>
+          <PanelAlertsTool
+            panelId={panel.id}
+            title={title}
+            unit={originUnit}
+            isOpen={alertsOpen}
+            onOpenChange={setAlertsOpen}
+          />
           <View3dTool entry={view3d} aria-label={t('panel.view3d', { title })} origin={() => el} />
           {explore === null ? (
             <IconButton
@@ -1443,6 +1456,16 @@ const DataPanelFrame = forwardRef<
                   >
                     {t('panel.copyQuery')}
                   </MenuItem>
+                  {alertRules.length > 0 && (
+                    <MenuItem
+                      id="alerts"
+                      onAction={() => {
+                        setAlertsOpen(true);
+                      }}
+                    >
+                      {ta('alerts.overlay.menu', { n: alertRules.length })}
+                    </MenuItem>
+                  )}
                   {tableLang !== null && (
                     <MenuItem
                       id="table"

@@ -30,6 +30,7 @@ import { useTimeZone } from '../state/timeZone';
 import { LEVEL_GLYPH, LEVEL_NAME } from '../logs/levels';
 import { StateEncoding } from '../theme/stateEncoding';
 import { labelHue, labelKind, type InspectorAccent, type LabelKind } from './accent';
+import { AlertsSection } from './AlertsSection';
 import accentStyles from './accent.module.css';
 import styles from './Inspector.module.css';
 import {
@@ -80,6 +81,8 @@ export interface InspectorProps {
   readonly onClose: () => void;
   readonly onEditQuery: () => void;
   readonly resolveMembers: (panelId: string, runId: string) => MemberList | null;
+  /** The inspected board panel, whose linked rules the Alerts section lists (#526); else null. */
+  readonly panelId?: string | null;
 }
 
 /** The path of the open request's views (T25 §4.8). */
@@ -237,6 +240,7 @@ export function Inspector({
   onClose,
   onEditQuery,
   resolveMembers,
+  panelId = null,
 }: InspectorProps) {
   const [layers, setLayers] = useState<Layers>(() => noLayers(scope));
   const next = nextLayers(layers, model, viewKey, scope);
@@ -377,6 +381,7 @@ export function Inspector({
               headingRef={headingRef}
               onEditQuery={onEditQuery}
               resolveMembers={resolveMembers}
+              panelId={panelId}
               nav={nav}
               onEntry={onEntry}
               chrome={
@@ -421,6 +426,8 @@ interface ContentProps {
   readonly onDone?: () => void;
   /** The collapse and close buttons, after the heading in the tab order (T25-008). */
   readonly chrome?: ReactNode;
+  /** The inspected board panel (#526): its Alerts section; a leaving layer shows none. */
+  readonly panelId?: string | null;
 }
 
 /** One layer of the sheet's body: every section of one target. */
@@ -435,6 +442,7 @@ function Content({
   onEntry,
   onDone,
   chrome,
+  panelId = null,
 }: ContentProps) {
   const [copyFailed, setCopyFailed] = useState(false);
   const failTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -554,6 +562,7 @@ function Content({
           </div>
         )}
       </section>
+      {!leaving && <AlertsSection panelId={panelId} />}
       <ActionsSection model={m} />
     </div>
   );

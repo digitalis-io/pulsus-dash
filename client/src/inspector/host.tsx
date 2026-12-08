@@ -370,6 +370,7 @@ export function InspectorHost({
           <Inspector
             ref={asideRef}
             model={model}
+            panelId={origin}
             scope={tenant}
             seq={seq}
             zoom={req?.zoom ?? null}

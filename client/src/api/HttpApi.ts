@@ -1057,12 +1057,43 @@ export class HttpApi implements Api {
     return decoded(decodeRulePreview, data);
   }
 
-  getBoardAlertOverlays(
-    _uid: string,
-    _w: { readonly fromMs: number; readonly toMs: number },
-    _prior?: BoardAlertOverlays,
-    _signal?: AbortSignal,
+  /**
+   * `GET …/alerting/boards/{uid}/overlays` (#526 §3.1): `prior`'s ETag goes as `If-None-Match`, and
+   * a 304 resolves to `prior` itself (the cache commits nothing); errors as the rule routes'.
+   */
+  async getBoardAlertOverlays(
+    uid: string,
+    w: { readonly fromMs: number; readonly toMs: number },
+    prior?: BoardAlertOverlays,
+    signal?: AbortSignal,
   ): Promise<BoardAlertOverlays> {
-    return Promise.reject(new ApiError('unknown', 'not implemented'));
+    const etag = prior?.etag ?? null;
+    const r = await send(() =>
+      this.client.GET('/api/dash/v1/alerting/boards/{uid}/overlays', {
+        params: {
+          path: { uid },
+          query: { from: w.fromMs, to: w.toMs },
+          ...(etag === null ? {} : { header: { 'If-None-Match': etag } }),
+        },
+        ...(signal === undefined ? {} : { signal }),
+      }),
+    );
+    const status = r.response.status;
+    if (status === 304 && prior !== undefined) return prior;
+    if (status === 200 && r.data !== undefined) {
+      return { ...r.data, etag: r.response.headers.get('ETag') };
+    }
+    const message = messageOf(r.error, status);
+    switch (status) {
+      case 400:
+        throw new ApiError('invalid', message, { fields: fieldsOf(r.error) });
+      case 403:
+        throw new ApiError('scopeDenied', message);
+      case 404:
+        throw new ApiError('notFound', message);
+      case 503:
+        throw new ApiError('unavailable', message);
+    }
+    throw new ApiError('unknown', message);
   }
 }

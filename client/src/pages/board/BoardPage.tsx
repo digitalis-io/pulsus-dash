@@ -24,7 +24,7 @@ import {
   useState,
 } from 'react';
 import { Link, useBlocker, useLocation, useNavigate } from 'react-router';
-import { useApi, useBoardPrefs } from '../../app/providers';
+import { useApi, useBoardPrefs, useSession } from '../../app/providers';
 import {
   BoardConflictError,
   isApiError,
@@ -38,6 +38,7 @@ import {
 } from '../../api/types';
 import { BoardFiltersContext } from '../../boards/boardFilters';
 import { BoardEventsContext, useBoardEvents } from '../../boards/boardEvents';
+import { BoardAlertsContext, useBoardAlerts } from '../../alerts/boardAlerts';
 import { boardKeyAction } from '../../boards/boardKeys';
 import { BoardHealthContext, useBoardHealthStore } from '../../boards/boardHealth';
 import { BoardRunProvider } from '../../boards/boardRun';
@@ -689,6 +690,22 @@ function BoardEditor({
   // One events request for the whole board (plan #64 Part C §3.8): every grid and section counts,
   // collapsed ones too, and none is made before the board's time is ready.
   const events = useBoardEvents(tenant, timeReady && livePanels.length > 0);
+  // The linked rules of every panel (#526 §4.1): one read per window, polled; fails closed.
+  const session = useSession();
+  const tenantInfo = useMemo(
+    () => session.tenants.find((x) => x.slug === tenant) ?? { slug: tenant, name: tenant },
+    [session.tenants, tenant],
+  );
+  const boardAlerts = useBoardAlerts(tenantInfo, uid, timeReady && livePanels.length > 0);
+  const alerts = useMemo(
+    () => ({
+      ...boardAlerts,
+      announce: (text: string) => {
+        dispatch({ type: 'announce', text });
+      },
+    }),
+    [boardAlerts],
+  );
   // The variables (plan #289 §4.2–§4.4): the referenced names the board does not define keep
   // their text chip and plain string; the defined ones resolve from the URL, the default and their
   // lists, and every panel reads their values, states and labels.
@@ -844,6 +861,9 @@ function BoardEditor({
       )}
       <p role="status" className={cx(styles['status'])} data-board-events-notice="">
         {eventsNotice}
+      </p>
+      <p role="status" className={cx(styles['status'])} data-board-alerts-notice="">
+        {alerts.failed ? t('board.alerts.failed') : ''}
       </p>
       <div className={cx(styles['workspace'])}>
         <div className={cx(styles['grids'])}>
@@ -1004,20 +1024,22 @@ function BoardEditor({
     >
       <FollowGateContext.Provider value={followGate}>
         <BoardEventsContext.Provider value={events}>
-          <BoardModeContext.Provider value={chromeMode}>
-            <BoardFiltersContext.Provider value={boardFilters}>
-              <BoardHealthContext.Provider value={health}>
-                <InspectorHost
-                  surface="board"
-                  filters={boardParams.params.filters}
-                  originKey={originKey}
-                  onEditQuery={onEditQuery}
-                >
-                  {page}
-                </InspectorHost>
-              </BoardHealthContext.Provider>
-            </BoardFiltersContext.Provider>
-          </BoardModeContext.Provider>
+          <BoardAlertsContext.Provider value={alerts}>
+            <BoardModeContext.Provider value={chromeMode}>
+              <BoardFiltersContext.Provider value={boardFilters}>
+                <BoardHealthContext.Provider value={health}>
+                  <InspectorHost
+                    surface="board"
+                    filters={boardParams.params.filters}
+                    originKey={originKey}
+                    onEditQuery={onEditQuery}
+                  >
+                    {page}
+                  </InspectorHost>
+                </BoardHealthContext.Provider>
+              </BoardFiltersContext.Provider>
+            </BoardModeContext.Provider>
+          </BoardAlertsContext.Provider>
         </BoardEventsContext.Provider>
       </FollowGateContext.Provider>
     </BoardRunProvider>

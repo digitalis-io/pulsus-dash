@@ -156,8 +156,12 @@ describe('board alerts', () => {
     await act(async () => {
       await qc.refetchQueries({ queryKey: ['data', 'alerts'] });
     });
+    // No retry: the refetch settled after one more call (the production retry would make three).
     expect(spy).toHaveBeenCalledTimes(2);
-    expect(v.current().failed).toBe(true);
+    // The cache's notification lands on its next batch; no fake timer is advanced.
+    await waitFor(() => {
+      expect(v.current().failed).toBe(true);
+    });
     expect(v.current().byPanel.size).toBe(0);
     v.unmount();
   });
