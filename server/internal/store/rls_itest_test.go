@@ -97,6 +97,13 @@ var fixtures = map[string]rlsFixture{
 	// The heartbeat (#645).
 	"heartbeat_state":      {"org_id", "INSERT INTO heartbeat_state (org_id, fencing) SELECT $1, 1 WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
 	"deployment_heartbeat": {"org_id", "INSERT INTO deployment_heartbeat (org_id, state, reported_at, fencing) SELECT $1, 'unconfigured', now(), 1 WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
+	// The rate limits and digests (#633).
+	"notify_rate_buckets":      {"org_id", "INSERT INTO notify_rate_buckets (org_id, bucket, sent_at, updated_at, fencing) SELECT $1, $3 || $2::uuid::text, '{}', now(), 1"},
+	"notify_integration_hosts": {"org_id", "INSERT INTO notify_integration_hosts (org_id, contact_point_id, integration_uid, host, cp_version, updated_at) SELECT $1, $2, $3, 'hooks.example.net', 1, now()"},
+	"notify_digests": {"org_id", `INSERT INTO notify_digests (org_id, id, job_id, contact_point_id, integration_uid, integration_idx, integration_kind, cause, opened_at, due_at, fencing)
+		SELECT $1, $2, gen_random_uuid(), gen_random_uuid(), $3, 0, 'webhook', 'rate_limit', now(), now(), 1`},
+	"notify_digest_members": {"org_id", `INSERT INTO notify_digest_members (org_id, digest_id, seq, idem_key, payload, coalesced_at)
+		SELECT $1, d.id, 1, sha256(($3 || $2::uuid::text)::bytea), '{}', now() FROM notify_digests d WHERE d.org_id = $1`},
 }
 
 // insertOrder respects foreign keys.
@@ -105,7 +112,7 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 	"notification_deliveries", "redaction_policies", "notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog", "rule_pause_spans",
 	"notification_job_log", "alert_notifications",
 	"pipeline_alerts", "pipeline_notify_state", "pipeline_lanes", "pipeline_member_sent", "pipeline_integration_health", "pipeline_integration_outcomes",
-	"heartbeat_state", "deployment_heartbeat", "notification_policies"}
+	"heartbeat_state", "deployment_heartbeat", "notification_policies", "notify_rate_buckets", "notify_integration_hosts", "notify_digests", "notify_digest_members"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).
@@ -118,7 +125,7 @@ func tenantTables(t *testing.T, superURL string) []string {
 	defer func() { _ = conn.Close(context.Background()) }()
 	rows, err := conn.Query(itestCtx(t), `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
-		AND c.relname NOT IN ('goose_db_version', 'install_state', 'job_leases', 'members') ORDER BY 1`)
+		AND c.relname NOT IN ('goose_db_version', 'install_state', 'job_leases', 'members', 'delivery_activation') ORDER BY 1`)
 	if err != nil {
 		t.Fatal(err)
 	}

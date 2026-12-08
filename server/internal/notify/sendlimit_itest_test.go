@@ -84,11 +84,10 @@ func TestSendLogDelayed(t *testing.T) {
 			start := time.Now()
 			e.start(t, wopts{})
 			waitFor(t, 5*time.Second, "two sends", func() bool { return rc.count() >= 2 })
-			held := storetest.QueryInt(t, e.tdb.SuperURL, `SELECT count(*) FROM delivery_jobs WHERE last_error = 'waiting for a send token' AND attempt = 0
-				AND done_at IS NULL`)
-			if held != 2 {
-				t.Errorf("held jobs %d, want 2 waiting for a send token with no attempt", held)
-			}
+			waitFor(t, 5*time.Second, "two jobs held waiting for a send token with no attempt", func() bool {
+				return storetest.QueryInt(t, e.tdb.SuperURL, `SELECT count(*) FROM delivery_jobs WHERE last_error = 'waiting for a send token' AND attempt = 0
+					AND done_at IS NULL`) == 2
+			})
 			waitFor(t, 15*time.Second, "four sends", func() bool { return rc.count() == 4 })
 			at := arrivals(rc)
 			if at[1].Sub(start) > time.Second || at[2].Sub(start) < lw-lwSlack {
