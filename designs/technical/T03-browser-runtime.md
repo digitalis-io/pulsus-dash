@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-12-07 |
+| **Version** | 1.24-rc · 2026-12-08 |
 | **Milestone** | Engine runtime from the engine issue ([12 §2.1](../product/12-roadmap.md#21-delivery-order-2026-11-19)); the TS keymap and URL codec ship with the M-UI1 application |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md) (CSP and the engine's worker policy), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md) (the engine is the default renderer), [ADR-0033](../adr/0033-st-render-worker-script.md) (the ST render worker script), [ADR-0042](../adr/0042-app-worker-policy.md) (application workers) |
 | **Source draft** | plans/tech/T03-browser-runtime.md (not tracked) |
@@ -786,7 +786,9 @@ MUST switch affected viewports to rollups within 1 s, and MUST NOT let `memory.g
 
 *(Revised, ADR-0014.)* "shell" below is the React application's JS entry (ADR-0014 §8), not a WASM
 module; the engine (core-mt) starts loading as a chart route opens (#649), and the timeline shows a
-route that opens with a chart.
+route that opens with a chart. The render worker starts as soon as the module is compiled. The
+text atlases and their UI faces (#69) load beside the compile and the worker's boot, every atlas's
+files at once, and reach the render worker before any frame (#651).
 
 ```
  t(ms) 0        50        150       300       450       600        800      1000
@@ -1070,6 +1072,7 @@ which forces a reload.
 | 1.13-rc | 2026-11-26 | #68 Part C2c1: §4.2 main → render message `events{id, atMs}` (the event markers' times; a layer input, not a ring record) |
 | 1.14-rc | 2026-11-26 | #256 ([ADR-0031](../adr/0031-gpu-engine-default-renderer.md)): §9.2 the Part C1 note: the engine is the default renderer, not opt-in; `?engine=canvas2d` or a `VITE_ENGINE=canvas2d` build forces Canvas 2D; the recovery table adds the boot failure that marks the session (not for a build without the engine) |
 | 1.15-rc | 2026-11-26 | #68 Part C2c2: §4.2 main → render message `selection{id, keys, fromMs, toMs}` (the page selection; a layer input, not a ring record) |
+| 1.24-rc | 2026-12-08 | #651: §7.1 the render worker starts as soon as the module is compiled; the text atlases load beside it, their files in parallel, and reach the worker before any frame |
 | 1.23-rc | 2026-12-07 | #649: §4.1 the engine loads as a chart route opens (after its first paint, the wasm at low priority) or on the first chart frame, the first frame reusing that boot; §7.1 the startup timeline's engine starts with the chart route |
 | 1.22-rc | 2026-12-03 | #611, #613: §9.2 note: each restart and session-ending failure names its reason (console, `rum:engine_restart`, `rum:engine_fatal`); after a second device loss the worker stays as the page's DSF decoder; the renderers of one device share its pipelines |
 | 1.21-rc | 2026-11-30 | A past engine failure no longer keeps the tab on Canvas 2D: §9.2 the session mark counts consecutive failures; below three a page retries the engine in the background and a retry that boots clears the mark; the banner's Retry GPU clears it by hand |

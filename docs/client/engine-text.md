@@ -39,6 +39,9 @@ cargo xtask gen-msdf --check   # exits 1 if the committed atlases differ or a fo
 checks it before generating, and the client checks it at boot against the integrity manifest
 (`verifyAtlas`): a stale atlas logs `pulsus engine: atlas-stale` once (never the file's name, #611) and the engine stays
 off (`AtlasStale`); every chart draws on Canvas 2D, and the session is not marked as failed. The
+files load in parallel (#651): every atlas's JSON at once, then its pages and its face together,
+each verified by its manifest SHA-384, all beside the engine's compile and the render worker's boot
+([engine](engine.md), "The render worker starts as soon as the module compiles"). The
 Brotli total of the atlases is budgeted at 250 KB
 ([T03 §7.3](../../designs/technical/T03-browser-runtime.md#73-wasm-size-budget)).
 
