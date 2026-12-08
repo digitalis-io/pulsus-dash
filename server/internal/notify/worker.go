@@ -54,6 +54,7 @@ const (
 	hookInMark                       // inside the mark transaction, after the mark, before COMMIT
 	hookClaimStart                   // a claim pass's entry for one organisation, after the organisation lookup, before its connection (info nil)
 	hookLoadSecrets                  // inside the secrets' snapshot, after the contact point read, before the secrets are read
+	hookBeforeSend                   // inside the send's UseAll, immediately before the strict-expiry check and the notifier call (#645)
 )
 
 // HookInfo describes the run at a hook point.

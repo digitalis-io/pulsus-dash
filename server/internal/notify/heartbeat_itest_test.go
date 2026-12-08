@@ -325,6 +325,7 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 			{name: "b held in the mark", hook: sleepAt(notify.HookInMark, pastExp)},
 			{name: "c 2 s after the mark", hook: sleepAt(notify.HookAfterMark, func(time.Time) time.Time { return time.Now().Add(2 * time.Second) }), sent: true, reqs: 1},
 			{name: "d held after the mark", hook: sleepAt(notify.HookAfterMark, pastExp)},
+			{name: "k held at the send boundary", hook: sleepAt(notify.HookBeforeSend, pastExp)},
 			{name: "e backoff past expiry", answer: retryAfter("10"), reqs: 1},
 			{name: "f backoff inside E", answer: retryAfter("1"), sent: true, reqs: 2},
 			{name: "g claim lost after the mark", timeout: 1000},

@@ -106,11 +106,11 @@ func (r *job) strict() bool { return r.j.Kind == "test" || r.j.SendAt != nil }
 // strictExpired reports whether the job is strict and at or past its local expiry.
 func (r *job) strictExpired() bool { return r.strict() && !time.Now().Before(r.expiry()) }
 
-// sendDeadline is the send's deadline: start + the job's timeout, and for a test job no later
-// than its expires_at.
+// sendDeadline is the send's deadline: start + the job's timeout, and for a strict job (a test
+// job, a heartbeat) no later than its expires_at.
 func (r *job) sendDeadline(start time.Time) time.Time {
 	d := start.Add(r.T)
-	if r.j.Kind == "test" && r.expiry().Before(d) {
+	if r.strict() && r.expiry().Before(d) {
 		d = r.expiry()
 	}
 	return d
@@ -282,7 +282,12 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.expireMarked(ctx, attempt)
 		return
 	}
-	rc, o := r.send(ctx, attempt)
+	rc, o, started := r.send(ctx, attempt)
+	if !started {
+		// The local expiry passed at the notifier's boundary (#645 review r1): nothing was sent.
+		r.expireMarked(ctx, attempt)
+		return
+	}
 	if !w.at(hookAfterSend, r.info) {
 		return
 	}
@@ -668,8 +673,10 @@ func (r *job) ctx(attempt int64) *DeliveryCtx {
 }
 
 // send runs Send inside one UseAll over the integration's secrets (T16-022): the values exist
-// only inside it and are zeroed when it returns; its error is the secret store's SendError.
-func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome) {
+// only inside it and are zeroed when it returns; its error is the secret store's SendError. A
+// strict job's expiry is checked once more immediately before the notifier is called, and its
+// send's deadline is never past it: started is false when the send did not start.
+func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool) {
 	w := r.w
 	dc := r.ctx(attempt)
 	start := time.Now()
@@ -679,17 +686,26 @@ func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome) {
 	defer cancel()
 	w.m.inFlight.Inc()
 	var rc Receipt
+	notStarted := false
 	err := secrets.UseAll(r.plain, func(bs [][]byte) error {
 		dc.Secrets = make(map[string][]byte, len(bs))
 		for i, k := range r.keys {
 			dc.Secrets[k] = bs[i]
 		}
 		defer func() { dc.Secrets = nil }()
+		w.at(hookBeforeSend, r.info)
+		if r.strictExpired() {
+			notStarted = true
+			return nil
+		}
 		var err error
 		rc, err = r.nt.Send(sctx, &RenderedNotification{Notification: r.n}, dc)
 		return err
 	})
 	w.m.inFlight.Dec()
+	if notStarted {
+		return Receipt{}, Outcome{}, false
+	}
 	if rc.Latency == 0 {
 		rc.Latency = time.Since(start)
 	}
@@ -698,7 +714,7 @@ func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome) {
 	if errors.As(err, &se) && se.Stack() != "" {
 		w.logger.Error("alerting_delivery_send_panic", "org", r.org.String(), "job", r.j.ID.String(), "error", se.Error(), "frames", se.Stack())
 	}
-	return rc, Classify(err, w.drained.Load() && ctx.Err() != nil)
+	return rc, Classify(err, w.drained.Load() && ctx.Err() != nil), true
 }
 
 // finalise records the attempt's outcome on its row and then decides the job (plan §4).

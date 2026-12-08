@@ -101,7 +101,8 @@ now()`, ordered the same way, and never starts its send at or after `expires_at`
 | Claim | at or past `expires_at` (Postgres's claim clock, or the local deadline): expired before the load or the mark, unsent |
 | Mark | `BumpAttempt` refuses a parked or test job at or past `expires_at` (`clock_timestamp()`); the mark's context and `lock_timeout` end at the local deadline |
 | After the mark | no send starts at or after the local deadline (`expireMarked`) |
-| Send | its own deadline: start + T (T ≤ 5 s) |
+| At the notifier | checked once more inside the secrets' `UseAll`, immediately before the notifier is called: past the local deadline the send does not start and the job ends expired |
+| Send | its deadline: min(start + T, the local deadline), T ≤ 5 s |
 | Retry | a wait past the local deadline expires the job; otherwise `send_at = now() + wait` (`due_at` stays) |
 | Lost claim | 3T + 10 s ≥ 13 s ≥ E: the re-claim is at or past `expires_at` and expires it |
 
