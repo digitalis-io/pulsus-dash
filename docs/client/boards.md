@@ -245,6 +245,11 @@ the chart engine. None of them waits for another any more:
      (`useInViewportRef`, `createVisibilityTracker`); both land in the one synchronous re-render
      after the mount commit, and the panel's query goes out from that commit. The observers'
      reports follow and change nothing when they agree.
+   - that re-render runs each panel once (#652): nothing in it updates state while rendering. A
+     PromQL panel's inactive LogQL run takes no width (`useLogPanelRun`: its `useStepWidth` gets
+     `null` while inactive), and the shimmer's delay (`useDelayedFlag`) resets as its period ends
+     rather than as the next one starts, since the render that enables a query already reports it
+     fetching.
 3. **The first chart frame** binds to the engine that is already up: `RoutingEngine.start()` is
    idempotent, so `createFrame` reuses the warm-up's boot and never loads the engine twice.
 
