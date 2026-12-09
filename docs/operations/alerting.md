@@ -978,16 +978,6 @@ FROM alert_rule_versions v JOIN alert_rules r ON r.id = v.rule_id
 WHERE r.uid = 'k3v9q2x7m1p0ab' ORDER BY version DESC;
 ```
 
-## Upgrading to schema 24
-
-Migration 24 adds `alert_rule_versions.author_name` (#530): the display name of each rule version's
-author as it was then, `NULL` for the local principal and for every older row. It is one nullable
-column and a `NOT VALID` length `CHECK` (1 to 200 characters) under a 5 s lock timeout; `pulsus-dash
-migrate` then validates the `CHECK` in its own transaction. Run the migration with the new binary,
-then roll the replicas. A schema-23 replica ignores the column, so it keeps serving during the roll
-and a rollback needs nothing. The new detach route is answered only by new replicas: during the
-roll, a **Detach** that reaches an old replica gets a 404 and can be repeated.
-
 ## Upgrading to schema 25
 
 Migration 25 adds the retention classes (#641): two new, empty tables, policies and functions
@@ -997,6 +987,16 @@ the replicas. The first maintenance creates the default classes' past leaves (13
 release reads the policy floor too. **Rollback.** Before rolling back, set every organisation back
 to the default class (`PUT … {"class": 13}`) and wait for `converging: false`: the previous
 release's maintenance knows only the default classes' partitions.
+
+## Upgrading to schema 24
+
+Migration 24 adds `alert_rule_versions.author_name` (#530): the display name of each rule version's
+author as it was then, `NULL` for the local principal and for every older row. It is one nullable
+column and a `NOT VALID` length `CHECK` (1 to 200 characters) under a 5 s lock timeout; `pulsus-dash
+migrate` then validates the `CHECK` in its own transaction. Run the migration with the new binary,
+then roll the replicas. A schema-23 replica ignores the column, so it keeps serving during the roll
+and a rollback needs nothing. The new detach route is answered only by new replicas: during the
+roll, a **Detach** that reaches an old replica gets a 404 and can be repeated.
 
 ## Upgrading to schema 23
 
