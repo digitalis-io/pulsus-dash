@@ -279,7 +279,9 @@ func linkRows(r rulespec.Rule) ([]store.RuleLinkRow, error) {
 }
 
 // ListRules returns a page of the organisation's live rules matching f, the cursor of the next
-// page (nil on the last), and the link facets over the rules matching f.Q and f.Board. The rules
+// page (nil on the last), and the link facets over the rules matching every filter of f but
+// f.Link, f.States and the cursor (#529). A board filter needs a live board the caller holds
+// board.read on; else the list is empty, as for an unknown board. The rules
 // carry their instance counts, so a restricted data scope is refused first (T16-023). The page,
 // its facets and the redaction policy are read in one READ ONLY snapshot with a 5 s statement
 // timeout, and each title is redacted for display; an unusable policy fails closed (503
@@ -302,6 +304,15 @@ func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.Rul
 			return &core.HistoryUnavailable{Reason: core.ReasonRedactionFailed, Err: err}
 		case err != nil:
 			return err
+		}
+		// A board filter names a live board the caller may read, or lists nothing (#529 §3.3): an
+		// unknown, deleted or denied board answers as a board without rules.
+		if f.Board != "" {
+			ok, err := s.boardFilterAllowed(ctx, rc, tx, f.Board)
+			if err != nil || !ok {
+				items, more, facets = nil, false, core.RuleFacets{}
+				return err
+			}
 		}
 		// A page whose every row the re-check drops reads on, after its last row, until a row is
 		// kept or the list ends (#530 review r3 #2). The facets are the first statement's.

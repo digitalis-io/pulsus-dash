@@ -267,21 +267,27 @@ func (t *OrgTx) RuleLinks(ctx context.Context, rule uuid.UUID) ([]core.RuleLinkS
 	return out, nil
 }
 
-// ListRules returns at most f.Limit (1…200) live rules of f.Readable matching f (with their state, #576), newest head
-// first then uid, whether more matched, and the link facets over the readable rules matching f.Q and f.Board.
+// nonNil is s, or an empty slice for nil: a NULL array would empty the list (#529 §3.2).
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// ListRules returns at most f.Limit (1…200) live rules of f.Readable matching f (with their state,
+// #576, and link summary, #529), newest head first then uid, whether more matched, and the link
+// facets over the readable rules matching every filter of f but Link, States and After.
 func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleListItem, bool, core.RuleFacets, error) {
 	limit := min(max(f.Limit, 1), listRulesMax)
-	states := f.States
-	if states == nil {
-		states = []string{}
-	}
 	readAll, readIDs, readTeams, err := readSet(f.Readable)
 	if err != nil {
 		return nil, false, core.RuleFacets{}, err
 	}
-	p := dbgen.ListRulesParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, Link: string(f.Link), States: states, ReadAll: readAll, ReadIds: readIDs,
-		ReadTeams: readTeams,
-		Lim:       int32(limit + 1)} //nolint:gosec // clamped to 2…201
+	kinds, sevs := nonNil(f.Kinds), nonNil(f.Severities)
+	p := dbgen.ListRulesParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, Team: f.Team, Folder: f.Folder, Kinds: kinds,
+		Severities: sevs, Link: string(f.Link), States: nonNil(f.States), ReadAll: readAll, ReadIds: readIDs, ReadTeams: readTeams,
+		Lim: int32(limit + 1)} //nolint:gosec // clamped to 2…201
 	if f.After != nil {
 		p.AfterAt = pgtype.Timestamptz{Time: f.After.At, Valid: true}
 		p.AfterUid = f.After.UID
@@ -299,15 +305,110 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleLi
 		out = append(out, core.RuleListItem{Authz: core.RuleAuthzRef{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, OwnerTeam: r.OwnerTeam},
 			RuleSummary: core.RuleSummary{UID: r.Uid, Title: r.Title, Kind: r.Kind, Severity: r.Severity,
 				Version: r.HeadVersion, UpdatedAt: r.CreatedAt.Time, UpdatedBy: namedActor(r.AuthorKind, r.AuthorID, r.AuthorName), Links: r.Links, Paused: r.Paused},
+			OwnerTeam: r.OwnerTeam, LinkSummary: core.RuleLinkSummary{Count: r.Links, Boards: r.Boards},
 			State: r.State, Counts: map[string]int64{core.StatePending: r.Pending, core.StateFiring: r.Firing, core.StateResolved: r.Resolved,
 				core.StateNoData: r.Nodata, core.StateError: r.Error, core.StatePaused: r.PausedInstances},
 			LastEvalAt: tsPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus})
 	}
-	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, ReadAll: readAll, ReadIds: readIDs, ReadTeams: readTeams})
+	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, Team: f.Team, Folder: f.Folder,
+		Kinds: kinds, Severities: sevs, ReadAll: readAll, ReadIds: readIDs, ReadTeams: readTeams})
 	if err != nil {
 		return nil, false, core.RuleFacets{}, fmt.Errorf("store: rule facets: %w", err)
 	}
 	return out, more, core.RuleFacets{Linked: fc.Linked, Standalone: fc.Standalone}, nil
+}
+
+// BoardLive reports whether a live board of the organisation has the uid (#529).
+func (t *OrgTx) BoardLive(ctx context.Context, uid string) (bool, error) {
+	ok, err := t.q.BoardLive(ctx, dbgen.BoardLiveParams{OrgID: pgUUID(t.org), Uid: uid})
+	if err != nil {
+		return false, fmt.Errorf("store: board live: %w", err)
+	}
+	return ok, nil
+}
+
+// errOptionField is an option field other than board, team or folder.
+var errOptionField = errors.New("store: unknown rule option field")
+
+// refsOf zips an option's first contributors (ids, uids and owner teams, by id).
+func refsOf(ids []pgtype.UUID, uids, teams []string) []core.RuleAuthzRef {
+	n := min(len(ids), len(uids), len(teams))
+	out := make([]core.RuleAuthzRef, 0, n)
+	for i := range n {
+		out = append(out, core.RuleAuthzRef{ID: uuid.UUID(ids[i].Bytes), UID: uids[i], OwnerTeam: teams[i]})
+	}
+	return out
+}
+
+// RuleFilterOptions returns at most n options of q.Field over the readable live rules of
+// q.Readable whose label or value contains q.Q, strictly after q.After, in keyset order (#529
+// §3.3): a team {team, team, ""}; a folder {uid, title, uid}; a live board {uid, title,
+// "‹folder title› · ‹uid›"}. Each carries its first three contributing rules by id.
+func (t *OrgTx) RuleFilterOptions(ctx context.Context, q core.RuleOptionsQuery, n int) ([]core.RuleOption, error) {
+	readAll, readIDs, readTeams, err := readSet(q.Readable)
+	if err != nil {
+		return nil, err
+	}
+	var afterSort, afterValue string
+	if q.After != nil {
+		afterSort, afterValue = q.After.Sort, q.After.Value
+	}
+	lim := int32(min(max(n, 1), core.RuleOptionsMax+1)) //nolint:gosec // clamped to 1…51
+	var out []core.RuleOption
+	switch q.Field {
+	case core.RuleOptionTeam:
+		rows, err := t.q.RuleTeamOptions(ctx, dbgen.RuleTeamOptionsParams{OrgID: pgUUID(t.org), ReadAll: readAll, ReadIds: readIDs,
+			ReadTeams: readTeams, Q: q.Q, AfterValue: afterValue, Lim: lim})
+		if err != nil {
+			return nil, fmt.Errorf("store: rule team options: %w", err)
+		}
+		for _, r := range rows {
+			out = append(out, core.RuleOption{Value: r.Value, Label: r.Value, Sort: r.Value, Refs: refsOf(r.RefIds, r.RefUids, r.RefTeams)})
+		}
+	case core.RuleOptionFolder:
+		rows, err := t.q.RuleFolderOptions(ctx, dbgen.RuleFolderOptionsParams{OrgID: pgUUID(t.org), ReadAll: readAll, ReadIds: readIDs,
+			ReadTeams: readTeams, Q: q.Q, AfterSort: afterSort, AfterValue: afterValue, Lim: lim})
+		if err != nil {
+			return nil, fmt.Errorf("store: rule folder options: %w", err)
+		}
+		for _, r := range rows {
+			out = append(out, core.RuleOption{Value: r.Value, Label: r.Title, Detail: r.Value, Sort: r.Title,
+				Refs: refsOf(r.RefIds, r.RefUids, r.RefTeams)})
+		}
+	case core.RuleOptionBoard:
+		rows, err := t.q.RuleBoardOptions(ctx, dbgen.RuleBoardOptionsParams{OrgID: pgUUID(t.org), ReadAll: readAll, ReadIds: readIDs,
+			ReadTeams: readTeams, Q: q.Q, AfterSort: afterSort, AfterValue: afterValue, Lim: lim})
+		if err != nil {
+			return nil, fmt.Errorf("store: rule board options: %w", err)
+		}
+		for _, r := range rows {
+			out = append(out, core.RuleOption{Value: r.Value, Label: r.Title, Detail: r.FolderTitle + " · " + r.Value, Sort: r.Title,
+				Refs: refsOf(r.RefIds, r.RefUids, r.RefTeams)})
+		}
+	default:
+		return nil, errOptionField
+	}
+	return out, nil
+}
+
+// OptionContributors returns at most n readable live rules of q.Readable carrying the option value
+// of q.Field (a board's also live), by id after afterID (#529 §3.3).
+func (t *OrgTx) OptionContributors(ctx context.Context, q core.RuleOptionsQuery, value string, afterID uuid.UUID, n int) ([]core.RuleAuthzRef, error) {
+	readAll, readIDs, readTeams, err := readSet(q.Readable)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := t.q.OptionContributors(ctx, dbgen.OptionContributorsParams{OrgID: pgUUID(t.org), AfterID: pgUUID(afterID), ReadAll: readAll,
+		ReadIds: readIDs, ReadTeams: readTeams, Field: string(q.Field), Value: value,
+		Lim: int32(min(max(n, 1), listRulesMax))}) //nolint:gosec // clamped to 1…200
+	if err != nil {
+		return nil, fmt.Errorf("store: option contributors: %w", err)
+	}
+	out := make([]core.RuleAuthzRef, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, core.RuleAuthzRef{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, OwnerTeam: r.OwnerTeam})
+	}
+	return out, nil
 }
 
 // RuleVersions returns at most limit versions of the rule older than before (0: from the head),

@@ -53,6 +53,7 @@ type ruleRoutes struct{ d Deps }
 func (a *ruleRoutes) mount(r chi.Router) {
 	r.Get(rulesRoute, a.list)
 	r.Post(rulesRoute, a.create)
+	r.Get(ruleOptionsRoute, a.options)
 	r.Get(rulesRoute+"/{uid}", a.get)
 	r.Put(rulesRoute+"/{uid}", a.update)
 	r.Delete(rulesRoute+"/{uid}", a.remove)
@@ -178,9 +179,17 @@ type (
 		Standalone int64 `json:"standalone"`
 	}
 	ruleAppliedJSON struct {
-		Q     *string `json:"q,omitempty"`
-		Link  *string `json:"link,omitempty"`
-		Board *string `json:"board,omitempty"`
+		Q      *string `json:"q,omitempty"`
+		Link   *string `json:"link,omitempty"`
+		Board  *string `json:"board,omitempty"`
+		Team   *string `json:"team,omitempty"`
+		Folder *string `json:"folder,omitempty"`
+	}
+	// ruleListLinksJSON is AlertRuleListLinks (#529): the stored link rows and their distinct
+	// boards.
+	ruleListLinksJSON struct {
+		Count  int64 `json:"count"`
+		Boards int64 `json:"boards"`
 	}
 	// ruleCountsJSON is InstanceCounts: the rule's instances per non-normal state.
 	ruleCountsJSON struct {
@@ -195,10 +204,13 @@ type (
 	// counts and its last evaluation. The rule read and the mutations answer ruleJSON (AlertRule).
 	ruleListItemJSON struct {
 		ruleSummaryJSON
-		State          string         `json:"state"`
-		Counts         ruleCountsJSON `json:"counts"`
-		LastEvalAt     *int64         `json:"lastEvalAt,omitempty"`
-		LastEvalStatus *string        `json:"lastEvalStatus,omitempty"`
+		// Links shadows the summary's count with the list's link summary (#529).
+		Links          ruleListLinksJSON `json:"links"`
+		OwnerTeam      string            `json:"ownerTeam"`
+		State          string            `json:"state"`
+		Counts         ruleCountsJSON    `json:"counts"`
+		LastEvalAt     *int64            `json:"lastEvalAt,omitempty"`
+		LastEvalStatus *string           `json:"lastEvalStatus,omitempty"`
 	}
 	ruleListJSON struct {
 		Items      []ruleListItemJSON `json:"items"`
@@ -238,7 +250,8 @@ func toRuleSummaryJSON(s core.RuleSummary) ruleSummaryJSON {
 
 func toRuleListItemJSON(s core.RuleListItem) ruleListItemJSON {
 	c := s.Counts
-	return ruleListItemJSON{ruleSummaryJSON: toRuleSummaryJSON(s.RuleSummary), State: s.State,
+	return ruleListItemJSON{ruleSummaryJSON: toRuleSummaryJSON(s.RuleSummary), State: s.State, OwnerTeam: s.OwnerTeam,
+		Links: ruleListLinksJSON{Count: s.LinkSummary.Count, Boards: s.LinkSummary.Boards},
 		Counts: ruleCountsJSON{Pending: c[core.StatePending], Firing: c[core.StateFiring], Resolved: c[core.StateResolved],
 			NoData: c[core.StateNoData], Error: c[core.StateError], Paused: c[core.StatePaused]},
 		LastEvalAt: msPtr(s.LastEvalAt), LastEvalStatus: strPtr(s.LastEvalStatus)}
@@ -398,8 +411,8 @@ func ruleLimit(q map[string][]string) (int, bool) {
 	return n, true
 }
 
-// listRuleParams validates q, link, board, state (#576), limit and cursor in that order; the first
-// failure is returned, with one field.
+// listRuleParams validates q, link, board, team, folder, kind, severity (#529), state (#576), limit
+// and cursor in that order; the first failure is returned, with one field.
 func listRuleParams(r *http.Request) (core.RuleFilter, ruleAppliedJSON, *reqError) {
 	q := r.URL.Query()
 	var f core.RuleFilter
@@ -424,6 +437,32 @@ func listRuleParams(r *http.Request) (core.RuleFilter, ruleAppliedJSON, *reqErro
 			return fail("board")
 		}
 		f.Board, applied.Board = s, &s
+	}
+	if s, has, ok := single(q, "team"); has {
+		if !ok || !uidPattern.MatchString(s) {
+			return fail("team")
+		}
+		f.Team, applied.Team = s, &s
+	}
+	if s, has, ok := single(q, "folder"); has {
+		if !ok || !uidPattern.MatchString(s) {
+			return fail("folder")
+		}
+		f.Folder, applied.Folder = s, &s
+	}
+	if s, has, ok := single(q, "kind"); has {
+		k, valid := statesParam(s, rulespec.Kinds())
+		if !ok || !valid {
+			return fail("kind")
+		}
+		f.Kinds = k
+	}
+	if s, has, ok := single(q, "severity"); has {
+		sev, valid := statesParam(s, rulespec.Severities())
+		if !ok || !valid {
+			return fail("severity")
+		}
+		f.Severities = sev
 	}
 	if s, has, ok := single(q, "state"); has {
 		st, valid := statesParam(s, core.RuleStates)

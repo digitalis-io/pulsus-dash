@@ -11,6 +11,23 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const boardLive = `-- name: BoardLive :one
+SELECT EXISTS (SELECT 1 FROM boards WHERE org_id = $1 AND uid = $2::text AND deleted_at IS NULL)
+`
+
+type BoardLiveParams struct {
+	OrgID pgtype.UUID
+	Uid   string
+}
+
+// Whether a live board of the organisation has the uid (#529: the list's board filter).
+func (q *Queries) BoardLive(ctx context.Context, arg BoardLiveParams) (bool, error) {
+	row := q.db.QueryRow(ctx, boardLive, arg.OrgID, arg.Uid)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const claimRuleIdempotencyKey = `-- name: ClaimRuleIdempotencyKey :one
 INSERT INTO alert_rule_idempotency (org_id, idem_key, request_hash, rule_id, created_at)
 VALUES ($1, $2, $3, $4, now())
@@ -420,10 +437,13 @@ func (q *Queries) ListRuleVersions(ctx context.Context, arg ListRuleVersionsPara
 const listRules = `-- name: ListRules :many
 SELECT r.id, r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
        v.author_kind, v.author_id, v.author_name, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
-       (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
+       lk.links, lk.boards,
        st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
        r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+CROSS JOIN LATERAL (
+  SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards
+  FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) lk
 CROSS JOIN LATERAL (
   SELECT count(*) FILTER (WHERE i.state = 'pending')::bigint AS pending, count(*) FILTER (WHERE i.state = 'firing')::bigint AS firing,
          count(*) FILTER (WHERE i.state = 'resolved')::bigint AS resolved, count(*) FILTER (WHERE i.state = 'nodata')::bigint AS nodata,
@@ -437,7 +457,7 @@ WHERE r.org_id = $1 AND r.deleted_at IS NULL
          SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS rs(id, team)
          WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
            AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
-  AND (cardinality($5::text[]) = 0 OR st.state = ANY($5::text[]))
+  AND (coalesce(cardinality($5::text[]), 0) = 0 OR st.state = ANY($5::text[]))
   AND ($6::text = ''
        OR strpos(lower(r.title COLLATE "C"), lower($6::text COLLATE "C")) > 0
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
@@ -445,28 +465,39 @@ WHERE r.org_id = $1 AND r.deleted_at IS NULL
        OR EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(v.spec->'labels', '{}'::jsonb)) lb
                   WHERE strpos(lower(lb.key COLLATE "C"), lower($6::text COLLATE "C")) > 0
                      OR strpos(lower(lb.value COLLATE "C"), lower($6::text COLLATE "C")) > 0))
-  AND ($7::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
-                                             WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $7::text))
-  AND ($8::text = ''
-       OR ($8::text = 'linked') = EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id))
-  AND ($9::timestamptz IS NULL OR v.created_at < $9::timestamptz
-       OR (v.created_at = $9::timestamptz AND r.uid > $10::text))
+  AND ($7::text = '' OR (EXISTS (SELECT 1 FROM alert_rule_links l
+                                              WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $7::text)
+                                      AND EXISTS (SELECT 1 FROM boards b
+                                                  WHERE b.org_id = r.org_id AND b.uid = $7::text AND b.deleted_at IS NULL)))
+  AND ($8::text = '' OR coalesce(v.spec->>'ownerTeam', '') = $8::text)
+  AND ($9::text = '' OR r.folder_id = (SELECT f.id FROM folders f
+        WHERE f.org_id = r.org_id AND f.uid = $9::text))
+  AND (coalesce(cardinality($10::text[]), 0) = 0 OR r.kind = ANY($10::text[]))
+  AND (coalesce(cardinality($11::text[]), 0) = 0
+       OR coalesce(v.spec->>'severity', '') = ANY($11::text[]))
+  AND ($12::text = '' OR ($12::text = 'linked') = (lk.links > 0))
+  AND ($13::timestamptz IS NULL OR v.created_at < $13::timestamptz
+       OR (v.created_at = $13::timestamptz AND r.uid > $14::text))
 ORDER BY v.created_at DESC, r.uid
-LIMIT $11
+LIMIT $15
 `
 
 type ListRulesParams struct {
-	OrgID     pgtype.UUID
-	ReadAll   bool
-	ReadIds   []pgtype.UUID
-	ReadTeams []string
-	States    []string
-	Q         string
-	Board     string
-	Link      string
-	AfterAt   pgtype.Timestamptz
-	AfterUid  string
-	Lim       int32
+	OrgID      pgtype.UUID
+	ReadAll    bool
+	ReadIds    []pgtype.UUID
+	ReadTeams  []string
+	States     []string
+	Q          string
+	Board      string
+	Team       string
+	Folder     string
+	Kinds      []string
+	Severities []string
+	Link       string
+	AfterAt    pgtype.Timestamptz
+	AfterUid   string
+	Lim        int32
 }
 
 type ListRulesRow struct {
@@ -483,6 +514,7 @@ type ListRulesRow struct {
 	AuthorName      pgtype.Text
 	OwnerTeam       string
 	Links           int64
+	Boards          int64
 	State           string
 	Pending         int64
 	Firing          int64
@@ -495,11 +527,13 @@ type ListRulesRow struct {
 }
 
 // Live rules matching q (a substring, folded ASCII-only, of the title, a query text, a label key
-// or a label value; strpos: % and _ are literal), board (a link row with the uid), link (linked:
-// at least one stored row; standalone: none) and states (the rule state, #576 §4.6; empty keeps
-// every rule); "" is absent. Each row carries its non-normal instance counts and its state:
-// paused, else the worst instance state firing > error > nodata > pending > resolved, else
-// normal. Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
+// or a label value; strpos: % and _ are literal), board (a link row with the uid, of a live board
+// of the organisation), team (the head spec's ownerTeam), folder (the uid of the rule's folder),
+// kinds and severities (empty keeps every rule, #529), link (linked: at least one stored row;
+// standalone: none) and states (the rule state, #576 §4.6; empty keeps every rule); "" is absent.
+// Each row carries its non-normal instance counts, its state (paused, else the worst instance
+// state firing > error > nodata > pending > resolved, else normal) and its link rows and distinct
+// boards (lk). Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
 // rules the caller may read are listed (T11-024, #530): read_all, or a (read_ids[i],
 // read_teams[i]) pair matching the rule's id and its head's owner team in this snapshot.
 func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRulesRow, error) {
@@ -511,6 +545,10 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 		arg.States,
 		arg.Q,
 		arg.Board,
+		arg.Team,
+		arg.Folder,
+		arg.Kinds,
+		arg.Severities,
 		arg.Link,
 		arg.AfterAt,
 		arg.AfterUid,
@@ -537,6 +575,7 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 			&i.AuthorName,
 			&i.OwnerTeam,
 			&i.Links,
+			&i.Boards,
 			&i.State,
 			&i.Pending,
 			&i.Firing,
@@ -633,6 +672,73 @@ func (q *Queries) OpenPauseSpan(ctx context.Context, arg OpenPauseSpanParams) er
 	return err
 }
 
+const optionContributors = `-- name: OptionContributors :many
+SELECT r.id, r.uid, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE r.org_id = $1 AND r.deleted_at IS NULL AND r.id > $2::uuid
+  AND ($3::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($4::uuid[]), unnest($5::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+  AND CASE $6::text
+        WHEN 'team' THEN coalesce(v.spec->>'ownerTeam', '') = $7::text
+        WHEN 'folder' THEN EXISTS (SELECT 1 FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id AND f.uid = $7::text)
+        WHEN 'board' THEN EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $7::text)
+                     AND EXISTS (SELECT 1 FROM boards b WHERE b.org_id = r.org_id AND b.uid = $7::text AND b.deleted_at IS NULL)
+        ELSE false END
+ORDER BY r.id
+LIMIT $8
+`
+
+type OptionContributorsParams struct {
+	OrgID     pgtype.UUID
+	AfterID   pgtype.UUID
+	ReadAll   bool
+	ReadIds   []pgtype.UUID
+	ReadTeams []string
+	Field     string
+	Value     string
+	Lim       int32
+}
+
+type OptionContributorsRow struct {
+	ID        pgtype.UUID
+	Uid       string
+	OwnerTeam string
+}
+
+// The readable live rules carrying an option value (field: team, folder or board; a board live),
+// by id after after_id, at most lim: the service re-checks them when an option's first three refs
+// all fail (#529).
+func (q *Queries) OptionContributors(ctx context.Context, arg OptionContributorsParams) ([]OptionContributorsRow, error) {
+	rows, err := q.db.Query(ctx, optionContributors,
+		arg.OrgID,
+		arg.AfterID,
+		arg.ReadAll,
+		arg.ReadIds,
+		arg.ReadTeams,
+		arg.Field,
+		arg.Value,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OptionContributorsRow
+	for rows.Next() {
+		var i OptionContributorsRow
+		if err := rows.Scan(&i.ID, &i.Uid, &i.OwnerTeam); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pruneRuleIdempotencyKeys = `-- name: PruneRuleIdempotencyKeys :execrows
 DELETE FROM alert_rule_idempotency d WHERE d.org_id = $1 AND d.idem_key IN (
   SELECT e.idem_key FROM alert_rule_idempotency e
@@ -682,33 +788,126 @@ func (q *Queries) RuleAuthzRefByUID(ctx context.Context, arg RuleAuthzRefByUIDPa
 	return i, err
 }
 
-const ruleFacets = `-- name: RuleFacets :one
-SELECT count(*) FILTER (WHERE x.linked)::bigint AS linked, count(*) FILTER (WHERE NOT x.linked)::bigint AS standalone
-FROM (SELECT EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) AS linked
-      FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-      WHERE r.org_id = $1 AND r.deleted_at IS NULL
-        AND ($2::boolean OR EXISTS (
+const ruleBoardOptions = `-- name: RuleBoardOptions :many
+SELECT l.board_uid::text AS value, b.title::text AS title, coalesce(fb.title, '')::text AS folder_title,
+       (array_agg(r.id ORDER BY r.id))[1:3]::uuid[] AS ref_ids,
+       (array_agg(r.uid ORDER BY r.id))[1:3]::text[] AS ref_uids,
+       (array_agg(coalesce(v.spec->>'ownerTeam', '') ORDER BY r.id))[1:3]::text[] AS ref_teams
+FROM alert_rule_links l JOIN alert_rules r ON r.org_id = l.org_id AND r.id = l.rule_id
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL
+LEFT JOIN folders fb ON fb.org_id = b.org_id AND fb.id = b.folder_id
+WHERE l.org_id = $1 AND r.deleted_at IS NULL
+  AND ($2::boolean OR EXISTS (
          SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS rs(id, team)
          WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
            AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
-        AND ($5::text = ''
-             OR strpos(lower(r.title COLLATE "C"), lower($5::text COLLATE "C")) > 0
-             OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
-                        WHERE strpos(lower((qq->>'text') COLLATE "C"), lower($5::text COLLATE "C")) > 0)
-             OR EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(v.spec->'labels', '{}'::jsonb)) lb
-                        WHERE strpos(lower(lb.key COLLATE "C"), lower($5::text COLLATE "C")) > 0
-                           OR strpos(lower(lb.value COLLATE "C"), lower($5::text COLLATE "C")) > 0))
-        AND ($6::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
-                                                   WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $6::text))) x
+  AND ($5::text = '' OR strpos(lower(b.title COLLATE "C"), lower($5::text COLLATE "C")) > 0
+       OR strpos(lower(l.board_uid COLLATE "C"), lower($5::text COLLATE "C")) > 0)
+  AND ($6::text = ''
+       OR (b.title COLLATE "C", l.board_uid COLLATE "C") > ($7::text COLLATE "C", $6::text COLLATE "C"))
+GROUP BY l.board_uid, b.title, fb.title
+ORDER BY b.title COLLATE "C", l.board_uid COLLATE "C"
+LIMIT $8
+`
+
+type RuleBoardOptionsParams struct {
+	OrgID      pgtype.UUID
+	ReadAll    bool
+	ReadIds    []pgtype.UUID
+	ReadTeams  []string
+	Q          string
+	AfterValue string
+	AfterSort  string
+	Lim        int32
+}
+
+type RuleBoardOptionsRow struct {
+	Value       string
+	Title       string
+	FolderTitle string
+	RefIds      []pgtype.UUID
+	RefUids     []string
+	RefTeams    []string
+}
+
+func (q *Queries) RuleBoardOptions(ctx context.Context, arg RuleBoardOptionsParams) ([]RuleBoardOptionsRow, error) {
+	rows, err := q.db.Query(ctx, ruleBoardOptions,
+		arg.OrgID,
+		arg.ReadAll,
+		arg.ReadIds,
+		arg.ReadTeams,
+		arg.Q,
+		arg.AfterValue,
+		arg.AfterSort,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RuleBoardOptionsRow
+	for rows.Next() {
+		var i RuleBoardOptionsRow
+		if err := rows.Scan(
+			&i.Value,
+			&i.Title,
+			&i.FolderTitle,
+			&i.RefIds,
+			&i.RefUids,
+			&i.RefTeams,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ruleFacets = `-- name: RuleFacets :one
+SELECT count(*) FILTER (WHERE lk.links > 0)::bigint AS linked, count(*) FILTER (WHERE lk.links = 0)::bigint AS standalone
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+CROSS JOIN LATERAL (
+  SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards
+  FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) lk
+WHERE r.org_id = $1 AND r.deleted_at IS NULL
+  AND ($2::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+  AND ($5::text = ''
+       OR strpos(lower(r.title COLLATE "C"), lower($5::text COLLATE "C")) > 0
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
+                  WHERE strpos(lower((qq->>'text') COLLATE "C"), lower($5::text COLLATE "C")) > 0)
+       OR EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(v.spec->'labels', '{}'::jsonb)) lb
+                  WHERE strpos(lower(lb.key COLLATE "C"), lower($5::text COLLATE "C")) > 0
+                     OR strpos(lower(lb.value COLLATE "C"), lower($5::text COLLATE "C")) > 0))
+  AND ($6::text = '' OR (EXISTS (SELECT 1 FROM alert_rule_links l
+                                              WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $6::text)
+                                      AND EXISTS (SELECT 1 FROM boards b
+                                                  WHERE b.org_id = r.org_id AND b.uid = $6::text AND b.deleted_at IS NULL)))
+  AND ($7::text = '' OR coalesce(v.spec->>'ownerTeam', '') = $7::text)
+  AND ($8::text = '' OR r.folder_id = (SELECT f.id FROM folders f
+        WHERE f.org_id = r.org_id AND f.uid = $8::text))
+  AND (coalesce(cardinality($9::text[]), 0) = 0 OR r.kind = ANY($9::text[]))
+  AND (coalesce(cardinality($10::text[]), 0) = 0
+       OR coalesce(v.spec->>'severity', '') = ANY($10::text[]))
 `
 
 type RuleFacetsParams struct {
-	OrgID     pgtype.UUID
-	ReadAll   bool
-	ReadIds   []pgtype.UUID
-	ReadTeams []string
-	Q         string
-	Board     string
+	OrgID      pgtype.UUID
+	ReadAll    bool
+	ReadIds    []pgtype.UUID
+	ReadTeams  []string
+	Q          string
+	Board      string
+	Team       string
+	Folder     string
+	Kinds      []string
+	Severities []string
 }
 
 type RuleFacetsRow struct {
@@ -716,7 +915,8 @@ type RuleFacetsRow struct {
 	Standalone int64
 }
 
-// The link facets over the readable rules matching q and board, ignoring link and the cursor.
+// The link facets over the readable rules matching every filter of ListRules but link, states and
+// the cursor (#529).
 func (q *Queries) RuleFacets(ctx context.Context, arg RuleFacetsParams) (RuleFacetsRow, error) {
 	row := q.db.QueryRow(ctx, ruleFacets,
 		arg.OrgID,
@@ -725,10 +925,88 @@ func (q *Queries) RuleFacets(ctx context.Context, arg RuleFacetsParams) (RuleFac
 		arg.ReadTeams,
 		arg.Q,
 		arg.Board,
+		arg.Team,
+		arg.Folder,
+		arg.Kinds,
+		arg.Severities,
 	)
 	var i RuleFacetsRow
 	err := row.Scan(&i.Linked, &i.Standalone)
 	return i, err
+}
+
+const ruleFolderOptions = `-- name: RuleFolderOptions :many
+SELECT f.uid::text AS value, f.title::text AS title, (array_agg(r.id ORDER BY r.id))[1:3]::uuid[] AS ref_ids,
+       (array_agg(r.uid ORDER BY r.id))[1:3]::text[] AS ref_uids,
+       (array_agg(coalesce(v.spec->>'ownerTeam', '') ORDER BY r.id))[1:3]::text[] AS ref_teams
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+WHERE r.org_id = $1 AND r.deleted_at IS NULL
+  AND ($2::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+  AND ($5::text = '' OR strpos(lower(f.title COLLATE "C"), lower($5::text COLLATE "C")) > 0
+       OR strpos(lower(f.uid COLLATE "C"), lower($5::text COLLATE "C")) > 0)
+  AND ($6::text = ''
+       OR (f.title COLLATE "C", f.uid COLLATE "C") > ($7::text COLLATE "C", $6::text COLLATE "C"))
+GROUP BY f.uid, f.title
+ORDER BY f.title COLLATE "C", f.uid COLLATE "C"
+LIMIT $8
+`
+
+type RuleFolderOptionsParams struct {
+	OrgID      pgtype.UUID
+	ReadAll    bool
+	ReadIds    []pgtype.UUID
+	ReadTeams  []string
+	Q          string
+	AfterValue string
+	AfterSort  string
+	Lim        int32
+}
+
+type RuleFolderOptionsRow struct {
+	Value    string
+	Title    string
+	RefIds   []pgtype.UUID
+	RefUids  []string
+	RefTeams []string
+}
+
+func (q *Queries) RuleFolderOptions(ctx context.Context, arg RuleFolderOptionsParams) ([]RuleFolderOptionsRow, error) {
+	rows, err := q.db.Query(ctx, ruleFolderOptions,
+		arg.OrgID,
+		arg.ReadAll,
+		arg.ReadIds,
+		arg.ReadTeams,
+		arg.Q,
+		arg.AfterValue,
+		arg.AfterSort,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RuleFolderOptionsRow
+	for rows.Next() {
+		var i RuleFolderOptionsRow
+		if err := rows.Scan(
+			&i.Value,
+			&i.Title,
+			&i.RefIds,
+			&i.RefUids,
+			&i.RefTeams,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const ruleIDByUID = `-- name: RuleIDByUID :one
@@ -773,6 +1051,79 @@ func (q *Queries) RulePausedForMark(ctx context.Context, arg RulePausedForMarkPa
 			return nil, err
 		}
 		items = append(items, paused)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ruleTeamOptions = `-- name: RuleTeamOptions :many
+
+SELECT t.team::text AS value, (array_agg(r.id ORDER BY r.id))[1:3]::uuid[] AS ref_ids,
+       (array_agg(r.uid ORDER BY r.id))[1:3]::text[] AS ref_uids,
+       (array_agg(t.team::text ORDER BY r.id))[1:3]::text[] AS ref_teams
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+CROSS JOIN LATERAL (SELECT coalesce(v.spec->>'ownerTeam', '')::text COLLATE "C" AS team) t
+WHERE r.org_id = $1 AND r.deleted_at IS NULL
+  AND ($2::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+  AND ($5::text = '' OR strpos(lower(t.team), lower($5::text COLLATE "C")) > 0)
+  AND ($6::text = '' OR t.team > ($6::text COLLATE "C"))
+GROUP BY t.team
+ORDER BY t.team
+LIMIT $7
+`
+
+type RuleTeamOptionsParams struct {
+	OrgID      pgtype.UUID
+	ReadAll    bool
+	ReadIds    []pgtype.UUID
+	ReadTeams  []string
+	Q          string
+	AfterValue string
+	Lim        int32
+}
+
+type RuleTeamOptionsRow struct {
+	Value    string
+	RefIds   []pgtype.UUID
+	RefUids  []string
+	RefTeams []string
+}
+
+// The filter options (#529): the owner teams, folders or live linked boards of the readable live
+// rules whose label or value contains q (folded ASCII-only; "" all), in keyset pages strictly after
+// (after_sort, after_value) ("" = the first page), byte order ("C"). Each carries its first three
+// contributing rules by id (id, uid, head owner team), which the service re-checks.
+func (q *Queries) RuleTeamOptions(ctx context.Context, arg RuleTeamOptionsParams) ([]RuleTeamOptionsRow, error) {
+	rows, err := q.db.Query(ctx, ruleTeamOptions,
+		arg.OrgID,
+		arg.ReadAll,
+		arg.ReadIds,
+		arg.ReadTeams,
+		arg.Q,
+		arg.AfterValue,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RuleTeamOptionsRow
+	for rows.Next() {
+		var i RuleTeamOptionsRow
+		if err := rows.Scan(
+			&i.Value,
+			&i.RefIds,
+			&i.RefUids,
+			&i.RefTeams,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

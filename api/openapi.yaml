@@ -207,19 +207,23 @@ paths:
     get:
       operationId: listAlertRules
       tags: [alerting]
-      description: The organisation's live alert rules matching q, link, board and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching q and board (ALR-102, plan #524 Part A). Only the rules the caller can read are listed, counted in the facets and paged (T11-024, #530); the others are absent. The drifted and unlinked filters come with link states (#579). Hand-written handler; excluded from server generation.
+      description: The organisation's live alert rules matching q, link, board, team, folder, kind, severity and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching every filter but link, state and the cursor (ALR-102, plan #524 Part A, #529). Only the rules the caller can read are listed, counted in the facets and paged (T11-024, #530); the others are absent. A board filter lists nothing unless a live board has the uid and the caller holds board.read on it; an unknown folder lists nothing. The drifted and unlinked filters come with link states (#579). Hand-written handler; excluded from server generation.
       x-permission: alert.rule.read
       parameters:
         - { name: q, in: query, required: false, description: 'A substring of the title, a query text, a label key or a label value, ASCII case-insensitive; 1–100 characters, no Cc', schema: { type: string, minLength: 1, maxLength: 100 } }
         - { name: link, in: query, required: false, schema: { type: string, enum: [linked, standalone] } }
         - { name: board, in: query, required: false, description: A linked board uid, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: team, in: query, required: false, description: 'The head spec''s ownerTeam, exact (#529)', schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: folder, in: query, required: false, description: 'The uid of the rule''s folder, exact (#529)', schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: kind, in: query, required: false, description: 'Comma-separated AlertRuleSpec.kind values (#529): the rules of one of them', schema: { type: string } }
+        - { name: severity, in: query, required: false, description: 'Comma-separated severities SEV1–SEV4 (#529): the rules whose head severity is one of them', schema: { type: string } }
         - { name: state, in: query, required: false, description: 'Comma-separated rule states (#576 §4.6): the rules whose state is one of them. The facets ignore it', schema: { type: string } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, required: false, description: The nextCursor of the previous page, schema: { type: string } }
       responses:
         '200': { description: Rules of the organisation, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleList' } } } }
-        '400': { description: 'Invalid q, link, board, state, limit or cursor (rules.<name>.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'Invalid q, link, board, team, folder, kind, severity, state, limit or cursor, the first in that order (rules.<name>.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store or authoriser unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
     post:
       operationId: createAlertRule
       tags: [alerting]
@@ -241,6 +245,22 @@ paths:
         '422': { description: 'The Idempotency-Key was used in the last 24 h with another spec, or its rule cannot be read by the caller (conflict, hint reason idempotency_key_reused; no rule, uid or ETag); nothing written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rule-filter-options:
+    get:
+      operationId: listAlertRuleFilterOptions
+      tags: [alerting]
+      description: 'The values of a rule list filter (#529): the linked live boards, the owner teams or the folders of the live rules the caller can read whose label or value contains q (ASCII case-insensitive; absent: all), in keyset pages of at most `limit` by label then value (byte order). A value is offered only while a rule carrying it passes the read check (T11-024, #530), and a board only while the caller holds board.read on it. A team is {value, label: the team}; a folder {uid, title, detail: uid}; a board {uid, title, detail: "‹folder title› · ‹uid›"}. One READ ONLY snapshot, 5 s statement timeout; a restricted data scope is refused as for the list. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: field, in: query, required: true, schema: { type: string, enum: [board, team, folder] } }
+        - { name: q, in: query, required: false, description: 'A substring of the label or the value; 1–100 characters, no Cc', schema: { type: string, minLength: 1, maxLength: 100 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 50 } }
+        - { name: cursor, in: query, required: false, description: The next of the previous page, schema: { type: string } }
+      responses:
+        '200': { description: A page of options, content: { application/json: { schema: { $ref: '#/components/schemas/RuleFilterOptions' } } } }
+        '400': { description: 'Invalid field, q, limit or cursor, the first in that order (rules.options.<name>.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: The data scope is restricted (scope_denied), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store or authoriser unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/preview:
     post:
       operationId: previewAlertRule
@@ -2111,12 +2131,12 @@ components:
         items: { type: array, items: { $ref: '#/components/schemas/AlertRuleListItem' } }
         nextCursor: { type: string, description: 'The cursor of the next page; absent on the last' }
         facets: { type: object, additionalProperties: false, required: [linked, standalone], properties: { linked: { type: integer, format: int64 }, standalone: { type: integer, format: int64 } } }
-        applied: { type: object, additionalProperties: false, properties: { q: { type: string }, link: { type: string, enum: [linked, standalone] }, board: { type: string } } }
+        applied: { type: object, additionalProperties: false, properties: { q: { type: string }, link: { type: string, enum: [linked, standalone] }, board: { type: string }, team: { type: string }, folder: { type: string } } }
     AlertRuleListItem:
       type: object
       additionalProperties: false
       description: 'A rule of the list (#576 §4.6): its summary with its state, the non-normal instance counts per state and its last evaluation. The rule read and the mutation answers stay AlertRule.'
-      required: [uid, title, kind, severity, version, updatedAt, updatedBy, links, paused, state, counts]
+      required: [uid, title, kind, severity, version, updatedAt, updatedBy, links, paused, state, counts, ownerTeam]
       properties:
         uid: { type: string }
         title: { type: string }
@@ -2125,12 +2145,38 @@ components:
         version: { type: integer, format: int64 }
         updatedAt: { type: string, format: date-time }
         updatedBy: { $ref: '#/components/schemas/Author' }
-        links: { type: object, additionalProperties: false, required: [count], properties: { count: { type: integer, format: int64 } } }
+        links: { $ref: '#/components/schemas/AlertRuleListLinks' }
         paused: { type: boolean }
+        ownerTeam: { type: string, description: 'The head spec''s ownerTeam (#529)' }
         state: { $ref: '#/components/schemas/RuleState' }
         counts: { $ref: '#/components/schemas/InstanceCounts' }
         lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
         lastEvalStatus: { type: string, enum: [ok, error, noData] }
+    AlertRuleListLinks:
+      type: object
+      additionalProperties: false
+      description: 'A list row''s links (#529): its stored link rows and their distinct boards. The link states (unlinked, drifted) come with #579.'
+      required: [count, boards]
+      properties:
+        count: { type: integer, format: int64 }
+        boards: { type: integer, format: int64 }
+    RuleFilterOptions:
+      type: object
+      additionalProperties: false
+      description: A page of rule list filter options (#529)
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [value, label]
+            properties:
+              value: { type: string, description: The filter's URL value }
+              label: { type: string }
+              detail: { type: string, description: 'Secondary text: a folder''s uid, a board''s folder title and uid' }
+        next: { type: string, description: 'The cursor of the next page; absent on the last' }
     RuleState: { type: string, enum: [normal, pending, firing, resolved, nodata, error, paused], description: 'paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal' }
     InstanceState: { type: string, enum: [normal, pending, firing, resolved, nodata, error, paused], description: The instance states of T16 Table 3.2 }
     InstanceCounts:
