@@ -721,3 +721,65 @@ func TestConvergeProgressVersion(t *testing.T) {
 		})
 	}
 }
+
+// TestRetentionPolicyFloorNotSessionLowered (T11-010, review r1 #1): a session that sets a class
+// and an older floor by hand still reads nothing below the organisation's committed policy floor.
+func TestRetentionPolicyFloorNotSessionLowered(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			a := newOrg(t, db, "org-a")
+			insTransition(t, db, a, 13, monthStartAt(-8).Add(48*time.Hour))
+			insTransition(t, db, a, 13, monthStartAt(-2).Add(48*time.Hour))
+			setClass(t, d, a, "alert_history", 6)
+			conn, err := pgx.Connect(itestCtx(t), db.AppURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close(context.Background()) }()
+			tx, err := conn.Begin(itestCtx(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(context.Background()) }()
+			old := monthsAgo(time.Now(), 13).Format("2006-01-02T15:04:05.000000Z07:00")
+			if _, err := tx.Exec(itestCtx(t), "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.rclass.alert_history', '6', true), "+
+				"set_config('pulsus.floor.alert_history', $2, true)", a.String(), old); err != nil {
+				t.Fatal(err)
+			}
+			var n int64
+			if err := tx.QueryRow(itestCtx(t), "SELECT count(*) FROM alert_transitions").Scan(&n); err != nil || n != 1 {
+				t.Errorf("rows seen with a class and a 13-month floor set by hand = %d, %v; want 1 (the policy floor hides month −8)", n, err)
+			}
+		})
+	}
+}
+
+// TestRetentionPolicyFloorConcurrentChange (T11-010, review r1 #1): a bound READ COMMITTED
+// transaction's next statement after a shorter policy commits hides the rows newly below it.
+func TestRetentionPolicyFloorConcurrentChange(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			a := newOrg(t, db, "org-a")
+			insTransition(t, db, a, 13, monthStartAt(-8).Add(48*time.Hour))
+			insTransition(t, db, a, 13, monthStartAt(-2).Add(48*time.Hour))
+			var before, after int64
+			err := d.Tx(itestCtx(t), a, func(ctx context.Context, tx *OrgTx) error {
+				var err error
+				if before, err = tx.QueryIntForTest(ctx, "SELECT count(*) FROM alert_transitions"); err != nil {
+					return err
+				}
+				// The change commits on another connection (its leaves already exist: rows stay in 13).
+				storetest.Exec(t, db.SuperURL, "INSERT INTO retention_policies (org_id, domain, rclass, changed_at) VALUES ($1, 'alert_history', 6, now())", uuid.UUID(a))
+				after, err = tx.QueryIntForTest(ctx, "SELECT count(*) FROM alert_transitions")
+				return err
+			})
+			if err != nil || before != 2 || after != 1 {
+				t.Errorf("rows seen before and after a concurrent 13 → 6 = %d, %d, %v; want 2 and 1", before, after, err)
+			}
+		})
+	}
+}
