@@ -869,3 +869,11 @@
   align-items: center;
   column-gap: var(--space-2);
 }
+
+/* The inspected series (#527): its entity chip and "Only this series". */
+.seriesMatcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

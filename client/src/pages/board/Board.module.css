@@ -1692,3 +1692,12 @@ li[data-hovered] > .legendItem {
     border-color: CanvasText;
   }
 }
+
+/* A panel menu item's reason it is refused (#527 §4.1): a muted second line. */
+.menuReason {
+  display: block;
+  max-width: calc(var(--size-sidebar-expanded) * 1.4);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  white-space: normal;
+}

@@ -2,7 +2,8 @@
  * The panel's linked rules (ALR-091, ALR-094; #526 §4.4): the list of every rule linked to the
  * panel, opened from the header badge or the menu's "Alerts (n)", and the same rows in the
  * Inspector. A row shows the rule's state, title, severity, condition chip and link state, and its
- * actions: Edit and Open rule (the rule page), Re-sync… when the link drifted (the page's links),
+ * actions: Edit (the panel's alert window on a board, #527; else the rule page), Open rule (the rule
+ * page), Re-sync… when the link drifted (the page's links),
  * Detach (confirmed; the link route, #530: a new rule version without this panel's link, also for
  * a board editor who cannot read the rule) and History and Silence, not available yet. A failed
  * read leaves no row; an open list then says the alerts are unavailable.
@@ -21,6 +22,7 @@ import {
   type AlertOverlayPanel,
   type DetachOutcome,
 } from '../../api/types';
+import { AlertWindowPanelContext, useAlertAuthoring } from '../../alerts/authoring';
 import {
   BoardAlertsContext,
   usePanelAlerts,
@@ -109,6 +111,8 @@ function RuleRow({
   readonly ctx: BoardAlerts;
 }) {
   const api = useApi();
+  // On a board, Edit opens the rule in the panel's alert window (#527 §4.1).
+  const authoring = useAlertAuthoring();
   // Outside a query client (a bare Inspector) there is no read to refresh.
   const queryClient = useContext(QueryClientContext);
   const notYetId = useId();
@@ -202,9 +206,20 @@ function RuleRow({
           role="group"
           aria-label={ta('alerts.overlay.actions', { title: rule.title })}
         >
-          <Link className={cx(styles['action'])} to={href}>
-            {ta('alerts.overlay.edit')}
-          </Link>
+          {authoring === null ? (
+            <Link className={cx(styles['action'])} to={href}>
+              {ta('alerts.overlay.edit')}
+            </Link>
+          ) : (
+            <Button
+              variant="ghost"
+              onPress={() => {
+                authoring.open({ kind: 'edit', panelId, uid: rule.uid });
+              }}
+            >
+              {ta('alerts.overlay.edit')}
+            </Button>
+          )}
           <Link className={cx(styles['action'])} to={href}>
             {ta('alerts.overlay.open')}
           </Link>
@@ -322,6 +337,11 @@ export function PanelAlertsTool({
   const rules = usePanelAlerts(panelId);
   const { formats, titles } = useContext(BoardAlertsContext);
   const anchor = useRef<HTMLSpanElement>(null);
+  // The panel's alert window opening (a row's Edit) closes the list under it (#527).
+  const windowOpen = useContext(AlertWindowPanelContext) === panelId;
+  useEffect(() => {
+    if (windowOpen && isOpen) onOpenChange(false);
+  }, [windowOpen, isOpen, onOpenChange]);
   useEffect(() => {
     formats.set(panelId, unit === null ? plain : (v) => formatValue(v, unit));
     titles.set(panelId, title);

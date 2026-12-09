@@ -36,6 +36,7 @@ import {
   BoardConflictError,
   ForbiddenError,
   RuleConflictError,
+  ReplayForbiddenError,
   RuleManagedError,
   type Board,
   type AnnotationList,
@@ -418,7 +419,8 @@ function wireSpec(spec: AlertRuleSpec): components['schemas']['AlertRuleSpec'] {
 /**
  * Runs one alert rule request (#528 §3.1): a thrown fetch error is `network` (an abort is
  * re-thrown), 400 `invalid` with the spec-relative `fields`, 403 `forbidden` a `ForbiddenError`
- * (#530) and any other 403 `scopeDenied`, 404 `notFound`, 409 with `current` a
+ * (#530), with reason `idempotency_replay_forbidden` a `ReplayForbiddenError` (#527), and any
+ * other 403 `scopeDenied`, 404 `notFound`, 409 with `current` a
  * `RuleConflictError` and with hint `reason` `managed` a `RuleManagedError` (T11-019), 422
  * `conflict` with the envelope's hint (a create's
  * Idempotency-Key sent with another spec, #629), 429 `busy` (Retry-After in
@@ -449,6 +451,9 @@ async function callRule<T>(
       throw new ApiError('invalid', message, { fields: fieldsOf(r.error) });
     case 403: {
       const e = (r.error as Partial<ErrorEnvelope> | undefined)?.error;
+      if (e?.code === 'forbidden' && e.hint?.['reason'] === 'idempotency_replay_forbidden') {
+        throw new ReplayForbiddenError(message);
+      }
       if (e?.code === 'forbidden') {
         const hint = e.hint ?? {};
         const access = hint['request_access'];
@@ -1037,10 +1042,20 @@ export class HttpApi implements Api {
   }
 
   async createAlertRules(
-    _specs: readonly AlertRuleSpec[],
-    _idempotencyKey: string,
+    specs: readonly AlertRuleSpec[],
+    idempotencyKey: string,
   ): Promise<readonly CreatedAlertRule[]> {
-    throw new ApiError('notImplemented', 'rules/batch');
+    // Set inside the request (#527): the header of the 201 that answered it.
+    const seen = { replayed: false };
+    const r = await callRule(async () => {
+      const res = await this.client.POST('/api/dash/v1/alerting/rules/batch', {
+        params: { header: { 'Idempotency-Key': idempotencyKey } },
+        body: { rules: specs.map((spec) => ({ spec: wireSpec(spec) })) },
+      });
+      seen.replayed = res.response.headers.get('Idempotent-Replayed') === 'true';
+      return res;
+    }, 201);
+    return r.rules.map((x) => (seen.replayed ? { ...toRule(x), replayed: true } : toRule(x)));
   }
 
   async saveAlertRule(

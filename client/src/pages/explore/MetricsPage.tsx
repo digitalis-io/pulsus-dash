@@ -37,6 +37,14 @@ import {
 } from '../../explore/useExploreRun';
 import { t } from '../../i18n/t';
 import { InspectorHost } from '../../inspector/host';
+import type { InspectRequest } from '../../inspector/types';
+import type { ExplorePrefill } from '../../alerts/draft';
+import {
+  prefillWithSeed,
+  seedFromInspect,
+  seriesValuesOf,
+  type AlertSeed,
+} from '../../alerts/seed';
 import { cx } from '../../kit/cx';
 import { ContextSummary } from '../../shell/ContextSummary';
 import { usePageTitle } from '../../shell/PageTitle';
@@ -281,19 +289,39 @@ export function MetricsPage() {
   });
 
   // Create alert (#528 §3.5, T09): the query, the rate chip and the label filters go in
-  // navigation state, never in the URL; the search sent keeps only the time context.
+  // navigation state, never in the URL; the search sent keeps only the time context. From the
+  // Inspector (#527 §4.1) the inspected series, its entity and a threshold over its values too.
+  const createAlert = useCallback(
+    (seed: AlertSeed | null) => {
+      const prefill: ExplorePrefill = {
+        lang: 'promql',
+        query: q,
+        rate: params.rate === 'off' ? 'off' : 'on',
+        filters: exploreFilters.filters.map((f) => ({ label: f.key, value: f.value })),
+      };
+      void navigate(`/t/${tenant}/alerts/rules/new${contextSearchString(search)}`, {
+        state: { prefill: seed === null ? prefill : prefillWithSeed(prefill, seed) },
+      });
+    },
+    [navigate, tenant, search, q, params.rate, exploreFilters.filters],
+  );
   const onCreateAlert = useCallback(() => {
-    void navigate(`/t/${tenant}/alerts/rules/new${contextSearchString(search)}`, {
-      state: {
-        prefill: {
-          lang: 'promql',
-          query: q,
-          rate: params.rate === 'off' ? 'off' : 'on',
-          filters: exploreFilters.filters.map((f) => ({ label: f.key, value: f.value })),
-        },
-      },
-    });
-  }, [navigate, tenant, search, q, params.rate, exploreFilters.filters]);
+    createAlert(null);
+  }, [createAlert]);
+  const result = shown?.result;
+  const onInspectorAlert = useCallback(
+    (req: InspectRequest): string | null => {
+      createAlert(
+        seedFromInspect(
+          req,
+          (_ref, key) => seriesValuesOf(result, key),
+          () => 'A',
+        ),
+      );
+      return null;
+    },
+    [createAlert, result],
+  );
 
   return (
     <InspectorHost
@@ -301,6 +329,7 @@ export function MetricsPage() {
       filters={exploreFilters.filters}
       originKey={originKey}
       onEditQuery={onEditQuery}
+      onCreateAlert={onInspectorAlert}
     >
       <div className={cx(styles['page'])}>
         <ContextSummary />

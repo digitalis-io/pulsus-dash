@@ -39,6 +39,8 @@ import { BoardEventsContext } from '../../boards/boardEvents';
 import { usePanelAlerts } from '../../alerts/boardAlerts';
 import { ta } from '../../alerts/t';
 import { PanelAlertsTool } from './PanelAlerts';
+import { AlertWindowPanelContext } from '../../alerts/authoring';
+import { PanelAlertMenuItems, PanelAlertMount } from './PanelAlertAuthoring';
 import { useReportHealth } from '../../boards/boardHealth';
 import { BoardFiltersContext } from '../../boards/boardFilters';
 import { BoardRunContext } from '../../boards/boardRunContext';
@@ -1156,6 +1158,8 @@ const DataPanelFrame = forwardRef<
   // The body's 3D chart reports to the header's 3D tool (owner request 2026-11-30).
   const [view3d, view3dSlot] = useView3dSlot();
   const { widths } = useContext(BoardRunContext);
+  // The panel's alert window shows its chart (#527 §4.2): the run goes on while it is open.
+  const alertWindow = useContext(AlertWindowPanelContext) === panel.id;
   // The last known width stays in the store across a remount (a refused drop resets the grid), so
   // the preview keeps sharing the panel's key while the new body is measured.
   useEffect(() => {
@@ -1165,7 +1169,7 @@ const DataPanelFrame = forwardRef<
     tenant,
     panel,
     ...(runTexts === undefined ? {} : { texts: runTexts }),
-    enabled: visible || full,
+    enabled: visible || full || alertWindow,
     widthPx,
     // The panel behind its open editor: the preview runs (plan #67 §3.3).
     editing: runTexts !== undefined,
@@ -1182,6 +1186,8 @@ const DataPanelFrame = forwardRef<
   const notices = noticesOf(run, view);
   // The body's size, across message states and remounts of its chart (#90); full screen holds its own.
   const frameSize = useRef<FrameSize | null>(null);
+  // The alert window's chart keeps its own (#527).
+  const alertSize = useRef<FrameSize | null>(null);
   const unit =
     view.kind === 'frame' || view.kind === 'histogram' ? unitLabel(view.spec.unit) : null;
   // A stat's state (#282 Part 2a): the header tag, the failing ring and glow, the board's count.
@@ -1467,6 +1473,7 @@ const DataPanelFrame = forwardRef<
                       {ta('alerts.overlay.menu', { n: alertRules.length })}
                     </MenuItem>
                   )}
+                  <PanelAlertMenuItems panel={panel} />
                   {tableLang !== null && (
                     <MenuItem
                       id="table"
@@ -1558,6 +1565,24 @@ const DataPanelFrame = forwardRef<
         onClose={() => {
           setFull(false);
         }}
+      />
+      <PanelAlertMount
+        panel={panel}
+        tenant={tenant}
+        run={run}
+        body={() => (
+          <div className={cx(styles['fullBody'])}>
+            <PanelBody
+              title={title}
+              view={view}
+              sizeMemo={alertSize}
+              onNarrow={onNarrow}
+              category={fullCategory}
+              geo={geo}
+              table={{ ...tableBody, inspectorSource: false }}
+            />
+          </div>
+        )}
       />
     </section>
   );
