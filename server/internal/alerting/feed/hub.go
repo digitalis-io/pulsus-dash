@@ -103,6 +103,11 @@ type sub struct {
 	sess  *Session
 	all   bool                 // every readable live rule
 	rules map[uuid.UUID]string // the filter's rules (id → uid) when not all
+	// ctx ends with the subscription (its snapshot stops); sendMu orders every message of the
+	// subscription against its end and its invalidation (send).
+	ctx    context.Context
+	cancel context.CancelFunc
+	sendMu sync.Mutex
 
 	state   subState
 	seq     int64                          // the last ack seq the subscription is past
@@ -258,30 +263,37 @@ func (h *Hub) register(sb *sub, resume *int64) {
 func (h *Hub) unsubscribe(s *Session, id string) {
 	s.mu.Lock()
 	sb := s.subs[id]
-	delete(s.subs, id)
 	s.mu.Unlock()
-	if sb == nil {
-		return
+	if sb != nil {
+		h.finish(sb)
 	}
-	h.mu.Lock()
-	sb.ended = true
-	delete(h.subs, sb)
-	h.mu.Unlock()
 }
 
-// endSub ends a subscription after an alerts.error with its id (the caller holds no lock).
-func (h *Hub) endSub(sb *sub, code, msg string) {
+// finish ends sb and reports whether it was running: it is marked ended, its snapshot is
+// cancelled, and once a message in flight is queued (the send lock) nothing more of it is sent;
+// then its id is free on the session. The caller holds no lock.
+func (h *Hub) finish(sb *sub) bool {
 	h.mu.Lock()
 	was := sb.ended
 	sb.ended = true
 	delete(h.subs, sb)
 	h.mu.Unlock()
+	if sb.cancel != nil {
+		sb.cancel()
+	}
+	sb.sendMu.Lock()
+	sb.sendMu.Unlock() //nolint:staticcheck // a barrier: a send in flight has finished
 	sb.sess.mu.Lock()
 	if sb.sess.subs[sb.id] == sb {
 		delete(sb.sess.subs, sb.id)
 	}
 	sb.sess.mu.Unlock()
-	if !was {
+	return !was
+}
+
+// endSub ends a subscription with an alerts.error with its id (the caller holds no lock).
+func (h *Hub) endSub(sb *sub, code, msg string) {
+	if h.finish(sb) {
 		sb.sess.deliver(errorFrame(sb.id, code, msg))
 	}
 }
@@ -307,7 +319,7 @@ func (h *Hub) startSnapshot(sb *sub, resume *int64, reset bool) {
 	sb.running = true
 	snaps := h.snaps
 	go func() {
-		ctx := sb.sess.ctx
+		ctx := sb.ctx
 		if snaps != nil {
 			select {
 			case snaps <- struct{}{}:
@@ -653,8 +665,12 @@ func (h *Hub) rulesChanged(ctx context.Context, org core.OrgID, changed map[uuid
 		for _, id := range kept {
 			readable[id] = true
 		}
+		// The removals are sent under the subscription's send lock after its in-flight snapshot is
+		// invalidated (the generation moves, so it restarts without the rule and none of its held
+		// frames is sent): no row of a removed rule follows its alerts.ruleRemoved.
 		resync := false
 		var removed []string
+		sb.sendMu.Lock()
 		h.mu.Lock()
 		for _, id := range ids {
 			_, had := sb.rules[id]
@@ -672,12 +688,21 @@ func (h *Hub) rulesChanged(ctx context.Context, org core.OrgID, changed map[uuid
 				resync = true
 			}
 		}
-		if resync {
-			h.resync(sb, resyncRule)
+		if len(removed) > 0 {
+			sb.gen++
 		}
+		ended := sb.ended
 		h.mu.Unlock()
-		for _, uid := range removed {
-			sb.sess.deliver(ruleRemovedFrame(sb.id, uid))
+		if !ended {
+			for _, uid := range removed {
+				sb.sess.deliver(ruleRemovedFrame(sb.id, uid))
+			}
+		}
+		sb.sendMu.Unlock()
+		if resync {
+			h.mu.Lock()
+			h.resync(sb, resyncRule)
+			h.mu.Unlock()
 		}
 	}
 }

@@ -3725,7 +3725,7 @@ type AlertFeedRowRef struct {
 	Rule     string `json:"rule"`
 }
 
-// AlertFeedServer A server message of the alert feed (#640): snapshot frames (at most 500 rows; reset on a resync; seq the ack seq the rows include; resumed whether the frames since resumeSeq were all sent; last on the final frame), deltas, one alerts.ack per ack and unack in seq order, a rule removed (deleted or no longer readable), an error (with id: that subscription ended; codes alerts.subscribe.invalid, not_found, feed.tooManySubscriptions and the 503 reasons), or a pong.
+// AlertFeedServer A server message of the alert feed (#640): snapshot frames (at most 500 rows; reset on a resync; seq the ack seq the rows include; resumed whether the frames since resumeSeq were all sent; last on the final frame), deltas, one alerts.ack per ack and unack in seq order, a rule removed (deleted or no longer readable; no row of it follows), an error (with id: that subscription ended; codes alerts.subscribe.invalid, duplicate_subscription (the subscription that had the id ended; subscribe again), not_found, feed.tooManySubscriptions and the 503 reasons), or a pong.
 type AlertFeedServer struct {
 	union json.RawMessage
 }

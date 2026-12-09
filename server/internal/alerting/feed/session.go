@@ -252,12 +252,15 @@ func (s *Session) subscribe(ctx context.Context, m clientMsg) {
 		}
 	}
 	s.mu.Lock()
-	_, dup := s.subs[m.ID]
+	old := s.subs[m.ID]
 	n := len(s.subs)
 	s.mu.Unlock()
 	switch {
-	case dup:
-		invalid("the subscription id is in use")
+	case old != nil:
+		// An error with an id ends that subscription (§3.2): the one running ends, its slot is
+		// free, and the client may subscribe with the id again.
+		s.h.finish(old)
+		s.deliver(errorFrame(m.ID, codeDuplicate, "the subscription id was in use: that subscription ended"))
 		return
 	case n >= s.h.lim.subs:
 		s.deliver(errorFrame(m.ID, codeTooManySubs, fmt.Sprintf("at most %d subscriptions per socket", s.h.lim.subs)))
@@ -279,6 +282,7 @@ func (s *Session) subscribe(ctx context.Context, m clientMsg) {
 		rules = resolved
 	}
 	sb := &sub{id: m.ID, sess: s, all: len(uids) == 0, rules: rules, buf: map[core.InstanceKey]time.Time{}}
+	sb.ctx, sb.cancel = context.WithCancel(s.ctx)
 	s.mu.Lock()
 	if s.closed || s.subs[m.ID] != nil || len(s.subs) >= s.h.lim.subs {
 		s.mu.Unlock()

@@ -24,6 +24,7 @@ const (
 	codeSubscribeInvalid = "alerts.subscribe.invalid"
 	codeNotFound         = "not_found"
 	codeTooManySubs      = "feed.tooManySubscriptions"
+	codeDuplicate        = "duplicate_subscription"
 )
 
 // errRestart is a snapshot abandoned because its subscription was resynced meanwhile.
@@ -199,7 +200,7 @@ func (h *Hub) snapshot(ctx context.Context, sb *sub, resume *int64, reset bool, 
 		case r == high:
 			resumed = true
 		default:
-			if resumed, err = h.replay(ctx, sb, r, high); err != nil {
+			if resumed, err = h.replay(ctx, sb, r, high, gen); err != nil {
 				return err
 			}
 		}
@@ -209,7 +210,7 @@ func (h *Hub) snapshot(ctx context.Context, sb *sub, resume *int64, reset bool, 
 	h.mu.Unlock()
 	rules := h.ruleIDs(sb)
 	if !sb.all && len(rules) == 0 {
-		return h.sendFrame(ctx, sb, snapshotFrame(sb.id, reset, high, resumed, nil, true))
+		return h.sendFrame(ctx, sb, gen, snapshotFrame(sb.id, reset, high, resumed, nil, true))
 	}
 	var afterRule uuid.UUID
 	var afterHash []byte
@@ -261,7 +262,7 @@ func (h *Hub) snapshot(ctx context.Context, sb *sub, resume *int64, reset bool, 
 				enc := time.Now()
 				f := snapshotFrame(sb.id, reset, high, resumed, held[:h.lim.frame], false)
 				sb.sess.addSnapTime(time.Since(enc))
-				if err := h.sendFrame(ctx, sb, f); err != nil {
+				if err := h.sendFrame(ctx, sb, gen, f); err != nil {
 					return err
 				}
 				held = append([]json.RawMessage(nil), held[h.lim.frame:]...)
@@ -277,16 +278,34 @@ func (h *Hub) snapshot(ctx context.Context, sb *sub, resume *int64, reset bool, 
 			break
 		}
 	}
-	return h.sendFrame(ctx, sb, snapshotFrame(sb.id, reset, high, resumed, held, true))
+	return h.sendFrame(ctx, sb, gen, snapshotFrame(sb.id, reset, high, resumed, held, true))
 }
 
-// sendFrame queues one snapshot frame after the backpressure wait.
-func (h *Hub) sendFrame(ctx context.Context, sb *sub, f []byte) error {
+// sendFrame queues one snapshot frame of generation gen after the backpressure wait; a
+// subscription ended or resynced meanwhile gets nothing (errRestart).
+func (h *Hub) sendFrame(ctx context.Context, sb *sub, gen uint64, f []byte) error {
 	if err := h.waitRoom(ctx, sb.sess); err != nil {
 		return err
 	}
-	sb.sess.deliver(f)
+	if !h.send(sb, &gen, f) {
+		return errRestart
+	}
 	return nil
+}
+
+// send queues one message of sb, under its send lock, unless sb has ended or (gen set) was
+// resynced or invalidated since gen. It reports whether the message was queued. Whoever ends or
+// invalidates a subscription takes the same lock, so no message of the old state follows it.
+func (h *Hub) send(sb *sub, gen *uint64, f []byte) bool {
+	sb.sendMu.Lock()
+	defer sb.sendMu.Unlock()
+	h.mu.Lock()
+	ok := !sb.ended && (gen == nil || sb.gen == *gen)
+	h.mu.Unlock()
+	if ok {
+		sb.sess.deliver(f)
+	}
+	return ok
 }
 
 func distinctRules(recs []store.InstanceRecord) []uuid.UUID {
@@ -309,7 +328,7 @@ func ackAllowed(r store.AckLogRow, readable map[uuid.UUID]bool) bool {
 // replay sends the ack frames (r, high] for sb's filter, a page per transaction; it reports false
 // (not resumed) as soon as a page's watermark is past the cursor it starts from: a frame it needs
 // was pruned, and the frames already sent are an in-order prefix (§4.3, #640 r5 #1).
-func (h *Hub) replay(ctx context.Context, sb *sub, r, high int64) (bool, error) {
+func (h *Hub) replay(ctx context.Context, sb *sub, r, high int64, gen uint64) (bool, error) {
 	org := sb.sess.rc.Org
 	cursor := r
 	for page := 1; cursor < high; page++ {
@@ -344,7 +363,7 @@ func (h *Hub) replay(ctx context.Context, sb *sub, r, high int64) (bool, error) 
 			return false, nil
 		}
 		for _, f := range frames {
-			if err := h.sendFrame(ctx, sb, f); err != nil {
+			if err := h.sendFrame(ctx, sb, gen, f); err != nil {
 				return false, err
 			}
 		}
@@ -521,7 +540,7 @@ func (h *Hub) batch(ctx context.Context, org core.OrgID, keys map[core.InstanceK
 			h.m.delta.Observe(now.Sub(at).Seconds())
 		}
 		if len(up) > 0 || len(rm) > 0 {
-			b.sb.sess.deliver(deltaFrame(b.sb.id, up, rm))
+			h.send(b.sb, nil, deltaFrame(b.sb.id, up, rm))
 		}
 		if b.catchup {
 			h.mu.Lock()
@@ -572,7 +591,7 @@ func (h *Hub) ackPages(ctx context.Context, v *history.View, bs []*batchSub, hig
 				b.seq = row.Seq
 			}
 			for _, f := range frames {
-				b.sb.sess.deliver(f)
+				h.send(b.sb, nil, f)
 			}
 			h.mu.Lock()
 			if !b.sb.ended && b.sb.seq < b.seq {
