@@ -876,3 +876,29 @@ func TestRetentionPolicyOnEveryPartition(t *testing.T) {
 		})
 	}
 }
+
+// TestBindOrgFailureFailsTx (review r3 #4): on the current schema, a pulsus_bind_org that is
+// missing or raises (42883 included) fails the transaction before fn runs; nothing falls back to
+// the default classes.
+func TestBindOrgFailureFailsTx(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			a := newOrg(t, db, "org-a")
+			run := func(step string) {
+				t.Helper()
+				ran := false
+				err := d.Tx(itestCtx(t), a, func(context.Context, *OrgTx) error { ran = true; return nil })
+				if storetest.Code(err) != "42883" || ran {
+					t.Errorf("%s: Tx = %v (SQLSTATE %q), fn ran %v; want 42883 and fn not run", step, err, storetest.Code(err), ran)
+				}
+			}
+			storetest.Exec(t, db.SuperURL, `CREATE OR REPLACE FUNCTION public.pulsus_bind_org(org uuid, audit_floor timestamptz) RETURNS void
+				LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'inner' USING ERRCODE = '42883'; END $$`)
+			run("raising 42883")
+			storetest.Exec(t, db.SuperURL, "DROP FUNCTION public.pulsus_bind_org(uuid, timestamptz)")
+			run("missing")
+		})
+	}
+}
