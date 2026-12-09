@@ -3924,7 +3924,7 @@ CREATE POLICY org_isolation ON public.alert_notifications USING (((org_id = publ
 -- Name: alert_notifications_r13 org_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY org_isolation ON public.alert_notifications_r13 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)))) WITH CHECK ((org_id = public.pulsus_org()));
+CREATE POLICY org_isolation ON public.alert_notifications_r13 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
 
 
 --
@@ -3966,7 +3966,7 @@ CREATE POLICY org_isolation ON public.alert_transitions USING (((org_id = public
 -- Name: alert_transitions_r13 org_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY org_isolation ON public.alert_transitions_r13 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)))) WITH CHECK ((org_id = public.pulsus_org()));
+CREATE POLICY org_isolation ON public.alert_transitions_r13 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
 
 
 --
@@ -4085,7 +4085,7 @@ CREATE POLICY org_isolation ON public.notification_deliveries USING (((org_id = 
 -- Name: notification_deliveries_r13 org_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY org_isolation ON public.notification_deliveries_r13 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)))) WITH CHECK ((org_id = public.pulsus_org()));
+CREATE POLICY org_isolation ON public.notification_deliveries_r13 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
 
 
 --
@@ -4099,7 +4099,7 @@ CREATE POLICY org_isolation ON public.notification_job_log USING (((org_id = pub
 -- Name: notification_job_log_r13 org_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY org_isolation ON public.notification_job_log_r13 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)))) WITH CHECK ((org_id = public.pulsus_org()));
+CREATE POLICY org_isolation ON public.notification_job_log_r13 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
 
 
 --
@@ -4232,7 +4232,7 @@ CREATE POLICY org_isolation ON public.rule_eval_stats USING (((org_id = public.p
 -- Name: rule_eval_stats_r30 org_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY org_isolation ON public.rule_eval_stats_r30 USING (((org_id = public.pulsus_org()) AND (hour >= public.pulsus_floor('eval_health'::text)))) WITH CHECK ((org_id = public.pulsus_org()));
+CREATE POLICY org_isolation ON public.rule_eval_stats_r30 USING (((org_id = public.pulsus_org()) AND (hour >= public.pulsus_floor('eval_health'::text)) AND (hour OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('eval_health'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
 
 
 --

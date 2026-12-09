@@ -870,6 +870,7 @@ two new, empty tables, policies and functions, under a 5 s lock timeout; no back
 | `pulsus_rclass(domain)` | the bound class (`NULL` when unset: inserts fail closed) |
 | `pulsus_bind_org(org, audit_floor)` | invoker: binds the organisation, the audit floor, and each domain's class and floor ([retention floor](#retention-floor)) |
 | `org_isolation` on the five history parents | adds `<time> OPERATOR(public.>=\|) (SELECT pulsus_policy_floor('<domain>'))` beside the session floor, for every session and binary: one InitPlan per statement, never lowered by a session setting ([floors](retention.md#floors)) |
+| existing class parents and leaves | their `org_isolation` gets the same two floors (a `DO` block over `pg_partition_tree`); the maintenance gives those it creates the same policy |
 | operator `public.>=\|` | `timestamptz >=` (`timestamptz_ge`), `RESTRICT neqsel`, `JOIN neqjoinsel`: the policy-floor comparison, estimated to keep nearly every row |
 | `retention_converge` policies | `pulsus_owner`, on the five history parents (all commands) and `delivery_jobs` (`SELECT`): the bound organisation's rows of every class and age while `pulsus.retention_converge` is on |
 | `retention_hold` policies | `pulsus_owner`, `SELECT` on the five history parents under `pulsus.rules_for_eval` (the maintenance's hold probe) |

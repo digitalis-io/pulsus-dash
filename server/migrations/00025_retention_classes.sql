@@ -172,6 +172,27 @@ ALTER POLICY org_isolation ON rule_eval_stats USING (org_id = pulsus_org()
   AND hour >= pulsus_floor('eval_health') AND hour OPERATOR(public.>=|) (SELECT public.pulsus_policy_floor('eval_health')));
 
 -- +goose StatementBegin
+-- The same policy on every class parent and leaf that exists now (the default classes' _r13 and
+-- _r30 and their leaves); those the maintenance creates later get it from it. The application
+-- role holds no privilege on a partition; this keeps the policies identical should one be
+-- reached directly.
+DO $$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN SELECT t.relid::regclass AS rel, s.col, s.domain
+             FROM (VALUES ('alert_transitions', 'at', 'alert_history'), ('notification_deliveries', 'at', 'alert_history'),
+                          ('notification_job_log', 'at', 'alert_history'), ('alert_notifications', 'at', 'alert_history'),
+                          ('rule_eval_stats', 'hour', 'eval_health')) AS s(tbl, col, domain),
+                  LATERAL pg_catalog.pg_partition_tree(('public.' || s.tbl)::regclass) t
+            WHERE t.level > 0 LOOP
+    EXECUTE pg_catalog.format('ALTER POLICY org_isolation ON %s USING (org_id = public.pulsus_org() AND %I >= public.pulsus_floor(%L) AND %I OPERATOR(public.>=|) (SELECT public.pulsus_policy_floor(%L)))',
+      r.rel, r.col, r.domain, r.col, r.domain);
+  END LOOP;
+END $$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
 -- Keeps a notification job's log row current (migration 18), in whichever class the row is.
 CREATE OR REPLACE FUNCTION pulsus_notification_job_log() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$

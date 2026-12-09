@@ -730,64 +730,149 @@ func TestConvergeProgressVersion(t *testing.T) {
 	}
 }
 
-// TestRetentionPolicyFloorNotSessionLowered (T11-010, review r1 #1): a session that sets a class
-// and an older floor by hand still reads nothing below the organisation's committed policy floor.
+// floorCase is one history table for the policy-floor regression tests: its domain and time
+// column, and how to insert one row of org in a class at a time (superuser).
+type floorCase struct {
+	table, domain, col string
+	ins                func(t *testing.T, db *storetest.TestDB, org core.OrgID, class int64, at time.Time)
+}
+
+var floorCases = []floorCase{
+	{"alert_transitions", "alert_history", "at", func(t *testing.T, db *storetest.TestDB, org core.OrgID, class int64, at time.Time) {
+		insTransition(t, db, org, class, at)
+	}},
+	{"notification_deliveries", "alert_history", "at", func(t *testing.T, db *storetest.TestDB, org core.OrgID, class int64, at time.Time) {
+		insDelivery(t, db, org, class, at, nil)
+	}},
+	{"notification_job_log", "alert_history", "at", func(t *testing.T, db *storetest.TestDB, org core.OrgID, class int64, at time.Time) {
+		insJobLog(t, db, org, class, at, uuid.New())
+	}},
+	{"alert_notifications", "alert_history", "at", func(t *testing.T, db *storetest.TestDB, org core.OrgID, class int64, at time.Time) {
+		insMember(t, db, org, class, at, uuid.New(), uuid.New(), 1)
+	}},
+	{"rule_eval_stats", "eval_health", "hour", func(t *testing.T, db *storetest.TestDB, org core.OrgID, class int64, at time.Time) {
+		storetest.Exec(t, db.SuperURL, `INSERT INTO rule_eval_stats (org_id, rclass, hour, rule_id, evals, errors, late, missed, dur_sum_ms, dur_max_ms)
+			VALUES ($1, $2, $3, gen_random_uuid(), 1, 0, 0, 0, 1, 1)`, uuid.UUID(org), class, at)
+	}},
+}
+
+// floorFixture gives org, for c's domain, a row below and a row above the floor of a shorter
+// class (alert_history: months −8 and −2 under 13 → 6; eval_health: days −60 and −10 under 90 →
+// 30), in the longer class, with its leaves. It returns the longer and shorter class and the
+// floor a previous release would bind for the longer one.
+func floorFixture(t *testing.T, db *storetest.TestDB, d *Db, org core.OrgID, c floorCase) (long, short int64, old time.Time) {
+	t.Helper()
+	if c.domain == "alert_history" {
+		c.ins(t, db, org, 13, monthStartAt(-8).Add(48*time.Hour))
+		c.ins(t, db, org, 13, monthStartAt(-2).Add(48*time.Hour))
+		return 13, 6, monthsAgo(time.Now(), 13)
+	}
+	superPolicy(t, db, d, org, "eval_health", 90, time.Now(), nil, true)
+	c.ins(t, db, org, 90, dayStartAt(-60).Add(time.Hour))
+	c.ins(t, db, org, 90, dayStartAt(-10).Add(time.Hour))
+	return 90, 30, time.Now().UTC().AddDate(0, 0, -90)
+}
+
+// TestRetentionPolicyFloorNotSessionLowered (T11-010, review r1 #1 and r2 #3): for every history
+// table and evaluation health, a session that sets a class and an older floor by hand still reads
+// nothing below the organisation's committed policy floor.
 func TestRetentionPolicyFloorNotSessionLowered(t *testing.T) {
-	for _, c := range storetest.Clusters(t) {
-		t.Run(c.Name, func(t *testing.T) {
-			db := migrated(t, c)
+	for _, cl := range storetest.Clusters(t) {
+		t.Run(cl.Name, func(t *testing.T) {
+			db := migrated(t, cl)
 			d := openApp(t, db)
-			a := newOrg(t, db, "org-a")
-			insTransition(t, db, a, 13, monthStartAt(-8).Add(48*time.Hour))
-			insTransition(t, db, a, 13, monthStartAt(-2).Add(48*time.Hour))
-			setClass(t, d, a, "alert_history", 6)
-			conn, err := pgx.Connect(itestCtx(t), db.AppURL)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = conn.Close(context.Background()) }()
-			tx, err := conn.Begin(itestCtx(t))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = tx.Rollback(context.Background()) }()
-			old := monthsAgo(time.Now(), 13).Format("2006-01-02T15:04:05.000000Z07:00")
-			if _, err := tx.Exec(itestCtx(t), "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.rclass.alert_history', '6', true), "+
-				"set_config('pulsus.floor.alert_history', $2, true)", a.String(), old); err != nil {
-				t.Fatal(err)
-			}
-			var n int64
-			if err := tx.QueryRow(itestCtx(t), "SELECT count(*) FROM alert_transitions").Scan(&n); err != nil || n != 1 {
-				t.Errorf("rows seen with a class and a 13-month floor set by hand = %d, %v; want 1 (the policy floor hides month −8)", n, err)
+			for _, c := range floorCases {
+				org := newOrg(t, db, "org-"+c.table)
+				long, short, old := floorFixture(t, db, d, org, c)
+				storetest.Exec(t, db.SuperURL, "INSERT INTO retention_policies (org_id, domain, rclass, changed_at) VALUES ($1, $2, $3, now()) "+
+					"ON CONFLICT (org_id, domain) DO UPDATE SET rclass = EXCLUDED.rclass", uuid.UUID(org), c.domain, short)
+				conn, err := pgx.Connect(itestCtx(t), db.AppURL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tx, err := conn.Begin(itestCtx(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := tx.Exec(itestCtx(t), "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.rclass.'||$2, $3, true), "+
+					"set_config('pulsus.floor.'||$2, $4, true)", org.String(), c.domain, fmt.Sprint(long),
+					old.Format("2006-01-02T15:04:05.000000Z07:00")); err != nil {
+					t.Fatal(err)
+				}
+				var n int64
+				if err := tx.QueryRow(itestCtx(t), "SELECT count(*) FROM "+c.table).Scan(&n); err != nil || n != 1 {
+					t.Errorf("%s: rows seen with class %d and its floor set by hand = %d, %v; want 1 (the policy floor of %d hides the older)",
+						c.table, long, n, err, short)
+				}
+				_ = tx.Rollback(context.Background())
+				_ = conn.Close(context.Background())
 			}
 		})
 	}
 }
 
-// TestRetentionPolicyFloorConcurrentChange (T11-010, review r1 #1): a bound READ COMMITTED
-// transaction's next statement after a shorter policy commits hides the rows newly below it.
+// TestRetentionPolicyFloorConcurrentChange (T11-010, review r1 #1 and r2 #3): for every history
+// table and evaluation health, a bound READ COMMITTED transaction's next statement after a shorter
+// policy commits hides the rows newly below it.
 func TestRetentionPolicyFloorConcurrentChange(t *testing.T) {
-	for _, c := range storetest.Clusters(t) {
-		t.Run(c.Name, func(t *testing.T) {
-			db := migrated(t, c)
+	for _, cl := range storetest.Clusters(t) {
+		t.Run(cl.Name, func(t *testing.T) {
+			db := migrated(t, cl)
 			d := openApp(t, db)
-			a := newOrg(t, db, "org-a")
-			insTransition(t, db, a, 13, monthStartAt(-8).Add(48*time.Hour))
-			insTransition(t, db, a, 13, monthStartAt(-2).Add(48*time.Hour))
-			var before, after int64
-			err := d.Tx(itestCtx(t), a, func(ctx context.Context, tx *OrgTx) error {
-				var err error
-				if before, err = tx.QueryIntForTest(ctx, "SELECT count(*) FROM alert_transitions"); err != nil {
+			for _, c := range floorCases {
+				org := newOrg(t, db, "org-"+c.table)
+				_, short, _ := floorFixture(t, db, d, org, c)
+				var before, after int64
+				err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					var err error
+					if before, err = tx.QueryIntForTest(ctx, "SELECT count(*) FROM "+c.table); err != nil {
+						return err
+					}
+					// The change commits on another connection (the rows stay in their class).
+					storetest.Exec(t, db.SuperURL, "INSERT INTO retention_policies (org_id, domain, rclass, changed_at) VALUES ($1, $2, $3, now()) "+
+						"ON CONFLICT (org_id, domain) DO UPDATE SET rclass = EXCLUDED.rclass", uuid.UUID(org), c.domain, short)
+					after, err = tx.QueryIntForTest(ctx, "SELECT count(*) FROM "+c.table)
 					return err
+				})
+				if err != nil || before != 2 || after != 1 {
+					t.Errorf("%s: rows seen before and after a concurrent change to %d = %d, %d, %v; want 2 and 1", c.table, short, before, after, err)
 				}
-				// The change commits on another connection (its leaves already exist: rows stay in 13).
-				storetest.Exec(t, db.SuperURL, "INSERT INTO retention_policies (org_id, domain, rclass, changed_at) VALUES ($1, 'alert_history', 6, now())", uuid.UUID(a))
-				after, err = tx.QueryIntForTest(ctx, "SELECT count(*) FROM alert_transitions")
-				return err
-			})
-			if err != nil || before != 2 || after != 1 {
-				t.Errorf("rows seen before and after a concurrent 13 → 6 = %d, %d, %v; want 2 and 1", before, after, err)
 			}
+		})
+	}
+}
+
+// TestRetentionPolicyOnEveryPartition (T11-010, review r2 #2): every class parent and leaf of the
+// history tables, those migrate kept and those a class change creates, carries the committed
+// policy floor in its org_isolation policy.
+func TestRetentionPolicyOnEveryPartition(t *testing.T) {
+	for _, cl := range storetest.Clusters(t) {
+		t.Run(cl.Name, func(t *testing.T) {
+			db := migrated(t, cl)
+			d := openApp(t, db)
+			check := func(step string) {
+				t.Helper()
+				rows := storetest.QueryRows(t, db.SuperURL, `SELECT p.relid::regclass::text,
+					coalesce((SELECT pg_get_expr(po.polqual, po.polrelid) FROM pg_policy po WHERE po.polrelid = p.relid AND po.polname = 'org_isolation'), '')
+					FROM unnest(ARRAY['alert_transitions', 'notification_deliveries', 'notification_job_log', 'alert_notifications', 'rule_eval_stats']) AS t(tbl),
+					LATERAL pg_partition_tree(('public.' || t.tbl)::regclass) p ORDER BY 1`)
+				if len(rows) < 5+5+4*17+38 {
+					t.Fatalf("%s: %d history relations, want every parent, class parent and leaf", step, len(rows))
+				}
+				for _, r := range rows {
+					if !strings.Contains(r[1], ">=|") || !strings.Contains(r[1], "pulsus_policy_floor") || !strings.Contains(r[1], "pulsus_floor") {
+						t.Errorf("%s: %s org_isolation %q, want both floors", step, r[0], r[1])
+					}
+				}
+			}
+			check("after migrate")
+			a := newOrg(t, db, "org-a")
+			setClass(t, d, a, "alert_history", 6)
+			superPolicy(t, db, d, a, "eval_health", 90, time.Now(), nil, true)
+			if storetest.QueryString(t, db.SuperURL, "SELECT (to_regclass('public.alert_transitions_r6') IS NOT NULL AND to_regclass('public.rule_eval_stats_r90') IS NOT NULL)::text") != "true" {
+				t.Fatal("the new class parents were not created")
+			}
+			check("after a class change")
 		})
 	}
 }
