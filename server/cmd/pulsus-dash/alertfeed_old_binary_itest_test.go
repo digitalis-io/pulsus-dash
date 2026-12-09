@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -39,6 +40,14 @@ func TestFeedOldBinary(t *testing.T) {
 			var phase atomic.Int64 // 0: value 0, 1: value 1, 2: failing
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/metadata"):
+					_, _ = w.Write([]byte(`{"status":"success","data":{}}`))
+					return
+				case strings.HasSuffix(r.URL.Path, "/query_range"):
+					_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+					return
+				}
 				p := phase.Load()
 				if p == 2 {
 					w.WriteHeader(http.StatusInternalServerError)
@@ -94,6 +103,21 @@ func TestFeedOldBinary(t *testing.T) {
 			if err := conn.Send([]byte(`{"type":"alerts.subscribe","id":"o","filter":{}}`)); err != nil {
 				t.Fatal(err)
 			}
+			// The client's pings (at least one every 60 s, else close 1008).
+			pingCtx, stopPing := context.WithCancel(context.Background())
+			defer stopPing()
+			go func() {
+				tk := time.NewTicker(20 * time.Second)
+				defer tk.Stop()
+				for {
+					select {
+					case <-pingCtx.Done():
+						return
+					case <-tk.C:
+						_ = conn.Send([]byte(`{"type":"ping"}`))
+					}
+				}
+			}()
 			var states []string
 			read := func(until string) {
 				t.Helper()
