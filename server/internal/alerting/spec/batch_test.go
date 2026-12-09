@@ -66,7 +66,7 @@ func TestBatchHash(t *testing.T) {
 		}
 		seen[h] = name
 	}
-	if BatchHash([][]byte{a, b}) != BatchHash([][]byte{a, b}) {
+	if again := BatchHash([][]byte{a, b}); again != hashes["[a,b]"] {
 		t.Error("BatchHash is not deterministic")
 	}
 	// The documented form: SHA-256 of "batch\n[" ‖ the canonical specs joined by "," ‖ "]".
