@@ -34,7 +34,7 @@ func seedBootstrap(ctx context.Context, ownerURL string, seed core.BootstrapSeed
 	if err != nil {
 		return core.OrgID{}, false, fmt.Errorf("store: new binding id: %w", err)
 	}
-	err = d.Tx(ctx, org, func(ctx context.Context, tx *OrgTx) error {
+	err = d.TxWith(ctx, org, TxOptions{seed: true}, func(ctx context.Context, tx *OrgTx) error {
 		_, err := tx.q.GetInstallState(ctx)
 		if err == nil {
 			return errAlreadySeeded

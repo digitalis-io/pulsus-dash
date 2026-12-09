@@ -46,10 +46,14 @@ type TxOptions struct {
 	CommitCtx    func() (context.Context, context.CancelFunc)
 	BeforeCommit func() bool
 	Snapshot     bool
+	// seed binds the organisation and the audit floor only (bindSeed): the first-run seed, which
+	// writes no retention-managed row, may run on a schema before pulsus_bind_org (tests migrate
+	// to an older version and seed).
+	seed bool
 }
 
 // Tx is the only way to obtain a transaction (T11-003). It begins a READ COMMITTED transaction,
-// sets pulsus.org_id and the retention floors transaction-locally (so a pooled connection carries no organisation after
+// binds the organisation, its retention classes and floors transaction-locally (so a pooled connection carries no organisation after
 // commit or rollback), runs fn, and commits; an error or panic in fn rolls back, and a panic is
 // re-raised. Cancelling ctx cancels the statement in flight. A rollback runs past cancellation,
 // bounded at 5 s.
@@ -85,7 +89,11 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 		defer cancel()
 		_ = tx.Rollback(rctx)
 	}()
-	if err := bindOrg(ctx, tx, org); err != nil {
+	bind := bindOrg
+	if o.seed {
+		bind = bindSeed
+	}
+	if err := bind(ctx, tx, org); err != nil {
 		return err
 	}
 	if err := fn(ctx, &OrgTx{tx: tx, q: dbgen.New(tx), org: org}); err != nil {
@@ -107,26 +115,25 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 	return nil
 }
 
-// The retention floors of the alerting domains' default classes (T11 Table 4.11a): 13 months of
-// alert history, 30 days of evaluation health.
-const (
-	alertHistoryMonths = 13
-	evalHealthDays     = 30
-)
-
-// bindOrg sets the organisation and the retention floors transaction-locally (T11-003,
-// T11-010): pulsus.floor.audit hides audit events older than the default class's 13 months,
-// pulsus.floor.alert_history transitions older than 13 months, pulsus.floor.eval_health
-// evaluation stats older than 30 days.
+// bindOrg binds the transaction to org through public.pulsus_bind_org (T11-003, T11-009,
+// T11-010), all transaction-local: pulsus.org_id; pulsus.floor.audit, which hides audit events
+// older than the default class's 13 months; and per alerting domain the organisation's class
+// (pulsus.rclass.<domain>, which every insert stamps) and floor (pulsus.floor.<domain>), from its
+// retention policy or the default class (13 months of alert history, 30 days of evaluation
+// health).
 func bindOrg(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
-	const layout = "2006-01-02T15:04:05.000000Z07:00"
-	now := time.Now().UTC()
-	floor := now.AddDate(0, -core.AuditRetentionMonths, 0).Format(layout)
-	history := now.AddDate(0, -alertHistoryMonths, 0).Format(layout)
-	health := now.AddDate(0, 0, -evalHealthDays).Format(layout)
-	if _, err := tx.Exec(ctx, "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true), "+
-		"set_config('pulsus.floor.alert_history', $3, true), set_config('pulsus.floor.eval_health', $4, true)",
-		org.String(), floor, history, health); err != nil {
+	floor := time.Now().UTC().AddDate(0, -core.AuditRetentionMonths, 0)
+	if _, err := tx.Exec(ctx, "SELECT public.pulsus_bind_org($1::uuid, $2::timestamptz)", org.String(), floor); err != nil {
+		return fmt.Errorf("store: bind organisation: %w", err)
+	}
+	return nil
+}
+
+// bindSeed sets pulsus.org_id and the audit floor transaction-locally, as bindOrg does, without
+// the retention classes: the first-run seed's binding.
+func bindSeed(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
+	floor := time.Now().UTC().AddDate(0, -core.AuditRetentionMonths, 0).Format("2006-01-02T15:04:05.000000Z07:00")
+	if _, err := tx.Exec(ctx, "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true)", org.String(), floor); err != nil {
 		return fmt.Errorf("store: bind organisation: %w", err)
 	}
 	return nil

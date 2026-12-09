@@ -95,7 +95,7 @@ RETURNING i.rule_id, i.labels_hash;
 -- name: InsertTransitions :exec
 INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state,
   from_since, flags_before, flags_after, active_at, value, threshold, severity, tenant_binding_id, labels, fencing, data_status)
-SELECT pulsus_org(), 13, u.at, u.id, u.rule_id, u.rule_version, u.labels_hash, u.kind, u.from_state, u.to_state,
+SELECT pulsus_org(), pulsus_rclass('alert_history'), u.at, u.id, u.rule_id, u.rule_version, u.labels_hash, u.kind, u.from_state, u.to_state,
   u.from_since, u.flags_before, u.flags_after, u.active_at, CASE WHEN u.has_value THEN u.value END,
   CASE WHEN u.has_threshold THEN u.threshold END, u.severity, u.binding, u.labels::jsonb,
   sqlc.arg(fencing)::bigint, u.data_status
@@ -144,11 +144,11 @@ RETURNING id;
 -- name: StampEventsVisible :exec
 UPDATE alert_events SET visible_at = clock_timestamp() WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::bigint[]);
 
--- UpsertEvalStat adds one rule tick to the row of its hour (class 30): the counters and the
+-- UpsertEvalStat adds one rule tick to the row of its hour (the organisation's eval_health class): the counters and the
 -- duration sum add, the maximum is kept, and a missed range is appended (never truncated).
 -- name: UpsertEvalStat :batchexec
 INSERT INTO rule_eval_stats (org_id, rclass, hour, rule_id, evals, errors, late, missed, missed_ranges, dur_sum_ms, dur_max_ms)
-VALUES (pulsus_org(), 30, sqlc.arg(hour), sqlc.arg(rule_id), 1, sqlc.arg(errors)::int, sqlc.arg(late)::int, sqlc.arg(missed)::int,
+VALUES (pulsus_org(), pulsus_rclass('eval_health'), sqlc.arg(hour), sqlc.arg(rule_id), 1, sqlc.arg(errors)::int, sqlc.arg(late)::int, sqlc.arg(missed)::int,
   sqlc.arg(ranges)::jsonb, sqlc.arg(dur_ms)::bigint, sqlc.arg(dur_max_ms)::int)
 ON CONFLICT (org_id, rclass, hour, rule_id) DO UPDATE SET evals = rule_eval_stats.evals + 1,
   errors = rule_eval_stats.errors + EXCLUDED.errors, late = rule_eval_stats.late + EXCLUDED.late,

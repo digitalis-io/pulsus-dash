@@ -123,8 +123,8 @@ SELECT (SELECT count(*) FROM w WHERE w.kind = 'state' AND w.to_state = 'firing' 
        (SELECT coalesce(floor(avg(extract(epoch FROM e.first_ack - e.from_since) * 1000)), 0) FROM e)::bigint AS mtta_ms;
 
 -- RuleNotifications is a rule's alert notifications in [from, to), newest first, keyset on the
--- primary key (rule_id is fixed), with each one's job log row by its primary key and contact
--- point: the page is cut first, then each row reads its own log row (one leaf, by index; the
+-- primary key (rule_id is fixed), with each one's job log row (by job, in whichever retention
+-- class it is: a converge batch moves a job's log row and members together) and contact point: the page is cut first, then each row reads its own log row (one leaf, by index; the
 -- LIMIT keeps the lateral read a per-row lookup the planner cannot turn into a join of the log).
 -- name: RuleNotifications :many
 SELECT n.at, n.job_id, n.labels_hash, n.starts_at, n.sent_as, n.alert_state, j.reason, j.route_id, j.integration_uid,
@@ -137,7 +137,7 @@ FROM (SELECT x.org_id, x.rclass, x.at, x.job_id, x.labels_hash, x.starts_at, x.s
       ORDER BY x.at DESC, x.job_id DESC, x.labels_hash DESC, x.starts_at DESC LIMIT sqlc.arg(lim)) n
 CROSS JOIN LATERAL (SELECT l.reason, l.route_id, l.integration_uid, l.integration_kind, l.outcome, l.attempts, l.finished_at, l.truncated,
     l.contact_point_id FROM notification_job_log l
-  WHERE l.org_id = n.org_id AND l.rclass = n.rclass AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+  WHERE l.org_id = n.org_id AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
 LEFT JOIN contact_points c ON c.org_id = n.org_id AND c.id = j.contact_point_id
 ORDER BY n.at DESC, n.job_id DESC, n.labels_hash DESC, n.starts_at DESC;
 
@@ -155,7 +155,7 @@ FROM (SELECT x.org_id, x.rclass, x.at, x.job_id, x.labels_hash, x.starts_at, x.s
       ORDER BY x.at DESC, x.job_id DESC, x.labels_hash DESC, x.starts_at DESC LIMIT sqlc.arg(lim)) n
 CROSS JOIN LATERAL (SELECT l.reason, l.route_id, l.integration_uid, l.integration_kind, l.outcome, l.attempts, l.finished_at, l.truncated,
     l.contact_point_id FROM notification_job_log l
-  WHERE l.org_id = n.org_id AND l.rclass = n.rclass AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+  WHERE l.org_id = n.org_id AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
 LEFT JOIN contact_points c ON c.org_id = n.org_id AND c.id = j.contact_point_id
 ORDER BY n.at DESC, n.job_id DESC, n.labels_hash DESC, n.starts_at DESC;
 
@@ -169,7 +169,7 @@ FROM (SELECT x.org_id, x.rclass, x.at, x.job_id, x.labels_hash, x.starts_at, x.s
       ORDER BY x.at DESC, x.job_id DESC, x.starts_at DESC LIMIT 1) n
 CROSS JOIN LATERAL (SELECT l.reason, l.route_id, l.integration_uid, l.integration_kind, l.outcome, l.attempts, l.finished_at, l.truncated,
     l.contact_point_id FROM notification_job_log l
-  WHERE l.org_id = n.org_id AND l.rclass = n.rclass AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+  WHERE l.org_id = n.org_id AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
 LEFT JOIN contact_points c ON c.org_id = n.org_id AND c.id = j.contact_point_id
 ORDER BY n.at DESC, n.job_id DESC, n.labels_hash DESC, n.starts_at DESC;
 
@@ -190,20 +190,22 @@ LIMIT sqlc.arg(lim);
 
 -- FreezeJobLog writes a notification job's log row in the transaction that freezes its body:
 -- the outcome and attempts as the job has them now (a pending job reads retrying, as the trigger
--- maps it), at its created_at. A test job writes nothing.
+-- maps it), at its created_at, in the organisation's alert_history class. A test job, and a job
+-- that already has a log row in any class, writes nothing.
 -- name: FreezeJobLog :execrows
 INSERT INTO notification_job_log (org_id, rclass, at, job_id, contact_point_id, integration_uid, integration_kind, route_id,
   reason, alerts, truncated, outcome, attempts, frozen_at, finished_at)
-SELECT j.org_id, 13, j.created_at, j.id, j.contact_point_id, j.integration_uid, sqlc.arg(integration_kind)::text,
+SELECT j.org_id, pulsus_rclass('alert_history'), j.created_at, j.id, j.contact_point_id, j.integration_uid, sqlc.arg(integration_kind)::text,
   sqlc.arg(route_id)::text, sqlc.arg(reason)::text, sqlc.arg(alerts)::bigint, sqlc.arg(truncated)::bigint,
   CASE j.status WHEN 'pending' THEN 'retrying' ELSE j.status END, j.attempt, now(), j.done_at
 FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.id = sqlc.arg(job_id) AND j.kind = 'notification'
+  AND NOT EXISTS (SELECT 1 FROM notification_job_log l WHERE l.org_id = j.org_id AND l.job_id = j.id)
 ON CONFLICT DO NOTHING;
 
 -- FreezeMembers writes one chunk of a frozen job's members at its log row's time.
 -- name: FreezeMembers :execrows
 INSERT INTO alert_notifications (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at, sent_as, alert_state)
-SELECT j.org_id, 13, j.created_at, j.id, u.rule_id, u.labels_hash, u.starts_at, u.sent_as, u.alert_state
+SELECT j.org_id, pulsus_rclass('alert_history'), j.created_at, j.id, u.rule_id, u.labels_hash, u.starts_at, u.sent_as, u.alert_state
 FROM delivery_jobs j, ROWS FROM (
     unnest(sqlc.arg(rule_ids)::uuid[]),
     unnest(sqlc.arg(labels_hashes)::bytea[]),

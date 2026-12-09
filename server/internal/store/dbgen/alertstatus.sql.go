@@ -107,7 +107,7 @@ SELECT
   c.since::timestamptz AS since,
   COALESCE(sum(s.evals), 0)::bigint AS evals, COALESCE(sum(s.errors), 0)::bigint AS errors,
   COALESCE(sum(s.late), 0)::bigint AS late, COALESCE(sum(s.missed), 0)::bigint AS missed
-FROM c LEFT JOIN rule_eval_stats s ON s.org_id = $1 AND s.rclass = 30 AND s.hour >= c.since
+FROM c LEFT JOIN rule_eval_stats s ON s.org_id = $1 AND s.hour >= c.since
 GROUP BY c.since
 `
 
@@ -126,7 +126,7 @@ type StatusEvaluationRow struct {
 }
 
 // StatusEvaluation counts the live rules (paused apart), their evaluation times, the instances,
-// and the rule_eval_stats rows of the current and the previous hour. The evaluator writes UTC hour
+// and the rule_eval_stats rows of the current and the previous hour, of every retention class. The evaluator writes UTC hour
 // buckets, so the cutoff is the previous UTC hour whatever the session's TimeZone; computed once.
 func (q *Queries) StatusEvaluation(ctx context.Context, orgID pgtype.UUID) (StatusEvaluationRow, error) {
 	row := q.db.QueryRow(ctx, statusEvaluation, orgID)

@@ -24,9 +24,11 @@ const auditClass = 13
 // auditTimeFormat is the at field of the audit hash input: UTC with microseconds, as stored.
 const auditTimeFormat = "2006-01-02T15:04:05.000000Z"
 
-// PartitionReport is the result of one audit partition maintenance run: leaves created and
-// dropped, and the horizon in whole months after the current one (−1 when the current month has
-// no valid leaf).
+// PartitionReport is the result of one partition maintenance run: leaves created and dropped, the
+// audit horizon in whole months after the current one (−1 when the current month has no valid
+// leaf; 0 for the alerting run), and the alerting run's expired leaves kept because another
+// class's organisation still needs rows in them (Held) or left because they could not be locked
+// within 5 s (Busy) (#641, T11-008).
 type PartitionReport struct{ Created, Dropped, Horizon, Held, Busy int }
 
 // AppendAudit appends ev to the organisation's hash chain inside the caller's transaction
