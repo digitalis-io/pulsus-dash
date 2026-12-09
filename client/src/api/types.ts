@@ -500,6 +500,18 @@ export class ForbiddenError extends ApiError {
 }
 
 /**
+ * A create or batch replayed with its Idempotency-Key whose stored rule the caller can no longer
+ * read (403 `forbidden`, hint `reason: idempotency_replay_forbidden`, #527 §3.1): it was saved,
+ * but no rule data comes back.
+ */
+export class ReplayForbiddenError extends ApiError {
+  constructor(message = 'forbidden') {
+    super('forbidden', message);
+    this.name = 'ReplayForbiddenError';
+  }
+}
+
+/**
  * A change of a rule managed from its source (409 `conflict`, hint `reason: managed`, T11-019):
  * no current rule comes with it and a retry cannot help.
  */

@@ -1092,6 +1092,13 @@ export class StubApi implements Api {
     return settle(() => r.create(spec, idempotencyKey));
   }
 
+  async createAlertRules(
+    _specs: readonly AlertRuleSpec[],
+    _idempotencyKey: string,
+  ): Promise<readonly CreatedAlertRule[]> {
+    throw new ApiError('notImplemented', 'rules/batch');
+  }
+
   async saveAlertRule(
     uid: string,
     etag: string,

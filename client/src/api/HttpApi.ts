@@ -1036,6 +1036,13 @@ export class HttpApi implements Api {
     return seen.replayed ? { ...toRule(r), replayed: true } : toRule(r);
   }
 
+  async createAlertRules(
+    _specs: readonly AlertRuleSpec[],
+    _idempotencyKey: string,
+  ): Promise<readonly CreatedAlertRule[]> {
+    throw new ApiError('notImplemented', 'rules/batch');
+  }
+
   async saveAlertRule(
     uid: string,
     etag: string,

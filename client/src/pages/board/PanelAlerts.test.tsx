@@ -106,10 +106,8 @@ describe('panel alerts', () => {
       'href',
       '/t/demo/alerts/rules/r-1',
     );
-    expect(within(first).getByRole('link', { name: 'Edit' })).toHaveAttribute(
-      'href',
-      '/t/demo/alerts/rules/r-1',
-    );
+    // Edit opens the rule in the panel's alert window (#527 §4.1).
+    expect(within(first).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(within(first).queryByRole('link', { name: 'Re-sync…' })).toBeNull();
     expect(within(first).getByRole('button', { name: 'History' })).toBeDisabled();
     expect(within(first).getByRole('button', { name: 'Silence' })).toBeDisabled();

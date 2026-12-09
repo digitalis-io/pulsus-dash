@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +36,8 @@ type fakeRules struct {
 	key        core.IdempotencyKey
 	replayed   bool
 	replayBody []byte
+	// specs are the last batch's specs (#527).
+	specs []json.RawMessage
 	// ownerTeam is RuleAuthzRef's team; detachReader makes DetachLink answer a reader's save
 	// (#530).
 	ownerTeam    string
@@ -57,6 +60,33 @@ func (f *fakeRules) ListRules(_ context.Context, rc *core.RequestCtx, filter cor
 func (f *fakeRules) GetRule(_ context.Context, rc *core.RequestCtx, uid string) (core.AlertRule, error) {
 	f.record("get "+uid, rc)
 	return f.rule, f.err
+}
+
+// CreateRules answers the batch of #527: err, else one rule per spec (testRule with uid r1, r2,
+// …) rendered by render, or batchBody replayed.
+func (f *fakeRules) CreateRules(_ context.Context, rc *core.RequestCtx, specs []json.RawMessage, key core.IdempotencyKey, render core.RuleBatchRender) (core.RuleBatchResult, error) {
+	f.record("batch", rc)
+	f.mu.Lock()
+	f.key = key
+	f.specs = specs
+	f.mu.Unlock()
+	if f.err != nil {
+		return core.RuleBatchResult{}, f.err
+	}
+	if f.replayed {
+		return core.RuleBatchResult{Body: f.replayBody, Replayed: true}, nil
+	}
+	rules := make([]core.AlertRule, len(specs))
+	for i := range specs {
+		r := testRule()
+		r.UID = "r" + strconv.Itoa(i+1)
+		rules[i] = r
+	}
+	body, err := render(rules)
+	if err != nil {
+		return core.RuleBatchResult{}, err
+	}
+	return core.RuleBatchResult{Rules: rules, Body: body}, nil
 }
 
 func (f *fakeRules) CreateRuleKeyed(_ context.Context, rc *core.RequestCtx, spec []byte, key core.IdempotencyKey, render core.RuleRender) (core.RuleCreateResult, error) {

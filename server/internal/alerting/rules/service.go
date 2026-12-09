@@ -63,6 +63,9 @@ type Service struct {
 	logger *slog.Logger
 	// pol is the redaction policy loader of the list's displayed titles (#576 review r1 #2).
 	pol redact.Loader
+	// beforeCommit, when set, runs at the end of a batch's transaction before its COMMIT (the
+	// itests' seam to hold a commit, #527).
+	beforeCommit func(ctx context.Context)
 }
 
 var _ core.AlertRules = (*Service)(nil)

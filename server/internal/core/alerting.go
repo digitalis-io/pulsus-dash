@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -150,8 +151,25 @@ func (k IdempotencyKey) Valid() bool {
 // another spec (422, #629); nothing is written.
 var ErrIdempotencyKeyReused = errors.New("idempotency key used with another request")
 
+// ErrIdempotencyReplayForbidden is a create or batch whose live Idempotency-Key holds the same
+// request, but a rule it made the caller cannot read (#527 §3.1): 403 forbidden with reason
+// idempotency_replay_forbidden and no rule data; nothing is written.
+var ErrIdempotencyReplayForbidden = errors.New("idempotency key replay forbidden")
+
 // RuleRender renders a created rule as its 201 response body (the gateway's JSON).
 type RuleRender func(AlertRule) ([]byte, error)
+
+// RuleBatchRender renders a batch's created rules, in request order, as its 201 response body.
+type RuleBatchRender func([]AlertRule) ([]byte, error)
+
+// RuleBatchResult is a batch create's 201 answer (#527 §3.2): Rules are the created rules in
+// request order (none on a replay), Body is the body render made, and Replayed is set when an
+// earlier batch with the same Idempotency-Key made them and Body is its answer verbatim.
+type RuleBatchResult struct {
+	Rules    []AlertRule
+	Body     []byte
+	Replayed bool
+}
 
 // RuleCreateResult is a create's 201 answer: the rule's uid, its ETag and the body render made.
 // Rule is the created rule, zero on a replay; Replayed when an earlier create with the same
@@ -182,6 +200,13 @@ type AlertRules interface {
 	// repeat within 24 h with the same canonical spec answers it again verbatim (Replayed; the
 	// rule may have changed or gone since); one with another spec is ErrIdempotencyKeyReused.
 	CreateRuleKeyed(ctx context.Context, rc *RequestCtx, spec []byte, key IdempotencyKey, render RuleRender) (RuleCreateResult, error)
+	// CreateRules creates 1 to 8 rules at version 1 in one transaction, all or none (#527 §3.2),
+	// and answers the 201 body render makes of them. A non-empty key is kept with the answer as a
+	// create's is; a repeat within 24 h with the same specs in the same order answers it again
+	// (Replayed), one with other specs (or a key live on a single create) is
+	// ErrIdempotencyKeyReused, and one whose rules the caller cannot all read is
+	// ErrIdempotencyReplayForbidden. Field pointers are relative to the batch body.
+	CreateRules(ctx context.Context, rc *RequestCtx, specs []json.RawMessage, key IdempotencyKey, render RuleBatchRender) (RuleBatchResult, error)
 	SaveRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, spec []byte) (RuleSaveResult, error)
 	DeleteRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64) error
 	// ListVersions returns at most limit versions older than before (0: from the head), newest

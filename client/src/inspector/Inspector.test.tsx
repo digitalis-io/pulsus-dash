@@ -441,3 +441,51 @@ describe('unit:inspector-colour', () => {
     expect(tip?.parentElement).toBe(pin.parentElement);
   });
 });
+
+describe('unit:inspector-create-alert (#527, T25-015)', () => {
+  it('with onCreateAlert: called with the request', () => {
+    restore = stubReducedMotion(true);
+    const onCreateAlert = vi.fn<(req: InspectRequest) => string | null>(() => null);
+    const h = renderHost(null, { onCreateAlert });
+    const req = pRequest();
+    h.inspect(req);
+    const button = screen.getByRole('button', { name: 'Create alert' });
+    expect(button).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(button);
+    expect(onCreateAlert).toHaveBeenCalledTimes(1);
+    expect(onCreateAlert.mock.calls[0]?.[0]).toMatchObject({
+      target: req.target,
+      origin: req.origin,
+    });
+  });
+
+  it('without it: disabled with its reason', () => {
+    restore = stubReducedMotion(true);
+    const h = renderHost();
+    h.inspect(pRequest());
+    const button = screen.getByRole('button', { name: /Create alert/ });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    const id = button.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(id)?.textContent).toContain('Available with alerting');
+  });
+
+  it('a refusal shows under the chip for 4 s', () => {
+    restore = stubReducedMotion(true);
+    vi.useFakeTimers();
+    const onCreateAlert = vi.fn(() => 'Save the board first: an alert links to a saved panel');
+    const h = renderHost(null, { onCreateAlert });
+    h.inspect(pRequest());
+    fireEvent.click(screen.getByRole('button', { name: 'Create alert' }));
+    expect(screen.getByText('Save the board first: an alert links to a saved panel')).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(3_999);
+    });
+    expect(
+      screen.queryByText('Save the board first: an alert links to a saved panel'),
+    ).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText('Save the board first: an alert links to a saved panel')).toBeNull();
+  });
+});
