@@ -888,6 +888,30 @@ maintenance call reads `created` and `dropped` only. There is no Down section (T
 restores the replaced functions and policies and drops the two tables and the extra class parents,
 after moving every row back to the default classes.
 
+## Schema (migration 26)
+
+`server/migrations/00026_rule_idempotency_batch.sql` (#527, T11 §4.6, [alert rules API](alert-rules-api.md#batch-create))
+adds one table and its index for the keys of `POST …/alerting/rules/batch`: new and empty, no
+lock on an existing table and no backfill (T11-012, T11-013), under a 5 s lock timeout.
+
+| Change | Detail |
+|---|---|
+| `alert_rule_batch_idempotency` | `(org_id, idem_key)`: `idem_key` 1 to 255 characters from `!` to `~`, `request_hash` (SHA-256 of `batch\n[` ‖ the canonical specs in order, joined by `,` ‖ `]`; 32 bytes), `created_at`, and the batch's answer: `rule_uids` (1 to 8, request order) and `response` (the 201 body), null together and only inside the claiming transaction (one CHECK). A row older than 24 hours is expired |
+| `alert_rule_batch_idempotency_created` | `(org_id, created_at)`: the pruning of expired keys |
+
+The table carries the RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE`. The
+statements are `ClaimBatchIdempotencyKey`, `SetBatchIdempotencyResponse`, `GetBatchIdempotencyKey`
+and `PruneBatchIdempotencyKeys` (as migration 20's), `LockIdempotencyKey`
+(`pg_advisory_xact_lock(hashtextextended(org ‖ ':' ‖ key, 0))`, taken by every keyed create and
+batch before either table is read), and `RuleIdempotencyKeyLive` and `BatchIdempotencyKeyLive`
+(the cross-table check: a key live in one table is refused by the other route with 422). Each keyed
+create or batch prunes up to 100 expired rows of each table. `alert_rule_idempotency` is unchanged.
+A schema-25 binary serves schema 26 during a roll: its create never reads the batch table nor takes
+the lock, and keys are random per submission, so it never meets a batch's key
+(`TestBatchKeyMixedVersion` runs its claim beside the new table). There is no Down section
+(T11-012); the reverse is dropping the table, which loses only the replays of batch keys under 24
+hours old.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

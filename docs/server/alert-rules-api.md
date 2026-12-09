@@ -135,6 +135,7 @@ which lands before any screen shows a link state.
 |---|---|
 | `GET /api/dash/v1/alerting/rules?q&link&board&state&limit&cursor` | 200 `AlertRuleList` (items are `AlertRuleListItem`) |
 | `POST /api/dash/v1/alerting/rules`, optionally with `Idempotency-Key` | 201 `AlertRule` with `ETag` and `Location` (and `Idempotent-Replayed: true` on a replay, [below](#idempotent-create)) |
+| `POST …/rules/batch`, optionally with `Idempotency-Key` | 201 `{rules}` in request order, no `ETag` or `Location` (and `Idempotent-Replayed: true` on a replay): 1 to 8 rules all or none ([below](#batch-create)) |
 | `GET …/rules/{uid}` | 200 `AlertRule` with `ETag`; 404 when the caller cannot read it ([below](#reading-a-rule)) |
 | `PUT …/rules/{uid}` with `If-Match` | 200 `{rule, changed}` with `ETag` |
 | `DELETE …/rules/{uid}` with `If-Match` | 204 |
@@ -293,19 +294,55 @@ header (#629): one key per draft, the same on every retry of it. The rule editor
   passes, the data scope (T16-036) and the create's permissions (write on the owner team,
   `board.read` per link; #530); one the caller may no longer make is refused like a create. The
   stored answer then replays only to a caller who can read the rule it created, live or deleted
-  (`alert.rule.read`, #530); anyone else gets the same `422 idempotency_key_reused` as another
-  spec, without the rule's uid, `ETag` or body.
+  (`alert.rule.read`, #530); anyone else gets `403 forbidden` with `hint.reason`
+  `idempotency_replay_forbidden` (#527; it was a 422 before), without the rule's uid, `ETag` or
+  body: the request was saved, but its rule cannot be shown to them.
   The `tenant` binding check runs only after a key is newly claimed, so a repeat is not refused
   when the tenant binding it names has been removed since the first create.
 - **The same key with another spec** is `422 conflict` "Idempotency-Key was used with another
   request" with `hint.reason` `idempotency_key_reused`; nothing is written.
-- **Concurrent repeats.** The create claims its key (`INSERT … ON CONFLICT`) before it inserts the
-  rule, in the same transaction, so a second create with the key waits for the first to commit and
-  then replays it, or takes the key if the first rolled back. A create that fails (a 400, a 403, a
+- **A key a batch holds** (live in `alert_rule_batch_idempotency`, [below](#batch-create)) is
+  `422 idempotency_key_reused` on a create too; nothing is written (#527).
+- **Concurrent repeats.** The create first takes the key's transaction-scoped advisory lock
+  (`pg_advisory_xact_lock` of the organisation and the key, shared with the batch route), then
+  claims its key (`INSERT … ON CONFLICT`) before it inserts the rule, in the same transaction, so a
+  second create or batch with the key waits for the first to commit and then replays it (or is
+  refused), or takes the key if the first rolled back. A create that fails (a 400, a 403, a
   rollback) keeps no key.
 - **Expiry.** After 24 hours (Postgres time) the key is free: a create with it replaces the old
   row and makes a new rule. Each keyed create also deletes up to 100 of the organisation's other
-  expired keys, oldest first; there is no background job.
+  expired keys of each key table, oldest first; there is no background job.
+
+## Batch create
+
+`POST /api/dash/v1/alerting/rules/batch` (#527, ALR-090) creates 1 to 8 rules in one transaction,
+all or none: the app's **Promote thresholds to alerts** posts one rule per display threshold step.
+The body is `AlertRuleBatch`, `{"rules": [{"spec": …}, …]}`, each item an `AlertRuleWrite`.
+
+- **Checks, in order, before anything is written.** The `Idempotency-Key` header as on a create;
+  the envelope (`rule.json.*` at body pointers; 0 or more than 8 items is `/rules
+  rule.batch.count`); every spec's validation, all of their problems in one 400 with each
+  pointer under `/rules/<i>/spec` (`/rules/2/spec/condition/value rule.condition.value.required`;
+  at most 50); the data scope (403 `scope_denied`); each create's permissions (write on its owner
+  team, `board.read` on each link's board: a refusal at `/rules/<i>/spec/links/<j>/board`
+  `rule.links.board.forbidden`). In the transaction, an unknown `tenant` is `/rules/<i>/spec/tenant
+  rule.tenant.unknown` and rolls the whole batch back.
+- **What is written.** Each spec as a create writes it (version 1, link rows, one
+  `alert_rule.create` audit event and one notification per rule, `insertNew`), then the 201 body
+  `AlertRuleBatchCreated`, `{"rules": [AlertRule, …]}` in request order.
+- **The key.** One row per organisation and key in `alert_rule_batch_idempotency`
+  ([migration 26](database.md#schema-migration-26)), with the SHA-256 of `"batch\n["` and the
+  canonical specs in request order joined by `,` and `"]"` (so a batch never matches a create of
+  the same spec, and another order is another request), the uids of the rules it made and its 201
+  body. A repeat within 24 hours with the same specs writes nothing and answers that body verbatim
+  with `Idempotent-Replayed: true`, to a caller who can read every rule it made (live or deleted);
+  anyone else gets `403 forbidden` `idempotency_replay_forbidden` with no rule data. Other specs
+  with the key, or a key a create holds live, is `422 idempotency_key_reused`. The create and the
+  batch take the same advisory lock before reading either table, so a key is never live in both.
+  Each keyed batch prunes up to 100 expired rows of each table.
+- **A server of schema 24** does not know the batch table: its creates never read it. Keys are
+  random per submission (the client's 128-bit keys), so its create never meets a batch's key; the
+  batch rows it leaves are harmless and expire.
 
 ## Errors
 
@@ -313,12 +350,12 @@ header (#629): one key per draft, the same on every retry of it. The rule editor
 |---|---|
 | 400 `invalid` "invalid request" | the envelope: not one JSON object `{"spec": …}` (`rule.json.*` at body pointers such as `/x`), a malformed body (`"" rule.text.malformed`); a list or versions parameter (`rules.{q,link,board,limit,cursor,before}.invalid`) |
 | 400 `invalid` "invalid Idempotency-Key" | the create's `Idempotency-Key` is empty, sent twice, longer than 255 or outside U+0021 to U+007E (`hint.reason` `idempotency_key_invalid`) |
-| 400 `invalid` "invalid alert rule" | the spec, with `fields` relative to the spec (`/title rule.text.nul`, `/links/1 rule.links.duplicate`, `/tenant rule.tenant.unknown`) |
+| 400 `invalid` "invalid alert rule" | the spec, with `fields` relative to the spec (`/title rule.text.nul`, `/links/1 rule.links.duplicate`, `/tenant rule.tenant.unknown`); on the batch route under `/rules/<i>/spec`, and the batch's count `/rules rule.batch.count` |
 | 403 `scope_denied` | the data scope does not cover the queries |
-| 403 `forbidden` | a missing permission (#530): `hint.reason` the permission, `hint.request_access` `{owner_team}` or `{board}`, and a link's board at `/spec/links/<i>/board` `rule.links.board.forbidden` ([Authorization](authorization.md#404-or-403)) |
+| 403 `forbidden` | a missing permission (#530): `hint.reason` the permission, `hint.request_access` `{owner_team}` or `{board}`, and a link's board at `/spec/links/<i>/board` `rule.links.board.forbidden` (on the batch route `/rules/<i>/spec/links/<j>/board`) ([Authorization](authorization.md#404-or-403)); a create or batch replayed for its key whose rule the caller cannot read (`hint.reason` `idempotency_replay_forbidden`, no rule data, #527) |
 | 404 `not_found` | no live rule with the uid in the organisation, a rule the caller cannot read, or no such version; on the detach route, also a link not on the head and every refusal of a caller who cannot read the rule ("alert rule link not found") |
 | 409 `conflict` | a stale `If-Match`, with the current rule; a detach of a rule managed from its source (`hint.reason` `managed`) |
-| 422 `conflict` | a create's `Idempotency-Key` was used in the last 24 hours with another spec, or its rule cannot be read by the caller (`hint.reason` `idempotency_key_reused`) |
+| 422 `conflict` | a create's or batch's `Idempotency-Key` was used in the last 24 hours with another request, or the other route holds it live (`hint.reason` `idempotency_key_reused`) |
 | 413 | a body over 2 MiB |
 | 428 | `If-Match` missing on `PUT`, `DELETE`, pause or resume, or on a detach by a caller who can read the rule |
 | 503 `unavailable` | the configuration store or the authoriser failed, or the rule was saved by a newer server version ("alert rule saved by a newer server version"; nothing is written) |
@@ -329,8 +366,10 @@ One organisation-bound transaction per write; the rule row is the only row locke
 
 1. Before the transaction: parse, canonicalise, hash, check the data scope; a create also asks
    write on its owner team and `board.read` on each link's board (#530).
-2. Create: with an `Idempotency-Key`, prune expired keys and claim the key; a live key ends the
-   write here (a replay, if the caller can read its rule, or a 422, [above](#idempotent-create)). Ensure the root folder, insert the head (version 1, ETag 1, a 14-character uid with up to
+2. Create: with an `Idempotency-Key`, take the key's advisory lock, refuse a key a batch holds,
+   prune expired keys of both tables and claim the key; a live key ends the write here (a replay,
+   if the caller can read its rule, a 403 otherwise, or a 422, [above](#idempotent-create)). A
+   batch does the same with its own table, then inserts each spec as a create does. Ensure the root folder, insert the head (version 1, ETag 1, a 14-character uid with up to
    5 attempts, `shard = xxh3(id) % 256`). Save: lock the rule; read (else 404), write on the head's
    team and on a new team, `board.read` on each added or changed link (else 403); then a stale ETag
    is 409; an unchanged spec returns the head with nothing written. Delete, pause and resume ask
@@ -354,7 +393,8 @@ Cancelling the request rolls back.
 ## Limits
 
 - Bodies are at most 2 MiB (T06-021).
-- At most 4 queries, 8 links, 50 field errors per answer, 200 rules or versions per page.
+- At most 4 queries, 8 links, 50 field errors per answer, 200 rules or versions per page, 8 rules
+  per batch.
 - Integers are exact up to 2^53 − 1 on both sides.
 
 ## Later parts
@@ -418,11 +458,19 @@ an unchanged repeat and a stale ETag); `unit:rule-create-idempotency-key`
 422) and `itest:rule-create-idempotency` (`idempotency_itest_test.go`: a create whose answer is
 dropped and its retry make one rule with one uid; another spec 422 with nothing written; per
 organisation; after an edit and after a delete the replay is still the first answer byte for byte;
-expiry and pruning; eight concurrent creates with one key make one rule with one answer).
+expiry and pruning; eight concurrent creates with one key make one rule with one answer);
+`unit:rule-batch-envelope`, `unit:rule-batch-hash` (`spec/batch_test.go`),
+`unit:rule-batch-route` (`gateway/alertrules_batch_test.go`), `itest:rule-batch`
+(`rules/batch_itest_test.go`: all or none with every spec's pointer, an unknown tenant in the
+transaction, a held commit and its retry, another author's rule of the same title, key reuse across
+the two tables, an unreadable replay), `TestBatchCreateBoardForbidden` and
+`TestRBACReplayUnreadableRule` (403 `idempotency_replay_forbidden`, `rulelinkrbac_itest_test.go`),
+and `TestBatchKeyMixedVersion` (`store/migrate_itest_test.go`: the schema-24 create's claim beside
+the batch table).
 
 ## Designs
 
-ALR-046, ALR-088, ALR-099 (the preview), ALR-102 (subset), ALR-103 in [07](../../designs/product/07-alerting.md);
+ALR-046, ALR-088, ALR-090 (the batch), ALR-099 (the preview), ALR-102 (subset), ALR-103 in [07](../../designs/product/07-alerting.md);
 T16-031, T16-032 (hash and rows), T16-036 (the data-scope part) in
 [T16](../../designs/technical/T16-alert-evaluator.md); T11-002, T11-003, T11-005, T11-006,
 T11-017, T11-024 in [T11](../../designs/technical/T11-postgres-schema.md); T06-023 (declaration)
