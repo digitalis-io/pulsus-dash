@@ -7,18 +7,28 @@ INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, h
 VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 1, $8) ON CONFLICT (org_id, uid) DO NOTHING RETURNING id;
 
 -- name: InsertRuleVersion :exec
-INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, author_id, source)
-VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(author_id), 'ui');
+-- author_name is the author's display name then (#530 §3.7); '' (the local principal, the
+-- server) is NULL.
+INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, author_id, author_name, source)
+VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(author_id), nullif(sqlc.arg(author_name)::text, ''), 'ui');
 
 -- name: LockRule :one
-SELECT id, etag FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE;
+SELECT id, etag, coalesce(managed_by, '')::text AS managed_by FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE;
+
+-- name: RuleAuthzRefByUID :one
+-- #530 §3.3: what the authoriser is asked about a rule, deleted or not: its head spec's owner team.
+SELECT r.id, r.uid, (r.deleted_at IS NOT NULL)::boolean AS deleted,
+       coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
+FROM alert_rules r JOIN alert_rule_versions v
+  ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE r.org_id = $1 AND r.uid = $2;
 
 -- name: RuleIDByUID :one
 SELECT id FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL;
 
 -- name: GetRuleHead :one
 SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, r.paused, v.spec, v.schema_version, v.content_hash, v.created_at,
-       v.author_kind, v.author_id,
+       v.author_kind, v.author_id, v.author_name,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = $1 AND r.uid = $2 AND r.deleted_at IS NULL;
@@ -92,9 +102,10 @@ WHERE l.org_id = $1 AND l.rule_id = $2 ORDER BY l.board_uid, l.panel_id;
 -- at least one stored row; standalone: none) and states (the rule state, #576 §4.6; empty keeps
 -- every rule); "" is absent. Each row carries its non-normal instance counts and its state:
 -- paused, else the worst instance state firing > error > nodata > pending > resolved, else
--- normal. Keyset: newest head first, then uid ascending, strictly after the cursor.
+-- normal. Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
+-- rules the caller may read (read_all, or an id in read_ids) are listed (T11-024, #530).
 SELECT r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
-       v.author_kind, v.author_id,
+       v.author_kind, v.author_id, v.author_name,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
        st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
        r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status
@@ -108,6 +119,7 @@ CROSS JOIN LATERAL (
   SELECT CASE WHEN r.paused THEN 'paused' WHEN c.firing > 0 THEN 'firing' WHEN c.error > 0 THEN 'error' WHEN c.nodata > 0 THEN 'nodata'
               WHEN c.pending > 0 THEN 'pending' WHEN c.resolved > 0 THEN 'resolved' ELSE 'normal' END AS state) st
 WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
+  AND (sqlc.arg(read_all)::boolean OR r.id = ANY(sqlc.arg(read_ids)::uuid[]))
   AND (cardinality(sqlc.arg(states)::text[]) = 0 OR st.state = ANY(sqlc.arg(states)::text[]))
   AND (sqlc.arg(q)::text = ''
        OR strpos(lower(r.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
@@ -126,11 +138,12 @@ ORDER BY v.created_at DESC, r.uid
 LIMIT sqlc.arg(lim);
 
 -- name: RuleFacets :one
--- The link facets over the rules matching q and board, ignoring link and the cursor.
+-- The link facets over the readable rules matching q and board, ignoring link and the cursor.
 SELECT count(*) FILTER (WHERE x.linked)::bigint AS linked, count(*) FILTER (WHERE NOT x.linked)::bigint AS standalone
 FROM (SELECT EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) AS linked
       FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
       WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
+        AND (sqlc.arg(read_all)::boolean OR r.id = ANY(sqlc.arg(read_ids)::uuid[]))
         AND (sqlc.arg(q)::text = ''
              OR strpos(lower(r.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
              OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
@@ -143,12 +156,12 @@ FROM (SELECT EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id 
 
 -- name: ListRuleVersions :many
 -- Newest first, older than before (0: from the head).
-SELECT version, created_at, author_kind, author_id, source FROM alert_rule_versions
+SELECT version, created_at, author_kind, author_id, author_name, source FROM alert_rule_versions
 WHERE org_id = $1 AND rule_id = $2 AND (sqlc.arg(before)::bigint = 0 OR version < sqlc.arg(before)::bigint)
 ORDER BY version DESC LIMIT sqlc.arg(lim);
 
 -- name: GetRuleVersion :one
-SELECT version, created_at, author_kind, author_id, source, schema_version, spec FROM alert_rule_versions
+SELECT version, created_at, author_kind, author_id, author_name, source, schema_version, spec FROM alert_rule_versions
 WHERE org_id = $1 AND rule_id = $2 AND version = $3;
 
 -- name: TenantBindingExists :one

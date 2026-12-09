@@ -318,7 +318,9 @@ func (s *Service) Instances(ctx context.Context, rc *core.RequestCtx, q core.Ins
 	}
 	var out core.InstancePage
 	err := s.read(ctx, rc, func(ctx context.Context, rd *reader) error {
-		f := store.InstanceFilter{RuleUIDs: q.Rules, States: q.States}
+		// Only the rules the caller may read are scanned (T11-024, #530): the gateway sets
+		// q.Readable, and its zero value lists nothing.
+		f := store.InstanceFilter{RuleUIDs: q.Rules, States: q.States, Readable: q.Readable}
 		if q.Cursor != "" {
 			c, err := openCursor(rd.k, q.Cursor, routeInstances, filter, nil, nil)
 			if err != nil || len(c.pos) != 24 {

@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"time"
@@ -10,13 +11,15 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/history"
+	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 )
 
 // The board overlay read (#526 part A, T16-035): a hand-written GET over Deps.AlertOverlays,
 // described in api/openapi.yaml and excluded from the generated server; x-permission board.read,
-// the rules filtered by alert.rule.read in the service (the local principal holds both, D12). The
+// asked of Deps.Authz before the read (#530), the rules filtered by alert.rule.read in the service
+// (the local principal holds both, D12). The
 // weak ETag is computed over the body the service made, after the scope, the rule filter and the
 // redaction; If-None-Match answers 304 only when that tag matches.
 
@@ -114,6 +117,17 @@ func (a *overlayRoutes) overlays(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	// board.read on the board (#530 §3.5): a board the caller cannot read is the unknown board's
+	// 404; the service then keeps the readable rules only.
+	ok, err := authz.Or(a.d.Authz).BoardAllowed(ctx, ruleRC(ctx), core.PermBoardRead, uid)
+	if err != nil {
+		a.fail(ctx, w, fmt.Errorf("%w: %w", errAuthz, err))
+		return
+	}
+	if !ok {
+		WriteError(w, http.StatusNotFound, api.NotFound, msgBoardNotFound)
+		return
+	}
 	start := time.Now()
 	body, err := a.d.AlertOverlays.BoardOverlays(ctx, ruleRC(ctx), uid, from, to)
 	if err != nil {

@@ -58,8 +58,10 @@ type InstanceRecord struct {
 // InstanceFilter selects a page of instances: the rule uids (none: every live rule), the states
 // (nil: every state but normal), strictly after (AfterRule, AfterHash), at most Limit rows.
 type InstanceFilter struct {
-	RuleUIDs  []string
-	States    []string
+	RuleUIDs []string
+	States   []string
+	// Readable is the rules the caller may read (T11-024): the zero value scans none.
+	Readable  core.RuleSet
 	AfterRule uuid.UUID
 	AfterHash []byte
 	Limit     int
@@ -252,15 +254,16 @@ func (t *OrgTx) InstanceKeys(ctx context.Context, f InstanceFilter) ([]InstanceS
 	}
 	var rows []dbgen.InstanceKeysRow
 	var err error
+	readAll, readIDs := readSet(f.Readable)
 	if f.States == nil {
 		var rs []dbgen.ActiveInstanceKeysRow
-		rs, err = t.q.ActiveInstanceKeys(ctx, dbgen.ActiveInstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids,
+		rs, err = t.q.ActiveInstanceKeys(ctx, dbgen.ActiveInstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids, ReadAll: readAll, ReadIds: readIDs,
 			AfterRule: pgUUID(f.AfterRule), AfterHash: after, Lim: limit32(f.Limit)})
 		for _, r := range rs {
 			rows = append(rows, dbgen.InstanceKeysRow(r))
 		}
 	} else {
-		rows, err = t.q.InstanceKeys(ctx, dbgen.InstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids, States: f.States,
+		rows, err = t.q.InstanceKeys(ctx, dbgen.InstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids, States: f.States, ReadAll: readAll, ReadIds: readIDs,
 			AfterRule: pgUUID(f.AfterRule), AfterHash: after, Lim: limit32(f.Limit)})
 	}
 	if err != nil {

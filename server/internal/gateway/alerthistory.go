@@ -419,6 +419,12 @@ func (a *historyRoutes) instances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	set, err := readable(ctx, a.d)
+	if err != nil {
+		a.fail(ctx, w, "instances", err)
+		return
+	}
+	q.Readable = set
 	page, err := a.d.AlertHistory.Instances(ctx, ruleRC(ctx), q)
 	if err != nil {
 		a.fail(ctx, w, "instances", err)
@@ -441,6 +447,10 @@ func (a *historyRoutes) instance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if err := ruleReadable(ctx, a.d, uid); err != nil {
+		a.fail(ctx, w, "instance", err)
+		return
+	}
 	inst, err := a.d.AlertHistory.Instance(ctx, ruleRC(ctx), uid, id)
 	if err != nil {
 		a.fail(ctx, w, "instance", err)
@@ -469,6 +479,10 @@ func (a *historyRoutes) history(w http.ResponseWriter, r *http.Request) {
 	}
 	q.RuleUID = uid
 	ctx := r.Context()
+	if err := ruleReadable(ctx, a.d, uid); err != nil {
+		a.fail(ctx, w, "history", err)
+		return
+	}
 	page, err := a.d.AlertHistory.Transitions(ctx, ruleRC(ctx), q)
 	if err != nil {
 		a.fail(ctx, w, "history", err)
@@ -497,6 +511,10 @@ func (a *historyRoutes) notifications(w http.ResponseWriter, r *http.Request) {
 	}
 	q.RuleUID = uid
 	ctx := r.Context()
+	if err := ruleReadable(ctx, a.d, uid); err != nil {
+		a.fail(ctx, w, "notifications", err)
+		return
+	}
 	page, err := a.d.AlertHistory.Notifications(ctx, ruleRC(ctx), q)
 	if err != nil {
 		a.fail(ctx, w, "notifications", err)

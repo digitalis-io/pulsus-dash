@@ -12,11 +12,13 @@ FROM alert_rules WHERE org_id = $1 AND uid = $2;
 -- labels (the matchers' input) of the live rules' instances (every uid when rule_uids is empty)
 -- whose state is in states, keyset on (rule_id, labels_hash) ascending, strictly after the
 -- cursor. The display fields are read for the matching rows only (InstancesByKeys, RuleDisplay).
+-- Only the rules the caller may read (read_all, or an id in read_ids) are scanned (T11-024, #530).
 -- name: InstanceKeys :many
 SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = sqlc.arg(org_id)
+  AND (sqlc.arg(read_all)::boolean OR r.id = ANY(sqlc.arg(read_ids)::uuid[]))
   AND (cardinality(sqlc.arg(rule_uids)::text[]) = 0 OR r.uid = ANY(sqlc.arg(rule_uids)::text[]))
   AND i.state = ANY(sqlc.arg(states)::text[])
   AND (i.rule_id, i.labels_hash) > (sqlc.arg(after_rule)::uuid, sqlc.arg(after_hash)::bytea)
@@ -30,6 +32,7 @@ SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = sqlc.arg(org_id) AND i.state <> 'normal'
+  AND (sqlc.arg(read_all)::boolean OR r.id = ANY(sqlc.arg(read_ids)::uuid[]))
   AND (cardinality(sqlc.arg(rule_uids)::text[]) = 0 OR r.uid = ANY(sqlc.arg(rule_uids)::text[]))
   AND (i.rule_id, i.labels_hash) > (sqlc.arg(after_rule)::uuid, sqlc.arg(after_hash)::bytea)
 ORDER BY i.rule_id, i.labels_hash

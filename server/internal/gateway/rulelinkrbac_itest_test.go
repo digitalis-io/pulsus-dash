@@ -184,7 +184,8 @@ func newRBACEnv(t *testing.T, c storetest.Cluster) *rbacEnv {
 	e.rules = rules.NewWith(db, nil, rules.Options{Authz: e.fx})
 	e.b = e.rbacBoard(t, "checkout overview", "p", 42)
 	e.d = e.rbacBoard(t, "payments detail", "q", 1)
-	r, err := e.rules.CreateRule(rbacCtx(t), e.localRC(), ruleSpec(t, "Checkout p99", "payments", rbacLink{board: e.b, panel: "p"}, rbacLink{board: e.d, panel: "q"}))
+	// Seeded as the local principal, through a service with the local authoriser.
+	r, err := rules.New(db, nil).CreateRule(rbacCtx(t), e.localRC(), ruleSpec(t, "Checkout p99", "payments", rbacLink{board: e.b, panel: "p"}, rbacLink{board: e.d, panel: "q"}))
 	if err != nil {
 		t.Fatalf("seed rule: %v", err)
 	}
@@ -275,9 +276,9 @@ func (e *rbacEnv) state(t *testing.T) string {
 	q := func(sql string, args ...any) string {
 		return fmt.Sprint(storetest.QueryRows(t, e.tdb.SuperURL, sql, args...))
 	}
-	return q(`SELECT head_version, etag, paused, deleted_at IS NULL, coalesce(managed_by, '') FROM alert_rules WHERE id = $1`, e.rID) +
-		q(`SELECT count(*) FROM alert_rules`) + q(`SELECT rule_id, version FROM alert_rule_versions ORDER BY 1, 2`) +
-		q(`SELECT rule_id, board_uid, panel_id FROM alert_rule_links ORDER BY 1, 2, 3`) + q(`SELECT count(*) FROM audit_events`)
+	return q(`SELECT head_version::text, etag::text, paused::text, (deleted_at IS NULL)::text, coalesce(managed_by, '') FROM alert_rules WHERE id = $1`, e.rID) +
+		q(`SELECT count(*)::text FROM alert_rules`) + q(`SELECT rule_id::text, version::text FROM alert_rule_versions ORDER BY 1, 2`) +
+		q(`SELECT rule_id::text, board_uid, panel_id FROM alert_rule_links ORDER BY 1, 2, 3`) + q(`SELECT count(*)::text FROM audit_events`)
 }
 
 func (e *rbacEnv) etag(t *testing.T) string {

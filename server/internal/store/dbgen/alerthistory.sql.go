@@ -16,14 +16,17 @@ SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = $1 AND i.state <> 'normal'
-  AND (cardinality($2::text[]) = 0 OR r.uid = ANY($2::text[]))
-  AND (i.rule_id, i.labels_hash) > ($3::uuid, $4::bytea)
+  AND ($2::boolean OR r.id = ANY($3::uuid[]))
+  AND (cardinality($4::text[]) = 0 OR r.uid = ANY($4::text[]))
+  AND (i.rule_id, i.labels_hash) > ($5::uuid, $6::bytea)
 ORDER BY i.rule_id, i.labels_hash
-LIMIT $5
+LIMIT $7
 `
 
 type ActiveInstanceKeysParams struct {
 	OrgID     pgtype.UUID
+	ReadAll   bool
+	ReadIds   []pgtype.UUID
 	RuleUids  []string
 	AfterRule pgtype.UUID
 	AfterHash []byte
@@ -41,6 +44,8 @@ type ActiveInstanceKeysRow struct {
 func (q *Queries) ActiveInstanceKeys(ctx context.Context, arg ActiveInstanceKeysParams) ([]ActiveInstanceKeysRow, error) {
 	rows, err := q.db.Query(ctx, activeInstanceKeys,
 		arg.OrgID,
+		arg.ReadAll,
+		arg.ReadIds,
 		arg.RuleUids,
 		arg.AfterRule,
 		arg.AfterHash,
@@ -218,15 +223,18 @@ SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = $1
-  AND (cardinality($2::text[]) = 0 OR r.uid = ANY($2::text[]))
-  AND i.state = ANY($3::text[])
-  AND (i.rule_id, i.labels_hash) > ($4::uuid, $5::bytea)
+  AND ($2::boolean OR r.id = ANY($3::uuid[]))
+  AND (cardinality($4::text[]) = 0 OR r.uid = ANY($4::text[]))
+  AND i.state = ANY($5::text[])
+  AND (i.rule_id, i.labels_hash) > ($6::uuid, $7::bytea)
 ORDER BY i.rule_id, i.labels_hash
-LIMIT $6
+LIMIT $8
 `
 
 type InstanceKeysParams struct {
 	OrgID     pgtype.UUID
+	ReadAll   bool
+	ReadIds   []pgtype.UUID
 	RuleUids  []string
 	States    []string
 	AfterRule pgtype.UUID
@@ -244,9 +252,12 @@ type InstanceKeysRow struct {
 // labels (the matchers' input) of the live rules' instances (every uid when rule_uids is empty)
 // whose state is in states, keyset on (rule_id, labels_hash) ascending, strictly after the
 // cursor. The display fields are read for the matching rows only (InstancesByKeys, RuleDisplay).
+// Only the rules the caller may read (read_all, or an id in read_ids) are scanned (T11-024, #530).
 func (q *Queries) InstanceKeys(ctx context.Context, arg InstanceKeysParams) ([]InstanceKeysRow, error) {
 	rows, err := q.db.Query(ctx, instanceKeys,
 		arg.OrgID,
+		arg.ReadAll,
+		arg.ReadIds,
 		arg.RuleUids,
 		arg.States,
 		arg.AfterRule,

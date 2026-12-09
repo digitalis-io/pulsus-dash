@@ -787,13 +787,22 @@ func (e AnnotationKind) Valid() bool {
 
 // Defines values for AuthorKind.
 const (
-	Local AuthorKind = "local"
+	Local          AuthorKind = "local"
+	ServiceAccount AuthorKind = "service_account"
+	System         AuthorKind = "system"
+	User           AuthorKind = "user"
 )
 
 // Valid indicates whether the value is a known member of the AuthorKind enum.
 func (e AuthorKind) Valid() bool {
 	switch e {
 	case Local:
+		return true
+	case ServiceAccount:
+		return true
+	case System:
+		return true
+	case User:
 		return true
 	default:
 		return false
@@ -4009,8 +4018,10 @@ type AlertRule struct {
 	Title         string        `json:"title"`
 	Uid           string        `json:"uid"`
 	UpdatedAt     time.Time     `json:"updatedAt"`
-	UpdatedBy     Author        `json:"updatedBy"`
-	Version       int64         `json:"version"`
+
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	UpdatedBy Author `json:"updatedBy"`
+	Version   int64  `json:"version"`
 }
 
 // AlertRuleConflict defines model for AlertRuleConflict.
@@ -4060,8 +4071,10 @@ type AlertRuleListItem struct {
 	Title     string    `json:"title"`
 	Uid       string    `json:"uid"`
 	UpdatedAt time.Time `json:"updatedAt"`
-	UpdatedBy Author    `json:"updatedBy"`
-	Version   int64     `json:"version"`
+
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	UpdatedBy Author `json:"updatedBy"`
+	Version   int64  `json:"version"`
 }
 
 // AlertRuleListItemLastEvalStatus defines model for AlertRuleListItem.LastEvalStatus.
@@ -4218,12 +4231,15 @@ type AlertRuleSummary struct {
 	Title     string    `json:"title"`
 	Uid       string    `json:"uid"`
 	UpdatedAt time.Time `json:"updatedAt"`
-	UpdatedBy Author    `json:"updatedBy"`
-	Version   int64     `json:"version"`
+
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	UpdatedBy Author `json:"updatedBy"`
+	Version   int64  `json:"version"`
 }
 
 // AlertRuleVersion defines model for AlertRuleVersion.
 type AlertRuleVersion struct {
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
 	Author        Author                 `json:"author"`
 	CreatedAt     time.Time              `json:"createdAt"`
 	SchemaVersion int64                  `json:"schemaVersion"`
@@ -4237,6 +4253,7 @@ type AlertRuleVersionSource string
 
 // AlertRuleVersionInfo defines model for AlertRuleVersionInfo.
 type AlertRuleVersionInfo struct {
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
 	Author    Author                     `json:"author"`
 	CreatedAt time.Time                  `json:"createdAt"`
 	Source    AlertRuleVersionInfoSource `json:"source"`
@@ -4605,10 +4622,11 @@ type AttemptPage struct {
 	NextCursor *string   `json:"nextCursor,omitempty"`
 }
 
-// Author defines model for Author.
+// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
 type Author struct {
-	Kind AuthorKind `json:"kind"`
-	Name string     `json:"name"`
+	Id   *openapi_types.UUID `json:"id,omitempty"`
+	Kind AuthorKind          `json:"kind"`
+	Name string              `json:"name"`
 }
 
 // AuthorKind defines model for Author.Kind.
@@ -4653,8 +4671,10 @@ type Board struct {
 	Title         string          `json:"title"`
 	Uid           string          `json:"uid"`
 	UpdatedAt     time.Time       `json:"updated_at"`
-	UpdatedBy     Author          `json:"updated_by"`
-	Version       int64           `json:"version"`
+
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	UpdatedBy Author `json:"updated_by"`
+	Version   int64  `json:"version"`
 }
 
 // BoardAlertOverlays One board's alert overlays in [from, to) (T16-035, #526): every readable linked rule once, in uid order, no cap.
@@ -4739,8 +4759,10 @@ type BoardSummary struct {
 	Title     string           `json:"title"`
 	Uid       string           `json:"uid"`
 	UpdatedAt time.Time        `json:"updated_at"`
-	UpdatedBy Author           `json:"updated_by"`
-	Version   int64            `json:"version"`
+
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	UpdatedBy Author `json:"updated_by"`
+	Version   int64  `json:"version"`
 }
 
 // BoardUpdate defines model for BoardUpdate.
@@ -5486,8 +5508,10 @@ type NotificationPolicy struct {
 	Policy        PolicyTree `json:"policy"`
 	RoutedVersion int64      `json:"routedVersion"`
 	UpdatedAt     *time.Time `json:"updatedAt,omitempty"`
-	UpdatedBy     *Author    `json:"updatedBy,omitempty"`
-	Version       int64      `json:"version"`
+
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	UpdatedBy *Author `json:"updatedBy,omitempty"`
+	Version   int64   `json:"version"`
 }
 
 // NotificationPolicyConflict defines model for NotificationPolicyConflict.
@@ -5838,8 +5862,10 @@ type RedactionPolicy struct {
 	// Policy What the organisation adds to the built-in floor (T18-024): at most 65 536 bytes, also in canonical form; no explicit nulls; protected keys and rules only add. The rules together are at most 40 000 program instructions.
 	Policy    RedactionPolicyDocument `json:"policy"`
 	UpdatedAt *time.Time              `json:"updatedAt,omitempty"`
-	UpdatedBy *Author                 `json:"updatedBy,omitempty"`
-	Version   int64                   `json:"version"`
+
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	UpdatedBy *Author `json:"updatedBy,omitempty"`
+	Version   int64   `json:"version"`
 }
 
 // RedactionPolicyConflict defines model for RedactionPolicyConflict.

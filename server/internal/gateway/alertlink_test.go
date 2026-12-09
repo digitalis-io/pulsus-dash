@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,11 +33,39 @@ func linkRule() core.AlertRule {
 	return r
 }
 
+// setAuthz is an authoriser that reads the rules of set (recording each ReadableRules call), or
+// fails with err; it refuses every other relation except a rule read of a rule in set.
+type setAuthz struct {
+	set   core.RuleSet
+	err   error
+	calls int
+}
+
+func (a *setAuthz) ReadableRules(context.Context, *core.RequestCtx) (core.RuleSet, error) {
+	a.calls++
+	return a.set, a.err
+}
+
+func (a *setAuthz) RuleAllowed(_ context.Context, _ *core.RequestCtx, p core.Permission, r core.RuleAuthzRef) (bool, error) {
+	if a.err != nil {
+		return false, a.err
+	}
+	return p == core.PermRuleRead && (a.set.All || slices.Contains(a.set.IDs, r.ID)), nil
+}
+
+func (a *setAuthz) TeamRulesWritable(context.Context, *core.RequestCtx, string) (bool, error) {
+	return false, a.err
+}
+
+func (a *setAuthz) BoardAllowed(context.Context, *core.RequestCtx, core.Permission, string) (bool, error) {
+	return false, a.err
+}
+
 // linkServer is a gateway over f with the client document (so a fall-through would answer it)
-// and the rule read filter read.
-func linkServer(t *testing.T, f core.AlertRules, read core.RuleReadFilter) http.Handler {
+// and the authoriser az (nil: authz.Local).
+func linkServer(t *testing.T, f core.AlertRules, az core.Authorizer) http.Handler {
 	t.Helper()
-	return New(Deps{AlertRules: f, Org: core.OrgID{1}, RuleRead: read, Assets: testSet(t)})
+	return New(Deps{AlertRules: f, Org: core.OrgID{1}, Authz: az, Assets: testSet(t)})
 }
 
 // getLink requests path as a phone's browser would (it accepts the document).
@@ -122,14 +151,10 @@ func TestAlertLinkRefire(t *testing.T) {
 	}
 }
 
-// TestAlertLinkDenied (#630 issue: denied read, T16-036): a rule the read filter drops is the
+// TestAlertLinkDenied (#630 issue: denied read, T16-036): a rule the caller cannot read is the
 // unknown rule's 404, on the link and on the rule read.
 func TestAlertLinkDenied(t *testing.T) {
-	var filtered [][]uuid.UUID
-	deny := func(_ context.Context, _ *core.RequestCtx, ids []uuid.UUID) ([]uuid.UUID, error) {
-		filtered = append(filtered, ids)
-		return []uuid.UUID{}, nil
-	}
+	deny := &setAuthz{set: core.RuleSet{IDs: []uuid.UUID{}}}
 	h := linkServer(t, &fakeRules{rule: linkRule()}, deny)
 	rec := getLink(h, linkPath)
 	wantNoRedirect(t, "filtered", rec, http.StatusNotFound)
@@ -137,15 +162,13 @@ func TestAlertLinkDenied(t *testing.T) {
 	if rec.Body.String() != unknown.Body.String() {
 		t.Errorf("filtered body %q, unknown body %q: they must be the same", rec.Body.String(), unknown.Body.String())
 	}
-	if len(filtered) != 1 || len(filtered[0]) != 1 || filtered[0][0] != linkRuleID {
-		t.Errorf("filter saw %v, want the rule's id once", filtered)
+	if deny.calls != 1 {
+		t.Errorf("readable rules asked %d times, want once", deny.calls)
 	}
 	if r := doRule(t, h, http.MethodGet, rulesPath+"/checkout-errors", "", nil); r.status != http.StatusNotFound {
 		t.Errorf("getAlertRule of a filtered rule: %d, want 404", r.status)
 	}
-	failing := func(context.Context, *core.RequestCtx, []uuid.UUID) ([]uuid.UUID, error) {
-		return nil, errors.New("boom")
-	}
+	failing := &setAuthz{err: errors.New("boom")}
 	wantNoRedirect(t, "filter error", getLink(linkServer(t, &fakeRules{rule: linkRule()}, failing), linkPath), http.StatusServiceUnavailable)
 }
 

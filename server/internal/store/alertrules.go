@@ -68,21 +68,47 @@ func (t *OrgTx) InsertRule(ctx context.Context, id uuid.UUID, uid string, folder
 func (t *OrgTx) InsertRuleVersion(ctx context.Context, v NewRuleVersion) error {
 	err := t.q.InsertRuleVersion(ctx, dbgen.InsertRuleVersionParams{OrgID: pgUUID(t.org), RuleID: pgUUID(v.RuleID), Version: v.Version,
 		Spec: v.Spec, SchemaVersion: v.SchemaVersion, ContentHash: v.ContentHash, AuthorKind: string(v.Author.Kind),
-		AuthorID: nullUUID(v.Author.ID)})
+		AuthorID: nullUUID(v.Author.ID), AuthorName: v.Author.Name})
 	if err != nil {
 		return fmt.Errorf("store: insert rule version: %w", err)
 	}
 	return nil
 }
 
-// LockRule locks a live rule's head row (FOR UPDATE) and returns its id and ETag, or
-// core.ErrNotFound.
-func (t *OrgTx) LockRule(ctx context.Context, uid string) (uuid.UUID, int64, error) {
+// LockedRule is a live rule's head row as LockRule locked it: its id, its ETag and its managed_by
+// ("" when the rule is not managed from a source, T11-019).
+type LockedRule struct {
+	ID        uuid.UUID
+	ETag      int64
+	ManagedBy string
+}
+
+// LockRule locks a live rule's head row (FOR UPDATE) and returns it, or core.ErrNotFound.
+func (t *OrgTx) LockRule(ctx context.Context, uid string) (LockedRule, error) {
 	r, err := t.q.LockRule(ctx, dbgen.LockRuleParams{OrgID: pgUUID(t.org), Uid: uid})
 	if err != nil {
-		return uuid.UUID{}, 0, notFound("lock rule", err)
+		return LockedRule{}, notFound("lock rule", err)
 	}
-	return uuid.UUID(r.ID.Bytes), r.Etag, nil
+	return LockedRule{ID: uuid.UUID(r.ID.Bytes), ETag: r.Etag, ManagedBy: r.ManagedBy}, nil
+}
+
+// RuleAuthzRef reads a rule by uid, deleted or not, with its head spec's owner team (#530 §3.3),
+// or core.ErrNotFound.
+func (t *OrgTx) RuleAuthzRef(ctx context.Context, uid string) (core.RuleAuthzRef, error) {
+	r, err := t.q.RuleAuthzRefByUID(ctx, dbgen.RuleAuthzRefByUIDParams{OrgID: pgUUID(t.org), Uid: uid})
+	if err != nil {
+		return core.RuleAuthzRef{}, notFound("rule authz ref", err)
+	}
+	return core.RuleAuthzRef{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, OwnerTeam: r.OwnerTeam, Deleted: r.Deleted}, nil
+}
+
+// readSet is the read_all and read_ids arguments of a readable-rule predicate (T11-024).
+func readSet(s core.RuleSet) (bool, []pgtype.UUID) {
+	ids := make([]pgtype.UUID, 0, len(s.IDs))
+	for _, id := range s.IDs {
+		ids = append(ids, pgUUID(id))
+	}
+	return s.All, ids
 }
 
 // RuleID returns a live rule's id, or core.ErrNotFound.
@@ -102,7 +128,14 @@ func (t *OrgTx) RuleHead(ctx context.Context, uid string) (RuleHead, error) {
 	}
 	return RuleHead{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Title: r.Title, Kind: r.Kind, Version: r.HeadVersion, ETag: r.Etag,
 		SchemaVersion: r.SchemaVersion, Spec: r.Spec, ContentHash: r.ContentHash, UpdatedAt: r.CreatedAt.Time,
-		Author: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links, Paused: r.Paused}, nil
+		Author: namedActor(r.AuthorKind, r.AuthorID, r.AuthorName), Links: r.Links, Paused: r.Paused}, nil
+}
+
+// namedActor is a version's author with its stored name (#530 §3.7; NULL is "").
+func namedActor(kind string, id pgtype.UUID, name pgtype.Text) core.Actor {
+	a := actorOf(kind, id)
+	a.Name = name.String
+	return a
 }
 
 // MoveRuleHead points the rule at version, sets its title and kind, and increments its ETag.
@@ -227,15 +260,17 @@ func (t *OrgTx) RuleLinks(ctx context.Context, rule uuid.UUID) ([]core.RuleLinkS
 	return out, nil
 }
 
-// ListRules returns at most f.Limit (1…200) live rules matching f (with their state, #576), newest head first then uid,
-// whether more matched, and the link facets over the rules matching f.Q and f.Board.
+// ListRules returns at most f.Limit (1…200) live rules of f.Readable matching f (with their state, #576), newest head
+// first then uid, whether more matched, and the link facets over the readable rules matching f.Q and f.Board.
 func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleListItem, bool, core.RuleFacets, error) {
 	limit := min(max(f.Limit, 1), listRulesMax)
 	states := f.States
 	if states == nil {
 		states = []string{}
 	}
-	p := dbgen.ListRulesParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, Link: string(f.Link), States: states, Lim: int32(limit + 1)} //nolint:gosec // clamped to 2…201
+	readAll, readIDs := readSet(f.Readable)
+	p := dbgen.ListRulesParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, Link: string(f.Link), States: states, ReadAll: readAll, ReadIds: readIDs,
+		Lim: int32(limit + 1)} //nolint:gosec // clamped to 2…201
 	if f.After != nil {
 		p.AfterAt = pgtype.Timestamptz{Time: f.After.At, Valid: true}
 		p.AfterUid = f.After.UID
@@ -251,12 +286,12 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleLi
 	out := make([]core.RuleListItem, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, core.RuleListItem{RuleSummary: core.RuleSummary{UID: r.Uid, Title: r.Title, Kind: r.Kind, Severity: r.Severity,
-			Version: r.HeadVersion, UpdatedAt: r.CreatedAt.Time, UpdatedBy: actorOf(r.AuthorKind, r.AuthorID), Links: r.Links, Paused: r.Paused},
+			Version: r.HeadVersion, UpdatedAt: r.CreatedAt.Time, UpdatedBy: namedActor(r.AuthorKind, r.AuthorID, r.AuthorName), Links: r.Links, Paused: r.Paused},
 			State: r.State, Counts: map[string]int64{core.StatePending: r.Pending, core.StateFiring: r.Firing, core.StateResolved: r.Resolved,
 				core.StateNoData: r.Nodata, core.StateError: r.Error, core.StatePaused: r.PausedInstances},
 			LastEvalAt: tsPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus})
 	}
-	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board})
+	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, ReadAll: readAll, ReadIds: readIDs})
 	if err != nil {
 		return nil, false, core.RuleFacets{}, fmt.Errorf("store: rule facets: %w", err)
 	}
@@ -274,7 +309,7 @@ func (t *OrgTx) RuleVersions(ctx context.Context, rule uuid.UUID, before int64, 
 	}
 	out := make([]core.RuleVersionInfo, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, core.RuleVersionInfo{Version: r.Version, CreatedAt: r.CreatedAt.Time, Author: actorOf(r.AuthorKind, r.AuthorID), Source: r.Source})
+		out = append(out, core.RuleVersionInfo{Version: r.Version, CreatedAt: r.CreatedAt.Time, Author: namedActor(r.AuthorKind, r.AuthorID, r.AuthorName), Source: r.Source})
 	}
 	return out, nil
 }
@@ -286,7 +321,7 @@ func (t *OrgTx) RuleVersion(ctx context.Context, rule uuid.UUID, n int64) (core.
 		return core.RuleVersion{}, notFound("rule version", err)
 	}
 	return core.RuleVersion{RuleVersionInfo: core.RuleVersionInfo{Version: r.Version, CreatedAt: r.CreatedAt.Time,
-		Author: actorOf(r.AuthorKind, r.AuthorID), Source: r.Source}, SchemaVersion: r.SchemaVersion, Spec: r.Spec}, nil
+		Author: namedActor(r.AuthorKind, r.AuthorID, r.AuthorName), Source: r.Source}, SchemaVersion: r.SchemaVersion, Spec: r.Spec}, nil
 }
 
 // TenantBindingExists reports whether the organisation has a binding with this slug.
