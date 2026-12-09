@@ -164,9 +164,9 @@
   margin: 0;
 }
 
-/* Why a detach was refused (a managed rule, a missing permission, #530): the Degraded text. */
+/* Why a detach was refused (a managed rule, a missing permission, #530); coloured Degraded by
+   theme/stateEncoding. */
 .refusal {
-  color: var(--degraded-text);
   font-size: var(--font-size-xs);
 }
 

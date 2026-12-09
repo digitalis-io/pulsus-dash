@@ -176,7 +176,7 @@ function RuleRow({
         <div className={cx(styles['confirm'])}>
           <p>{ta('alerts.overlay.detachQuestion', { title: rule.title })}</p>
           {refusal !== null && (
-            <p className={cx(styles['refusal'])} role="alert">
+            <p className={cx(styles['refusal'], StateEncoding.degraded.className)} role="alert">
               {refusal}
             </p>
           )}
