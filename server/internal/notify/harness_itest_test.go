@@ -120,12 +120,20 @@ func newEnvAt(t *testing.T, c storetest.Cluster, fsys fs.FS) *env {
 		return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
 			Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
 	}
-	if _, err := store.Migrate(itestCtx(t), tdb.OwnerURL, store.MigrateOptions{Seed: seed, FS: fsys}); err != nil {
+	opts := store.MigrateOptions{Seed: seed, FS: fsys}
+	if fsys != nil {
+		// A schema before migration 25 (no pulsus_bind_org): bind the default classes.
+		opts = opts.BindDefaultsForTest()
+	}
+	if _, err := store.Migrate(itestCtx(t), tdb.OwnerURL, opts); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	db, err := store.Open(itestCtx(t), tdb.AppURL, 12)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if fsys != nil {
+		db.BindDefaultsForTest()
 	}
 	t.Cleanup(db.Close)
 	org, err := uuid.Parse(storetest.QueryString(t, tdb.SuperURL, "SELECT bootstrap_org_id::text FROM install_state"))

@@ -178,7 +178,7 @@ func TestActivationAfterUpgrade(t *testing.T) {
 				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
 					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
 			}
-			if _, err := store.Migrate(itestCtx(t), tdb.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 20), Seed: seed}); err != nil {
+			if _, err := store.Migrate(itestCtx(t), tdb.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 20), Seed: seed}.BindDefaultsForTest()); err != nil {
 				t.Fatalf("migrate to 20: %v", err)
 			}
 			// The older release: its member row and a job its worker holds a claim on.

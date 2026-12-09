@@ -51,7 +51,7 @@ func TestAnnotationsOldBinary(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			ctx := itestCtx(t)
 			db := storetest.NewDB(t, c)
-			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 4), Seed: staticSeed}); err != nil {
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 4), Seed: staticSeed}.BindDefaultsForTest()); err != nil {
 				t.Fatalf("migrate to 4: %v", err)
 			}
 			org1, err := uuid.Parse(storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state"))

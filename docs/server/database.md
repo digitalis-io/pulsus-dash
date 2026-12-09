@@ -909,9 +909,9 @@ lint). `Db.Tx(ctx, org, fn)` is the only way to get a transaction:
 2. It begins a `READ COMMITTED` transaction.
 3. It runs `SELECT public.pulsus_bind_org($1, $2)` (see [retention floor](#retention-floor)). The
    settings are transaction-local, so a pooled connection carries no organisation, class or floor
-   after commit or rollback. On a schema before migration 25 (no `pulsus_bind_org`, which `serve`
-   refuses; tests that migrate to an older version reach it) the transaction is retried once with
-   the default classes' settings.
+   after commit or rollback. Any error of `pulsus_bind_org` fails the transaction before `fn`
+   runs; there is no fallback. (Integration tests that migrate to a schema before migration 25 opt
+   in, in itest builds only, to binding the default classes' settings instead.)
 4. It runs `fn`. An error or panic rolls back, and a panic is re-raised. Otherwise it commits.
 
 Cancelling `ctx` cancels the statement in flight. Outside `Tx`, the store runs only these

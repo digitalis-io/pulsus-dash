@@ -43,6 +43,10 @@ type Db struct {
 	lease         *pgxpool.Pool
 	leasePassword string
 	role          string
+
+	// bindDefaults binds transactions with the default classes' settings instead of
+	// pulsus_bind_org: set only by tests on an older schema (BindDefaultsForTest, itest builds).
+	bindDefaults bool
 }
 
 // InstallState is the record of the first-run seed (table install_state, non-tenant).

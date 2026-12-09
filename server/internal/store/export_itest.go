@@ -103,3 +103,15 @@ func SetBucketHook(h func()) { bucketHook.Store(&h) }
 func uuidText(b [16]byte) string { return uuid.UUID(b).String() }
 
 func fmtAny(v any) string { return fmt.Sprint(v) }
+
+// BindDefaultsForTest makes every later transaction of d bind the default classes' settings
+// instead of calling pulsus_bind_org (itests only: a database migrated to a schema before
+// migration 25 and written through this release's store).
+func (d *Db) BindDefaultsForTest() { d.bindDefaults = true }
+
+// BindDefaultsForTest is o with the seed bound as BindDefaultsForTest binds (itests only: a
+// migration to a schema before migration 25).
+func (o MigrateOptions) BindDefaultsForTest() MigrateOptions {
+	o.bindDefaults = true
+	return o
+}

@@ -40,7 +40,7 @@ func TestMigration15(t *testing.T) {
 			fsys := storetest.AheadFS(t, 15)
 			migrate := func() {
 				t.Helper()
-				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed, FS: fsys}); err != nil {
+				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed, FS: fsys}.BindDefaultsForTest()); err != nil {
 					t.Fatalf("migrate: %v", err)
 				}
 			}
@@ -93,7 +93,7 @@ func TestMigration16(t *testing.T) {
 			}
 			migrate := func() {
 				t.Helper()
-				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 16), Seed: seed}); err != nil { // up to 16: the later ones apply on top
+				if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 16), Seed: seed}.BindDefaultsForTest()); err != nil { // up to 16: the later ones apply on top
 					t.Fatalf("migrate: %v", err)
 				}
 			}
@@ -267,7 +267,7 @@ func TestFollowUpIndexes(t *testing.T) {
 				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
 					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
 			}
-			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 17), Seed: seed}); err != nil {
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 17), Seed: seed}.BindDefaultsForTest()); err != nil {
 				t.Fatalf("migrate to 17: %v", err)
 			}
 			leaf := "alert_transitions_r13_" + time.Now().UTC().Format("2006_01")

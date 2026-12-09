@@ -61,6 +61,9 @@ type MigrateOptions struct {
 	// SkipFollowUps leaves out the follow-up index build and constraint validation that run after
 	// the migrations (an itest knob: the state right after a migration).
 	SkipFollowUps bool
+	// bindDefaults seeds with the default classes' binding (a schema before migration 25): set
+	// only by tests (BindDefaultsForTest, itest builds).
+	bindDefaults bool
 }
 
 // MigrateResult reports what Migrate did, or in a dry run what it would do.
@@ -201,7 +204,7 @@ func migrate(ctx context.Context, cfg *pgx.ConnConfig, ownerURL string, o Migrat
 	}
 
 	if !seeded {
-		org, wrote, err := seedBootstrap(ctx, ownerURL, seed)
+		org, wrote, err := seedBootstrap(ctx, ownerURL, seed, o.bindDefaults)
 		if err != nil {
 			return res, err
 		}

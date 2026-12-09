@@ -63,11 +63,7 @@ func (d *Db) TxWith(ctx context.Context, org core.OrgID, o TxOptions, fn func(ct
 	if org.IsZero() {
 		return ErrNoOrg
 	}
-	err := d.tx(ctx, org, o, fn, bindOrg)
-	if errors.Is(err, errNoBindOrg) {
-		err = d.tx(ctx, org, o, fn, bindDefault)
-	}
-	return scrub(err, d.password)
+	return scrub(d.tx(ctx, org, o, fn, d.binder()), d.password)
 }
 
 func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx context.Context, tx *OrgTx) error,
@@ -121,24 +117,23 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 func bindOrg(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
 	floor := time.Now().UTC().AddDate(0, -core.AuditRetentionMonths, 0)
 	if _, err := tx.Exec(ctx, "SELECT public.pulsus_bind_org($1::uuid, $2::timestamptz)", org.String(), floor); err != nil {
-		if SQLState(err) == sqlstateUndefinedFunction {
-			return errNoBindOrg
-		}
 		return fmt.Errorf("store: bind organisation: %w", err)
 	}
 	return nil
 }
 
-// errNoBindOrg is bindOrg's answer on a schema before migration 25 (no pulsus_bind_org); the
-// transaction is retried with bindDefault. Serve refuses such a schema; tests that migrate to an
-// older version and then write through this release's store reach it.
-var errNoBindOrg = errors.New("store: pulsus_bind_org is absent")
-
-// sqlstateUndefinedFunction is raised for a call of a function that does not exist.
-const sqlstateUndefinedFunction = "42883"
+// binder is bindOrg, the only binding production uses: any error of pulsus_bind_org fails the
+// transaction. bindDefault only when a test opted in (BindDefaultsForTest, itest builds).
+func (d *Db) binder() func(context.Context, pgx.Tx, core.OrgID) error {
+	if d.bindDefaults {
+		return bindDefault
+	}
+	return bindOrg
+}
 
 // bindDefault binds as the schema before migration 25 did: the organisation, the default classes
-// (13 and 30) and their floors, all transaction-local.
+// (13 and 30) and their floors, all transaction-local. Tests only: those that migrate to an older
+// schema (no pulsus_bind_org) and write through this release's store opt in.
 func bindDefault(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
 	const layout = "2006-01-02T15:04:05.000000Z07:00"
 	now := time.Now().UTC()
@@ -242,11 +237,7 @@ func (d *Db) FencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func
 	}
 	ctx, cancel := context.WithTimeout(ctx, fencedBudget)
 	defer cancel()
-	err := d.fencedTx(ctx, org, f, fn, bindOrg)
-	if errors.Is(err, errNoBindOrg) {
-		err = d.fencedTx(ctx, org, f, fn, bindDefault)
-	}
-	return scrub(err, d.password)
+	return scrub(d.fencedTx(ctx, org, f, fn, d.binder()), d.password)
 }
 
 func (d *Db) fencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func(context.Context, *OrgTx) error,
