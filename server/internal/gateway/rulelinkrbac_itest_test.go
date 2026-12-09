@@ -968,6 +968,10 @@ func TestRBACListRacesMove(t *testing.T) {
 				if q.name != "overlays" && slices.Contains(uidsOf(r, "items"), e.r) {
 					t.Errorf("%s: %s lists R after it left the caller's team", q.name, r.raw)
 				}
+				// Nor does it count it (review r3 #1): the facets are over the same rules as the rows.
+				if q.name == "rules" && !reflect.DeepEqual(r.body["facets"], map[string]any{"linked": 0.0, "standalone": 0.0}) {
+					t.Errorf("rules: facets %v count R after it left the caller's team", r.body["facets"])
+				}
 			}
 		})
 
@@ -985,5 +989,56 @@ func TestRBACListRacesMove(t *testing.T) {
 				}
 			}
 		})
+	})
+}
+
+// TestRBACListSkipsDroppedPage (review r3 #2): a page whose every row the re-check drops does not
+// end the list; the service reads on to the next readable rule, and its cursor is never a dropped
+// row.
+func TestRBACListSkipsDroppedPage(t *testing.T) {
+	rbacClusters(t, func(t *testing.T, e *rbacEnv) {
+		local := rules.New(e.db, nil)
+		var newer []string
+		for _, title := range []string{"Newer one", "Newer two"} {
+			r, err := local.CreateRule(rbacCtx(t), e.localRC(), ruleSpec(t, title, "payments"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			newer = append(newer, r.UID)
+		}
+		// Every rule but R is dropped by the re-check: the first two pages of one row are dropped.
+		check := func(_ context.Context, _ *core.RequestCtx, refs []core.RuleAuthzRef) ([]uuid.UUID, error) {
+			out := []uuid.UUID{}
+			for _, r := range refs {
+				if r.ID == e.rID {
+					out = append(out, r.ID)
+				}
+			}
+			return out, nil
+		}
+		items, next, _, err := e.rules.ListRules(rbacCtx(t), e.localRC(), core.RuleFilter{Readable: core.AllRules, ReadCheck: check, Limit: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(items) != 1 || items[0].UID != e.r || next != nil {
+			t.Errorf("items %v next %v, want R and the end (newer %v dropped)", items, next, newer)
+		}
+		// Dropped rows after the last kept one: the cursor is the kept row, never a dropped one.
+		only := func(_ context.Context, _ *core.RequestCtx, refs []core.RuleAuthzRef) ([]uuid.UUID, error) {
+			out := []uuid.UUID{}
+			for _, r := range refs {
+				if r.UID == newer[1] {
+					out = append(out, r.ID)
+				}
+			}
+			return out, nil
+		}
+		items, next, _, err = e.rules.ListRules(rbacCtx(t), e.localRC(), core.RuleFilter{Readable: core.AllRules, ReadCheck: only, Limit: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(items) != 1 || items[0].UID != newer[1] || (next != nil && next.UID != newer[1]) {
+			t.Errorf("items %v next %+v, want the newest rule and a cursor at it", items, next)
+		}
 	})
 }
