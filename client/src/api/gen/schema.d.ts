@@ -494,6 +494,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/rules/{uid}/instances/{instance}/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Acknowledge one instance of a live rule in its current episode (#640, ALR-020, T16-026): the ack holds until the instance changes state (a resolve, a re-fire, Firing to Error), then the new episode is not acked. No body. An unfenced write of the ack columns from any replica; one human flag transition, one outbox event, one ack log entry (an alerts.ack frame on the feed) and one audit event. An instance already acked in this episode answers 200 and writes nothing. Hand-written handler; excluded from server generation. */
+        post: operations["ackAlertInstance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/{uid}/instances/{instance}/unack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Remove the ack of one instance (#640). No body. An instance not acked (or acked in an earlier episode) answers 200 and writes nothing; any state is allowed. Hand-written handler; excluded from server generation. */
+        post: operations["unackAlertInstance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The live alert feed (#640, T16 §4.15 v1): a WebSocket upgrade, same origin only (Origin host:port equal to Host). Text frames of JSON: the client sends AlertFeedClient messages (at most 4 KiB each, else close 1009; at least one every 60 s, else close 1008: ping every 25 s), the server AlertFeedServer messages. A subscription gets a snapshot of the live instances (state other than normal) of its rules in frames of 500 rows, then deltas and one alerts.ack frame per ack and unack in commit order (seq). Close codes 1000, 1001 (shutdown), 1008, 1009, 4001 (slow consumer: over 32 MiB queued, or a snapshot unread for 30 s). At most 1 000 sockets per replica and 16 subscriptions per socket. Hand-written handler; excluded from server generation. */
+        get: operations["openAlertFeed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/rules/{uid}/history": {
         parameters: {
             query?: never;
@@ -2024,6 +2075,100 @@ export interface components {
             };
             lastNotification?: components["schemas"]["AlertNotification"];
         };
+        /** @description A feed row (#640): AlertInstance without annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode). */
+        AlertFeedRow: {
+            rule: string;
+            instance: string;
+            isPlaceholder: boolean;
+            state: components["schemas"]["InstanceState"];
+            since: components["schemas"]["EpochMs"];
+            activeAt?: components["schemas"]["EpochMs"];
+            firedAt?: components["schemas"]["EpochMs"];
+            resolvedAt?: components["schemas"]["EpochMs"];
+            lastEvalAt?: components["schemas"]["EpochMs"];
+            value?: string;
+            flags: components["schemas"]["InstanceFlag"][];
+            /** @enum {string} */
+            dataStatus: "ok" | "noData" | "error";
+            severity: string;
+            /** Format: uuid */
+            entityId?: string;
+            /** Format: uuid */
+            ackedBy?: string;
+            ackedAt?: components["schemas"]["EpochMs"];
+            labels: {
+                [key: string]: string;
+            };
+        };
+        AlertFeedRowRef: {
+            rule: string;
+            instance: string;
+        };
+        /** @description A client message of the alert feed (#640): subscribe (id unique on the socket, at most 16; ruleUids at most 50, absent or empty for every readable live rule; resumeSeq the last alerts.ack seq applied, on a reconnect), unsubscribe, or ping. */
+        AlertFeedClient: {
+            /** @enum {string} */
+            type: "alerts.subscribe";
+            id: string;
+            filter?: {
+                ruleUids?: string[];
+            };
+            /** Format: int64 */
+            resumeSeq?: number;
+        } | {
+            /** @enum {string} */
+            type: "alerts.unsubscribe";
+            id: string;
+        } | {
+            /** @enum {string} */
+            type: "ping";
+        };
+        /** @description A server message of the alert feed (#640): snapshot frames (at most 500 rows; reset on a resync; seq the ack seq the rows include; resumed whether the frames since resumeSeq were all sent; last on the final frame), deltas, one alerts.ack per ack and unack in seq order, a rule removed (deleted or no longer readable), an error (with id: that subscription ended; codes alerts.subscribe.invalid, not_found, feed.tooManySubscriptions and the 503 reasons), or a pong. */
+        AlertFeedServer: {
+            /** @enum {string} */
+            type: "alerts.snapshot";
+            id: string;
+            reset: boolean;
+            /** Format: int64 */
+            seq: number;
+            resumed: boolean;
+            rows: components["schemas"]["AlertFeedRow"][];
+            last: boolean;
+        } | {
+            /** @enum {string} */
+            type: "alerts.delta";
+            id: string;
+            upsert: components["schemas"]["AlertFeedRow"][];
+            remove: components["schemas"]["AlertFeedRowRef"][];
+        } | {
+            /** @enum {string} */
+            type: "alerts.ack";
+            id: string;
+            /** Format: int64 */
+            seq: number;
+            rule: string;
+            instance: string;
+            acked: boolean;
+            actor: {
+                kind: string;
+                /** Format: uuid */
+                id: string;
+            };
+            at: components["schemas"]["EpochMs"];
+        } | {
+            /** @enum {string} */
+            type: "alerts.ruleRemoved";
+            id: string;
+            rule: string;
+        } | {
+            /** @enum {string} */
+            type: "alerts.error";
+            id?: string;
+            code: string;
+            message: string;
+        } | {
+            /** @enum {string} */
+            type: "pong";
+        };
         AlertInstancePage: {
             items: components["schemas"]["AlertInstance"][];
             nextCursor?: string;
@@ -2066,6 +2211,16 @@ export interface components {
              * @description Flap onsets (the flapping flag set) in the window
              */
             flaps: number;
+            /**
+             * Format: int64
+             * @description Firing episodes that started in the window and were acknowledged before its end (#640)
+             */
+            acked: number;
+            /**
+             * Format: int64
+             * @description Mean time to acknowledge of those episodes: first ack minus the episode's start, in ms; absent when acked is 0 (T16 §4.16)
+             */
+            mttaMs?: number;
             lastEvalAt?: components["schemas"]["EpochMs"];
             /** @enum {string} */
             lastEvalStatus?: "ok" | "error" | "noData";
@@ -5424,6 +5579,169 @@ export interface operations {
                 };
             };
             /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ackAlertInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                instance: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The instance as the single-instance read shows it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertInstance"];
+                };
+            };
+            /** @description A body (alerts.ack.body.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A restricted data scope (hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown or deleted rule; instance id unknown or of another rule or organisation */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The instance is not firing, nodata or error (hint.reason alerts.ack.notActive) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason query_timeout (also a wait over 1 s for a tick in flight), store_unavailable, secret_store_unconfigured or redaction_policy_failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    unackAlertInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                instance: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The instance as the single-instance read shows it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertInstance"];
+                };
+            };
+            /** @description A body (alerts.ack.body.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A restricted data scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown rule or instance */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason query_timeout, store_unavailable, secret_store_unconfigured or redaction_policy_failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    openAlertFeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Switching protocols; then AlertFeedClient and AlertFeedServer messages */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description hint.reason feed.origin (Origin absent or of another host) or scope.restricted */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason feed.full (1 000 sockets), or the feed is not configured */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -137,7 +137,10 @@ func New(d Deps) http.Handler {
 	r.Method(http.MethodPost, cspReportPath, newCSPReport(d))
 	(&annotationRoutes{d: d}).mount(r)
 	(&ruleRoutes{d: d}).mount(r)
-	(&historyRoutes{d: d}).mount(r)
+	hr := &historyRoutes{d: d}
+	hr.mount(r)
+	(&ackRoutes{h: hr}).mount(r)
+	(&feedRoutes{d: d}).mount(r)
 	(&overlayRoutes{d: d}).mount(r)
 	(&previewRoutes{q: q, src: d.RuleSource}).mount(r)
 	(&redactionRoutes{d: d}).mount(r)

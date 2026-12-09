@@ -223,7 +223,7 @@ func instanceRecord(r dbgen.GetInstanceRow) InstanceRecord {
 		Placeholder: r.IsPlaceholder, State: r.State, StateSince: r.StateSince.Time.UTC(), ActiveAt: tsPtr(r.ActiveAt),
 		FiredAt: tsPtr(r.FiredAt), ResolvedAt: tsPtr(r.ResolvedAt), LastEvalAt: tsPtr(r.LastEvalAt), LastValue: f8Ptr(r.LastValue),
 		Flags: r.Flags, Data: r.Data, EntityID: uuidPtr(r.EntityID), AckedBy: uuidPtr(r.AckedBy), AckedAt: tsPtr(r.AckedAt),
-		Severity: r.Severity, Annotations: []byte(r.Annotations)}
+		Severity: r.Severity, Annotations: []byte(r.Annotations), Episode: r.Episode, AckedEpisode: i8Ptr(r.AckedEpisode)}
 }
 
 // InstanceScanRow is one row of the instance scan: an instance's key and its labels (JSON).
@@ -290,7 +290,8 @@ func (t *OrgTx) InstancesByKeys(ctx context.Context, keys []core.InstanceKey) (m
 		rec := InstanceRecord{RuleUID: r.Uid, Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Placeholder: r.IsPlaceholder,
 			State: r.State, StateSince: r.StateSince.Time.UTC(), ActiveAt: tsPtr(r.ActiveAt), FiredAt: tsPtr(r.FiredAt),
 			ResolvedAt: tsPtr(r.ResolvedAt), LastEvalAt: tsPtr(r.LastEvalAt), LastValue: f8Ptr(r.LastValue), Flags: r.Flags, Data: r.Data,
-			EntityID: uuidPtr(r.EntityID), AckedBy: uuidPtr(r.AckedBy), AckedAt: tsPtr(r.AckedAt)}
+			EntityID: uuidPtr(r.EntityID), AckedBy: uuidPtr(r.AckedBy), AckedAt: tsPtr(r.AckedAt), Episode: r.Episode,
+			AckedEpisode: i8Ptr(r.AckedEpisode)}
 		out[core.InstanceKey{Rule: rec.Rule, LabelsHash: rec.LabelsHash}] = rec
 	}
 	return out, nil
@@ -358,17 +359,24 @@ func (t *OrgTx) Transitions(ctx context.Context, f TransitionFilter) ([]Transiti
 	return out, nil
 }
 
-// HistorySummary counts the window's entries into firing and flap onsets (§3.3).
-func (t *OrgTx) HistorySummary(ctx context.Context, rule uuid.UUID, lh *[8]byte, from, to time.Time) (fired, flaps int64, err error) {
+// HistorySummary is the window's summary counts (§3.3, #640 §4.4): entries into firing, flap
+// onsets, the firing episodes started in the window and first acked in it, and their mean time to
+// acknowledge in ms (0 when none).
+type HistorySummary struct {
+	Fired, Flaps, Acked, MttaMs int64
+}
+
+// HistorySummary counts the window's entries into firing, flap onsets and acked episodes (§3.3).
+func (t *OrgTx) HistorySummary(ctx context.Context, rule uuid.UUID, lh *[8]byte, from, to time.Time) (HistorySummary, error) {
 	p := dbgen.RuleHistorySummaryParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), FromAt: ts(from), ToAt: ts(to)}
 	if lh != nil {
 		p.LabelsHash = lh[:]
 	}
 	r, err := t.q.RuleHistorySummary(ctx, p)
 	if err != nil {
-		return 0, 0, fmt.Errorf("store: history summary: %w", err)
+		return HistorySummary{}, fmt.Errorf("store: history summary: %w", err)
 	}
-	return r.Fired, r.Flaps, nil
+	return HistorySummary{Fired: r.Fired, Flaps: r.Flaps, Acked: r.Acked, MttaMs: r.MttaMs}, nil
 }
 
 func notificationRecord(r dbgen.RuleNotificationsRow) NotificationRecord {

@@ -44,9 +44,9 @@ const (
 	// rollbackBudget bounds the ROLLBACK after a failed lease statement.
 	rollbackBudget = time.Second
 	// leasePoolMax: the lease loop's connection, the lease LISTEN, the rules LISTEN (the
-	// evaluator's cache, #569), the reserved release connection, and one spare for a reopen;
-	// hijacked connections leave the pool.
-	leasePoolMax = 5
+	// evaluator's cache, #569), the alert feed's LISTEN (#640), the reserved release connection,
+	// and one spare for a reopen; hijacked connections leave the pool.
+	leasePoolMax = 6
 )
 
 // leasePoolConfig returns cfg adjusted for lease connections.
@@ -415,6 +415,82 @@ func (d *Db) ListenChannel(ctx context.Context, ch core.NotifyChannel, wake, rea
 		case <-ctx.Done():
 			return nil
 		case <-time.After(listenRetry):
+		}
+	}
+}
+
+// ListenNotices LISTENs on chs (core.NotifyChannel constants, the alert feed's first) on one
+// hijacked lease connection and sends each notification, with its payload, on out without
+// blocking (#640 §4.3). It makes a non-blocking send on ready each time LISTEN becomes active
+// (first registration and every reconnect) and whenever out could not take a notice: the reader
+// then resyncs, as it must after a gap. After a connection error it closes the connection and
+// retries after 1 s. It returns nil when ctx ends, and core.ErrNeedsSession at once when a
+// connection fails the session check.
+func (d *Db) ListenNotices(ctx context.Context, chs []core.NotifyChannel, out chan<- core.Notice, ready chan<- struct{}) error {
+	if len(chs) == 0 {
+		return errors.New("store: no notify channel")
+	}
+	for _, ch := range chs {
+		if ch != core.NotifyAlertingLease && ch != core.NotifyAlertingRules && ch != core.NotifyDeliveryJobs && ch != core.NotifyAlertFeed {
+			return fmt.Errorf("store: unknown notify channel %q", ch)
+		}
+	}
+	for {
+		err := d.listenNoticesOnce(ctx, chs, out, ready)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if errors.Is(err, core.ErrNeedsSession) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(listenRetry):
+		}
+	}
+}
+
+func (d *Db) listenNoticesOnce(ctx context.Context, chs []core.NotifyChannel, out chan<- core.Notice, ready chan<- struct{}) error {
+	octx, cancel := context.WithTimeout(ctx, listenOpenTimeout)
+	conn, _, err := d.hijackLease(octx)
+	cancel()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		cctx, cancel := context.WithTimeout(context.Background(), rollbackBudget)
+		defer cancel()
+		_ = conn.Close(cctx)
+	}()
+	// The channels are constant identifiers (checked above), so they are not quoted: the query
+	// text starts "LISTEN dash_alert_feed", which operators and tests look for.
+	q := ""
+	for i, ch := range chs {
+		if i > 0 {
+			q += "; "
+		}
+		q += "LISTEN " + string(ch)
+	}
+	if _, err := conn.Exec(ctx, q); err != nil {
+		return err
+	}
+	signal := func() {
+		select {
+		case ready <- struct{}{}:
+		default:
+		}
+	}
+	signal()
+	for {
+		n, err := conn.WaitForNotification(ctx)
+		if err != nil {
+			return err
+		}
+		select {
+		case out <- core.Notice{Channel: core.NotifyChannel(n.Channel), Payload: n.Payload}:
+		default:
+			signal() // a notice is lost: the reader resyncs
 		}
 	}
 }

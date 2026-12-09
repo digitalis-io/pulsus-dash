@@ -280,6 +280,8 @@ type (
 		Flaps          int64   `json:"flaps"`
 		LastEvalAt     *int64  `json:"lastEvalAt,omitempty"`
 		LastEvalStatus *string `json:"lastEvalStatus,omitempty"`
+		Acked          int64   `json:"acked"`
+		MttaMs         *int64  `json:"mttaMs,omitempty"`
 	}
 )
 
@@ -475,7 +477,7 @@ func (a *historyRoutes) history(w http.ResponseWriter, r *http.Request) {
 	fields := []field{{"rule", toRuleRefJSON(page.Rule)}}
 	if s := page.Summary; s != nil {
 		fields = append(fields, field{"summary", historySummaryJSON{Fired: s.Fired, Flaps: s.Flaps, LastEvalAt: msPtr(s.LastEvalAt),
-			LastEvalStatus: strPtr(s.LastEvalStatus)}})
+			LastEvalStatus: strPtr(s.LastEvalStatus), Acked: s.Acked, MttaMs: s.MttaMs}})
 	}
 	a.writePage(ctx, w, r, page.Items, page.Page, fields...)
 }

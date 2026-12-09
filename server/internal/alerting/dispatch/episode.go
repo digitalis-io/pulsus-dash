@@ -42,17 +42,21 @@ type Event struct {
 	Hold    bool // a move to paused (#616): the episodes are held, neither ended nor opened
 }
 
-// eventBody is the evaluator's outbox body v1, the fields the dispatcher reads.
+// eventBody is the evaluator's outbox body v1, the fields the dispatcher reads. Actor is set only
+// on a human event (an ack or unack, #640).
 type eventBody struct {
 	Labels map[string]string `json:"labels"`
 	To     string            `json:"to"`
 	Flags  alertcore.Flags   `json:"flags"`
 	T      string            `json:"t"`
+	Actor  json.RawMessage   `json:"actor"`
 }
 
 // parseEvent reads a transition or flag event of a fingerprint; ok is false for the others
-// (heartbeat, meta), which carry none. An event is active in s when it moves to s ∈ {firing,
-// nodata, error} without the silenced or maintenance flag. A move to paused is a hold (#616).
+// (heartbeat, meta), which carry none, and for a human event (a body with actor: an ack or unack,
+// #640 §4.5), which is decision-neutral and consumed without being folded. An event is active in
+// s when it moves to s ∈ {firing, nodata, error} without the silenced or maintenance flag. A move
+// to paused is a hold (#616).
 func parseEvent(e store.DispatchEvent) (Event, bool, error) {
 	if !e.HasRule || (e.Kind != "transition" && e.Kind != "flag") {
 		return Event{}, false, nil
@@ -60,6 +64,9 @@ func parseEvent(e store.DispatchEvent) (Event, bool, error) {
 	var b eventBody
 	if err := json.Unmarshal(e.Body, &b); err != nil {
 		return Event{}, false, fmt.Errorf("dispatch: event %d body: %w", e.ID, err)
+	}
+	if len(b.Actor) > 0 && string(b.Actor) != "null" {
+		return Event{}, false, nil
 	}
 	at, err := time.Parse(time.RFC3339Nano, b.T)
 	if err != nil {

@@ -17,6 +17,162 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AlertFeedClient0Type.
+const (
+	AlertsSubscribe AlertFeedClient0Type = "alerts.subscribe"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedClient0Type enum.
+func (e AlertFeedClient0Type) Valid() bool {
+	switch e {
+	case AlertsSubscribe:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertFeedClient1Type.
+const (
+	AlertsUnsubscribe AlertFeedClient1Type = "alerts.unsubscribe"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedClient1Type enum.
+func (e AlertFeedClient1Type) Valid() bool {
+	switch e {
+	case AlertsUnsubscribe:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertFeedClient2Type.
+const (
+	Ping AlertFeedClient2Type = "ping"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedClient2Type enum.
+func (e AlertFeedClient2Type) Valid() bool {
+	switch e {
+	case Ping:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertFeedRowDataStatus.
+const (
+	AlertFeedRowDataStatusError  AlertFeedRowDataStatus = "error"
+	AlertFeedRowDataStatusNoData AlertFeedRowDataStatus = "noData"
+	AlertFeedRowDataStatusOk     AlertFeedRowDataStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedRowDataStatus enum.
+func (e AlertFeedRowDataStatus) Valid() bool {
+	switch e {
+	case AlertFeedRowDataStatusError:
+		return true
+	case AlertFeedRowDataStatusNoData:
+		return true
+	case AlertFeedRowDataStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertFeedServer0Type.
+const (
+	AlertsSnapshot AlertFeedServer0Type = "alerts.snapshot"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedServer0Type enum.
+func (e AlertFeedServer0Type) Valid() bool {
+	switch e {
+	case AlertsSnapshot:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertFeedServer1Type.
+const (
+	AlertsDelta AlertFeedServer1Type = "alerts.delta"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedServer1Type enum.
+func (e AlertFeedServer1Type) Valid() bool {
+	switch e {
+	case AlertsDelta:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertFeedServer2Type.
+const (
+	AlertsAck AlertFeedServer2Type = "alerts.ack"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedServer2Type enum.
+func (e AlertFeedServer2Type) Valid() bool {
+	switch e {
+	case AlertsAck:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertFeedServer3Type.
+const (
+	AlertsRuleRemoved AlertFeedServer3Type = "alerts.ruleRemoved"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedServer3Type enum.
+func (e AlertFeedServer3Type) Valid() bool {
+	switch e {
+	case AlertsRuleRemoved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertFeedServer4Type.
+const (
+	AlertsError AlertFeedServer4Type = "alerts.error"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedServer4Type enum.
+func (e AlertFeedServer4Type) Valid() bool {
+	switch e {
+	case AlertsError:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertFeedServer5Type.
+const (
+	Pong AlertFeedServer5Type = "pong"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedServer5Type enum.
+func (e AlertFeedServer5Type) Valid() bool {
+	switch e {
+	case Pong:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertHistorySummaryLastEvalStatus.
 const (
 	AlertHistorySummaryLastEvalStatusError  AlertHistorySummaryLastEvalStatus = "error"
@@ -3491,6 +3647,163 @@ func (e WebhookIntegrationWriteKind) Valid() bool {
 	}
 }
 
+// AlertFeedClient A client message of the alert feed (#640): subscribe (id unique on the socket, at most 16; ruleUids at most 50, absent or empty for every readable live rule; resumeSeq the last alerts.ack seq applied, on a reconnect), unsubscribe, or ping.
+type AlertFeedClient struct {
+	union json.RawMessage
+}
+
+// AlertFeedClient0 defines model for AlertFeedClient.0.
+type AlertFeedClient0 struct {
+	Filter *struct {
+		RuleUids *[]string `json:"ruleUids,omitempty"`
+	} `json:"filter,omitempty"`
+	Id        string               `json:"id"`
+	ResumeSeq *int64               `json:"resumeSeq,omitempty"`
+	Type      AlertFeedClient0Type `json:"type"`
+}
+
+// AlertFeedClient0Type defines model for AlertFeedClient.0.Type.
+type AlertFeedClient0Type string
+
+// AlertFeedClient1 defines model for AlertFeedClient.1.
+type AlertFeedClient1 struct {
+	Id   string               `json:"id"`
+	Type AlertFeedClient1Type `json:"type"`
+}
+
+// AlertFeedClient1Type defines model for AlertFeedClient.1.Type.
+type AlertFeedClient1Type string
+
+// AlertFeedClient2 defines model for AlertFeedClient.2.
+type AlertFeedClient2 struct {
+	Type AlertFeedClient2Type `json:"type"`
+}
+
+// AlertFeedClient2Type defines model for AlertFeedClient.2.Type.
+type AlertFeedClient2Type string
+
+// AlertFeedRow A feed row (#640): AlertInstance without annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode).
+type AlertFeedRow struct {
+	// AckedAt ms since the Unix epoch
+	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
+	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
+
+	// ActiveAt ms since the Unix epoch
+	ActiveAt   *EpochMs               `json:"activeAt,omitempty"`
+	DataStatus AlertFeedRowDataStatus `json:"dataStatus"`
+	EntityId   *openapi_types.UUID    `json:"entityId,omitempty"`
+
+	// FiredAt ms since the Unix epoch
+	FiredAt       *EpochMs          `json:"firedAt,omitempty"`
+	Flags         []InstanceFlag    `json:"flags"`
+	Instance      string            `json:"instance"`
+	IsPlaceholder bool              `json:"isPlaceholder"`
+	Labels        map[string]string `json:"labels"`
+
+	// LastEvalAt ms since the Unix epoch
+	LastEvalAt *EpochMs `json:"lastEvalAt,omitempty"`
+
+	// ResolvedAt ms since the Unix epoch
+	ResolvedAt *EpochMs `json:"resolvedAt,omitempty"`
+	Rule       string   `json:"rule"`
+	Severity   string   `json:"severity"`
+
+	// Since ms since the Unix epoch
+	Since EpochMs `json:"since"`
+
+	// State The instance states of T16 Table 3.2
+	State InstanceState `json:"state"`
+	Value *string       `json:"value,omitempty"`
+}
+
+// AlertFeedRowDataStatus defines model for AlertFeedRow.DataStatus.
+type AlertFeedRowDataStatus string
+
+// AlertFeedRowRef defines model for AlertFeedRowRef.
+type AlertFeedRowRef struct {
+	Instance string `json:"instance"`
+	Rule     string `json:"rule"`
+}
+
+// AlertFeedServer A server message of the alert feed (#640): snapshot frames (at most 500 rows; reset on a resync; seq the ack seq the rows include; resumed whether the frames since resumeSeq were all sent; last on the final frame), deltas, one alerts.ack per ack and unack in seq order, a rule removed (deleted or no longer readable), an error (with id: that subscription ended; codes alerts.subscribe.invalid, not_found, feed.tooManySubscriptions and the 503 reasons), or a pong.
+type AlertFeedServer struct {
+	union json.RawMessage
+}
+
+// AlertFeedServer0 defines model for AlertFeedServer.0.
+type AlertFeedServer0 struct {
+	Id      string               `json:"id"`
+	Last    bool                 `json:"last"`
+	Reset   bool                 `json:"reset"`
+	Resumed bool                 `json:"resumed"`
+	Rows    []AlertFeedRow       `json:"rows"`
+	Seq     int64                `json:"seq"`
+	Type    AlertFeedServer0Type `json:"type"`
+}
+
+// AlertFeedServer0Type defines model for AlertFeedServer.0.Type.
+type AlertFeedServer0Type string
+
+// AlertFeedServer1 defines model for AlertFeedServer.1.
+type AlertFeedServer1 struct {
+	Id     string               `json:"id"`
+	Remove []AlertFeedRowRef    `json:"remove"`
+	Type   AlertFeedServer1Type `json:"type"`
+	Upsert []AlertFeedRow       `json:"upsert"`
+}
+
+// AlertFeedServer1Type defines model for AlertFeedServer.1.Type.
+type AlertFeedServer1Type string
+
+// AlertFeedServer2 defines model for AlertFeedServer.2.
+type AlertFeedServer2 struct {
+	Acked bool `json:"acked"`
+	Actor struct {
+		Id   openapi_types.UUID `json:"id"`
+		Kind string             `json:"kind"`
+	} `json:"actor"`
+
+	// At ms since the Unix epoch
+	At       EpochMs              `json:"at"`
+	Id       string               `json:"id"`
+	Instance string               `json:"instance"`
+	Rule     string               `json:"rule"`
+	Seq      int64                `json:"seq"`
+	Type     AlertFeedServer2Type `json:"type"`
+}
+
+// AlertFeedServer2Type defines model for AlertFeedServer.2.Type.
+type AlertFeedServer2Type string
+
+// AlertFeedServer3 defines model for AlertFeedServer.3.
+type AlertFeedServer3 struct {
+	Id   string               `json:"id"`
+	Rule string               `json:"rule"`
+	Type AlertFeedServer3Type `json:"type"`
+}
+
+// AlertFeedServer3Type defines model for AlertFeedServer.3.Type.
+type AlertFeedServer3Type string
+
+// AlertFeedServer4 defines model for AlertFeedServer.4.
+type AlertFeedServer4 struct {
+	Code    string               `json:"code"`
+	Id      *string              `json:"id,omitempty"`
+	Message string               `json:"message"`
+	Type    AlertFeedServer4Type `json:"type"`
+}
+
+// AlertFeedServer4Type defines model for AlertFeedServer.4.Type.
+type AlertFeedServer4Type string
+
+// AlertFeedServer5 defines model for AlertFeedServer.5.
+type AlertFeedServer5 struct {
+	Type AlertFeedServer5Type `json:"type"`
+}
+
+// AlertFeedServer5Type defines model for AlertFeedServer.5.Type.
+type AlertFeedServer5Type string
+
 // AlertHistoryPage defines model for AlertHistoryPage.
 type AlertHistoryPage struct {
 	Items      []AlertTransition    `json:"items"`
@@ -3501,6 +3814,9 @@ type AlertHistoryPage struct {
 
 // AlertHistorySummary defines model for AlertHistorySummary.
 type AlertHistorySummary struct {
+	// Acked Firing episodes that started in the window and were acknowledged before its end (#640)
+	Acked int64 `json:"acked"`
+
 	// Fired State rows entering firing in the window
 	Fired int64 `json:"fired"`
 
@@ -3510,6 +3826,9 @@ type AlertHistorySummary struct {
 	// LastEvalAt ms since the Unix epoch
 	LastEvalAt     *EpochMs                           `json:"lastEvalAt,omitempty"`
 	LastEvalStatus *AlertHistorySummaryLastEvalStatus `json:"lastEvalStatus,omitempty"`
+
+	// MttaMs Mean time to acknowledge of those episodes: first ack minus the episode's start, in ms; absent when acked is 0 (T16 §4.16)
+	MttaMs *int64 `json:"mttaMs,omitempty"`
 }
 
 // AlertHistorySummaryLastEvalStatus defines model for AlertHistorySummary.LastEvalStatus.
@@ -6604,6 +6923,260 @@ type CreateBoardJSONRequestBody = BoardCreate
 
 // UpdateBoardJSONRequestBody defines body for UpdateBoard for application/json ContentType.
 type UpdateBoardJSONRequestBody = BoardUpdate
+
+// AsAlertFeedClient0 returns the union data inside the AlertFeedClient as a AlertFeedClient0
+func (t AlertFeedClient) AsAlertFeedClient0() (AlertFeedClient0, error) {
+	var body AlertFeedClient0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedClient0 overwrites any union data inside the AlertFeedClient as the provided AlertFeedClient0
+func (t *AlertFeedClient) FromAlertFeedClient0(v AlertFeedClient0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedClient0 performs a merge with any union data inside the AlertFeedClient, using the provided AlertFeedClient0
+func (t *AlertFeedClient) MergeAlertFeedClient0(v AlertFeedClient0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAlertFeedClient1 returns the union data inside the AlertFeedClient as a AlertFeedClient1
+func (t AlertFeedClient) AsAlertFeedClient1() (AlertFeedClient1, error) {
+	var body AlertFeedClient1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedClient1 overwrites any union data inside the AlertFeedClient as the provided AlertFeedClient1
+func (t *AlertFeedClient) FromAlertFeedClient1(v AlertFeedClient1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedClient1 performs a merge with any union data inside the AlertFeedClient, using the provided AlertFeedClient1
+func (t *AlertFeedClient) MergeAlertFeedClient1(v AlertFeedClient1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAlertFeedClient2 returns the union data inside the AlertFeedClient as a AlertFeedClient2
+func (t AlertFeedClient) AsAlertFeedClient2() (AlertFeedClient2, error) {
+	var body AlertFeedClient2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedClient2 overwrites any union data inside the AlertFeedClient as the provided AlertFeedClient2
+func (t *AlertFeedClient) FromAlertFeedClient2(v AlertFeedClient2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedClient2 performs a merge with any union data inside the AlertFeedClient, using the provided AlertFeedClient2
+func (t *AlertFeedClient) MergeAlertFeedClient2(v AlertFeedClient2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t AlertFeedClient) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *AlertFeedClient) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsAlertFeedServer0 returns the union data inside the AlertFeedServer as a AlertFeedServer0
+func (t AlertFeedServer) AsAlertFeedServer0() (AlertFeedServer0, error) {
+	var body AlertFeedServer0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedServer0 overwrites any union data inside the AlertFeedServer as the provided AlertFeedServer0
+func (t *AlertFeedServer) FromAlertFeedServer0(v AlertFeedServer0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedServer0 performs a merge with any union data inside the AlertFeedServer, using the provided AlertFeedServer0
+func (t *AlertFeedServer) MergeAlertFeedServer0(v AlertFeedServer0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAlertFeedServer1 returns the union data inside the AlertFeedServer as a AlertFeedServer1
+func (t AlertFeedServer) AsAlertFeedServer1() (AlertFeedServer1, error) {
+	var body AlertFeedServer1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedServer1 overwrites any union data inside the AlertFeedServer as the provided AlertFeedServer1
+func (t *AlertFeedServer) FromAlertFeedServer1(v AlertFeedServer1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedServer1 performs a merge with any union data inside the AlertFeedServer, using the provided AlertFeedServer1
+func (t *AlertFeedServer) MergeAlertFeedServer1(v AlertFeedServer1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAlertFeedServer2 returns the union data inside the AlertFeedServer as a AlertFeedServer2
+func (t AlertFeedServer) AsAlertFeedServer2() (AlertFeedServer2, error) {
+	var body AlertFeedServer2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedServer2 overwrites any union data inside the AlertFeedServer as the provided AlertFeedServer2
+func (t *AlertFeedServer) FromAlertFeedServer2(v AlertFeedServer2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedServer2 performs a merge with any union data inside the AlertFeedServer, using the provided AlertFeedServer2
+func (t *AlertFeedServer) MergeAlertFeedServer2(v AlertFeedServer2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAlertFeedServer3 returns the union data inside the AlertFeedServer as a AlertFeedServer3
+func (t AlertFeedServer) AsAlertFeedServer3() (AlertFeedServer3, error) {
+	var body AlertFeedServer3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedServer3 overwrites any union data inside the AlertFeedServer as the provided AlertFeedServer3
+func (t *AlertFeedServer) FromAlertFeedServer3(v AlertFeedServer3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedServer3 performs a merge with any union data inside the AlertFeedServer, using the provided AlertFeedServer3
+func (t *AlertFeedServer) MergeAlertFeedServer3(v AlertFeedServer3) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAlertFeedServer4 returns the union data inside the AlertFeedServer as a AlertFeedServer4
+func (t AlertFeedServer) AsAlertFeedServer4() (AlertFeedServer4, error) {
+	var body AlertFeedServer4
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedServer4 overwrites any union data inside the AlertFeedServer as the provided AlertFeedServer4
+func (t *AlertFeedServer) FromAlertFeedServer4(v AlertFeedServer4) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedServer4 performs a merge with any union data inside the AlertFeedServer, using the provided AlertFeedServer4
+func (t *AlertFeedServer) MergeAlertFeedServer4(v AlertFeedServer4) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAlertFeedServer5 returns the union data inside the AlertFeedServer as a AlertFeedServer5
+func (t AlertFeedServer) AsAlertFeedServer5() (AlertFeedServer5, error) {
+	var body AlertFeedServer5
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedServer5 overwrites any union data inside the AlertFeedServer as the provided AlertFeedServer5
+func (t *AlertFeedServer) FromAlertFeedServer5(v AlertFeedServer5) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedServer5 performs a merge with any union data inside the AlertFeedServer, using the provided AlertFeedServer5
+func (t *AlertFeedServer) MergeAlertFeedServer5(v AlertFeedServer5) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t AlertFeedServer) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *AlertFeedServer) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
 
 // AsPlannedQuery returns the union data inside the ErrorBody_Planned as a PlannedQuery
 func (t ErrorBody_Planned) AsPlannedQuery() (PlannedQuery, error) {

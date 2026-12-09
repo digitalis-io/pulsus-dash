@@ -17,7 +17,7 @@ USING ROWS FROM (
     unnest($1::uuid[]),
     unnest($2::bytea[])) AS u(rule_id, labels_hash)
 WHERE i.org_id = pulsus_org() AND i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
-  AND i.flags & 1 = 0 AND i.acked_by IS NULL
+  AND i.state = 'normal'
 RETURNING i.rule_id, i.labels_hash
 `
 
@@ -31,7 +31,8 @@ type DeleteInstancesRow struct {
 	LabelsHash []byte
 }
 
-// DeleteInstances never deletes an acked row; it returns the keys it deleted.
+// DeleteInstances deletes Normal rows only (never effectively acked, #640 §4.2: a stale ack bit
+// does not pin a row); it returns the keys it deleted.
 func (q *Queries) DeleteInstances(ctx context.Context, arg DeleteInstancesParams) ([]DeleteInstancesRow, error) {
 	rows, err := q.db.Query(ctx, deleteInstances, arg.RuleIds, arg.LabelsHashes)
 	if err != nil {
