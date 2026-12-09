@@ -268,7 +268,11 @@ test.describe('bench:inp-rooms', () => {
     for (const name of ['Board', 'Team', 'Folder']) {
       await step(`rules ${name.toLowerCase()}`, 2, async () => {
         await page.getByRole('combobox', { name }).click();
-        await page.getByRole('option').first().click();
+        // The list zooms open and takes no pointer input until it has (kit Popover).
+        const list = page.locator(`[data-filter-combo-popover="${name.toLowerCase()}"]`);
+        await expect(list).toBeVisible();
+        await expect(list).not.toHaveAttribute('data-entering');
+        await list.getByRole('option').first().click();
         await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible();
       });
     }
