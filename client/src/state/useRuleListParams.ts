@@ -25,6 +25,11 @@ export interface RuleListParams {
   /** '' = none. */
   readonly q: string;
   readonly link: 'all' | 'linked' | 'standalone';
+  readonly board: string;
+  readonly team: string;
+  readonly folder: string;
+  readonly kind: 'all' | 'threshold' | 'absence';
+  readonly severity: 'all' | 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
   readonly state: 'all' | RuleStateFilter;
 }
 
@@ -37,6 +42,11 @@ export function readRuleListParams(rest: readonly SearchParamPair[]): RuleListPa
       .slice(0, 100)
       .join(''),
     link: link === 'linked' || link === 'standalone' ? link : 'all',
+    board: '',
+    team: '',
+    folder: '',
+    kind: 'all',
+    severity: 'all',
     state,
   };
 }

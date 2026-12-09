@@ -102,6 +102,8 @@ import type {
   ContactPointPage,
   PreviewDraft,
   RuleListRequest,
+  RuleFilterOptionPage,
+  RuleOptionField,
   RulePage,
   RulePreview,
 } from './types';
@@ -1080,6 +1082,16 @@ export class StubApi implements Api {
   async listAlertRules(req: RuleListRequest, signal?: AbortSignal): Promise<RulePage> {
     const r = await this.rules();
     return settle(() => r.list(req), signal);
+  }
+
+  async ruleFilterOptions(
+    field: RuleOptionField,
+    q: string,
+    cursor: string | null,
+    signal?: AbortSignal,
+  ): Promise<RuleFilterOptionPage> {
+    const r = await this.rules();
+    return settle(() => r.options(field, q, cursor), signal);
   }
 
   async getAlertRule(uid: string, signal?: AbortSignal): Promise<AlertRule> {

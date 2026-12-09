@@ -5,7 +5,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeModules } from '../../app/routeModules';
 import { StubApi } from '../../api/StubApi';
-import type { RulePage } from '../../api/types';
+import type { RuleFilterOptionPage, RulePage } from '../../api/types';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { locationOf, renderApp } from '../../test/renderApp';
 
@@ -320,5 +320,210 @@ describe('Rules room during a rolling upgrade (#576 review r1 #3)', () => {
     const row = table.querySelector('[data-rule-row="k3v9q2x7m1p0ab"]');
     expect(row?.querySelector('[data-rule-state]')?.textContent).toBe('—');
     expect(row?.querySelector('[data-last-eval]')?.textContent).toBe('—');
+  });
+});
+
+/** The option pages of the server tests (3), (2) and the teams t000…t259 (#529 §5). */
+function fakeOptions(): (
+  field: 'board' | 'team' | 'folder',
+  q: string,
+  cursor: string | null,
+) => Promise<RuleFilterOptionPage> {
+  const pad = (n: number, w: number): string => String(n).padStart(w, '0');
+  // Boards: every page is the server's q=Checkout answer, whatever q is.
+  const boards = Array.from({ length: 60 }, (_, i) => {
+    const uid = `co-${pad(i + 1, 2)}`;
+    return { value: uid, label: 'Checkout', detail: `Root · ${uid}` };
+  });
+  // Folders ops-1…ops-200 by (title, uid): "Operations" first, "Operations (old)" (ops-1) last.
+  const folders = Array.from({ length: 200 }, (_, i) => ({
+    value: `ops-${String(i + 1)}`,
+    label: i === 0 ? 'Operations (old)' : 'Operations',
+    detail: `ops-${String(i + 1)}`,
+  })).sort((a, b) =>
+    a.label === b.label ? (a.value < b.value ? -1 : 1) : a.label < b.label ? -1 : 1,
+  );
+  const teams = Array.from({ length: 260 }, (_, i) => ({
+    value: `t${pad(i, 3)}`,
+    label: `t${pad(i, 3)}`,
+  }));
+  return (field, q, cursor) => {
+    const lower = q.toLowerCase();
+    const all =
+      field === 'board'
+        ? boards
+        : (field === 'folder' ? folders : teams).filter(
+            (o) => o.label.toLowerCase().includes(lower) || o.value.includes(lower),
+          );
+    const page = cursor === null ? 1 : Number(cursor.slice(1));
+    const items = all.slice((page - 1) * 50, page * 50);
+    return Promise.resolve({ items, next: page * 50 < all.length ? `p${String(page + 1)}` : null });
+  };
+}
+
+describe('Rules room filters (#529 §3.6, ALR-102)', () => {
+  it('filters beyond the first page', async () => {
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    const options = vi.spyOn(api, 'ruleFilterOptions').mockImplementation(fakeOptions());
+    const list = vi.spyOn(api, 'listAlertRules');
+    const { user, router } = renderApp('/t/demo/alerts/rules', { api });
+    await screen.findByRole('link', { name: 'Checkout 5xx ratio' });
+
+    const board = screen.getByRole('combobox', { name: 'Board' });
+    await user.click(board);
+    await user.type(board, 'Checkout');
+    await user.click(await screen.findByRole('option', { name: 'Show more' }));
+    await waitFor(() => {
+      expect(options).toHaveBeenCalledWith('board', 'Checkout', 'p2', expect.anything());
+    });
+    await user.click(await screen.findByRole('option', { name: 'Checkout · Root · co-60' }));
+    await waitFor(() => {
+      expect(locationOf(router)).toContain('board=co-60');
+    });
+    await waitFor(() => {
+      expect(list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ board: 'co-60' }),
+        expect.anything(),
+      );
+    });
+
+    const folder = screen.getByRole('combobox', { name: 'Folder' });
+    await user.click(folder);
+    await user.type(folder, 'ops-1');
+    await user.click(await screen.findByRole('option', { name: 'Show more' }));
+    await waitFor(() => {
+      expect(options).toHaveBeenCalledWith('folder', 'ops-1', 'p2', expect.anything());
+    });
+    await user.click(await screen.findByRole('option', { name: 'Show more' }));
+    await user.click(await screen.findByRole('option', { name: /^Operations \(old\)/ }));
+    await waitFor(() => {
+      expect(list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ folder: 'ops-1' }),
+        expect.anything(),
+      );
+    });
+
+    const team = screen.getByRole('combobox', { name: 'Team' });
+    await user.click(team);
+    await user.type(team, 't259');
+    const t259 = await screen.findByRole('option', { name: 't259' });
+    expect(screen.queryByRole('option', { name: 'Show more' })).toBeNull();
+    await user.click(t259);
+    await waitFor(() => {
+      expect(list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ team: 't259' }),
+        expect.anything(),
+      );
+    });
+
+    await user.click(screen.getByRole('button', { name: /^Kind/ }));
+    await user.click(await screen.findByRole('option', { name: 'Absence' }));
+    await waitFor(() => {
+      expect(list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: ['absence'] }),
+        expect.anything(),
+      );
+    });
+    await user.click(screen.getByRole('button', { name: /^Severity/ }));
+    await user.click(await screen.findByRole('option', { name: /SEV1/ }));
+    await waitFor(() => {
+      expect(list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ severity: ['SEV1'] }),
+        expect.anything(),
+      );
+    });
+    const params = new URLSearchParams(router.state.location.search);
+    expect([
+      params.get('board'),
+      params.get('folder'),
+      params.get('team'),
+      params.get('kind'),
+      params.get('severity'),
+    ]).toEqual(['co-60', 'ops-1', 't259', 'absence', 'SEV1']);
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => {
+      const after = new URLSearchParams(router.state.location.search);
+      expect(['board', 'folder', 'team', 'kind', 'severity'].map((k) => after.get(k))).toEqual([
+        null,
+        null,
+        null,
+        null,
+        null,
+      ]);
+    });
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+  });
+
+  it('URL values resolve to their labels; unknown values show raw', async () => {
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    vi.spyOn(api, 'ruleFilterOptions').mockImplementation(fakeOptions());
+    renderApp('/t/demo/alerts/rules?team=t259&folder=ops-1&board=co-60', { api });
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Board' }).value).toBe(
+        'Checkout · Root · co-60',
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Folder' }).value).toBe(
+        'Operations (old)',
+      );
+    });
+    expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Team' }).value).toBe('t259');
+    cleanup();
+
+    const gone = new StubApi();
+    await gone.createAlertRule(SPEC);
+    vi.spyOn(gone, 'ruleFilterOptions').mockImplementation(fakeOptions());
+    renderApp('/t/demo/alerts/rules?team=gone&folder=gone&board=gone', { api: gone });
+    expect(await screen.findByText('No rule matches')).toBeTruthy();
+    await waitFor(() => {
+      for (const name of ['Board', 'Folder', 'Team']) {
+        expect(screen.getByRole<HTMLInputElement>('combobox', { name }).value).toBe('gone');
+      }
+    });
+  });
+
+  it('link and team cells', async () => {
+    const api = new StubApi();
+    const item = (uid: string, links: { count: number; boards?: number }) => ({
+      uid,
+      title: `Rule ${uid}`,
+      kind: 'threshold',
+      severity: 'SEV2',
+      version: 1,
+      updatedAt: '2026-12-02T10:00:00.000Z',
+      updatedBy: { kind: 'local' as const, name: 'Local user' },
+      links,
+      paused: false,
+      ownerTeam: `team-${uid}`,
+    });
+    vi.spyOn(api, 'listAlertRules').mockResolvedValue({
+      items: [
+        item('a', { count: 0, boards: 0 }),
+        item('b', { count: 3, boards: 2 }),
+        item('c', { count: 1, boards: 1 }),
+        item('d', { count: 2 }),
+      ],
+      nextCursor: null,
+      facets: { linked: 3, standalone: 1 },
+    });
+    renderApp('/t/demo/alerts/rules', { api });
+    await screen.findByRole('link', { name: 'Rule a' });
+    const table = screen.getByRole('table', { name: 'Rules' });
+    expect(within(table).getByRole('columnheader', { name: 'Owner team' })).toBeTruthy();
+    const cell = (uid: string, sel: string) =>
+      table.querySelector(`[data-rule-row="${uid}"] ${sel}`);
+    expect(['a', 'b', 'c', 'd'].map((u) => cell(u, '[data-link]')?.textContent)).toEqual([
+      'Standalone',
+      '2 boards',
+      '1 board',
+      'Linked',
+    ]);
+    expect(
+      ['a', 'b', 'c', 'd'].map((u) => cell(u, '[data-link]')?.getAttribute('data-link')),
+    ).toEqual(['standalone', 'linked', 'linked', 'linked']);
+    expect(cell('b', '[data-owner-team]')?.textContent).toBe('team-b');
   });
 });

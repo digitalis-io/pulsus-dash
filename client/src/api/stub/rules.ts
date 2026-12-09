@@ -24,7 +24,9 @@ import {
   type AlertRuleSummary,
   type ContactPointPage,
   type PreviewDraft,
+  type RuleFilterOptionPage,
   type RuleListRequest,
+  type RuleOptionField,
   type RulePage,
   type RulePreview,
   type RuleState,
@@ -360,6 +362,15 @@ export class StubRules {
       nextCursor: from + PAGE < shown.length ? `o${String(from + PAGE)}` : null,
       facets,
     };
+  }
+
+  options(
+    _field: RuleOptionField,
+    _q: string,
+    _cursor: string | null,
+    _limit = 50,
+  ): RuleFilterOptionPage {
+    return { items: [], next: null };
   }
 
   contactPoints(): ContactPointPage {

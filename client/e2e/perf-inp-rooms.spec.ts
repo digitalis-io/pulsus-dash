@@ -1,6 +1,6 @@
 /**
  * `bench:inp-rooms`, board room (plan #61 Part C §5.3, Appendix C-A §A.6; #90 document 4; #93
- * document 5; PRF-033, T05 §4.3).
+ * document 5; PRF-033, T05 §4.3) and the Rules room (#529 document 6).
  * Scripted pointer and keyboard interactions on the board page; INP per document from the Event
  * Timing entries of every document the script loads. Report only on CI's shared runners (T05-006,
  * D-INP-interim); `INP_GATE=enforce` (the reference lab, and the D13 local proofs) fails any
@@ -28,7 +28,45 @@ const PLANNED_N: Readonly<Record<number, number>> = {
   4: EDITOR_SCENARIO_N,
   // Chart gestures on a board panel (#93): wheel, pinch, value zoom, reset, pan, box, double-click.
   5: CHART_SCENARIO_N,
+  // The Rules room (#529): search (click, "r0", Escape 4), Linked and All (2), Board, Team and
+  // Folder (open and choose, 6), Kind and Severity (open and choose, 4), Clear filters (1).
+  6: 17,
 };
+
+/** 85 rules for the stub's Rules room (`pulsus-dash.stub.rules`): r01…r34 linked. */
+function rulesRoomSpecs(): unknown[] {
+  return Array.from({ length: 85 }, (_, i) => {
+    const n = i + 1;
+    return {
+      title: `r${String(n).padStart(2, '0')}`,
+      ownerTeam: n % 2 === 0 ? 'checkout' : 'payments',
+      kind: n >= 80 && n <= 84 ? 'absence' : 'threshold',
+      queries: [
+        { ref: 'A', lang: 'promql', text: n <= 5 ? 'sum(rate(http_requests_total[5m]))' : 'up' },
+      ],
+      condition:
+        n >= 80 && n <= 84
+          ? { type: 'noData', ref: 'A', over: '5m' }
+          : { type: 'threshold', ref: 'A', op: 'above', value: 1 },
+      interval: '1m',
+      for: '5m',
+      severity: n <= 7 ? 'SEV1' : 'SEV2',
+      ...(n <= 34
+        ? {
+            links: [
+              {
+                board: n <= 11 ? 'b-1' : 'b-3',
+                panel: 'p-1',
+                refs: ['A'],
+                origin: true,
+                source: { boardVersion: 1, queryHash: `sha256:${'0'.repeat(64)}` },
+              },
+            ],
+          }
+        : {}),
+    };
+  });
+}
 
 interface InpWindow {
   __inp?: { ready: boolean };
@@ -204,10 +242,54 @@ test.describe('bench:inp-rooms', () => {
     // Request rate and Error ratio: Request latency, below the fold, does not query (T07-012).
     await expect(page.locator('[data-chart-frame][data-frame-ready="true"]')).toHaveCount(2);
     await chartGestureScenario(page, step);
+
+    // Document 6: the Rules room (#529) over 85 stub rules.
+    await page.evaluate((specs) => {
+      localStorage.setItem('pulsus-dash.stub.rules', JSON.stringify(specs));
+    }, rulesRoomSpecs());
+    await open('/t/demo/alerts/rules');
+    const rows = page.locator('[data-rule-row]');
+    await expect(rows).toHaveCount(50);
+    await step('rules search', 4, async () => {
+      const search = page.getByRole('searchbox', { name: 'Search rules' });
+      await search.click();
+      await page.keyboard.type('r0');
+      await expect(rows).toHaveCount(9);
+      await page.keyboard.press('Escape');
+      await expect(rows).toHaveCount(50);
+    });
+    const facets = page.getByRole('radiogroup', { name: 'Links' });
+    await step('rules linked', 2, async () => {
+      await facets.getByRole('radio', { name: /^Linked/ }).click();
+      await expect(rows).toHaveCount(34);
+      await facets.getByRole('radio', { name: /^All/ }).click();
+      await expect(rows).toHaveCount(50);
+    });
+    for (const name of ['Board', 'Team', 'Folder']) {
+      await step(`rules ${name.toLowerCase()}`, 2, async () => {
+        await page.getByRole('combobox', { name }).click();
+        await page.getByRole('option').first().click();
+        await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible();
+      });
+    }
+    for (const [name, option] of [
+      ['Kind', 'Threshold'],
+      ['Severity', /SEV2/],
+    ] as const) {
+      await step(`rules ${name.toLowerCase()}`, 2, async () => {
+        await page.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+        await page.getByRole('option', { name: option }).click();
+        await expect(page.getByRole('listbox')).toBeHidden();
+      });
+    }
+    await step('rules clear', 1, async () => {
+      await page.getByRole('button', { name: 'Clear filters' }).click();
+      await expect(rows).toHaveCount(50);
+    });
     await flush();
 
     const r = aggregateInp(entries, steps);
-    expect(r.documents).toHaveLength(5);
+    expect(r.documents).toHaveLength(6);
     for (const d of r.documents) expect(d.n, `document ${String(d.doc)}`).toBe(PLANNED_N[d.doc]);
     expect(pageErrors).toEqual([]);
 

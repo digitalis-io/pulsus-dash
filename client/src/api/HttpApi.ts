@@ -65,6 +65,8 @@ import type {
   ContactPointPage,
   PreviewDraft,
   RuleListRequest,
+  RuleFilterOptionPage,
+  RuleOptionField,
   RulePage,
   RulePreview,
 } from './types';
@@ -1006,6 +1008,15 @@ export class HttpApi implements Api {
       200,
     );
     return { items: list.items, nextCursor: list.nextCursor ?? null, facets: list.facets };
+  }
+
+  ruleFilterOptions(
+    _field: RuleOptionField,
+    _q: string,
+    _cursor: string | null,
+    _signal?: AbortSignal,
+  ): Promise<RuleFilterOptionPage> {
+    return Promise.resolve({ items: [], next: null });
   }
 
   async getAlertRule(uid: string, signal?: AbortSignal): Promise<AlertRule> {
