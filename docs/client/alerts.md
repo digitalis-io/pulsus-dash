@@ -8,7 +8,8 @@ the routes they call are the [alert rules API](../server/alert-rules-api.md), it
 ([#627](https://github.com/digitalis-io/pulsus-dash/issues/627)) adds the backtest, the alert line
 and lane, and pin as a new panel.
 
-Designs: ALR-088, ALR-099, ALR-100 and ALR-101 (subsets) in
+Designs: ALR-088, ALR-099, ALR-100 and ALR-101 (subsets) and ALR-102 (all but the Unlinked and
+Drifted facets, #579) in
 [07 Alerting](../../designs/product/07-alerting.md); T16-031 and T16-032 (the client's use of the
 query hash) in [T16](../../designs/technical/T16-alert-evaluator.md) §4.17 and §5.1; T09-004 (the
 editors reused) in [T09](../../designs/technical/T09-query-editors.md); T27-013 (the preview's
@@ -28,16 +29,16 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/alerts/links/hash.ts`, `pin.ts` | the query hash (T16-032); `pinCandidate`, `applyIntent` |
 | `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | the rule, contact-point and preview methods; the stub's rule store and preview, loaded on first use (the stub is in the initial bundle, the rule validator is not) |
 | `src/data/decode.ts` | `decodeRulePreview` |
-| `src/state/useRuleListParams.ts` | the Rules room's `q`, `link` and `state` URL keys; `RULE_STATES` |
+| `src/state/useRuleListParams.ts` | the Rules room's URL keys (`q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`); `RULE_STATES`, `RULE_KINDS`, `RULE_SEVERITIES`, `RULE_LIST_KEYS`, `NO_RULE_FILTER` |
 | `src/state/useLeaving.ts` | `isLeaving(router, path)`, `useIsLeaving()`, `stillOn(router, key)`: the data router (provided by `App`), read live, has left `path` or is on its way elsewhere |
-| `src/pages/alerts/` | `RulesPage`, `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `RulePreview`, `RuleSideCards`, `PinDialog`, `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
+| `src/pages/alerts/` | `RulesPage` (with `LinkCell`), `FilterCombo` (#529), `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `RulePreview`, `RuleSideCards`, `PinDialog`, `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
 | `src/i18n/messages.alerts.ts`, `src/alerts/t.ts` | the `alerts.*` strings and `ta()`, their own catalogue so they load with the alerts route chunks (the sidebar's and Explore's few are in `messages.en-GB.ts`) |
 
 ## Routes
 
 | Path under `/t/:tenant/` | Route id | Page |
 |---|---|---|
-| `alerts/rules?q&link&state` | `alertRules` | `RulesPage` |
+| `alerts/rules?q&link&board&team&folder&kind&severity&state` | `alertRules` | `RulesPage` |
 | `alerts/rules/new` | `alertRuleNew` | `RuleEditorPage` (new) |
 | `alerts/rules/:uid` | `alertRule` | `RuleEditorPage` (edit) |
 
@@ -178,6 +179,61 @@ author has left the editor. Sign-in, sessions and sign-out are deferred to #60 (
 principal, no sign-out); when they land, these cache writes must be tied to the session that sent
 the request and dropped once it has ended.
 
+## Finding rules (#529)
+
+The Rules room has two rows. The first holds the search, the link facets (**All**, **Linked**,
+**Standalone**, each with its count over every other filter) and **New rule**. The second holds
+the filters, each labelled above its control:
+
+| Control | URL key | Values |
+|---|---|---|
+| **Board**, **Team**, **Folder** (`FilterCombo`) | `board`, `team`, `folder` | one uid of `^[a-z0-9-]{1,40}$`; a value off the pattern reads as none |
+| **Kind** (`kit/Select`) | `kind` | All kinds, Threshold, Absence (the v1 kinds) |
+| **Severity** (`kit/Select`) | `severity` | All severities, SEV1 to SEV4, each with its severity glyph |
+| **State** (`kit/Select`) | `state` | as [below](#rule-state-in-the-list-576-part-a) |
+| **Clear filters** (a button, shown while any of the first five is set) | removes `board`, `team`, `folder`, `kind` and `severity` | |
+
+`readRuleListParams` and `writeRuleListParams` read and write the eight keys; only non-default
+keys are written, and the search is sorted by key so one filter set has one URL. A filter change
+pushes a history entry (Back undoes it). The list request sends `board`, `team` and `folder` as
+given and `kind`, `severity` and `state` as one-element lists. Opening a rule keeps the time
+Context and drops every list key. With no rules at all the room shows **No rules yet**; with
+filters that match none, **No rule matches**.
+
+**`FilterCombo`** (`src/pages/alerts/FilterCombo.tsx`) is the Board, Team and Folder filter. It
+follows `MetricPicker`: React Aria's `ComboBox` in the kit `Popover`, open on focus, with the rest
+of the page `inert` while the list is open (`inertOutside`). Focusing empties the input and shows
+the current choice as its placeholder. Typing searches the server 150 ms after it stops
+(`FILTER_DEBOUNCE_MS`) through React Query (`['ruleFilterOption', field, q]`, one
+`useInfiniteQuery` over the route's `next`); nothing is filtered in the browser. Each option shows
+its label and its detail in mono (a folder's uid; a board's folder title and uid, which tells
+same-titled boards apart); its accessible name is "label · detail". While `next` is set the last row
+is **Show more**: choosing it, or scrolling it into view (`IntersectionObserver`), loads the next
+page and keeps the list open. Choosing an option writes its value to the URL and closes the list;
+Escape on an empty input removes the filter. A value that arrives in the URL is shown by its
+option: `ruleFilterOptions(field, value)` is paged until the option with that value is found
+(`['ruleFilterOptionValue', field, value]`, at most 40 pages); a team needs no lookup, and a value
+no page holds is shown as it is (the list then says **No rule matches**). An error in the options
+read shows **No matches**.
+
+**Columns.** Each row gains **Owner team** (`data-owner-team`, the item's `ownerTeam`; `—` from a
+previous release) after Severity, and the **Links** cell is `LinkCell` (`data-link`):
+**Standalone** (`standalone`) when the rule has no link, **1 board** or **‹n› boards** (`linked`)
+from `links.boards`, and **Linked** when a previous release sends no `boards`. No link state is
+shown: links are unverified until #579, which adds the Unlinked and Drifted facets and text on
+this scaffolding.
+
+**The stub** (`src/api/stub/rules.ts`) filters as the server does (every stub rule is in the root
+folder; a board filter needs a board of the seed) and answers `options(field, q, cursor, limit)`
+in keyset pages by label then value. `localStorage['pulsus-dash.stub.rules']`, a JSON array of rule
+specs, creates those rules when the stub's rule store first loads (the INP scenario below); a spec
+a save would refuse is skipped, and HTTP builds compile the hook out.
+
+**INP.** `bench:inp-rooms` (`e2e/perf-inp-rooms.spec.ts`, Chromium, report-only, T05 §7.1) has a
+sixth document, the Rules room over 85 stub rules: search and Escape, Linked and All, each of
+Board, Team and Folder (open and choose), Kind and Severity (open and choose), and Clear filters,
+17 interactions against the 200 ms budget (PRF-033).
+
 ## Rule state in the list (#576 part A)
 
 Each row of the Rules room shows the rule's **State** and **Last evaluated** columns from the list
@@ -187,7 +243,7 @@ firing · 3`), in the state's colour from `theme/stateEncoding` (normal and reso
 watch, error degraded, firing failing, no data and paused unknown), never colour alone; the cell
 carries `data-rule-state`. **Last evaluated** is the age relative to the room's time anchor, with
 the exact date and time in its tooltip, or **Never** (`data-last-eval`). The **State** select
-(`kit/Select`) in the toolbar writes `state` to the URL (one of the seven states; **All states**
+(`kit/Select`) in the filter row writes `state` to the URL (one of the seven states; **All states**
 removes it) and the list request sends it as `state`. A list item of a previous release's
 replica (no `state` or `counts`, during a rolling upgrade) shows `—` in both columns; the client
 types these fields as optional (`AlertRuleListItem`), and `RulesPage.test.tsx` renders a recorded
@@ -268,7 +324,8 @@ Cards are 8 px (`--radius-md`) on `--surface-1` with the card sheen and `--eleva
 controls 6 and 4 px; no pills; 8 px gaps and 28 px rows. The Queries card carries the accent wash;
 the Condition card's 3 px strip, the severity glyphs and the preview chip take the severity's state
 colour through `theme/stateEncoding` (`severityState`: SEV1 failing, SEV2 and SEV3 degraded, SEV4
-watch), as the preview's threshold lines do. Standalone is a muted chip, Linked the accent. The
+watch), as the preview's threshold lines do. Standalone is a muted chip, Linked (and "‹n› boards")
+the accent; a filter option's detail is mono and muted, and Show more is accent text over a hairline. The
 summary floats on `--surface-float` with `--elevation-state`; the footer is sticky on
 `--surface-float` with `--elevation-2`. Tokens only, in both themes.
 
@@ -276,11 +333,14 @@ summary floats on `--surface-float` with `--elevation-state`; the footer is stic
 
 Unit (`npm test`): `src/alerts/{draft,condition,fieldErrors}.test.ts`, `preview.test.tsx`,
 `links/pin.test.ts`; `src/api/HttpApiRules.test.ts`, `StubApiRules.test.ts`;
-`src/pages/alerts/{RuleEditorPage,ConditionBuilder,PinDialog,RuleSideCards,RulesPage}.test.tsx`;
+`src/pages/alerts/{RuleEditorPage,ConditionBuilder,PinDialog,RuleSideCards,RulesPage}.test.tsx`
+(#529: filters beyond the first page, URL values resolving, the link and owner team cells);
+`src/state/useRuleListParams.test.ts` and `src/api/stub/rules.test.ts` (#529);
 `src/shell/Sidebar.test.tsx`; `src/pages/explore/MetricsPageCreateAlert.test.tsx`; the board's
 linked rules: `src/alerts/{boardAlerts,states,ruleChip,problemKeys,linkIntent}.test.ts(x)`,
 `src/api/HttpApiOverlays.test.ts`, `src/pages/board/PanelAlerts.test.tsx`,
 `src/inspector/AlertsSection.test.tsx`. End to end,
 Chromium only: `e2e:standalone-rule-editor` (`e2e/standalone-rule-editor.spec.ts`),
 `golden:rule-editor` (`e2e/golden-rule-editor.spec.ts`) and `e2e:panel-alert-overlays`
-(`e2e/panel-alert-overlays.spec.ts`, part A).
+(`e2e/panel-alert-overlays.spec.ts`, part A); the Rules room's INP document of
+`bench:inp-rooms` (#529).

@@ -133,7 +133,8 @@ which lands before any screen shows a link state.
 
 | Route | Answer |
 |---|---|
-| `GET /api/dash/v1/alerting/rules?q&link&board&state&limit&cursor` | 200 `AlertRuleList` (items are `AlertRuleListItem`) |
+| `GET /api/dash/v1/alerting/rules?q&link&board&team&folder&kind&severity&state&limit&cursor` | 200 `AlertRuleList` (items are `AlertRuleListItem`) |
+| `GET /api/dash/v1/alerting/rule-filter-options?field&q&limit&cursor` | 200 `RuleFilterOptions`: the boards, teams or folders of the readable rules ([below](#filter-options)) |
 | `POST /api/dash/v1/alerting/rules`, optionally with `Idempotency-Key` | 201 `AlertRule` with `ETag` and `Location` (and `Idempotent-Replayed: true` on a replay, [below](#idempotent-create)) |
 | `GET …/rules/{uid}` | 200 `AlertRule` with `ETag`; 404 when the caller cannot read it ([below](#reading-a-rule)) |
 | `PUT …/rules/{uid}` with `If-Match` | 200 `{rule, changed}` with `ETag` |
@@ -197,12 +198,23 @@ sent; after a resume the next tick evaluates from Normal
 **Listing.** `q` (1 to 100 characters, no control character) matches a substring of the title, a
 query text, a label key or a label value, ASCII case-insensitive (`%` and `_` are literal). `link`
 is `linked` (at least one link row) or `standalone` (none); `drifted` and `unlinked` come with
-#579 and are refused for now. `board` keeps rules with a link to that board uid. `limit` is 1 to 200
-(default 50). The order is the head version's time, newest first, then uid ascending; `nextCursor`
-(absent on the last page) is the unpadded base64url of `0x01`, the head time in microseconds
-(big-endian int64) and the uid. `facets` counts `linked` and `standalone` over the rules matching
-`q` and `board`, ignoring `link`. `applied` echoes the filters given. Only the rules the caller can
-read are listed, counted and paged: the predicate is in the SQL (T11-024, #530).
+#579 and are refused for now. `board` keeps rules with a link to that board uid; it lists nothing
+unless a live board of the organisation has the uid and the caller holds `board.read` on it (an
+unknown, deleted or denied board answers like a board without rules; an authoriser error is 503).
+`team` keeps the rules whose head spec's `ownerTeam` is that team, and `folder` the rules in the
+folder with that uid (an unknown uid lists nothing); both are single values of
+`^[a-z0-9-]{1,40}$`. `kind` is a comma-separated list of `AlertRuleSpec.kind` values and
+`severity` of `SEV1` to `SEV4`; repeats fold, and absent keeps every rule (#529). The parameters are
+checked in the order `q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`, `limit`,
+`cursor`, and the first bad one answers 400 `rules.<name>.invalid` with nothing read. `limit` is
+1 to 200 (default 50). The order is the head version's time, newest first, then uid ascending;
+`nextCursor` (absent on the last page) is the unpadded base64url of `0x01`, the head time in
+microseconds (big-endian int64) and the uid. `facets` counts `linked` and `standalone` over the
+rules matching every filter but `link`, `state` and the cursor. `applied` echoes `q`, `link`,
+`board`, `team` and `folder` as given. Each item carries `ownerTeam` (its head spec's) and `links`
+`{count, boards}`: its stored link rows and their distinct boards (the link states, and so the
+Unlinked and Drifted filters, are #579's). Only the rules the caller can read are listed, counted
+and paged: the predicate is in the SQL (T11-024, #530).
 
 **State (#576 part A).** Each list item is an `AlertRuleListItem`: the summary plus `state`,
 `counts`, `lastEvalAt` and `lastEvalStatus`. `state` is `paused` when the rule is paused, else the
@@ -220,6 +232,43 @@ is display-only; `q` searches the stored titles); an unusable policy answers `50
 `AlertRuleSummary` items without these fields: the Rules room shows their state as unavailable. The rule read (`AlertRule`) and the mutation answers carry none
 of these fields. The instances themselves, a rule's history and what was sent are in the
 [alert state and history API](alert-history-api.md).
+
+## Filter options
+
+`GET /api/dash/v1/alerting/rule-filter-options?field=board|team|folder&q&limit&cursor` (#529,
+`alert.rule.read`) feeds the Rules room's Board, Team and Folder filters. It answers the values of
+`field` that the live rules the caller can read carry, whose label or value contains `q` (ASCII
+case-insensitive; absent: all), at most `limit` (1 to 50, default 50) per page:
+
+| Field | Option |
+|---|---|
+| `team` | `{value, label}`: the head spec's owner team, both the same |
+| `folder` | `{value: uid, label: title, detail: uid}` |
+| `board` | `{value: uid, label: title, detail: "‹folder title› · ‹uid›"}`, live boards only; the detail tells same-titled boards apart |
+
+```json
+{ "items": [ { "value": "co-06", "label": "Checkout", "detail": "Root · co-06" } ], "next": "eyJzIjoi…" }
+```
+
+- **Order and paging.** By label, then value, byte order (`COLLATE "C"`). `next` (absent on the
+  last page) is the unpadded base64url of `{"s": label, "v": value}` of the last option returned,
+  and the next page starts strictly after it.
+- **Checks.** The SQL keeps only the readable rules (the list's predicate, T11-024). Each option
+  then stays only while one rule carrying it passes the read check as the options' snapshot saw it
+  (#530): its first three contributors, by rule id, are asked in one call per page; when all three
+  fail, the next contributors are asked 50 at a time until one passes or none remain. A board also
+  needs `board.read`. A value that only unreadable rules carry, or a board the caller cannot read,
+  or a board that is deleted or never existed, is never offered.
+- **Pages stay full.** Each page reads `limit + 1` rows and reads on while rows are dropped, until
+  `limit + 1` options are kept or the rows end; the extra kept option only sets `next`, and the
+  options dropped after the last one returned are read (and dropped) again by the next page, so
+  none kept is skipped.
+- **Errors.** 400 `rules.options.<name>.invalid` for the first bad parameter in the order `field`,
+  `q` (the list's rule), `limit`, `cursor`; nothing is read. One `READ ONLY` snapshot with a 5 s
+  statement timeout; a restricted data scope is `403 scope_denied`, as for the list; an authoriser
+  or store error, or the timeout, is 503 with no items.
+- **Previous release.** A server without the route answers 404; the Rules room then shows "No
+  matches" in the filter lists, and the list itself ignores the new parameters.
 
 ## Rule preview
 
@@ -311,7 +360,7 @@ header (#629): one key per draft, the same on every retry of it. The rule editor
 
 | Status | When |
 |---|---|
-| 400 `invalid` "invalid request" | the envelope: not one JSON object `{"spec": …}` (`rule.json.*` at body pointers such as `/x`), a malformed body (`"" rule.text.malformed`); a list or versions parameter (`rules.{q,link,board,limit,cursor,before}.invalid`) |
+| 400 `invalid` "invalid request" | the envelope: not one JSON object `{"spec": …}` (`rule.json.*` at body pointers such as `/x`), a malformed body (`"" rule.text.malformed`); a list or versions parameter (`rules.{q,link,board,team,folder,kind,severity,state,limit,cursor,before}.invalid`) or a filter options parameter (`rules.options.{field,q,limit,cursor}.invalid`) |
 | 400 `invalid` "invalid Idempotency-Key" | the create's `Idempotency-Key` is empty, sent twice, longer than 255 or outside U+0021 to U+007E (`hint.reason` `idempotency_key_invalid`) |
 | 400 `invalid` "invalid alert rule" | the spec, with `fields` relative to the spec (`/title rule.text.nul`, `/links/1 rule.links.duplicate`, `/tenant rule.tenant.unknown`) |
 | 403 `scope_denied` | the data scope does not cover the queries |
@@ -359,6 +408,9 @@ Cancelling the request rolls back.
 
 ## Later parts
 
+**Shipped with #529.** The team, folder, kind and severity filters, the board filter's checks,
+the owner team and link summary of each list item, and the [filter options](#filter-options).
+
 **Shipped with #530.** The detach route (`DELETE …/rules/{uid}/links/{board}/{panel}`, used by the
 panel list's Detach) and the permission checks of every rule, history and overlay route behind the
 `core.Authorizer` seam, answered by `authz.Local` until roles land ([Authorization](authorization.md)).
@@ -367,8 +419,8 @@ panel list's Detach) and the permission checks of every rule, history and overla
 (`POST …/rules/{uid}/links`) and the `drifted` and `unlinked` filters (#579; until then the rule
 editor pins, and detaches from its own page, by saving the spec with `links` changed); the backtest
 (#627); the anomaly and SLO conditions and the fan-out label check against the answer (#525; the
-bound variables, All and the `rule.fanout.partialUse` check are built); team, folder, kind, severity
-and state filters, export and import (#529); roles, grants and teams behind the seam, sign-in and
+bound variables, All and the `rule.fanout.partialUse` check are built); rules as code, export and
+import (#672); roles, grants and teams behind the seam, sign-in and
 service accounts (#391, #392, #393, #60). Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
 [evaluator loop](alert-evaluator.md) (#569) and the [PulsusDB query source](alert-query-source.md)
 (#570).
@@ -419,11 +471,23 @@ an unchanged repeat and a stale ETag); `unit:rule-create-idempotency-key`
 dropped and its retry make one rule with one uid; another spec 422 with nothing written; per
 organisation; after an edit and after a delete the replay is still the first answer byte for byte;
 expiry and pruning; eight concurrent creates with one key make one rule with one answer).
+The list and its options (#529): `itest:rule-list-filters` (`TestRuleListFilters` over fixture
+F85, 85 rules: the facets 34/51, the board, search, team, folder, kind and severity filters, alone
+and together) and `TestRuleListHiddenFolder` (a folder or board only unreadable rules use, a
+missing board and a denied board all answer the unknown value's body; 503 when the authoriser
+fails) in `list_itest_test.go`; `TestRuleFilterOptions` (`options_itest_test.go`: 260 teams in six
+pages, 111 folders in three, boards with their details and `next`, no unreadable, moved, deleted
+or denied value on any page, pages kept full past denied boards, a revocation after the readable
+set, contributors past the first three); `TestListRulesNilFilters` and `TestListRulesLinkSummary`
+(`server/internal/store/alertrules_itest_test.go`); the parameters and JSON of both routes in
+`unit:rule-routes`.
 
 ## Designs
 
-ALR-046, ALR-088, ALR-099 (the preview), ALR-102 (subset), ALR-103 in [07](../../designs/product/07-alerting.md);
-T16-031, T16-032 (hash and rows), T16-036 (the data-scope part) in
+ALR-046, ALR-088, ALR-099 (the preview), ALR-102 (all but the Unlinked and Drifted facets,
+#579), ALR-103 in [07](../../designs/product/07-alerting.md);
+T16-031, T16-032 (hash and rows), T16-036 (the data-scope part; the options' read and board
+checks) and the §5.3 routes in
 [T16](../../designs/technical/T16-alert-evaluator.md); T11-002, T11-003, T11-005, T11-006,
 T11-017, T11-024 in [T11](../../designs/technical/T11-postgres-schema.md); T06-023 (declaration)
 in [T06](../../designs/technical/T06-bff-architecture.md);

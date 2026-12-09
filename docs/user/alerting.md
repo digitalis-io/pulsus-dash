@@ -200,10 +200,9 @@ with its links changed.
 
 **Alerts › Rules** in the sidebar lists the organisation's rules, newest first: the title, its
 **state**, when it was **last evaluated**, the condition kind, the severity (its glyph and name),
-whether the rule is **Standalone** or **Linked** to a chart, its version and when it was saved.
-Search matches a title, a query text or a label; **All**, **Linked** and **Standalone** filter by
-links and show how many rules each has; the **State** select keeps the rules in one state. `/`
-focuses the search. **New rule** opens the editor.
+the **owner team**, whether the rule is **Standalone** or linked to how many boards, its version
+and when it was saved. `/` focuses the search. **New rule** opens the editor. How to narrow the
+list is in [finding rules](#finding-rules).
 
 A rule's state is **paused** when it is paused, otherwise the worst state of its alerts, in the
 order **firing**, **error**, **no data**, **pending**, **resolved**, otherwise **normal**. It is
@@ -217,6 +216,31 @@ From Explore, **Create alert** (beside Run) opens a new rule with the query you 
 with the rate chip's choice (rate off is kept) and Explore's label filters. Nothing of the query
 goes into the address: it is handed over once, and a reload or a shared link starts from an empty
 rule.
+
+### Finding rules
+
+The first row of **Alerts › Rules** holds the search and the link facets; the second holds the
+filters. Every filter is in the page address, so a filtered list can be bookmarked or shared, and
+Back undoes the last change.
+
+- **Search** matches a title, a query text (`http_requests_total`), a label name or a label value,
+  without regard to case.
+- **All**, **Linked** and **Standalone** keep the rules with at least one link to a chart, or
+  none. Each shows how many rules it would list with the other filters as they are.
+- **Board** keeps the rules linked to one board. Type part of its title or uid; boards with the same
+  title show their folder and uid beneath (`Checkout`, `Root · co-60`). **Team** keeps the rules of
+  one owner team, and **Folder** those in one folder. The lists show only boards, teams and
+  folders of rules you can read, and only boards you can open; when a list is long, **Show more**
+  at its end (or scrolling to it) loads the rest. Escape in an empty box removes that filter.
+- **Kind** keeps **Threshold** or **Absence** rules; **Severity** keeps one of SEV1 to SEV4;
+  **State** keeps the rules in one state ([states](#states)).
+- **Clear filters** removes the board, team, folder, kind and severity filters at once.
+
+The **Links** column reads **Standalone**, **1 board** or **‹n› boards**: how many different boards
+the rule's links point at. Whether each link still matches its chart, and the **Unlinked** and
+**Drifted** filters, come with
+[#579](https://github.com/digitalis-io/pulsus-dash/issues/579). A filter that matches nothing, or
+names a board, team or folder you cannot see, shows **No rule matches**.
 
 ### The editor
 
@@ -918,7 +942,8 @@ here.
 | Authoring on the chart | coming, [#527](https://github.com/digitalis-io/pulsus-dash/issues/527) |
 | Rules list and the standalone rule editor: conditions, preview at the rule's step, labels, annotations, notifications, pin and detach | available ([writing a rule in the app](#writing-a-rule-in-the-app)) |
 | Backtest figures in the editor, alert line and lane, pin as a new panel | coming, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |
-| Full rule list filters, rules as code | coming, [#529](https://github.com/digitalis-io/pulsus-dash/issues/529) |
+| Rule list filters: board, team, folder, kind, severity, with the owner team and board count | available ([finding rules](#finding-rules)) |
+| Rules as code (export and import) | coming, [#672](https://github.com/digitalis-io/pulsus-dash/issues/672) |
 | Authoring and link permissions | coming, [#530](https://github.com/digitalis-io/pulsus-dash/issues/530) |
 | Silences, maintenance windows and mute timings | designed ([T16](../../designs/technical/T16-alert-evaluator.md) §4.8), not yet scheduled (epic [#12](https://github.com/digitalis-io/pulsus-dash/issues/12)) |
 | Other rule kinds (SLO burn rate, entity templates, journey, composite) and TraceQL rules | designed ([07](../../designs/product/07-alerting.md) §3.1), not yet scheduled |
