@@ -19,8 +19,8 @@ import (
 func upsertOne(rule uuid.UUID, lh [8]byte, state string, v float64, at time.Time) core.EvalBatch {
 	return core.EvalBatch{Fencing: 7, Marks: []core.EvalMark{{Rule: rule, At: at, Status: "ok"}},
 		Upserts: []core.InstanceRow{{Rule: rule, LabelsHash: lh, Labels: []byte(`{"job":"a"}`),
-		SeriesLabels: []byte(`{"job":"a"}`), State: state, StateSince: at, LastEvalAt: &at, LastValue: &v, EvalState: []byte(`{}`),
-		HistorySince: at}}}
+			SeriesLabels: []byte(`{"job":"a"}`), State: state, StateSince: at, LastEvalAt: &at, LastValue: &v, EvalState: []byte(`{}`),
+			HistorySince: at}}}
 }
 
 func writeAckBatch(t *testing.T, d *Db, org core.OrgID, b core.EvalBatch) []core.InstanceKey {

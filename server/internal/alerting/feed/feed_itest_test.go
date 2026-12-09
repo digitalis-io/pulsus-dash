@@ -318,8 +318,8 @@ func TestFeedResume(t *testing.T) {
 					t.Errorf("(b) reset row %v still acked", row)
 				}
 			}
-			if len(reset) != 2 || states["j1"] != "firing" || states["j2"] != "firing" {
-				t.Errorf("(b) reset snapshot %v, want j1 and j2 firing (j3 resolved is not live)", states)
+			if len(reset) != 3 || states["j1"] != "firing" || states["j2"] != "firing" || states["j3"] != "resolved" {
+				t.Errorf("(b) reset snapshot %v, want j1 and j2 firing, j3 resolved (as the database)", states)
 			}
 		})
 	}
@@ -520,9 +520,17 @@ func TestFeedOrdering(t *testing.T) {
 			var once sync.Once
 			rep := e.replica(t, func(h *Hub) {
 				h.hooks.beforeBatch = p.hook
-				h.hooks.snapshotPage = func(string, int) { once.Do(func() { close(snapDone) }) }
+				h.hooks.snapshotPage = func(id string, _ int) {
+					if id == "o" {
+						once.Do(func() { close(snapDone) })
+					}
+				}
 			})
-			time.Sleep(300 * time.Millisecond) // the LISTEN is up
+			// A live subscription the paused batch serves (a batch without one reads nothing).
+			other := e.client(t, rep)
+			other.subscribe("x", nil, nil)
+			other.snapshot("x", 10*time.Second)
+			other.quiet(300 * time.Millisecond)
 			p.pause()
 			e.notify(t, id, 3)
 			waitFor(t, 10*time.Second, "the batch paused", func() bool { return p.waiting.Load() == 1 })

@@ -205,7 +205,10 @@ func TestAckEpisodeScope(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newHEnv(t, c)
-			id, uid := e.createRule(t, spec("episodes"))
+			sp := spec("episodes")
+			ok := "ok"
+			sp.NoData = &ok // an absent series resolves, then idles in Normal
+			id, uid := e.createRule(t, sp)
 			var step atomic.Int64
 			src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {
 				switch step.Load() {
@@ -247,12 +250,13 @@ func TestAckEpisodeScope(t *testing.T) {
 			}
 			step.Store(4)
 			gone := false
-			for k := 4; k <= 40 && !gone; k++ {
+			for k := 4; k <= 50 && !gone; k++ {
 				e.stepTo(t, k, id)
 				gone = e.super.String("SELECT count(*) FROM alert_instances WHERE rule_id = $1 AND labels->>'job' = 'a'", id) == "0"
 			}
 			if !gone {
-				t.Errorf("instance a kept 36 min after it went absent, want deleted after 15 min idle in Normal (a stale ack bit does not pin it)")
+				t.Logf("row: %s", e.super.String("SELECT state || ' ' || flags || ' ' || coalesce(idle_since::text, '-') || ' ' || eval_state::text FROM alert_instances WHERE rule_id = $1 AND labels->>'job' = 'a'", id))
+				t.Errorf("instance a kept 46 min after it went absent, want deleted after 15 min idle in Normal (a stale ack bit does not pin it)")
 			}
 		})
 	}
