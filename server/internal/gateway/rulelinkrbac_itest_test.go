@@ -401,8 +401,9 @@ func TestRBACCreateOtherTeam(t *testing.T) {
 	})
 }
 
-// TestRBACReplayUnreadableRule (ALR-104 no reveal, #629): a keyed create replays only to a caller
-// who can read the stored rule; anyone else gets 422 without the rule, live or deleted.
+// TestRBACReplayUnreadableRule (ALR-104 no reveal, #629, #527 §3.1): a keyed create replays only
+// to a caller who can read the stored rule; anyone else gets 403 idempotency_replay_forbidden
+// without the rule, live or deleted.
 func TestRBACReplayUnreadableRule(t *testing.T) {
 	rbacClusters(t, func(t *testing.T, e *rbacEnv) {
 		body := wrap(ruleSpec(t, "Keyed", "payments", rbacLink{board: e.b, panel: "p"}))
@@ -416,7 +417,7 @@ func TestRBACReplayUnreadableRule(t *testing.T) {
 			before := e.state(t)
 			r := call(t, e.h, "payments-editor-2", http.MethodPost, rbacRules, body, "Idempotency-Key", "k-1")
 			code, hint, _ := errOf(r)
-			if r.status != http.StatusUnprocessableEntity || code != "conflict" || hint["reason"] != "idempotency_key_reused" ||
+			if r.status != http.StatusForbidden || code != "forbidden" || hint["reason"] != "idempotency_replay_forbidden" ||
 				r.header.Get("ETag") != "" || r.header.Get("Location") != "" || bytes.Contains(r.raw, []byte(uid)) || r.body["spec"] != nil {
 				t.Errorf("%s: %d ETag %q Location %q %s", when, r.status, r.header.Get("ETag"), r.header.Get("Location"), r.raw)
 			}
@@ -434,6 +435,28 @@ func TestRBACReplayUnreadableRule(t *testing.T) {
 		if r.status != http.StatusCreated || r.header.Get("Idempotent-Replayed") != "true" || !bytes.Equal(r.raw, first.raw) ||
 			r.header.Get("ETag") != first.header.Get("ETag") {
 			t.Errorf("reader replay: %d replayed %q %s", r.status, r.header.Get("Idempotent-Replayed"), r.raw)
+		}
+	})
+}
+
+// TestBatchCreateBoardForbidden (T16-036, #527 §3.1): a batch whose spec 1 links a board the caller
+// cannot read is refused at that spec's link pointer, with nothing written.
+func TestBatchCreateBoardForbidden(t *testing.T) {
+	rbacClusters(t, func(t *testing.T, e *rbacEnv) {
+		before := e.state(t)
+		body := []byte(`{"rules":[{"spec":` + string(ruleSpec(t, "Batch one", "payments", rbacLink{board: e.b, panel: "p"})) +
+			`},{"spec":` + string(ruleSpec(t, "Batch two", "payments", rbacLink{board: e.d, panel: "q"})) + `}]}`)
+		r := call(t, e.h, "payments-editor", http.MethodPost, rbacRules+"/batch", body, "Idempotency-Key", "k-batch-b2")
+		code, hint, fields := errOf(r)
+		if r.status != http.StatusForbidden || code != "forbidden" || !slices.Equal(fields, []string{"/rules/1/spec/links/0/board rule.links.board.forbidden"}) ||
+			!reflect.DeepEqual(hint, map[string]any{"reason": "board.read", "request_access": map[string]any{"board": e.d}}) {
+			t.Fatalf("batch: %d %s", r.status, r.raw)
+		}
+		if after := e.state(t); after != before {
+			t.Errorf("state changed:\n%s\n%s", before, after)
+		}
+		if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM alert_rule_batch_idempotency"); n != 0 {
+			t.Errorf("%d batch keys, want 0", n)
 		}
 	})
 }

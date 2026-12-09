@@ -66,6 +66,11 @@ export interface InspectorHostProps {
   /** Board: JSON of the panel's [query, vis], or null when it is gone; Explore: `q`. */
   readonly originKey: (panelId: string | null) => string | null;
   readonly onEditQuery: (o: InspectOrigin) => void;
+  /**
+   * Create alert (#527 §3.4, T25-015): opens the alert of the inspected point and returns null, or
+   * returns why it cannot (shown under the chip). Absent: the action is disabled.
+   */
+  readonly onCreateAlert?: (req: InspectRequest) => string | null;
   readonly children: ReactNode;
 }
 

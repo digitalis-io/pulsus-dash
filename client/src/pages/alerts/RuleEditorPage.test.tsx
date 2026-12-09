@@ -212,6 +212,81 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
     });
   });
 
+  it('the widened Explore prefill: value, entity, the series matcher, filters, window (#527)', async () => {
+    const api = new StubApi();
+    const preview = vi.spyOn(api, 'previewAlertRule');
+    const create = vi.spyOn(api, 'createAlertRule');
+    const { router, user } = open('/t/demo/boards', api);
+    const from = Date.UTC(2026, 10, 19, 12);
+    const to = Date.UTC(2026, 10, 19, 13);
+    await act(async () => {
+      await router.navigate(
+        `/t/demo/alerts/rules/new?from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}&refresh=off`,
+        {
+          state: {
+            prefill: {
+              lang: 'promql',
+              query: 'up{job="checkout"}',
+              rate: 'on',
+              threshold: 1.2,
+              entityId: 'checkout-api',
+              series: { labels: { __name__: 'up', pod: 'a' } },
+              filters: [{ label: 'env', value: 'prod' }],
+            },
+          },
+        },
+      );
+    });
+    expect(((await field('Threshold value')) as HTMLInputElement).value).toBe('1.2');
+    expect(screen.getByText('Entity checkout-api')).toBeTruthy();
+    const matcher = screen.getByRole('checkbox', { name: 'Only this series: pod=a' });
+    expect(matcher).not.toBeChecked();
+    await waitFor(() => {
+      expect(preview).toHaveBeenCalled();
+    });
+    expect(preview.mock.calls.at(-1)?.[0]).toMatchObject({ from, to });
+    await user.type(await field('Title'), 'Checkout up');
+    await user.type(await field('Owner team'), 'payments');
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+    expect(create.mock.calls[0]?.[0].filters).toEqual([{ label: 'env', value: 'prod' }]);
+    expect(create.mock.calls[0]?.[0].condition).toMatchObject({ value: 1.2 });
+  });
+
+  it('the series matcher adds the series labels after the filters (#527)', async () => {
+    const api = new StubApi();
+    const create = vi.spyOn(api, 'createAlertRule');
+    const { router, user } = open('/t/demo/boards', api);
+    await act(async () => {
+      await router.navigate(NEW, {
+        state: {
+          prefill: {
+            lang: 'promql',
+            query: 'up',
+            threshold: 3,
+            series: { labels: { __name__: 'up', pod: 'a', env: 'prod' } },
+            filters: [{ label: 'env', value: 'prod' }],
+          },
+        },
+      });
+    });
+    await user.click(
+      await screen.findByRole('checkbox', { name: 'Only this series: pod=a, env=prod' }),
+    );
+    await user.type(await field('Title'), 'Up');
+    await user.type(await field('Owner team'), 'payments');
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+    expect(create.mock.calls[0]?.[0].filters).toEqual([
+      { label: 'env', value: 'prod' },
+      { label: 'pod', value: 'a' },
+    ]);
+  });
+
   it('keeps the draft through a conflict and saves mine', async () => {
     const api = new StubApi();
     const r = await api.createAlertRule(SPEC);
