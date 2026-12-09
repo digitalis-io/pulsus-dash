@@ -174,8 +174,8 @@ func TestConcurrentMigrate(t *testing.T) {
 					t.Errorf("exit %d stderr %q", r.code, r.stderr)
 				}
 			}
-			if v := versionOf(t, db); v != 25 {
-				t.Errorf("version %d, want 25", v)
+			if v := versionOf(t, db); v != 26 {
+				t.Errorf("version %d, want 26", v)
 			}
 			for _, table := range []string{"orgs", "install_state"} {
 				if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM "+table); n != 1 {
