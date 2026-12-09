@@ -141,6 +141,16 @@ export interface Api {
    * answer is the first create's, verbatim, marked `replayed`.
    */
   createAlertRule(spec: AlertRuleSpec, idempotencyKey?: string): Promise<CreatedAlertRule>;
+  /**
+   * Creates 1 to 8 rules in one request, all or none (#527 §3.1, `POST …/rules/batch`): the
+   * created rules in request order. The Idempotency-Key is kept with the answer, so a repeat
+   * answers the same rules (`replayed`); a stored rule the caller can no longer read is a
+   * `ReplayForbiddenError`.
+   */
+  createAlertRules(
+    specs: readonly AlertRuleSpec[],
+    idempotencyKey: string,
+  ): Promise<readonly CreatedAlertRule[]>;
   /** As create; a stale `etag` → `RuleConflictError`. */
   saveAlertRule(
     uid: string,

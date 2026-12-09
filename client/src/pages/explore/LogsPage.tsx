@@ -239,6 +239,11 @@ export function LogsPage() {
       },
     });
   }, [navigate, tenant, search, q, exploreFilters.filters]);
+  // The Inspector's Create alert (#527 §4.1): a log line or a volume bar has no series to seed.
+  const onInspectorAlert = useCallback((): string | null => {
+    onCreateAlert();
+    return null;
+  }, [onCreateAlert]);
 
   return (
     <InspectorHost
@@ -246,6 +251,7 @@ export function LogsPage() {
       filters={exploreFilters.filters}
       originKey={originKey}
       onEditQuery={onEditQuery}
+      onCreateAlert={onInspectorAlert}
     >
       <div className={cx(pageStyles['page'])}>
         <ContextSummary />

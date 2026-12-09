@@ -253,7 +253,7 @@ test.describe('e2e:inspector (fake)', () => {
         ]) {
           await expect(current(page).getByText(reason)).toBeVisible();
         }
-        await expect(current(page).locator('[data-action][aria-disabled="true"]')).toHaveCount(3);
+        await expect(current(page).locator('[data-action][aria-disabled="true"]')).toHaveCount(2);
         const boardUrlNow = page.url();
         const logs = current(page).locator('a[data-pivot="logs"]');
         const href = (await logs.getAttribute('href')) ?? '';

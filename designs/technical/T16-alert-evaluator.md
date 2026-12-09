@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.27-rc · 2026-12-09 |
+| **Version** | 1.28-rc · 2026-12-09 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -84,7 +84,7 @@ SCN-007).
 | [ALR-007](../product/07-alerting.md#alr-007--nodata-and-error-are-first-class) | §4.4 T16-003; §4.15 Unknown health for NoData/Error; §4.9 NoData and Error on the wire as `pulsus_state` ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)) | `itest:nodata-error-policies`; `itest:dispatch-webhook` |
 | [ALR-008](../product/07-alerting.md#alr-008--flapping-detection) | §4.4 T16-004; §4.16 flap counts | `prop:flapping-damping` |
 | [ALR-009](../product/07-alerting.md#alr-009--severity-maps-to-the-health-scale) | §4.4 T16-005 | `unit:severity-health-map`; `golden:alert-severity-views` |
-| [ALR-010](../product/07-alerting.md#alr-010--create-alert-from-every-inspector) | §5.1 `rules/prefill` from viewport query, entity, Context; §4.17 link kept on a board panel | `e2e:create-alert-from-inspector` |
+| [ALR-010](../product/07-alerting.md#alr-010--create-alert-from-every-inspector) | §4.17 a seed from the Inspector (series, entity, window, threshold; #527) and §5.1 `rules/prefill` (entity, SLO); §4.17 link kept on a board panel | `e2e:create-alert-from-inspector` |
 | [ALR-011](../product/07-alerting.md#alr-011--live-backtest-with-draggable-threshold) | §4.5 fetch once, simulate in the browser | `bench:backtest-drag` (< 16 ms per change on (b)) |
 | [ALR-013](../product/07-alerting.md#alr-013--notification-preview) | §4.5 step 4, §5.1 `preview` with the real renderer | `itest:notification-preview-parity` |
 | [ALR-014](../product/07-alerting.md#alr-014--blast-radius-for-entity-relative-templates) | §5.1 `rules/blast-radius` | `itest:template-blast-radius` |
@@ -152,7 +152,7 @@ SCN-007).
 | [ALR-087](../product/07-alerting.md#alr-087--alerting-survives-without-pulsusdb-ingest) | §4.7, T16-008: no ingest anywhere in the alerting path | `itest:alerting-no-ingest` |
 | [ALR-088](../product/07-alerting.md#alr-088--one-rule-model-with-optional-links) | §4.17, §5.3 one spec with optional `links`; T16-030 | `itest:rule-links-not-evaluated`; `unit:rule-spec-links`; `itest:rule-query-exec` (`TestPanelRuleEqualsQueryRule`) |
 | [ALR-089](../product/07-alerting.md#alr-089--a-rule-made-on-a-panel-keeps-its-link) | §4.17 Table 4.17b; T16-031 copy of refs, `vars`, `filters`, `plan_step_ms` | `e2e:panel-add-alert`; `unit:plan-parity` |
-| [ALR-090](../product/07-alerting.md#alr-090--promote-display-thresholds-to-alerts) | §4.17 promotion: prefill per step, `rules/batch` all or none | `e2e:promote-thresholds` |
+| [ALR-090](../product/07-alerting.md#alr-090--promote-display-thresholds-to-alerts) | §4.17 promotion: a draft per step (client-built, #527), `rules/batch` all or none | `e2e:promote-thresholds`; `itest:rule-batch` |
 | [ALR-091](../product/07-alerting.md#alr-091--alert-badge-in-the-panel-header) | T16-035 worst state per panel; §4.15 feed by `rule_uids` | `e2e:panel-alert-overlays`; `golden:panel-alert-overlays` |
 | [ALR-092](../product/07-alerting.md#alr-092--the-alert-line-is-not-a-display-threshold) | §4.17 overlay drawing; [T27](T27-time-series-style-axes-and-overlays.md) T27-013 | `golden:panel-alert-overlays` (dark, light, greyscale, forced colours) |
 | [ALR-093](../product/07-alerting.md#alr-093--firing-and-resolved-spans-on-the-time-axis) | T16-035 spans from `alert_transitions`; T27-013 lanes; problem series | `e2e:panel-alert-overlays`; `itest:board-overlays-read`; `unit:overlay-evidence` (`TestEvidence`, `TestEvidenceCut`, `TestEpisodes`, `TestLaneSpans`, `TestCap`) |
@@ -1505,10 +1505,25 @@ own labels and `entity_id`, is a problem series (T27-009).
 enlarged panel requests `POST …/alerting/backtest` (§4.5) for the draft and passes the result and the
 draft condition to the chart as overlays, so the backtest is drawn by the same chart. The handle is
 the VIZ-059 threshold gesture; its value change re-runs the TS state machine only (§4.5 step 2).
+*As built (#527 part A):* the panel's alert window (the kit's workspace window): the panel's own
+chart on the left, kept running, and a 400 px drawer on the right (link chip with the board version
+seen, entity chip, condition, the bound variables read only, "Only this series", details,
+notifications, rows; Save, Mod+S; Esc and Cancel drop the draft without a prompt). The draft is the
+window's own state. A save whose answer is not known freezes the draft and its Idempotency-Key in
+memory; a retry resends them only within 23 h of the first send on both the monotonic and the wall
+clock (and while they agree to within an hour), else the outcome is "could not confirm" with Check
+alerts; a 409 whose current spec is the one sent is that save's success. The backtest drawn on the
+chart, the handle, the lanes and the rule switcher are #673.
 
-**Promotion** (ALR-090): `POST …/alerting/rules/prefill` with `{source, promote: {ref, steps[]}}`
-returns one draft per step; the dialog posts them with one `POST …/alerting/rules/batch` that
-creates all or none.
+**Promotion** (ALR-090): one draft per display threshold step; the dialog posts them with one
+`POST …/alerting/rules/batch` that creates all or none. *As built (#527 part A):* the drafts are
+built in the client from a seed (the series, its `entity_id`, the window, a threshold over the
+visible values) and the panel (`draftFromPanel`: every ref at `max(1000, the run's step)`, the
+variables as the panel sends them (T16-034), the board's filters; the save keeps the closure of the
+condition's ref and links the panel at the board version seen with the panel's query hash). Every
+step but Watch is checked; Failing SEV1, Degraded SEV2, Watch SEV4; title "‹panel› · ‹label or
+state› ‹above|below› ‹value›". `rules/prefill` is not used for promotion or the panel entries; it
+stays the route for entity, SLO and owner prefill (ALR-001, ALR-015, T12).
 
 ## 5. Interfaces
 
@@ -1516,8 +1531,9 @@ creates all or none.
 
 | Interface | Purpose |
 |---|---|
-| `GET/POST/PUT /api/dash/v1/alerting/rules`, `…/rules/{id}/versions` | CRUD, versions (JSON; T11 versioning). A create may carry an `Idempotency-Key` (#629; 1–255 visible ASCII characters): the organisation's key is kept 24 h with the SHA-256 of the canonical spec; the create's 201 answer (uid, ETag, body) is stored with it in the create's transaction, and a repeat with the same spec writes nothing and answers that 201 verbatim with `Idempotent-Replayed: true`, even after the rule is edited or deleted, to a caller with `alert.rule.read` on the stored rule (live or deleted; #530), otherwise 422 `idempotency_key_reused` with no body, uid or ETag; another spec is 422 `idempotency_key_reused`; concurrent repeats wait on the key's claim and replay (T11 §4.6 `alert_rule_idempotency`) |
-| `POST /api/dash/v1/alerting/rules/prefill` | `{viewport query, entity, context, source?: {board, panel, refs, vars, filters}, promote?: {ref, steps}}` → draft rule (one per step when promoting) with kind (SLO burn if the entity has an SLO), suggested threshold from the visible data, route from owner, runbook and, with `source`, the link of §4.17 |
+| `GET/POST/PUT /api/dash/v1/alerting/rules`, `…/rules/{id}/versions` | CRUD, versions (JSON; T11 versioning). A create may carry an `Idempotency-Key` (#629; 1–255 visible ASCII characters): the organisation's key is kept 24 h with the SHA-256 of the canonical spec; the create's 201 answer (uid, ETag, body) is stored with it in the create's transaction, and a repeat with the same spec writes nothing and answers that 201 verbatim with `Idempotent-Replayed: true`, even after the rule is edited or deleted, to a caller with `alert.rule.read` on the stored rule (live or deleted; #530), otherwise 403 `forbidden` with `reason: idempotency_replay_forbidden` and no body, uid or ETag (#527; was 422); another spec, or a key a batch holds live, is 422 `idempotency_key_reused`; the key's advisory lock is taken first, so concurrent repeats wait and replay (T11 §4.6 `alert_rule_idempotency`) |
+| `POST /api/dash/v1/alerting/rules/batch` | 1 to 8 specs created in one transaction, all or none (#527, ALR-090): each spec checked as a create (fields at `/rules/<i>/spec`, a link's board at `/rules/<i>/spec/links/<j>/board`), 201 `{rules}` in request order without `ETag` or `Location`. Keyed as a create in its own table (T11 §4.6 `alert_rule_batch_idempotency`; hash of `batch\n[` and the canonical specs in order): a replay to a caller who can read every rule it made, else 403 `idempotency_replay_forbidden`; other specs, or a key a create holds live, 422. Both creates take the key's advisory lock before reading either table |
+| `POST /api/dash/v1/alerting/rules/prefill` | `{viewport query, entity, context, source?: {board, panel, refs, vars, filters}, promote?: {ref, steps}}` → draft rule (one per step when promoting) with kind (SLO burn if the entity has an SLO), suggested threshold from the visible data, route from owner, runbook and, with `source`, the link of §4.17. *#527:* the panel entries and promotion build their drafts in the client (§4.17); this route stays for entity, SLO and owner prefill (ALR-001, ALR-015, T12) |
 | `POST /api/dash/v1/alerting/rules/preview` | `{draft, from, to}` → the draft's condition ref planned as a tick of the saved rule (the evaluator's planner, `PlanWith`, in the interactive class) and run as a range query on the exact grid of the planned step (`planned`, `window`, range frames). No verdict; the backtest is `…/alerting/backtest`. `alert.rule.write`; at most 256 KiB, 7 d steps and 11 000 steps; every refusal before the run makes no PulsusDB call (#528) |
 | `POST /api/dash/v1/alerting/rules/blast-radius` | Template → instantiation count + currently-breaching list |
 | `POST /api/dash/v1/alerting/backtest` | `{rule, window, versions?}` → Arrow series stream + incidents JSON |
@@ -1682,7 +1698,7 @@ stores ship.
 | Route | `x-permission` | Purpose |
 |---|---|---|
 | `GET /api/dash/v1/alerting/rules?q=&link=linked\|standalone\|unlinked\|drifted&board=&team=&folder=&kind=&severity=&state=&limit=&cursor=` | `alert.rule.read` | List and search (ALR-102); `facets` counts per link value; permission-filtered in SQL (T11-024) |
-| `POST /api/dash/v1/alerting/rules`, `POST …/rules/batch` | `alert.rule.write` (+ `board.read` per link board) | Create one, or all-or-none for promotion |
+| `POST /api/dash/v1/alerting/rules`, `POST …/rules/batch` | `alert.rule.write` (+ `board.read` per link board) | Create one, or 1 to 8 all-or-none for promotion (#527: `AlertRuleBatch` `{rules: [{spec}]}` → `AlertRuleBatchCreated` `{rules}`; keyed with its own table; an unreadable replay is 403 `idempotency_replay_forbidden` on both) |
 | `GET` / `PUT` (If-Match) / `DELETE …/rules/{uid}` | `alert.rule.read` / `alert.rule.write` | Head with `linkStatus[]`; `409` on a stale ETag; `409 managed` per T11-019 |
 | `GET …/rules/{uid}/versions`, `…/versions/{n}` | `alert.rule.read` | Versions (ALR-046), link changes included |
 | `POST …/rules/{uid}/links` `{board, panel, refs}` or `{board, newPanel: true}` | `alert.rule.write` + `board.read` (`board.write` for `newPanel`) | Pin (ALR-101); a new version |
@@ -1931,6 +1947,7 @@ credentials.
 | 1.25-rc | 2026-12-08 | #633: T16-015 as built (integration and host limits, host limits empty until measured; admission and send logs; no overtaking until a digest's body is frozen; lossless splits; an unknown host fails closed; email digest mode; test and meta jobs exempt; capability-gated activation, the atomic deactivation, digest jobs invisible to N−1, the rollback procedure); T16-017 the `rate_limits_inactive` kind; §10 `itest:rate-limit-digest`, `itest:email-digest`, `itest:rate-limit-activation` |
 | 1.26-rc | 2026-12-09 | #640: §4.3 acks belong to an episode (the `episode` trigger), the ack transaction, Normal-only deletion; T16-026 an unfenced flag transition (as ADR-0073) delivered as `alerts.ack` frames in commit order; §4.8 the ack as a second outbox writer, consumed without folding, cutoff and cutover unchanged; §4.15 the v1 JSON feed as built; §4.16 MTTA per rule; §5.1 the ack and unack routes, the feed's upgrade, the summary's `acked` and `mttaMs`. Historical replay (`state-at`) moves to #666 |
 | 1.27-rc | 2026-12-09 | #530: T16-036 checks `board.read` at save on each link the save adds or changes; §4.17 and §5.3 the detach route ships (`x-permission-any`, 200 for readers, 204 with `If-Match` ignored for board-write-only callers, `alert_rule.detach`; unreadable rules answer 404), the "until #579" note keeps pin only; §5.1 a keyed replay needs `alert.rule.read` on the stored rule, otherwise 422 with no body |
+| 1.28-rc | 2026-12-09 | #527 part A: §4.17 promotion builds its drafts in the client from a seed and the panel, `rules/prefill` kept for entity, SLO and owner prefill; the inline editor as built (the workspace window, the frozen submission and its two-clock retry window; the backtest and handle are #673); §5.1 and §5.3 `POST …/rules/batch` (1 to 8, all or none, keyed as a create in its own table, cross-checked under the key's advisory lock), and a keyed replay the caller cannot read answers 403 `idempotency_replay_forbidden` (was 422) |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

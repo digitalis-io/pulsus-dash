@@ -89,8 +89,8 @@ func TestVersion(t *testing.T) {
 	if strings.Join(keys, ",") != "commit,go,schema,version" {
 		t.Errorf("keys = %v, want exactly commit, go, schema, version", keys)
 	}
-	if m["schema"] != float64(25) {
-		t.Errorf("schema = %v, want 25", m["schema"])
+	if m["schema"] != float64(26) {
+		t.Errorf("schema = %v, want 26", m["schema"])
 	}
 	if m["go"] != runtime.Version() {
 		t.Errorf("go = %v, want %s", m["go"], runtime.Version())
@@ -100,7 +100,7 @@ func TestVersion(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("version exit %d", r.code)
 	}
-	if !regexp.MustCompile(`^pulsus-dash \S+ \(commit \S+, go\S+, schema 25\)\n$`).MatchString(r.stdout) {
+	if !regexp.MustCompile(`^pulsus-dash \S+ \(commit \S+, go\S+, schema 26\)\n$`).MatchString(r.stdout) {
 		t.Errorf("version output %q", r.stdout)
 	}
 }

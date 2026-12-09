@@ -72,7 +72,8 @@ permissions, any one of which allows the operation.
 | Operation | `x-permission` | Checks, in order | A denied caller gets |
 |---|---|---|---|
 | `listAlertRules` | `alert.rule.read` | `ReadableRules`, then the SQL predicate, then each row re-checked against the list's snapshot | The rule absent from items, facets and pages |
-| `createAlertRule` | `alert.rule.write` | parse → data scope → write on `spec.ownerTeam` → `board.read` on each link's board → key claim → on a replay, read on the stored rule | 403, nothing written; an unreadable replay is 422 |
+| `createAlertRule` | `alert.rule.write` | parse → data scope → write on `spec.ownerTeam` → `board.read` on each link's board → key claim → on a replay, read on the stored rule | 403, nothing written; an unreadable replay is 403 `idempotency_replay_forbidden` (#527) |
+| `createAlertRules` (`…/rules/batch`, #527) | `alert.rule.write` | parse every spec → data scope → per spec: write on its `ownerTeam`, `board.read` on each link's board (pointer `/rules/<i>/spec/links/<j>/board`) → key claim → on a replay, read on every stored rule | 403, nothing written; an unreadable replay is 403 `idempotency_replay_forbidden` |
 | `getAlertRule`, `listAlertRuleVersions`, `getAlertRuleVersion` | `alert.rule.read` | read on the rule as the read's snapshot saw it | 404 `not_found`, as an unknown rule |
 | `updateAlertRule` | `alert.rule.write` | parse → data scope → under the row lock: read (404) → write on the head's team → write on the new team when it changes → `board.read` on each link the save adds or changes | 403, nothing written |
 | `deleteAlertRule`, `pauseAlertRule`, `resumeAlertRule` | `alert.rule.write` | under the row lock: read (404) → write on the head's team | 403 |
@@ -166,9 +167,10 @@ is about one member of the request body (a link's board). A data scope refusal s
 
 **Keyed replays.** A create that repeats an `Idempotency-Key` (#629) runs every create check first,
 then reads the rule the key created (deleted too) and asks `alert.rule.read` on it. A caller who can
-read it gets the stored 201 verbatim; anyone else gets `422 conflict` with
-`hint.reason` `idempotency_key_reused` and no uid, `ETag`, `Location` or rule, and nothing is
-written.
+read it gets the stored 201 verbatim; anyone else gets `403 forbidden` with `hint.reason`
+`idempotency_replay_forbidden` (#527; it was `422 idempotency_key_reused`) and no uid, `ETag`,
+`Location` or rule, and nothing is written. A batch (`…/rules/batch`) replays only to a caller who
+can read every rule it made.
 
 ## Author names
 

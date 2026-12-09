@@ -978,6 +978,28 @@ FROM alert_rule_versions v JOIN alert_rules r ON r.id = v.rule_id
 WHERE r.uid = 'k3v9q2x7m1p0ab' ORDER BY version DESC;
 ```
 
+## Upgrading to schema 26
+
+Migration 26 adds `alert_rule_batch_idempotency` (#527): the keys of the new `POST
+…/alerting/rules/batch` (the app's **Promote thresholds to alerts**), one new, empty table and its
+index under a 5 s lock timeout. Run `pulsus-dash migrate` with the new binary, then roll the
+replicas. A schema-25 replica never reads the table and serves its single creates as before; the
+batch route answers only on new replicas (an old one answers 404 or 405, and the app's **Retry**
+sends the same key again). Keys are random per submission, so an old replica's create never meets a
+batch's key. Rolling back needs no step: the table is left unused and its rows expire.
+
+Each created rule writes its own `alert_rule.create` audit event, and the server logs one line per
+batch, `alert rules created` with `op=batch`, `count` and `keyed` (a replay logs `alert rule batch
+replayed`). A replayed create or batch whose rule the caller can no longer read now answers `403`
+with `hint.reason` `idempotency_replay_forbidden` (it was a `422`); the app says the alert was
+saved but cannot be shown. To see the live batch keys of an organisation (bound as in
+[looking at the tables](#looking-at-the-tables)):
+
+```sql
+SELECT idem_key, created_at, rule_uids FROM alert_rule_batch_idempotency
+WHERE created_at > now() - interval '24 hours' ORDER BY created_at DESC;
+```
+
 ## Upgrading to schema 25
 
 Migration 25 adds the retention classes (#641): two new, empty tables, policies and functions

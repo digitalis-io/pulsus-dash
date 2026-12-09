@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/zeebo/xxh3"
 
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alertlinks"
@@ -63,6 +62,9 @@ type Service struct {
 	logger *slog.Logger
 	// pol is the redaction policy loader of the list's displayed titles (#576 review r1 #2).
 	pol redact.Loader
+	// beforeCommit, when set, runs at the end of a batch's transaction before its COMMIT (the
+	// itests' seam to hold a commit, #527).
+	beforeCommit func(ctx context.Context)
 }
 
 var _ core.AlertRules = (*Service)(nil)
@@ -384,179 +386,6 @@ func (s *Service) GetRule(ctx context.Context, rc *core.RequestCtx, uid string) 
 		return err
 	})
 	return out, err
-}
-
-// CreateRule validates spec and writes the rule at version 1 in the organisation's root folder,
-// owned by the caller, with its link rows, an alert_rule.create audit event whose diff adds the
-// whole spec, and a notification at commit.
-func (s *Service) CreateRule(ctx context.Context, rc *core.RequestCtx, raw []byte) (core.AlertRule, error) {
-	res, err := s.CreateRuleKeyed(ctx, rc, raw, "", nil)
-	return res.Rule, err
-}
-
-// CreateRuleKeyed is CreateRule with its 201 body (render's; nil renders none) and an
-// Idempotency-Key (#629; "" is none, else render is required). After the checks of a create (the
-// spec, the data scope), the create's transaction deletes up to 100 of the organisation's expired
-// keys and claims key for the new rule before inserting it; the answer (uid, ETag, body) is
-// stored with the key before COMMIT. When a live key (under 24 h old) holds it, nothing else is
-// written: the same canonical spec answers the stored answer verbatim (Replayed), whatever the
-// rule has become since, and another spec is core.ErrIdempotencyKeyReused. A concurrent create
-// with the same key waits for the first to commit, then replays it.
-func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw []byte, key core.IdempotencyKey, render core.RuleRender) (core.RuleCreateResult, error) {
-	if key != "" && !key.Valid() {
-		return core.RuleCreateResult{}, errInvalidKey
-	}
-	if key != "" && render == nil {
-		return core.RuleCreateResult{}, errNoRender
-	}
-	p, err := s.prepare(ctx, rc, raw)
-	if err != nil {
-		return core.RuleCreateResult{}, err
-	}
-	if err := s.checkCreate(ctx, rc, p.rule); err != nil {
-		return core.RuleCreateResult{}, err
-	}
-	diff, err := spec.Diff(nil, p.canon)
-	if err != nil {
-		return core.RuleCreateResult{}, err
-	}
-	var out core.AlertRule
-	var res core.RuleCreateResult
-	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, err := core.NewID()
-		if err != nil {
-			return fmt.Errorf("rules: new rule id: %w", err)
-		}
-		if key != "" {
-			holder, claimed, err := claimKey(ctx, tx, key, p.hash, id)
-			if err != nil || !claimed {
-				if err == nil {
-					err = s.checkReplay(ctx, rc, tx, holder.UID)
-				}
-				if err == nil {
-					res = core.RuleCreateResult{UID: holder.UID, ETag: holder.ETag, Body: holder.Response, Replayed: true}
-				}
-				return err
-			}
-		}
-		folder, err := tx.EnsureRootFolder(ctx)
-		if err != nil {
-			return err
-		}
-		shard := int16(xxh3.Hash(id[:]) % shards) //nolint:gosec // < 256
-		uid := ""
-		for range uidAttempts {
-			candidate, err := s.newUID()
-			if err != nil {
-				return err
-			}
-			ok, err := tx.InsertRule(ctx, id, candidate, folder, rc.Actor.ID, p.rule.Title, p.rule.Kind, shard)
-			if err != nil {
-				return err
-			}
-			if ok {
-				uid = candidate
-				break
-			}
-		}
-		if uid == "" {
-			return errNoFreeUID
-		}
-		if err := checkTenant(ctx, tx, p.rule); err != nil {
-			return err
-		}
-		rows, err := linkRows(p.rule)
-		if err != nil {
-			return err
-		}
-		if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: 1, SchemaVersion: rulespec.SchemaVersion,
-			Spec: p.canon, ContentHash: p.hash[:], Author: rc.Actor}); err != nil {
-			return err
-		}
-		if err := tx.ReplaceRuleLinks(ctx, id, rows); err != nil {
-			return err
-		}
-		ev, err := s.event(rc, "alert_rule.create", uid, diff)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.AppendAudit(ctx, ev); err != nil {
-			return err
-		}
-		if err := tx.NotifyRules(ctx, id); err != nil {
-			return err
-		}
-		if out, err = readBack(ctx, tx, uid); err != nil {
-			return err
-		}
-		res = core.RuleCreateResult{Rule: out, UID: out.UID, ETag: out.ETag}
-		if render == nil {
-			return nil
-		}
-		if res.Body, err = render(out); err != nil {
-			return fmt.Errorf("rules: render the create's answer: %w", err)
-		}
-		if key == "" {
-			return nil
-		}
-		return tx.SetRuleIdempotencyResponse(ctx, key, out.UID, out.ETag, res.Body)
-	})
-	if err != nil {
-		return core.RuleCreateResult{}, err
-	}
-	if res.Replayed {
-		s.logger.InfoContext(ctx, "alert rule create replayed", "op", "create", "rule", res.UID, "request_id", rc.RequestID)
-	} else {
-		s.logger.InfoContext(ctx, "alert rule saved", "op", "create", "rule", out.UID, "version", out.Version,
-			"links", len(out.LinkStatus), "keyed", key != "", "request_id", rc.RequestID)
-	}
-	return res, nil
-}
-
-// checkReplay asks alert.rule.read on the rule a held key created, deleted or not (#530 §4): a
-// caller who cannot read it gets core.ErrIdempotencyKeyReused, never the stored answer.
-func (s *Service) checkReplay(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, uid string) error {
-	ref, err := tx.RuleAuthzRef(ctx, uid)
-	if errors.Is(err, core.ErrNotFound) {
-		return core.ErrIdempotencyKeyReused
-	}
-	if err != nil {
-		return err
-	}
-	ok, err := s.authz.RuleAllowed(ctx, rc, core.PermRuleRead, ref)
-	if err != nil {
-		return authzFailed(err)
-	}
-	if !ok {
-		return core.ErrIdempotencyKeyReused
-	}
-	return nil
-}
-
-// claimKey prunes the organisation's expired keys and claims key for the rule id with the spec's
-// hash. When a live key holds it, claimed is false and holder is its row with the stored answer;
-// a holder sent with another spec is core.ErrIdempotencyKeyReused.
-func claimKey(ctx context.Context, tx *store.OrgTx, key core.IdempotencyKey, hash [32]byte, id uuid.UUID) (store.RuleKeyHolder, bool, error) {
-	var none store.RuleKeyHolder
-	if _, err := tx.PruneRuleIdempotencyKeys(ctx); err != nil {
-		return none, false, err
-	}
-	ok, err := tx.ClaimRuleIdempotencyKey(ctx, key, hash[:], id)
-	if err != nil || ok {
-		return none, ok, err
-	}
-	h, err := tx.RuleIdempotencyKey(ctx, key)
-	if errors.Is(err, core.ErrNotFound) {
-		// The claim found the key live as of this transaction's now(), so this is not a 404.
-		return none, false, errKeyUnreadable
-	}
-	if err != nil {
-		return none, false, err
-	}
-	if !bytes.Equal(h.RequestHash, hash[:]) {
-		return none, false, core.ErrIdempotencyKeyReused
-	}
-	return h, false, nil
 }
 
 // SaveRule saves spec as the next version when ifMatch equals the rule's ETag (T11-005). An

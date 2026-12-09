@@ -45,8 +45,11 @@ The sidebar's **Alerts** group holds **Rules** (`bell`); the breadcrumb is `Aler
 `Alerts / Rules` on the editor. No query text is ever in these URLs (T09). Explore's **Create
 alert** navigates to `alerts/rules/new` with the time Context only (its filter params dropped) and
 `state: {prefill: {lang, query, rate, filters}}`, where `filters` are Explore's active label filters
-as `{label, value}`. The editor reads the state once into ref A and `keep.filters`, then replaces
-the history entry with `state: null`, so Back, a reload or a copied link never carries the query.
+as `{label, value}`. From the Inspector (#527) the prefill also carries `series: {labels}`,
+`entityId` and `threshold` (`prefillWithSeed`, below): the condition's value, the **Entity** chip
+and an unchecked **Only this series** (`SeriesMatcher`). `isPrefill` checks every member. The
+editor reads the state once into ref A and `keep.filters`, then replaces the history entry with
+`state: null`, so Back, a reload or a copied link never carries the query.
 The Rules search box writes `q` 250 ms after typing stops (replace); any location the page did not
 make itself (Back, Forward, a link, the time picker; told apart by the location's key, so an entry
 with the same `q` counts) copies its `q` into the box and drops any write still waiting. The timer captures the router's
@@ -154,7 +157,9 @@ unchanged draft therefore answers the lost attempt's answer (`replayed: true`, r
 so the page reads the rule as it is now (a deleted one shows the page's not-found). A 422
 (`conflict` with `hint.reason` `idempotency_key_reused`: the draft changed after the lost attempt)
 keeps the outcome-unknown panel, says "This draft was sent before with other content and may have
-been created…", and drops the key, so the next Create anyway is a new create. The stub keeps keys
+been created…", and drops the key, so the next Create anyway is a new create. A 403
+`idempotency_replay_forbidden` (`ReplayForbiddenError`: the lost attempt was saved, but the rule can
+no longer be read, #527) says "Saved, but you no longer have access to view it". The stub keeps keys
 like the server, without expiry.
 
 **Conflict.** "Version ‹n› was saved by ‹who›. Your changes are kept." **Load their version** makes
@@ -243,7 +248,8 @@ rules[, query changed]".
 **Rows.** Each row (`[data-alert-rule]`) shows the state, title, severity, the condition chip in
 the panel's unit (`⚠ SEV2 > 1.5 s · 5m`; `inside 0.4k–1.6k`; `increase 10% over 15m`; `no data for
 10m`; other types `⚠ ‹SEV› ‹type›`; ` · ‹for›` left out when it is 0) and the link state (**In
-sync**, **Not checked**, or the drift messages with `≠`). **Edit** and **Open rule** go to
+sync**, **Not checked**, or the drift messages with `≠`). **Edit** opens the rule in the panel's
+alert window on a board ([below](#authoring-on-the-chart-527-part-a)); **Open rule** goes to
 `/t/{tenant}/alerts/rules/{uid}`, **Re-sync…** (drifted links) to its `#links`. **Detach** asks
 first, then reads the rule and saves it with `detachFromPanel` (the link of this board panel
 removed, every other kept), reading it again and retrying up to four times on a `409`; the board's
@@ -254,6 +260,92 @@ disabled ("Not available yet").
 ref is the rule's ref and whose raw key is a problem key: a merged run's keys are turned back with
 `refKey` (`displayedSource`), a single run's are raw. Without a ref (`condition.ref`, else the
 rule's single query ref) there is none. Part B draws them.
+
+## Authoring on the chart (#527 part A)
+
+Alerts are made and edited on a board panel, and from the Inspector on a board or in Explore. How
+to use them is in [Alerting](../user/alerting.md#alerts-on-panels); the routes are the create, the
+save and the [batch create](../server/alert-rules-api.md#batch-create). The backtest drawn on the
+chart, the threshold handle, the lanes and the rule switcher are
+[#673](https://github.com/digitalis-io/pulsus-dash/issues/673); drift, Compare and Re-sync are
+[#674](https://github.com/digitalis-io/pulsus-dash/issues/674). Designs: ALR-010, ALR-089, ALR-090,
+ALR-095 (the drawer, Save and Esc) in [07 Alerting](../../designs/product/07-alerting.md); T16-031
+and §4.17 (promotion, the inline editor) in [T16](../../designs/technical/T16-alert-evaluator.md);
+T25-015 in [T25](../../designs/technical/T25-inspector-and-pivots.md).
+
+| Path | What it holds |
+|---|---|
+| `src/alerts/seed.ts` | `AlertSeed` (the inspected series' key, labels and source ref, its `entity_id`, the window, a threshold), `seedFromInspect`, `withSeriesFilters`, `seriesValuesOf`, `prefillWithSeed` |
+| `src/alerts/fromPanel.ts` | `PanelSource`, `addAlertBlock`, `defaultConditionRef`, `suggestThreshold`, `visibleValues`, `ruleVarsOf`, `draftFromPanel`, `linkedSpec`, `promoteRows`, `promoteTitle`, `promoteSpecs` |
+| `src/alerts/submission.ts` | `useSubmission`, `RETRY_WINDOW_MS`, `CLOCK_MARGIN_MS`, `withinWindow` |
+| `src/alerts/authoring.ts` | `AuthoringRequest`, `AlertAuthoring`, `AlertAuthoringContext`, `AlertWindowPanelContext` |
+| `src/boards/editorState.ts` | `savedPanel(state, id)`: the head's data panel when the draft holds it unchanged |
+| `src/pages/board/PanelAlertAuthoring.tsx` | `PanelAlertMenuItems` (the menu's items), `PanelAlertMount` (the window or dialog of the open request) |
+| `src/pages/board/PanelAlertEditor.tsx`, `PromoteThresholdsDialog.tsx`, `SubmissionNotice.tsx`, `AlertAuthoring.module.css` | the alert window, the promote dialog and their pending and unresolved notices |
+| `src/pages/alerts/SeriesMatcher.tsx` | the Entity chip and **Only this series** (the window and the rule editor) |
+| `src/api/HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | `createAlertRules(specs, key)` (`POST …/rules/batch`); `ReplayForbiddenError` (403 `idempotency_replay_forbidden`); the stub's batch keys (replayed, cross-checked with the create's) |
+
+**Entries.** `BoardPage` holds the request (`{create, panelId, inspect?}`, `{edit, panelId, uid}`
+or `{promote, panelId}`) and provides `AlertAuthoringContext`; the panel frame reads only
+`AlertWindowPanelContext` (the open panel's id), so a draft edit renders no panel. The value's
+`savedPanel` reads the board when asked. The panel menu's **Add alert…** and, on a panel with
+display thresholds, **Promote thresholds to alerts…** are refused while `addAlertBlock` says so,
+with the reason as a muted second line: `unsaved` (the panel differs from the saved board; an alert
+links to a saved panel, ALR-089), `logs` (a LogQL log list) or `variables` (a variable it uses is
+not ready). The Inspector's **Create alert** on a board asks the same, shows a refusal under the
+chip for 4 s, else opens the window with the inspect; in Explore it builds the widened prefill and
+navigates. A row's **Edit** (the badge's list, the menu's list, the Inspector's Alerts) opens the
+window on the rule; outside a board it links to the rule page.
+
+**The seed and the draft.** The window opens from a seed fixed at open: a board inspect's series
+(its displayed key and source ref, `displayedSource`), its `entity_id`, the window, and
+`suggestThreshold` over the series' visible values (above: the largest rounded up to two
+significant digits; 1.437 → 1.5), else over the default ref's (the first expression, else the
+first query). `draftFromPanel` copies every panel ref at `planStepMs = max(1000, the run's step)`
+(no step before a run: the rule plans at its interval), a threshold above the value on the seed's
+ref, the variables as the panel sends them (`ruleVarsOf`: a value `[v]`, values, All as `[]` with
+its regex in `varAll`, T16-034) and the board's filters; the title is the panel's. The save is
+`linkedSpec`: the queries pruned to the closure of the condition's ref, and one link `{board,
+panel, refs: that closure, origin: true, source: {boardVersion: the version seen, queryHash: the
+panel's hash over the ref}}`.
+
+**The window.** `ModalDialog size="workspace" icon="bell"`: the panel's own `PanelBody` on the left
+(the run kept going while it is open), a 400 px drawer on the right on `surface-2` (8 px radius,
+elevation 2, a hairline separator, a 3 px top edge in the severity's colour): the link chip
+(`board › panel · refs · vversion · link not yet checked`), the Entity chip, the condition, the
+Variables (read only), **Only this series** (the series' labels but `__name__` added after the
+board's filters, each once, 20 at most), Details, Notifications, Labels & annotations, then Cancel
+and **Save rule** (Mod+S). A new rule is one `createAlertRule(linkedSpec, key)`; an edit is
+`saveAlertRule(uid, etag, specFromDraft)` with the links unchanged. A 409 whose `current.spec`
+equals the spec sent (canonical JSON) is that save's own success after a lost answer; another opens
+**This rule changed**; a managed rule says so. Done fills `['alertRule', uid]`, refreshes the board's
+overlays and the rules list, announces "Alert created: ‹title›" or "Saved version ‹n›" in the
+board's live region and closes. Esc or Cancel while idle closes with no prompt (ALR-095).
+
+**Lost answers (`useSubmission`).** `submit(body)` (from idle only) freezes the body with a new
+128-bit key and both clocks' times (`performance.now()` and `Date.now()`). A first attempt's 201 is
+`done`; a 403 `idempotency_replay_forbidden` is `savedHidden` (no result, nothing cached: "Saved,
+but you no longer have access to view it"); any other 4xx is `idle` with `error` (answered, so not
+created; the next submit takes a new key); a network error, a 5xx or an abort is `pending`.
+`pending` shows "No answer yet. Your changes are held until it is known." in the watch tint with
+**Retry** (the same body and key) and **Stop retrying**. A retry is sent only while `0 ≤ wall`, both
+elapsed times are under 23 hours (`RETRY_WINDOW_MS`, the server's 24 h less a margin) and they
+differ by at most an hour (`CLOCK_MARGIN_MS`); otherwise, or when a minute's check finds the window
+closed, the phase is `unresolved` and nothing is sent. A retry's 4xx is `unresolved` too: it never
+proves the first attempt was not created. `unresolved` says "We couldn't confirm whether this alert
+was saved." with **Check alerts** (the rules list filtered by the title, in a new tab, the draft
+kept) and **Discard and start over** (the opening draft, a new key next time). While the phase is
+`sending`, `retrying`, `pending` or `unresolved` every field, Save, Esc and Cancel are inert. All
+of it lives in memory: a reload forgets a pending save.
+
+**Promote.** `PromoteThresholdsDialog` (kit `ModalDialog`, `icon="bell"`) lists the panel's
+threshold steps (`promoteRows`: every step but Watch checked) with the state glyph, the title
+("‹panel› · ‹label, else state› ‹above|below› ‹value in the panel's unit›") and the severity (SEV1
+failing, SEV2 degraded, SEV4 watch); the Query select (only with more than one ref), For (`5m`)
+and the owner team. **Create alerts (n)** (**Choose at least one threshold** with none) sends
+`promoteSpecs` through `createAlertRules(specs, key)` under the same `useSubmission`; done
+announces "‹n› alerts created"; a 400's `/rules/<i>/spec…` message shows under the i-th checked
+row.
 
 ## Keyboard and accessibility
 
@@ -280,7 +372,12 @@ Unit (`npm test`): `src/alerts/{draft,condition,fieldErrors}.test.ts`, `preview.
 `src/shell/Sidebar.test.tsx`; `src/pages/explore/MetricsPageCreateAlert.test.tsx`; the board's
 linked rules: `src/alerts/{boardAlerts,states,ruleChip,problemKeys,linkIntent}.test.ts(x)`,
 `src/api/HttpApiOverlays.test.ts`, `src/pages/board/PanelAlerts.test.tsx`,
-`src/inspector/AlertsSection.test.tsx`. End to end,
-Chromium only: `e2e:standalone-rule-editor` (`e2e/standalone-rule-editor.spec.ts`),
-`golden:rule-editor` (`e2e/golden-rule-editor.spec.ts`) and `e2e:panel-alert-overlays`
-(`e2e/panel-alert-overlays.spec.ts`, part A).
+`src/inspector/AlertsSection.test.tsx`; authoring on the chart:
+`src/alerts/{fromPanel,seed,submission}.test.ts`,
+`src/pages/board/{PanelAlertEditor,PromoteThresholdsDialog,BoardPanelsAlertMenu}.test.tsx`, the
+Explore prefill in `RuleEditorPage.test.tsx` and the Create alert action in
+`src/inspector/Inspector.test.tsx`. End to end, Chromium only: `e2e:standalone-rule-editor`
+(`e2e/standalone-rule-editor.spec.ts`), `golden:rule-editor` (`e2e/golden-rule-editor.spec.ts`),
+`e2e:panel-alert-overlays` (`e2e/panel-alert-overlays.spec.ts`, part A), and `e2e:panel-add-alert`,
+`e2e:promote-thresholds`, `e2e:create-alert-from-inspector` and `e2e:alert-drawer-backtest` (part
+A) (`e2e/{panel-add-alert,promote-thresholds,create-alert-from-inspector,alert-drawer-backtest}.spec.ts`).

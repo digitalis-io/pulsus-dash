@@ -413,3 +413,87 @@ func (t *OrgTx) PruneRuleIdempotencyKeys(ctx context.Context) (int64, error) {
 	}
 	return n, nil
 }
+
+// LockIdempotencyKey takes the transaction's advisory lock on the organisation's key (#527 §3.2):
+// every keyed create and batch takes it before it reads either key table, so a create and a
+// batch with one key are serialised and the cross-table check cannot race.
+func (t *OrgTx) LockIdempotencyKey(ctx context.Context, key core.IdempotencyKey) error {
+	if err := t.q.LockIdempotencyKey(ctx, dbgen.LockIdempotencyKeyParams{OrgID: pgUUID(t.org), IdemKey: string(key)}); err != nil {
+		return fmt.Errorf("store: lock idempotency key: %w", err)
+	}
+	return nil
+}
+
+// RuleIdempotencyKeyLive reports whether a single create holds key live, answered or not.
+func (t *OrgTx) RuleIdempotencyKeyLive(ctx context.Context, key core.IdempotencyKey) (bool, error) {
+	ok, err := t.q.RuleIdempotencyKeyLive(ctx, dbgen.RuleIdempotencyKeyLiveParams{OrgID: pgUUID(t.org), IdemKey: string(key)})
+	if err != nil {
+		return false, fmt.Errorf("store: rule idempotency key live: %w", err)
+	}
+	return ok, nil
+}
+
+// BatchIdempotencyKeyLive reports whether a batch holds key live, answered or not.
+func (t *OrgTx) BatchIdempotencyKeyLive(ctx context.Context, key core.IdempotencyKey) (bool, error) {
+	ok, err := t.q.BatchIdempotencyKeyLive(ctx, dbgen.BatchIdempotencyKeyLiveParams{OrgID: pgUUID(t.org), IdemKey: string(key)})
+	if err != nil {
+		return false, fmt.Errorf("store: batch idempotency key live: %w", err)
+	}
+	return ok, nil
+}
+
+// BatchKeyHolder is the live row of a batch's Idempotency-Key (#527): the hash of the specs it was
+// sent with, the rules it made in request order and its 201 answer as sent.
+type BatchKeyHolder struct {
+	RequestHash []byte
+	UIDs        []string
+	Response    []byte
+}
+
+// ClaimBatchIdempotencyKey claims key for the batch about to be created with specs of hash. It
+// returns true when the key is now this batch's (new, or its row had expired); false when a live
+// row holds it, which BatchIdempotencyKey then reads.
+func (t *OrgTx) ClaimBatchIdempotencyKey(ctx context.Context, key core.IdempotencyKey, hash []byte) (bool, error) {
+	_, err := t.q.ClaimBatchIdempotencyKey(ctx, dbgen.ClaimBatchIdempotencyKeyParams{OrgID: pgUUID(t.org), IdemKey: string(key), RequestHash: hash})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: claim batch idempotency key: %w", err)
+	}
+	return true, nil
+}
+
+// SetBatchIdempotencyResponse records the 201 answer and the rules of the batch that claimed key,
+// in its transaction.
+func (t *OrgTx) SetBatchIdempotencyResponse(ctx context.Context, key core.IdempotencyKey, uids []string, body []byte) error {
+	err := t.q.SetBatchIdempotencyResponse(ctx, dbgen.SetBatchIdempotencyResponseParams{OrgID: pgUUID(t.org), IdemKey: string(key),
+		RuleUids: uids, Response: body})
+	if err != nil {
+		return fmt.Errorf("store: set batch idempotency response: %w", err)
+	}
+	return nil
+}
+
+// BatchIdempotencyKey reads the live row of a batch key, or core.ErrNotFound (also for a row
+// without its answer, which no committed batch leaves).
+func (t *OrgTx) BatchIdempotencyKey(ctx context.Context, key core.IdempotencyKey) (BatchKeyHolder, error) {
+	r, err := t.q.GetBatchIdempotencyKey(ctx, dbgen.GetBatchIdempotencyKeyParams{OrgID: pgUUID(t.org), IdemKey: string(key)})
+	if err != nil {
+		return BatchKeyHolder{}, notFound("batch idempotency key", err)
+	}
+	if len(r.RuleUids) == 0 || r.Response == nil {
+		return BatchKeyHolder{}, core.ErrNotFound
+	}
+	return BatchKeyHolder{RequestHash: r.RequestHash, UIDs: r.RuleUids, Response: r.Response}, nil
+}
+
+// PruneBatchIdempotencyKeys deletes up to 100 of the organisation's expired batch keys and returns
+// how many it deleted.
+func (t *OrgTx) PruneBatchIdempotencyKeys(ctx context.Context) (int64, error) {
+	n, err := t.q.PruneBatchIdempotencyKeys(ctx, pgUUID(t.org))
+	if err != nil {
+		return 0, fmt.Errorf("store: prune batch idempotency keys: %w", err)
+	}
+	return n, nil
+}

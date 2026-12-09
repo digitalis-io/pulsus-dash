@@ -52,6 +52,8 @@ const FADE_MS = 150;
 const CLOSE_MS = 200;
 /** "Couldn't copy" shows this long (T25-015). */
 const COPY_FAILED_MS = 4_000;
+/** Why Create alert was refused shows this long (#527 §4.1). */
+const REFUSAL_MS = 4_000;
 
 export interface InspectorProps {
   readonly ref?: Ref<HTMLElement | null>;
@@ -83,6 +85,11 @@ export interface InspectorProps {
   readonly resolveMembers: (panelId: string, runId: string) => MemberList | null;
   /** The inspected board panel, whose linked rules the Alerts section lists (#526); else null. */
   readonly panelId?: string | null;
+  /**
+   * Create alert (#527 §3.4, T25-015): opens the alert of the shown target, or returns why it
+   * cannot (shown under the chip for 4 s). Absent: the action's reason says it is unavailable.
+   */
+  readonly onCreateAlert?: () => string | null;
 }
 
 /** The path of the open request's views (T25 §4.8). */
@@ -241,6 +248,7 @@ export function Inspector({
   onEditQuery,
   resolveMembers,
   panelId = null,
+  onCreateAlert,
 }: InspectorProps) {
   const [layers, setLayers] = useState<Layers>(() => noLayers(scope));
   const next = nextLayers(layers, model, viewKey, scope);
@@ -382,6 +390,7 @@ export function Inspector({
               onEditQuery={onEditQuery}
               resolveMembers={resolveMembers}
               panelId={panelId}
+              {...(onCreateAlert === undefined ? {} : { onCreateAlert })}
               nav={nav}
               onEntry={onEntry}
               chrome={
@@ -428,6 +437,8 @@ interface ContentProps {
   readonly chrome?: ReactNode;
   /** The inspected board panel (#526): its Alerts section; a leaving layer shows none. */
   readonly panelId?: string | null;
+  /** Create alert (#527); a leaving layer has none. */
+  readonly onCreateAlert?: () => string | null;
 }
 
 /** One layer of the sheet's body: every section of one target. */
@@ -443,6 +454,7 @@ function Content({
   onDone,
   chrome,
   panelId = null,
+  onCreateAlert,
 }: ContentProps) {
   const [copyFailed, setCopyFailed] = useState(false);
   const failTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -563,7 +575,7 @@ function Content({
         )}
       </section>
       {!leaving && <AlertsSection panelId={panelId} />}
-      <ActionsSection model={m} />
+      <ActionsSection model={m} {...(onCreateAlert === undefined ? {} : { onCreateAlert })} />
     </div>
   );
 }
@@ -997,8 +1009,35 @@ function PivotsSection({ pivots }: { pivots: readonly Pivot[] }) {
   );
 }
 
-function ActionsSection({ model: m }: { model: InspectorModel }) {
+function ActionsSection({
+  model: m,
+  onCreateAlert,
+}: {
+  model: InspectorModel;
+  onCreateAlert?: () => string | null;
+}) {
   const base = useId();
+  // Why Create alert was refused (#527 §4.1), shown under the chips for 4 s.
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    [],
+  );
+  const press = (id: InspectorModel['actions'][number]['id']): void => {
+    if (id !== 'alert' || onCreateAlert === undefined) return;
+    const why = onCreateAlert();
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+    setRefusal(why);
+    if (why === null) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      setRefusal(null);
+    }, REFUSAL_MS);
+  };
   return (
     <section className={cx(styles['section'])} data-section="actions">
       <SectionTitle id="actions">{t('inspector.section.actions')}</SectionTitle>
@@ -1011,6 +1050,13 @@ function ActionsSection({ model: m }: { model: InspectorModel }) {
               aria-disabled={a.reason === null ? undefined : true}
               aria-describedby={a.reason === null ? undefined : `${base}-${a.id}`}
               data-action={a.id}
+              onClick={
+                a.reason === null
+                  ? () => {
+                      press(a.id);
+                    }
+                  : undefined
+              }
             >
               <Icon name={ACTION_ICON[a.id]} />
               {a.label}
@@ -1024,6 +1070,9 @@ function ActionsSection({ model: m }: { model: InspectorModel }) {
           </span>
         ))}
       </div>
+      <p className={cx(styles['copyFailed'])} role="status" data-action-refusal="">
+        {refusal ?? ''}
+      </p>
     </section>
   );
 }

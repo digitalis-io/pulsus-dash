@@ -37,6 +37,7 @@ const (
 	msgRuleTooNew      = "alert rule saved by a newer server version"
 	msgKeyInvalid      = "invalid Idempotency-Key"
 	msgKeyReused       = "Idempotency-Key was used with another request"
+	msgReplayForbidden = "the request was saved, but its rules cannot be read"
 	ruleCursorVersion  = 1
 	ruleCursorFixedLen = 9 // version byte + int64 µs
 )
@@ -53,6 +54,7 @@ type ruleRoutes struct{ d Deps }
 func (a *ruleRoutes) mount(r chi.Router) {
 	r.Get(rulesRoute, a.list)
 	r.Post(rulesRoute, a.create)
+	r.Post(rulesRoute+"/batch", a.createBatch)
 	r.Get(rulesRoute+"/{uid}", a.get)
 	r.Put(rulesRoute+"/{uid}", a.update)
 	r.Delete(rulesRoute+"/{uid}", a.remove)
@@ -258,10 +260,10 @@ func toVersionInfoJSON(v core.RuleVersionInfo) ruleVersionInfoJSON {
 	return ruleVersionInfoJSON{Version: v.Version, CreatedAt: v.CreatedAt.UTC(), Author: author(v.Author), Source: v.Source}
 }
 
-// fail answers a service error (§3.6): 400 for a spec refusal, 403 forbidden (#530) or
-// scope_denied, 404, 409 with the current head (and the submitted spec of a save) or managed, 428,
-// 503 for a spec of a newer server and for any store or authoriser error (logged unless
-// cancelled).
+// fail answers a service error (§3.6): 400 for a spec refusal, 403 forbidden (#530; a replay whose
+// rule cannot be read, #527) or scope_denied, 404, 409 with the current head (and the submitted
+// spec of a save) or managed, 428, 503 for a spec of a newer server and for any store or
+// authoriser error (logged unless cancelled).
 func (a *ruleRoutes) fail(ctx context.Context, w http.ResponseWriter, op string, err error, submitted json.RawMessage) {
 	var ve *rulespec.ValidationError
 	var ce *core.RuleConflictError
@@ -270,6 +272,10 @@ func (a *ruleRoutes) fail(ctx context.Context, w http.ResponseWriter, op string,
 	switch {
 	case errors.As(err, &ve):
 		writeRuleFields(w, msgInvalidRule, ve.Fields)
+	case errors.Is(err, core.ErrIdempotencyReplayForbidden):
+		// A replay whose stored rule the caller cannot read (#527 §3.1): no rule data.
+		WriteErrorBody(w, http.StatusForbidden, api.ErrorBody{Code: api.Forbidden, Message: msgReplayForbidden,
+			Hint: hint("reason", "idempotency_replay_forbidden")})
 	case errors.As(err, &fe):
 		writeForbidden(w, fe)
 	case errors.Is(err, core.ErrRuleManaged):
@@ -339,14 +345,8 @@ func ruleIdempotencyKey(w http.ResponseWriter, r *http.Request) (core.Idempotenc
 // ruleBody reads an AlertRuleWrite body to its end (413 past the 2 MiB limit of bodyLimit),
 // checks it with CheckEnvelope (400 "invalid request" with fields) and returns its spec's bytes.
 func ruleBody(w http.ResponseWriter, r *http.Request) (json.RawMessage, bool) {
-	body, err := io.ReadAll(r.Body)
-	var tooLarge *http.MaxBytesError
-	switch {
-	case errors.As(err, &tooLarge):
-		WriteError(w, http.StatusRequestEntityTooLarge, api.Invalid, "request body too large")
-		return nil, false
-	case err != nil:
-		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
+	body, ok := readRuleBody(w, r)
+	if !ok {
 		return nil, false
 	}
 	if fields := rulespec.CheckEnvelope(body); len(fields) > 0 {
@@ -361,6 +361,22 @@ func ruleBody(w http.ResponseWriter, r *http.Request) (json.RawMessage, bool) {
 		return nil, false
 	}
 	return env.Spec, true
+}
+
+// readRuleBody reads a rule route's body to its end: false (after a 413 past the 2 MiB limit of
+// bodyLimit, or a 400) when it cannot.
+func readRuleBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(r.Body)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		WriteError(w, http.StatusRequestEntityTooLarge, api.Invalid, "request body too large")
+		return nil, false
+	case err != nil:
+		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
+		return nil, false
+	}
+	return body, true
 }
 
 // encodeRuleCursor is the unpadded base64url of 0x01 ‖ the head time in µs (int64, big-endian) ‖
@@ -493,8 +509,7 @@ func (a *ruleRoutes) create(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := a.d.AlertRules.CreateRuleKeyed(r.Context(), ruleRC(r.Context()), spec, key, renderRule)
 	if errors.Is(err, core.ErrIdempotencyKeyReused) {
-		WriteErrorBody(w, http.StatusUnprocessableEntity, api.ErrorBody{Code: api.Conflict, Message: msgKeyReused,
-			Hint: hint("reason", "idempotency_key_reused")})
+		writeKeyReused(w)
 		return
 	}
 	if err != nil {
@@ -510,6 +525,12 @@ func (a *ruleRoutes) create(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_, _ = w.Write(res.Body)
+}
+
+// writeKeyReused answers a key live with another request (#629, #527): 422 with no rule data.
+func writeKeyReused(w http.ResponseWriter) {
+	WriteErrorBody(w, http.StatusUnprocessableEntity, api.ErrorBody{Code: api.Conflict, Message: msgKeyReused,
+		Hint: hint("reason", "idempotency_key_reused")})
 }
 
 // renderRule is a created rule's 201 body, as writeJSON writes it: stored with an Idempotency-Key

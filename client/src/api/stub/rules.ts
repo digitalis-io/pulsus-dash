@@ -152,6 +152,11 @@ export class StubRules {
   private readonly states = new Map<string, StubRuleState>();
   /** Idempotency-Keys of creates (#629): the canonical spec each was sent with and its rule. */
   private readonly keys = new Map<string, { readonly canon: string; readonly answer: AlertRule }>();
+  /** The batches' keys (#527): their specs and their answers, in request order. */
+  private readonly batchKeys = new Map<
+    string,
+    { readonly canon: string; readonly answer: readonly AlertRule[] }
+  >();
   private next = 1;
   private last = 0;
 
@@ -255,6 +260,11 @@ export class StubRules {
   create(spec: AlertRuleSpec, idempotencyKey?: string): CreatedAlertRule {
     this.check(spec);
     const canon = canonicalJson(spec);
+    if (idempotencyKey !== undefined && this.batchKeys.has(idempotencyKey)) {
+      throw new ApiError('conflict', 'Idempotency-Key was used with another request', {
+        detail: { hint: { reason: 'idempotency_key_reused' } },
+      });
+    }
     if (idempotencyKey !== undefined) {
       const held = this.keys.get(idempotencyKey);
       if (held !== undefined) {
@@ -273,6 +283,42 @@ export class StubRules {
     if (idempotencyKey !== undefined) {
       this.keys.set(idempotencyKey, { canon, answer: structuredClone(answer) });
     }
+    return answer;
+  }
+
+  /**
+   * As the server's `rules/batch` (#527 §3.1): 1 to 8 specs created all or none, each refusal at
+   * its `/rules/<i>/spec` pointer; the key replays the same specs' answer, and is refused (422) with
+   * other specs or when a single create holds it (and the other way round, in `create`).
+   */
+  createBatch(specs: readonly AlertRuleSpec[], idempotencyKey: string): CreatedAlertRule[] {
+    if (specs.length < 1 || specs.length > 8) {
+      throw new ApiError('invalid', 'invalid request', {
+        fields: [{ pointer: '/rules', messageKey: 'rule.batch.count' }],
+      });
+    }
+    const fields = specs.flatMap((spec, i) => {
+      try {
+        this.check(spec);
+        return [];
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.kind !== 'invalid') throw e;
+        return e.fields.map((f) => ({ ...f, pointer: `/rules/${String(i)}/spec${f.pointer}` }));
+      }
+    });
+    if (fields.length > 0) throw new ApiError('invalid', 'invalid alert rule', { fields });
+    const canon = JSON.stringify(specs.map((s) => canonicalJson(s)));
+    const held = this.batchKeys.get(idempotencyKey);
+    if (this.keys.has(idempotencyKey) || (held !== undefined && held.canon !== canon)) {
+      throw new ApiError('conflict', 'Idempotency-Key was used with another request', {
+        detail: { hint: { reason: 'idempotency_key_reused' } },
+      });
+    }
+    if (held !== undefined) {
+      return held.answer.map((a) => ({ ...structuredClone(a), replayed: true as const }));
+    }
+    const answer = specs.map((spec) => this.create(spec));
+    this.batchKeys.set(idempotencyKey, { canon, answer: structuredClone(answer) });
     return answer;
   }
 

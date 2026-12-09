@@ -191,8 +191,8 @@ A fanned-out variable must be the whole value of a positive matcher, `{service="
 Link states (in sync, drifted, unlinked) and re-sync are
 [#579](https://github.com/digitalis-io/pulsus-dash/issues/579); until then every link reads
 `unverified`. The panel badges, alert lines and alert lanes are
-[#526](https://github.com/digitalis-io/pulsus-dash/issues/526), authoring on the chart is
-[#527](https://github.com/digitalis-io/pulsus-dash/issues/527). A rule written in the
+[#526](https://github.com/digitalis-io/pulsus-dash/issues/526); making and editing a rule on the
+chart is described in [alerts on panels](#alerts-on-panels). A rule written in the
 [rule editor](#writing-a-rule-in-the-app) is pinned to a chart, or detached from one, by saving it
 with its links changed.
 
@@ -214,9 +214,12 @@ tooltip), or **Never**. During an upgrade a server of the previous version shows
 history.
 
 From Explore, **Create alert** (beside Run) opens a new rule with the query you ran as query A,
-with the rate chip's choice (rate off is kept) and Explore's label filters. Nothing of the query
-goes into the address: it is handed over once, and a reload or a shared link starts from an empty
-rule.
+with the rate chip's choice (rate off is kept) and Explore's label filters. **Create alert** in the
+Inspector of an Explore chart does the same and also carries the point you inspected: the
+threshold (just above the largest value that series shows), its `entity_id` as an **Entity** chip
+and **Only this series**, unchecked, which adds the series' labels to the filters. The window is
+the one you were looking at. Nothing of the query goes into the address: it is handed over once,
+and a reload or a shared link starts from an empty rule.
 
 ### The editor
 
@@ -779,7 +782,8 @@ A board shows the alert rules linked to each of its panels (#526; the alert line
 - **The list.** Press the badge, or choose **Alerts (n)** in the panel menu, to list every rule
   linked to the panel: its state, title, severity, condition (`⚠ SEV2 > 1.5 s · 5m`: above 1.5
   seconds for 5 minutes, in the panel's unit) and its link (**In sync**, **Not checked**, or what
-  changed). **Edit** and **Open rule** open the rule; **Re-sync…** opens its links when the query
+  changed). **Edit** opens the rule on the panel ([below](#making-an-alert-on-a-panel));
+  **Open rule** opens the rule page; **Re-sync…** opens its links when the query
   changed; **Detach** removes the link to this panel after asking (the rule keeps running, and its
   other links stay; see [who may detach](#who-may-add-edit-and-detach-rules)). A rule managed from
   its source says "This rule is managed from its source and can't be detached here."; without the
@@ -789,6 +793,48 @@ A board shows the alert rules linked to each of its panels (#526; the alert line
   at once with **Refresh now**. If the read fails, every badge and row is removed, an open list says
   **Alerts unavailable** and the board says **Alerts could not be loaded.**; they return with the
   next read that succeeds. Rules you may not read are never shown.
+
+### Making an alert on a panel
+
+- **Add alert…** in the panel menu opens the panel's alert window: the panel's chart on the left
+  and the rule on the right. The rule starts as the panel: every query (A, B, C = `A / B` …) at the
+  panel's step, the board's variables as they are set now (a value, values, or **All**) and the
+  board's filters, with a threshold just above the largest value the panel shows (rounded to two
+  significant digits) on its expression, else its first query. The title is the panel's; the owner
+  team is the one you last used in this browser. The chip at the top names the board, the panel,
+  the queries and the board version the alert links to; the link is "not yet checked" until link
+  states arrive.
+- **Create alert** in the Inspector of a board point opens the same window on the series you
+  inspected: its query (B, say, when B drew it), a threshold over that series' values, its
+  `entity_id` as an **Entity** chip and **Only this series**, which adds its labels to the filters
+  after the board's (20 filters at most).
+- **Promote thresholds to alerts…** (on a panel with display thresholds) lists each step: its
+  state, the rule it makes ("CPU · failing above 95 %") and its severity (Failing SEV1, Degraded
+  SEV2, Watch SEV4). Every step but Watch is checked. Choose the query (on a panel with more than
+  one), **For** (5m) and the owner team, then **Create alerts (n)**: all of them are made, or none.
+- **Edit** in a panel's list (or in the Inspector's Alerts) opens the rule in the same window.
+  **Save rule** (Mod+S) saves the next version with its links unchanged; **Esc** or **Cancel**
+  closes it and drops your changes without asking.
+
+An alert links to the saved board: while the panel has unsaved changes, **Add alert…**, **Promote**
+and the Inspector's **Create alert** say "Save the board first: an alert links to a saved panel".
+A log list has no values to alert on (use a LogQL metric query), and a panel whose variables are
+still loading waits for them. Saving the alert never changes the board.
+
+**When the answer is lost.** If saving gets no answer (the network dropped, the server failed),
+the window says "No answer yet. Your changes are held until it is known." and keeps your changes,
+read only. **Retry** sends exactly the same thing again: if the first attempt was saved, the
+server answers with that alert instead of making a second one. **Stop retrying** gives up. After 23
+hours, or if your computer's clock jumps, or if a retry is refused, the window says "We couldn't
+confirm whether this alert was saved.": **Check alerts** opens the rules list filtered by the
+title in a new tab, and **Discard and start over** returns to the alert as it opened. If the alert
+was saved but you can no longer see it (your access changed), the window says "Saved, but you no
+longer have access to view it". A reload forgets a save whose answer was lost: check the rules
+list.
+
+The backtest drawn on the chart, dragging the threshold, the alert lanes and switching between a
+panel's rules come next ([#673](https://github.com/digitalis-io/pulsus-dash/issues/673)); drift,
+**Compare** and **Re-sync** after that ([#674](https://github.com/digitalis-io/pulsus-dash/issues/674)).
 
 ## Test sends
 
@@ -915,7 +961,9 @@ here.
 | Anomaly and SLO conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
 | Linked rules on board panels: badge, list, menu, Inspector, detach | available ([alerts on panels](#alerts-on-panels)) |
 | The alert line, lanes, ⚠/✓ marks and problem series on panel charts | coming, [#526](https://github.com/digitalis-io/pulsus-dash/issues/526) |
-| Authoring on the chart | coming, [#527](https://github.com/digitalis-io/pulsus-dash/issues/527) |
+| Authoring on the chart: Add alert, Create alert from the Inspector (boards and Explore), Promote thresholds, Edit in the panel's window | available ([making an alert on a panel](#making-an-alert-on-a-panel)) |
+| The backtest on the chart, the threshold handle, lanes and the rule switcher | coming, [#673](https://github.com/digitalis-io/pulsus-dash/issues/673) |
+| Drift, Compare and Re-sync on the chart | coming, [#674](https://github.com/digitalis-io/pulsus-dash/issues/674) |
 | Rules list and the standalone rule editor: conditions, preview at the rule's step, labels, annotations, notifications, pin and detach | available ([writing a rule in the app](#writing-a-rule-in-the-app)) |
 | Backtest figures in the editor, alert line and lane, pin as a new panel | coming, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |
 | Full rule list filters, rules as code | coming, [#529](https://github.com/digitalis-io/pulsus-dash/issues/529) |

@@ -84,12 +84,19 @@ export interface RuleDraft {
   readonly present: ReadonlySet<PresentKey>;
 }
 
-/** What Explore's Create alert hands the editor in navigation state (§3.5). */
+/**
+ * What Explore's Create alert hands the editor in navigation state (§3.5). From the Inspector
+ * (#527 §3.3) it carries the inspected series' labels (offered as "Only this series"), its
+ * `entity_id` and a threshold over its visible values (the condition's value).
+ */
 export interface ExplorePrefill {
   readonly lang: QueryLang;
   readonly query: string;
   readonly rate?: 'on' | 'off';
   readonly filters?: readonly { readonly label: string; readonly value: string }[];
+  readonly series?: { readonly labels: Readonly<Record<string, string>> };
+  readonly entityId?: string;
+  readonly threshold?: number;
 }
 
 /** The owner team last saved in this browser (no teams until T10). */
@@ -236,7 +243,10 @@ export function draftFromSpec(s: AlertRuleSpec): RuleDraft {
   };
 }
 
-/** Explore's query as ref A of `d` (§3.5): rate off is `rate: "off"`; the filters are kept. */
+/**
+ * Explore's query as ref A of `d` (§3.5): rate off is `rate: "off"`; the filters are kept; a
+ * threshold (#527) is the condition's value.
+ */
 export function draftFromExplore(d: RuleDraft, p: ExplorePrefill): RuleDraft {
   const filters = p.filters ?? [];
   return {
@@ -245,9 +255,45 @@ export function draftFromExplore(d: RuleDraft, p: ExplorePrefill): RuleDraft {
     queries: [
       { ref: 'A', kind: 'query', text: p.query, ...(p.rate === 'off' ? { rate: 'off' } : {}) },
     ],
-    condition: { ...d.condition, ref: 'A' },
+    condition: {
+      ...d.condition,
+      ref: 'A',
+      ...(p.threshold === undefined ? {} : { value: String(p.threshold) }),
+    },
     keep: filters.length === 0 ? d.keep : { ...d.keep, filters },
   };
+}
+
+const isStringMap = (v: unknown): v is Readonly<Record<string, string>> =>
+  typeof v === 'object' &&
+  v !== null &&
+  !Array.isArray(v) &&
+  Object.values(v).every((x) => typeof x === 'string');
+
+/** Whether `v` is an `ExplorePrefill` (navigation state is anything a history entry held). */
+export function isPrefill(v: unknown): v is ExplorePrefill {
+  if (typeof v !== 'object' || v === null) return false;
+  const p = v as Record<string, unknown>;
+  if ((p['lang'] !== 'promql' && p['lang'] !== 'logql') || typeof p['query'] !== 'string') {
+    return false;
+  }
+  const series = p['series'];
+  if (
+    series !== undefined &&
+    !(
+      typeof series === 'object' &&
+      series !== null &&
+      isStringMap((series as { labels?: unknown }).labels)
+    )
+  ) {
+    return false;
+  }
+  const entity = p['entityId'];
+  const threshold = p['threshold'];
+  return (
+    (entity === undefined || typeof entity === 'string') &&
+    (threshold === undefined || (typeof threshold === 'number' && Number.isFinite(threshold)))
+  );
 }
 
 /** The condition members its type reads, as typed. */
