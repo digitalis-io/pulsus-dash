@@ -44,8 +44,8 @@ import styles from './Alerts.module.css';
 
 /** The search waits this long after the last key (§3.6). */
 export const FILTER_DEBOUNCE_MS = 150;
-/** The key of the "Show more" row; never a uid (uids are `[a-z0-9-]`). */
-const MORE = '\u0000more';
+/** The key of the "Show more" row; never a uid (uids are `[a-z0-9-]`, no underscore). */
+const MORE = '__more';
 /** The most pages a URL value's lookup reads before it shows the raw value. */
 const RESOLVE_PAGES = 40;
 

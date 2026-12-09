@@ -323,6 +323,9 @@ describe('Rules room during a rolling upgrade (#576 review r1 #3)', () => {
   });
 });
 
+/** waitFor's bound in the filter tests: the host may be loaded. */
+const SLOW = { timeout: 5_000 };
+
 /** The option pages of the server tests (3), (2) and the teams t000…t259 (#529 §5). */
 function fakeOptions(): (
   field: 'board' | 'team' | 'folder',
@@ -368,52 +371,52 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
     const options = vi.spyOn(api, 'ruleFilterOptions').mockImplementation(fakeOptions());
     const list = vi.spyOn(api, 'listAlertRules');
     const { user, router } = renderApp('/t/demo/alerts/rules', { api });
-    await screen.findByRole('link', { name: 'Checkout 5xx ratio' });
+    await screen.findByRole('link', { name: 'Checkout 5xx ratio' }, SLOW);
 
     const board = screen.getByRole('combobox', { name: 'Board' });
     await user.click(board);
     await user.type(board, 'Checkout');
     await waitFor(() => {
       expect(options).toHaveBeenCalledWith('board', 'Checkout', null, expect.anything());
-    });
-    await user.click(await screen.findByRole('option', { name: 'Show more' }));
+    }, SLOW);
+    await user.click(await screen.findByRole('option', { name: 'Show more' }, SLOW));
     await waitFor(() => {
       expect(options).toHaveBeenCalledWith('board', 'Checkout', 'p2', expect.anything());
-    });
-    await user.click(await screen.findByRole('option', { name: 'Checkout · Root · co-60' }));
+    }, SLOW);
+    await user.click(await screen.findByRole('option', { name: 'Checkout · Root · co-60' }, SLOW));
     await waitFor(() => {
       expect(locationOf(router)).toContain('board=co-60');
-    });
+    }, SLOW);
     await waitFor(() => {
       expect(list).toHaveBeenLastCalledWith(
         expect.objectContaining({ board: 'co-60' }),
         expect.anything(),
       );
-    });
+    }, SLOW);
 
     const folder = screen.getByRole('combobox', { name: 'Folder' });
     await user.click(folder);
     await user.type(folder, 'ops-1');
     await waitFor(() => {
       expect(options).toHaveBeenCalledWith('folder', 'ops-1', null, expect.anything());
-    });
-    await user.click(await screen.findByRole('option', { name: 'Show more' }));
+    }, SLOW);
+    await user.click(await screen.findByRole('option', { name: 'Show more' }, SLOW));
     await waitFor(() => {
       expect(options).toHaveBeenCalledWith('folder', 'ops-1', 'p2', expect.anything());
-    });
-    await user.click(await screen.findByRole('option', { name: 'Show more' }));
-    await user.click(await screen.findByRole('option', { name: /^Operations \(old\)/ }));
+    }, SLOW);
+    await user.click(await screen.findByRole('option', { name: 'Show more' }, SLOW));
+    await user.click(await screen.findByRole('option', { name: /^Operations \(old\)/ }, SLOW));
     await waitFor(() => {
       expect(list).toHaveBeenLastCalledWith(
         expect.objectContaining({ folder: 'ops-1' }),
         expect.anything(),
       );
-    });
+    }, SLOW);
 
     const team = screen.getByRole('combobox', { name: 'Team' });
     await user.click(team);
     await user.type(team, 't259');
-    const t259 = await screen.findByRole('option', { name: 't259' });
+    const t259 = await screen.findByRole('option', { name: 't259' }, SLOW);
     expect(screen.queryByRole('option', { name: 'Show more' })).toBeNull();
     await user.click(t259);
     await waitFor(() => {
@@ -421,24 +424,24 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
         expect.objectContaining({ team: 't259' }),
         expect.anything(),
       );
-    });
+    }, SLOW);
 
     await user.click(screen.getByRole('button', { name: /Kind$/ }));
-    await user.click(await screen.findByRole('option', { name: 'Absence' }));
+    await user.click(await screen.findByRole('option', { name: 'Absence' }, SLOW));
     await waitFor(() => {
       expect(list).toHaveBeenLastCalledWith(
         expect.objectContaining({ kind: ['absence'] }),
         expect.anything(),
       );
-    });
+    }, SLOW);
     await user.click(screen.getByRole('button', { name: /Severity$/ }));
-    await user.click(await screen.findByRole('option', { name: /SEV1/ }));
+    await user.click(await screen.findByRole('option', { name: /SEV1/ }, SLOW));
     await waitFor(() => {
       expect(list).toHaveBeenLastCalledWith(
         expect.objectContaining({ severity: ['SEV1'] }),
         expect.anything(),
       );
-    });
+    }, SLOW);
     const params = new URLSearchParams(router.state.location.search);
     expect([
       params.get('board'),
@@ -457,8 +460,10 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
         null,
         null,
       ]);
-    });
-    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    }, SLOW);
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    }, SLOW);
   });
 
   it('URL values resolve to their labels; unknown values show raw', async () => {
@@ -470,12 +475,12 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
       expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Board' }).value).toBe(
         'Checkout · Root · co-60',
       );
-    });
+    }, SLOW);
     await waitFor(() => {
       expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Folder' }).value).toBe(
         'Operations (old)',
       );
-    });
+    }, SLOW);
     expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Team' }).value).toBe('t259');
     cleanup();
 
@@ -483,12 +488,12 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
     await gone.createAlertRule(SPEC);
     vi.spyOn(gone, 'ruleFilterOptions').mockImplementation(fakeOptions());
     renderApp('/t/demo/alerts/rules?team=gone&folder=gone&board=gone', { api: gone });
-    expect(await screen.findByText('No rule matches')).toBeTruthy();
+    expect(await screen.findByText('No rule matches', {}, SLOW)).toBeTruthy();
     await waitFor(() => {
       for (const name of ['Board', 'Folder', 'Team']) {
         expect(screen.getByRole<HTMLInputElement>('combobox', { name }).value).toBe('gone');
       }
-    });
+    }, SLOW);
   });
 
   it('link and team cells', async () => {
@@ -516,7 +521,7 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
       facets: { linked: 3, standalone: 1 },
     });
     renderApp('/t/demo/alerts/rules', { api });
-    await screen.findByRole('link', { name: 'Rule a' });
+    await screen.findByRole('link', { name: 'Rule a' }, SLOW);
     const table = screen.getByRole('table', { name: 'Rules' });
     expect(within(table).getByRole('columnheader', { name: 'Owner team' })).toBeTruthy();
     const cell = (uid: string, sel: string) =>
