@@ -257,7 +257,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The values of a rule list filter (#529): the linked live boards, the owner teams or the folders of the live rules the caller can read whose label or value contains q (ASCII case-insensitive; absent: all), in keyset pages of at most `limit` by label then value (byte order). A value is offered only while a rule carrying it passes the read check (T11-024, #530), and a board only while the caller holds board.read on it. A team is {value, label: the team}; a folder {uid, title, detail: uid}; a board {uid, title, detail: "‹folder title› · ‹uid›"}. One READ ONLY snapshot, 5 s statement timeout; a restricted data scope is refused as for the list. Hand-written handler; excluded from server generation. */
+        /** @description The values of a rule list filter (#529): the linked live boards, the owner teams or the folders of the live rules the caller can read whose label or value contains q (ASCII case-insensitive; absent: all), in keyset pages of at most `limit` by label then value (byte order). A value is offered only while a rule carrying it passes the read check (T11-024, #530), and a board only while the caller holds board.read on it. A team is {value, label: the team}; a folder {uid, title, detail: uid}; a board {uid, title, detail: "‹folder title› · ‹uid›"}. One READ ONLY snapshot under one 5 s deadline over the whole read (transaction, pages and permission checks), past which it answers 503 with no items; a restricted data scope is refused as for the list. Hand-written handler; excluded from server generation. */
         get: operations["listAlertRuleFilterOptions"];
         put?: never;
         post?: never;

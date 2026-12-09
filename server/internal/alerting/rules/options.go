@@ -2,7 +2,9 @@ package rules
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -16,12 +18,18 @@ import (
 // kept only while one of the rules carrying it passes the read check as this snapshot saw it
 // (#530), and a board only while the caller holds board.read on it (T16-036).
 
+// optionsDeadline bounds a whole options read (review r1 #2): the transaction, every page and
+// every authoriser call. Past it the read fails (503) and returns nothing.
+const optionsDeadline = 5 * time.Second
+
 // contributorBatch is how many further contributors of an option are re-checked at a time when its
 // first three all fail.
 const contributorBatch = 50
 
 // RuleFilterOptions implements core.AlertRules (#529): at most q.Limit (1…50) options strictly
-// after q.After, read in one READ ONLY snapshot with the list's statement timeout. A restricted
+// after q.After, read in one READ ONLY snapshot under one 5 s deadline (optionsDeadline) that
+// covers the transaction, every page and every authoriser call; each statement also keeps the
+// list's statement timeout. A restricted
 // data scope is core.ErrScopeDenied, as for the list; an authoriser error fails the whole read.
 // next is the key of the last option returned, set only when a further kept option exists: the
 // options dropped after it are read (and dropped) again by the next page, and none kept is
@@ -31,6 +39,8 @@ func (s *Service) RuleFilterOptions(ctx context.Context, rc *core.RequestCtx, q 
 	if err != nil || !full {
 		return nil, nil, core.ErrScopeDenied
 	}
+	ctx, cancel := context.WithTimeout(ctx, optionsDeadline)
+	defer cancel()
 	limit := min(max(q.Limit, 1), core.RuleOptionsMax)
 	check := authz.ReadFilter(s.authz)
 	var kept []core.RuleOption
@@ -69,7 +79,14 @@ func (s *Service) RuleFilterOptions(ctx context.Context, rc *core.RequestCtx, q 
 			}
 		}
 	})
+	if err == nil {
+		// An authoriser that ignored the deadline still fails the read once it has passed.
+		err = ctx.Err()
+	}
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, nil, fmt.Errorf("rules: filter options past %v: %w", optionsDeadline, context.DeadlineExceeded)
+		}
 		return nil, nil, err
 	}
 	items := kept[:min(limit, len(kept))]

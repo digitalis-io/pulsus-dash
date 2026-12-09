@@ -46,8 +46,6 @@ import styles from './Alerts.module.css';
 export const FILTER_DEBOUNCE_MS = 150;
 /** The key of the "Show more" row; never a uid (uids are `[a-z0-9-]`, no underscore). */
 const MORE = '__more';
-/** The most pages a URL value's lookup reads before it shows the raw value. */
-const RESOLVE_PAGES = 40;
 
 /** What the input shows for an option: a board with its folder and uid, else its label. */
 export function optionText(field: RuleOptionField, o: RuleFilterOption): string {
@@ -59,7 +57,11 @@ function optionName(o: RuleFilterOption): string {
   return o.detail === undefined ? o.label : `${o.label} · ${o.detail}`;
 }
 
-/** The option of `value`, searched for by the value and paged; null when no page holds it. */
+/**
+ * The option of `value`, searched for by the value and paged until the option is found or the
+ * pages end (null: no page holds it; review r1 #1). React Query aborts `signal` when the value
+ * changes or the combo box unmounts, which stops the paging.
+ */
 async function resolveOption(
   api: Api,
   field: RuleOptionField,
@@ -67,14 +69,14 @@ async function resolveOption(
   signal: AbortSignal,
 ): Promise<RuleFilterOption | null> {
   let cursor: string | null = null;
-  for (let i = 0; i < RESOLVE_PAGES; i++) {
+  for (;;) {
+    signal.throwIfAborted();
     const page = await api.ruleFilterOptions(field, value, cursor, signal);
     const hit = page.items.find((o) => o.value === value);
     if (hit !== undefined) return hit;
     if (page.next === null) return null;
     cursor = page.next;
   }
-  return null;
 }
 
 /** Hands the combo box's state to `onState` (to reopen the list after "Show more"). */

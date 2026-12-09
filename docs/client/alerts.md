@@ -211,9 +211,11 @@ same-titled boards apart); its accessible name is "label · detail". While `next
 is **Show more**: choosing it, or scrolling it into view (`IntersectionObserver`), loads the next
 page and keeps the list open. Choosing an option writes its value to the URL and closes the list;
 Escape on an empty input removes the filter. A value that arrives in the URL is shown by its
-option: `ruleFilterOptions(field, value)` is paged until the option with that value is found
-(`['ruleFilterOptionValue', field, value]`, at most 40 pages); a team needs no lookup, and a value
-no page holds is shown as it is (the list then says **No rule matches**). An error in the options
+option: `ruleFilterOptions(field, value)` is paged until the option with that value is found or
+the pages end (`['ruleFilterOptionValue', field, value]`; the lookup is aborted when the value
+changes or the room is left); a team needs no lookup. A value that no page holds (unknown, or only
+on rules or boards the caller cannot read) is shown as it is, and the list then says **No rule
+matches**; while the lookup runs, the raw value shows too. An error in the options
 read shows **No matches**.
 
 **Columns.** Each row gains **Owner team** (`data-owner-team`, the item's `ownerTeam`; `—` from a

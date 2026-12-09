@@ -264,9 +264,10 @@ case-insensitive; absent: all), at most `limit` (1 to 50, default 50) per page:
   options dropped after the last one returned are read (and dropped) again by the next page, so
   none kept is skipped.
 - **Errors.** 400 `rules.options.<name>.invalid` for the first bad parameter in the order `field`,
-  `q` (the list's rule), `limit`, `cursor`; nothing is read. One `READ ONLY` snapshot with a 5 s
-  statement timeout; a restricted data scope is `403 scope_denied`, as for the list; an authoriser
-  or store error, or the timeout, is 503 with no items.
+  `q` (the list's rule), `limit`, `cursor`; nothing is read. One `READ ONLY` snapshot under one
+  5 s deadline over the whole read: the transaction, every page and every authoriser call (each
+  statement also keeps the 5 s statement timeout). A restricted data scope is `403 scope_denied`,
+  as for the list; an authoriser or store error, or the deadline, is 503 with no items.
 - **Previous release.** A server without the route answers 404; the Rules room then shows "No
   matches" in the filter lists, and the list itself ignores the new parameters.
 
@@ -478,7 +479,8 @@ missing board and a denied board all answer the unknown value's body; 503 when t
 fails) in `list_itest_test.go`; `TestRuleFilterOptions` (`options_itest_test.go`: 260 teams in six
 pages, 111 folders in three, boards with their details and `next`, no unreadable, moved, deleted
 or denied value on any page, pages kept full past denied boards, a revocation after the readable
-set, contributors past the first three); `TestListRulesNilFilters` and `TestListRulesLinkSummary`
+set, contributors past the first three) and `TestRuleFilterOptionsDeadline` (a read check that
+stalls past the 5 s deadline answers 503 without items); `TestListRulesNilFilters` and `TestListRulesLinkSummary`
 (`server/internal/store/alertrules_itest_test.go`); the parameters and JSON of both routes in
 `unit:rule-routes`.
 
