@@ -923,7 +923,7 @@ a version and the audit action `alert_rule.detach`; audit rows are unchanged (T1
 
 **#527 rule batch keys** (migration 26): `alert_rule_batch_idempotency` as above,
 one new, empty table under the T11-003 RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE,
-DELETE`. `alert_rule_idempotency` is unchanged. A schema-24 binary never reads the table or takes
+DELETE`. `alert_rule_idempotency` is unchanged. A schema-25 binary never reads the table or takes
 the advisory lock; keys are random per submission, so its creates never meet a batch's key.
 
 **#629 rule create keys** (migration 20): `alert_rule_idempotency` as above, one new, empty table

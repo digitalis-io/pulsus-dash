@@ -983,7 +983,7 @@ WHERE r.uid = 'k3v9q2x7m1p0ab' ORDER BY version DESC;
 Migration 26 adds `alert_rule_batch_idempotency` (#527): the keys of the new `POST
 …/alerting/rules/batch` (the app's **Promote thresholds to alerts**), one new, empty table and its
 index under a 5 s lock timeout. Run `pulsus-dash migrate` with the new binary, then roll the
-replicas. A schema-24 replica never reads the table and serves its single creates as before; the
+replicas. A schema-25 replica never reads the table and serves its single creates as before; the
 batch route answers only on new replicas (an old one answers 404 or 405, and the app's **Retry**
 sends the same key again). Keys are random per submission, so an old replica's create never meets a
 batch's key. Rolling back needs no step: the table is left unused and its rows expire.
