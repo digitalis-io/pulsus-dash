@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.26-rc · 2026-12-08 |
+| **Version** | 1.27-rc · 2026-12-09 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -799,6 +799,28 @@ integration_uid)` (`host`, the `cp_version` it was derived from); `notify_digest
 payload, cascading). Metadata only (T11-012): a constant default, nullable columns, a `NOT VALID`
 check, new tables.
 
+**#640 ack and live feed** (migration 23): `alert_instances` gains `episode bigint NOT NULL
+DEFAULT 0` (the instance's episode, T16 §4.3) and `acked_episode bigint` (the episode an ack was
+written in; an ack is effective only while it equals `episode`). The invoker trigger
+`alert_instances_episode` (`BEFORE UPDATE OF state`, when the state changes) increments `episode`
+for every writer, whatever tick time it computed; an ack's UPDATE never writes `state`. Two new
+tables under the T11-003 RLS template: `alert_ack_seq (org_id PRIMARY KEY)` (`seq`, the last ack
+number taken, locked to COMMIT by each ack, so seq order is commit order; `pruned_through`, the
+highest seq whose log row may be gone; `pulsus_app` `SELECT, INSERT, UPDATE`; the row is never
+deleted) and `alert_ack_log (org_id, seq)` (`at`, `rule_id`, `labels_hash`, `acked`, `actor_kind`,
+`actor_id`; one row per ack and unack, the feed's ack frames; `SELECT, INSERT, DELETE`). The daily
+prune keeps 7 days and removes only a contiguous prefix: under the seq row's lock, P =
+least(newest seq older than the cutoff, oldest seq not older − 1), rows ≤ P go and
+`pruned_through` = greatest(itself, P), so a row older than the cutoff above a younger one stays.
+The invoker triggers `alert_instances_feed` (`AFTER INSERT OR DELETE`) and
+`alert_instances_feed_update` (`AFTER UPDATE` when state, state_since, flags, the ack columns,
+labels, last_value, active_at, fired_at, resolved_at, last_eval_at or the data status changed)
+NOTIFY `dash_alert_feed` with `org:rule:labels_hash hex`, so every writer of any release reaches
+every replica's feed. `DeleteInstances` deletes only `state = 'normal'` rows (never effectively
+acked), so a stale ack bit no longer pins a row. Metadata only (T11-012): a constant default, a
+nullable column, new tables, invoker functions and triggers; a schema-22 binary fires both
+triggers with its upserts and never reads the new columns or tables.
+
 **#574 Slack and email** (migration 16): `delivery_jobs.integration_kind text NOT NULL DEFAULT
 'webhook'` (the kind a job was enqueued for: written by every enqueue, returned by the claim; a
 job whose integration now has another kind fails before render or send; a constant default, so
@@ -1333,6 +1355,13 @@ CREATE INDEX ON alert_transitions (org_id, from_since);                     -- i
 
 Row size ≈ 1 KB including `labels` and index entries (the ADR-0012 reference figure).
 
+*#640 (migration 23), human rows:* an ack or unack writes one `flag` row from the API replica that
+took it (unfenced, `fencing` 0): a random UUIDv4 id, `actor_kind` and `actor_id` set, `from_state`
+= `to_state` = the instance's state, `from_since` = the start of its episode (its `state_since`),
+`flags_before`/`flags_after` differing in bit 0, `value` = the instance's last value, the head's
+severity and the binding of the instance's newest row. A human row closes no interval: the
+state-at query (#666) excludes it.
+
 *#569 (migration 9):* the table gains `data_status text NOT NULL` (`ok`, `noData`, `error`; T16 §4.4
 note 8), `rclass` and `rule_version` are `bigint`, and `id` is deterministic: the first 16 bytes of
 SHA-256 over `"h1"` and the outbox key's inputs (organisation, rule, `labels_hash`, from, to, tick),
@@ -1827,3 +1856,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.24-rc | 2026-12-08 | #629 (migration 20): §4.6 `alert_rule_idempotency`, a rule create's `Idempotency-Key` for 24 h with the spec hash, the rule it made and the create's 201 answer (replayed verbatim), claimed in the create's transaction (deferred foreign key), pruned by keyed creates |
 | 1.25-rc | 2026-12-08 | #645 (migration 21), [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md): §4.6 `contact_points.is_heartbeat`, `delivery_jobs.send_at`, the CHECKs `contact_points_heartbeat_not_fallback`, `delivery_jobs_parked` and `notify_groups_no_heartbeat`, `heartbeat_state`, `deployment_heartbeat`, the definer `heartbeat_org_ids()`, the follow-up indexes `contact_points_heartbeat` and `delivery_jobs_ready` |
 | 1.26-rc | 2026-12-08 | #633 (migration 22): §4.6 `members.capabilities`, `delivery_activation` and its `members_noncapable` trigger, `pulsus_limits_active()`, `pulsus_digest_backlog()`, the digest jobs' `digest_due_at` and `digest_lifetime`, the `rate_limits_inactive` kind, and the tables `notify_rate_buckets`, `notify_integration_hosts`, `notify_digests`, `notify_digest_members` |
+| 1.27-rc | 2026-12-09 | #640 (migration 23): §4.6 `alert_instances.episode` and `acked_episode`, the triggers `alert_instances_episode`, `alert_instances_feed` and `alert_instances_feed_update` (NOTIFY `dash_alert_feed`), `alert_ack_seq` (with `pruned_through`) and `alert_ack_log` (7 days, contiguous-prefix prune), `DeleteInstances` deletes Normal rows only; §4.13.1 human ack rows (UUIDv4, fencing 0, `from_since` the episode's start, no interval closed) |
