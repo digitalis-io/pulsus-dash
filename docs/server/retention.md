@@ -51,10 +51,20 @@ Two floors apply to every read of a history table, and a row is visible only abo
   stamps) and `pulsus.floor.<domain>`, from the policy row or the default. All are
   transaction-local.
 - **The policy floor.** The `org_isolation` policy of the five history parents also requires
-  `<time> >= (SELECT pulsus_policy_floor('<domain>'))`. The function reads the organisation's
-  committed policy row (the default class without one). It is called as an uncorrelated scalar
-  subquery, so it runs once per statement (an InitPlan), never per row. Run-time partition pruning
-  and index conditions use it: leaves below the floor are never executed.
+
+  ```sql
+  <time> >= CASE WHEN current_setting('pulsus.rclass.<domain>', true) <> ''
+                 THEN pulsus_floor('<domain>')
+                 ELSE (SELECT pulsus_policy_floor('<domain>')) END
+  ```
+
+  A transaction `pulsus_bind_org` bound already has the policy's floor as its session floor (the
+  first branch). The planner estimates with it as it did with the session floor alone, and it costs
+  a setting read. Any other transaction, such as the previous release's, which binds its own fixed
+  floors, reads the organisation's committed policy row through `pulsus_policy_floor` (the default
+  class without one). That read is an uncorrelated scalar subquery: once per statement (an
+  InitPlan, run only on that branch), never per row. Run-time partition pruning and index
+  conditions use either branch, so leaves below the floor are never executed.
 
 The previous release binds its own fixed session floors (13 months and 30 days). The policy floor
 still applies to it, so after a change it sees no row older than the new retention, also when it

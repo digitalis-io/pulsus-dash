@@ -869,7 +869,7 @@ two new, empty tables, policies and functions, under a 5 s lock timeout; no back
 | `pulsus_policy_floor(domain)` | invoker: the bound organisation's committed policy floor, the default's without a row |
 | `pulsus_rclass(domain)` | the bound class (`NULL` when unset: inserts fail closed) |
 | `pulsus_bind_org(org, audit_floor)` | invoker: binds the organisation, the audit floor, and each domain's class and floor ([retention floor](#retention-floor)) |
-| `org_isolation` on the five history parents | adds `<time> >= (SELECT pulsus_policy_floor('<domain>'))`: one InitPlan per statement, for every binary |
+| `org_isolation` on the five history parents | adds `<time> >=` the policy floor, for every binary: the session floor in a transaction `pulsus_bind_org` bound (`pulsus.rclass.<domain>` set), else `(SELECT pulsus_policy_floor('<domain>'))`, one InitPlan per statement ([floors](retention.md#floors)) |
 | `retention_converge` policies | `pulsus_owner`, on the five history parents (all commands) and `delivery_jobs` (`SELECT`): the bound organisation's rows of every class and age while `pulsus.retention_converge` is on |
 | `retention_hold` policies | `pulsus_owner`, `SELECT` on the five history parents under `pulsus.rules_for_eval` (the maintenance's hold probe) |
 | `pulsus_alerting_class_state(tbl, cls)` | `absent`, `ok` or `collision` for a class parent `<tbl>_r<cls>` |
