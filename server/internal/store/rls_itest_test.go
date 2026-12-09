@@ -104,6 +104,10 @@ var fixtures = map[string]rlsFixture{
 		SELECT $1, $2, gen_random_uuid(), gen_random_uuid(), $3, 0, 'webhook', 'rate_limit', now(), now(), 1`},
 	"notify_digest_members": {"org_id", `INSERT INTO notify_digest_members (org_id, digest_id, seq, idem_key, payload, coalesced_at)
 		SELECT $1, d.id, 1, sha256(($3 || $2::uuid::text)::bytea), '{}', now() FROM notify_digests d WHERE d.org_id = $1`},
+	// The ack sequence and log (#640).
+	"alert_ack_seq": {"org_id", "INSERT INTO alert_ack_seq (org_id, seq) SELECT $1, 1 WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
+	"alert_ack_log": {"org_id", `INSERT INTO alert_ack_log (org_id, seq, at, rule_id, labels_hash, acked, actor_kind, actor_id)
+		SELECT $1, 1, now(), $2, '\x0102030405060708', true, 'local', gen_random_uuid() WHERE $3::text IS NOT NULL`},
 }
 
 // insertOrder respects foreign keys.
@@ -112,7 +116,8 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 	"notification_deliveries", "redaction_policies", "notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog", "rule_pause_spans",
 	"notification_job_log", "alert_notifications",
 	"pipeline_alerts", "pipeline_notify_state", "pipeline_lanes", "pipeline_member_sent", "pipeline_integration_health", "pipeline_integration_outcomes",
-	"heartbeat_state", "deployment_heartbeat", "notification_policies", "notify_rate_buckets", "notify_integration_hosts", "notify_digests", "notify_digest_members"}
+	"heartbeat_state", "deployment_heartbeat", "notification_policies", "notify_rate_buckets", "notify_integration_hosts", "notify_digests", "notify_digest_members",
+	"alert_ack_seq", "alert_ack_log"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).

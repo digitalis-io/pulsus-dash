@@ -299,9 +299,10 @@ func TestHistoryLoadBounds(t *testing.T) {
 	}
 }
 
-// TestHistorySummaryLoad (#576 §3.3): one rule's 30 days of 200 000 transitions with 4 000 entries
-// into firing and 250 flap onsets (half on state rows, half on flag rows): the summary counts
-// exactly those, within 1.5 s (logged).
+// TestHistorySummaryLoad (#576 §3.3, #640 §4.4): one rule's 30 days of 200 000 transitions with
+// 4 000 entries into firing and 250 flap onsets (half on state rows, half on flag rows), and 4 000
+// first acks of as many firing episodes, each 30 s after its start: the summary counts exactly
+// those (MTTA 30 s), within 1.5 s (logged).
 func TestHistorySummaryLoad(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -319,6 +320,12 @@ func TestHistorySummaryLoad(t *testing.T) {
 				  now(), CASE WHEN k % 800 = 1 THEN 0 ELSE 8 * (k % 2) END, CASE WHEN k % 800 = 1 THEN 8 ELSE 8 * (k % 2) END,
 				  'SEV2', (SELECT b.id FROM tenant_bindings b LIMIT 1), '{}', 1, 'ok'
 				FROM alert_rules r, generate_series(1, 200000) AS k WHERE r.id = $1`, id)
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state,
+				from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status, actor_kind, actor_id)
+				SELECT r.org_id, 13, now() - make_interval(secs => k * 600), gen_random_uuid(), r.id, 1, int8send(k % 500), 'flag', 'firing', 'firing',
+				  now() - make_interval(secs => k * 600 + 30), 0, 1, 'SEV2', (SELECT b.id FROM tenant_bindings b LIMIT 1), '{}', 0, 'ok',
+				  'local', '00000000-0000-0000-0000-000000000001'
+				FROM alert_rules r, generate_series(1, 4000) AS k WHERE r.id = $1`, id)
 			storetest.Exec(t, e.tdb.SuperURL, "ANALYZE alert_transitions")
 			e.clock.Set(time.Now().UTC().Add(time.Minute))
 			now := e.clock.Now()
@@ -326,8 +333,8 @@ func TestHistorySummaryLoad(t *testing.T) {
 			r := get(t, e.h, rulesRoute+"/"+uid+"/history?limit=1&from="+ms(now.Add(-30*24*time.Hour))+"&to="+ms(now))
 			took := time.Since(start)
 			sum, _ := r.body["summary"].(map[string]any)
-			if r.status != 200 || sum["fired"] != 4000.0 || sum["flaps"] != 250.0 {
-				t.Fatalf("%d summary %v, want fired 4000 and flaps 250", r.status, sum)
+			if r.status != 200 || sum["fired"] != 4000.0 || sum["flaps"] != 250.0 || sum["acked"] != 4000.0 || sum["mttaMs"] != 30000.0 {
+				t.Fatalf("%d summary %v, want fired 4000, flaps 250, acked 4000 and mttaMs 30000", r.status, sum)
 			}
 			s := e.explain(t, "RuleHistorySummary", map[string]any{"org_id": e.org, "rule_id": id, "from_at": now.Add(-30 * 24 * time.Hour),
 				"to_at": now, "labels_hash": nil})

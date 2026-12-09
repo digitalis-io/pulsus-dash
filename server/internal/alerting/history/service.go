@@ -56,6 +56,9 @@ type Service struct {
 	keys sync.Map
 	// afterPolicy is a test hook run between the policy read and the page statements.
 	afterPolicy func()
+	// afterAckWrite is a test hook run after an ack's SetAck statement (§4.1 step 5), the instance
+	// row locked.
+	afterAckWrite func()
 }
 
 var _ core.AlertHistory = (*Service)(nil)

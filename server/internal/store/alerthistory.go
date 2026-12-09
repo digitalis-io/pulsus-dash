@@ -49,6 +49,10 @@ type InstanceRecord struct {
 	AckedAt                *time.Time
 	Severity               string
 	Annotations            []byte
+	// Episode is the instance's episode and AckedEpisode the episode its ack was written in (#640
+	// §4.2): the ack is effective only while they are equal.
+	Episode      int64
+	AckedEpisode *int64
 }
 
 // InstanceFilter selects a page of instances: the rule uids (none: every live rule), the states

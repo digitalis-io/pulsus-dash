@@ -11,3 +11,6 @@ func SetNow(s *Service, now func() time.Time) { s.now = now }
 
 // SetAfterPolicy installs a hook run between the policy read and the page query.
 func SetAfterPolicy(s *Service, fn func()) { s.afterPolicy = fn }
+
+// SetAfterAckWrite installs a hook run after an ack's instance write, the row still locked.
+func SetAfterAckWrite(s *Service, fn func()) { s.afterAckWrite = fn }
