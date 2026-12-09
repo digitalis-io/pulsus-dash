@@ -86,6 +86,8 @@ type hooks struct {
 	dequeued func(n core.Notice)
 	// gate drops a notice when it returns false (a paused LISTEN).
 	gate func(n core.Notice) bool
+	// endingError runs when a subscription has ended with an error, before that error is queued.
+	endingError func(id string)
 }
 
 // subState is a subscription's phase (§4.3).
@@ -294,6 +296,9 @@ func (h *Hub) finish(sb *sub) bool {
 // endSub ends a subscription with an alerts.error with its id (the caller holds no lock).
 func (h *Hub) endSub(sb *sub, code, msg string) {
 	if h.finish(sb) {
+		if h.hooks.endingError != nil {
+			h.hooks.endingError(sb.id)
+		}
 		sb.sess.deliver(errorFrame(sb.id, code, msg))
 	}
 }

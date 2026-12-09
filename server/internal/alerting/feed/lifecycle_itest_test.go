@@ -4,6 +4,7 @@ package feed
 
 import (
 	"bytes"
+	"context"
 	"strconv"
 	"sync"
 	"testing"
@@ -209,6 +210,112 @@ func TestDuplicateSubscription(t *testing.T) {
 			_, _, rows := cl.snapshot("d", 10*time.Second)
 			if len(rows) != 3 {
 				t.Errorf("a new subscription with the id: %d rows, want 3", len(rows))
+			}
+		})
+	}
+}
+
+// TestInvalidSubscribeWithActiveID (review r2 #1): a subscribe with the id of an active
+// subscription and an invalid filter (a bad uid, or 51 uids) ends the active subscription before
+// its alerts.error: no frame of that id follows, and the id can be subscribed again.
+func TestInvalidSubscribeWithActiveID(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newFEnv(t, c)
+			id, uid := e.createRule(t, spec("active-id", "SEV2"))
+			e.insert(t, id, 1, "firing")
+			rep := e.replica(t, nil)
+			many := make([]string, 51)
+			for i := range many {
+				many[i] = uid
+			}
+			for k, bad := range [][]string{{"BAD_UID!"}, many} {
+				cl := e.client(t, rep)
+				cl.subscribe("v", []string{uid}, nil)
+				cl.snapshot("v", 10*time.Second)
+				cl.quiet(300 * time.Millisecond)
+				cl.subscribe("v", bad, nil)
+				e.setState(t, id, 1, []string{"error", "nodata"}[k])
+				got := cl.quiet(1500 * time.Millisecond)
+				errs := 0
+				for _, m := range got {
+					switch {
+					case m.Type == "alerts.error" && m.ID == "v":
+						errs++
+					case m.ID == "v" && errs > 0:
+						t.Errorf("case %d: a frame of the ended subscription after its error: %s", k, m.raw)
+					}
+				}
+				if errs != 1 {
+					t.Errorf("case %d: messages %s; want one alerts.error for v and nothing more of it", k, summary(got))
+				}
+				cl.subscribe("v", []string{uid}, nil)
+				if _, _, rows := cl.snapshot("v", 10*time.Second); len(rows) != 1 {
+					t.Errorf("case %d: the id subscribed again: %d rows, want 1", k, len(rows))
+				}
+				cl.s.Close()
+			}
+		})
+	}
+}
+
+// TestEndingErrorBeforeReuse (review r2 #2): a subscription ended by a failed read is paused
+// between its end and its alerts.error while the client subscribes with the same id again; the
+// error is queued before any frame of the new subscription.
+func TestEndingErrorBeforeReuse(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newFEnv(t, c)
+			id, uid := e.createRule(t, spec("ending", "SEV2"))
+			e.insert(t, id, 1, "firing")
+			setPolicy := func(doc string) {
+				storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO redaction_policies (org_id, version, schema_version, doc, updated_at, updated_by_kind)
+					SELECT bootstrap_org_id, 1, 1, $1::jsonb, now(), 'local' FROM install_state
+					ON CONFLICT (org_id) DO UPDATE SET version = redaction_policies.version + 1, doc = EXCLUDED.doc, updated_at = now()`, doc)
+			}
+			paused := make(chan struct{})
+			release := make(chan struct{})
+			var once sync.Once
+			rep := e.replica(t, func(h *Hub) {
+				h.hooks.endingError = func(string) {
+					once.Do(func() {
+						close(paused)
+						<-release
+					})
+				}
+			})
+			cl := e.client(t, rep)
+			cl.subscribe("r", []string{uid}, nil)
+			cl.snapshot("r", 10*time.Second)
+			cl.quiet(300 * time.Millisecond)
+			setPolicy(`{"schemaVersion":99}`)
+			e.setState(t, id, 1, "error")
+			select {
+			case <-paused:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the subscription did not end")
+			}
+			setPolicy(`{"schemaVersion":1,"detectors":{"phone":true,"ip":false},"protectedKeys":[],"rules":[]}`)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				_ = cl.s.Handle(context.Background(), []byte(`{"type":"alerts.subscribe","id":"r","filter":{"ruleUids":["`+uid+`"]}}`))
+			}()
+			time.Sleep(500 * time.Millisecond) // the new subscribe runs as far as it can
+			close(release)
+			<-done
+			got := cl.until(10*time.Second, "the new snapshot", func(m msg) bool { return m.Type == "alerts.snapshot" && m.ID == "r" && m.Last })
+			errAt, firstNew := -1, -1
+			for i, m := range got {
+				if m.Type == "alerts.error" && m.ID == "r" && errAt < 0 {
+					errAt = i
+				}
+				if m.Type == "alerts.snapshot" && m.ID == "r" && firstNew < 0 {
+					firstNew = i
+				}
+			}
+			if errAt < 0 || firstNew < errAt {
+				t.Errorf("messages %s; want the old subscription's error before the new snapshot", summary(got))
 			}
 		})
 	}
