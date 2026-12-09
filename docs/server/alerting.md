@@ -43,6 +43,7 @@ Design: [07](../../designs/product/07-alerting.md),
 | 10a | [Alert state and history API](alert-history-api.md) | the instance, history, notification and attempt routes; opaque ids and cursors under the organisation's instance key; display redaction; the ETag; membership at freeze and the outcome trigger; the board overlay read (proven lanes, steps and marks) | `internal/alerting/history`, `internal/alerting/overlays`, `internal/gateway`, `internal/store`, `internal/notify` |
 | 10a2 | [Live alert feed](alert-feed.md) | acknowledging (per episode) and the WebSocket feed: snapshot, deltas, `alerts.ack` frames in commit order, resume, resync, the triggers on `alert_instances`, limits and metrics | `internal/alerting/feed`, `internal/alerting/history`, `internal/gateway`, `internal/store` |
 | 10b | [Pipeline watchdog and meta-alerts](alert-watchdog.md) | the lease-free watchdog on every replica: detection, leader vacancy, the dispatcher's progress stamp, integration health and its trigger, lanes to the fallback contact point, meta jobs, bounds | `internal/alerting/watchdog`, `internal/core`, `internal/store` |
+| 10c | [Retention classes](retention.md) | per-organisation retention of the history: the policy row, session and policy floors, stamping, the leaf window per class, the hold probe, the converge job, the two routes | `internal/retention`, `internal/store`, `internal/gateway` |
 | 11 | [Alerting status and metrics](alerting-status.md) | `GET /api/dash/v1/alerting/status`, the admin listener and its `/metrics`, the lease and tick metrics, the synchronous-standby warning | `internal/gateway`, `internal/alerting/leader`, `internal/telemetry`, `internal/lease` |
 
 Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
@@ -94,7 +95,8 @@ Every alerting table but `job_leases` and `members` is organisation-scoped and c
 template (T11-003): `ENABLE` and `FORCE ROW LEVEL SECURITY` with the policy
 `org_isolation USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org())`. A transaction
 sees and writes only the organisation it bound with `Db.Tx` (or `Db.FencedTx` for leader writes).
-History tables add a retention floor to `USING`.
+History tables add the session floor and the organisation's policy floor to `USING`; their rows are
+stamped with the organisation's [retention class](retention.md) (migration 23).
 
 | Table | Migration | Holds | Written by | RLS |
 |---|---|---|---|---|
@@ -108,9 +110,9 @@ History tables add a retention floor to `USING`.
 | `alert_rule_idempotency` | 20 | each create's `Idempotency-Key` for 24 hours: the spec's hash, the rule it made and the create's 201 answer, replayed verbatim (#629) | rules API (claimed in the create's transaction, expired rows pruned by later keyed creates) | template |
 | `alert_instances` | 9, 23 | live state per rule × series label set, with `eval_state` for takeover; `episode` (bumped by a trigger at every state change) and `acked_episode` (23); triggers NOTIFY `dash_alert_feed` on every change | evaluator (fenced; it deletes Normal rows only); the ack columns are the API's (#576, #640), written unfenced by any replica | template |
 | `alert_ack_seq`, `alert_ack_log` | 23 | the organisation's commit-ordered ack seq and prune watermark; one row per ack and unack, 7 days, pruned as a prefix | the ack (any replica); the daily prune | template |
-| `alert_transitions` | 9 | every state or flag change, monthly partitions, 13 months | evaluator (fenced); an ack's human flag row (unfenced, `fencing` 0, the actor) | template + `alert_history` floor |
+| `alert_transitions` | 9 | every state or flag change, monthly partitions per retention class, 13 months by default | evaluator (fenced); an ack's human flag row (unfenced, `fencing` 0, the actor) | template + `alert_history` floor |
 | `alert_events` | 9, 13 | the outbox, unique `idem_key`; `visible_at` (13) | evaluator (fenced); an ack's `flag` event (fencing NULL); consumed by the dispatcher (ack events unfolded) | template |
-| `rule_eval_stats` | 9 | per rule and hour: evals, errors, late, missed, durations, missed ranges; daily partitions, 30 days | evaluator (fenced) | template + `eval_health` floor |
+| `rule_eval_stats` | 9 | per rule and hour: evals, errors, late, missed, durations, missed ranges; daily partitions per retention class, 30 days | evaluator (fenced) | template + `eval_health` floor |
 | `data_keys` | 10 | per-organisation data keys wrapped by the KEK | secret store | template |
 | `secrets` | 10, 11 | sealed values owned by a contact point or an organisation | secret store | template |
 | `contact_points` | 11, 15 | name, integrations (`webhook`, `slack`, `email`; a uid keeps its kind), delivery settings, `templates` (15), `is_fallback` (one live per organisation, #577) | contact points API (#600) | template |
@@ -118,14 +120,15 @@ History tables add a retention floor to `USING`.
 | `notify_rate_buckets` | 22 | each limit's admission (`a:…`) and send (`s:…`) token logs | dispatcher (fenced); workers under their claim; pruned after 24 h unwritten | template |
 | `notify_integration_hosts` | 22 | each integration's destination host at a contact point version | contact points API; workers repair | template |
 | `notify_digests`, `notify_digest_members` | 22 | open and sending digests of an integration and their members (full payloads, delivery keys) | dispatcher (fenced); workers freeze and split | template |
-| `notification_deliveries` | 11, 14, 15 | one row per attempt or decision, monthly partitions, 13 months; `reason` holds a refusal reason (14 grants its update); `template_fallback` (15) | delivery workers | template + `alert_history` floor |
+| `notification_deliveries` | 11, 14, 15 | one row per attempt or decision, monthly partitions per retention class, 13 months by default; `reason` holds a refusal reason (14 grants its update); `template_fallback` (15) | delivery workers | template + `alert_history` floor |
 | `notify_route_state` | 13 | the organisation's default-route revision | the `contact_points` trigger | template |
 | `dispatch_state` | 13, 17, 19 | the organisation's first ingest (`enabled_at`); the policy switch (17); the progress stamp and its capability (19) | dispatcher (fenced) | template |
 | `notify_groups` | 13 | one aggregation group per rule: next deadline, cutoff, receiver and revisions | dispatcher (fenced) | template |
 | `notify_alerts` | 13 | episodes: one run of a fingerprint in one state | dispatcher (fenced) | template |
 | `nflog_lineages`, `nflog` | 13, 16 | each receiver's lineage per group (`msgid_domain`, 16: its emails' Message-ID domain) and its numbered rows | dispatcher (fenced); retention on every replica | template |
-| `notification_job_log` | 17 | one row per frozen notification job: integration, route, reason, alerts, `truncated`, `outcome`, `attempts`, `finished_at`; monthly partitions, 13 months | delivery workers, in the freeze transaction; the `delivery_jobs_job_log` trigger keeps the outcome | template + `alert_history` floor |
-| `alert_notifications` | 17 | one row per alert a frozen body carries: rule, `labels_hash`, `starts_at`, `sent_as`, `alert_state`; monthly partitions, 13 months | delivery workers, in the freeze transaction | template + `alert_history` floor |
+| `notification_job_log` | 17 | one row per frozen notification job: integration, route, reason, alerts, `truncated`, `outcome`, `attempts`, `finished_at`; monthly partitions per retention class, 13 months by default | delivery workers, in the freeze transaction; the `delivery_jobs_job_log` trigger keeps the outcome | template + `alert_history` floor |
+| `alert_notifications` | 17 | one row per alert a frozen body carries: rule, `labels_hash`, `starts_at`, `sent_as`, `alert_state`; monthly partitions per retention class, 13 months by default | delivery workers, in the freeze transaction | template + `alert_history` floor |
+| `retention_policies`, `retention_progress` | 23 | each organisation's retention class per domain (`floor_min`, `converged_at`, counts); the converge job's rotation per (policy, unit) | retention API; the converge function | template |
 | `pipeline_alerts`, `pipeline_notify_state` | 19 | the pipeline alerts; each organisation's last watchdog visit, fallback and block | the watchdog | template |
 | `pipeline_lanes`, `pipeline_member_sent` | 19 | one lane per fallback integration (lineage, seq, outstanding job, its outcome); what each lane's receiver holds | the watchdog; the outcome trigger copies a job's outcome | template |
 | `pipeline_integration_health`, `pipeline_integration_outcomes` | 19 | each integration's run of failures; 16 minutes of outcomes | the outcome trigger on `delivery_jobs`; the watchdog prunes | template |
@@ -133,7 +136,9 @@ History tables add a retention floor to `USING`.
 **Cross-organisation reads.** Two `SECURITY DEFINER` functions, executable by `pulsus_app` only,
 return ids and metadata and never tenant content: `rules_for_eval(n, k)` (the live rules of every
 organisation, for the rule cache) and `alerting_org_ids()` (the organisations, for the delivery
-workers). Every spec, instance and job is then read in an organisation-bound transaction.
+workers). `pulsus_retention_pending()` (#641) lists the retention converge job's (organisation,
+domain, unit) pairs with their times. Every spec, instance and job is then read in an
+organisation-bound transaction.
 
 **Fencing.** Every leader write runs in `Db.FencedTx`: its first statement checks the holder, the
 token and the expiry of the lease row and takes a share lock on it, so a takeover waits for writes
@@ -162,7 +167,7 @@ and with their exact rules in the [server configuration table](README.md#configu
 | The Slack app (buttons, threads) | ALR-057 |
 | Routing, grouping and per-route timings | [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Acks, the live feed, MTTA and replay (`state-at`) | [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) (#576 part B) |
-| Per-organisation retention classes | [#641](https://github.com/digitalis-io/pulsus-dash/issues/641) |
+| The 90-day evaluation health class (staged in #641) | [#667](https://github.com/digitalis-io/pulsus-dash/issues/667) |
 | The alert pack (self-alerts on leader and clock problems) | [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
 | Backtest and the TS core twin | [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
 | Link states, drift and re-sync | [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |

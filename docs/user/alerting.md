@@ -723,7 +723,10 @@ app come later. Every read needs `alert.rule.read`
   the whole rule or one alert, with a summary on the first page: how many times it **fired**
   (entered firing), how many times it started **flapping**, how many firing episodes were
   **acked** and the mean time to acknowledge (**MTTA**, below), and its last evaluation. History
-  stays readable after a rule is deleted. It is kept 13 months.
+  stays readable after a rule is deleted. It is kept 13 months by default; an administrator can
+  choose 3, 6, 13, 25 or 37 months for the organisation (`PUT /api/dash/v1/retention/alert_history`).
+  A shorter choice hides older history at once. A longer one keeps history from then on: history
+  that had already expired is not restored.
 - **What was sent.** `GET …/rules/{uid}/notifications` lists, for each alert, every notification
   that actually carried it: sent as firing or resolved, through which contact point and
   integration, and the outcome (`retrying`, `delivered`, `failed` or `expired`) with the number of

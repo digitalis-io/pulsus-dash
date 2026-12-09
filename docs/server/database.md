@@ -159,16 +159,18 @@ record. This is the observable alert until the self-telemetry exporter publishes
 
 ### Retention floor
 
-`Db.Tx` binds the transaction with one statement:
+`Db.Tx` binds the transaction with one statement (since [migration 23](#schema-migration-23)):
 
 ```sql
-SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true),
-       set_config('pulsus.floor.alert_history', $3, true), set_config('pulsus.floor.eval_health', $4, true)
+SELECT public.pulsus_bind_org($1::uuid, $2::timestamptz)
 ```
 
-`$2` and `$3` are the current time minus 13 months, `$4` minus 30 days, in UTC (the default classes
-of the `audit`, `alert_history` and `eval_health` domains; the last two floor `alert_transitions`
-and `rule_eval_stats`, [migration 9](#schema-migration-9)). The audit policy is
+`$2` is the audit floor, the current time minus 13 months (the default `audit` class). The function
+sets `pulsus.org_id` and `pulsus.floor.audit`, and for the `alert_history` and `eval_health`
+domains the organisation's class (`pulsus.rclass.<domain>`, which inserts stamp) and floor
+(`pulsus.floor.<domain>`), from its retention policy or the default class (13 months, 30 days),
+in UTC. The history tables also apply the committed policy floor in their RLS
+([retention classes](retention.md#floors)). The audit policy is
 `org_id = pulsus_org() AND at >= pulsus_floor('audit')` on `audit_events`, `audit_events_r13` and
 every leaf, so the app never sees an audit row older than the retention (T11-010). An unset floor
 hides every row. The chain head lives in `audit_chain_heads`, which has no floor, so the hash chain
@@ -451,7 +453,11 @@ for `PUBLIC` or `pulsus_app`), keep the alerting leaves:
 | `rule_eval_stats_r30` | `rule_eval_stats_r30_YYYY_MM_DD` | day | the current day and 7 ahead | 30 days |
 | `notification_deliveries_r13` (migration 11) | `notification_deliveries_r13_YYYY_MM` | month | the current month and 3 ahead | 13 months |
 
-`pulsus_alerting_partitions_maintain()` returns `created` and `dropped`;
+Since [migration 23](#schema-migration-23) the maintenance keeps a leaf window per retention class
+in use and holds expired leaves another class's organisation still needs; the table above is the
+default classes' case.
+`pulsus_alerting_partitions_maintain()` returns `created` and `dropped` (and, from migration 23,
+`held` and `busy`);
 `pulsus_alerting_leaf_state(parent, leaf, lo, hi)` returns `ok`, `absent` or `collision`. A relation
 with a leaf's name that is not the expected partition fails the call with
 `alerting_partition_collision` (SQLSTATE `PD001`). `migrate` calls it after the audit function
@@ -849,6 +855,37 @@ reads return the name, and `Actor.DisplayName` prefers it. A schema-23 binary se
 never writes or reads the column. There is no Down section; the reverse is dropping the CHECK and
 the column, which loses only the names.
 
+## Schema (migration 25)
+
+`server/migrations/00023_retention_classes.sql` (#641, T11-008, T11-009, T11-010, T11-021) adds
+per-organisation retention classes ([retention classes](retention.md)). Metadata only (T11-012):
+two new, empty tables, policies and functions, under a 5 s lock timeout; no backfill.
+
+| Change | Detail |
+|---|---|
+| `retention_policies` | `(org_id, domain)`, `domain` `alert_history` or `eval_health`; `rclass` (CHECK: 3, 6, 13, 25, 37 months; 30, 90 days), `changed_at`, `changed_by`, `floor_min`, `converged_at`, `purged_rows`, `moved_rows`. RLS template; `retention_classes` lets `pulsus_owner` read every organisation's row under `pulsus.rules_for_eval`. `pulsus_app` holds `SELECT, INSERT, UPDATE` |
+| `retention_progress` | `(org_id, domain, tbl)` → `retention_policies` (cascade): `last_worked_at`, `clean`, `changed_at` (the policy version of the visit). Same RLS and grants |
+| `pulsus_retention_default(domain)`, `pulsus_retention_floor(domain, rclass, floor_min)` | 13 or 30; `greatest(now − class, floor_min)` in UTC |
+| `pulsus_policy_floor(domain)` | invoker: the bound organisation's committed policy floor, the default's without a row |
+| `pulsus_rclass(domain)` | the bound class (`NULL` when unset: inserts fail closed) |
+| `pulsus_bind_org(org, audit_floor)` | invoker: binds the organisation, the audit floor, and each domain's class and floor ([retention floor](#retention-floor)) |
+| `org_isolation` on the five history parents | adds `<time> >= (SELECT pulsus_policy_floor('<domain>'))`: one InitPlan per statement, for every binary |
+| `retention_converge` policies | `pulsus_owner`, on the five history parents (all commands) and `delivery_jobs` (`SELECT`): the bound organisation's rows of every class and age while `pulsus.retention_converge` is on |
+| `retention_hold` policies | `pulsus_owner`, `SELECT` on the five history parents under `pulsus.rules_for_eval` (the maintenance's hold probe) |
+| `pulsus_alerting_class_state(tbl, cls)` | `absent`, `ok` or `collision` for a class parent `<tbl>_r<cls>` |
+| `pulsus_alerting_leaf_state` | replaced: accepts the four history tables' `_r3`, `_r6`, `_r13`, `_r25`, `_r37` and `rule_eval_stats_r30`, `_r90` |
+| `pulsus_alerting_partitions_maintain()` | dropped and created with `OUT held int, OUT busy int` added: a leaf window per class in use, class parents created on demand, a locked hold probe before each drop ([partitions](retention.md#partitions)) |
+| `pulsus_retention_pending()` | definer: every (policy of a live organisation, converge unit) pair, least recently worked first |
+| `pulsus_retention_converge(unit, lim)` | definer: one purge-and-move batch of the bound organisation ([converge](retention.md#converge)) |
+| `pulsus_notification_job_log()` | replaced: updates the log row in any class |
+
+Class parents are named `<table>_r<class>` and their leaves `<table>_r<class>_YYYY_MM` (or
+`_YYYY_MM_DD` for `rule_eval_stats`). A schema-22 binary serves schema 23: it stamps classes 13 and
+30 (the converge job moves its rows), its reads are floored by the policy floor, and its
+maintenance call reads `created` and `dropped` only. There is no Down section (T11-012). The reverse
+restores the replaced functions and policies and drops the two tables and the extra class parents,
+after moving every row back to the default classes.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):
@@ -868,16 +905,17 @@ lint). `Db.Tx(ctx, org, fn)` is the only way to get a transaction:
 
 1. The zero organisation is refused with `ErrNoOrg` before a connection is taken.
 2. It begins a `READ COMMITTED` transaction.
-3. It runs `SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2,
-   true)` (see [retention floor](#retention-floor)). The settings are transaction-local, so a pooled
-   connection carries no organisation and no floor after commit or rollback.
+3. It runs `SELECT public.pulsus_bind_org($1, $2)` (see [retention floor](#retention-floor)). The
+   settings are transaction-local, so a pooled connection carries no organisation, class or floor
+   after commit or rollback. (The first-run seed binds the organisation and the audit floor only.)
 4. It runs `fn`. An error or panic rolls back, and a panic is re-raised. Otherwise it commits.
 
 Cancelling `ctx` cancels the statement in flight. Outside `Tx`, the store runs only these
 statements, none of which reads a tenant row except through a definer that returns no tenant
 content: `Ping`, `SchemaVersion`, `RoleBypassesRLS`, `InstallState`, `MaintainAuditPartitions`,
 `AuditPartitionHorizon`, `MaintainAlertingPartitions`, `RulesForEval` (`rules_for_eval`, ids and
-metadata only), `AlertingOrgIDs` (`alerting_org_ids`, ids only), `LISTEN dash_alerting_rules`,
+metadata only), `AlertingOrgIDs` (`alerting_org_ids`, ids only), `RetentionPending` (`pulsus_retention_pending`,
+ids, domains and times only), `LISTEN dash_alerting_rules`,
 `LISTEN dash_delivery_jobs`, and the lease statements on
 `job_leases` and `members` (the lease connections' session check, acquire, renew, release,
 `NOTIFY`, `LISTEN`, backend termination, `clock_timestamp()` samples and the heartbeat).

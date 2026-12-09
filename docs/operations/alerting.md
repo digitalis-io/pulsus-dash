@@ -433,6 +433,8 @@ Alert on the metrics; the logs and tables in the third column find the cause
 | No synchronous standby | — (a setting, checked at start) | `alerting_sync_standby_missing`; `postgres.synchronousStandby` in the status |
 | Secret store | — | `secret not usable` warnings; `secret store disabled` at start-up |
 | Partitions | — | `alerting_partitions_failed` |
+| Retention held | `max(dash_retention_held_leaves) > 0 and max(dash_retention_pending_age_seconds) > 7 * 86400` | `retention_drop_held`; [retention](#retention) |
+| Retention converge failing | — | `retention_converge_failed` with `org`, `domain` and `unit` |
 
 **Alert history (#576).** Each notification job adds one `notification_job_log` row (about 0.3 KB)
 when its body is frozen, and one `alert_notifications` row (about 0.1 KB) per alert the body
@@ -446,7 +448,9 @@ id-bearing route answers `503 secret_store_unconfigured` (the rule list keeps wo
 ## Looking at the tables
 
 The runbooks read Postgres as `pulsus_app`. Row-level security hides every tenant row until the
-transaction names an organisation, and the history tables also need their retention floor set:
+transaction names an organisation, and the history tables also need their retention floor set
+(the organisation's [retention policy](#retention) still applies on top of it: rows older than its
+class stay hidden):
 
 ```sql
 -- the organisation ids (ids only)
@@ -859,6 +863,48 @@ SELECT at, job_id, status, error_class, error FROM notification_deliveries
 WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unavailable') ORDER BY at DESC LIMIT 20;
 ```
 
+### Retention
+
+An organisation's alert history is kept 13 months unless it chooses 3, 6, 25 or 37
+([retention classes](../server/retention.md)). Change it with
+`PUT /api/dash/v1/retention/alert_history` and `{"class": 6}`, and read every domain with
+`GET /api/dash/v1/retention` (permission `retention.write`). Evaluation health (`eval_health`)
+stays at 30 days in this release; 90 days answers `422 retention.class.unavailable`.
+
+- **It works mid-roll.** From the change's commit every replica hides the rows older than the new
+  retention, including a replica of the previous release, which reads the policy floor through
+  row-level security. Its class-13 writes are moved by the next converge run.
+- **Shorter (13 → 6).** Older rows are hidden at once. The daily converge job deletes them and
+  moves the rest to the new class.
+- **Longer (6 → 25).** Rows already expired under 6 months stay hidden; they may already be
+  dropped. History grows from then on.
+- **Converging.** `GET` shows `converging: true` until every row of the earlier class is moved or
+  purged; the audit log then has `retention_policy.converge` with the counts. The job runs on every
+  replica after the daily maintenance, at most 30 minutes, fairly across organisations and tables.
+- **A change answers 503.** The change creates the new class's partitions in its own transaction
+  with a 5 s lock timeout; under heavy writes it can time out. Retry.
+
+**Held leaves.** The maintenance keeps (holds) an expired leaf while an organisation of another
+class still needs rows in it that the converge job has not moved yet. `dash_retention_held_leaves`
+counts them; `dash_retention_busy_leaves` counts expired leaves that could not be locked within 5 s
+(normal under load, retried on the next run). A held leaf costs only disk: its rows are already
+hidden. When leaves stay held while a change has been converging for more than 7 days
+(`dash_retention_pending_age_seconds`), the maintenance logs `retention_drop_held`. Look for:
+
+1. `retention_converge_failed` records: fix the cause (often Postgres trouble), the next run
+   retries.
+2. A delivery job that never finishes: its rows are not moved while it is live
+   (`delivery_jobs` with `done_at IS NULL` and an old `created_at`). It expires on its lifetime.
+3. The progress of the change, as `pulsus_app`:
+
+```sql
+BEGIN;
+SELECT set_config('pulsus.org_id', '<org uuid>', true);
+SELECT domain, rclass, changed_at, converged_at, purged_rows, moved_rows FROM retention_policies;
+SELECT domain, tbl, last_worked_at, clean, changed_at FROM retention_progress;
+COMMIT;
+```
+
 ### Alert history reads failing
 
 The state and history routes ([alert state and history API](../server/alert-history-api.md))
@@ -953,6 +999,16 @@ its writes), it shows an ack as acked until the next ack or unack even after the
 state, and its dispatcher reads ack events as harmless updates. The leader now deletes idle
 instances even when a stale ack bit is set. Rolling back needs no step; the ack log and episodes
 are left unused.
+## Upgrading to schema 23
+
+Migration 23 adds the retention classes (#641): two new, empty tables, policies and functions
+(metadata only, under a 5 s lock timeout). Run `pulsus-dash migrate` with the new binary, then roll
+the replicas. The first maintenance creates the default classes' past leaves (13 months and
+30 days back). A change of retention works during the roll ([retention](#retention)); the previous
+release reads the policy floor too. **Rollback.** Before rolling back, set every organisation back
+to the default class (`PUT … {"class": 13}`) and wait for `converging: false`: the previous
+release's maintenance knows only the default classes' partitions.
+
 ## Upgrading to schema 22
 
 Migration 22 adds notification rate limits and digests (#633): `members.capabilities`, the
