@@ -1288,14 +1288,18 @@ binary, the previous release included:
 
 ```sql
 USING (org_id = pulsus_org() AND at >= pulsus_floor('alert_history')
-       AND at >= pulsus_policy_floor('alert_history'))
+       AND at OPERATOR(public.>=|) (SELECT pulsus_policy_floor('alert_history')))
 ```
 
 `pulsus_policy_floor` reads the organisation's `retention_policies` row (the default class without
-one) and no session setting, so no session can lower it. It is `STABLE` and never inlined (pinned
-`search_path`), so the planner evaluates it for its estimates, an index condition evaluates it once
-per scan and run-time partition pruning once per statement, each time against the statement's
-snapshot: under `READ COMMITTED` a change applies from a bound transaction's next statement. A floor is `greatest(now − retention, floor_min)` in UTC.
+one) and no session setting, so no session can lower it; as an uncorrelated scalar subquery it runs
+once per statement (an InitPlan) against the statement's snapshot, so under `READ COMMITTED` a
+change applies from a bound transaction's next statement. `>=|` is `timestamptz >=`
+(`timestamptz_ge`, leakproof) with the estimator `neqsel`, which estimates that nearly every row
+passes the unknown InitPlan value; row estimates, index conditions and partition pruning come from
+the session floor. Trade-off: for a session whose floor is below the policy's (a previous-release
+binary, or a hand-set value) the policy floor is enforced by a filter rather than by pruning:
+correct, only slower. A floor is `greatest(now − retention, floor_min)` in UTC.
 
 **Changing an org's retention:**
 - **Shorter:** new rows get the new class at once; the floor hides older rows at once; the

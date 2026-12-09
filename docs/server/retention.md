@@ -51,15 +51,24 @@ Two floors apply to every read of a history table, and a row is visible only abo
   stamps) and `pulsus.floor.<domain>`, from the policy row or the default. All are
   transaction-local.
 - **The policy floor.** The `org_isolation` policy of the five history parents also requires
-  `<time> >= pulsus_policy_floor('<domain>')`, independently of the session floor. The function
-  reads the organisation's committed policy row (the default class without one) and no session
-  setting, so a session cannot lower it, whatever floor or class it sets. It is `STABLE` and not
-  inlined (pinned `search_path`, declared cost 5): the planner evaluates it for its row estimates,
-  an index condition evaluates it once per scan, and run-time partition pruning once per
-  statement, so leaves below the floor are never executed. Each evaluation uses the statement's
-  snapshot, so under `READ COMMITTED` a bound transaction's next statement after a change sees the
-  new floor. Where it lands in a per-row filter (a job's log row looked up by job, a job's
-  attempts) it is evaluated for the few rows the index returns.
+
+  ```sql
+  <time> OPERATOR(public.>=|) (SELECT pulsus_policy_floor('<domain>'))
+  ```
+
+  independently of the session floor. `pulsus_policy_floor` reads the organisation's committed
+  policy row (the default class without one) and no session setting, so a session cannot lower
+  it, whatever floor or class it sets. It runs once per statement (an InitPlan), against the
+  statement's snapshot, so under `READ COMMITTED` a bound transaction's next statement after a
+  change sees the new floor. `>=|` is `timestamptz >=` (`timestamptz_ge`, leakproof) with the
+  estimator `neqsel`: the planner cannot know the InitPlan's value, and `neqsel` estimates that
+  nearly every row passes, where `>=` would assume a third. Row estimates, index conditions and
+  run-time partition pruning therefore come from the session floor, as they did before.
+
+  **Trade-off.** For a session whose floor is below the policy's (the previous release's fixed
+  13 months, or a value set by hand) the policy floor is enforced by a filter, not by pruning: the
+  leaves between the two floors are scanned and return nothing. Correct, only slower. A
+  transaction this release binds has the policy's floor as its session floor, so it prunes.
 
 The previous release binds its own fixed session floors (13 months and 30 days). The policy floor
 still applies to it, so after a change it sees no row older than the new retention, also when it

@@ -250,8 +250,8 @@ func TestRetentionStamp(t *testing.T) {
 
 // TestRetentionPolicyFloorRLS (T11-010, ENT-020): after a change to 6 months, a transaction with
 // the previous release's 13-month session floor still sees nothing older than 6 months; the
-// policy floor is an index condition (once per scan), never a per-row filter, and the leaves below
-// it are pruned or never executed.
+// session floor is an index condition, the policy floor one InitPlan per statement (never a call
+// per row), and the leaves below it return nothing.
 func TestRetentionPolicyFloorRLS(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -292,17 +292,23 @@ func TestRetentionPolicyFloorRLS(t *testing.T) {
 				t.Fatal(err)
 			}
 			plan := strings.Join(lines, "\n")
-			// The policy floor is an index condition (evaluated once per scan), never a per-row filter.
-			if !strings.Contains(plan, "Index Cond") || !regexp.MustCompile(`Index Cond: .*pulsus_policy_floor`).MatchString(plan) {
-				t.Errorf("the policy floor is not an index condition:\n%s", plan)
+			// The session floor is an index condition; the policy floor is one InitPlan per statement,
+			// compared as a parameter, never a function call per row.
+			if k := strings.Count(plan, "InitPlan"); k != 1 {
+				t.Errorf("%d InitPlans, want 1:\n%s", k, plan)
+			}
+			if !regexp.MustCompile(`Index Cond: .*pulsus\.floor\.alert_history`).MatchString(plan) {
+				t.Errorf("the session floor is not an index condition:\n%s", plan)
 			}
 			for _, fn := range []string{"pulsus_policy_floor", "pulsus_retention_floor", "retention_policies"} {
 				for _, l := range lines {
-					if strings.Contains(l, "Filter") && strings.Contains(l, fn) {
-						t.Errorf("per-row filter on %s: %s", fn, l)
+					if (strings.Contains(l, "Filter") || strings.Contains(l, "Index Cond")) && strings.Contains(l, fn) {
+						t.Errorf("per-row or per-scan call of %s: %s", fn, l)
 					}
 				}
 			}
+			// A session floor below the policy's (as here) keeps those leaves: the policy floor
+			// filters them, so they return nothing.
 			floor := monthsAgo(time.Now(), 6)
 			for k := -13; k <= 3; k++ {
 				lo := monthStartAt(k)
@@ -311,8 +317,8 @@ func TestRetentionPolicyFloorRLS(t *testing.T) {
 				}
 				leaf := "alert_transitions_r13_" + lo.Format("2006_01")
 				for _, l := range lines {
-					if strings.Contains(l, " on "+leaf) && !strings.Contains(l, "never executed") {
-						t.Errorf("leaf %s below the floor executed: %s", leaf, l)
+					if strings.Contains(l, " on "+leaf) && !strings.Contains(l, "never executed") && !strings.Contains(l, "actual rows=0 ") {
+						t.Errorf("leaf %s below the policy floor returned rows: %s", leaf, l)
 					}
 				}
 			}
