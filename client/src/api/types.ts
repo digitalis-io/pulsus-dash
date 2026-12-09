@@ -424,12 +424,12 @@ export type AlertRuleSummary = S['AlertRuleSummary'];
  * Rules room then shows the state as unavailable.
  */
 export type AlertRuleListItem = Omit<AlertRuleSummary, 'links'> &
-  Partial<Pick<S['AlertRuleListItem'], 'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus'>> & {
-    /** The head spec's owner team (#529); a previous release sends none. */
-    readonly ownerTeam?: string;
+  Partial<
+    Pick<S['AlertRuleListItem'], 'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus' | 'ownerTeam'>
+  > & {
     /**
      * The rule's stored links and their distinct boards (#529); a previous release sends no
-     * `boards`.
+     * `boards` (and no `ownerTeam`).
      */
     readonly links: { readonly count: number; readonly boards?: number };
   };

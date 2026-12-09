@@ -34,8 +34,10 @@
  * consumed; `e2e:chart-refresh` changes a fixed range's answer with it). `pulsus-dash.stub.boards`, a JSON
  * array of `{ uid, title, updatedAt, spec }`, adds those boards to the seed when the stub is made
  * (plan #198 Part 3b: `bench:text-widget-render`'s board); an entry whose spec fails the save's
- * rules, or whose uid is taken, is skipped, and anything but an array adds none. HTTP builds compile
- * this hook out.
+ * rules, or whose uid is taken, is skipped, and anything but an array adds none.
+ * `pulsus-dash.stub.rules`, a JSON array of alert rule specs, creates those rules when the rule
+ * store first loads (#529: `bench:inp-rooms`'s Rules room); a spec a save refuses is skipped, and
+ * anything but an array adds none. HTTP builds compile these hooks out.
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubRuleState, StubRules } from './stub/rules';
@@ -155,6 +157,7 @@ export const STUB_FAIL_STAR_KEY = 'pulsus-dash.stub.failStar';
 export const STUB_QUERY_DELAY_KEY = 'pulsus-dash.stub.queryDelayMs';
 export const STUB_FAIL_QUERY_KEY = 'pulsus-dash.stub.failQuery';
 export const STUB_BOARDS_KEY = 'pulsus-dash.stub.boards';
+export const STUB_RULES_KEY = 'pulsus-dash.stub.rules';
 export const STUB_VALUE_SCALE_KEY = 'pulsus-dash.stub.valueScale';
 
 /** The most boards `listBoards` and the most starred boards `listStarred` return (as the BFF). */
@@ -1057,15 +1060,20 @@ export class StubApi implements Api {
    * planner mirrors it reads stay out of the initial bundle, which always holds this stub.
    */
   private rules(): Promise<StubRules> {
-    this.rulesStore ??= import('./stub/rules').then(
-      (m) =>
-        new m.StubRules(
-          this.now,
-          () => this.seed.session.user.name,
-          () => this.seed.session.tenants.map((t) => t.slug),
-          (uid) => this.boards.find((b) => b.uid === uid)?.title,
-        ),
-    );
+    this.rulesStore ??= import('./stub/rules').then((m) => {
+      const r = new m.StubRules(
+        this.now,
+        () => this.seed.session.user.name,
+        () => this.seed.session.tenants.map((t) => t.slug),
+        (uid) => this.boards.find((b) => b.uid === uid)?.title,
+      );
+      // The rules hook (#529), compiled out of HTTP builds like the boards hook.
+      if (import.meta.env.VITE_API_MODE !== 'http') {
+        const raw = parseJson(read(STUB_RULES_KEY));
+        if (Array.isArray(raw)) r.seed(raw as unknown[]);
+      }
+      return r;
+    });
     return this.rulesStore;
   }
 

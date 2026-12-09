@@ -277,7 +277,7 @@ test.describe('bench:inp-rooms', () => {
       ['Severity', /SEV2/],
     ] as const) {
       await step(`rules ${name.toLowerCase()}`, 2, async () => {
-        await page.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+        await page.getByRole('button', { name: new RegExp(`${name}$`) }).click();
         await page.getByRole('option', { name: option }).click();
         await expect(page.getByRole('listbox')).toBeHidden();
       });

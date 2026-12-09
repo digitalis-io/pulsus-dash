@@ -166,11 +166,117 @@
   white-space: nowrap;
 }
 
-/* The state select sits in the toolbar beside the link facets (#576 §4.6). */
-.stateSelect {
+/* The filter row (#529 §3.6): the Board, Team and Folder combo boxes, the Kind, Severity and State
+   selects and Clear filters, each labelled above its control as the kit Select is. */
+.filterRow {
   display: flex;
-  align-items: center;
-  min-width: 10rem;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.filterSelect {
+  display: flex;
+  min-width: calc(var(--space-16) * 2);
+}
+
+.filterCombo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: calc(var(--space-16) * 3);
+  min-width: 0;
+}
+
+.filterLabel {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.filterInput {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius);
+  background: var(--field);
+  box-shadow: inset 0 var(--border-hairline) 0 var(--card-shade);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  text-overflow: ellipsis;
+}
+
+.filterInput::placeholder {
+  color: var(--text-muted);
+}
+
+.filterInput[data-focused] {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.filterPopover {
+  width: max(var(--trigger-width), calc(var(--space-16) * 4));
+  max-height: calc(var(--space-16) * 5);
+  overflow: auto;
+}
+
+.filterOption {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: var(--size-target-min);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-xs);
+  color: var(--text);
+  cursor: pointer;
+  outline: none;
+}
+
+.filterOption[data-focused],
+.filterOption[data-hovered] {
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
+}
+
+.filterOption[data-focused] .filterOptionDetail,
+.filterOption[data-hovered] .filterOptionDetail {
+  color: inherit;
+}
+
+@media (forced-colors: active) {
+  .filterOption[data-focused] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+.filterOptionLabel {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.filterOptionDetail,
+.filterNote {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.filterOptionMore {
+  border-top: var(--border-hairline) solid var(--hairline);
+  color: var(--accent);
+  font-weight: var(--font-weight-medium);
+}
+
+.filterNote {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
 }
 
 .chip {

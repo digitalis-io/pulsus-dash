@@ -3,8 +3,10 @@
  * as the rules API does (`docs/server/alert-rules-api.md`): specs checked by `checkRuleSpec` with
  * the server's keys, the tenant checked against the session's (`/tenant rule.tenant.unknown`),
  * uids `r-1`, `r-2`, …, etags, 409 with the current rule, unchanged saves (`changed: false`),
- * soft delete, the list's `q`, `link` and `state` filters, its facets and a cursor every 50 rules;
- * links are `unverified`. A rule's state is `normal` (never evaluated) until a test or the demo sets
+ * soft delete, the list's `q`, `link`, `board`, `team`, `folder`, `kind`, `severity` and `state`
+ * filters (#529; every rule is in the root folder, and a board filter needs a board of the seed),
+ * its facets over every filter but `link` and `state`, a cursor every 50 rules, and the filter
+ * options (`options`, keyset pages by label then value); links are `unverified`. A rule's state is `normal` (never evaluated) until a test or the demo sets
  * it (#576 §4.6). One default contact point, "Ops webhook".
  */
 import type { AlertRuleSpec } from '../../alerts/spec';
@@ -24,6 +26,7 @@ import {
   type AlertRuleSummary,
   type ContactPointPage,
   type PreviewDraft,
+  type RuleFilterOption,
   type RuleFilterOptionPage,
   type RuleListRequest,
   type RuleOptionField,
@@ -43,6 +46,12 @@ export interface StubRuleState {
 const NO_COUNTS = { pending: 0, firing: 0, resolved: 0, nodata: 0, error: 0, paused: 0 };
 
 const PAGE = 50;
+
+/** The page of `options` (the server's largest). */
+const OPTIONS_PAGE = 50;
+
+/** The stub's one folder: every rule is in it. */
+const ROOT_FOLDER = { uid: 'root', title: 'Root' } as const;
 
 /** The stub's contact points: one default, no fallback (#577). */
 const STUB_CONTACT_POINTS: ContactPointPage = {
@@ -149,6 +158,22 @@ interface Stored {
 /** ASCII lower case, as the server's ILIKE. */
 const lower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
+/** An options cursor `options` wrote (`[label, value]` as JSON); else the server's 400. */
+function optionCursor(cursor: string): readonly [string, string] {
+  let v: unknown = null;
+  try {
+    v = JSON.parse(cursor);
+  } catch {
+    v = null;
+  }
+  if (Array.isArray(v) && v.length === 2 && typeof v[0] === 'string' && typeof v[1] === 'string') {
+    return [v[0], v[1]];
+  }
+  throw new ApiError('invalid', 'invalid request', {
+    fields: [{ pointer: '/cursor', messageKey: 'rules.options.cursor.invalid' }],
+  });
+}
+
 export class StubRules {
   private readonly rules = new Map<string, Stored>();
   private readonly states = new Map<string, StubRuleState>();
@@ -197,8 +222,11 @@ export class StubRules {
 
   private listItem(r: Stored): AlertRuleListItem {
     const st = this.states.get(r.uid);
+    const links = r.spec.links ?? [];
     return {
       ...this.summary(r),
+      ownerTeam: r.spec.ownerTeam,
+      links: { count: links.length, boards: new Set(links.map((l) => l.board)).size },
       state: st?.state ?? 'normal',
       counts: { ...NO_COUNTS, ...st?.counts },
       ...(st?.lastEvalAt === undefined ? {} : { lastEvalAt: st.lastEvalAt }),
@@ -335,9 +363,30 @@ export class StubRules {
     return hay.some((h) => lower(h).includes(needle));
   }
 
+  /** The filters the facets count over: all but `link`, `state` and the cursor (#529). */
+  private filtered(r: Stored, req: RuleListRequest): boolean {
+    const s = r.spec;
+    const has = (v: string | undefined): v is string => v !== undefined && v !== '';
+    if (has(req.board)) {
+      const live = this.boardTitle(req.board) !== undefined;
+      if (!live || !(s.links ?? []).some((l) => l.board === req.board)) return false;
+    }
+    if (has(req.team) && s.ownerTeam !== req.team) return false;
+    if (has(req.folder) && req.folder !== ROOT_FOLDER.uid) return false;
+    if (req.kind !== undefined && req.kind.length > 0 && !req.kind.includes(s.kind)) return false;
+    if (
+      req.severity !== undefined &&
+      req.severity.length > 0 &&
+      !req.severity.includes(s.severity)
+    ) {
+      return false;
+    }
+    return this.matches(r, req.q);
+  }
+
   list(req: RuleListRequest): RulePage {
     const all = [...this.rules.values()]
-      .filter((r) => this.matches(r, req.q))
+      .filter((r) => this.filtered(r, req))
       .sort((a, b) => b.updatedAt - a.updatedAt || (a.uid < b.uid ? -1 : 1));
     const linked = (r: Stored) => (r.spec.links ?? []).length > 0;
     const facets = {
@@ -364,13 +413,63 @@ export class StubRules {
     };
   }
 
+  /**
+   * As the server's filter options (#529): the teams, the folder (root) or the seed boards linked by
+   * the rules, whose label or value contains `q` (ASCII case-insensitive), by label then value,
+   * at most `limit` strictly after `cursor` (the last key, as JSON).
+   */
   options(
-    _field: RuleOptionField,
-    _q: string,
-    _cursor: string | null,
-    _limit = 50,
+    field: RuleOptionField,
+    q: string,
+    cursor: string | null,
+    limit = OPTIONS_PAGE,
   ): RuleFilterOptionPage {
-    return { items: [], next: null };
+    const byValue = new Map<string, RuleFilterOption>();
+    for (const r of this.rules.values()) {
+      if (field === 'team') {
+        byValue.set(r.spec.ownerTeam, { value: r.spec.ownerTeam, label: r.spec.ownerTeam });
+      } else if (field === 'folder') {
+        byValue.set(ROOT_FOLDER.uid, {
+          value: ROOT_FOLDER.uid,
+          label: ROOT_FOLDER.title,
+          detail: ROOT_FOLDER.uid,
+        });
+      } else {
+        for (const l of r.spec.links ?? []) {
+          const title = this.boardTitle(l.board);
+          if (title === undefined) continue;
+          byValue.set(l.board, {
+            value: l.board,
+            label: title,
+            detail: `${ROOT_FOLDER.title} · ${l.board}`,
+          });
+        }
+      }
+    }
+    const needle = lower(q);
+    const key = (o: RuleFilterOption): string => JSON.stringify([o.label, o.value]);
+    const cmp = (x: string, y: string): number => (x < y ? -1 : x > y ? 1 : 0);
+    const byKey = (a: RuleFilterOption, b: RuleFilterOption): number =>
+      cmp(a.label, b.label) || cmp(a.value, b.value);
+    const after = cursor === null ? null : optionCursor(cursor);
+    const all = [...byValue.values()]
+      .filter((o) => lower(o.label).includes(needle) || lower(o.value).includes(needle))
+      .sort(byKey)
+      .filter((o) => after === null || byKey(o, { label: after[0], value: after[1] }) > 0);
+    const items = all.slice(0, limit);
+    const last = items.at(-1);
+    return { items, next: all.length > limit && last !== undefined ? key(last) : null };
+  }
+
+  /** Adds each spec that passes a save's checks (the `pulsus-dash.stub.rules` hook). */
+  seed(specs: readonly unknown[]): void {
+    for (const spec of specs) {
+      try {
+        this.create(spec as AlertRuleSpec);
+      } catch {
+        // A spec the save refuses is skipped.
+      }
+    }
   }
 
   contactPoints(): ContactPointPage {

@@ -373,6 +373,9 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
     const board = screen.getByRole('combobox', { name: 'Board' });
     await user.click(board);
     await user.type(board, 'Checkout');
+    await waitFor(() => {
+      expect(options).toHaveBeenCalledWith('board', 'Checkout', null, expect.anything());
+    });
     await user.click(await screen.findByRole('option', { name: 'Show more' }));
     await waitFor(() => {
       expect(options).toHaveBeenCalledWith('board', 'Checkout', 'p2', expect.anything());
@@ -391,6 +394,9 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
     const folder = screen.getByRole('combobox', { name: 'Folder' });
     await user.click(folder);
     await user.type(folder, 'ops-1');
+    await waitFor(() => {
+      expect(options).toHaveBeenCalledWith('folder', 'ops-1', null, expect.anything());
+    });
     await user.click(await screen.findByRole('option', { name: 'Show more' }));
     await waitFor(() => {
       expect(options).toHaveBeenCalledWith('folder', 'ops-1', 'p2', expect.anything());
@@ -417,7 +423,7 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
       );
     });
 
-    await user.click(screen.getByRole('button', { name: /^Kind/ }));
+    await user.click(screen.getByRole('button', { name: /Kind$/ }));
     await user.click(await screen.findByRole('option', { name: 'Absence' }));
     await waitFor(() => {
       expect(list).toHaveBeenLastCalledWith(
@@ -425,7 +431,7 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
         expect.anything(),
       );
     });
-    await user.click(screen.getByRole('button', { name: /^Severity/ }));
+    await user.click(screen.getByRole('button', { name: /Severity$/ }));
     await user.click(await screen.findByRole('option', { name: /SEV1/ }));
     await waitFor(() => {
       expect(list).toHaveBeenLastCalledWith(
