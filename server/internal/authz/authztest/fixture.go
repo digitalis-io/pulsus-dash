@@ -57,10 +57,11 @@ func (f *Fixture) ReadableRules(ctx context.Context, rc *core.RequestCtx) (core.
 		return core.RuleSet{}, err
 	}
 	g := f.grants(rc)
-	set := core.RuleSet{IDs: []uuid.UUID{}}
+	set := core.RuleSet{IDs: []uuid.UUID{}, OwnerTeams: []string{}}
 	for _, r := range rules {
 		if g.reads(r) {
 			set.IDs = append(set.IDs, r.ID)
+			set.OwnerTeams = append(set.OwnerTeams, r.OwnerTeam)
 		}
 	}
 	return set, nil

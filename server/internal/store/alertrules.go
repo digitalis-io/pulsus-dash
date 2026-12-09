@@ -102,13 +102,20 @@ func (t *OrgTx) RuleAuthzRef(ctx context.Context, uid string) (core.RuleAuthzRef
 	return core.RuleAuthzRef{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, OwnerTeam: r.OwnerTeam, Deleted: r.Deleted}, nil
 }
 
-// readSet is the read_all and read_ids arguments of a readable-rule predicate (T11-024).
-func readSet(s core.RuleSet) (bool, []pgtype.UUID) {
+// errRuleSet is a RuleSet whose ids and owner teams differ in length.
+var errRuleSet = errors.New("store: readable rule set: ids and owner teams differ in length")
+
+// readSet is the read_all, read_ids and read_teams arguments of a readable-rule predicate
+// (T11-024): each id pinned to the owner team it was authorised with (#530).
+func readSet(s core.RuleSet) (bool, []pgtype.UUID, []string, error) {
+	if len(s.IDs) != len(s.OwnerTeams) {
+		return false, nil, nil, errRuleSet
+	}
 	ids := make([]pgtype.UUID, 0, len(s.IDs))
 	for _, id := range s.IDs {
 		ids = append(ids, pgUUID(id))
 	}
-	return s.All, ids
+	return s.All, ids, append([]string{}, s.OwnerTeams...), nil
 }
 
 // RuleID returns a live rule's id, or core.ErrNotFound.
@@ -268,9 +275,13 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleLi
 	if states == nil {
 		states = []string{}
 	}
-	readAll, readIDs := readSet(f.Readable)
+	readAll, readIDs, readTeams, err := readSet(f.Readable)
+	if err != nil {
+		return nil, false, core.RuleFacets{}, err
+	}
 	p := dbgen.ListRulesParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, Link: string(f.Link), States: states, ReadAll: readAll, ReadIds: readIDs,
-		Lim: int32(limit + 1)} //nolint:gosec // clamped to 2…201
+		ReadTeams: readTeams,
+		Lim:       int32(limit + 1)} //nolint:gosec // clamped to 2…201
 	if f.After != nil {
 		p.AfterAt = pgtype.Timestamptz{Time: f.After.At, Valid: true}
 		p.AfterUid = f.After.UID
@@ -292,7 +303,7 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleLi
 				core.StateNoData: r.Nodata, core.StateError: r.Error, core.StatePaused: r.PausedInstances},
 			LastEvalAt: tsPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus})
 	}
-	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, ReadAll: readAll, ReadIds: readIDs})
+	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, ReadAll: readAll, ReadIds: readIDs, ReadTeams: readTeams})
 	if err != nil {
 		return nil, false, core.RuleFacets{}, fmt.Errorf("store: rule facets: %w", err)
 	}

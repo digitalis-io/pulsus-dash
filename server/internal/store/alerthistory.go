@@ -256,16 +256,19 @@ func (t *OrgTx) InstanceKeys(ctx context.Context, f InstanceFilter) ([]InstanceS
 	}
 	var rows []dbgen.InstanceKeysRow
 	var err error
-	readAll, readIDs := readSet(f.Readable)
+	readAll, readIDs, readTeams, err := readSet(f.Readable)
+	if err != nil {
+		return nil, err
+	}
 	if f.States == nil {
 		var rs []dbgen.ActiveInstanceKeysRow
-		rs, err = t.q.ActiveInstanceKeys(ctx, dbgen.ActiveInstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids, ReadAll: readAll, ReadIds: readIDs,
+		rs, err = t.q.ActiveInstanceKeys(ctx, dbgen.ActiveInstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids, ReadAll: readAll, ReadIds: readIDs, ReadTeams: readTeams,
 			AfterRule: pgUUID(f.AfterRule), AfterHash: after, Lim: limit32(f.Limit)})
 		for _, r := range rs {
 			rows = append(rows, dbgen.InstanceKeysRow(r))
 		}
 	} else {
-		rows, err = t.q.InstanceKeys(ctx, dbgen.InstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids, States: f.States, ReadAll: readAll, ReadIds: readIDs,
+		rows, err = t.q.InstanceKeys(ctx, dbgen.InstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids, States: f.States, ReadAll: readAll, ReadIds: readIDs, ReadTeams: readTeams,
 			AfterRule: pgUUID(f.AfterRule), AfterHash: after, Lim: limit32(f.Limit)})
 	}
 	if err != nil {

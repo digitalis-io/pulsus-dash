@@ -35,11 +35,15 @@ type RuleAuthzRef struct {
 	Deleted   bool
 }
 
-// RuleSet is the rules a caller may read: every rule of the organisation (All), or exactly IDs.
-// The zero value reads nothing (fail closed).
+// RuleSet is the rules a caller may read: every rule of the organisation (All), or exactly the
+// rules IDs[i] while their head's owner team is OwnerTeams[i]: each id is pinned to the team it
+// was authorised with, so a rule moved to another team after the authoriser answered no longer
+// matches (#530 review r3). IDs and OwnerTeams have the same length; the lists refuse a set
+// where they do not. The zero value reads nothing (fail closed).
 type RuleSet struct {
-	All bool
-	IDs []uuid.UUID
+	All        bool
+	IDs        []uuid.UUID
+	OwnerTeams []string
 }
 
 // AllRules is the set of every rule.

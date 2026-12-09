@@ -107,7 +107,8 @@ func TestRuleAuthorNameSnapshot(t *testing.T) {
 }
 
 // TestListRulesReadablePredicate (#530 §3.3, T11-024): the list, its facets and its keyset are
-// over the readable rules only; the zero set lists nothing, AllRules every rule.
+// over the readable rules only, each id pinned to its owner team; the zero set lists nothing,
+// AllRules every rule.
 func TestListRulesReadablePredicate(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -136,7 +137,8 @@ func TestListRulesReadablePredicate(t *testing.T) {
 				}
 				return uids, more, facets
 			}
-			readable := core.RuleSet{IDs: []uuid.UUID{ids[1], ids[2]}} // r-2 standalone, r-3 linked
+			// r-2 standalone, r-3 linked, each pinned to its owner team (#530).
+			readable := core.RuleSet{IDs: []uuid.UUID{ids[1], ids[2]}, OwnerTeams: []string{"payments", "payments"}}
 			uids, more, facets := list(core.RuleFilter{Readable: readable, Limit: 50})
 			slices.Sort(uids)
 			if !slices.Equal(uids, []string{"r-2", "r-3"}) || more || facets != (core.RuleFacets{Linked: 1, Standalone: 1}) {
@@ -159,6 +161,12 @@ func TestListRulesReadablePredicate(t *testing.T) {
 			second, more, _ := list(core.RuleFilter{Readable: readable, Limit: 1, After: &core.RuleCursor{At: at, UID: first[0]}})
 			if len(second) != 1 || more || second[0] == first[0] {
 				t.Errorf("page 2: %v more %v after %v", second, more, first)
+			}
+			// A pair whose team is not the rule's current owner team does not match (#530 review r3).
+			stale := core.RuleSet{IDs: []uuid.UUID{ids[1], ids[2]}, OwnerTeams: []string{"search", "payments"}}
+			if uids, _, facets := list(core.RuleFilter{Readable: stale, Limit: 50}); !slices.Equal(uids, []string{"r-3"}) ||
+				facets != (core.RuleFacets{Linked: 1}) {
+				t.Errorf("stale team pin: %v facets %+v, want [r-3] and {1 0}", uids, facets)
 			}
 			if uids, _, facets := list(core.RuleFilter{Limit: 50}); len(uids) != 0 || facets != (core.RuleFacets{}) {
 				t.Errorf("zero set: %v facets %+v, want none", uids, facets)

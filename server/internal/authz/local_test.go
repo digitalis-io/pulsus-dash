@@ -21,6 +21,7 @@ type setAuthz struct {
 func (s setAuthz) ReadableRules(context.Context, *core.RequestCtx) (core.RuleSet, error) {
 	return s.set, s.err
 }
+
 // RuleAllowed allows a read of a rule in set (by id, or All); never a write.
 func (s setAuthz) RuleAllowed(_ context.Context, _ *core.RequestCtx, p core.Permission, r core.RuleAuthzRef) (bool, error) {
 	if s.err != nil {

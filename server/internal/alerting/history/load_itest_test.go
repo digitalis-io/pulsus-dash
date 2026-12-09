@@ -218,9 +218,9 @@ func TestHistoryLoadBounds(t *testing.T) {
 			}{
 				// The scans read keys and labels in batches of 50 (+1) and the display fields of a
 				// batch's matches; a label filter scans up to 10 × limit rows in such batches.
-				{"ActiveInstanceKeys", 51, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "read_all": true, "read_ids": []uuid.UUID{}, "lim": 51})},
+				{"ActiveInstanceKeys", 51, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "read_all": true, "read_ids": []uuid.UUID{}, "read_teams": []string{}, "lim": 51})},
 				{"InstanceKeys", 51, 0, merge(first, map[string]any{"org_id": e.org, "rule_uids": []string{}, "states": []string{"firing"}, "read_all": true,
-					"read_ids": []uuid.UUID{}, "lim": 51})},
+					"read_ids": []uuid.UUID{}, "read_teams": []string{}, "lim": 51})},
 				{"InstancesByKeys", 50, 0, map[string]any{"org_id": e.org, "rule_ids": keyRules, "labels_hashes": keyHashes}},
 				{"RuleDisplay", 100, 0, map[string]any{"org_id": e.org, "rule_ids": ids}},
 				{"GetInstance", 1, 0, map[string]any{"org_id": e.org, "rule_id": rule, "labels_hash": someHash}},

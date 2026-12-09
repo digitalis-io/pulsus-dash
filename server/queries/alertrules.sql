@@ -103,7 +103,8 @@ WHERE l.org_id = $1 AND l.rule_id = $2 ORDER BY l.board_uid, l.panel_id;
 -- every rule); "" is absent. Each row carries its non-normal instance counts and its state:
 -- paused, else the worst instance state firing > error > nodata > pending > resolved, else
 -- normal. Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
--- rules the caller may read (read_all, or an id in read_ids) are listed (T11-024, #530).
+-- rules the caller may read are listed (T11-024, #530): read_all, or a (read_ids[i],
+-- read_teams[i]) pair matching the rule's id and its head's owner team in this snapshot.
 SELECT r.id, r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
        v.author_kind, v.author_id, v.author_name, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
@@ -119,7 +120,10 @@ CROSS JOIN LATERAL (
   SELECT CASE WHEN r.paused THEN 'paused' WHEN c.firing > 0 THEN 'firing' WHEN c.error > 0 THEN 'error' WHEN c.nodata > 0 THEN 'nodata'
               WHEN c.pending > 0 THEN 'pending' WHEN c.resolved > 0 THEN 'resolved' ELSE 'normal' END AS state) st
 WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
-  AND (sqlc.arg(read_all)::boolean OR r.id = ANY(sqlc.arg(read_ids)::uuid[]))
+  AND (sqlc.arg(read_all)::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
   AND (cardinality(sqlc.arg(states)::text[]) = 0 OR st.state = ANY(sqlc.arg(states)::text[]))
   AND (sqlc.arg(q)::text = ''
        OR strpos(lower(r.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
@@ -143,7 +147,10 @@ SELECT count(*) FILTER (WHERE x.linked)::bigint AS linked, count(*) FILTER (WHER
 FROM (SELECT EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) AS linked
       FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
       WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
-        AND (sqlc.arg(read_all)::boolean OR r.id = ANY(sqlc.arg(read_ids)::uuid[]))
+        AND (sqlc.arg(read_all)::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
         AND (sqlc.arg(q)::text = ''
              OR strpos(lower(r.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
              OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq

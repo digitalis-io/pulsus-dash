@@ -303,11 +303,29 @@ func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.Rul
 		case err != nil:
 			return err
 		}
-		if items, more, facets, err = tx.ListRules(ctx, f); err != nil {
-			return err
-		}
-		if items, err = recheck(ctx, rc, f.ReadCheck, items); err != nil {
-			return err
+		// A page whose every row the re-check drops reads on, after its last row, until a row is
+		// kept or the list ends (#530 review r3 #2). The facets are the first statement's.
+		page := f
+		for first := true; ; first = false {
+			raw, m, fc, err := tx.ListRules(ctx, page)
+			if err != nil {
+				return err
+			}
+			if first {
+				facets = fc
+			}
+			var after *core.RuleCursor
+			if len(raw) > 0 {
+				after = &core.RuleCursor{At: raw[len(raw)-1].UpdatedAt, UID: raw[len(raw)-1].UID}
+			}
+			if items, err = recheck(ctx, rc, f.ReadCheck, raw); err != nil {
+				return err
+			}
+			more = m
+			if len(items) > 0 || !m || after == nil {
+				break
+			}
+			page.After = after
 		}
 		for i := range items {
 			title, err := pol.Apply("", items[i].Title)
@@ -321,8 +339,8 @@ func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.Rul
 	if err != nil {
 		return nil, nil, core.RuleFacets{}, err
 	}
-	// The cursor is the last row kept: rows the re-check dropped are read again (and dropped
-	// again) by the next page. A page whose every row was dropped ends the list (#530).
+	// The cursor is the last row kept, never a dropped one: rows the re-check dropped after it are
+	// read again (and dropped again) by the next page (#530).
 	var next *core.RuleCursor
 	if more && len(items) > 0 {
 		last := items[len(items)-1]

@@ -433,36 +433,40 @@ CROSS JOIN LATERAL (
   SELECT CASE WHEN r.paused THEN 'paused' WHEN c.firing > 0 THEN 'firing' WHEN c.error > 0 THEN 'error' WHEN c.nodata > 0 THEN 'nodata'
               WHEN c.pending > 0 THEN 'pending' WHEN c.resolved > 0 THEN 'resolved' ELSE 'normal' END AS state) st
 WHERE r.org_id = $1 AND r.deleted_at IS NULL
-  AND ($2::boolean OR r.id = ANY($3::uuid[]))
-  AND (cardinality($4::text[]) = 0 OR st.state = ANY($4::text[]))
-  AND ($5::text = ''
-       OR strpos(lower(r.title COLLATE "C"), lower($5::text COLLATE "C")) > 0
+  AND ($2::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+  AND (cardinality($5::text[]) = 0 OR st.state = ANY($5::text[]))
+  AND ($6::text = ''
+       OR strpos(lower(r.title COLLATE "C"), lower($6::text COLLATE "C")) > 0
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
-                  WHERE strpos(lower((qq->>'text') COLLATE "C"), lower($5::text COLLATE "C")) > 0)
+                  WHERE strpos(lower((qq->>'text') COLLATE "C"), lower($6::text COLLATE "C")) > 0)
        OR EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(v.spec->'labels', '{}'::jsonb)) lb
-                  WHERE strpos(lower(lb.key COLLATE "C"), lower($5::text COLLATE "C")) > 0
-                     OR strpos(lower(lb.value COLLATE "C"), lower($5::text COLLATE "C")) > 0))
-  AND ($6::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
-                                             WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $6::text))
-  AND ($7::text = ''
-       OR ($7::text = 'linked') = EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id))
-  AND ($8::timestamptz IS NULL OR v.created_at < $8::timestamptz
-       OR (v.created_at = $8::timestamptz AND r.uid > $9::text))
+                  WHERE strpos(lower(lb.key COLLATE "C"), lower($6::text COLLATE "C")) > 0
+                     OR strpos(lower(lb.value COLLATE "C"), lower($6::text COLLATE "C")) > 0))
+  AND ($7::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
+                                             WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $7::text))
+  AND ($8::text = ''
+       OR ($8::text = 'linked') = EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id))
+  AND ($9::timestamptz IS NULL OR v.created_at < $9::timestamptz
+       OR (v.created_at = $9::timestamptz AND r.uid > $10::text))
 ORDER BY v.created_at DESC, r.uid
-LIMIT $10
+LIMIT $11
 `
 
 type ListRulesParams struct {
-	OrgID    pgtype.UUID
-	ReadAll  bool
-	ReadIds  []pgtype.UUID
-	States   []string
-	Q        string
-	Board    string
-	Link     string
-	AfterAt  pgtype.Timestamptz
-	AfterUid string
-	Lim      int32
+	OrgID     pgtype.UUID
+	ReadAll   bool
+	ReadIds   []pgtype.UUID
+	ReadTeams []string
+	States    []string
+	Q         string
+	Board     string
+	Link      string
+	AfterAt   pgtype.Timestamptz
+	AfterUid  string
+	Lim       int32
 }
 
 type ListRulesRow struct {
@@ -496,12 +500,14 @@ type ListRulesRow struct {
 // every rule); "" is absent. Each row carries its non-normal instance counts and its state:
 // paused, else the worst instance state firing > error > nodata > pending > resolved, else
 // normal. Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
-// rules the caller may read (read_all, or an id in read_ids) are listed (T11-024, #530).
+// rules the caller may read are listed (T11-024, #530): read_all, or a (read_ids[i],
+// read_teams[i]) pair matching the rule's id and its head's owner team in this snapshot.
 func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRulesRow, error) {
 	rows, err := q.db.Query(ctx, listRules,
 		arg.OrgID,
 		arg.ReadAll,
 		arg.ReadIds,
+		arg.ReadTeams,
 		arg.States,
 		arg.Q,
 		arg.Board,
@@ -681,24 +687,28 @@ SELECT count(*) FILTER (WHERE x.linked)::bigint AS linked, count(*) FILTER (WHER
 FROM (SELECT EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) AS linked
       FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
       WHERE r.org_id = $1 AND r.deleted_at IS NULL
-        AND ($2::boolean OR r.id = ANY($3::uuid[]))
-        AND ($4::text = ''
-             OR strpos(lower(r.title COLLATE "C"), lower($4::text COLLATE "C")) > 0
+        AND ($2::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+        AND ($5::text = ''
+             OR strpos(lower(r.title COLLATE "C"), lower($5::text COLLATE "C")) > 0
              OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
-                        WHERE strpos(lower((qq->>'text') COLLATE "C"), lower($4::text COLLATE "C")) > 0)
+                        WHERE strpos(lower((qq->>'text') COLLATE "C"), lower($5::text COLLATE "C")) > 0)
              OR EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(v.spec->'labels', '{}'::jsonb)) lb
-                        WHERE strpos(lower(lb.key COLLATE "C"), lower($4::text COLLATE "C")) > 0
-                           OR strpos(lower(lb.value COLLATE "C"), lower($4::text COLLATE "C")) > 0))
-        AND ($5::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
-                                                   WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $5::text))) x
+                        WHERE strpos(lower(lb.key COLLATE "C"), lower($5::text COLLATE "C")) > 0
+                           OR strpos(lower(lb.value COLLATE "C"), lower($5::text COLLATE "C")) > 0))
+        AND ($6::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
+                                                   WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $6::text))) x
 `
 
 type RuleFacetsParams struct {
-	OrgID   pgtype.UUID
-	ReadAll bool
-	ReadIds []pgtype.UUID
-	Q       string
-	Board   string
+	OrgID     pgtype.UUID
+	ReadAll   bool
+	ReadIds   []pgtype.UUID
+	ReadTeams []string
+	Q         string
+	Board     string
 }
 
 type RuleFacetsRow struct {
@@ -712,6 +722,7 @@ func (q *Queries) RuleFacets(ctx context.Context, arg RuleFacetsParams) (RuleFac
 		arg.OrgID,
 		arg.ReadAll,
 		arg.ReadIds,
+		arg.ReadTeams,
 		arg.Q,
 		arg.Board,
 	)
