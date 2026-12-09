@@ -389,6 +389,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The organisation's retention class of each domain (T11-009, T11 Table 4.11a, plan */
+        get: operations["getRetention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/retention/{domain}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Changes the class of one domain. From the commit every replica, the previous release included, hides rows older than the new class (a longer class never shows what had already expired); the rows of the earlier class are then moved or purged by the daily converge job. The same class writes nothing (changed false). Audited as retention_policy.update, and retention_policy.converge by system once converged. Hand-written handler; excluded from server generation. */
+        put: operations["putRetention"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/redaction-policy/test": {
         parameters: {
             query?: never;
@@ -2524,6 +2558,47 @@ export interface components {
         };
         RedactionPolicySaveResult: {
             policy: components["schemas"]["RedactionPolicy"];
+            changed: boolean;
+        };
+        RetentionPolicy: {
+            /** @enum {string} */
+            domain: "alert_history" | "eval_health";
+            /**
+             * @description The grain of the classes
+             * @enum {string}
+             */
+            unit: "month" | "day";
+            /**
+             * Format: int64
+             * @description The current class
+             */
+            class: number;
+            /** Format: int64 */
+            default: number;
+            /** @description The classes the domain offers now */
+            classes: number[];
+            /**
+             * Format: date-time
+             * @description No row older than this is visible: now less the class, never below what had expired before a change to a longer class
+             */
+            floor: string;
+            /**
+             * Format: date-time
+             * @description The last change; absent while the domain has its default
+             */
+            changedAt?: string;
+            /** @description Rows of an earlier class are still being moved or purged */
+            converging: boolean;
+        };
+        RetentionPolicyList: {
+            domains: components["schemas"]["RetentionPolicy"][];
+        };
+        RetentionPut: {
+            /** Format: int64 */
+            class: number;
+        };
+        RetentionSaveResult: {
+            policy: components["schemas"]["RetentionPolicy"];
             changed: boolean;
         };
         RedactionPolicyConflict: {
@@ -5110,6 +5185,106 @@ export interface operations {
             };
             /** @description If-Match is required */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getRetention: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPolicyList"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    putRetention: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                domain: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetentionPut"];
+            };
+        };
+        responses: {
+            /** @description Changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionSaveResult"];
+                };
+            };
+            /** @description Not exactly {"class": integer} (retention.schema.invalid), or a class the domain does not offer (/class retention.class.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown domain (retention.domain.unknown) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body over 1 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A class available from the next release (/class retention.class.unavailable): eval_health 90 days */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

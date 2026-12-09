@@ -67,7 +67,8 @@ type Deps struct {
 	// Redaction is the redaction policy service; nil (or a zero Org) answers every redaction
 	// policy route with 503.
 	Redaction RedactionPolicies
-	// Retention is the retention class service (#641); not yet routed.
+	// Retention is the retention class service (#641); nil (or a zero Org) answers its routes
+	// with 503.
 	Retention RetentionPolicies
 	// ContactPoints is the contact-point service; nil (or a zero Org) answers every contact-point
 	// route with 503.
@@ -154,6 +155,7 @@ func New(d Deps) http.Handler {
 	(&statusRoutes{d: d}).mount(r)
 	(&templateRoutes{d: d}).mount(r)
 	(&policyRoutes{d: d}).mount(r)
+	(&retentionRoutes{d: d}).mount(r)
 	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusMethodNotAllowed, api.Invalid, "method not allowed")
 	})
