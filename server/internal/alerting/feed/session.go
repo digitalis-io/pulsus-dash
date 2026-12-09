@@ -49,6 +49,9 @@ type Session struct {
 	ctx context.Context
 	end context.CancelFunc
 
+	// regMu orders a subscription's registration against the end of the one that had its id
+	// (Hub.finish): taken before mu, never while delivering a frame of a running subscription.
+	regMu    sync.Mutex
 	mu       sync.Mutex
 	q        [][]byte
 	queued   int
@@ -237,6 +240,15 @@ func (s *Session) subscribe(ctx context.Context, m clientMsg) {
 		s.deliver(errorFrame("", codeSubscribeInvalid, "the subscription id is invalid"))
 		return
 	}
+	// An error with an id ends that subscription (§3.2): an id in use ends the subscription that
+	// has it before anything else is checked, so no id-bearing error leaves it running. The
+	// client may subscribe with the id again.
+	s.mu.Lock()
+	old := s.subs[m.ID]
+	s.mu.Unlock()
+	if old != nil && s.h.finish(old, errorFrame(m.ID, codeDuplicate, "the subscription id was in use: that subscription ended")) {
+		return
+	}
 	var uids []string
 	if m.Filter != nil {
 		uids = m.Filter.RuleUIDs
@@ -252,17 +264,9 @@ func (s *Session) subscribe(ctx context.Context, m clientMsg) {
 		}
 	}
 	s.mu.Lock()
-	old := s.subs[m.ID]
 	n := len(s.subs)
 	s.mu.Unlock()
-	switch {
-	case old != nil:
-		// An error with an id ends that subscription (§3.2): the one running ends, its slot is
-		// free, and the client may subscribe with the id again.
-		s.h.finish(old)
-		s.deliver(errorFrame(m.ID, codeDuplicate, "the subscription id was in use: that subscription ended"))
-		return
-	case n >= s.h.lim.subs:
+	if n >= s.h.lim.subs {
 		s.deliver(errorFrame(m.ID, codeTooManySubs, fmt.Sprintf("at most %d subscriptions per socket", s.h.lim.subs)))
 		return
 	}
@@ -283,13 +287,16 @@ func (s *Session) subscribe(ctx context.Context, m clientMsg) {
 	}
 	sb := &sub{id: m.ID, sess: s, all: len(uids) == 0, rules: rules, buf: map[core.InstanceKey]time.Time{}}
 	sb.ctx, sb.cancel = context.WithCancel(s.ctx)
+	s.regMu.Lock()
 	s.mu.Lock()
 	if s.closed || s.subs[m.ID] != nil || len(s.subs) >= s.h.lim.subs {
 		s.mu.Unlock()
+		s.regMu.Unlock()
 		invalid("the subscription id is in use")
 		return
 	}
 	s.subs[m.ID] = sb
 	s.mu.Unlock()
 	s.h.register(sb, m.ResumeSeq)
+	s.regMu.Unlock()
 }

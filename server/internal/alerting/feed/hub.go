@@ -267,14 +267,16 @@ func (h *Hub) unsubscribe(s *Session, id string) {
 	sb := s.subs[id]
 	s.mu.Unlock()
 	if sb != nil {
-		h.finish(sb)
+		h.finish(sb, nil)
 	}
 }
 
 // finish ends sb and reports whether it was running: it is marked ended, its snapshot is
-// cancelled, and once a message in flight is queued (the send lock) nothing more of it is sent;
-// then its id is free on the session. The caller holds no lock.
-func (h *Hub) finish(sb *sub) bool {
+// cancelled, and once a message in flight is queued (the send lock) nothing more of it is sent.
+// Then, under the session's registration lock, final (its ending alerts.error, when it was
+// running) is queued and only after that its id is freed: a subscription registered with the id
+// later is registered after the error, so none of its frames precede it. The caller holds no lock.
+func (h *Hub) finish(sb *sub, final []byte) bool {
 	h.mu.Lock()
 	was := sb.ended
 	sb.ended = true
@@ -285,22 +287,26 @@ func (h *Hub) finish(sb *sub) bool {
 	}
 	sb.sendMu.Lock()
 	sb.sendMu.Unlock() //nolint:staticcheck // a barrier: a send in flight has finished
-	sb.sess.mu.Lock()
-	if sb.sess.subs[sb.id] == sb {
-		delete(sb.sess.subs, sb.id)
+	s := sb.sess
+	s.regMu.Lock()
+	defer s.regMu.Unlock()
+	if !was && final != nil {
+		if h.hooks.endingError != nil {
+			h.hooks.endingError(sb.id)
+		}
+		s.deliver(final)
 	}
-	sb.sess.mu.Unlock()
+	s.mu.Lock()
+	if s.subs[sb.id] == sb {
+		delete(s.subs, sb.id)
+	}
+	s.mu.Unlock()
 	return !was
 }
 
 // endSub ends a subscription with an alerts.error with its id (the caller holds no lock).
 func (h *Hub) endSub(sb *sub, code, msg string) {
-	if h.finish(sb) {
-		if h.hooks.endingError != nil {
-			h.hooks.endingError(sb.id)
-		}
-		sb.sess.deliver(errorFrame(sb.id, code, msg))
-	}
+	h.finish(sb, errorFrame(sb.id, code, msg))
 }
 
 // resync puts sb back to BUFFERING with a fresh snapshot that resumes from its cursor (§4.3). The
