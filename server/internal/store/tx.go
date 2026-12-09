@@ -46,10 +46,6 @@ type TxOptions struct {
 	CommitCtx    func() (context.Context, context.CancelFunc)
 	BeforeCommit func() bool
 	Snapshot     bool
-	// seed binds the organisation and the audit floor only (bindSeed): the first-run seed, which
-	// writes no retention-managed row, may run on a schema before pulsus_bind_org (tests migrate
-	// to an older version and seed).
-	seed bool
 }
 
 // Tx is the only way to obtain a transaction (T11-003). It begins a READ COMMITTED transaction,
@@ -67,10 +63,15 @@ func (d *Db) TxWith(ctx context.Context, org core.OrgID, o TxOptions, fn func(ct
 	if org.IsZero() {
 		return ErrNoOrg
 	}
-	return scrub(d.tx(ctx, org, o, fn), d.password)
+	err := d.tx(ctx, org, o, fn, bindOrg)
+	if errors.Is(err, errNoBindOrg) {
+		err = d.tx(ctx, org, o, fn, bindDefault)
+	}
+	return scrub(err, d.password)
 }
 
-func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx context.Context, tx *OrgTx) error) error {
+func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx context.Context, tx *OrgTx) error,
+	bind func(context.Context, pgx.Tx, core.OrgID) error) error {
 	opts := pgx.TxOptions{IsoLevel: pgx.ReadCommitted}
 	if o.Snapshot {
 		opts = pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
@@ -89,10 +90,6 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 		defer cancel()
 		_ = tx.Rollback(rctx)
 	}()
-	bind := bindOrg
-	if o.seed {
-		bind = bindSeed
-	}
 	if err := bind(ctx, tx, org); err != nil {
 		return err
 	}
@@ -124,16 +121,34 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 func bindOrg(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
 	floor := time.Now().UTC().AddDate(0, -core.AuditRetentionMonths, 0)
 	if _, err := tx.Exec(ctx, "SELECT public.pulsus_bind_org($1::uuid, $2::timestamptz)", org.String(), floor); err != nil {
+		if SQLState(err) == sqlstateUndefinedFunction {
+			return errNoBindOrg
+		}
 		return fmt.Errorf("store: bind organisation: %w", err)
 	}
 	return nil
 }
 
-// bindSeed sets pulsus.org_id and the audit floor transaction-locally, as bindOrg does, without
-// the retention classes: the first-run seed's binding.
-func bindSeed(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
-	floor := time.Now().UTC().AddDate(0, -core.AuditRetentionMonths, 0).Format("2006-01-02T15:04:05.000000Z07:00")
-	if _, err := tx.Exec(ctx, "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true)", org.String(), floor); err != nil {
+// errNoBindOrg is bindOrg's answer on a schema before migration 23 (no pulsus_bind_org); the
+// transaction is retried with bindDefault. Serve refuses such a schema; tests that migrate to an
+// older version and then write through this release's store reach it.
+var errNoBindOrg = errors.New("store: pulsus_bind_org is absent")
+
+// sqlstateUndefinedFunction is raised for a call of a function that does not exist.
+const sqlstateUndefinedFunction = "42883"
+
+// bindDefault binds as the schema before migration 23 did: the organisation, the default classes
+// (13 and 30) and their floors, all transaction-local.
+func bindDefault(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
+	const layout = "2006-01-02T15:04:05.000000Z07:00"
+	now := time.Now().UTC()
+	audit := now.AddDate(0, -core.AuditRetentionMonths, 0).Format(layout)
+	history := now.AddDate(0, -13, 0).Format(layout)
+	health := now.AddDate(0, 0, -30).Format(layout)
+	if _, err := tx.Exec(ctx, "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true), "+
+		"set_config('pulsus.floor.alert_history', $3, true), set_config('pulsus.floor.eval_health', $4, true), "+
+		"set_config('pulsus.rclass.alert_history', '13', true), set_config('pulsus.rclass.eval_health', '30', true)",
+		org.String(), audit, history, health); err != nil {
 		return fmt.Errorf("store: bind organisation: %w", err)
 	}
 	return nil
@@ -227,10 +242,15 @@ func (d *Db) FencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func
 	}
 	ctx, cancel := context.WithTimeout(ctx, fencedBudget)
 	defer cancel()
-	return scrub(d.fencedTx(ctx, org, f, fn), d.password)
+	err := d.fencedTx(ctx, org, f, fn, bindOrg)
+	if errors.Is(err, errNoBindOrg) {
+		err = d.fencedTx(ctx, org, f, fn, bindDefault)
+	}
+	return scrub(err, d.password)
 }
 
-func (d *Db) fencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func(context.Context, *OrgTx) error) error {
+func (d *Db) fencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func(context.Context, *OrgTx) error,
+	bind func(context.Context, pgx.Tx, core.OrgID) error) error {
 	tx, err := d.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return fmt.Errorf("store: begin: %w", err)
@@ -251,7 +271,7 @@ func (d *Db) fencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func
 	if _, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true), set_config('idle_in_transaction_session_timeout', $1, true)", fencedBudgetSQL); err != nil {
 		return fmt.Errorf("store: fenced timeouts: %w", err)
 	}
-	if err := bindOrg(ctx, tx, org); err != nil {
+	if err := bind(ctx, tx, org); err != nil {
 		return err
 	}
 	if err := fn(ctx, &OrgTx{tx: tx, q: q, org: org}); err != nil {
