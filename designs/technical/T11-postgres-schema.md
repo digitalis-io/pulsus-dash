@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.29-rc · 2026-12-09 |
+| **Version** | 1.30-rc · 2026-12-09 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -607,6 +607,17 @@ CREATE TABLE alert_rule_idempotency (org_id uuid, idem_key text NOT NULL,   -- 1
   PRIMARY KEY (org_id, idem_key),
   FOREIGN KEY (org_id, rule_id) REFERENCES alert_rules (org_id, id) DEFERRABLE INITIALLY DEFERRED);
 CREATE INDEX ON alert_rule_idempotency (org_id, created_at);       -- pruning
+-- A rules/batch's Idempotency-Key (#527, T16 §5.1): as alert_rule_idempotency, for 1 to 8 rules
+-- created all or none. A key is live in at most one of the two tables: every keyed create and
+-- batch takes pg_advisory_xact_lock(org, key) before it reads either, and refuses a key the other
+-- holds live. Pruned (at most 100 expired rows of each table) by each keyed create or batch.
+CREATE TABLE alert_rule_batch_idempotency (org_id uuid, idem_key text NOT NULL,  -- 1-255 chars U+0021-U+007E
+  request_hash bytea NOT NULL,             -- SHA-256 of "batch\n[" ‖ canonical specs joined by "," ‖ "]"
+  created_at timestamptz NOT NULL DEFAULT now(),
+  rule_uids text[], response bytea,        -- 1-8 uids in request order and the 201 body, replayed verbatim;
+                                           -- null together, only inside the claiming transaction
+  PRIMARY KEY (org_id, idem_key));
+CREATE INDEX ON alert_rule_batch_idempotency (org_id, created_at); -- pruning
 CREATE TABLE rule_routes (org_id uuid, rule_id uuid, route_id text, contact_point_id uuid,
   PRIMARY KEY (org_id, rule_id, route_id, contact_point_id));      -- derived; drives "Used by"
 CREATE INDEX ON rule_routes (org_id, contact_point_id);
@@ -909,6 +920,11 @@ detached a rule, ALR-104); `NULL` for the local principal, the server and every 
 rewritten. One nullable column and a `CHECK` (1 to 200 characters) added `NOT VALID`, validated by
 `migrate` afterwards in its own transaction; a schema-23 binary ignores the column. A detach writes
 a version and the audit action `alert_rule.detach`; audit rows are unchanged (T11-017).
+
+**#527 rule batch keys** (migration 26): `alert_rule_batch_idempotency` as above,
+one new, empty table under the T11-003 RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE,
+DELETE`. `alert_rule_idempotency` is unchanged. A schema-24 binary never reads the table or takes
+the advisory lock; keys are random per submission, so its creates never meet a batch's key.
 
 **#629 rule create keys** (migration 20): `alert_rule_idempotency` as above, one new, empty table
 under the T11-003 RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE` (a claim
@@ -1923,3 +1939,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.27-rc | 2026-12-09 | #640 (migration 23): §4.6 `alert_instances.episode` and `acked_episode`, the triggers `alert_instances_episode`, `alert_instances_feed` and `alert_instances_feed_update` (NOTIFY `dash_alert_feed`), `alert_ack_seq` (with `pruned_through`) and `alert_ack_log` (7 days, contiguous-prefix prune), `DeleteInstances` deletes Normal rows only; §4.13.1 human ack rows (UUIDv4, fencing 0, `from_since` the episode's start, no interval closed) |
 | 1.28-rc | 2026-12-09 | #530 (migration 24): §4.6 `alert_rule_versions.author_name` (the author's display name then; `NULL` for the local principal and older rows) and its `CHECK`, validated by a follow-up; the audit action `alert_rule.detach` |
 | 1.29-rc | 2026-12-09 | #641 (migration 25): T11-009 `retention_policies` and `retention_progress` as built (`rclass bigint`, two domains now), classes read in `pulsus_bind_org` and stamped by `pulsus_rclass`; Table 4.11a `eval_health` 90 days staged until #667; T11-010 the committed policy floor in the RLS qual (any binary), `floor_min`, shorter changes also move, the `pulsus_owner` converge definer instead of `pulsus_maint`, live rows skipped, per-job moves of the job log and its members, versioned progress and fair rotation; T11-008 the locked hold probe before a drop, held and busy leaves; T11-021 the past window per class in use |
+| 1.30-rc | 2026-12-09 | #527 (migration 26): §4.6 `alert_rule_batch_idempotency`, the keys of `POST …/rules/batch` (the batch hash, the rules' uids and the 201 answer, replayed verbatim for 24 h), a key live in at most one of the two key tables under `pg_advisory_xact_lock(org, key)`, both pruned by every keyed create and batch |
