@@ -223,7 +223,9 @@ END $$;
 REVOKE ALL ON FUNCTION public.pulsus_alerting_class_state(text, bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.pulsus_alerting_class_state(text, bigint) TO pulsus_app;
 
--- The maintenance gains held and busy: N−1 still reads created and dropped.
+-- The maintenance gains held and busy (new OUT parameters need a DROP); it is created again below
+-- in the same transaction, and the previous release's SELECT created, dropped still works.
+-- squawk-ignore ban-drop-function
 DROP FUNCTION public.pulsus_alerting_partitions_maintain();
 -- +goose StatementBegin
 -- Keeps, per history table and class in use (the domain's default and every class of
