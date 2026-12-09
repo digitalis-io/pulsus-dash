@@ -120,6 +120,17 @@ export function isDirty(s: BoardPageState): boolean {
   return canonicalJson(s.draft) !== canonicalJson(s.head.spec);
 }
 
+/**
+ * The saved board's data panel `id` when the draft holds it unchanged (#527 §2, ALR-089): what an
+ * alert links to. Null when either has no such data panel or the draft's differs from the head's.
+ */
+export function savedPanel(s: BoardPageState, id: string): DataPanelSpec | null {
+  const head = allPanels(s.head.spec).find((x) => x.panel.id === id)?.panel;
+  const draft = allPanels(s.draft).find((x) => x.panel.id === id)?.panel;
+  if (head === undefined || draft === undefined || !isDataPanel(head)) return null;
+  return canonicalJson(head) === canonicalJson(draft) ? head : null;
+}
+
 /** The fields the panel editor changes (a data panel's). */
 export type PanelPatch = {
   [K in 'title' | 'query' | 'queries' | 'vis']?: DataPanelSpec[K] | undefined;

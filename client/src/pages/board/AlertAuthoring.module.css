@@ -1,0 +1,230 @@
+/* The panel's alert window and the promote dialog (#527 §4.2, §4.3): the panel's chart on the
+   left, a drawer of half the editing window's width on the right on `surface-2`, 8 px radius,
+   elevation 2 and a hairline separator; a 3 px edge across the drawer's top in the severity's
+   health colour (`stateEncoding`; a border in forced colours). Chips and controls of 4 to 6 px,
+   12 px gaps, 12 and 13 px type. Tokens only, both themes. */
+
+.window {
+  display: flex;
+  flex: 1;
+  gap: var(--space-3);
+  min-height: 0;
+}
+
+.chart {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: var(--size-editor-preview-min);
+}
+
+.drawer {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: calc(var(--size-dialog-editor-width) / 2);
+  min-height: 0;
+  padding: var(--space-3);
+  overflow-y: auto;
+  border-left: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-2);
+  font-size: var(--font-size-md);
+}
+
+.edge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: calc(var(--border-hairline) * 3);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: var(--state-colour);
+}
+
+@media (forced-colors: active) {
+  .edge {
+    border-top: calc(var(--border-hairline) * 3) solid CanvasText;
+    background: transparent;
+  }
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius-xs);
+  font-size: var(--font-size-sm);
+}
+
+.linkChip {
+  border-color: transparent;
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.sectionTitle {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.varList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius);
+  font-size: var(--font-size-sm);
+}
+
+.pending {
+  position: relative;
+  isolation: isolate;
+  border-color: var(--state-colour);
+  color: var(--text);
+}
+
+/* The watch tint, at the card tint's opacity. */
+.pending::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--state-colour);
+  content: '';
+  opacity: var(--opacity-tint-card);
+}
+
+@media (forced-colors: active) {
+  .pending {
+    border-color: CanvasText;
+  }
+}
+
+.noticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.message {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+/* A refusal: the failing state's text colour (its className comes from stateEncoding). */
+.error {
+  margin: 0;
+  color: var(--state-text);
+  font-size: var(--font-size-sm);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-2);
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+/* Promote */
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+
+.rowLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.glyph {
+  color: var(--state-text);
+}
+
+.tag {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-tag);
+  background: var(--surface-hover);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

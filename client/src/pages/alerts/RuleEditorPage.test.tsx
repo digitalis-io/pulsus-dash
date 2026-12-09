@@ -11,7 +11,7 @@ import type { AlertRuleSpec } from '../../alerts/spec';
 import { engineWrapper } from '../../test/boardTestKit';
 import { fakeEngine } from '../../test/fakeEngine';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
-import { locationOf, renderApp } from '../../test/renderApp';
+import { locationOf, renderApp, T } from '../../test/renderApp';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
@@ -217,25 +217,23 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
     const preview = vi.spyOn(api, 'previewAlertRule');
     const create = vi.spyOn(api, 'createAlertRule');
     const { router, user } = open('/t/demo/boards', api);
-    const from = Date.UTC(2026, 10, 19, 12);
-    const to = Date.UTC(2026, 10, 19, 13);
+    // NEW's window, now-1h to now on the tests' fixed clock: the window Explore handed over.
+    const to = T;
+    const from = T - 3_600_000;
     await act(async () => {
-      await router.navigate(
-        `/t/demo/alerts/rules/new?from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}&refresh=off`,
-        {
-          state: {
-            prefill: {
-              lang: 'promql',
-              query: 'up{job="checkout"}',
-              rate: 'on',
-              threshold: 1.2,
-              entityId: 'checkout-api',
-              series: { labels: { __name__: 'up', pod: 'a' } },
-              filters: [{ label: 'env', value: 'prod' }],
-            },
+      await router.navigate(NEW, {
+        state: {
+          prefill: {
+            lang: 'promql',
+            query: 'up{job="checkout"}',
+            rate: 'on',
+            threshold: 1.2,
+            entityId: 'checkout-api',
+            series: { labels: { __name__: 'up', pod: 'a' } },
+            filters: [{ label: 'env', value: 'prod' }],
           },
         },
-      );
+      });
     });
     expect(((await field('Threshold value')) as HTMLInputElement).value).toBe('1.2');
     expect(screen.getByText('Entity checkout-api')).toBeTruthy();

@@ -39,6 +39,14 @@ import {
 import { BoardFiltersContext } from '../../boards/boardFilters';
 import { BoardEventsContext, useBoardEvents } from '../../boards/boardEvents';
 import { BoardAlertsContext, useBoardAlerts } from '../../alerts/boardAlerts';
+import {
+  AlertAuthoringContext,
+  AlertWindowPanelContext,
+  type AlertAuthoring,
+  type AuthoringRequest,
+} from '../../alerts/authoring';
+import { addAlertBlock } from '../../alerts/fromPanel';
+import { ta } from '../../alerts/t';
 import { boardKeyAction } from '../../boards/boardKeys';
 import { BoardHealthContext, useBoardHealthStore } from '../../boards/boardHealth';
 import { BoardRunProvider } from '../../boards/boardRun';
@@ -50,6 +58,7 @@ import {
   initialState,
   isCollapsed,
   isDirty,
+  savedPanel,
   panelPointer,
   type GridRef,
 } from '../../boards/editorState';
@@ -71,7 +80,7 @@ import { WidgetRegistryContext, type WidgetDef } from '../../widgets/registry';
 import { isDataPanel, isWidgetPanel } from '../../widgets/spec';
 import { t } from '../../i18n/t';
 import { InspectorHost } from '../../inspector/host';
-import type { InspectOrigin } from '../../inspector/types';
+import type { InspectOrigin, InspectRequest } from '../../inspector/types';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
 import { ContextSummary } from '../../shell/ContextSummary';
@@ -740,6 +749,45 @@ function BoardEditor({
     const labels = new Map(defs.map((d) => [d.name, d.label === '' ? d.name : d.label]));
     return { vars, displayVars, labels };
   }, [variables.states, defs]);
+  // Alert authoring on the chart (#527 §3.4): the open request and what each entry needs of the
+  // board. `savedPanel` reads the board's state when it is asked (an entry opens, a menu shows), so
+  // the value changes only with the request and the head: no panel renders for a draft edit (#111).
+  const [authorRequest, setAuthorRequest] = useState<AuthoringRequest | null>(null);
+  const closeAuthoring = useCallback(() => {
+    setAuthorRequest(null);
+  }, []);
+  const stateRef = useRef(s);
+  useLayoutEffect(() => {
+    stateRef.current = s;
+  });
+  const headTitle = s.head.title;
+  const headVersion = s.head.version;
+  const authoring = useMemo<AlertAuthoring>(
+    () => ({
+      request: authorRequest,
+      open: setAuthorRequest,
+      close: closeAuthoring,
+      board: { uid, title: headTitle, version: headVersion },
+      savedPanel: (id) => savedPanel(stateRef.current, id),
+    }),
+    [authorRequest, closeAuthoring, uid, headTitle, headVersion],
+  );
+  // The Inspector's Create alert on a board panel (#527 §4.1): refused with its reason, or the
+  // panel's alert window seeded from the inspect. Stable: it reads the board as it is when pressed.
+  const authoringRef = useRef({ authoring, vars: run.vars, draft: s.draft });
+  useLayoutEffect(() => {
+    authoringRef.current = { authoring, vars: run.vars, draft: s.draft };
+  });
+  const onCreateAlert = useCallback((req: InspectRequest): string | null => {
+    const { authoring: a, vars, draft: d } = authoringRef.current;
+    const id = req.origin.panelId;
+    const panel = id === null ? undefined : allPanels(d).find((x) => x.panel.id === id)?.panel;
+    if (id === null || panel === undefined || !isDataPanel(panel)) return null;
+    const block = addAlertBlock(panel, a.savedPanel(id), vars);
+    if (block !== null) return ta(`alerts.panel.block.${block}`);
+    a.open({ kind: 'create', panelId: id, inspect: req });
+    return null;
+  }, []);
   const eventsNotice = events.failed
     ? t('board.events.failed')
     : events.truncated
@@ -1028,14 +1076,19 @@ function BoardEditor({
             <BoardModeContext.Provider value={chromeMode}>
               <BoardFiltersContext.Provider value={boardFilters}>
                 <BoardHealthContext.Provider value={health}>
-                  <InspectorHost
-                    surface="board"
-                    filters={boardParams.params.filters}
-                    originKey={originKey}
-                    onEditQuery={onEditQuery}
-                  >
-                    {page}
-                  </InspectorHost>
+                  <AlertAuthoringContext.Provider value={authoring}>
+                    <AlertWindowPanelContext.Provider value={authorRequest?.panelId ?? null}>
+                      <InspectorHost
+                        surface="board"
+                        filters={boardParams.params.filters}
+                        originKey={originKey}
+                        onEditQuery={onEditQuery}
+                        onCreateAlert={onCreateAlert}
+                      >
+                        {page}
+                      </InspectorHost>
+                    </AlertWindowPanelContext.Provider>
+                  </AlertAuthoringContext.Provider>
                 </BoardHealthContext.Provider>
               </BoardFiltersContext.Provider>
             </BoardModeContext.Provider>

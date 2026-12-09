@@ -1,4 +1,10 @@
-/** The board's alert authoring context (#527 §3.4). Stub until the implementation lands. */
+/**
+ * The board's alert authoring (#527 §3.4, §4.1): which panel's alert window or promote dialog is
+ * open, and what every entry needs of the board. Each entry (the panel menu, the Inspector, a row's
+ * Edit) asks `open`; the panel whose id the request names mounts the window. `savedPanel` is the
+ * saved board's panel when the draft has not changed it, else null: an alert links to a saved
+ * panel (ALR-089). Outside a board there is none.
+ */
 import { createContext, useContext } from 'react';
 import type { DataPanelSpec } from '../api/types';
 import type { InspectRequest } from '../inspector/types';
@@ -17,6 +23,13 @@ export interface AlertAuthoring {
 }
 
 export const AlertAuthoringContext = createContext<AlertAuthoring | null>(null);
+
+/**
+ * The panel whose alert window or promote dialog is open, else null: what a panel frame reads to
+ * keep its run going while the window shows its chart, and its alert list to close. It changes
+ * only when one opens or closes.
+ */
+export const AlertWindowPanelContext = createContext<string | null>(null);
 
 export function useAlertAuthoring(): AlertAuthoring | null {
   return useContext(AlertAuthoringContext);

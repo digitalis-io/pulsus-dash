@@ -274,10 +274,10 @@ describe('edit (ALR-095)', () => {
     const uid = await ruleAtV3(api);
     const save = vi.spyOn(api, 'saveAlertRule');
     const first = await renderEditor({ kind: 'edit', panelId: 'p-1', uid }, { api });
-    expect(first.dialog).toHaveAccessibleName('Edit alert · p99 above 1.5');
     await waitFor(() => {
       expect(valueInput(first.dialog).value).toBe('1.5');
     });
+    expect(first.dialog).toHaveAccessibleName('Edit alert · p99 above 1.5');
     await first.user.clear(valueInput(first.dialog));
     await first.user.type(valueInput(first.dialog), '1.8');
     await first.user.click(within(first.dialog).getByRole('button', { name: /^Save rule/ }));
