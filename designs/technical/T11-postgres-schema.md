@@ -1288,16 +1288,14 @@ binary, the previous release included:
 
 ```sql
 USING (org_id = pulsus_org() AND at >= pulsus_floor('alert_history')
-       AND at >= CASE WHEN current_setting('pulsus.rclass.alert_history', true) <> ''
-                      THEN pulsus_floor('alert_history')
-                      ELSE (SELECT pulsus_policy_floor('alert_history')) END)
+       AND at >= pulsus_policy_floor('alert_history'))
 ```
 
-A transaction `pulsus_bind_org` bound has the policy's floor as its session floor already (the
-planner estimates with it as with the session floor alone); any other session, the previous
-release's included, reads the organisation's `retention_policies` row through `pulsus_policy_floor`
-(the default class without one) as an uncorrelated scalar subquery: one InitPlan per statement,
-usable by index conditions and run-time partition pruning. A floor is `greatest(now − retention, floor_min)` in UTC.
+`pulsus_policy_floor` reads the organisation's `retention_policies` row (the default class without
+one) and no session setting, so no session can lower it. It is `STABLE` and never inlined (pinned
+`search_path`), so the planner evaluates it for its estimates, an index condition evaluates it once
+per scan and run-time partition pruning once per statement, each time against the statement's
+snapshot: under `READ COMMITTED` a change applies from a bound transaction's next statement. A floor is `greatest(now − retention, floor_min)` in UTC.
 
 **Changing an org's retention:**
 - **Shorter:** new rows get the new class at once; the floor hides older rows at once; the

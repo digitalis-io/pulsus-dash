@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -249,8 +250,8 @@ func TestRetentionStamp(t *testing.T) {
 
 // TestRetentionPolicyFloorRLS (T11-010, ENT-020): after a change to 6 months, a transaction with
 // the previous release's 13-month session floor still sees nothing older than 6 months; the
-// policy floor is read once per statement (an InitPlan), never per row, and the leaves below it
-// are pruned or never executed.
+// policy floor is an index condition (once per scan), never a per-row filter, and the leaves below
+// it are pruned or never executed.
 func TestRetentionPolicyFloorRLS(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -291,8 +292,9 @@ func TestRetentionPolicyFloorRLS(t *testing.T) {
 				t.Fatal(err)
 			}
 			plan := strings.Join(lines, "\n")
-			if k := strings.Count(plan, "InitPlan"); k != 1 {
-				t.Errorf("%d InitPlans, want 1:\n%s", k, plan)
+			// The policy floor is an index condition (evaluated once per scan), never a per-row filter.
+			if !strings.Contains(plan, "Index Cond") || !regexp.MustCompile(`Index Cond: .*pulsus_policy_floor`).MatchString(plan) {
+				t.Errorf("the policy floor is not an index condition:\n%s", plan)
 			}
 			for _, fn := range []string{"pulsus_policy_floor", "pulsus_retention_floor", "retention_policies"} {
 				for _, l := range lines {

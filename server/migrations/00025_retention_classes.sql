@@ -66,11 +66,14 @@ CREATE FUNCTION public.pulsus_retention_floor(domain text, rclass bigint, floor_
 -- +goose StatementEnd
 -- +goose StatementBegin
 -- The bound organisation's committed policy floor of a domain, the default class's without a row.
--- Invoker, so the policy row is read under the caller's own RLS. The policy quals call it as an
--- uncorrelated scalar subquery, (SELECT public.pulsus_policy_floor('<domain>')), for a transaction
--- pulsus_bind_org did not bind: one InitPlan per statement, never a call per row, and a parameter
--- run-time partition pruning and index conditions use.
-CREATE FUNCTION public.pulsus_policy_floor(domain text) RETURNS timestamptz LANGUAGE sql STABLE
+-- Invoker (the app role reads its own organisation's row under RLS; nothing else), STABLE, with a
+-- pinned search_path, so it is never inlined: the policy quals call it directly, the planner
+-- evaluates it for its estimates, an index condition evaluates it once per scan and run-time
+-- pruning once per statement, always against the statement's snapshot (under READ COMMITTED the
+-- latest committed policy). It reads no session setting, so no session can lower it. Not
+-- LEAKPROOF.
+CREATE FUNCTION public.pulsus_policy_floor(domain text) RETURNS timestamptz
+  LANGUAGE sql STABLE COST 5 SET search_path = pg_catalog, pg_temp
   AS $$ SELECT COALESCE(
     (SELECT public.pulsus_retention_floor(p.domain, p.rclass, p.floor_min) FROM public.retention_policies p
       WHERE p.org_id = public.pulsus_org() AND p.domain = $1),
@@ -145,26 +148,19 @@ CREATE POLICY retention_hold ON alert_notifications FOR SELECT TO pulsus_owner
 CREATE POLICY retention_hold ON rule_eval_stats FOR SELECT TO pulsus_owner
   USING (pg_catalog.current_setting('pulsus.rules_for_eval', true) = 'on');
 
--- The database-enforced floor (T11-010), for any binary. A transaction pulsus_bind_org bound (it
--- sets pulsus.rclass.<domain>) has the policy's floor as its session floor already; any other (the
--- previous release binds its own fixed floors) reads the committed policy floor once per statement
--- (an InitPlan, evaluated only on that branch). The bound branch is a constant the planner
--- estimates with, as the session floor alone was.
+-- The database-enforced floor (T11-010), for every session and binary: the session floor and,
+-- independently, the committed policy floor (pulsus_policy_floor, which reads no session setting),
+-- so a hand-set or stale session floor never reaches below it.
 ALTER POLICY org_isolation ON alert_transitions USING (org_id = pulsus_org()
-  AND at >= pulsus_floor('alert_history') AND at >= CASE WHEN pg_catalog.current_setting('pulsus.rclass.alert_history', true) <> ''
-    THEN pulsus_floor('alert_history') ELSE (SELECT public.pulsus_policy_floor('alert_history')) END);
+  AND at >= pulsus_floor('alert_history') AND at >= public.pulsus_policy_floor('alert_history'));
 ALTER POLICY org_isolation ON notification_deliveries USING (org_id = pulsus_org()
-  AND at >= pulsus_floor('alert_history') AND at >= CASE WHEN pg_catalog.current_setting('pulsus.rclass.alert_history', true) <> ''
-    THEN pulsus_floor('alert_history') ELSE (SELECT public.pulsus_policy_floor('alert_history')) END);
+  AND at >= pulsus_floor('alert_history') AND at >= public.pulsus_policy_floor('alert_history'));
 ALTER POLICY org_isolation ON notification_job_log USING (org_id = pulsus_org()
-  AND at >= pulsus_floor('alert_history') AND at >= CASE WHEN pg_catalog.current_setting('pulsus.rclass.alert_history', true) <> ''
-    THEN pulsus_floor('alert_history') ELSE (SELECT public.pulsus_policy_floor('alert_history')) END);
+  AND at >= pulsus_floor('alert_history') AND at >= public.pulsus_policy_floor('alert_history'));
 ALTER POLICY org_isolation ON alert_notifications USING (org_id = pulsus_org()
-  AND at >= pulsus_floor('alert_history') AND at >= CASE WHEN pg_catalog.current_setting('pulsus.rclass.alert_history', true) <> ''
-    THEN pulsus_floor('alert_history') ELSE (SELECT public.pulsus_policy_floor('alert_history')) END);
+  AND at >= pulsus_floor('alert_history') AND at >= public.pulsus_policy_floor('alert_history'));
 ALTER POLICY org_isolation ON rule_eval_stats USING (org_id = pulsus_org()
-  AND hour >= pulsus_floor('eval_health') AND hour >= CASE WHEN pg_catalog.current_setting('pulsus.rclass.eval_health', true) <> ''
-    THEN pulsus_floor('eval_health') ELSE (SELECT public.pulsus_policy_floor('eval_health')) END);
+  AND hour >= pulsus_floor('eval_health') AND hour >= public.pulsus_policy_floor('eval_health'));
 
 -- +goose StatementBegin
 -- Keeps a notification job's log row current (migration 18), in whichever class the row is.
@@ -274,8 +270,8 @@ BEGIN
           parent, spec.tbl, cls, spec.col);
         EXECUTE pg_catalog.format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', parent);
         EXECUTE pg_catalog.format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', parent);
-        EXECUTE pg_catalog.format('CREATE POLICY org_isolation ON public.%I USING (org_id = public.pulsus_org() AND %I >= public.pulsus_floor(%L) AND %I >= CASE WHEN pg_catalog.current_setting(%L, true) <> %L THEN public.pulsus_floor(%L) ELSE (SELECT public.pulsus_policy_floor(%L)) END) WITH CHECK (org_id = public.pulsus_org())',
-          parent, spec.col, spec.domain, spec.col, 'pulsus.rclass.' || spec.domain, '', spec.domain, spec.domain);
+        EXECUTE pg_catalog.format('CREATE POLICY org_isolation ON public.%I USING (org_id = public.pulsus_org() AND %I >= public.pulsus_floor(%L) AND %I >= public.pulsus_policy_floor(%L)) WITH CHECK (org_id = public.pulsus_org())',
+          parent, spec.col, spec.domain, spec.col, spec.domain);
         EXECUTE pg_catalog.format('REVOKE ALL ON public.%I FROM PUBLIC, pulsus_app', parent);
       END IF;
       FOR i IN -cls::int..spec.ahead LOOP                             -- the class's window (T11-021)
@@ -295,8 +291,8 @@ BEGIN
           leaf, parent, lo::timestamp AT TIME ZONE 'UTC', hi::timestamp AT TIME ZONE 'UTC');
         EXECUTE pg_catalog.format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', leaf);
         EXECUTE pg_catalog.format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', leaf);
-        EXECUTE pg_catalog.format('CREATE POLICY org_isolation ON public.%I USING (org_id = public.pulsus_org() AND %I >= public.pulsus_floor(%L) AND %I >= CASE WHEN pg_catalog.current_setting(%L, true) <> %L THEN public.pulsus_floor(%L) ELSE (SELECT public.pulsus_policy_floor(%L)) END) WITH CHECK (org_id = public.pulsus_org())',
-          leaf, spec.col, spec.domain, spec.col, 'pulsus.rclass.' || spec.domain, '', spec.domain, spec.domain);
+        EXECUTE pg_catalog.format('CREATE POLICY org_isolation ON public.%I USING (org_id = public.pulsus_org() AND %I >= public.pulsus_floor(%L) AND %I >= public.pulsus_policy_floor(%L)) WITH CHECK (org_id = public.pulsus_org())',
+          leaf, spec.col, spec.domain, spec.col, spec.domain);
         EXECUTE pg_catalog.format('REVOKE ALL ON public.%I FROM PUBLIC, pulsus_app', leaf);
         created := created + 1;
       END LOOP;

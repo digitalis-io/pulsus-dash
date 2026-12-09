@@ -866,10 +866,10 @@ two new, empty tables, policies and functions, under a 5 s lock timeout; no back
 | `retention_policies` | `(org_id, domain)`, `domain` `alert_history` or `eval_health`; `rclass` (CHECK: 3, 6, 13, 25, 37 months; 30, 90 days), `changed_at`, `changed_by`, `floor_min`, `converged_at`, `purged_rows`, `moved_rows`. RLS template; `retention_classes` lets `pulsus_owner` read every organisation's row under `pulsus.rules_for_eval`. `pulsus_app` holds `SELECT, INSERT, UPDATE` |
 | `retention_progress` | `(org_id, domain, tbl)` → `retention_policies` (cascade): `last_worked_at`, `clean`, `changed_at` (the policy version of the visit). Same RLS and grants |
 | `pulsus_retention_default(domain)`, `pulsus_retention_floor(domain, rclass, floor_min)` | 13 or 30; `greatest(now − class, floor_min)` in UTC |
-| `pulsus_policy_floor(domain)` | invoker: the bound organisation's committed policy floor, the default's without a row |
+| `pulsus_policy_floor(domain)` | invoker, `STABLE`, cost 5, pinned `search_path` (never inlined): the bound organisation's committed policy floor, the default's without a row; reads no setting |
 | `pulsus_rclass(domain)` | the bound class (`NULL` when unset: inserts fail closed) |
 | `pulsus_bind_org(org, audit_floor)` | invoker: binds the organisation, the audit floor, and each domain's class and floor ([retention floor](#retention-floor)) |
-| `org_isolation` on the five history parents | adds `<time> >=` the policy floor, for every binary: the session floor in a transaction `pulsus_bind_org` bound (`pulsus.rclass.<domain>` set), else `(SELECT pulsus_policy_floor('<domain>'))`, one InitPlan per statement ([floors](retention.md#floors)) |
+| `org_isolation` on the five history parents | adds `<time> >= pulsus_policy_floor('<domain>')` beside the session floor, for every session and binary: an index condition once per scan, never lowered by a session setting ([floors](retention.md#floors)) |
 | `retention_converge` policies | `pulsus_owner`, on the five history parents (all commands) and `delivery_jobs` (`SELECT`): the bound organisation's rows of every class and age while `pulsus.retention_converge` is on |
 | `retention_hold` policies | `pulsus_owner`, `SELECT` on the five history parents under `pulsus.rules_for_eval` (the maintenance's hold probe) |
 | `pulsus_alerting_class_state(tbl, cls)` | `absent`, `ok` or `collision` for a class parent `<tbl>_r<cls>` |
