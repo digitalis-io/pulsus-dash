@@ -192,17 +192,32 @@ export function FilterCombo({
   const more = (): void => {
     if (!pages.isFetchingNextPage) void pages.fetchNextPage();
   };
+  /**
+   * Set by choosing Show more: the list stays open (React Aria closes it when the chosen row goes)
+   * until an option is chosen, Escape or Tab is pressed, or the input loses focus.
+   */
+  const keepOpen = useRef(false);
+  const reopen = (): void => {
+    window.setTimeout(() => {
+      if (keepOpen.current) state.current?.open();
+    }, 0);
+  };
+  const longer = options.length;
+  useEffect(() => {
+    if (keepOpen.current) state.current?.open();
+  }, [longer]);
 
   const pick = (k: Key | null): void => {
     if (k === null) return;
     if (k === MORE) {
+      keepOpen.current = true;
       more();
-      // Choosing the row closes the list; it opens again on the longer page.
-      queueMicrotask(() => state.current?.open());
+      reopen();
       return;
     }
     const o = options.find((x) => x.value === k);
     if (o === undefined) return;
+    keepOpen.current = false;
     free();
     setChosen(o);
     // The value stays null (the URL holds the choice), so React Aria does not close the list on
@@ -212,6 +227,7 @@ export function FilterCombo({
     onChange(o.value);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
+    if (e.key === 'Tab' || e.key === 'Escape') keepOpen.current = false;
     if (e.key === 'Tab') free();
     if (e.key === 'Escape' && (text ?? '') === '' && value !== '') {
       e.preventDefault();
@@ -233,6 +249,7 @@ export function FilterCombo({
       onChange={pick}
       onOpenChange={(o) => {
         setOpen(o);
+        if (!o && keepOpen.current) reopen();
         if (o) setOpened(true);
       }}
       data-filter-combo={field}
@@ -249,9 +266,12 @@ export function FilterCombo({
         placeholder={shown === '' ? placeholder : shown}
         onKeyDown={onKeyDown}
         onFocus={() => {
-          setText('');
+          // React Aria focuses the input again while it already has focus (after a choice in
+          // the list): only a fresh focus starts a new search.
+          setText((t) => t ?? '');
         }}
         onBlur={() => {
+          keepOpen.current = false;
           setText(null);
         }}
       />
