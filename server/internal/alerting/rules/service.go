@@ -124,7 +124,7 @@ func toRule(h store.RuleHead, links []core.RuleLinkStatus) (core.AlertRule, erro
 	return core.AlertRule{
 		RuleSummary: core.RuleSummary{UID: h.UID, Title: h.Title, Kind: h.Kind, Severity: r.Severity, Version: h.Version,
 			UpdatedAt: h.UpdatedAt, UpdatedBy: h.Author, Links: h.Links, Paused: h.Paused},
-		ID: h.ID, ETag: h.ETag, SchemaVersion: rulespec.SchemaVersion, Spec: canon, LinkStatus: links,
+		ID: h.ID, OwnerTeam: r.OwnerTeam, ETag: h.ETag, SchemaVersion: rulespec.SchemaVersion, Spec: canon, LinkStatus: links,
 	}, nil
 }
 
@@ -326,10 +326,12 @@ func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.Rul
 	return items, next, facets, nil
 }
 
-// GetRule returns a live rule with its link rows, or core.ErrNotFound.
+// GetRule returns a live rule with its link rows and its head's owner team, read in one READ
+// ONLY snapshot so the caller authorises the rule it returns (#530 review r1 #1), or
+// core.ErrNotFound.
 func (s *Service) GetRule(ctx context.Context, rc *core.RequestCtx, uid string) (core.AlertRule, error) {
 	var out core.AlertRule
-	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		out, err = readBack(ctx, tx, uid)
 		return err
@@ -673,31 +675,52 @@ func (s *Service) lockForWrite(ctx context.Context, rc *core.RequestCtx, tx *sto
 }
 
 // ListVersions returns at most limit versions of a live rule older than before (0: from the
-// head), newest first, or core.ErrNotFound.
+// head), newest first, with the rule as the authoriser sees it, both read in one READ ONLY
+// snapshot (#530 review r1 #1), or core.ErrNotFound.
 func (s *Service) ListVersions(ctx context.Context, rc *core.RequestCtx, uid string, before int64, limit int) ([]core.RuleVersionInfo, core.RuleAuthzRef, error) {
 	var out []core.RuleVersionInfo
-	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, err := tx.RuleID(ctx, uid)
-		if err != nil {
+	var ref core.RuleAuthzRef
+	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		if ref, err = liveRef(ctx, tx, uid); err != nil {
 			return err
 		}
-		out, err = tx.RuleVersions(ctx, id, before, limit)
+		out, err = tx.RuleVersions(ctx, ref.ID, before, limit)
 		return err
 	})
-	return out, core.RuleAuthzRef{}, err
+	if err != nil {
+		return nil, core.RuleAuthzRef{}, err
+	}
+	return out, ref, nil
 }
 
-// GetVersion returns version n of a live rule with its spec in canonical form, or
+// liveRef is a live rule's RuleAuthzRef, or core.ErrNotFound for a deleted or unknown one.
+func liveRef(ctx context.Context, tx *store.OrgTx, uid string) (core.RuleAuthzRef, error) {
+	ref, err := tx.RuleAuthzRef(ctx, uid)
+	if err != nil {
+		return core.RuleAuthzRef{}, err
+	}
+	if ref.Deleted {
+		return core.RuleAuthzRef{}, core.ErrNotFound
+	}
+	return ref, nil
+}
+
+// GetVersion returns version n of a live rule with its spec in canonical form and the rule as
+// the authoriser sees it (Authz), both read in one READ ONLY snapshot (#530 review r1 #1), or
 // core.ErrNotFound.
 func (s *Service) GetVersion(ctx context.Context, rc *core.RequestCtx, uid string, n int64) (core.RuleVersion, error) {
 	var out core.RuleVersion
-	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, err := tx.RuleID(ctx, uid)
+	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		ref, err := liveRef(ctx, tx, uid)
 		if err != nil {
 			return err
 		}
-		out, err = tx.RuleVersion(ctx, id, n)
-		return err
+		if out, err = tx.RuleVersion(ctx, ref.ID, n); err != nil {
+			return err
+		}
+		out.Authz = ref
+		return nil
 	})
 	if err != nil {
 		return core.RuleVersion{}, err

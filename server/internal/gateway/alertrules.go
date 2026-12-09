@@ -89,20 +89,13 @@ func (a *ruleRoutes) readRule(ctx context.Context, uid string) (core.AlertRule, 
 // errAuthz is an authoriser that failed: the request fails closed (503), never allowed.
 var errAuthz = errors.New("authoriser failed")
 
-// ruleReadable gates a read of the rule uid, live or deleted (#530 §3.5): core.ErrNotFound when no
-// rule has it or the caller may not read it (alert.rule.read), the unknown rule's answer.
-// Without a rule service the ref carries the uid only (authz.Local allows it; any other
-// authoriser decides without the rule's team).
-func ruleReadable(ctx context.Context, d Deps, uid string) error {
-	rc := ruleRC(ctx)
-	ref := core.RuleAuthzRef{UID: uid}
-	if d.AlertRules != nil {
-		var err error
-		if ref, err = d.AlertRules.RuleAuthzRef(ctx, rc, uid); err != nil {
-			return err
-		}
-	}
-	ok, err := authz.Or(d.Authz).RuleAllowed(ctx, rc, core.PermRuleRead, ref)
+// readAllowed authorises a rule read after it (#530 review r1 #1): ref is the rule as the read
+// itself saw it, in the snapshot of the data about to be returned, so a concurrent move to another
+// team cannot slip between the check and the read. A rule the caller may not read
+// (alert.rule.read, T16-036) is core.ErrNotFound, the unknown rule's answer; an authoriser error
+// fails the request (503).
+func readAllowed(ctx context.Context, d Deps, ref core.RuleAuthzRef) error {
+	ok, err := authz.Or(d.Authz).RuleAllowed(ctx, ruleRC(ctx), core.PermRuleRead, ref)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errAuthz, err)
 	}
@@ -543,11 +536,10 @@ func (a *ruleRoutes) get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := ruleReadable(r.Context(), a.d, uid); err != nil {
-		a.fail(r.Context(), w, "get", err, nil)
-		return
-	}
 	rule, err := a.d.AlertRules.GetRule(r.Context(), ruleRC(r.Context()), uid)
+	if err == nil {
+		err = readAllowed(r.Context(), a.d, core.RuleAuthzRef{ID: rule.ID, UID: rule.UID, OwnerTeam: rule.OwnerTeam})
+	}
 	if err != nil {
 		a.fail(r.Context(), w, "get", err, nil)
 		return
@@ -651,11 +643,10 @@ func (a *ruleRoutes) versions(w http.ResponseWriter, r *http.Request) {
 		writeReqError(w, fieldError("/limit", "rules.limit.invalid", msgInvalidRequest))
 		return
 	}
-	if err := ruleReadable(r.Context(), a.d, uid); err != nil {
-		a.fail(r.Context(), w, "versions", err, nil)
-		return
+	vs, ref, err := a.d.AlertRules.ListVersions(r.Context(), ruleRC(r.Context()), uid, before, limit)
+	if err == nil {
+		err = readAllowed(r.Context(), a.d, ref)
 	}
-	vs, _, err := a.d.AlertRules.ListVersions(r.Context(), ruleRC(r.Context()), uid, before, limit)
 	if err != nil {
 		a.fail(r.Context(), w, "versions", err, nil)
 		return
@@ -681,11 +672,10 @@ func (a *ruleRoutes) version(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusNotFound, api.NotFound, msgNoRule)
 		return
 	}
-	if err := ruleReadable(r.Context(), a.d, uid); err != nil {
-		a.fail(r.Context(), w, "version", err, nil)
-		return
-	}
 	v, err := a.d.AlertRules.GetVersion(r.Context(), ruleRC(r.Context()), uid, n)
+	if err == nil {
+		err = readAllowed(r.Context(), a.d, v.Authz)
+	}
 	if err != nil {
 		a.fail(r.Context(), w, "version", err, nil)
 		return

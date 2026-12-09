@@ -463,6 +463,11 @@ func (s *Service) Instance(ctx context.Context, rc *core.RequestCtx, ruleUID, in
 		if err != nil {
 			return err
 		}
+		// The rule as the authoriser sees it, in this read's snapshot (#530 review r1 #1).
+		ref, err := rd.tx.RuleAuthzRef(ctx, ruleUID)
+		if err != nil {
+			return err
+		}
 		lh, err := parseInstanceID(rd.k, rule, instance)
 		if err != nil {
 			return core.ErrNotFound
@@ -480,6 +485,7 @@ func (s *Service) Instance(ctx context.Context, rc *core.RequestCtx, ruleUID, in
 			return err
 		}
 		out = rd.instance(r, labels, r.Severity, ann)
+		out.Authz = ref
 		n, ok, err := rd.tx.LastNotification(ctx, rule, lh)
 		if err != nil || !ok {
 			return err
@@ -571,6 +577,10 @@ func (s *Service) Transitions(ctx context.Context, rc *core.RequestCtx, q core.H
 			scanCap = scanFactor * limit
 		}
 		if out.Rule, err = rd.ruleRef(rule); err != nil {
+			return err
+		}
+		// The rule as the authoriser sees it, in this page's snapshot (#530 review r1 #1).
+		if out.Authz, err = rd.tx.RuleAuthzRef(ctx, q.RuleUID); err != nil {
 			return err
 		}
 		if cur == nil {
@@ -706,6 +716,10 @@ func (s *Service) Notifications(ctx context.Context, rc *core.RequestCtx, q core
 			return err
 		}
 		if out.Rule, err = rd.ruleRef(rule); err != nil {
+			return err
+		}
+		// The rule as the authoriser sees it, in this page's snapshot (#530 review r1 #1).
+		if out.Authz, err = rd.tx.RuleAuthzRef(ctx, q.RuleUID); err != nil {
 			return err
 		}
 		more := len(rows) > limit

@@ -194,7 +194,7 @@ type InstancePage struct {
 // TransitionPage is a page of a rule's transition history; Summary is set on the first page only.
 type TransitionPage struct {
 	Rule    RuleRef
-	Authz   RuleAuthzRef // the rule as the authoriser sees it, in the page's snapshot (#530)
+	Authz   RuleAuthzRef      // the rule as the authoriser sees it, in the page's snapshot (#530)
 	Items   []json.RawMessage // encoded AlertTransition images
 	Summary *HistorySummary
 	Page
@@ -203,7 +203,7 @@ type TransitionPage struct {
 // NotificationPage is a page of a rule's notification history.
 type NotificationPage struct {
 	Rule  RuleRef
-	Authz RuleAuthzRef // the rule as the authoriser sees it, in the page's snapshot (#530)
+	Authz RuleAuthzRef      // the rule as the authoriser sees it, in the page's snapshot (#530)
 	Items []json.RawMessage // encoded AlertNotification images
 	Page
 }
