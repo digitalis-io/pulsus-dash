@@ -68,8 +68,8 @@ func (t *OrgTx) QueryInt64sForTest(ctx context.Context, sql string, args ...any)
 	return out, rows.Err()
 }
 
-// QueryStringsForTest runs a query in the transaction and returns its first column as text
-// (itests only, #633: a schema-21 claim's job ids).
+// QueryStringsForTest runs a query in the transaction and returns its first column as text, the
+// other columns ignored (itests only, #633: a schema-21 claim's job ids).
 func (t *OrgTx) QueryStringsForTest(ctx context.Context, sql string, args ...any) ([]string, error) {
 	rows, err := t.tx.Query(ctx, sql, args...)
 	if err != nil {
@@ -78,10 +78,14 @@ func (t *OrgTx) QueryStringsForTest(ctx context.Context, sql string, args ...any
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
-		var v any
-		if err := rows.Scan(&v); err != nil {
+		vals, err := rows.Values()
+		if err != nil {
 			return nil, err
 		}
+		if len(vals) == 0 {
+			continue
+		}
+		v := vals[0]
 		switch x := v.(type) {
 		case [16]byte:
 			out = append(out, uuidText(x))
