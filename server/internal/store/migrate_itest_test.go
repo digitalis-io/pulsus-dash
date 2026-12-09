@@ -333,9 +333,9 @@ func TestFollowUpIndexes(t *testing.T) {
 	}
 }
 
-// schema24Claim is the create's key claim of the schema-24 binary (#629), verbatim: it never reads
+// schema25Claim is the create's key claim of the schema-25 binary (#629), verbatim: it never reads
 // alert_rule_batch_idempotency.
-const schema24Claim = `INSERT INTO alert_rule_idempotency (org_id, idem_key, request_hash, rule_id, created_at)
+const schema25Claim = `INSERT INTO alert_rule_idempotency (org_id, idem_key, request_hash, rule_id, created_at)
 VALUES ($1, $2, $3, $4, now())
 ON CONFLICT (org_id, idem_key) DO UPDATE
   SET request_hash = EXCLUDED.request_hash, rule_id = EXCLUDED.rule_id, created_at = EXCLUDED.created_at,
@@ -344,7 +344,7 @@ ON CONFLICT (org_id, idem_key) DO UPDATE
 RETURNING rule_id`
 
 // TestBatchKeyMixedVersion (T11-012, #527 §3.1, review r5 #7): alert_rule_batch_idempotency beside
-// a schema-24 binary. Its create claims keys as before, a fresh one and one an expired batch row
+// a schema-25 binary. Its create claims keys as before, a fresh one and one an expired batch row
 // holds alike, and leaves the batch rows alone; this binary's batch refuses a key live on a create
 // (422) and reclaims it once that row has expired. A batch row answered without its uids is refused.
 func TestBatchKeyMixedVersion(t *testing.T) {
@@ -388,9 +388,9 @@ func TestBatchKeyMixedVersion(t *testing.T) {
 			batchRow("k-expired", "25 hours")
 			expiredAt := storetest.QueryString(t, db.SuperURL, "SELECT created_at::text FROM alert_rule_batch_idempotency WHERE idem_key = 'k-expired'")
 
-			// The schema-24 create: a fresh key, then the key an expired batch row holds.
+			// The schema-25 create: a fresh key, then the key an expired batch row holds.
 			for _, key := range []string{"k-fresh", "k-expired"} {
-				storetest.OrgExec(t, db.AppURL, org, schema24Claim, uuid.UUID(org), key, make([]byte, 32), rule.ID)
+				storetest.OrgExec(t, db.AppURL, org, schema25Claim, uuid.UUID(org), key, make([]byte, 32), rule.ID)
 				if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM alert_rule_idempotency WHERE idem_key = $1 AND created_at > now() - interval '1 hour'", key); n != 1 {
 					t.Fatalf("%s: %d live create rows, want 1", key, n)
 				}

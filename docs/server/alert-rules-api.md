@@ -340,7 +340,7 @@ The body is `AlertRuleBatch`, `{"rules": [{"spec": …}, …]}`, each item an `A
   with the key, or a key a create holds live, is `422 idempotency_key_reused`. The create and the
   batch take the same advisory lock before reading either table, so a key is never live in both.
   Each keyed batch prunes up to 100 expired rows of each table.
-- **A server of schema 24** does not know the batch table: its creates never read it. Keys are
+- **A server of schema 25** does not know the batch table: its creates never read it. Keys are
   random per submission (the client's 128-bit keys), so its create never meets a batch's key; the
   batch rows it leaves are harmless and expire.
 
@@ -465,7 +465,7 @@ expiry and pruning; eight concurrent creates with one key make one rule with one
 transaction, a held commit and its retry, another author's rule of the same title, key reuse across
 the two tables, an unreadable replay), `TestBatchCreateBoardForbidden` and
 `TestRBACReplayUnreadableRule` (403 `idempotency_replay_forbidden`, `rulelinkrbac_itest_test.go`),
-and `TestBatchKeyMixedVersion` (`store/migrate_itest_test.go`: the schema-24 create's claim beside
+and `TestBatchKeyMixedVersion` (`store/migrate_itest_test.go`: the schema-25 create's claim beside
 the batch table).
 
 ## Designs
