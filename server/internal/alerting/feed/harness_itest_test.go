@@ -225,7 +225,7 @@ func (e *fenv) setState(t *testing.T, rule uuid.UUID, n uint64, state string) {
 // instID is the opaque id of rule uid's instance n, read through the history service.
 func (e *fenv) instID(t *testing.T, uid string, n uint64) string {
 	t.Helper()
-	p, err := e.hist.Instances(itestCtx(t), e.rc(), core.InstanceQuery{Rules: []string{uid}, States: core.InstanceStates, Limit: 500})
+	p, err := e.hist.Instances(itestCtx(t), e.rc(), core.InstanceQuery{Rules: []string{uid}, States: core.InstanceStates, Readable: core.AllRules, Limit: 500})
 	if err != nil {
 		t.Fatal(err)
 	}
