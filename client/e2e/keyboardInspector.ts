@@ -31,7 +31,6 @@ const DISABLED = [
   'link "Profiles"',
   'link "Entity"',
   'button "Pin"',
-  'button "Create alert"',
   'button "Ask AI ✦"',
 ] as const;
 
@@ -50,6 +49,30 @@ export async function inspectorSheet(s: Script, o: SheetSteps): Promise<void> {
     await s.on(key);
     await expect(sheet).toBeVisible();
     expect(s.path()).toBe(path);
+  }
+  // Create alert (#527): on a board the panel's alert window (Esc closes it and the sheet stays),
+  // or the reason it is refused under the chip; on Explore the rule editor (Back returns, then the
+  // sheet opens again).
+  const alertWindow = page.getByRole('dialog', { name: /^New alert · / });
+  const refusal = sheet.locator('[data-action-refusal]');
+  await s.on('button "Create alert"');
+  await expect
+    .poll(
+      async () =>
+        s.path() !== path ||
+        (await alertWindow.count()) > 0 ||
+        ((await refusal.count()) > 0 && (await refusal.innerText()) !== ''),
+    )
+    .toBe(true);
+  if (s.path() !== path) {
+    await expect.poll(() => s.path()).toMatch(/\/alerts\/rules\/new$/);
+    await page.goBack();
+    await expect.poll(() => s.path()).toBe(path);
+    await o.open();
+  } else if ((await alertWindow.count()) > 0) {
+    await press('Escape');
+    await expect(alertWindow).toHaveCount(0);
+    await expect(sheet).toBeVisible();
   }
   // The stub's first series is {__name__="stub_metric", series="0"}: one Label filter chip, Explore
   // on the same query with f=series=0 (T25 §4.3, #193).
