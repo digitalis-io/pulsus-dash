@@ -274,29 +274,35 @@ func (h *Hub) unsubscribe(s *Session, id string) {
 	}
 }
 
-// finish ends sb and reports whether it was running: it is marked ended, its snapshot is
-// cancelled, and once a message in flight is queued (the send lock) nothing more of it is sent.
-// Then, under the session's registration lock, final (its ending alerts.error, when it was
-// running) is queued and only after that its id is freed: a subscription registered with the id
-// later is registered after the error, so none of its frames precede it. The caller holds no lock.
+// finish ends sb and reports whether it was running. The whole ending runs under the session's
+// registration lock: the call that marks sb ended there is the only one that cancels its snapshot,
+// waits for a message in flight (the send lock, taken inside the registration lock), queues final
+// (its ending alerts.error, when given) and then frees its id; a later call finds it ended and
+// returns without touching the id. A subscription is registered under the same lock, so one that
+// reuses the id is registered after the previous one's error, or the error is never sent. (Only a
+// closed session marks its subscriptions ended outside the lock: its ids are never reused.) The
+// caller holds no lock.
 func (h *Hub) finish(sb *sub, final []byte) bool {
-	h.mu.Lock()
-	was := sb.ended
-	sb.ended = true
-	delete(h.subs, sb)
-	h.mu.Unlock()
-	if sb.cancel != nil {
-		sb.cancel()
-	}
-	sb.sendMu.Lock()
-	sb.sendMu.Unlock() //nolint:staticcheck // a barrier: a send in flight has finished
 	if final != nil && h.hooks.beforeEnding != nil {
 		h.hooks.beforeEnding(sb.id)
 	}
 	s := sb.sess
 	s.regMu.Lock()
 	defer s.regMu.Unlock()
-	if !was && final != nil {
+	h.mu.Lock()
+	was := sb.ended
+	sb.ended = true
+	delete(h.subs, sb)
+	h.mu.Unlock()
+	if was {
+		return false
+	}
+	if sb.cancel != nil {
+		sb.cancel()
+	}
+	sb.sendMu.Lock()
+	sb.sendMu.Unlock() //nolint:staticcheck // a barrier: a send in flight has finished
+	if final != nil {
 		if h.hooks.endingError != nil {
 			h.hooks.endingError(sb.id)
 		}
@@ -307,7 +313,7 @@ func (h *Hub) finish(sb *sub, final []byte) bool {
 		delete(s.subs, sb.id)
 	}
 	s.mu.Unlock()
-	return !was
+	return true
 }
 
 // endSub ends a subscription with an alerts.error with its id (the caller holds no lock).

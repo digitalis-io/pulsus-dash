@@ -50,7 +50,7 @@ type Session struct {
 	end context.CancelFunc
 
 	// regMu orders a subscription's registration against the end of the one that had its id
-	// (Hub.finish): taken before mu, never while delivering a frame of a running subscription.
+	// (Hub.finish). Lock order: regMu, then a subscription's send lock, then Hub.mu, then mu.
 	regMu    sync.Mutex
 	mu       sync.Mutex
 	q        [][]byte
