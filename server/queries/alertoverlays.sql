@@ -7,7 +7,7 @@
 -- query refs are the head spec's queries' refs in spec order.
 -- name: BoardLinkBatch :many
 SELECT l.rule_id, l.panel_id, l.refs, l.link_state, coalesce(l.drift, '')::text AS drift,
-       r.uid, r.kind, r.title, r.paused,
+       r.uid, r.kind, r.title, r.paused, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
        coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->>'for', '0')::text AS for_dur,
        coalesce(v.spec->'condition', '{}'::jsonb)::text AS condition,
        coalesce(ARRAY(SELECT q.value->>'ref' FROM jsonb_array_elements(coalesce(v.spec->'queries', '[]'::jsonb)) WITH ORDINALITY AS q(value, n)

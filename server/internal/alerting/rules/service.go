@@ -306,6 +306,9 @@ func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.Rul
 		if items, more, facets, err = tx.ListRules(ctx, f); err != nil {
 			return err
 		}
+		if items, err = recheck(ctx, rc, f.ReadCheck, items); err != nil {
+			return err
+		}
 		for i := range items {
 			title, err := pol.Apply("", items[i].Title)
 			if err != nil {
@@ -318,12 +321,38 @@ func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.Rul
 	if err != nil {
 		return nil, nil, core.RuleFacets{}, err
 	}
+	// The cursor is the last row kept: rows the re-check dropped are read again (and dropped
+	// again) by the next page. A page whose every row was dropped ends the list (#530).
 	var next *core.RuleCursor
 	if more && len(items) > 0 {
 		last := items[len(items)-1]
 		next = &core.RuleCursor{At: last.UpdatedAt, UID: last.UID}
 	}
 	return items, next, facets, nil
+}
+
+// recheck keeps the items check allows, each as the list's snapshot saw it (#530): a rule that
+// left the caller's teams after the readable set was computed is dropped. A nil check keeps every
+// item.
+func recheck(ctx context.Context, rc *core.RequestCtx, check core.RuleReadFilter, items []core.RuleListItem) ([]core.RuleListItem, error) {
+	if check == nil || len(items) == 0 {
+		return items, nil
+	}
+	refs := make([]core.RuleAuthzRef, len(items))
+	for i, it := range items {
+		refs[i] = it.Authz
+	}
+	ok, err := check(ctx, rc, refs)
+	if err != nil {
+		return nil, fmt.Errorf("rules: authorise the list: %w", err)
+	}
+	kept := items[:0]
+	for _, it := range items {
+		if slices.Contains(ok, it.Authz.ID) {
+			kept = append(kept, it)
+		}
+	}
+	return kept, nil
 }
 
 // GetRule returns a live rule with its link rows and its head's owner team, read in one READ

@@ -52,7 +52,8 @@ WHERE i.org_id = sqlc.arg(org_id);
 
 -- RuleDisplay is the head severity and annotations of the given rules, read once per rule.
 -- name: RuleDisplay :many
-SELECT r.id, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
+SELECT r.id, r.uid, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations,
+       coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, (r.deleted_at IS NOT NULL)::boolean AS deleted
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = sqlc.arg(org_id) AND r.id = ANY(sqlc.arg(rule_ids)::uuid[]);
 

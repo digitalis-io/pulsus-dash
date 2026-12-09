@@ -45,26 +45,20 @@ func Or(a core.Authorizer) core.Authorizer {
 	return a
 }
 
-// ReadFilter is the rule read filter of a (nil: Local): the ids of ruleIDs in a.ReadableRules, in
-// their order; every id for All, none for the zero set. An authoriser error fails the read.
+// ReadFilter is the rule read filter of a (nil: Local): the ids of the rules a allows
+// alert.rule.read on, each asked as the caller's read saw it (its owner team from the same
+// snapshot as the data, #530), in their order. An authoriser error fails the read.
 func ReadFilter(a core.Authorizer) core.RuleReadFilter {
 	a = Or(a)
-	return func(ctx context.Context, rc *core.RequestCtx, ruleIDs []uuid.UUID) ([]uuid.UUID, error) {
-		set, err := a.ReadableRules(ctx, rc)
-		if err != nil {
-			return nil, err
-		}
-		if set.All {
-			return ruleIDs, nil
-		}
-		readable := make(map[uuid.UUID]struct{}, len(set.IDs))
-		for _, id := range set.IDs {
-			readable[id] = struct{}{}
-		}
-		out := make([]uuid.UUID, 0, len(ruleIDs))
-		for _, id := range ruleIDs {
-			if _, ok := readable[id]; ok {
-				out = append(out, id)
+	return func(ctx context.Context, rc *core.RequestCtx, rules []core.RuleAuthzRef) ([]uuid.UUID, error) {
+		out := make([]uuid.UUID, 0, len(rules))
+		for _, r := range rules {
+			ok, err := a.RuleAllowed(ctx, rc, core.PermRuleRead, r)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				out = append(out, r.ID)
 			}
 		}
 		return out, nil

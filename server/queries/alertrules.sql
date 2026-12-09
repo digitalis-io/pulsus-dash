@@ -104,8 +104,8 @@ WHERE l.org_id = $1 AND l.rule_id = $2 ORDER BY l.board_uid, l.panel_id;
 -- paused, else the worst instance state firing > error > nodata > pending > resolved, else
 -- normal. Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
 -- rules the caller may read (read_all, or an id in read_ids) are listed (T11-024, #530).
-SELECT r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
-       v.author_kind, v.author_id, v.author_name,
+SELECT r.id, r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
+       v.author_kind, v.author_id, v.author_name, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
        st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
        r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status

@@ -22,6 +22,7 @@ type OverlayLink struct {
 	Refs             []string
 	LinkState, Drift string
 	UID, Kind, Title string
+	OwnerTeam        string // the head spec's ownerTeam, in the read's snapshot (#530)
 	Paused           bool
 	Severity, For    string
 	Condition        []byte
@@ -39,7 +40,7 @@ func (t *OrgTx) BoardLinkBatch(ctx context.Context, board string, afterRule uuid
 	out := make([]OverlayLink, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, OverlayLink{Rule: uuid.UUID(r.RuleID.Bytes), Panel: r.PanelID, Refs: r.Refs, LinkState: r.LinkState, Drift: r.Drift,
-			UID: r.Uid, Kind: r.Kind, Title: r.Title, Paused: r.Paused, Severity: r.Severity, For: r.ForDur, Condition: []byte(r.Condition),
+			UID: r.Uid, Kind: r.Kind, Title: r.Title, OwnerTeam: r.OwnerTeam, Paused: r.Paused, Severity: r.Severity, For: r.ForDur, Condition: []byte(r.Condition),
 			QueryRefs: r.QueryRefs})
 	}
 	return out, nil

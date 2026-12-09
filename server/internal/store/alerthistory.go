@@ -239,6 +239,8 @@ type InstanceScanRow struct {
 type RuleDisplay struct {
 	Severity    string
 	Annotations []byte
+	// Authz is the rule as the read's snapshot saw it: its head's owner team (#530).
+	Authz core.RuleAuthzRef
 }
 
 // InstanceKeys reads one batch of the instance scan of live rules in (rule_id, labels_hash) order:
@@ -312,7 +314,8 @@ func (t *OrgTx) RuleDisplays(ctx context.Context, ids []uuid.UUID) (map[uuid.UUI
 	}
 	out := make(map[uuid.UUID]RuleDisplay, len(rows))
 	for _, r := range rows {
-		out[uuid.UUID(r.ID.Bytes)] = RuleDisplay{Severity: r.Severity, Annotations: []byte(r.Annotations)}
+		out[uuid.UUID(r.ID.Bytes)] = RuleDisplay{Severity: r.Severity, Annotations: []byte(r.Annotations),
+			Authz: core.RuleAuthzRef{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, OwnerTeam: r.OwnerTeam, Deleted: r.Deleted}}
 	}
 	return out, nil
 }

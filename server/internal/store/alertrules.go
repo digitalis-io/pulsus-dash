@@ -285,8 +285,9 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleLi
 	}
 	out := make([]core.RuleListItem, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, core.RuleListItem{RuleSummary: core.RuleSummary{UID: r.Uid, Title: r.Title, Kind: r.Kind, Severity: r.Severity,
-			Version: r.HeadVersion, UpdatedAt: r.CreatedAt.Time, UpdatedBy: namedActor(r.AuthorKind, r.AuthorID, r.AuthorName), Links: r.Links, Paused: r.Paused},
+		out = append(out, core.RuleListItem{Authz: core.RuleAuthzRef{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, OwnerTeam: r.OwnerTeam},
+			RuleSummary: core.RuleSummary{UID: r.Uid, Title: r.Title, Kind: r.Kind, Severity: r.Severity,
+				Version: r.HeadVersion, UpdatedAt: r.CreatedAt.Time, UpdatedBy: namedActor(r.AuthorKind, r.AuthorID, r.AuthorName), Links: r.Links, Paused: r.Paused},
 			State: r.State, Counts: map[string]int64{core.StatePending: r.Pending, core.StateFiring: r.Firing, core.StateResolved: r.Resolved,
 				core.StateNoData: r.Nodata, core.StateError: r.Error, core.StatePaused: r.PausedInstances},
 			LastEvalAt: tsPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus})

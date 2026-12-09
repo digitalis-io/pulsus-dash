@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,14 +119,14 @@ func TestAlertLinkItest(t *testing.T) {
 	}
 }
 
-// readOnly reads the rules of set and nothing else.
+// readOnly reads the rules of set (ReadableRules and a read of one of them) and nothing else.
 type readOnly struct{ set core.RuleSet }
 
 func (r readOnly) ReadableRules(context.Context, *core.RequestCtx) (core.RuleSet, error) {
 	return r.set, nil
 }
-func (readOnly) RuleAllowed(context.Context, *core.RequestCtx, core.Permission, core.RuleAuthzRef) (bool, error) {
-	return false, nil
+func (r readOnly) RuleAllowed(_ context.Context, _ *core.RequestCtx, p core.Permission, ref core.RuleAuthzRef) (bool, error) {
+	return p == core.PermRuleRead && (r.set.All || slices.Contains(r.set.IDs, ref.ID)), nil
 }
 func (readOnly) TeamRulesWritable(context.Context, *core.RequestCtx, string) (bool, error) {
 	return false, nil

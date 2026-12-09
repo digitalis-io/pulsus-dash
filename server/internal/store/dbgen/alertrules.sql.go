@@ -418,8 +418,8 @@ func (q *Queries) ListRuleVersions(ctx context.Context, arg ListRuleVersionsPara
 }
 
 const listRules = `-- name: ListRules :many
-SELECT r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
-       v.author_kind, v.author_id, v.author_name,
+SELECT r.id, r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
+       v.author_kind, v.author_id, v.author_name, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
        st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
        r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status
@@ -466,6 +466,7 @@ type ListRulesParams struct {
 }
 
 type ListRulesRow struct {
+	ID              pgtype.UUID
 	Uid             string
 	Title           string
 	Kind            string
@@ -476,6 +477,7 @@ type ListRulesRow struct {
 	AuthorKind      string
 	AuthorID        pgtype.UUID
 	AuthorName      pgtype.Text
+	OwnerTeam       string
 	Links           int64
 	State           string
 	Pending         int64
@@ -516,6 +518,7 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 	for rows.Next() {
 		var i ListRulesRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Uid,
 			&i.Title,
 			&i.Kind,
@@ -526,6 +529,7 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 			&i.AuthorKind,
 			&i.AuthorID,
 			&i.AuthorName,
+			&i.OwnerTeam,
 			&i.Links,
 			&i.State,
 			&i.Pending,

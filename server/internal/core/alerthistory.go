@@ -59,8 +59,12 @@ type InstanceQuery struct {
 	// Readable is the rules the caller may read (T11-024): only their instances are listed. The
 	// zero value lists nothing.
 	Readable RuleSet
-	Limit    int
-	Cursor   string
+	// ReadCheck re-checks each rule of the scan against the rule as the page's snapshot saw it
+	// (#530): the instances of a rule that left the caller's teams after Readable was computed are
+	// skipped. Nil keeps every instance Readable let through.
+	ReadCheck RuleReadFilter
+	Limit     int
+	Cursor    string
 }
 
 // HistoryQuery is a history or notification page of one rule. From and To are set on a first
@@ -270,6 +274,8 @@ var RuleStates = []string{StateNormal, StatePending, StateFiring, StateResolved,
 // the non-normal instance counts per state, and the rule's last evaluation.
 type RuleListItem struct {
 	RuleSummary
+	// Authz is the rule as the list's snapshot saw it (never sent; #530).
+	Authz          RuleAuthzRef
 	State          string
 	Counts         map[string]int64
 	LastEvalAt     *time.Time

@@ -91,8 +91,12 @@ type RuleFilter struct {
 	// Readable is the rules the caller may read (T11-024): the list, its facets and its keyset
 	// are over them only. The zero value lists nothing.
 	Readable RuleSet
-	Limit    int
-	After    *RuleCursor
+	// ReadCheck re-checks each listed row against the rule as the list's snapshot saw it (#530):
+	// a rule that left the caller's teams after Readable was computed is dropped. Nil keeps
+	// every row Readable let through.
+	ReadCheck RuleReadFilter
+	Limit     int
+	After     *RuleCursor
 }
 
 // RuleVersionInfo is one immutable version of a rule (ALR-046).
@@ -345,14 +349,21 @@ type EvalBatch struct {
 	Stats       []EvalStat
 }
 
-// RuleReadFilter keeps the rules of ruleIDs the caller may read (alert.rule.read, T16-036), in
-// any order; the overlay read passes each batch of linked rules through it before any other read
-// of them (T16-035). An error fails the whole read.
-type RuleReadFilter func(ctx context.Context, rc *RequestCtx, ruleIDs []uuid.UUID) ([]uuid.UUID, error)
+// RuleReadFilter keeps the ids of the rules the caller may read (alert.rule.read, T16-036), in
+// any order. Each rule is given as the read saw it (its head's owner team from the same snapshot
+// as the data about to be returned, #530), so a concurrent move to another team cannot slip
+// between the check and the read. The overlay read passes each batch of linked rules through it
+// before any other read of them (T16-035); the rule and instance lists re-check their rows with
+// it. An error fails the whole read.
+type RuleReadFilter func(ctx context.Context, rc *RequestCtx, rules []RuleAuthzRef) ([]uuid.UUID, error)
 
 // AllRulesReadable is the filter of D12: the local principal reads every rule of its organisation.
-func AllRulesReadable(_ context.Context, _ *RequestCtx, ruleIDs []uuid.UUID) ([]uuid.UUID, error) {
-	return ruleIDs, nil
+func AllRulesReadable(_ context.Context, _ *RequestCtx, rules []RuleAuthzRef) ([]uuid.UUID, error) {
+	ids := make([]uuid.UUID, len(rules))
+	for i, r := range rules {
+		ids[i] = r.ID
+	}
+	return ids, nil
 }
 
 // AlertOverlays is the board overlay read (internal/alerting/overlays, T16-035): one JSON body

@@ -771,7 +771,8 @@ func (q *Queries) RuleAnyByUID(ctx context.Context, arg RuleAnyByUIDParams) (Rul
 }
 
 const ruleDisplay = `-- name: RuleDisplay :many
-SELECT r.id, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
+SELECT r.id, r.uid, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations,
+       coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, (r.deleted_at IS NOT NULL)::boolean AS deleted
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = $1 AND r.id = ANY($2::uuid[])
 `
@@ -783,8 +784,11 @@ type RuleDisplayParams struct {
 
 type RuleDisplayRow struct {
 	ID          pgtype.UUID
+	Uid         string
 	Severity    string
 	Annotations string
+	OwnerTeam   string
+	Deleted     bool
 }
 
 // RuleDisplay is the head severity and annotations of the given rules, read once per rule.
@@ -797,7 +801,14 @@ func (q *Queries) RuleDisplay(ctx context.Context, arg RuleDisplayParams) ([]Rul
 	var items []RuleDisplayRow
 	for rows.Next() {
 		var i RuleDisplayRow
-		if err := rows.Scan(&i.ID, &i.Severity, &i.Annotations); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uid,
+			&i.Severity,
+			&i.Annotations,
+			&i.OwnerTeam,
+			&i.Deleted,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

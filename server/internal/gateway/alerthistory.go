@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/history"
+	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 )
@@ -424,7 +425,7 @@ func (a *historyRoutes) instances(w http.ResponseWriter, r *http.Request) {
 		a.fail(ctx, w, "instances", err)
 		return
 	}
-	q.Readable = set
+	q.Readable, q.ReadCheck = set, authz.ReadFilter(a.d.Authz)
 	page, err := a.d.AlertHistory.Instances(ctx, ruleRC(ctx), q)
 	if err != nil {
 		a.fail(ctx, w, "instances", err)

@@ -11,12 +11,10 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
@@ -68,20 +66,16 @@ func (a *ruleRoutes) mount(r chi.Router) {
 }
 
 // readRule is the rule read of the push link (#630 §3.3): GetRule under the request's context,
-// then authz.ReadFilter of Deps.Authz on the rule's id. A rule the filter drops is
-// core.ErrNotFound, the same answer as an unknown rule (T16-036).
+// then alert.rule.read on the rule as that read's snapshot saw it (its head's owner team, #530).
+// A rule the caller may not read is core.ErrNotFound, the same answer as an unknown rule
+// (T16-036).
 func (a *ruleRoutes) readRule(ctx context.Context, uid string) (core.AlertRule, error) {
-	rc := ruleRC(ctx)
-	rule, err := a.d.AlertRules.GetRule(ctx, rc, uid)
+	rule, err := a.d.AlertRules.GetRule(ctx, ruleRC(ctx), uid)
 	if err != nil {
 		return core.AlertRule{}, err
 	}
-	ids, err := authz.ReadFilter(a.d.Authz)(ctx, rc, []uuid.UUID{rule.ID})
-	if err != nil {
-		return core.AlertRule{}, fmt.Errorf("rule read filter: %w", err)
-	}
-	if !slices.Contains(ids, rule.ID) {
-		return core.AlertRule{}, core.ErrNotFound
+	if err := readAllowed(ctx, a.d, core.RuleAuthzRef{ID: rule.ID, UID: rule.UID, OwnerTeam: rule.OwnerTeam}); err != nil {
+		return core.AlertRule{}, err
 	}
 	return rule, nil
 }
@@ -467,7 +461,7 @@ func (a *ruleRoutes) list(w http.ResponseWriter, r *http.Request) {
 		a.fail(r.Context(), w, "list", err, nil)
 		return
 	}
-	f.Readable = set
+	f.Readable, f.ReadCheck = set, authz.ReadFilter(a.d.Authz)
 	items, next, facets, err := a.d.AlertRules.ListRules(r.Context(), ruleRC(r.Context()), f)
 	if err != nil {
 		a.fail(r.Context(), w, "list", err, nil)

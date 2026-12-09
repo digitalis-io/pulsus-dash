@@ -39,6 +39,8 @@ type setAuthz struct {
 	set   core.RuleSet
 	err   error
 	calls int
+	// asked are the rules RuleAllowed was asked about.
+	asked []core.RuleAuthzRef
 }
 
 func (a *setAuthz) ReadableRules(context.Context, *core.RequestCtx) (core.RuleSet, error) {
@@ -47,6 +49,7 @@ func (a *setAuthz) ReadableRules(context.Context, *core.RequestCtx) (core.RuleSe
 }
 
 func (a *setAuthz) RuleAllowed(_ context.Context, _ *core.RequestCtx, p core.Permission, r core.RuleAuthzRef) (bool, error) {
+	a.asked = append(a.asked, r)
 	if a.err != nil {
 		return false, a.err
 	}
@@ -162,8 +165,8 @@ func TestAlertLinkDenied(t *testing.T) {
 	if rec.Body.String() != unknown.Body.String() {
 		t.Errorf("filtered body %q, unknown body %q: they must be the same", rec.Body.String(), unknown.Body.String())
 	}
-	if deny.calls != 1 {
-		t.Errorf("readable rules asked %d times, want once", deny.calls)
+	if len(deny.asked) != 1 || deny.asked[0].ID != linkRuleID {
+		t.Errorf("the authoriser was asked about %v, want the rule once", deny.asked)
 	}
 	if r := doRule(t, h, http.MethodGet, rulesPath+"/checkout-errors", "", nil); r.status != http.StatusNotFound {
 		t.Errorf("getAlertRule of a filtered rule: %d, want 404", r.status)

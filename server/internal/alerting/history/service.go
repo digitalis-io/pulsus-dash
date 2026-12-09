@@ -328,7 +328,7 @@ func (s *Service) Instances(ctx context.Context, rc *core.RequestCtx, q core.Ins
 			}
 			f.AfterRule, f.AfterHash = uuid.UUID(c.pos[:16]), c.pos[16:]
 		}
-		page, pos, more, err := rd.streamInstances(ctx, f, q.Labels, limit, scanCap)
+		page, pos, more, err := rd.streamInstances(ctx, rc, q.ReadCheck, f, q.Labels, limit, scanCap)
 		if err != nil {
 			return err
 		}
@@ -361,8 +361,48 @@ type instanceHead struct {
 // cursor at the last item it holds: that next item, and its rule's head when new, were read to
 // find this out, and the continuation reads them again), or after scanCap rows (the cursor at the
 // last row scanned).
-func (rd *reader) streamInstances(ctx context.Context, f store.InstanceFilter, ms []core.LabelMatcher, limit, scanCap int) (budget, []byte, bool, error) {
+func (rd *reader) streamInstances(ctx context.Context, rc *core.RequestCtx, check core.RuleReadFilter, f store.InstanceFilter,
+	ms []core.LabelMatcher, limit, scanCap int) (budget, []byte, bool, error) {
 	var page budget
+	// allowed is each scanned rule's re-check (#530): check asked about the rule as this snapshot
+	// sees it (its head's owner team), so a rule that left the caller's teams after f.Readable was
+	// computed is skipped like a row the matchers drop. A nil check allows every rule.
+	allowed := map[uuid.UUID]bool{}
+	decide := func(rows []store.InstanceScanRow) error {
+		var undecided []uuid.UUID
+		for _, r := range rows {
+			if _, ok := allowed[r.Rule]; !ok && !slices.Contains(undecided, r.Rule) {
+				undecided = append(undecided, r.Rule)
+			}
+		}
+		if len(undecided) == 0 {
+			return nil
+		}
+		if check == nil {
+			for _, id := range undecided {
+				allowed[id] = true
+			}
+			return nil
+		}
+		displays, err := rd.tx.RuleDisplays(ctx, undecided)
+		if err != nil {
+			return err
+		}
+		refs := make([]core.RuleAuthzRef, 0, len(undecided))
+		for _, id := range undecided {
+			if d, ok := displays[id]; ok {
+				refs = append(refs, d.Authz)
+			}
+		}
+		ok, err := check(ctx, rc, refs)
+		if err != nil {
+			return err
+		}
+		for _, id := range undecided {
+			allowed[id] = slices.Contains(ok, id)
+		}
+		return nil
+	}
 	heads := map[uuid.UUID]instanceHead{}
 	headOf := func(rule uuid.UUID) (instanceHead, error) {
 		if h, ok := heads[rule]; ok {
@@ -398,10 +438,17 @@ func (rd *reader) streamInstances(ctx context.Context, f store.InstanceFilter, m
 		}
 		end := len(rows) <= want // no row after this batch
 		rows = rows[:min(len(rows), want)]
+		if err := decide(rows); err != nil {
+			return budget{}, nil, false, err
+		}
 		var hits []match
 		for i := range rows {
 			r := &rows[i]
 			done++
+			if !allowed[r.Rule] {
+				r.Labels = nil
+				continue
+			}
 			labels, err := redactMap(rd.pol, r.Labels)
 			r.Labels = nil // the raw labels are dropped as the scan goes
 			if err != nil {
