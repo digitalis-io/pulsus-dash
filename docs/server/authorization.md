@@ -1,0 +1,191 @@
+# Authorization of the alert rule routes
+
+Who may read, write, link and detach an alert rule is decided at one seam, `core.Authorizer`
+(#530). Every alert rule, history and board overlay route asks it the questions T16-036 lists
+before it reads or writes anything. Sign-in, roles, grants and teams are not built yet (decision
+D12 in [the designs README](../../designs/README.md); #60, #391, #392, #393), so production answers
+those questions with `authz.Local`: the local principal holds every permission and nothing changes
+for a user. What #530 adds is the enforcement points, the detach route that board editors use
+(`DELETE …/rules/{uid}/links/{board}/{panel}`), the author's name on every rule version, and a
+test-only authoriser that proves each point against fixture principals.
+
+The rule routes themselves are in the [alert rules API](alert-rules-api.md); the history routes in
+the [alert state and history API](alert-history-api.md). The user's view is in
+[Alerting](../user/alerting.md#who-may-add-edit-and-detach-rules).
+
+Design: [T16](../../designs/technical/T16-alert-evaluator.md) T16-036, T16-023 (save-time part),
+§4.17 and §5.3; [T06](../../designs/technical/T06-bff-architecture.md) T06-023 (declaration,
+`x-permission-any`); [T11](../../designs/technical/T11-postgres-schema.md) T11-024 (permission
+filters in SQL) and §4.6 (`alert_rule_versions.author_name`);
+[07](../../designs/product/07-alerting.md) ALR-104;
+[ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md),
+[ADR-0015](../../designs/adr/0015-go-bff.md),
+[ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md).
+
+## The seam
+
+`server/internal/core/authz.go`:
+
+| Method | Asked for |
+|---|---|
+| `ReadableRules(ctx, rc) (RuleSet, error)` | The rule list, its facets and keyset, and the instance list: `All`, or exactly `IDs` |
+| `RuleAllowed(ctx, rc, perm, RuleAuthzRef) (bool, error)` | `alert.rule.read` or `alert.rule.write` on one rule |
+| `TeamRulesWritable(ctx, rc, team) (bool, error)` | Creating a rule of a team, or moving a rule to it |
+| `BoardAllowed(ctx, rc, perm, board) (bool, error)` | `board.read` or `board.write` on one board |
+
+A `RuleAuthzRef` is the rule's id, uid, the head spec's `ownerTeam` and whether it is deleted (the
+folder joins with #391). The service reads it with `AlertRules.RuleAuthzRef` (deleted rules too),
+from the `RuleAuthzRefByUID` statement.
+
+**Fail closed.** The zero `RuleSet` reads nothing. An authoriser error fails the request with
+`503 unavailable`; it is never treated as an allow. The overlay read hides every rule on its first
+failure, as before (T16-035).
+
+**Where the checks run.** Read gates run in the gateway before the service is called. Write checks
+run in the rule service, in the rule's row-locked transaction, so a permission and the write it
+allows see the same head. A foreign organisation's rule is `ErrNotFound` before any authoriser
+call (RLS and the organisation-bound transaction).
+
+**`authz.Local`** (`server/internal/authz`) returns `AllRules` and `true` everywhere. `serve` builds
+one and hands it to the rule service (`rules.NewWith(db, logger, rules.Options{Authz: az})`), the
+gateway (`Deps.Authz`) and the overlay read (`overlays.New(db, loader, authz.ReadFilter(az))`).
+A nil authoriser anywhere means `Local`. `authz.ReadFilter(a)` turns an authoriser into the
+overlay read's and the push link's rule filter: the ids it is given, kept when they are in
+`ReadableRules`.
+
+**The principal.** `Deps.Identify` names the principal and the actor of a request. It is nil in
+`serve`, which keeps the fixed local principal (D12). A user's actor (`core.ActorUser`) carries
+its display name, `Actor.Name`.
+
+## Route permissions
+
+Each operation declares `x-permission` in `api/openapi.yaml` (T06-023;
+`TestRulePermissionDeclared` checks every one below). `x-permission-any` lists alternative
+permissions, any one of which allows the operation.
+
+| Operation | `x-permission` | Checks, in order | A denied caller gets |
+|---|---|---|---|
+| `listAlertRules` | `alert.rule.read` | `ReadableRules`, then the SQL predicate | The rule absent from items, facets and pages |
+| `createAlertRule` | `alert.rule.write` | parse → data scope → write on `spec.ownerTeam` → `board.read` on each link's board → key claim → on a replay, read on the stored rule | 403, nothing written; an unreadable replay is 422 |
+| `getAlertRule`, `listAlertRuleVersions`, `getAlertRuleVersion` | `alert.rule.read` | read on the rule | 404 `not_found`, as an unknown rule |
+| `updateAlertRule` | `alert.rule.write` | parse → data scope → under the row lock: read (404) → write on the head's team → write on the new team when it changes → `board.read` on each link the save adds or changes | 403, nothing written |
+| `deleteAlertRule`, `pauseAlertRule`, `resumeAlertRule` | `alert.rule.write` | under the row lock: read (404) → write on the head's team | 403 |
+| `detachAlertRuleLink` | `alert.rule.write`; `x-permission-any: [alert.rule.write, board.write]` | [below](#detach) | A reader: 403. Anyone else: 404 |
+| `getAlertInstance`, `getAlertRuleHistory`, `listAlertNotifications` | `alert.rule.read` | read on the rule, deleted too | 404 |
+| `listAlertInstances` | `alert.rule.read` | `ReadableRules`, then the SQL predicate | The rule's instances absent |
+| `getBoardAlertOverlays` | `board.read` | `board.read` on the board, then the service keeps the readable rules | 404 for the board; an unreadable rule absent |
+| `openAlertLink` | `alert.rule.read` | `authz.ReadFilter` on the rule | 404 |
+
+**Added or changed links.** A save checks `board.read` only on the links it adds or changes: a
+link whose `(board, panel)` pair is new to the head, or whose `refs` or `source` differ. A rule
+editor can rename a rule that keeps a link to a board they cannot read; changing that link needs
+the board (T16-036 as revised by #530).
+
+**The list predicate (T11-024).** `ListRules`, `RuleFacets`, `InstanceKeys` and
+`ActiveInstanceKeys` take `read_all` and `read_ids`:
+`AND (read_all OR r.id = ANY(read_ids))`. Filtering in SQL keeps pages, the keyset and the facet
+counts right; filtering in Go after the page would break them. `Local` sets `read_all`, which
+short-circuits.
+
+## Detach
+
+`DELETE /api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}` removes one link from a rule in
+one transaction (ALR-101, ALR-104). `board` and `panel` match `^[a-z0-9-]{1,40}$`. `If-Match` is
+optional; a malformed one is 400.
+
+| Step | A caller who can read the rule | A caller who cannot |
+|---|---|---|
+| 1. Lock the rule, read and decode the head | none: 404 | none: 404 |
+| 2. `board.write` on `{board}` (an error is 503) | kept for step 5 | false: 404 |
+| 3. `If-Match` | absent: 428; stale: 409 with `current` | ignored: the current head |
+| 4. The `(board, panel)` link on the head | absent: 404 | absent: 404 |
+| 5. Permission | `alert.rule.write` on the rule's team, or `board.write` from step 2; else 403 | passed at step 2 |
+| 5b. `managed_by` set (T11-019) | 409 `conflict`, `hint.reason` `managed` | 409 `managed` (the link is on their own board) |
+| 6. Write | The head without the link as version n+1 by the caller, the link rows, audit `alert_rule.detach`, `NOTIFY` | the same |
+| 7. Answer | 200 `AlertRuleSaveResult` with `ETag` | 204, no body, no `ETag` |
+
+No data scope check runs (no query changes), the board is not read or changed, and evaluation keeps
+its state: the new version differs from the old only in `links` (T16-030). Every 404 of the route
+has one body, `{"error":{"code":"not_found","message":"alert rule link not found"}}`, so a caller
+who cannot read the rule learns only that a link existed on a board they edit. A link to a board
+that does not exist gets the same 403 as an unreadable board until #529 decides `boardMissing`
+with #393.
+
+## 404 or 403
+
+A rule or a board the caller cannot read is answered exactly as an unknown one (404, same body):
+its existence is not revealed. A caller who can read the rule but lacks a write permission gets 403
+`forbidden`:
+
+```json
+{
+  "error": {
+    "code": "forbidden",
+    "message": "permission denied",
+    "hint": { "reason": "board.read", "request_access": { "board": "x7k2m9q4p1" } },
+    "fields": [ { "pointer": "/spec/links/0/board", "message_key": "rule.links.board.forbidden" } ]
+  }
+}
+```
+
+`hint.reason` is the refused permission (`alert.rule.write`, `board.read`, or
+`alert.rule.write|board.write` for a detach). `hint.request_access` names whom to ask:
+`{owner_team}` for a team's rules, `{board}` for a board. `fields` is present only when the refusal
+is about one member of the request body (a link's board). A data scope refusal stays
+`403 scope_denied` and comes first.
+
+**Keyed replays.** A create that repeats an `Idempotency-Key` (#629) runs every create check first,
+then reads the rule the key created (deleted too) and asks `alert.rule.read` on it. A caller who can
+read it gets the stored 201 verbatim; anyone else gets `422 conflict` with
+`hint.reason` `idempotency_key_reused` and no uid, `ETag`, `Location` or rule, and nothing is
+written.
+
+## Author names
+
+Every rule version stores its author's display name as it was when the version was written
+(`alert_rule_versions.author_name`, migration 24, T11 §4.6), so the version list names a board
+editor who detached a rule: `{"kind": "user", "name": "Board Editor", "id": "…"}`. The local
+principal and the server store `NULL` and read as "Local user" and "System"; a user without a
+stored name reads "Unknown". Names are never rewritten. `Author.kind` is `local`, `user`,
+`service_account` or `system`; `id` is absent for `local` and `system`. A name is 1 to 200
+characters (a `CHECK` added `NOT VALID` and validated by `migrate` afterwards). Audit rows are
+unchanged, which keeps the T11-017 chain.
+
+## The test fixture and its guard
+
+`server/internal/authz/authztest` is a test-only authoriser. `Fixture.By` maps a principal id to
+its `Grants` (rules read by id, teams read and written, boards read and written); `Fixture.Rules`
+reads the organisation's rules for `ReadableRules`. `authztest.Identify` reads `X-Test-Principal`
+for the fixture principals of 07 Table 4.4 and maps anything else, `local` included, to `nobody`
+with no grant. `itest:rule-link-rbac` (`server/internal/gateway/rulelinkrbac_itest_test.go`) runs
+the full gateway over the real services with them: each Table 4.4 row's allow and deny, detach by a
+board editor authored as them, the no-reveal 404s, managed rules, replays, and the local principal
+passing everything.
+
+The binary never links the fixture: `TestFixtureNotInBinary` runs `go list -deps` on
+`cmd/pulsus-dash` and fails if `authztest` appears, and `Deps.Identify` is nil in `serve`.
+
+## Handover to #391–#393
+
+When roles and grants land, #393 swaps `authz.Local` for an authoriser over the grant tables; the
+enforcement points, the SQL predicate and the error envelope stay. `ReadableRules` may then return
+a large `IDs` set; a grants predicate can replace `read_ids` behind the same `RuleSet`. Because
+`RuleAllowed` runs under the rule's row lock, it must answer in milliseconds. #579 checks pin and
+re-sync with `alert.rule.write` and `board.read`, and a new panel with `board.write`, through the
+same seam. `listJobAttempts` spans a group's rules, so #393 decides its check.
+
+## Configuration
+
+None. There is no setting: every request is the local principal's until authentication lands.
+
+## Tests
+
+| Test | What it proves |
+|---|---|
+| `itest:rule-link-rbac` (`TestRBAC…`) | 07 Table 4.4 rows over fixture principals, on PostgreSQL 15 and 16 |
+| `TestDetachRouteUnit` | The detach route's paths, 200 and 204, the 403 envelope with and without a pointer, 409 managed, 428 |
+| `TestRulePermissionDeclared` | Every operation above declares its `x-permission`; detach its `x-permission-any`; detach is excluded from generation |
+| `TestAuthzLocalAndReadFilter` | `Local` allows everything; `ReadFilter` intersects, passes all with `All`, keeps none for the zero set, fails with the authoriser |
+| `TestFixtureNotInBinary` | The binary links `authz`, never `authztest` |
+| `TestRuleAuthorNameSnapshot` | The stored name, "Local user", "Unknown", and the 200-character limit |
+| `TestListRulesReadablePredicate` | Items, facets and the keyset over the readable rules; the zero set lists nothing |

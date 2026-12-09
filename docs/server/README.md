@@ -6,7 +6,8 @@ Postgres, applies migrations and seeds the first organisation, verifies and serv
 web client, and serves health, readiness, the version, the client's bootstrap, CSP reports and the
 [boards API](boards-api.md) (boards with versions and an audit trail, starred and recent boards)
 the [annotations API](annotations-api.md) (the event markers boards draw on their time panels)
-and the [alert rules API](alert-rules-api.md) (versioned alert rules with optional board links).
+and the [alert rules API](alert-rules-api.md) (versioned alert rules with optional board links),
+whose permissions are checked at one seam ([authorization](authorization.md)).
 The [alert evaluator core](alert-core.md) is the pure state machine that the
 [alert evaluator loop](alert-evaluator.md) runs on the [alerting leader](alerting-leader.md). The
 [alert query source](alert-query-source.md) answers each rule tick from PulsusDB. Every process
@@ -516,6 +517,7 @@ Every record passes a scrub handler first (T18-030): URL credentials, bearer tok
 | `internal/alerting/rules` | the alert rule store: versions, ETags, link rows, audit events, the `dash_alerting_rules` notification and the save-time data scope gate ([alert rules API](alert-rules-api.md)) |
 | `internal/alertcore` | the alert instance state machine: `Step`, `FromSpec`, the health map; pure, run against the shared corpus ([alert evaluator core](alert-core.md)) |
 | `internal/alertlinks` | the query hash of a rule's links to board panels (T16-032) |
+| `internal/authz` | the authoriser of the alert rule, history and overlay routes: `Local` (D12) and `ReadFilter`; `authz/authztest` is the tests' fixture, never linked into the binary ([authorization](authorization.md)) |
 | `internal/annotations` | the annotations service: list by window, create and delete with an audit event each ([annotations API](annotations-api.md)) |
 | `internal/gateway` | router, error envelope, headers, access log, panic recovery, body limit, health, version and bootstrap routes, board routes, the annotations routes, the alert rule routes, the redaction policy routes, the PulsusDB routes and JSON frames, CSP reports, asset and document serving, the public-URL self-check; `api/` is generated |
 | `internal/keyhash` | the series key (T04-004) |

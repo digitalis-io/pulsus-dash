@@ -23,7 +23,7 @@ Design: [07](../../designs/product/07-alerting.md),
 
 | # | Page | What it covers | Package |
 |---|---|---|---|
-| 1 | [Alert rules API](alert-rules-api.md) | the rule spec and its validation, versions, links, the seven routes, `NOTIFY dash_alerting_rules` | `internal/alerting/spec`, `internal/alerting/rules`, `internal/alertlinks`, `internal/gateway` |
+| 1 | [Alert rules API](alert-rules-api.md) | the rule spec and its validation, versions, links, the routes (detach included, #530), `NOTIFY dash_alerting_rules`; who may do what is [Authorization](authorization.md) | `internal/alerting/spec`, `internal/alerting/rules`, `internal/alertlinks`, `internal/gateway` |
 | 2 | [Alert evaluator core](alert-core.md) | the pure state machine `Step`: states, policies, `for`, keep-firing, flapping, damping, the transition corpus | `internal/alertcore` |
 | 3 | [Alerting leader lease](alerting-leader.md) | the Postgres lease, fenced writes, takeover, shutdown handover, the clock offset, `members` | `internal/lease`, `internal/alerting/leader`, `internal/store` |
 | 4 | [Alert evaluator loop](alert-evaluator.md) | the leader's pass, the tick grid, late and missed ticks, the query deadline, the rule cache, what a tick writes, the outbox event | `internal/alerting/eval` |

@@ -273,6 +273,26 @@ draft after the lost attempt, the editor says "This draft was sent before with o
 may have been created"; check the Rules list, because the next **Create anyway** makes a new rule.
 The server keeps a key for 24 hours.
 
+## Who may add, edit and detach rules
+
+Alert rules follow the permissions of product 07 Table 4.4 (ALR-104):
+
+| To | You need |
+|---|---|
+| See a rule anywhere (the Rules list, its counts, a panel's badge and list, the rule page, its history) | Read on the rule. A rule you may not read is not shown at all, and its page says it does not exist |
+| See a board's alert badges | Read on the board, then read on each rule |
+| Create a rule | Edit on the rules of its owner team, and read on every board it links to |
+| Edit, delete, pause or resume a rule | Edit on the rules of its owner team (and of the new team when you move it) |
+| Link a rule to a chart, or change a link | Read on that board. An unchanged link to a board you cannot read is kept when you edit the rule |
+| Detach a rule from a chart | Edit on the rule, **or** edit on that board. A board editor who cannot read the rule can still detach it from their own board: the rule keeps running, and the new version names them |
+
+A refusal says which permission is missing and whom to ask (the rule's owner team, or the board).
+Each rule version records who saved it by name, so a detach by a board editor shows as theirs in the
+rule's history.
+
+Until sign-in arrives, everyone uses the app as the one local user, who holds every permission: no
+action is refused today.
+
 ## Contact points and notifications
 
 A contact point has a name, one or more integrations (all of them receive every notification):
@@ -758,7 +778,9 @@ A board shows the alert rules linked to each of its panels (#526; the alert line
   seconds for 5 minutes, in the panel's unit) and its link (**In sync**, **Not checked**, or what
   changed). **Edit** and **Open rule** open the rule; **Re-sync…** opens its links when the query
   changed; **Detach** removes the link to this panel after asking (the rule keeps running, and its
-  other links stay). History and Silence are not available yet.
+  other links stay; see [who may detach](#who-may-add-edit-and-detach-rules)). A rule managed from
+  its source says "This rule is managed from its source and can't be detached here."; without the
+  right to edit the rule or the board the row says so. History and Silence are not available yet.
 - **The Inspector.** Inspecting a panel shows the same rows in its **Alerts** section.
 - **Refresh.** The board reads the rules once for the whole board and again every 15 seconds, and
   at once with **Refresh now**. If the read fails, every badge and row is removed, an open list says
