@@ -153,14 +153,13 @@ func TestRuleRemovedDuringSnapshot(t *testing.T) {
 					removed = true
 					continue
 				}
-				if m.Type == "alerts.snapshot" && m.Reset {
-					final = map[string]bool{}
-				}
 				for _, r := range append(m.Rows, m.Upsert...) {
 					if removed && r["rule"] == first {
 						t.Errorf("a row of the removed rule after alerts.ruleRemoved: %s", m.raw)
 					}
-					final[r["rule"].(string)+"/"+r["instance"].(string)] = true
+					if removed {
+						final[r["rule"].(string)+"/"+r["instance"].(string)] = true
+					}
 				}
 			}
 			n := 0
@@ -170,7 +169,7 @@ func TestRuleRemovedDuringSnapshot(t *testing.T) {
 				}
 			}
 			if !removed || n != 3 {
-				t.Errorf("messages %s; want ruleRemoved and the other rule's 3 rows", summary(got))
+				t.Errorf("messages %s; want ruleRemoved, then the other rule's 3 rows", summary(got))
 			}
 		})
 	}
