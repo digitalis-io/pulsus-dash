@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -322,6 +323,25 @@ func TestRuleFilterOptions(t *testing.T) {
 			az.set(func(a *testAuthz) { a.revoked["c4"] = true })
 			if p := optionsOf(t, h3, "team", "", ""); p.status != http.StatusOK || len(p.items) != 0 || p.next != "" {
 				t.Errorf("(9) none readable: %d %v next %q, want none", p.status, values(p.items), p.next)
+			}
+		})
+	}
+}
+
+// TestRuleFilterOptionsDeadline (review r1 #2): the options read has one 5 s deadline over the
+// whole operation; a read check that stalls past it answers 503 without items.
+func TestRuleFilterOptionsDeadline(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.createRule(t, e.org, ruleSpec(t, "d1", "t-a", "up", "threshold", "SEV2", nil))
+			az := &testAuthz{t: t, superURL: e.db.SuperURL, stall: 9 * time.Second}
+			h := gateway.New(gateway.Deps{AlertRules: NewWith(e.app, nil, Options{Authz: az}), Org: e.org, Authz: az})
+			start := time.Now()
+			p := optionsOf(t, h, "team", "", "")
+			took := time.Since(start)
+			if p.status != http.StatusServiceUnavailable || len(p.items) != 0 || took > 8*time.Second {
+				t.Errorf("stalled read check: %d %v after %v, want 503 with no items within the 5 s deadline", p.status, p.items, took)
 			}
 		})
 	}

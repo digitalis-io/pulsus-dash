@@ -505,6 +505,38 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
   );
 
   it(
+    'a URL value found past page 40 resolves to its label (review r1 #1)',
+    async () => {
+      const api = new StubApi();
+      await api.createAlertRule(SPEC);
+      // 60 pages while looking up b-45-0; it is the first option of page 45.
+      const calls: (string | null)[] = [];
+      vi.spyOn(api, 'ruleFilterOptions').mockImplementation((field, q, cursor) => {
+        calls.push(cursor);
+        const page = cursor === null ? 1 : Number(cursor.slice(1));
+        const items = Array.from({ length: 50 }, (_, i) => ({
+          value: `b-${String(page)}-${String(i)}`,
+          label: page === 45 && i === 0 ? 'Far board' : 'Board',
+          detail: `Root · b-${String(page)}-${String(i)}`,
+        }));
+        return Promise.resolve({
+          items: field === 'board' && q === 'b-45-0' ? items : [],
+          next: page < 60 ? `p${String(page + 1)}` : null,
+        });
+      });
+      renderApp('/t/demo/alerts/rules?board=b-45-0', { api });
+      await waitFor(() => {
+        expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Board' }).value).toBe(
+          'Far board · Root · b-45-0',
+        );
+      });
+      // The lookup stops at the page that holds the value.
+      expect(calls.at(-1)).toBe('p45');
+    },
+    FILTER_TEST_MS,
+  );
+
+  it(
     'link and team cells',
     async () => {
       const api = new StubApi();

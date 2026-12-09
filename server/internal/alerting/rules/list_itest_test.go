@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -39,6 +40,8 @@ type testAuthz struct {
 	hidden, revoked, denied map[string]bool
 	boardErr, readErr       bool
 	afterSet                func()
+	// stall holds each read check this long, or until its context ends (review r1 #2).
+	stall time.Duration
 }
 
 var _ core.Authorizer = (*testAuthz)(nil)
@@ -70,7 +73,17 @@ func (a *testAuthz) ReadableRules(_ context.Context, rc *core.RequestCtx) (core.
 	return set, nil
 }
 
-func (a *testAuthz) RuleAllowed(_ context.Context, _ *core.RequestCtx, p core.Permission, r core.RuleAuthzRef) (bool, error) {
+func (a *testAuthz) RuleAllowed(ctx context.Context, _ *core.RequestCtx, p core.Permission, r core.RuleAuthzRef) (bool, error) {
+	a.mu.Lock()
+	stall := a.stall
+	a.mu.Unlock()
+	if stall > 0 {
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(stall):
+		}
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.readErr {
