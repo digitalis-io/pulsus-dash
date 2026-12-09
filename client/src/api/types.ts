@@ -423,8 +423,16 @@ export type AlertRuleSummary = S['AlertRuleSummary'];
  * answers the list with `AlertRuleSummary` items, which have none of them (review r1 #3); the
  * Rules room then shows the state as unavailable.
  */
-export type AlertRuleListItem = AlertRuleSummary &
-  Partial<Pick<S['AlertRuleListItem'], 'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus'>>;
+export type AlertRuleListItem = Omit<AlertRuleSummary, 'links'> &
+  Partial<
+    Pick<S['AlertRuleListItem'], 'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus' | 'ownerTeam'>
+  > & {
+    /**
+     * The rule's stored links and their distinct boards (#529); a previous release sends no
+     * `boards` (and no `ownerTeam`).
+     */
+    readonly links: { readonly count: number; readonly boards?: number };
+  };
 export type RuleState = S['RuleState'];
 export type ContactPointSummary = S['ContactPointSummary'];
 
@@ -439,9 +447,32 @@ export interface RulePage {
 export interface RuleListRequest {
   readonly q?: string;
   readonly link?: 'linked' | 'standalone';
+  /** A linked board's uid, an owner team and a folder uid (#529); each exact. */
+  readonly board?: string;
+  readonly team?: string;
+  readonly folder?: string;
+  /** Rule kinds and severities to keep (sent comma-separated); absent keeps every rule. */
+  readonly kind?: readonly string[];
+  readonly severity?: readonly string[];
   /** The rule states to keep (sent comma-separated); absent keeps every rule. */
   readonly state?: readonly RuleState[];
   readonly cursor?: string;
+}
+
+/** The fields of `GET /alerting/rule-filter-options` (#529). */
+export type RuleOptionField = 'board' | 'team' | 'folder';
+
+/** One filter option: a board `{uid, title, "‹folder› · ‹uid›"}`, a folder or a team. */
+export interface RuleFilterOption {
+  readonly value: string;
+  readonly label: string;
+  readonly detail?: string;
+}
+
+/** One page of filter options; `next` null on the last. */
+export interface RuleFilterOptionPage {
+  readonly items: readonly RuleFilterOption[];
+  readonly next: string | null;
 }
 
 /** The organisation's contact points (`GET /alerting/contact-points`). */

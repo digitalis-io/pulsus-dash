@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.125-rc · 2026-12-09 |
+| **Version** | 1.126-rc · 2026-12-09 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -322,7 +322,8 @@ estate, §4.5):
 | — | Live tail | ingest timestamp → frame containing the line | < 2 s p95 (PRF-015) | M-UI2 |
 
 The board room is the first room `bench:inp-rooms` scripts (#61); the other DOM rooms join as they
-gain interactions. `bench:rooms-long-tasks` (T08 §7) applies the long-task method below to the
+gain interactions. The Rules room joins with #529: a sixth document over 85 stub rules scripts the
+search, the link facets, each filter (Board, Team, Folder, Kind, Severity) and Clear filters. `bench:rooms-long-tasks` (T08 §7) applies the long-task method below to the
 scripted room interactions, with the board editor (#90) and chart gestures, wheel and drag on a
 board panel (#93) as its scenarios, and `bench:editor-keystroke` to the 100 measured keys of the
 Explore editor (#63). Until the reference lab exists, CI's `e2e` Chromium leg runs both with the
@@ -1795,3 +1796,4 @@ Meta-testing:
 | 1.123-rc | 2026-12-08 | #645: §7.1 adds `chaos:heartbeat-stops` (seven faults, their bounds, the alarm and the recovery), `itest:heartbeat` and `itest:heartbeat-old-binary` |
 | 1.124-rc | 2026-12-08 | #633: §7.1 adds `itest:rate-limit-digest`, `itest:email-digest` and `itest:rate-limit-activation` |
 | 1.125-rc | 2026-12-09 | #641: §7.1 adds `itest:retention-drop` (per class, tenancy), `itest:retention-converge` and `itest:retention-old-binary` |
+| 1.126-rc | 2026-12-09 | #529: §4.3 the Rules room joins `bench:inp-rooms` (a sixth document: search, link facets, each filter, Clear filters) |

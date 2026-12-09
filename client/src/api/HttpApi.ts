@@ -65,6 +65,8 @@ import type {
   ContactPointPage,
   PreviewDraft,
   RuleListRequest,
+  RuleFilterOptionPage,
+  RuleOptionField,
   RulePage,
   RulePreview,
 } from './types';
@@ -991,10 +993,20 @@ export class HttpApi implements Api {
   }
 
   async listAlertRules(req: RuleListRequest, signal?: AbortSignal): Promise<RulePage> {
+    const joined = (v: readonly string[] | undefined): string | undefined =>
+      v === undefined || v.length === 0 ? undefined : v.join(',');
+    const kind = joined(req.kind);
+    const severity = joined(req.severity);
+    const state = joined(req.state);
     const query = {
       ...(req.q !== undefined && req.q !== '' ? { q: req.q } : {}),
       ...(req.link === undefined ? {} : { link: req.link }),
-      ...(req.state === undefined || req.state.length === 0 ? {} : { state: req.state.join(',') }),
+      ...(req.board === undefined || req.board === '' ? {} : { board: req.board }),
+      ...(req.team === undefined || req.team === '' ? {} : { team: req.team }),
+      ...(req.folder === undefined || req.folder === '' ? {} : { folder: req.folder }),
+      ...(kind === undefined ? {} : { kind }),
+      ...(severity === undefined ? {} : { severity }),
+      ...(state === undefined ? {} : { state }),
       ...(req.cursor === undefined ? {} : { cursor: req.cursor }),
     };
     const list = await callRule(
@@ -1006,6 +1018,29 @@ export class HttpApi implements Api {
       200,
     );
     return { items: list.items, nextCursor: list.nextCursor ?? null, facets: list.facets };
+  }
+
+  async ruleFilterOptions(
+    field: RuleOptionField,
+    q: string,
+    cursor: string | null,
+    signal?: AbortSignal,
+  ): Promise<RuleFilterOptionPage> {
+    // Keys in sorted order: the request's search is canonical.
+    const query = {
+      ...(cursor === null ? {} : { cursor }),
+      field,
+      ...(q === '' ? {} : { q }),
+    };
+    const page = await callRule(
+      () =>
+        this.client.GET('/api/dash/v1/alerting/rule-filter-options', {
+          params: { query },
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      200,
+    );
+    return { items: page.items, next: page.next ?? null };
   }
 
   async getAlertRule(uid: string, signal?: AbortSignal): Promise<AlertRule> {

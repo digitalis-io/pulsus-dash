@@ -239,11 +239,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's live alert rules matching q, link, board and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching q and board (ALR-102, plan */
+        /** @description The organisation's live alert rules matching q, link, board, team, folder, kind, severity and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching every filter but link, state and the cursor (ALR-102, plan */
         get: operations["listAlertRules"];
         put?: never;
         /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 422 without it (#530). Hand-written handler; excluded from server generation. */
         post: operations["createAlertRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rule-filter-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The values of a rule list filter (#529): the linked live boards, the owner teams or the folders of the live rules the caller can read whose label or value contains q (ASCII case-insensitive; absent: all), in keyset pages of at most `limit` by label then value (byte order). A value is offered only while a rule carrying it passes the read check (T11-024, #530), and a board only while the caller holds board.read on it. A team is {value, label: the team}; a folder {uid, title, detail: uid}; a board {uid, title, detail: "‹folder title› · ‹uid›"}. One READ ONLY snapshot under one 5 s deadline over the whole read (transaction, pages and permission checks), past which it answers 503 with no items; a restricted data scope is refused as for the list. Hand-written handler; excluded from server generation. */
+        get: operations["listAlertRuleFilterOptions"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2039,6 +2056,8 @@ export interface components {
                 /** @enum {string} */
                 link?: "linked" | "standalone";
                 board?: string;
+                team?: string;
+                folder?: string;
             };
         };
         /** @description A rule of the list (#576 §4.6): its summary with its state, the non-normal instance counts per state and its last evaluation. The rule read and the mutation answers stay AlertRule. */
@@ -2052,16 +2071,34 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             updatedBy: components["schemas"]["Author"];
-            links: {
-                /** Format: int64 */
-                count: number;
-            };
+            links: components["schemas"]["AlertRuleListLinks"];
             paused: boolean;
+            /** @description The head spec's ownerTeam (#529) */
+            ownerTeam: string;
             state: components["schemas"]["RuleState"];
             counts: components["schemas"]["InstanceCounts"];
             lastEvalAt?: components["schemas"]["EpochMs"];
             /** @enum {string} */
             lastEvalStatus?: "ok" | "error" | "noData";
+        };
+        /** @description A list row's links (#529): its stored link rows and their distinct boards. The link states (unlinked, drifted) come with #579. */
+        AlertRuleListLinks: {
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            boards: number;
+        };
+        /** @description A page of rule list filter options (#529) */
+        RuleFilterOptions: {
+            items: {
+                /** @description The filter's URL value */
+                value: string;
+                label: string;
+                /** @description Secondary text: a folder's uid, a board's folder title and uid */
+                detail?: string;
+            }[];
+            /** @description The cursor of the next page; absent on the last */
+            next?: string;
         };
         /**
          * @description paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal
@@ -4356,6 +4393,14 @@ export interface operations {
                 link?: "linked" | "standalone";
                 /** @description A linked board uid */
                 board?: string;
+                /** @description The head spec's ownerTeam, exact (#529) */
+                team?: string;
+                /** @description The uid of the rule's folder, exact (#529) */
+                folder?: string;
+                /** @description Comma-separated AlertRuleSpec.kind values (#529): the rules of one of them */
+                kind?: string;
+                /** @description Comma-separated severities SEV1–SEV4 (#529): the rules whose head severity is one of them */
+                severity?: string;
                 /** @description Comma-separated rule states (#576 §4.6): the rules whose state is one of them. The facets ignore it */
                 state?: string;
                 limit?: number;
@@ -4377,7 +4422,7 @@ export interface operations {
                     "application/json": components["schemas"]["AlertRuleList"];
                 };
             };
-            /** @description Invalid q, link, board, state, limit or cursor (rules.<name>.invalid) */
+            /** @description Invalid q, link, board, team, folder, kind, severity, state, limit or cursor, the first in that order (rules.<name>.invalid) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4386,7 +4431,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Configuration store unavailable */
+            /** @description Configuration store or authoriser unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4465,6 +4510,60 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listAlertRuleFilterOptions: {
+        parameters: {
+            query: {
+                field: "board" | "team" | "folder";
+                /** @description A substring of the label or the value; 1–100 characters, no Cc */
+                q?: string;
+                limit?: number;
+                /** @description The next of the previous page */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of options */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleFilterOptions"];
+                };
+            };
+            /** @description Invalid field, q, limit or cursor, the first in that order (rules.options.<name>.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The data scope is restricted (scope_denied) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store or authoriser unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

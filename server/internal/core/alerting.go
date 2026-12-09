@@ -69,9 +69,12 @@ type AlertRule struct {
 	LinkStatus    []RuleLinkStatus
 }
 
-// RuleFacets are the counts of the list's link values over the rules matching q and board,
-// ignoring link (ALR-102).
+// RuleFacets are the counts of the list's link values over the rules matching every filter but
+// link, states and the cursor (ALR-102).
 type RuleFacets struct{ Linked, Standalone int64 }
+
+// RuleLinkSummary is a list row's links (#529): its stored link rows and their distinct boards.
+type RuleLinkSummary struct{ Count, Boards int64 }
 
 // RuleCursor continues a rule list after the rule with this head time and uid (order: head time
 // descending, uid ascending).
@@ -84,7 +87,15 @@ type RuleCursor struct {
 // label key or a label value (ASCII case-insensitive); Board a linked board uid; "" is absent.
 type RuleFilter struct {
 	Q, Board string
-	Link     LinkFilter
+	// Team is the head spec's ownerTeam, exact; "" is absent (#529).
+	Team string
+	// Folder is a folder uid, exact; "" is absent; an unknown uid matches no rule (#529).
+	Folder string
+	// Kinds and Severities keep the rules whose kind or head severity is one of them; nil or
+	// empty keeps every rule (#529).
+	Kinds      []string
+	Severities []string
+	Link       LinkFilter
 	// States keeps the rules whose state (RuleListItem.State) is one of them; nil keeps every
 	// rule. The facets ignore it (#576 §4.6).
 	States []string
@@ -97,6 +108,43 @@ type RuleFilter struct {
 	ReadCheck RuleReadFilter
 	Limit     int
 	After     *RuleCursor
+}
+
+// RuleOptionField is the field the rule filter options search (#529): a linked board, an owner
+// team or a folder of the readable rules.
+type RuleOptionField string
+
+// The option fields.
+const (
+	RuleOptionBoard  RuleOptionField = "board"
+	RuleOptionTeam   RuleOptionField = "team"
+	RuleOptionFolder RuleOptionField = "folder"
+)
+
+// RuleOptionsMax is the largest page of filter options.
+const RuleOptionsMax = 50
+
+// RuleOption is one filter option (#529): a team is {team, team, ""}; a folder {uid, title, uid};
+// a board {uid, title, "‹folder title› · ‹uid›"} (live boards only). Sort is the keyset key with
+// Value: the team, or the folder's or board's title. Refs are the first three readable rules
+// carrying it, by id, as the options' snapshot saw them (never sent).
+type RuleOption struct {
+	Value, Label, Detail, Sort string
+	Refs                       []RuleAuthzRef
+}
+
+// RuleOptionCursor continues the options strictly after (Sort, Value), compared byte-wise ("C").
+type RuleOptionCursor struct{ Sort, Value string }
+
+// RuleOptionsQuery is a search of the filter options: Q a substring (ASCII case-insensitive) of
+// the label or the value, "" all; Limit 1…RuleOptionsMax; After nil for the first page; Readable
+// as RuleFilter.Readable.
+type RuleOptionsQuery struct {
+	Field    RuleOptionField
+	Q        string
+	Limit    int
+	After    *RuleOptionCursor
+	Readable RuleSet
 }
 
 // RuleVersionInfo is one immutable version of a rule (ALR-046).
@@ -176,6 +224,10 @@ func (e *RuleConflictError) Error() string { return "alert rule changed since it
 // ErrScopeDenied before any write (T16-036).
 type AlertRules interface {
 	ListRules(ctx context.Context, rc *RequestCtx, f RuleFilter) ([]RuleListItem, *RuleCursor, RuleFacets, error)
+	// RuleFilterOptions is a page of the boards, teams or folders of the readable rules (#529):
+	// each kept only while a rule carrying it passes the read check, a board also only while the
+	// caller holds board.read on it. next is nil on the last page.
+	RuleFilterOptions(ctx context.Context, rc *RequestCtx, q RuleOptionsQuery) ([]RuleOption, *RuleOptionCursor, error)
 	GetRule(ctx context.Context, rc *RequestCtx, uid string) (AlertRule, error)
 	// CreateRuleKeyed creates a rule at version 1 and answers the 201 body render makes of it.
 	// A non-empty key is the request's Idempotency-Key (#629): the answer is kept with it, and a

@@ -60,6 +60,13 @@ var (
 	kindConditions = map[string][]string{"threshold": {"threshold", "range", "change"}, "absence": {"noData"}}
 )
 
+// Kinds are the values of AlertRuleSpec.kind, in the schema's order (the rule list's kind
+// filter, #529).
+func Kinds() []string { return slices.Clone(kinds) }
+
+// Severities are the values of AlertRuleSpec.severity (the rule list's severity filter, #529).
+func Severities() []string { return slices.Clone(severities) }
+
 // validator collects the rules pass's problems, at most 50.
 type validator struct{ fields []FieldError }
 
