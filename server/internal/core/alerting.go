@@ -59,7 +59,10 @@ type RuleLinkStatus struct {
 // its link rows. ID is the rule's id, never sent: the rule read filter's key (T16-036).
 type AlertRule struct {
 	RuleSummary
-	ID            uuid.UUID
+	ID uuid.UUID
+	// OwnerTeam is the head spec's ownerTeam, read with the head (never sent): the rule read is
+	// authorised against the head it returns (T16-036, #530).
+	OwnerTeam     string
 	ETag          int64
 	SchemaVersion int64
 	Spec          []byte
@@ -104,6 +107,9 @@ type RuleVersionInfo struct {
 // evaluator's reads (RuleSpecsAt), which return versions of several rules at once.
 type RuleVersion struct {
 	RuleID uuid.UUID
+	// Authz is the rule as the authoriser sees it (its head's owner team), read with the version
+	// by GetVersion (#530); zero elsewhere.
+	Authz RuleAuthzRef
 	RuleVersionInfo
 	SchemaVersion int64
 	Spec          []byte
@@ -175,8 +181,8 @@ type AlertRules interface {
 	SaveRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, spec []byte) (RuleSaveResult, error)
 	DeleteRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64) error
 	// ListVersions returns at most limit versions older than before (0: from the head), newest
-	// first.
-	ListVersions(ctx context.Context, rc *RequestCtx, uid string, before int64, limit int) ([]RuleVersionInfo, error)
+	// first, and the rule as the authoriser sees it, read in the same snapshot (#530).
+	ListVersions(ctx context.Context, rc *RequestCtx, uid string, before int64, limit int) ([]RuleVersionInfo, RuleAuthzRef, error)
 	GetVersion(ctx context.Context, rc *RequestCtx, uid string, n int64) (RuleVersion, error)
 	// SetPaused pauses (PauseOn) or resumes (PauseOff) a rule when ifMatch equals its ETag (#616):
 	// no new version; the ETag moves, one alert_rule.pause or alert_rule.resume audit event, and a

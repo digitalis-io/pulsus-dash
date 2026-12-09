@@ -655,7 +655,7 @@ func (a *ruleRoutes) versions(w http.ResponseWriter, r *http.Request) {
 		a.fail(r.Context(), w, "versions", err, nil)
 		return
 	}
-	vs, err := a.d.AlertRules.ListVersions(r.Context(), ruleRC(r.Context()), uid, before, limit)
+	vs, _, err := a.d.AlertRules.ListVersions(r.Context(), ruleRC(r.Context()), uid, before, limit)
 	if err != nil {
 		a.fail(r.Context(), w, "versions", err, nil)
 		return

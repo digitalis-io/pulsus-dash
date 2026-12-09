@@ -22,7 +22,8 @@ const PrincipalHeader = "X-Test-Principal"
 const Nobody = "nobody"
 
 // Principals are the fixture principals Identify knows (#530 §5).
-var Principals = []string{"payments-editor", "payments-editor-2", "board-only", "viewer", "viewer-r", "board-editor", "search-editor"}
+var Principals = []string{"payments-editor", "payments-editor-2", "board-only", "viewer", "viewer-r", "board-editor", "search-editor",
+	"payments-viewer"}
 
 // Grants are one principal's grants: rules it reads by id, the teams whose rules it reads and
 // writes, and the boards it reads and writes.

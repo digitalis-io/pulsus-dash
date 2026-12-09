@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -203,6 +204,8 @@ func newRBACEnv(t *testing.T, c storetest.Cluster) *rbacEnv {
 		"viewer-r":          {ReadRules: []uuid.UUID{e.rID}, ReadBoards: []string{e.b}},
 		"board-editor":      {ReadRules: []uuid.UUID{e.rID}, WriteTeams: []string{"search"}, WriteBoards: []string{e.b}},
 		"search-editor":     {ReadRules: []uuid.UUID{e.rID}, WriteTeams: []string{"search"}, ReadBoards: []string{e.b, e.d}},
+		// Reads payments' rules by team only (review r1 #1: a move to another team hides them).
+		"payments-viewer": {ReadTeams: []string{"payments"}, ReadBoards: []string{e.b}},
 	}
 	e.h = e.gateway(t, e.fx, authztest.Identify)
 	return e
@@ -773,6 +776,114 @@ func TestRBACLocalPassesAll(t *testing.T) {
 		// The local principal is never a fixture principal, even with the header.
 		if r := call(t, e.h, "local", http.MethodGet, rbacRules+"/"+e.r+"/history", nil); r.status != http.StatusNotFound {
 			t.Errorf("X-Test-Principal local on the fixture gateway: %d, want 404", r.status)
+		}
+	})
+}
+
+// movingRules is the rule service with a concurrent save landing just before each read: the
+// rule moves to team search between any permission check made before the read and the read
+// itself (review r1 #1).
+type movingRules struct {
+	core.AlertRules
+	move func()
+}
+
+func (m movingRules) GetRule(ctx context.Context, rc *core.RequestCtx, uid string) (core.AlertRule, error) {
+	m.move()
+	return m.AlertRules.GetRule(ctx, rc, uid)
+}
+
+func (m movingRules) ListVersions(ctx context.Context, rc *core.RequestCtx, uid string, before int64, limit int) ([]core.RuleVersionInfo, core.RuleAuthzRef, error) {
+	m.move()
+	return m.AlertRules.ListVersions(ctx, rc, uid, before, limit)
+}
+
+func (m movingRules) GetVersion(ctx context.Context, rc *core.RequestCtx, uid string, n int64) (core.RuleVersion, error) {
+	m.move()
+	return m.AlertRules.GetVersion(ctx, rc, uid, n)
+}
+
+// movingHistory is the history service with the same concurrent move before each rule read.
+type movingHistory struct {
+	core.AlertHistory
+	move func()
+}
+
+func (m movingHistory) Instance(ctx context.Context, rc *core.RequestCtx, ruleUID, instance string) (core.AlertInstance, error) {
+	m.move()
+	return m.AlertHistory.Instance(ctx, rc, ruleUID, instance)
+}
+
+func (m movingHistory) Transitions(ctx context.Context, rc *core.RequestCtx, q core.HistoryQuery) (core.TransitionPage, error) {
+	m.move()
+	return m.AlertHistory.Transitions(ctx, rc, q)
+}
+
+func (m movingHistory) Notifications(ctx context.Context, rc *core.RequestCtx, q core.HistoryQuery) (core.NotificationPage, error) {
+	m.move()
+	return m.AlertHistory.Notifications(ctx, rc, q)
+}
+
+// TestRBACReadRacesMove (review r1 #1, T16-036): a read is authorised against the rule it returns.
+// A caller who reads payments' rules by team asks for R while a concurrent save moves R to team
+// search, landing after any check made before the read: every rule read answers the unknown
+// rule's 404, never the moved head, its versions or its history.
+func TestRBACReadRacesMove(t *testing.T) {
+	rbacClusters(t, func(t *testing.T, e *rbacEnv) {
+		pol, err := redact.NewLoader(redact.LoaderOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		local := rules.New(e.db, nil)
+		hist := history.New(e.db, pol, e.sec)
+		// The instance id, read before anything moves.
+		inst := call(t, e.gateway(t, nil, nil), "", http.MethodGet, "/api/dash/v1/alerting/instances", nil)
+		items, _ := inst.body["items"].([]any)
+		if len(items) != 1 {
+			t.Fatalf("instances %s", inst.raw)
+		}
+		id, _ := items[0].(map[string]any)["instance"].(string)
+		reads := []string{"", "/versions", "/versions/1", "/history", "/notifications", "/instances/" + id}
+		// Before the move the viewer reads every one of them.
+		for _, p := range reads {
+			if r := call(t, e.h, "payments-viewer", http.MethodGet, rbacRules+"/"+e.r+p, nil); r.status != http.StatusOK {
+				t.Fatalf("before the move, GET …%s: %d %s", p, r.status, r.raw)
+			}
+		}
+		const moved = "Moved to search"
+		for _, p := range reads {
+			t.Run(strings.TrimPrefix(p, "/"), func(t *testing.T) {
+				// Back to payments, then the move lands inside the request.
+				cur, err := local.GetRule(rbacCtx(t), e.localRC(), e.r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				back := ruleSpec(t, "Checkout p99", "payments", rbacLink{board: e.b, panel: "p"}, rbacLink{board: e.d, panel: "q"})
+				if _, err := local.SaveRule(rbacCtx(t), e.localRC(), e.r, cur.ETag, back); err != nil {
+					t.Fatal(err)
+				}
+				move := func() {
+					cur, err := local.GetRule(rbacCtx(t), e.localRC(), e.r)
+					if err != nil {
+						t.Fatal(err)
+					}
+					to := ruleSpec(t, moved, "search", rbacLink{board: e.b, panel: "p"}, rbacLink{board: e.d, panel: "q"})
+					if _, err := local.SaveRule(rbacCtx(t), e.localRC(), e.r, cur.ETag, to); err != nil {
+						t.Fatal(err)
+					}
+				}
+				pol, err := redact.NewLoader(redact.LoaderOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				h := gateway.New(gateway.Deps{Logger: slog.New(slog.DiscardHandler), AlertRules: movingRules{AlertRules: e.rules, move: move},
+					AlertHistory: movingHistory{AlertHistory: hist, move: move}, AlertOverlays: overlays.New(e.db, pol, authz.ReadFilter(e.fx)),
+					Authz: e.fx, Identify: authztest.Identify, Org: e.org})
+				r := call(t, h, "payments-viewer", http.MethodGet, rbacRules+"/"+e.r+p, nil)
+				if r.status != http.StatusNotFound || bytes.Contains(r.raw, []byte(moved)) || bytes.Contains(r.raw, []byte("search")) {
+					t.Errorf("GET …%s with the move inside the request: %d %s, want 404", p, r.status, r.raw)
+				}
+			})
 		}
 	})
 }

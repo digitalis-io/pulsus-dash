@@ -84,10 +84,11 @@ func (f *fakeRules) DeleteRule(_ context.Context, rc *core.RequestCtx, uid strin
 	return f.err
 }
 
-func (f *fakeRules) ListVersions(_ context.Context, rc *core.RequestCtx, uid string, before int64, limit int) ([]core.RuleVersionInfo, error) {
+func (f *fakeRules) ListVersions(_ context.Context, rc *core.RequestCtx, uid string, before int64, limit int) ([]core.RuleVersionInfo, core.RuleAuthzRef, error) {
 	f.record("versions "+uid, rc)
 	f.before, f.limit = before, limit
-	return []core.RuleVersionInfo{{Version: 2, CreatedAt: time.Unix(10, 0).UTC(), Author: core.LocalActor(), Source: "ui"}}, f.err
+	return []core.RuleVersionInfo{{Version: 2, CreatedAt: time.Unix(10, 0).UTC(), Author: core.LocalActor(), Source: "ui"}},
+		core.RuleAuthzRef{ID: f.rule.ID, UID: uid, OwnerTeam: f.ownerTeam}, f.err
 }
 
 func (f *fakeRules) GetVersion(_ context.Context, rc *core.RequestCtx, uid string, n int64) (core.RuleVersion, error) {

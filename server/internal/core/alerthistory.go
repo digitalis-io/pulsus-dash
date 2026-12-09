@@ -100,6 +100,9 @@ type AlertInstance struct {
 	AckedAt                *time.Time
 	Labels, Annotations    map[string]string
 	LastNotification       *AlertNotification // the single-instance read only
+	// Authz is the rule as the authoriser sees it, read in the instance's snapshot (#530; the
+	// single-instance read only, never sent).
+	Authz RuleAuthzRef
 }
 
 // TransitionActor is who caused a transition (an ack, in part B); nil for the evaluator's rows.
@@ -191,6 +194,7 @@ type InstancePage struct {
 // TransitionPage is a page of a rule's transition history; Summary is set on the first page only.
 type TransitionPage struct {
 	Rule    RuleRef
+	Authz   RuleAuthzRef // the rule as the authoriser sees it, in the page's snapshot (#530)
 	Items   []json.RawMessage // encoded AlertTransition images
 	Summary *HistorySummary
 	Page
@@ -199,6 +203,7 @@ type TransitionPage struct {
 // NotificationPage is a page of a rule's notification history.
 type NotificationPage struct {
 	Rule  RuleRef
+	Authz RuleAuthzRef // the rule as the authoriser sees it, in the page's snapshot (#530)
 	Items []json.RawMessage // encoded AlertNotification images
 	Page
 }

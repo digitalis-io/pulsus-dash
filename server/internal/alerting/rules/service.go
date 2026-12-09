@@ -674,7 +674,7 @@ func (s *Service) lockForWrite(ctx context.Context, rc *core.RequestCtx, tx *sto
 
 // ListVersions returns at most limit versions of a live rule older than before (0: from the
 // head), newest first, or core.ErrNotFound.
-func (s *Service) ListVersions(ctx context.Context, rc *core.RequestCtx, uid string, before int64, limit int) ([]core.RuleVersionInfo, error) {
+func (s *Service) ListVersions(ctx context.Context, rc *core.RequestCtx, uid string, before int64, limit int) ([]core.RuleVersionInfo, core.RuleAuthzRef, error) {
 	var out []core.RuleVersionInfo
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		id, err := tx.RuleID(ctx, uid)
@@ -684,7 +684,7 @@ func (s *Service) ListVersions(ctx context.Context, rc *core.RequestCtx, uid str
 		out, err = tx.RuleVersions(ctx, id, before, limit)
 		return err
 	})
-	return out, err
+	return out, core.RuleAuthzRef{}, err
 }
 
 // GetVersion returns version n of a live rule with its spec in canonical form, or
