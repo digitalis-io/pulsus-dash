@@ -29,11 +29,17 @@ type partitionMaintainer interface {
 	MaintainAlertingPartitions(ctx context.Context) (store.PartitionReport, error)
 }
 
+// heldRecorder takes the alerting maintenance's held and busy leaves (retention.Service).
+type heldRecorder interface {
+	RecordHeld(ctx context.Context, held, busy int)
+}
+
 // maintainOnce runs one maintenance of the audit and then the alerting leaves, records the audit
-// outcome in state (the /readyz audit_partitions check) and logs both. It returns the error of
-// either: the run fails if either does. When the audit maintenance fails, the horizon is read on
-// its own so that /readyz still knows how far the valid leaves reach.
-func maintainOnce(ctx context.Context, m partitionMaintainer, logger *slog.Logger, state *core.PartitionState, _ any) error {
+// outcome in state (the /readyz audit_partitions check), passes the alerting run's held and busy
+// leaves to held (nil: none, #641) and logs both. It returns the error of either: the run fails if
+// either does. When the audit maintenance fails, the horizon is read on its own so that /readyz
+// still knows how far the valid leaves reach.
+func maintainOnce(ctx context.Context, m partitionMaintainer, logger *slog.Logger, state *core.PartitionState, held heldRecorder) error {
 	runCtx, cancel := context.WithTimeout(ctx, auditMaintainLimit)
 	defer cancel()
 	rep, err := m.MaintainAuditPartitions(runCtx, auditMonthsAhead)
@@ -55,7 +61,10 @@ func maintainOnce(ctx context.Context, m partitionMaintainer, logger *slog.Logge
 	}
 	arep, aerr := m.MaintainAlertingPartitions(runCtx)
 	if aerr == nil {
-		logger.InfoContext(ctx, "alerting partitions", "created", arep.Created, "dropped", arep.Dropped)
+		logger.InfoContext(ctx, "alerting partitions", "created", arep.Created, "dropped", arep.Dropped, "held", arep.Held, "busy", arep.Busy)
+		if held != nil {
+			held.RecordHeld(ctx, arep.Held, arep.Busy)
+		}
 	} else {
 		logger.ErrorContext(ctx, "alerting_partitions_failed", "error", aerr.Error())
 	}
@@ -64,10 +73,10 @@ func maintainOnce(ctx context.Context, m partitionMaintainer, logger *slog.Logge
 
 // maintainAuditPartitions runs maintainOnce now, then after every when a run succeeded and after
 // retry when it failed, until ctx is done. prune (nil: none) runs after each maintenance: the
-// delivery jobs' cleanup (#572), which logs its own outcome. ran (tests only) is called after
-// each run.
-func maintainAuditPartitions(ctx context.Context, m partitionMaintainer, logger *slog.Logger, state *core.PartitionState, every, retry time.Duration,
-	prune func(context.Context), ran func(error)) {
+// retention cleanup (pruneAll), which logs its own outcome. ran (tests only) is called after each
+// run.
+func maintainAuditPartitions(ctx context.Context, m partitionMaintainer, logger *slog.Logger, state *core.PartitionState, held heldRecorder,
+	every, retry time.Duration, prune func(context.Context), ran func(error)) {
 	if every <= 0 {
 		every = auditEveryDefault
 	}
@@ -75,7 +84,7 @@ func maintainAuditPartitions(ctx context.Context, m partitionMaintainer, logger 
 		retry = auditRetryDefault
 	}
 	for {
-		err := maintainOnce(ctx, m, logger, state, nil)
+		err := maintainOnce(ctx, m, logger, state, held)
 		if prune != nil {
 			prune(ctx)
 		}
@@ -96,7 +105,8 @@ func maintainAuditPartitions(ctx context.Context, m partitionMaintainer, logger 
 	}
 }
 
-// The daily cleanup's parts (#641): stubs until pruneAll lands.
+// The daily retention cleanup's parts (pruneAll): the finished delivery jobs, the dispatcher's
+// expired state, and the retention classes' converge job.
 type (
 	jobPruner interface {
 		PruneJobs(ctx context.Context) (int64, error)
@@ -109,5 +119,31 @@ type (
 	}
 )
 
-// pruneAll is a stub.
-func pruneAll(context.Context, jobPruner, dispatchPruner, retentionConverger, *slog.Logger) {}
+// deliveryJobPruner prunes the delivery jobs finished more than keep ago (notify.PruneJobs).
+type deliveryJobPruner struct {
+	prune func(ctx context.Context, keep time.Duration) (int64, error)
+	keep  time.Duration
+}
+
+func (p deliveryJobPruner) PruneJobs(ctx context.Context) (int64, error) { return p.prune(ctx, p.keep) }
+
+// pruneAll runs the daily retention cleanup after each maintenance, on every replica, whether
+// delivery is enabled or not (#572, #601, #641): the delivery jobs' prune, then the dispatcher's,
+// then the retention converge job, each logged; an error in one never skips the next. Pending
+// events stay for a later enablement.
+func pruneAll(ctx context.Context, jobs jobPruner, disp dispatchPruner, ret retentionConverger, logger *slog.Logger) {
+	if n, err := jobs.PruneJobs(ctx); err != nil {
+		logger.ErrorContext(ctx, "alerting_delivery_prune_failed", "error", err.Error())
+	} else {
+		logger.InfoContext(ctx, "delivery jobs pruned", "deleted", n)
+	}
+	if c, err := disp.Prune(ctx, time.Now()); err != nil {
+		logger.ErrorContext(ctx, "alerting_dispatch_prune_failed", "error", err.Error())
+	} else {
+		logger.InfoContext(ctx, "dispatch state pruned", "events", c.Events, "nflog", c.Nflog, "lineages", c.Lineages, "episodes", c.Episodes,
+			"pause_spans", c.PauseSpans, "rate_buckets", c.RateBuckets, "digests", c.Digests)
+	}
+	if _, err := ret.Converge(ctx); err != nil {
+		logger.ErrorContext(ctx, "retention_converge_failed", "error", err.Error())
+	}
+}
