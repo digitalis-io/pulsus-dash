@@ -61,9 +61,9 @@ and `ackedAt` only while the ack is effective. The schemas are `AlertFeedClient`
 `AlertFeedServer` and `AlertFeedRow` in `api/openapi.yaml`.
 
 `alerts.error` codes: `alerts.subscribe.invalid` (a bad id or filter, over 50 uids),
-`duplicate_subscription` (a subscribe with an id in use: the subscription that had the id ends, as
-every error with an id does, and nothing more of it is sent; the client may subscribe with the id
-again), `not_found` (a uid unknown, deleted or not readable), `feed.tooManySubscriptions` (the
+`duplicate_subscription` (a subscribe with an id in use, checked before the filter: the
+subscription that had the id ends, as every error with an id does, and nothing more of it is sent;
+the client may subscribe with the id again), `not_found` (a uid unknown, deleted or not readable), `feed.tooManySubscriptions` (the
 17th), and the part A reasons `redaction_policy_failed`, `secret_store_unconfigured`,
 `query_timeout`, `store_unavailable` (fail closed: nothing unredacted is sent).
 
@@ -102,7 +102,10 @@ subscription has not ended and (for snapshot and replay frames) that its snapsho
 invalidated since it started. Unsubscribing, a duplicate id or an error ends the subscription and
 cancels its snapshot under that lock; a rule removal moves the snapshot's generation and sends
 `alerts.ruleRemoved` under it. So nothing of an ended subscription is sent after its end, and no
-frame a snapshot held for a removed rule follows the removal.
+frame a snapshot held for a removed rule follows the removal. The ending `alerts.error` is queued
+under the session's registration lock before the id is freed, and a subscription is registered
+under the same lock, so a subscription that reuses the id never has a frame ahead of the previous
+one's error.
 
 ## Ack frames, resume and resync
 
