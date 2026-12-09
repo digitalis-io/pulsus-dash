@@ -5,8 +5,8 @@ generate: { chi-server: true, strict-server: true, models: true }
 # postCspReport (internal/gateway/cspreport.go), the two streamed PromQL query routes
 # (internal/gateway/query.go), the two LogQL query routes (internal/gateway/logql.go), the variable
 # values route (internal/gateway/variables.go) and the three
-# annotation routes (internal/gateway/annotations.go), the nine alert rule routes
-# (internal/gateway/alertrules.go) and the rule preview (internal/gateway/rulepreview.go), the three
+# annotation routes (internal/gateway/annotations.go), the ten alert rule routes
+# (internal/gateway/alertrules.go, internal/gateway/alertrules_batch.go) and the rule preview (internal/gateway/rulepreview.go), the three
 # redaction policy routes (internal/gateway/redaction.go), the six contact-point routes
 # (internal/gateway/contactpoints.go), the alerting status route
 # (internal/gateway/alertingstatus.go), the template preview (internal/gateway/templates.go), the
@@ -16,4 +16,4 @@ generate: { chi-server: true, strict-server: true, models: true }
 # ack, unack and feed routes (internal/gateway/alertack.go, internal/gateway/alertfeed.go)
 # and the two retention routes (internal/gateway/retention.go)
 # have hand-written handlers; the client types keep them.
-output-options: { skip-prune: true, exclude-operation-ids: [postCspReport, postPromqlRange, postPromqlInstant, postLogqlRange, postLogqlVolume, postVariableValues, listAnnotations, createAnnotation, deleteAnnotation, listAlertRules, createAlertRule, getAlertRule, updateAlertRule, deleteAlertRule, listAlertRuleVersions, getAlertRuleVersion, pauseAlertRule, resumeAlertRule, previewAlertRule, getRedactionPolicy, putRedactionPolicy, testRedactionPolicy, listContactPoints, createContactPoint, getContactPoint, updateContactPoint, deleteContactPoint, testContactPointIntegration, getAlertingStatus, previewTemplates, getNotificationPolicy, putNotificationPolicy, simulateRouting, listAlertInstances, getAlertInstance, getAlertRuleHistory, listAlertNotifications, listJobAttempts, getBoardAlertOverlays, openAlertLink, ackAlertInstance, unackAlertInstance, openAlertFeed, detachAlertRuleLink, getRetention, putRetention] }
+output-options: { skip-prune: true, exclude-operation-ids: [postCspReport, postPromqlRange, postPromqlInstant, postLogqlRange, postLogqlVolume, postVariableValues, listAnnotations, createAnnotation, deleteAnnotation, listAlertRules, createAlertRule, createAlertRules, getAlertRule, updateAlertRule, deleteAlertRule, listAlertRuleVersions, getAlertRuleVersion, pauseAlertRule, resumeAlertRule, previewAlertRule, getRedactionPolicy, putRedactionPolicy, testRedactionPolicy, listContactPoints, createContactPoint, getContactPoint, updateContactPoint, deleteContactPoint, testContactPointIntegration, getAlertingStatus, previewTemplates, getNotificationPolicy, putNotificationPolicy, simulateRouting, listAlertInstances, getAlertInstance, getAlertRuleHistory, listAlertNotifications, listJobAttempts, getBoardAlertOverlays, openAlertLink, ackAlertInstance, unackAlertInstance, openAlertFeed, detachAlertRuleLink, getRetention, putRetention] }

@@ -4060,6 +4060,16 @@ type AlertRule struct {
 	Version   int64  `json:"version"`
 }
 
+// AlertRuleBatch 1 to 8 rule specs created all or none (#527, ALR-090): each item is an AlertRuleWrite.
+type AlertRuleBatch struct {
+	Rules []AlertRuleWrite `json:"rules"`
+}
+
+// AlertRuleBatchCreated The rules a batch created, in request order (#527).
+type AlertRuleBatchCreated struct {
+	Rules []AlertRule `json:"rules"`
+}
+
 // AlertRuleConflict defines model for AlertRuleConflict.
 type AlertRuleConflict struct {
 	Current   AlertRule      `json:"current"`

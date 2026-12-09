@@ -205,3 +205,47 @@ DELETE FROM alert_rule_idempotency d WHERE d.org_id = @org_id AND d.idem_key IN 
   SELECT e.idem_key FROM alert_rule_idempotency e
   WHERE e.org_id = @org_id AND e.created_at <= now() - interval '24 hours'
   ORDER BY e.created_at LIMIT 100);
+
+
+-- name: LockIdempotencyKey :exec
+-- #527: serialises, until COMMIT or ROLLBACK, every keyed create and batch of one organisation's
+-- key, whichever table holds it: both take this lock before they read either table, so the
+-- cross-table check cannot race.
+SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(org_id)::uuid::text || ':' || sqlc.arg(idem_key)::text, 0));
+
+-- name: RuleIdempotencyKeyLive :one
+-- #527: whether a single create holds the key live (answered or not).
+SELECT EXISTS (SELECT 1 FROM alert_rule_idempotency
+  WHERE org_id = $1 AND idem_key = $2 AND created_at > now() - interval '24 hours');
+
+-- name: BatchIdempotencyKeyLive :one
+-- #527: whether a batch holds the key live (answered or not).
+SELECT EXISTS (SELECT 1 FROM alert_rule_batch_idempotency
+  WHERE org_id = $1 AND idem_key = $2 AND created_at > now() - interval '24 hours');
+
+-- name: ClaimBatchIdempotencyKey :one
+-- #527: claims an Idempotency-Key for the batch about to be created, as ClaimRuleIdempotencyKey
+-- does for a create: a live row is kept and nothing is returned; an expired one is replaced (its
+-- answer cleared).
+INSERT INTO alert_rule_batch_idempotency (org_id, idem_key, request_hash, created_at)
+VALUES ($1, $2, $3, now())
+ON CONFLICT (org_id, idem_key) DO UPDATE
+  SET request_hash = EXCLUDED.request_hash, created_at = EXCLUDED.created_at, rule_uids = NULL, response = NULL
+  WHERE alert_rule_batch_idempotency.created_at <= now() - interval '24 hours'
+RETURNING idem_key;
+
+-- name: SetBatchIdempotencyResponse :exec
+-- #527: the batch's 201 answer and its rules, written in the batch's transaction after the rules.
+UPDATE alert_rule_batch_idempotency SET rule_uids = $3, response = $4 WHERE org_id = $1 AND idem_key = $2;
+
+-- name: GetBatchIdempotencyKey :one
+-- #527: the live row of a batch key with its answer.
+SELECT request_hash, rule_uids, response FROM alert_rule_batch_idempotency
+WHERE org_id = $1 AND idem_key = $2 AND created_at > now() - interval '24 hours';
+
+-- name: PruneBatchIdempotencyKeys :execrows
+-- #527: deletes up to 100 of the organisation's expired batch keys, oldest first.
+DELETE FROM alert_rule_batch_idempotency d WHERE d.org_id = @org_id AND d.idem_key IN (
+  SELECT e.idem_key FROM alert_rule_batch_idempotency e
+  WHERE e.org_id = @org_id AND e.created_at <= now() - interval '24 hours'
+  ORDER BY e.created_at LIMIT 100);

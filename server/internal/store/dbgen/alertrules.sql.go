@@ -11,6 +11,49 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const batchIdempotencyKeyLive = `-- name: BatchIdempotencyKeyLive :one
+SELECT EXISTS (SELECT 1 FROM alert_rule_batch_idempotency
+  WHERE org_id = $1 AND idem_key = $2 AND created_at > now() - interval '24 hours')
+`
+
+type BatchIdempotencyKeyLiveParams struct {
+	OrgID   pgtype.UUID
+	IdemKey string
+}
+
+// #527: whether a batch holds the key live (answered or not).
+func (q *Queries) BatchIdempotencyKeyLive(ctx context.Context, arg BatchIdempotencyKeyLiveParams) (bool, error) {
+	row := q.db.QueryRow(ctx, batchIdempotencyKeyLive, arg.OrgID, arg.IdemKey)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const claimBatchIdempotencyKey = `-- name: ClaimBatchIdempotencyKey :one
+INSERT INTO alert_rule_batch_idempotency (org_id, idem_key, request_hash, created_at)
+VALUES ($1, $2, $3, now())
+ON CONFLICT (org_id, idem_key) DO UPDATE
+  SET request_hash = EXCLUDED.request_hash, created_at = EXCLUDED.created_at, rule_uids = NULL, response = NULL
+  WHERE alert_rule_batch_idempotency.created_at <= now() - interval '24 hours'
+RETURNING idem_key
+`
+
+type ClaimBatchIdempotencyKeyParams struct {
+	OrgID       pgtype.UUID
+	IdemKey     string
+	RequestHash []byte
+}
+
+// #527: claims an Idempotency-Key for the batch about to be created, as ClaimRuleIdempotencyKey
+// does for a create: a live row is kept and nothing is returned; an expired one is replaced (its
+// answer cleared).
+func (q *Queries) ClaimBatchIdempotencyKey(ctx context.Context, arg ClaimBatchIdempotencyKeyParams) (string, error) {
+	row := q.db.QueryRow(ctx, claimBatchIdempotencyKey, arg.OrgID, arg.IdemKey, arg.RequestHash)
+	var idem_key string
+	err := row.Scan(&idem_key)
+	return idem_key, err
+}
+
 const claimRuleIdempotencyKey = `-- name: ClaimRuleIdempotencyKey :one
 INSERT INTO alert_rule_idempotency (org_id, idem_key, request_hash, rule_id, created_at)
 VALUES ($1, $2, $3, $4, now())
@@ -87,6 +130,30 @@ type EndPauseSpansParams struct {
 func (q *Queries) EndPauseSpans(ctx context.Context, arg EndPauseSpansParams) error {
 	_, err := q.db.Exec(ctx, endPauseSpans, arg.OrgID, arg.RuleID)
 	return err
+}
+
+const getBatchIdempotencyKey = `-- name: GetBatchIdempotencyKey :one
+SELECT request_hash, rule_uids, response FROM alert_rule_batch_idempotency
+WHERE org_id = $1 AND idem_key = $2 AND created_at > now() - interval '24 hours'
+`
+
+type GetBatchIdempotencyKeyParams struct {
+	OrgID   pgtype.UUID
+	IdemKey string
+}
+
+type GetBatchIdempotencyKeyRow struct {
+	RequestHash []byte
+	RuleUids    []string
+	Response    []byte
+}
+
+// #527: the live row of a batch key with its answer.
+func (q *Queries) GetBatchIdempotencyKey(ctx context.Context, arg GetBatchIdempotencyKeyParams) (GetBatchIdempotencyKeyRow, error) {
+	row := q.db.QueryRow(ctx, getBatchIdempotencyKey, arg.OrgID, arg.IdemKey)
+	var i GetBatchIdempotencyKeyRow
+	err := row.Scan(&i.RequestHash, &i.RuleUids, &i.Response)
+	return i, err
 }
 
 const getRuleHead = `-- name: GetRuleHead :one
@@ -557,6 +624,23 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 	return items, nil
 }
 
+const lockIdempotencyKey = `-- name: LockIdempotencyKey :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::text, 0))
+`
+
+type LockIdempotencyKeyParams struct {
+	OrgID   pgtype.UUID
+	IdemKey string
+}
+
+// #527: serialises, until COMMIT or ROLLBACK, every keyed create and batch of one organisation's
+// key, whichever table holds it: both take this lock before they read either table, so the
+// cross-table check cannot race.
+func (q *Queries) LockIdempotencyKey(ctx context.Context, arg LockIdempotencyKeyParams) error {
+	_, err := q.db.Exec(ctx, lockIdempotencyKey, arg.OrgID, arg.IdemKey)
+	return err
+}
+
 const lockRule = `-- name: LockRule :one
 SELECT id, etag, coalesce(managed_by, '')::text AS managed_by FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE
 `
@@ -631,6 +715,22 @@ type OpenPauseSpanParams struct {
 func (q *Queries) OpenPauseSpan(ctx context.Context, arg OpenPauseSpanParams) error {
 	_, err := q.db.Exec(ctx, openPauseSpan, arg.OrgID, arg.RuleID, arg.SpanID)
 	return err
+}
+
+const pruneBatchIdempotencyKeys = `-- name: PruneBatchIdempotencyKeys :execrows
+DELETE FROM alert_rule_batch_idempotency d WHERE d.org_id = $1 AND d.idem_key IN (
+  SELECT e.idem_key FROM alert_rule_batch_idempotency e
+  WHERE e.org_id = $1 AND e.created_at <= now() - interval '24 hours'
+  ORDER BY e.created_at LIMIT 100)
+`
+
+// #527: deletes up to 100 of the organisation's expired batch keys, oldest first.
+func (q *Queries) PruneBatchIdempotencyKeys(ctx context.Context, orgID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneBatchIdempotencyKeys, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const pruneRuleIdempotencyKeys = `-- name: PruneRuleIdempotencyKeys :execrows
@@ -747,6 +847,24 @@ func (q *Queries) RuleIDByUID(ctx context.Context, arg RuleIDByUIDParams) (pgtyp
 	return id, err
 }
 
+const ruleIdempotencyKeyLive = `-- name: RuleIdempotencyKeyLive :one
+SELECT EXISTS (SELECT 1 FROM alert_rule_idempotency
+  WHERE org_id = $1 AND idem_key = $2 AND created_at > now() - interval '24 hours')
+`
+
+type RuleIdempotencyKeyLiveParams struct {
+	OrgID   pgtype.UUID
+	IdemKey string
+}
+
+// #527: whether a single create holds the key live (answered or not).
+func (q *Queries) RuleIdempotencyKeyLive(ctx context.Context, arg RuleIdempotencyKeyLiveParams) (bool, error) {
+	row := q.db.QueryRow(ctx, ruleIdempotencyKeyLive, arg.OrgID, arg.IdemKey)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const rulePausedForMark = `-- name: RulePausedForMark :many
 SELECT paused FROM alert_rules WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL FOR KEY SHARE
 `
@@ -778,6 +896,28 @@ func (q *Queries) RulePausedForMark(ctx context.Context, arg RulePausedForMarkPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const setBatchIdempotencyResponse = `-- name: SetBatchIdempotencyResponse :exec
+UPDATE alert_rule_batch_idempotency SET rule_uids = $3, response = $4 WHERE org_id = $1 AND idem_key = $2
+`
+
+type SetBatchIdempotencyResponseParams struct {
+	OrgID    pgtype.UUID
+	IdemKey  string
+	RuleUids []string
+	Response []byte
+}
+
+// #527: the batch's 201 answer and its rules, written in the batch's transaction after the rules.
+func (q *Queries) SetBatchIdempotencyResponse(ctx context.Context, arg SetBatchIdempotencyResponseParams) error {
+	_, err := q.db.Exec(ctx, setBatchIdempotencyResponse,
+		arg.OrgID,
+		arg.IdemKey,
+		arg.RuleUids,
+		arg.Response,
+	)
+	return err
 }
 
 const setRuleIdempotencyResponse = `-- name: SetRuleIdempotencyResponse :exec

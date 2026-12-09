@@ -242,8 +242,25 @@ export interface paths {
         /** @description The organisation's live alert rules matching q, link, board and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching q and board (ALR-102, plan */
         get: operations["listAlertRules"];
         put?: never;
-        /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 422 without it (#530). Hand-written handler; excluded from server generation. */
+        /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation. */
         post: operations["createAlertRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Creates 1 to 8 rules at version 1 in one transaction, all or none (#527, ALR-090: promoting a panel's display thresholds). Each spec is checked as a create checks it, its fields at /rules/<i>/spec pointers, and each needs alert.rule.write on its ownerTeam and board.read on each link's board (a refusal at /rules/<i>/spec/links/<j>/board); an unknown tenant is found in the transaction (/rules/<i>/spec/tenant). Each rule has its own alert_rule.create audit event and notification. With an Idempotency-Key the organisation's key is kept 24 h in its own table with the SHA-256 of the canonical specs in order: the batch's 201 answer is stored with it, and a repeat with the same specs writes nothing and answers that 201 verbatim with Idempotent-Replayed: true to a caller who can read every rule it made (live or deleted), otherwise 403 idempotency_replay_forbidden; other specs, or a key a single create holds live, are 422. A create and a batch with one key are serialised by the key's advisory lock. Hand-written handler; excluded from server generation. */
+        post: operations["createAlertRules"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1984,6 +2001,14 @@ export interface components {
         };
         AlertRuleWrite: {
             spec: components["schemas"]["AlertRuleSpec"];
+        };
+        /** @description 1 to 8 rule specs created all or none (#527, ALR-090): each item is an AlertRuleWrite. */
+        AlertRuleBatch: {
+            rules: components["schemas"]["AlertRuleWrite"][];
+        };
+        /** @description The rules a batch created, in request order (#527). */
+        AlertRuleBatchCreated: {
+            rules: components["schemas"]["AlertRule"][];
         };
         AlertRuleSummary: {
             uid: string;
@@ -4437,7 +4462,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description forbidden: the caller lacks the permission (hint reason, request_access owner_team or board; a link's board at its /spec/links/<i>/board pointer, rule.links.board.forbidden), or scope_denied: the data scope does not cover the rule's queries */
+            /** @description forbidden: the caller lacks the permission (hint reason, request_access owner_team or board; a link's board at its /spec/links/<i>/board pointer, rule.links.board.forbidden), or the request replayed for its Idempotency-Key made a rule the caller cannot read (hint reason idempotency_replay_forbidden; no rule, uid or ETag; #527), or scope_denied: the data scope does not cover the rule's queries */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4455,7 +4480,81 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The Idempotency-Key was used in the last 24 h with another spec, or its rule cannot be read by the caller (conflict, hint reason idempotency_key_reused; no rule, uid or ETag); nothing written */
+            /** @description The Idempotency-Key was used in the last 24 h with another spec, or a batch holds it (conflict, hint reason idempotency_key_reused; no rule, uid or ETag); nothing written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createAlertRules: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One key per submission, the same on every retry: 1 to 255 characters from U+0021 to U+007E, sent once */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertRuleBatch"];
+            };
+        };
+        responses: {
+            /** @description Rules created in request order, or replayed for the Idempotency-Key (no ETag or Location) */
+            201: {
+                headers: {
+                    /** @description "true" when this is the stored answer of an earlier batch with the same Idempotency-Key and specs; absent otherwise */
+                    "Idempotent-Replayed"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleBatchCreated"];
+                };
+            };
+            /** @description An invalid body (fields; 0 or more than 8 items is /rules rule.batch.count), an invalid spec (every spec's fields at /rules/<i>/spec pointers) or an invalid Idempotency-Key (hint reason idempotency_key_invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description forbidden: a permission refused (a link's board at /rules/<i>/spec/links/<j>/board, rule.links.board.forbidden), or a replay whose rules the caller cannot all read (hint reason idempotency_replay_forbidden, no rule data); or scope_denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The Idempotency-Key was used in the last 24 h with other specs, or a single create holds it (conflict, hint reason idempotency_key_reused); nothing written */
             422: {
                 headers: {
                     [name: string]: unknown;
