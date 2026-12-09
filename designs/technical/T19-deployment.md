@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-12-08 |
+| **Version** | 1.16-rc · 2026-12-09 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -472,6 +472,13 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
   observable as the `/readyz` check `audit_partitions` and the error record
   `audit_partition_horizon_low` (fields `state`, `horizon_months`, `failures`); see T19-006 and
   [T11](T11-postgres-schema.md) T11-021.
+- **Retention classes (#641):** the gauges `dash_retention_held_leaves` and
+  `dash_retention_busy_leaves` (this replica's last alerting maintenance: expired leaves kept for
+  another class's organisation, and leaves not locked within 5 s) and
+  `dash_retention_pending_age_seconds` (time since the oldest unconverged retention change, 0 when
+  none, per converge run); the error record `retention_drop_held` when leaves are held while a
+  change has been converging for more than 7 days. Operators alert on that record, or on held
+  leaves with a pending age over 7 days ([T11](T11-postgres-schema.md) T11-008, T11-010).
 
 #### T19-018 — Metrics only on the admin port
 **MUST** — The Prometheus `/metrics` endpoint MUST be exposed only on a separate admin port
@@ -760,3 +767,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.13-rc | 2026-12-08 | #630 part A: T19-002 `server.public_url` is at most 40 characters (the push link's base); a longer URL fails start-up |
 | 1.14-rc | 2026-12-08 | #645, [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md): §4.4 `heartbeat.receiverSecret` (keys `url`, `token`) is mounted on the evaluator pods as `alerting.heartbeat` references; §4.6 the deployment Watchdog is provisioned only by the fenced leader as `dash-deployment-heartbeat`, reported in `deployment_heartbeat`, never deleted automatically; §4.10 the alert pack's install path (built in #659) |
 | 1.15-rc | 2026-12-08 | #633: T19-007 as built: capability-gated features, `alerting.delivery.host_limits` (empty by default, the same on every replica) and the rate-limit rollback procedure |
+| 1.16-rc | 2026-12-09 | #641: §4.10 the retention gauges (`dash_retention_held_leaves`, `dash_retention_busy_leaves`, `dash_retention_pending_age_seconds`) and the `retention_drop_held` record |
