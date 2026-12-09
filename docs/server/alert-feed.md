@@ -102,10 +102,12 @@ subscription has not ended and (for snapshot and replay frames) that its snapsho
 invalidated since it started. Unsubscribing, a duplicate id or an error ends the subscription and
 cancels its snapshot under that lock; a rule removal moves the snapshot's generation and sends
 `alerts.ruleRemoved` under it. So nothing of an ended subscription is sent after its end, and no
-frame a snapshot held for a removed rule follows the removal. The ending `alerts.error` is queued
-under the session's registration lock before the id is freed, and a subscription is registered
-under the same lock, so a subscription that reuses the id never has a frame ahead of the previous
-one's error.
+frame a snapshot held for a removed rule follows the removal. The whole ending runs under the
+session's registration lock: the call that marks the subscription ended there is the only one
+that cancels it, queues its `alerts.error` (if any) and frees its id; a concurrent ending (an
+unsubscribe racing a failed read) finds it ended and does nothing. A subscription is registered
+under the same lock, so one that reuses the id is never ended by the previous one's error: that
+error is either queued before it registers or never sent.
 
 ## Ack frames, resume and resync
 
