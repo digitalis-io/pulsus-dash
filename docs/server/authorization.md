@@ -87,25 +87,30 @@ link whose `(board, panel)` pair is new to the head, or whose `refs` or `source`
 editor can rename a rule that keeps a link to a board they cannot read; changing that link needs
 the board (T16-036 as revised by #530).
 
-**The list predicate (T11-024).** `ListRules`, `RuleFacets`, `InstanceKeys` and
-`ActiveInstanceKeys` take `read_all` and `read_ids`:
-`AND (read_all OR r.id = ANY(read_ids))`. Filtering in SQL keeps pages, the keyset and the facet
-counts right; filtering in Go after the page would break them. `Local` sets `read_all`, which
-short-circuits.
+**The list predicate (T11-024).** `ReadableRules` answers `All`, or the readable rules as pairs:
+`IDs[i]` while its head's owner team is `OwnerTeams[i]`, the team it was authorised with.
+`ListRules`, `RuleFacets`, `InstanceKeys` and `ActiveInstanceKeys` take `read_all`, `read_ids` and
+`read_teams`, and keep a rule when `read_all` holds or a pair matches its id and its head's owner
+team in the query's own snapshot. Filtering in SQL keeps pages, the keyset and the facet counts
+right; filtering in Go after the page would break them. `Local` sets `read_all`, which needs no
+pairs. A set whose ids and teams differ in length is refused (503).
 
-**Ownership moving during a list (review r2).** `ReadableRules` is computed before the list's
-snapshot, so a save can move a rule to another team in between. Each listed row therefore carries
-the rule as the list's snapshot saw it (`RuleListItem.Authz`; the instance scan reads it with the
-rule's display fields), and the service re-checks it with `alert.rule.read`
-(`RuleFilter.ReadCheck`, `InstanceQuery.ReadCheck`, set by the gateway to `authz.ReadFilter`):
+**Ownership moving during a list (review r2, r3).** `ReadableRules` answers before the list's
+snapshot, so a save can move a rule to another team in between:
 
-- A rule that **left** the caller's teams after the set was computed is dropped from the page. The
-  page may then be short, and its cursor is the last row kept, so the next page reads the dropped
-  rows again and drops them again; a page whose every row was dropped ends the list. The facets are
-  SQL counts over the prefiltered set and may count such a rule once, during the race (a count, no
-  content).
-- A rule that **joined** the caller's teams after the set was computed is absent from this answer
-  (it was not in the set); the next read lists it. This only under-shows.
+- A rule that **left** the caller's teams after the set was computed no longer matches its pair:
+  it is absent from the rows and from the facets alike, both read in one snapshot under one filter.
+- A rule that **joined** the caller's teams after the set was computed was not in the set, so it
+  is absent from this answer; the next read lists it. This only under-shows.
+
+As a guard, each listed row also carries the rule as the list's snapshot saw it
+(`RuleListItem.Authz`; the instance scan reads it with the rule's display fields), and the service
+re-checks it with `alert.rule.read` (`RuleFilter.ReadCheck`, `InstanceQuery.ReadCheck`, set by the
+gateway to `authz.ReadFilter`). A row the re-check drops is skipped: when every row of a rule page
+is dropped, the service reads on after it until it keeps a row or reaches the end, and the cursor
+is always the last row kept, never a dropped one, so `nextCursor` is absent only at the real end
+(`TestRBACListSkipsDroppedPage`). The instance scan skips such rows like rows the label matchers
+drop and continues with its own cursor.
 
 The overlay read and the push link read the owner team with the data, in the same snapshot, and
 authorise that, so a rule that joined the caller's teams after its restricted content was read
@@ -194,7 +199,8 @@ The binary never links the fixture: `TestFixtureNotInBinary` runs `go list -deps
 
 When roles and grants land, #393 swaps `authz.Local` for an authoriser over the grant tables; the
 enforcement points, the SQL predicate and the error envelope stay. `ReadableRules` may then return
-a large `IDs` set; a grants predicate can replace `read_ids` behind the same `RuleSet`. Because
+a large set of pairs; a grants predicate can replace `read_ids` and `read_teams` behind the same
+`RuleSet`. Because
 `RuleAllowed` runs under the rule's row lock, it must answer in milliseconds. #579 checks pin and
 re-sync with `alert.rule.write` and `board.read`, and a new panel with `board.write`, through the
 same seam. `listJobAttempts` spans a group's rules, so #393 decides its check.
@@ -212,7 +218,8 @@ None. There is no setting: every request is the local principal's until authenti
 | `TestDetachRouteUnit` | The detach route's paths, 200 and 204, the 403 envelope with and without a pointer, 409 managed, 428 |
 | `TestRulePermissionDeclared` | Every operation above declares its `x-permission`; detach its `x-permission-any`; detach is excluded from generation |
 | `TestAuthzLocalAndReadFilter` | `Local` allows everything; `ReadFilter` keeps the rules the authoriser allows (all with `All`, none for the zero set) and fails with the authoriser |
-| `TestRBACListRacesMove` | A team move inside the rule list, the instance list, the overlays and the push link, in both directions: no moved or restricted content |
+| `TestRBACListRacesMove` | A team move inside the rule list (rows and facets), the instance list, the overlays and the push link, in both directions: no moved or restricted content, no count |
+| `TestRBACListSkipsDroppedPage` | A page whose rows the re-check drops is read past to the next readable rule; the cursor is never a dropped row |
 | `TestFixtureNotInBinary` | The binary links `authz`, never `authztest` |
 | `TestRuleAuthorNameSnapshot` | The stored name, "Local user", "Unknown", and the 200-character limit |
-| `TestListRulesReadablePredicate` | Items, facets and the keyset over the readable rules; the zero set lists nothing |
+| `TestListRulesReadablePredicate` | Items, facets and the keyset over the readable rules; a pair whose team is stale does not match; the zero set lists nothing |
