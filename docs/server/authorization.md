@@ -41,9 +41,14 @@ from the `RuleAuthzRefByUID` statement.
 `503 unavailable`; it is never treated as an allow. The overlay read hides every rule on its first
 failure, as before (T16-035).
 
-**Where the checks run.** Read gates run in the gateway before the service is called. Write checks
-run in the rule service, in the rule's row-locked transaction, so a permission and the write it
-allows see the same head. A foreign organisation's rule is `ErrNotFound` before any authoriser
+**Where the checks run.** A read of one rule (the rule, its versions, a version, its history, its
+notifications, one instance) is authorised against the rule as the read itself saw it: the service
+reads the data and the rule's `RuleAuthzRef` (its head's owner team) in one `READ ONLY` snapshot,
+and the gateway asks `alert.rule.read` on that ref before it answers. A save that moves the rule to
+another team while the read runs therefore cannot leak the moved head: the read returns either the
+old head with the old team or the new head with the new team, never the new head checked against
+the old team (`TestRBACReadRacesMove`). Write checks run in the rule service, in the rule's
+row-locked transaction, so a permission and the write it allows see the same head. A foreign organisation's rule is `ErrNotFound` before any authoriser
 call (RLS and the organisation-bound transaction).
 
 **`authz.Local`** (`server/internal/authz`) returns `AllRules` and `true` everywhere. `serve` builds
@@ -67,11 +72,11 @@ permissions, any one of which allows the operation.
 |---|---|---|---|
 | `listAlertRules` | `alert.rule.read` | `ReadableRules`, then the SQL predicate | The rule absent from items, facets and pages |
 | `createAlertRule` | `alert.rule.write` | parse → data scope → write on `spec.ownerTeam` → `board.read` on each link's board → key claim → on a replay, read on the stored rule | 403, nothing written; an unreadable replay is 422 |
-| `getAlertRule`, `listAlertRuleVersions`, `getAlertRuleVersion` | `alert.rule.read` | read on the rule | 404 `not_found`, as an unknown rule |
+| `getAlertRule`, `listAlertRuleVersions`, `getAlertRuleVersion` | `alert.rule.read` | read on the rule as the read's snapshot saw it | 404 `not_found`, as an unknown rule |
 | `updateAlertRule` | `alert.rule.write` | parse → data scope → under the row lock: read (404) → write on the head's team → write on the new team when it changes → `board.read` on each link the save adds or changes | 403, nothing written |
 | `deleteAlertRule`, `pauseAlertRule`, `resumeAlertRule` | `alert.rule.write` | under the row lock: read (404) → write on the head's team | 403 |
 | `detachAlertRuleLink` | `alert.rule.write`; `x-permission-any: [alert.rule.write, board.write]` | [below](#detach) | A reader: 403. Anyone else: 404 |
-| `getAlertInstance`, `getAlertRuleHistory`, `listAlertNotifications` | `alert.rule.read` | read on the rule, deleted too | 404 |
+| `getAlertInstance`, `getAlertRuleHistory`, `listAlertNotifications` | `alert.rule.read` | read on the rule (deleted too) as the page's snapshot saw it | 404 |
 | `listAlertInstances` | `alert.rule.read` | `ReadableRules`, then the SQL predicate | The rule's instances absent |
 | `getBoardAlertOverlays` | `board.read` | `board.read` on the board, then the service keeps the readable rules | 404 for the board; an unreadable rule absent |
 | `openAlertLink` | `alert.rule.read` | `authz.ReadFilter` on the rule | 404 |
@@ -183,6 +188,7 @@ None. There is no setting: every request is the local principal's until authenti
 | Test | What it proves |
 |---|---|
 | `itest:rule-link-rbac` (`TestRBAC…`) | 07 Table 4.4 rows over fixture principals, on PostgreSQL 15 and 16 |
+| `TestRBACReadRacesMove` | A move to another team landing inside a rule read: all six reads answer 404, never the moved head, its versions or its history |
 | `TestDetachRouteUnit` | The detach route's paths, 200 and 204, the 403 envelope with and without a pointer, 409 managed, 428 |
 | `TestRulePermissionDeclared` | Every operation above declares its `x-permission`; detach its `x-permission-any`; detach is excluded from generation |
 | `TestAuthzLocalAndReadFilter` | `Local` allows everything; `ReadFilter` intersects, passes all with `All`, keeps none for the zero set, fails with the authoriser |

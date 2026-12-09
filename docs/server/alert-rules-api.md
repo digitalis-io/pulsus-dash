@@ -157,9 +157,10 @@ A rule reads:
 }
 ```
 
-**Reading a rule.** `GET …/rules/{uid}`, its versions and one version first ask
-`alert.rule.read` on the rule (T16-036, #530): a rule the caller cannot read answers the same 404 as
-an unknown rule. The push link's redirect `GET /a/{uid}/{fp}/{win}` keeps the rule through
+**Reading a rule.** `GET …/rules/{uid}`, its versions and one version ask `alert.rule.read` on the
+rule as their own `READ ONLY` snapshot saw it, its head's owner team included (T16-036, #530), so a
+concurrent move to another team cannot leak the moved head: a rule the caller cannot read answers
+the same 404 as an unknown rule. The push link's redirect `GET /a/{uid}/{fp}/{win}` keeps the rule through
 `authz.ReadFilter` of the same authoriser ([push links](alert-links.md#the-route)). A version's
 `author` is `{kind, name, id?}`: `name` is the author's display name stored with the version
 (`alert_rule_versions.author_name`, migration 24), else "Local user", "System" or "Unknown" by
