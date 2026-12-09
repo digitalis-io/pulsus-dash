@@ -26,7 +26,7 @@ import (
 )
 
 // retentionMigration is the schema version that added the retention classes (#641).
-const retentionMigration = 23
+const retentionMigration = 25
 
 // startOldLogged starts the previous release's serve on db with the config text, as
 // startOldStoppable does, and returns its address, its output and a stop function.
@@ -124,7 +124,7 @@ func historyAts(t *testing.T, addr, uid string) []int64 {
 }
 
 // itest:retention-old-binary (TestRetentionOldBinary, plan #641 §5, acceptance 1–3): the previous
-// release serves beside this one on schema 23 while the organisation's alert history changes
+// release serves beside this one on schema 25 while the organisation's alert history changes
 // from 13 to 6 months. This release's PUT answers 200; the previous release's next history read
 // omits the month −8 transition, also when it starts after the PUT; its maintenance still
 // succeeds; the staged eval_health 90 is refused (422); with eval_health at 30 and rule ticks
@@ -134,7 +134,7 @@ func historyAts(t *testing.T, addr, uid string) []int64 {
 func TestRetentionOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= retentionMigration {
-		t.Skip("the retention classes need a previous release before migration 23")
+		t.Skip("the retention classes need a previous release before migration 25")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {

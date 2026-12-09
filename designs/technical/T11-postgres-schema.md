@@ -1213,7 +1213,7 @@ the call with `audit_partition_collision` (SQLSTATE `PD001`). Migration 2 revoke
 `schema_create_grant` (SQLSTATE `PD002`) while any role other than `pulsus_owner` may create in
 `public`.
 
-*Retention classes (#641, migration 23):* the alerting maintenance drops an expired leaf of any
+*Retention classes (#641, migration 25):* the alerting maintenance drops an expired leaf of any
 class parent only after it locks the class parent (`ONLY`) and the leaf in `ACCESS EXCLUSIVE` mode
 (5 s lock timeout; an insert locks the class parent before its leaf, so the order is the same) and
 then probes, under that lock, for rows an organisation of another class still needs (rows of that
@@ -1230,7 +1230,7 @@ once per transaction by `pulsus_bind_org`, which sets `pulsus.rclass.<domain>`; 
 org in it.
 
 ```sql
--- as built (#641, migration 23); the other domains (anomaly, pyramids, change_events, audit)
+-- as built (#641, migration 25); the other domains (anomaly, pyramids, change_events, audit)
 -- are added with their tables
 CREATE TABLE retention_policies (org_id uuid NOT NULL REFERENCES orgs (id),
   domain text NOT NULL CHECK (domain IN ('alert_history','eval_health')),
@@ -1282,7 +1282,7 @@ CREATE POLICY org_isolation ON alert_transitions
   WITH CHECK (org_id = pulsus_org());
 ```
 
-*As built (#641, migration 23):* the policy of every retention-managed alerting table also
+*As built (#641, migration 25):* the policy of every retention-managed alerting table also
 requires the organisation's **committed policy floor**, so the database enforces it for every
 binary, the previous release included:
 

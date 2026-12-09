@@ -96,7 +96,7 @@ template (T11-003): `ENABLE` and `FORCE ROW LEVEL SECURITY` with the policy
 `org_isolation USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org())`. A transaction
 sees and writes only the organisation it bound with `Db.Tx` (or `Db.FencedTx` for leader writes).
 History tables add the session floor and the organisation's policy floor to `USING`; their rows are
-stamped with the organisation's [retention class](retention.md) (migration 23).
+stamped with the organisation's [retention class](retention.md) (migration 25).
 
 | Table | Migration | Holds | Written by | RLS |
 |---|---|---|---|---|
@@ -128,7 +128,7 @@ stamped with the organisation's [retention class](retention.md) (migration 23).
 | `nflog_lineages`, `nflog` | 13, 16 | each receiver's lineage per group (`msgid_domain`, 16: its emails' Message-ID domain) and its numbered rows | dispatcher (fenced); retention on every replica | template |
 | `notification_job_log` | 17 | one row per frozen notification job: integration, route, reason, alerts, `truncated`, `outcome`, `attempts`, `finished_at`; monthly partitions per retention class, 13 months by default | delivery workers, in the freeze transaction; the `delivery_jobs_job_log` trigger keeps the outcome | template + `alert_history` floor |
 | `alert_notifications` | 17 | one row per alert a frozen body carries: rule, `labels_hash`, `starts_at`, `sent_as`, `alert_state`; monthly partitions per retention class, 13 months by default | delivery workers, in the freeze transaction | template + `alert_history` floor |
-| `retention_policies`, `retention_progress` | 23 | each organisation's retention class per domain (`floor_min`, `converged_at`, counts); the converge job's rotation per (policy, unit) | retention API; the converge function | template |
+| `retention_policies`, `retention_progress` | 25 | each organisation's retention class per domain (`floor_min`, `converged_at`, counts); the converge job's rotation per (policy, unit) | retention API; the converge function | template |
 | `pipeline_alerts`, `pipeline_notify_state` | 19 | the pipeline alerts; each organisation's last watchdog visit, fallback and block | the watchdog | template |
 | `pipeline_lanes`, `pipeline_member_sent` | 19 | one lane per fallback integration (lineage, seq, outstanding job, its outcome); what each lane's receiver holds | the watchdog; the outcome trigger copies a job's outcome | template |
 | `pipeline_integration_health`, `pipeline_integration_outcomes` | 19 | each integration's run of failures; 16 minutes of outcomes | the outcome trigger on `delivery_jobs`; the watchdog prunes | template |

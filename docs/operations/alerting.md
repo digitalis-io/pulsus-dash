@@ -988,6 +988,16 @@ then roll the replicas. A schema-23 replica ignores the column, so it keeps serv
 and a rollback needs nothing. The new detach route is answered only by new replicas: during the
 roll, a **Detach** that reaches an old replica gets a 404 and can be repeated.
 
+## Upgrading to schema 25
+
+Migration 25 adds the retention classes (#641): two new, empty tables, policies and functions
+(metadata only, under a 5 s lock timeout). Run `pulsus-dash migrate` with the new binary, then roll
+the replicas. The first maintenance creates the default classes' past leaves (13 months and
+30 days back). A change of retention works during the roll ([retention](#retention)); the previous
+release reads the policy floor too. **Rollback.** Before rolling back, set every organisation back
+to the default class (`PUT … {"class": 13}`) and wait for `converging: false`: the previous
+release's maintenance knows only the default classes' partitions.
+
 ## Upgrading to schema 23
 
 Migration 23 adds acknowledgement and the live feed (#640): two columns on `alert_instances`
@@ -999,16 +1009,6 @@ its writes), it shows an ack as acked until the next ack or unack even after the
 state, and its dispatcher reads ack events as harmless updates. The leader now deletes idle
 instances even when a stale ack bit is set. Rolling back needs no step; the ack log and episodes
 are left unused.
-## Upgrading to schema 23
-
-Migration 23 adds the retention classes (#641): two new, empty tables, policies and functions
-(metadata only, under a 5 s lock timeout). Run `pulsus-dash migrate` with the new binary, then roll
-the replicas. The first maintenance creates the default classes' past leaves (13 months and
-30 days back). A change of retention works during the roll ([retention](#retention)); the previous
-release reads the policy floor too. **Rollback.** Before rolling back, set every organisation back
-to the default class (`PUT … {"class": 13}`) and wait for `converging: false`: the previous
-release's maintenance knows only the default classes' partitions.
-
 ## Upgrading to schema 22
 
 Migration 22 adds notification rate limits and digests (#633): `members.capabilities`, the

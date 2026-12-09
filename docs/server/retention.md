@@ -9,7 +9,7 @@ commit no replica, the previous release included, reads a row older than the new
 ([T11-010](../../designs/technical/T11-postgres-schema.md)). The rows of the earlier class are then
 moved or purged by the daily converge job.
 
-Source: `server/migrations/00023_retention_classes.sql`, `server/queries/retention.sql`,
+Source: `server/migrations/00025_retention_classes.sql`, `server/queries/retention.sql`,
 `server/internal/store/retention.go`, `server/internal/retention/` and
 `server/internal/gateway/retention.go`.
 

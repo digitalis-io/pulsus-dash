@@ -11,7 +11,7 @@
 -- and proving no organisation of another class still needs its rows (the hold probe).
 -- pulsus_retention_converge purges and moves a bound organisation's rows of other classes. New,
 -- empty tables, policies and functions: metadata only, no backfill and no lock on an existing
--- table's data (T11-012, T11-013). A schema-22 binary serves this schema: it stamps class 13 and
+-- table's data (T11-012, T11-013). The previous release's binary serves this schema: it stamps class 13 and
 -- 30 (which the converge job moves), binds its own 13-month and 30-day session floors (the policy
 -- floor still applies) and its maintenance call reads created and dropped only. There is no Down
 -- section (T11-012): the reverse is restoring the replaced functions and policies and dropping the

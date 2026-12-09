@@ -129,7 +129,7 @@ func bindOrg(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
 	return nil
 }
 
-// errNoBindOrg is bindOrg's answer on a schema before migration 23 (no pulsus_bind_org); the
+// errNoBindOrg is bindOrg's answer on a schema before migration 25 (no pulsus_bind_org); the
 // transaction is retried with bindDefault. Serve refuses such a schema; tests that migrate to an
 // older version and then write through this release's store reach it.
 var errNoBindOrg = errors.New("store: pulsus_bind_org is absent")
@@ -137,7 +137,7 @@ var errNoBindOrg = errors.New("store: pulsus_bind_org is absent")
 // sqlstateUndefinedFunction is raised for a call of a function that does not exist.
 const sqlstateUndefinedFunction = "42883"
 
-// bindDefault binds as the schema before migration 23 did: the organisation, the default classes
+// bindDefault binds as the schema before migration 25 did: the organisation, the default classes
 // (13 and 30) and their floors, all transaction-local.
 func bindDefault(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
 	const layout = "2006-01-02T15:04:05.000000Z07:00"

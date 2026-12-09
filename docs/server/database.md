@@ -159,7 +159,7 @@ record. This is the observable alert until the self-telemetry exporter publishes
 
 ### Retention floor
 
-`Db.Tx` binds the transaction with one statement (since [migration 23](#schema-migration-23)):
+`Db.Tx` binds the transaction with one statement (since [migration 25](#schema-migration-25)):
 
 ```sql
 SELECT public.pulsus_bind_org($1::uuid, $2::timestamptz)
@@ -453,10 +453,10 @@ for `PUBLIC` or `pulsus_app`), keep the alerting leaves:
 | `rule_eval_stats_r30` | `rule_eval_stats_r30_YYYY_MM_DD` | day | the current day and 7 ahead | 30 days |
 | `notification_deliveries_r13` (migration 11) | `notification_deliveries_r13_YYYY_MM` | month | the current month and 3 ahead | 13 months |
 
-Since [migration 23](#schema-migration-23) the maintenance keeps a leaf window per retention class
+Since [migration 25](#schema-migration-25) the maintenance keeps a leaf window per retention class
 in use and holds expired leaves another class's organisation still needs; the table above is the
 default classes' case.
-`pulsus_alerting_partitions_maintain()` returns `created` and `dropped` (and, from migration 23,
+`pulsus_alerting_partitions_maintain()` returns `created` and `dropped` (and, from migration 25,
 `held` and `busy`);
 `pulsus_alerting_leaf_state(parent, leaf, lo, hi)` returns `ok`, `absent` or `collision`. A relation
 with a leaf's name that is not the expected partition fails the call with
@@ -857,7 +857,7 @@ the column, which loses only the names.
 
 ## Schema (migration 25)
 
-`server/migrations/00023_retention_classes.sql` (#641, T11-008, T11-009, T11-010, T11-021) adds
+`server/migrations/00025_retention_classes.sql` (#641, T11-008, T11-009, T11-010, T11-021) adds
 per-organisation retention classes ([retention classes](retention.md)). Metadata only (T11-012):
 two new, empty tables, policies and functions, under a 5 s lock timeout; no backfill.
 
@@ -880,7 +880,7 @@ two new, empty tables, policies and functions, under a 5 s lock timeout; no back
 | `pulsus_notification_job_log()` | replaced: updates the log row in any class |
 
 Class parents are named `<table>_r<class>` and their leaves `<table>_r<class>_YYYY_MM` (or
-`_YYYY_MM_DD` for `rule_eval_stats`). A schema-22 binary serves schema 23: it stamps classes 13 and
+`_YYYY_MM_DD` for `rule_eval_stats`). The previous release's binary serves schema 25: it stamps classes 13 and
 30 (the converge job moves its rows), its reads are floored by the policy floor, and its
 maintenance call reads `created` and `dropped` only. There is no Down section (T11-012). The reverse
 restores the replaced functions and policies and drops the two tables and the extra class parents,
@@ -907,7 +907,7 @@ lint). `Db.Tx(ctx, org, fn)` is the only way to get a transaction:
 2. It begins a `READ COMMITTED` transaction.
 3. It runs `SELECT public.pulsus_bind_org($1, $2)` (see [retention floor](#retention-floor)). The
    settings are transaction-local, so a pooled connection carries no organisation, class or floor
-   after commit or rollback. On a schema before migration 23 (no `pulsus_bind_org`, which `serve`
+   after commit or rollback. On a schema before migration 25 (no `pulsus_bind_org`, which `serve`
    refuses; tests that migrate to an older version reach it) the transaction is retried once with
    the default classes' settings.
 4. It runs `fn`. An error or panic rolls back, and a panic is re-raised. Otherwise it commits.
