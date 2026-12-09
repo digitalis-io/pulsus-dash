@@ -133,8 +133,9 @@ resyncs every subscription when the LISTEN connection reopens or drops a notice 
 | Writes | 10 s per frame |
 | Snapshots at once | 4 per replica |
 
-A 100 000-instance snapshot is read and encoded in about half a second on the reference host
-(`bench:alert-feed-100k`, `TestFeedSnapshot100k`, report only).
+A 100 000-instance snapshot streams as 200 frames with at most about 1.3 MB queued; its server
+time (reads, redaction and encoding) measured about 1.7 s on a development host against the
+500 ms target (`bench:alert-feed-100k`, `TestFeedSnapshot100k`, report only).
 
 ## Metrics
 
