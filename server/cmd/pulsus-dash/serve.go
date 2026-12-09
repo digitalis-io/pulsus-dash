@@ -263,7 +263,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	status := &statusRef{}
 	// The live alert feed (#640): one hub per process, LISTENing on its own lease connection; its
 	// sockets close with 1001 when the process stops.
-	feedHub := feed.New(feed.Options{DB: db, Policies: loader, Secrets: sec, RuleRead: core.AllRulesReadable, Logger: logger,
+	feedHub := feed.New(feed.Options{DB: db, Policies: loader, Secrets: sec, RuleRead: core.AllRuleIDsReadable, Logger: logger,
 		Registerer: reg, Now: time.Now})
 	feedCtx, stopFeed := context.WithCancel(ctx) // the signal closes the sockets (1001)
 	feedDone := make(chan struct{})

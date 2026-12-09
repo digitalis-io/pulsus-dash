@@ -144,7 +144,7 @@ func (e *fenv) replica(t *testing.T, mod func(h *Hub)) *replica {
 	sec := e.secrets(t, db)
 	pol, _ := redact.NewLoader(redact.LoaderOptions{})
 	reg := prometheus.NewRegistry()
-	h := New(Options{DB: db, Policies: pol, Secrets: sec, RuleRead: core.AllRulesReadable, Logger: slog.New(slog.DiscardHandler),
+	h := New(Options{DB: db, Policies: pol, Secrets: sec, RuleRead: core.AllRuleIDsReadable, Logger: slog.New(slog.DiscardHandler),
 		Registerer: reg, Now: time.Now})
 	if mod != nil {
 		mod(h)

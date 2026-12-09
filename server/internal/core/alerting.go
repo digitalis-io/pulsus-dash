@@ -357,6 +357,15 @@ type EvalBatch struct {
 // it. An error fails the whole read.
 type RuleReadFilter func(ctx context.Context, rc *RequestCtx, rules []RuleAuthzRef) ([]uuid.UUID, error)
 
+// RuleIDFilter keeps the ids of the rules the caller may read: the live alert feed's filter
+// (#640), which holds rule ids only. Until #393 decides its check it is AllRuleIDsReadable (D12).
+type RuleIDFilter func(ctx context.Context, rc *RequestCtx, ruleIDs []uuid.UUID) ([]uuid.UUID, error)
+
+// AllRuleIDsReadable is the RuleIDFilter of D12: every rule.
+func AllRuleIDsReadable(_ context.Context, _ *RequestCtx, ruleIDs []uuid.UUID) ([]uuid.UUID, error) {
+	return ruleIDs, nil
+}
+
 // AllRulesReadable is the filter of D12: the local principal reads every rule of its organisation.
 func AllRulesReadable(_ context.Context, _ *RequestCtx, rules []RuleAuthzRef) ([]uuid.UUID, error) {
 	ids := make([]uuid.UUID, len(rules))

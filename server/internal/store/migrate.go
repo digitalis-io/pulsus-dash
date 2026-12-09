@@ -566,7 +566,7 @@ func ensureContactHeartbeat(ctx context.Context, conn *sql.Conn) error {
 	return nil
 }
 
-// validateRuleAuthorName (#530 §3.7) validates the author name CHECK migration 23 adds NOT VALID.
+// validateRuleAuthorName (#530 §3.7) validates the author name CHECK migration 24 adds NOT VALID.
 func validateRuleAuthorName(ctx context.Context, conn *sql.Conn) error {
 	return validateConstraint(ctx, conn, "alert_rule_versions", "alert_rule_versions_author_name_len")
 }

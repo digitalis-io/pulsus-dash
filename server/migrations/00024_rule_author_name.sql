@@ -4,7 +4,7 @@
 -- (ALR-104 AC3). NULL for the local principal, the server and every older row; names are never
 -- rewritten. Metadata only (T11-012): one nullable column and a CHECK added NOT VALID (no scan
 -- under this transaction's locks), enforced on new writes at once; `migrate` validates it
--- afterwards in its own transaction (SHARE UPDATE EXCLUSIVE). A schema-22 binary ignores the
+-- afterwards in its own transaction (SHARE UPDATE EXCLUSIVE). A schema-23 binary ignores the
 -- column, so a rollback is safe; the reverse drops the constraint and the column. Audit rows are
 -- unchanged (the T11-017 chain).
 SET LOCAL lock_timeout = '5s';

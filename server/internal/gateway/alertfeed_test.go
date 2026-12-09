@@ -20,7 +20,7 @@ import (
 // answered with a pong.
 func TestFeedLimits(t *testing.T) {
 	org := core.OrgID(uuid.MustParse("11111111-1111-1111-1111-111111111111"))
-	hub := feed.New(feed.Options{RuleRead: core.AllRulesReadable})
+	hub := feed.New(feed.Options{RuleRead: core.AllRuleIDsReadable})
 	serve := func(d Deps) *httptest.Server {
 		s := httptest.NewServer(New(d))
 		t.Cleanup(s.Close)
