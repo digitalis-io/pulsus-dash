@@ -408,6 +408,31 @@ paths:
         '413': { description: 'Document over 65 536 bytes as sent, or in its canonical (stored) form (fields: redaction.size.exceeded)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/retention:
+    get:
+      operationId: getRetention
+      tags: [alerting]
+      description: The organisation's retention class of each domain (T11-009, T11 Table 4.11a, plan #641), in a fixed order; a domain never changed reads its default class without changedAt. converging is true while rows of an earlier class are still being moved or purged. Hand-written handler; excluded from server generation.
+      x-permission: retention.write
+      responses:
+        '200': { description: The policies, content: { application/json: { schema: { $ref: '#/components/schemas/RetentionPolicyList' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/retention/{domain}:
+    put:
+      operationId: putRetention
+      tags: [alerting]
+      description: 'Changes the class of one domain. From the commit every replica, the previous release included, hides rows older than the new class (a longer class never shows what had already expired); the rows of the earlier class are then moved or purged by the daily converge job. The same class writes nothing (changed false). Audited as retention_policy.update, and retention_policy.converge by system once converged. Hand-written handler; excluded from server generation.'
+      x-permission: retention.write
+      parameters:
+        - { name: domain, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RetentionPut' } } } }
+      responses:
+        '200': { description: Changed, or unchanged, content: { application/json: { schema: { $ref: '#/components/schemas/RetentionSaveResult' } } } }
+        '400': { description: 'Not exactly {"class": integer} (retention.schema.invalid), or a class the domain does not offer (/class retention.class.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Unknown domain (retention.domain.unknown), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body over 1 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'A class available from the next release (/class retention.class.unavailable): eval_health 90 days', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, or the partitions could not be locked within 5 s, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/redaction-policy/test:
     post:
       operationId: testRedactionPolicy
@@ -2540,6 +2565,22 @@ components:
         updatedBy: { $ref: '#/components/schemas/Author' }
         builtIn: { $ref: '#/components/schemas/RedactionBuiltIn' }
     RedactionPolicySaveResult: { type: object, additionalProperties: false, required: [policy, changed], properties: { policy: { $ref: '#/components/schemas/RedactionPolicy' }, changed: { type: boolean } } }
+    RetentionPolicy:
+      type: object
+      additionalProperties: false
+      required: [domain, unit, class, default, classes, floor, converging]
+      properties:
+        domain: { type: string, enum: [alert_history, eval_health] }
+        unit: { type: string, enum: [month, day], description: The grain of the classes }
+        class: { type: integer, format: int64, description: The current class, in units }
+        default: { type: integer, format: int64 }
+        classes: { type: array, items: { type: integer, format: int64 }, description: The classes the domain offers now }
+        floor: { type: string, format: date-time, description: 'No row older than this is visible: now less the class, never below what had expired before a change to a longer class' }
+        changedAt: { type: string, format: date-time, description: The last change; absent while the domain has its default }
+        converging: { type: boolean, description: Rows of an earlier class are still being moved or purged }
+    RetentionPolicyList: { type: object, additionalProperties: false, required: [domains], properties: { domains: { type: array, items: { $ref: '#/components/schemas/RetentionPolicy' } } } }
+    RetentionPut: { type: object, additionalProperties: false, required: [class], properties: { class: { type: integer, format: int64 } } }
+    RetentionSaveResult: { type: object, additionalProperties: false, required: [policy, changed], properties: { policy: { $ref: '#/components/schemas/RetentionPolicy' }, changed: { type: boolean } } }
     RedactionPolicyConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/RedactionPolicy' } } }
     PolicyMatcher:
       type: object

@@ -1967,6 +1967,42 @@ func (e RedactionRuleMatch) Valid() bool {
 	}
 }
 
+// Defines values for RetentionPolicyDomain.
+const (
+	AlertHistory RetentionPolicyDomain = "alert_history"
+	EvalHealth   RetentionPolicyDomain = "eval_health"
+)
+
+// Valid indicates whether the value is a known member of the RetentionPolicyDomain enum.
+func (e RetentionPolicyDomain) Valid() bool {
+	switch e {
+	case AlertHistory:
+		return true
+	case EvalHealth:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RetentionPolicyUnit.
+const (
+	Day   RetentionPolicyUnit = "day"
+	Month RetentionPolicyUnit = "month"
+)
+
+// Valid indicates whether the value is a known member of the RetentionPolicyUnit enum.
+func (e RetentionPolicyUnit) Valid() bool {
+	switch e {
+	case Day:
+		return true
+	case Month:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RoutingSimulateRequestVersion.
 const (
 	Head   RoutingSimulateRequestVersion = "head"
@@ -5921,6 +5957,51 @@ type RedactionTestRequest struct {
 // RedactionTestResult defines model for RedactionTestResult.
 type RedactionTestResult struct {
 	Values []RedactionKeyValue `json:"values"`
+}
+
+// RetentionPolicy defines model for RetentionPolicy.
+type RetentionPolicy struct {
+	// ChangedAt The last change; absent while the domain has its default
+	ChangedAt *time.Time `json:"changedAt,omitempty"`
+
+	// Class The current class
+	Class int64 `json:"class"`
+
+	// Classes The classes the domain offers now
+	Classes []int64 `json:"classes"`
+
+	// Converging Rows of an earlier class are still being moved or purged
+	Converging bool                  `json:"converging"`
+	Default    int64                 `json:"default"`
+	Domain     RetentionPolicyDomain `json:"domain"`
+
+	// Floor No row older than this is visible: now less the class, never below what had expired before a change to a longer class
+	Floor time.Time `json:"floor"`
+
+	// Unit The grain of the classes
+	Unit RetentionPolicyUnit `json:"unit"`
+}
+
+// RetentionPolicyDomain defines model for RetentionPolicy.Domain.
+type RetentionPolicyDomain string
+
+// RetentionPolicyUnit The grain of the classes
+type RetentionPolicyUnit string
+
+// RetentionPolicyList defines model for RetentionPolicyList.
+type RetentionPolicyList struct {
+	Domains []RetentionPolicy `json:"domains"`
+}
+
+// RetentionPut defines model for RetentionPut.
+type RetentionPut struct {
+	Class int64 `json:"class"`
+}
+
+// RetentionSaveResult defines model for RetentionSaveResult.
+type RetentionSaveResult struct {
+	Changed bool            `json:"changed"`
+	Policy  RetentionPolicy `json:"policy"`
 }
 
 // RoutingSimulateRequest defines model for RoutingSimulateRequest.

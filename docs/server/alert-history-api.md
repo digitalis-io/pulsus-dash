@@ -265,7 +265,10 @@ Migration 18 (`server/migrations/00018_alert_history.sql`) adds two class-13 tab
 months like the transitions (ALR-084): monthly leaves under `notification_job_log_r13` and
 `alert_notifications_r13`, created 3 months ahead and dropped whole by
 `pulsus_alerting_partitions_maintain()` (T11-008, T11-021), with the `alert_history` floor in their
-RLS policies (T11-010).
+RLS policies (T11-010). Since migration 25 the organisation's [retention class](retention.md) sets
+how long (3 to 37 months; rows are stamped with it and live under `<table>_r<class>`), the reads
+join a member to its log row on `(org_id, at, job_id)` in any class, and a job's log row and
+members always move between classes together.
 
 | Table | One row per | Written by |
 |---|---|---|

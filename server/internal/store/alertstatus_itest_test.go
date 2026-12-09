@@ -240,3 +240,27 @@ func TestContactPointHealthTestJobs(t *testing.T) {
 		})
 	}
 }
+
+// TestStatusEvaluationAcrossClasses (T11-009, T16-039): the status counts this hour's evaluation
+// stats of every class (30 and 90 days alike).
+func TestStatusEvaluationAcrossClasses(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			a := newOrg(t, db, "org-a")
+			superPolicy(t, db, d, a, "eval_health", 90, time.Now(), nil, true)
+			for _, class := range []int64{30, 90} {
+				storetest.Exec(t, db.SuperURL, `INSERT INTO rule_eval_stats (org_id, rclass, hour, rule_id, evals, errors, late, missed, dur_sum_ms, dur_max_ms)
+					VALUES ($1, $2, date_trunc('hour', now(), 'UTC'), gen_random_uuid(), 2, 1, 1, 1, 1, 1)`, uuid.UUID(a), class)
+			}
+			st, err := d.AlertingStatus(itestCtx(t), a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e := st.Evaluation; e.Evals != 4 || e.Errors != 2 || e.Late != 2 || e.Missed != 2 {
+				t.Errorf("evaluation %+v, want 4 evals and 2 errors, late and missed", e)
+			}
+		})
+	}
+}

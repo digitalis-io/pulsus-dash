@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.28-rc · 2026-12-09 |
+| **Version** | 1.29-rc · 2026-12-09 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -85,7 +85,7 @@ conventions of §4.0.
 | [ALR-077](../product/07-alerting.md#alr-077--silences-with-preview-reason-and-audit) | §4.6 `silences` require `reason`; audit (§4.7) | `itest:silence-reason-audit` |
 | [ALR-078](../product/07-alerting.md#alr-078--maintenance-windows) | §4.6 `maintenance_windows` with RRULE and scope | `itest:maintenance-rrule` |
 | [ALR-082](../product/07-alerting.md#alr-082--monthly-noise-report) | §4.6 `noise_reports`, inputs from §4.13 | `itest:noise-report-sections` |
-| [ALR-084](../product/07-alerting.md#alr-084--alert-history-in-postgres) | §4.13.1–§4.13.2 and §4.13.6 (#576 part A) monthly partitions, retention class 13 months, drop (§4.11) | `itest:retention-drop` (14 months seeded → oldest queryable is 13 months); `itest:no-pulsusdb-writes` |
+| [ALR-084](../product/07-alerting.md#alr-084--alert-history-in-postgres) | §4.13.1–§4.13.2 and §4.13.6 (#576 part A) monthly partitions, retention class 13 months, drop (§4.11); per-organisation classes 3–37 months, the policy floor in RLS and the converge job (T11-009, T11-010, #641) | `itest:retention-drop` (14 months seeded → oldest queryable is 13 months; per class, #641); `itest:retention-converge`; `itest:retention-old-binary`; `itest:no-pulsusdb-writes` |
 | [ALR-085](../product/07-alerting.md#alr-085--history-queryable-as-telemetry) | §4.13 indexes for the virtual sources; §5.3 read contracts | `itest:virtual-source-alerts` (query matches transition table; PulsusDB query log empty) |
 | [ALR-087](../product/07-alerting.md#alr-087--alerting-survives-without-pulsusdb-ingest) | §4.13 all alert history in Postgres; nothing on the ingest path | `itest:alerting-no-ingest` |
 | [AI-013](../product/06-ai-copilot.md#ai-013--how-i-got-here-and-cost) | §4.7 `ai_sessions` tokens/cost, `tool_call_log` timings | `itest:ai-cost-ledger` |
@@ -1213,17 +1213,38 @@ the call with `audit_partition_collision` (SQLSTATE `PD001`). Migration 2 revoke
 `schema_create_grant` (SQLSTATE `PD002`) while any role other than `pulsus_owner` may create in
 `public`.
 
+*Retention classes (#641, migration 25):* the alerting maintenance drops an expired leaf of any
+class parent only after it locks the class parent (`ONLY`) and the leaf in `ACCESS EXCLUSIVE` mode
+(5 s lock timeout; an insert locks the class parent before its leaf, so the order is the same) and
+then probes, under that lock, for rows an organisation of another class still needs (rows of that
+class at or above the organisation's own floor, not yet moved). A leaf with such rows is **held**
+(kept, no time limit); one not locked within 5 s is **busy** and retried on the next run. Both are
+counted (`held`, `busy`) and exported ([T19](T19-deployment.md) §4.10).
+
 #### T11-009 — Per-org retention through retention classes
 **MUST** — Per-org retention MUST be implemented as **retention classes**: each derived-state table
 is `PARTITION BY LIST (rclass)`, and each class is sub-partitioned `BY RANGE` on time. Every row is
-stamped at insert with its org's current class for that domain (from `retention_policies`, cached
-in `Db::tx`). Dropping a class's expired time partition enforces that class's retention for every
+stamped at insert with its org's current class for that domain (from `retention_policies`, read
+once per transaction by `pulsus_bind_org`, which sets `pulsus.rclass.<domain>`; inserts stamp
+`pulsus_rclass('<domain>')`, and an unset class fails the insert). Dropping a class's expired time partition enforces that class's retention for every
 org in it.
 
 ```sql
-CREATE TABLE retention_policies (org_id uuid, domain text, rclass smallint NOT NULL,
-  changed_at timestamptz NOT NULL, PRIMARY KEY (org_id, domain));
-  -- domain: alert_history | anomaly | pyramids | change_events | eval_health | audit
+-- as built (#641, migration 25); the other domains (anomaly, pyramids, change_events, audit)
+-- are added with their tables
+CREATE TABLE retention_policies (org_id uuid NOT NULL REFERENCES orgs (id),
+  domain text NOT NULL CHECK (domain IN ('alert_history','eval_health')),
+  rclass bigint NOT NULL, changed_at timestamptz NOT NULL, changed_by uuid,
+  floor_min timestamptz, converged_at timestamptz,
+  purged_rows bigint NOT NULL DEFAULT 0, moved_rows bigint NOT NULL DEFAULT 0,
+  CHECK ((domain = 'alert_history' AND rclass IN (3,6,13,25,37))
+      OR (domain = 'eval_health' AND rclass IN (30,90))),
+  PRIMARY KEY (org_id, domain));
+-- the converge job's rotation: one row per (policy, unit), the policy version of the visit
+CREATE TABLE retention_progress (org_id uuid NOT NULL, domain text NOT NULL, tbl text NOT NULL,
+  last_worked_at timestamptz NOT NULL, clean boolean NOT NULL, changed_at timestamptz NOT NULL,
+  PRIMARY KEY (org_id, domain, tbl),
+  FOREIGN KEY (org_id, domain) REFERENCES retention_policies ON DELETE CASCADE);
 
 -- example: alert_transitions, class 13 (months), monthly sub-partitions
 CREATE TABLE alert_transitions_r13 PARTITION OF alert_transitions
@@ -1240,7 +1261,7 @@ CREATE TABLE alert_transitions_r13_2026_11 PARTITION OF alert_transitions_r13
 | `anomaly` | `anomaly_scores`, `anomaly_baselines` | Day | 7, 14, **30**, 90 days | 30 days ([11](../product/11-enterprise.md) Table 6.2) |
 | `pyramids` | `pyramid_tiles` | Day | 3, **7**, 14 days | 7 days, regenerated on demand |
 | `change_events` | `entity_change_events` | Week | 30, **90**, 180, 400 days | 90 days |
-| `eval_health` | `rule_eval_stats` | Day | **30**, 90 days | 30 days |
+| `eval_health` | `rule_eval_stats` | Day | **30**, 90 days (90 staged: schema and converge support it, the API refuses it with 422 until #667) | 30 days |
 | `audit` | `audit_events` | Month | 3, 6, **13**, 25, 37, 61, 84 months | 13 months (org policy 3–84) |
 
 Fixed classes keep the partition count bounded (worst case for one table: the sum of its classes'
@@ -1261,15 +1282,44 @@ CREATE POLICY org_isolation ON alert_transitions
   WITH CHECK (org_id = pulsus_org());
 ```
 
+*As built (#641, migration 25):* the policy of every retention-managed alerting table also
+requires the organisation's **committed policy floor**, so the database enforces it for every
+binary, the previous release included:
+
+```sql
+USING (org_id = pulsus_org() AND at >= pulsus_floor('alert_history')
+       AND at OPERATOR(public.>=|) (SELECT pulsus_policy_floor('alert_history')))
+```
+
+`pulsus_policy_floor` reads the organisation's `retention_policies` row (the default class without
+one) and no session setting, so no session can lower it; as an uncorrelated scalar subquery it runs
+once per statement (an InitPlan) against the statement's snapshot, so under `READ COMMITTED` a
+change applies from a bound transaction's next statement. `>=|` is `timestamptz >=`
+(`timestamptz_ge`, leakproof) with the estimator `neqsel`, which estimates that nearly every row
+passes the unknown InitPlan value; row estimates, index conditions and partition pruning come from
+the session floor. Trade-off: for a session whose floor is below the policy's (a previous-release
+binary, or a hand-set value) the policy floor is enforced by a filter rather than by pruning:
+correct, only slower. A floor is `greatest(now − retention, floor_min)` in UTC.
+
 **Changing an org's retention:**
-- **Shorter:** new rows get the new class at once; the floor hides older rows at once; a purge job
-  (`pulsus_maint`) deletes that org's rows older than the new retention from its previous classes
-  in batches of 10k by primary-key prefix `(org_id, rclass, at)`, and is audited. This is the only
-  `DELETE` on derived state, and it is bounded to one org.
-- **Longer:** new rows get the new class; a background job moves the org's existing rows by
-  `UPDATE … SET rclass = <new>` in batches (Postgres executes this as a cross-partition move),
-  oldest first. Rows that had already expired under the old retention are gone; the admin UI says
-  so.
+- **Shorter:** new rows get the new class at once; the floor hides older rows at once; the
+  converge job deletes that org's rows of other classes below the new floor **and moves the rest**
+  to the new class.
+- **Longer:** new rows get the new class; `floor_min` keeps the shorter class's floor of the change,
+  so rows that had already expired under the old retention stay hidden (they may already be
+  dropped); the converge job moves the org's other rows to the new class.
+- **The converge job** is `pulsus_retention_converge(unit, lim)`, a `pulsus_owner` definer (not
+  `pulsus_maint`): it locks the policy row, then, only while `pulsus.retention_converge` is set and
+  only for the bound organisation, purges and moves batches of at most 10,000 rows (1,000 jobs),
+  oldest first, `FOR UPDATE SKIP LOCKED`, each move one `DELETE … RETURNING` into `INSERT`
+  statement. Live rows are skipped: a live delivery job's rows, and the current and previous
+  hour's stats (merged on conflict). `notification_job_log` and `alert_notifications` move **per
+  job as one unit**, so every commit leaves a job's log row and members in one class. Every
+  (policy, unit) pair is re-checked on every daily run, least recently worked first, with its own
+  quota; the unit's progress (`retention_progress`) is written under the policy row's lock with
+  its `changed_at`, and a change is marked converged (and audited) only when every unit is clean
+  under the current version. Late writes in an earlier class are moved by the next run; their
+  leaves are held meanwhile (T11-008).
 
 #### T11-021 — Partitions exist ahead of time
 **MUST** — The maintenance job MUST keep partitions created at least 2 grains ahead (7 days ahead
@@ -1283,6 +1333,12 @@ low-horizon alert is the `/readyz` check `audit_partitions` plus the error recor
 (503) after 3 consecutive failed runs or when the current month has no valid leaf; `low` (200)
 after 1 or 2 failed runs or with a horizon of 0 or 1 month, below the 2 grains this rule requires;
 otherwise `ok`. Operators alert on `audit_partitions != ok`.
+
+*Retention classes (#641):* for each alerting table and class in use (the domain's default and
+every class in `retention_policies`) the maintenance creates the class parent `<table>_r<class>`
+when absent and keeps its leaves from the class's retention back (the **past window**, where the
+converge job moves older rows) to the horizon: months −class … +3, days −class … +7. A relation with
+a class parent's or leaf's name that is not the expected partition fails with `PD001`.
 
 **Table 4.11b — Retention of other tables**
 
@@ -1749,7 +1805,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
   zero rows or a privilege error (T11-026).
 - `itest:retention-drop`: 14 months of synthetic transitions → after maintenance, partitions older
   than 13 months are gone and nothing older than 13 months is visible; same for each domain.
-- `itest:retention-class-change`: shorten and lengthen an org's class; verify floor, purge and
+- `itest:retention-class-change` (built as `itest:retention-converge`, #641): shorten and lengthen an org's class; verify floor, purge and
   move.
 - `itest:no-pulsusdb-writes`: storyboard and RCA replay runs against a PulsusDB proxy that records
   writes; only self-telemetry and the configured audit export appear.
@@ -1866,3 +1922,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.26-rc | 2026-12-08 | #633 (migration 22): §4.6 `members.capabilities`, `delivery_activation` and its `members_noncapable` trigger, `pulsus_limits_active()`, `pulsus_digest_backlog()`, the digest jobs' `digest_due_at` and `digest_lifetime`, the `rate_limits_inactive` kind, and the tables `notify_rate_buckets`, `notify_integration_hosts`, `notify_digests`, `notify_digest_members` |
 | 1.27-rc | 2026-12-09 | #640 (migration 23): §4.6 `alert_instances.episode` and `acked_episode`, the triggers `alert_instances_episode`, `alert_instances_feed` and `alert_instances_feed_update` (NOTIFY `dash_alert_feed`), `alert_ack_seq` (with `pruned_through`) and `alert_ack_log` (7 days, contiguous-prefix prune), `DeleteInstances` deletes Normal rows only; §4.13.1 human ack rows (UUIDv4, fencing 0, `from_since` the episode's start, no interval closed) |
 | 1.28-rc | 2026-12-09 | #530 (migration 24): §4.6 `alert_rule_versions.author_name` (the author's display name then; `NULL` for the local principal and older rows) and its `CHECK`, validated by a follow-up; the audit action `alert_rule.detach` |
+| 1.29-rc | 2026-12-09 | #641 (migration 25): T11-009 `retention_policies` and `retention_progress` as built (`rclass bigint`, two domains now), classes read in `pulsus_bind_org` and stamped by `pulsus_rclass`; Table 4.11a `eval_health` 90 days staged until #667; T11-010 the committed policy floor in the RLS qual (any binary), `floor_min`, shorter changes also move, the `pulsus_owner` converge definer instead of `pulsus_maint`, live rows skipped, per-job moves of the job log and its members, versioned progress and fair rotation; T11-008 the locked hold probe before a drop, held and busy leaves; T11-021 the past window per class in use |

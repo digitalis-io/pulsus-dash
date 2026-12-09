@@ -77,10 +77,11 @@ func (q *Queries) ActiveInstanceKeys(ctx context.Context, arg ActiveInstanceKeys
 const freezeJobLog = `-- name: FreezeJobLog :execrows
 INSERT INTO notification_job_log (org_id, rclass, at, job_id, contact_point_id, integration_uid, integration_kind, route_id,
   reason, alerts, truncated, outcome, attempts, frozen_at, finished_at)
-SELECT j.org_id, 13, j.created_at, j.id, j.contact_point_id, j.integration_uid, $1::text,
+SELECT j.org_id, pulsus_rclass('alert_history'), j.created_at, j.id, j.contact_point_id, j.integration_uid, $1::text,
   $2::text, $3::text, $4::bigint, $5::bigint,
   CASE j.status WHEN 'pending' THEN 'retrying' ELSE j.status END, j.attempt, now(), j.done_at
 FROM delivery_jobs j WHERE j.org_id = $6 AND j.id = $7 AND j.kind = 'notification'
+  AND NOT EXISTS (SELECT 1 FROM notification_job_log l WHERE l.org_id = j.org_id AND l.job_id = j.id)
 ON CONFLICT DO NOTHING
 `
 
@@ -96,7 +97,8 @@ type FreezeJobLogParams struct {
 
 // FreezeJobLog writes a notification job's log row in the transaction that freezes its body:
 // the outcome and attempts as the job has them now (a pending job reads retrying, as the trigger
-// maps it), at its created_at. A test job writes nothing.
+// maps it), at its created_at, in the organisation's alert_history class. A test job, and a job
+// that already has a log row in any class, writes nothing.
 func (q *Queries) FreezeJobLog(ctx context.Context, arg FreezeJobLogParams) (int64, error) {
 	result, err := q.db.Exec(ctx, freezeJobLog,
 		arg.IntegrationKind,
@@ -115,7 +117,7 @@ func (q *Queries) FreezeJobLog(ctx context.Context, arg FreezeJobLogParams) (int
 
 const freezeMembers = `-- name: FreezeMembers :execrows
 INSERT INTO alert_notifications (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at, sent_as, alert_state)
-SELECT j.org_id, 13, j.created_at, j.id, u.rule_id, u.labels_hash, u.starts_at, u.sent_as, u.alert_state
+SELECT j.org_id, pulsus_rclass('alert_history'), j.created_at, j.id, u.rule_id, u.labels_hash, u.starts_at, u.sent_as, u.alert_state
 FROM delivery_jobs j, ROWS FROM (
     unnest($1::uuid[]),
     unnest($2::bytea[]),
@@ -305,7 +307,7 @@ FROM (SELECT x.org_id, x.rclass, x.at, x.job_id, x.labels_hash, x.starts_at, x.s
       ORDER BY x.at DESC, x.job_id DESC, x.labels_hash DESC, x.starts_at DESC LIMIT $10) n
 CROSS JOIN LATERAL (SELECT l.reason, l.route_id, l.integration_uid, l.integration_kind, l.outcome, l.attempts, l.finished_at, l.truncated,
     l.contact_point_id FROM notification_job_log l
-  WHERE l.org_id = n.org_id AND l.rclass = n.rclass AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+  WHERE l.org_id = n.org_id AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
 LEFT JOIN contact_points c ON c.org_id = n.org_id AND c.id = j.contact_point_id
 ORDER BY n.at DESC, n.job_id DESC, n.labels_hash DESC, n.starts_at DESC
 `
@@ -670,7 +672,7 @@ FROM (SELECT x.org_id, x.rclass, x.at, x.job_id, x.labels_hash, x.starts_at, x.s
       ORDER BY x.at DESC, x.job_id DESC, x.starts_at DESC LIMIT 1) n
 CROSS JOIN LATERAL (SELECT l.reason, l.route_id, l.integration_uid, l.integration_kind, l.outcome, l.attempts, l.finished_at, l.truncated,
     l.contact_point_id FROM notification_job_log l
-  WHERE l.org_id = n.org_id AND l.rclass = n.rclass AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+  WHERE l.org_id = n.org_id AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
 LEFT JOIN contact_points c ON c.org_id = n.org_id AND c.id = j.contact_point_id
 ORDER BY n.at DESC, n.job_id DESC, n.labels_hash DESC, n.starts_at DESC
 `
@@ -898,7 +900,7 @@ FROM (SELECT x.org_id, x.rclass, x.at, x.job_id, x.labels_hash, x.starts_at, x.s
       ORDER BY x.at DESC, x.job_id DESC, x.labels_hash DESC, x.starts_at DESC LIMIT $9) n
 CROSS JOIN LATERAL (SELECT l.reason, l.route_id, l.integration_uid, l.integration_kind, l.outcome, l.attempts, l.finished_at, l.truncated,
     l.contact_point_id FROM notification_job_log l
-  WHERE l.org_id = n.org_id AND l.rclass = n.rclass AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+  WHERE l.org_id = n.org_id AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
 LEFT JOIN contact_points c ON c.org_id = n.org_id AND c.id = j.contact_point_id
 ORDER BY n.at DESC, n.job_id DESC, n.labels_hash DESC, n.starts_at DESC
 `
@@ -936,8 +938,8 @@ type RuleNotificationsRow struct {
 }
 
 // RuleNotifications is a rule's alert notifications in [from, to), newest first, keyset on the
-// primary key (rule_id is fixed), with each one's job log row by its primary key and contact
-// point: the page is cut first, then each row reads its own log row (one leaf, by index; the
+// primary key (rule_id is fixed), with each one's job log row (by job, in whichever retention
+// class it is: a converge batch moves a job's log row and members together) and contact point: the page is cut first, then each row reads its own log row (one leaf, by index; the
 // LIMIT keeps the lateral read a per-row lookup the planner cannot turn into a join of the log).
 func (q *Queries) RuleNotifications(ctx context.Context, arg RuleNotificationsParams) ([]RuleNotificationsRow, error) {
 	rows, err := q.db.Query(ctx, ruleNotifications,

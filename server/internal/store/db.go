@@ -43,6 +43,10 @@ type Db struct {
 	lease         *pgxpool.Pool
 	leasePassword string
 	role          string
+
+	// bindDefaults binds transactions with the default classes' settings instead of
+	// pulsus_bind_org: set only by tests on an older schema (BindDefaultsForTest, itest builds).
+	bindDefaults bool
 }
 
 // InstallState is the record of the first-run seed (table install_state, non-tenant).
@@ -193,19 +197,37 @@ func (d *Db) MaintainAuditPartitions(ctx context.Context, monthsAhead int) (Part
 	return r, nil
 }
 
-// MaintainAlertingPartitions runs public.pulsus_alerting_partitions_maintain (#569, T11-008): it
-// creates the class-13 alert_transitions leaves for the current UTC month and 3 months ahead and
-// the class-30 rule_eval_stats leaves for the current UTC day and 7 days ahead, and detaches and
-// drops leaves whose whole range is older than 13 months or 30 days. It runs outside Tx: the
-// definer reads no tenant row. A relation with a leaf's name that is not the expected partition
-// fails with SQLSTATE PD001 (alerting_partition_collision). Horizon is not reported (0).
+// MaintainAlertingPartitions runs public.pulsus_alerting_partitions_maintain (#569, #641, T11-008):
+// per history table and retention class in use it keeps the class parent and its leaves from the
+// class's retention back to 3 months ahead (7 days for the daily stats), and detaches and drops a
+// leaf whose whole range is older than its class's retention unless another class's organisation
+// still needs rows in it (Held) or it could not be locked within 5 s (Busy). It runs outside Tx:
+// the definer returns counts only. A relation with a leaf's or class parent's name that is not the
+// expected partition fails with SQLSTATE PD001 (alerting_partition_collision). Horizon is not
+// reported (0).
 func (d *Db) MaintainAlertingPartitions(ctx context.Context) (PartitionReport, error) {
 	var r PartitionReport
-	err := d.pool.QueryRow(ctx, "SELECT created, dropped FROM public.pulsus_alerting_partitions_maintain()").Scan(&r.Created, &r.Dropped)
+	err := d.pool.QueryRow(ctx, "SELECT created, dropped, held, busy FROM public.pulsus_alerting_partitions_maintain()").
+		Scan(&r.Created, &r.Dropped, &r.Held, &r.Busy)
 	if err != nil {
 		return PartitionReport{}, scrub(fmt.Errorf("store: alerting partitions: %w", err), d.password)
 	}
 	return r, nil
+}
+
+// RetentionPending lists every (policy of a live organisation, converge unit) pair, least
+// recently worked first (pulsus_retention_pending). It reads no tenant row's data.
+func (d *Db) RetentionPending(ctx context.Context) ([]RetentionWork, error) {
+	rows, err := dbgen.New(d.pool).RetentionPending(ctx)
+	if err != nil {
+		return nil, scrub(fmt.Errorf("store: retention pending: %w", err), d.password)
+	}
+	out := make([]RetentionWork, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, RetentionWork{Org: core.OrgID(r.OrgID.Bytes), Domain: core.RetentionDomain(r.Domain), Unit: r.Tbl,
+			ChangedAt: pgTime(r.ChangedAt), Converged: r.ConvergedAt.Valid})
+	}
+	return out, nil
 }
 
 // RulesForEval lists every live rule of every organisation (rules_for_eval(1, 0); sharding,

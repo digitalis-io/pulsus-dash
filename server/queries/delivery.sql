@@ -88,7 +88,7 @@ RETURNING attempt;
 -- name: InsertDelivery :exec
 INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id,
   integration_idx, integration_kind, attempt, status, reason, payload_hash, error, error_class, job_id, fencing)
-VALUES (sqlc.arg(org_id), 13, now(), sqlc.arg(id), sqlc.arg(group_key), sqlc.arg(route_id), sqlc.arg(route_path)::text[],
+VALUES (sqlc.arg(org_id), pulsus_rclass('alert_history'), now(), sqlc.arg(id), sqlc.arg(group_key), sqlc.arg(route_id), sqlc.arg(route_path)::text[],
   sqlc.narg(contact_point_id), sqlc.narg(integration_idx), sqlc.narg(integration_kind), sqlc.arg(attempt), sqlc.arg(status),
   sqlc.narg(reason), sqlc.narg(payload_hash), sqlc.narg(error), sqlc.narg(error_class), sqlc.narg(job_id), sqlc.arg(fencing));
 

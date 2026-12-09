@@ -108,6 +108,9 @@ var fixtures = map[string]rlsFixture{
 	"alert_ack_seq": {"org_id", "INSERT INTO alert_ack_seq (org_id, seq) SELECT $1, 1 WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
 	"alert_ack_log": {"org_id", `INSERT INTO alert_ack_log (org_id, seq, at, rule_id, labels_hash, acked, actor_kind, actor_id)
 		SELECT $1, 1, now(), $2, '\x0102030405060708', true, 'local', gen_random_uuid() WHERE $3::text IS NOT NULL`},
+	// The retention classes (#641): the default class, so the history fixtures stay visible.
+	"retention_policies": {"org_id", "INSERT INTO retention_policies (org_id, domain, rclass, changed_at) SELECT $1, 'alert_history', 13, now() WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
+	"retention_progress": {"org_id", "INSERT INTO retention_progress (org_id, domain, tbl, last_worked_at, clean, changed_at) SELECT $1, p.domain, $3, now(), true, p.changed_at FROM retention_policies p WHERE p.org_id = $1 AND $2::uuid IS NOT NULL"},
 }
 
 // insertOrder respects foreign keys.
@@ -117,7 +120,8 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 	"notification_job_log", "alert_notifications",
 	"pipeline_alerts", "pipeline_notify_state", "pipeline_lanes", "pipeline_member_sent", "pipeline_integration_health", "pipeline_integration_outcomes",
 	"heartbeat_state", "deployment_heartbeat", "notification_policies", "notify_rate_buckets", "notify_integration_hosts", "notify_digests", "notify_digest_members",
-	"alert_ack_seq", "alert_ack_log"}
+	"alert_ack_seq", "alert_ack_log",
+	"retention_policies", "retention_progress"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).

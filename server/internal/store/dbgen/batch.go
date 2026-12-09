@@ -19,7 +19,7 @@ var (
 
 const upsertEvalStat = `-- name: UpsertEvalStat :batchexec
 INSERT INTO rule_eval_stats (org_id, rclass, hour, rule_id, evals, errors, late, missed, missed_ranges, dur_sum_ms, dur_max_ms)
-VALUES (pulsus_org(), 30, $1, $2, 1, $3::int, $4::int, $5::int,
+VALUES (pulsus_org(), pulsus_rclass('eval_health'), $1, $2, 1, $3::int, $4::int, $5::int,
   $6::jsonb, $7::bigint, $8::int)
 ON CONFLICT (org_id, rclass, hour, rule_id) DO UPDATE SET evals = rule_eval_stats.evals + 1,
   errors = rule_eval_stats.errors + EXCLUDED.errors, late = rule_eval_stats.late + EXCLUDED.late,
@@ -45,7 +45,7 @@ type UpsertEvalStatParams struct {
 	DurMaxMs int32
 }
 
-// UpsertEvalStat adds one rule tick to the row of its hour (class 30): the counters and the
+// UpsertEvalStat adds one rule tick to the row of its hour (the organisation's eval_health class): the counters and the
 // duration sum add, the maximum is kept, and a missed range is appended (never truncated).
 func (q *Queries) UpsertEvalStat(ctx context.Context, arg []UpsertEvalStatParams) *UpsertEvalStatBatchResults {
 	batch := &pgx.Batch{}

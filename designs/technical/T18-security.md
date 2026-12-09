@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-04 |
+| **Version** | 1.18-rc · 2026-12-09 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -642,7 +642,9 @@ a value over 64 KiB, or an output that would pass 64 KiB, is `[redacted-oversize
 reads the policy's version in each render's transaction, so a saved policy applies to every later
 render on every replica; an unusable document fails closed. Admins edit it through
 `/api/dash/v1/redaction-policy` (audited). The permission `redaction.write` (Admin) is added to
-what #391 must provide. The field policy (ENT-008) and the AI switch above remain to be built;
+what #391 must provide. Likewise `retention.write` (Admin, #641): reading and changing an
+organisation's retention classes (`GET`/`PUT /api/dash/v1/retention`, audited;
+[T11](T11-postgres-schema.md) T11-009). The field policy (ENT-008) and the AI switch above remain to be built;
 the document is the model they reuse.
 
 ### 4.11 Supply chain
@@ -859,6 +861,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.15-rc | 2026-12-03 | #572: §0 and T18-021 the Go `internal/egress` for deliveries (dial-time address check, cluster CIDRs, per-organisation exceptions instead of a deployment-wide private-range allowlist, transports per organisation, no proxy, no redirects); T18-024 the `redact.Policy` hook in `Notifier.Render`, fail closed, with a default policy until #604 |
 | 1.16-rc | 2026-12-03 | #604: T18-024 as built for notifications: one versioned policy per organisation over a non-removable floor (keys, secret, card, IBAN, e-mail), tenants only add (keys, phone on, ip off, capped RE2 rules), merged spans and masks, the version read per render, fail closed; permission `redaction.write` (Admin) for #391 |
 | 1.17-rc | 2026-12-04 | #574: §0 and T18-021 egress `Dial` and `TLSConfig` for SMTP relays under the same policy, `egress.allow_plain_smtp`, the `egress-dial` lint; T18-030 the `smtp_reply` class, receiver reasons from a closed list, the bounded SMTP reply reader keeping codes only |
+| 1.18-rc | 2026-12-09 | #641: permission `retention.write` (Admin) for the retention class routes, for #391 to provide |
 
 **Changes versus the draft:**
 1. **Execution identity (ALR-080, SCN-021).** The draft said actions execute with the action's

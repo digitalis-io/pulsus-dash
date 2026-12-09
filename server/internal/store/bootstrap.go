@@ -20,12 +20,13 @@ func nullText(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != 
 // install_state in one organisation-bound transaction (pulsus_owner is subject to FORCE RLS;
 // WITH CHECK passes because Tx binds the new organisation first). It reports false, writing nothing, when a seed exists.
 // Migrate calls it under the migration lock.
-func seedBootstrap(ctx context.Context, ownerURL string, seed core.BootstrapSeed) (core.OrgID, bool, error) {
+func seedBootstrap(ctx context.Context, ownerURL string, seed core.BootstrapSeed, bindDefaults bool) (core.OrgID, bool, error) {
 	d, err := Open(ctx, ownerURL, 2)
 	if err != nil {
 		return core.OrgID{}, false, err
 	}
 	defer d.Close()
+	d.bindDefaults = bindDefaults
 	org, err := core.NewOrgID()
 	if err != nil {
 		return core.OrgID{}, false, fmt.Errorf("store: new organisation id: %w", err)

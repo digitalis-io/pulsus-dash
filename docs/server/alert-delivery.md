@@ -397,7 +397,8 @@ same decision row ("not sent within delivery lifetime") the worker writes.
   ([refusals](#refusals)).
 - **Pruning.** `serve`'s 24 h maintenance run deletes finished jobs older than
   `alerting.delivery.keep_done`, at most 10 000 per organisation and run. Attempt rows stay for
-  the `alert_history` retention (13 months).
+  the organisation's `alert_history` retention (13 months by default,
+  [retention classes](retention.md)).
 
 ## Metrics
 

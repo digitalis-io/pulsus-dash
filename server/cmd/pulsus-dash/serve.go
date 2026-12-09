@@ -44,6 +44,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+	"github.com/digitalis-io/pulsus-dash/server/internal/retention"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/telemetry"
@@ -259,6 +260,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		},
 	})
 	partitions := &core.PartitionState{}
+	ret := retention.New(db, logger, reg)
 	// The status route (T16-039) answers 503 until the candidate exists (step 8c).
 	status := &statusRef{}
 	// The live alert feed (#640): one hub per process, LISTENing on its own lease connection; its
@@ -291,8 +293,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger}),
 			AlertHistory: history.New(db, loader, sec).WithLogger(logger), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
-			AlertingStatus: status.Status,
-			HTTP2Limits:    gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
+			AlertingStatus: status.Status, Retention: ret,
+			HTTP2Limits: gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -316,29 +318,21 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	maintCtx, stopMaint := context.WithCancel(ctx)
 	maintDone := make(chan struct{})
 	keepDone := time.Duration(cfg.Alerting.Delivery.KeepDone)
-	// Retention runs whether delivery is enabled or not: finished jobs and the dispatcher's expired
-	// state go; pending events stay for a later enablement.
+	// Retention runs whether delivery is enabled or not: the ack log's expired rows, finished jobs,
+	// the dispatcher's expired state and the retention classes' earlier-class rows go; pending
+	// events stay for a later enablement.
+	jobs := deliveryJobPruner{prune: func(ctx context.Context, keep time.Duration) (int64, error) { return notify.PruneJobs(ctx, db, keep) }, keep: keepDone}
 	prune := func(ctx context.Context) {
-		if n, err := notify.PruneJobs(ctx, db, keepDone); err != nil {
-			logger.ErrorContext(ctx, "alerting_delivery_prune_failed", "error", err.Error())
-		} else {
-			logger.InfoContext(ctx, "delivery jobs pruned", "deleted", n)
-		}
 		if n, err := feed.PruneAckLog(ctx, db, feed.AckLogKeep, time.Now()); err != nil {
 			logger.ErrorContext(ctx, "alerting_ack_log_prune_failed", "error", err.Error())
 		} else {
 			logger.InfoContext(ctx, "ack log pruned", "deleted", n)
 		}
-		if c, err := disp.Prune(ctx, time.Now()); err != nil {
-			logger.ErrorContext(ctx, "alerting_dispatch_prune_failed", "error", err.Error())
-		} else {
-			logger.InfoContext(ctx, "dispatch state pruned", "events", c.Events, "nflog", c.Nflog, "lineages", c.Lineages, "episodes", c.Episodes, "pause_spans", c.PauseSpans,
-				"rate_buckets", c.RateBuckets, "digests", c.Digests)
-		}
+		pruneAll(ctx, jobs, disp, ret, logger)
 	}
 	go func() {
 		defer close(maintDone)
-		maintainAuditPartitions(maintCtx, db, logger, partitions, e.AuditEvery, e.AuditRetry, prune, e.AuditRan)
+		maintainAuditPartitions(maintCtx, db, logger, partitions, ret, e.AuditEvery, e.AuditRetry, prune, e.AuditRan)
 	}()
 	// 8d. The delivery worker runs past the signal; Shutdown drains it (ADR-0073 §9 step 4).
 	workerDone := make(chan struct{})

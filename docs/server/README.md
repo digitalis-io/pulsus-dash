@@ -13,7 +13,8 @@ The [alert evaluator core](alert-core.md) is the pure state machine that the
 [alert query source](alert-query-source.md) answers each rule tick from PulsusDB. Every process
 runs the [alert delivery](alert-delivery.md) worker, which sends notifications through the
 [generic webhook](webhook.md), [Slack](slack.md) and [email](email.md) integrations and the
-[egress client](egress.md). The
+[egress client](egress.md). How long each organisation keeps its alert history is its
+[retention class](retention.md). The
 [alerting overview](alerting.md) lists these pages in reading order with the data model.
 It serves the PromQL query, completion and data-source check routes from PulsusDB through its one
 client ([the PulsusDB page](pulsusdb.md)); start-up and readiness never contact PulsusDB

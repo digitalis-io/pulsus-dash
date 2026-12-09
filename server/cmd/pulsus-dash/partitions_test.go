@@ -6,9 +6,13 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/dispatch"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/retention"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -61,7 +65,7 @@ func TestMaintainOnce(t *testing.T) {
 	collision := errors.New("audit_partition_collision: public.audit_events_r13_2027_01 exists but is not the expected partition (SQLSTATE PD001)")
 
 	ok := &fakeMaintainer{rep: store.PartitionReport{Created: 1, Dropped: 0, Horizon: 3}}
-	if err := maintainOnce(ctx, ok, logger, state); err != nil {
+	if err := maintainOnce(ctx, ok, logger, state, nil); err != nil {
 		t.Fatalf("maintainOnce = %v", err)
 	}
 	if got := state.Check(); got != "ok" {
@@ -72,7 +76,7 @@ func TestMaintainOnce(t *testing.T) {
 	}
 
 	failing := &fakeMaintainer{err: collision, horizon: 3}
-	if err := maintainOnce(ctx, failing, logger, state); err == nil {
+	if err := maintainOnce(ctx, failing, logger, state, nil); err == nil {
 		t.Error("maintainOnce with a failing maintain = nil, want the error")
 	}
 	if got := state.Check(); got != "low" {
@@ -81,20 +85,20 @@ func TestMaintainOnce(t *testing.T) {
 	if recs := logRecords(t, out); strings.Join(recs, ";") != "ERROR audit_partitions_failed;ERROR audit_partition_horizon_low;INFO alerting partitions" {
 		t.Errorf("after 1 failure: records %v", recs)
 	}
-	_ = maintainOnce(ctx, failing, logger, state)
-	_ = maintainOnce(ctx, failing, logger, state)
+	_ = maintainOnce(ctx, failing, logger, state, nil)
+	_ = maintainOnce(ctx, failing, logger, state, nil)
 	if got := state.Check(); got != "error" {
 		t.Errorf("after 3 failures: Check() = %q, want error", got)
 	}
 	logRecords(t, out)
-	if err := maintainOnce(ctx, ok, logger, state); err != nil || state.Check() != "ok" {
+	if err := maintainOnce(ctx, ok, logger, state, nil); err != nil || state.Check() != "ok" {
 		t.Errorf("recovery: %v, Check() = %q; want ok", err, state.Check())
 	}
 	logRecords(t, out)
 
 	fresh := &core.PartitionState{}
 	both := &fakeMaintainer{err: errors.New("down"), horizonErr: errors.New("down")}
-	_ = maintainOnce(ctx, both, logger, fresh)
+	_ = maintainOnce(ctx, both, logger, fresh, nil)
 	if _, known := fresh.Horizon(); fresh.Check() != "low" || fresh.Failures() != 1 || known {
 		t.Errorf("both failing on a fresh state: Check() = %q, failures %d, known %v; want low, 1, false", fresh.Check(), fresh.Failures(), known)
 	}
@@ -104,10 +108,59 @@ func TestMaintainOnce(t *testing.T) {
 
 	// #569: the run fails when the alerting maintenance does; the audit state is unaffected.
 	alerting := &fakeMaintainer{rep: store.PartitionReport{Horizon: 3}, alertErr: errors.New("alerting_partition_collision")}
-	if err := maintainOnce(ctx, alerting, logger, state); err == nil {
+	if err := maintainOnce(ctx, alerting, logger, state, nil); err == nil {
 		t.Error("maintainOnce with a failing alerting maintain = nil, want the error")
 	}
 	if recs := logRecords(t, out); strings.Join(recs, ";") != "INFO audit partitions;ERROR alerting_partitions_failed" {
 		t.Errorf("alerting failing: records %v", recs)
+	}
+}
+
+// pruneRecorder records the order of the cleanup's calls.
+type pruneRecorder struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (r *pruneRecorder) add(s string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, s)
+}
+
+type fakeJobs struct {
+	r   *pruneRecorder
+	err error
+}
+
+func (f fakeJobs) PruneJobs(context.Context) (int64, error) { f.r.add("jobs"); return 0, f.err }
+
+type fakeDispatch struct{ r *pruneRecorder }
+
+func (f fakeDispatch) Prune(context.Context, time.Time) (dispatch.PruneCounts, error) {
+	f.r.add("dispatch")
+	return dispatch.PruneCounts{}, nil
+}
+
+type fakeConverge struct{ r *pruneRecorder }
+
+func (f fakeConverge) Converge(context.Context) (retention.ConvergeReport, error) {
+	f.r.add("converge")
+	return retention.ConvergeReport{}, nil
+}
+
+// TestPruneAll (#641 §2, T11-010): the daily cleanup runs the delivery jobs' prune, the
+// dispatcher's and the retention converge job once each, in that order; an error in the first is
+// logged and skips neither of the others.
+func TestPruneAll(t *testing.T) {
+	out := &lockedBuffer{}
+	logger := slog.New(slog.NewJSONHandler(out, nil))
+	r := &pruneRecorder{}
+	pruneAll(context.Background(), fakeJobs{r: r, err: errors.New("jobs down")}, fakeDispatch{r: r}, fakeConverge{r: r}, logger)
+	if got := strings.Join(r.calls, ","); got != "jobs,dispatch,converge" {
+		t.Errorf("calls %s, want jobs,dispatch,converge", got)
+	}
+	if recs := strings.Join(logRecords(t, out), ";"); !strings.Contains(recs, "ERROR alerting_delivery_prune_failed") {
+		t.Errorf("records %s, want the jobs' error logged", recs)
 	}
 }
