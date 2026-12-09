@@ -1108,17 +1108,14 @@ export class StubApi implements Api {
     });
   }
 
-  detachAlertRuleLink(
+  async detachAlertRuleLink(
     uid: string,
     etag: string | null,
     board: string,
     panel: string,
   ): Promise<DetachOutcome> {
-    void uid;
-    void etag;
-    void board;
-    void panel;
-    return Promise.reject(new ApiError('notImplemented', 'detach'));
+    const r = await this.rules();
+    return settle(() => r.detach(uid, etag, board, panel));
   }
 
   async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {

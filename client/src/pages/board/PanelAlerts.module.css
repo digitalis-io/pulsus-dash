@@ -164,6 +164,12 @@
   margin: 0;
 }
 
+/* Why a detach was refused (a managed rule, a missing permission, #530): the Degraded text. */
+.refusal {
+  color: var(--degraded-text);
+  font-size: var(--font-size-xs);
+}
+
 .unavailable {
   display: grid;
   gap: var(--space-1);

@@ -51,6 +51,22 @@ describe('stub rule store (#528 §3.1)', () => {
     expect((await api.listAlertRules({})).items).toHaveLength(2);
   });
 
+  it('detaches a link as the server does (#530 §4)', async () => {
+    const api = new StubApi();
+    const r = await api.createAlertRule(LINKED);
+    const link = LINKED.links?.[0];
+    if (link === undefined) throw new Error('the fixture has no link');
+    const missing = await rejection(api.detachAlertRuleLink(r.uid, r.etag, link.board, 'nope'));
+    expect((missing as ApiError).kind).toBe('notFound');
+    const stale = await rejection(api.detachAlertRuleLink(r.uid, '9', link.board, link.panel));
+    expect(stale).toBeInstanceOf(RuleConflictError);
+    const out = await api.detachAlertRuleLink(r.uid, r.etag, link.board, link.panel);
+    expect(out.kind).toBe('saved');
+    if (out.kind !== 'saved') return;
+    expect([out.rule.version, out.etag, out.rule.spec.links]).toEqual([2, '2', undefined]);
+    expect((await api.getAlertRule(r.uid)).links.count).toBe(0);
+  });
+
   it('creates, saves, conflicts and lists with facets', async () => {
     const api = new StubApi();
     const r1 = await api.createAlertRule(SPEC);
