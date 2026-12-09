@@ -131,6 +131,7 @@ Flags sit beside the state, so an alert can be Firing and flapping at once:
 |---|---|
 | flapping | 6 or more state changes fall in the last 60 minutes. It clears when the count drops below 6 |
 | stale | the last tick kept the state under a `keepLast` policy |
+| acked | someone acknowledged the alert in its current episode ([acknowledging](#acknowledging-an-alert)) |
 | silenced, maintenance | a silence or maintenance window matches. Not built yet (no silences or windows exist) |
 
 **Damping.** With `damping: true`, a flapping instance still records every state change in its
@@ -700,8 +701,9 @@ app come later. Every read needs `alert.rule.read`
 - **History.** `GET …/rules/{uid}/history` lists a rule's state changes and flag changes, newest
   first, over a window (the last 24 hours unless `from` and `to` are given, at most 400 days), for
   the whole rule or one alert, with a summary on the first page: how many times it **fired**
-  (entered firing), how many times it started **flapping**, and its last evaluation. History stays
-  readable after a rule is deleted. It is kept 13 months.
+  (entered firing), how many times it started **flapping**, how many firing episodes were
+  **acked** and the mean time to acknowledge (**MTTA**, below), and its last evaluation. History
+  stays readable after a rule is deleted. It is kept 13 months.
 - **What was sent.** `GET …/rules/{uid}/notifications` lists, for each alert, every notification
   that actually carried it: sent as firing or resolved, through which contact point and
   integration, and the outcome (`retrying`, `delivered`, `failed` or `expired`) with the number of
@@ -712,6 +714,27 @@ app come later. Every read needs `alert.rule.read`
 Pages are cut by an opaque `nextCursor`: follow it until there is none (a page can be short when a
 label filter matches few alerts). After a pause, an alert shows **paused** from the rule's next
 evaluation; after a resume, the first evaluation decides its state again.
+
+### Acknowledging an alert
+
+Acknowledging says "someone is on it". `POST …/rules/{uid}/instances/{instance}/ack` acks one
+alert, `…/unack` removes the ack; both need `alert.ack` and take no body, and answer the alert as
+it now is. Only a **firing**, **nodata** or **error** alert can be acked (anything else is `409`).
+Acking an alert that is already acked, or unacking one that is not, changes nothing.
+
+**An ack lasts one episode.** An episode is one run of an alert in one state. When the alert
+changes state (it resolves, fires again, or goes from firing to error), the ack no longer
+applies: the new episode is not acked and can be acked again. So an ack never hides a later
+problem.
+
+Every ack and unack is recorded: a flag change in the alert's history with who did it, and an
+entry in the audit log. Notifications are not affected: an ack does not stop or start a
+notification. Every open alert view sees an ack within a second through the
+[live alert feed](../server/alert-feed.md).
+
+**MTTA** in a rule's history summary is the mean time from an episode's start to its first ack,
+over the firing episodes that started in the window and were acked before its end; an unack and a
+later ack do not move the first ack. It is absent when nothing was acked.
 
 **Masking is for display only.** Labels, annotations, the rule title, contact point names and
 attempt reasons are masked by the organisation's [redaction policy](#redaction-what-is-masked)
@@ -856,7 +879,8 @@ here.
 | Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
 | Inhibition, the policy's used-by view and import, the policy editor screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Alert state and history API: current alerts, history with its summary, what was sent per alert, attempts; the rule list's state and last evaluation | available ([alert state and history](#alert-state-and-history)) |
-| Acknowledgement, the live alert feed, MTTA and historical replay | coming, [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) |
+| Acknowledgement per episode, the live alert feed (API) and MTTA | available ([acknowledging an alert](#acknowledging-an-alert)) |
+| Historical replay (the state of every alert at a past time) | coming, [#666](https://github.com/digitalis-io/pulsus-dash/issues/666) |
 | History views in the app (rule history, per-instance grid, transition explorer) | coming, [#13](https://github.com/digitalis-io/pulsus-dash/issues/13) |
 | Evaluation watchdog and pipeline meta-alerts to the fallback contact point | available ([when alerting itself fails](#when-alerting-itself-fails)) |
 | Heartbeat (dead-man's switch), per organisation and for the deployment | available ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) |

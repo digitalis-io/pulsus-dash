@@ -82,6 +82,7 @@ linters:
       - { path: 'internal/egress/', text: 'pulsusdb-only', linters: [forbidigo] }   # the deliveries' outbound client (T18-021, #572)
       - { path: 'internal/(egress|pulsusdb)/', text: 'egress-dial', linters: [forbidigo] }   # the policy client; the datasource client (T06-005)
       - { path: 'internal/store/storetest/', text: 'egress-dial', linters: [forbidigo] }   # the itests' Postgres proxy
+      - { path: 'internal/alerting/feed/feedtest/', text: 'egress-dial', linters: [forbidigo] }   # the tests' WebSocket client (#640)
       - { path: '_test\.go$', linters: [forbidigo] }
       - { path: 'internal/gateway/selfcheck\.go$', linters: [forbidigo] }   # T19-002 self-check
       - { path: 'cmd/pulsus-dash/serve\.go$', linters: [forbidigo] }       # its client (2 s, no redirects)

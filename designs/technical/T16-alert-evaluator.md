@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.25-rc · 2026-12-08 |
+| **Version** | 1.26-rc · 2026-12-09 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -92,7 +92,7 @@ SCN-007).
 | [ALR-016](../product/07-alerting.md#alr-016--one-alert-set-across-views) | §4.15 one alert-set feed filtered by Context and alert filter | `e2e:alert-views-same-set` (Alt+1…7 same incident count) |
 | [ALR-018](../product/07-alerting.md#alr-018--container-aggregation) | §4.15 per-instance worst health and incident id for container aggregation | `e2e:container-aggregation` |
 | [ALR-019](../product/07-alerting.md#alr-019--show-what-still-needs-a-human) | §4.15 acked/silenced flags; silenced excluded unless `show_silenced` | `e2e:needs-a-human-filter` |
-| [ALR-020](../product/07-alerting.md#alr-020--acknowledge-from-any-alert-view) | §4.15 ack API, bus fan-out ≤ 1 s, Slack update in place; audit | `e2e:ack-propagation` (≤ 1 s all views and collaborators) |
+| [ALR-020](../product/07-alerting.md#alr-020--acknowledge-from-any-alert-view) | §4.15 ack API, bus fan-out ≤ 1 s, Slack update in place; audit; the ack and unack routes, per-episode acks and the v1 feed's ack frames (#640) | `e2e:ack-propagation` (≤ 1 s all views and collaborators) |
 | [ALR-021](../product/07-alerting.md#alr-021--historical-replay-of-every-view) | §4.15 `state-at` snapshot from history (T11 §5.3) | `itest:alert-replay-at-t` |
 | [ALR-022](../product/07-alerting.md#alr-022--map-content) | §4.15 feed carries entity geo/region ids and failing cross-region edges (rendering T02) | `e2e:map-alert-content` |
 | [ALR-024](../product/07-alerting.md#alr-024--dark-region-is-never-healthy) | §4.15 NoData staleness `stale_for` | `e2e:dark-region-nodata` |
@@ -114,7 +114,7 @@ SCN-007).
 | [ALR-042](../product/07-alerting.md#alr-042--global-incident-counter) | §4.15 `my_unacked_incidents` counter | `e2e:global-incident-counter` |
 | [ALR-043](../product/07-alerting.md#alr-043--noc-wall-alerts) | §4.15 incident queue with salience inputs (unowned age) | `e2e:noc-wall-queue` |
 | [ALR-044](../product/07-alerting.md#alr-044--mobile-alert-handling) | §4.10 PWA push v1; §5.1 ack/silence/escalate API used by T20 (draft) | `e2e:mobile-ack-propagation` |
-| [ALR-045](../product/07-alerting.md#alr-045--rule-history-view) | §4.16 rule history + summary line; §5.1 `…/rules/{uid}/history` (#576 part A) | `itest:rule-history-summary` |
+| [ALR-045](../product/07-alerting.md#alr-045--rule-history-view) | §4.16 rule history + summary line; §5.1 `…/rules/{uid}/history` (#576 part A); MTTA in the summary (#640) | `itest:rule-history-summary` |
 | [ALR-046](../product/07-alerting.md#alr-046--rule-versions-and-beforeafter-backtest) | §4.5 before/after backtest of two versions | `itest:before-after-backtest` |
 | [ALR-047](../product/07-alerting.md#alr-047--per-instance-breakdown-and-evaluation-health) | §4.2 T16-011 pipeline watchdog ([ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)), T16-037 late and missed ticks; §4.16 per-instance grid; §5.1 per-instance history and the instance routes (#576 part A) | `chaos:rule-not-evaluating` (2 skipped intervals → alert within one visit gap); `itest:leader-catchup`; `itest:rule-history-summary` |
 | [ALR-048](../product/07-alerting.md#alr-048--calendar-heatmap-of-incidents) | §4.16 calendar aggregation over `incidents` | `itest:incident-calendar-counts` |
@@ -417,8 +417,18 @@ not part of the identity. The rule-level instance of an error or no-series answe
 has its own domain-separated key (SHA-256 of `"placeholder\0"` and the rule id) and the flag
 `is_placeholder`, so a series without labels is never the placeholder. An instance absent from the
 answers is deleted only after 15 min fully idle (Normal, no flags, data not in error, no absence
-or error count, nothing held by damping), and never while acked; an absence rule's absent
+or error count, nothing held by damping); the delete removes Normal rows only, which are never
+effectively acked, so a stale ack bit does not pin a row (#640). An absence rule's absent
 instances are kept, so its duration is reached.
+
+**Acks belong to an episode (#640).** An episode is one run of an instance in one state: every
+write that changes `state`, by any writer and whatever tick time it computed, increments
+`alert_instances.episode` (a trigger, [T11](T11-postgres-schema.md) §4.6). An ack stores the
+episode it was written in (`acked_episode`) and is effective only while the bit is set, the
+episodes are equal and the instance is Firing, NoData or Error; reads, ack answers and feed rows
+show `acked`, `ackedBy` and `ackedAt` only then. A new episode (a re-fire, Firing → Error, a
+resolve) is not acked and may be acked again; its stale bit stays until the next ack, unack or
+delete.
 
 #### T16-007 — Transitions are durable before they notify
 **MUST** — Every state transition and flag change MUST be persisted **synchronously in one
@@ -435,7 +445,13 @@ immediately. Notifications are not repeated on restore because the dispatcher's 
 shows what was already sent, and its groups and episodes are durable
 ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)): a new leader resumes them. Human ack and unack write only the ack columns of `alert_instances`
 and their own event row, unfenced, from any API replica; the leader's upserts never write those
-columns. After a Postgres PITR, the leader first reconciles each instance with its latest
+columns. One organisation-bound transaction (`statement_timeout` 2 s, `lock_timeout` 1 s) locks
+the instance row (`FOR NO KEY UPDATE`; it waits for a tick in flight, 503 past 1 s), writes the
+ack columns, a human flag transition ([T11](T11-postgres-schema.md) §4.13.1), a `flag` event
+(fencing NULL, the v1 body with `actor` and `ack`, visible at once), the next ack seq and its log
+row, and an audit event (#640). Against a tick, the first to lock commits first; the leader's
+upsert keeps bit 0, so both persist. Lock order: the instance row, then the seq row, which the
+leader never takes. After a Postgres PITR, the leader first reconciles each instance with its latest
 `alert_transitions` row (same database, same snapshot; [T11](T11-postgres-schema.md) §4.12) and then
 re-evaluates; a transition that the restored database does not contain is re-derived on the next
 tick.
@@ -720,7 +736,12 @@ deadline is `max(visible + group_wait, enabled_at)`, `visible = coalesce(visible
 never shortens the wait, a stall between the stamp and COMMIT shortens it by the stall. Later
 deadlines are `W + group_interval`, never clamped to now. A group empty at W restarts from its
 earliest future episode's origin. A deadline is decided once the rule's events up to the cutoff
-recorded at its first try are folded.
+recorded at its first try are folded. A second outbox writer, the ack (#640), is consistent with
+this: a human event is decision-neutral (activeness is state, silenced and maintenance, which an
+ack never changes), so the dispatcher consumes it without folding it, and a schema-22
+dispatcher folds it with equal state, flags and labels (only the episode's event id moves); a
+human event committing after a deadline whose cutoff is past its id changes no decision, and a
+pending cut consumes it as usual. The cutoff and the cutover are unchanged.
 
 **The interim default route (#601).** At policy version 0 (no policy saved): one route,
 `default`, to the organisation's default contact point; one group per rule
@@ -1284,11 +1305,27 @@ counter, the NOC wall and the mobile PWA render **one feed**: the live alert set
   set and their dependencies, IA-018). Which one the chrome's `⚠ n` shows is a product decision
   (§13, T16-7); the feed serves both.
 
+**v1 as built (#640).** The first feed is JSON over a WebSocket (`GET /api/dash/v1/alerting/feed`,
+same-origin only, `alert.rule.read`, a full data scope): `alerts.subscribe {id, filter:
+{ruleUids?}, resumeSeq?}` answers a snapshot of the live instances (state ≠ Normal) of the
+readable live rules in frames of 500 rows (`seq`, `reset`, `resumed`, `last`; any size, streamed
+under backpressure), then `alerts.delta {upsert, remove}` and `alerts.ack` frames. A row is the
+part A `AlertInstance` without annotations and last notification (redacted labels, derived ack).
+Every instance write NOTIFYs `dash_alert_feed` (a trigger, any writer, any release); each replica
+LISTENs once, re-reads the changed keys in batches and fans them out. Each ack and unack is its
+own `alerts.ack` frame in the organisation's commit-ordered seq (`alert_ack_log`), delivered page
+by page before the batch's rows, so an ack and an unack never collapse into the row. A reconnect
+resumes with `resumeSeq` (the frames after it when the log still holds them, then a snapshot), and
+a dropped LISTEN or a pruned page resyncs. The Arrow snapshot, the Context filter, incident rows
+and the counters come later; `alerts.ack` is the v1 form of `alert.flag`.
+
 #### T16-026 — Acks propagate within one second
 **MUST** — An ack (or unack) from any view, the Alert Lens, the mobile card, Slack/Teams or a
-paging integration MUST commit as a fenced flag transition, be published on the bus
-(`alert.flag`), and reach every subscribed feed and the in-place chat update within 1 s p95. It MUST
-be audited with the actor ([11](../product/11-enterprise.md) ENT-017).
+paging integration MUST commit as an unfenced flag transition from any API replica (the ack
+columns only, [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)), reach every subscribed
+feed as its own frame in commit order (`alerts.ack`, the v1 `alert.flag`) and the in-place chat
+update within 1 s p95. It MUST be audited with the actor ([11](../product/11-enterprise.md)
+ENT-017).
 
 ### 4.16 History views, ops metrics and hygiene
 
@@ -1299,7 +1336,7 @@ computations are testable.
 |---|---|
 | Fired count | Transitions with `to_state = 'firing' AND from_state <> 'firing'` in the window (entries into Firing; flag and data-status rows of a firing instance do not count) |
 | Median duration | Median of `Firing → Resolved` interval lengths |
-| MTTA | Per incident: first ack − `opened_at`; per rule: first ack − `fired_at` |
+| MTTA | Per incident: first ack − `opened_at`; per rule: first ack − `fired_at`, over the Firing episodes that started in the window and were first acked before its end (the mean of first ack − the episode's start, from the human flag rows; `acked` is their count, #640) |
 | MTTR | Per incident: `resolved_at − opened_at` |
 | No-action firing | A firing episode that resolved with no ack, no action, no timeline note and no silence |
 | Flap count | Flap onsets in the window: rows of either kind that set the `flapping` flag (bit 3) where it was clear (`flags_before & 8 = 0 AND flags_after & 8 <> 0`); the sixth change of a flapping run is usually a state row, so state rows count (#576) |
@@ -1487,7 +1524,8 @@ creates all or none.
 | `POST /api/dash/v1/alerting/routing/simulate` | Route simulator |
 | `GET /api/dash/v1/alerting/instances?rule&state&labels&limit&cursor` | The current instances of live rules (#576 part A): state, flags, data status, value, redacted labels; opaque instance ids and encrypted cursors under the organisation's instance key; label filters on the redacted labels; weak ETag |
 | `GET /api/dash/v1/alerting/rules/{uid}/instances/{instance}` | One instance with its last notification (#576 part A) |
-| WS `alerts.subscribe {context, filter}` | Live alert-set feed (§4.15; #576 part B) |
+| `POST /api/dash/v1/alerting/rules/{uid}/instances/{instance}/{ack,unack}` | Ack or unack one instance in its current episode (#640; `alert.ack`, no body): 200 the instance as a read shows it (already so: nothing written); 409 `alerts.ack.notActive` outside Firing, NoData and Error; 403 a restricted scope; 404; 503 (a lock wait over 1 s is `query_timeout`) |
+| `GET /api/dash/v1/alerting/feed` (WebSocket) | The live alert-set feed, v1 JSON (§4.15; #640): `alerts.subscribe {id, filter: {ruleUids?}, resumeSeq?}`, snapshots, deltas and `alerts.ack` frames; same-origin, 1 000 sockets per replica, 16 subscriptions per socket |
 | `GET /api/dash/v1/alerting/status` | T16-039: leader, members, lease, clock offset, tick and outbox health; any replica, from Postgres |
 | `GET /api/dash/v1/alerting/state-at?t=` | Historical snapshot (#576 part B) |
 | `POST /api/dash/v1/alerting/incidents/{id}/{ack,unack,assign,merge,split,escalate}`, bulk variants | List and mobile actions |
@@ -1495,7 +1533,7 @@ creates all or none.
 | `GET /api/dash/v1/alerting/maintenance/occurrences` | Expanded windows for charts |
 | `GET/POST /api/dash/v1/alerting/contact-points`, `GET/PUT/DELETE …/contact-points/{uid}` | Contact point CRUD (#600): write-only secret slots (`SecretInput` in, `SecretStatus` out), `If-Match` on save and delete, soft delete with the uid kept reserved |
 | `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`, `GET …/{uid}/used-by` | Real test send (T16-028); blast radius |
-| `GET /api/dash/v1/alerting/rules/{uid}/history?from&to&instance&kind&limit&cursor` | A rule's transitions newest first in a window (default 24 h, at most 400 d, carried in the cursor), the window's summary (fired, flaps, last evaluation) on the first page; deleted rules by uid with `rule.deleted` (#576 part A, ALR-045, ALR-047) |
+| `GET /api/dash/v1/alerting/rules/{uid}/history?from&to&instance&kind&limit&cursor` | A rule's transitions newest first in a window (default 24 h, at most 400 d, carried in the cursor), the window's summary (fired, flaps, last evaluation, acked and MTTA, #640) on the first page; deleted rules by uid with `rule.deleted` (#576 part A, ALR-045, ALR-047) |
 | `GET /api/dash/v1/alerting/rules/{uid}/notifications?from&to&instance&limit&cursor` | What was sent per alert: the frozen jobs' members with their integration and outcome (#576 part A, ALR-068) |
 | `GET /api/dash/v1/alerting/jobs/{job}/attempts?limit&cursor` | A frozen notification job's sends (attempt ≥ 1), oldest first (#576 part A, T16-016) |
 | `GET /api/dash/v1/alerting/ops-metrics`, `/alerting/noise-report` | §4.16 |
@@ -1887,6 +1925,7 @@ credentials.
 | 1.23-rc | 2026-12-08 | #630 part A: §4.11 as built (the push composition and budget, the compact link and its fixed window, `MaxBase` = 40, the preview's `push`), replacing the "push follow-up" sentence; T16-027 the push default as built (transport #662); T16-019 the push link passes the policy unchanged or the render fails; §5.1 `GET /a/{uid}/{fp}/{win}`; §12 the rejected push link alternatives |
 | 1.24-rc | 2026-12-08 | #645 (part B of #577), [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md): T16-018 the Watchdog is a synthetic per-organisation rule whose tick commits in its own fenced transaction; the dispatcher's `@heartbeat` send schedule (targets P = 60 s − W apart, freshness decided at the enqueue statement's clock) replaces the dedicated route; parked jobs with strict expiry; T16-006 names the heartbeat's leader writes; T16-039 `pipeline.heartbeat` and `pipeline.deploymentHeartbeat`; the alert pack moves to #659 |
 | 1.25-rc | 2026-12-08 | #633: T16-015 as built (integration and host limits, host limits empty until measured; admission and send logs; no overtaking until a digest's body is frozen; lossless splits; an unknown host fails closed; email digest mode; test and meta jobs exempt; capability-gated activation, the atomic deactivation, digest jobs invisible to N−1, the rollback procedure); T16-017 the `rate_limits_inactive` kind; §10 `itest:rate-limit-digest`, `itest:email-digest`, `itest:rate-limit-activation` |
+| 1.26-rc | 2026-12-09 | #640: §4.3 acks belong to an episode (the `episode` trigger), the ack transaction, Normal-only deletion; T16-026 an unfenced flag transition (as ADR-0073) delivered as `alerts.ack` frames in commit order; §4.8 the ack as a second outbox writer, consumed without folding, cutoff and cutover unchanged; §4.15 the v1 JSON feed as built; §4.16 MTTA per rule; §5.1 the ack and unack routes, the feed's upgrade, the summary's `acked` and `mttaMs`. Historical replay (`state-at`) moves to #666 |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

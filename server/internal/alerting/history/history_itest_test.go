@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -246,6 +248,55 @@ func TestFlapCount(t *testing.T) {
 			}
 			if len(onset) != 1 || onset[0]["kind"] != "state" {
 				t.Errorf("onset rows %v, want one state row", onset)
+			}
+		})
+	}
+}
+
+// TestRuleHistoryMTTA (ALR-045, #640 §4.4, with itest:rule-history-summary): over [10:00, 11:00)
+// episodes fire at 10:05 (acked 10:06), 10:10 (acked 10:12, unacked, acked 10:20), 10:30 (never
+// acked), 09:50 (acked 10:01: started before the window) and 10:58 (acked 11:05: after it). The
+// summary counts 2 acked episodes, MTTA 90 s (first acks only), and 4 entries into firing.
+func TestRuleHistoryMTTA(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newHEnv(t, c)
+			id, uid := e.createRule(t, spec("mtta"))
+			day := time.Date(base.Year(), base.Month(), base.Day(), 0, 0, 0, 0, time.UTC)
+			hm := func(h, m int) time.Time { return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+			e.clock.Set(hm(12, 0))
+			human := func(n uint64, start, at time.Time, ack bool) {
+				before, after := 0, 1
+				if !ack {
+					before, after = 1, 0
+				}
+				storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind,
+					from_state, to_state, from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status, actor_kind, actor_id)
+					SELECT org_id, 13, $2, gen_random_uuid(), id, head_version, $3, 'flag', 'firing', 'firing', $4, $5, $6, 'SEV2',
+					  (SELECT b.id FROM tenant_bindings b LIMIT 1), '{}'::jsonb, 0, 'ok', 'local', $7 FROM alert_rules WHERE id = $1`,
+					id, at, func() []byte { b := lh(n); return b[:] }(), start, before, after, uuid.UUID(core.LocalPrincipalID))
+			}
+			for n, start := range map[uint64]time.Time{1: hm(10, 5), 2: hm(10, 10), 3: hm(10, 30), 4: hm(9, 50), 5: hm(10, 58)} {
+				e.insertTransitions(t, transitionRow{rule: id, hash: lh(n), at: start, from: "pending", to: "firing"})
+			}
+			human(1, hm(10, 5), hm(10, 6), true)
+			human(2, hm(10, 10), hm(10, 12), true)
+			human(2, hm(10, 10), hm(10, 15), false)
+			human(2, hm(10, 10), hm(10, 20), true)
+			human(4, hm(9, 50), hm(10, 1), true)
+			human(5, hm(10, 58), hm(11, 5), true)
+			r := get(t, e.h, rulesRoute+"/"+uid+"/history?from="+ms(hm(10, 0))+"&to="+ms(hm(11, 0)))
+			if r.status != http.StatusOK {
+				t.Fatalf("history: %d %s", r.status, r.raw)
+			}
+			s, _ := r.body["summary"].(map[string]any)
+			if s["acked"] != float64(2) || s["mttaMs"] != float64(90000) || s["fired"] != float64(4) {
+				t.Errorf("summary %v, want acked 2, mttaMs 90000, fired 4", s)
+			}
+			r = get(t, e.h, rulesRoute+"/"+uid+"/history?from="+ms(hm(10, 31))+"&to="+ms(hm(10, 50)))
+			s, _ = r.body["summary"].(map[string]any)
+			if _, has := s["mttaMs"]; s["acked"] != float64(0) || has {
+				t.Errorf("a window without acks: summary %v, want acked 0 and no mttaMs", s)
 			}
 		})
 	}

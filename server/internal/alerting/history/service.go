@@ -12,6 +12,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alertcore"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -52,10 +54,15 @@ type Service struct {
 	pol redact.Loader
 	sec *secrets.Store
 	now func() time.Time
+	// logger records each ack written; nil logs nothing.
+	logger *slog.Logger
 	// keys caches, per organisation, the ref of its instance key's secret row: never its value.
 	keys sync.Map
 	// afterPolicy is a test hook run between the policy read and the page statements.
 	afterPolicy func()
+	// afterAckWrite is a test hook run after an ack's SetAck statement (§4.1 step 5), the instance
+	// row locked.
+	afterAckWrite func()
 }
 
 var _ core.AlertHistory = (*Service)(nil)
@@ -64,6 +71,12 @@ var _ core.AlertHistory = (*Service)(nil)
 // secret store.
 func New(db *store.Db, pol redact.Loader, sec *secrets.Store) *Service {
 	return &Service{db: db, pol: pol, sec: sec, now: time.Now}
+}
+
+// WithLogger sets the logger of the ack writes and returns s.
+func (s *Service) WithLogger(l *slog.Logger) *Service {
+	s.logger = l
+	return s
 }
 
 // errBadKey is a stored instance key that does not decode to 32 bytes.
@@ -118,16 +131,18 @@ func isSecretFailure(err error) bool {
 		errors.Is(err, secrets.ErrKEKUnavailable) || errors.Is(err, secrets.ErrUsed) || errors.Is(err, errBadKey)
 }
 
-// classify maps a read's error to the API's: the domain errors pass, a key or policy failure and a
-// statement timeout become their HistoryUnavailable reasons, anything else store_unavailable. A
-// cancelled request stays context.Canceled.
+// classify maps a read's or an ack's error to the API's: the domain errors pass, a key or policy
+// failure and a statement or lock timeout (an ack's wait for a tick past 1 s) become their
+// HistoryUnavailable reasons, anything else store_unavailable. A cancelled request stays
+// context.Canceled.
 func classify(ctx context.Context, err error) error {
 	var hu *core.HistoryUnavailable
 	var se *secretError
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, core.ErrNotFound), errors.Is(err, core.ErrScopeDenied), errors.Is(err, core.ErrCursorInvalid):
+	case errors.Is(err, core.ErrNotFound), errors.Is(err, core.ErrScopeDenied), errors.Is(err, core.ErrCursorInvalid),
+		errors.Is(err, core.ErrAckNotActive):
 		return err
 	case errors.As(err, &hu):
 		return hu
@@ -135,7 +150,7 @@ func classify(ctx context.Context, err error) error {
 		return &core.HistoryUnavailable{Reason: core.ReasonSecretStore, Err: err}
 	case errors.Is(err, context.Canceled) && ctx.Err() != nil:
 		return err
-	case store.SQLState(err) == "57014" || errors.Is(err, context.DeadlineExceeded):
+	case store.SQLState(err) == "57014" || store.SQLState(err) == "55P03" || errors.Is(err, context.DeadlineExceeded):
 		return &core.HistoryUnavailable{Reason: core.ReasonQueryTimeout, Err: err}
 	}
 	return &core.HistoryUnavailable{Reason: core.ReasonStoreUnavailable, Err: err}
@@ -149,15 +164,25 @@ func (s *Service) read(ctx context.Context, rc *core.RequestCtx, fn func(ctx con
 	if err := fullScope(rc); err != nil {
 		return err
 	}
-	ref, err := s.keyRef(ctx, rc.Org)
+	return s.inTx(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		return tx.SetStatementTimeout(ctx, statementTimeout)
+	}, fn)
+}
+
+// inTx provisions the organisation's instance key, then runs fn in one transaction of org with
+// opts: setup first (its timeouts), then the policy read, then fn inside the key's Use. Every
+// error is classified (classify).
+func (s *Service) inTx(ctx context.Context, org core.OrgID, opts store.TxOptions, setup func(ctx context.Context, tx *store.OrgTx) error,
+	fn func(ctx context.Context, rd *reader) error) error {
+	ref, err := s.keyRef(ctx, org)
 	if err != nil {
 		return classify(ctx, err)
 	}
-	err = s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
-		if err := tx.SetStatementTimeout(ctx, statementTimeout); err != nil {
+	err = s.db.TxWith(ctx, org, opts, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := setup(ctx, tx); err != nil {
 			return err
 		}
-		pol, err := s.pol.PolicyFor(ctx, rc.Org, tx)
+		pol, err := s.pol.PolicyFor(ctx, org, tx)
 		switch {
 		case errors.Is(err, redact.ErrPolicy):
 			return errRedaction
@@ -167,10 +192,10 @@ func (s *Service) read(ctx context.Context, rc *core.RequestCtx, fn func(ctx con
 		if s.afterPolicy != nil {
 			s.afterPolicy()
 		}
-		plain, err := s.sec.GetForUse(ctx, tx, ref, keyOwner(rc.Org))
+		plain, err := s.sec.GetForUse(ctx, tx, ref, keyOwner(org))
 		if err != nil {
 			if errors.Is(err, secrets.ErrNotFound) {
-				s.keys.Delete(rc.Org) // provisioned again on the next request
+				s.keys.Delete(org) // provisioned again on the next request
 			}
 			if isSecretFailure(err) {
 				return &secretError{err}
@@ -251,12 +276,18 @@ func dataStatus(d string) string {
 }
 
 // instance builds the API's instance from a row, its redacted labels and its rule's head fields
-// (severity and redacted annotations, read once per rule): the id under K.
+// (severity and redacted annotations, read once per rule): the id under K, and the ack only when
+// it is effective (#640 §4.2: set, of the current episode, while firing, nodata or error).
 func (rd *reader) instance(r store.InstanceRecord, labels map[string]string, severity string, ann map[string]string) core.AlertInstance {
-	return core.AlertInstance{Rule: r.RuleUID, Instance: instanceID(rd.k, r.Rule, r.LabelsHash), IsPlaceholder: r.Placeholder,
+	out := core.AlertInstance{Rule: r.RuleUID, Instance: instanceID(rd.k, r.Rule, r.LabelsHash), IsPlaceholder: r.Placeholder,
 		State: r.State, Since: r.StateSince, ActiveAt: r.ActiveAt, FiredAt: r.FiredAt, ResolvedAt: r.ResolvedAt, LastEvalAt: r.LastEvalAt,
-		Value: r.LastValue, Flags: flagNames(r.Flags), DataStatus: dataStatus(r.Data), Severity: severity, EntityID: r.EntityID,
-		AckedBy: r.AckedBy, AckedAt: r.AckedAt, Labels: labels, Annotations: ann}
+		Value: r.LastValue, Flags: flagNames(r.Flags &^ 1), DataStatus: dataStatus(r.Data), Severity: severity, EntityID: r.EntityID,
+		Labels: labels, Annotations: ann}
+	if alertcore.EffectiveAck(r.State, r.Flags, r.AckedEpisode, r.Episode) {
+		out.Flags = flagNames(r.Flags)
+		out.AckedBy, out.AckedAt = r.AckedBy, r.AckedAt
+	}
+	return out
 }
 
 // Instances implements core.AlertHistory: a page of the live rules' instances (§3.2), label
@@ -541,11 +572,16 @@ func (s *Service) Transitions(ctx context.Context, rc *core.RequestCtx, q core.H
 			return err
 		}
 		if cur == nil {
-			fired, flaps, err := rd.tx.HistorySummary(ctx, rule.ID, lh, from, to)
+			sum, err := rd.tx.HistorySummary(ctx, rule.ID, lh, from, to)
 			if err != nil {
 				return err
 			}
-			out.Summary = &core.HistorySummary{Fired: fired, Flaps: flaps, LastEvalAt: rule.LastEvalAt, LastEvalStatus: rule.LastEvalStatus}
+			out.Summary = &core.HistorySummary{Fired: sum.Fired, Flaps: sum.Flaps, LastEvalAt: rule.LastEvalAt, LastEvalStatus: rule.LastEvalStatus,
+				Acked: sum.Acked}
+			if sum.Acked > 0 {
+				mtta := sum.MttaMs
+				out.Summary.MttaMs = &mtta
+			}
 		}
 		page, last, more, err := rd.streamTransitions(ctx, f, rule.ID, string(kind), limit, scanCap)
 		if err != nil {

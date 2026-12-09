@@ -41,12 +41,13 @@ Design: [07](../../designs/product/07-alerting.md),
 | 9 | [Egress](egress.md) | the outbound client of deliveries (HTTP `Do`, TCP `Dial`) and its address rules | `internal/egress` |
 | 10 | [Redaction policy](redaction.md) | the built-in floor, the organisation's document, `Apply`, the version-checked loader, the policy routes and their audit | `internal/redact`, `internal/gateway` |
 | 10a | [Alert state and history API](alert-history-api.md) | the instance, history, notification and attempt routes; opaque ids and cursors under the organisation's instance key; display redaction; the ETag; membership at freeze and the outcome trigger; the board overlay read (proven lanes, steps and marks) | `internal/alerting/history`, `internal/alerting/overlays`, `internal/gateway`, `internal/store`, `internal/notify` |
+| 10a2 | [Live alert feed](alert-feed.md) | acknowledging (per episode) and the WebSocket feed: snapshot, deltas, `alerts.ack` frames in commit order, resume, resync, the triggers on `alert_instances`, limits and metrics | `internal/alerting/feed`, `internal/alerting/history`, `internal/gateway`, `internal/store` |
 | 10b | [Pipeline watchdog and meta-alerts](alert-watchdog.md) | the lease-free watchdog on every replica: detection, leader vacancy, the dispatcher's progress stamp, integration health and its trigger, lanes to the fallback contact point, meta jobs, bounds | `internal/alerting/watchdog`, `internal/core`, `internal/store` |
 | 11 | [Alerting status and metrics](alerting-status.md) | `GET /api/dash/v1/alerting/status`, the admin listener and its `/metrics`, the lease and tick metrics, the synchronous-standby warning | `internal/gateway`, `internal/alerting/leader`, `internal/telemetry`, `internal/lease` |
 
 Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
 and [Deploying Pulsus Dash](../operations/deploy.md#alerting-leader-and-poolers). The tables are in
-[Server database](database.md), migrations 7 to 22.
+[Server database](database.md), migrations 7 to 23.
 
 ## From a rule to a webhook
 
@@ -105,9 +106,10 @@ History tables add a retention floor to `USING`.
 | `alert_rule_versions` | 8 | every version's canonical spec and hash (immutable) | rules API | template |
 | `alert_rule_links` | 8 | the links derived from the head spec | rules API | template |
 | `alert_rule_idempotency` | 20 | each create's `Idempotency-Key` for 24 hours: the spec's hash, the rule it made and the create's 201 answer, replayed verbatim (#629) | rules API (claimed in the create's transaction, expired rows pruned by later keyed creates) | template |
-| `alert_instances` | 9 | live state per rule × series label set, with `eval_state` for takeover | evaluator (fenced); the ack columns are the API's (#576) | template |
-| `alert_transitions` | 9 | every state or flag change, monthly partitions, 13 months | evaluator (fenced) | template + `alert_history` floor |
-| `alert_events` | 9, 13 | the outbox, unique `idem_key`; `visible_at` (13) | evaluator (fenced); consumed by the dispatcher | template |
+| `alert_instances` | 9, 23 | live state per rule × series label set, with `eval_state` for takeover; `episode` (bumped by a trigger at every state change) and `acked_episode` (23); triggers NOTIFY `dash_alert_feed` on every change | evaluator (fenced; it deletes Normal rows only); the ack columns are the API's (#576, #640), written unfenced by any replica | template |
+| `alert_ack_seq`, `alert_ack_log` | 23 | the organisation's commit-ordered ack seq and prune watermark; one row per ack and unack, 7 days, pruned as a prefix | the ack (any replica); the daily prune | template |
+| `alert_transitions` | 9 | every state or flag change, monthly partitions, 13 months | evaluator (fenced); an ack's human flag row (unfenced, `fencing` 0, the actor) | template + `alert_history` floor |
+| `alert_events` | 9, 13 | the outbox, unique `idem_key`; `visible_at` (13) | evaluator (fenced); an ack's `flag` event (fencing NULL); consumed by the dispatcher (ack events unfolded) | template |
 | `rule_eval_stats` | 9 | per rule and hour: evals, errors, late, missed, durations, missed ranges; daily partitions, 30 days | evaluator (fenced) | template + `eval_health` floor |
 | `data_keys` | 10 | per-organisation data keys wrapped by the KEK | secret store | template |
 | `secrets` | 10, 11 | sealed values owned by a contact point or an organisation | secret store | template |
@@ -138,8 +140,9 @@ token and the expiry of the lease row and takes a share lock on it, so a takeove
 in flight and a deposed leader's next write fails (`core.ErrFenced`). Delivery writes are fenced by
 the job's `claim_token` instead.
 
-**Channels.** `dash_alerting_lease` (lease release), `dash_alerting_rules` (rule saves) and
-`dash_delivery_jobs` (enqueues), each `LISTEN`ed on a lease connection.
+**Channels.** `dash_alerting_lease` (lease release), `dash_alerting_rules` (rule saves),
+`dash_delivery_jobs` (enqueues) and `dash_alert_feed` (instance changes, #640; LISTENed with
+`dash_alerting_rules` on the feed's own connection), each `LISTEN`ed on a lease connection.
 
 Grants, indexes, partitions and the definer functions are described per migration in
 [Server database](database.md#schema-migration-7).

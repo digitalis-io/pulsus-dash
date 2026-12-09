@@ -528,6 +528,47 @@ paths:
         '403': { description: A restricted data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Unknown rule or instance, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}/instances/{instance}/ack:
+    post:
+      operationId: ackAlertInstance
+      tags: [alerting]
+      description: 'Acknowledge one instance of a live rule in its current episode (#640, ALR-020, T16-026): the ack holds until the instance changes state (a resolve, a re-fire, Firing to Error), then the new episode is not acked. No body. An unfenced write of the ack columns from any replica; one human flag transition, one outbox event, one ack log entry (an alerts.ack frame on the feed) and one audit event. An instance already acked in this episode answers 200 and writes nothing. Hand-written handler; excluded from server generation.'
+      x-permission: alert.ack
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: instance, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The instance as the single-instance read shows it, content: { application/json: { schema: { $ref: '#/components/schemas/AlertInstance' } } } }
+        '400': { description: 'A body (alerts.ack.body.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: A restricted data scope (hint.reason scope.restricted), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'Unknown or deleted rule; instance id unknown or of another rule or organisation', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The instance is not firing, nodata or error (hint.reason alerts.ack.notActive)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason query_timeout (also a wait over 1 s for a tick in flight), store_unavailable, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}/instances/{instance}/unack:
+    post:
+      operationId: unackAlertInstance
+      tags: [alerting]
+      description: 'Remove the ack of one instance (#640). No body. An instance not acked (or acked in an earlier episode) answers 200 and writes nothing; any state is allowed. Hand-written handler; excluded from server generation.'
+      x-permission: alert.ack
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: instance, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The instance as the single-instance read shows it, content: { application/json: { schema: { $ref: '#/components/schemas/AlertInstance' } } } }
+        '400': { description: 'A body (alerts.ack.body.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: A restricted data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Unknown rule or instance, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason query_timeout, store_unavailable, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/feed:
+    get:
+      operationId: openAlertFeed
+      tags: [alerting]
+      description: 'The live alert feed (#640, T16 §4.15 v1): a WebSocket upgrade, same origin only (Origin host:port equal to Host). Text frames of JSON: the client sends AlertFeedClient messages (at most 4 KiB each, else close 1009; at least one every 60 s, else close 1008: ping every 25 s), the server AlertFeedServer messages. A subscription gets a snapshot of the live instances (state other than normal) of its rules in frames of 500 rows, then deltas and one alerts.ack frame per ack and unack in commit order (seq). Close codes 1000, 1001 (shutdown), 1008, 1009, 4001 (slow consumer: over 32 MiB queued, or a snapshot unread for 30 s). At most 1 000 sockets per replica and 16 subscriptions per socket. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      responses:
+        '101': { description: Switching protocols; then AlertFeedClient and AlertFeedServer messages }
+        '403': { description: 'hint.reason feed.origin (Origin absent or of another host) or scope.restricted', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason feed.full (1 000 sockets), or the feed is not configured', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/{uid}/history:
     get:
       operationId: getAlertRuleHistory
@@ -2090,6 +2131,112 @@ components:
         labels: { type: object, additionalProperties: { type: string } }
         annotations: { type: object, additionalProperties: { type: string } }
         lastNotification: { $ref: '#/components/schemas/AlertNotification' }
+    AlertFeedRow:
+      type: object
+      additionalProperties: false
+      description: 'A feed row (#640): AlertInstance without annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode).'
+      required: [rule, instance, isPlaceholder, state, since, flags, dataStatus, severity, labels]
+      properties:
+        rule: { type: string }
+        instance: { type: string, pattern: '^[0-9a-f]{32}$' }
+        isPlaceholder: { type: boolean }
+        state: { $ref: '#/components/schemas/InstanceState' }
+        since: { $ref: '#/components/schemas/EpochMs' }
+        activeAt: { $ref: '#/components/schemas/EpochMs' }
+        firedAt: { $ref: '#/components/schemas/EpochMs' }
+        resolvedAt: { $ref: '#/components/schemas/EpochMs' }
+        lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
+        value: { type: string }
+        flags: { type: array, items: { $ref: '#/components/schemas/InstanceFlag' } }
+        dataStatus: { type: string, enum: [ok, noData, error] }
+        severity: { type: string }
+        entityId: { type: string, format: uuid }
+        ackedBy: { type: string, format: uuid }
+        ackedAt: { $ref: '#/components/schemas/EpochMs' }
+        labels: { type: object, additionalProperties: { type: string } }
+    AlertFeedRowRef:
+      type: object
+      additionalProperties: false
+      required: [rule, instance]
+      properties:
+        rule: { type: string }
+        instance: { type: string, pattern: '^[0-9a-f]{32}$' }
+    AlertFeedClient:
+      description: 'A client message of the alert feed (#640): subscribe (id unique on the socket, at most 16; ruleUids at most 50, absent or empty for every readable live rule; resumeSeq the last alerts.ack seq applied, on a reconnect), unsubscribe, or ping.'
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, id]
+          properties:
+            type: { type: string, enum: [alerts.subscribe] }
+            id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+            filter: { type: object, additionalProperties: false, properties: { ruleUids: { type: array, maxItems: 50, items: { type: string } } } }
+            resumeSeq: { type: integer, format: int64 }
+        - type: object
+          additionalProperties: false
+          required: [type, id]
+          properties:
+            type: { type: string, enum: [alerts.unsubscribe] }
+            id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        - type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type: { type: string, enum: [ping] }
+    AlertFeedServer:
+      description: 'A server message of the alert feed (#640): snapshot frames (at most 500 rows; reset on a resync; seq the ack seq the rows include; resumed whether the frames since resumeSeq were all sent; last on the final frame), deltas, one alerts.ack per ack and unack in seq order, a rule removed (deleted or no longer readable; no row of it follows), an error (with id: that subscription ended; codes alerts.subscribe.invalid, duplicate_subscription (the subscription that had the id ended; subscribe again), not_found, feed.tooManySubscriptions and the 503 reasons), or a pong.'
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, id, reset, seq, resumed, rows, last]
+          properties:
+            type: { type: string, enum: [alerts.snapshot] }
+            id: { type: string }
+            reset: { type: boolean }
+            seq: { type: integer, format: int64 }
+            resumed: { type: boolean }
+            rows: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/AlertFeedRow' } }
+            last: { type: boolean }
+        - type: object
+          additionalProperties: false
+          required: [type, id, upsert, remove]
+          properties:
+            type: { type: string, enum: [alerts.delta] }
+            id: { type: string }
+            upsert: { type: array, items: { $ref: '#/components/schemas/AlertFeedRow' } }
+            remove: { type: array, items: { $ref: '#/components/schemas/AlertFeedRowRef' } }
+        - type: object
+          additionalProperties: false
+          required: [type, id, seq, rule, instance, acked, actor, at]
+          properties:
+            type: { type: string, enum: [alerts.ack] }
+            id: { type: string }
+            seq: { type: integer, format: int64 }
+            rule: { type: string }
+            instance: { type: string, pattern: '^[0-9a-f]{32}$' }
+            acked: { type: boolean }
+            actor: { type: object, additionalProperties: false, required: [kind, id], properties: { kind: { type: string }, id: { type: string, format: uuid } } }
+            at: { $ref: '#/components/schemas/EpochMs' }
+        - type: object
+          additionalProperties: false
+          required: [type, id, rule]
+          properties:
+            type: { type: string, enum: [alerts.ruleRemoved] }
+            id: { type: string }
+            rule: { type: string }
+        - type: object
+          additionalProperties: false
+          required: [type, code, message]
+          properties:
+            type: { type: string, enum: [alerts.error] }
+            id: { type: string }
+            code: { type: string }
+            message: { type: string }
+        - type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type: { type: string, enum: [pong] }
     AlertInstancePage:
       type: object
       additionalProperties: false
@@ -2120,10 +2267,12 @@ components:
     AlertHistorySummary:
       type: object
       additionalProperties: false
-      required: [fired, flaps]
+      required: [fired, flaps, acked]
       properties:
         fired: { type: integer, format: int64, description: State rows entering firing in the window }
         flaps: { type: integer, format: int64, description: Flap onsets (the flapping flag set) in the window }
+        acked: { type: integer, format: int64, description: 'Firing episodes that started in the window and were acknowledged before its end (#640)' }
+        mttaMs: { type: integer, format: int64, description: 'Mean time to acknowledge of those episodes: first ack minus the episode''s start, in ms; absent when acked is 0 (T16 §4.16)' }
         lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
         lastEvalStatus: { type: string, enum: [ok, error, noData] }
     BoardAlertOverlays:

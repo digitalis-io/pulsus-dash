@@ -1,18 +1,22 @@
 # Alert state and history API
 
-The read side of alert state and history (#576 part A): the current state of alert instances, a
-rule's transition history with its summary, what was sent for each alert, and the sends of a
-notification job. Every route is a hand-written `GET` in `internal/gateway/alerthistory.go` over
-`internal/alerting/history`; the rule list's state fields are in [Alert rules API](alert-rules-api.md).
-Acknowledgements, the live feed and historical replay (`state-at`) are part B. The board overlay
-read (#526) is [below](#board-overlay-read).
+Alert state and history (#576 part A, #640): the current state of alert instances, a rule's
+transition history with its summary (including MTTA), what was sent for each alert, the sends of
+a notification job, and acknowledging an instance. The reads are hand-written `GET`s in
+`internal/gateway/alerthistory.go`, the ack and unack hand-written `POST`s in
+`internal/gateway/alertack.go`, all over `internal/alerting/history`; the rule list's state fields
+are in [Alert rules API](alert-rules-api.md). The live feed is [its own page](alert-feed.md);
+historical replay (`state-at`) is #666. The board overlay read (#526) is
+[below](#board-overlay-read).
 
 Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.7, §4.16 and §5.1,
 [T11](../../designs/technical/T11-postgres-schema.md) §4.13.6,
 [ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md),
 [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md),
 [ADR-0076](../../designs/adr/0076-notification-episodes-and-lineages.md). Requirements ALR-045,
-ALR-047, ALR-068, ALR-084, ALR-102 ([07](../../designs/product/07-alerting.md)).
+ALR-047, ALR-068, ALR-084, ALR-102, ALR-020 (the API part), ENT-017
+([07](../../designs/product/07-alerting.md), [11](../../designs/product/11-enterprise.md)); T16-026,
+T16-009, T16-023.
 
 ## Routes
 
@@ -30,13 +34,17 @@ use the same scope. Times are ms since the Unix epoch.
 | `GET …/alerting/rules/{uid}/history` | `from`, `to` (default the last 24 h; at most 400 days), `instance?`, `kind` = `state`, `flag` or `all`, `limit` 1–1000 (200), `cursor` | `AlertHistoryPage`: `{rule, items, summary?, nextCursor?}`; `summary` on the first page only |
 | `GET …/alerting/rules/{uid}/notifications` | `from`, `to`, `instance?`, `limit` 1–200 (50), `cursor` | `AlertNotificationPage`: `{rule, items, nextCursor?}` |
 | `GET …/alerting/jobs/{job}/attempts` | `limit` 1–100 (50), `cursor` | `AttemptPage`: `{items, nextCursor?}` |
+| `POST …/alerting/rules/{uid}/instances/{instance}/ack` | — (no body) | `AlertInstance` with `lastNotification?` ([Acknowledging](#acknowledging)) |
+| `POST …/alerting/rules/{uid}/instances/{instance}/unack` | — (no body) | `AlertInstance` with `lastNotification?` |
 
 The schemas are in `api/openapi.yaml`. An instance is `{rule, instance, isPlaceholder, state, since,
 activeAt?, firedAt?, resolvedAt?, lastEvalAt?, value?, flags, dataStatus, severity, entityId?,
 ackedBy?, ackedAt?, labels, annotations}`: `value` is the last sample as its shortest decimal text
 (`"0.125"`), absent when the sample was not a finite number (the evaluator stores NaN and ±Inf as
-NULL); `flags` names the bits `acked`, `silenced`, `maintenance`, `flapping`, `stale`; `severity`
-and `annotations` are the rule head's. A transition is `{at, kind, from?, to, flagsBefore,
+NULL); `flags` names the bits `acked`, `silenced`, `maintenance`, `flapping`, `stale`; `acked`,
+`ackedBy` and `ackedAt` appear only while the ack is effective (its episode, below); `severity`
+and `annotations` are the rule head's. The history's `summary` is `{fired, flaps, acked, mttaMs?,
+lastEvalAt?, lastEvalStatus?}`. A transition is `{at, kind, from?, to, flagsBefore,
 flagsAfter, instance, ruleVersion, severity, dataStatus, value?, threshold?, entityId?, actor?,
 labels}`. A notification is `{job, at, instance, sentAs, alertState, reason, contactPoint: {uid,
 name, deleted}, integration: {uid, kind}, routeId, outcome, attempts, finishedAt?, truncated}`. An
@@ -58,7 +66,58 @@ from `paused` (`normal`, `pending`, `firing`, `nodata` or `error`).
 | 400 | `alerts.query.<param>.invalid` (`rule`, `state`, `labels`, `limit`, `from`, `to`, `kind`, `instance`); `history.window.invalid` (`from ≥ to`, or `to` more than 1 min after now); `history.window.tooLong` (over 400 days); `history.cursor.invalid` |
 | 403 | A restricted data scope |
 | 404 | An unknown rule (a deleted one on the state routes); an instance id unknown or of another rule or organisation; an unknown job, a test send or a job never frozen |
-| 503 | `hint.reason` `redaction_policy_failed`, `secret_store_unconfigured`, `query_timeout` (the 5 s statement timeout) or `store_unavailable` |
+| 409 | An ack of an instance not `firing`, `nodata` or `error` (`hint.reason` `alerts.ack.notActive`) |
+| 503 | `hint.reason` `redaction_policy_failed`, `secret_store_unconfigured`, `query_timeout` (the 5 s statement timeout; for an ack, 2 s, or a wait over 1 s for a tick in flight) or `store_unavailable` |
+
+The ack routes also answer `400 alerts.ack.body.invalid` for a body and `405` for another method;
+they need `alert.ack` (the local principal holds it, D12) and a full-tenant scope.
+
+## Acknowledging
+
+An ack belongs to its **episode**: one run of the instance in one state. Every write that changes
+`alert_instances.state` (the leader's, any release's) increments `episode` (a trigger); an ack
+stores the episode it was written in (`acked_episode`). The ack is effective only while bit 0 is
+set, `acked_episode = episode` and the instance is `firing`, `nodata` or `error`
+(`alertcore.EffectiveAck`, the one definition every read, the ack answer and the feed use). So a
+resolve, a re-fire or firing → error ends the ack: the new episode is not acked and may be acked
+again. Its stale bit stays until the next ack, unack or delete; the leader deletes only `normal`
+rows, so a stale bit never pins a row.
+
+An ack is an unfenced write from any replica (`history.Service.SetAck`), in one
+organisation-bound transaction with `statement_timeout` 2 s and `lock_timeout` 1 s:
+
+1. Full scope, else 403; the organisation's instance key (provisioned on first use).
+2. The rule by uid (live), the instance id under its key, then `LockInstanceForAck` (`FOR NO KEY
+   UPDATE`: it waits for a leader tick holding the row; past 1 s, 503 `query_timeout`).
+3. Already so (an effective ack acked, or an unacked instance unacked): the instance is answered
+   and nothing is written. An ack outside `firing`, `nodata` and `error` is 409.
+4. One `clock_timestamp()` read, `t`.
+5. `SetAck`: bit 0, `acked_by` the actor, `acked_at` t, `acked_episode` the locked episode (an
+   unack clears all four). It never writes `state`.
+6. A human flag transition: a random UUIDv4 id, `fencing` 0, the actor, `from = to` the state,
+   `from_since` the episode's start, `flags_before`/`flags_after` differing in bit 0, the last
+   value, the head's severity and version, and the binding of the instance's newest transition.
+7. A `flag` outbox event (fencing NULL, visible at `t`, key SHA-256 of `"ack1"`, the organisation
+   and the transition id): the evaluator's v1 body plus `actor` and `ack`. The dispatcher consumes
+   it without folding it ([Alert dispatcher](alert-dispatcher.md)).
+8. `NextAckSeq` (the organisation's commit-ordered seq, its row locked to COMMIT) and the
+   `alert_ack_log` row the feed sends as an `alerts.ack` frame; an audit event `alert.ack` or
+   `alert.unack`, resource `alert_instance` `<uid>/<instance>`, diff `{state, seq}` (no labels).
+
+Against a tick, whichever locks the row first commits first; the leader's upsert keeps bit 0 and
+never writes the ack columns, so both persist, and an ack never covers a state written after it
+(the episode moved). Lock order is the instance row, then the seq row, which the leader never
+takes. Each written ack is logged (`alert ack`, op, rule, instance, seq, request id).
+
+## MTTA
+
+The history summary's `acked` counts the firing episodes that started in the window and were first
+acknowledged before its end, and `mttaMs` (absent when `acked` is 0) is the mean of first ack −
+the episode's start, in ms, floored (T16 §4.16). Both come from the human flag rows: a row with an
+actor, `to_state = firing`, bit 0 clear before and set after, `from_since` (the episode's start) at
+or after `from`; per episode (`labels_hash`, `from_since`) its earliest such row is the first ack,
+so a later unack and ack do not move it. An episode that started before the window, or was first
+acked after it, is not counted. Human rows close no interval (`state-at`, #666, leaves them out).
 
 ## The read path
 
@@ -248,10 +307,14 @@ leaf and attached. Queries are correct without them, only slower.
 | `InstancesByKeys`, `RuleDisplay` | the display fields of the matching instances; a rule head's severity and annotations, once per rule |
 | `GetInstance`, `LastInstanceNotification` | one instance; its newest notification |
 | `RuleTransitions`, `InstanceTransitions` | `at` in `[from, to)`, keyset `(at, id)` newest first; one batch of a `kind`-filtered scan |
-| `RuleHistorySummary` | fired: state rows into `firing` from another state; flaps: rows setting bit 3 where it was clear, on either kind |
+| `RuleHistorySummary` | one window scan: fired, state rows into `firing` from another state; flaps, rows setting bit 3 where it was clear, on either kind; acked and mtta_ms over the first acks per episode |
 | `RuleNotifications`, `InstanceNotifications` | members in the window (one instance's, by `alert_notifications_instance`), the page cut first, then each one's log row by its primary key and its contact point; keyset on the primary key |
 | `JobLogAt`, `JobAttempts` | the job's log row; its sends (`attempt > 0`, the decision rows left out) from the log's `at`, keyset `(at, id)` |
 | `FreezeJobLog`, `FreezeMembers` | the freeze (members in chunks of 1 000) |
+
+The ack's statements are in `server/queries/alertack.sql`: `LockInstanceForAck`,
+`InstanceBinding`, `SetAck`, `ClockTimestamp`, `InsertHumanTransition`, `InsertHumanEvent`,
+`NextAckSeq`, `InsertAckLog`.
 
 ## Limits and sizing
 
@@ -260,7 +323,8 @@ leaf and attached. Queries are correct without them, only slower.
   (a page, or a scan batch of 51, plus one row per monthly leaf merged); a filtered page scans at
   most 10 × `limit` rows, a batch at a time, and reads annotations only for the rows it returns
   and the one-item lookahead, within the 5 s statement timeout (`TestHistoryLoadBounds`); the first page's summary over 30 days of 200 000 transitions
-  stays within 1.5 s (`TestHistorySummaryLoad`).
+  stays within 1.5 s, with 4 000 acked episodes in it (`TestHistorySummaryLoad`).
+- The acks of one organisation serialise on its seq row (milliseconds each, at a human rate).
 - Rows with very large labels (32 names of 8 KiB each, as a rule's labels allow) page by bytes:
   about 15 items a 4 MiB page, with a page and its continuation each allocating about 60 MiB on
   the server for 500 such instances or transitions (`TestLargeLabelsPaging`).
@@ -271,7 +335,10 @@ leaf and attached. Queries are correct without them, only slower.
 During a rolling upgrade, jobs frozen by a worker of the previous release have no log row or
 members (they are not in the history), and payloads built by the previous dispatcher carry no
 alert keys. Jobs frozen by this release stay correct whichever binary retries, finishes or prunes
-them (`itest:history-old-binary`).
+them (`itest:history-old-binary`). A replica of the previous release (schema 22) shows an ack bit
+as acked even after the episode moved (it has no episode); its dispatcher folds ack events with
+equal state, flags and labels, which changes no decision (only the episode's event id moves,
+`TestFoldHumanEventOld`).
 
 ## Tests
 
@@ -291,4 +358,8 @@ them (`itest:history-old-binary`).
 (`internal/gateway`), `itest:board-overlays-read` (`TestBoardOverlaysRead`, ≤ 50 ms for 20 rules
 of 300 spans), `TestBoardOverlaysLinks` and `TestBoardOverlaysFailClosed`; `itest:retention-drop` (`TestRetentionDrop`),
 `TestFollowUpIndexes` (`internal/store`); `itest:history-old-binary` (`TestHistoryOldBinary`,
-`make itest-old-binary`).
+`make itest-old-binary`). The ack: `TestEffectiveAck`, `TestFlagsFromDB` (`internal/alertcore`),
+`TestAckRouteParse`, `TestAckPermissionDeclared` (`internal/gateway`), `TestAckUnack`,
+`TestAckRefusals`, `TestAckEpisodeScope`, `TestInstanceDerivedAck`, `itest:ack-during-tick`
+(`TestAckDuringTick`), `TestRuleHistoryMTTA` (`internal/alerting/history`), `TestEpisodeTrigger`
+(`internal/store`), `TestDeleteIgnoresStaleAck` (`internal/alerting/eval`).

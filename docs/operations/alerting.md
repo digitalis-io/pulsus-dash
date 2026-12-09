@@ -392,6 +392,15 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 
 The heartbeat's real alarm is the external receiver's: these metrics explain it.
 
+### The alert feed
+
+| Metric | Type and labels | Meaning |
+|---|---|---|
+| `dash_alert_feed_sockets` | gauge | open feed sockets on this replica (at most 1 000) |
+| `dash_alert_feed_delta_seconds` | histogram, 5 ms to 5 s | from an instance change's notice to its delta queued on the sockets |
+| `dash_alert_feed_resyncs_total` | counter; `reason` (`listen`, `pruned`, `rule`, `overflow`) | subscriptions sent a fresh snapshot: the LISTEN connection reopened or dropped a notice, the ack log was pruned past a cursor, a rule changed, too many buffered keys |
+| `dash_alert_feed_closed_total` | counter; `code` | sockets closed, by WebSocket close code (`4001` a slow consumer, `1008` silent or a bad message, `1009` a message over 4 KiB, `1001` shutdown) |
+
 ### What to alert on
 
 Alert on the metrics; the logs and tables in the third column find the cause
@@ -882,6 +891,41 @@ WHERE c.relname IN ('alert_instances_active', 'alert_transitions_rule', 'alert_t
 names and attempt reasons with the organisation's redaction policy before showing them. A user who
 can read a rule can still infer a masked value (from the row order, or by trying values against
 the label filter); grant `alert.rule.read` accordingly.
+
+## The live alert feed
+
+Every replica serves the [live alert feed](../server/alert-feed.md), a WebSocket at
+`/api/dash/v1/alerting/feed`, and runs its hub.
+
+- **Proxies.** The reverse proxy or ingress must pass the HTTP/1.1 `Upgrade` and `Connection`
+  headers on that path (nginx: `proxy_http_version 1.1`, `proxy_set_header Upgrade
+  $http_upgrade`, `proxy_set_header Connection "upgrade"`) and keep idle sockets at least 60 s
+  (clients ping every 25 s). The feed is same-origin only: the proxy must keep the browser's
+  `Origin` and pass the original `Host`, or every upgrade is `403 feed.origin`.
+- **Connections.** Each replica holds one more lease connection, LISTENing on `dash_alert_feed`
+  and `dash_alerting_rules` (the lease pool's maximum is 6); like the others it must reach
+  Postgres directly or through a session-mode pooler.
+- **Limits.** 1 000 sockets per replica (then `503 feed.full`), 16 subscriptions per socket, 4
+  snapshots at once, 32 MiB queued per socket (then close 4001). A 100 000-instance snapshot
+  streams in frames of 500 rows.
+- **Writes.** Every instance write NOTIFYs (about 90 bytes per changed row, a trigger); a 5 000-row
+  leader chunk stays well within its 2 s fenced budget. Acks serialise per organisation on one row
+  (milliseconds each). The ack log keeps 7 days, pruned in the daily maintenance run.
+- **Metrics.** [The alert feed](#the-alert-feed) above; a rising
+  `dash_alert_feed_resyncs_total{reason="listen"}` means the LISTEN connection drops (look at the
+  pooler), `{reason="pruned"}` clients reconnecting after more than 7 days.
+
+## Upgrading to schema 23
+
+Migration 23 adds acknowledgement and the live feed (#640): two columns on `alert_instances`
+(`episode`, a constant default, and `acked_episode`), the episode and feed triggers, and two new,
+empty tables (`alert_ack_seq`, `alert_ack_log`). Metadata only, under a 5 s lock timeout. Run
+`pulsus-dash migrate` with the new binary, then roll the replicas. During the roll a replica of
+the previous release keeps leading safely: its upserts fire the triggers (episodes move, feeds see
+its writes), it shows an ack as acked until the next ack or unack even after the alert changed
+state, and its dispatcher reads ack events as harmless updates. The leader now deletes idle
+instances even when a stale ack bit is set. Rolling back needs no step; the ack log and episodes
+are left unused.
 
 ## Upgrading to schema 22
 

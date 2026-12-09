@@ -412,7 +412,7 @@ rewrites and locks no existing table's data (T11-012, T11-013).
 
 | Table | Key | Columns beyond T11 |
 |---|---|---|
-| `alert_instances` | `(org_id, rule_id, labels_hash)`; `(org_id, rule_id)` references `alert_rules`; `fillfactor = 70` | `labels_hash` 8 bytes; `series_labels` (the series labels alone; `labels` adds the rule's); `state` one of the seven state names; `eval_state` (`jsonb`, the `alertcore.InstanceState` a new leader restores), `history_since` (the time of the instance's last transitions row), `is_placeholder` (the rule-level instance), `idle_since` (start of the absent-and-idle run). The API owns `flags` bit 0, `acked_by` and `acked_at` |
+| `alert_instances` | `(org_id, rule_id, labels_hash)`; `(org_id, rule_id)` references `alert_rules`; `fillfactor = 70` | `labels_hash` 8 bytes; `series_labels` (the series labels alone; `labels` adds the rule's); `state` one of the seven state names; `eval_state` (`jsonb`, the `alertcore.InstanceState` a new leader restores), `history_since` (the time of the instance's last transitions row), `is_placeholder` (the rule-level instance), `idle_since` (start of the absent-and-idle run). The API owns `flags` bit 0, `acked_by` and `acked_at` (and `acked_episode`, 23) |
 | `alert_transitions` | `(org_id, rclass, at, id)`, `PARTITION BY LIST (rclass)`; class 13 is `alert_transitions_r13`, `PARTITION BY RANGE (at)` monthly | `data_status` (`ok`, `noData`, `error`); `id` is the deterministic UUIDv8 of the record; indexes `alert_transitions_instance`, `_incident`, `_entity`, `_overlap` |
 | `alert_events` | `(org_id, id)` (identity); unique `(org_id, idem_key)` | the outbox: `kind` (`transition`, `flag`, `heartbeat`, `meta`), `idem_key` 32 bytes (ADR-0073 §4), `fencing`, `body` (event body v1), `consumed_at`. The pending index comes with the dispatcher (#601), led by `org_id` |
 | `rule_eval_stats` | `(org_id, rclass, hour, rule_id)`, `PARTITION BY LIST (rclass)`; class 30 is `rule_eval_stats_r30`, `PARTITION BY RANGE (hour)` daily | `evals`, `errors`, `late`, `missed` (`int`), `dur_sum_ms` (`bigint`; a median cannot be merged by an upsert), `dur_max_ms`, `missed_ranges` (`jsonb`, one `{"first", "last", "n", "reason"}` per commit that skipped ticks, never truncated) |
@@ -810,6 +810,29 @@ DELETE`. A schema-21 binary serves schema 22: its heartbeat writes no capability
 limits inactive, or deactivates them) and its claim never selects a digest job. There is no Down
 section (T11-012); the reverse is dropping what this adds, which loses only undelivered digests
 (the [rollback procedure](../operations/alerting.md#upgrading-to-schema-22) drains them first).
+
+## Schema (migration 23)
+
+`server/migrations/00023_alert_feed.sql` (#640, T11 §4.6, T16 §4.3, [live alert feed](alert-feed.md))
+adds the ack episode, the ack sequence and log, and the feed triggers. Metadata only (T11-012):
+one constant-default column, one nullable column, two new tables, two invoker functions and three
+triggers, under a 5 s lock timeout.
+
+| Change | Detail |
+|---|---|
+| `alert_instances.episode` | `bigint NOT NULL DEFAULT 0`: the instance's episode; trigger `alert_instances_episode` (`BEFORE UPDATE OF state`, when the state changes) increments it for every writer |
+| `alert_instances.acked_episode` | `bigint`: the episode an ack was written in; the ack is effective only while it equals `episode` |
+| `alert_ack_seq` | `(org_id)` → `orgs`: `seq` (the last ack number; each ack locks the row to COMMIT, so seq order is commit order), `pruned_through` (default 0). `pulsus_app` `SELECT, INSERT, UPDATE`; the row is never deleted |
+| `alert_ack_log` | `(org_id, seq)`: `at`, `rule_id`, `labels_hash` (8 bytes), `acked`, `actor_kind`, `actor_id`. `pulsus_app` `SELECT, INSERT, DELETE`; 7 days, pruned as a contiguous prefix under the seq row's lock |
+| triggers `alert_instances_feed`, `alert_instances_feed_update` | `pulsus_alert_feed_notify()` NOTIFYs `dash_alert_feed` with `org:rule:labels_hash hex` after an insert or delete, and after an update that changed what the feed shows |
+
+Both tables carry the RLS template. `DeleteInstances` (the evaluator) now deletes `state =
+'normal'` rows only, never effectively acked, so a stale ack bit no longer pins a row. A schema-22
+binary serves schema 23 during a roll: its upserts fire both triggers (episodes move, the feed sees
+its rows) and it never reads the new columns or tables; it shows an ack bit as acked after the
+episode moved, and its dispatcher folds ack events harmlessly. There is no Down section; the
+reverse is dropping the triggers, the functions, the two tables and the two columns, which loses
+only the ack log and the episodes.
 
 ## Row-level security
 

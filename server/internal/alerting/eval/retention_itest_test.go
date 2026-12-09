@@ -184,9 +184,11 @@ func TestRuleReentersWhileInFlight(t *testing.T) {
 	}
 }
 
-// TestDeleteSkipsAckedRace: an instance acked just before the transaction that deletes it is kept,
-// stays in memory and is retried only after another 15 min idle (plan #569 r2 #1).
-func TestDeleteSkipsAckedRace(t *testing.T) {
+// TestDeleteIgnoresStaleAck (#640 §4.2, replacing plan #569 r2 #1's skip): the evaluator deletes
+// only Normal rows, which are never effectively acked, so an ack bit written just before the
+// transaction that deletes an idle Normal instance does not keep it: the row goes at the 15 min
+// mark and the leader drops it from memory.
+func TestDeleteIgnoresStaleAck(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newIEnv(t, c)
@@ -218,26 +220,12 @@ func TestDeleteSkipsAckedRace(t *testing.T) {
 				return nil
 			}, false)
 			e.stepTo(a, 16, id) // the deleting tick
-			deleting := newest(id, minute, at(16))
-			if e.q("SELECT count(*)::text FROM alert_instances WHERE rule_id = $1 AND labels_hash = $2 AND flags & 1 = 1 AND acked_by = $3", id, lh[:], acker) != "1" {
-				t.Fatal("the acked instance was deleted")
+			if _, ok := e.instanceState(t, id, lh); ok {
+				t.Fatal("the Normal instance with a stale ack bit was kept, want deleted")
 			}
 			e.stepTo(a, 17, id)
-			r := storetest.QueryRows(t, e.tdb.SuperURL, "SELECT (idle_since = $3)::text, (last_eval_at = $4)::text FROM alert_instances WHERE rule_id = $1 AND labels_hash = $2",
-				id, lh[:], deleting, newest(id, minute, at(17)))
-			if len(r) != 1 || r[0][0] != "true" || r[0][1] != "true" {
-				t.Errorf("a after the skipped delete: %v, want idle since the deleting tick and upserted at the next", r)
-			}
-			storetest.OrgExec(t, e.tdb.OwnerURL, e.org, "UPDATE alert_instances SET flags = flags & ~1::smallint, acked_by = NULL, acked_at = NULL WHERE rule_id = $1 AND labels_hash = $2", id, lh[:])
-			for k := 18; k <= 30; k++ {
-				e.stepTo(a, k, id)
-			}
-			if _, ok := e.instanceState(t, id, lh); !ok {
-				t.Fatal("a deleted after 14 min idle, want 15")
-			}
-			e.stepTo(a, 31, id)
 			if _, ok := e.instanceState(t, id, lh); ok {
-				t.Error("a kept 15 min after the ack was cleared, want deleted")
+				t.Error("a written again after its delete, want gone from memory too")
 			}
 		})
 	}

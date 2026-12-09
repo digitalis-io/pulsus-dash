@@ -19,6 +19,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/dispatch"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/history"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/overlays"
@@ -259,6 +260,22 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	partitions := &core.PartitionState{}
 	// The status route (T16-039) answers 503 until the candidate exists (step 8c).
 	status := &statusRef{}
+	// The live alert feed (#640): one hub per process, LISTENing on its own lease connection; its
+	// sockets close with 1001 when the process stops.
+	feedHub := feed.New(feed.Options{DB: db, Policies: loader, Secrets: sec, RuleRead: core.AllRulesReadable, Logger: logger,
+		Registerer: reg, Now: time.Now})
+	feedCtx, stopFeed := context.WithCancel(ctx) // the signal closes the sockets (1001)
+	feedDone := make(chan struct{})
+	go func() {
+		defer close(feedDone)
+		if err := feedHub.Run(feedCtx); err != nil {
+			logger.Error("alert feed stopped", "error", err.Error())
+		}
+	}()
+	defer func() {
+		stopFeed()
+		<-feedDone
+	}()
 	cps := contacts.New(db, sec, logger, delivery, tpl)
 	ruleSvc := rules.New(db, logger)
 	ruleSvc.SetRedaction(loader)
@@ -269,7 +286,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger}),
-			AlertHistory: history.New(db, loader, sec), AlertOverlays: overlays.New(db, loader, core.AllRulesReadable), RuleRead: core.AllRulesReadable, Org: install.BootstrapOrg, AuditPartitions: partitions,
+			AlertHistory: history.New(db, loader, sec).WithLogger(logger), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, core.AllRulesReadable), RuleRead: core.AllRulesReadable, Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status,
 			HTTP2Limits:    gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),
@@ -302,6 +319,11 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			logger.ErrorContext(ctx, "alerting_delivery_prune_failed", "error", err.Error())
 		} else {
 			logger.InfoContext(ctx, "delivery jobs pruned", "deleted", n)
+		}
+		if n, err := feed.PruneAckLog(ctx, db, feed.AckLogKeep, time.Now()); err != nil {
+			logger.ErrorContext(ctx, "alerting_ack_log_prune_failed", "error", err.Error())
+		} else {
+			logger.InfoContext(ctx, "ack log pruned", "deleted", n)
 		}
 		if c, err := disp.Prune(ctx, time.Now()); err != nil {
 			logger.ErrorContext(ctx, "alerting_dispatch_prune_failed", "error", err.Error())

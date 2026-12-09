@@ -122,12 +122,15 @@ type AlertTransition struct {
 }
 
 // HistorySummary is the first page's summary of a rule's window: state rows that entered firing,
-// flap onsets (flag bit 3 set where it was clear, on either kind of row) and the rule's last
-// evaluation.
+// flap onsets (flag bit 3 set where it was clear, on either kind of row), the rule's last
+// evaluation, and the firing episodes that started in the window and were acknowledged before its
+// end with their mean time to acknowledge (MTTA, T16 §4.16; MttaMs nil when Acked is 0).
 type HistorySummary struct {
 	Fired, Flaps   int64
 	LastEvalAt     *time.Time
 	LastEvalStatus string
+	Acked          int64
+	MttaMs         *int64
 }
 
 // ContactPointRef is the contact point of a notification; Name is redacted.
@@ -203,16 +206,25 @@ type AttemptPage struct {
 	Page
 }
 
-// AlertHistory is the read side of the alert state and history API (internal/alerting/history).
-// Errors: ErrNotFound (an unknown rule, instance or job), ErrScopeDenied (a restricted scope),
-// ErrCursorInvalid, *HistoryUnavailable (503 with its reason), or a store error.
+// AlertHistory is the alert state and history API (internal/alerting/history): its reads and the
+// ack write (#640). Errors: ErrNotFound (an unknown rule, instance or job), ErrScopeDenied (a
+// restricted scope), ErrCursorInvalid, ErrAckNotActive (an ack outside firing, nodata or error),
+// *HistoryUnavailable (503 with its reason), or a store error.
 type AlertHistory interface {
+	// SetAck acknowledges (ack) or unacknowledges one instance of a live rule in its current
+	// episode and answers the instance as a read shows it (#640 §4.1). An ack that is already
+	// effective, or an unack of an instance not acked, writes nothing.
+	SetAck(ctx context.Context, rc *RequestCtx, ruleUID, instance string, ack bool) (AlertInstance, error)
 	Instances(ctx context.Context, rc *RequestCtx, q InstanceQuery) (InstancePage, error)
 	Instance(ctx context.Context, rc *RequestCtx, ruleUID, instance string) (AlertInstance, error)
 	Transitions(ctx context.Context, rc *RequestCtx, q HistoryQuery) (TransitionPage, error)
 	Notifications(ctx context.Context, rc *RequestCtx, q HistoryQuery) (NotificationPage, error)
 	Attempts(ctx context.Context, rc *RequestCtx, job uuid.UUID, cursor string, limit int) (AttemptPage, error)
 }
+
+// ErrAckNotActive is an ack of an instance that is not firing, nodata or error (409
+// alerts.ack.notActive).
+var ErrAckNotActive = errors.New("history: the instance is not active")
 
 // ErrCursorInvalid is a cursor that is forged, of another route or filter, or whose window differs
 // from the request's from and to (400 history.cursor.invalid).

@@ -147,7 +147,7 @@ const getInstance = `-- name: GetInstance :one
 SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
        i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
        i.acked_by, i.acked_at, coalesce(v.spec->>'severity', '')::text AS severity,
-       coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
+       coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations, i.episode, i.acked_episode
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
@@ -180,6 +180,8 @@ type GetInstanceRow struct {
 	AckedAt       pgtype.Timestamptz
 	Severity      string
 	Annotations   string
+	Episode       int64
+	AckedEpisode  pgtype.Int8
 }
 
 func (q *Queries) GetInstance(ctx context.Context, arg GetInstanceParams) (GetInstanceRow, error) {
@@ -205,6 +207,8 @@ func (q *Queries) GetInstance(ctx context.Context, arg GetInstanceParams) (GetIn
 		&i.AckedAt,
 		&i.Severity,
 		&i.Annotations,
+		&i.Episode,
+		&i.AckedEpisode,
 	)
 	return i, err
 }
@@ -460,7 +464,8 @@ func (q *Queries) InstanceTransitions(ctx context.Context, arg InstanceTransitio
 
 const instancesByKeys = `-- name: InstancesByKeys :many
 SELECT r.uid, i.rule_id, i.labels_hash, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at, i.resolved_at,
-       i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id, i.acked_by, i.acked_at
+       i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id, i.acked_by, i.acked_at,
+       i.episode, i.acked_episode
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 JOIN ROWS FROM (unnest($1::uuid[]), unnest($2::bytea[])) AS u(rule_id, labels_hash)
@@ -491,6 +496,8 @@ type InstancesByKeysRow struct {
 	EntityID      pgtype.UUID
 	AckedBy       pgtype.UUID
 	AckedAt       pgtype.Timestamptz
+	Episode       int64
+	AckedEpisode  pgtype.Int8
 }
 
 // InstancesByKeys reads the display fields of the given instances of live rules (their labels,
@@ -521,6 +528,8 @@ func (q *Queries) InstancesByKeys(ctx context.Context, arg InstancesByKeysParams
 			&i.EntityID,
 			&i.AckedBy,
 			&i.AckedAt,
+			&i.Episode,
+			&i.AckedEpisode,
 		); err != nil {
 			return nil, err
 		}
@@ -789,12 +798,22 @@ func (q *Queries) RuleDisplay(ctx context.Context, arg RuleDisplayParams) ([]Rul
 }
 
 const ruleHistorySummary = `-- name: RuleHistorySummary :one
-SELECT count(*) FILTER (WHERE t.kind = 'state' AND t.to_state = 'firing' AND t.from_state IS DISTINCT FROM 'firing')::bigint AS fired,
-       count(*) FILTER (WHERE t.flags_before & 8 = 0 AND t.flags_after & 8 <> 0)::bigint AS flaps
-FROM alert_transitions t
-WHERE t.org_id = $1 AND t.rule_id = $2
-  AND t.at >= $3 AND t.at < $4
-  AND ($5::bytea IS NULL OR t.labels_hash = $5::bytea)
+WITH w AS (
+  SELECT t.kind, t.from_state, t.to_state, t.flags_before, t.flags_after, t.labels_hash, t.from_since, t.at, t.actor_kind
+  FROM alert_transitions t
+  WHERE t.org_id = $1 AND t.rule_id = $2
+    AND t.at >= $3 AND t.at < $4
+    AND ($5::bytea IS NULL OR t.labels_hash = $5::bytea)
+), e AS (
+  SELECT w.labels_hash, w.from_since, min(w.at) AS first_ack FROM w
+  WHERE w.kind = 'flag' AND w.actor_kind IS NOT NULL AND w.to_state = 'firing' AND w.flags_before & 1 = 0 AND w.flags_after & 1 <> 0
+    AND w.from_since >= $3
+  GROUP BY w.labels_hash, w.from_since
+)
+SELECT (SELECT count(*) FROM w WHERE w.kind = 'state' AND w.to_state = 'firing' AND w.from_state IS DISTINCT FROM 'firing')::bigint AS fired,
+       (SELECT count(*) FROM w WHERE w.flags_before & 8 = 0 AND w.flags_after & 8 <> 0)::bigint AS flaps,
+       (SELECT count(*) FROM e)::bigint AS acked,
+       (SELECT coalesce(floor(avg(extract(epoch FROM e.first_ack - e.from_since) * 1000)), 0) FROM e)::bigint AS mtta_ms
 `
 
 type RuleHistorySummaryParams struct {
@@ -806,13 +825,17 @@ type RuleHistorySummaryParams struct {
 }
 
 type RuleHistorySummaryRow struct {
-	Fired int64
-	Flaps int64
+	Fired  int64
+	Flaps  int64
+	Acked  int64
+	MttaMs int64
 }
 
 // RuleHistorySummary counts, over the window (and one instance when labels_hash is set), the state
 // rows that entered firing and the flap onsets: bit 3 (flapping) set where it was clear, on either
-// kind of row (T16 §4.16).
+// kind of row (T16 §4.16); and the MTTA (#640 §4.4): the firing episodes that started in the
+// window and were first acked in it (a human flag row setting bit 0; from_since is the episode's
+// start), with the mean of first ack − start in ms (0 when none).
 func (q *Queries) RuleHistorySummary(ctx context.Context, arg RuleHistorySummaryParams) (RuleHistorySummaryRow, error) {
 	row := q.db.QueryRow(ctx, ruleHistorySummary,
 		arg.OrgID,
@@ -822,7 +845,12 @@ func (q *Queries) RuleHistorySummary(ctx context.Context, arg RuleHistorySummary
 		arg.LabelsHash,
 	)
 	var i RuleHistorySummaryRow
-	err := row.Scan(&i.Fired, &i.Flaps)
+	err := row.Scan(
+		&i.Fired,
+		&i.Flaps,
+		&i.Acked,
+		&i.MttaMs,
+	)
 	return i, err
 }
 

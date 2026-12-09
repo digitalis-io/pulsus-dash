@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
@@ -59,6 +60,8 @@ type Deps struct {
 	// AlertHistory is the alert state and history read side (#576); nil (or a zero Org) answers
 	// every state and history route with 503.
 	AlertHistory core.AlertHistory
+	// AlertFeed is the live alert feed (#640); nil (or a zero Org) answers its upgrade with 503.
+	AlertFeed *feed.Hub
 	// AlertOverlays is the board overlay read (#526); nil (or a zero Org) answers it with 503.
 	AlertOverlays core.AlertOverlays
 	// Redaction is the redaction policy service; nil (or a zero Org) answers every redaction
@@ -134,7 +137,10 @@ func New(d Deps) http.Handler {
 	r.Method(http.MethodPost, cspReportPath, newCSPReport(d))
 	(&annotationRoutes{d: d}).mount(r)
 	(&ruleRoutes{d: d}).mount(r)
-	(&historyRoutes{d: d}).mount(r)
+	hr := &historyRoutes{d: d}
+	hr.mount(r)
+	(&ackRoutes{h: hr}).mount(r)
+	(&feedRoutes{d: d}).mount(r)
 	(&overlayRoutes{d: d}).mount(r)
 	(&previewRoutes{q: q, src: d.RuleSource}).mount(r)
 	(&redactionRoutes{d: d}).mount(r)

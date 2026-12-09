@@ -81,14 +81,15 @@ ON CONFLICT (org_id, rule_id, labels_hash) DO UPDATE SET labels = EXCLUDED.label
   flap_ring = EXCLUDED.flap_ring, fencing = EXCLUDED.fencing, eval_state = EXCLUDED.eval_state,
   history_since = EXCLUDED.history_since, idle_since = EXCLUDED.idle_since;
 
--- DeleteInstances never deletes an acked row; it returns the keys it deleted.
+-- DeleteInstances deletes Normal rows only (never effectively acked, #640 §4.2: a stale ack bit
+-- does not pin a row); it returns the keys it deleted.
 -- name: DeleteInstances :many
 DELETE FROM alert_instances i
 USING ROWS FROM (
     unnest(sqlc.arg(rule_ids)::uuid[]),
     unnest(sqlc.arg(labels_hashes)::bytea[])) AS u(rule_id, labels_hash)
 WHERE i.org_id = pulsus_org() AND i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
-  AND i.flags & 1 = 0 AND i.acked_by IS NULL
+  AND i.state = 'normal'
 RETURNING i.rule_id, i.labels_hash;
 
 -- name: InsertTransitions :exec

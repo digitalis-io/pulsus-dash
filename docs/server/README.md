@@ -112,6 +112,8 @@ embedded in the binary.
    registered under the egress policy on every start, so the contact-point API works either way.
    The [pipeline watchdog](alert-watchdog.md) starts on every replica, delivery enabled or not
    (without delivery it detects and records, and enqueues nothing): one pass now, then every 30 s.
+   The [live alert feed](alert-feed.md)'s hub starts on every replica: one LISTEN connection on
+   `dash_alert_feed` and `dash_alerting_rules`; its sockets close with 1001 on SIGINT or SIGTERM.
 9. Listen on `server.listen`. Open the [admin listener](alerting-status.md#the-admin-listener)
    on `server.admin_listen` (`GET` and `HEAD /metrics` only) and log `msg="admin listening" addr=…`, or
    `admin listener disabled` for `""`; a bind failure exits 1 (`admin listen: …`). Then log
@@ -124,7 +126,8 @@ embedded in the binary.
    `GET /api/dash/v1/alerting/status` answers ([status](alerting-status.md)); before, it is 503.
    The heartbeat runs the [synchronous-standby check](alerting-status.md#the-synchronous-standby-warning).
 11. Start the [delivery worker](alert-delivery.md); the 24 h maintenance run also prunes finished
-   delivery jobs and the [dispatcher's state](alert-dispatcher.md#retention).
+   delivery jobs, the [dispatcher's state](alert-dispatcher.md#retention) and the ack log older
+   than 7 days ([live alert feed](alert-feed.md#ack-frames-resume-and-resync)).
 12. Serve until SIGINT or SIGTERM, then drain for at most `server.shutdown_grace`. The alerting
    handover runs beside the HTTP drain: a standby leads within 2 s
    ([shutdown](alerting-leader.md#shutdown)). The delivery drain runs beside them too: sends in

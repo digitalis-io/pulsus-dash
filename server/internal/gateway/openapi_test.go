@@ -513,3 +513,63 @@ func TestHistoryPermissionDeclared(t *testing.T) {
 		}
 	}
 }
+
+// TestAckPermissionDeclared (T06-023 declaration, #640 §3.2): the ack and unack operations are
+// POSTs that declare alert.ack, the feed's upgrade a GET that declares alert.rule.read, all three
+// hand-written (excluded from server generation); the history summary documents acked and mttaMs.
+func TestAckPermissionDeclared(t *testing.T) {
+	b, err := os.ReadFile("../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]struct {
+			OperationID string `yaml:"operationId"`
+			Permission  string `yaml:"x-permission"`
+		} `yaml:"paths"`
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]any `yaml:"properties"`
+			} `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(b, &spec); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][3]string{
+		"ackAlertInstance":   {"post", "/api/dash/v1/alerting/rules/{uid}/instances/{instance}/ack", "alert.ack"},
+		"unackAlertInstance": {"post", "/api/dash/v1/alerting/rules/{uid}/instances/{instance}/unack", "alert.ack"},
+		"openAlertFeed":      {"get", "/api/dash/v1/alerting/feed", "alert.rule.read"},
+	}
+	found := map[string]bool{}
+	for path, ops := range spec.Paths {
+		for method, op := range ops {
+			w, ok := want[op.OperationID]
+			if !ok {
+				continue
+			}
+			found[op.OperationID] = true
+			if method != w[0] || path != w[1] || op.Permission != w[2] {
+				t.Errorf("%s: %s %s x-permission %q, want %s %s %s", op.OperationID, method, path, op.Permission, w[0], w[1], w[2])
+			}
+		}
+	}
+	gen, err := os.ReadFile("../../oapi-codegen.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id := range want {
+		if !found[id] {
+			t.Errorf("operation %s is not in the spec", id)
+		}
+		if !strings.Contains(string(gen), id) {
+			t.Errorf("operation %s is not excluded from server generation", id)
+		}
+	}
+	sum := spec.Components.Schemas["AlertHistorySummary"].Properties
+	for _, p := range []string{"acked", "mttaMs"} {
+		if _, ok := sum[p]; !ok {
+			t.Errorf("AlertHistorySummary has no %s", p)
+		}
+	}
+}
