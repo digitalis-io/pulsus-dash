@@ -274,7 +274,8 @@ func QueryRows(t testing.TB, dsn, sql string, args ...any) [][]string {
 }
 
 // OrgQueryInt runs a one-row integer query in a transaction bound to org with the audit floor
-// set as store.Db.Tx binds it (for tests outside the store package, which cannot use pgx).
+// set as store.Db.Tx binds it, and the default retention classes (13 and 30) of an organisation
+// without a policy (for tests outside the store package, which cannot use pgx).
 func OrgQueryInt(t testing.TB, dsn string, org [16]byte, floor time.Time, sql string, args ...any) int64 {
 	t.Helper()
 	conn, err := pgx.Connect(ctx(t), dsn)
@@ -287,7 +288,8 @@ func OrgQueryInt(t testing.TB, dsn string, org [16]byte, floor time.Time, sql st
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	if _, err := tx.Exec(ctx(t), "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true)",
+	if _, err := tx.Exec(ctx(t), "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true), "+
+		"set_config('pulsus.rclass.alert_history', '13', true), set_config('pulsus.rclass.eval_health', '30', true)",
 		uuidString(org), floor.UTC().Format("2006-01-02T15:04:05.000000Z07:00")); err != nil {
 		t.Fatal(err)
 	}
@@ -299,8 +301,9 @@ func OrgQueryInt(t testing.TB, dsn string, org [16]byte, floor time.Time, sql st
 }
 
 // OrgQueryString runs a one-row text query in a transaction bound to org with the audit and
-// alert_history floors set to floor, as store.Db.Tx binds them (for tests outside the store
-// package, which cannot use pgx), and rolls it back.
+// alert_history floors set to floor, as store.Db.Tx binds them, and the default retention classes
+// (13 and 30) of an organisation without a policy (for tests outside the store package, which
+// cannot use pgx), and rolls it back.
 func OrgQueryString(t testing.TB, dsn string, org [16]byte, floor time.Time, sql string, args ...any) string {
 	t.Helper()
 	conn, err := pgx.Connect(ctx(t), dsn)
@@ -315,7 +318,8 @@ func OrgQueryString(t testing.TB, dsn string, org [16]byte, floor time.Time, sql
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	f := floor.UTC().Format("2006-01-02T15:04:05.000000Z07:00")
 	if _, err := tx.Exec(ctx(t), "SELECT set_config('pulsus.org_id', $1, true), set_config('pulsus.floor.audit', $2, true), "+
-		"set_config('pulsus.floor.alert_history', $2, true)", uuidString(org), f); err != nil {
+		"set_config('pulsus.floor.alert_history', $2, true), set_config('pulsus.rclass.alert_history', '13', true), "+
+		"set_config('pulsus.rclass.eval_health', '30', true)", uuidString(org), f); err != nil {
 		t.Fatal(err)
 	}
 	var s string

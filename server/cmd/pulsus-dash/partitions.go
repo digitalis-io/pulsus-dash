@@ -6,7 +6,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/dispatch"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/retention"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -31,7 +33,7 @@ type partitionMaintainer interface {
 // outcome in state (the /readyz audit_partitions check) and logs both. It returns the error of
 // either: the run fails if either does. When the audit maintenance fails, the horizon is read on
 // its own so that /readyz still knows how far the valid leaves reach.
-func maintainOnce(ctx context.Context, m partitionMaintainer, logger *slog.Logger, state *core.PartitionState) error {
+func maintainOnce(ctx context.Context, m partitionMaintainer, logger *slog.Logger, state *core.PartitionState, _ any) error {
 	runCtx, cancel := context.WithTimeout(ctx, auditMaintainLimit)
 	defer cancel()
 	rep, err := m.MaintainAuditPartitions(runCtx, auditMonthsAhead)
@@ -73,7 +75,7 @@ func maintainAuditPartitions(ctx context.Context, m partitionMaintainer, logger 
 		retry = auditRetryDefault
 	}
 	for {
-		err := maintainOnce(ctx, m, logger, state)
+		err := maintainOnce(ctx, m, logger, state, nil)
 		if prune != nil {
 			prune(ctx)
 		}
@@ -93,3 +95,19 @@ func maintainAuditPartitions(ctx context.Context, m partitionMaintainer, logger 
 		}
 	}
 }
+
+// The daily cleanup's parts (#641): stubs until pruneAll lands.
+type (
+	jobPruner interface {
+		PruneJobs(ctx context.Context) (int64, error)
+	}
+	dispatchPruner interface {
+		Prune(ctx context.Context, now time.Time) (dispatch.PruneCounts, error)
+	}
+	retentionConverger interface {
+		Converge(ctx context.Context) (retention.ConvergeReport, error)
+	}
+)
+
+// pruneAll is a stub.
+func pruneAll(context.Context, jobPruner, dispatchPruner, retentionConverger, *slog.Logger) {}

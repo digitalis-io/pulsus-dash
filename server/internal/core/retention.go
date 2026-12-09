@@ -1,0 +1,93 @@
+package core
+
+import (
+	"errors"
+	"slices"
+	"time"
+)
+
+// RetentionDomain is a retention domain of T11 Table 4.11a: a set of tables that share one
+// per-organisation retention class (T11-009).
+type RetentionDomain string
+
+// The retention domains with per-organisation classes (#641). The other domains of Table 4.11a
+// come with their tables.
+const (
+	RetentionAlertHistory RetentionDomain = "alert_history"
+	RetentionEvalHealth   RetentionDomain = "eval_health"
+)
+
+// RetentionUnit is the grain of a domain's classes.
+type RetentionUnit string
+
+// The class grains: months or days.
+const (
+	RetentionMonth RetentionUnit = "month"
+	RetentionDay   RetentionUnit = "day"
+)
+
+// RetentionDomainSpec is one domain of T11 Table 4.11a: its class grain, the classes an
+// organisation may choose now, the classes the schema supports but the API refuses until the next
+// release (staged: the previous release's status query counts only the default evaluation-health
+// class, #667), the default class and the converge units (a unit is a table, or the notification
+// job log with its members, which move together).
+type RetentionDomainSpec struct {
+	Domain  RetentionDomain
+	Unit    RetentionUnit
+	Classes []int64
+	Staged  []int64
+	Default int64
+	Tables  []string
+}
+
+// RetentionDomains are the domains in API order. The SQL side (pulsus_retention_default, the
+// retention_policies CHECK, pulsus_retention_pending's units) must agree
+// (TestRetentionDomainsMatchSQL).
+var RetentionDomains = []RetentionDomainSpec{
+	{Domain: RetentionAlertHistory, Unit: RetentionMonth, Classes: []int64{3, 6, 13, 25, 37}, Default: 13,
+		Tables: []string{"alert_transitions", "notification_deliveries", "notification_jobs"}},
+	{Domain: RetentionEvalHealth, Unit: RetentionDay, Classes: []int64{30}, Staged: []int64{90}, Default: 30,
+		Tables: []string{"rule_eval_stats"}},
+}
+
+// The errors of a retention change: an unknown domain (404), a class the domain does not offer
+// (400) and a staged class (422, available from the next release).
+var (
+	ErrRetentionDomain           = errors.New("unknown retention domain")
+	ErrRetentionClass            = errors.New("retention class not offered for the domain")
+	ErrRetentionClassUnavailable = errors.New("retention class available from the next release")
+)
+
+// RetentionSpec returns the spec of a domain, or ErrRetentionDomain.
+func RetentionSpec(d RetentionDomain) (RetentionDomainSpec, error) {
+	for _, s := range RetentionDomains {
+		if s.Domain == d {
+			return s, nil
+		}
+	}
+	return RetentionDomainSpec{}, ErrRetentionDomain
+}
+
+// CheckClass returns nil for an offered class, ErrRetentionClassUnavailable for a staged one and
+// ErrRetentionClass otherwise.
+func (s RetentionDomainSpec) CheckClass(class int64) error {
+	switch {
+	case slices.Contains(s.Classes, class):
+		return nil
+	case slices.Contains(s.Staged, class):
+		return ErrRetentionClassUnavailable
+	}
+	return ErrRetentionClass
+}
+
+// RetentionPolicy is an organisation's retention of one domain: its class, the floor below which
+// no row is visible (now less the class, never below what had expired before a change to a longer
+// class), when it last changed (nil: never, the default) and whether rows of an earlier class are
+// still being moved or purged.
+type RetentionPolicy struct {
+	Domain     RetentionDomain
+	Class      int64
+	Floor      time.Time
+	ChangedAt  *time.Time
+	Converging bool
+}

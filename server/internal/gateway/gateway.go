@@ -67,6 +67,8 @@ type Deps struct {
 	// Redaction is the redaction policy service; nil (or a zero Org) answers every redaction
 	// policy route with 503.
 	Redaction RedactionPolicies
+	// Retention is the retention class service (#641); not yet routed.
+	Retention RetentionPolicies
 	// ContactPoints is the contact-point service; nil (or a zero Org) answers every contact-point
 	// route with 503.
 	ContactPoints core.ContactPoints

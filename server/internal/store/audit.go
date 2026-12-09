@@ -27,7 +27,7 @@ const auditTimeFormat = "2006-01-02T15:04:05.000000Z"
 // PartitionReport is the result of one audit partition maintenance run: leaves created and
 // dropped, and the horizon in whole months after the current one (−1 when the current month has
 // no valid leaf).
-type PartitionReport struct{ Created, Dropped, Horizon int }
+type PartitionReport struct{ Created, Dropped, Horizon, Held, Busy int }
 
 // AppendAudit appends ev to the organisation's hash chain inside the caller's transaction
 // (T11-017): it takes the organisation's audit lock (AuditLocked reports it from then on),
