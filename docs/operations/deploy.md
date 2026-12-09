@@ -266,6 +266,11 @@ for a new leader and are delivered by new workers), and the fallback contact poi
 `host_limits`; wait until the status shows `"openDigests": 0` and `"pendingDigestJobs": 0`; then
 roll back ([details](alerting.md#upgrading-to-schema-22)).
 
+**The live alert feed (#640).** Every replica serves the alert feed WebSocket at
+`/api/dash/v1/alerting/feed`: the proxy must pass the HTTP/1.1 `Upgrade` on that path, keep the
+browser's `Origin` and the original `Host`, and allow 60 s idle sockets; each replica opens one more
+lease connection ([details](alerting.md#the-live-alert-feed), [schema 23](alerting.md#upgrading-to-schema-23)).
+
 Upgrade one release at a time. A binary refuses a schema more than one version ahead
 (`database schema version N is newer than this binary supports`), and `migrate` refuses to touch
 one (`refusing to migrate outside the N+1 window`). Concurrent `migrate` runs are safe: they wait

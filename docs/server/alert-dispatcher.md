@@ -89,6 +89,17 @@ episodes in id order (`Fold`):
 | none, or ended | a move to `paused` | unchanged |
 | any | its id is not newer than the latest episode's event | ignored (a replay) |
 
+**Human events (#640).** An ack or unack writes a `flag` event from the API replica that took it
+(fencing NULL, visible at once; [Acknowledging](alert-history-api.md#acknowledging)), its body the
+evaluator's v1 body plus `actor` and `ack`. `parseEvent` reports a body with `actor` as no
+fingerprint event: the ingest consumes it with its batch and never folds it. It is
+decision-neutral: an episode's activeness is its state and the `silenced` and `maintenance` flags,
+which an ack never changes. So an ack event that commits after a deadline whose cutoff is past its
+id changes no decision (`TestAckEventNotFolded`), a pending cut consumes it as usual, and the
+cutoff and the cutover are unchanged (T16 §4.8). A dispatcher of the previous release (schema 22)
+folds it as an active event with the open episode's state, flags and labels: only the episode's
+event id moves (`TestFoldHumanEventOld`).
+
 t is the event's tick. Every event read is consumed (`consumed_at`), `heartbeat` and `meta`
 events and bodies this release cannot read too.
 
@@ -546,7 +557,7 @@ or sent`, and a test send answers `409 delivery_disabled`. The dispatcher also u
 ## Tests
 
 Unit (`go test ./internal/alerting/dispatch`): `TestKeysGolden` (the key vectors),
-`TestFoldTable`, `TestParseEvent`, `TestWindowDecideTable`, `TestBuildPayload`; `TestSequence` in
+`TestFoldTable`, `TestParseEvent`, `TestParseHumanEvent`, `TestFoldHumanEventOld`, `TestWindowDecideTable`, `TestBuildPayload`; `TestSequence` in
 `internal/alerting/leader`.
 
 Itests (`make itest`, PG 15 and 16): `webhook_itest_test.go` (`itest:dispatch-webhook` is
@@ -560,6 +571,7 @@ retention, the shared prune allowance, a slow ingest beside a due group).
 `TestIngestShrinksToFit` and `TestIngestSingletons` cover the batch shrinking to one;
 `TestStalledGroupDoesNotStarve`, `TestStalledGroupsTakeTurns` and `TestRecoveredGroupUnderLoad`
 (healthy groups using the whole budget on every pass) a group that keeps timing out;
+`TestAckEventNotFolded` (`ack_itest_test.go`) an ack event committed after the deadline's cutoff;
 `TestLoneSlowRecoveredGroup`, `TestSlowRecoveredGroupUnderLoad` (a 900 ms flush gets its job
 within three turns) and `TestLeadingTurnIsOneDeadline` the leading turn's deadline and its single
 flush; the unit test `TestStalledTurns` the turn bound. `TestNotifyOffThenNewDefault` interleaves a notify switch and a default switch inside a flush.
