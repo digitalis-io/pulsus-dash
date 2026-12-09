@@ -359,12 +359,17 @@ Cancelling the request rolls back.
 
 ## Later parts
 
-Link states, board-save recompute, drift and re-sync, the link routes, the `drifted` and `unlinked`
-filters (#579; until then the rule editor pins and detaches by saving the spec with `links`
-changed); the backtest (#627); the anomaly and SLO conditions and the fan-out label check against the answer
-(#525; the bound variables, All and the `rule.fanout.partialUse` check are built); team, folder,
-kind, severity and state filters, export and import (#529); permission checks (#530, #393).
-Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
+**Shipped with #530.** The detach route (`DELETE …/rules/{uid}/links/{board}/{panel}`, used by the
+panel list's Detach) and the permission checks of every rule, history and overlay route behind the
+`core.Authorizer` seam, answered by `authz.Local` until roles land ([Authorization](authorization.md)).
+
+**Still to come.** Link states, board-save recompute, drift and re-sync, the pin route
+(`POST …/rules/{uid}/links`) and the `drifted` and `unlinked` filters (#579; until then the rule
+editor pins, and detaches from its own page, by saving the spec with `links` changed); the backtest
+(#627); the anomaly and SLO conditions and the fan-out label check against the answer (#525; the
+bound variables, All and the `rule.fanout.partialUse` check are built); team, folder, kind, severity
+and state filters, export and import (#529); roles, grants and teams behind the seam, sign-in and
+service accounts (#391, #392, #393, #60). Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
 [evaluator loop](alert-evaluator.md) (#569) and the [PulsusDB query source](alert-query-source.md)
 (#570).
 
