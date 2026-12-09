@@ -54,9 +54,10 @@ call (RLS and the organisation-bound transaction).
 **`authz.Local`** (`server/internal/authz`) returns `AllRules` and `true` everywhere. `serve` builds
 one and hands it to the rule service (`rules.NewWith(db, logger, rules.Options{Authz: az})`), the
 gateway (`Deps.Authz`) and the overlay read (`overlays.New(db, loader, authz.ReadFilter(az))`).
-A nil authoriser anywhere means `Local`. `authz.ReadFilter(a)` turns an authoriser into the
-overlay read's and the push link's rule filter: the ids it is given, kept when they are in
-`ReadableRules`.
+A nil authoriser anywhere means `Local`. `authz.ReadFilter(a)` turns an authoriser into a rule
+filter (`core.RuleReadFilter`): given rules as a read saw them (`RuleAuthzRef`, the head's owner
+team from the read's own snapshot), it keeps the ids `RuleAllowed(alert.rule.read)` allows. The
+overlay read and the list re-checks use it.
 
 **The principal.** `Deps.Identify` names the principal and the actor of a request. It is nil in
 `serve`, which keeps the fixed local principal (D12). A user's actor (`core.ActorUser`) carries
@@ -70,16 +71,16 @@ permissions, any one of which allows the operation.
 
 | Operation | `x-permission` | Checks, in order | A denied caller gets |
 |---|---|---|---|
-| `listAlertRules` | `alert.rule.read` | `ReadableRules`, then the SQL predicate | The rule absent from items, facets and pages |
+| `listAlertRules` | `alert.rule.read` | `ReadableRules`, then the SQL predicate, then each row re-checked against the list's snapshot | The rule absent from items, facets and pages |
 | `createAlertRule` | `alert.rule.write` | parse → data scope → write on `spec.ownerTeam` → `board.read` on each link's board → key claim → on a replay, read on the stored rule | 403, nothing written; an unreadable replay is 422 |
 | `getAlertRule`, `listAlertRuleVersions`, `getAlertRuleVersion` | `alert.rule.read` | read on the rule as the read's snapshot saw it | 404 `not_found`, as an unknown rule |
 | `updateAlertRule` | `alert.rule.write` | parse → data scope → under the row lock: read (404) → write on the head's team → write on the new team when it changes → `board.read` on each link the save adds or changes | 403, nothing written |
 | `deleteAlertRule`, `pauseAlertRule`, `resumeAlertRule` | `alert.rule.write` | under the row lock: read (404) → write on the head's team | 403 |
 | `detachAlertRuleLink` | `alert.rule.write`; `x-permission-any: [alert.rule.write, board.write]` | [below](#detach) | A reader: 403. Anyone else: 404 |
 | `getAlertInstance`, `getAlertRuleHistory`, `listAlertNotifications` | `alert.rule.read` | read on the rule (deleted too) as the page's snapshot saw it | 404 |
-| `listAlertInstances` | `alert.rule.read` | `ReadableRules`, then the SQL predicate | The rule's instances absent |
-| `getBoardAlertOverlays` | `board.read` | `board.read` on the board, then the service keeps the readable rules | 404 for the board; an unreadable rule absent |
-| `openAlertLink` | `alert.rule.read` | `authz.ReadFilter` on the rule | 404 |
+| `listAlertInstances` | `alert.rule.read` | `ReadableRules`, then the SQL predicate, then each scanned rule re-checked against the page's snapshot | The rule's instances absent |
+| `getBoardAlertOverlays` | `board.read` | `board.read` on the board, then the service keeps the rules readable as its snapshot sees them | 404 for the board; an unreadable rule absent |
+| `openAlertLink` | `alert.rule.read` | read on the rule as the read's snapshot saw it | 404 |
 
 **Added or changed links.** A save checks `board.read` only on the links it adds or changes: a
 link whose `(board, panel)` pair is new to the head, or whose `refs` or `source` differ. A rule
@@ -91,6 +92,25 @@ the board (T16-036 as revised by #530).
 `AND (read_all OR r.id = ANY(read_ids))`. Filtering in SQL keeps pages, the keyset and the facet
 counts right; filtering in Go after the page would break them. `Local` sets `read_all`, which
 short-circuits.
+
+**Ownership moving during a list (review r2).** `ReadableRules` is computed before the list's
+snapshot, so a save can move a rule to another team in between. Each listed row therefore carries
+the rule as the list's snapshot saw it (`RuleListItem.Authz`; the instance scan reads it with the
+rule's display fields), and the service re-checks it with `alert.rule.read`
+(`RuleFilter.ReadCheck`, `InstanceQuery.ReadCheck`, set by the gateway to `authz.ReadFilter`):
+
+- A rule that **left** the caller's teams after the set was computed is dropped from the page. The
+  page may then be short, and its cursor is the last row kept, so the next page reads the dropped
+  rows again and drops them again; a page whose every row was dropped ends the list. The facets are
+  SQL counts over the prefiltered set and may count such a rule once, during the race (a count, no
+  content).
+- A rule that **joined** the caller's teams after the set was computed is absent from this answer
+  (it was not in the set); the next read lists it. This only under-shows.
+
+The overlay read and the push link read the owner team with the data, in the same snapshot, and
+authorise that, so a rule that joined the caller's teams after its restricted content was read
+does not reveal that content, and one that left is shown as it was when it was readable
+(`TestRBACListRacesMove`).
 
 ## Detach
 
@@ -191,7 +211,8 @@ None. There is no setting: every request is the local principal's until authenti
 | `TestRBACReadRacesMove` | A move to another team landing inside a rule read: all six reads answer 404, never the moved head, its versions or its history |
 | `TestDetachRouteUnit` | The detach route's paths, 200 and 204, the 403 envelope with and without a pointer, 409 managed, 428 |
 | `TestRulePermissionDeclared` | Every operation above declares its `x-permission`; detach its `x-permission-any`; detach is excluded from generation |
-| `TestAuthzLocalAndReadFilter` | `Local` allows everything; `ReadFilter` intersects, passes all with `All`, keeps none for the zero set, fails with the authoriser |
+| `TestAuthzLocalAndReadFilter` | `Local` allows everything; `ReadFilter` keeps the rules the authoriser allows (all with `All`, none for the zero set) and fails with the authoriser |
+| `TestRBACListRacesMove` | A team move inside the rule list, the instance list, the overlays and the push link, in both directions: no moved or restricted content |
 | `TestFixtureNotInBinary` | The binary links `authz`, never `authztest` |
 | `TestRuleAuthorNameSnapshot` | The stored name, "Local user", "Unknown", and the 200-character limit |
 | `TestListRulesReadablePredicate` | Items, facets and the keyset over the readable rules; the zero set lists nothing |

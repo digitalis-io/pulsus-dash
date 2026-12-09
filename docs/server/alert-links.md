@@ -85,7 +85,7 @@ flowchart LR
   P -- no --> N1[404]
   P -- yes --> S{service?}
   S -- no --> U[503]
-  S -- yes --> R[read the rule: caller's organisation, RLS, read filter]
+  S -- yes --> R[read the rule: caller's organisation, RLS, alert.rule.read]
   R -- unknown, other org, filtered --> N2[404]
   R -- restricted scope --> F[403]
   R -- store error --> U
@@ -96,7 +96,7 @@ flowchart LR
 |---|---|---|
 | 1 | The uid, fingerprint and window patterns; each number canonical and in range; `from` ≤ `to` (no I/O) | 404 `not_found` "alert rule not found" |
 | 2 | The rule service and the organisation are configured | 503 |
-| 3 | The rule read: `GetRule` in the caller's organisation (under RLS), then the rule read filter on the rule's id | unknown, another organisation's or filtered: the same 404 as step 1; a restricted data scope: 403 `scope_denied`; any other failure: 503 |
+| 3 | The rule read: `GetRule` in the caller's organisation (under RLS, one snapshot), then `alert.rule.read` on the rule as that read saw it | unknown, another organisation's or not readable: the same 404 as step 1; a restricted data scope: 403 `scope_denied`; any other failure: 503 |
 | 4 | The redirect | 302, empty body |
 
 The 302's `Location` is relative to the request, so it stays on the server's origin:
@@ -116,10 +116,10 @@ client document.
 row, and it has no clock: the same link answers the same window forever, as long as the rule
 exists and the caller may read it.
 
-**Permission.** The route passes the rule through `authz.ReadFilter` of the gateway's authoriser
-(`Deps.Authz`; `authz.Local` until authentication and roles land, D12), and a rule the caller cannot
-read is the unknown rule's 404, as on `GET /api/dash/v1/alerting/rules/{uid}`, which asks the same
-authoriser for `alert.rule.read` ([Authorization](authorization.md)). A link opened in another
+**Permission.** The route asks the gateway's authoriser (`Deps.Authz`; `authz.Local` until
+authentication and roles land, D12) for `alert.rule.read` on the rule as its read saw it (the head's
+owner team from the same snapshot), as `GET /api/dash/v1/alerting/rules/{uid}` does, and a rule the
+caller cannot read is the unknown rule's 404 ([Authorization](authorization.md)). A link opened in another
 organisation reads nothing and answers that 404.
 
 **Stability.** `Parse` accepts exactly the paths `Path` writes. A new link format needs a new
