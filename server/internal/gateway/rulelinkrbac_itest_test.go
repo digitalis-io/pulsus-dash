@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,6 +34,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pushlink"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -885,5 +887,103 @@ func TestRBACReadRacesMove(t *testing.T) {
 				}
 			})
 		}
+	})
+}
+
+// movingAuthz is the fixture authoriser with a concurrent save landing at its first answer: with
+// after, just after it computes the readable set (a rule leaves the caller's teams once the set is
+// known); else just before any answer (a rule joins them after the protected data was read)
+// (review r2 #1).
+type movingAuthz struct {
+	*authztest.Fixture
+	move  func()
+	after bool
+	once  sync.Once
+}
+
+func (m *movingAuthz) ReadableRules(ctx context.Context, rc *core.RequestCtx) (core.RuleSet, error) {
+	if !m.after {
+		m.once.Do(m.move)
+	}
+	set, err := m.Fixture.ReadableRules(ctx, rc)
+	if m.after {
+		m.once.Do(m.move)
+	}
+	return set, err
+}
+
+func (m *movingAuthz) RuleAllowed(ctx context.Context, rc *core.RequestCtx, p core.Permission, r core.RuleAuthzRef) (bool, error) {
+	if !m.after {
+		m.once.Do(m.move)
+	}
+	return m.Fixture.RuleAllowed(ctx, rc, p, r)
+}
+
+// TestRBACListRacesMove (review r2 #1, T16-036, T11-024): the rule list, the instance list, the
+// board overlays and the push link are authorised against the rule as their own snapshot saw it.
+// A rule that leaves the caller's team after the readable set is known is not listed with its new
+// content; a rule that joins it after its restricted content was read does not reveal that
+// content.
+func TestRBACListRacesMove(t *testing.T) {
+	rbacClusters(t, func(t *testing.T, e *rbacEnv) {
+		local := rules.New(e.db, nil)
+		pol, err := redact.NewLoader(redact.LoaderOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hist := history.New(e.db, pol, e.sec)
+		save := func(title, team string) {
+			t.Helper()
+			cur, err := local.GetRule(rbacCtx(t), e.localRC(), e.r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			spec := ruleSpec(t, title, team, rbacLink{board: e.b, panel: "p"}, rbacLink{board: e.d, panel: "q"})
+			if _, err := local.SaveRule(rbacCtx(t), e.localRC(), e.r, cur.ETag, spec); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// handler is the fixture gateway whose authoriser moves R (from, to) inside the request.
+		handler := func(after bool, title, team string) http.Handler {
+			m := &movingAuthz{Fixture: e.fx, after: after, move: func() { save(title, team) }}
+			return gateway.New(gateway.Deps{Logger: slog.New(slog.DiscardHandler), AlertRules: e.rules, AlertHistory: hist,
+				AlertOverlays: overlays.New(e.db, pol, authz.ReadFilter(m)), Authz: m, Identify: authztest.Identify, Org: e.org})
+		}
+		overlaysPath := "/api/dash/v1/alerting/boards/" + e.b + "/overlays" + window()
+		link, ok := pushlink.ForAlert(e.r, "00000000000000a1", time.Now().Add(-time.Hour), nil, time.Now())
+		if !ok {
+			t.Fatal("no push link")
+		}
+
+		// Payments → search once the readable set holds R.
+		const moved = "Moved to search"
+		t.Run("leaves", func(t *testing.T) {
+			type req struct{ name, path string }
+			for _, q := range []req{{"rules", rbacRules}, {"instances", "/api/dash/v1/alerting/instances"}, {"overlays", overlaysPath}} {
+				save("Checkout p99", "payments")
+				r := call(t, handler(true, moved, "search"), "payments-viewer", http.MethodGet, q.path, nil)
+				if r.status != http.StatusOK || bytes.Contains(r.raw, []byte(moved)) {
+					t.Errorf("%s: %d %s, want no moved content", q.name, r.status, r.raw)
+				}
+				if q.name != "overlays" && slices.Contains(uidsOf(r, "items"), e.r) {
+					t.Errorf("%s: %s lists R after it left the caller's team", q.name, r.raw)
+				}
+			}
+		})
+
+		// Search → payments after R's restricted content was read.
+		const restricted = "Restricted title"
+		t.Run("joins", func(t *testing.T) {
+			for _, q := range []struct{ name, path string }{{"rules", rbacRules}, {"overlays", overlaysPath}, {"push link", link.Path()}} {
+				save(restricted, "search")
+				r := call(t, handler(false, "Now payments", "payments"), "payments-viewer", http.MethodGet, q.path, nil)
+				if bytes.Contains(r.raw, []byte(restricted)) {
+					t.Errorf("%s: %d %s reveals the restricted content", q.name, r.status, r.raw)
+				}
+				if q.name == "push link" && (r.status != http.StatusNotFound || r.header.Get("Location") != "") {
+					t.Errorf("push link: %d Location %q, want the unknown rule's 404", r.status, r.header.Get("Location"))
+				}
+			}
+		})
 	})
 }
