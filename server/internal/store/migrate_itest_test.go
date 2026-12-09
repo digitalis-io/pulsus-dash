@@ -382,7 +382,7 @@ func TestBatchKeyMixedVersion(t *testing.T) {
 			}
 			batchRow := func(key, age string) {
 				storetest.Exec(t, db.SuperURL, `INSERT INTO alert_rule_batch_idempotency (org_id, idem_key, request_hash, created_at, rule_uids, response)
-					VALUES ($1, $2, sha256($2::bytea), now() - $3::interval, ARRAY[$4], '\x7b7d')`, uuid.UUID(org), key, age, rule.UID)
+					VALUES ($1, $2::text, sha256(convert_to($2::text, 'UTF8')), now() - $3::interval, ARRAY[$4::text], '\x7b7d')`, uuid.UUID(org), key, age, rule.UID)
 			}
 			batchRow("k-live", "1 minute")
 			batchRow("k-expired", "25 hours")
@@ -410,7 +410,7 @@ func TestBatchKeyMixedVersion(t *testing.T) {
 				t.Fatalf("batch after the create row expired: %+v %v, want one new rule", res, err)
 			}
 			if n := storetest.QueryInt(t, db.SuperURL, `SELECT count(*) FROM alert_rule_batch_idempotency WHERE idem_key = 'k-expired'
-				AND created_at > now() - interval '1 hour' AND rule_uids = ARRAY[$1]`, res.Rules[0].UID); n != 1 {
+				AND created_at > now() - interval '1 hour' AND rule_uids = ARRAY[$1::text]`, res.Rules[0].UID); n != 1 {
 				t.Fatalf("%d reclaimed batch rows, want 1", n)
 			}
 			// An answer needs its uids.
