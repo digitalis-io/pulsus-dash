@@ -41,7 +41,7 @@ Client → server (each at most 4 KiB, else close 1009):
 | Message | Meaning |
 |---|---|
 | `{type: "alerts.subscribe", id, filter: {ruleUids?}, resumeSeq?}` | `id` matches `^[A-Za-z0-9_-]{1,64}$`, unique on the socket; `ruleUids` at most 50 (absent or empty: every readable live rule); `resumeSeq` the last `alerts.ack` seq (or snapshot `seq`) the client applied, on a reconnect |
-| `{type: "alerts.unsubscribe", id}` | Ends that subscription |
+| `{type: "alerts.unsubscribe", id}` | Ends that subscription: nothing more of it is sent (a snapshot in flight stops), and the id is free at once |
 | `{type: "ping"}` | Answered `{type: "pong"}`; send one at least every 25 s |
 
 Server → client:
@@ -51,7 +51,7 @@ Server → client:
 | `{type: "alerts.snapshot", id, reset, seq, resumed, rows, last}` | The subscription's live instances (state other than `normal`), at most 500 rows a frame, `last` on the final frame (also when there are none). `seq` is the ack seq the rows include; `reset` is set on a resync (replace the set); `resumed` says whether every ack frame since `resumeSeq` was sent before it |
 | `{type: "alerts.delta", id, upsert, remove}` | Rows changed: `upsert` live rows, `remove` `{rule, instance}` of rows no longer live (gone, `normal`, or their rule deleted) |
 | `{type: "alerts.ack", id, seq, rule, instance, acked, actor: {kind, id}, at}` | One per ack and unack, in seq order (never n+1 without n, for the rules shown), always before the row's upsert |
-| `{type: "alerts.ruleRemoved", id, rule}` | A rule of the subscription was deleted or is no longer readable |
+| `{type: "alerts.ruleRemoved", id, rule}` | A rule of the subscription was deleted or is no longer readable; no row of that rule follows it (a snapshot in flight restarts without it, as a `reset` snapshot) |
 | `{type: "alerts.error", id?, code, message}` | With `id`, that subscription ended |
 | `{type: "pong"}` | The answer to a ping |
 
@@ -60,8 +60,10 @@ A row is `AlertFeedRow`: the [instance](alert-history-api.md#routes) without `an
 and `ackedAt` only while the ack is effective. The schemas are `AlertFeedClient`,
 `AlertFeedServer` and `AlertFeedRow` in `api/openapi.yaml`.
 
-`alerts.error` codes: `alerts.subscribe.invalid` (a bad id or filter, an id in use, over 50
-uids), `not_found` (a uid unknown, deleted or not readable), `feed.tooManySubscriptions` (the
+`alerts.error` codes: `alerts.subscribe.invalid` (a bad id or filter, over 50 uids),
+`duplicate_subscription` (a subscribe with an id in use: the subscription that had the id ends, as
+every error with an id does, and nothing more of it is sent; the client may subscribe with the id
+again), `not_found` (a uid unknown, deleted or not readable), `feed.tooManySubscriptions` (the
 17th), and the part A reasons `redaction_policy_failed`, `secret_store_unconfigured`,
 `query_timeout`, `store_unavailable` (fail closed: nothing unredacted is sent).
 
@@ -94,6 +96,13 @@ before its first read, so a change committed before is in that read, and one com
 its notice dequeued after it, buffered and re-read; notices are dequeued only between batches, so
 a batch serves only subscriptions that were CATCHUP or LIVE when it started. A row may be sent
 twice; the later read wins. At most 4 snapshots run at once per replica.
+
+Every message of a subscription is queued under its own send lock, after a check that the
+subscription has not ended and (for snapshot and replay frames) that its snapshot has not been
+invalidated since it started. Unsubscribing, a duplicate id or an error ends the subscription and
+cancels its snapshot under that lock; a rule removal moves the snapshot's generation and sends
+`alerts.ruleRemoved` under it. So nothing of an ended subscription is sent after its end, and no
+frame a snapshot held for a removed rule follows the removal.
 
 ## Ack frames, resume and resync
 
