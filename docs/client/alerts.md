@@ -157,7 +157,9 @@ unchanged draft therefore answers the lost attempt's answer (`replayed: true`, r
 so the page reads the rule as it is now (a deleted one shows the page's not-found). A 422
 (`conflict` with `hint.reason` `idempotency_key_reused`: the draft changed after the lost attempt)
 keeps the outcome-unknown panel, says "This draft was sent before with other content and may have
-been created…", and drops the key, so the next Create anyway is a new create. The stub keeps keys
+been created…", and drops the key, so the next Create anyway is a new create. A 403
+`idempotency_replay_forbidden` (`ReplayForbiddenError`: the lost attempt was saved, but the rule can
+no longer be read, #527) says "Saved, but you no longer have access to view it". The stub keeps keys
 like the server, without expiry.
 
 **Conflict.** "Version ‹n› was saved by ‹who›. Your changes are kept." **Load their version** makes

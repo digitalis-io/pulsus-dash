@@ -34,7 +34,13 @@ import {
   useRulePreviewRun,
 } from '../../alerts/preview';
 import { checkRuleSpec } from '../../alerts/spec';
-import { isApiError, RuleConflictError, type AlertRule, type FieldError } from '../../api/types';
+import {
+  isApiError,
+  ReplayForbiddenError,
+  RuleConflictError,
+  type AlertRule,
+  type FieldError,
+} from '../../api/types';
 import { useApi, useSession } from '../../app/providers';
 import { t } from '../../i18n/t';
 import { ta, type AlertsMessageId } from '../../alerts/t';
@@ -329,6 +335,11 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     }
     if (isApiError(e, 'scopeDenied')) {
       setMessage(ta('alerts.editor.scopeDenied'));
+      return;
+    }
+    if (e instanceof ReplayForbiddenError) {
+      // The lost attempt was saved, but its rule can no longer be read (#527).
+      setMessage(ta('alerts.savedHidden'));
       return;
     }
     if (
