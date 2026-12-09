@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -168,4 +169,96 @@ func TestAlertLinkRefusals(t *testing.T) {
 		wantNoRedirect(t, c.err.Error(), getLink(linkServer(t, &fakeRules{err: c.err}, nil), linkPath), c.status)
 	}
 	wantNoRedirect(t, "no service", getLink(linkServer(t, nil, nil), linkPath), http.StatusServiceUnavailable)
+}
+
+// unit TestDetachRouteUnit (#530 §3.5): DELETE …/rules/{uid}/links/{board}/{panel} answers a
+// reader's detach 200 with the save and its ETag, a board-write-only detach 204 with no body or
+// ETag; a malformed path is the one 404 of the route without a call; If-Match is optional (0 when
+// absent); a *core.ForbiddenError is 403 forbidden with its permission and request_access, and
+// fields only with a pointer; managed is 409 conflict; a reader's missing If-Match is 428.
+func TestDetachRouteUnit(t *testing.T) {
+	path := rulesPath + "/r1/links/checkout/p-1"
+	f := &fakeRules{rule: testRule(), detachReader: true}
+	h := New(Deps{AlertRules: f, Org: core.OrgID{1}})
+	r := doRule(t, h, http.MethodDelete, path, "", map[string]string{"If-Match": `"3"`})
+	rule, _ := r.body["rule"].(map[string]any)
+	if r.status != http.StatusOK || r.header.Get("ETag") != `"3"` || r.body["changed"] != true || rule["uid"] != "r1" {
+		t.Fatalf("reader: %d ETag %q %s", r.status, r.header.Get("ETag"), r.raw)
+	}
+	if len(f.calls) != 1 || f.calls[0] != "detach r1 checkout p-1" || f.ifMatch != 3 {
+		t.Errorf("reader: calls %v ifMatch %d", f.calls, f.ifMatch)
+	}
+
+	f = &fakeRules{rule: testRule()}
+	h = New(Deps{AlertRules: f, Org: core.OrgID{1}})
+	r = doRule(t, h, http.MethodDelete, path, "", nil)
+	if r.status != http.StatusNoContent || len(r.raw) != 0 || r.header.Get("ETag") != "" {
+		t.Fatalf("board write only: %d ETag %q body %q", r.status, r.header.Get("ETag"), r.raw)
+	}
+	if len(f.calls) != 1 || f.ifMatch != 0 {
+		t.Errorf("board write only: calls %v ifMatch %d, want one call without If-Match", f.calls, f.ifMatch)
+	}
+
+	unknown := doRule(t, New(Deps{AlertRules: &fakeRules{err: core.ErrNotFound}, Org: core.OrgID{1}}), http.MethodDelete, path, "", nil)
+	if unknown.status != http.StatusNotFound {
+		t.Fatalf("not found: %d %s", unknown.status, unknown.raw)
+	}
+	if code, msg, _ := errorOf(unknown); code != "not_found" || msg != "alert rule link not found" {
+		t.Errorf("not found: %s %q", code, msg)
+	}
+	for _, p := range []string{rulesPath + "/R1/links/checkout/p-1", rulesPath + "/r1/links/Checkout/p-1", rulesPath + "/r1/links/checkout/p_1",
+		rulesPath + "/r1/links/" + strings.Repeat("b", 41) + "/p-1", rulesPath + "/r1/links/checkout/" + strings.Repeat("p", 41)} {
+		f := &fakeRules{rule: testRule()}
+		r := doRule(t, New(Deps{AlertRules: f, Org: core.OrgID{1}}), http.MethodDelete, p, "", nil)
+		if r.status != http.StatusNotFound || string(r.raw) != string(unknown.raw) || len(f.calls) != 0 {
+			t.Errorf("%s: %d %s calls %v, want the route's 404 without a call", p, r.status, r.raw, f.calls)
+		}
+	}
+	if r := doRule(t, New(Deps{AlertRules: &fakeRules{}, Org: core.OrgID{1}}), http.MethodDelete, path, "", map[string]string{"If-Match": "*"}); r.status != http.StatusBadRequest {
+		t.Errorf("If-Match *: %d, want 400", r.status)
+	}
+
+	for _, c := range []struct {
+		name   string
+		err    error
+		status int
+		code   string
+		hint   map[string]any
+		fields []string
+	}{
+		{"detach denied", &core.ForbiddenError{Permission: core.PermRuleWriteOrBoardWrite, OwnerTeam: "payments"}, http.StatusForbidden, "forbidden",
+			map[string]any{"reason": "alert.rule.write|board.write", "request_access": map[string]any{"owner_team": "payments"}}, nil},
+		{"managed", core.ErrRuleManaged, http.StatusConflict, "conflict", map[string]any{"reason": "managed"}, nil},
+		{"no If-Match", core.ErrPreconditionRequired, http.StatusPreconditionRequired, "invalid", nil, nil},
+	} {
+		r := doRule(t, New(Deps{AlertRules: &fakeRules{err: c.err}, Org: core.OrgID{1}}), http.MethodDelete, path, "", nil)
+		code, _, fields := errorOf(r)
+		e, _ := r.body["error"].(map[string]any)
+		h, _ := e["hint"].(map[string]any)
+		if r.status != c.status || code != c.code || (c.hint != nil && !reflect.DeepEqual(h, c.hint)) || len(fields) != len(c.fields) {
+			t.Errorf("%s: %d %s, want %d %s hint %v", c.name, r.status, r.raw, c.status, c.code, c.hint)
+		}
+	}
+
+	// A refused create or save: the board link's pointer is a field; a team's refusal has none.
+	board := &core.ForbiddenError{Permission: core.PermBoardRead, Board: "db", Pointer: "/spec/links/0/board"}
+	r = doRule(t, New(Deps{AlertRules: &fakeRules{err: board}, Org: core.OrgID{1}}), http.MethodPost, rulesPath, validRuleBody(t), nil)
+	code, _, fields := errorOf(r)
+	e, _ := r.body["error"].(map[string]any)
+	if r.status != http.StatusForbidden || code != "forbidden" || !reflect.DeepEqual(fields, []string{"/spec/links/0/board rule.links.board.forbidden"}) ||
+		!reflect.DeepEqual(e["hint"], map[string]any{"reason": "board.read", "request_access": map[string]any{"board": "db"}}) {
+		t.Errorf("board refusal: %d %s", r.status, r.raw)
+	}
+	team := &core.ForbiddenError{Permission: core.PermRuleWrite, OwnerTeam: "search"}
+	r = doRule(t, New(Deps{AlertRules: &fakeRules{err: team}, Org: core.OrgID{1}}), http.MethodPut, rulesPath+"/r1", validRuleBody(t),
+		map[string]string{"If-Match": `"3"`})
+	code, _, fields = errorOf(r)
+	e, _ = r.body["error"].(map[string]any)
+	if r.status != http.StatusForbidden || code != "forbidden" || fields != nil ||
+		!reflect.DeepEqual(e["hint"], map[string]any{"reason": "alert.rule.write", "request_access": map[string]any{"owner_team": "search"}}) {
+		t.Errorf("team refusal: %d %s", r.status, r.raw)
+	}
+	if _, has := e["fields"]; has {
+		t.Errorf("team refusal has fields: %s", r.raw)
+	}
 }

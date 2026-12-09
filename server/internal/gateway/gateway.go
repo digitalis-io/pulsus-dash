@@ -84,6 +84,12 @@ type Deps struct {
 	// RuleRead keeps the rules the caller may read (alert.rule.read, T16-036): the rule read and
 	// the push link route (#630) pass the rule through it; nil is core.AllRulesReadable (D12).
 	RuleRead core.RuleReadFilter
+	// Authz answers the permission checks of the alert rule and overlay routes (T16-036); nil is
+	// authz.Local (D12).
+	Authz core.Authorizer
+	// Identify is the principal and the actor of a request; nil is the local principal (D12).
+	// Only tests set it (authztest.Identify).
+	Identify func(*http.Request) (core.Principal, core.Actor)
 	// Org is the organisation of every request until authentication lands (D12).
 	Org core.OrgID
 	// Scope is the data scope of a principal, built once per request into its RequestCtx; nil is

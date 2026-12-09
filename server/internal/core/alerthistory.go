@@ -56,8 +56,11 @@ type InstanceQuery struct {
 	Rules  []string
 	States []string
 	Labels []LabelMatcher
-	Limit  int
-	Cursor string
+	// Readable is the rules the caller may read (T11-024): only their instances are listed. The
+	// zero value lists nothing.
+	Readable RuleSet
+	Limit    int
+	Cursor   string
 }
 
 // HistoryQuery is a history or notification page of one rule. From and To are set on a first

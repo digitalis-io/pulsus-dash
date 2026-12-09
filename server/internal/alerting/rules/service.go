@@ -65,6 +65,21 @@ var _ core.AlertRules = (*Service)(nil)
 // logger discards.
 func New(db *store.Db, logger *slog.Logger) *Service { return NewWithScope(db, logger, ScopeGate{}) }
 
+// Options are the seams of NewWith: Scope (nil: ScopeGate) and Authz (nil: authz.Local).
+type Options struct {
+	Scope RuleScope
+	Authz core.Authorizer
+}
+
+// NewWith is New with opts.
+func NewWith(db *store.Db, logger *slog.Logger, opts Options) *Service {
+	s := opts.Scope
+	if s == nil {
+		s = ScopeGate{}
+	}
+	return NewWithScope(db, logger, s)
+}
+
 // NewWithScope is New with another RuleScope (the tests' seam).
 func NewWithScope(db *store.Db, logger *slog.Logger, s RuleScope) *Service {
 	if logger == nil {
@@ -649,4 +664,14 @@ func (s *Service) SetPaused(ctx context.Context, rc *core.RequestCtx, uid string
 		s.logger.InfoContext(ctx, "alert rule paused", "op", action, "rule", uid, "paused", paused, "request_id", rc.RequestID)
 	}
 	return res, nil
+}
+
+// RuleAuthzRef implements core.AlertRules.
+func (s *Service) RuleAuthzRef(context.Context, *core.RequestCtx, string) (core.RuleAuthzRef, error) {
+	return core.RuleAuthzRef{}, core.ErrNotFound
+}
+
+// DetachLink implements core.AlertRules.
+func (s *Service) DetachLink(context.Context, *core.RequestCtx, string, string, string, int64) (core.DetachResult, error) {
+	return core.DetachResult{}, core.ErrNotFound
 }

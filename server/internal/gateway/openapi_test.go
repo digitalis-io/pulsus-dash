@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,8 +75,10 @@ func TestPermissionDeclared(t *testing.T) {
 	}
 }
 
-// unit:rule-permission-declared (T06-023 declaration): the nine alert rule operations declare
-// their x-permission (plan #524 §3.6).
+// unit:rule-permission-declared (T06-023 declaration): the alert rule operations declare their
+// x-permission (plan #524 §3.6), and every T16 §5.3 operation present after #530 its §3.5
+// permission; the detach route lists its alternatives in x-permission-any and, like every
+// hand-written route, is excluded from the generated server.
 func TestRulePermissionDeclared(t *testing.T) {
 	b, err := os.ReadFile("../../../api/openapi.yaml")
 	if err != nil {
@@ -82,8 +86,9 @@ func TestRulePermissionDeclared(t *testing.T) {
 	}
 	var spec struct {
 		Paths map[string]map[string]struct {
-			OperationID string `yaml:"operationId"`
-			Permission  string `yaml:"x-permission"`
+			OperationID   string   `yaml:"operationId"`
+			Permission    string   `yaml:"x-permission"`
+			PermissionAny []string `yaml:"x-permission-any"`
 		} `yaml:"paths"`
 	}
 	if err := yaml.Unmarshal(b, &spec); err != nil {
@@ -94,8 +99,11 @@ func TestRulePermissionDeclared(t *testing.T) {
 		"updateAlertRule": "alert.rule.write", "deleteAlertRule": "alert.rule.write",
 		"listAlertRuleVersions": "alert.rule.read", "getAlertRuleVersion": "alert.rule.read",
 		"pauseAlertRule": "alert.rule.write", "resumeAlertRule": "alert.rule.write",
-		"previewAlertRule": "alert.rule.write",
+		"previewAlertRule": "alert.rule.write", "detachAlertRuleLink": "alert.rule.write",
+		"getAlertInstance": "alert.rule.read", "getAlertRuleHistory": "alert.rule.read", "listAlertNotifications": "alert.rule.read",
+		"listAlertInstances": "alert.rule.read", "getBoardAlertOverlays": "board.read", "openAlertLink": "alert.rule.read",
 	}
+	underRules := map[string]bool{"listAlertInstances": false, "getBoardAlertOverlays": false, "openAlertLink": false}
 	found := map[string]bool{}
 	for path, ops := range spec.Paths {
 		for method, op := range ops {
@@ -107,8 +115,18 @@ func TestRulePermissionDeclared(t *testing.T) {
 			if op.Permission != perm {
 				t.Errorf("%s %s (%s): x-permission %q, want %q", method, path, op.OperationID, op.Permission, perm)
 			}
-			if !strings.HasPrefix(path, "/api/dash/v1/alerting/rules") {
+			if _, other := underRules[op.OperationID]; !other && !strings.HasPrefix(path, "/api/dash/v1/alerting/rules") {
 				t.Errorf("%s: path %s, want under /api/dash/v1/alerting/rules", op.OperationID, path)
+			}
+			wantAny := []string(nil)
+			if op.OperationID == "detachAlertRuleLink" {
+				wantAny = []string{"alert.rule.write", "board.write"}
+				if path != "/api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}" || method != "delete" {
+					t.Errorf("detachAlertRuleLink: %s %s", method, path)
+				}
+			}
+			if !slices.Equal(op.PermissionAny, wantAny) {
+				t.Errorf("%s: x-permission-any %v, want %v", op.OperationID, op.PermissionAny, wantAny)
 			}
 		}
 	}
@@ -116,6 +134,13 @@ func TestRulePermissionDeclared(t *testing.T) {
 		if !found[id] {
 			t.Errorf("operation %s is not in the spec", id)
 		}
+	}
+	cfg, err := os.ReadFile("../../oapi-codegen.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`exclude-operation-ids: \[[^\]]*\bdetachAlertRuleLink\b`).Match(cfg) {
+		t.Error("detachAlertRuleLink is not excluded from the generated server")
 	}
 }
 

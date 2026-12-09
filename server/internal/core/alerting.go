@@ -85,8 +85,11 @@ type RuleFilter struct {
 	// States keeps the rules whose state (RuleListItem.State) is one of them; nil keeps every
 	// rule. The facets ignore it (#576 §4.6).
 	States []string
-	Limit  int
-	After  *RuleCursor
+	// Readable is the rules the caller may read (T11-024): the list, its facets and its keyset
+	// are over them only. The zero value lists nothing.
+	Readable RuleSet
+	Limit    int
+	After    *RuleCursor
 }
 
 // RuleVersionInfo is one immutable version of a rule (ALR-046).
@@ -179,6 +182,20 @@ type AlertRules interface {
 	// no new version; the ETag moves, one alert_rule.pause or alert_rule.resume audit event, and a
 	// notification at commit. A rule already in that state is unchanged (Changed false).
 	SetPaused(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, p Pause) (RuleSaveResult, error)
+	// RuleAuthzRef reads a rule by uid, deleted or not, with its head spec's ownerTeam;
+	// ErrNotFound if none.
+	RuleAuthzRef(ctx context.Context, rc *RequestCtx, uid string) (RuleAuthzRef, error)
+	// DetachLink saves the head minus the (board, panel) link as version n+1, authored by
+	// rc.Actor (#530 §4). ifMatch 0 is none. Reader is false when the caller detached by board
+	// write alone.
+	DetachLink(ctx context.Context, rc *RequestCtx, uid, board, panel string, ifMatch int64) (DetachResult, error)
+}
+
+// DetachResult is a detach's outcome: the save for a caller who may read the rule (Reader), else
+// zero.
+type DetachResult struct {
+	Save   RuleSaveResult
+	Reader bool
 }
 
 // Pause is the target of a pause or resume (#616).

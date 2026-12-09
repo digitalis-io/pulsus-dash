@@ -58,6 +58,7 @@ import {
 import type {
   AlertRule,
   CreatedAlertRule,
+  DetachOutcome,
   BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
@@ -1042,6 +1043,19 @@ export class HttpApi implements Api {
       204,
       true,
     );
+  }
+
+  detachAlertRuleLink(
+    uid: string,
+    etag: string | null,
+    board: string,
+    panel: string,
+  ): Promise<DetachOutcome> {
+    void uid;
+    void etag;
+    void board;
+    void panel;
+    return Promise.resolve({ kind: 'detached' });
   }
 
   async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {

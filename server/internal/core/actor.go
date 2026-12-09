@@ -12,14 +12,20 @@ const ActorLocal ActorKind = "local"
 // per-organisation group key, #572).
 const ActorSystem ActorKind = "system"
 
+// ActorUser is a signed-in user (#60; until then the fixture principals of the tests, #530).
+const ActorUser ActorKind = "user"
+
 // LocalPrincipalID is the user id of the fixed local principal in stars, recent_views and audit
 // rows: 00000000-0000-0000-0000-000000000001.
 var LocalPrincipalID = uuid.UUID{15: 1}
 
 // Actor is the principal of a write: the author of a board version and the actor of an audit event.
+// Name is the principal's display name when the write was made (Principal.Name; "" for the local
+// principal and the server), stored with a rule version as its author name (#530 §3.7).
 type Actor struct {
 	Kind ActorKind
 	ID   uuid.UUID
+	Name string
 }
 
 // LocalActor returns the fixed local principal.

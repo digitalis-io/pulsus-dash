@@ -10,6 +10,7 @@ import type {
 import type {
   AlertRule,
   CreatedAlertRule,
+  DetachOutcome,
   AnnotationList,
   BoardAlertOverlays,
   ContactPointPage,
@@ -147,6 +148,18 @@ export interface Api {
     spec: AlertRuleSpec,
   ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }>;
   deleteAlertRule(uid: string, etag: string): Promise<void>;
+  /**
+   * Detaches the rule from one board panel (`DELETE …/rules/{uid}/links/{board}/{panel}`, #530):
+   * `etag` null sends no If-Match (a board editor who cannot read the rule). A stale `etag` →
+   * `RuleConflictError`; a rule managed from its source → `RuleManagedError`; 403 →
+   * `ForbiddenError`; an unknown rule or link → `ApiError('notFound')`.
+   */
+  detachAlertRuleLink(
+    uid: string,
+    etag: string | null,
+    board: string,
+    panel: string,
+  ): Promise<DetachOutcome>;
   /** The organisation's contact points (at most 1 000; `truncated` past them). */
   listContactPoints(signal?: AbortSignal): Promise<ContactPointPage>;
   /** The draft's condition ref planned as a tick and run over the window (#528 §3.6). */

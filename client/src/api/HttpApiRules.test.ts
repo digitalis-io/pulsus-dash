@@ -7,7 +7,13 @@ import type { AlertRuleSpec } from '../alerts/spec';
 import type { Api } from './Api';
 import type { paths } from './gen/schema';
 import { HttpApi } from './HttpApi';
-import { ApiError, RuleConflictError, type PreviewDraft } from './types';
+import {
+  ApiError,
+  ForbiddenError,
+  RuleConflictError,
+  RuleManagedError,
+  type PreviewDraft,
+} from './types';
 
 const SPEC = JSON.parse(
   readFileSync(
@@ -203,6 +209,69 @@ describe('rule routes (#528 §3.1, ALR-099)', () => {
     expect(e).not.toBeInstanceOf(RuleConflictError);
     expect((e as ApiError).kind).toBe('conflict');
     expect((e as ApiError).detail.hint?.['reason']).toBe('idempotency_key_reused');
+  });
+
+  it('detachAlertRuleLink (#530 §3.6): DELETE …/links/{board}/{panel}, 200 or 204', async () => {
+    const { api: a, requests } = api(() =>
+      Promise.resolve(json(200, { rule: wireRule(8), changed: true }, { ETag: '"8"' })),
+    );
+    const saved = await a.detachAlertRuleLink('k3v9q2x7m1p0ab', '7', 'b', 'p');
+    expect(requests[0]?.method).toBe('DELETE');
+    expect(new URL(requests[0]?.url ?? '').pathname).toBe(
+      '/api/dash/v1/alerting/rules/k3v9q2x7m1p0ab/links/b/p',
+    );
+    expect(requests[0]?.headers.get('If-Match')).toBe('"7"');
+    expect(saved).toMatchObject({ kind: 'saved', changed: true, etag: '8' });
+    expect(saved.kind === 'saved' ? saved.rule.version : 0).toBe(8);
+
+    const gone = api(() => Promise.resolve(new Response(null, { status: 204 })));
+    expect(await gone.api.detachAlertRuleLink('k3v9q2x7m1p0ab', null, 'b', 'p')).toEqual({
+      kind: 'detached',
+    });
+    expect(gone.requests[0]?.headers.get('If-Match')).toBeNull();
+
+    const stale = api(() =>
+      Promise.resolve(
+        json(409, { error: { code: 'conflict', message: 'changed' }, current: wireRule(9) }),
+      ),
+    );
+    const c = await rejection(stale.api.detachAlertRuleLink('k3v9q2x7m1p0ab', '7', 'b', 'p'));
+    expect(c).toBeInstanceOf(RuleConflictError);
+    expect((c as RuleConflictError).current.etag).toBe('9');
+
+    const managed = api(() =>
+      Promise.resolve(
+        json(409, {
+          error: { code: 'conflict', message: 'managed', hint: { reason: 'managed' } },
+        }),
+      ),
+    );
+    const m = await rejection(managed.api.detachAlertRuleLink('k3v9q2x7m1p0ab', null, 'b', 'p'));
+    expect(m).toBeInstanceOf(RuleManagedError);
+    expect(m).not.toBeInstanceOf(RuleConflictError);
+
+    const denied = api(() =>
+      Promise.resolve(
+        json(403, {
+          error: {
+            code: 'forbidden',
+            message: 'forbidden',
+            hint: {
+              reason: 'alert.rule.write|board.write',
+              request_access: { owner_team: 'payments' },
+            },
+          },
+        }),
+      ),
+    );
+    const f = await rejection(denied.api.detachAlertRuleLink('k3v9q2x7m1p0ab', '7', 'b', 'p'));
+    expect(f).toBeInstanceOf(ForbiddenError);
+    expect((f as ForbiddenError).permission).toBe('alert.rule.write|board.write');
+    expect((f as ForbiddenError).requestAccess).toEqual({ owner_team: 'payments' });
+
+    const missing = api(() => Promise.resolve(json(404, err('not_found'))));
+    const n = await rejection(missing.api.detachAlertRuleLink('k3v9q2x7m1p0ab', null, 'b', 'p'));
+    expect((n as ApiError).kind).toBe('notFound');
   });
 
   it('reads the contact points and their truncation', async () => {

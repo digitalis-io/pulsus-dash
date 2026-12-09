@@ -35,6 +35,10 @@ type fakeRules struct {
 	key        core.IdempotencyKey
 	replayed   bool
 	replayBody []byte
+	// ownerTeam is RuleAuthzRef's team; detachReader makes DetachLink answer a reader's save
+	// (#530).
+	ownerTeam    string
+	detachReader bool
 }
 
 func (f *fakeRules) record(call string, rc *core.RequestCtx) {
@@ -89,6 +93,26 @@ func (f *fakeRules) ListVersions(_ context.Context, rc *core.RequestCtx, uid str
 func (f *fakeRules) GetVersion(_ context.Context, rc *core.RequestCtx, uid string, n int64) (core.RuleVersion, error) {
 	f.record("version "+uid, rc)
 	return core.RuleVersion{RuleVersionInfo: core.RuleVersionInfo{Version: n, Author: core.LocalActor(), Source: "ui"}, SchemaVersion: 1, Spec: []byte(`{"title":"t"}`)}, f.err
+}
+
+func (f *fakeRules) RuleAuthzRef(_ context.Context, rc *core.RequestCtx, uid string) (core.RuleAuthzRef, error) {
+	f.record("authzref "+uid, rc)
+	if f.err != nil {
+		return core.RuleAuthzRef{}, f.err
+	}
+	return core.RuleAuthzRef{ID: f.rule.ID, UID: uid, OwnerTeam: f.ownerTeam}, nil
+}
+
+func (f *fakeRules) DetachLink(_ context.Context, rc *core.RequestCtx, uid, board, panel string, ifMatch int64) (core.DetachResult, error) {
+	f.record("detach "+uid+" "+board+" "+panel, rc)
+	f.ifMatch = ifMatch
+	if f.err != nil {
+		return core.DetachResult{}, f.err
+	}
+	if !f.detachReader {
+		return core.DetachResult{}, nil
+	}
+	return core.DetachResult{Save: core.RuleSaveResult{Rule: f.rule, Changed: true}, Reader: true}, nil
 }
 
 func testRule() core.AlertRule {
