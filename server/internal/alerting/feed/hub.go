@@ -88,6 +88,9 @@ type hooks struct {
 	gate func(n core.Notice) bool
 	// endingError runs when a subscription has ended with an error, before that error is queued.
 	endingError func(id string)
+	// beforeEnding runs when a call that ends a subscription with an error starts, before it
+	// takes the session's registration lock.
+	beforeEnding func(id string)
 }
 
 // subState is a subscription's phase (§4.3).
@@ -287,6 +290,9 @@ func (h *Hub) finish(sb *sub, final []byte) bool {
 	}
 	sb.sendMu.Lock()
 	sb.sendMu.Unlock() //nolint:staticcheck // a barrier: a send in flight has finished
+	if final != nil && h.hooks.beforeEnding != nil {
+		h.hooks.beforeEnding(sb.id)
+	}
 	s := sb.sess
 	s.regMu.Lock()
 	defer s.regMu.Unlock()

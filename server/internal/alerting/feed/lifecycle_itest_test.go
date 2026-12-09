@@ -320,3 +320,59 @@ func TestEndingErrorBeforeReuse(t *testing.T) {
 		})
 	}
 }
+
+// TestEndingRaceWithUnsubscribe (review r3 #1): a read failure's ending call is paused before it
+// takes the session's registration lock while the client unsubscribes and subscribes with the
+// same id. The new subscription is never ended by the old error: either the old error is dropped
+// (the unsubscribe ended the subscription first) or it is queued before the new subscription's
+// first frame; no error with the id follows a frame of the new subscription.
+func TestEndingRaceWithUnsubscribe(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newFEnv(t, c)
+			id, uid := e.createRule(t, spec("ending-race", "SEV2"))
+			e.insert(t, id, 1, "firing")
+			setPolicy := func(doc string) {
+				storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO redaction_policies (org_id, version, schema_version, doc, updated_at, updated_by_kind)
+					SELECT bootstrap_org_id, 1, 1, $1::jsonb, now(), 'local' FROM install_state
+					ON CONFLICT (org_id) DO UPDATE SET version = redaction_policies.version + 1, doc = EXCLUDED.doc, updated_at = now()`, doc)
+			}
+			paused := make(chan struct{})
+			release := make(chan struct{})
+			var once sync.Once
+			rep := e.replica(t, func(h *Hub) {
+				h.hooks.beforeEnding = func(string) {
+					once.Do(func() {
+						close(paused)
+						<-release
+					})
+				}
+			})
+			cl := e.client(t, rep)
+			cl.subscribe("r", []string{uid}, nil)
+			cl.snapshot("r", 10*time.Second)
+			cl.quiet(300 * time.Millisecond)
+			setPolicy(`{"schemaVersion":99}`)
+			e.setState(t, id, 1, "error")
+			select {
+			case <-paused:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the subscription's ending did not start")
+			}
+			setPolicy(`{"schemaVersion":1,"detectors":{"phone":true,"ip":false},"protectedKeys":[],"rules":[]}`)
+			cl.send(`{"type":"alerts.unsubscribe","id":"r"}`)
+			cl.subscribe("r", []string{uid}, nil)
+			_, _, rows := cl.snapshot("r", 10*time.Second)
+			close(release)
+			got := cl.quiet(1500 * time.Millisecond)
+			for _, m := range got {
+				if m.Type == "alerts.error" && m.ID == "r" {
+					t.Errorf("the old subscription's error after the new subscription's snapshot: %s", m.raw)
+				}
+			}
+			if len(rows) != 1 {
+				t.Errorf("the new subscription's snapshot: %d rows, want 1", len(rows))
+			}
+		})
+	}
+}
