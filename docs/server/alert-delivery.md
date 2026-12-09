@@ -13,7 +13,8 @@ Operating the engine is covered in [Operating alerting](../operations/alerting.m
 Design: [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md) (claims,
 send marks, stored bodies and the delivery guarantee), which amends
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §4. Also ADR-0073 §9 (the
-drain) and §11 (metrics); T16-014, T16-016, T16-019, T16-022 and T16-038 in
+drain) and §11 (metrics); T16-014, T16-015 (rate limits and digests, #633), T16-016, T16-019,
+T16-022 and T16-038 in
 [T16](../../designs/technical/T16-alert-evaluator.md); T11 §4.6 and §4.13.2 in
 [T11](../../designs/technical/T11-postgres-schema.md) (migration 14 grants `UPDATE (reason)`); T18-021 and T18-024 in
 [T18](../../designs/technical/T18-security.md); ALR-055, ALR-060 and ALR-068 in
@@ -57,6 +58,13 @@ A heartbeat job is **parked** (#645): due at its `send_at`, with `due_at` past i
 it expired. `db_now` is the claim statement's `clock_timestamp()`, and the worker's local anchor
 (`ClaimedJob.Local`) is taken just before that statement is sent: see [strict
 expiry](#test-jobs-and-heartbeat-jobs).
+
+A digest job (#633) has `due_at` and `expires_at` `infinity`, so a claim of an older release
+never selects it; the claim has a second branch over `digest_due_at <= now()` (index
+`delivery_jobs_digest_due`), each branch `FOR UPDATE SKIP LOCKED`, ordered together by the
+effective due time. Its first claim sets `expires_at = now() + digest_lifetime` (the job lifetime
+in force at its enqueue) in the claim statement; from then on a digest job is an ordinary job.
+`RetryDeliveryJob` and `HoldDeliveryJob` move a digest job's `digest_due_at`, never its `due_at`.
 
 - `n` is the number of free slots, at most 32 per organisation and pass. A pass repeats at once
   while it claimed jobs and slots remain free. Otherwise the worker waits for a `NOTIFY` on
@@ -171,6 +179,59 @@ render's transaction sees, so a policy saved before the render applies on every 
 
 Stored bodies are never re-rendered: a job whose body was stored before a policy change is sent
 as rendered (ADR-0074).
+
+## The send log and digests
+
+The worker is the send side of the notification rate limits (#633, T16-015); the admission side
+and the digest payload are the [dispatcher's](alert-dispatcher.md#rate-limits-and-digests). The
+code is `internal/notify/limited.go`, `digest.go` and `sendlimit.go`.
+
+**The send log.** In the mark transaction, after the pause check and before the mark, a
+notification job (never a test, a meta or a heartbeat send) reads the activation with `LimitsActive()` (`FOR
+SHARE` to COMMIT). While active it takes one token of each `s:` log of the integration (the
+contact point's `rateLimit`, and its host's limit) at Postgres's `clock_timestamp()`, under its
+claim token; the logs are locked in key order, so concurrent workers serialise. Without a token
+the job is held (`HoldDeliveryJob`) until the next one returns: no mark, no attempt, `last_error`
+`waiting for a send token`, `alerting_delivery_send_held`, `dash_alerting_send_held_total{kind}`.
+A job at or past its `expires_at` ends `expired`, unsent, as a paused rule's does. Every attempt
+takes a token: first sends, retries and resends of unknown outcomes.
+
+**The destination host.** With `alerting.delivery.host_limits` set, the load reads the
+integration's `notify_integration_hosts` row at the contact point's version. Without one, the
+secrets' snapshot derives it (`notify.HostOf`): email from its relay `host`; a webhook or Slack
+integration through a second `GetForUse` of its `url` secret and one `UseAll` around `HostOf`
+(the URL's host, lowercase, no port). The row is written in the mark transaction, at the version
+the run read (`alerting_host_repaired`). A host that cannot be read fails the job (`invalid
+integration settings`); an unusable secret fails it `secret not usable`, as any send would, so
+nothing is sent without its host.
+
+**A digest's body.** A job whose payload has `digest` renders each member alone (one template
+session over all of its alerts, the job's memoised policy, the contact point's overrides), then
+packs (`packDigest`):
+
+- If member 1 does not fit even alone (the integration's alert selection drops some of its
+  alerts, or its one-member composition is trimmed or `Cut`), it is sent alone, encoded exactly as
+  its single send would be.
+- Otherwise the body carries the largest `p` such that members 1..p each fit and their
+  composition does: the selection of all their alerts drops nothing, the composed text is at most
+  256 KiB and HTML at most 1 MiB, and the notifier encodes it whole (`Kept` = all, not `Cut`). The
+  cheap checks bound `p`; at most 8 notifier renders confirm it or binary-search below it.
+
+The composition is `Digest: p notifications`, then the intro (`p notifications held by a rate
+limit, <from> to <to> UTC.` or `… collected for this digest, …` for email digest mode), then each
+member: a blank line, `[i/p] <title>` (Slack: `*[i/p] <title>*`, `&<>` escaped) and its text; for
+email the HTML has a `<p>` intro and an `<h3>` heading before each member's HTML. Every member's
+alerts go in the body's `alerts`.
+
+**The freeze and the split.** The transaction that stores the body deletes the job's `sending`
+digest (its members cascade). When `p` is less than the members, the rest become a sealed, open
+remainder due now, with ids derived from the job id (`dr1`, `dj1`) and the members' original keys,
+and one `coalesced` row (`digest_split`) per member inserted, naming the remainder's job; a
+replayed freeze inserts nothing new (`alerting_digest_split`). The dispatcher flushes the
+remainder under the admission log. The log row's reason is `digest`, and an alert carried twice
+(firing, then resolved in a later member) is recorded once, as the later member sent it. A paused
+member rule holds the digest job like any job (its `pauseCheckRules` are the members' union), and
+a resume wakes it (`WakeHeldDigestJobs`).
 
 ## Classification and retries
 
@@ -353,6 +414,7 @@ also with delivery disabled.
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` = `true`, `false` |
 | `dash_egress_denied_total` | counter; `reason` = `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` |
 | `dash_alerting_email_thread_invalid_total` | counter; an email whose payload `thread` was malformed, sent without `In-Reply-To` ([email](email.md#threading)) |
+| `dash_alerting_send_held_total` | counter; `kind`: attempts held for the send log's next token (#633) |
 
 ## Logs
 

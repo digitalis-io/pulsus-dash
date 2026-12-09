@@ -263,6 +263,7 @@ func (n *Notifier) Validate(raw json.RawMessage) error {
 	if s.Helo != "" && !ldh(s.Helo) {
 		v.Add("/helo")
 	}
+	checkDigest(v, s.Digest)
 	return v.Err()
 }
 

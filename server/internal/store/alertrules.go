@@ -151,13 +151,20 @@ func (t *OrgTx) ClosePauseSpan(ctx context.Context, rule uuid.UUID) error {
 	return nil
 }
 
-// WakeHeldJobs makes the rule's notification jobs held for its pause (last_error held) due now
-// and, when there are any, notifies dash_delivery_jobs at commit (#616); it returns how many.
+// WakeHeldJobs makes the rule's notification jobs held for its pause (last_error held) due now,
+// digest jobs among them (#633), and, when there are any, notifies dash_delivery_jobs at commit
+// (#616); it returns how many.
 func (t *OrgTx) WakeHeldJobs(ctx context.Context, rule uuid.UUID, held string) (int64, error) {
 	n, err := t.q.WakeHeldJobs(ctx, dbgen.WakeHeldJobsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), Held: held})
 	if err != nil {
 		return 0, fmt.Errorf("store: wake held jobs: %w", err)
 	}
+	// The held digest jobs carrying the rule among their members' pause rules (#633 §4.7).
+	nd, err := t.q.WakeHeldDigestJobs(ctx, dbgen.WakeHeldDigestJobsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), Held: held})
+	if err != nil {
+		return 0, fmt.Errorf("store: wake held digest jobs: %w", err)
+	}
+	n += nd
 	if n > 0 {
 		// The delivery workers' wake-up, delivered at commit (as an enqueue sends it): an idle
 		// worker claims the woken jobs at once, not at its next poll.

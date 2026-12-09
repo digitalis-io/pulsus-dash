@@ -184,8 +184,9 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	var worker *notify.Worker
 	var dispRun *dispatch.Dispatcher
 	pgClock := &clockRef{}
+	hostLimits := hostLimitsOf(cfg)
 	disp, err := dispatch.New(dispatch.Options{DB: db, Clock: pgClock.Now, PublicURL: cfg.Server.PublicURL,
-		JobLifetime: time.Duration(cfg.Alerting.Delivery.JobLifetime), Timing: dispatch.DefaultTiming, Logger: logger,
+		JobLifetime: time.Duration(cfg.Alerting.Delivery.JobLifetime), Timing: dispatch.DefaultTiming, HostLimits: hostLimits, Logger: logger,
 		Registerer: reg, DeliveryPoll: time.Duration(cfg.Alerting.Delivery.Poll)})
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
@@ -215,7 +216,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	// The pipeline watchdog (#577, ADR-0078): every replica, lease-free, delivery enabled or not
 	// (without delivery it detects and records, and enqueues nothing).
 	wd, err := watchdog.New(watchdog.Options{DB: db, Bootstrap: install.BootstrapOrg, DeliveryEnabled: delivery,
-		PublicURL: cfg.Server.PublicURL, Logger: logger, Registerer: reg})
+		PublicURL: cfg.Server.PublicURL, HostLimits: len(hostLimits) > 0, Logger: logger, Registerer: reg})
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
@@ -305,7 +306,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		if c, err := disp.Prune(ctx, time.Now()); err != nil {
 			logger.ErrorContext(ctx, "alerting_dispatch_prune_failed", "error", err.Error())
 		} else {
-			logger.InfoContext(ctx, "dispatch state pruned", "events", c.Events, "nflog", c.Nflog, "lineages", c.Lineages, "episodes", c.Episodes, "pause_spans", c.PauseSpans)
+			logger.InfoContext(ctx, "dispatch state pruned", "events", c.Events, "nflog", c.Nflog, "lineages", c.Lineages, "episodes", c.Episodes, "pause_spans", c.PauseSpans,
+				"rate_buckets", c.RateBuckets, "digests", c.Digests)
 		}
 	}
 	go func() {
@@ -463,11 +465,21 @@ func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, loa
 	d := cfg.Alerting.Delivery
 	o := notify.Options{DB: db, Secrets: sec, Egress: egress.New(policy, egress.Options{Denied: denied}),
 		Redaction: loader, Templates: tpl, Workers: int(d.Workers), Poll: time.Duration(d.Poll), PublicURL: cfg.Server.PublicURL, Version: core.Version,
-		Logger: logger, Registerer: reg}
+		HostLimits: hostLimitsOf(cfg), Logger: logger, Registerer: reg}
 	if hooks != nil {
 		hooks(&o)
 	}
 	return notify.NewWorker(o)
+}
+
+// hostLimitsOf is alerting.delivery.host_limits as the dispatcher's and the worker's limits (#633,
+// T16-015): every replica must configure the same map.
+func hostLimitsOf(cfg *config.Config) map[string]notify.RateLimit {
+	out := make(map[string]notify.RateLimit, len(cfg.Alerting.Delivery.HostLimits))
+	for h, l := range cfg.Alerting.Delivery.HostLimits {
+		out[h] = notify.RateLimit{Count: l.Count, Interval: time.Duration(l.Interval)}
+	}
+	return out
 }
 
 // candidate is the running alerting candidate; done is closed when its Run returns. stopEval ends
@@ -559,7 +571,8 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 }
 
 // selfMember describes this process for its members row: a new instance id per start (also the
-// lease holder id), the host name (unknown when it cannot be read), the roles and the version.
+// lease holder id), the host name (unknown when it cannot be read), the roles, the version and the
+// capabilities (#633: this binary obeys rate limits, host limits and email digest mode).
 func selfMember(roles []string) (core.Member, error) {
 	id, err := core.NewID()
 	if err != nil {
@@ -570,7 +583,7 @@ func selfMember(roles []string) (core.Member, error) {
 		name = "unknown"
 	}
 	return core.Member{Instance: id, Name: truncate(name, 253), Version: truncate(core.Version, 64),
-		Roles: roles, StartedAt: time.Now()}, nil
+		Roles: roles, StartedAt: time.Now(), Capabilities: []string{core.CapRateLimitsV1}}, nil
 }
 
 // truncate shortens s to at most n runes.

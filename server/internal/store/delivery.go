@@ -40,6 +40,10 @@ type NewDeliveryJob struct {
 	// SendAt parks a heartbeat send (#645): claimed from SendAt, expiring at ExpiresAt, its due_at
 	// past ExpiresAt so an older worker never claims it before it expired.
 	SendAt time.Time
+	// DigestDue marks a digest job (#633, §4.7): due_at and expires_at stay 'infinity' (never
+	// claimed by a schema-21 worker), digest_due_at is now() and the first claim sets expires_at
+	// from Lifetime, stored as digest_lifetime.
+	DigestDue bool
 }
 
 // ClaimedJob is a job this worker claimed. Lost is true when the job's previous claim expired.
@@ -165,6 +169,7 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 		p.ExpiresAts = append(p.ExpiresAts, pgtype.Timestamptz{Time: j.ExpiresAt, Valid: !j.ExpiresAt.IsZero()})
 		p.Fencings = append(p.Fencings, j.Fencing)
 		p.Payloads = append(p.Payloads, string(j.Payload))
+		p.Digests = append(p.Digests, j.DigestDue)
 	}
 	n, err := t.q.EnqueueDeliveryJobs(ctx, p)
 	if err != nil {

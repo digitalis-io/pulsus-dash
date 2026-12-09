@@ -140,6 +140,7 @@ type NflogRow struct {
 type PruneDispatchCounts struct {
 	Events, Nflog, Lineages, Episodes int64
 	PauseSpans                        int64 // settled rule pause spans no deadline can reach (#616)
+	RateBuckets, Digests              int64 // rate logs unwritten for 24 h; digests no longer pending (#633)
 }
 
 func optInt8(p *int64) pgtype.Int8 {

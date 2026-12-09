@@ -17,17 +17,19 @@ import (
 
 // delivery is a contact point's delivery settings; absent members take T16-014's defaults.
 type delivery struct {
-	Retries        *int  `json:"retries"`
-	TimeoutSeconds *int  `json:"timeoutSeconds"`
-	SendResolved   *bool `json:"sendResolved"`
+	Retries        *int                        `json:"retries"`
+	TimeoutSeconds *int                        `json:"timeoutSeconds"`
+	SendResolved   *bool                       `json:"sendResolved"`
+	RateLimit      *core.ContactPointRateLimit `json:"rateLimit"`
 }
 
 // integration is a contact point integration as the dispatcher needs it: its uid, kind and
 // whether it is disabled.
 type integration struct {
-	UID      string `json:"uid"`
-	Kind     string `json:"kind"`
-	Disabled bool   `json:"disabled"`
+	UID      string          `json:"uid"`
+	Kind     string          `json:"kind"`
+	Disabled bool            `json:"disabled"`
+	Settings json.RawMessage `json:"settings"`
 }
 
 // route is the default contact point of one RouteSnapshot, decoded.
@@ -39,6 +41,10 @@ type route struct {
 	integ        []int // the indexes of the enabled integrations, in order
 	uids         []string
 	kinds        []string // each integration's kind, by index (#574: bound on its jobs)
+	// rateLimit is the contact point's integration limit (#633); digests each email
+	// integration's digest mode, by index (nil: none).
+	rateLimit *core.ContactPointRateLimit
+	digests   []*email.Digest
 }
 
 func decodeRoute(s store.RouteSnapshot) (route, error) {
@@ -59,6 +65,7 @@ func decodeRoute(s store.RouteSnapshot) (route, error) {
 	if dl.SendResolved != nil {
 		r.sendResolved = *dl.SendResolved
 	}
+	r.rateLimit = dl.RateLimit
 	var ins []integration
 	if err := json.Unmarshal(s.Integrations, &ins); err != nil {
 		return r, fmt.Errorf("dispatch: integrations: %w", err)
@@ -69,6 +76,11 @@ func decodeRoute(s store.RouteSnapshot) (route, error) {
 		}
 		r.uids = append(r.uids, in.UID)
 		r.kinds = append(r.kinds, in.Kind)
+		var dg *email.Digest
+		if in.Kind == email.Kind {
+			dg = email.DigestOf(in.Settings)
+		}
+		r.digests = append(r.digests, dg)
 	}
 	return r, nil
 }
@@ -82,6 +94,10 @@ type flushed struct {
 	jobs     int
 	skipped  string
 	again    bool // the group is due again (catch-up)
+	// coalesced counts the notifications coalesced into digests, by cause (#633); hostUnknown
+	// those coalesced because their integration's host was not known.
+	coalesced   map[string]int
+	hostUnknown int
 }
 
 // flush decides the group's due deadline W in one fenced transaction (#601 §4.3) and reports
@@ -110,6 +126,10 @@ func (d *Dispatcher) flush(ctx context.Context, w writer, org core.OrgID, gh [32
 		d.m.sent.WithLabelValues(r).Inc()
 	}
 	d.m.jobs.Add(float64(out.jobs))
+	for cause, n := range out.coalesced {
+		d.m.coalesced.WithLabelValues(cause).Add(float64(n))
+	}
+	d.m.hostUnknown.Add(float64(out.hostUnknown))
 	if out.skipped != "" {
 		d.m.skipped.WithLabelValues(out.skipped).Inc()
 		if out.skipped == "no_receiver" {
@@ -431,11 +451,12 @@ func (f *flusher) send(open *store.Lineage, rt route, dec Decision, win Window, 
 	if jobs == 0 {
 		return l, nil
 	}
-	payload, err := f.payload(l, buildNotification(info, dec, win, rt.sendResolved, f.d.o.PublicURL))
+	n := buildNotification(info, dec, win, rt.sendResolved, f.d.o.PublicURL)
+	payload, err := f.payload(l, n)
 	if err != nil {
 		return nil, err
 	}
-	return f.enqueue(l, key, rt, jobs, payload)
+	return f.enqueue(l, key, rt, jobs, &n, payload)
 }
 
 // payload is a notification's job payload on the lineage l: every send path sets the lineage's
@@ -466,13 +487,28 @@ func (f *flusher) sendRouted(open *store.Lineage, rt route, dec Decision, firing
 	if err != nil {
 		return nil, err
 	}
-	return f.enqueue(l, key, rt, jobs, payload)
+	return f.enqueue(l, key, rt, jobs, &n, payload)
 }
 
-// enqueue writes one notification job per enabled integration of rt for the row key.
-func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, payload []byte) (*store.Lineage, error) {
+// enqueue writes one notification job per enabled integration of rt for the row key, or, while the
+// rate limits are active, coalesces the notification n into the integration's digest when its
+// admission says so (#633 §4.2).
+func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n *notify.Notification, payload []byte) (*store.Lineage, error) {
+	active, err := f.tx.LimitsActive(f.ctx())
+	if err != nil {
+		return nil, err
+	}
 	batch := make([]store.NewDeliveryJob, 0, jobs)
 	for _, idx := range rt.integ {
+		if active {
+			job, err := f.admit(rt, idx, key, n, payload)
+			if err != nil {
+				return nil, err
+			}
+			if !job {
+				continue
+			}
+		}
 		id, err := core.NewID()
 		if err != nil {
 			return nil, fmt.Errorf("dispatch: job id: %w", err)
@@ -482,11 +518,11 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, pa
 			IntegrationUID: rt.uids[idx], IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], Kind: "notification", MaxAttempts: rt.maxAttempts,
 			TimeoutMs: rt.timeoutMs, Lifetime: f.d.o.JobLifetime, Fencing: f.fence.Token, Payload: payload})
 	}
-	n, err := f.tx.EnqueueDeliveryJobs(f.ctx(), batch)
+	inserted, err := f.tx.EnqueueDeliveryJobs(f.ctx(), batch)
 	if err != nil {
 		return nil, err
 	}
-	f.out.jobs += int(n)
+	f.out.jobs += int(inserted)
 	return l, nil
 }
 

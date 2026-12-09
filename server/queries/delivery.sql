@@ -6,12 +6,17 @@
 SELECT x::uuid AS id FROM public.alerting_org_ids() AS x;
 
 -- EnqueueDeliveryJobs: expires_at is the absolute expires_ats element when not NULL (a test job's
--- deadline, #600), else now() + its lifetime.
+-- deadline, #600), else now() + its lifetime. A digest job (#633 §4.7) is due by digest_due_at
+-- (now()) with due_at and expires_at 'infinity', so no schema-21 claim selects it, and keeps its
+-- lifetime in digest_lifetime for its first claim.
 -- name: EnqueueDeliveryJobs :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload)
-SELECT sqlc.arg(org_id)::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.ikind, u.kind, now(), u.max_attempts, u.timeout_ms,
-  COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)), u.fencing, u.payload::jsonb
+  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime)
+SELECT sqlc.arg(org_id)::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.ikind, u.kind,
+  CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE now() END, u.max_attempts, u.timeout_ms,
+  CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)) END,
+  u.fencing, u.payload::jsonb, CASE WHEN u.digest THEN now() END,
+  CASE WHEN u.digest THEN make_interval(secs => u.lifetime_ms / 1000.0) END
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
     unnest(sqlc.arg(idem_keys)::bytea[]),
@@ -25,8 +30,9 @@ FROM ROWS FROM (
     unnest(sqlc.arg(lifetimes_ms)::bigint[]),
     unnest(sqlc.arg(expires_ats)::timestamptz[]),
     unnest(sqlc.arg(fencings)::bigint[]),
-    unnest(sqlc.arg(payloads)::text[]))
-  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload)
+    unnest(sqlc.arg(payloads)::text[]),
+    unnest(sqlc.arg(digests)::boolean[]))
+  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest)
 ON CONFLICT (org_id, idem_key) DO NOTHING;
 
 -- name: NotifyDeliveryJobs :exec
@@ -34,15 +40,23 @@ SELECT pg_notify('dash_delivery_jobs', '');
 
 -- ClaimDeliveryJobs claims due jobs whose claim is absent or expired: claim_token + 1 and a claim
 -- of 3·timeout + 10 s (ADR-0074). lost is true when a previous claim expired. A parked heartbeat
--- job (#645) is due at its send_at. db_now is clock_timestamp() while this statement runs, not
--- the transaction's start: the worker's local expiry anchor is taken just before it is sent.
+-- job (#645) is due at its send_at. A digest job (#633 §4.7) is due by digest_due_at (its own
+-- branch, never by due_at), and its first claim sets expires_at from the lifetime stored at its
+-- enqueue. db_now is clock_timestamp() while this statement runs, not the transaction's start:
+-- the worker's local expiry anchor is taken just before it is sent.
 -- name: ClaimDeliveryJobs :many
-WITH c AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost FROM delivery_jobs d
+WITH a AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, coalesce(d.send_at, d.due_at) AS eff FROM delivery_jobs d
   WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND coalesce(d.send_at, d.due_at) <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
-  ORDER BY coalesce(d.send_at, d.due_at) LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED)
+  ORDER BY coalesce(d.send_at, d.due_at) LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED),
+b AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.digest_due_at AS eff FROM delivery_jobs d
+  WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND d.digest_due_at <= now()
+    AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
+  ORDER BY d.digest_due_at LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED),
+c AS (SELECT u.id, u.lost FROM (SELECT * FROM a UNION ALL SELECT * FROM b) u ORDER BY u.eff LIMIT sqlc.arg(n)::int)
 UPDATE delivery_jobs j SET claimed_by = sqlc.arg(worker)::uuid, claim_token = j.claim_token + 1,
-  claim_expires_at = now() + make_interval(secs => 3 * j.timeout_ms / 1000.0 + 10)
+  claim_expires_at = now() + make_interval(secs => 3 * j.timeout_ms / 1000.0 + 10),
+  expires_at = CASE WHEN j.expires_at = 'infinity' AND j.digest_lifetime IS NOT NULL THEN now() + j.digest_lifetime ELSE j.expires_at END
 FROM c WHERE j.org_id = sqlc.arg(org_id) AND j.id = c.id
 RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration_idx, j.integration_kind, j.kind, j.due_at, j.attempt,
   j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
@@ -103,18 +117,25 @@ UPDATE delivery_jobs SET status = sqlc.arg(status), done_at = now(), last_error 
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
 
 -- RetryDeliveryJob makes the job due again after wait; a parked heartbeat job (#645) moves its
--- send_at and keeps its due_at (past its expires_at).
+-- send_at and keeps its due_at (past its expires_at); a digest job (#633 §4.7) moves its
+-- digest_due_at.
 -- name: RetryDeliveryJob :execrows
-UPDATE delivery_jobs SET due_at = CASE WHEN send_at IS NULL THEN now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0) ELSE due_at END,
+UPDATE delivery_jobs SET
+  due_at = CASE WHEN send_at IS NULL AND digest_due_at IS NULL THEN now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0) ELSE due_at END,
   send_at = CASE WHEN send_at IS NULL THEN NULL ELSE now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0) END,
+  digest_due_at = CASE WHEN digest_due_at IS NULL THEN NULL ELSE now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0) END,
   last_error = sqlc.narg(last_error), claim_expires_at = NULL, unknown_pending = false
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
 
 -- HoldDeliveryJob (#616) defers a claimed job whose rule is paused, in the mark transaction that
 -- read the rule FOR KEY SHARE: due again after wait, never later than its expires_at. Decided on
 -- the database clock: a job at or past expires_at is not held (0 rows), and the worker expires it.
+-- A digest job is held on digest_due_at (#633 §4.7); a held send waits for its token the same way.
 -- name: HoldDeliveryJob :execrows
-UPDATE delivery_jobs SET due_at = least(now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0), expires_at),
+UPDATE delivery_jobs SET
+  due_at = CASE WHEN digest_due_at IS NULL THEN least(now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0), expires_at) ELSE due_at END,
+  digest_due_at = CASE WHEN digest_due_at IS NULL THEN NULL
+    ELSE least(now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0), expires_at) END,
   last_error = sqlc.narg(last_error), claim_expires_at = NULL, unknown_pending = false
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL
   AND expires_at > now();
@@ -166,7 +187,7 @@ VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid), sqlc.arg(name), sqlc.arg(
 UPDATE contact_points SET is_heartbeat = true WHERE org_id = $1 AND id = $2;
 
 -- name: DeliveryJobsStats :one
-SELECT count(*)::bigint AS pending, min(coalesce(send_at, due_at))::timestamptz AS oldest_due
+SELECT count(*)::bigint AS pending, min(coalesce(digest_due_at, send_at, due_at))::timestamptz AS oldest_due
 FROM delivery_jobs WHERE org_id = $1 AND done_at IS NULL;
 
 -- name: PruneDeliveryJobs :execrows

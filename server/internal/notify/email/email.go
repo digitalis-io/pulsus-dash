@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -92,6 +93,8 @@ type Settings struct {
 	Auth     *Auth     `json:"auth,omitempty"`
 	TLS      *form.TLS `json:"tls,omitempty"`
 	Helo     string    `json:"helo,omitempty"`
+	// Digest is the digest mode (#633, ALR-055): nil sends every notification at once.
+	Digest *Digest `json:"digest,omitempty"`
 }
 
 // The security modes.
@@ -107,6 +110,11 @@ const (
 	maxUsername   = 256
 	maxPassword   = 1024
 	defaultHelo   = "localhost"
+	// The digest mode's bounds (#633 §3.3).
+	maxSeverities  = 16
+	maxSeverity    = 64
+	minDigestEvery = 60
+	maxDigestEvery = 86400
 )
 
 var (
@@ -118,6 +126,8 @@ var (
 		"auth": {Kind: form.KObject, Nullable: true, Fields: map[string]*form.Shape{"username": str, "password": {Kind: form.KSecret}, "relay": str}},
 		"tls":  {Kind: form.KObject, Nullable: true, Fields: map[string]*form.Shape{"caCertPem": str, "serverName": str}},
 		"helo": str,
+		"digest": {Kind: form.KObject, Nullable: true, Fields: map[string]*form.Shape{
+			"severities": {Kind: form.KArray, Max: maxSeverities, Elem: str}, "intervalSeconds": {Kind: form.KNumber}}},
 	}}
 )
 
@@ -307,4 +317,53 @@ func RelayIdentity(raw json.RawMessage) (string, error) {
 		return "", err
 	}
 	return relayIdentity(&s), nil
+}
+
+// Digest is an email integration's digest mode (#633, ALR-055): the notifications whose alerts all
+// carry one of Severities are collected and mailed together every IntervalSeconds.
+type Digest struct {
+	Severities      []string `json:"severities"`
+	IntervalSeconds int      `json:"intervalSeconds"`
+}
+
+// DigestOf is the digest mode of settings: nil without one, or when the settings do not decode.
+func DigestOf(settings json.RawMessage) *Digest {
+	s, err := parse(settings)
+	if err != nil || s.Digest == nil || len(s.Digest.Severities) == 0 {
+		return nil
+	}
+	return s.Digest
+}
+
+// HostOf is the destination host (#633, notify.HostOf): the relay host, lowercase, without a
+// trailing dot; "" when the settings do not decode.
+func (n *Notifier) HostOf(settings json.RawMessage, _ map[string][]byte) string {
+	s, err := parse(settings)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(s.Host), ".")
+}
+
+// checkDigest checks the digest mode (#633 §3.3): 1 to 16 distinct severities of 1 to 64 bytes, an
+// interval of 60 s to 24 h.
+func checkDigest(v *form.Validator, d *Digest) {
+	if d == nil {
+		return
+	}
+	seen := map[string]bool{}
+	dup := false
+	for i, s := range d.Severities {
+		if s == "" || len(s) > maxSeverity {
+			v.Add(fmt.Sprintf("/digest/severities/%d", i))
+		}
+		dup = dup || seen[s]
+		seen[s] = true
+	}
+	if len(d.Severities) == 0 || len(d.Severities) > maxSeverities || dup {
+		v.Add("/digest/severities")
+	}
+	if d.IntervalSeconds < minDigestEvery || d.IntervalSeconds > maxDigestEvery {
+		v.Add("/digest/intervalSeconds")
+	}
 }

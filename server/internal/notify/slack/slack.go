@@ -176,3 +176,13 @@ func reasonOf(peek []byte, length int64, truncated bool) secrets.ReceiverReason 
 	}
 	return "other"
 }
+
+// HostOf is the destination host (#633, notify.HostOf): the url secret's host, lowercase, without
+// its port; "" without a usable url.
+func (n *Notifier) HostOf(_ json.RawMessage, secrets map[string][]byte) string {
+	u, ok := secrets["url"]
+	if !ok {
+		return ""
+	}
+	return notify.URLHost(string(u))
+}

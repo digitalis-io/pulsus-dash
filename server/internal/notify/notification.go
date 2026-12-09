@@ -2,6 +2,9 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
+	"net/url"
+	"strings"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -41,6 +44,9 @@ type RenderResult struct {
 	Body     []byte
 	Fallback string
 	Kept     int
+	// Cut reports that the notifier shortened the text to fit (Slack: text past its ten sections
+	// left out, #633): a digest member that only fits cut is sent alone.
+	Cut bool
 }
 
 // Renderer renders a notification's title and text under the organisation's policy (#573;
@@ -55,8 +61,25 @@ type SessionRenderer interface {
 	Session(in model.RenderInput, p redact.Policy) (model.RenderSession, error)
 }
 
+// HostOf is an optional Notifier method (#633, T16-015): the integration's destination host,
+// lowercase without a port, from its settings and its secret values (webhook and Slack: the url
+// secret's host; email: the relay host); "" when it cannot be read.
+type HostOf interface {
+	HostOf(settings json.RawMessage, secrets map[string][]byte) string
+}
+
 // AlertSelector is an optional Notifier method: the alerts it would send, in its order, after
 // its own maxAlerts, and how many that dropped. The templates render these alerts only.
 type AlertSelector interface {
 	SelectAlerts(n *Notification, dc *DeliveryCtx) (kept []Alert, truncated int)
+}
+
+// URLHost is the destination host of a receiver URL (#633, T16-015): its host name, lowercase,
+// without port, brackets or a trailing dot; "" when the URL is unparsable or has no host.
+func URLHost(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 }

@@ -286,12 +286,17 @@ func (d *Db) Terminate(ctx context.Context, pid int32) (bool, error) {
 }
 
 // Heartbeat upserts this process's members row and prunes rows silent for an hour, in one
-// transaction. m.Stats is written as members.stats (nil: NULL).
+// transaction. m.Stats is written as members.stats (nil: NULL) and m.Capabilities as
+// members.capabilities (#633: without rate_limits_v1 the upsert deactivates the rate limits).
 func (d *Db) Heartbeat(ctx context.Context, m core.Member) error {
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		q := dbgen.New(tx)
+		caps := m.Capabilities
+		if caps == nil {
+			caps = []string{}
+		}
 		if err := q.UpsertMember(ctx, dbgen.UpsertMemberParams{Instance: pgUUID(m.Instance), Name: m.Name, Roles: m.Roles,
-			Version: m.Version, StartedAt: pgtype.Timestamptz{Time: m.StartedAt, Valid: true}, Stats: m.Stats}); err != nil {
+			Version: m.Version, StartedAt: pgtype.Timestamptz{Time: m.StartedAt, Valid: true}, Stats: m.Stats, Capabilities: caps}); err != nil {
 			return fmt.Errorf("store: heartbeat: %w", err)
 		}
 		if err := q.PruneMembers(ctx); err != nil {
@@ -371,4 +376,35 @@ func (d *Db) PipelineOrgIDs(ctx context.Context) ([]core.OrgID, error) {
 		out = append(out, core.OrgID(r.Bytes))
 	}
 	return out, nil
+}
+
+// Activation reads the activation, the live non-capable members and the digest backlog.
+func (d *Db) Activation(ctx context.Context) (Activation, error) {
+	r, err := dbgen.New(d.pool).ActivationState(ctx, core.MemberLiveness.Milliseconds())
+	if err != nil {
+		return Activation{}, scrub(fmt.Errorf("store: activation: %w", err), d.password)
+	}
+	return Activation{State: r.State, Since: pgTime(r.Since), NonCapable: r.NonCapable, OpenDigests: r.OpenDigests,
+		PendingDigestJobs: r.PendingDigestJobs}, nil
+}
+
+// Activate turns pending or deactivated into active once every live member is capable and the
+// last non-capable heartbeat is older than MemberLiveness + ClaimLeaseMax; it never deactivates.
+// It reports whether the state changed.
+func (d *Db) Activate(ctx context.Context) (bool, error) {
+	n, err := dbgen.New(d.pool).Activate(ctx, dbgen.ActivateParams{TtlMs: core.MemberLiveness.Milliseconds(), LeaseMs: ClaimLeaseMax.Milliseconds()})
+	if err != nil {
+		return false, scrub(fmt.Errorf("store: activate limits: %w", err), d.password)
+	}
+	return n > 0, nil
+}
+
+// LimitsStateNow is the activation's state (pending, active or deactivated), read without a lock:
+// the leader's gauge, refreshed every pass.
+func (d *Db) LimitsStateNow(ctx context.Context) (string, error) {
+	s, err := dbgen.New(d.pool).ActivationNow(ctx)
+	if err != nil {
+		return "", scrub(fmt.Errorf("store: limits state: %w", err), d.password)
+	}
+	return s, nil
 }

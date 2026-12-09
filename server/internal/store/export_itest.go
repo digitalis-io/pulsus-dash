@@ -2,7 +2,12 @@
 
 package store
 
-import "context"
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+)
 
 // ExecForTest runs one statement in the fenced or organisation transaction (itests only: the
 // leader's probe work writes its rows through it).
@@ -62,3 +67,39 @@ func (t *OrgTx) QueryInt64sForTest(ctx context.Context, sql string, args ...any)
 	}
 	return out, rows.Err()
 }
+
+// QueryStringsForTest runs a query in the transaction and returns its first column as text, the
+// other columns ignored (itests only, #633: a schema-21 claim's job ids).
+func (t *OrgTx) QueryStringsForTest(ctx context.Context, sql string, args ...any) ([]string, error) {
+	rows, err := t.tx.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		vals, err := rows.Values()
+		if err != nil {
+			return nil, err
+		}
+		if len(vals) == 0 {
+			continue
+		}
+		v := vals[0]
+		switch x := v.(type) {
+		case [16]byte:
+			out = append(out, uuidText(x))
+		default:
+			out = append(out, fmtAny(v))
+		}
+	}
+	return out, rows.Err()
+}
+
+// SetBucketHook installs a hook RateBuckets calls between its insert of the missing rows and its
+// locking read (itests only, #633: a prune in between); nil removes it.
+func SetBucketHook(h func()) { bucketHook.Store(&h) }
+
+func uuidText(b [16]byte) string { return uuid.UUID(b).String() }
+
+func fmtAny(v any) string { return fmt.Sprint(v) }

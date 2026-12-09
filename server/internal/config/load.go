@@ -29,6 +29,7 @@ type leaf struct {
 var (
 	durationType   = reflect.TypeFor[Duration]()
 	exceptionsType = reflect.TypeFor[[]EgressException]()
+	hostLimitsType = reflect.TypeFor[map[string]HostLimit]()
 )
 
 // leaves lists every key of Config.
@@ -152,6 +153,27 @@ func walkNode(n *yaml.Node, t reflect.Type, path string) error {
 			}
 		}
 		return nil
+	case t.Kind() == reflect.Map:
+		// A mapping of free keys (alerting.delivery.host_limits): each value checked as the
+		// element type, under its key.
+		if n.Kind != yaml.MappingNode {
+			return &Error{Key: path, Line: n.Line, Msg: "must be a mapping"}
+		}
+		seen := map[string]bool{}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k, v := n.Content[i], n.Content[i+1]
+			if k.Kind != yaml.ScalarNode {
+				return &Error{Key: path, Line: k.Line, Msg: "keys must be strings"}
+			}
+			if seen[k.Value] {
+				return &Error{Line: k.Line, Msg: fmt.Sprintf("duplicate key %q", path+"."+k.Value)}
+			}
+			seen[k.Value] = true
+			if err := walkNode(v, t.Elem(), path+"."+k.Value); err != nil {
+				return err
+			}
+		}
+		return nil
 	case t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Struct:
 		if n.Kind != yaml.SequenceNode {
 			return &Error{Key: path, Line: n.Line, Msg: "must be a list"}
@@ -197,7 +219,7 @@ func scalarMsg(t reflect.Type) string {
 		return "must be a duration"
 	case t.Kind() == reflect.Bool:
 		return "must be true or false"
-	case t.Kind() == reflect.Int32:
+	case t.Kind() == reflect.Int32, t.Kind() == reflect.Int:
 		return "must be an integer"
 	default:
 		return "must be a string"
@@ -254,6 +276,23 @@ func setFromEnv(v reflect.Value, t reflect.Type, s string) error {
 			return errors.New(scalarMsg(t))
 		}
 		v.SetInt(n)
+	case t == hostLimitsType:
+		// alerting.delivery.host_limits from the environment: "<host>=<count>/<interval>,…".
+		out := map[string]HostLimit{}
+		for _, p := range strings.Split(s, ",") {
+			if p = strings.TrimSpace(p); p == "" {
+				continue
+			}
+			host, lim, ok := strings.Cut(p, "=")
+			count, every, ok2 := strings.Cut(lim, "/")
+			n, err := strconv.Atoi(strings.TrimSpace(count))
+			d, err2 := time.ParseDuration(strings.TrimSpace(every))
+			if !ok || !ok2 || err != nil || err2 != nil {
+				return errors.New("must be <host>=<count>/<interval>, comma-separated")
+			}
+			out[strings.TrimSpace(host)] = HostLimit{Count: n, Interval: Duration(d)}
+		}
+		v.Set(reflect.ValueOf(out))
 	case t == exceptionsType:
 		// egress.exceptions from the environment: "<org>=<cidr>,<org>=<cidr>".
 		var items []EgressException

@@ -59,7 +59,8 @@ on leadership.
 | `self` | the answering replica's instance id (also its lease holder id) |
 | `clockOffsetMs` | the answering replica's offset of the Postgres clock from its own wall clock |
 | `leader` | the `alerting/leader` lease while it is live on the Postgres clock, else `null`. `since` is the term's acquisition, `token` its fencing token. `name` and `version` are `null` when the holder has no live members row |
-| `members` | the serve processes whose heartbeat is younger than 15 s (three heartbeats), oldest first. `isLeader` is true only on the holder of a live lease |
+| `members` | the serve processes whose heartbeat is younger than 15 s (three heartbeats), oldest first. `isLeader` is true only on the holder of a live lease; `capabilities` lists the features the member's binary obeys (`rate_limits_v1`, #633; `[]` for an older release) |
+| `rateLimits` | the deployment's rate-limit activation (#633): `state` (`pending_upgrade`, `active`, `deactivated`), `since` (ms), `nonCapableMembers`, and the deployment-wide `openDigests` and `pendingDigestJobs` (the rollback waits for both to be 0) ([operating](../operations/alerting.md#rate-limits-and-digests)) |
 | `postgres.synchronousStandby` | `synchronous_standby_names` is set ([below](#the-synchronous-standby-warning)) |
 | `evaluation` | the organisation's live rules not paused (`rules`), paused ones, those never evaluated, the alert instances, the newest `last_eval_at`, the age of the least recently evaluated rule not paused, and the `rule_eval_stats` counters of the current and the previous hour (`since` is the start of the previous hour) |
 | `outbox` | events the dispatcher has not ingested, and the age of the oldest since it became visible |

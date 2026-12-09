@@ -188,6 +188,7 @@ its default.
 | `alerting.delivery.keep_done` | `24h` | 1 h to 168 h (`must be between 1h and 168h`): finished jobs are deleted after this | — |
 | `alerting.delivery.job_lifetime` | `24h` | 1 h to 168 h: a notification not sent within this ends `expired` | — |
 | `alerting.delivery.egress.cluster_cidrs` | `[]` | CIDRs, always denied to deliveries ([egress](egress.md)) | — |
+| `alerting.delivery.host_limits` | `{}` | at most 256 hosts: a lowercase host name (no port, no trailing dot) or a canonical IP address → `{count: 1–1000, interval: 1s–1h}`; every replica the same ([rate limits](../operations/alerting.md#rate-limits-and-digests)); as an environment variable `host=count/interval`, comma-separated | — |
 | `egress.mode` | `open` | `open`, `allowlist`, `deny` | — |
 | `egress.allow_hosts` | `[]` | host names or `*.domain` (mode `allowlist`) | — |
 | `egress.allow_http` | `false` | also accept `http://` receivers | — |

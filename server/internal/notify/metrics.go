@@ -13,6 +13,8 @@ type metrics struct {
 	duration      *prometheus.HistogramVec
 	inFlight      prometheus.Gauge
 	claimsExpired *prometheus.CounterVec
+	// sendHeld counts attempts held for a send token (#633), by integration kind.
+	sendHeld *prometheus.CounterVec
 }
 
 func newMetrics(reg prometheus.Registerer) (*metrics, error) {
@@ -26,11 +28,13 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 			Help: "Sends in flight in this process."}),
 		claimsExpired: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_delivery_claims_expired_total",
 			Help: "Claims taken over after they expired, by whether a send had started."}, []string{"marked"}),
+		sendHeld: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_send_held_total",
+			Help: "Delivery attempts held until the send log's next token (rate limits), by integration kind."}, []string{"kind"}),
 	}
 	if reg == nil {
 		return m, nil
 	}
-	for _, c := range []prometheus.Collector{m.attempts, m.duration, m.inFlight, m.claimsExpired} {
+	for _, c := range []prometheus.Collector{m.attempts, m.duration, m.inFlight, m.claimsExpired, m.sendHeld} {
 		if err := reg.Register(c); err != nil {
 			return nil, err
 		}

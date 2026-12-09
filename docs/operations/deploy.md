@@ -256,6 +256,16 @@ T19-007), and migrations only ever add (expand-only). So:
    binary keep serving: the schema is now one ahead of them, which they accept.
 2. Roll the replicas to the new binary, one at a time, waiting for `/readyz` each time.
 
+**Notification rate limits (#633).** Contact point rate limits, `alerting.delivery.host_limits`
+and email digest mode take effect only after **every** replica runs a release that obeys them and
+115 s have passed; until then the alerting status shows `rateLimits.state: pending_upgrade`. Every
+replica must set the same `host_limits`. Starting an older binary while limits are configured is
+unsupported: it deactivates them at once (notifications are then unlimited, and its digests wait
+for a new leader and are delivered by new workers), and the fallback contact point is paged
+`rate_limits_inactive`. The **rollback procedure**: remove every `rateLimit`, email `digest` and
+`host_limits`; wait until the status shows `"openDigests": 0` and `"pendingDigestJobs": 0`; then
+roll back ([details](alerting.md#upgrading-to-schema-22)).
+
 Upgrade one release at a time. A binary refuses a schema more than one version ahead
 (`database schema version N is newer than this binary supports`), and `migrate` refuses to touch
 one (`refusing to migrate outside the N+1 window`). Concurrent `migrate` runs are safe: they wait

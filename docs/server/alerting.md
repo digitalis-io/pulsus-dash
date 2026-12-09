@@ -4,9 +4,9 @@ This page is the developer's entry to alerting in the Pulsus Dash server (`pulsu
 lists the alerting pages in reading order, shows how a rule becomes a notification, and summarises
 the data model. It covers alerting as built through the dispatcher and the default route (#601),
 the delivery engine (#572), the contact points API (#600), notification templates (#573 part A), the
-push body and its compact link (#630 part A) and the
-alert state and history API (#576 part A) and the pipeline watchdog with its meta-alerts (#577
-part A). The user's view is
+push body and its compact link (#630 part A), the
+alert state and history API (#576 part A), the pipeline watchdog with its meta-alerts (#577
+part A) and notification rate limits and digests (#633). The user's view is
 [Alerting](../user/alerting.md); the operator's is [Operating alerting](../operations/alerting.md).
 
 Design: [07](../../designs/product/07-alerting.md),
@@ -46,7 +46,7 @@ Design: [07](../../designs/product/07-alerting.md),
 
 Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
 and [Deploying Pulsus Dash](../operations/deploy.md#alerting-leader-and-poolers). The tables are in
-[Server database](database.md), migrations 7 to 19.
+[Server database](database.md), migrations 7 to 22.
 
 ## From a rule to a webhook
 
@@ -98,7 +98,8 @@ History tables add a retention floor to `USING`.
 | Table | Migration | Holds | Written by | RLS |
 |---|---|---|---|---|
 | `job_leases` | 7, 19 | the `alerting/leader` lease with `vacant_since` (19), and the seeded, unused `alerting/watchdog` | the lease statements; the watchdog stamps a vacancy | none: no organisation data |
-| `members` | 7 | one row per live `serve` process | the heartbeat | none |
+| `members` | 7, 22 | one row per live `serve` process; `capabilities` (22): `rate_limits_v1` | the heartbeat | none |
+| `delivery_activation` | 22 | the one row of the deployment's rate-limit activation: `pending`, `active` or `deactivated`, since when, the last non-capable heartbeat | the leader activates; a non-capable heartbeat's trigger deactivates (#633) | none: no organisation data |
 | `alert_rules` | 8, 13 | the rule head: uid, title, kind, head version, ETag, `paused`, `shard`, `last_eval_at`, `last_eval_status`, `notify_revision` (13) | rules API; the evaluator writes `last_eval_*`; a trigger bumps `notify_revision` | template |
 | `rule_pause_spans` | 14 | one row per pause of a rule: `paused_at`, `resumed_at`, `settled_at` | the pause and resume routes; the evaluator settles; the dispatcher's retention prunes | template |
 | `alert_rule_versions` | 8 | every version's canonical spec and hash (immutable) | rules API | template |
@@ -111,7 +112,10 @@ History tables add a retention floor to `USING`.
 | `data_keys` | 10 | per-organisation data keys wrapped by the KEK | secret store | template |
 | `secrets` | 10, 11 | sealed values owned by a contact point or an organisation | secret store | template |
 | `contact_points` | 11, 15 | name, integrations (`webhook`, `slack`, `email`; a uid keeps its kind), delivery settings, `templates` (15), `is_fallback` (one live per organisation, #577) | contact points API (#600) | template |
-| `delivery_jobs` | 11, 15, 16 | one job per notification and integration: key, body, claim, status, `template_fallback` (15), `integration_kind` (16) | dispatcher enqueues; workers claim and finish | template |
+| `delivery_jobs` | 11, 15, 16, 22 | one job per notification and integration: key, body, claim, status, `template_fallback` (15), `integration_kind` (16); a digest job's `digest_due_at` and `digest_lifetime` (22) | dispatcher enqueues; workers claim and finish | template |
+| `notify_rate_buckets` | 22 | each limit's admission (`a:…`) and send (`s:…`) token logs | dispatcher (fenced); workers under their claim; pruned after 24 h unwritten | template |
+| `notify_integration_hosts` | 22 | each integration's destination host at a contact point version | contact points API; workers repair | template |
+| `notify_digests`, `notify_digest_members` | 22 | open and sending digests of an integration and their members (full payloads, delivery keys) | dispatcher (fenced); workers freeze and split | template |
 | `notification_deliveries` | 11, 14, 15 | one row per attempt or decision, monthly partitions, 13 months; `reason` holds a refusal reason (14 grants its update); `template_fallback` (15) | delivery workers | template + `alert_history` floor |
 | `notify_route_state` | 13 | the organisation's default-route revision | the `contact_points` trigger | template |
 | `dispatch_state` | 13, 17, 19 | the organisation's first ingest (`enabled_at`); the policy switch (17); the progress stamp and its capability (19) | dispatcher (fenced) | template |
@@ -152,7 +156,6 @@ and with their exact rules in the [server configuration table](README.md#configu
 |---|---|
 | Template library and the rule preview | [#628](https://github.com/digitalis-io/pulsus-dash/issues/628) |
 | Push notifications: the Web Push transport and subscriptions (the push body and its link are built) | [#662](https://github.com/digitalis-io/pulsus-dash/issues/662) |
-| Per-receiver rate limits and the email digest | [#633](https://github.com/digitalis-io/pulsus-dash/issues/633) |
 | The Slack app (buttons, threads) | ALR-057 |
 | Routing, grouping and per-route timings | [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Acks, the live feed, MTTA and replay (`state-at`) | [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) (#576 part B) |

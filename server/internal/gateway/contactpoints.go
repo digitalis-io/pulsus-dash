@@ -78,6 +78,7 @@ type (
 		Templates    core.ContactPointTemplates `json:"templates"`
 		Integrations []cpIntegrationJSON        `json:"integrations"`
 		Health       *cpHealthJSON              `json:"health,omitempty"`
+		LimitsState  string                     `json:"limitsState,omitempty"`
 	}
 	// cpHealthJSON is ContactPointHealth: the alerting status's health fields (core.DeliveryHealth
 	// over the same rows) plus the refusal reason (#615).
@@ -136,7 +137,8 @@ type (
 func toCPJSON(c core.ContactPoint) cpJSON {
 	out := cpJSON{UID: c.UID, Name: c.Name, IsDefault: c.IsDefault, IsFallback: c.IsFallback, IsHeartbeat: c.IsHeartbeat, Version: c.Version,
 		ETag:      strconv.FormatInt(c.Version, 10),
-		CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(), Delivery: c.Delivery, Templates: c.Templates, Integrations: make([]cpIntegrationJSON, 0, len(c.Integrations))}
+		CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(), Delivery: c.Delivery, Templates: c.Templates, Integrations: make([]cpIntegrationJSON, 0, len(c.Integrations)),
+		LimitsState: c.LimitsState}
 	for _, i := range c.Integrations {
 		out.Integrations = append(out.Integrations, cpIntegrationJSON{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled, Settings: i.Settings,
 			Unsupported: i.Unsupported})

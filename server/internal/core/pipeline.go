@@ -19,6 +19,9 @@ const (
 	PipelineOutboxStalled      PipelineKind = "outbox_stalled"
 	PipelineDispatchStalled    PipelineKind = "dispatch_stalled"
 	PipelineIntegrationFailing PipelineKind = "integration_failing"
+	// PipelineRateLimitsInactive: rate limits or email digest mode are configured but not
+	// enforced (#633): deactivated, or pending an upgrade for 10 minutes.
+	PipelineRateLimitsInactive PipelineKind = "rate_limits_inactive"
 )
 
 // IntegrationOutcome is one finished notification job of an integration, as the outcome trigger

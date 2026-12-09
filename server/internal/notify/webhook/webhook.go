@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -147,4 +148,14 @@ func (n *Notifier) Send(ctx context.Context, _ *notify.RenderedNotification, dc 
 // Update is Send: a webhook cannot update a sent notification in place.
 func (n *Notifier) Update(ctx context.Context, _ notify.Receipt, rn *notify.RenderedNotification, dc *notify.DeliveryCtx) (notify.Receipt, error) {
 	return n.Send(ctx, rn, dc)
+}
+
+// HostOf is the destination host (#633, notify.HostOf): the url secret's host, lowercase, without
+// its port; "" without a usable url.
+func (n *Notifier) HostOf(_ json.RawMessage, secrets map[string][]byte) string {
+	u, ok := secrets["url"]
+	if !ok {
+		return ""
+	}
+	return notify.URLHost(string(u))
 }

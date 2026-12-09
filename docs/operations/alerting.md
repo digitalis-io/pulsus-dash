@@ -4,8 +4,8 @@ This page is for operators who run PulsusIX alerting: how the parts fit together
 behaves, what to configure, how to size it, what to watch and what to do when something breaks. It
 covers alerting as built through the dispatcher and the default route (#601), the delivery
 engine (#572) with the webhook, Slack and email integrations (#574), the status route, admin
-metrics listener and synchronous-standby warning (#580), and the alert state and history API
-(#576 part A). The user's view is
+metrics listener and synchronous-standby warning (#580), the alert state and history API
+(#576 part A), and notification rate limits and digests (#633). The user's view is
 [Alerting](../user/alerting.md); the developer's is the
 [alerting server overview](../server/alerting.md). Deployment in general is
 [Deploying Pulsus Dash](deploy.md).
@@ -168,6 +168,7 @@ checks them without connecting to anything.
 | `alerting.delivery.egress.cluster_cidrs` | `[]` | CIDRs | your cluster's pod, service and node ranges: always denied to deliveries, never excepted |
 | `alerting.heartbeat.receiver_url_ref` | `""` | a secret reference (`env:NAME`, `file:/path`; inline only with `allow_inline_secrets`); needs `alerting.delivery.enabled` | the [deployment heartbeat](#the-deployment-heartbeat)'s receiver URL. Set the same value on every evaluator replica. `""`: this replica provisions nothing |
 | `alerting.heartbeat.receiver_token_ref` | `""` | a secret reference; needs `receiver_url_ref` | an optional bearer token sent with each heartbeat |
+| `alerting.delivery.host_limits` | `{}` | at most 256 hosts; each a lowercase host name (no port, no trailing dot) or an IP address, `count` 1 to 1000, `interval` 1 s to 1 h | per organisation and destination host, at most `count` notifications per `interval` ([rate limits](#rate-limits-and-digests)). Empty until you have measured your providers' limits. As an environment variable: `host=count/interval`, comma-separated. **Every replica must set the same map** |
 
 Related keys outside `alerting.*`:
 
@@ -364,6 +365,11 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_policy_pending_seconds` | gauge | how long the oldest saved notification policy not yet applied has been waiting (this leader term) |
 | `dash_alerting_policy_cutover_deferred_total` | counter | policy switches put off because a group due before the boundary failed or was not reached |
 | `dash_alerting_dispatch_cutover_total` | counter; `outcome` (`switched`, `waiting`, `deferred`, `failed`) | policy switch attempts (`waiting`: events before the boundary still to fold) |
+| `dash_alerting_coalesced_total` | counter; `cause` (`rate_limit`, `schedule`) | notifications coalesced into a digest instead of sent ([rate limits](#rate-limits-and-digests)) |
+| `dash_alerting_digest_jobs_total` | counter; `cause` | digest jobs enqueued |
+| `dash_alerting_host_unknown_total` | counter | notifications coalesced because their integration's destination host was not recorded (sent at once as a digest; the digest job records the host) |
+| `dash_alerting_send_held_total` | counter; `kind` | attempts held for the send log's next token |
+| `dash_alerting_rate_limits_active` | gauge | 1 while rate limits are enforced, else 0 (on the leader) |
 
 ### The pipeline watchdog
 
@@ -645,6 +651,7 @@ status's `pipeline.alerts`, with what each fallback integration has received (`d
 | `outbox_stalled` | the oldest pending outbox event became visible more than 60 s ago, with a live leader | [nothing is sent](#nothing-is-sent); `alerting_dispatch_failed stage=ingest` |
 | `dispatch_stalled` (critical) | the dispatcher has completed no flush pass for 120 s while the outbox drains | `alerting_dispatch_failed stage=flush`; locks on `notify_groups` (`pg_locks`) |
 | `integration_failing` (labels `contact_point`, `integration`; annotation `why`) | `consecutive`: 3 failed notifications in a row; `ratio`: fewer than half delivered in 15 min | [receiver unhealthy](#receiver-unhealthy); it resolves after 10 min healthy |
+| `rate_limits_inactive` (label `scope` `deployment`; annotations `state`, `nonCapableMembers`) | the organisation configures a rate limit or email digest (or, for the bootstrap organisation, `host_limits` is set) and the limits are `deactivated`, or `pending` for 10 minutes | [rate limits](#rate-limits-and-digests): a replica runs an older release |
 
 **Cadence.** A fallback integration gets one notification at once, then at most one per 5 minutes
 while something changes, and a repeat every 4 hours while anything fires. Each carries the full
@@ -724,6 +731,58 @@ WHERE send_at IS NOT NULL ORDER BY send_at DESC LIMIT 10;
 
 After the repair the heartbeat resumes within about 40 s (a tick, the dispatch and the send); work
 that went stale during the outage is never sent late.
+
+### Rate limits and digests
+
+Notification rate limits (#633, T16-015) have two parts: a contact point's `delivery.rateLimit`
+(set by its users) and `alerting.delivery.host_limits` (yours). Each limit keeps two token logs
+per organisation in `notify_rate_buckets`: the **admission** log (`a:…`), which the leader's
+dispatcher reads when it decides a notification (a job, or coalesced into the integration's
+digest in `notify_digests`), and the **send** log (`s:…`), which every attempt takes a token from
+in its mark transaction (held as `waiting for a send token` otherwise). Digests are sent as
+ordinary jobs, invisible to older replicas (their `due_at` is `infinity`; the real due time is
+`digest_due_at`). Nothing is dropped: a held notification waits in a digest or in the queue, and
+ends `expired` only past `job_lifetime` like any job.
+
+**Activation.** Limits, host limits and email digest mode are enforced only while **every** live
+replica advertises the capability `rate_limits_v1` (the members' `capabilities` in the status) and
+the last replica without it was last seen more than 115 s ago (the 15 s heartbeat TTL plus the
+longest claim, 100 s). The leader activates them at the start of a pass
+(`alerting_rate_limits_state`, gauge `dash_alerting_rate_limits_active`). Until then they are
+stored but not enforced: the status's `rateLimits.state` is `pending_upgrade`. A replica of an
+older release that heartbeats afterwards **deactivates** them in its own heartbeat's transaction
+(`deactivated`): from then on notifications are unlimited, digests are flushed without tokens by
+the next new leader and sent by new workers (never by the older one), and `rate_limits_inactive`
+pages the fallback. Running an older binary while limits are configured is unsupported; see the
+rollback below.
+
+```sh
+curl -s http://<replica>:8080/api/dash/v1/alerting/status | jq '.rateLimits, [.members[] | {name, version, capabilities}]'
+```
+
+**Host limits.** A host is the destination's host name, lowercase and without the port (a
+webhook's or Slack URL's host, an email relay's `host`). Each save of a contact point records its
+integrations' hosts (`notify_integration_hosts`, at the contact point's version); a notification
+whose integration has no current row while `host_limits` is set is coalesced (`host_unknown`,
+`alerting_host_unknown` logs the contact point and integration) and its digest job, sent at once,
+records the host from the URL before its send. Set the same `host_limits` on every replica: each
+dispatcher and worker applies its own map.
+
+**Logs.** `alerting_digest_flushed` (org, contact point, integration, cause, members),
+`alerting_digest_split` (a digest that did not fit whole), `alerting_delivery_send_held`,
+`alerting_host_repaired`, `alerting_host_unknown`, `alerting_rate_limits_state`.
+
+**Prune.** The daily retention run deletes logs not written for 24 hours and digests already sent
+(`dispatch state pruned` counts `rate_buckets` and `digests`); an open digest is never pruned.
+
+To see an organisation's pending digests (after binding it as in
+[looking at the tables](#looking-at-the-tables)):
+
+```sql
+SELECT d.integration_uid, d.cause, d.state, d.members, d.due_at, d.host, j.status, j.last_error
+FROM notify_digests d LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id ORDER BY d.due_at;
+SELECT bucket, cardinality(sent_at), updated_at FROM notify_rate_buckets ORDER BY bucket;
+```
 
 ### Egress denied
 
@@ -824,6 +883,29 @@ names and attempt reasons with the organisation's redaction policy before showin
 can read a rule can still infer a masked value (from the row order, or by trying values against
 the label filter); grant `alert.rule.read` accordingly.
 
+## Upgrading to schema 22
+
+Migration 22 adds notification rate limits and digests (#633): `members.capabilities`, the
+`delivery_activation` row and its trigger, two nullable columns and a partial index on
+`delivery_jobs` (the index on a new, empty column), the `rate_limits_inactive` kind (a `NOT VALID`
+check), and four new, empty tables (`notify_rate_buckets`, `notify_integration_hosts`,
+`notify_digests`, `notify_digest_members`). Metadata only, under a 5 s lock timeout. Run
+`pulsus-dash migrate` with the new binary, then roll the replicas.
+
+The limits activate on their own once every replica runs this release and 115 s have passed
+([rate limits](#rate-limits-and-digests)); until then the status shows `pending_upgrade` and
+nothing is limited. **Rollback.** An older binary does not obey limits it does not know, so
+before rolling back:
+
+1. Remove every contact point's `delivery.rateLimit`, every email integration's `digest`, and
+   `alerting.delivery.host_limits` (a restart of each replica).
+2. Wait until the status shows `"openDigests": 0` and `"pendingDigestJobs": 0`: the next passes
+   flush the open digests at once and the workers send them.
+3. Roll back.
+
+A replica of the older release that starts while limits are configured deactivates them (its
+digests wait for a new leader and are delivered by new workers, late but not lost) and pages
+`rate_limits_inactive`.
 ## Upgrading to schema 21
 
 Migration 21 brings the heartbeat (#645). It adds `contact_points.is_heartbeat` (constant default)

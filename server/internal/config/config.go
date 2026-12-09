@@ -72,6 +72,15 @@ type AlertingDelivery struct {
 	KeepDone    Duration       `yaml:"keep_done"`
 	JobLifetime Duration       `yaml:"job_lifetime"`
 	Egress      DeliveryEgress `yaml:"egress"`
+	// HostLimits are the destination host limits (#633, T16-015): per organisation and host
+	// (lowercase, no port), at most Count notifications per Interval. Empty by default.
+	HostLimits map[string]HostLimit `yaml:"host_limits"`
+}
+
+// HostLimit is one destination host's limit: Count 1–1000 per Interval 1 s–1 h.
+type HostLimit struct {
+	Count    int      `yaml:"count"`
+	Interval Duration `yaml:"interval"`
 }
 
 // DeliveryEgress are the cluster's own address ranges (pods, services, nodes): always denied to

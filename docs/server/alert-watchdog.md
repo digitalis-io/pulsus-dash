@@ -64,6 +64,7 @@ outcome trigger, its lane: the same order, so the two never deadlock.
 | `outbox_stalled` | delivery enabled, leader live, the oldest pending outbox event became visible more than 60 s ago | `org` | 60 s or less |
 | `dispatch_stalled` | delivery enabled, leader live, the outbox healthy, `flush_stamp_capable` true, `flush_progress_token` the current leader's token, and the stamp more than 120 s old | `org` | a fresh stamp |
 | `integration_failing` | `IntegrationVerdict` on an enabled integration of a live contact point | `<contact point uid>/<integration uid>` | the verdict stayed false for 10 min (`clear_since`) |
+| `rate_limits_inactive` (#633) | the organisation has a contact point with `delivery.rateLimit` or an enabled email integration with `digest` (the bootstrap organisation also when `alerting.delivery.host_limits` is set), and `delivery_activation` reads `deactivated`, or `pending` for 10 minutes or more. Detail `state`, `nonCapableMembers` | `deployment` | the limits are `active` |
 
 A rule whose ticks are late is not missed: `rule_not_evaluating` needs 2 whole intervals with no
 completed tick, so a handover (at most 20 s) never pages it.

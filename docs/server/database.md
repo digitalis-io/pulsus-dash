@@ -783,6 +783,34 @@ it expired ([operating alerting](../operations/alerting.md#upgrading-to-schema-2
 Down section; the reverse is dropping the definer, the two tables, the three CHECKs and the two
 columns, which loses only the heartbeat's own state.
 
+## Schema (migration 22)
+
+`server/migrations/00022_notify_digests.sql` (#633, T11 §4.6, T16-015) adds the notification rate
+limits and digests. Metadata only (T11-012): one constant-default column, two nullable columns, a
+`NOT VALID` check, one partial index on a new, empty column, four new tables and one row, under a
+5 s lock timeout.
+
+| Change | Detail |
+|---|---|
+| `members.capabilities` | `text[] NOT NULL DEFAULT '{}'`: the features the member's binary obeys; this release writes `rate_limits_v1` on every heartbeat |
+| `delivery_activation` | one row (`id` `true`), no RLS (deployment state like `members`): `state` (`pending`, `active`, `deactivated`), `since`, `last_noncapable_at`, which starts at the migration's time when any `members` row exists (they are all an earlier release's), so an older member that never heartbeats again still delays activation by the TTL plus the longest claim. `pulsus_app` holds `SELECT, UPDATE` |
+| `pulsus_activation_now()` | the activation clock, `now()` (the activation itest replaces it) |
+| trigger `members_noncapable` | `AFTER INSERT OR UPDATE` on `members`, when the row lacks `rate_limits_v1`: `pulsus_noncapable_seen()` stamps `last_noncapable_at` and turns `active` into `deactivated`, in the heartbeat's transaction; the UPDATE waits for every holder of the row `FOR SHARE` |
+| `pulsus_limits_active(ttl_ms, lease_ms)` | eligibility: no live member without the capability, and the last non-capable heartbeat older than ttl + lease |
+| `pulsus_digest_backlog()` | `SECURITY DEFINER`, `pulsus_app` only: the deployment-wide open digests and unfinished digest jobs (counts only), read under the `digest_backlog` policies for `pulsus_owner` on `notify_digests` and `delivery_jobs`, set as `alerting_org_ids()` sets them |
+| `delivery_jobs.digest_due_at`, `digest_lifetime` | a digest job's due time (its `due_at` and `expires_at` stay `infinity` until its first claim) and the lifetime its first claim applies; index `delivery_jobs_digest_due (org_id, digest_due_at) WHERE digest_due_at IS NOT NULL AND done_at IS NULL` |
+| `pipeline_alerts_kind_check` | adds `rate_limits_inactive`, `NOT VALID` |
+| `notify_rate_buckets` | `(org_id, bucket)`: a limit's spent tokens (`sent_at`, ascending, at most 1000), `updated_at`, `fencing` |
+| `notify_integration_hosts` | `(org_id, contact_point_id, integration_uid)`: the destination `host` at `cp_version` |
+| `notify_digests` | `(org_id, id)`, unique `job_id`: an integration's digest, `cause` (`rate_limit`, `schedule`), `state` (`open`, `sending`), `opened_at`, `due_at`, `members` (0 to 100), `sealed`, `host`; one unsealed digest per integration and cause (`notify_digests_open`); `notify_digests_due`, `notify_digests_host` |
+| `notify_digest_members` | `(org_id, digest_id, seq)`, unique `(org_id, idem_key)`: each member's payload and delivery key, cascading with its digest |
+
+The four organisation tables carry the RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE,
+DELETE`. A schema-21 binary serves schema 22: its heartbeat writes no capability (so it keeps the
+limits inactive, or deactivates them) and its claim never selects a digest job. There is no Down
+section (T11-012); the reverse is dropping what this adds, which loses only undelivered digests
+(the [rollback procedure](../operations/alerting.md#upgrading-to-schema-22) drains them first).
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

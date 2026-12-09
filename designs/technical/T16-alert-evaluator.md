@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.24-rc · 2026-12-08 |
+| **Version** | 1.25-rc · 2026-12-08 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -122,11 +122,11 @@ SCN-007).
 | [ALR-050](../product/07-alerting.md#alr-050--segment-trends) | §4.16 incident-hours per segment | `itest:segment-trends-reference` |
 | [ALR-051](../product/07-alerting.md#alr-051--ops-metrics) | §4.16 ops-metric definitions | `itest:ops-metrics-reference` |
 | [ALR-052](../product/07-alerting.md#alr-052--incident-archive) | §4.16 archive search (T11 incidents) | `itest:incident-archive-search` |
-| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), Slack and email (#574) | `contract:endpoints-v1` (recorded provider contracts); `itest:slack-delivery`, `itest:email-delivery` |
+| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), Slack and email (#574); T16-015 email digest mode (#633) | `contract:endpoints-v1` (recorded provider contracts); `itest:slack-delivery`, `itest:email-delivery`, `itest:email-digest` |
 | [ALR-057](../product/07-alerting.md#alr-057--interactive-chat-messages) | §4.13 Slack/Teams interactivity, update in place | `contract:slack-interactive`; `contract:teams-action-execute` |
 | [ALR-058](../product/07-alerting.md#alr-058--two-way-sync-with-paging-and-itsm) | §4.13 two-way sync | `contract:pagerduty-two-way` (≤ 10 s); `contract:servicenow-ticket-sync` |
 | [ALR-059](../product/07-alerting.md#alr-059--existing-contact-point-import) | §4.10 import maps types available now; T11 §4.10 report | `itest:dashboard-import-corpus` |
-| [ALR-060](../product/07-alerting.md#alr-060--contact-point-editor) | §4.9 delivery defaults, T16-014, T16-015 digest; §4.8 send-resolved on the default route ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)); T16-040 | `itest:rate-limit-digest` (45 in 1 min → 30 + one digest of 15); `itest:dispatch-webhook` |
+| [ALR-060](../product/07-alerting.md#alr-060--contact-point-editor) | §4.9 delivery defaults, T16-014, T16-015 digest (as built #633: capability-gated activation); §4.8 send-resolved on the default route ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)); T16-040 | `itest:rate-limit-digest` (45 in 1 min → 30 + one digest of 15); `itest:rate-limit-activation`; `itest:dispatch-webhook` |
 | [ALR-061](../product/07-alerting.md#alr-061--test-notification) | §4.9 T16-028 test send, response inline | `contract:test-notification` |
 | [ALR-062](../product/07-alerting.md#alr-062--secrets-are-write-only) | §8 secrets via `SecretStore` ([T18](T18-security.md) §4.8) | `itest:secret-write-only` |
 | [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree | `itest:contact-point-used-by` |
@@ -888,6 +888,43 @@ bucket (provider defaults, e.g. Slack's per-channel posting limits, to be measur
 excess notifications into **one digest** sent when the bucket refills, never drop them; each
 coalesced notification gets a `coalesced` decision row.
 
+*As built (#633):*
+- **Two limits.** A contact point's optional `delivery.rateLimit {count 1–1000, intervalSeconds
+  1–3600}` applies to each of its integrations; the operator map `alerting.delivery.host_limits`
+  (host → count, interval; lowercase host, no port) applies per organisation and destination
+  host. Host limits are **empty by default until the providers' limits are measured**.
+- **Two logs per limit.** A log holds `count` tokens, each returning `interval` after it was spent
+  (`notify_rate_buckets`). The **admission** log is read by the leader's dispatcher in the
+  deadline's fenced transaction: a notification becomes a job, or is coalesced into its
+  integration's digest (a member and a `coalesced` row naming the digest's job). The **send** log
+  is read in the worker's mark transaction for every attempt (first sends, retries, unknown
+  resends): an attempt without a token is held until the next one, unmarked.
+- **No overtaking.** A digest stays pending, and later notifications of its integration (or of its
+  host) join it rather than overtake it, until its job's body is frozen.
+- **Lossless splits.** The worker sends the largest prefix of members that fit untrimmed (the
+  integration's alert selection, the text and HTML limits, the notifier's own encoding, at most 8
+  renders); the rest stay pending as a sealed remainder with their original keys (`digest_split`
+  rows). A member that does not fit even alone is sent alone, as its single send would be.
+- **Unknown host fails closed.** With host limits set, a notification whose integration has no
+  recorded host (`notify_integration_hosts`, written by each contact point save) is coalesced
+  (`host_unknown`) and sent at once as a digest whose job records the host from the URL first; an
+  unreadable host or unusable secret fails the job.
+- **Email digest mode** (ALR-055). An email integration's `digest {severities, intervalSeconds}`
+  coalesces the notifications whose alerts all carry a listed `severity` into a scheduled digest,
+  sent unthreaded.
+- **Exempt.** Test sends, the watchdog's meta jobs and heartbeat sends (#645) pass neither log.
+- **Capability-gated activation.** Limits, host limits and digest mode are enforced only while
+  every live member advertises `rate_limits_v1` (`members.capabilities`) and the last member
+  without it was seen more than the liveness TTL (15 s) plus the longest claim (100 s) ago; the
+  leader activates at the start of a pass. Every admission, flush and mark transaction reads the
+  `delivery_activation` row `FOR SHARE`; a heartbeat without the capability deactivates in its own
+  transaction (waiting for those readers) and pages `rate_limits_inactive` (T16-017). Running an
+  N−1 binary while limits are configured is unsupported: digest jobs stay invisible to its claim
+  (`due_at` `infinity`, `digest_due_at`), a capable leader flushes the digests without tokens and
+  capable workers send them (delayed, never lost); a digest job's lifetime starts at its first
+  capable claim. **Rollback**: remove every `rateLimit`, email `digest` and `host_limits`, wait for
+  the status's `openDigests` and `pendingDigestJobs` to be 0, then roll back.
+
 #### T16-016 — Every attempt recorded
 **MUST** — Every attempt MUST be recorded in `notification_deliveries` with endpoint, payload hash,
 response code, the response's content type as a class (`json`, `text`, `html`, `xml`, `other`,
@@ -910,6 +947,11 @@ outstanding job carrying the lane's full state; a lane advances only on a delive
 cadence is at once for a lineage's first, then a 5-minute window, a 4-hour repeat, at most 50
 members ([ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)). Integration health is
 recorded by a trigger on `delivery_jobs` (T11 §4.6); the clear holds 10 min.
+
+*As built (#633):* the watchdog also raises `rate_limits_inactive` (subject `deployment`, detail
+`state` and `nonCapableMembers`) for every organisation with a contact point `rateLimit` or an
+email `digest`, and for the bootstrap organisation when `host_limits` is set, while the limits are
+`deactivated`, or `pending` for 10 minutes (T16-015); it resolves when they are active.
 
 #### T16-018 — Heartbeat through the whole pipeline
 *Built by [#645](https://github.com/digitalis-io/pulsus-dash/issues/645) (part B of #577),
@@ -1728,6 +1770,13 @@ credentials.
   | `itest:meta-alert-fallback` | Contact point A's webhook answers 400 after 10 deliveries; fallback B; 3 failing notifications | B gets one `first` with `pulsus_meta=integration_failing`, `contact_point=A`, `why=consecutive`; no meta job for A; the status shows A failing |
   | `chaos:rule-not-evaluating` | 2 replicas; a 30 s rule whose query ignores cancellation | enqueued in (L + 60, L + 60 + G] of the last completed tick L, received within 11 s |
   | `chaos:leader-paging` | 2 replicas: (a) SIGTERM, then kill -9, the leader; (b) every acquire stalled after the leader is killed | (a) no `no_leader`; (b) `no_leader` enqueued in (V + 30, V + 30 + G] of the vacancy V, received within 11 s |
+- **Rate limits and digests** (#633, T16-015):
+
+  | Gate | Setup | Asserts |
+  |---|---|---|
+  | `itest:rate-limit-digest` | Limits active; a webhook limited to 30 per interval; 45 rules fire in one tick | 30 jobs and 15 `coalesced` rows naming one digest job; no digest job before its due time; 31 webhook-v4 POSTs, the last `notificationReason` `digest`, `Digest: 15 notifications`, 15 alerts, `truncatedAlerts` 0; the contact point healthy. With it: spread arrivals, no overtaking, pending until frozen, host limits and their due time, unknown hosts (repaired, or failing closed), lossless splits, replays, pauses, a deleted contact point, tenancy |
+  | `itest:email-digest` | An email integration in digest mode for SEV4 every hour; SEV2 and SEV4 rules fire at T, the SEV4 one resolves at T + 10 min | SEV2 mailed at once; 2 `schedule` rows; at T + 1 h one mail `Digest: 2 notifications`, no `In-Reply-To`, `[1/2]` and `[2/2]`, two `<h3>` |
+  | `itest:rate-limit-activation` | An older binary's heartbeat (the schema-21 upsert) and claim beside this release | Nothing enforced while it is live, and until TTL + lease after its last heartbeat (test clock); its heartbeat deactivates atomically after every open mark that read active; digest jobs never claimed by it, delivered once by capable nodes after a foreign lease; a digest job's lifetime starts at its first capable claim and is the one stored at enqueue; a resume wakes a held digest job; the rollback drains the digests |
 - `chaos:heartbeat-stops` (#645): stop each of evaluator, dispatcher, delivery worker and Postgres in turn;
   the fake heartbeat receiver sees no heartbeat within 2 min each time, and ≤ 60 s intervals when
   all run.
@@ -1837,6 +1886,7 @@ credentials.
 | 1.22-rc | 2026-12-08 | #629: §5.1 the rule create's `Idempotency-Key` (24 h, replay with the same canonical spec, 422 with another, concurrent repeats serialised on the key); §10 `itest:rule-create-idempotency` |
 | 1.23-rc | 2026-12-08 | #630 part A: §4.11 as built (the push composition and budget, the compact link and its fixed window, `MaxBase` = 40, the preview's `push`), replacing the "push follow-up" sentence; T16-027 the push default as built (transport #662); T16-019 the push link passes the policy unchanged or the render fails; §5.1 `GET /a/{uid}/{fp}/{win}`; §12 the rejected push link alternatives |
 | 1.24-rc | 2026-12-08 | #645 (part B of #577), [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md): T16-018 the Watchdog is a synthetic per-organisation rule whose tick commits in its own fenced transaction; the dispatcher's `@heartbeat` send schedule (targets P = 60 s − W apart, freshness decided at the enqueue statement's clock) replaces the dedicated route; parked jobs with strict expiry; T16-006 names the heartbeat's leader writes; T16-039 `pipeline.heartbeat` and `pipeline.deploymentHeartbeat`; the alert pack moves to #659 |
+| 1.25-rc | 2026-12-08 | #633: T16-015 as built (integration and host limits, host limits empty until measured; admission and send logs; no overtaking until a digest's body is frozen; lossless splits; an unknown host fails closed; email digest mode; test and meta jobs exempt; capability-gated activation, the atomic deactivation, digest jobs invisible to N−1, the rollback procedure); T16-017 the `rate_limits_inactive` kind; §10 `itest:rate-limit-digest`, `itest:email-digest`, `itest:rate-limit-activation` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

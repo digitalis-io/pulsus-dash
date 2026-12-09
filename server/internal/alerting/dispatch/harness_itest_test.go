@@ -133,9 +133,51 @@ type henv struct {
 	pol      *policy.Service
 	saveHook func(ctx context.Context) error
 	hookMu   sync.Mutex
+	eg       *egress.Client
 }
 
-func newEnv(t *testing.T, c storetest.Cluster) *henv {
+// startWorker starts a delivery worker on the env (mod changes its options) and returns it with
+// a stop function (also run at the test's end).
+func (e *henv) startWorker(t *testing.T, mod func(*notify.Options)) (*notify.Worker, func()) {
+	t.Helper()
+	o := notify.Options{DB: e.db, Secrets: e.sec, Egress: e.eg, Templates: templates.New(), Workers: 4, Poll: 100 * time.Millisecond,
+		PublicURL: "https://dash.example.test", Version: "1.0.0-test", Logger: e.logger, Registerer: prometheus.NewRegistry(),
+		Rand: func() float64 { return 0 }}
+	if mod != nil {
+		mod(&o)
+	}
+	w, err := notify.NewWorker(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.Run(ctx)
+	}()
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = w.Shutdown(sctx)
+			scancel()
+			cancel()
+			<-done
+		})
+	}
+	t.Cleanup(stop)
+	return w, stop
+}
+
+// envOptions are newEnv's options: no worker at start (noWorker), or the worker's options
+// changed by worker.
+type envOptions struct {
+	noWorker bool
+	worker   func(*notify.Options)
+}
+
+func newEnv(t *testing.T, c storetest.Cluster, opts ...func(*envOptions)) *henv {
 	t.Helper()
 	registerOnce.Do(func() {
 		notify.Register(webhook.New(webhook.Options{AllowHTTP: true}))
@@ -192,15 +234,8 @@ func newEnv(t *testing.T, c storetest.Cluster) *henv {
 	e := &henv{tdb: tdb, db: db, org: core.OrgID(org), orgP: orgP, sec: secrets.New(db, ring, logger), super: storetest.OpenSession(t, tdb.SuperURL),
 		clock: &clock{t: time.Now().UTC().Truncate(time.Millisecond)}, rc: notifytest.NewReceiver(t), logs: logs, logger: logger}
 	loop := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
-	eg := egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true, Exceptions: map[core.OrgID][]netip.Prefix{e.org: loop, e.orgP: loop}},
+	e.eg = egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true, Exceptions: map[core.OrgID][]netip.Prefix{e.org: loop, e.orgP: loop}},
 		egress.Options{})
-	w, err := notify.NewWorker(notify.Options{DB: db, Secrets: e.sec, Egress: eg, Templates: templates.New(), Workers: 4, Poll: 100 * time.Millisecond,
-		PublicURL: "https://dash.example.test", Version: "1.0.0-test", Logger: logger, Registerer: prometheus.NewRegistry(),
-		Rand: func() float64 { return 0 }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.worker = w
 	e.pol = policy.NewService(policy.Options{DB: db, Clock: e.clock.Now, Logger: logger, BeforeCommit: func(ctx context.Context) error {
 		e.hookMu.Lock()
 		h := e.saveHook
@@ -210,19 +245,13 @@ func newEnv(t *testing.T, c storetest.Cluster) *henv {
 		}
 		return h(ctx)
 	}})
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		w.Run(ctx)
-	}()
-	t.Cleanup(func() {
-		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_ = w.Shutdown(sctx)
-		scancel()
-		cancel()
-		<-done
-	})
+	var eo envOptions
+	for _, o := range opts {
+		o(&eo)
+	}
+	if !eo.noWorker {
+		e.worker, _ = e.startWorker(t, eo.worker)
+	}
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("logs:\n%s", logs.String())

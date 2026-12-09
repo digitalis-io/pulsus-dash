@@ -774,9 +774,32 @@ func (q *Queries) TenantBindingExists(ctx context.Context, arg TenantBindingExis
 	return exists, err
 }
 
+const wakeHeldDigestJobs = `-- name: WakeHeldDigestJobs :execrows
+UPDATE delivery_jobs SET digest_due_at = least(digest_due_at, now())
+WHERE org_id = $1 AND done_at IS NULL AND digest_due_at IS NOT NULL AND last_error = $2::text
+  AND expires_at > now() AND payload->'pauseCheckRules' @> to_jsonb($3::uuid::text)
+`
+
+type WakeHeldDigestJobsParams struct {
+	OrgID  pgtype.UUID
+	Held   string
+	RuleID pgtype.UUID
+}
+
+// #633 §4.7: a resume wakes the held digest jobs that carry the rule among their members' pause
+// rules (payload.pauseCheckRules, the union); their due_at stays 'infinity'.
+func (q *Queries) WakeHeldDigestJobs(ctx context.Context, arg WakeHeldDigestJobsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, wakeHeldDigestJobs, arg.OrgID, arg.Held, arg.RuleID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const wakeHeldJobs = `-- name: WakeHeldJobs :execrows
 UPDATE delivery_jobs SET due_at = least(due_at, now())
 WHERE org_id = $1 AND done_at IS NULL AND last_error = $2::text AND expires_at > now()
+  AND digest_due_at IS NULL
   AND payload->'alerts' @> jsonb_build_array(jsonb_build_object('ruleId', $3::uuid::text))
 `
 

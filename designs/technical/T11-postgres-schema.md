@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.25-rc · 2026-12-08 |
+| **Version** | 1.26-rc · 2026-12-08 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -771,6 +771,34 @@ reads the new tables. migrate's follow-up step (T11-013) builds `contact_points_
 `pulsus.cpflags:` lock), and `delivery_jobs_ready (org_id, coalesce(send_at, due_at)) WHERE done_at
 IS NULL` (the claim order) concurrently, and validates the three CHECKs.
 
+**#633 rate limits and digests** (migration 22): `members.capabilities text[] NOT NULL DEFAULT
+'{}'` (the features a member's binary obeys; this release writes `rate_limits_v1` on every
+heartbeat); `delivery_activation`, one row of deployment state (no `org_id`, no RLS, like
+`members`; `pulsus_app` `SELECT, UPDATE`): `state` (`pending`, `active`, `deactivated`), `since`,
+`last_noncapable_at` (the migration's time when any `members` row exists: every one is an earlier
+release's, so their claims drain before activation even without another heartbeat). The invoker trigger `members_noncapable` (`AFTER INSERT OR UPDATE` on
+`members` when the row lacks `rate_limits_v1`) stamps `last_noncapable_at` and turns `active` into
+`deactivated` in the heartbeat's own transaction; its UPDATE waits for every transaction holding
+the row `FOR SHARE` (each admission, flush and mark reads it so). `pulsus_limits_active(ttl, lease)`
+(no live member without the capability, the last non-capable heartbeat older than ttl + lease, on
+`pulsus_activation_now()`) gates the leader's activation. The definer `pulsus_digest_backlog()`
+returns the deployment's open digests and unfinished digest jobs (counts only) under the
+`digest_backlog` policies (`TO pulsus_owner` while `pulsus.rules_for_eval` is on).
+`delivery_jobs.digest_due_at timestamptz` and `digest_lifetime interval` (a digest job keeps
+`due_at` and `expires_at` at `infinity`, so a schema-21 claim never selects it; its first claim
+sets `expires_at` from the stored lifetime), with the partial index `delivery_jobs_digest_due
+(org_id, digest_due_at) WHERE digest_due_at IS NOT NULL AND done_at IS NULL` built on the new,
+empty column; `pipeline_alerts` gains the kind `rate_limits_inactive` (`NOT VALID`). Four new
+tables with the RLS template and `SELECT, INSERT, UPDATE, DELETE` for `pulsus_app`:
+`notify_rate_buckets (org_id, bucket)` (a limit's spent tokens `sent_at timestamptz[]`, at most
+1000, `updated_at`, `fencing`); `notify_integration_hosts (org_id, contact_point_id,
+integration_uid)` (`host`, the `cp_version` it was derived from); `notify_digests (org_id, id)`
+(unique `job_id`; `cause` rate_limit or schedule, `state` open or sending, `opened_at`, `due_at`,
+`members` 0–100, `sealed`, `host`; one unsealed digest per integration and cause); and
+`notify_digest_members (org_id, digest_id, seq)` (unique `(org_id, idem_key)`, the member's
+payload, cascading). Metadata only (T11-012): a constant default, nullable columns, a `NOT VALID`
+check, new tables.
+
 **#574 Slack and email** (migration 16): `delivery_jobs.integration_kind text NOT NULL DEFAULT
 'webhook'` (the kind a job was enqueued for: written by every enqueue, returned by the claim; a
 job whose integration now has another kind fails before render or send; a constant default, so
@@ -876,8 +904,8 @@ on `orgs` that holds while `pulsus.rules_for_eval` is `on`, which the function s
 read. The alerting leaves (`alert_transitions_r13` monthly, `rule_eval_stats_r30`
 daily) are kept by `pulsus_alerting_partitions_maintain()`, built like the audit function.
 
-- **Coordination tables are infrastructure**, not tenant data: `job_leases` and `members` carry no
-  `org_id` and no tenant content, and are exempt from RLS. The alerting leader reads `alert_rules`
+- **Coordination tables are infrastructure**, not tenant data: `job_leases`, `members` and
+  `delivery_activation` (#633) carry no `org_id` and no tenant content, and are exempt from RLS. The alerting leader reads `alert_rules`
   through a `SECURITY DEFINER` function `rules_for_eval(n int, k int)` that returns `(org_id,
   rule_id, head_version, paused)` for rules with `shard mod n = k` (n = 1, k = 0 until sharding,
   [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §12); all further reads are per-org `Db::tx` transactions.
@@ -1798,3 +1826,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.23-rc | 2026-12-04 | #577 part A (migration 19), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md): §4.6 `job_leases.vacant_since`, the dispatcher's progress columns on `dispatch_state`, the six pipeline tables (alerts, notify state, lanes, member sent, integration health and outcomes), the outcome trigger on `delivery_jobs`, `pipeline_lanes_job`, and the follow-up unique index `contact_points_fallback` |
 | 1.24-rc | 2026-12-08 | #629 (migration 20): §4.6 `alert_rule_idempotency`, a rule create's `Idempotency-Key` for 24 h with the spec hash, the rule it made and the create's 201 answer (replayed verbatim), claimed in the create's transaction (deferred foreign key), pruned by keyed creates |
 | 1.25-rc | 2026-12-08 | #645 (migration 21), [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md): §4.6 `contact_points.is_heartbeat`, `delivery_jobs.send_at`, the CHECKs `contact_points_heartbeat_not_fallback`, `delivery_jobs_parked` and `notify_groups_no_heartbeat`, `heartbeat_state`, `deployment_heartbeat`, the definer `heartbeat_org_ids()`, the follow-up indexes `contact_points_heartbeat` and `delivery_jobs_ready` |
+| 1.26-rc | 2026-12-08 | #633 (migration 22): §4.6 `members.capabilities`, `delivery_activation` and its `members_noncapable` trigger, `pulsus_limits_active()`, `pulsus_digest_backlog()`, the digest jobs' `digest_due_at` and `digest_lifetime`, the `rate_limits_inactive` kind, and the tables `notify_rate_buckets`, `notify_integration_hosts`, `notify_digests`, `notify_digest_members` |

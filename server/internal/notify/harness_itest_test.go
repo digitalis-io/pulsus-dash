@@ -191,6 +191,7 @@ type wopts struct {
 	db           *store.Db     // nil = the env's pool
 	pauseRecheck time.Duration // 0 = the worker's default
 	poll         time.Duration // 0 = 200 ms
+	hostLimits   map[string]notify.RateLimit
 }
 
 // running is a started worker; kill stops its claiming at once (a crash), stop shuts it down.
@@ -231,7 +232,7 @@ func (e *env) start(t *testing.T, o wopts) *running {
 		o.poll = 200 * time.Millisecond
 	}
 	opts := notify.Options{DB: db, Secrets: e.sec, Egress: e.eg, Redaction: o.redaction, Templates: templates.New(), Workers: o.workers, Poll: o.poll,
-		PublicURL: o.publicURL, Version: "1.0.0-test", Logger: e.logger, Registerer: reg, Rand: func() float64 { return 0 }}
+		PublicURL: o.publicURL, Version: "1.0.0-test", Logger: e.logger, Registerer: reg, Rand: func() float64 { return 0 }, HostLimits: o.hostLimits}
 	notify.SetHooks(&opts, o.at, o.finalised)
 	if o.pauseRecheck > 0 {
 		notify.SetPauseRecheck(&opts, o.pauseRecheck)

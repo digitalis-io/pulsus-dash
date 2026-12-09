@@ -7,7 +7,6 @@ import (
 	"errors"
 	"slices"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,6 +44,7 @@ const (
 	msgInternal         = "internal error"
 	msgMarkFailed       = "mark failed"
 	msgRulePaused       = core.DeliveryHeldRulePaused
+	msgSendToken        = "waiting for a send token"
 )
 
 // pauseRecheckDefault is how long a job of a paused rule is deferred before it is looked at again.
@@ -77,6 +77,12 @@ type job struct {
 	body  []byte
 	keys  []string
 	plain []secrets.Plain
+	// The rate limits (#633): the integration's destination host (with host limits set), whether
+	// it must be recorded again before the mark, and a digest's packing (its members sent).
+	host       string
+	hostRepair bool
+	digestP    int
+	digestAll  []Alert
 }
 
 // errStop ends a load whose outcome is already decided (written or not).
@@ -205,7 +211,7 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	ph := sha256.Sum256(wire)
 	mark.PayloadHash = ph[:]
 	var attempt int64
-	var ok, held bool
+	var ok, held, waiting bool
 	var heldRows int64
 	// A strict job's mark runs under its expiry (#600 review r2, #645): the pool acquire, the lock
 	// wait and the statement all end by then (its context and lock_timeout), and the statement
@@ -237,6 +243,19 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 				return err
 			}
 		}
+		// The send log (#633 §4.4): every attempt of a limited job takes a token of its
+		// integration's and its host's logs, or is held until the next one.
+		if r.limited() {
+			wait, err := r.sendToken(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if wait > 0 {
+				waiting = true
+				heldRows, err = tx.HoldDeliveryJob(ctx, j.ID, j.ClaimToken, wait, msgSendToken)
+				return err
+			}
+		}
 		var err error
 		attempt, ok, err = tx.MarkSendStarted(ctx, j.ID, j.ClaimToken, mark)
 		if err == nil && ok {
@@ -248,6 +267,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	if err == nil && held {
 		r.releasePlains()
 		r.holdPaused(ctx, heldRows)
+		return
+	}
+	if err == nil && waiting {
+		r.releasePlains()
+		r.holdToken(ctx, heldRows)
 		return
 	}
 	if err != nil || !ok {
@@ -307,6 +331,9 @@ func (r *job) load(ctx context.Context) bool {
 			permanent = perm
 			return err
 		}
+		if err := r.lookupHost(ctx, tx); err != nil {
+			return err
+		}
 		r.body = r.j.Body
 		if r.body == nil {
 			// The group id first: the organisation's group key, created on first use (fail
@@ -357,10 +384,21 @@ func (r *job) load(ctx context.Context) bool {
 			if n == 0 {
 				return errStop // taken over
 			}
+			// A digest's freeze (#633 §4.5): its sending row goes, and the members not sent stay
+			// pending as a sealed remainder, in this transaction.
+			fn := &r.n
+			if r.n.Digest != nil {
+				if err := r.splitDigest(ctx, tx); err != nil {
+					return err
+				}
+				body := r.n
+				body.Alerts, body.Reason = r.digestAll, "digest"
+				fn = &body
+			}
 			// The alerts the frozen body carries, and the job's log row (#576 §4.3), in the
 			// transaction that froze it: a test job, or a payload without alert keys (an older
 			// dispatcher), records none.
-			if fj, ok := frozenJob(&r.n, kept, r.integ.Kind); ok && r.j.Kind == "notification" {
+			if fj, ok := frozenJob(fn, kept, r.integ.Kind); ok && r.j.Kind == "notification" {
 				if err := tx.FreezeMembership(ctx, r.j.ID, fj); err != nil {
 					return err
 				}
@@ -381,7 +419,7 @@ func (r *job) load(ctx context.Context) bool {
 		return false
 	}
 	if _, ok := r.nt.(SecretFields); !ok {
-		return true
+		return r.repairHostSettings(ctx)
 	}
 	// The secrets and the settings they are used with come from one REPEATABLE READ snapshot
 	// (#574 review r2 #1): a save that changes email's relay and password together is seen whole
@@ -395,7 +433,10 @@ func (r *job) load(ctx context.Context) bool {
 		if !w.at(hookLoadSecrets, r.info) {
 			return errStop
 		}
-		return r.fetchSecrets(ctx, tx, &permanent, &retry)
+		if err := r.fetchSecrets(ctx, tx, &permanent, &retry); err != nil {
+			return err
+		}
+		return r.repairHost(ctx, tx, &permanent, &retry)
 	})
 	return r.loaded(ctx, err, permanent, retry, false, false)
 }
@@ -514,15 +555,19 @@ func outcomeOf(err error) renderOutcome {
 // It also returns the alerts the body carries: the prefix of the selection the integration kept
 // (RenderResult.Kept).
 func (r *job) render(ctx context.Context, policy redact.Policy, groupID string) (RenderResult, []Alert, renderOutcome) {
-	res, sel, o := r.renderSelected(ctx, policy, groupID)
+	if r.n.Digest != nil {
+		return r.renderDigest(ctx, policy, groupID)
+	}
+	res, sel, o := r.renderSelected(ctx, policy, groupID, r.n)
 	if o != renderOK {
 		return RenderResult{}, nil, o
 	}
 	return res, sel[:min(max(res.Kept, 0), len(sel))], renderOK
 }
 
-// renderSelected renders the body and returns it with the selected alerts it was rendered over.
-func (r *job) renderSelected(ctx context.Context, policy redact.Policy, groupID string) (RenderResult, []Alert, renderOutcome) {
+// renderSelected renders the body of n (the job's notification, or a digest's member sent alone)
+// and returns it with the selected alerts it was rendered over.
+func (r *job) renderSelected(ctx context.Context, policy redact.Policy, groupID string, n Notification) (RenderResult, []Alert, renderOutcome) {
 	if policy == nil {
 		return RenderResult{}, nil, renderPolicy
 	}
@@ -531,16 +576,14 @@ func (r *job) renderSelected(ctx context.Context, policy redact.Policy, groupID 
 	policy = &memoPolicy{p: policy, m: map[[2]string]string{}}
 	dc := r.ctx(0)
 	dc.Ctx = ctx
-	sel := r.n
+	sel := n
 	trunc := 0
 	if s, ok := r.nt.(AlertSelector); ok {
-		sel.Alerts, trunc = s.SelectAlerts(&r.n, dc)
+		sel.Alerts, trunc = s.SelectAlerts(&n, dc)
 	}
-	var tpl model.TemplateOverrides
-	if len(r.cp.Templates) > 0 {
-		if err := json.Unmarshal(r.cp.Templates, &tpl); err != nil {
-			return RenderResult{}, nil, renderFailed
-		}
+	tpl, ok := r.overrides()
+	if !ok {
+		return RenderResult{}, nil, renderFailed
 	}
 	in := model.RenderInput{Kind: r.integ.Kind, N: &sel, Receiver: r.cp.Name, ExternalURL: r.w.o.PublicURL, Test: r.j.Kind == "test",
 		Overrides: tpl}
@@ -1011,30 +1054,4 @@ func (r *job) releasePlains() {
 	if len(r.plain) > 0 {
 		_ = secrets.UseAll(r.plain, func([][]byte) error { return nil })
 	}
-}
-
-// memoPolicy memoises one job's policy results by key and value (a Policy is a pure function).
-// It holds at most the job's own values; errors are not memoised.
-type memoPolicy struct {
-	p  redact.Policy
-	mu sync.Mutex
-	m  map[[2]string]string
-}
-
-func (m *memoPolicy) Apply(key, value string) (string, error) {
-	k := [2]string{key, value}
-	m.mu.Lock()
-	out, ok := m.m[k]
-	m.mu.Unlock()
-	if ok {
-		return out, nil
-	}
-	out, err := m.p.Apply(key, value)
-	if err != nil {
-		return "", err
-	}
-	m.mu.Lock()
-	m.m[k] = out
-	m.mu.Unlock()
-	return out, nil
 }
