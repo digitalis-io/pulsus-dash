@@ -79,7 +79,7 @@ test.describe('e2e:panel-add-alert', () => {
       await expect(
         dialog.getByText('No answer yet. Your changes are held until it is known.'),
       ).toBeVisible();
-      await dialog.getByRole('button', { name: 'Retry' }).click();
+      await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
       await expect(dialog).toBeHidden();
       expect(posts).toBe(2);
 

@@ -98,7 +98,7 @@ test.describe('e2e:create-alert-from-inspector', () => {
     expect(url.searchParams.get('from')).toBe(iso(K_FROM));
     expect(url.searchParams.get('to')).toBe(iso(K_TO));
     expect(page.url()).not.toContain('histogram_quantile');
-    await expect(page.getByRole('textbox', { name: 'Query A' })).toHaveValue(P99);
+    await expect(page.getByRole('textbox', { name: 'Query A' })).toHaveText(P99);
     await expect(page.getByRole('textbox', { name: 'Threshold value' })).not.toHaveValue('');
     await expect(page.getByRole('checkbox', { name: /^Only this series: / })).not.toBeChecked();
   });

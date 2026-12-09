@@ -65,7 +65,9 @@ test.describe('e2e:alert-drawer-backtest (part A)', () => {
       await page.locator('html[data-shell-ready="true"]').waitFor();
       const p = page.locator('[data-panel-id="p-1"]');
       const edit = async () => {
-        await p.getByRole('button', { name: /^Alerts: / }).click();
+        // The list from the panel menu (the badge may be animating while the rule errors).
+        await p.getByRole('button', { name: 'Panel menu: Select rate' }).click();
+        await page.getByRole('menuitem', { name: 'Alerts (1)' }).click();
         const list = page.getByRole('dialog', { name: 'Alerts: Select rate' });
         await list.getByRole('button', { name: 'Edit' }).click();
         const drawer = page.getByRole('dialog', { name: `Edit alert · ${title}` });
