@@ -85,7 +85,7 @@ flowchart LR
   P -- no --> N1[404]
   P -- yes --> S{service?}
   S -- no --> U[503]
-  S -- yes --> R[read the rule: caller's organisation, RLS, read filter]
+  S -- yes --> R[read the rule: caller's organisation, RLS, alert.rule.read]
   R -- unknown, other org, filtered --> N2[404]
   R -- restricted scope --> F[403]
   R -- store error --> U
@@ -96,7 +96,7 @@ flowchart LR
 |---|---|---|
 | 1 | The uid, fingerprint and window patterns; each number canonical and in range; `from` ≤ `to` (no I/O) | 404 `not_found` "alert rule not found" |
 | 2 | The rule service and the organisation are configured | 503 |
-| 3 | The rule read: `GetRule` in the caller's organisation (under RLS), then the rule read filter on the rule's id | unknown, another organisation's or filtered: the same 404 as step 1; a restricted data scope: 403 `scope_denied`; any other failure: 503 |
+| 3 | The rule read: `GetRule` in the caller's organisation (under RLS, one snapshot), then `alert.rule.read` on the rule as that read saw it | unknown, another organisation's or not readable: the same 404 as step 1; a restricted data scope: 403 `scope_denied`; any other failure: 503 |
 | 4 | The redirect | 302, empty body |
 
 The 302's `Location` is relative to the request, so it stays on the server's origin:
@@ -116,13 +116,34 @@ client document.
 row, and it has no clock: the same link answers the same window forever, as long as the rule
 exists and the caller may read it.
 
-**Permission.** The rule read is shared with `GET /api/dash/v1/alerting/rules/{uid}`: both pass the
-rule through `Deps.RuleRead` (`core.RuleReadFilter`; `core.AllRulesReadable` until authentication
-and roles land, D12), and a rule the filter drops is the unknown rule's 404 on both. A link
-opened in another organisation reads nothing and answers that 404.
+**Permission.** The route asks the gateway's authoriser (`Deps.Authz`; `authz.Local` until
+authentication and roles land, D12) for `alert.rule.read` on the rule as its read saw it (the head's
+owner team from the same snapshot), as `GET /api/dash/v1/alerting/rules/{uid}` does, and a rule the
+caller cannot read is the unknown rule's 404 ([Authorization](authorization.md)). A link opened in another
+organisation reads nothing and answers that 404.
 
 **Stability.** `Parse` accepts exactly the paths `Path` writes. A new link format needs a new
 prefix (for example `/a2/`).
+
+## Board links: detach and permissions
+
+A rule's other links, to the board panels it was made on or pinned to, are not push links; they are
+`spec.links` ([alert rules API](alert-rules-api.md#links)). Since #530 they follow T16-036 through
+the same authoriser ([Authorization](authorization.md)):
+
+- **Detach by a board editor.** `DELETE /api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}`
+  removes one link as a new rule version authored by the caller. A caller with write on the rule's
+  team, or `board.write` on `{board}`, may detach. A board editor who cannot read the rule detaches
+  from their own board only, without `If-Match`, and gets 204 with nothing about the rule; every
+  other refusal of such a caller is the unknown rule's 404. The panel list's **Detach** uses this
+  route ([detach](authorization.md#detach)).
+- **`board.read` on added or changed links.** A create checks `board.read` on every link's board; a
+  save only on the links it adds or changes (a new board and panel pair, or other `refs` or
+  `source`), so an unchanged link to a board the editor cannot read is kept.
+- **Still to come with #579.** Pin (`POST …/rules/{uid}/links`, `alert.rule.write` + `board.read`,
+  `board.write` for a new panel), drift (`GET …/links/{board}/{panel}/drift`) and re-sync
+  (`POST …/links/{board}/{panel}/resync`, `alert.rule.write` + `board.read`) use the same checks.
+  Until then the client pins by saving the spec.
 
 ## Code layout
 
@@ -131,7 +152,7 @@ prefix (for example `/a2/`).
 | `internal/notify/pushlink/` | the codec: `ForAlert`, `Path`, `Parse`, `Location`, `CheckBase` and the budget constants; a leaf (depguard `pushlink-leaf`) |
 | `internal/notify/templates/push.go` | the link a push carries (`pushLinkFor`) and the push's composition |
 | `internal/gateway/alertlink.go` | the route |
-| `internal/gateway/alertrules.go` | `readRule`, shared with `getAlertRule`, and the mount |
+| `internal/gateway/alertrules.go` | `readRule` and the mount |
 | `internal/config/validate.go` | the 40-character check of `server.public_url` |
 
 ## Tests
@@ -140,7 +161,8 @@ prefix (for example `/a2/`).
 |---|---|
 | `TestPushLinkCodec`, `TestPushLinkParseRefuses`, `TestPushLinkBudget` | the codec, the refusals, the budget arithmetic and the range |
 | `TestPushLinkChoice` | which alert the link names; the two rule-less pushes; every link failure |
-| `TestAlertLinkRoute`, `TestAlertLinkRefire`, `TestAlertLinkDenied`, `TestAlertLinkRefusals` | the redirect, a re-fired alert, the read filter, every refusal without a `Location` |
+| `TestAlertLinkRoute`, `TestAlertLinkRefire`, `TestAlertLinkDenied`, `TestAlertLinkRefusals` | the redirect, a re-fired alert, the read gate, every refusal without a `Location` |
+| `TestDetachRouteUnit`, `itest:rule-link-rbac` | the detach route and the board-link permissions ([Authorization](authorization.md#tests)) |
 | `TestAlertLinkItest` | Postgres: the redirect before and after the cleanup of `notify_alerts`; another organisation's 404 |
 | `TestPublicURLPushBudget` | the 40-character check |
 | `TestHistoryPermissionDeclared` | `openAlertLink` declares `alert.rule.read` and is excluded from server generation |

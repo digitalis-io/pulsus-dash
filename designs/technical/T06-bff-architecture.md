@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-12-08 |
+| **Version** | 1.22-rc · 2026-12-09 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -785,7 +785,9 @@ handler runs. List endpoints MUST filter by permission in the query rather than 
 UI to hide. A refused action returns `forbidden` with a `request_access` hint (§5.2), never a bare
 `403` page. *(Go form, 2026-11-20, #62: the declaration is `x-permission: <permission>` on the
 operation in `api/openapi.yaml`, for example `query.read` on the query routes; the gateway checks it
-from M-UI6.)*
+from M-UI6. `x-permission-any: [<permission>, …]` lists alternative permissions, any one of which
+allows the operation, beside its `x-permission` (#530: detach by `alert.rule.write` or
+`board.write`).)*
 
 #### T06-024 — Credentials never reach the browser
 **MUST** — Datasource credentials, IdP client secrets and notification secrets MUST NOT be sent to
@@ -1053,3 +1055,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.19-rc | 2026-12-03 | #570: §4.10 v1 note: the Alerting class is its own per-binding lane of `pulsusdb.alerting_concurrency` slots (32, was 16 in the starting limits) that waits for a slot until the deadline (no slack), with retry budgets per (cluster, class), fixed until the adaptive limiter; T06-028: the alert query source and the rule spec join the callers allowed to import a language module |
 | 1.20-rc | 2026-12-03 | #571: §4.9 implemented keys add `kek.{provider, key_ref, extra_key_refs}`, replacing `kek.path` |
 | 1.21-rc | 2026-12-08 | #645: §4.9 implemented keys add `alerting.heartbeat.{receiver_url_ref, receiver_token_ref}` (the deployment heartbeat's receiver) |
+| 1.22-rc | 2026-12-09 | #530: T06-023 Go form adds `x-permission-any` (alternative permissions of one operation) |

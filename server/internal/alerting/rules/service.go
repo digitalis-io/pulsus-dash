@@ -4,7 +4,9 @@
 // rewritten from spec.links as 'unverified' (T16-032; states are #579), and a
 // dash_alerting_rules notification at commit (ADR-0073). Boards are never read for a save nor
 // changed (ALR-088); a save whose queries the caller's data scope does not cover is refused
-// before any write (T16-036).
+// before any write (T16-036). Every route's permissions (T16-036, #530 §3.5) are asked of a
+// core.Authorizer: a rule the caller cannot read is ErrNotFound, a refused write a
+// *core.ForbiddenError, and an authoriser error fails the request (503), never an allow.
 package rules
 
 import (
@@ -14,6 +16,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +26,7 @@ import (
 
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alertlinks"
+	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -52,6 +57,7 @@ var errKeyUnreadable = errors.New("rules: idempotency key held but not readable"
 type Service struct {
 	db     *store.Db
 	scope  RuleScope
+	authz  core.Authorizer
 	now    func() time.Time
 	newUID func() (string, error)
 	logger *slog.Logger
@@ -61,18 +67,33 @@ type Service struct {
 
 var _ core.AlertRules = (*Service)(nil)
 
-// New returns the service over db (the pulsus_app pool) with the production scope gate; a nil
-// logger discards.
-func New(db *store.Db, logger *slog.Logger) *Service { return NewWithScope(db, logger, ScopeGate{}) }
+// New returns the service over db (the pulsus_app pool) with the production scope gate and the
+// local principal's authoriser (D12); a nil logger discards.
+func New(db *store.Db, logger *slog.Logger) *Service { return NewWith(db, logger, Options{}) }
 
-// NewWithScope is New with another RuleScope (the tests' seam).
-func NewWithScope(db *store.Db, logger *slog.Logger, s RuleScope) *Service {
+// Options are the seams of NewWith: Scope (nil: ScopeGate) and Authz (nil: authz.Local).
+type Options struct {
+	Scope RuleScope
+	Authz core.Authorizer
+}
+
+// NewWith is New with opts.
+func NewWith(db *store.Db, logger *slog.Logger, opts Options) *Service {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
+	sc := opts.Scope
+	if sc == nil {
+		sc = ScopeGate{}
+	}
 	// A loader of its own until serve shares the process's (SetRedaction); it registers no metric.
 	pol, _ := redact.NewLoader(redact.LoaderOptions{Logger: logger})
-	return &Service{db: db, scope: s, now: time.Now, newUID: boards.NewUID, logger: logger, pol: pol}
+	return &Service{db: db, scope: sc, authz: authz.Or(opts.Authz), now: time.Now, newUID: boards.NewUID, logger: logger, pol: pol}
+}
+
+// NewWithScope is New with another RuleScope (the tests' seam).
+func NewWithScope(db *store.Db, logger *slog.Logger, s RuleScope) *Service {
+	return NewWith(db, logger, Options{Scope: s})
 }
 
 // SetRedaction makes the list redact its titles with the process's policy loader (one per
@@ -103,7 +124,7 @@ func toRule(h store.RuleHead, links []core.RuleLinkStatus) (core.AlertRule, erro
 	return core.AlertRule{
 		RuleSummary: core.RuleSummary{UID: h.UID, Title: h.Title, Kind: h.Kind, Severity: r.Severity, Version: h.Version,
 			UpdatedAt: h.UpdatedAt, UpdatedBy: h.Author, Links: h.Links, Paused: h.Paused},
-		ID: h.ID, ETag: h.ETag, SchemaVersion: rulespec.SchemaVersion, Spec: canon, LinkStatus: links,
+		ID: h.ID, OwnerTeam: r.OwnerTeam, ETag: h.ETag, SchemaVersion: rulespec.SchemaVersion, Spec: canon, LinkStatus: links,
 	}, nil
 }
 
@@ -155,6 +176,64 @@ func (s *Service) prepare(ctx context.Context, rc *core.RequestCtx, raw []byte) 
 		return prepared{}, err
 	}
 	return prepared{rule: r, canon: canon, hash: rulespec.ContentHash(canon)}, nil
+}
+
+// authzFailed wraps an authoriser error: the request fails closed (503), never allowed.
+func authzFailed(err error) error { return fmt.Errorf("rules: authorise: %w", err) }
+
+// linkPointer is the request body's pointer of link i's board (#530 §3.5).
+func linkPointer(i int) string { return "/spec/links/" + strconv.Itoa(i) + "/board" }
+
+// checkCreate asks the create's permissions (#530 §3.5): write on the spec's ownerTeam, then
+// board.read on each link's board, in order. Nothing is open or written yet.
+func (s *Service) checkCreate(ctx context.Context, rc *core.RequestCtx, r rulespec.Rule) error {
+	ok, err := s.authz.TeamRulesWritable(ctx, rc, r.OwnerTeam)
+	if err != nil {
+		return authzFailed(err)
+	}
+	if !ok {
+		return &core.ForbiddenError{Permission: core.PermRuleWrite, OwnerTeam: r.OwnerTeam}
+	}
+	return s.checkLinks(ctx, rc, r.Links, nil)
+}
+
+// checkLinks asks board.read on the board of each link of links the save adds or changes against
+// head (#530 §7, T16-036): its (board, panel) pair is new to head, or its refs or source differ.
+func (s *Service) checkLinks(ctx context.Context, rc *core.RequestCtx, links, head []rulespec.Link) error {
+	for i, l := range links {
+		j := slices.IndexFunc(head, func(h rulespec.Link) bool { return h.Board == l.Board && h.Panel == l.Panel })
+		if j >= 0 && slices.Equal(head[j].Refs, l.Refs) && head[j].Source == l.Source {
+			continue
+		}
+		ok, err := s.authz.BoardAllowed(ctx, rc, core.PermBoardRead, l.Board)
+		if err != nil {
+			return authzFailed(err)
+		}
+		if !ok {
+			return &core.ForbiddenError{Permission: core.PermBoardRead, Board: l.Board, Pointer: linkPointer(i)}
+		}
+	}
+	return nil
+}
+
+// checkWrite asks, under the rule's row lock, the permissions of a write to the rule (#530 §3.5):
+// read (a rule the caller cannot read is core.ErrNotFound, as unknown), then write on its head
+// team.
+func (s *Service) checkWrite(ctx context.Context, rc *core.RequestCtx, ref core.RuleAuthzRef) error {
+	ok, err := s.authz.RuleAllowed(ctx, rc, core.PermRuleRead, ref)
+	if err != nil {
+		return authzFailed(err)
+	}
+	if !ok {
+		return core.ErrNotFound
+	}
+	if ok, err = s.authz.RuleAllowed(ctx, rc, core.PermRuleWrite, ref); err != nil {
+		return authzFailed(err)
+	}
+	if !ok {
+		return &core.ForbiddenError{Permission: core.PermRuleWrite, OwnerTeam: ref.OwnerTeam}
+	}
+	return nil
 }
 
 // checkTenant refuses a tenant that names no binding of the organisation (step 1b).
@@ -224,8 +303,29 @@ func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.Rul
 		case err != nil:
 			return err
 		}
-		if items, more, facets, err = tx.ListRules(ctx, f); err != nil {
-			return err
+		// A page whose every row the re-check drops reads on, after its last row, until a row is
+		// kept or the list ends (#530 review r3 #2). The facets are the first statement's.
+		page := f
+		for first := true; ; first = false {
+			raw, m, fc, err := tx.ListRules(ctx, page)
+			if err != nil {
+				return err
+			}
+			if first {
+				facets = fc
+			}
+			var after *core.RuleCursor
+			if len(raw) > 0 {
+				after = &core.RuleCursor{At: raw[len(raw)-1].UpdatedAt, UID: raw[len(raw)-1].UID}
+			}
+			if items, err = recheck(ctx, rc, f.ReadCheck, raw); err != nil {
+				return err
+			}
+			more = m
+			if len(items) > 0 || !m || after == nil {
+				break
+			}
+			page.After = after
 		}
 		for i := range items {
 			title, err := pol.Apply("", items[i].Title)
@@ -239,6 +339,8 @@ func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.Rul
 	if err != nil {
 		return nil, nil, core.RuleFacets{}, err
 	}
+	// The cursor is the last row kept, never a dropped one: rows the re-check dropped after it are
+	// read again (and dropped again) by the next page (#530).
 	var next *core.RuleCursor
 	if more && len(items) > 0 {
 		last := items[len(items)-1]
@@ -247,10 +349,36 @@ func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.Rul
 	return items, next, facets, nil
 }
 
-// GetRule returns a live rule with its link rows, or core.ErrNotFound.
+// recheck keeps the items check allows, each as the list's snapshot saw it (#530): a rule that
+// left the caller's teams after the readable set was computed is dropped. A nil check keeps every
+// item.
+func recheck(ctx context.Context, rc *core.RequestCtx, check core.RuleReadFilter, items []core.RuleListItem) ([]core.RuleListItem, error) {
+	if check == nil || len(items) == 0 {
+		return items, nil
+	}
+	refs := make([]core.RuleAuthzRef, len(items))
+	for i, it := range items {
+		refs[i] = it.Authz
+	}
+	ok, err := check(ctx, rc, refs)
+	if err != nil {
+		return nil, fmt.Errorf("rules: authorise the list: %w", err)
+	}
+	kept := items[:0]
+	for _, it := range items {
+		if slices.Contains(ok, it.Authz.ID) {
+			kept = append(kept, it)
+		}
+	}
+	return kept, nil
+}
+
+// GetRule returns a live rule with its link rows and its head's owner team, read in one READ
+// ONLY snapshot so the caller authorises the rule it returns (#530 review r1 #1), or
+// core.ErrNotFound.
 func (s *Service) GetRule(ctx context.Context, rc *core.RequestCtx, uid string) (core.AlertRule, error) {
 	var out core.AlertRule
-	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		out, err = readBack(ctx, tx, uid)
 		return err
@@ -285,6 +413,9 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 	if err != nil {
 		return core.RuleCreateResult{}, err
 	}
+	if err := s.checkCreate(ctx, rc, p.rule); err != nil {
+		return core.RuleCreateResult{}, err
+	}
 	diff, err := spec.Diff(nil, p.canon)
 	if err != nil {
 		return core.RuleCreateResult{}, err
@@ -299,6 +430,9 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 		if key != "" {
 			holder, claimed, err := claimKey(ctx, tx, key, p.hash, id)
 			if err != nil || !claimed {
+				if err == nil {
+					err = s.checkReplay(ctx, rc, tx, holder.UID)
+				}
 				if err == nil {
 					res = core.RuleCreateResult{UID: holder.UID, ETag: holder.ETag, Body: holder.Response, Replayed: true}
 				}
@@ -379,6 +513,26 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 	return res, nil
 }
 
+// checkReplay asks alert.rule.read on the rule a held key created, deleted or not (#530 §4): a
+// caller who cannot read it gets core.ErrIdempotencyKeyReused, never the stored answer.
+func (s *Service) checkReplay(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, uid string) error {
+	ref, err := tx.RuleAuthzRef(ctx, uid)
+	if errors.Is(err, core.ErrNotFound) {
+		return core.ErrIdempotencyKeyReused
+	}
+	if err != nil {
+		return err
+	}
+	ok, err := s.authz.RuleAllowed(ctx, rc, core.PermRuleRead, ref)
+	if err != nil {
+		return authzFailed(err)
+	}
+	if !ok {
+		return core.ErrIdempotencyKeyReused
+	}
+	return nil
+}
+
 // claimKey prunes the organisation's expired keys and claims key for the rule id with the spec's
 // hash. When a live key holds it, claimed is false and holder is its row with the stored answer;
 // a holder sent with another spec is core.ErrIdempotencyKeyReused.
@@ -416,24 +570,42 @@ func (s *Service) SaveRule(ctx context.Context, rc *core.RequestCtx, uid string,
 	}
 	var res core.RuleSaveResult
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, etag, err := tx.LockRule(ctx, uid)
+		locked, err := tx.LockRule(ctx, uid)
 		if err != nil {
 			return err
 		}
+		id := locked.ID
 		head, err := tx.RuleHead(ctx, uid)
 		if err != nil {
 			return err
 		}
-		if etag != ifMatch {
+		old, err := rulespec.Decode(head.Spec, head.SchemaVersion)
+		if err != nil {
+			return err
+		}
+		// The permissions under the row lock (#530 §3.5): read, write on the head's team, write on
+		// the new team, board.read on each added or changed link.
+		if err := s.checkWrite(ctx, rc, core.RuleAuthzRef{ID: id, UID: uid, OwnerTeam: old.OwnerTeam}); err != nil {
+			return err
+		}
+		if p.rule.OwnerTeam != old.OwnerTeam {
+			ok, err := s.authz.TeamRulesWritable(ctx, rc, p.rule.OwnerTeam)
+			if err != nil {
+				return authzFailed(err)
+			}
+			if !ok {
+				return &core.ForbiddenError{Permission: core.PermRuleWrite, OwnerTeam: p.rule.OwnerTeam}
+			}
+		}
+		if err := s.checkLinks(ctx, rc, p.rule.Links, old.Links); err != nil {
+			return err
+		}
+		if locked.ETag != ifMatch {
 			cur, err := readBack(ctx, tx, uid)
 			if err != nil {
 				return err
 			}
 			return &core.RuleConflictError{Current: cur}
-		}
-		old, err := rulespec.Decode(head.Spec, head.SchemaVersion)
-		if err != nil {
-			return err
 		}
 		if bytes.Equal(p.hash[:], head.ContentHash) {
 			res.Rule, err = readBack(ctx, tx, uid)
@@ -494,16 +666,9 @@ func (s *Service) SaveRule(ctx context.Context, rc *core.RequestCtx, uid string,
 // not touched (ALR-088).
 func (s *Service) DeleteRule(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64) error {
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, etag, err := tx.LockRule(ctx, uid)
+		id, err := s.lockForWrite(ctx, rc, tx, uid, ifMatch)
 		if err != nil {
 			return err
-		}
-		if etag != ifMatch {
-			cur, err := readBack(ctx, tx, uid)
-			if err != nil {
-				return err
-			}
-			return &core.RuleConflictError{Current: cur}
 		}
 		if err := tx.SoftDeleteRule(ctx, id); err != nil {
 			return err
@@ -532,32 +697,77 @@ func (s *Service) DeleteRule(ctx context.Context, rc *core.RequestCtx, uid strin
 	return nil
 }
 
-// ListVersions returns at most limit versions of a live rule older than before (0: from the
-// head), newest first, or core.ErrNotFound.
-func (s *Service) ListVersions(ctx context.Context, rc *core.RequestCtx, uid string, before int64, limit int) ([]core.RuleVersionInfo, error) {
-	var out []core.RuleVersionInfo
-	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, err := tx.RuleID(ctx, uid)
+// lockForWrite locks a live rule, asks read and write on it (#530 §3.5) and then compares ifMatch
+// with its ETag (a *core.RuleConflictError with the head); it returns the rule's id.
+func (s *Service) lockForWrite(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, uid string, ifMatch int64) (uuid.UUID, error) {
+	locked, err := tx.LockRule(ctx, uid)
+	if err != nil {
+		return uuid.UUID{}, err
+	}
+	ref, err := tx.RuleAuthzRef(ctx, uid)
+	if err != nil {
+		return uuid.UUID{}, err
+	}
+	if err := s.checkWrite(ctx, rc, ref); err != nil {
+		return uuid.UUID{}, err
+	}
+	if locked.ETag != ifMatch {
+		cur, err := readBack(ctx, tx, uid)
 		if err != nil {
-			return err
+			return uuid.UUID{}, err
 		}
-		out, err = tx.RuleVersions(ctx, id, before, limit)
-		return err
-	})
-	return out, err
+		return uuid.UUID{}, &core.RuleConflictError{Current: cur}
+	}
+	return locked.ID, nil
 }
 
-// GetVersion returns version n of a live rule with its spec in canonical form, or
+// ListVersions returns at most limit versions of a live rule older than before (0: from the
+// head), newest first, with the rule as the authoriser sees it, both read in one READ ONLY
+// snapshot (#530 review r1 #1), or core.ErrNotFound.
+func (s *Service) ListVersions(ctx context.Context, rc *core.RequestCtx, uid string, before int64, limit int) ([]core.RuleVersionInfo, core.RuleAuthzRef, error) {
+	var out []core.RuleVersionInfo
+	var ref core.RuleAuthzRef
+	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		if ref, err = liveRef(ctx, tx, uid); err != nil {
+			return err
+		}
+		out, err = tx.RuleVersions(ctx, ref.ID, before, limit)
+		return err
+	})
+	if err != nil {
+		return nil, core.RuleAuthzRef{}, err
+	}
+	return out, ref, nil
+}
+
+// liveRef is a live rule's RuleAuthzRef, or core.ErrNotFound for a deleted or unknown one.
+func liveRef(ctx context.Context, tx *store.OrgTx, uid string) (core.RuleAuthzRef, error) {
+	ref, err := tx.RuleAuthzRef(ctx, uid)
+	if err != nil {
+		return core.RuleAuthzRef{}, err
+	}
+	if ref.Deleted {
+		return core.RuleAuthzRef{}, core.ErrNotFound
+	}
+	return ref, nil
+}
+
+// GetVersion returns version n of a live rule with its spec in canonical form and the rule as
+// the authoriser sees it (Authz), both read in one READ ONLY snapshot (#530 review r1 #1), or
 // core.ErrNotFound.
 func (s *Service) GetVersion(ctx context.Context, rc *core.RequestCtx, uid string, n int64) (core.RuleVersion, error) {
 	var out core.RuleVersion
-	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, err := tx.RuleID(ctx, uid)
+	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		ref, err := liveRef(ctx, tx, uid)
 		if err != nil {
 			return err
 		}
-		out, err = tx.RuleVersion(ctx, id, n)
-		return err
+		if out, err = tx.RuleVersion(ctx, ref.ID, n); err != nil {
+			return err
+		}
+		out.Authz = ref
+		return nil
 	})
 	if err != nil {
 		return core.RuleVersion{}, err
@@ -587,16 +797,9 @@ func (s *Service) SetPaused(ctx context.Context, rc *core.RequestCtx, uid string
 	}
 	var res core.RuleSaveResult
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, etag, err := tx.LockRule(ctx, uid)
+		id, err := s.lockForWrite(ctx, rc, tx, uid, ifMatch)
 		if err != nil {
 			return err
-		}
-		if etag != ifMatch {
-			cur, err := readBack(ctx, tx, uid)
-			if err != nil {
-				return err
-			}
-			return &core.RuleConflictError{Current: cur}
 		}
 		head, err := tx.RuleHead(ctx, uid)
 		if err != nil {
@@ -649,4 +852,146 @@ func (s *Service) SetPaused(ctx context.Context, rc *core.RequestCtx, uid string
 		s.logger.InfoContext(ctx, "alert rule paused", "op", action, "rule", uid, "paused", paused, "request_id", rc.RequestID)
 	}
 	return res, nil
+}
+
+// RuleAuthzRef reads a rule by uid, deleted or not, with its head spec's owner team (#530 §3.2),
+// or core.ErrNotFound.
+func (s *Service) RuleAuthzRef(ctx context.Context, rc *core.RequestCtx, uid string) (core.RuleAuthzRef, error) {
+	var out core.RuleAuthzRef
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		out, err = tx.RuleAuthzRef(ctx, uid)
+		return err
+	})
+	return out, err
+}
+
+// DetachLink detaches a live rule from one board panel (#530 §4, ALR-101, T16-033) in one
+// transaction under the rule's row lock. A caller who may read the rule (a reader) needs ifMatch
+// (0: core.ErrPreconditionRequired; stale: a *core.RuleConflictError) and either write on the
+// rule's team or board.write on board (else a *core.ForbiddenError); a caller who cannot read it
+// needs board.write on board, and ifMatch is ignored (the current head). Every refusal of a
+// non-reader, like an unknown rule or a link not on the head, is core.ErrNotFound. A rule managed
+// from its source is core.ErrRuleManaged. The save is the head without the link as version n+1,
+// authored by rc.Actor (no scope check: no query changes), its link rows, an alert_rule.detach
+// audit event and a notification at commit; the board is not read or changed, and evaluation keeps
+// its state (T16-030). Reader is set, with the saved rule, for readers only.
+func (s *Service) DetachLink(ctx context.Context, rc *core.RequestCtx, uid, board, panel string, ifMatch int64) (core.DetachResult, error) {
+	var res core.DetachResult
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		locked, err := tx.LockRule(ctx, uid)
+		if err != nil {
+			return err
+		}
+		head, err := tx.RuleHead(ctx, uid)
+		if err != nil {
+			return err
+		}
+		old, err := rulespec.Decode(head.Spec, head.SchemaVersion)
+		if err != nil {
+			return err
+		}
+		ref := core.RuleAuthzRef{ID: locked.ID, UID: uid, OwnerTeam: old.OwnerTeam}
+		reader, err := s.authz.RuleAllowed(ctx, rc, core.PermRuleRead, ref)
+		if err != nil {
+			return authzFailed(err)
+		}
+		boardWrite, err := s.authz.BoardAllowed(ctx, rc, core.PermBoardWrite, board)
+		if err != nil {
+			return authzFailed(err)
+		}
+		if !reader && !boardWrite {
+			return core.ErrNotFound
+		}
+		if reader {
+			if ifMatch == 0 {
+				return core.ErrPreconditionRequired
+			}
+			if locked.ETag != ifMatch {
+				cur, err := readBack(ctx, tx, uid)
+				if err != nil {
+					return err
+				}
+				return &core.RuleConflictError{Current: cur}
+			}
+		}
+		at := slices.IndexFunc(old.Links, func(l rulespec.Link) bool { return l.Board == board && l.Panel == panel })
+		if at < 0 {
+			return core.ErrNotFound
+		}
+		if reader && !boardWrite {
+			ok, err := s.authz.RuleAllowed(ctx, rc, core.PermRuleWrite, ref)
+			if err != nil {
+				return authzFailed(err)
+			}
+			if !ok {
+				return &core.ForbiddenError{Permission: core.PermRuleWriteOrBoardWrite, OwnerTeam: old.OwnerTeam}
+			}
+		}
+		if locked.ManagedBy != "" {
+			return core.ErrRuleManaged
+		}
+		next := old
+		next.Links = slices.Delete(slices.Clone(old.Links), at, at+1)
+		if len(next.Links) == 0 {
+			next.Links = nil
+		}
+		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.detach"); err != nil {
+			return err
+		}
+		res.Reader = reader
+		if !reader {
+			return nil
+		}
+		res.Save.Rule, err = readBack(ctx, tx, uid)
+		res.Save.Changed = true
+		return err
+	})
+	if err != nil {
+		return core.DetachResult{}, err
+	}
+	s.logger.InfoContext(ctx, "alert rule link detached", "op", "detach", "rule", uid, "board", board, "panel", panel,
+		"reader", res.Reader, "request_id", rc.RequestID)
+	return res, nil
+}
+
+// writeVersion writes next as version n+1 of the rule after old (n): the version by rc.Actor, the
+// head, the link rows, one audit event of action with the diff, and a notification at commit.
+func (s *Service) writeVersion(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, id uuid.UUID, uid string, n int64,
+	old, next rulespec.Rule, action string) error {
+	canon, err := rulespec.Canonical(next)
+	if err != nil {
+		return err
+	}
+	oldCanon, err := rulespec.Canonical(old)
+	if err != nil {
+		return err
+	}
+	diff, err := spec.Diff(oldCanon, canon)
+	if err != nil {
+		return err
+	}
+	rows, err := linkRows(next)
+	if err != nil {
+		return err
+	}
+	hash := rulespec.ContentHash(canon)
+	if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: n + 1, SchemaVersion: rulespec.SchemaVersion,
+		Spec: canon, ContentHash: hash[:], Author: rc.Actor}); err != nil {
+		return err
+	}
+	if err := tx.MoveRuleHead(ctx, id, n+1, next.Title, next.Kind); err != nil {
+		return err
+	}
+	if err := tx.ReplaceRuleLinks(ctx, id, rows); err != nil {
+		return err
+	}
+	ev, err := s.event(rc, action, uid, diff)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.AppendAudit(ctx, ev); err != nil {
+		return err
+	}
+	return tx.NotifyRules(ctx, id)
 }

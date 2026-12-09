@@ -41,13 +41,13 @@ const listenWait = 10 * time.Second
 
 // Options are the hub's dependencies. Policies, Secrets and DB build the hub's own history reads
 // (redaction and instance ids as part A); RuleRead keeps the rules a principal may read (nil is
-// core.AllRulesReadable); Registerer gets the metrics (nil: none); Now is the clock (nil:
+// core.AllRuleIDsReadable); Registerer gets the metrics (nil: none); Now is the clock (nil:
 // time.Now).
 type Options struct {
 	DB         *store.Db
 	Policies   redact.Loader
 	Secrets    *secrets.Store
-	RuleRead   core.RuleReadFilter
+	RuleRead   core.RuleIDFilter
 	Logger     *slog.Logger
 	Registerer prometheus.Registerer
 	Now        func() time.Time
@@ -147,7 +147,7 @@ func New(o Options) *Hub {
 		o.Logger = slog.New(slog.DiscardHandler)
 	}
 	if o.RuleRead == nil {
-		o.RuleRead = core.AllRulesReadable
+		o.RuleRead = core.AllRuleIDsReadable
 	}
 	if o.Now == nil {
 		o.Now = time.Now

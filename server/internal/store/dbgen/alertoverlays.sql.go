@@ -14,7 +14,7 @@ import (
 const boardLinkBatch = `-- name: BoardLinkBatch :many
 
 SELECT l.rule_id, l.panel_id, l.refs, l.link_state, coalesce(l.drift, '')::text AS drift,
-       r.uid, r.kind, r.title, r.paused,
+       r.uid, r.kind, r.title, r.paused, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
        coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->>'for', '0')::text AS for_dur,
        coalesce(v.spec->'condition', '{}'::jsonb)::text AS condition,
        coalesce(ARRAY(SELECT q.value->>'ref' FROM jsonb_array_elements(coalesce(v.spec->'queries', '[]'::jsonb)) WITH ORDINALITY AS q(value, n)
@@ -46,6 +46,7 @@ type BoardLinkBatchRow struct {
 	Kind      string
 	Title     string
 	Paused    bool
+	OwnerTeam string
 	Severity  string
 	ForDur    string
 	Condition string
@@ -83,6 +84,7 @@ func (q *Queries) BoardLinkBatch(ctx context.Context, arg BoardLinkBatchParams) 
 			&i.Kind,
 			&i.Title,
 			&i.Paused,
+			&i.OwnerTeam,
 			&i.Severity,
 			&i.ForDur,
 			&i.Condition,

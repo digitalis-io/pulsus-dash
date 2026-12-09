@@ -834,6 +834,21 @@ episode moved, and its dispatcher folds ack events harmlessly. There is no Down 
 reverse is dropping the triggers, the functions, the two tables and the two columns, which loses
 only the ack log and the episodes.
 
+## Schema (migration 24)
+
+`server/migrations/00024_rule_author_name.sql` (#530, T11 §4.6, [authorization](authorization.md#author-names))
+adds one nullable column and a `NOT VALID` CHECK: metadata only, no rewrite and no backfill
+(T11-012), under a 5 s lock timeout.
+
+| Change | Detail |
+|---|---|
+| `alert_rule_versions.author_name` | `text`: the version's author's display name as it was then (`InsertRuleVersion` writes `nullif(name, '')`); `NULL` for the local principal, the server and every older row; never rewritten. CHECK `alert_rule_versions_author_name_len`: `author_name IS NULL OR char_length(author_name) BETWEEN 1 AND 200` |
+
+migrate's follow-up step validates the CHECK in its own transaction. The version, head and list
+reads return the name, and `Actor.DisplayName` prefers it. A schema-23 binary serves schema 24: it
+never writes or reads the column. There is no Down section; the reverse is dropping the CHECK and
+the column, which loses only the names.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

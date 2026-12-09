@@ -91,7 +91,7 @@ func (q *Queries) EndPauseSpans(ctx context.Context, arg EndPauseSpansParams) er
 
 const getRuleHead = `-- name: GetRuleHead :one
 SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, r.paused, v.spec, v.schema_version, v.content_hash, v.created_at,
-       v.author_kind, v.author_id,
+       v.author_kind, v.author_id, v.author_name,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = $1 AND r.uid = $2 AND r.deleted_at IS NULL
@@ -116,6 +116,7 @@ type GetRuleHeadRow struct {
 	CreatedAt     pgtype.Timestamptz
 	AuthorKind    string
 	AuthorID      pgtype.UUID
+	AuthorName    pgtype.Text
 	Links         int64
 }
 
@@ -136,6 +137,7 @@ func (q *Queries) GetRuleHead(ctx context.Context, arg GetRuleHeadParams) (GetRu
 		&i.CreatedAt,
 		&i.AuthorKind,
 		&i.AuthorID,
+		&i.AuthorName,
 		&i.Links,
 	)
 	return i, err
@@ -172,7 +174,7 @@ func (q *Queries) GetRuleIdempotencyKey(ctx context.Context, arg GetRuleIdempote
 }
 
 const getRuleVersion = `-- name: GetRuleVersion :one
-SELECT version, created_at, author_kind, author_id, source, schema_version, spec FROM alert_rule_versions
+SELECT version, created_at, author_kind, author_id, author_name, source, schema_version, spec FROM alert_rule_versions
 WHERE org_id = $1 AND rule_id = $2 AND version = $3
 `
 
@@ -187,6 +189,7 @@ type GetRuleVersionRow struct {
 	CreatedAt     pgtype.Timestamptz
 	AuthorKind    string
 	AuthorID      pgtype.UUID
+	AuthorName    pgtype.Text
 	Source        string
 	SchemaVersion int64
 	Spec          []byte
@@ -200,6 +203,7 @@ func (q *Queries) GetRuleVersion(ctx context.Context, arg GetRuleVersionParams) 
 		&i.CreatedAt,
 		&i.AuthorKind,
 		&i.AuthorID,
+		&i.AuthorName,
 		&i.Source,
 		&i.SchemaVersion,
 		&i.Spec,
@@ -277,8 +281,8 @@ func (q *Queries) InsertRuleLink(ctx context.Context, arg InsertRuleLinkParams) 
 }
 
 const insertRuleVersion = `-- name: InsertRuleVersion :exec
-INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, author_id, source)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ui')
+INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, author_id, author_name, source)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9::text, ''), 'ui')
 `
 
 type InsertRuleVersionParams struct {
@@ -290,8 +294,11 @@ type InsertRuleVersionParams struct {
 	ContentHash   []byte
 	AuthorKind    string
 	AuthorID      pgtype.UUID
+	AuthorName    string
 }
 
+// author_name is the author's display name then (#530 §3.7); ” (the local principal, the
+// server) is NULL.
 func (q *Queries) InsertRuleVersion(ctx context.Context, arg InsertRuleVersionParams) error {
 	_, err := q.db.Exec(ctx, insertRuleVersion,
 		arg.OrgID,
@@ -302,6 +309,7 @@ func (q *Queries) InsertRuleVersion(ctx context.Context, arg InsertRuleVersionPa
 		arg.ContentHash,
 		arg.AuthorKind,
 		arg.AuthorID,
+		arg.AuthorName,
 	)
 	return err
 }
@@ -355,7 +363,7 @@ func (q *Queries) ListRuleLinks(ctx context.Context, arg ListRuleLinksParams) ([
 }
 
 const listRuleVersions = `-- name: ListRuleVersions :many
-SELECT version, created_at, author_kind, author_id, source FROM alert_rule_versions
+SELECT version, created_at, author_kind, author_id, author_name, source FROM alert_rule_versions
 WHERE org_id = $1 AND rule_id = $2 AND ($3::bigint = 0 OR version < $3::bigint)
 ORDER BY version DESC LIMIT $4
 `
@@ -372,6 +380,7 @@ type ListRuleVersionsRow struct {
 	CreatedAt  pgtype.Timestamptz
 	AuthorKind string
 	AuthorID   pgtype.UUID
+	AuthorName pgtype.Text
 	Source     string
 }
 
@@ -395,6 +404,7 @@ func (q *Queries) ListRuleVersions(ctx context.Context, arg ListRuleVersionsPara
 			&i.CreatedAt,
 			&i.AuthorKind,
 			&i.AuthorID,
+			&i.AuthorName,
 			&i.Source,
 		); err != nil {
 			return nil, err
@@ -408,8 +418,8 @@ func (q *Queries) ListRuleVersions(ctx context.Context, arg ListRuleVersionsPara
 }
 
 const listRules = `-- name: ListRules :many
-SELECT r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
-       v.author_kind, v.author_id,
+SELECT r.id, r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
+       v.author_kind, v.author_id, v.author_name, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
        st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
        r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status
@@ -423,36 +433,44 @@ CROSS JOIN LATERAL (
   SELECT CASE WHEN r.paused THEN 'paused' WHEN c.firing > 0 THEN 'firing' WHEN c.error > 0 THEN 'error' WHEN c.nodata > 0 THEN 'nodata'
               WHEN c.pending > 0 THEN 'pending' WHEN c.resolved > 0 THEN 'resolved' ELSE 'normal' END AS state) st
 WHERE r.org_id = $1 AND r.deleted_at IS NULL
-  AND (cardinality($2::text[]) = 0 OR st.state = ANY($2::text[]))
-  AND ($3::text = ''
-       OR strpos(lower(r.title COLLATE "C"), lower($3::text COLLATE "C")) > 0
+  AND ($2::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+  AND (cardinality($5::text[]) = 0 OR st.state = ANY($5::text[]))
+  AND ($6::text = ''
+       OR strpos(lower(r.title COLLATE "C"), lower($6::text COLLATE "C")) > 0
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
-                  WHERE strpos(lower((qq->>'text') COLLATE "C"), lower($3::text COLLATE "C")) > 0)
+                  WHERE strpos(lower((qq->>'text') COLLATE "C"), lower($6::text COLLATE "C")) > 0)
        OR EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(v.spec->'labels', '{}'::jsonb)) lb
-                  WHERE strpos(lower(lb.key COLLATE "C"), lower($3::text COLLATE "C")) > 0
-                     OR strpos(lower(lb.value COLLATE "C"), lower($3::text COLLATE "C")) > 0))
-  AND ($4::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
-                                             WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $4::text))
-  AND ($5::text = ''
-       OR ($5::text = 'linked') = EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id))
-  AND ($6::timestamptz IS NULL OR v.created_at < $6::timestamptz
-       OR (v.created_at = $6::timestamptz AND r.uid > $7::text))
+                  WHERE strpos(lower(lb.key COLLATE "C"), lower($6::text COLLATE "C")) > 0
+                     OR strpos(lower(lb.value COLLATE "C"), lower($6::text COLLATE "C")) > 0))
+  AND ($7::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
+                                             WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $7::text))
+  AND ($8::text = ''
+       OR ($8::text = 'linked') = EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id))
+  AND ($9::timestamptz IS NULL OR v.created_at < $9::timestamptz
+       OR (v.created_at = $9::timestamptz AND r.uid > $10::text))
 ORDER BY v.created_at DESC, r.uid
-LIMIT $8
+LIMIT $11
 `
 
 type ListRulesParams struct {
-	OrgID    pgtype.UUID
-	States   []string
-	Q        string
-	Board    string
-	Link     string
-	AfterAt  pgtype.Timestamptz
-	AfterUid string
-	Lim      int32
+	OrgID     pgtype.UUID
+	ReadAll   bool
+	ReadIds   []pgtype.UUID
+	ReadTeams []string
+	States    []string
+	Q         string
+	Board     string
+	Link      string
+	AfterAt   pgtype.Timestamptz
+	AfterUid  string
+	Lim       int32
 }
 
 type ListRulesRow struct {
+	ID              pgtype.UUID
 	Uid             string
 	Title           string
 	Kind            string
@@ -462,6 +480,8 @@ type ListRulesRow struct {
 	CreatedAt       pgtype.Timestamptz
 	AuthorKind      string
 	AuthorID        pgtype.UUID
+	AuthorName      pgtype.Text
+	OwnerTeam       string
 	Links           int64
 	State           string
 	Pending         int64
@@ -479,10 +499,15 @@ type ListRulesRow struct {
 // at least one stored row; standalone: none) and states (the rule state, #576 §4.6; empty keeps
 // every rule); "" is absent. Each row carries its non-normal instance counts and its state:
 // paused, else the worst instance state firing > error > nodata > pending > resolved, else
-// normal. Keyset: newest head first, then uid ascending, strictly after the cursor.
+// normal. Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
+// rules the caller may read are listed (T11-024, #530): read_all, or a (read_ids[i],
+// read_teams[i]) pair matching the rule's id and its head's owner team in this snapshot.
 func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRulesRow, error) {
 	rows, err := q.db.Query(ctx, listRules,
 		arg.OrgID,
+		arg.ReadAll,
+		arg.ReadIds,
+		arg.ReadTeams,
 		arg.States,
 		arg.Q,
 		arg.Board,
@@ -499,6 +524,7 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 	for rows.Next() {
 		var i ListRulesRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Uid,
 			&i.Title,
 			&i.Kind,
@@ -508,6 +534,8 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 			&i.CreatedAt,
 			&i.AuthorKind,
 			&i.AuthorID,
+			&i.AuthorName,
+			&i.OwnerTeam,
 			&i.Links,
 			&i.State,
 			&i.Pending,
@@ -530,7 +558,7 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 }
 
 const lockRule = `-- name: LockRule :one
-SELECT id, etag FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE
+SELECT id, etag, coalesce(managed_by, '')::text AS managed_by FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE
 `
 
 type LockRuleParams struct {
@@ -539,14 +567,15 @@ type LockRuleParams struct {
 }
 
 type LockRuleRow struct {
-	ID   pgtype.UUID
-	Etag int64
+	ID        pgtype.UUID
+	Etag      int64
+	ManagedBy string
 }
 
 func (q *Queries) LockRule(ctx context.Context, arg LockRuleParams) (LockRuleRow, error) {
 	row := q.db.QueryRow(ctx, lockRule, arg.OrgID, arg.Uid)
 	var i LockRuleRow
-	err := row.Scan(&i.ID, &i.Etag)
+	err := row.Scan(&i.ID, &i.Etag, &i.ManagedBy)
 	return i, err
 }
 
@@ -620,26 +649,66 @@ func (q *Queries) PruneRuleIdempotencyKeys(ctx context.Context, orgID pgtype.UUI
 	return result.RowsAffected(), nil
 }
 
+const ruleAuthzRefByUID = `-- name: RuleAuthzRefByUID :one
+SELECT r.id, r.uid, (r.deleted_at IS NOT NULL)::boolean AS deleted,
+       coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
+FROM alert_rules r JOIN alert_rule_versions v
+  ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE r.org_id = $1 AND r.uid = $2
+`
+
+type RuleAuthzRefByUIDParams struct {
+	OrgID pgtype.UUID
+	Uid   string
+}
+
+type RuleAuthzRefByUIDRow struct {
+	ID        pgtype.UUID
+	Uid       string
+	Deleted   bool
+	OwnerTeam string
+}
+
+// #530 §3.3: what the authoriser is asked about a rule, deleted or not: its head spec's owner team.
+func (q *Queries) RuleAuthzRefByUID(ctx context.Context, arg RuleAuthzRefByUIDParams) (RuleAuthzRefByUIDRow, error) {
+	row := q.db.QueryRow(ctx, ruleAuthzRefByUID, arg.OrgID, arg.Uid)
+	var i RuleAuthzRefByUIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Uid,
+		&i.Deleted,
+		&i.OwnerTeam,
+	)
+	return i, err
+}
+
 const ruleFacets = `-- name: RuleFacets :one
 SELECT count(*) FILTER (WHERE x.linked)::bigint AS linked, count(*) FILTER (WHERE NOT x.linked)::bigint AS standalone
 FROM (SELECT EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) AS linked
       FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
       WHERE r.org_id = $1 AND r.deleted_at IS NULL
-        AND ($2::text = ''
-             OR strpos(lower(r.title COLLATE "C"), lower($2::text COLLATE "C")) > 0
+        AND ($2::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+        AND ($5::text = ''
+             OR strpos(lower(r.title COLLATE "C"), lower($5::text COLLATE "C")) > 0
              OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
-                        WHERE strpos(lower((qq->>'text') COLLATE "C"), lower($2::text COLLATE "C")) > 0)
+                        WHERE strpos(lower((qq->>'text') COLLATE "C"), lower($5::text COLLATE "C")) > 0)
              OR EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(v.spec->'labels', '{}'::jsonb)) lb
-                        WHERE strpos(lower(lb.key COLLATE "C"), lower($2::text COLLATE "C")) > 0
-                           OR strpos(lower(lb.value COLLATE "C"), lower($2::text COLLATE "C")) > 0))
-        AND ($3::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
-                                                   WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $3::text))) x
+                        WHERE strpos(lower(lb.key COLLATE "C"), lower($5::text COLLATE "C")) > 0
+                           OR strpos(lower(lb.value COLLATE "C"), lower($5::text COLLATE "C")) > 0))
+        AND ($6::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
+                                                   WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $6::text))) x
 `
 
 type RuleFacetsParams struct {
-	OrgID pgtype.UUID
-	Q     string
-	Board string
+	OrgID     pgtype.UUID
+	ReadAll   bool
+	ReadIds   []pgtype.UUID
+	ReadTeams []string
+	Q         string
+	Board     string
 }
 
 type RuleFacetsRow struct {
@@ -647,9 +716,16 @@ type RuleFacetsRow struct {
 	Standalone int64
 }
 
-// The link facets over the rules matching q and board, ignoring link and the cursor.
+// The link facets over the readable rules matching q and board, ignoring link and the cursor.
 func (q *Queries) RuleFacets(ctx context.Context, arg RuleFacetsParams) (RuleFacetsRow, error) {
-	row := q.db.QueryRow(ctx, ruleFacets, arg.OrgID, arg.Q, arg.Board)
+	row := q.db.QueryRow(ctx, ruleFacets,
+		arg.OrgID,
+		arg.ReadAll,
+		arg.ReadIds,
+		arg.ReadTeams,
+		arg.Q,
+		arg.Board,
+	)
 	var i RuleFacetsRow
 	err := row.Scan(&i.Linked, &i.Standalone)
 	return i, err

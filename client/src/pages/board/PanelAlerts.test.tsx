@@ -6,7 +6,13 @@
  */
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, type AlertRule } from '../../api/types';
+import {
+  ApiError,
+  ForbiddenError,
+  RuleConflictError,
+  RuleManagedError,
+  type AlertRule,
+} from '../../api/types';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import { openBoard, openMenu, ready, type Board } from '../../test/boardPanelKit';
 import { panel, panelOf } from '../../test/boardTestKit';
@@ -129,56 +135,114 @@ describe('panel alerts', () => {
     expect(list).toHaveTextContent('Not checked');
   });
 
-  it('Detach saves the rule without the link and announces it', async () => {
+  it('detach uses the link route', async () => {
     const t = open();
-    const rule = {
-      uid: 'r-1',
-      etag: '3',
-      spec: {
-        title: 'checkout p99',
-        links: [
-          {
-            board: 'b-1',
-            panel: 'p-1',
-            refs: ['A'],
-            origin: true,
-            source: { boardVersion: 1, queryHash: 'sha256:00' },
-          },
-          {
-            board: 'b-9',
-            panel: 'p-1',
-            refs: ['A'],
-            origin: false,
-            source: { boardVersion: 1, queryHash: 'sha256:00' },
-          },
-        ],
-      },
-    } as unknown as AlertRule;
-    vi.spyOn(t.api, 'getAlertRule').mockResolvedValue(rule);
-    const save = vi.spyOn(t.api, 'saveAlertRule').mockResolvedValue({ rule, changed: true });
+    const rule = { uid: 'r-1', etag: '3', version: 3 } as unknown as AlertRule;
+    const saved = { uid: 'r-1', etag: '5', version: 5 } as unknown as AlertRule;
+    const get = vi.spyOn(t.api, 'getAlertRule').mockResolvedValue(rule);
+    const save = vi.spyOn(t.api, 'saveAlertRule');
+    const detach = vi
+      .spyOn(t.api, 'detachAlertRuleLink')
+      .mockRejectedValueOnce(new RuleConflictError({ ...rule, etag: '4' }, null))
+      .mockResolvedValueOnce({ kind: 'saved', rule: saved, changed: true, etag: '5' })
+      .mockResolvedValueOnce({ kind: 'detached' })
+      .mockRejectedValueOnce(
+        new ForbiddenError('alert.rule.write|board.write', { owner_team: 'payments' }),
+      );
+    const invalidate = vi.spyOn(t.queryClient, 'invalidateQueries');
+    const overlayInvalidations = () =>
+      invalidate.mock.calls.filter(([f]) => JSON.stringify(f?.queryKey) === '["data","alerts"]')
+        .length;
     await ready('Latency', 'Traffic');
     await waitFor(() => {
       expect(badgeOf('Latency')).not.toBeNull();
     });
-    await openMenu(t, 'Latency');
-    await t.user.click(screen.getByRole('menuitem', { name: 'Alerts (2)' }));
-    const list = await screen.findByRole('dialog', { name: 'Alerts: Latency' });
-    const first = within(list).getAllByRole('listitem')[0] as HTMLElement;
-    await t.user.click(within(first).getByRole('button', { name: 'Detach' }));
-    await t.user.click(
-      await within(first).findByRole('button', { name: 'Detach from this panel' }),
-    );
-    await waitFor(() => {
-      expect(save).toHaveBeenCalledTimes(1);
-    });
-    const [uid, etag, spec] = save.mock.calls[0] ?? [];
-    expect([uid, etag]).toEqual(['r-1', '3']);
-    expect(spec?.links?.map((l) => l.board)).toEqual(['b-9']);
+    const detachRow = async (uid: string): Promise<HTMLElement> => {
+      await openMenu(t, 'Latency');
+      await t.user.click(screen.getByRole('menuitem', { name: 'Alerts (2)' }));
+      const list = await screen.findByRole('dialog', { name: 'Alerts: Latency' });
+      const row = within(list)
+        .getAllByRole('listitem')
+        .find((r) => r.getAttribute('data-alert-rule') === uid) as HTMLElement;
+      await t.user.click(within(row).getByRole('button', { name: 'Detach' }));
+      await t.user.click(
+        await within(row).findByRole('button', { name: 'Detach from this panel' }),
+      );
+      return row;
+    };
+
+    // A reader: the rule's ETag, a stale one retried with the current one, then saved.
+    await detachRow('r-1');
     await waitFor(() => {
       expect(document.querySelector('[data-board-live]')).toHaveTextContent(
         'checkout p99 detached from Latency',
       );
     });
+    expect(save).not.toHaveBeenCalled();
+    expect(detach.mock.calls.slice(0, 2)).toEqual([
+      ['r-1', '3', 'b-1', 'p-1'],
+      ['r-1', '4', 'b-1', 'p-1'],
+    ]);
+    expect(overlayInvalidations()).toBe(1);
+    expect(t.queryClient.getQueryData(['alertRule', 'r-1'])).toEqual(saved);
+    await t.user.keyboard('{Escape}');
+
+    // A board editor who cannot read the rule: no ETag, 204, the cached rule evicted.
+    get.mockRejectedValueOnce(new ApiError('notFound', 'alert rule not found'));
+    t.queryClient.setQueryData(['alertRule', 'r-2'], rule);
+    await detachRow('r-2');
+    await waitFor(() => {
+      expect(document.querySelector('[data-board-live]')).toHaveTextContent(
+        'checkout errors detached from Latency',
+      );
+    });
+    expect(detach.mock.calls[2]).toEqual(['r-2', null, 'b-1', 'p-1']);
+    expect(overlayInvalidations()).toBe(2);
+    expect(t.queryClient.getQueryData(['alertRule', 'r-2'])).toBeUndefined();
+    await t.user.keyboard('{Escape}');
+
+    // Refused: the reason, inline; nothing refreshed.
+    const row = await detachRow('r-1');
+    expect(
+      await within(row).findByText(
+        'You can’t detach this rule: it needs edit rights on the rule or on this board.',
+      ),
+    ).toBeInTheDocument();
+    expect(overlayInvalidations()).toBe(2);
+  });
+
+  it('detach managed rule', async () => {
+    const t = open();
+    const rule = { uid: 'r-1', etag: '7', version: 7 } as unknown as AlertRule;
+    const get = vi.spyOn(t.api, 'getAlertRule').mockResolvedValue(rule);
+    const detach = vi.spyOn(t.api, 'detachAlertRuleLink').mockRejectedValue(new RuleManagedError());
+    const invalidate = vi.spyOn(t.queryClient, 'invalidateQueries');
+    await ready('Latency', 'Traffic');
+    await waitFor(() => {
+      expect(badgeOf('Latency')).not.toBeNull();
+    });
+    const managed = 'This rule is managed from its source and can’t be detached here.';
+    for (const [n, etag] of [
+      [1, '7'],
+      [2, null],
+    ] as const) {
+      if (etag === null) get.mockRejectedValueOnce(new ApiError('notFound', 'not found'));
+      await openMenu(t, 'Latency');
+      await t.user.click(screen.getByRole('menuitem', { name: 'Alerts (2)' }));
+      const list = await screen.findByRole('dialog', { name: 'Alerts: Latency' });
+      const row = within(list).getAllByRole('listitem')[0] as HTMLElement;
+      await t.user.click(within(row).getByRole('button', { name: 'Detach' }));
+      await t.user.click(
+        await within(row).findByRole('button', { name: 'Detach from this panel' }),
+      );
+      expect(await within(row).findByText(managed)).toBeInTheDocument();
+      expect(detach).toHaveBeenCalledTimes(n);
+      expect(detach.mock.calls[n - 1]).toEqual(['r-1', etag, 'b-1', 'p-1']);
+      await t.user.keyboard('{Escape}');
+    }
+    expect(
+      invalidate.mock.calls.filter(([f]) => JSON.stringify(f?.queryKey) === '["data","alerts"]'),
+    ).toHaveLength(0);
   });
 
   it('a failed read removes badges, menu entries and rows; the open list says so', async () => {

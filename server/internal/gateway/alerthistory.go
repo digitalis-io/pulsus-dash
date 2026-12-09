@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/history"
+	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 )
@@ -419,6 +420,12 @@ func (a *historyRoutes) instances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	set, err := readable(ctx, a.d)
+	if err != nil {
+		a.fail(ctx, w, "instances", err)
+		return
+	}
+	q.Readable, q.ReadCheck = set, authz.ReadFilter(a.d.Authz)
 	page, err := a.d.AlertHistory.Instances(ctx, ruleRC(ctx), q)
 	if err != nil {
 		a.fail(ctx, w, "instances", err)
@@ -442,6 +449,9 @@ func (a *historyRoutes) instance(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	inst, err := a.d.AlertHistory.Instance(ctx, ruleRC(ctx), uid, id)
+	if err == nil {
+		err = readAllowed(ctx, a.d, inst.Authz)
+	}
 	if err != nil {
 		a.fail(ctx, w, "instance", err)
 		return
@@ -470,6 +480,9 @@ func (a *historyRoutes) history(w http.ResponseWriter, r *http.Request) {
 	q.RuleUID = uid
 	ctx := r.Context()
 	page, err := a.d.AlertHistory.Transitions(ctx, ruleRC(ctx), q)
+	if err == nil {
+		err = readAllowed(ctx, a.d, page.Authz)
+	}
 	if err != nil {
 		a.fail(ctx, w, "history", err)
 		return
@@ -498,6 +511,9 @@ func (a *historyRoutes) notifications(w http.ResponseWriter, r *http.Request) {
 	q.RuleUID = uid
 	ctx := r.Context()
 	page, err := a.d.AlertHistory.Notifications(ctx, ruleRC(ctx), q)
+	if err == nil {
+		err = readAllowed(ctx, a.d, page.Authz)
+	}
 	if err != nil {
 		a.fail(ctx, w, "notifications", err)
 		return

@@ -34,7 +34,9 @@ import {
 import {
   ApiError,
   BoardConflictError,
+  ForbiddenError,
   RuleConflictError,
+  RuleManagedError,
   type Board,
   type AnnotationList,
   type BoardPage,
@@ -58,6 +60,7 @@ import {
 import type {
   AlertRule,
   CreatedAlertRule,
+  DetachOutcome,
   BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
@@ -414,8 +417,10 @@ function wireSpec(spec: AlertRuleSpec): components['schemas']['AlertRuleSpec'] {
 
 /**
  * Runs one alert rule request (#528 §3.1): a thrown fetch error is `network` (an abort is
- * re-thrown), 400 `invalid` with the spec-relative `fields`, 403 `scopeDenied`, 404 `notFound`,
- * 409 with `current` a `RuleConflictError`, 422 `conflict` with the envelope's hint (a create's
+ * re-thrown), 400 `invalid` with the spec-relative `fields`, 403 `forbidden` a `ForbiddenError`
+ * (#530) and any other 403 `scopeDenied`, 404 `notFound`, 409 with `current` a
+ * `RuleConflictError` and with hint `reason` `managed` a `RuleManagedError` (T11-019), 422
+ * `conflict` with the envelope's hint (a create's
  * Idempotency-Key sent with another spec, #629), 429 `busy` (Retry-After in
  * `detail.hint.retryAfter`), 503 `unavailable`; any other status, or none of the success body,
  * `unknown`.
@@ -442,12 +447,26 @@ async function callRule<T>(
   switch (status) {
     case 400:
       throw new ApiError('invalid', message, { fields: fieldsOf(r.error) });
-    case 403:
+    case 403: {
+      const e = (r.error as Partial<ErrorEnvelope> | undefined)?.error;
+      if (e?.code === 'forbidden') {
+        const hint = e.hint ?? {};
+        const access = hint['request_access'];
+        throw new ForbiddenError(
+          typeof hint['reason'] === 'string' ? hint['reason'] : '',
+          typeof access === 'object' && access !== null ? access : {},
+          message,
+        );
+      }
       throw new ApiError('scopeDenied', message);
+    }
     case 404:
       throw new ApiError('notFound', message);
     case 409: {
       const c = r.error as Partial<WireRuleConflict> | undefined;
+      if ((r.error as Partial<ErrorEnvelope> | undefined)?.error?.hint?.['reason'] === 'managed') {
+        throw new RuleManagedError(message);
+      }
       if (c?.current !== undefined) {
         throw new RuleConflictError(
           toRule(c.current),
@@ -1042,6 +1061,40 @@ export class HttpApi implements Api {
       204,
       true,
     );
+  }
+
+  /**
+   * `DELETE …/rules/{uid}/links/{board}/{panel}` (#530 §3.6): a null `etag` sends no If-Match;
+   * 200 is the reader's save (`saved`, with the response's ETag), 204 a board-write-only detach
+   * (`detached`); errors as the rule routes'.
+   */
+  async detachAlertRuleLink(
+    uid: string,
+    etag: string | null,
+    board: string,
+    panel: string,
+  ): Promise<DetachOutcome> {
+    const request = () =>
+      this.client.DELETE('/api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}', {
+        params: {
+          path: { uid, board, panel },
+          ...(etag === null ? {} : { header: ifMatch(etag) }),
+        },
+      });
+    let res: Awaited<ReturnType<typeof request>>;
+    try {
+      res = await request();
+    } catch (e) {
+      if (isAbort(e)) throw e;
+      throw new ApiError('network', 'the BFF could not be reached');
+    }
+    // 204: detached by board write alone, no body.
+    if (res.response.status === 204) return { kind: 'detached' };
+    const r = await callRule(() => Promise.resolve(res), 200);
+    if (r === undefined) throw new ApiError('unknown', 'the BFF sent no body');
+    const rule = toRule(r.rule);
+    const tag = (res.response.headers.get('ETag') ?? '').replace(/^"|"$/g, '');
+    return { kind: 'saved', rule, changed: r.changed, etag: tag === '' ? rule.etag : tag };
   }
 
   async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {

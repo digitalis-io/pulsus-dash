@@ -59,7 +59,10 @@ type RuleLinkStatus struct {
 // its link rows. ID is the rule's id, never sent: the rule read filter's key (T16-036).
 type AlertRule struct {
 	RuleSummary
-	ID            uuid.UUID
+	ID uuid.UUID
+	// OwnerTeam is the head spec's ownerTeam, read with the head (never sent): the rule read is
+	// authorised against the head it returns (T16-036, #530).
+	OwnerTeam     string
 	ETag          int64
 	SchemaVersion int64
 	Spec          []byte
@@ -85,8 +88,15 @@ type RuleFilter struct {
 	// States keeps the rules whose state (RuleListItem.State) is one of them; nil keeps every
 	// rule. The facets ignore it (#576 §4.6).
 	States []string
-	Limit  int
-	After  *RuleCursor
+	// Readable is the rules the caller may read (T11-024): the list, its facets and its keyset
+	// are over them only. The zero value lists nothing.
+	Readable RuleSet
+	// ReadCheck re-checks each listed row against the rule as the list's snapshot saw it (#530):
+	// a rule that left the caller's teams after Readable was computed is dropped. Nil keeps
+	// every row Readable let through.
+	ReadCheck RuleReadFilter
+	Limit     int
+	After     *RuleCursor
 }
 
 // RuleVersionInfo is one immutable version of a rule (ALR-046).
@@ -101,6 +111,9 @@ type RuleVersionInfo struct {
 // evaluator's reads (RuleSpecsAt), which return versions of several rules at once.
 type RuleVersion struct {
 	RuleID uuid.UUID
+	// Authz is the rule as the authoriser sees it (its head's owner team), read with the version
+	// by GetVersion (#530); zero elsewhere.
+	Authz RuleAuthzRef
 	RuleVersionInfo
 	SchemaVersion int64
 	Spec          []byte
@@ -172,13 +185,27 @@ type AlertRules interface {
 	SaveRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, spec []byte) (RuleSaveResult, error)
 	DeleteRule(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64) error
 	// ListVersions returns at most limit versions older than before (0: from the head), newest
-	// first.
-	ListVersions(ctx context.Context, rc *RequestCtx, uid string, before int64, limit int) ([]RuleVersionInfo, error)
+	// first, and the rule as the authoriser sees it, read in the same snapshot (#530).
+	ListVersions(ctx context.Context, rc *RequestCtx, uid string, before int64, limit int) ([]RuleVersionInfo, RuleAuthzRef, error)
 	GetVersion(ctx context.Context, rc *RequestCtx, uid string, n int64) (RuleVersion, error)
 	// SetPaused pauses (PauseOn) or resumes (PauseOff) a rule when ifMatch equals its ETag (#616):
 	// no new version; the ETag moves, one alert_rule.pause or alert_rule.resume audit event, and a
 	// notification at commit. A rule already in that state is unchanged (Changed false).
 	SetPaused(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, p Pause) (RuleSaveResult, error)
+	// RuleAuthzRef reads a rule by uid, deleted or not, with its head spec's ownerTeam;
+	// ErrNotFound if none.
+	RuleAuthzRef(ctx context.Context, rc *RequestCtx, uid string) (RuleAuthzRef, error)
+	// DetachLink saves the head minus the (board, panel) link as version n+1, authored by
+	// rc.Actor (#530 §4). ifMatch 0 is none. Reader is false when the caller detached by board
+	// write alone.
+	DetachLink(ctx context.Context, rc *RequestCtx, uid, board, panel string, ifMatch int64) (DetachResult, error)
+}
+
+// DetachResult is a detach's outcome: the save for a caller who may read the rule (Reader), else
+// zero.
+type DetachResult struct {
+	Save   RuleSaveResult
+	Reader bool
 }
 
 // Pause is the target of a pause or resume (#616).
@@ -322,14 +349,30 @@ type EvalBatch struct {
 	Stats       []EvalStat
 }
 
-// RuleReadFilter keeps the rules of ruleIDs the caller may read (alert.rule.read, T16-036), in
-// any order; the overlay read passes each batch of linked rules through it before any other read
-// of them (T16-035). An error fails the whole read.
-type RuleReadFilter func(ctx context.Context, rc *RequestCtx, ruleIDs []uuid.UUID) ([]uuid.UUID, error)
+// RuleReadFilter keeps the ids of the rules the caller may read (alert.rule.read, T16-036), in
+// any order. Each rule is given as the read saw it (its head's owner team from the same snapshot
+// as the data about to be returned, #530), so a concurrent move to another team cannot slip
+// between the check and the read. The overlay read passes each batch of linked rules through it
+// before any other read of them (T16-035); the rule and instance lists re-check their rows with
+// it. An error fails the whole read.
+type RuleReadFilter func(ctx context.Context, rc *RequestCtx, rules []RuleAuthzRef) ([]uuid.UUID, error)
+
+// RuleIDFilter keeps the ids of the rules the caller may read: the live alert feed's filter
+// (#640), which holds rule ids only. Until #393 decides its check it is AllRuleIDsReadable (D12).
+type RuleIDFilter func(ctx context.Context, rc *RequestCtx, ruleIDs []uuid.UUID) ([]uuid.UUID, error)
+
+// AllRuleIDsReadable is the RuleIDFilter of D12: every rule.
+func AllRuleIDsReadable(_ context.Context, _ *RequestCtx, ruleIDs []uuid.UUID) ([]uuid.UUID, error) {
+	return ruleIDs, nil
+}
 
 // AllRulesReadable is the filter of D12: the local principal reads every rule of its organisation.
-func AllRulesReadable(_ context.Context, _ *RequestCtx, ruleIDs []uuid.UUID) ([]uuid.UUID, error) {
-	return ruleIDs, nil
+func AllRulesReadable(_ context.Context, _ *RequestCtx, rules []RuleAuthzRef) ([]uuid.UUID, error) {
+	ids := make([]uuid.UUID, len(rules))
+	for i, r := range rules {
+		ids[i] = r.ID
+	}
+	return ids, nil
 }
 
 // AlertOverlays is the board overlay read (internal/alerting/overlays, T16-035): one JSON body

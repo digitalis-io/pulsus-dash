@@ -11,14 +11,13 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
+	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 )
@@ -31,6 +30,9 @@ const (
 	rulesLimitDefault  = 50
 	rulesLimitMax      = 200
 	msgNoRule          = "alert rule not found"
+	msgNoRuleLink      = "alert rule link not found"
+	msgForbidden       = "permission denied"
+	msgRuleManaged     = "alert rule is managed from its source"
 	msgInvalidRule     = "invalid alert rule"
 	msgRuleTooNew      = "alert rule saved by a newer server version"
 	msgKeyInvalid      = "invalid Idempotency-Key"
@@ -44,8 +46,8 @@ var (
 	versionPattern    = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 )
 
-// ruleRoutes serves the nine alert rule routes and the push link's redirect (#630) over
-// Deps.AlertRules.
+// ruleRoutes serves the alert rule routes, the detach route (#530) and the push link's redirect
+// (#630) over Deps.AlertRules, with the permissions of Deps.Authz (#530 §3.5).
 type ruleRoutes struct{ d Deps }
 
 func (a *ruleRoutes) mount(r chi.Router) {
@@ -58,31 +60,69 @@ func (a *ruleRoutes) mount(r chi.Router) {
 	r.Get(rulesRoute+"/{uid}/versions/{n}", a.version)
 	r.Post(rulesRoute+"/{uid}/pause", a.pause(core.PauseOn))
 	r.Post(rulesRoute+"/{uid}/resume", a.pause(core.PauseOff))
+	r.Delete(rulesRoute+"/{uid}/links/{board}/{panel}", a.detach)
 	r.Get(alertLinkRoute, a.openLink)
 	r.Handle("/a/*", http.HandlerFunc(linkNotFound))
 }
 
-// readRule is the rule read of getAlertRule and the push link (#630 §3.3): GetRule under the
-// request's context, then Deps.RuleRead on the rule's id (nil: core.AllRulesReadable, D12). A
-// rule the filter drops is core.ErrNotFound, the same answer as an unknown rule (T16-036).
+// readRule is the rule read of the push link (#630 §3.3): GetRule under the request's context,
+// then alert.rule.read on the rule as that read's snapshot saw it (its head's owner team, #530).
+// A rule the caller may not read is core.ErrNotFound, the same answer as an unknown rule
+// (T16-036).
 func (a *ruleRoutes) readRule(ctx context.Context, uid string) (core.AlertRule, error) {
-	rc := ruleRC(ctx)
-	rule, err := a.d.AlertRules.GetRule(ctx, rc, uid)
+	rule, err := a.d.AlertRules.GetRule(ctx, ruleRC(ctx), uid)
 	if err != nil {
 		return core.AlertRule{}, err
 	}
-	read := a.d.RuleRead
-	if read == nil {
-		read = core.AllRulesReadable
-	}
-	ids, err := read(ctx, rc, []uuid.UUID{rule.ID})
-	if err != nil {
-		return core.AlertRule{}, fmt.Errorf("rule read filter: %w", err)
-	}
-	if !slices.Contains(ids, rule.ID) {
-		return core.AlertRule{}, core.ErrNotFound
+	if err := readAllowed(ctx, a.d, core.RuleAuthzRef{ID: rule.ID, UID: rule.UID, OwnerTeam: rule.OwnerTeam}); err != nil {
+		return core.AlertRule{}, err
 	}
 	return rule, nil
+}
+
+// errAuthz is an authoriser that failed: the request fails closed (503), never allowed.
+var errAuthz = errors.New("authoriser failed")
+
+// readAllowed authorises a rule read after it (#530 review r1 #1): ref is the rule as the read
+// itself saw it, in the snapshot of the data about to be returned, so a concurrent move to another
+// team cannot slip between the check and the read. A rule the caller may not read
+// (alert.rule.read, T16-036) is core.ErrNotFound, the unknown rule's answer; an authoriser error
+// fails the request (503).
+func readAllowed(ctx context.Context, d Deps, ref core.RuleAuthzRef) error {
+	ok, err := authz.Or(d.Authz).RuleAllowed(ctx, ruleRC(ctx), core.PermRuleRead, ref)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errAuthz, err)
+	}
+	if !ok {
+		return core.ErrNotFound
+	}
+	return nil
+}
+
+// readable is the set of rules the caller may read (T11-024): the lists' predicate.
+func readable(ctx context.Context, d Deps) (core.RuleSet, error) {
+	set, err := authz.Or(d.Authz).ReadableRules(ctx, ruleRC(ctx))
+	if err != nil {
+		return core.RuleSet{}, fmt.Errorf("%w: %w", errAuthz, err)
+	}
+	return set, nil
+}
+
+// writeForbidden answers a *core.ForbiddenError (T06 §5.2, #530 §3.5): 403 forbidden with hint
+// {reason: the permission, request_access: {owner_team} or {board}}, and the pointer as a field
+// (rule.links.board.forbidden) when the refusal has one.
+func writeForbidden(w http.ResponseWriter, fe *core.ForbiddenError) {
+	access := map[string]any{}
+	if fe.Board != "" {
+		access["board"] = fe.Board
+	} else if fe.OwnerTeam != "" {
+		access["owner_team"] = fe.OwnerTeam
+	}
+	body := api.ErrorBody{Code: api.Forbidden, Message: msgForbidden, Hint: hint("reason", string(fe.Permission), "request_access", access)}
+	if fe.Pointer != "" {
+		body.Fields = &[]api.FieldError{{Pointer: fe.Pointer, MessageKey: "rule.links.board.forbidden"}}
+	}
+	WriteErrorBody(w, http.StatusForbidden, body)
 }
 
 // available writes 503 and returns false without a service or an organisation.
@@ -218,16 +258,24 @@ func toVersionInfoJSON(v core.RuleVersionInfo) ruleVersionInfoJSON {
 	return ruleVersionInfoJSON{Version: v.Version, CreatedAt: v.CreatedAt.UTC(), Author: author(v.Author), Source: v.Source}
 }
 
-// fail answers a service error (§3.6): 400 for a spec refusal, 403 scope_denied, 404, 409 with
-// the current head (and the submitted spec of a save), 503 for a spec of a newer server and for
-// any store error (logged unless cancelled).
+// fail answers a service error (§3.6): 400 for a spec refusal, 403 forbidden (#530) or
+// scope_denied, 404, 409 with the current head (and the submitted spec of a save) or managed, 428,
+// 503 for a spec of a newer server and for any store or authoriser error (logged unless
+// cancelled).
 func (a *ruleRoutes) fail(ctx context.Context, w http.ResponseWriter, op string, err error, submitted json.RawMessage) {
 	var ve *rulespec.ValidationError
 	var ce *core.RuleConflictError
 	var hu *core.HistoryUnavailable
+	var fe *core.ForbiddenError
 	switch {
 	case errors.As(err, &ve):
 		writeRuleFields(w, msgInvalidRule, ve.Fields)
+	case errors.As(err, &fe):
+		writeForbidden(w, fe)
+	case errors.Is(err, core.ErrRuleManaged):
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgRuleManaged, Hint: hint("reason", "managed")})
+	case errors.Is(err, core.ErrPreconditionRequired):
+		WriteError(w, http.StatusPreconditionRequired, api.Invalid, msgIfMatchNeeded)
 	case errors.Is(err, core.ErrScopeDenied):
 		WriteErrorBody(w, http.StatusForbidden, api.ErrorBody{Code: api.ScopeDenied, Message: msgScopeDenied, Hint: hint("reason", "scope.restricted")})
 	case errors.Is(err, core.ErrNotFound):
@@ -408,6 +456,12 @@ func (a *ruleRoutes) list(w http.ResponseWriter, r *http.Request) {
 	if !a.available(w) {
 		return
 	}
+	set, err := readable(r.Context(), a.d)
+	if err != nil {
+		a.fail(r.Context(), w, "list", err, nil)
+		return
+	}
+	f.Readable, f.ReadCheck = set, authz.ReadFilter(a.d.Authz)
 	items, next, facets, err := a.d.AlertRules.ListRules(r.Context(), ruleRC(r.Context()), f)
 	if err != nil {
 		a.fail(r.Context(), w, "list", err, nil)
@@ -476,7 +530,10 @@ func (a *ruleRoutes) get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rule, err := a.readRule(r.Context(), uid)
+	rule, err := a.d.AlertRules.GetRule(r.Context(), ruleRC(r.Context()), uid)
+	if err == nil {
+		err = readAllowed(r.Context(), a.d, core.RuleAuthzRef{ID: rule.ID, UID: rule.UID, OwnerTeam: rule.OwnerTeam})
+	}
 	if err != nil {
 		a.fail(r.Context(), w, "get", err, nil)
 		return
@@ -580,7 +637,10 @@ func (a *ruleRoutes) versions(w http.ResponseWriter, r *http.Request) {
 		writeReqError(w, fieldError("/limit", "rules.limit.invalid", msgInvalidRequest))
 		return
 	}
-	vs, err := a.d.AlertRules.ListVersions(r.Context(), ruleRC(r.Context()), uid, before, limit)
+	vs, ref, err := a.d.AlertRules.ListVersions(r.Context(), ruleRC(r.Context()), uid, before, limit)
+	if err == nil {
+		err = readAllowed(r.Context(), a.d, ref)
+	}
 	if err != nil {
 		a.fail(r.Context(), w, "versions", err, nil)
 		return
@@ -607,10 +667,57 @@ func (a *ruleRoutes) version(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := a.d.AlertRules.GetVersion(r.Context(), ruleRC(r.Context()), uid, n)
+	if err == nil {
+		err = readAllowed(r.Context(), a.d, v.Authz)
+	}
 	if err != nil {
 		a.fail(r.Context(), w, "version", err, nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, ruleVersionJSON{ruleVersionInfoJSON: toVersionInfoJSON(v.RuleVersionInfo),
 		SchemaVersion: v.SchemaVersion, Spec: json.RawMessage(v.Spec)})
+}
+
+// detach serves DELETE …/rules/{uid}/links/{board}/{panel} (#530 §3.5, §4): If-Match is optional
+// (absent is 0; a malformed one is 400). A caller who can read the rule gets the save (200 with
+// its ETag); one who detached by board write alone gets 204 with no body or ETag. Every 404 of
+// the route (a malformed path, an unknown rule, a link not on the head, a refusal of a caller who
+// cannot read the rule) is the same body.
+func (a *ruleRoutes) detach(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	uid, board, panel := chi.URLParam(r, "uid"), chi.URLParam(r, "board"), chi.URLParam(r, "panel")
+	if !uidPattern.MatchString(uid) || !uidPattern.MatchString(board) || !uidPattern.MatchString(panel) {
+		WriteError(w, http.StatusNotFound, api.NotFound, msgNoRuleLink)
+		return
+	}
+	var ifMatch int64
+	if vs, present := r.Header["If-Match"]; present {
+		if len(vs) != 1 || vs[0] == "" {
+			WriteError(w, http.StatusBadRequest, api.Invalid, msgIfMatchBad)
+			return
+		}
+		n, status, msg := parseIfMatch(&vs[0])
+		if status != 0 {
+			WriteError(w, status, api.Invalid, msg)
+			return
+		}
+		ifMatch = n
+	}
+	res, err := a.d.AlertRules.DetachLink(r.Context(), ruleRC(r.Context()), uid, board, panel, ifMatch)
+	if errors.Is(err, core.ErrNotFound) {
+		WriteError(w, http.StatusNotFound, api.NotFound, msgNoRuleLink)
+		return
+	}
+	if err != nil {
+		a.fail(r.Context(), w, "detach", err, nil)
+		return
+	}
+	if !res.Reader {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("ETag", etag(res.Save.Rule.ETag))
+	writeJSON(w, http.StatusOK, ruleSaveResultJSON{Rule: toRuleJSON(res.Save.Rule), Changed: res.Save.Changed})
 }

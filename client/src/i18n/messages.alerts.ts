@@ -409,6 +409,10 @@ export const alertsMessages = {
   'alerts.overlay.detachKeep': 'Keep',
   'alerts.overlay.detached': '{title} detached from {panel}',
   'alerts.overlay.detachFailed': '{title} could not be detached. Try again.',
+  'alerts.overlay.detachForbidden':
+    'You can’t detach this rule: it needs edit rights on the rule or on this board.',
+  'alerts.overlay.detachManaged':
+    'This rule is managed from its source and can’t be detached here.',
   'alerts.overlay.history': 'History',
   'alerts.overlay.silence': 'Silence',
   'alerts.overlay.notYet': 'Not available yet',

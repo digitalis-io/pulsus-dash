@@ -12,11 +12,17 @@ FROM alert_rules WHERE org_id = $1 AND uid = $2;
 -- labels (the matchers' input) of the live rules' instances (every uid when rule_uids is empty)
 -- whose state is in states, keyset on (rule_id, labels_hash) ascending, strictly after the
 -- cursor. The display fields are read for the matching rows only (InstancesByKeys, RuleDisplay).
+-- Only the rules the caller may read are scanned (T11-024, #530): read_all, or a (read_ids[i],
+-- read_teams[i]) pair matching the rule's id and its head's owner team in this snapshot.
 -- name: InstanceKeys :many
 SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = sqlc.arg(org_id)
+  AND (sqlc.arg(read_all)::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
   AND (cardinality(sqlc.arg(rule_uids)::text[]) = 0 OR r.uid = ANY(sqlc.arg(rule_uids)::text[]))
   AND i.state = ANY(sqlc.arg(states)::text[])
   AND (i.rule_id, i.labels_hash) > (sqlc.arg(after_rule)::uuid, sqlc.arg(after_hash)::bytea)
@@ -30,6 +36,10 @@ SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = sqlc.arg(org_id) AND i.state <> 'normal'
+  AND (sqlc.arg(read_all)::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
   AND (cardinality(sqlc.arg(rule_uids)::text[]) = 0 OR r.uid = ANY(sqlc.arg(rule_uids)::text[]))
   AND (i.rule_id, i.labels_hash) > (sqlc.arg(after_rule)::uuid, sqlc.arg(after_hash)::bytea)
 ORDER BY i.rule_id, i.labels_hash
@@ -49,7 +59,8 @@ WHERE i.org_id = sqlc.arg(org_id);
 
 -- RuleDisplay is the head severity and annotations of the given rules, read once per rule.
 -- name: RuleDisplay :many
-SELECT r.id, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
+SELECT r.id, r.uid, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations,
+       coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, (r.deleted_at IS NOT NULL)::boolean AS deleted
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = sqlc.arg(org_id) AND r.id = ANY(sqlc.arg(rule_ids)::uuid[]);
 

@@ -16,14 +16,21 @@ SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = $1 AND i.state <> 'normal'
-  AND (cardinality($2::text[]) = 0 OR r.uid = ANY($2::text[]))
-  AND (i.rule_id, i.labels_hash) > ($3::uuid, $4::bytea)
+  AND ($2::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+  AND (cardinality($5::text[]) = 0 OR r.uid = ANY($5::text[]))
+  AND (i.rule_id, i.labels_hash) > ($6::uuid, $7::bytea)
 ORDER BY i.rule_id, i.labels_hash
-LIMIT $5
+LIMIT $8
 `
 
 type ActiveInstanceKeysParams struct {
 	OrgID     pgtype.UUID
+	ReadAll   bool
+	ReadIds   []pgtype.UUID
+	ReadTeams []string
 	RuleUids  []string
 	AfterRule pgtype.UUID
 	AfterHash []byte
@@ -41,6 +48,9 @@ type ActiveInstanceKeysRow struct {
 func (q *Queries) ActiveInstanceKeys(ctx context.Context, arg ActiveInstanceKeysParams) ([]ActiveInstanceKeysRow, error) {
 	rows, err := q.db.Query(ctx, activeInstanceKeys,
 		arg.OrgID,
+		arg.ReadAll,
+		arg.ReadIds,
+		arg.ReadTeams,
 		arg.RuleUids,
 		arg.AfterRule,
 		arg.AfterHash,
@@ -218,15 +228,22 @@ SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = $1
-  AND (cardinality($2::text[]) = 0 OR r.uid = ANY($2::text[]))
-  AND i.state = ANY($3::text[])
-  AND (i.rule_id, i.labels_hash) > ($4::uuid, $5::bytea)
+  AND ($2::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+  AND (cardinality($5::text[]) = 0 OR r.uid = ANY($5::text[]))
+  AND i.state = ANY($6::text[])
+  AND (i.rule_id, i.labels_hash) > ($7::uuid, $8::bytea)
 ORDER BY i.rule_id, i.labels_hash
-LIMIT $6
+LIMIT $9
 `
 
 type InstanceKeysParams struct {
 	OrgID     pgtype.UUID
+	ReadAll   bool
+	ReadIds   []pgtype.UUID
+	ReadTeams []string
 	RuleUids  []string
 	States    []string
 	AfterRule pgtype.UUID
@@ -244,9 +261,14 @@ type InstanceKeysRow struct {
 // labels (the matchers' input) of the live rules' instances (every uid when rule_uids is empty)
 // whose state is in states, keyset on (rule_id, labels_hash) ascending, strictly after the
 // cursor. The display fields are read for the matching rows only (InstancesByKeys, RuleDisplay).
+// Only the rules the caller may read are scanned (T11-024, #530): read_all, or a (read_ids[i],
+// read_teams[i]) pair matching the rule's id and its head's owner team in this snapshot.
 func (q *Queries) InstanceKeys(ctx context.Context, arg InstanceKeysParams) ([]InstanceKeysRow, error) {
 	rows, err := q.db.Query(ctx, instanceKeys,
 		arg.OrgID,
+		arg.ReadAll,
+		arg.ReadIds,
+		arg.ReadTeams,
 		arg.RuleUids,
 		arg.States,
 		arg.AfterRule,
@@ -760,7 +782,8 @@ func (q *Queries) RuleAnyByUID(ctx context.Context, arg RuleAnyByUIDParams) (Rul
 }
 
 const ruleDisplay = `-- name: RuleDisplay :many
-SELECT r.id, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
+SELECT r.id, r.uid, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations,
+       coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, (r.deleted_at IS NOT NULL)::boolean AS deleted
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = $1 AND r.id = ANY($2::uuid[])
 `
@@ -772,8 +795,11 @@ type RuleDisplayParams struct {
 
 type RuleDisplayRow struct {
 	ID          pgtype.UUID
+	Uid         string
 	Severity    string
 	Annotations string
+	OwnerTeam   string
+	Deleted     bool
 }
 
 // RuleDisplay is the head severity and annotations of the given rules, read once per rule.
@@ -786,7 +812,14 @@ func (q *Queries) RuleDisplay(ctx context.Context, arg RuleDisplayParams) ([]Rul
 	var items []RuleDisplayRow
 	for rows.Next() {
 		var i RuleDisplayRow
-		if err := rows.Scan(&i.ID, &i.Severity, &i.Annotations); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uid,
+			&i.Severity,
+			&i.Annotations,
+			&i.OwnerTeam,
+			&i.Deleted,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

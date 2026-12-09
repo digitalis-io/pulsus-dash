@@ -56,8 +56,15 @@ type InstanceQuery struct {
 	Rules  []string
 	States []string
 	Labels []LabelMatcher
-	Limit  int
-	Cursor string
+	// Readable is the rules the caller may read (T11-024): only their instances are listed. The
+	// zero value lists nothing.
+	Readable RuleSet
+	// ReadCheck re-checks each rule of the scan against the rule as the page's snapshot saw it
+	// (#530): the instances of a rule that left the caller's teams after Readable was computed are
+	// skipped. Nil keeps every instance Readable let through.
+	ReadCheck RuleReadFilter
+	Limit     int
+	Cursor    string
 }
 
 // HistoryQuery is a history or notification page of one rule. From and To are set on a first
@@ -97,6 +104,9 @@ type AlertInstance struct {
 	AckedAt                *time.Time
 	Labels, Annotations    map[string]string
 	LastNotification       *AlertNotification // the single-instance read only
+	// Authz is the rule as the authoriser sees it, read in the instance's snapshot (#530; the
+	// single-instance read only, never sent).
+	Authz RuleAuthzRef
 }
 
 // TransitionActor is who caused a transition (an ack, in part B); nil for the evaluator's rows.
@@ -188,6 +198,7 @@ type InstancePage struct {
 // TransitionPage is a page of a rule's transition history; Summary is set on the first page only.
 type TransitionPage struct {
 	Rule    RuleRef
+	Authz   RuleAuthzRef      // the rule as the authoriser sees it, in the page's snapshot (#530)
 	Items   []json.RawMessage // encoded AlertTransition images
 	Summary *HistorySummary
 	Page
@@ -196,6 +207,7 @@ type TransitionPage struct {
 // NotificationPage is a page of a rule's notification history.
 type NotificationPage struct {
 	Rule  RuleRef
+	Authz RuleAuthzRef      // the rule as the authoriser sees it, in the page's snapshot (#530)
 	Items []json.RawMessage // encoded AlertNotification images
 	Page
 }
@@ -262,6 +274,8 @@ var RuleStates = []string{StateNormal, StatePending, StateFiring, StateResolved,
 // the non-normal instance counts per state, and the rule's last evaluation.
 type RuleListItem struct {
 	RuleSummary
+	// Authz is the rule as the list's snapshot saw it (never sent; #530).
+	Authz          RuleAuthzRef
 	State          string
 	Counts         map[string]int64
 	LastEvalAt     *time.Time

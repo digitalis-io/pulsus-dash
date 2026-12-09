@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.27-rc · 2026-12-09 |
+| **Version** | 1.28-rc · 2026-12-09 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -570,6 +570,7 @@ CREATE TABLE alert_rules (org_id uuid, id uuid, uid text, folder_id uuid, owner_
 CREATE INDEX ON alert_rules (shard, org_id);  -- shard = xxh3(id) mod 256; the leader loads rules via rules_for_eval() (below)
 CREATE TABLE alert_rule_versions (org_id uuid, rule_id uuid, version int, spec jsonb, schema_version int,
   content_hash bytea, author_kind text, author_id uuid, source text, created_at timestamptz,
+  author_name text CHECK (author_name IS NULL OR char_length(author_name) BETWEEN 1 AND 200),  -- #530, migration 24
   PRIMARY KEY (org_id, rule_id, version));
 -- spec: the canonical JSON of T16 §5.3 AlertRuleSpec (camelCase), schema_version 1 (#524 Part A);
 -- links are optional (ADR-0069): absent or [] is a standalone rule. Panels never hold rules.
@@ -901,6 +902,13 @@ are kept), `owner_team_id` null until teams (T10), and the T11-003 RLS template.
 is the §5.3 JSON at `schema_version` 1. Every link row is written `unverified` with null state
 columns until #579 computes the states. The `(shard, org_id)` index and `rules_for_eval()` come
 with the evaluator loop.
+
+**#530 author names** (migration 24): `alert_rule_versions.author_name`, the display name of the
+version's author as it was when the version was written (the version list names a board editor who
+detached a rule, ALR-104); `NULL` for the local principal, the server and every older row, and never
+rewritten. One nullable column and a `CHECK` (1 to 200 characters) added `NOT VALID`, validated by
+`migrate` afterwards in its own transaction; a schema-23 binary ignores the column. A detach writes
+a version and the audit action `alert_rule.detach`; audit rows are unchanged (T11-017).
 
 **#629 rule create keys** (migration 20): `alert_rule_idempotency` as above, one new, empty table
 under the T11-003 RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE` (a claim
@@ -1857,3 +1865,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.25-rc | 2026-12-08 | #645 (migration 21), [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md): §4.6 `contact_points.is_heartbeat`, `delivery_jobs.send_at`, the CHECKs `contact_points_heartbeat_not_fallback`, `delivery_jobs_parked` and `notify_groups_no_heartbeat`, `heartbeat_state`, `deployment_heartbeat`, the definer `heartbeat_org_ids()`, the follow-up indexes `contact_points_heartbeat` and `delivery_jobs_ready` |
 | 1.26-rc | 2026-12-08 | #633 (migration 22): §4.6 `members.capabilities`, `delivery_activation` and its `members_noncapable` trigger, `pulsus_limits_active()`, `pulsus_digest_backlog()`, the digest jobs' `digest_due_at` and `digest_lifetime`, the `rate_limits_inactive` kind, and the tables `notify_rate_buckets`, `notify_integration_hosts`, `notify_digests`, `notify_digest_members` |
 | 1.27-rc | 2026-12-09 | #640 (migration 23): §4.6 `alert_instances.episode` and `acked_episode`, the triggers `alert_instances_episode`, `alert_instances_feed` and `alert_instances_feed_update` (NOTIFY `dash_alert_feed`), `alert_ack_seq` (with `pruned_through`) and `alert_ack_log` (7 days, contiguous-prefix prune), `DeleteInstances` deletes Normal rows only; §4.13.1 human ack rows (UUIDv4, fencing 0, `from_since` the episode's start, no interval closed) |
+| 1.28-rc | 2026-12-09 | #530 (migration 24): §4.6 `alert_rule_versions.author_name` (the author's display name then; `NULL` for the local principal and older rows) and its `CHECK`, validated by a follow-up; the audit action `alert_rule.detach` |

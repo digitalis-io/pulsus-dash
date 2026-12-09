@@ -3,8 +3,9 @@
  * panel, opened from the header badge or the menu's "Alerts (n)", and the same rows in the
  * Inspector. A row shows the rule's state, title, severity, condition chip and link state, and its
  * actions: Edit and Open rule (the rule page), Re-sync… when the link drifted (the page's links),
- * Detach (confirmed; a new rule version without this panel's link) and History and Silence, not
- * available yet. A failed read leaves no row; an open list then says the alerts are unavailable.
+ * Detach (confirmed; the link route, #530: a new rule version without this panel's link, also for
+ * a board editor who cannot read the rule) and History and Silence, not available yet. A failed
+ * read leaves no row; an open list then says the alerts are unavailable.
  */
 import { QueryClientContext } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useRef, useState, type RefObject } from 'react';
@@ -12,14 +13,20 @@ import { Heading } from 'react-aria-components';
 import { Link } from 'react-router';
 import type { Api } from '../../api/Api';
 import { useApi } from '../../app/providers';
-import { RuleConflictError, type AlertOverlayPanel } from '../../api/types';
+import {
+  ForbiddenError,
+  isApiError,
+  RuleConflictError,
+  RuleManagedError,
+  type AlertOverlayPanel,
+  type DetachOutcome,
+} from '../../api/types';
 import {
   BoardAlertsContext,
   usePanelAlerts,
   type BoardAlerts,
   type PanelRule,
 } from '../../alerts/boardAlerts';
-import { detachFromPanel } from '../../alerts/linkIntent';
 import { ruleChip } from '../../alerts/ruleChip';
 import type { RuleCondition } from '../../alerts/spec';
 import { ruleStateText, severityHealth } from '../../alerts/states';
@@ -67,16 +74,27 @@ function rowHealth(state: string, severity: string): State | null {
   return state === 'error' || state === 'nodata' ? 'unknown' : null;
 }
 
-/** Saves the rule without the board panel's link; a stale tag is read again (≤ 4 retries). */
-async function detach(api: Api, uid: string, board: string, panel: string): Promise<void> {
-  let rule = await api.getAlertRule(uid);
+/**
+ * Detaches the rule from the board panel through the link route (#530 §3.6): with the rule's ETag
+ * when the caller can read it, without one when it cannot (a board editor, answered 204). A stale
+ * tag is retried with the current one (≤ 4 retries); a 404 after a retry is another detach that
+ * won. A managed rule (`RuleManagedError`) and a refusal (`ForbiddenError`) are not retried.
+ */
+async function detach(api: Api, uid: string, board: string, panel: string): Promise<DetachOutcome> {
+  let etag: string | null;
+  try {
+    etag = (await api.getAlertRule(uid)).etag;
+  } catch (e) {
+    if (!isApiError(e, 'notFound')) throw e;
+    etag = null;
+  }
   for (let attempt = 0; ; attempt++) {
     try {
-      await api.saveAlertRule(uid, rule.etag, detachFromPanel(rule.spec, board, panel));
-      return;
+      return await api.detachAlertRuleLink(uid, etag, board, panel);
     } catch (e) {
+      if (attempt > 0 && isApiError(e, 'notFound')) return { kind: 'detached' };
       if (!(e instanceof RuleConflictError) || attempt >= DETACH_RETRIES) throw e;
-      rule = e.current;
+      etag = e.current.etag;
     }
   }
 }
@@ -96,6 +114,8 @@ function RuleRow({
   const notYetId = useId();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Why the last detach was refused (managed, or a missing permission), shown in the confirmation.
+  const [refusal, setRefusal] = useState<string | null>(null);
   const { rule, panel } = item;
   const state = ruleStateText(rule.state);
   const health = rowHealth(rule.state, rule.severity);
@@ -105,16 +125,22 @@ function RuleRow({
   const panelTitle = ctx.titles.get(panelId) ?? panelId;
   const onDetach = (): void => {
     setBusy(true);
+    setRefusal(null);
     detach(api, rule.uid, ctx.board, panelId).then(
-      () => {
+      (out) => {
         setBusy(false);
         setConfirming(false);
+        // A reader's save is the rule's new head; a board editor's detach leaves no rule to keep.
+        if (out.kind === 'saved') queryClient?.setQueryData(['alertRule', rule.uid], out.rule);
+        else queryClient?.removeQueries({ queryKey: ['alertRule', rule.uid] });
         ctx.announce(ta('alerts.overlay.detached', { title: rule.title, panel: panelTitle }));
         void queryClient?.invalidateQueries({ queryKey: ['data', 'alerts'] });
       },
-      () => {
+      (e: unknown) => {
         setBusy(false);
-        ctx.announce(ta('alerts.overlay.detachFailed', { title: rule.title }));
+        if (e instanceof RuleManagedError) setRefusal(ta('alerts.overlay.detachManaged'));
+        else if (e instanceof ForbiddenError) setRefusal(ta('alerts.overlay.detachForbidden'));
+        else ctx.announce(ta('alerts.overlay.detachFailed', { title: rule.title }));
       },
     );
   };
@@ -149,6 +175,11 @@ function RuleRow({
       {confirming ? (
         <div className={cx(styles['confirm'])}>
           <p>{ta('alerts.overlay.detachQuestion', { title: rule.title })}</p>
+          {refusal !== null && (
+            <p className={cx(styles['refusal'], StateEncoding.degraded.className)} role="alert">
+              {refusal}
+            </p>
+          )}
           <div className={cx(styles['actions'])}>
             <Button variant="primary" isDisabled={busy} onPress={onDetach}>
               {ta('alerts.overlay.detachConfirm')}
@@ -158,6 +189,7 @@ function RuleRow({
               isDisabled={busy}
               onPress={() => {
                 setConfirming(false);
+                setRefusal(null);
               }}
             >
               {ta('alerts.overlay.detachKeep')}

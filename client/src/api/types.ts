@@ -347,7 +347,9 @@ export type ApiErrorKind =
   /** Plan #68 D2: a malformed or invalid DSF body (T04-010), never retried. */
   | 'internal'
   /** A 403 `scope_denied` (T12-018): the range store drops the tenant (#304 §4.5). */
-  | 'scopeDenied';
+  | 'scopeDenied'
+  /** A 403 `forbidden` (T06 §5.2): the caller lacks a permission (#530); see `ForbiddenError`. */
+  | 'forbidden';
 
 /** What the BFF said about a failed query (§4.5 of plan #62). */
 export interface ApiErrorDetail {
@@ -476,6 +478,50 @@ export class RuleConflictError extends ApiError {
     this.submitted = submitted;
   }
 }
+
+/**
+ * A refused permission (403 `forbidden`, #530 §3.5): `permission` is the one refused (a detach
+ * names both alternatives, `alert.rule.write|board.write`); `requestAccess` names whom to ask.
+ */
+export class ForbiddenError extends ApiError {
+  readonly permission: string;
+  readonly requestAccess: { readonly owner_team?: string; readonly board?: string };
+
+  constructor(
+    permission: string,
+    requestAccess: { readonly owner_team?: string; readonly board?: string },
+    message = 'forbidden',
+  ) {
+    super('forbidden', message);
+    this.name = 'ForbiddenError';
+    this.permission = permission;
+    this.requestAccess = requestAccess;
+  }
+}
+
+/**
+ * A change of a rule managed from its source (409 `conflict`, hint `reason: managed`, T11-019):
+ * no current rule comes with it and a retry cannot help.
+ */
+export class RuleManagedError extends ApiError {
+  constructor(message = 'alert rule is managed from its source') {
+    super('conflict', message);
+    this.name = 'RuleManagedError';
+  }
+}
+
+/**
+ * A detach's outcome (#530 §3.6): `saved` for a caller who may read the rule (200, the new head
+ * and its ETag), `detached` for one who detached by board write alone (204, no rule).
+ */
+export type DetachOutcome =
+  | {
+      readonly kind: 'saved';
+      readonly rule: AlertRule;
+      readonly changed: boolean;
+      readonly etag: string;
+    }
+  | { readonly kind: 'detached' };
 
 /** A linked rule on a board (`AlertRuleOverlay`, T16-035, #526 §3.1). */
 export type AlertRuleOverlay = S['AlertRuleOverlay'];

@@ -242,7 +242,7 @@ export interface paths {
         /** @description The organisation's live alert rules matching q, link, board and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching q and board (ALR-102, plan */
         get: operations["listAlertRules"];
         put?: never;
-        /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Also needs board.read on each link's board (#393); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too. Hand-written handler; excluded from server generation. */
+        /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 422 without it (#530). Hand-written handler; excluded from server generation. */
         post: operations["createAlertRule"];
         delete?: never;
         options?: never;
@@ -274,12 +274,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The rule head with its link rows. A rule the rule read filter drops (T16-036) is the unknown rule's 404. Hand-written handler; excluded from server generation. */
+        /** @description The rule head with its link rows. A rule the caller cannot read (T16-036) is the unknown rule's 404. Hand-written handler; excluded from server generation. */
         get: operations["getAlertRule"];
-        /** @description Saves the spec as the next version when If-Match equals the rule's ETag (unchanged spec, no version). Rewrites the link rows from spec.links. Also needs board.read on each link's board (#393). Hand-written handler; excluded from server generation. */
+        /** @description Saves the spec as the next version when If-Match equals the rule's ETag (unchanged spec, no version). Rewrites the link rows from spec.links. Under the rule's row lock (#530): a rule the caller cannot read is 404; needs alert.rule.write on the head's ownerTeam and on a new ownerTeam, and board.read on each link the save adds or changes (its board and panel new to the head, or its refs or source changed). Hand-written handler; excluded from server generation. */
         put: operations["updateAlertRule"];
         post?: never;
-        /** @description Soft-deletes the rule when If-Match equals its ETag; its link rows are deleted and its versions kept. Hand-written handler; excluded from server generation. */
+        /** @description Soft-deletes the rule when If-Match equals its ETag; its link rows are deleted and its versions kept. Needs alert.rule.write on the rule's team; a rule the caller cannot read is 404 (#530). Hand-written handler; excluded from server generation. */
         delete: operations["deleteAlertRule"];
         options?: never;
         head?: never;
@@ -329,7 +329,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Pauses the rule when If-Match equals its ETag (#616): no new version; the ETag moves, an alert_rule.pause audit event and a dash_alerting_rules notification at commit. The evaluator's next tick runs no query and moves every instance to Paused; no notification is sent while paused. Hand-written handler; excluded from server generation. */
+        /** @description Pauses the rule when If-Match equals its ETag (#616): no new version; the ETag moves, an alert_rule.pause audit event and a dash_alerting_rules notification at commit. The evaluator's next tick runs no query and moves every instance to Paused; no notification is sent while paused. Needs alert.rule.write on the rule's team; a rule the caller cannot read is 404 (#530). Hand-written handler; excluded from server generation. */
         post: operations["pauseAlertRule"];
         delete?: never;
         options?: never;
@@ -346,9 +346,26 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Resumes a paused rule when If-Match equals its ETag (#616): no new version; the ETag moves, an alert_rule.resume audit event and a dash_alerting_rules notification at commit. The evaluator's next tick evaluates again from Normal; an alert still firing is not notified again. Hand-written handler; excluded from server generation. */
+        /** @description Resumes a paused rule when If-Match equals its ETag (#616): no new version; the ETag moves, an alert_rule.resume audit event and a dash_alerting_rules notification at commit. The evaluator's next tick evaluates again from Normal; an alert still firing is not notified again. Needs alert.rule.write on the rule's team; a rule the caller cannot read is 404 (#530). Hand-written handler; excluded from server generation. */
         post: operations["resumeAlertRule"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Detaches the rule from one board panel (ALR-101, ALR-104, #530): the head without the (board, panel) link as a new version authored by the caller, its link rows, an alert_rule.detach audit event and a dash_alerting_rules notification at commit, in one transaction under the rule's row lock. The board is not read or changed and evaluation keeps its state (T16-030). A caller who can read the rule needs If-Match and alert.rule.write on its team or board.write on {board}, and gets the save (200). A caller who cannot read it needs board.write on {board}; If-Match is ignored (the current head) and the answer is 204 with no body, so it learns only that the link existed on its board. Every refusal of such a caller, an unknown rule and a link not on the head are the same 404. A rule managed from its source is 409 conflict (hint reason managed). Hand-written handler; excluded from server generation. */
+        delete: operations["detachAlertRuleLink"];
         options?: never;
         head?: never;
         patch?: never;
@@ -467,7 +484,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The current alert instances of the organisation's live rules (#576 part A, ALR-102, T16 §5.1), keyset on rule id then labels_hash. Labels and annotations are redacted for display (T16-019); the label filters act on the redacted values, scanning at most 10 × limit rows a page (a short page carries a nextCursor). Instance ids and cursors are opaque under the organisation's instance key. A weak ETag over the whole response; If-None-Match answers 304. Hand-written handler; excluded from server generation. */
+        /** @description The current alert instances of the organisation's live rules the caller can read (#576 part A, ALR-102, T16 §5.1; T11-024, #530), keyset on rule id then labels_hash. Labels and annotations are redacted for display (T16-019); the label filters act on the redacted values, scanning at most 10 × limit rows a page (a short page carries a nextCursor). Instance ids and cursors are opaque under the organisation's instance key. A weak ETag over the whole response; If-None-Match answers 304. Hand-written handler; excluded from server generation. */
         get: operations["listAlertInstances"];
         put?: never;
         post?: never;
@@ -484,7 +501,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description One instance of a live rule with its last notification (#576 part A). 404 for a deleted rule, and for an instance id unknown or of another rule or organisation. Hand-written handler; excluded from server generation. */
+        /** @description One instance of a live rule with its last notification (#576 part A). 404 for a deleted rule, and for an instance id unknown or of another rule or organisation. A rule the caller cannot read (deleted too) is the unknown rule's 404 (#530). Hand-written handler; excluded from server generation. */
         get: operations["getAlertInstance"];
         put?: never;
         post?: never;
@@ -552,7 +569,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description A rule's transitions in [from, to) (default the last 24 h, resolved once on the first page; the cursor carries the window), newest first, with the window's summary on the first page (ALR-045, ALR-047, #576 part A). Deleted rules are served by uid with rule.deleted. Hand-written handler; excluded from server generation. */
+        /** @description A rule's transitions in [from, to) (default the last 24 h, resolved once on the first page; the cursor carries the window), newest first, with the window's summary on the first page (ALR-045, ALR-047, #576 part A). Deleted rules are served by uid with rule.deleted. A rule the caller cannot read (deleted too) is the unknown rule's 404 (#530). Hand-written handler; excluded from server generation. */
         get: operations["getAlertRuleHistory"];
         put?: never;
         post?: never;
@@ -569,7 +586,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description What was sent for a rule's alerts in [from, to): one row per alert actually in each frozen notification body, with the job's integration and outcome (ALR-068, #576 part A), newest first. Test sends are never listed. Hand-written handler; excluded from server generation. */
+        /** @description What was sent for a rule's alerts in [from, to): one row per alert actually in each frozen notification body, with the job's integration and outcome (ALR-068, #576 part A), newest first. Test sends are never listed. A rule the caller cannot read (deleted too) is the unknown rule's 404 (#530). Hand-written handler; excluded from server generation. */
         get: operations["listAlertNotifications"];
         put?: never;
         post?: never;
@@ -586,7 +603,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The board's linked rules the caller can read, each once with its panels, live state and counts, and its proven lane history in [from, to): spans, firing steps, onset and resolution marks and problem series keys (T16-035, ALR-091 to ALR-094, #526). One READ ONLY snapshot. Rules the caller cannot read are absent; a restricted data scope answers no rules. The weak ETag is computed over the body after the scope, the rule filter and redaction made it. Hand-written handler; excluded from server generation. */
+        /** @description The board's linked rules the caller can read, each once with its panels, live state and counts, and its proven lane history in [from, to): spans, firing steps, onset and resolution marks and problem series keys (T16-035, ALR-091 to ALR-094, #526). One READ ONLY snapshot. Rules the caller cannot read are absent; a board it cannot read is the unknown board's 404 (#530); a restricted data scope answers no rules. The weak ETag is computed over the body after the scope, the rule filter and redaction made it. Hand-written handler; excluded from server generation. */
         get: operations["getBoardAlertOverlays"];
         put?: never;
         post?: never;
@@ -1677,10 +1694,13 @@ export interface components {
             /** @enum {string} */
             value?: "last" | "none";
         };
+        /** @description The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system */
         Author: {
             /** @enum {string} */
-            kind: "local";
+            kind: "local" | "user" | "service_account" | "system";
             name: string;
+            /** Format: uuid */
+            id?: string;
         };
         BoardSummary: {
             uid: string;
@@ -4342,7 +4362,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The data scope does not cover the rule's queries */
+            /** @description forbidden: the caller lacks the permission (hint reason, request_access owner_team or board; a link's board at its /spec/links/<i>/board pointer, rule.links.board.forbidden), or scope_denied: the data scope does not cover the rule's queries */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4360,7 +4380,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The Idempotency-Key was used in the last 24 h with another spec (conflict, hint reason idempotency_key_reused); nothing written */
+            /** @description The Idempotency-Key was used in the last 24 h with another spec, or its rule cannot be read by the caller (conflict, hint reason idempotency_key_reused; no rule, uid or ETag); nothing written */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4528,7 +4548,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The data scope does not cover the rule's queries */
+            /** @description forbidden: the caller lacks the permission (hint reason, request_access owner_team or board; a link's board at its /spec/links/<i>/board pointer, rule.links.board.forbidden), or scope_denied: the data scope does not cover the rule's queries */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4606,6 +4626,15 @@ export interface operations {
             };
             /** @description Invalid If-Match */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description forbidden: no write on the rule's team (hint reason alert.rule.write, request_access owner_team) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4778,6 +4807,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description forbidden: no write on the rule's team (hint reason alert.rule.write, request_access owner_team) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Rule not found */
             404: {
                 headers: {
@@ -4849,6 +4887,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description forbidden: no write on the rule's team (hint reason alert.rule.write, request_access owner_team) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Rule not found */
             404: {
                 headers: {
@@ -4877,6 +4924,96 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable or a rule saved by a newer server version */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    detachAlertRuleLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required of a caller who can read the rule; ignored otherwise */
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+                board: string;
+                panel: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Detached by a caller who can read the rule */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the rule head */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleSaveResult"];
+                };
+            };
+            /** @description Detached by board.write alone: no body, no ETag */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description forbidden: a caller who can read the rule has neither alert.rule.write on its team nor board.write on the board (hint reason alert.rule.write|board.write) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description alert rule link not found: one body for an unknown rule, a link not on the head and every refusal of a caller who cannot read the rule */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule changed since it was read (with current; readers only), or managed from its source (hint reason managed) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleConflict"] | components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required of a caller who can read the rule */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store or the authoriser unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

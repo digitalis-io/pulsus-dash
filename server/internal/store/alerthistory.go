@@ -58,8 +58,10 @@ type InstanceRecord struct {
 // InstanceFilter selects a page of instances: the rule uids (none: every live rule), the states
 // (nil: every state but normal), strictly after (AfterRule, AfterHash), at most Limit rows.
 type InstanceFilter struct {
-	RuleUIDs  []string
-	States    []string
+	RuleUIDs []string
+	States   []string
+	// Readable is the rules the caller may read (T11-024): the zero value scans none.
+	Readable  core.RuleSet
 	AfterRule uuid.UUID
 	AfterHash []byte
 	Limit     int
@@ -237,6 +239,8 @@ type InstanceScanRow struct {
 type RuleDisplay struct {
 	Severity    string
 	Annotations []byte
+	// Authz is the rule as the read's snapshot saw it: its head's owner team (#530).
+	Authz core.RuleAuthzRef
 }
 
 // InstanceKeys reads one batch of the instance scan of live rules in (rule_id, labels_hash) order:
@@ -252,15 +256,19 @@ func (t *OrgTx) InstanceKeys(ctx context.Context, f InstanceFilter) ([]InstanceS
 	}
 	var rows []dbgen.InstanceKeysRow
 	var err error
+	readAll, readIDs, readTeams, err := readSet(f.Readable)
+	if err != nil {
+		return nil, err
+	}
 	if f.States == nil {
 		var rs []dbgen.ActiveInstanceKeysRow
-		rs, err = t.q.ActiveInstanceKeys(ctx, dbgen.ActiveInstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids,
+		rs, err = t.q.ActiveInstanceKeys(ctx, dbgen.ActiveInstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids, ReadAll: readAll, ReadIds: readIDs, ReadTeams: readTeams,
 			AfterRule: pgUUID(f.AfterRule), AfterHash: after, Lim: limit32(f.Limit)})
 		for _, r := range rs {
 			rows = append(rows, dbgen.InstanceKeysRow(r))
 		}
 	} else {
-		rows, err = t.q.InstanceKeys(ctx, dbgen.InstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids, States: f.States,
+		rows, err = t.q.InstanceKeys(ctx, dbgen.InstanceKeysParams{OrgID: pgUUID(t.org), RuleUids: uids, States: f.States, ReadAll: readAll, ReadIds: readIDs, ReadTeams: readTeams,
 			AfterRule: pgUUID(f.AfterRule), AfterHash: after, Lim: limit32(f.Limit)})
 	}
 	if err != nil {
@@ -309,7 +317,8 @@ func (t *OrgTx) RuleDisplays(ctx context.Context, ids []uuid.UUID) (map[uuid.UUI
 	}
 	out := make(map[uuid.UUID]RuleDisplay, len(rows))
 	for _, r := range rows {
-		out[uuid.UUID(r.ID.Bytes)] = RuleDisplay{Severity: r.Severity, Annotations: []byte(r.Annotations)}
+		out[uuid.UUID(r.ID.Bytes)] = RuleDisplay{Severity: r.Severity, Annotations: []byte(r.Annotations),
+			Authz: core.RuleAuthzRef{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, OwnerTeam: r.OwnerTeam, Deleted: r.Deleted}}
 	}
 	return out, nil
 }

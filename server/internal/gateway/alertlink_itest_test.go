@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -78,10 +79,10 @@ func TestAlertLinkItest(t *testing.T) {
 			want := "../../../alerting/rules/" + rule.UID + "?fp=00000000000000a1&from=1767222000000&to=1767227100000"
 
 			client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-			open := func(org core.OrgID, read ...core.RuleReadFilter) (int, string) {
+			open := func(org core.OrgID, az ...core.Authorizer) (int, string) {
 				d := gateway.Deps{Logger: slog.New(slog.DiscardHandler), AlertRules: svc, Org: org}
-				if len(read) > 0 {
-					d.RuleRead = read[0]
+				if len(az) > 0 {
+					d.Authz = az[0]
 				}
 				srv := httptest.NewServer(gateway.New(d))
 				defer srv.Close()
@@ -103,19 +104,11 @@ func TestAlertLinkItest(t *testing.T) {
 			if st, loc := open(orgB); st != http.StatusNotFound || loc != "" {
 				t.Errorf("org B: %d Location %q, want 404 without a Location", st, loc)
 			}
-			// The read filter sees the stored rule's id: a filter keeping only it redirects, one
-			// keeping nothing is the unknown rule's 404.
+			// The read filter sees the stored rule's id: readable rules holding only it redirect,
+			// none is the unknown rule's 404.
 			id := uuid.MustParse(storetest.QueryString(t, tdb.SuperURL, "SELECT id::text FROM alert_rules WHERE uid = $1", rule.UID))
-			only := func(_ context.Context, _ *core.RequestCtx, ids []uuid.UUID) ([]uuid.UUID, error) {
-				out := []uuid.UUID{}
-				for _, x := range ids {
-					if x == id {
-						out = append(out, x)
-					}
-				}
-				return out, nil
-			}
-			none := func(context.Context, *core.RequestCtx, []uuid.UUID) ([]uuid.UUID, error) { return []uuid.UUID{}, nil }
+			only := readOnly{set: core.RuleSet{IDs: []uuid.UUID{id}}}
+			none := readOnly{}
 			if st, loc := open(orgA, only); st != http.StatusFound || loc != want {
 				t.Errorf("filter keeping the rule's id: %d %q, want 302 %q", st, loc, want)
 			}
@@ -124,4 +117,20 @@ func TestAlertLinkItest(t *testing.T) {
 			}
 		})
 	}
+}
+
+// readOnly reads the rules of set (ReadableRules and a read of one of them) and nothing else.
+type readOnly struct{ set core.RuleSet }
+
+func (r readOnly) ReadableRules(context.Context, *core.RequestCtx) (core.RuleSet, error) {
+	return r.set, nil
+}
+func (r readOnly) RuleAllowed(_ context.Context, _ *core.RequestCtx, p core.Permission, ref core.RuleAuthzRef) (bool, error) {
+	return p == core.PermRuleRead && (r.set.All || slices.Contains(r.set.IDs, ref.ID)), nil
+}
+func (readOnly) TeamRulesWritable(context.Context, *core.RequestCtx, string) (bool, error) {
+	return false, nil
+}
+func (readOnly) BoardAllowed(context.Context, *core.RequestCtx, core.Permission, string) (bool, error) {
+	return false, nil
 }

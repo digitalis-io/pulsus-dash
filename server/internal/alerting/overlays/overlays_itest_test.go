@@ -81,11 +81,11 @@ func (e *oenv) handler(t *testing.T, scope *core.DataScope) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	filter := func(_ context.Context, _ *core.RequestCtx, ids []uuid.UUID) ([]uuid.UUID, error) {
-		out := make([]uuid.UUID, 0, len(ids))
-		for _, id := range ids {
-			if !e.hidden[id] {
-				out = append(out, id)
+	filter := func(_ context.Context, _ *core.RequestCtx, rules []core.RuleAuthzRef) ([]uuid.UUID, error) {
+		out := make([]uuid.UUID, 0, len(rules))
+		for _, r := range rules {
+			if !e.hidden[r.ID] {
+				out = append(out, r.ID)
 			}
 		}
 		return out, nil

@@ -915,6 +915,33 @@ Every replica serves the [live alert feed](../server/alert-feed.md), a WebSocket
   `dash_alert_feed_resyncs_total{reason="listen"}` means the LISTEN connection drops (look at the
   pooler), `{reason="pruned"}` clients reconnecting after more than 7 days.
 
+## Permissions
+
+There is nothing to configure. Every alert rule, history and board overlay route checks the
+permissions of T16-036 and product 07 Table 4.4 (who may read, write, link and detach a rule) at one
+seam, but until sign-in and roles land every request is the local principal's, which holds every
+permission: nothing is refused and no row is hidden ([Authorization](../server/authorization.md)).
+An authoriser failure answers `503 unavailable`, never an allow; with the local principal it cannot
+fail. The panel list's **Detach** uses `DELETE …/rules/{uid}/links/{board}/{panel}`
+(`alert_rule.detach` in the audit log). To see who wrote a rule's versions (after binding the
+organisation as in [looking at the tables](#looking-at-the-tables)):
+
+```sql
+SELECT version, author_kind, author_id, coalesce(author_name, '(default)') AS author_name, created_at
+FROM alert_rule_versions v JOIN alert_rules r ON r.id = v.rule_id
+WHERE r.uid = 'k3v9q2x7m1p0ab' ORDER BY version DESC;
+```
+
+## Upgrading to schema 24
+
+Migration 24 adds `alert_rule_versions.author_name` (#530): the display name of each rule version's
+author as it was then, `NULL` for the local principal and for every older row. It is one nullable
+column and a `NOT VALID` length `CHECK` (1 to 200 characters) under a 5 s lock timeout; `pulsus-dash
+migrate` then validates the `CHECK` in its own transaction. Run the migration with the new binary,
+then roll the replicas. A schema-23 replica ignores the column, so it keeps serving during the roll
+and a rollback needs nothing. The new detach route is answered only by new replicas: during the
+roll, a **Detach** that reaches an old replica gets a 404 and can be repeated.
+
 ## Upgrading to schema 23
 
 Migration 23 adds acknowledgement and the live feed (#640): two columns on `alert_instances`
@@ -926,7 +953,6 @@ its writes), it shows an ack as acked until the next ack or unack even after the
 state, and its dispatcher reads ack events as harmless updates. The leader now deletes idle
 instances even when a stale ack bit is set. Rolling back needs no step; the ack log and episodes
 are left unused.
-
 ## Upgrading to schema 22
 
 Migration 22 adds notification rate limits and digests (#633): `members.capabilities`, the

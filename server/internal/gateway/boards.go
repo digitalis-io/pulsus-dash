@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
@@ -107,18 +109,23 @@ func writeFields(w http.ResponseWriter, msg string, fields []spec.FieldError) {
 }
 
 // requestCtx puts the request's core.RequestCtx in its context: the configured organisation, the
-// fixed local principal (D12) and the request ID.
+// principal and actor Deps.Identify names (nil: the fixed local principal, D12) and the request
+// ID.
 func requestCtx(d Deps) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, _ := r.Context().Value(requestIDKey{}).(string)
 			// The principal is the local one until authentication (D12); its data scope is built
 			// once here and carried as it is to every service (#576 review r1 #1).
+			principal, actor := core.LocalPrincipal, core.LocalActor()
+			if d.Identify != nil {
+				principal, actor = d.Identify(r)
+			}
 			scope := dataScope()
 			if d.Scope != nil {
-				scope = d.Scope(core.LocalPrincipal)
+				scope = d.Scope(principal)
 			}
-			rc := &core.RequestCtx{Org: d.Org, Actor: core.LocalActor(), RequestID: id, Principal: core.LocalPrincipal, Scope: scope}
+			rc := &core.RequestCtx{Org: d.Org, Actor: actor, RequestID: id, Principal: principal, Scope: scope}
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestCtxKey{}, rc)))
 		})
 	}
@@ -188,8 +195,15 @@ func parseIfMatch(v *string) (int64, int, string) {
 
 func etag(n int64) string { return `"` + strconv.FormatInt(n, 10) + `"` }
 
+// author is the API's Author of a: its kind, its display name and, for a user or a service
+// account, its id (#530 §3.5).
 func author(a core.Actor) api.Author {
-	return api.Author{Kind: api.AuthorKind(a.Kind), Name: a.DisplayName()}
+	out := api.Author{Kind: api.AuthorKind(a.Kind), Name: a.DisplayName()}
+	if a.Kind != core.ActorLocal && a.Kind != core.ActorSystem && a.ID != uuid.Nil {
+		id := a.ID
+		out.Id = &id
+	}
+	return out
 }
 
 func toAPIBoard(b core.Board) api.Board {

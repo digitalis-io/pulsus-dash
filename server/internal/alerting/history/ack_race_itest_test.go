@@ -65,7 +65,7 @@ func (e *henv) waitLockWaiter(t *testing.T) {
 // feedRow subscribes to uid on a fresh hub and returns the snapshot's row of inst.
 func (e *henv) feedRow(t *testing.T, uid, inst string) map[string]any {
 	t.Helper()
-	h := feed.New(feed.Options{DB: e.db, Policies: e.pol, Secrets: e.sec, RuleRead: core.AllRulesReadable, Logger: e.logger, Now: e.clock.Now})
+	h := feed.New(feed.Options{DB: e.db, Policies: e.pol, Secrets: e.sec, RuleRead: core.AllRuleIDsReadable, Logger: e.logger, Now: e.clock.Now})
 	ctx, cancel := context.WithCancel(itestCtx(t))
 	defer cancel()
 	go func() { _ = h.Run(ctx) }()

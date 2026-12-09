@@ -23,8 +23,11 @@ Rules belong to the organisation (T11-002). There is no authentication yet (deci
 [the designs README](../../designs/README.md)): every request acts as the fixed local principal,
 which owns every rule it creates (`owner_sa_id`) and authors every version and audit event. The
 routes declare `x-permission` `alert.rule.read` (list, get, versions) and `alert.rule.write`
-(create, save, delete, pause, resume) for when permissions arrive; a link also needs `board.read` on its board
-(#393), which the local principal holds.
+(create, save, delete, pause, resume, detach), and every one asks the `core.Authorizer` seam
+before it reads or writes (#530): read on the rule (else the unknown rule's 404), write on its
+owner team, `board.read` on each link a create or save adds or changes. The local principal holds
+every permission (`authz.Local`). The checks of each route, the `403 forbidden` envelope and the
+fixture principals of the tests are in [Authorization](authorization.md).
 
 **Data scope (T16-036).** Before anything is written, a create or save checks that the caller's
 data scope covers the rule's queries. The full tenant scope (the local principal's) covers every
@@ -132,7 +135,7 @@ which lands before any screen shows a link state.
 |---|---|
 | `GET /api/dash/v1/alerting/rules?q&link&board&state&limit&cursor` | 200 `AlertRuleList` (items are `AlertRuleListItem`) |
 | `POST /api/dash/v1/alerting/rules`, optionally with `Idempotency-Key` | 201 `AlertRule` with `ETag` and `Location` (and `Idempotent-Replayed: true` on a replay, [below](#idempotent-create)) |
-| `GET …/rules/{uid}` | 200 `AlertRule` with `ETag`; 404 when the rule read filter drops it ([below](#reading-a-rule)) |
+| `GET …/rules/{uid}` | 200 `AlertRule` with `ETag`; 404 when the caller cannot read it ([below](#reading-a-rule)) |
 | `PUT …/rules/{uid}` with `If-Match` | 200 `{rule, changed}` with `ETag` |
 | `DELETE …/rules/{uid}` with `If-Match` | 204 |
 | `GET …/rules/{uid}/versions?before&limit` | 200 `{items}`, newest first |
@@ -140,6 +143,7 @@ which lands before any screen shows a link state.
 | `POST …/rules/{uid}/pause` with `If-Match` | 200 `{rule, changed}` with `ETag` |
 | `POST …/rules/{uid}/resume` with `If-Match` | 200 `{rule, changed}` with `ETag` |
 | `POST …/rules/preview` | 200 `RulePreview`: a draft's condition query planned as a tick and run over a window ([below](#rule-preview)) |
+| `DELETE …/rules/{uid}/links/{board}/{panel}`, `If-Match` from a reader | 200 `{rule, changed}` with `ETag` for a caller who can read the rule; 204 for a board editor who cannot ([below](#detaching-a-link)) |
 
 A rule reads:
 
@@ -153,11 +157,26 @@ A rule reads:
 }
 ```
 
-**Reading a rule.** `GET …/rules/{uid}` reads the rule in the caller's organisation, then passes
-its id through the rule read filter (`alert.rule.read`, T16-036; `Deps.RuleRead`, which is
-`core.AllRulesReadable` until roles land, D12). A rule the filter drops answers the same 404 as an
-unknown rule. The push link's redirect `GET /a/{uid}/{fp}/{win}` shares this read
-([push links](alert-links.md#the-route)).
+**Reading a rule.** `GET …/rules/{uid}`, its versions and one version ask `alert.rule.read` on the
+rule as their own `READ ONLY` snapshot saw it, its head's owner team included (T16-036, #530), so a
+concurrent move to another team cannot leak the moved head: a rule the caller cannot read answers
+the same 404 as an unknown rule. The push link's redirect `GET /a/{uid}/{fp}/{win}` keeps the rule through
+`authz.ReadFilter` of the same authoriser ([push links](alert-links.md#the-route)). A version's
+`author` is `{kind, name, id?}`: `name` is the author's display name stored with the version
+(`alert_rule_versions.author_name`, migration 24), else "Local user", "System" or "Unknown" by
+kind; `id` is absent for `local` and `system` ([author names](authorization.md#author-names)).
+
+**Detaching a link.** `DELETE …/rules/{uid}/links/{board}/{panel}` (#530) writes the head without
+that link as the next version, authored by the caller, with an `alert_rule.detach` audit event and
+a notification at commit; no data scope check, the board untouched, evaluation state kept
+(T16-030). A caller who can read the rule sends `If-Match` (absent → 428, stale → 409 with
+`current`), needs write on its team or `board.write` on `{board}` (else 403
+`alert.rule.write|board.write`), and gets 200 `{rule, changed}` with `ETag`. A board editor who
+cannot read the rule needs `board.write` on `{board}`; `If-Match` is ignored and the answer is 204
+with no body or `ETag`. A rule managed from its source is 409 `conflict` with `hint.reason`
+`managed`. Every 404 of the route (an unknown rule, a link not on the head, any refusal of a caller
+who cannot read the rule) has one body, "alert rule link not found". The step table is in
+[Authorization](authorization.md#detach).
 
 **Saving.** `If-Match` takes exactly one strong ETag from the last read (`"2"`), checked as the
 contact points check it, before any service call: absent → 428; empty, weak, `*`, a list or two
@@ -182,7 +201,8 @@ is `linked` (at least one link row) or `standalone` (none); `drifted` and `unlin
 (default 50). The order is the head version's time, newest first, then uid ascending; `nextCursor`
 (absent on the last page) is the unpadded base64url of `0x01`, the head time in microseconds
 (big-endian int64) and the uid. `facets` counts `linked` and `standalone` over the rules matching
-`q` and `board`, ignoring `link`. `applied` echoes the filters given.
+`q` and `board`, ignoring `link`. `applied` echoes the filters given. Only the rules the caller can
+read are listed, counted and paged: the predicate is in the SQL (T11-024, #530).
 
 **State (#576 part A).** Each list item is an `AlertRuleListItem`: the summary plus `state`,
 `counts`, `lastEvalAt` and `lastEvalStatus`. `state` is `paused` when the rule is paused, else the
@@ -270,7 +290,11 @@ header (#629): one key per draft, the same on every retry of it. The rule editor
   hours even if the rule has been edited or deleted since; read the rule (`GET …/rules/{uid}`) for
   its current head, or a 404 once deleted. Before the key is looked up, a repeat passes the same
   checks as any create: the `Idempotency-Key` header, the body envelope, the spec's validation
-  passes and the data scope (T16-036); one the caller may no longer make is refused like a create.
+  passes, the data scope (T16-036) and the create's permissions (write on the owner team,
+  `board.read` per link; #530); one the caller may no longer make is refused like a create. The
+  stored answer then replays only to a caller who can read the rule it created, live or deleted
+  (`alert.rule.read`, #530); anyone else gets the same `422 idempotency_key_reused` as another
+  spec, without the rule's uid, `ETag` or body.
   The `tenant` binding check runs only after a key is newly claimed, so a repeat is not refused
   when the tenant binding it names has been removed since the first create.
 - **The same key with another spec** is `422 conflict` "Idempotency-Key was used with another
@@ -291,26 +315,31 @@ header (#629): one key per draft, the same on every retry of it. The rule editor
 | 400 `invalid` "invalid Idempotency-Key" | the create's `Idempotency-Key` is empty, sent twice, longer than 255 or outside U+0021 to U+007E (`hint.reason` `idempotency_key_invalid`) |
 | 400 `invalid` "invalid alert rule" | the spec, with `fields` relative to the spec (`/title rule.text.nul`, `/links/1 rule.links.duplicate`, `/tenant rule.tenant.unknown`) |
 | 403 `scope_denied` | the data scope does not cover the queries |
-| 404 `not_found` | no live rule with the uid in the organisation, a rule the read filter drops (the read), or no such version |
-| 409 `conflict` | a stale `If-Match`, with the current rule |
-| 422 `conflict` | a create's `Idempotency-Key` was used in the last 24 hours with another spec (`hint.reason` `idempotency_key_reused`) |
+| 403 `forbidden` | a missing permission (#530): `hint.reason` the permission, `hint.request_access` `{owner_team}` or `{board}`, and a link's board at `/spec/links/<i>/board` `rule.links.board.forbidden` ([Authorization](authorization.md#404-or-403)) |
+| 404 `not_found` | no live rule with the uid in the organisation, a rule the caller cannot read, or no such version; on the detach route, also a link not on the head and every refusal of a caller who cannot read the rule ("alert rule link not found") |
+| 409 `conflict` | a stale `If-Match`, with the current rule; a detach of a rule managed from its source (`hint.reason` `managed`) |
+| 422 `conflict` | a create's `Idempotency-Key` was used in the last 24 hours with another spec, or its rule cannot be read by the caller (`hint.reason` `idempotency_key_reused`) |
 | 413 | a body over 2 MiB |
-| 428 | `If-Match` missing on `PUT`, `DELETE`, pause or resume |
-| 503 `unavailable` | the configuration store failed, or the rule was saved by a newer server version ("alert rule saved by a newer server version"; nothing is written) |
+| 428 | `If-Match` missing on `PUT`, `DELETE`, pause or resume, or on a detach by a caller who can read the rule |
+| 503 `unavailable` | the configuration store or the authoriser failed, or the rule was saved by a newer server version ("alert rule saved by a newer server version"; nothing is written) |
 
 ## What a write does
 
 One organisation-bound transaction per write; the rule row is the only row locked:
 
-1. Before the transaction: parse, canonicalise, hash, check the data scope.
+1. Before the transaction: parse, canonicalise, hash, check the data scope; a create also asks
+   write on its owner team and `board.read` on each link's board (#530).
 2. Create: with an `Idempotency-Key`, prune expired keys and claim the key; a live key ends the
-   write here (a replay or a 422, [above](#idempotent-create)). Ensure the root folder, insert the head (version 1, ETag 1, a 14-character uid with up to
-   5 attempts, `shard = xxh3(id) % 256`). Save: lock the rule; a stale ETag is 409; an unchanged spec
-   returns the head with nothing written.
+   write here (a replay, if the caller can read its rule, or a 422, [above](#idempotent-create)). Ensure the root folder, insert the head (version 1, ETag 1, a 14-character uid with up to
+   5 attempts, `shard = xxh3(id) % 256`). Save: lock the rule; read (else 404), write on the head's
+   team and on a new team, `board.read` on each added or changed link (else 403); then a stale ETag
+   is 409; an unchanged spec returns the head with nothing written. Delete, pause and resume ask
+   read and write under the lock the same way.
 3. A `tenant` that names no binding of the organisation is `400 rule.tenant.unknown`, rolled back.
 4. Insert the version, move the head (save), rewrite the link rows.
 5. Append the audit event: `alert_rule.create` (the diff adds the whole spec), `alert_rule.update`
-   (the RFC 6902 diff from the locked head's canonical spec), `alert_rule.delete`, or
+   (the RFC 6902 diff from the locked head's canonical spec), `alert_rule.detach` (the diff of the
+   removed link, #530), `alert_rule.delete`, or
    `alert_rule.pause` and `alert_rule.resume` (one `replace` of `/paused`); resource kind
    `alert_rule`, id the uid (T11-017).
 6. `NOTIFY dash_alerting_rules` with `<org id>:<rule id>`, delivered at commit only (a rollback, a
@@ -330,12 +359,17 @@ Cancelling the request rolls back.
 
 ## Later parts
 
-Link states, board-save recompute, drift and re-sync, the link routes, the `drifted` and `unlinked`
-filters (#579; until then the rule editor pins and detaches by saving the spec with `links`
-changed); the backtest (#627); the anomaly and SLO conditions and the fan-out label check against the answer
-(#525; the bound variables, All and the `rule.fanout.partialUse` check are built); team, folder,
-kind, severity and state filters, export and import (#529); permission checks (#530, #393).
-Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
+**Shipped with #530.** The detach route (`DELETE …/rules/{uid}/links/{board}/{panel}`, used by the
+panel list's Detach) and the permission checks of every rule, history and overlay route behind the
+`core.Authorizer` seam, answered by `authz.Local` until roles land ([Authorization](authorization.md)).
+
+**Still to come.** Link states, board-save recompute, drift and re-sync, the pin route
+(`POST …/rules/{uid}/links`) and the `drifted` and `unlinked` filters (#579; until then the rule
+editor pins, and detaches from its own page, by saving the spec with `links` changed); the backtest
+(#627); the anomaly and SLO conditions and the fan-out label check against the answer (#525; the
+bound variables, All and the `rule.fanout.partialUse` check are built); team, folder, kind, severity
+and state filters, export and import (#529); roles, grants and teams behind the seam, sign-in and
+service accounts (#391, #392, #393, #60). Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
 [evaluator loop](alert-evaluator.md) (#569) and the [PulsusDB query source](alert-query-source.md)
 (#570).
 
@@ -375,7 +409,8 @@ ALR-060 to ALR-063):
 `unit:rule-query-hash` (`server/internal/alertlinks/hash_test.go`,
 `client/src/alerts/links/{hash,sha256}.test.ts`); `unit:rule-scope-gate`; `unit:rule-routes`, `TestRulePauseRoutes`, `TestRuleIfMatchStrict` and
 `unit:rule-permission-declared` (`server/internal/gateway`); `TestAlertLinkDenied` (the read
-filter on the read and on the push link, `alertlink_test.go`); `itest:rule-store`
+gate on the read and on the push link, `alertlink_test.go`); `TestDetachRouteUnit` and
+`itest:rule-link-rbac` (`rulelinkrbac_itest_test.go`, [Authorization](authorization.md#tests)); `itest:rule-store`
 (`server/internal/alerting/rules/rules_itest_test.go`, PostgreSQL 15 and 16) and
 `TestRulePauseResume` (`pause_itest_test.go`: the flag, the ETag, the audit events, the notifications,
 an unchanged repeat and a stale ETag); `unit:rule-create-idempotency-key`

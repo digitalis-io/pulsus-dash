@@ -170,10 +170,11 @@ func (s *Service) readable(ctx context.Context, rc *core.RequestCtx, tx *store.O
 		if err != nil {
 			return nil, err
 		}
-		var undecided []uuid.UUID
+		// Each undecided rule as this snapshot sees it (its head's owner team, #530).
+		var undecided []core.RuleAuthzRef
 		for _, l := range batch {
-			if _, ok := allowed[l.Rule]; !ok && !slices.Contains(undecided, l.Rule) {
-				undecided = append(undecided, l.Rule)
+			if _, ok := allowed[l.Rule]; !ok && !slices.ContainsFunc(undecided, func(r core.RuleAuthzRef) bool { return r.ID == l.Rule }) {
+				undecided = append(undecided, core.RuleAuthzRef{ID: l.Rule, UID: l.UID, OwnerTeam: l.OwnerTeam})
 			}
 		}
 		if len(undecided) > 0 {
@@ -181,8 +182,8 @@ func (s *Service) readable(ctx context.Context, rc *core.RequestCtx, tx *store.O
 			if err != nil {
 				return nil, err
 			}
-			for _, id := range undecided {
-				allowed[id] = slices.Contains(ok, id)
+			for _, r := range undecided {
+				allowed[r.ID] = slices.Contains(ok, r.ID)
 			}
 		}
 		for _, l := range batch {

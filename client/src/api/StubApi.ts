@@ -97,6 +97,7 @@ import {
 import type {
   AlertRule,
   CreatedAlertRule,
+  DetachOutcome,
   BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
@@ -1105,6 +1106,16 @@ export class StubApi implements Api {
     return settle(() => {
       r.remove(uid, etag);
     });
+  }
+
+  async detachAlertRuleLink(
+    uid: string,
+    etag: string | null,
+    board: string,
+    panel: string,
+  ): Promise<DetachOutcome> {
+    const r = await this.rules();
+    return settle(() => r.detach(uid, etag, board, panel));
   }
 
   async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {

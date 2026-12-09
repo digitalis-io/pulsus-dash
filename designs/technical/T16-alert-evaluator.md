@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.26-rc · 2026-12-09 |
+| **Version** | 1.27-rc · 2026-12-09 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1405,10 +1405,13 @@ and a typed `condition`. Nothing is added to the board spec.
 | Board restored / panel restored | Unchanged | Recomputed | Unchanged |
 | Panel or board duplicated | Unchanged | No new row (new panel ids) | Unchanged |
 
-Until #579's link routes (`POST …/rules/{uid}/links`, `DELETE …/links/{board}/{panel}`), the client
-pins and detaches by saving the spec with only `links` changed (`PUT …/rules/{uid}` with
-`If-Match`; #528): the same versioning, and the same T16-030 effect (no evaluation change, state
-kept). A stale ETag re-applies the pin or detach to the current version, never the old spec.
+Detach uses its route, `DELETE …/rules/{uid}/links/{board}/{panel}` (#530, §5.3): a caller who can
+read the rule sends `If-Match` and gets the save (200); a board editor who cannot read it detaches
+by `board.write` alone, `If-Match` ignored (the current head), and gets 204 with no content. Until
+#579's pin route (`POST …/rules/{uid}/links`), the client pins by saving the spec with only `links`
+changed (`PUT …/rules/{uid}` with `If-Match`; #528): the same versioning, and the same T16-030
+effect (no evaluation change, state kept). A stale ETag re-applies the pin or detach to the current
+version, never the old spec.
 
 #### T16-030 — Links are not evaluation input
 **MUST** — The evaluator, backtest, router and notifier MUST load the rule spec without `links`.
@@ -1513,7 +1516,7 @@ creates all or none.
 
 | Interface | Purpose |
 |---|---|
-| `GET/POST/PUT /api/dash/v1/alerting/rules`, `…/rules/{id}/versions` | CRUD, versions (JSON; T11 versioning). A create may carry an `Idempotency-Key` (#629; 1–255 visible ASCII characters): the organisation's key is kept 24 h with the SHA-256 of the canonical spec; the create's 201 answer (uid, ETag, body) is stored with it in the create's transaction, and a repeat with the same spec writes nothing and answers that 201 verbatim with `Idempotent-Replayed: true`, even after the rule is edited or deleted; another spec is 422 `idempotency_key_reused`; concurrent repeats wait on the key's claim and replay (T11 §4.6 `alert_rule_idempotency`) |
+| `GET/POST/PUT /api/dash/v1/alerting/rules`, `…/rules/{id}/versions` | CRUD, versions (JSON; T11 versioning). A create may carry an `Idempotency-Key` (#629; 1–255 visible ASCII characters): the organisation's key is kept 24 h with the SHA-256 of the canonical spec; the create's 201 answer (uid, ETag, body) is stored with it in the create's transaction, and a repeat with the same spec writes nothing and answers that 201 verbatim with `Idempotent-Replayed: true`, even after the rule is edited or deleted, to a caller with `alert.rule.read` on the stored rule (live or deleted; #530), otherwise 422 `idempotency_key_reused` with no body, uid or ETag; another spec is 422 `idempotency_key_reused`; concurrent repeats wait on the key's claim and replay (T11 §4.6 `alert_rule_idempotency`) |
 | `POST /api/dash/v1/alerting/rules/prefill` | `{viewport query, entity, context, source?: {board, panel, refs, vars, filters}, promote?: {ref, steps}}` → draft rule (one per step when promoting) with kind (SLO burn if the entity has an SLO), suggested threshold from the visible data, route from owner, runbook and, with `source`, the link of §4.17 |
 | `POST /api/dash/v1/alerting/rules/preview` | `{draft, from, to}` → the draft's condition ref planned as a tick of the saved rule (the evaluator's planner, `PlanWith`, in the interactive class) and run as a range query on the exact grid of the planned step (`planned`, `window`, range frames). No verdict; the backtest is `…/alerting/backtest`. `alert.rule.write`; at most 256 KiB, 7 d steps and 11 000 steps; every refusal before the run makes no PulsusDB call (#528) |
 | `POST /api/dash/v1/alerting/rules/blast-radius` | Template → instantiation count + currently-breaching list |
@@ -1683,7 +1686,7 @@ stores ship.
 | `GET` / `PUT` (If-Match) / `DELETE …/rules/{uid}` | `alert.rule.read` / `alert.rule.write` | Head with `linkStatus[]`; `409` on a stale ETag; `409 managed` per T11-019 |
 | `GET …/rules/{uid}/versions`, `…/versions/{n}` | `alert.rule.read` | Versions (ALR-046), link changes included |
 | `POST …/rules/{uid}/links` `{board, panel, refs}` or `{board, newPanel: true}` | `alert.rule.write` + `board.read` (`board.write` for `newPanel`) | Pin (ALR-101); a new version |
-| `DELETE …/rules/{uid}/links/{board}/{panel}` (If-Match) | `alert.rule.write`, or `board.write` on `{board}` | Detach (ALR-101); a new version authored by the caller |
+| `DELETE …/rules/{uid}/links/{board}/{panel}` (If-Match) | `alert.rule.write`; `x-permission-any: [alert.rule.write, board.write]` (`board.write` on `{board}`) | Detach (ALR-101, #530); a new version authored by the caller, audit `alert_rule.detach`. A caller who can read the rule needs `If-Match` and gets 200 with the save; a board-write-only caller gets 204 with no content, `If-Match` ignored. A rule the caller cannot read answers 404 (unknown rule, link not on the head and every refusal of such a caller: one body); `409 managed` per T11-019 |
 | `GET …/rules/{uid}/links/{board}/{panel}/drift` | `alert.rule.read` + `board.read` | Both query sets and their diff (ALR-096) |
 | `POST …/rules/{uid}/links/{board}/{panel}/resync` (If-Match) | `alert.rule.write` + `board.read` | Re-sync from the board head (ALR-096); a new version |
 | `GET …/alerting/boards/{uid}/overlays?from=&to=` | `board.read` (rules filtered by `alert.rule.read`) | Panel overlays (T16-035) |
@@ -1732,8 +1735,9 @@ the BFF.
 
 #### T16-036 — Authoring and link permissions
 **MUST** — Every route of §5.3 MUST declare its `x-permission` and check it before any read or
-write; a link to a board MUST also check `board.read` on that board at save, pin and re-sync, and
-`board.write` for a new panel. Detach MUST pass with `alert.rule.write` on the rule or `board.write`
+write; a link to a board MUST also check `board.read` on that board at pin and re-sync, at save on
+each link the save adds or changes (its board and panel new to the head, or its `refs` or `source`
+changed; #530), and `board.write` for a new panel. Detach MUST pass with `alert.rule.write` on the rule or `board.write`
 on the link's board. A rule MUST NOT be created or re-synced when the caller's data scope does not
 cover its queries (T16-023 at save, not only at evaluation). Overlays, facets and counts MUST
 exclude rules the caller cannot read. Under D12 the local principal holds every permission; the
@@ -1926,6 +1930,7 @@ credentials.
 | 1.24-rc | 2026-12-08 | #645 (part B of #577), [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md): T16-018 the Watchdog is a synthetic per-organisation rule whose tick commits in its own fenced transaction; the dispatcher's `@heartbeat` send schedule (targets P = 60 s − W apart, freshness decided at the enqueue statement's clock) replaces the dedicated route; parked jobs with strict expiry; T16-006 names the heartbeat's leader writes; T16-039 `pipeline.heartbeat` and `pipeline.deploymentHeartbeat`; the alert pack moves to #659 |
 | 1.25-rc | 2026-12-08 | #633: T16-015 as built (integration and host limits, host limits empty until measured; admission and send logs; no overtaking until a digest's body is frozen; lossless splits; an unknown host fails closed; email digest mode; test and meta jobs exempt; capability-gated activation, the atomic deactivation, digest jobs invisible to N−1, the rollback procedure); T16-017 the `rate_limits_inactive` kind; §10 `itest:rate-limit-digest`, `itest:email-digest`, `itest:rate-limit-activation` |
 | 1.26-rc | 2026-12-09 | #640: §4.3 acks belong to an episode (the `episode` trigger), the ack transaction, Normal-only deletion; T16-026 an unfenced flag transition (as ADR-0073) delivered as `alerts.ack` frames in commit order; §4.8 the ack as a second outbox writer, consumed without folding, cutoff and cutover unchanged; §4.15 the v1 JSON feed as built; §4.16 MTTA per rule; §5.1 the ack and unack routes, the feed's upgrade, the summary's `acked` and `mttaMs`. Historical replay (`state-at`) moves to #666 |
+| 1.27-rc | 2026-12-09 | #530: T16-036 checks `board.read` at save on each link the save adds or changes; §4.17 and §5.3 the detach route ships (`x-permission-any`, 200 for readers, 204 with `If-Match` ignored for board-write-only callers, `alert_rule.detach`; unreadable rules answer 404), the "until #579" note keeps pin only; §5.1 a keyed replay needs `alert.rule.read` on the stored rule, otherwise 422 with no body |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

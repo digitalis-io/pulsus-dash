@@ -5,10 +5,12 @@
  * "● 🔇 Firing·Silenced 2"; the panel menu's "Alerts (2)" and the Inspector's Alerts section list
  * the same rows (state, title, severity, chip, link state); a stat panel shows its badge; a 503
  * clears every badge and row; the screens pass axe in both themes. The chart layer (lines, lanes,
- * glyphs) is part B. Chromium only.
+ * glyphs) is part B. #530: a rule linked to p1 that the caller cannot read (the overlay read
+ * filters it out) leaves no trace on the panel; Detach on a readable rule goes through the link
+ * route and the server's rule loses the link. Chromium only.
  */
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import {
   boardUrl,
@@ -211,3 +213,143 @@ test.describe('e2e:panel-alert-overlays (fake)', () => {
     );
   });
 });
+
+const RULES_API = '/api/dash/v1/alerting/rules';
+
+/** A threshold rule over p1's query linked to the board's panel p1; returns its uid. */
+async function linkedRule(request: APIRequestContext, board: string): Promise<string> {
+  const r = await request.post(RULES_API, {
+    data: {
+      spec: {
+        title: `linked ${crypto.randomUUID()}`,
+        ownerTeam: 'payments',
+        kind: 'threshold',
+        queries: [{ ref: 'A', lang: 'promql', text: 'histogram_quantile(0.99, x)' }],
+        condition: { type: 'threshold', ref: 'A', op: 'above', value: 1.5 },
+        interval: '1m',
+        for: '5m',
+        severity: 'SEV2',
+        links: [
+          {
+            board,
+            panel: 'p1',
+            refs: ['A'],
+            origin: true,
+            source: {
+              boardVersion: 1,
+              queryHash: 'sha256:7963f53dd069e91c26e85fa0a3de478e2ecf40df3ae2a58261078675437c796a',
+            },
+          },
+        ],
+      },
+    },
+  });
+  expect(r.status()).toBe(201);
+  return ((await r.json()) as { uid: string }).uid;
+}
+
+async function deleteRule(request: APIRequestContext, uid: string): Promise<void> {
+  const r = await request.get(`${RULES_API}/${uid}`);
+  if (r.status() !== 200) return;
+  const { etag } = (await r.json()) as { etag: string };
+  await request.delete(`${RULES_API}/${uid}`, { headers: { 'If-Match': `"${etag}"` } });
+}
+
+test.describe('e2e:panel-alert-overlays (#530)', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF, viewport: { width: 1440, height: 900 } });
+
+  test('unreadable linked rule shows nothing', async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const made: { uid: string | null } = { uid: null };
+    // The server filters the unreadable rule out of the overlay read (T16-035): rules [].
+    await page.route(OVERLAYS, async (route: Route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ board: 'b', from: K_FROM, to: K_TO, rules: [] }),
+      });
+    });
+    try {
+      await withBoard(
+        page,
+        request,
+        'alerts unreadable',
+        KINDS,
+        (uid) => boardUrl(uid, K_FROM, K_TO),
+        async () => {
+          const uid = /\/board\/([a-z0-9-]+)/.exec(page.url())?.[1] ?? '';
+          made.uid = await linkedRule(request, uid);
+          await page.getByRole('button', { name: 'Refresh now' }).click();
+          await expect(panel(page, 'p1').locator('[data-plot], canvas').first()).toBeVisible();
+          await expect(badge(page, 'p1')).toHaveCount(0);
+          await panel(page, 'p1').getByRole('button', { name: 'Panel menu: p99 latency' }).click();
+          await expect(page.getByRole('menu')).toBeVisible();
+          // No rule: the menu has no Alerts entry (#526 shows it from one rule up).
+          await expect(page.getByRole('menuitem', { name: /^Alerts \(/ })).toHaveCount(0);
+          await page.keyboard.press('Escape');
+          await inspectP(page);
+          await expect(heading(page)).toHaveText('p99 latency');
+          await expect(page.locator('[data-inspector] [data-alert-rule]')).toHaveCount(0);
+          // #526 part B draws the line and the lane from the same rules: none here.
+          await expect(
+            panel(page, 'p1').locator('[data-alert-line], [data-alert-lane]'),
+          ).toHaveCount(0);
+        },
+      );
+    } finally {
+      if (made.uid !== null) await deleteRule(request, made.uid);
+    }
+  });
+
+  test('Detach goes through the link route', async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const made: { uid: string | null } = { uid: null };
+    await page.route(OVERLAYS, async (route: Route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          board: 'b',
+          from: K_FROM,
+          to: K_TO,
+          rules: made.uid === null ? [] : [{ ...rule1(), uid: made.uid }],
+        }),
+      });
+    });
+    try {
+      await withBoard(
+        page,
+        request,
+        'alerts detach',
+        KINDS,
+        (uid) => boardUrl(uid, K_FROM, K_TO),
+        async () => {
+          const uid = /\/board\/([a-z0-9-]+)/.exec(page.url())?.[1] ?? '';
+          const ruleUid = await linkedRule(request, uid);
+          made.uid = ruleUid;
+          await page.getByRole('button', { name: 'Refresh now' }).click();
+          await expect(badge(page, 'p1')).toHaveCount(1);
+          await panel(page, 'p1').getByRole('button', { name: 'Panel menu: p99 latency' }).click();
+          await page.getByRole('menuitem', { name: 'Alerts (1)' }).click();
+          const list = page.getByRole('dialog', { name: 'Alerts: p99 latency' });
+          await list.getByRole('button', { name: 'Detach' }).click();
+          const deleted = page.waitForResponse(
+            (r) => r.request().method() === 'DELETE' && r.url().includes(`/links/${uid}/p1`),
+          );
+          await list.getByRole('button', { name: 'Detach from this panel' }).click();
+          expect((await deleted).status()).toBe(200);
+          const head = await request.get(`${RULES_API}/${ruleUid}`);
+          expect(((await head.json()) as { linkStatus: unknown[] }).linkStatus).toEqual([]);
+        },
+      );
+    } finally {
+      if (made.uid !== null) await deleteRule(request, made.uid);
+    }
+  });
+});
+
+/** The overlay of a readable linked rule on p1. */
+function rule1(): Rule {
+  return rule('r', 'linked rule', 'p1');
+}

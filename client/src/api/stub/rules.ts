@@ -9,6 +9,7 @@
  */
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { checkRuleSpec } from '../../alerts/spec';
+import { detachFromPanel } from '../../alerts/linkIntent';
 import { canonicalJson } from '../../boards/spec';
 import type { StubLinkedRule } from './overlays';
 import type { Completeness } from '../../data/decode';
@@ -18,6 +19,7 @@ import {
   RuleConflictError,
   type AlertRule,
   type CreatedAlertRule,
+  type DetachOutcome,
   type AlertRuleListItem,
   type AlertRuleSummary,
   type ContactPointPage,
@@ -291,6 +293,25 @@ export class StubRules {
     };
     this.rules.set(uid, r);
     return { rule: this.rule(r), changed: true };
+  }
+
+  /**
+   * As the server's detach (#530 §4): the stub's caller reads every rule, so it needs If-Match (a
+   * null `etag` is 428 `invalid`, a stale one `RuleConflictError`); a link not on the head is
+   * `notFound`; the head without the link is the next version.
+   */
+  detach(uid: string, etag: string | null, board: string, panel: string): DetachOutcome {
+    const head = this.head(uid);
+    if (etag === null) throw new ApiError('invalid', 'If-Match is required');
+    if (etag !== String(head.version)) throw new RuleConflictError(this.rule(head), null);
+    const spec = detachFromPanel(head.spec, board, panel);
+    if ((spec.links ?? []).length === (head.spec.links ?? []).length) {
+      throw new ApiError('notFound', 'alert rule link not found');
+    }
+    const r: Stored = { uid, version: head.version + 1, updatedAt: this.tick(), spec };
+    this.rules.set(uid, r);
+    const rule = this.rule(r);
+    return { kind: 'saved', rule, changed: true, etag: rule.etag };
   }
 
   remove(uid: string, etag: string): void {
