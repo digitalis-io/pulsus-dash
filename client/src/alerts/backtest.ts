@@ -301,8 +301,11 @@ export function contextKey(i: ContextInputs): readonly unknown[] {
 }
 
 export interface BacktestContextRun {
+  /** This key's answer; null before it, after a failure, or when nothing is asked. */
   readonly data: BacktestContext | null;
   readonly error: unknown;
+  /** Asked and not yet answered. */
+  readonly pending: boolean;
 }
 
 /** The backtest's context for `i` (null: nothing to ask yet). */
@@ -330,7 +333,7 @@ export function useBacktestContext(i: ContextInputs | null): BacktestContextRun 
     retry: false,
     staleTime: STALE_MS,
   });
-  return { data: q.data ?? null, error: q.error };
+  return { data: q.data ?? null, error: q.error, pending: i !== null && q.isPending };
 }
 
 /** A backtest's state. */
@@ -344,6 +347,12 @@ export type BacktestStatus =
   | 'contextError'
   | 'ready';
 
+/**
+ * A backtest's state. `contextLoading` and `contextError`: the data and the simulation are ready
+ * but the context (routing and incidents) is not; `error` then holds the context's failure. Until
+ * the context answers, or when it is not asked (no title), the figures that need it are null:
+ * pages per month, matched, incidents and the lead time.
+ */
 export interface BacktestRun {
   readonly status: BacktestStatus;
   /** The joined data, with each series' past for a change condition. */
@@ -448,16 +457,19 @@ export function useBacktest(
     return figuresOf(simulation, data, {
       history: ctx?.history ?? { available: false },
       routing: ctx === null ? null : { groups: ctx.groups, seriesGroups: ctx.seriesGroups },
-      ruleLabels: {},
+      ruleLabels: JSON.parse(labelsKey) as Record<string, string>,
       notify,
     });
-  }, [simulation, data, ctx, notify]);
-  const error: unknown = main.error ?? (overMs > 0 ? past.error : null);
+  }, [simulation, data, ctx, notify, labelsKey]);
+  const dataError: unknown = main.error ?? (overMs > 0 ? past.error : null);
+  const error: unknown = dataError ?? (ctxInputs !== null ? context.error : null);
   let status: BacktestStatus = 'ready';
   if (tooMany) status = 'tooManyTicks';
   else if (!enabled) status = 'idle';
-  else if (error !== null) status = 'error';
+  else if (dataError !== null) status = 'error';
   else if (joined === 'noData') status = 'noData';
   else if (data === null || (overMs > 0 && pastData === undefined)) status = 'loading';
+  else if (ctxInputs !== null && context.error !== null) status = 'contextError';
+  else if (ctxInputs !== null && context.pending) status = 'contextLoading';
   return { status, data, error, context: ctx, simulation, figures };
 }

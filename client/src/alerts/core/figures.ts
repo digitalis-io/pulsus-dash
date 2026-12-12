@@ -5,12 +5,13 @@
  * - `fired` and `markers`: the history records entering Firing.
  * - `spans`: each instance's [enter Firing, leave Firing), an open one ending at the window's end.
  * - `matched` / `incidents`: an incident (open: ending at the window's end) is matched when a span
- *   overlaps [start − 30 min, end] and the span's series has no `entity_id` or one of the
- *   incident's entities; null when the history is unavailable.
+ *   overlaps [start − 30 min, end] and the span's instance has no `entity_id` or one of the
+ *   incident's entities; the instance's labels are the rule's over its series' (the placeholder's
+ *   the rule's), as the context route reads them. Null when the history is unavailable.
  * - `unmatchedFirings`: the spans that match no incident (all of them when unavailable).
  * - `medianLeadMs`: the median over matched incidents of start − the first matching span's start.
  * - `pagesPerMonth`: the pages the notification groups would have sent, per 30 days, rounded to
- *   0.1 (0 when the rule does not notify). Each group follows its members' outbox records: a
+ *   0.1; 0 when the rule does not notify, null while the routing is unknown. Each group follows its members' outbox records: a
  *   member is active while its last outbox state is firing, nodata or error; a group opening
  *   flushes after its wait, then every interval, paging when its active set changed or the repeat
  *   interval passed, and closes at a flush with nobody active. Flushes after the window's end are
@@ -113,9 +114,14 @@ export function figures(s: Simulation, d: BacktestData, ctx: FiguresContext): Fi
       spans.push({ series: run.series, from: Math.max(open, d.startMs), to: windowEnd });
   }
   const base = { fired: markers.length, markers, spans };
-  const pagesPerMonth = ctx.notify
-    ? Math.round((pages(s, d, ctx, windowEnd) * MONTH_MS * 10) / (d.n * d.stepMs)) / 10
-    : 0;
+  const routing = ctx.routing;
+  let pagesPerMonth: number | null = 0;
+  if (ctx.notify) {
+    pagesPerMonth =
+      routing === null
+        ? null
+        : Math.round((pages(s, d, routing, windowEnd) * MONTH_MS * 10) / (d.n * d.stepMs)) / 10;
+  }
   const h = ctx.history;
   if (!h.available) {
     return {
@@ -127,7 +133,11 @@ export function figures(s: Simulation, d: BacktestData, ctx: FiguresContext): Fi
       pagesPerMonth,
     };
   }
-  const entityOf = (series: number): string | undefined => d.series[series]?.labels['entity_id'];
+  // The instance's entity as the context route reads it: the rule's labels over the series'
+  // (the placeholder has only the rule's).
+  const ruleEntity = ctx.ruleLabels['entity_id'];
+  const entityOf = (series: number): string | undefined =>
+    ruleEntity ?? (series < 0 ? undefined : d.series[series]?.labels['entity_id']);
   const spanMatched = new Uint8Array(spans.length);
   const leads: number[] = [];
   for (const inc of h.incidents) {
@@ -167,7 +177,7 @@ function median(xs: readonly number[]): number | null {
  * put in tick order once (a counting sort by tick: every record is at a tick), then handed to the
  * groups of their instance.
  */
-function pages(s: Simulation, d: BacktestData, ctx: FiguresContext, windowEnd: number): number {
+function pages(s: Simulation, d: BacktestData, routing: Routing, windowEnd: number): number {
   const tickOf = (t: number): number =>
     Math.min(d.n, Math.max(0, Math.round((t - d.startMs) / d.stepMs)));
   const starts = new Int32Array(d.n + 2);
@@ -193,7 +203,6 @@ function pages(s: Simulation, d: BacktestData, ctx: FiguresContext, windowEnd: n
       recs[at] = r;
     }
   });
-  const routing = ctx.routing ?? { groups: [], seriesGroups: [] };
   const lists: number[][] = routing.groups.map(() => []);
   const groupsOf = s.runs.map(
     (run) => routing.seriesGroups[run.series < 0 ? d.series.length : run.series] ?? [],
