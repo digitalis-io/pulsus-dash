@@ -112,7 +112,10 @@ export function LinkCell({
 }): JSX.Element {
   if ((links.drifted ?? 0) > 0) {
     return (
-      <span className={cx(styles['chip'], styles['chipDrifted'])} data-link="drifted">
+      <span
+        className={cx(styles['chip'], styles['chipState'], StateEncoding.watch.className)}
+        data-link="drifted"
+      >
         {ta('alerts.link.drifted')}
       </span>
     );
@@ -120,7 +123,10 @@ export function LinkCell({
   if ((links.unlinked ?? 0) > 0) {
     const reason = links.reason === undefined ? '' : ta(REASON_KEY[links.reason]);
     return (
-      <span className={cx(styles['chip'], styles['chipUnlinked'])} data-link="unlinked">
+      <span
+        className={cx(styles['chip'], styles['chipState'], StateEncoding.unknown.className)}
+        data-link="unlinked"
+      >
         {ta('alerts.link.unlinked', { reason }).replace(/ · $/, '')}
       </span>
     );
