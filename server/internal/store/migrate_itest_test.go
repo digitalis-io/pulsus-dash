@@ -4,7 +4,10 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io/fs"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -14,6 +17,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/migrations"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -324,6 +328,95 @@ func TestFollowUpIndexes(t *testing.T) {
 				lo.Format(time.RFC3339)+"') TO ('"+lo.AddDate(0, 1, 0).Format(time.RFC3339)+"')")
 			if n := unattached(); n != 0 || state() != want {
 				t.Errorf("a later leaf: %d leaves without the index, state %s", n, state())
+			}
+		})
+	}
+}
+
+// schema25Claim is the create's key claim of the schema-25 binary (#629), verbatim: it never reads
+// alert_rule_batch_idempotency.
+const schema25Claim = `INSERT INTO alert_rule_idempotency (org_id, idem_key, request_hash, rule_id, created_at)
+VALUES ($1, $2, $3, $4, now())
+ON CONFLICT (org_id, idem_key) DO UPDATE
+  SET request_hash = EXCLUDED.request_hash, rule_id = EXCLUDED.rule_id, created_at = EXCLUDED.created_at,
+      rule_uid = NULL, etag = NULL, response = NULL
+  WHERE alert_rule_idempotency.created_at <= now() - interval '24 hours'
+RETURNING rule_id`
+
+// TestBatchKeyMixedVersion (T11-012, #527 §3.1, review r5 #7): alert_rule_batch_idempotency beside
+// a schema-25 binary. Its create claims keys as before, a fresh one and one an expired batch row
+// holds alike, and leaves the batch rows alone; this binary's batch refuses a key live on a create
+// (422) and reclaims it once that row has expired. A batch row answered without its uids is refused.
+func TestBatchKeyMixedVersion(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatalf("migrate: %v", err)
+			}
+			app, err := store.Open(ctx, db.AppURL, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(app.Close)
+			st, err := app.InstallState(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			org := st.BootstrapOrg
+			rc := &core.RequestCtx{Org: org, Actor: core.LocalActor(), RequestID: "itest-mixed", Principal: core.LocalPrincipal, Scope: core.FullTenantScope()}
+			svc := rules.New(app, nil)
+			spec, err := os.ReadFile("../../../wire/fixtures/alert-rule-spec/valid-standalone.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			rule, err := svc.CreateRule(ctx, rc, spec)
+			if err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			batchRow := func(key, age string) {
+				storetest.Exec(t, db.SuperURL, `INSERT INTO alert_rule_batch_idempotency (org_id, idem_key, request_hash, created_at, rule_uids, response)
+					VALUES ($1, $2::text, sha256(convert_to($2::text, 'UTF8')), now() - $3::interval, ARRAY[$4::text], '\x7b7d')`, uuid.UUID(org), key, age, rule.UID)
+			}
+			batchRow("k-live", "1 minute")
+			batchRow("k-expired", "25 hours")
+			expiredAt := storetest.QueryString(t, db.SuperURL, "SELECT created_at::text FROM alert_rule_batch_idempotency WHERE idem_key = 'k-expired'")
+
+			// The schema-25 create: a fresh key, then the key an expired batch row holds.
+			for _, key := range []string{"k-fresh", "k-expired"} {
+				storetest.OrgExec(t, db.AppURL, org, schema25Claim, uuid.UUID(org), key, make([]byte, 32), rule.ID)
+				if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM alert_rule_idempotency WHERE idem_key = $1 AND created_at > now() - interval '1 hour'", key); n != 1 {
+					t.Fatalf("%s: %d live create rows, want 1", key, n)
+				}
+			}
+			if got := storetest.QueryString(t, db.SuperURL, "SELECT created_at::text FROM alert_rule_batch_idempotency WHERE idem_key = 'k-expired'"); got != expiredAt {
+				t.Fatalf("the expired batch row moved: %s, want %s", got, expiredAt)
+			}
+
+			render := func(rs []core.AlertRule) ([]byte, error) { return []byte(`{"rules":[]}`), nil }
+			specs := []json.RawMessage{spec}
+			if _, err := svc.CreateRules(ctx, rc, specs, "k-expired", render); !errors.Is(err, core.ErrIdempotencyKeyReused) {
+				t.Fatalf("batch on a live create key: %v, want ErrIdempotencyKeyReused", err)
+			}
+			storetest.Exec(t, db.SuperURL, "UPDATE alert_rule_idempotency SET created_at = now() - interval '25 hours' WHERE idem_key = 'k-expired'")
+			res, err := svc.CreateRules(ctx, rc, specs, "k-expired", render)
+			if err != nil || res.Replayed || len(res.Rules) != 1 {
+				t.Fatalf("batch after the create row expired: %+v %v, want one new rule", res, err)
+			}
+			if n := storetest.QueryInt(t, db.SuperURL, `SELECT count(*) FROM alert_rule_batch_idempotency WHERE idem_key = 'k-expired'
+				AND created_at > now() - interval '1 hour' AND rule_uids = ARRAY[$1::text]`, res.Rules[0].UID); n != 1 {
+				t.Fatalf("%d reclaimed batch rows, want 1", n)
+			}
+			// An answer needs its uids.
+			if code := storetest.OrgExecCode(t, db.AppURL, org, `INSERT INTO alert_rule_batch_idempotency (org_id, idem_key, request_hash, response)
+				VALUES ($1, 'k-bad', sha256('x'::bytea), '\x7b7d')`, uuid.UUID(org)); code != "23514" {
+				t.Fatalf("answered row without uids: %q, want 23514", code)
 			}
 		})
 	}

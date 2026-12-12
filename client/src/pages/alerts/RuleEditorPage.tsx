@@ -18,6 +18,7 @@ import {
   draftFromSpec,
   emptyDraft,
   isDirty,
+  isPrefill,
   OWNER_TEAM_KEY,
   specFromDraft,
   type ExplorePrefill,
@@ -33,7 +34,13 @@ import {
   useRulePreviewRun,
 } from '../../alerts/preview';
 import { checkRuleSpec } from '../../alerts/spec';
-import { isApiError, RuleConflictError, type AlertRule, type FieldError } from '../../api/types';
+import {
+  isApiError,
+  ReplayForbiddenError,
+  RuleConflictError,
+  type AlertRule,
+  type FieldError,
+} from '../../api/types';
 import { useApi, useSession } from '../../app/providers';
 import { t } from '../../i18n/t';
 import { ta, type AlertsMessageId } from '../../alerts/t';
@@ -58,18 +65,13 @@ import { ConflictDialog, DeleteDialog, LeaveGuard, UncertainCreate } from './Rul
 import { RulePreview } from './RulePreview';
 import { RuleQueriesField } from './RuleQueriesField';
 import { BoardsCard, DetailsCard, NotificationsCard, RowsCard } from './RuleSideCards';
+import { SeriesMatcher } from './SeriesMatcher';
 import { LinkChip } from './RulesPage';
 
 /** What a create or a pin hands the next page in navigation state. */
 interface EditorNavState {
   readonly prefill?: ExplorePrefill;
   readonly saved?: number;
-}
-
-function isPrefill(v: unknown): v is ExplorePrefill {
-  if (typeof v !== 'object' || v === null) return false;
-  const p = v as Record<string, unknown>;
-  return (p['lang'] === 'promql' || p['lang'] === 'logql') && typeof p['query'] === 'string';
 }
 
 function navState(v: unknown): EditorNavState {
@@ -325,6 +327,11 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       setConflict(e.current);
       return;
     }
+    if (isApiError(e, 'invalid') && e.fields.length === 0) {
+      // A refusal without fields (a 413: the body is too large, #527).
+      setMessage(ta('alerts.editor.failed', { message: e.message }));
+      return;
+    }
     if (isApiError(e, 'invalid')) {
       setSubmitted(true);
       setServerErrors(e.fields);
@@ -333,6 +340,11 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     }
     if (isApiError(e, 'scopeDenied')) {
       setMessage(ta('alerts.editor.scopeDenied'));
+      return;
+    }
+    if (e instanceof ReplayForbiddenError) {
+      // The lost attempt was saved, but its rule can no longer be read (#527).
+      setMessage(ta('alerts.savedHidden'));
       return;
     }
     if (
@@ -642,6 +654,20 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
             errorOf={errorOf}
           />
           <ConditionBuilder draft={draft} onChange={update} errorOf={errorOf} />
+          {arrived.prefill !== undefined && (
+            <SeriesMatcher
+              {...(arrived.prefill.entityId === undefined
+                ? {}
+                : { entityId: arrived.prefill.entityId })}
+              {...(arrived.prefill.series === undefined
+                ? {}
+                : { labels: arrived.prefill.series.labels })}
+              keep={draft.keep}
+              onKeep={(keep) => {
+                update({ keep });
+              }}
+            />
+          )}
         </div>
         <div className={cx(styles['sideCol'])}>
           <DetailsCard

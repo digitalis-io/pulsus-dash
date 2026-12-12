@@ -1,0 +1,250 @@
+package rules
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/zeebo/xxh3"
+
+	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+)
+
+// CreateRule validates spec and writes the rule at version 1 in the organisation's root folder,
+// owned by the caller, with its link rows, an alert_rule.create audit event whose diff adds the
+// whole spec, and a notification at commit.
+func (s *Service) CreateRule(ctx context.Context, rc *core.RequestCtx, raw []byte) (core.AlertRule, error) {
+	res, err := s.CreateRuleKeyed(ctx, rc, raw, "", nil)
+	return res.Rule, err
+}
+
+// CreateRuleKeyed is CreateRule with its 201 body (render's; nil renders none) and an
+// Idempotency-Key (#629; "" is none, else render is required). After the checks of a create (the
+// spec, the data scope), the create's transaction takes the key's advisory lock, refuses a key a
+// batch holds live (core.ErrIdempotencyKeyReused, #527), deletes up to 100 of the organisation's
+// expired keys of each table and claims key for the new rule before inserting it; the answer (uid,
+// ETag, body) is stored with the key before COMMIT. When a live key (under 24 h old) holds it,
+// nothing else is written: the same canonical spec answers the stored answer verbatim (Replayed),
+// whatever the rule has become since, to a caller who can read the rule (else
+// core.ErrIdempotencyReplayForbidden), and another spec is core.ErrIdempotencyKeyReused. A
+// concurrent create with the same key waits for the first to commit, then replays it.
+func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw []byte, key core.IdempotencyKey, render core.RuleRender) (core.RuleCreateResult, error) {
+	if key != "" && !key.Valid() {
+		return core.RuleCreateResult{}, errInvalidKey
+	}
+	if key != "" && render == nil {
+		return core.RuleCreateResult{}, errNoRender
+	}
+	p, err := s.prepare(ctx, rc, raw)
+	if err != nil {
+		return core.RuleCreateResult{}, err
+	}
+	if err := s.checkCreate(ctx, rc, p.rule); err != nil {
+		return core.RuleCreateResult{}, err
+	}
+	var out core.AlertRule
+	var res core.RuleCreateResult
+	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		id, err := core.NewID()
+		if err != nil {
+			return fmt.Errorf("rules: new rule id: %w", err)
+		}
+		if key != "" {
+			holder, claimed, err := s.claimKey(ctx, tx, key, p.hash, id)
+			if err != nil || !claimed {
+				if err == nil {
+					err = s.checkReplay(ctx, rc, tx, holder.UID)
+				}
+				if err == nil {
+					res = core.RuleCreateResult{UID: holder.UID, ETag: holder.ETag, Body: holder.Response, Replayed: true}
+				}
+				return err
+			}
+		}
+		if out, err = s.insertNew(ctx, rc, tx, id, p, ""); err != nil {
+			return err
+		}
+		res = core.RuleCreateResult{Rule: out, UID: out.UID, ETag: out.ETag}
+		if render == nil {
+			return nil
+		}
+		if res.Body, err = render(out); err != nil {
+			return fmt.Errorf("rules: render the create's answer: %w", err)
+		}
+		if key == "" {
+			return nil
+		}
+		return tx.SetRuleIdempotencyResponse(ctx, key, out.UID, out.ETag, res.Body)
+	})
+	if err != nil {
+		return core.RuleCreateResult{}, err
+	}
+	if res.Replayed {
+		s.logger.InfoContext(ctx, "alert rule create replayed", "op", "create", "rule", res.UID, "request_id", rc.RequestID)
+	} else {
+		s.logger.InfoContext(ctx, "alert rule saved", "op", "create", "rule", out.UID, "version", out.Version,
+			"links", len(out.LinkStatus), "keyed", key != "", "request_id", rc.RequestID)
+	}
+	return res, nil
+}
+
+// insertNew writes a prepared spec as a new rule id at version 1 in the organisation's root
+// folder (#527 §3.2, shared by a create and each spec of a batch): the rule row under a fresh uid,
+// the tenant's check (its pointer under prefix), the version, the link rows, an alert_rule.create
+// audit event whose diff adds the whole spec and a notification at commit; it returns the rule as
+// read back.
+func (s *Service) insertNew(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, id uuid.UUID, p prepared, prefix string) (core.AlertRule, error) {
+	diff, err := spec.Diff(nil, p.canon)
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	folder, err := tx.EnsureRootFolder(ctx)
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	shard := int16(xxh3.Hash(id[:]) % shards) //nolint:gosec // < 256
+	uid := ""
+	for range uidAttempts {
+		candidate, err := s.newUID()
+		if err != nil {
+			return core.AlertRule{}, err
+		}
+		ok, err := tx.InsertRule(ctx, id, candidate, folder, rc.Actor.ID, p.rule.Title, p.rule.Kind, shard)
+		if err != nil {
+			return core.AlertRule{}, err
+		}
+		if ok {
+			uid = candidate
+			break
+		}
+	}
+	if uid == "" {
+		return core.AlertRule{}, errNoFreeUID
+	}
+	if err := checkTenant(ctx, tx, p.rule); err != nil {
+		return core.AlertRule{}, withPrefix(err, prefix)
+	}
+	rows, err := linkRows(p.rule)
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: 1, SchemaVersion: rulespec.SchemaVersion,
+		Spec: p.canon, ContentHash: p.hash[:], Author: rc.Actor}); err != nil {
+		return core.AlertRule{}, err
+	}
+	if err := tx.ReplaceRuleLinks(ctx, id, rows); err != nil {
+		return core.AlertRule{}, err
+	}
+	ev, err := s.event(rc, "alert_rule.create", uid, diff)
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	if _, err := tx.AppendAudit(ctx, ev); err != nil {
+		return core.AlertRule{}, err
+	}
+	if err := tx.NotifyRules(ctx, id); err != nil {
+		return core.AlertRule{}, err
+	}
+	return readBack(ctx, tx, uid)
+}
+
+// withPrefix puts prefix before the body pointers of a refusal (#527 §3.1: a batch's spec i is
+// /rules/<i>): a *rulespec.ValidationError's fields (relative to the spec, so prefix ends in
+// /spec) and a *core.ForbiddenError's pointer (relative to an AlertRuleWrite body). Any other error,
+// or an empty prefix, is returned as it is.
+func withPrefix(err error, prefix string) error {
+	if prefix == "" {
+		return err
+	}
+	var ve *rulespec.ValidationError
+	if errors.As(err, &ve) {
+		out := make([]rulespec.FieldError, len(ve.Fields))
+		for i, f := range ve.Fields {
+			out[i] = rulespec.FieldError{Pointer: prefix + f.Pointer, MessageKey: f.MessageKey}
+		}
+		return &rulespec.ValidationError{Fields: out}
+	}
+	var fe *core.ForbiddenError
+	if errors.As(err, &fe) && fe.Pointer != "" {
+		c := *fe
+		c.Pointer = prefix + fe.Pointer
+		return &c
+	}
+	return err
+}
+
+// checkReplay asks alert.rule.read on the rule a held key created, deleted or not (#530 §4): a
+// caller who cannot read it gets core.ErrIdempotencyReplayForbidden, never the stored answer
+// (#527 §3.1; 403, was 422).
+func (s *Service) checkReplay(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, uid string) error {
+	ref, err := tx.RuleAuthzRef(ctx, uid)
+	if errors.Is(err, core.ErrNotFound) {
+		return core.ErrIdempotencyReplayForbidden
+	}
+	if err != nil {
+		return err
+	}
+	ok, err := s.authz.RuleAllowed(ctx, rc, core.PermRuleRead, ref)
+	if err != nil {
+		return authzFailed(err)
+	}
+	if !ok {
+		return core.ErrIdempotencyReplayForbidden
+	}
+	return nil
+}
+
+// lockKey takes key's advisory lock, refuses it when the other create path holds it live (batch
+// true: a single create's key; false: a batch's) and prunes up to 100 expired keys of each table
+// (#527 §3.1).
+func lockKey(ctx context.Context, tx *store.OrgTx, key core.IdempotencyKey, batch bool) error {
+	if err := tx.LockIdempotencyKey(ctx, key); err != nil {
+		return err
+	}
+	live, err := tx.BatchIdempotencyKeyLive(ctx, key)
+	if batch {
+		live, err = tx.RuleIdempotencyKeyLive(ctx, key)
+	}
+	if err != nil {
+		return err
+	}
+	if live {
+		return core.ErrIdempotencyKeyReused
+	}
+	if _, err := tx.PruneRuleIdempotencyKeys(ctx); err != nil {
+		return err
+	}
+	_, err = tx.PruneBatchIdempotencyKeys(ctx)
+	return err
+}
+
+// claimKey locks and checks key (lockKey), then claims it for the rule id with the spec's hash.
+// When a live key holds it, claimed is false and holder is its row with the stored answer; a
+// holder sent with another spec is core.ErrIdempotencyKeyReused.
+func (s *Service) claimKey(ctx context.Context, tx *store.OrgTx, key core.IdempotencyKey, hash [32]byte, id uuid.UUID) (store.RuleKeyHolder, bool, error) {
+	var none store.RuleKeyHolder
+	if err := lockKey(ctx, tx, key, false); err != nil {
+		return none, false, err
+	}
+	ok, err := tx.ClaimRuleIdempotencyKey(ctx, key, hash[:], id)
+	if err != nil || ok {
+		return none, ok, err
+	}
+	h, err := tx.RuleIdempotencyKey(ctx, key)
+	if errors.Is(err, core.ErrNotFound) {
+		// The claim found the key live as of this transaction's now(), so this is not a 404.
+		return none, false, errKeyUnreadable
+	}
+	if err != nil {
+		return none, false, err
+	}
+	if !bytes.Equal(h.RequestHash, hash[:]) {
+		return none, false, core.ErrIdempotencyKeyReused
+	}
+	return h, false, nil
+}

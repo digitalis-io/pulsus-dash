@@ -257,8 +257,14 @@ chips wrap as one group under the **Label filter** heading and one Context line;
 ## Actions and copy (T25-015)
 
 Copy value and Copy query write the clipboard on the click only (T08-021); a refusal shows
-"Couldn't copy" for 4 s. ✎ calls `onEditQuery`. Pin, Create alert and Ask AI ✦ are
-`aria-disabled` with their M-UI4 reasons until `capabilities.{investigations, alerting, ai}`. An
+"Couldn't copy" for 4 s. ✎ calls `onEditQuery`. Pin and Ask AI ✦ are `aria-disabled` with their
+M-UI4 reasons until `capabilities.{investigations, ai}`. **Create alert** (#527) is enabled where
+`capabilities.alerting` is on and the host was given `onCreateAlert(req)`: the board (the panel's
+alert window, or the reason it is refused, e.g. "Save the board first: an alert links to a saved
+panel", shown under the chips for 4 s) and Explore (the rule editor with the query, the inspected
+series, its entity, a threshold over its values and the same window; a log line carries the query
+only). The request is the shown view's target. Without `onCreateAlert` it keeps its M-UI4 reason
+([alerts](alerts.md#authoring-on-the-chart-527-part-a)). An
 unavailable pivot or action is a quiet ghost button with a lock; its reason is a tooltip shown on
 hover and on focus, and the same element is its `aria-describedby` target, so screen readers read
 the reason with the control.
@@ -352,8 +358,8 @@ every tint, glow and band pseudo-element is hidden and the icons take `CanvasTex
 ## Limits
 
 - Nothing is persisted and there is no API: the selection and the Inspector die with the page.
-- Traces, Profiles and Entity are listed but disabled; Pin, Create alert and Ask AI
-  arrive with M-UI4; the dock and split views are later issues (T25 §11).
+- Traces, Profiles and Entity are listed but disabled; Pin and Ask AI arrive with M-UI4 (Create
+  alert works on boards and in Explore, #527); the dock and split views are later issues (T25 §11).
 - Members appear only for kinds that have them (state runs, marks, flames: #170, #173, #177).
 
 ## Tests
@@ -363,7 +369,7 @@ every tint, glow and band pseudo-element is hidden and the icons take `CanvasTex
 `unit:escape-skips`, `unit:host-registries`, `unit:inspector-collapse`, `unit:inspector-nav`,
 `unit:geo-members-fullscreen` (`host.test.tsx`); `unit:inspector-nav` and `unit:inspector-viewkey`
 (`store.test.ts`); `unit:clipboard-denied`, `unit:inspector-focus`, `unit:inspector-crossfade`,
-`unit:inspector-viewkey`, `unit:inspector-colour` (`Inspector.test.tsx`); `unit:inspector-accent`
+`unit:inspector-viewkey`, `unit:inspector-colour`, `unit:inspector-create-alert` (`Inspector.test.tsx`); `unit:inspector-accent`
 (`accent.test.ts`); `unit:inspector-highlight` (`highlight.test.ts`); the colour pairs in
 `unit:ui-token-contrast` (`styles/uiTokens.test.ts`); `unit:engine-select`, `unit:selection-draw`
 (the engine); `unit:inspect-target`, `unit:chart-inspect`, `unit:series-select`,

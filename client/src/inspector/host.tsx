@@ -66,6 +66,11 @@ export interface InspectorHostProps {
   /** Board: JSON of the panel's [query, vis], or null when it is gone; Explore: `q`. */
   readonly originKey: (panelId: string | null) => string | null;
   readonly onEditQuery: (o: InspectOrigin) => void;
+  /**
+   * Create alert (#527 §3.4, T25-015): opens the alert of the inspected point and returns null, or
+   * returns why it cannot (shown under the chip). Absent: the action is disabled.
+   */
+  readonly onCreateAlert?: (req: InspectRequest) => string | null;
   readonly children: ReactNode;
 }
 
@@ -176,6 +181,7 @@ export function InspectorHost({
   filters,
   originKey,
   onEditQuery,
+  onCreateAlert,
   children,
 }: InspectorHostProps) {
   const [state, dispatch] = useReducer(inspectorReducer, INITIAL_INSPECTOR);
@@ -315,10 +321,29 @@ export function InspectorHost({
     };
   }, [close]);
 
+  // Create alert is offered where the surface gives it an alert to open (#527 §3.4, T25-015).
+  const canCreate = CAPABILITIES.alerting && onCreateAlert !== undefined;
   const env = useMemo<InspectorEnv>(
-    () => ({ tenant, ctx: { search, filters }, timeZone, capabilities: CAPABILITIES }),
-    [tenant, search, filters, timeZone],
+    () => ({
+      tenant,
+      ctx: { search, filters },
+      timeZone,
+      capabilities: { ...CAPABILITIES, alerting: canCreate },
+    }),
+    [tenant, search, filters, timeZone, canCreate],
   );
+  const createAlertRef = useRef(onCreateAlert);
+  useEffect(() => {
+    createAlertRef.current = onCreateAlert;
+  });
+  // The shown view's target: a pushed view's, else the request's (T25 §4.8).
+  const onCreate = useCallback((): string | null => {
+    const s = latest.current.state;
+    const req = s.req;
+    const create = createAlertRef.current;
+    if (req === null || create === undefined) return null;
+    return create({ ...req, target: s.nav.at(-1)?.target ?? req.target });
+  }, []);
   // The top view, rendered at its depth (T25 §4.8): every view is built from the request's own
   // snapshot, so a refresh never changes it.
   const { req, nav, seq } = current;
@@ -386,6 +411,7 @@ export function InspectorHost({
               close('user');
             }}
             onEditQuery={onEdit}
+            {...(canCreate ? { onCreateAlert: onCreate } : {})}
             resolveMembers={(panelId, runId) => api.resolveMembers(panelId, runId)}
           />
           <LiveRegion key={tenant} text={model?.announce ?? null} viewKey={key} />
