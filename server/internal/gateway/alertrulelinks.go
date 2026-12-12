@@ -131,7 +131,7 @@ func (a *ruleRoutes) resync(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := a.d.AlertRules.ResyncLink(r.Context(), ruleRC(r.Context()), uid, board, panel, ifMatch)
+	res, err := a.d.AlertRules.ResyncLink(r.Context(), ruleRC(r.Context()), uid, board, panel, ifMatch, nil)
 	if errors.Is(err, core.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, api.NotFound, msgNoRuleLink)
 		return

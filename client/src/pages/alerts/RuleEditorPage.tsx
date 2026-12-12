@@ -699,6 +699,8 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
             onDetachAll={() => {
               void runIntent({ kind: 'detachAll' }, '');
             }}
+            onCompare={() => undefined}
+            onResync={() => undefined}
             notice={
               linkNotice === null ? null : (
                 <p className={cx(styles['linkNotice'])} role="status">

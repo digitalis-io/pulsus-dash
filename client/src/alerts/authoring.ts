@@ -12,7 +12,13 @@ import type { InspectRequest } from '../inspector/types';
 export type AuthoringRequest =
   | { readonly kind: 'create'; readonly panelId: string; readonly inspect?: InspectRequest }
   | { readonly kind: 'edit'; readonly panelId: string; readonly uid: string }
-  | { readonly kind: 'promote'; readonly panelId: string };
+  | { readonly kind: 'promote'; readonly panelId: string }
+  | {
+      readonly kind: 'link';
+      readonly panelId: string;
+      readonly uid: string;
+      readonly view: 'compare' | 'resync';
+    };
 
 export interface AlertAuthoring {
   readonly request: AuthoringRequest | null;

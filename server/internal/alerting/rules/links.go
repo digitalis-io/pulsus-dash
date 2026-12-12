@@ -624,7 +624,7 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 // does not bind used in a changed query is refused (rule.resync.var.unbound); then the rule
 // passes the spec's validation and the data scope (T16-036). Audit alert_rule.resync and a
 // notification at commit, so the evaluator re-plans (T16-031).
-func (s *Service) ResyncLink(ctx context.Context, rc *core.RequestCtx, uid, board, panel string, ifMatch int64) (core.RuleSaveResult, error) {
+func (s *Service) ResyncLink(ctx context.Context, rc *core.RequestCtx, uid, board, panel string, ifMatch int64, expect *core.ResyncExpect) (core.RuleSaveResult, error) {
 	var res core.RuleSaveResult
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		locked, head, old, err := s.lockedHead(ctx, rc, tx, uid, ifMatch, func() error {

@@ -581,6 +581,27 @@ export type DetachOutcome =
     }
   | { readonly kind: 'detached' };
 
+/**
+ * A link evaluated against its board head (`GET …/links/{board}/{panel}/drift`, #579, #674 §3.2)
+ * with the rule's ETag (the response header, quotes stripped): the rule the drift was read from.
+ */
+export type LinkDrift = S['AlertRuleLinkDrift'] & { readonly etag: string };
+
+/** What a re-sync's caller compared (#674 §3.1): the board head version and panel hash. */
+export interface ResyncExpect {
+  readonly boardVersion: number;
+  readonly panelHash: string;
+}
+
+/**
+ * The reason of a re-sync's 409 without a current rule (#674 §3.2): `unlinked` (the link's
+ * board, panel or ref is gone) or `panelChanged` (the board moved since the drift read); null for
+ * any other error.
+ */
+export function conflictReason(_e: unknown): 'unlinked' | 'panelChanged' | null {
+  return null;
+}
+
 /** A linked rule on a board (`AlertRuleOverlay`, T16-035, #526 §3.1). */
 export type AlertRuleOverlay = S['AlertRuleOverlay'];
 /** A rule's state on a board: paused, else its worst live state, else normal. */

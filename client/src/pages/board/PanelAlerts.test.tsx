@@ -4,7 +4,8 @@
  * (Edit, Open rule, Re-sync… when drifted, Detach, History and Silence not yet), and nothing left
  * once a read fails (fail closed).
  */
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
@@ -22,6 +23,8 @@ import {
 } from '../../test/fakeIntersectionObserver';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { boardOverlays, overlayRule } from '../../test/overlayFixtures';
+import { BoardAlertsContext, NO_BOARD_ALERTS, type PanelRule } from '../../alerts/boardAlerts';
+import { AlertRuleRows } from './PanelAlerts';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 
@@ -108,14 +111,11 @@ describe('panel alerts', () => {
     );
     // Edit opens the rule in the panel's alert window (#527 §4.1).
     expect(within(first).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
-    expect(within(first).queryByRole('link', { name: 'Re-sync…' })).toBeNull();
+    expect(within(first).queryByRole('button', { name: 'Re-sync…' })).toBeNull();
     expect(within(first).getByRole('button', { name: 'History' })).toBeDisabled();
     expect(within(first).getByRole('button', { name: 'Silence' })).toBeDisabled();
     expect(second).toHaveTextContent('≠ Panel query changed since this alert was created');
-    expect(within(second).getByRole('link', { name: 'Re-sync…' })).toHaveAttribute(
-      'href',
-      '/t/demo/alerts/rules/r-2#links',
-    );
+    expect(within(second).getByRole('button', { name: 'Re-sync…' })).toBeInTheDocument();
   });
 
   it('the badge opens the list; chips of change and no-data rules', async () => {
@@ -266,5 +266,68 @@ describe('panel alerts', () => {
     expect(document.querySelector('[data-board-alerts-notice]')).toHaveTextContent(
       'Alerts could not be loaded.',
     );
+  });
+});
+
+describe('drifted row actions (#674 §4.1, ALR-094)', () => {
+  const BOTH = overlayRule({
+    uid: 'r-5',
+    title: 'checkout saturation',
+    panels: [{ panel: 'p-1', refs: ['A'], link: { state: 'drifted', drift: 'both' } }],
+  });
+
+  it('texts; Compare and Re-sync… only on drifted rows open the link dialog', async () => {
+    const t = openBoard([panel('p-1', 'Latency', 'up', 'line')]);
+    vi.spyOn(t.api, 'getBoardAlertOverlays').mockResolvedValue(
+      boardOverlays([FIRING, DRIFTED, BOTH]),
+    );
+    await ready('Latency');
+    await openMenu(t, 'Latency');
+    await t.user.click(screen.getByRole('menuitem', { name: 'Alerts (3)' }));
+    const list = await screen.findByRole('dialog', { name: 'Alerts: Latency' });
+    const row = (uid: string) => list.querySelector<HTMLElement>(`[data-alert-rule="${uid}"]`);
+    const inSync = row('r-1');
+    const panelOnly = row('r-2');
+    const both = row('r-5');
+    if (inSync === null || panelOnly === null || both === null) throw new Error('rows missing');
+    expect(inSync).toHaveTextContent('In sync');
+    expect(within(inSync).queryByRole('button', { name: 'Compare' })).toBeNull();
+    expect(within(inSync).queryByRole('button', { name: 'Re-sync…' })).toBeNull();
+    expect(both).toHaveTextContent('≠ Panel query changed since this alert was created');
+    expect(both).toHaveTextContent('≠ This chart shows a different query');
+    expect(within(both).getByRole('button', { name: 'Compare' })).toBeInTheDocument();
+    await t.user.click(within(panelOnly).getByRole('button', { name: 'Compare' }));
+    expect(await screen.findByRole('dialog', { name: /^Compare · / })).toBeInTheDocument();
+  });
+
+  it('Re-sync… opens the dialog in its re-sync view', async () => {
+    const t = openBoard([panel('p-1', 'Latency', 'up', 'line')]);
+    vi.spyOn(t.api, 'getBoardAlertOverlays').mockResolvedValue(boardOverlays([DRIFTED]));
+    await ready('Latency');
+    await openMenu(t, 'Latency');
+    await t.user.click(screen.getByRole('menuitem', { name: 'Alerts (1)' }));
+    const list = await screen.findByRole('dialog', { name: 'Alerts: Latency' });
+    await t.user.click(within(list).getByRole('button', { name: 'Re-sync…' }));
+    expect(await screen.findByRole('dialog', { name: /^Re-sync · / })).toBeInTheDocument();
+  });
+
+  it('without authoring (a bare Inspector) the actions go to the rule page', () => {
+    const ctx = { ...NO_BOARD_ALERTS, board: 'b-1', tenant: 'demo' };
+    const item = { rule: DRIFTED, panel: DRIFTED.panels[0] } as PanelRule;
+    const ui = (
+      <BoardAlertsContext.Provider value={ctx}>
+        <AlertRuleRows panelId="p-1" rules={[item]} />
+      </BoardAlertsContext.Provider>
+    );
+    const router = createMemoryRouter([{ path: '*', element: ui }], {
+      initialEntries: ['/t/demo/board/b-1'],
+    });
+    render(<RouterProvider router={router} />);
+    for (const name of ['Compare', 'Re-sync…']) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute(
+        'href',
+        '/t/demo/alerts/rules/r-2#links',
+      );
+    }
   });
 });

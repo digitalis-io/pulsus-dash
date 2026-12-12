@@ -9,7 +9,14 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { StubApi } from '../../api/StubApi';
-import { ApiError, ForbiddenError, RuleManagedError, type DataPanelSpec } from '../../api/types';
+import {
+  ApiError,
+  ForbiddenError,
+  RuleManagedError,
+  type BoardSpec,
+  type DataPanelSpec,
+} from '../../api/types';
+import { queryHash } from '../../alerts/links/hash';
 import type { AuthoringRequest } from '../../alerts/authoring';
 import type { PanelSource } from '../../alerts/fromPanel';
 import { seedFromInspect, type AlertSeed } from '../../alerts/seed';
@@ -89,7 +96,12 @@ const CREATE: AuthoringRequest = { kind: 'create', panelId: 'p-1' };
 
 async function renderEditor(
   request: AuthoringRequest,
-  o: { api?: StubApi; seed?: AlertSeed; clock?: { mono: number; wall: number } } = {},
+  o: {
+    api?: StubApi;
+    seed?: AlertSeed;
+    clock?: { mono: number; wall: number };
+    src?: PanelSource;
+  } = {},
 ) {
   const api = o.api ?? new StubApi();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -100,7 +112,7 @@ async function renderEditor(
   const element = (
     <PanelAlertEditor
       request={request as Exclude<AuthoringRequest, { kind: 'promote' }>}
-      src={SRC}
+      src={o.src ?? SRC}
       seed={o.seed ?? { window: WINDOW, threshold: 2 }}
       tenant="demo"
       body={<div data-test-body="">chart</div>}
@@ -365,5 +377,150 @@ describe('edit (ALR-095)', () => {
     await c.user.click(within(c.dialog).getByRole('button', { name: /^Save rule/ }));
     expect(await within(c.dialog).findByText(/managed from its source/)).toBeTruthy();
     expect(c.onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('drawer link chip (#674 §4.3; ALR-096 AC 3, r1 #3)', () => {
+  const boardSpec = (queries: DataPanelSpec['queries'] | null): BoardSpec =>
+    ({
+      title: 'Checkout',
+      panels: queries === null ? [] : [{ ...PANEL, queries }],
+      sections: [],
+    }) as unknown as BoardSpec;
+  const A1 = {
+    ref: 'A',
+    lang: 'promql',
+    text: 'histogram_quantile(0.99, sum by (le) (rate(a[1m])))',
+  } as const;
+
+  /** A stub board with PANEL, a rule at v7 linked to it, then the panel's A changed (or removed). */
+  async function drifted(api: StubApi, next: 'changed' | 'removed' = 'changed') {
+    const b = await api.createBoard('demo', boardSpec(PANEL.queries ?? []));
+    const src: PanelSource = { ...SRC, board: { uid: b.uid, title: b.title, version: b.version } };
+    const spec: AlertRuleSpec = {
+      title: 'p99 above 1.5',
+      ownerTeam: 'payments',
+      kind: 'threshold',
+      queries: [PANEL.queries?.[0] ?? A1],
+      condition: { type: 'threshold', ref: 'A', op: 'above', value: 1.5 },
+      interval: '1m',
+      for: '5m',
+      severity: 'SEV2',
+      links: [
+        {
+          board: b.uid,
+          panel: 'p-1',
+          refs: ['A'],
+          origin: true,
+          source: { boardVersion: b.version, queryHash: queryHash(PANEL.queries ?? [], ['A']) },
+        },
+      ],
+    };
+    const r = await api.createAlertRule(spec);
+    for (let v = 1; v < 7; v++) {
+      await api.saveAlertRule(r.uid, String(v), { ...spec, for: v % 2 === 1 ? '6m' : '5m' });
+    }
+    await api.saveBoard(
+      'demo',
+      b.uid,
+      b.etag,
+      boardSpec(next === 'removed' ? null : [A1, ...(PANEL.queries ?? []).slice(1)]),
+    );
+    return { uid: r.uid, src, board: b.uid };
+  }
+
+  const chipOf = (d: HTMLElement): HTMLElement => {
+    const c = d.querySelector<HTMLElement>('[data-link-chip]');
+    if (c === null) throw new Error('no link chip');
+    return c;
+  };
+
+  it('drifted: the state and its actions; a clean re-sync takes the new head', async () => {
+    const api = new StubApi();
+    const { uid, src } = await drifted(api);
+    const e = await renderEditor({ kind: 'edit', panelId: 'p-1', uid }, { api, src });
+    await waitFor(() => {
+      expect(chipOf(e.dialog)).toHaveTextContent('≠ Panel query changed since this alert was created');
+    });
+    expect(within(e.dialog).getByRole('button', { name: 'Compare' })).toBeInTheDocument();
+    await e.user.click(within(e.dialog).getByRole('button', { name: 'Re-sync…' }));
+    const nested = await screen.findByRole('dialog', { name: /^Re-sync · / });
+    const confirm = await within(nested).findByRole('button', { name: 'Re-sync to v8' });
+    await waitFor(() => {
+      expect(confirm).toBeEnabled();
+    });
+    await e.user.click(confirm);
+    await waitFor(() => {
+      expect(chipOf(e.dialog)).toHaveTextContent('In sync');
+    });
+    expect(within(e.dialog).queryByRole('button', { name: 'Compare' })).toBeNull();
+    expect(e.onClose).not.toHaveBeenCalled();
+    expect((await api.getAlertRule(uid)).version).toBe(8);
+  });
+
+  it('a dirty draft: Confirm is disabled until saved or discarded', async () => {
+    const api = new StubApi();
+    const { uid, src } = await drifted(api);
+    const e = await renderEditor({ kind: 'edit', panelId: 'p-1', uid }, { api, src });
+    await waitFor(() => {
+      expect(valueInput(e.dialog).value).toBe('1.5');
+    });
+    await e.user.clear(valueInput(e.dialog));
+    await e.user.type(valueInput(e.dialog), '1.8');
+    await e.user.click(within(e.dialog).getByRole('button', { name: 'Re-sync…' }));
+    const nested = await screen.findByRole('dialog', { name: /^Re-sync · / });
+    const confirm = await within(nested).findByRole('button', { name: 'Re-sync to v8' });
+    expect(confirm).toBeDisabled();
+    expect(nested).toHaveTextContent('Save or discard your changes first');
+  });
+
+  it('unlinked: the reason and no actions; a create has no state', async () => {
+    const api = new StubApi();
+    const { uid, src } = await drifted(api, 'removed');
+    const e = await renderEditor({ kind: 'edit', panelId: 'p-1', uid }, { api, src });
+    await waitFor(() => {
+      expect(chipOf(e.dialog)).toHaveTextContent('Unlinked · panel removed');
+    });
+    expect(within(e.dialog).queryByRole('button', { name: 'Compare' })).toBeNull();
+    expect(within(e.dialog).queryByRole('button', { name: 'Re-sync…' })).toBeNull();
+    cleanup();
+    const c = await renderEditor(CREATE, { api });
+    const chip = chipOf(c.dialog);
+    for (const t of ['In sync', 'Not checked', 'Unlinked', 'not yet checked']) {
+      expect(chip).not.toHaveTextContent(t);
+    }
+  });
+
+  it('re-synced elsewhere meanwhile: the current head through the same path', async () => {
+    const api = new StubApi();
+    const { uid, src, board } = await drifted(api);
+    const e = await renderEditor({ kind: 'edit', panelId: 'p-1', uid }, { api, src });
+    await waitFor(() => {
+      expect(valueInput(e.dialog).value).toBe('1.5');
+    });
+    await e.user.click(within(e.dialog).getByRole('button', { name: 'Re-sync…' }));
+    const nested = await screen.findByRole('dialog', { name: /^Re-sync · / });
+    const confirm = await within(nested).findByRole('button', { name: 'Re-sync to v8' });
+    // Another client re-syncs first.
+    const d = await api.getAlertRuleLinkDrift(uid, board, 'p-1');
+    await api.resyncAlertRuleLink(uid, d.etag, board, 'p-1', {
+      boardVersion: d.boardVersion ?? 0,
+      panelHash: d.panelHash ?? '',
+    });
+    await e.user.click(confirm);
+    expect(await within(e.dialog).findByText('Already re-synced: version 8')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(chipOf(e.dialog)).toHaveTextContent('In sync');
+    });
+    const save = vi.spyOn(api, 'saveAlertRule');
+    await e.user.clear(valueInput(e.dialog));
+    await e.user.type(valueInput(e.dialog), '1.8');
+    await e.user.click(within(e.dialog).getByRole('button', { name: /^Save rule/ }));
+    await waitFor(() => {
+      expect(save).toHaveBeenCalled();
+    });
+    const [, etag, spec] = save.mock.calls[0] ?? [];
+    expect(etag).toBe('8');
+    expect(spec?.queries[0]?.text).toBe(A1.text);
   });
 });

@@ -300,7 +300,9 @@ type AlertRules interface {
 	LinkDrift(ctx context.Context, rc *RequestCtx, uid, board, panel string) (LinkDrift, error)
 	// ResyncLink copies the linked refs' queries from the board head into the rule as version n+1
 	// when ifMatch equals its ETag (ALR-096, #579); a link in sync is unchanged (Changed false).
-	ResyncLink(ctx context.Context, rc *RequestCtx, uid, board, panel string, ifMatch int64) (RuleSaveResult, error)
+	// With expect (#674), a drifted link whose board head version or panel hash is not expect's
+	// is ErrLinkPanelChanged, nothing written; nil re-syncs from whatever the head is.
+	ResyncLink(ctx context.Context, rc *RequestCtx, uid, board, panel string, ifMatch int64, expect *ResyncExpect) (RuleSaveResult, error)
 }
 
 // RulePin is a pin's request (ALR-101, #579): link the rule to Board's existing Panel with Refs, or
@@ -340,6 +342,17 @@ type LinkDrift struct {
 // ErrLinkUnlinked is a re-sync of a link whose state is unlinked (409, #579): the board, the
 // panel or a linked ref is gone.
 var ErrLinkUnlinked = errors.New("alert rule link is unlinked")
+
+// ResyncExpect is what a re-sync's caller compared (#674 §3.1): the board head version and the
+// panel hash ("sha256:…") of its drift read.
+type ResyncExpect struct {
+	BoardVersion int64
+	PanelHash    string
+}
+
+// ErrLinkPanelChanged is a re-sync whose expect no longer holds (409, #674): the board head or
+// the panel's queries moved since the caller compared them.
+var ErrLinkPanelChanged = errors.New("alert rule link: the panel changed since it was compared")
 
 // DetachResult is a detach's outcome: the save for a caller who may read the rule (Reader), else
 // zero.

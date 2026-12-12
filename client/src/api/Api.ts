@@ -11,6 +11,8 @@ import type {
   AlertRule,
   CreatedAlertRule,
   DetachOutcome,
+  LinkDrift,
+  ResyncExpect,
   AnnotationList,
   BoardAlertOverlays,
   ContactPointPage,
@@ -182,6 +184,30 @@ export interface Api {
     board: string,
     panel: string,
   ): Promise<DetachOutcome>;
+  /**
+   * The link of the rule to one board panel against the board head (`GET …/links/{board}/{panel}/
+   * drift`, #579, #674 §3.2), with the rule's ETag. An unknown or unreadable rule, or a link not on
+   * its head → `ApiError('notFound')`; no `board.read` → `ForbiddenError`.
+   */
+  getAlertRuleLinkDrift(
+    uid: string,
+    board: string,
+    panel: string,
+    signal?: AbortSignal,
+  ): Promise<LinkDrift>;
+  /**
+   * Re-syncs the link from the board head (`POST …/links/{board}/{panel}/resync`, #674 §3.1) with
+   * `If-Match: etag` and the `expect` the caller compared. A stale `etag` → `RuleConflictError`;
+   * the link unlinked or the board moved → `ApiError('conflict')` whose `conflictReason` is
+   * `unlinked` or `panelChanged`; managed → `RuleManagedError`; other errors as the rule routes.
+   */
+  resyncAlertRuleLink(
+    uid: string,
+    etag: string,
+    board: string,
+    panel: string,
+    expect: ResyncExpect,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }>;
   /** The organisation's contact points (at most 1 000; `truncated` past them). */
   listContactPoints(signal?: AbortSignal): Promise<ContactPointPage>;
   /** The draft's condition ref planned as a tick and run over the window (#528 §3.6). */

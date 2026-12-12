@@ -62,6 +62,8 @@ import type {
   AlertRule,
   CreatedAlertRule,
   DetachOutcome,
+  LinkDrift,
+  ResyncExpect,
   BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
@@ -1156,6 +1158,20 @@ export class HttpApi implements Api {
     const rule = toRule(r.rule);
     const tag = (res.response.headers.get('ETag') ?? '').replace(/^"|"$/g, '');
     return { kind: 'saved', rule, changed: r.changed, etag: tag === '' ? rule.etag : tag };
+  }
+
+  getAlertRuleLinkDrift(_uid: string, _board: string, _panel: string): Promise<LinkDrift> {
+    return Promise.reject(new ApiError('notImplemented', 'stub'));
+  }
+
+  resyncAlertRuleLink(
+    _uid: string,
+    _etag: string,
+    _board: string,
+    _panel: string,
+    _expect: ResyncExpect,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    return Promise.reject(new ApiError('notImplemented', 'stub'));
   }
 
   async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {

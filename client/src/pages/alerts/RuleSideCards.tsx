@@ -370,6 +370,9 @@ export function BoardsCard(p: {
   readonly busy: boolean;
   readonly onPin: () => void;
   readonly onDetach: (board: string, panel: string, where: string) => void;
+  /** Opens the link's Compare or Re-sync dialog (#674 §4.4). */
+  readonly onCompare: (board: string, panel: string, where: string) => void;
+  readonly onResync: (board: string, panel: string, where: string) => void;
   /** One save that removes every link (ALR-101, §4.3). */
   readonly onDetachAll: () => void;
   readonly notice: ReactNode;

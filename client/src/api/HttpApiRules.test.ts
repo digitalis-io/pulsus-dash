@@ -12,6 +12,7 @@ import {
   ForbiddenError,
   RuleConflictError,
   RuleManagedError,
+  conflictReason,
   type PreviewDraft,
 } from './types';
 
@@ -317,6 +318,80 @@ describe('rule routes (#528 §3.1, ALR-099)', () => {
     const missing = api(() => Promise.resolve(json(404, err('not_found'))));
     const n = await rejection(missing.api.detachAlertRuleLink('k3v9q2x7m1p0ab', null, 'b', 'p'));
     expect((n as ApiError).kind).toBe('notFound');
+  });
+
+  it('drift and resync routes (#674 §3.2, T16-036)', async () => {
+    const hash = `sha256:${'ab'.repeat(32)}`;
+    const wireDrift = {
+      link: { board: 'b', panel: 'p', state: 'drifted', drift: 'panel' },
+      boardVersion: 43,
+      source: { boardVersion: 42, queryHash: hash },
+      ruleHash: hash,
+      panelHash: hash,
+      refs: [{ ref: 'A', rule: { lang: 'promql', text: 'a' }, panel: { lang: 'promql', text: 'b' }, same: false }],
+    };
+    const read = api(() => Promise.resolve(json(200, wireDrift, { ETag: '"7"' })));
+    const d = await read.api.getAlertRuleLinkDrift('k3v9q2x7m1p0ab', 'b', 'p');
+    expect(read.requests[0]?.method).toBe('GET');
+    expect(new URL(read.requests[0]?.url ?? '').pathname).toBe(
+      '/api/dash/v1/alerting/rules/k3v9q2x7m1p0ab/links/b/p/drift',
+    );
+    expect(d.etag).toBe('7');
+    expect(d.boardVersion).toBe(43);
+    expect(d.refs[0]?.panel?.text).toBe('b');
+
+    const post = api(() =>
+      Promise.resolve(json(200, { rule: wireRule(8), changed: true }, { ETag: '"8"' })),
+    );
+    const saved = await post.api.resyncAlertRuleLink('k3v9q2x7m1p0ab', '7', 'b', 'p', {
+      boardVersion: 43,
+      panelHash: hash,
+    });
+    expect(post.requests[0]?.method).toBe('POST');
+    expect(new URL(post.requests[0]?.url ?? '').pathname).toBe(
+      '/api/dash/v1/alerting/rules/k3v9q2x7m1p0ab/links/b/p/resync',
+    );
+    expect(post.requests[0]?.headers.get('If-Match')).toBe('"7"');
+    expect(await post.requests[0]?.text()).toBe(
+      `{"expect":{"boardVersion":43,"panelHash":"${hash}"}}`,
+    );
+    expect([saved.rule.version, saved.changed]).toEqual([8, true]);
+
+    const send = (status: number, body: unknown) =>
+      rejection(
+        api(() => Promise.resolve(json(status, body))).api.resyncAlertRuleLink(
+          'k3v9q2x7m1p0ab',
+          '7',
+          'b',
+          'p',
+          { boardVersion: 43, panelHash: hash },
+        ),
+      );
+    const stale = await send(409, {
+      error: { code: 'conflict', message: 'changed' },
+      current: wireRule(9),
+    });
+    expect(stale).toBeInstanceOf(RuleConflictError);
+    expect(conflictReason(stale)).toBeNull();
+    for (const reason of ['unlinked', 'panelChanged'] as const) {
+      const e = await send(409, { error: { code: 'conflict', message: reason, hint: { reason } } });
+      expect((e as ApiError).kind).toBe('conflict');
+      expect(conflictReason(e)).toBe(reason);
+    }
+    const managed = await send(409, {
+      error: { code: 'conflict', message: 'managed', hint: { reason: 'managed' } },
+    });
+    expect(managed).toBeInstanceOf(RuleManagedError);
+    expect(conflictReason(managed)).toBeNull();
+    const denied = await send(403, {
+      error: {
+        code: 'forbidden',
+        message: 'forbidden',
+        hint: { reason: 'board.read', request_access: { board: 'b' } },
+      },
+    });
+    expect(denied).toBeInstanceOf(ForbiddenError);
+    expect((denied as ForbiddenError).permission).toBe('board.read');
   });
 
   it('reads the contact points and their truncation', async () => {
