@@ -152,7 +152,9 @@ func New(d Deps) http.Handler {
 	(&ackRoutes{h: hr}).mount(r)
 	(&feedRoutes{d: d}).mount(r)
 	(&overlayRoutes{d: d}).mount(r)
-	(&previewRoutes{q: q, src: d.RuleSource}).mount(r)
+	preview := &previewRoutes{q: q, src: d.RuleSource}
+	preview.mount(r)
+	newBacktestRoutes(preview).mount(r)
 	(&redactionRoutes{d: d}).mount(r)
 	(&contactRoutes{d: d}).mount(r)
 	(&statusRoutes{d: d}).mount(r)

@@ -103,8 +103,10 @@ func TestRulePermissionDeclared(t *testing.T) {
 		"getAlertInstance": "alert.rule.read", "getAlertRuleHistory": "alert.rule.read", "listAlertNotifications": "alert.rule.read",
 		"listAlertInstances": "alert.rule.read", "getBoardAlertOverlays": "board.read", "openAlertLink": "alert.rule.read",
 		"pinAlertRuleLink": "alert.rule.write", "getAlertRuleLinkDrift": "alert.rule.read", "resyncAlertRuleLink": "alert.rule.write",
+		"runAlertBacktest": "alert.rule.write", "getAlertBacktestContext": "alert.rule.write",
 	}
-	underRules := map[string]bool{"listAlertInstances": false, "getBoardAlertOverlays": false, "openAlertLink": false}
+	underRules := map[string]bool{"listAlertInstances": false, "getBoardAlertOverlays": false, "openAlertLink": false,
+		"runAlertBacktest": false, "getAlertBacktestContext": false}
 	found := map[string]bool{}
 	for path, ops := range spec.Paths {
 		for method, op := range ops {
@@ -140,7 +142,8 @@ func TestRulePermissionDeclared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"detachAlertRuleLink", "pinAlertRuleLink", "getAlertRuleLinkDrift", "resyncAlertRuleLink"} {
+	for _, id := range []string{"detachAlertRuleLink", "pinAlertRuleLink", "getAlertRuleLinkDrift", "resyncAlertRuleLink",
+		"runAlertBacktest", "getAlertBacktestContext"} {
 		if !regexp.MustCompile(`exclude-operation-ids: \[[^\]]*\b` + id + `\b`).Match(cfg) {
 			t.Errorf("%s is not excluded from the generated server", id)
 		}
