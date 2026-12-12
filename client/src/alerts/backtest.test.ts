@@ -353,7 +353,7 @@ describe('backtest hook context states (review r1 #1)', () => {
         { value: api },
         createElement(QueryClientProvider, { client: qc }, children),
       );
-    return { wrapper, ctx };
+    return { wrapper, ctx, qc };
   }
 
   it('context loading', async () => {
@@ -410,5 +410,33 @@ describe('backtest hook context states (review r1 #1)', () => {
       expect(result.current.status).toBe('ready');
     });
     expect(typeof result.current.figures?.pagesPerMonth).toBe('number');
+  });
+
+  it('context refetch failed (review r2)', async () => {
+    const boom = new ApiError('unavailable', 'policy store down');
+    let fail = false;
+    const { wrapper, qc } = setup((b) =>
+      fail ? Promise.reject(boom) : Promise.resolve(stubBacktestContext(b)),
+    );
+    const { result } = renderHook(
+      () => useBacktest(draftOf('Checkout'), 'payments', null, ONE_DAY),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+    });
+    expect(typeof result.current.figures?.pagesPerMonth).toBe('number');
+    // A background refetch fails; the query keeps the earlier answer as its data.
+    fail = true;
+    await qc.refetchQueries({ queryKey: ['backtestContext'] });
+    await waitFor(() => {
+      expect(result.current.status).toBe('contextError');
+    });
+    expect(result.current.error).toBe(boom);
+    expect(result.current.context).toBeNull();
+    expect(result.current.figures?.fired).toBeGreaterThan(0);
+    expect(result.current.figures?.pagesPerMonth).toBeNull();
+    expect(result.current.figures?.matched).toBeNull();
+    expect(result.current.figures?.medianLeadMs).toBeNull();
   });
 });
