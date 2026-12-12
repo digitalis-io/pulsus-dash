@@ -3,10 +3,12 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -39,6 +41,16 @@ type fakeRules struct {
 	// (#530).
 	ownerTeam    string
 	detachReader bool
+	// options, optNext and optQuery are the filter options' answer and the last query (#529).
+	options  []core.RuleOption
+	optNext  *core.RuleOptionCursor
+	optQuery core.RuleOptionsQuery
+}
+
+func (f *fakeRules) RuleFilterOptions(_ context.Context, rc *core.RequestCtx, q core.RuleOptionsQuery) ([]core.RuleOption, *core.RuleOptionCursor, error) {
+	f.record("options", rc)
+	f.optQuery = q
+	return f.options, f.optNext, f.err
 }
 
 func (f *fakeRules) record(call string, rc *core.RequestCtx) {
@@ -302,6 +314,12 @@ func TestRuleRoutes(t *testing.T) {
 			"link=drifted":                      "/link rules.link.invalid",
 			"board=Bad":                         "/board rules.board.invalid",
 			"q=" + strings.Repeat("a", 101):     "/q rules.q.invalid",
+			"team=Bad":                          "/team rules.team.invalid",
+			"team=a&team=b":                     "/team rules.team.invalid",
+			"folder=Bad":                        "/folder rules.folder.invalid",
+			"kind=threshold,nope":               "/kind rules.kind.invalid",
+			"severity=SEV5":                     "/severity rules.severity.invalid",
+			"team=Bad&folder=Bad":               "/team rules.team.invalid",
 		} {
 			r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"?"+q, "", nil)
 			if _, _, fields := errorOf(r); r.status != http.StatusBadRequest || len(fields) != 1 || fields[0] != want {
@@ -336,6 +354,76 @@ func TestRuleRoutes(t *testing.T) {
 		r = doRule(t, ruleServer(f), http.MethodGet, rulesPath+"?cursor="+next, "", nil)
 		if r.status != http.StatusOK || f.filter.After == nil || !f.filter.After.At.Equal(at) || f.filter.After.UID != "r1" || f.filter.Limit != 50 {
 			t.Fatalf("cursor round trip: %d %+v", r.status, f.filter)
+		}
+		// #529: the team, folder, kind and severity filters; the owner team and link summary.
+		item := core.RuleListItem{RuleSummary: testRule().RuleSummary, State: core.StateNormal, OwnerTeam: "a",
+			LinkSummary: core.RuleLinkSummary{Count: 2, Boards: 1}}
+		item.Links = 2
+		f.items = []core.RuleListItem{item}
+		r = doRule(t, ruleServer(f), http.MethodGet, rulesPath+"?team=a&folder=root&kind=absence,absence&severity=SEV1", "", nil)
+		if r.status != http.StatusOK {
+			t.Fatalf("filters: %d %s", r.status, r.raw)
+		}
+		if f.filter.Team != "a" || f.filter.Folder != "root" || !slices.Equal(f.filter.Kinds, []string{"absence"}) ||
+			!slices.Equal(f.filter.Severities, []string{"SEV1"}) {
+			t.Errorf("filter %+v, want team a, folder root, kinds [absence], severities [SEV1]", f.filter)
+		}
+		items, _ = r.body["items"].([]any)
+		applied, _ = r.body["applied"].(map[string]any)
+		if len(items) != 1 {
+			t.Fatalf("items %s", r.raw)
+		}
+		m, _ := items[0].(map[string]any)
+		links, _ := m["links"].(map[string]any)
+		if m["ownerTeam"] != "a" || links["count"] != 2.0 || links["boards"] != 1.0 || applied["team"] != "a" || applied["folder"] != "root" {
+			t.Errorf("body %s, want ownerTeam a, links {2 1}, applied team a and folder root", r.raw)
+		}
+	})
+	t.Run("options params and JSON", func(t *testing.T) {
+		const path = "/api/dash/v1/alerting/rule-filter-options"
+		f := &fakeRules{}
+		for q, want := range map[string]string{
+			"field=x": "/field rules.options.field.invalid",
+			"q=co":    "/field rules.options.field.invalid",
+			"field=team&q=" + strings.Repeat("a", 101): "/q rules.options.q.invalid",
+			"field=team&limit=51":                      "/limit rules.options.limit.invalid",
+			"field=team&limit=0":                       "/limit rules.options.limit.invalid",
+			"field=team&cursor=!!":                     "/cursor rules.options.cursor.invalid",
+			"field=x&limit=0":                          "/field rules.options.field.invalid",
+		} {
+			r := doRule(t, ruleServer(f), http.MethodGet, path+"?"+q, "", nil)
+			if _, _, fields := errorOf(r); r.status != http.StatusBadRequest || len(fields) != 1 || fields[0] != want {
+				t.Errorf("?%s: %d %v, want 400 %s", q, r.status, fields, want)
+			}
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("calls %v, want none", f.calls)
+		}
+		enc := func(sort, value string) string {
+			b, _ := json.Marshal(map[string]string{"s": sort, "v": value})
+			return base64.RawURLEncoding.EncodeToString(b)
+		}
+		f.options = []core.RuleOption{{Value: "co-06", Label: "Checkout", Detail: "Root · co-06", Sort: "Checkout",
+			Refs: []core.RuleAuthzRef{{UID: "q206", OwnerTeam: "t205"}}}}
+		f.optNext = &core.RuleOptionCursor{Sort: "Checkout", Value: "co-06"}
+		r := doRule(t, ruleServer(f), http.MethodGet, path+"?field=board&q=co&limit=5&cursor="+enc("Checkout", "co-05"), "", nil)
+		if r.status != http.StatusOK {
+			t.Fatalf("options: %d %s", r.status, r.raw)
+		}
+		if got := f.optQuery; got.Field != core.RuleOptionBoard || got.Q != "co" || got.Limit != 5 || got.After == nil ||
+			*got.After != (core.RuleOptionCursor{Sort: "Checkout", Value: "co-05"}) {
+			t.Errorf("query %+v", got)
+		}
+		want := `{"items":[{"value":"co-06","label":"Checkout","detail":"Root · co-06"}],"next":"` + enc("Checkout", "co-06") + `"}`
+		if strings.TrimSpace(string(r.raw)) != want {
+			t.Errorf("body %s, want %s", r.raw, want)
+		}
+		validAgainst(t, "RuleFilterOptions", r.raw)
+		f.options = []core.RuleOption{{Value: "a", Label: "a", Sort: "a"}}
+		f.optNext = nil
+		r = doRule(t, ruleServer(f), http.MethodGet, path+"?field=team", "", nil)
+		if r.status != http.StatusOK || strings.TrimSpace(string(r.raw)) != `{"items":[{"value":"a","label":"a"}]}` || f.optQuery.Limit != 50 || f.optQuery.After != nil {
+			t.Errorf("last page: %d %s, query %+v", r.status, r.raw, f.optQuery)
 		}
 	})
 	t.Run("versions", func(t *testing.T) {

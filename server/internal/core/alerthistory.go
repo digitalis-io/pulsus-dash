@@ -275,7 +275,11 @@ var RuleStates = []string{StateNormal, StatePending, StateFiring, StateResolved,
 type RuleListItem struct {
 	RuleSummary
 	// Authz is the rule as the list's snapshot saw it (never sent; #530).
-	Authz          RuleAuthzRef
+	Authz RuleAuthzRef
+	// OwnerTeam is the head spec's ownerTeam (sent, #529).
+	OwnerTeam string
+	// LinkSummary is the rule's stored links and their distinct boards; Links equals its Count.
+	LinkSummary    RuleLinkSummary
 	State          string
 	Counts         map[string]int64
 	LastEvalAt     *time.Time

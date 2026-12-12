@@ -1,10 +1,12 @@
 /**
  * Alerts › Rules (#528 §3.5, §4.1; ALR-099, ALR-102): the organisation's rules, newest first, with
- * the search (`q`), the link facets (`link`: All, Linked, Standalone, each with its count), the
- * state select (`state`, #576 §4.6) and New rule. The filters live in the URL; `/` focuses the
- * search. Pages follow the cursor on Show more. Each row names its state (glyph, name and the count
- * of instances in it, never colour alone), when it was last evaluated, its condition kind, severity
- * (glyph and text), whether it is standalone or linked, its version and when it was saved.
+ * the search (`q`), the link facets (`link`: All, Linked, Standalone, each with its count) and New
+ * rule on the first row; the Board, Team and Folder filters (`FilterCombo`, #529), the Kind and
+ * Severity selects, the state select (`state`, #576 §4.6) and Clear filters on the second. The
+ * filters live in the URL; `/` focuses the search. Pages follow the cursor on Show more. Each row
+ * names its state (glyph, name and the count of instances in it, never colour alone), when it was
+ * last evaluated, its condition kind, severity (glyph and text), its owner team, whether it is
+ * standalone or linked to how many boards, its version and when it was saved.
  */
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
@@ -28,11 +30,20 @@ import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
 import { stillOn, useRouterInstance } from '../../state/useLeaving';
-import { RULE_STATES, useRuleListParams } from '../../state/useRuleListParams';
+import {
+  NO_RULE_FILTER,
+  RULE_KINDS,
+  RULE_LIST_KEYS,
+  RULE_SEVERITIES,
+  RULE_STATES,
+  useRuleListParams,
+  type RuleListParams,
+} from '../../state/useRuleListParams';
 import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding, type State } from '../../theme/stateEncoding';
 import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
+import { FilterCombo } from './FilterCombo';
 
 type LinkFacet = 'all' | 'linked' | 'standalone';
 
@@ -68,6 +79,45 @@ export function LinkChip({ count }: { readonly count: number }): JSX.Element {
     <span className={cx(styles['chip'], styles['chipLinked'])}>{ta('alerts.chip.linked')}</span>
   );
 }
+
+/**
+ * A list row's links (#529 §3.6): Standalone, or Linked with the number of boards; a previous
+ * release sends no board count, so the row reads Linked. No link state: links are unverified until
+ * #579.
+ */
+export function LinkCell({
+  links,
+}: {
+  readonly links: { readonly count: number; readonly boards?: number };
+}): JSX.Element {
+  if (links.count === 0) {
+    return (
+      <span className={cx(styles['chip'], styles['chipStandalone'])} data-link="standalone">
+        {ta('alerts.chip.standalone')}
+      </span>
+    );
+  }
+  const text =
+    links.boards === undefined
+      ? ta('alerts.chip.linked')
+      : links.boards === 1
+        ? ta('alerts.link.boards.one')
+        : ta('alerts.link.boards.other', { n: links.boards });
+  return (
+    <span className={cx(styles['chip'], styles['chipLinked'])} data-link="linked">
+      {text}
+    </span>
+  );
+}
+
+/** The filters Clear filters removes (#529 §3.6). */
+const CLEARED: Pick<RuleListParams, 'board' | 'team' | 'folder' | 'kind' | 'severity'> = {
+  board: '',
+  team: '',
+  folder: '',
+  kind: 'all',
+  severity: 'all',
+};
 
 /** The health encoding of a rule state (T02-004): its glyph and colour, never colour alone. */
 const RULE_STATE_HEALTH: Readonly<Record<RuleState, State>> = {
@@ -118,7 +168,7 @@ export function RulesPage(): JSX.Element {
   const { tenant } = useShellRoute();
   const { search, rest, timeZone, anchorMs } = useTimeContext();
   const { params, set } = useRuleListParams();
-  const { q, link, state } = params;
+  const { q, link, board, team, folder, kind, severity, state } = params;
   const [text, setText] = useState(q);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -187,8 +237,16 @@ export function RulesPage(): JSX.Element {
   const req: RuleListRequest = {
     ...(q === '' ? {} : { q }),
     ...(link === 'all' ? {} : { link }),
+    ...(board === '' ? {} : { board }),
+    ...(team === '' ? {} : { team }),
+    ...(folder === '' ? {} : { folder }),
+    ...(kind === 'all' ? {} : { kind: [kind] }),
+    ...(severity === 'all' ? {} : { severity: [severity] }),
     ...(state === 'all' ? {} : { state: [state] }),
   };
+  const filtered =
+    board !== '' || team !== '' || folder !== '' || kind !== 'all' || severity !== 'all';
+  const anyFilter = RULE_LIST_KEYS.some((k) => params[k] !== NO_RULE_FILTER[k]);
   const rules = useInfiniteQuery({
     queryKey: ['alertRules', req],
     queryFn: ({ pageParam, signal }) =>
@@ -201,9 +259,10 @@ export function RulesPage(): JSX.Element {
   const facets = rules.data?.pages[0]?.facets ?? null;
   const items: AlertRuleListItem[] = rules.data?.pages.flatMap((p) => p.items) ?? [];
   const n = (v: number | undefined): string => (v === undefined ? '' : String(v));
+  const listKeys: readonly string[] = RULE_LIST_KEYS;
   const editorSearch = contextSearchString(
     search,
-    rest.filter(([k]) => k !== 'q' && k !== 'link' && k !== 'state'),
+    rest.filter(([k]) => !listKeys.includes(k)),
   );
 
   let body: JSX.Element;
@@ -221,14 +280,13 @@ export function RulesPage(): JSX.Element {
       </div>
     );
   } else if (items.length === 0) {
-    body =
-      q === '' && link === 'all' && state === 'all' ? (
-        <EmptyState title={ta('alerts.rules.empty')}>
-          <p className={cx(pages['muted'])}>{ta('alerts.rules.emptyBody')}</p>
-        </EmptyState>
-      ) : (
-        <p className={cx(pages['muted'])}>{ta('alerts.rules.none')}</p>
-      );
+    body = !anyFilter ? (
+      <EmptyState title={ta('alerts.rules.empty')}>
+        <p className={cx(pages['muted'])}>{ta('alerts.rules.emptyBody')}</p>
+      </EmptyState>
+    ) : (
+      <p className={cx(pages['muted'])}>{ta('alerts.rules.none')}</p>
+    );
   } else {
     body = (
       <table className={cx(styles['ruleTable'])} aria-label={ta('alerts.rules.title')}>
@@ -241,6 +299,7 @@ export function RulesPage(): JSX.Element {
             <th scope="col">{ta('alerts.rules.columns.evaluated')}</th>
             <th scope="col">{ta('alerts.rules.columns.kind')}</th>
             <th scope="col">{ta('alerts.rules.columns.severity')}</th>
+            <th scope="col">{ta('alerts.rules.columns.team')}</th>
             <th scope="col">{ta('alerts.rules.columns.links')}</th>
             <th scope="col">{ta('alerts.rules.columns.version')}</th>
             <th scope="col">{ta('alerts.rules.columns.updated')}</th>
@@ -286,8 +345,11 @@ export function RulesPage(): JSX.Element {
                 <td>
                   <SeverityTag severity={r.severity} />
                 </td>
+                <td className={cx(styles['meta'], styles['mono'])} data-owner-team="">
+                  {r.ownerTeam ?? '—'}
+                </td>
                 <td>
-                  <LinkChip count={r.links.count} />
+                  <LinkCell links={r.links} />
                 </td>
                 <td className={cx(styles['meta'], styles['mono'])}>
                   {ta('alerts.rules.version', { n: r.version })}
@@ -338,7 +400,76 @@ export function RulesPage(): JSX.Element {
             ownSet({ link: v }, { replace: false });
           }}
         />
-        <div className={cx(styles['stateSelect'])}>
+        <span className={cx(styles['spacer'])} />
+        <Link
+          to={{ pathname: `/t/${tenant}/alerts/rules/new`, search: editorSearch }}
+          className={cx(styles['primaryLink'])}
+          onPointerEnter={() => {
+            preloadRoute('alertRule');
+          }}
+        >
+          <Icon name="plus" />
+          {ta('alerts.rules.new')}
+        </Link>
+      </div>
+      <div className={cx(styles['filterRow'])} data-rule-filters="">
+        <FilterCombo
+          field="board"
+          label={ta('alerts.rules.boardFilter')}
+          placeholder={ta('alerts.rules.allBoards')}
+          value={board}
+          onChange={(v) => {
+            ownSet({ board: v }, { replace: false });
+          }}
+        />
+        <FilterCombo
+          field="team"
+          label={ta('alerts.rules.teamFilter')}
+          placeholder={ta('alerts.rules.allTeams')}
+          value={team}
+          onChange={(v) => {
+            ownSet({ team: v }, { replace: false });
+          }}
+        />
+        <FilterCombo
+          field="folder"
+          label={ta('alerts.rules.folderFilter')}
+          placeholder={ta('alerts.rules.allFolders')}
+          value={folder}
+          onChange={(v) => {
+            ownSet({ folder: v }, { replace: false });
+          }}
+        />
+        <div className={cx(styles['filterSelect'])}>
+          <Select<RuleListParams['kind']>
+            label={ta('alerts.rules.kindFilter')}
+            value={kind}
+            options={[
+              { id: 'all', label: ta('alerts.rules.kindOption.all') },
+              ...RULE_KINDS.map((k) => ({ id: k, label: ta(`alerts.rules.kindOption.${k}`) })),
+            ]}
+            onChange={(v) => {
+              ownSet({ kind: v }, { replace: false });
+            }}
+          />
+        </div>
+        <div className={cx(styles['filterSelect'])}>
+          <Select<RuleListParams['severity']>
+            label={ta('alerts.rules.severityFilter')}
+            value={severity}
+            options={[
+              { id: 'all', label: ta('alerts.rules.severityOption.all') },
+              ...RULE_SEVERITIES.map((s) => ({
+                id: s,
+                label: `${StateEncoding[severityState(s)].glyph} ${s}`,
+              })),
+            ]}
+            onChange={(v) => {
+              ownSet({ severity: v }, { replace: false });
+            }}
+          />
+        </div>
+        <div className={cx(styles['filterSelect'])}>
           <Select<'all' | RuleState>
             label={ta('alerts.rules.stateFilter')}
             value={state}
@@ -351,17 +482,15 @@ export function RulesPage(): JSX.Element {
             }}
           />
         </div>
-        <span className={cx(styles['spacer'])} />
-        <Link
-          to={{ pathname: `/t/${tenant}/alerts/rules/new`, search: editorSearch }}
-          className={cx(styles['primaryLink'])}
-          onPointerEnter={() => {
-            preloadRoute('alertRule');
-          }}
-        >
-          <Icon name="plus" />
-          {ta('alerts.rules.new')}
-        </Link>
+        {filtered && (
+          <Button
+            onPress={() => {
+              ownSet(CLEARED, { replace: false });
+            }}
+          >
+            {ta('alerts.rules.clearFilters')}
+          </Button>
+        )}
       </div>
       {body}
       {rules.hasNextPage && (

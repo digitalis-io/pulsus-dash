@@ -680,6 +680,8 @@ func TestRuleStoreList(t *testing.T) {
 			if r := do(t, h, http.MethodGet, rulesPath+"?link=drifted", nil, ""); r.status != http.StatusBadRequest || !slices.Equal(fieldsOf(r), []string{"/link rules.link.invalid"}) {
 				t.Fatalf("link=drifted: %d %v", r.status, fieldsOf(r))
 			}
+			// A board filter needs a live board with the uid (#529): board-x is made live here.
+			e.liveBoard(t, e.org, "board-x", "Board X")
 			if got := flat(listPages(t, h, "board=board-x")); !slices.Equal(got, sorted(linked[:2])) {
 				t.Fatalf("board=board-x %v, want %v", got, linked[:2])
 			}

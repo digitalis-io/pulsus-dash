@@ -121,6 +121,51 @@ describe('rule routes (#528 §3.1, ALR-099)', () => {
     expect(new URL(second.requests[0]?.url ?? '').search).toBe('');
   });
 
+  it('listAlertRules encodes filters, and the filter options (#529 §3.5)', async () => {
+    const { api: a, requests } = api(() =>
+      Promise.resolve(json(200, { items: [], facets: { linked: 0, standalone: 0 }, applied: {} })),
+    );
+    await a.listAlertRules({
+      board: 'b',
+      folder: 'f',
+      kind: ['threshold', 'absence'],
+      severity: ['SEV1'],
+      team: 't',
+    });
+    const u = new URL(requests[0]?.url ?? '');
+    expect(Object.fromEntries(u.searchParams)).toEqual({
+      board: 'b',
+      folder: 'f',
+      kind: 'threshold,absence',
+      severity: 'SEV1',
+      team: 't',
+    });
+    const opts = api(() =>
+      Promise.resolve(
+        json(200, {
+          items: [
+            { value: 'co-06', label: 'Checkout', detail: 'Root · co-06' },
+            { value: 'a', label: 'a' },
+          ],
+          next: 'n2',
+        }),
+      ),
+    );
+    expect(await opts.api.ruleFilterOptions('board', 'co', 'c1')).toEqual({
+      items: [
+        { value: 'co-06', label: 'Checkout', detail: 'Root · co-06' },
+        { value: 'a', label: 'a' },
+      ],
+      next: 'n2',
+    });
+    const ou = new URL(opts.requests[0]?.url ?? '');
+    expect(ou.pathname).toBe('/api/dash/v1/alerting/rule-filter-options');
+    expect(ou.search).toBe('?cursor=c1&field=board&q=co');
+    const last = api(() => Promise.resolve(json(200, { items: [] })));
+    expect(await last.api.ruleFilterOptions('team', '', null)).toEqual({ items: [], next: null });
+    expect(new URL(last.requests[0]?.url ?? '').search).toBe('?field=team');
+  });
+
   it('passes the previous release list items through without state (review r1 #3)', async () => {
     const recorded: unknown = JSON.parse(
       readFileSync(

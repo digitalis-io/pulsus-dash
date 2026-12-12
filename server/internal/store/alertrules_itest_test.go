@@ -177,3 +177,111 @@ func TestListRulesReadablePredicate(t *testing.T) {
 		})
 	}
 }
+
+// storeRuleSpec writes a live rule at version 1 of kind with spec, and links as its link rows
+// (board, panel pairs), and returns its id.
+func storeRuleSpec(t *testing.T, d *Db, org core.OrgID, uid, kind, spec string, links [][2]string) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+		folder, err := tx.EnsureRootFolder(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.InsertRule(ctx, id, uid, folder, core.LocalPrincipalID, "Rule "+uid, kind, 7); err != nil {
+			return err
+		}
+		if err := tx.InsertRuleVersion(ctx, NewRuleVersion{RuleID: id, Version: 1, SchemaVersion: 1, Spec: []byte(spec),
+			ContentHash: make([]byte, 32), Author: core.LocalActor()}); err != nil {
+			return err
+		}
+		rows := make([]RuleLinkRow, 0, len(links))
+		for _, l := range links {
+			rows = append(rows, RuleLinkRow{BoardUID: l[0], PanelID: l[1], Refs: []string{"A"}, Origin: false,
+				SourceBoardVersion: 1, SourceHash: make([]byte, 32), RuleHash: make([]byte, 32)})
+		}
+		return tx.ReplaceRuleLinks(ctx, id, rows)
+	})
+	if err != nil {
+		t.Fatalf("rule %s: %v", uid, err)
+	}
+	return id
+}
+
+// listAll is one ListRules call in its own transaction.
+func listAll(t *testing.T, d *Db, org core.OrgID, f core.RuleFilter) ([]core.RuleListItem, core.RuleFacets) {
+	t.Helper()
+	var items []core.RuleListItem
+	var facets core.RuleFacets
+	err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+		var err error
+		items, _, facets, err = tx.ListRules(ctx, f)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return items, facets
+}
+
+// TestListRulesNilFilters (#529 §3.2, r1 #4): nil and empty kind and severity filters keep every
+// rule in the list and its facets; a filter keeps the rules matching it in both.
+func TestListRulesNilFilters(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := bootstrapOrg(t, db)
+			storeRuleSpec(t, d, org, "k-1", "threshold", `{"ownerTeam":"a","severity":"SEV1"}`, nil)
+			storeRuleSpec(t, d, org, "k-2", "absence", `{"ownerTeam":"a","severity":"SEV2"}`, nil)
+			storeRuleSpec(t, d, org, "k-3", "threshold", `{"ownerTeam":"a","severity":"SEV2"}`, nil)
+			for _, tc := range []struct {
+				name             string
+				kinds, sevs      []string
+				want             []string
+				wantFacetsLinked int64
+			}{
+				{name: "nil", want: []string{"k-1", "k-2", "k-3"}},
+				{name: "empty", kinds: []string{}, sevs: []string{}, want: []string{"k-1", "k-2", "k-3"}},
+				{name: "absence", kinds: []string{"absence"}, want: []string{"k-2"}},
+				{name: "SEV1", sevs: []string{"SEV1"}, want: []string{"k-1"}},
+			} {
+				items, facets := listAll(t, d, org, core.RuleFilter{Readable: core.AllRules, Limit: 50, Kinds: tc.kinds, Severities: tc.sevs})
+				var uids []string
+				for _, it := range items {
+					uids = append(uids, it.UID)
+				}
+				slices.Sort(uids)
+				if !slices.Equal(uids, tc.want) || facets.Linked+facets.Standalone != int64(len(tc.want)) {
+					t.Errorf("%s: %v facets %+v, want %v and %d in the facets", tc.name, uids, facets, tc.want, len(tc.want))
+				}
+			}
+		})
+	}
+}
+
+// TestListRulesLinkSummary (#529 §3.3): a list row carries its stored link rows and their distinct
+// boards, and its head spec's owner team.
+func TestListRulesLinkSummary(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := bootstrapOrg(t, db)
+			storeRuleSpec(t, d, org, "l-1", "threshold", `{"ownerTeam":"checkout","severity":"SEV2"}`,
+				[][2]string{{"b1", "p1"}, {"b1", "p2"}, {"b2", "p1"}})
+			storeRuleSpec(t, d, org, "l-2", "threshold", `{"ownerTeam":"payments","severity":"SEV2"}`, nil)
+			items, _ := listAll(t, d, org, core.RuleFilter{Readable: core.AllRules, Limit: 50})
+			got := map[string]core.RuleListItem{}
+			for _, it := range items {
+				got[it.UID] = it
+			}
+			if l := got["l-1"]; l.LinkSummary != (core.RuleLinkSummary{Count: 3, Boards: 2}) || l.Links != 3 || l.OwnerTeam != "checkout" {
+				t.Errorf("l-1: links %+v (%d) team %q, want {3 2} and checkout", l.LinkSummary, l.Links, l.OwnerTeam)
+			}
+			if l := got["l-2"]; l.LinkSummary != (core.RuleLinkSummary{}) || l.OwnerTeam != "payments" {
+				t.Errorf("l-2: links %+v team %q, want {0 0} and payments", l.LinkSummary, l.OwnerTeam)
+			}
+		})
+	}
+}

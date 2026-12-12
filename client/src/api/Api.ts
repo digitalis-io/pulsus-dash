@@ -16,6 +16,8 @@ import type {
   ContactPointPage,
   PreviewDraft,
   RuleListRequest,
+  RuleFilterOptionPage,
+  RuleOptionField,
   RulePage,
   RulePreview,
   Board,
@@ -132,6 +134,16 @@ export interface Api {
    * `docs/server/alert-rules-api.md`). Rule routes are org-scoped: no tenant.
    */
   listAlertRules(req: RuleListRequest, signal?: AbortSignal): Promise<RulePage>;
+  /**
+   * A page of the boards, teams or folders of the rules the caller can read whose label or value
+   * contains `q` (ASCII case-insensitive; '' all), after `cursor` (null: the first page) (#529).
+   */
+  ruleFilterOptions(
+    field: RuleOptionField,
+    q: string,
+    cursor: string | null,
+    signal?: AbortSignal,
+  ): Promise<RuleFilterOptionPage>;
   /** Unknown rule → `ApiError('notFound')`. */
   getAlertRule(uid: string, signal?: AbortSignal): Promise<AlertRule>;
   /**

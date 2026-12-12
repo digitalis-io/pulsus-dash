@@ -98,19 +98,24 @@ WHERE l.org_id = $1 AND l.rule_id = $2 ORDER BY l.board_uid, l.panel_id;
 
 -- name: ListRules :many
 -- Live rules matching q (a substring, folded ASCII-only, of the title, a query text, a label key
--- or a label value; strpos: % and _ are literal), board (a link row with the uid), link (linked:
--- at least one stored row; standalone: none) and states (the rule state, #576 §4.6; empty keeps
--- every rule); "" is absent. Each row carries its non-normal instance counts and its state:
--- paused, else the worst instance state firing > error > nodata > pending > resolved, else
--- normal. Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
+-- or a label value; strpos: % and _ are literal), board (a link row with the uid, of a live board
+-- of the organisation), team (the head spec's ownerTeam), folder (the uid of the rule's folder),
+-- kinds and severities (empty keeps every rule, #529), link (linked: at least one stored row;
+-- standalone: none) and states (the rule state, #576 §4.6; empty keeps every rule); "" is absent.
+-- Each row carries its non-normal instance counts, its state (paused, else the worst instance
+-- state firing > error > nodata > pending > resolved, else normal) and its link rows and distinct
+-- boards (lk). Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
 -- rules the caller may read are listed (T11-024, #530): read_all, or a (read_ids[i],
 -- read_teams[i]) pair matching the rule's id and its head's owner team in this snapshot.
 SELECT r.id, r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
        v.author_kind, v.author_id, v.author_name, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
-       (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
+       lk.links, lk.boards,
        st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
        r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+CROSS JOIN LATERAL (
+  SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards
+  FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) lk
 CROSS JOIN LATERAL (
   SELECT count(*) FILTER (WHERE i.state = 'pending')::bigint AS pending, count(*) FILTER (WHERE i.state = 'firing')::bigint AS firing,
          count(*) FILTER (WHERE i.state = 'resolved')::bigint AS resolved, count(*) FILTER (WHERE i.state = 'nodata')::bigint AS nodata,
@@ -124,7 +129,7 @@ WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
          SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
          WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
            AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
-  AND (cardinality(sqlc.arg(states)::text[]) = 0 OR st.state = ANY(sqlc.arg(states)::text[]))
+  AND (coalesce(cardinality(sqlc.arg(states)::text[]), 0) = 0 OR st.state = ANY(sqlc.arg(states)::text[]))
   AND (sqlc.arg(q)::text = ''
        OR strpos(lower(r.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
@@ -132,34 +137,139 @@ WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
        OR EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(v.spec->'labels', '{}'::jsonb)) lb
                   WHERE strpos(lower(lb.key COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
                      OR strpos(lower(lb.value COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0))
-  AND (sqlc.arg(board)::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
-                                             WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = sqlc.arg(board)::text))
-  AND (sqlc.arg(link)::text = ''
-       OR (sqlc.arg(link)::text = 'linked') = EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id))
+  AND (sqlc.arg(board)::text = '' OR (EXISTS (SELECT 1 FROM alert_rule_links l
+                                              WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = sqlc.arg(board)::text)
+                                      AND EXISTS (SELECT 1 FROM boards b
+                                                  WHERE b.org_id = r.org_id AND b.uid = sqlc.arg(board)::text AND b.deleted_at IS NULL)))
+  AND (sqlc.arg(team)::text = '' OR coalesce(v.spec->>'ownerTeam', '') = sqlc.arg(team)::text)
+  AND (sqlc.arg(folder)::text = '' OR r.folder_id = (SELECT f.id FROM folders f
+        WHERE f.org_id = r.org_id AND f.uid = sqlc.arg(folder)::text))
+  AND (coalesce(cardinality(sqlc.arg(kinds)::text[]), 0) = 0 OR r.kind = ANY(sqlc.arg(kinds)::text[]))
+  AND (coalesce(cardinality(sqlc.arg(severities)::text[]), 0) = 0
+       OR coalesce(v.spec->>'severity', '') = ANY(sqlc.arg(severities)::text[]))
+  AND (sqlc.arg(link)::text = '' OR (sqlc.arg(link)::text = 'linked') = (lk.links > 0))
   AND (sqlc.narg(after_at)::timestamptz IS NULL OR v.created_at < sqlc.narg(after_at)::timestamptz
        OR (v.created_at = sqlc.narg(after_at)::timestamptz AND r.uid > sqlc.arg(after_uid)::text))
 ORDER BY v.created_at DESC, r.uid
 LIMIT sqlc.arg(lim);
 
 -- name: RuleFacets :one
--- The link facets over the readable rules matching q and board, ignoring link and the cursor.
-SELECT count(*) FILTER (WHERE x.linked)::bigint AS linked, count(*) FILTER (WHERE NOT x.linked)::bigint AS standalone
-FROM (SELECT EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) AS linked
-      FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-      WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
-        AND (sqlc.arg(read_all)::boolean OR EXISTS (
+-- The link facets over the readable rules matching every filter of ListRules but link, states and
+-- the cursor (#529).
+SELECT count(*) FILTER (WHERE lk.links > 0)::bigint AS linked, count(*) FILTER (WHERE lk.links = 0)::bigint AS standalone
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+CROSS JOIN LATERAL (
+  SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards
+  FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) lk
+WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
+  AND (sqlc.arg(read_all)::boolean OR EXISTS (
          SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
          WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
            AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
-        AND (sqlc.arg(q)::text = ''
-             OR strpos(lower(r.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
-             OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
-                        WHERE strpos(lower((qq->>'text') COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0)
-             OR EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(v.spec->'labels', '{}'::jsonb)) lb
-                        WHERE strpos(lower(lb.key COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
-                           OR strpos(lower(lb.value COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0))
-        AND (sqlc.arg(board)::text = '' OR EXISTS (SELECT 1 FROM alert_rule_links l
-                                                   WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = sqlc.arg(board)::text))) x;
+  AND (sqlc.arg(q)::text = ''
+       OR strpos(lower(r.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.spec->'queries') qq
+                  WHERE strpos(lower((qq->>'text') COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0)
+       OR EXISTS (SELECT 1 FROM jsonb_each_text(coalesce(v.spec->'labels', '{}'::jsonb)) lb
+                  WHERE strpos(lower(lb.key COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
+                     OR strpos(lower(lb.value COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0))
+  AND (sqlc.arg(board)::text = '' OR (EXISTS (SELECT 1 FROM alert_rule_links l
+                                              WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = sqlc.arg(board)::text)
+                                      AND EXISTS (SELECT 1 FROM boards b
+                                                  WHERE b.org_id = r.org_id AND b.uid = sqlc.arg(board)::text AND b.deleted_at IS NULL)))
+  AND (sqlc.arg(team)::text = '' OR coalesce(v.spec->>'ownerTeam', '') = sqlc.arg(team)::text)
+  AND (sqlc.arg(folder)::text = '' OR r.folder_id = (SELECT f.id FROM folders f
+        WHERE f.org_id = r.org_id AND f.uid = sqlc.arg(folder)::text))
+  AND (coalesce(cardinality(sqlc.arg(kinds)::text[]), 0) = 0 OR r.kind = ANY(sqlc.arg(kinds)::text[]))
+  AND (coalesce(cardinality(sqlc.arg(severities)::text[]), 0) = 0
+       OR coalesce(v.spec->>'severity', '') = ANY(sqlc.arg(severities)::text[]));
+
+-- name: BoardLive :one
+-- Whether a live board of the organisation has the uid (#529: the list's board filter).
+SELECT EXISTS (SELECT 1 FROM boards WHERE org_id = sqlc.arg(org_id) AND uid = sqlc.arg(uid)::text AND deleted_at IS NULL);
+
+-- The filter options (#529): the owner teams, folders or live linked boards of the readable live
+-- rules whose label or value contains q (folded ASCII-only; "" all), in keyset pages strictly after
+-- (after_sort, after_value) ("" = the first page), byte order ("C"). Each carries its first three
+-- contributing rules by id (id, uid, head owner team), which the service re-checks.
+
+-- name: RuleTeamOptions :many
+SELECT t.team::text AS value, (array_agg(r.id ORDER BY r.id))[1:3]::uuid[] AS ref_ids,
+       (array_agg(r.uid ORDER BY r.id))[1:3]::text[] AS ref_uids,
+       (array_agg(t.team::text ORDER BY r.id))[1:3]::text[] AS ref_teams
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+CROSS JOIN LATERAL (SELECT coalesce(v.spec->>'ownerTeam', '')::text COLLATE "C" AS team) t
+WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
+  AND (sqlc.arg(read_all)::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+  AND (sqlc.arg(q)::text = '' OR strpos(lower(t.team), lower(sqlc.arg(q)::text COLLATE "C")) > 0)
+  AND (sqlc.arg(after_value)::text = '' OR t.team > (sqlc.arg(after_value)::text COLLATE "C"))
+GROUP BY t.team
+ORDER BY t.team
+LIMIT sqlc.arg(lim);
+
+-- name: RuleFolderOptions :many
+SELECT f.uid::text AS value, f.title::text AS title, (array_agg(r.id ORDER BY r.id))[1:3]::uuid[] AS ref_ids,
+       (array_agg(r.uid ORDER BY r.id))[1:3]::text[] AS ref_uids,
+       (array_agg(coalesce(v.spec->>'ownerTeam', '') ORDER BY r.id))[1:3]::text[] AS ref_teams
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
+  AND (sqlc.arg(read_all)::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+  AND (sqlc.arg(q)::text = '' OR strpos(lower(f.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
+       OR strpos(lower(f.uid COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0)
+  AND (sqlc.arg(after_value)::text = ''
+       OR (f.title COLLATE "C", f.uid COLLATE "C") > (sqlc.arg(after_sort)::text COLLATE "C", sqlc.arg(after_value)::text COLLATE "C"))
+GROUP BY f.uid, f.title
+ORDER BY f.title COLLATE "C", f.uid COLLATE "C"
+LIMIT sqlc.arg(lim);
+
+-- name: RuleBoardOptions :many
+SELECT l.board_uid::text AS value, b.title::text AS title, coalesce(fb.title, '')::text AS folder_title,
+       (array_agg(r.id ORDER BY r.id))[1:3]::uuid[] AS ref_ids,
+       (array_agg(r.uid ORDER BY r.id))[1:3]::text[] AS ref_uids,
+       (array_agg(coalesce(v.spec->>'ownerTeam', '') ORDER BY r.id))[1:3]::text[] AS ref_teams
+FROM alert_rule_links l JOIN alert_rules r ON r.org_id = l.org_id AND r.id = l.rule_id
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL
+LEFT JOIN folders fb ON fb.org_id = b.org_id AND fb.id = b.folder_id
+WHERE l.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
+  AND (sqlc.arg(read_all)::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+  AND (sqlc.arg(q)::text = '' OR strpos(lower(b.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
+       OR strpos(lower(l.board_uid COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0)
+  AND (sqlc.arg(after_value)::text = ''
+       OR (b.title COLLATE "C", l.board_uid COLLATE "C") > (sqlc.arg(after_sort)::text COLLATE "C", sqlc.arg(after_value)::text COLLATE "C"))
+GROUP BY l.board_uid, b.title, fb.title
+ORDER BY b.title COLLATE "C", l.board_uid COLLATE "C"
+LIMIT sqlc.arg(lim);
+
+-- name: OptionContributors :many
+-- The readable live rules carrying an option value (field: team, folder or board; a board live),
+-- by id after after_id, at most lim: the service re-checks them when an option's first three refs
+-- all fail (#529).
+SELECT r.id, r.uid, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL AND r.id > sqlc.arg(after_id)::uuid
+  AND (sqlc.arg(read_all)::boolean OR EXISTS (
+         SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
+         WHERE rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version
+           AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+  AND CASE sqlc.arg(field)::text
+        WHEN 'team' THEN coalesce(v.spec->>'ownerTeam', '') = sqlc.arg(value)::text
+        WHEN 'folder' THEN EXISTS (SELECT 1 FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id AND f.uid = sqlc.arg(value)::text)
+        WHEN 'board' THEN EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = sqlc.arg(value)::text)
+                     AND EXISTS (SELECT 1 FROM boards b WHERE b.org_id = r.org_id AND b.uid = sqlc.arg(value)::text AND b.deleted_at IS NULL)
+        ELSE false END
+ORDER BY r.id
+LIMIT sqlc.arg(lim);
 
 -- name: ListRuleVersions :many
 -- Newest first, older than before (0: from the head).

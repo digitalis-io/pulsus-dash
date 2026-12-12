@@ -4070,9 +4070,11 @@ type AlertRuleConflict struct {
 // AlertRuleList defines model for AlertRuleList.
 type AlertRuleList struct {
 	Applied struct {
-		Board *string                   `json:"board,omitempty"`
-		Link  *AlertRuleListAppliedLink `json:"link,omitempty"`
-		Q     *string                   `json:"q,omitempty"`
+		Board  *string                   `json:"board,omitempty"`
+		Folder *string                   `json:"folder,omitempty"`
+		Link   *AlertRuleListAppliedLink `json:"link,omitempty"`
+		Q      *string                   `json:"q,omitempty"`
+		Team   *string                   `json:"team,omitempty"`
 	} `json:"applied"`
 	Facets struct {
 		Linked     int64 `json:"linked"`
@@ -4096,11 +4098,14 @@ type AlertRuleListItem struct {
 	// LastEvalAt ms since the Unix epoch
 	LastEvalAt     *EpochMs                         `json:"lastEvalAt,omitempty"`
 	LastEvalStatus *AlertRuleListItemLastEvalStatus `json:"lastEvalStatus,omitempty"`
-	Links          struct {
-		Count int64 `json:"count"`
-	} `json:"links"`
-	Paused   bool   `json:"paused"`
-	Severity string `json:"severity"`
+
+	// Links A list row's links (#529): its stored link rows and their distinct boards. The link states (unlinked, drifted) come with #579.
+	Links AlertRuleListLinks `json:"links"`
+
+	// OwnerTeam The head spec's ownerTeam (#529)
+	OwnerTeam string `json:"ownerTeam"`
+	Paused    bool   `json:"paused"`
+	Severity  string `json:"severity"`
 
 	// State paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal
 	State     RuleState `json:"state"`
@@ -4115,6 +4120,12 @@ type AlertRuleListItem struct {
 
 // AlertRuleListItemLastEvalStatus defines model for AlertRuleListItem.LastEvalStatus.
 type AlertRuleListItemLastEvalStatus string
+
+// AlertRuleListLinks A list row's links (#529): its stored link rows and their distinct boards. The link states (unlinked, drifted) come with #579.
+type AlertRuleListLinks struct {
+	Boards int64 `json:"boards"`
+	Count  int64 `json:"count"`
+}
 
 // AlertRuleOverlay A linked rule on a board: its head fields, its panels with their link state, its live state and counts, and its proven history in the window. problem is unknown, and problemKeys empty, when a cap was hit or some time is unproven.
 type AlertRuleOverlay struct {
@@ -6089,6 +6100,21 @@ type RuleFanOut struct {
 	// Values Literal values, 1 to 200; [] with allValue
 	Values   []string `json:"values"`
 	Variable string   `json:"variable"`
+}
+
+// RuleFilterOptions A page of rule list filter options (#529)
+type RuleFilterOptions struct {
+	Items []struct {
+		// Detail Secondary text: a folder's uid, a board's folder title and uid
+		Detail *string `json:"detail,omitempty"`
+		Label  string  `json:"label"`
+
+		// Value The filter's URL value
+		Value string `json:"value"`
+	} `json:"items"`
+
+	// Next The cursor of the next page; absent on the last
+	Next *string `json:"next,omitempty"`
 }
 
 // RuleLink defines model for RuleLink.
