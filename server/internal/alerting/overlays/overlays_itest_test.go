@@ -308,7 +308,7 @@ func TestBoardOverlaysLinks(t *testing.T) {
 				nine = append(nine, u)
 			}
 			unl, unlUID := e.rule(t, "Unlinked", b, "p-1")
-			storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_rule_links SET link_state = 'unlinked', unlinked_reason = 'panelRemoved', checked_at = now()
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_rule_links SET link_state = 'unlinked', unlinked_reason = 'panelRemoved', drift = NULL, panel_query_hash = NULL, checked_at = now()
 				WHERE rule_id = $1`, unl)
 			_, delUID := e.rule(t, "Deleted", b, "p-1")
 			etag := storetest.OpenSession(t, e.tdb.SuperURL).String("SELECT etag::text FROM alert_rules WHERE uid = $1", delUID)
@@ -317,7 +317,7 @@ func TestBoardOverlaysLinks(t *testing.T) {
 				t.Fatal(err)
 			}
 			dr, drUID := e.rule(t, "Drifted", b, "p-3")
-			storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_rule_links SET link_state = 'drifted', drift = 'panel', panel_query_hash = sha256('p'::bytea),
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_rule_links SET link_state = 'drifted', drift = 'panel', unlinked_reason = NULL, panel_query_hash = sha256('p'::bytea),
 				checked_at = now() WHERE rule_id = $1`, dr)
 
 			h := e.handler(t, nil)

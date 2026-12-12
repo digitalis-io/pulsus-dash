@@ -471,7 +471,7 @@ func TestRBACViewerCannotReadRule(t *testing.T) {
 			t.Errorf("overlays: %d %s, want rules []", r.status, r.raw)
 		}
 		r = call(t, e.h, "viewer", http.MethodGet, rbacRules, nil)
-		if r.status != http.StatusOK || len(uidsOf(r, "items")) != 0 || !reflect.DeepEqual(r.body["facets"], map[string]any{"linked": 0.0, "standalone": 0.0}) {
+		if r.status != http.StatusOK || len(uidsOf(r, "items")) != 0 || !reflect.DeepEqual(r.body["facets"], map[string]any{"linked": 0.0, "standalone": 0.0, "unlinked": 0.0, "drifted": 0.0}) {
 			t.Errorf("list: %d %s", r.status, r.raw)
 		}
 		unknown := call(t, e.h, "viewer", http.MethodGet, rbacRules+"/nope", nil)
@@ -501,7 +501,7 @@ func TestRBACViewerWithReadSeesRule(t *testing.T) {
 		}
 		r = call(t, e.h, "viewer-r", http.MethodGet, rbacRules, nil)
 		if got := uidsOf(r, "items"); r.status != http.StatusOK || !slices.Equal(got, []string{e.r}) ||
-			!reflect.DeepEqual(r.body["facets"], map[string]any{"linked": 1.0, "standalone": 0.0}) {
+			!reflect.DeepEqual(r.body["facets"], map[string]any{"linked": 1.0, "standalone": 0.0, "unlinked": 0.0, "drifted": 1.0}) {
 			t.Errorf("list: %d %s", r.status, r.raw)
 		}
 		r = call(t, e.h, "viewer-r", http.MethodGet, "/api/dash/v1/alerting/instances", nil)
@@ -992,7 +992,7 @@ func TestRBACListRacesMove(t *testing.T) {
 					t.Errorf("%s: %s lists R after it left the caller's team", q.name, r.raw)
 				}
 				// Nor does it count it (review r3 #1): the facets are over the same rules as the rows.
-				if q.name == "rules" && !reflect.DeepEqual(r.body["facets"], map[string]any{"linked": 0.0, "standalone": 0.0}) {
+				if q.name == "rules" && !reflect.DeepEqual(r.body["facets"], map[string]any{"linked": 0.0, "standalone": 0.0, "unlinked": 0.0, "drifted": 0.0}) {
 					t.Errorf("rules: facets %v count R after it left the caller's team", r.body["facets"])
 				}
 			}
