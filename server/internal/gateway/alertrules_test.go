@@ -361,7 +361,7 @@ func TestRuleRoutes(t *testing.T) {
 			"limit=x":                           "/limit rules.limit.invalid",
 			"cursor=AAAA":                       "/cursor rules.cursor.invalid",
 			"cursor=" + strings.Repeat("!", 12): "/cursor rules.cursor.invalid",
-			"link=drifted":                      "/link rules.link.invalid",
+			"link=bogus":                        "/link rules.link.invalid",
 			"board=Bad":                         "/board rules.board.invalid",
 			"q=" + strings.Repeat("a", 101):     "/q rules.q.invalid",
 			"team=Bad":                          "/team rules.team.invalid",

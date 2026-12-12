@@ -371,18 +371,48 @@ func (e AlertOverlaySpanState) Valid() bool {
 	}
 }
 
+// Defines values for AlertRuleLinkDriftRefsRef.
+const (
+	AlertRuleLinkDriftRefsRefA AlertRuleLinkDriftRefsRef = "A"
+	AlertRuleLinkDriftRefsRefB AlertRuleLinkDriftRefsRef = "B"
+	AlertRuleLinkDriftRefsRefC AlertRuleLinkDriftRefsRef = "C"
+	AlertRuleLinkDriftRefsRefD AlertRuleLinkDriftRefsRef = "D"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleLinkDriftRefsRef enum.
+func (e AlertRuleLinkDriftRefsRef) Valid() bool {
+	switch e {
+	case AlertRuleLinkDriftRefsRefA:
+		return true
+	case AlertRuleLinkDriftRefsRefB:
+		return true
+	case AlertRuleLinkDriftRefsRefC:
+		return true
+	case AlertRuleLinkDriftRefsRefD:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertRuleListAppliedLink.
 const (
-	Linked     AlertRuleListAppliedLink = "linked"
-	Standalone AlertRuleListAppliedLink = "standalone"
+	AlertRuleListAppliedLinkDrifted    AlertRuleListAppliedLink = "drifted"
+	AlertRuleListAppliedLinkLinked     AlertRuleListAppliedLink = "linked"
+	AlertRuleListAppliedLinkStandalone AlertRuleListAppliedLink = "standalone"
+	AlertRuleListAppliedLinkUnlinked   AlertRuleListAppliedLink = "unlinked"
 )
 
 // Valid indicates whether the value is a known member of the AlertRuleListAppliedLink enum.
 func (e AlertRuleListAppliedLink) Valid() bool {
 	switch e {
-	case Linked:
+	case AlertRuleListAppliedLinkDrifted:
 		return true
-	case Standalone:
+	case AlertRuleListAppliedLinkLinked:
+		return true
+	case AlertRuleListAppliedLinkStandalone:
+		return true
+	case AlertRuleListAppliedLinkUnlinked:
 		return true
 	default:
 		return false
@@ -404,6 +434,30 @@ func (e AlertRuleListItemLastEvalStatus) Valid() bool {
 	case AlertRuleListItemLastEvalStatusNoData:
 		return true
 	case AlertRuleListItemLastEvalStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRuleListLinksReason.
+const (
+	AlertRuleListLinksReasonBoardDeleted AlertRuleListLinksReason = "boardDeleted"
+	AlertRuleListLinksReasonBoardMissing AlertRuleListLinksReason = "boardMissing"
+	AlertRuleListLinksReasonPanelRemoved AlertRuleListLinksReason = "panelRemoved"
+	AlertRuleListLinksReasonRefRemoved   AlertRuleListLinksReason = "refRemoved"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleListLinksReason enum.
+func (e AlertRuleListLinksReason) Valid() bool {
+	switch e {
+	case AlertRuleListLinksReasonBoardDeleted:
+		return true
+	case AlertRuleListLinksReasonBoardMissing:
+		return true
+	case AlertRuleListLinksReasonPanelRemoved:
+		return true
+	case AlertRuleListLinksReasonRefRemoved:
 		return true
 	default:
 		return false
@@ -482,6 +536,45 @@ func (e AlertRuleOverlayState) Valid() bool {
 	case AlertRuleOverlayStatePending:
 		return true
 	case AlertRuleOverlayStateSilenced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRulePinNewPanel.
+const (
+	AlertRulePinNewPanelTrue AlertRulePinNewPanel = true
+)
+
+// Valid indicates whether the value is a known member of the AlertRulePinNewPanel enum.
+func (e AlertRulePinNewPanel) Valid() bool {
+	switch e {
+	case AlertRulePinNewPanelTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertRulePinRefs.
+const (
+	AlertRulePinRefsA AlertRulePinRefs = "A"
+	AlertRulePinRefsB AlertRulePinRefs = "B"
+	AlertRulePinRefsC AlertRulePinRefs = "C"
+	AlertRulePinRefsD AlertRulePinRefs = "D"
+)
+
+// Valid indicates whether the value is a known member of the AlertRulePinRefs enum.
+func (e AlertRulePinRefs) Valid() bool {
+	switch e {
+	case AlertRulePinRefsA:
+		return true
+	case AlertRulePinRefsB:
+		return true
+	case AlertRulePinRefsC:
+		return true
+	case AlertRulePinRefsD:
 		return true
 	default:
 		return false
@@ -2170,22 +2263,22 @@ func (e RuleLinkStatusDrift) Valid() bool {
 
 // Defines values for RuleLinkStatusReason.
 const (
-	BoardDeleted RuleLinkStatusReason = "boardDeleted"
-	BoardMissing RuleLinkStatusReason = "boardMissing"
-	PanelRemoved RuleLinkStatusReason = "panelRemoved"
-	RefRemoved   RuleLinkStatusReason = "refRemoved"
+	RuleLinkStatusReasonBoardDeleted RuleLinkStatusReason = "boardDeleted"
+	RuleLinkStatusReasonBoardMissing RuleLinkStatusReason = "boardMissing"
+	RuleLinkStatusReasonPanelRemoved RuleLinkStatusReason = "panelRemoved"
+	RuleLinkStatusReasonRefRemoved   RuleLinkStatusReason = "refRemoved"
 )
 
 // Valid indicates whether the value is a known member of the RuleLinkStatusReason enum.
 func (e RuleLinkStatusReason) Valid() bool {
 	switch e {
-	case BoardDeleted:
+	case RuleLinkStatusReasonBoardDeleted:
 		return true
-	case BoardMissing:
+	case RuleLinkStatusReasonBoardMissing:
 		return true
-	case PanelRemoved:
+	case RuleLinkStatusReasonPanelRemoved:
 		return true
-	case RefRemoved:
+	case RuleLinkStatusReasonRefRemoved:
 		return true
 	default:
 		return false
@@ -4077,6 +4170,33 @@ type AlertRuleConflict struct {
 	Submitted *AlertRuleSpec `json:"submitted,omitempty"`
 }
 
+// AlertRuleLinkDrift A link evaluated against its board head (#579, ALR-096): boardVersion is the live head (absent when the board is deleted or missing), panelHash is present when the link is inSync or drifted, refs is the union by ref of the rule's and the panel's closures of the link's refs
+type AlertRuleLinkDrift struct {
+	BoardVersion *int64         `json:"boardVersion,omitempty"`
+	Link         RuleLinkStatus `json:"link"`
+	PanelHash    *string        `json:"panelHash,omitempty"`
+	Refs         []struct {
+		Panel *AlertRuleLinkQuery       `json:"panel,omitempty"`
+		Ref   AlertRuleLinkDriftRefsRef `json:"ref"`
+		Rule  *AlertRuleLinkQuery       `json:"rule,omitempty"`
+		Same  bool                      `json:"same"`
+	} `json:"refs"`
+	RuleHash string `json:"ruleHash"`
+	Source   struct {
+		BoardVersion int64  `json:"boardVersion"`
+		QueryHash    string `json:"queryHash"`
+	} `json:"source"`
+}
+
+// AlertRuleLinkDriftRefsRef defines model for AlertRuleLinkDrift.Refs.Ref.
+type AlertRuleLinkDriftRefsRef string
+
+// AlertRuleLinkQuery defines model for AlertRuleLinkQuery.
+type AlertRuleLinkQuery struct {
+	Lang string `json:"lang"`
+	Text string `json:"text"`
+}
+
 // AlertRuleList defines model for AlertRuleList.
 type AlertRuleList struct {
 	Applied struct {
@@ -4086,9 +4206,13 @@ type AlertRuleList struct {
 		Q      *string                   `json:"q,omitempty"`
 		Team   *string                   `json:"team,omitempty"`
 	} `json:"applied"`
+
+	// Facets unlinked and drifted count the rules with at least one link in that state (#579); a previous release sends neither
 	Facets struct {
-		Linked     int64 `json:"linked"`
-		Standalone int64 `json:"standalone"`
+		Drifted    *int64 `json:"drifted,omitempty"`
+		Linked     int64  `json:"linked"`
+		Standalone int64  `json:"standalone"`
+		Unlinked   *int64 `json:"unlinked,omitempty"`
 	} `json:"facets"`
 	Items []AlertRuleListItem `json:"items"`
 
@@ -4109,7 +4233,7 @@ type AlertRuleListItem struct {
 	LastEvalAt     *EpochMs                         `json:"lastEvalAt,omitempty"`
 	LastEvalStatus *AlertRuleListItemLastEvalStatus `json:"lastEvalStatus,omitempty"`
 
-	// Links A list row's links (#529): its stored link rows and their distinct boards. The link states (unlinked, drifted) come with #579.
+	// Links A list row's links (#529): its stored link rows and their distinct boards; its rows drifted and unlinked, and the reason of its first unlinked row by (board, panel) (#579; a previous release sends none of the three).
 	Links AlertRuleListLinks `json:"links"`
 
 	// OwnerTeam The head spec's ownerTeam (#529)
@@ -4131,11 +4255,17 @@ type AlertRuleListItem struct {
 // AlertRuleListItemLastEvalStatus defines model for AlertRuleListItem.LastEvalStatus.
 type AlertRuleListItemLastEvalStatus string
 
-// AlertRuleListLinks A list row's links (#529): its stored link rows and their distinct boards. The link states (unlinked, drifted) come with #579.
+// AlertRuleListLinks A list row's links (#529): its stored link rows and their distinct boards; its rows drifted and unlinked, and the reason of its first unlinked row by (board, panel) (#579; a previous release sends none of the three).
 type AlertRuleListLinks struct {
-	Boards int64 `json:"boards"`
-	Count  int64 `json:"count"`
+	Boards   int64                     `json:"boards"`
+	Count    int64                     `json:"count"`
+	Drifted  *int64                    `json:"drifted,omitempty"`
+	Reason   *AlertRuleListLinksReason `json:"reason,omitempty"`
+	Unlinked *int64                    `json:"unlinked,omitempty"`
 }
+
+// AlertRuleListLinksReason defines model for AlertRuleListLinks.Reason.
+type AlertRuleListLinksReason string
 
 // AlertRuleOverlay A linked rule on a board: its head fields, its panels with their link state, its live state and counts, and its proven history in the window. problem is unknown, and problemKeys empty, when a cap was hit or some time is unproven.
 type AlertRuleOverlay struct {
@@ -4181,6 +4311,20 @@ type AlertRuleOverlaySeverity string
 
 // AlertRuleOverlayState Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal
 type AlertRuleOverlayState string
+
+// AlertRulePin A pin (#579): board, and either panel with refs (an existing panel) or newPanel true
+type AlertRulePin struct {
+	Board    string                `json:"board"`
+	NewPanel *AlertRulePinNewPanel `json:"newPanel,omitempty"`
+	Panel    *string               `json:"panel,omitempty"`
+	Refs     *[]AlertRulePinRefs   `json:"refs,omitempty"`
+}
+
+// AlertRulePinNewPanel defines model for AlertRulePin.NewPanel.
+type AlertRulePinNewPanel bool
+
+// AlertRulePinRefs defines model for AlertRulePin.Refs.
+type AlertRulePinRefs string
 
 // AlertRulePreviewDraft The members of a rule a preview plans with (#528 §3.6); no title, owner, severity, for, labels or links. The condition is its ref alone: the preview plans the ref as a tick of the saved rule would.
 type AlertRulePreviewDraft struct {
@@ -6152,7 +6296,7 @@ type RuleLinkStatus struct {
 	Panel      string                `json:"panel"`
 	Reason     *RuleLinkStatusReason `json:"reason,omitempty"`
 
-	// State unverified: saved, not yet checked against its board (every link until #579)
+	// State unverified: not yet checked against its board (a board of a newer spec, or a row of the previous release); the link sweeper retries it (#579)
 	State RuleLinkStatusState `json:"state"`
 }
 
@@ -6162,7 +6306,7 @@ type RuleLinkStatusDrift string
 // RuleLinkStatusReason defines model for RuleLinkStatus.Reason.
 type RuleLinkStatusReason string
 
-// RuleLinkStatusState unverified: saved, not yet checked against its board (every link until #579)
+// RuleLinkStatusState unverified: not yet checked against its board (a board of a newer spec, or a row of the previous release); the link sweeper retries it (#579)
 type RuleLinkStatusState string
 
 // RulePreview defines model for RulePreview.
