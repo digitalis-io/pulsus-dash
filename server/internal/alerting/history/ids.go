@@ -2,6 +2,7 @@ package history
 
 import (
 	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -37,6 +38,14 @@ func instanceID(k []byte, rule uuid.UUID, lh [8]byte) string {
 	// A 32-byte key always makes an AES-256 cipher: NewCipher fails only on a key of another size.
 	block, err := aes.NewCipher(kr)
 	if err != nil {
+		return ""
+	}
+	return idOf(block, lh)
+}
+
+// idOf is the opaque id of labels hash lh under a rule key's cipher ("" without one).
+func idOf(block cipher.Block, lh [8]byte) string {
+	if block == nil {
 		return ""
 	}
 	var in, out [aes.BlockSize]byte

@@ -1,7 +1,6 @@
 package history
 
 import (
-	"encoding/json"
 	"errors"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -24,8 +23,9 @@ var errBadLabels = errors.New("history: stored labels are not an object of strin
 func redactMap(p redact.Policy, raw []byte) (map[string]string, error) {
 	m := map[string]string{}
 	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &m); err != nil {
-			return nil, errBadLabels
+		var err error
+		if m, err = decodeLabels(raw); err != nil {
+			return nil, err
 		}
 	}
 	out, err := redact.Map(p, m)

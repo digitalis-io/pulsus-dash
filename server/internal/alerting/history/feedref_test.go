@@ -3,6 +3,8 @@ package history
 import (
 	"encoding/json"
 
+	"github.com/google/uuid"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -11,6 +13,27 @@ import (
 // The reference feed row (#670 tests): the encoding before the fast paths, json.Unmarshal and
 // redact.Map on the labels, the id under K without a cipher cache, and json.Marshal of the
 // AlertFeedRow image.
+
+// feedRowJSON is AlertFeedRow: instanceJSON without annotations and lastNotification.
+type feedRowJSON struct {
+	Rule          string            `json:"rule"`
+	Instance      string            `json:"instance"`
+	IsPlaceholder bool              `json:"isPlaceholder"`
+	State         string            `json:"state"`
+	Since         int64             `json:"since"`
+	ActiveAt      *int64            `json:"activeAt,omitempty"`
+	FiredAt       *int64            `json:"firedAt,omitempty"`
+	ResolvedAt    *int64            `json:"resolvedAt,omitempty"`
+	LastEvalAt    *int64            `json:"lastEvalAt,omitempty"`
+	Value         *string           `json:"value,omitempty"`
+	Flags         []string          `json:"flags"`
+	DataStatus    string            `json:"dataStatus"`
+	Severity      string            `json:"severity"`
+	EntityID      *uuid.UUID        `json:"entityId,omitempty"`
+	AckedBy       *uuid.UUID        `json:"ackedBy,omitempty"`
+	AckedAt       *int64            `json:"ackedAt,omitempty"`
+	Labels        map[string]string `json:"labels"`
+}
 
 // refFeedRow is json.Marshal of i's AlertFeedRow image.
 func refFeedRow(i core.AlertInstance) ([]byte, error) {
