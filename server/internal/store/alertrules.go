@@ -48,6 +48,10 @@ type RuleLinkRow struct {
 	Origin               bool
 	SourceBoardVersion   int64
 	SourceHash, RuleHash []byte
+	State                core.LinkState
+	Drift, Reason        string
+	PanelHash            []byte
+	Checked              *CheckedHead
 }
 
 // InsertRule inserts a rule head at version 1 and ETag 1. It returns false, writing nothing,

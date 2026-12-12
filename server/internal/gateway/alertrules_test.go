@@ -48,6 +48,26 @@ type fakeRules struct {
 	options  []core.RuleOption
 	optNext  *core.RuleOptionCursor
 	optQuery core.RuleOptionsQuery
+	// pin is the last pin's request; drift the drift answer (#579).
+	pin   core.RulePin
+	drift core.LinkDrift
+}
+
+func (f *fakeRules) PinLink(_ context.Context, rc *core.RequestCtx, uid string, ifMatch int64, p core.RulePin) (core.RuleSaveResult, error) {
+	f.record("pin "+uid, rc)
+	f.ifMatch, f.pin = ifMatch, p
+	return core.RuleSaveResult{Rule: f.rule, Changed: true}, f.err
+}
+
+func (f *fakeRules) LinkDrift(_ context.Context, rc *core.RequestCtx, uid, board, panel string) (core.LinkDrift, error) {
+	f.record("drift "+uid+" "+board+" "+panel, rc)
+	return f.drift, f.err
+}
+
+func (f *fakeRules) ResyncLink(_ context.Context, rc *core.RequestCtx, uid, board, panel string, ifMatch int64) (core.RuleSaveResult, error) {
+	f.record("resync "+uid+" "+board+" "+panel, rc)
+	f.ifMatch = ifMatch
+	return core.RuleSaveResult{Rule: f.rule, Changed: true}, f.err
 }
 
 func (f *fakeRules) RuleFilterOptions(_ context.Context, rc *core.RequestCtx, q core.RuleOptionsQuery) ([]core.RuleOption, *core.RuleOptionCursor, error) {
@@ -616,4 +636,90 @@ func TestRuleListWireTypes(t *testing.T) {
 	if _, ok := g.body["state"]; ok {
 		t.Errorf("the rule read carries the list's state: %s", g.raw)
 	}
+}
+
+// unit:rule-link-routes (plan #579 §3.6, §5): the pin body's shape and target checks before any
+// call, 404 for a path off the uid pattern, 409 unlinked, 428 without If-Match, and the answers.
+func TestRuleLinkRoutes(t *testing.T) {
+	pinPath := rulesPath + "/r1/links"
+	ifMatch := map[string]string{"If-Match": `"3"`}
+	reasonOf := func(r ruleResp) string {
+		e, _ := r.body["error"].(map[string]any)
+		h, _ := e["hint"].(map[string]any)
+		s, _ := h["reason"].(string)
+		return s
+	}
+	for _, tc := range []struct{ name, body, field string }{
+		{"neither panel nor newPanel", `{"board":"b"}`, " rule.pin.target.invalid"},
+		{"both", `{"board":"b","panel":"p","refs":["A"],"newPanel":true}`, " rule.pin.target.invalid"},
+		{"refs required", `{"board":"b","panel":"p"}`, "/refs rule.pin.refs.required"},
+		{"refs unexpected", `{"board":"b","newPanel":true,"refs":["A"]}`, "/refs rule.pin.refs.unexpected"},
+		{"newPanel false", `{"board":"b","newPanel":false}`, "/newPanel rule.json.type"},
+		{"unknown key", `{"board":"b","newPanel":true,"x":1}`, "/x rule.json.unknownKey"},
+		{"board required", `{"newPanel":true}`, "/board rule.json.required"},
+	} {
+		f := &fakeRules{rule: testRule()}
+		r := doRule(t, ruleServer(f), http.MethodPost, pinPath, tc.body, ifMatch)
+		code, msg, fields := errorOf(r)
+		if r.status != http.StatusBadRequest || code != "invalid" || msg != "invalid pin" || !slices.Equal(fields, []string{tc.field}) || len(f.calls) != 0 {
+			t.Errorf("%s: %d %s calls %v, want 400 invalid pin [%s] and no call", tc.name, r.status, r.raw, f.calls, tc.field)
+		}
+	}
+	t.Run("pin", func(t *testing.T) {
+		f := &fakeRules{rule: testRule()}
+		r := doRule(t, ruleServer(f), http.MethodPost, pinPath, `{"board":"b","panel":"p-1","refs":["A","C"]}`, ifMatch)
+		if r.status != http.StatusOK || r.header.Get("ETag") != `"3"` || r.body["changed"] != true || f.ifMatch != 3 ||
+			f.pin.Board != "b" || f.pin.Panel != "p-1" || !slices.Equal(f.pin.Refs, []string{"A", "C"}) || f.pin.NewPanel {
+			t.Fatalf("pin: %d %s pin %+v", r.status, r.raw, f.pin)
+		}
+	})
+	t.Run("off pattern 404", func(t *testing.T) {
+		f := &fakeRules{rule: testRule()}
+		for _, tc := range []struct{ method, path string }{
+			{http.MethodPost, rulesPath + "/A_B/links"},
+			{http.MethodGet, rulesPath + "/A_B/links/b/p/drift"},
+			{http.MethodGet, rulesPath + "/r1/links/B_X/p/drift"},
+			{http.MethodPost, rulesPath + "/r1/links/b/P_X/resync"},
+		} {
+			r := doRule(t, ruleServer(f), tc.method, tc.path, `{"board":"b","newPanel":true}`, ifMatch)
+			if code, _, _ := errorOf(r); r.status != http.StatusNotFound || code != "not_found" {
+				t.Errorf("%s %s: %d %s, want 404", tc.method, tc.path, r.status, r.raw)
+			}
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("calls %v, want none", f.calls)
+		}
+	})
+	t.Run("unlinked 409", func(t *testing.T) {
+		f := &fakeRules{rule: testRule(), err: core.ErrLinkUnlinked}
+		r := doRule(t, ruleServer(f), http.MethodPost, rulesPath+"/r1/links/b/p-1/resync", "", ifMatch)
+		if code, msg, _ := errorOf(r); r.status != http.StatusConflict || code != "conflict" || reasonOf(r) != "unlinked" ||
+			msg != "the linked panel is not on the board" {
+			t.Fatalf("resync of an unlinked link: %d %s", r.status, r.raw)
+		}
+	})
+	t.Run("no If-Match 428", func(t *testing.T) {
+		f := &fakeRules{rule: testRule()}
+		for _, tc := range []struct{ path, body string }{{pinPath, `{"board":"b","newPanel":true}`}, {rulesPath + "/r1/links/b/p-1/resync", ""}} {
+			if r := doRule(t, ruleServer(f), http.MethodPost, tc.path, tc.body, nil); r.status != http.StatusPreconditionRequired {
+				t.Errorf("%s: %d, want 428", tc.path, r.status)
+			}
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("calls %v, want none", f.calls)
+		}
+	})
+	t.Run("drift", func(t *testing.T) {
+		v, ph := int64(43), "sha256:"+strings.Repeat("1", 64)
+		f := &fakeRules{rule: testRule(), drift: core.LinkDrift{Status: core.RuleLinkStatus{Board: "b", Panel: "p-1", State: core.LinkDrifted, Drift: "panel"},
+			BoardVersion: &v, SourceVersion: 42, SourceHash: "sha256:" + strings.Repeat("0", 64), RuleHash: "sha256:" + strings.Repeat("0", 64),
+			PanelHash: &ph, ETag: 7, Refs: []core.LinkDriftRef{{Ref: "A", Rule: &core.LinkQuery{Lang: "promql", Text: "a"}, Panel: &core.LinkQuery{Lang: "promql", Text: "b"}}}}}
+		r := doRule(t, ruleServer(f), http.MethodGet, rulesPath+"/r1/links/b/p-1/drift", "", nil)
+		want := `{"link":{"board":"b","panel":"p-1","state":"drifted","drift":"panel"},"boardVersion":43,"source":{"boardVersion":42,"queryHash":"sha256:` +
+			strings.Repeat("0", 64) + `"},"ruleHash":"sha256:` + strings.Repeat("0", 64) + `","panelHash":"` + ph +
+			`","refs":[{"ref":"A","rule":{"lang":"promql","text":"a"},"panel":{"lang":"promql","text":"b"},"same":false}]}`
+		if r.status != http.StatusOK || strings.TrimSpace(string(r.raw)) != want || r.header.Get("ETag") != `"7"` {
+			t.Fatalf("drift: %d %s, want %s with ETag \"7\"", r.status, r.raw, want)
+		}
+	})
 }

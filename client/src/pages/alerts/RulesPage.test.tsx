@@ -582,3 +582,68 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
     FILTER_TEST_MS,
   );
 });
+
+describe('Rules room link states (#579, ALR-102)', () => {
+  it(
+    'shows the Unlinked and Drifted facets, filters by them and names each row’s link state',
+    async () => {
+      const api = new StubApi();
+      const item = (
+        uid: string,
+        links: {
+          count: number;
+          boards?: number;
+          drifted?: number;
+          unlinked?: number;
+          reason?: string;
+        },
+      ) => ({
+        uid,
+        title: `Rule ${uid}`,
+        kind: 'threshold',
+        severity: 'SEV2',
+        version: 1,
+        updatedAt: '2026-12-02T10:00:00.000Z',
+        updatedBy: { kind: 'local' as const, name: 'Local user' },
+        links,
+        paused: false,
+        ownerTeam: 'payments',
+      });
+      const list = vi.spyOn(api, 'listAlertRules').mockResolvedValue({
+        items: [
+          item('d', { count: 2, boards: 1, drifted: 1, unlinked: 1, reason: 'boardDeleted' }),
+          item('u', { count: 1, boards: 1, drifted: 0, unlinked: 1, reason: 'panelRemoved' }),
+          item('l', { count: 2, boards: 2, drifted: 0, unlinked: 0 }),
+          item('s', { count: 0, boards: 0, drifted: 0, unlinked: 0 }),
+        ],
+        nextCursor: null,
+        facets: { linked: 34, standalone: 51, unlinked: 2, drifted: 3 },
+      } as unknown as RulePage);
+      const { user, router } = renderApp('/t/demo/alerts/rules', { api });
+      await screen.findByRole('link', { name: 'Rule d' });
+      const facets = await screen.findByRole('radiogroup', { name: 'Links' });
+      expect(within(facets).getByRole('radio', { name: 'Unlinked 2' })).toBeTruthy();
+      expect(within(facets).getByRole('radio', { name: 'Drifted 3' })).toBeTruthy();
+      const table = screen.getByRole('table', { name: 'Rules' });
+      const cell = (uid: string) =>
+        table.querySelector(`[data-rule-row="${uid}"] [data-link]`)?.textContent;
+      expect(['d', 'u', 'l', 's'].map(cell)).toEqual([
+        '≠ Drifted',
+        'Unlinked · panel removed',
+        '2 boards',
+        'Standalone',
+      ]);
+      await user.click(within(facets).getByRole('radio', { name: 'Unlinked 2' }));
+      await waitFor(() => {
+        expect(locationOf(router)).toContain('link=unlinked');
+      });
+      await waitFor(() => {
+        expect(list).toHaveBeenLastCalledWith(
+          expect.objectContaining({ link: 'unlinked' }),
+          expect.anything(),
+        );
+      });
+    },
+    FILTER_TEST_MS,
+  );
+});

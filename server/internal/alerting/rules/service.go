@@ -65,6 +65,8 @@ type Service struct {
 	// beforeCommit, when set, runs at the end of a batch's transaction before its COMMIT (the
 	// itests' seam to hold a commit, #527).
 	beforeCommit func(ctx context.Context)
+	// afterLinkLock is Options.AfterLinkLock (tests only).
+	afterLinkLock func()
 }
 
 var _ core.AlertRules = (*Service)(nil)
@@ -74,9 +76,12 @@ var _ core.AlertRules = (*Service)(nil)
 func New(db *store.Db, logger *slog.Logger) *Service { return NewWith(db, logger, Options{}) }
 
 // Options are the seams of NewWith: Scope (nil: ScopeGate) and Authz (nil: authz.Local).
+// AfterLinkLock, when set, runs in every rule write's transaction right after it took its boards'
+// link locks (tests only, #579).
 type Options struct {
-	Scope RuleScope
-	Authz core.Authorizer
+	Scope         RuleScope
+	Authz         core.Authorizer
+	AfterLinkLock func()
 }
 
 // NewWith is New with opts.
@@ -90,7 +95,8 @@ func NewWith(db *store.Db, logger *slog.Logger, opts Options) *Service {
 	}
 	// A loader of its own until serve shares the process's (SetRedaction); it registers no metric.
 	pol, _ := redact.NewLoader(redact.LoaderOptions{Logger: logger})
-	return &Service{db: db, scope: sc, authz: authz.Or(opts.Authz), now: time.Now, newUID: boards.NewUID, logger: logger, pol: pol}
+	return &Service{db: db, scope: sc, authz: authz.Or(opts.Authz), now: time.Now, newUID: boards.NewUID, logger: logger, pol: pol,
+		afterLinkLock: opts.AfterLinkLock}
 }
 
 // NewWithScope is New with another RuleScope (the tests' seam).

@@ -390,3 +390,61 @@ func TestRuleListHiddenFolder(t *testing.T) {
 		})
 	}
 }
+
+// itest:rule-list-filters, link states (plan #579 §5, ALR-102 AC): over F85, with r03 and r04
+// unlinked and r05–r07 drifted, the facets count each state among the linked rules, the link
+// filter keeps the rules with a link in that state, an unknown value is refused, and a rule the
+// caller cannot read is in no count.
+func TestListLinkFacets(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			uids := e.f85(t, nil)
+			storetest.Exec(t, e.db.SuperURL, `UPDATE alert_rule_links SET link_state = 'inSync', drift = NULL, unlinked_reason = NULL,
+				panel_query_hash = source_query_hash, checked_at = now(), checked_board_version = 1, checked_board_deleted = false`)
+			set := func(state, col, val string, titles ...string) {
+				ids := make([]string, 0, len(titles))
+				for _, ti := range titles {
+					ids = append(ids, uids[ti])
+				}
+				hash := "panel_query_hash"
+				if state == "unlinked" {
+					hash = "NULL"
+				}
+				storetest.Exec(t, e.db.SuperURL, `UPDATE alert_rule_links l SET link_state = $1, `+col+` = $2, panel_query_hash = `+hash+`
+					FROM alert_rules r WHERE r.id = l.rule_id AND r.uid = ANY($3::text[])`, state, val, ids)
+			}
+			set("unlinked", "unlinked_reason", "panelRemoved", "r03", "r04")
+			set("drifted", "drift", "panel", "r05", "r06", "r07")
+			az := &testAuthz{t: t, superURL: e.db.SuperURL}
+			h := gateway.New(gateway.Deps{AlertRules: NewWith(e.app, nil, Options{Authz: az}), Org: e.org, Authz: az})
+			facets := func() map[string]int64 {
+				r := do(t, h, http.MethodGet, rulesPath+"?limit=1", nil, "")
+				var body struct {
+					Facets map[string]int64 `json:"facets"`
+				}
+				if r.status != http.StatusOK || json.Unmarshal(r.raw, &body) != nil {
+					t.Fatalf("list: %d %s", r.status, r.raw)
+				}
+				return body.Facets
+			}
+			if f := facets(); f["linked"] != 34 || f["standalone"] != 51 || f["unlinked"] != 2 || f["drifted"] != 3 {
+				t.Errorf("facets %v, want linked 34, standalone 51, unlinked 2, drifted 3", f)
+			}
+			if got := listTitles(t, h, "link=unlinked"); got.status != http.StatusOK || !slices.Equal(got.titles, []string{"r03", "r04"}) {
+				t.Errorf("link=unlinked: %d %v, want [r03 r04]", got.status, got.titles)
+			}
+			if got := listTitles(t, h, "link=drifted"); got.status != http.StatusOK || !slices.Equal(got.titles, []string{"r05", "r06", "r07"}) {
+				t.Errorf("link=drifted: %d %v, want [r05 r06 r07]", got.status, got.titles)
+			}
+			if r := do(t, h, http.MethodGet, rulesPath+"?link=bogus", nil, ""); r.status != http.StatusBadRequest ||
+				!slices.Equal(fieldsOf(r), []string{"/link rules.link.invalid"}) {
+				t.Errorf("link=bogus: %d %s, want 400 /link rules.link.invalid", r.status, r.raw)
+			}
+			az.set(func(a *testAuthz) { a.hidden = map[string]bool{uids["r05"]: true, uids["r03"]: true} })
+			if f := facets(); f["linked"] != 32 || f["unlinked"] != 1 || f["drifted"] != 2 {
+				t.Errorf("facets with r03 and r05 unreadable %v, want linked 32, unlinked 1, drifted 2", f)
+			}
+		})
+	}
+}

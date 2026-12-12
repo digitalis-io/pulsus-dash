@@ -40,6 +40,9 @@ type Service struct {
 	logger    *slog.Logger
 	// afterRepair runs between the repair and the list transactions of ListBoards (tests only).
 	afterRepair func()
+	// afterInsert runs in CreateBoard's transaction after the board's insert, before its link
+	// rows are recomputed (tests only, #579).
+	afterInsert func()
 }
 
 var _ core.Boards = (*Service)(nil)

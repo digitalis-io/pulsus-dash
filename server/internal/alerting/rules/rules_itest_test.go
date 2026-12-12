@@ -305,10 +305,11 @@ func TestRuleStoreLinkedV42(t *testing.T) {
 			if before[0][0] != "42" || !slices.Equal(before[0], after[0]) || strings.Contains(after[0][2], uid) {
 				t.Fatalf("board before %v after %v, want head 42 unchanged with no rule uid", before[0][:2], after[0][:2])
 			}
+			// #579: the row is computed at the save, in sync with the board head (42).
 			rows := storetest.QueryRows(t, e.db.SuperURL, `SELECT link_state, source_board_version::text, (source_query_hash = rule_query_hash)::text,
-				coalesce(encode(panel_query_hash, 'hex'), 'NULL'), coalesce(drift, 'NULL'), coalesce(unlinked_reason, 'NULL'), coalesce(checked_at::text, 'NULL'),
-				board_uid, panel_id, array_to_string(refs, ','), origin::text FROM alert_rule_links`)
-			want := []string{"unverified", "42", "true", "NULL", "NULL", "NULL", "NULL", buid, "p-1", "A", "true"}
+				coalesce((panel_query_hash = source_query_hash)::text, 'NULL'), coalesce(drift, 'NULL'), coalesce(unlinked_reason, 'NULL'), (checked_at IS NOT NULL)::text,
+				board_uid, panel_id, array_to_string(refs, ','), origin::text, coalesce(checked_board_version::text, 'NULL') FROM alert_rule_links`)
+			want := []string{"inSync", "42", "true", "true", "NULL", "NULL", "true", buid, "p-1", "A", "true", "42"}
 			if len(rows) != 1 || !slices.Equal(rows[0], want) {
 				t.Fatalf("link rows %v, want [%v]", rows, want)
 			}
@@ -317,7 +318,7 @@ func TestRuleStoreLinkedV42(t *testing.T) {
 				t.Fatalf("linkStatus %v", r.body["linkStatus"])
 			}
 			l0 := ls[0].(map[string]any)
-			if l0["state"] != "unverified" || l0["boardTitle"] != "Checkout 42" || l0["board"] != buid || l0["panel"] != "p-1" {
+			if l0["state"] != "inSync" || l0["boardTitle"] != "Checkout 42" || l0["board"] != buid || l0["panel"] != "p-1" {
 				t.Fatalf("linkStatus[0] %v", l0)
 			}
 		})
@@ -335,10 +336,10 @@ func TestRuleStoreUnknownBoard(t *testing.T) {
 				t.Fatalf("linkStatus %v", r.body["linkStatus"])
 			}
 			l0 := ls[0].(map[string]any)
-			if _, has := l0["boardTitle"]; has || l0["state"] != "unverified" {
-				t.Fatalf("linkStatus[0] %v, want unverified without boardTitle", l0)
+			if _, has := l0["boardTitle"]; has || l0["state"] != "unlinked" || l0["reason"] != "boardMissing" {
+				t.Fatalf("linkStatus[0] %v, want unlinked boardMissing without boardTitle", l0)
 			}
-			if s := storetest.QueryString(t, e.db.SuperURL, "SELECT link_state FROM alert_rule_links WHERE board_uid = 'no-such-board'"); s != "unverified" {
+			if s := storetest.QueryString(t, e.db.SuperURL, "SELECT link_state || '/' || unlinked_reason FROM alert_rule_links WHERE board_uid = 'no-such-board'"); s != "unlinked/boardMissing" {
 				t.Fatalf("link_state %q", s)
 			}
 		})
