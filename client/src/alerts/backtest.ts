@@ -450,7 +450,9 @@ export function useBacktest(
         : simulate(prepared, JSON.parse(ruleKey) as CoreRule),
     [prepared, ruleKey],
   );
-  const ctx = context.data;
+  // A failed context, a failed background refetch that kept an earlier answer included, routes
+  // nothing: its figures are unknown, never the stale ones.
+  const ctx = context.error === null ? context.data : null;
   const notify = draft.notify;
   const figures = useMemo(() => {
     if (simulation === null || data === null) return null;
