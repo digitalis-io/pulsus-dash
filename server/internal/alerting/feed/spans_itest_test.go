@@ -457,9 +457,9 @@ func TestSnapshotSpanAuthz(t *testing.T) {
 	}
 }
 
-// TestSnapshotTimeNoWait (#670 §3.5): a client that reads nothing for 200 ms makes the snapshot
-// wait at least 150 ms, counted in snapWaited and within the snapshot time (never subtracted); a
-// client draining at once leaves snapWaited at 0.
+// TestSnapshotTimeNoWait (#670 §3.5): a client that reads nothing for 200 ms after the first frame
+// is queued makes the snapshot wait at least 150 ms, counted in snapWaited and within the
+// snapshot time (never subtracted); a client draining at once leaves snapWaited at 0.
 func TestSnapshotTimeNoWait(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -469,6 +469,9 @@ func TestSnapshotTimeNoWait(t *testing.T) {
 			slow := e.replica(t, func(h *Hub) { h.lim.snapshotHigh, h.lim.frame = 1024, 5 })
 			cl := e.client(t, slow)
 			cl.subscribe("s", nil, nil)
+			// The 200 ms without reads start once the first frame is queued, whatever the
+			// snapshot's start-up costs on a loaded host.
+			waitFor(t, 10*time.Second, "the first frame", func() bool { return cl.s.queuedBytes() > 0 })
 			time.Sleep(200 * time.Millisecond)
 			if _, _, rows := cl.snapshot("s", 10*time.Second); len(rows) != 50 {
 				t.Fatalf("%d rows, want 50", len(rows))
