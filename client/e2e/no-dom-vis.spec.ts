@@ -2,7 +2,7 @@
  * `e2e:no-dom-vis` (#69 Part 1, plan §5; VIZ-001, T05): every panel of an `ENGINE_KINDS` kind is
  * drawn by the GPU engine, on T1 (Chromium WebGPU) and T2 (`?mode=t2`), MT and ST. In the page,
  * `getContext` of `HTMLCanvasElement` and `OffscreenCanvas` is wrapped before load; in the worker,
- * the test build's hook (`wasm/testHooks.worker.ts`) wraps it and maps each context to its
+ * the test build's hook (`wasm/workerTestHooks.ts`) wraps it and maps each context to its
  * viewport (`__dashTest.contexts`). No active chart has a `'2d'` context, every active viewport has
  * `webgpu` (T1) or `webgl2` (T2), no chart plot holds an `<svg>`, and every viewport shares the one
  * device (`__dashTest.device`).

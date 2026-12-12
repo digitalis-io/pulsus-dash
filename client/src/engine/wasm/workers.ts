@@ -2,8 +2,10 @@
  * The engine's workers and its Trusted Types policy (plan #68 C1 §3.5, ADR-0026). `new Worker` is
  * a Trusted Types sink under `require-trusted-types-for 'script'`, so the worker URLs go through
  * the `pulsus-engine` policy, which admits exactly the render, pool and (plan #68 C2d2,
- * ADR-0033) ST render worker scripts of this build and throws for anything else. This is the only module that creates a policy. Without
- * Trusted Types the URL is used as it is.
+ * ADR-0033) ST render worker scripts of this build and throws for anything else. It is one of the
+ * two modules that may construct a `Worker` (ADR-0042, `security/worker-sink`); the application
+ * workers start through `pulsus-app-workers` in `src/workers/policy.ts`, which this module never
+ * imports. Without Trusted Types the URL is used as it is.
  */
 import { POOL_URL, RENDER_ST_URL, RENDER_URL } from './workerUrls';
 
@@ -54,4 +56,13 @@ export function spawnPool(): Worker {
 /** The ST render worker (plan #68 C2d2): the only worker of the single-thread engine. */
 export function spawnRenderSt(): Worker {
   return new Worker(scriptUrl(RENDER_ST_URL), { type: 'module', name: 'dash-render-st' });
+}
+
+/**
+ * The fault build's probe (`__dashProbe.policyWorker`, `e2e:csp-violations` engine leg): starts `u`
+ * as a module worker through `pulsus-engine`, so only an engine worker script starts. Throws as
+ * `new Worker` does when the policy refuses `u`.
+ */
+export function spawnThroughPolicy(u: string): Worker {
+  return new Worker(scriptUrl(u), { type: 'module' });
 }

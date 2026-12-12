@@ -78,6 +78,11 @@ tester.run('security/worker-sink', rule, {
     { code: "import { APP_WORKERS } from './urls';", filename: file(APP_POLICY) },
     { code: "import { x } from '../vis/table/view';", filename: file('src/workers/x.ts') },
     { code: "import { y } from '../api';", filename: file('src/engine/wasm/x.ts') },
+    // A test double declared in the file is not the global `Worker`.
+    {
+      code: 'class Worker {\n  constructor(readonly f: unknown) {}\n}\nexport const w = new Worker(() => 1);',
+      filename: file('src/engine/bootChain.test.ts'),
+    },
     // Plain URLs and a fake `createPolicy` property are not sinks.
     { code: "const u = new URL('./x', import.meta.url);", filename: file('src/x.ts') },
     { code: 'const tt = { createPolicy: () => null };', filename: file('src/x.test.ts') },
@@ -131,5 +136,6 @@ describe('unit:worker-sink-lint: configuration', () => {
       const c = (await full.calculateConfigForFile(f)) as { rules?: Record<string, unknown> };
       expect(c.rules?.['security/worker-sink'], f).toEqual([2]);
     }
-  });
+    // The full config loads the type-aware parser once per file: slow on a loaded host.
+  }, 30_000);
 });

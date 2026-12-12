@@ -63,7 +63,7 @@ import type {
 } from '../engine/wasm/engine';
 import { WasmFrame } from '../engine/wasm/frame';
 import type { InputRec } from '../engine/wasm/ring';
-import { scriptUrl } from '../engine/wasm/workers';
+import { spawnThroughPolicy } from '../engine/wasm/workers';
 import { refStats } from '../engine/wasm/chunkRefs';
 import { decodeStats, rangeDecoder, setRangeDecoder, type RangeDecoder } from '../api/rangeDecoder';
 
@@ -176,7 +176,7 @@ export interface DashProbe {
   trap(): void;
   /**
    * Plan #68 C2d2 (ADR-0033): starts a module worker from `url` through the page's real
-   * `pulsus-engine` policy (`workers.ts` `scriptUrl`); `started`, or the error's name.
+   * `pulsus-engine` policy (`workers.ts` `spawnThroughPolicy`); `started`, or the error's name.
    */
   policyWorker(url: string): string;
   /**
@@ -653,7 +653,7 @@ export function createProbe(o: {
     policyWorker(url) {
       try {
         // The probe's question is whether a worker starts; it is ended at once if one does.
-        new Worker(scriptUrl(url), { type: 'module' }).terminate();
+        spawnThroughPolicy(url).terminate();
         return 'started';
       } catch (e) {
         return e instanceof Error ? e.name : String(e);
