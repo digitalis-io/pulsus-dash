@@ -167,14 +167,32 @@ func (u *union) adder(n int) adder {
 	}
 }
 
-// spans adds every detector's and value rule's non-empty matches on v to u.
+// spans adds every detector's and value rule's non-empty matches on v to u. A detector runs only
+// when v meets a necessary condition of its pattern (#670 §3.1), so skipping it changes nothing:
+// the secret assignment needs one of its keywords (any non-ASCII value runs it, as the
+// case-insensitive match folds U+212A to k and U+017F to s), a card cardMin digits, an IBAN two
+// letters, two digits and ibanMin of both, an e-mail an '@', a phone a '+' and 8 digits. The
+// literal-prefixed secret shapes, ip and the value rules always run.
 func (p *compiled) spans(u *union, v string) {
 	add := u.adder(len(v))
-	secretSpans(add, v)
-	cardSpans(add, v)
-	ibanSpans(add, v)
-	addMatches(add, emailPattern, v, classEmail)
-	if p.phone {
+	f := scan(v)
+	all := noPrefilter
+	for _, re := range secretPatterns {
+		addMatches(add, re, v, classSecret)
+	}
+	if all || !f.ascii || hasSecretKeyword(v) {
+		secretAssignSpans(add, v)
+	}
+	if all || f.digits >= cardMin {
+		cardSpans(add, v)
+	}
+	if all || (f.upper >= 2 && f.digits >= 2 && f.upper+f.digits >= ibanMin) {
+		ibanSpans(add, v)
+	}
+	if all || f.at {
+		addMatches(add, emailPattern, v, classEmail)
+	}
+	if p.phone && (all || (f.plus && f.digits >= 8)) {
 		addMatches(add, phonePattern, v, classPhone)
 	}
 	if p.ip {
@@ -183,6 +201,50 @@ func (p *compiled) spans(u *union, v string) {
 	for i, r := range p.valueRules {
 		addMatches(add, r.re, v, classRule+i)
 	}
+}
+
+// facts are the byte classes of a value, counted once (ASCII only).
+type facts struct {
+	digits, upper int  // '0'–'9', 'A'–'Z'
+	at, plus      bool // '@', '+'
+	ascii         bool // no byte ≥ 0x80
+}
+
+// noPrefilter is a test seam: true runs every detector (the reference).
+var noPrefilter bool
+
+// scan counts v's byte classes in one pass.
+func scan(v string) facts {
+	f := facts{ascii: true}
+	for i := 0; i < len(v); i++ {
+		switch c := v[i]; {
+		case c >= '0' && c <= '9':
+			f.digits++
+		case c >= 'A' && c <= 'Z':
+			f.upper++
+		case c == '@':
+			f.at = true
+		case c == '+':
+			f.plus = true
+		case c >= 0x80:
+			f.ascii = false
+		}
+	}
+	return f
+}
+
+// secretKeywords are secretAssign's keywords, lower-case.
+var secretKeywords = []string{"key", "token", "secret", "password", "passwd", "pwd", "bearer", "authorization"}
+
+// hasSecretKeyword reports whether an ASCII value holds one of secretAssign's keywords, in any case.
+func hasSecretKeyword(v string) bool {
+	lv := strings.ToLower(v)
+	for _, k := range secretKeywords {
+		if strings.Contains(lv, k) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *compiled) maskOf(class uint8) string {

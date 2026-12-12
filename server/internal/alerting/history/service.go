@@ -279,7 +279,12 @@ func dataStatus(d string) string {
 // (severity and redacted annotations, read once per rule): the id under K, and the ack only when
 // it is effective (#640 §4.2: set, of the current episode, while firing, nodata or error).
 func (rd *reader) instance(r store.InstanceRecord, labels map[string]string, severity string, ann map[string]string) core.AlertInstance {
-	out := core.AlertInstance{Rule: r.RuleUID, Instance: instanceID(rd.k, r.Rule, r.LabelsHash), IsPlaceholder: r.Placeholder,
+	return buildInstance(r, instanceID(rd.k, r.Rule, r.LabelsHash), labels, severity, ann)
+}
+
+// buildInstance is instance with the id already made (pure: no key, #670).
+func buildInstance(r store.InstanceRecord, id string, labels map[string]string, severity string, ann map[string]string) core.AlertInstance {
+	out := core.AlertInstance{Rule: r.RuleUID, Instance: id, IsPlaceholder: r.Placeholder,
 		State: r.State, Since: r.StateSince, ActiveAt: r.ActiveAt, FiredAt: r.FiredAt, ResolvedAt: r.ResolvedAt, LastEvalAt: r.LastEvalAt,
 		Value: r.LastValue, Flags: flagNames(r.Flags &^ 1), DataStatus: dataStatus(r.Data), Severity: severity, EntityID: r.EntityID,
 		Labels: labels, Annotations: ann}

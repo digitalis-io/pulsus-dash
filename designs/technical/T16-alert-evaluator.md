@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.32-rc · 2026-12-12 |
+| **Version** | 1.33-rc · 2026-12-12 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1390,7 +1390,10 @@ own `alerts.ack` frame in the organisation's commit-ordered seq (`alert_ack_log`
 by page before the batch's rows, so an ack and an unack never collapse into the row. A reconnect
 resumes with `resumeSeq` (the frames after it when the log still holds them, then a snapshot), and
 a dropped LISTEN or a pruned page resyncs. The Arrow snapshot, the Context filter, incident rows
-and the counters come later; `alerts.ack` is the v1 form of `alert.flag`.
+and the counters come later; `alerts.ack` is the v1 form of `alert.flag`. Since #670 a snapshot
+reads its live rows as spans of 5 000 rows in key order, read concurrently (4 per snapshot, 8 page
+reads per replica), each page encoded outside its transaction, and sent by one consumer in key
+order; `bench:alert-feed-100k` enforces the §7 alert feed budget.
 
 #### T16-026 — Acks propagate within one second
 **MUST** — An ack (or unack) from any view, the Alert Lens, the mobile card, Slack/Teams or a
@@ -2066,6 +2069,7 @@ credentials.
 | 1.30-rc | 2026-12-12 | #579: Table 4.17a `unverified` is a link not yet checked (a newer board spec, a row of the previous release), retried by the sweeper; T16-032 board create recomputes too, the link locks and the checked head; §4.17 the pin route ships (`newPanel` layout) and re-sync's copy, keep and `rule.resync.var.unbound` rules; §5.3 `AlertRulePin`, `AlertRuleLinkDrift`, the pin keys (`rule.pin.newPanel.ref` included), 409 `unlinked`, the list's `unlinked` and `drifted` filters, facets and link summary; §10 `unit:link-state` and the lifecycle gate's race, lock order and sweeper |
 | 1.31-rc | 2026-12-12 | #674: §4.17 and §5.3 re-sync's optional `expect {boardVersion, panelHash}`: a drifted link whose head moved from it is `409 conflict` `panelChanged`, nothing written; no body copies the head as before; §10 `e2e:rule-drift-resync` shows before/after previews (backtest figures with #673) |
 | 1.32-rc | 2026-12-12 | #578: new §4.5.1 as built: the per-chunk backtest route on the evaluator's offset grid (`ruleUid`), `pastMs`, the zero-tick answer, the 500-series cap, `PriorityBacktest`; the client's chunking and join; the context route (`RouteSets`, the tenant-scoped `core.IncidentSource`, unavailable until #678); tick inputs, the event-driven simulation, the figures and pages, the approximations; §5.1 the backtest and context rows replace the draft's backtest row |
+| 1.33-rc | 2026-12-12 | #670: §4.15 v1 as built, the snapshot's live rows as concurrent key spans (4 per snapshot, 8 page reads per replica) encoded outside the transaction and sent in key order; the §7 alert feed budget (100k snapshot ≤ 500 ms server time) is enforced by `bench:alert-feed-100k` ([T05](T05-testing-and-performance.md) §7.1) |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

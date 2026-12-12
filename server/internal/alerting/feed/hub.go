@@ -66,12 +66,15 @@ type limits struct {
 	snapshots           int
 	snapshotPage, frame int
 	ackPage             int
+	// snapshotReaders is the spans in flight per snapshot, spanQueue the spans queued for its
+	// consumer and readSlots the page reads in flight per hub (#670).
+	snapshotReaders, spanQueue, readSlots int
 }
 
 func defaultLimits() limits {
 	return limits{sockets: 1000, subs: 16, uids: 50, gather: 20 * time.Millisecond, gatherKeys: 2000, snapshotHigh: 8 << 20,
 		snapshotWait: 30 * time.Second, queueMax: 32 << 20, bufferMax: 100_000, retry: time.Second, snapshots: 4,
-		snapshotPage: 5000, frame: 500, ackPage: 1000}
+		snapshotPage: 5000, frame: 500, ackPage: 1000, snapshotReaders: 4, spanQueue: 4, readSlots: 8}
 }
 
 // hooks are itest seams; nil in production.
@@ -91,6 +94,17 @@ type hooks struct {
 	// beforeEnding runs when a call that ends a subscription with an error starts, before it
 	// takes the session's registration lock.
 	beforeEnding func(id string)
+	// pageRead runs when a snapshot page read took its hub slot (inFlight: the slots taken).
+	pageRead func(inFlight int)
+	// spanStart and spanEnd run when a span reader starts and exits.
+	spanStart, spanEnd func()
+	// boundsEnd runs when a snapshot's bounds goroutine exits.
+	boundsEnd func()
+	// finalQueued runs once a snapshot's last frame is queued (the client may already have it).
+	finalQueued func(id string)
+	// blocked runs before a snapshot goroutine waits: "token" and "queue" (the bounds goroutine),
+	// "page" (a span reader handing its page over).
+	blocked func(on string)
 }
 
 // subState is a subscription's phase (§4.3).
@@ -139,6 +153,7 @@ type Hub struct {
 	listening chan struct{} // closed at the first LISTEN
 	wake      chan struct{}
 	snaps     chan struct{}
+	reads     chan struct{} // snapshot page reads in flight (lim.readSlots); nil: no cap (unit tests)
 }
 
 // New returns a hub; Run starts it.
@@ -172,6 +187,7 @@ func (h *Hub) Run(ctx context.Context) error {
 	h.mu.Lock()
 	h.base = ctx
 	h.snaps = make(chan struct{}, h.lim.snapshots)
+	h.reads = make(chan struct{}, max(1, h.lim.readSlots))
 	h.mu.Unlock()
 	defer h.closeAll()
 	if h.listen == nil {

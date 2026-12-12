@@ -33,3 +33,23 @@ func BenchmarkApply(b *testing.B) {
 	}
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(values)), "ns/value")
 }
+
+// BenchmarkApplyLabels (report only, #670): the default floor over 1 000 instance labels
+// ("host-<n>.example.net:9100"), as the 100k feed snapshot redacts them.
+func BenchmarkApplyLabels(b *testing.B) {
+	values := make([]string, 1000)
+	for i := range values {
+		values[i] = fmt.Sprintf("host-%d.example.net:9100", i)
+	}
+	p := Default()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		for _, v := range values {
+			if _, err := p.Apply("instance", v); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(values)), "ns/label")
+}

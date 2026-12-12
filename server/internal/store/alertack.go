@@ -277,11 +277,7 @@ func (t *OrgTx) FeedLiveInstances(ctx context.Context, rules []uuid.UUID, afterR
 	if afterHash == nil {
 		afterHash = []byte{}
 	}
-	ids := make([]pgtype.UUID, len(rules))
-	for i, r := range rules {
-		ids[i] = pgUUID(r)
-	}
-	rows, err := t.q.FeedLiveInstances(ctx, dbgen.FeedLiveInstancesParams{OrgID: pgUUID(t.org), RuleIds: ids, AfterRule: pgUUID(afterRule),
+	rows, err := t.q.FeedLiveInstances(ctx, dbgen.FeedLiveInstancesParams{OrgID: pgUUID(t.org), RuleIds: feedRuleIDs(rules), AfterRule: pgUUID(afterRule),
 		AfterHash: afterHash, Lim: limit32(limit)})
 	if err != nil {
 		return nil, fmt.Errorf("store: feed live instances: %w", err)
@@ -319,6 +315,61 @@ func (t *OrgTx) FeedRuleIDs(ctx context.Context, uids []string) (map[string]uuid
 	out := make(map[string]uuid.UUID, len(rows))
 	for _, r := range rows {
 		out[r.Uid] = uuid.UUID(r.ID.Bytes)
+	}
+	return out, nil
+}
+
+// FeedKey is an instance's place in a snapshot's key order: (rule id, labels_hash).
+type FeedKey struct {
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+}
+
+// feedRuleIDs is a rule filter as the statements take it (empty: every rule).
+func feedRuleIDs(rules []uuid.UUID) []pgtype.UUID {
+	ids := make([]pgtype.UUID, len(rules))
+	for i, r := range rules {
+		ids[i] = pgUUID(r)
+	}
+	return ids
+}
+
+// FeedRangeBound is a snapshot span's upper bound (#670 §3.4): the live instance key skip rows
+// after (afterRule, afterHash) of the given rules (every rule when rules is nil; a deleted rule's
+// keys count too), ok false past the end. A nil afterHash is before every key of afterRule.
+func (t *OrgTx) FeedRangeBound(ctx context.Context, rules []uuid.UUID, afterRule uuid.UUID, afterHash []byte, skip int) (FeedKey, bool, error) {
+	if afterHash == nil {
+		afterHash = []byte{}
+	}
+	rows, err := t.q.FeedRangeBound(ctx, dbgen.FeedRangeBoundParams{OrgID: pgUUID(t.org), RuleIds: feedRuleIDs(rules), AfterRule: pgUUID(afterRule),
+		AfterHash: afterHash, Skip: int32(min(max(skip, 0), 1<<20))}) //nolint:gosec // clamped
+	if err != nil {
+		return FeedKey{}, false, fmt.Errorf("store: feed range bound: %w", err)
+	}
+	if len(rows) == 0 {
+		return FeedKey{}, false, nil
+	}
+	return FeedKey{Rule: uuid.UUID(rows[0].RuleID.Bytes), LabelsHash: hash8(rows[0].LabelsHash)}, true, nil
+}
+
+// FeedLiveRange reads one page of a snapshot span (after, to] (#670 §3.4): to nil is the open
+// final span, read by FeedLiveInstances unchanged; to set adds the inclusive upper bound.
+func (t *OrgTx) FeedLiveRange(ctx context.Context, rules []uuid.UUID, afterRule uuid.UUID, afterHash []byte, to *FeedKey, limit int) ([]InstanceRecord, error) {
+	if to == nil {
+		return t.FeedLiveInstances(ctx, rules, afterRule, afterHash, limit)
+	}
+	if afterHash == nil {
+		afterHash = []byte{}
+	}
+	toHash := to.LabelsHash
+	rows, err := t.q.FeedLiveRange(ctx, dbgen.FeedLiveRangeParams{OrgID: pgUUID(t.org), RuleIds: feedRuleIDs(rules), AfterRule: pgUUID(afterRule),
+		AfterHash: afterHash, ToRule: pgUUID(to.Rule), ToHash: toHash[:], Lim: limit32(limit)})
+	if err != nil {
+		return nil, fmt.Errorf("store: feed live range: %w", err)
+	}
+	out := make([]InstanceRecord, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, feedRecord(dbgen.FeedLiveInstancesRow(r)))
 	}
 	return out, nil
 }

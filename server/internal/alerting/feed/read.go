@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"runtime"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -149,32 +151,33 @@ func (h *Hub) ruleIDs(sb *sub) []uuid.UUID {
 }
 
 // waitRoom blocks a snapshot while its socket holds more than the backpressure mark; past the
-// wait the session ends with 4001 (§4.3).
-func (h *Hub) waitRoom(ctx context.Context, s *Session) error {
+// wait the session ends with 4001 (§4.3). It returns how long it waited (0 when there was room).
+func (h *Hub) waitRoom(ctx context.Context, s *Session) (time.Duration, error) {
 	if s.queuedBytes() <= h.lim.snapshotHigh {
-		return nil
+		return 0, nil
 	}
-	deadline := time.Now().Add(h.lim.snapshotWait)
+	start := time.Now()
+	deadline := start.Add(h.lim.snapshotWait)
 	t := time.NewTicker(backpressurePoll)
 	defer t.Stop()
 	for s.queuedBytes() > h.lim.snapshotHigh {
 		if time.Now().After(deadline) {
 			s.End(CloseReason{Code: CloseSlowConsumer, Text: "snapshot unread"})
-			return errSlow
+			return time.Since(start), errSlow
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return time.Since(start), ctx.Err()
 		case <-t.C:
 		}
 	}
-	return nil
+	return time.Since(start), nil
 }
 
 // snapshot streams sb's snapshot (§4.3): its first short transaction reads H and the prune
 // watermark; a resume replays the frames after the cursor when the log still holds them; sb.seq
-// becomes H; then the live rows, a page of 5 000 per transaction, in frames of 500 under
-// backpressure, the last frame marked. A resync meanwhile abandons it (errRestart).
+// becomes H; then the live rows (liveRows), in frames of 500 under backpressure, the last frame
+// marked. A resync meanwhile abandons it (errRestart).
 func (h *Hub) snapshot(ctx context.Context, sb *sub, resume *int64, reset bool, gen uint64) error {
 	select {
 	case <-h.listening:
@@ -210,99 +213,52 @@ func (h *Hub) snapshot(ctx context.Context, sb *sub, resume *int64, reset bool, 
 	h.mu.Unlock()
 	rules := h.ruleIDs(sb)
 	if !sb.all && len(rules) == 0 {
-		return h.sendFrame(ctx, sb, gen, snapshotFrame(sb.id, reset, high, resumed, nil, true))
-	}
-	var afterRule uuid.UUID
-	var afterHash []byte
-	var held []json.RawMessage
-	for page := 1; ; page++ {
-		start := time.Now()
-		var rows []json.RawMessage
-		var n int
-		err := h.hist.View(ctx, org, false, func(ctx context.Context, v *history.View) error {
-			recs, err := v.Tx.FeedLiveInstances(ctx, rules, afterRule, afterHash, h.lim.snapshotPage)
-			if err != nil {
-				return err
-			}
-			n = len(recs)
-			if n == 0 {
-				return nil
-			}
-			last := recs[n-1]
-			afterRule, afterHash = last.Rule, append([]byte(nil), last.LabelsHash[:]...)
-			ids := distinctRules(recs)
-			ok, err := h.readable(ctx, sb, ids)
-			if err != nil {
-				return err
-			}
-			heads, err := v.Tx.RuleDisplays(ctx, ids)
-			if err != nil {
-				return err
-			}
-			rows = make([]json.RawMessage, 0, n)
-			for _, r := range recs {
-				if !ok[r.Rule] {
-					continue
-				}
-				b, err := v.Row(r, heads[r.Rule].Severity)
-				if err != nil {
-					return err
-				}
-				rows = append(rows, b)
-			}
-			return nil
-		})
-		sb.sess.addSnapTime(time.Since(start))
-		if err != nil {
-			return err
-		}
-		for _, r := range rows {
-			held = append(held, r)
-			if len(held) > h.lim.frame {
-				enc := time.Now()
-				f := snapshotFrame(sb.id, reset, high, resumed, held[:h.lim.frame], false)
-				sb.sess.addSnapTime(time.Since(enc))
-				if err := h.sendFrame(ctx, sb, gen, f); err != nil {
-					return err
-				}
-				held = append([]json.RawMessage(nil), held[h.lim.frame:]...)
-			}
-		}
-		if h.hooks.snapshotPage != nil {
-			h.hooks.snapshotPage(sb.id, page)
-		}
-		if h.genOf(sb) != gen {
-			return errRestart
-		}
-		if n < h.lim.snapshotPage {
-			break
-		}
-	}
-	return h.sendFrame(ctx, sb, gen, snapshotFrame(sb.id, reset, high, resumed, held, true))
-}
-
-// sendFrame queues one snapshot frame of generation gen after the backpressure wait; a
-// subscription ended or resynced meanwhile gets nothing (errRestart).
-func (h *Hub) sendFrame(ctx context.Context, sb *sub, gen uint64, f []byte) error {
-	if err := h.waitRoom(ctx, sb.sess); err != nil {
+		_, err := h.sendFrame(ctx, sb, gen, snapshotFrame(sb.id, reset, high, resumed, nil, true))
 		return err
 	}
-	if !h.send(sb, &gen, f) {
-		return errRestart
+	return h.liveRows(ctx, sb, liveRead{org: org, rules: rules, reset: reset, high: high, resumed: resumed, gen: gen})
+}
+
+// sendFrame queues one snapshot frame of generation gen after the backpressure wait, which it
+// adds to the session's snapWaited and returns; a subscription ended or resynced meanwhile gets
+// nothing (errRestart).
+func (h *Hub) sendFrame(ctx context.Context, sb *sub, gen uint64, f []byte) (time.Duration, error) {
+	return h.sendFrameThen(ctx, sb, gen, f, nil)
+}
+
+// sendFrameThen is sendFrame that runs queued (when set) once the frame is sure to be sent, under
+// the send lock and before the frame is queued.
+func (h *Hub) sendFrameThen(ctx context.Context, sb *sub, gen uint64, f []byte, queued func()) (time.Duration, error) {
+	waited, err := h.waitRoom(ctx, sb.sess)
+	if waited > 0 {
+		sb.sess.addSnapWaited(waited)
 	}
-	return nil
+	if err != nil {
+		return waited, err
+	}
+	if !h.sendThen(sb, &gen, f, queued) {
+		return waited, errRestart
+	}
+	return waited, nil
 }
 
 // send queues one message of sb, under its send lock, unless sb has ended or (gen set) was
 // resynced or invalidated since gen. It reports whether the message was queued. Whoever ends or
 // invalidates a subscription takes the same lock, so no message of the old state follows it.
-func (h *Hub) send(sb *sub, gen *uint64, f []byte) bool {
+func (h *Hub) send(sb *sub, gen *uint64, f []byte) bool { return h.sendThen(sb, gen, f, nil) }
+
+// sendThen is send that runs before (when set) under the send lock, just before the message is
+// queued, and only when it is.
+func (h *Hub) sendThen(sb *sub, gen *uint64, f []byte, before func()) bool {
 	sb.sendMu.Lock()
 	defer sb.sendMu.Unlock()
 	h.mu.Lock()
 	ok := !sb.ended && (gen == nil || sb.gen == *gen)
 	h.mu.Unlock()
 	if ok {
+		if before != nil {
+			before()
+		}
 		sb.sess.deliver(f)
 	}
 	return ok
@@ -363,7 +319,7 @@ func (h *Hub) replay(ctx context.Context, sb *sub, r, high int64, gen uint64) (b
 			return false, nil
 		}
 		for _, f := range frames {
-			if err := h.sendFrame(ctx, sb, gen, f); err != nil {
+			if _, err := h.sendFrame(ctx, sb, gen, f); err != nil {
 				return false, err
 			}
 		}
@@ -615,4 +571,294 @@ func (h *Hub) ackPages(ctx context.Context, v *history.View, bs []*batchSub, hig
 		}
 	}
 	return nil
+}
+
+// The snapshot's live rows (#670 §4.1). A bounds goroutine splits the key space into spans of
+// lim.snapshotPage keys (its own short transaction per bound): (start, b1], (b1, b2], …, (bn,
+// open). Each span has a reader that reads it page by page, each page in its own View under a
+// hub-wide read slot (h.reads), and encodes the page outside the transaction (history.Prepared)
+// on W goroutines. At most lim.snapshotReaders spans are in flight (the tokens); the consumer
+// (the snapshot's goroutine) takes the spans in key order and alone sends their rows, so frames
+// stay in key order. Every wait selects on the snapshot's context, cancelled before the consumer
+// waits for its goroutines on any return.
+
+// boundTimeout is a bound transaction's statement timeout.
+const boundTimeout = 5 * time.Second
+
+// liveRead is what a snapshot's live rows are read and framed with.
+type liveRead struct {
+	org     core.OrgID
+	rules   []uuid.UUID // the filter (nil: every live rule)
+	reset   bool
+	high    int64
+	resumed bool
+	gen     uint64
+}
+
+// pageOut is one page of a span: the encoded rows of the records sb may read, the number of
+// records read (n, before that filter), or the page's error.
+type pageOut struct {
+	rows []json.RawMessage
+	n    int
+	err  error
+}
+
+// spanRun is one snapshot's span machinery.
+type spanRun struct {
+	h       *Hub
+	sb      *sub
+	lr      liveRead
+	ctx     context.Context // cancelled when the consumer returns
+	wg      *sync.WaitGroup
+	spans   chan chan pageOut
+	tokens  chan struct{}
+	reads   chan struct{} // the hub's read slots (nil: no cap)
+	page    int
+	workers int
+}
+
+func (h *Hub) blockedOn(on string) {
+	if h.hooks.blocked != nil {
+		h.hooks.blocked(on)
+	}
+}
+
+// liveRows reads and sends sb's live rows (§4.1 consumer): the spans in order, each drained
+// before its token is released; frames of lim.frame rows, the last one marked. The session's
+// snapshot time is the wall time from here to the last frame queued.
+func (h *Hub) liveRows(ctx context.Context, sb *sub, lr liveRead) error {
+	t0 := time.Now()
+	pctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
+	h.mu.Lock()
+	reads := h.reads
+	h.mu.Unlock()
+	r := &spanRun{h: h, sb: sb, lr: lr, ctx: pctx, wg: &wg, spans: make(chan chan pageOut, max(1, h.lim.spanQueue)),
+		tokens: make(chan struct{}, max(1, h.lim.snapshotReaders)), reads: reads, page: h.lim.snapshotPage,
+		workers: max(1, runtime.GOMAXPROCS(0)/max(1, h.lim.snapshotReaders))}
+	wg.Add(1)
+	go r.bounds()
+	var held []json.RawMessage
+	page := 0
+spans:
+	for {
+		var q chan pageOut
+		var ok bool
+		select {
+		case q, ok = <-r.spans:
+			if !ok {
+				break spans
+			}
+		case <-pctx.Done():
+			return pctx.Err()
+		}
+	pages:
+		for {
+			var out pageOut
+			select {
+			case out, ok = <-q:
+				if !ok {
+					break pages
+				}
+			case <-pctx.Done():
+				return pctx.Err()
+			}
+			if out.err != nil {
+				return out.err
+			}
+			for _, row := range out.rows {
+				held = append(held, row)
+				if len(held) > h.lim.frame {
+					f := snapshotFrame(sb.id, lr.reset, lr.high, lr.resumed, held[:h.lim.frame], false)
+					if _, err := h.sendFrame(pctx, sb, lr.gen, f); err != nil {
+						return err
+					}
+					held = append([]json.RawMessage(nil), held[h.lim.frame:]...)
+				}
+			}
+			page++
+			if h.hooks.snapshotPage != nil {
+				h.hooks.snapshotPage(sb.id, page)
+			}
+			if h.genOf(sb) != lr.gen {
+				return errRestart
+			}
+		}
+		<-r.tokens // the span is drained: its token goes back
+	}
+	// The time is recorded as the last frame is queued, under the send lock and before the frame
+	// is handed over, so whoever holds the last frame sees it (#670 code review r1 #1).
+	last := snapshotFrame(sb.id, lr.reset, lr.high, lr.resumed, held, true)
+	if _, err := h.sendFrameThen(pctx, sb, lr.gen, last, func() { sb.sess.addSnapTime(time.Since(t0)) }); err != nil {
+		return err
+	}
+	if h.hooks.finalQueued != nil {
+		h.hooks.finalQueued(sb.id)
+	}
+	return nil
+}
+
+// bounds splits the key space (§4.1 bounds goroutine): for each span a token, the span's upper
+// bound in its own transaction, then its reader and its queue handed to the consumer in order. A
+// bound's error is a span of that error; past the last bound the open final span ends the spans.
+func (r *spanRun) bounds() {
+	defer r.wg.Done()
+	defer func() {
+		if r.h.hooks.boundsEnd != nil {
+			r.h.hooks.boundsEnd()
+		}
+	}()
+	defer close(r.spans)
+	push := func(q chan pageOut) bool {
+		r.h.blockedOn("queue")
+		select {
+		case r.spans <- q:
+			return true
+		case <-r.ctx.Done():
+			return false
+		}
+	}
+	var prev store.FeedKey
+	var prevHash []byte // nil: before every key
+	for {
+		r.h.blockedOn("token")
+		select {
+		case r.tokens <- struct{}{}:
+		case <-r.ctx.Done():
+			return
+		}
+		var b store.FeedKey
+		var ok bool
+		err := r.h.o.DB.Tx(r.ctx, r.lr.org, func(ctx context.Context, tx *store.OrgTx) error {
+			if err := tx.SetStatementTimeout(ctx, boundTimeout); err != nil {
+				return err
+			}
+			var err error
+			b, ok, err = tx.FeedRangeBound(ctx, r.lr.rules, prev.Rule, prevHash, r.page-1)
+			return err
+		})
+		q := make(chan pageOut, 1)
+		switch {
+		case err != nil:
+			q <- pageOut{err: boundError(err)}
+			close(q)
+			push(q)
+			return
+		case !ok:
+			r.startReader(q, prev, prevHash, nil)
+			push(q)
+			return
+		}
+		to := b
+		r.startReader(q, prev, prevHash, &to)
+		if !push(q) {
+			return
+		}
+		prev, prevHash = b, append([]byte(nil), b.LabelsHash[:]...)
+	}
+}
+
+// boundError classifies a bound's failure as the history reads are: a statement timeout is
+// query_timeout, anything else store_unavailable (reasonOf).
+func boundError(err error) error {
+	if store.SQLState(err) == "57014" || errors.Is(err, context.DeadlineExceeded) {
+		return &core.HistoryUnavailable{Reason: core.ReasonQueryTimeout, Err: err}
+	}
+	return err
+}
+
+// startReader starts the reader of the span (after, to] (to nil: the open final span) on q.
+func (r *spanRun) startReader(q chan pageOut, after store.FeedKey, afterHash []byte, to *store.FeedKey) {
+	if r.h.hooks.spanStart != nil {
+		r.h.hooks.spanStart()
+	}
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		defer func() {
+			if r.h.hooks.spanEnd != nil {
+				r.h.hooks.spanEnd()
+			}
+		}()
+		defer close(q)
+		r.readSpan(q, after, afterHash, to)
+	}()
+}
+
+// readSpan reads a span page by page (§4.1 span reader): each page in a View under a read slot,
+// its records sb may not read dropped before anything of them is made, its ids made under K, its
+// rows encoded after the View; it ends after an error, a short page or its upper bound.
+func (r *spanRun) readSpan(q chan pageOut, after store.FeedKey, afterHash []byte, to *store.FeedKey) {
+	h := r.h
+	for {
+		if r.reads != nil {
+			select {
+			case r.reads <- struct{}{}:
+			case <-r.ctx.Done():
+				return
+			}
+			if h.hooks.pageRead != nil {
+				h.hooks.pageRead(len(r.reads))
+			}
+		}
+		var out pageOut
+		var last store.FeedKey
+		var p *history.Prepared
+		out.err = h.hist.View(r.ctx, r.lr.org, false, func(ctx context.Context, v *history.View) error {
+			recs, err := v.Tx.FeedLiveRange(ctx, r.lr.rules, after.Rule, afterHash, to, r.page)
+			if err != nil {
+				return err
+			}
+			out.n = len(recs)
+			if out.n == 0 {
+				return nil
+			}
+			lr := recs[out.n-1]
+			last = store.FeedKey{Rule: lr.Rule, LabelsHash: lr.LabelsHash}
+			ok, err := h.readable(ctx, r.sb, distinctRules(recs))
+			if err != nil {
+				return err
+			}
+			kept := make([]store.InstanceRecord, 0, len(recs))
+			for _, rec := range recs {
+				if ok[rec.Rule] {
+					kept = append(kept, rec)
+				}
+			}
+			ids := distinctRules(kept)
+			if len(ids) == 0 {
+				return nil
+			}
+			heads, err := v.Tx.RuleDisplays(ctx, ids)
+			if err != nil {
+				return err
+			}
+			severity := make(map[uuid.UUID]string, len(heads))
+			for id, hd := range heads {
+				severity[id] = hd.Severity
+			}
+			p = v.Prepare(kept, severity)
+			return nil
+		})
+		if r.reads != nil {
+			<-r.reads
+		}
+		if out.err == nil && p != nil {
+			out.rows, out.err = p.Encode(r.ctx, r.workers)
+		}
+		h.blockedOn("page")
+		select {
+		case q <- out:
+		case <-r.ctx.Done():
+			return
+		}
+		if out.err != nil || out.n < r.page || (to != nil && last == *to) {
+			return
+		}
+		after, afterHash = last, append([]byte(nil), last.LabelsHash[:]...)
+	}
 }

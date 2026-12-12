@@ -51,16 +51,20 @@ type Session struct {
 
 	// regMu orders a subscription's registration against the end of the one that had its id
 	// (Hub.finish). Lock order: regMu, then a subscription's send lock, then Hub.mu, then mu.
-	regMu    sync.Mutex
-	mu       sync.Mutex
-	q        [][]byte
-	queued   int
-	peak     int
-	signal   chan struct{}
-	closed   bool
-	reason   CloseReason
-	subs     map[string]*sub
-	snapTime time.Duration
+	regMu  sync.Mutex
+	mu     sync.Mutex
+	q      [][]byte
+	queued int
+	peak   int
+	signal chan struct{}
+	closed bool
+	reason CloseReason
+	subs   map[string]*sub
+	// snapTime is the wall time of the completed snapshots' live rows, first read to last frame
+	// queued; snapWaited is the backpressure waits within it (#670 §3.5).
+	snapTime   time.Duration
+	snapWaited time.Duration
+	snapCount  int // completed snapshots timed
 
 	out  chan []byte
 	done chan struct{}
@@ -178,15 +182,39 @@ func (s *Session) peakQueued() int {
 	return s.peak
 }
 
-// snapshotTime is the server time (reads and encoding) of the session's snapshots so far.
+// snapshotTime is the wall time of the session's completed snapshots' live rows, from the first
+// read to the last frame queued (reads, encoding and any backpressure wait). It is recorded before
+// the last frame is queued, so a client holding that frame reads it complete.
 func (s *Session) snapshotTime() time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.snapTime
 }
 
+// snapshotWaited is the time the session's snapshots waited for room (the sendFrame waits; #670).
+// It is within snapshotTime, never subtracted from it.
+func (s *Session) snapshotWaited() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snapWaited
+}
+
+func (s *Session) addSnapWaited(d time.Duration) {
+	s.mu.Lock()
+	s.snapWaited += d
+	s.mu.Unlock()
+}
+
+// snapshotCount is the number of completed snapshots whose time is in snapshotTime.
+func (s *Session) snapshotCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snapCount
+}
+
 func (s *Session) addSnapTime(d time.Duration) {
 	s.mu.Lock()
+	s.snapCount++
 	s.snapTime += d
 	s.mu.Unlock()
 }

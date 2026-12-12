@@ -128,6 +128,32 @@ WHERE i.org_id = sqlc.arg(org_id) AND i.state <> 'normal'
 ORDER BY i.rule_id, i.labels_hash
 LIMIT sqlc.arg(lim);
 
+-- FeedRangeBound is a snapshot's span bound (#670): the key skip rows after (after_rule,
+-- after_hash) among the live instances' keys (alert_instances_active), keys only. A deleted rule's
+-- keys are not excluded: a bound only splits the key space, and its span reads none of them.
+-- name: FeedRangeBound :many
+SELECT i.rule_id, i.labels_hash FROM alert_instances i
+WHERE i.org_id = sqlc.arg(org_id) AND i.state <> 'normal'
+  AND (cardinality(sqlc.arg(rule_ids)::uuid[]) = 0 OR i.rule_id = ANY(sqlc.arg(rule_ids)::uuid[]))
+  AND (i.rule_id, i.labels_hash) > (sqlc.arg(after_rule)::uuid, sqlc.arg(after_hash)::bytea)
+ORDER BY i.rule_id, i.labels_hash OFFSET sqlc.arg(skip) LIMIT 1;
+
+-- FeedLiveRange is one page of a closed span (after, to] of a snapshot (#670): FeedLiveInstances
+-- with an inclusive upper bound. The open final span runs FeedLiveInstances itself; neither has a
+-- "to IS NULL OR" form, so both keep (rule_id, labels_hash) as index conditions.
+-- name: FeedLiveRange :many
+SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
+       i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
+       i.acked_by, i.acked_at, i.episode, i.acked_episode
+FROM alert_instances i
+JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
+WHERE i.org_id = sqlc.arg(org_id) AND i.state <> 'normal'
+  AND (cardinality(sqlc.arg(rule_ids)::uuid[]) = 0 OR i.rule_id = ANY(sqlc.arg(rule_ids)::uuid[]))
+  AND (i.rule_id, i.labels_hash) > (sqlc.arg(after_rule)::uuid, sqlc.arg(after_hash)::bytea)
+  AND (i.rule_id, i.labels_hash) <= (sqlc.arg(to_rule)::uuid, sqlc.arg(to_hash)::bytea)
+ORDER BY i.rule_id, i.labels_hash
+LIMIT sqlc.arg(lim);
+
 -- FeedRules is the uid and the deleted flag of the given rules.
 -- name: FeedRules :many
 SELECT id, uid, (deleted_at IS NOT NULL)::boolean AS deleted FROM alert_rules WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::uuid[]);

@@ -376,3 +376,140 @@ func TestEndingRaceWithUnsubscribe(t *testing.T) {
 		})
 	}
 }
+
+// blockCounts counts the snapshot goroutines' waits by kind.
+type blockCounts struct {
+	mu sync.Mutex
+	n  map[string]int
+}
+
+func (b *blockCounts) hook(on string) {
+	b.mu.Lock()
+	if b.n == nil {
+		b.n = map[string]int{}
+	}
+	b.n[on]++
+	b.mu.Unlock()
+}
+
+func (b *blockCounts) get(on string) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.n[on]
+}
+
+// joinReplica is a hub with one snapshot slot reading one row a page into one-row frames, its
+// first snapshot paused after its first page, counting its span goroutines and waits.
+func (e *fenv) joinReplica(t *testing.T, mod func(h *Hub)) (*replica, *snapPause, *spanCounts, *blockCounts) {
+	t.Helper()
+	p := newSnapPause()
+	counts, blocks := &spanCounts{}, &blockCounts{}
+	r := e.replica(t, func(h *Hub) {
+		h.lim.snapshots, h.lim.snapshotPage, h.lim.frame = 1, 1, 1
+		h.hooks.snapshotPage = p.hook
+		h.hooks.blocked = blocks.hook
+		counts.install(h)
+		if mod != nil {
+			mod(h)
+		}
+	})
+	t.Cleanup(func() {
+		select {
+		case <-p.release:
+		default:
+			close(p.release)
+		}
+	})
+	return r, p, counts, blocks
+}
+
+// joinCases are the points a snapshot is stopped at: a later span's reader handing its page over,
+// the bounds goroutine waiting for a span token, and (one queued span) for room in the queue.
+var joinCases = []struct {
+	name, on string
+	at       int // the wait to reach: its count
+	mod      func(h *Hub)
+}{
+	{"reader-full", "page", 2, nil},
+	{"bounds-token", "token", 5, nil},
+	{"bounds-queue", "queue", 3, func(h *Hub) { h.lim.spanQueue = 1 }},
+}
+
+// TestSnapshotCancelJoins (#670 §4.1): a subscription ended while its snapshot's goroutines wait
+// at each point: within 2 s every span reader and the bounds goroutine have exited, no further
+// snapshot frame arrives, and the freed slot serves a new subscription within 5 s.
+func TestSnapshotCancelJoins(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		for _, jc := range joinCases {
+			t.Run(c.Name+"/"+jc.name, func(t *testing.T) {
+				e := newFEnv(t, c)
+				id, uid := e.createRule(t, spec("joins", "SEV2"))
+				e.insertRange(t, id, 1, 40, "firing")
+				rep, p, counts, blocks := e.joinReplica(t, jc.mod)
+				cl := e.client(t, rep)
+				cl.subscribe("u", []string{uid}, nil)
+				waitReached(t, p)
+				waitFor(t, 10*time.Second, "the wait "+jc.on, func() bool { return blocks.get(jc.on) >= jc.at })
+				cl.send(`{"type":"alerts.unsubscribe","id":"u"}`)
+				close(p.release)
+				counts.joined(t, 2*time.Second, 1)
+				for _, m := range cl.quiet(500 * time.Millisecond) {
+					if m.Type == "alerts.snapshot" && m.ID == "u" {
+						t.Errorf("a snapshot frame after the unsubscribe: %s", m.raw)
+					}
+				}
+				cl.subscribe("n", []string{uid}, nil)
+				if _, _, rows := cl.snapshot("n", 5*time.Second); len(rows) != 40 {
+					t.Errorf("the next subscription: %d rows, want 40", len(rows))
+				}
+			})
+		}
+	}
+}
+
+// TestSnapshotRestartJoins (#670 §4.1): a rule change resyncs a snapshot stopped with a later span
+// reader handing its page over: the first attempt's goroutines have all exited, and the restarted
+// snapshot (reset) completes with every row once.
+func TestSnapshotRestartJoins(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newFEnv(t, c)
+			id, uid := e.createRule(t, spec("restart", "SEV2"))
+			e.insertRange(t, id, 1, 40, "firing")
+			rep, p, counts, blocks := e.joinReplica(t, nil)
+			cl := e.client(t, rep)
+			cl.subscribe("u", []string{uid}, nil)
+			waitReached(t, p)
+			waitFor(t, 10*time.Second, "a later span's page", func() bool { return blocks.get("page") >= 2 })
+			storetest.Exec(t, e.tdb.SuperURL, "SELECT pg_notify('dash_alerting_rules', $1)", e.org.String()+":"+id.String())
+			waitFor(t, 10*time.Second, "the resync", func() bool { return subGen(cl.s, "u") > 0 })
+			close(p.release)
+			got := cl.until(15*time.Second, "the restarted snapshot", func(m msg) bool { return m.Type == "alerts.snapshot" && m.Reset && m.Last })
+			var rows []map[string]any
+			for _, m := range got {
+				if m.Type == "alerts.snapshot" && m.Reset {
+					rows = append(rows, m.Rows...)
+				}
+			}
+			seen := map[string]bool{}
+			for _, r := range rows {
+				seen[r["instance"].(string)] = true
+			}
+			if len(rows) != 40 || len(seen) != 40 {
+				t.Errorf("the restarted snapshot: %d rows, %d distinct; want 40", len(rows), len(seen))
+			}
+			counts.joined(t, 2*time.Second, 2)
+		})
+	}
+}
+
+// subGen is the resync generation of the session's subscription id (0 when it has none).
+func subGen(s *Session, id string) uint64 {
+	s.mu.Lock()
+	sb := s.subs[id]
+	s.mu.Unlock()
+	if sb == nil {
+		return 0
+	}
+	return s.h.genOf(sb)
+}
