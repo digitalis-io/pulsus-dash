@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.31-rc · 2026-12-12 |
+| **Version** | 1.32-rc · 2026-12-12 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1143,6 +1143,28 @@ JSON Schemas are taken from the components of `api/openapi.yaml` and published, 
 validate. Secrets in YAML are always references (`secretRef: vault://kv/pulsus/slack#token`), never
 values. Export → import → export MUST yield byte-identical canonical YAML (ENT-023).
 
+**Canonical YAML encoding** (#672; every kind; first built for `AlertRule` by Go
+`internal/alerting/ruleyaml` and TS `client/src/alerts/ruleYaml.ts`, held to
+`wire/fixtures/alert-rule-yaml/`). A document is written from the object's canonical JSON by a fixed,
+hand-written encoder, never by a general YAML library, so its bytes are pinned:
+
+| Element | Output |
+|---|---|
+| Document | `---\n`, then `apiVersion`, `kind`, `metadata` (`uid`, `folder`), `spec`, in that order. Each line ends in `\n`, with no trailing spaces, no comments and no document end marker; a stream is its documents by uid in byte order (zero documents: an empty body) |
+| `metadata.folder` | The folder's uid |
+| Spec key order | Sorted by UTF-16 code units (RFC 8785; the JS default sort) at every depth; never insertion order |
+| Mapping member | `key: <scalar>`, or `key:` then the non-empty child block indented 2 more |
+| Sequence under a key | Items at the key's indent + 2: `- <scalar>`; a mapping item puts its first member on the dash line and the rest at the dash's indent + 2; a sequence item is `-`, newline, its child at + 2 |
+| Empty mapping / sequence | `{}` / `[]` inline |
+| String | Always double-quoted. `"` → `\"`, `\` → `\\`, U+000A `\n`, U+0009 `\t`, U+000D `\r`; every other U+0000–U+001F, U+007F–U+009F, U+2028, U+2029 and U+FEFF → `\uXXXX` (uppercase hex); everything else raw UTF-8 |
+| Number | The canonical JSON number text verbatim (Go `json.Number`; TS `String(n)`, RFC 8785 for a double) |
+| Boolean | `true` / `false` |
+| null | Refused: the canonical form omits absent members |
+| Key | Plain if it matches `^[A-Za-z_][A-Za-z0-9_]*$` and its lowercase form is not one of `y n yes no on off true false null`; otherwise quoted as a string |
+
+Empty optional members are omitted, as in the canonical JSON: a standalone rule has no `links` key
+(mockup 50's `links: []` is illustrative).
+
 **Git sync** (M-UI6). Each repo binding is in `git_repos`, and the layout is
 `<path>/<kind>/<folder>/<uid>.yaml`. Three modes:
 
@@ -1956,3 +1978,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.29-rc | 2026-12-09 | #641 (migration 25): T11-009 `retention_policies` and `retention_progress` as built (`rclass bigint`, two domains now), classes read in `pulsus_bind_org` and stamped by `pulsus_rclass`; Table 4.11a `eval_health` 90 days staged until #667; T11-010 the committed policy floor in the RLS qual (any binary), `floor_min`, shorter changes also move, the `pulsus_owner` converge definer instead of `pulsus_maint`, live rows skipped, per-job moves of the job log and its members, versioned progress and fair rotation; T11-008 the locked hold probe before a drop, held and busy leaves; T11-021 the past window per class in use |
 | 1.30-rc | 2026-12-09 | #527 (migration 26): §4.6 `alert_rule_batch_idempotency`, the keys of `POST …/rules/batch` (the batch hash, the rules' uids and the 201 answer, replayed verbatim for 24 h), a key live in at most one of the two key tables under `pg_advisory_xact_lock(org, key)`, both pruned by every keyed create and batch |
 | 1.31-rc | 2026-12-12 | #579 (migration 27): §4.6 `alert_rule_links.checked_board_version` and `checked_board_deleted` (the board head a row was computed from) and their CHECKs, validated by a follow-up; board create also recomputes; the link locks |
+| 1.32-rc | 2026-12-12 | #672: §4.9 the canonical YAML encoding (every kind): document order, `metadata.folder` the folder's uid, keys by UTF-16 code units, block layout, string escapes, numbers, null refused, plain or quoted keys; empty optional members omitted. No schema change |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.129-rc · 2026-12-12 |
+| **Version** | 1.130-rc · 2026-12-12 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1573,7 +1573,7 @@ the previous release predates migration 27 (#579). Fixtures: `wire/fixtures/aler
 
 | Gates | Design | Stage |
 |---|---|---|
-| `unit:rule-spec-links`, `unit:rule-query-hash`, `unit:link-state` | T16 §10 | PR |
+| `unit:rule-spec-links`, `unit:rule-query-hash`, `unit:link-state`, `unit:rule-yaml-canonical` | T16 §10 | PR |
 | `itest:rule-links-not-evaluated`, `itest:rule-link-lifecycle`, `itest:rule-variables-bind-fanout`, `itest:rule-conditions`, `itest:board-overlays-read`, `itest:rule-list-filters`, `itest:rule-yaml-roundtrip`, `itest:rule-link-rbac` | T16 §10 | PR |
 | `e2e:panel-add-alert`, `e2e:promote-thresholds`, `e2e:panel-alert-overlays`, `e2e:alert-drawer-backtest`, `e2e:rule-drift-resync`, `e2e:standalone-rule-editor` | T16 §10 | PR |
 | `golden:panel-alert-overlays` (dark, light, greyscale, forced colours) | T16 §10, [T27](T27-time-series-style-axes-and-overlays.md) T27-013 | PR |
@@ -1810,3 +1810,4 @@ Meta-testing:
 | 1.127-rc | 2026-12-12 | #579: §7.1 adds `unit:link-state`; `itest:rule-link-lifecycle` covers the create race, the lock order and the link sweeper; `TestRuleLinksOldBinary` joins the old-binary gate |
 | 1.128-rc | 2026-12-12 | #578: §7.1 adds `prop:alert-core-prometheus-parity` (the TS twin, the random corpus and the invalid fixtures), `prop:backtest-sim-equivalence`, `itest:backtest-route` and `bench:backtest-drag` |
 | 1.129-rc | 2026-12-12 | #670: §7.1 adds `bench:alert-feed-100k` (blocking, local): the 100k feed snapshot, median of three zero-backpressure runs ≤ 500 ms, failing off the reference prerequisites |
+| 1.130-rc | 2026-12-12 | #672: §7.1 adds `unit:rule-yaml-canonical` (the canonical rule YAML, Go and TS over `wire/fixtures/alert-rule-yaml/`); `itest:rule-yaml-roundtrip` stays with import (#682) |

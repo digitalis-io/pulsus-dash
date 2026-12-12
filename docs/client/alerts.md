@@ -30,11 +30,12 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/alerts/fieldErrors.ts` | `errorTarget` (pointer → target), `errorMessage` (`alerts.err.<key>`) |
 | `src/alerts/links/hash.ts`, `pin.ts` | the query hash (T16-032); `pinCandidate`, `applyIntent` |
 | `src/alerts/links/state.ts`, `text.ts`, `diff.ts`, `resync.ts` | `evaluateLink` (the server's link evaluation, for the stub); `linkStateTexts`; `textDiff`; `resyncedSpec`, `specPreviewDraft`, `readLinkPair`, `resyncLink` ([below](#drift-compare-and-re-sync-674)) |
+| `src/alerts/ruleYaml.ts`, `managed.ts` | `ruleYamlDocument`, the canonical YAML of one rule; `managedLabel` ([below](#rules-as-code-672)) |
 | `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts`, `stub/backtest.ts` | the rule, contact-point, preview and backtest methods; the stub's rule store and preview, loaded on first use (the stub is in the initial bundle, the rule validator is not); the stub backtest (three synthetic series on the epoch grid, one routing group, no incident history) |
 | `src/data/decode.ts` | `decodeRulePreview` |
 | `src/state/useRuleListParams.ts` | the Rules room's URL keys (`q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`); `RULE_STATES`, `RULE_KINDS`, `RULE_SEVERITIES`, `RULE_LIST_KEYS`, `NO_RULE_FILTER` |
 | `src/state/useLeaving.ts` | `isLeaving(router, path)`, `useIsLeaving()`, `stillOn(router, key)`: the data router (provided by `App`), read live, has left `path` or is on its way elsewhere |
-| `src/pages/alerts/` | `RulesPage` (with `LinkCell`), `FilterCombo` (#529), `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `RulePreview`, `RuleSideCards`, `PinDialog`, `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
+| `src/pages/alerts/` | `RulesPage` (with `LinkCell`), `FilterCombo` (#529), `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `RulePreview`, `RuleSideCards` (with `RuleYamlCard`, #672), `PinDialog`, `ManagedBadge` (#672), `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
 | `src/i18n/messages.alerts.ts`, `src/alerts/t.ts` | the `alerts.*` strings and `ta()`, their own catalogue so they load with the alerts route chunks (the sidebar's and Explore's few are in `messages.en-GB.ts`) |
 
 ## Routes
@@ -606,6 +607,66 @@ and struck, additions in the ok tint and underlined (`Mark` and `Highlight` in f
 re-confirm notice is the watch tint and a refusal the failing tint; the two preview cards sit side
 by side at `--size-chart-compact` (160 px). Tokens only, both themes.
 
+## Rules as code (#672)
+
+**The canonical YAML.** `ruleYamlDocument(uid, folder, spec)` (`src/alerts/ruleYaml.ts`) writes one
+`kind: AlertRule` document exactly as the server's `ruleyaml.Document` does: `---`, `apiVersion`,
+`kind`, `metadata` (`uid`, `folder`), then the spec with keys sorted by UTF-16 code units at every
+depth (it sorts; it never trusts insertion order), strings double-quoted with the server's escapes,
+numbers as `String(n)`, and empty mappings and sequences inline. A `null` or a non-finite number
+throws. Both encoders read `wire/fixtures/alert-rule-yaml/cases.json` (five cases: standalone,
+linked, escapes, numbers, emptyList), whose expected texts are written by hand; the TS half is
+`src/alerts/ruleYaml.test.ts`, the Go half `server/internal/alerting/ruleyaml/yaml_test.go`
+(`unit:rule-yaml-canonical`). The full encoding table is in the
+[alert rules API](../server/alert-rules-api.md#export-and-the-managed-lock).
+
+**Export.** `exportAlertRules(req)` sends `GET …/alerting/rules/export` with the list's filter
+parameters (the same names and encoding as `listAlertRules`, through `ruleFilterQuery`) and reads
+the body as text; a 200 with no body is `''`. A 422 `too_broad` is an `ExportTooBroadError`
+(`reason` `export.tooMany` or `export.tooLarge`, `count`, and `max` from `hint.max` or
+`hint.maxBytes`); every other answer maps as `callRule` maps the rule routes. The stub answers the
+rules its list would show, by uid, through `ruleYamlDocument` (over 500: `ExportTooBroadError`).
+The Rules room's **Export** (after the link facets) calls it with the page's current `q`, `link`,
+`board`, `team`, `folder`, `kind`, `severity` and `state`, saves the text as `alert-rules.yaml`
+through a Blob's object URL (revoked after the click), and is disabled while it runs. A too-broad
+answer shows "‹count› rules match; export takes up to ‹max›. Narrow the filters." or "The export
+would exceed 16 MiB; narrow the filters." in a `role="alert"` paragraph; another error shows the
+list's error text.
+
+**Managed rules.** `managedLabel(managedBy)` (`src/alerts/managed.ts`) is null for a rule with no
+`managedBy`; `git:*` reads **Managed by Git** with Propose change, `terraform` and `terraform:*`
+**Managed by Terraform**, anything else **Managed by its source**. `ManagedBadge {label}` shows the
+text on an accent chip (a branch glyph for Git, a lock otherwise) and, for Git, ` · ` and
+**Propose change**: a native `<button aria-disabled="true">` (never `disabled`, so it stays in the
+Tab order) whose click and Enter or Space key events are stopped and do nothing, described by a
+`role="tooltip"` "Propose change arrives with Git sync" (`aria-describedby`), shown while the
+button is hovered or focused. In the Rules room the badge follows the title (`data-managed`, outside
+the title's link, so pressing it never opens the row).
+
+**The editor's lock.** `managed = managedLabel(head.managedBy)`, from the rule as last read (the
+editor observes the `['alertRule', uid]` query). When it is set: the badge is a banner under the
+head (`data-managed-banner`, never inert); the main column and the Details, Labels & annotations
+and Notifications cards are `inert` (`data-managed`, two containers: the Boards and YAML cards share
+the side column); **Save rule** and Mod+S do nothing, **Delete rule…** is disabled; the Boards card
+gets the label as its `blocked` reason (Pin, Detach, Detach all off and described by it) and
+`managed` (Re-sync… off); Compare stays. A `RuleManagedError` from a save, pin, detach or delete
+puts the label's text (until the rule is read again, "Managed by its source") first in the error
+summary (`ErrorSummary`'s `notes`) and invalidates the rule's query, so a rule managed after it was
+opened locks. The pin dialog takes `managedBy`: when managed it shows the banner and Pin is off.
+
+**Rule as YAML.** `RuleYamlCard {head}` (after the Boards card) shows
+`ruleYamlDocument(head.uid, head.folder ?? 'root', head.spec)` in a `<pre>` on the code surface,
+the saved head and never the draft, so it equals that rule's document in an export; **Copy** writes
+it with `navigator.clipboard.writeText` and reads **Copied** for 2 s (without a clipboard nothing
+happens; the text stays selectable). A new rule shows "Save the rule to see it as YAML". `folder` is
+absent only from a create replayed from an earlier release (`root` then).
+
+**Look.** The managed chip is the accent wash with the accent sheen, a hairline and elevation 1;
+Propose change is muted text with a dotted underline and a not-allowed cursor; its tooltip is the
+tooltip surface with elevation 3. The banner is a strip on `--surface-1` with the accent sheen and
+the card elevation; the YAML block is mono 11 px on `--code-surface` with a hairline, scrolling past
+twelve control heights. Tokens only, both themes.
+
 ## Keyboard and accessibility
 
 Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
@@ -631,7 +692,9 @@ backtest (#578): `src/alerts/core/{corpus,parity,rule,simulate,figures}.test.ts`
 `src/alerts/backtest.test.ts`, and the zero-tick answer in `src/api/HttpApi.test.ts`;
 `links/{pin,state,text,diff,resync}.test.ts`; `src/api/HttpApiRules.test.ts`, `StubApiRules.test.ts`,
 `StubApiLinks.test.ts` (#674);
-`src/pages/alerts/{RuleEditorPage,ConditionBuilder,PinDialog,RuleSideCards,RulesPage}.test.tsx`
+`src/pages/alerts/{RuleEditorPage,ConditionBuilder,PinDialog,RuleSideCards,RulesPage,ManagedBadge}.test.tsx`
+(#672: the export, the managed row, badge, editor lock and pin dialog, the YAML card),
+`src/alerts/{ruleYaml,managed}.test.ts` (#672, `unit:rule-yaml-canonical`)
 (#529: filters beyond the first page, URL values resolving, the link and owner team cells);
 `src/state/useRuleListParams.test.ts` and `src/api/stub/rules.test.ts` (#529);
 `src/shell/Sidebar.test.tsx`; `src/pages/explore/MetricsPageCreateAlert.test.tsx`; the board's
