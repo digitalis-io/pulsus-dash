@@ -2,7 +2,8 @@
  * The rule editor's error summary (#528 §4.4, §4.5): one `alert`, focused after a refused save,
  * that lists every problem. A problem with a target (§4.4) is a button that focuses its field; one
  * without (bound variables, filters, the fan-out, the whole spec) is text. The inline message of a
- * targeted field comes from the same list (`errorsByTarget`).
+ * targeted field comes from the same list (`errorsByTarget`). `notes` are refusals of the whole rule
+ * with no field (#672: a rule managed from its source), listed first as text.
  */
 import { forwardRef, useId, type JSX } from 'react';
 import type { FieldError } from '../../api/types';
@@ -116,14 +117,15 @@ export interface ErrorSummaryProps {
   readonly errors: readonly FieldError[];
   readonly draft: RuleDraft;
   readonly onGo: (key: string) => void;
+  readonly notes?: readonly string[];
 }
 
 export const ErrorSummary = forwardRef<HTMLDivElement, ErrorSummaryProps>(function ErrorSummary(
-  { errors, draft, onGo },
+  { errors, draft, onGo, notes = [] },
   ref,
 ): JSX.Element {
   const id = useId();
-  const n = errors.length;
+  const n = notes.length + errors.length;
   return (
     <div
       ref={ref}
@@ -138,6 +140,11 @@ export const ErrorSummary = forwardRef<HTMLDivElement, ErrorSummaryProps>(functi
       </h2>
       <p className={cx(styles['summaryIntro'])}>{ta('alerts.summary.intro')}</p>
       <ul className={cx(styles['summaryList'])}>
+        {notes.map((note) => (
+          <li key={`note|${note}`} className={cx(styles['summaryText'])}>
+            {note}
+          </li>
+        ))}
         {errors.map((e, i) => {
           const tg = errorTarget(e.pointer, draft);
           const msg = errorMessage(e.messageKey);

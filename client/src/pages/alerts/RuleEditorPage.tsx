@@ -6,7 +6,10 @@
  * #629, so Create anyway of the same draft answers the rule it made), save with `If-Match` (409 →
  * load theirs or save mine), pin and detach as saves of `links` only (409 → re-applied to the rule
  * as it is now, at most three more rounds) and delete. Errors of the client's checks and the
- * server's `fields` share one summary and one target map (§4.4). Mod+S saves.
+ * server's `fields` share one summary and one target map (§4.4). Mod+S saves. A rule managed from its
+ * source (#672, T11-019) shows its badge as a banner, its fields are inert, and Save, Delete, Pin,
+ * Detach and Re-sync are off (Compare stays); a write refused as managed puts the badge's text in
+ * the summary and reads the rule again, so a rule managed after it was opened locks too.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
@@ -38,9 +41,11 @@ import {
   isApiError,
   ReplayForbiddenError,
   RuleConflictError,
+  RuleManagedError,
   type AlertRule,
   type FieldError,
 } from '../../api/types';
+import { managedLabel } from '../../alerts/managed';
 import { useApi, useSession } from '../../app/providers';
 import { t } from '../../i18n/t';
 import { ta, type AlertsMessageId } from '../../alerts/t';
@@ -65,7 +70,14 @@ import { PinDialog } from './PinDialog';
 import { ConflictDialog, DeleteDialog, LeaveGuard, UncertainCreate } from './RuleConflict';
 import { RulePreview } from './RulePreview';
 import { RuleQueriesField } from './RuleQueriesField';
-import { BoardsCard, DetailsCard, NotificationsCard, RowsCard } from './RuleSideCards';
+import { ManagedBadge } from './ManagedBadge';
+import {
+  BoardsCard,
+  DetailsCard,
+  NotificationsCard,
+  RowsCard,
+  RuleYamlCard,
+} from './RuleSideCards';
 import { SeriesMatcher } from './SeriesMatcher';
 import { LinkChip } from './RulesPage';
 
@@ -147,6 +159,17 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   const arrived = useMemo(() => navState(location.state), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [head, setHead] = useState<AlertRule | null>(initial);
+  // The rule as last read (#672): a refused write invalidates it, and a rule managed since it was
+  // opened is read again with its managedBy.
+  const live = useQuery({
+    queryKey: ['alertRule', head?.uid],
+    queryFn: ({ signal }) => api.getAlertRule(head?.uid ?? '', signal),
+    enabled: head !== null,
+    retry: false,
+    staleTime: Infinity,
+  });
+  const managed = managedLabel((live.data ?? head)?.managedBy);
+  const [managedRefused, setManagedRefused] = useState(false);
   const [draft, setDraft] = useState<RuleDraft>(() => {
     if (initial !== null) return draftFromSpec(initial.spec);
     const d = emptyDraft(tenant, session.defaultTenant, ownerTeamStored());
@@ -330,7 +353,18 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     }
   };
 
+  /** A write refused as managed from its source (T11-019): said in the summary, the rule read again. */
+  const refusedManaged = (): void => {
+    setManagedRefused(true);
+    setSummaryTick((n) => n + 1);
+    if (head !== null) void queryClient.invalidateQueries({ queryKey: ['alertRule', head.uid] });
+  };
+
   const failed = (e: unknown, create: { attemptAt: number; title: string } | null): void => {
+    if (e instanceof RuleManagedError) {
+      refusedManaged();
+      return;
+    }
     if (e instanceof RuleConflictError) {
       setConflict(e.current);
       return;
@@ -458,8 +492,9 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   };
 
   const save = (): void => {
-    // While a create's outcome is unknown only Create anyway posts again (§4.3, review r1 #1).
-    if (saving || uncertain !== null) return;
+    // While a create's outcome is unknown only Create anyway posts again (§4.3, review r1 #1); a
+    // managed rule takes no save (#672).
+    if (saving || uncertain !== null || managed !== null) return;
     setMessage(null);
     if (!checked()) return;
     if (head === null) void create(draft);
@@ -554,8 +589,12 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       // Every round met a newer version: nothing was saved (review r1 #8).
       setLinkNotice({ text: ta('alerts.boards.notSaved'), again: intent });
     } catch (e) {
+      if (e instanceof RuleManagedError) refusedManaged();
       setLinkNotice({
-        text: ta('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
+        text:
+          e instanceof RuleManagedError
+            ? (managed?.text ?? ta('alerts.managed.other'))
+            : ta('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
       });
     } finally {
       setSaving(false);
@@ -577,11 +616,14 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       allowNav.current = true;
       void navigate(rulesPath);
     } catch (e) {
+      if (e instanceof RuleManagedError) refusedManaged();
       setDeleting({
         error:
           e instanceof RuleConflictError
             ? ta('alerts.editor.deleteConflict')
-            : ta('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
+            : e instanceof RuleManagedError
+              ? (managed?.text ?? ta('alerts.managed.other'))
+              : ta('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
       });
     } finally {
       setSaving(false);
@@ -591,7 +633,14 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   const savedSpec = head?.spec ?? null;
   const linkCount = savedSpec?.links?.length ?? 0;
   const blocked =
-    head === null ? ta('alerts.boards.newFirst') : dirty ? ta('alerts.boards.saveFirst') : null;
+    managed !== null
+      ? managed.text
+      : head === null
+        ? ta('alerts.boards.newFirst')
+        : dirty
+          ? ta('alerts.boards.saveFirst')
+          : null;
+  const notes = managedRefused ? [managed?.text ?? ta('alerts.managed.other')] : [];
   const mod = isApplePlatform(navigator) ? '⌘' : 'Ctrl';
 
   return (
@@ -611,6 +660,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
               <Menu aria-label={ta('alerts.editor.menu')}>
                 <MenuItem
                   id="delete"
+                  isDisabled={managed !== null}
                   onAction={() => {
                     setDeleting({ error: null });
                   }}
@@ -622,9 +672,15 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           </MenuTrigger>
         )}
       </div>
-      {errors.length > 0 && (
+      {managed !== null && (
+        <div className={cx(styles['managedBanner'])} data-managed-banner="">
+          <ManagedBadge label={managed} />
+        </div>
+      )}
+      {(errors.length > 0 || notes.length > 0) && (
         <ErrorSummary
           ref={summaryRef}
+          notes={notes}
           errors={errors}
           draft={draft}
           onGo={(key) => {
@@ -649,7 +705,11 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
         aria-busy={locked}
         data-locked={locked ? '' : undefined}
       >
-        <div className={cx(styles['mainCol'])}>
+        <div
+          className={cx(styles['mainCol'])}
+          inert={managed !== null}
+          data-managed={managed === null ? undefined : ''}
+        >
           <RuleQueriesField
             draft={draft}
             binding={binding}
@@ -678,24 +738,32 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           )}
         </div>
         <div className={cx(styles['sideCol'])}>
-          <DetailsCard
-            draft={draft}
-            onChange={update}
-            errorOf={errorOf}
-            titleLocked={uncertain !== null}
-          />
-          <RowsCard draft={draft} onChange={update} errorOf={errorOf} />
-          <NotificationsCard
-            notify={draft.notify}
-            onNotify={(notify) => {
-              update({ notify });
-            }}
-          />
+          {/* With the main column, the managed rule's locked controls (#672 §4.3). */}
+          <div
+            className={cx(styles['managedLock'])}
+            inert={managed !== null}
+            data-managed={managed === null ? undefined : ''}
+          >
+            <DetailsCard
+              draft={draft}
+              onChange={update}
+              errorOf={errorOf}
+              titleLocked={uncertain !== null}
+            />
+            <RowsCard draft={draft} onChange={update} errorOf={errorOf} />
+            <NotificationsCard
+              notify={draft.notify}
+              onNotify={(notify) => {
+                update({ notify });
+              }}
+            />
+          </div>
           <BoardsCard
             tenant={tenant}
             spec={savedSpec}
             head={head}
             blocked={blocked}
+            managed={managed !== null}
             busy={saving}
             errorOf={errorOf}
             onPin={() => {
@@ -736,6 +804,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
               )
             }
           />
+          <RuleYamlCard head={head} />
         </div>
         <div className={cx(styles['previewRow'])}>
           <RulePreview
@@ -766,7 +835,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
         </Link>
         <Button
           variant="primary"
-          isDisabled={saving || uncertain !== null}
+          isDisabled={saving || uncertain !== null || managed !== null}
           onPress={save}
           aria-keyshortcuts={isApplePlatform(navigator) ? 'Meta+S' : 'Control+S'}
         >
@@ -815,6 +884,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
         <PinDialog
           tenant={tenant}
           spec={savedSpec}
+          {...(head?.managedBy === undefined ? {} : { managedBy: head.managedBy })}
           onCancel={() => {
             setPinOpen(false);
           }}

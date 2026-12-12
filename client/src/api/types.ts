@@ -427,7 +427,10 @@ export type AlertRuleSummary = S['AlertRuleSummary'];
  */
 export type AlertRuleListItem = Omit<AlertRuleSummary, 'links'> &
   Partial<
-    Pick<S['AlertRuleListItem'], 'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus' | 'ownerTeam'>
+    Pick<
+      S['AlertRuleListItem'],
+      'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus' | 'ownerTeam' | 'managedBy'
+    >
   > & {
     /**
      * The rule's stored links and their distinct boards (#529), its links drifted and unlinked and
