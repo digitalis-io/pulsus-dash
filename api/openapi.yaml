@@ -295,6 +295,40 @@ paths:
         '413': { description: Request body over 256 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '429': { description: The tenant's interactive queries are at their limit (Retry-After), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: The configuration store, the metric types or PulsusDB is unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/backtest:
+    post:
+      operationId: runAlertBacktest
+      tags: [alerting]
+      description: "One chunk of a backtest (#578, T16 §4.5): the draft's condition ref planned as the evaluator's tick plans it (PlanWith, the backtest class: interactive lane and budget, never alerting, T16-010) and read as a range query on the rule's grid over [from, to]: the first tick at or after from and the last at or before to with t ≡ offset (mod interval), offset 0 for a draft and the evaluator's offset of the saved rule ruleUid (read as getAlertRule does: 404 at /ruleUid when unknown or unreadable). At most 10 000 points (rule.backtest.chunkTooLong at /to). pastMs reads the same grid shifted back by pastMs (the change condition's v(t − over)); from − pastMs must be at least 0. A chunk with no tick of the grid answers 200 {\"ticks\":0} with X-Pulsus-Ticks: 0 whatever the Accept, and reads nothing. At most 500 series: the 501st ends the stream, truncated with the warning backtest.series_cap. DSF when Accept lists application/vnd.pulsus.dash-stream;v=1, else the range JSON body. Needs alert.rule.write on ownerTeam (403 forbidden with request_access owner_team; 503 when the authoriser fails). Every refusal before the read makes no PulsusDB call. Hand-written handler; excluded from server generation."
+      x-permission: alert.rule.write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AlertBacktestRequest' } } } }
+      responses:
+        '200':
+          description: The frames on the rule's grid (JSON or DSF), or {"ticks":0} with X-Pulsus-Ticks 0 when the chunk holds no tick
+          headers:
+            X-Pulsus-Ticks: { description: '0 when the chunk holds no tick of the grid (the body is then {"ticks":0})', schema: { type: string, enum: ['0'] } }
+          content:
+            application/json: { schema: { oneOf: [{ $ref: '#/components/schemas/PromRangeResponse' }, { $ref: '#/components/schemas/AlertBacktestNoTicks' }] } }
+            application/vnd.pulsus.dash-stream;v=1: { schema: { type: string, format: binary } }
+        '400': { description: 'An invalid body, draft, window or pastMs (fields: body pointers, or /draft pointers relative to the draft)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'forbidden: no alert.rule.write on ownerTeam; or scope_denied', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: The ruleUid is unknown or not readable (field /ruleUid), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body over 256 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: The tenant's interactive queries are at their limit (Retry-After), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: The configuration store, the authoriser, the metric types or PulsusDB is unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/backtest/context:
+    post:
+      operationId: getAlertBacktestContext
+      tags: [alerting]
+      description: "The context of a backtest (#578, T16 §4.5): each series' label set (merged with the rule's labels, the rule's win, then severity unless set, alertname = title, alertstate and pulsus_state firing) routed through the routed notification policy (version 0: one group rule with the built-in root's timings); and the incident history of the series' entity_id values over [from − 30 min, to] (at most 1 000): {available:false} until incident grouping exists (#678), {available:true, incidents:[]} with no read when no series has an entity_id. Needs alert.rule.write on ownerTeam. Hand-written handler; excluded from server generation."
+      x-permission: alert.rule.write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AlertBacktestContextRequest' } } } }
+      responses:
+        '200': { description: The groups, each series' groups (the placeholder's last) and the history, content: { application/json: { schema: { $ref: '#/components/schemas/AlertBacktestContext' } } } }
+        '400': { description: An invalid body, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'forbidden: no alert.rule.write on ownerTeam', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body over 1 MiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: The configuration store, the authoriser or the incident source is unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/{uid}:
     get:
       operationId: getAlertRule
@@ -2667,6 +2701,81 @@ components:
         draft: { $ref: '#/components/schemas/AlertRulePreviewDraft' }
         from: { type: integer, format: int64, minimum: 0 }   # ms since the epoch
         to: { type: integer, format: int64 }
+    AlertBacktestRequest:
+      type: object
+      additionalProperties: false
+      required: [draft, ownerTeam, from, to]
+      properties:
+        draft: { $ref: '#/components/schemas/AlertRulePreviewDraft' }
+        ownerTeam: { type: string, minLength: 1, maxLength: 128 }
+        from: { type: integer, format: int64, minimum: 0 }   # ms since the epoch
+        to: { type: integer, format: int64 }
+        ruleUid: { type: string, description: A saved rule; the chunk reads on its evaluator's grid }
+        pastMs: { type: integer, format: int64, minimum: 1, maximum: 31536000000, description: Read the grid shifted back by this (the change condition's over) }
+    AlertBacktestNoTicks:
+      type: object
+      additionalProperties: false
+      required: [ticks]
+      properties:
+        ticks: { type: integer, minimum: 0, maximum: 0 }
+    AlertBacktestContextRequest:
+      type: object
+      additionalProperties: false
+      required: [ownerTeam, title, severity, series, from, to]
+      properties:
+        ownerTeam: { type: string, minLength: 1, maxLength: 128 }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        severity: { type: string, enum: [SEV1, SEV2, SEV3, SEV4] }
+        labels: { type: object, maxProperties: 64, additionalProperties: { type: string } }
+        series:
+          type: array
+          minItems: 1
+          maxItems: 501
+          description: Every joined series' labels in order, then {} (the placeholder, routed on the rule's labels alone)
+          items:
+            type: object
+            additionalProperties: false
+            required: [labels]
+            properties:
+              labels: { type: object, additionalProperties: { type: string } }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64 }
+    AlertBacktestGroup:
+      type: object
+      additionalProperties: false
+      required: [key, waitMs, intervalMs, repeatMs]
+      properties:
+        key: { type: string }
+        waitMs: { type: integer, format: int64 }
+        intervalMs: { type: integer, format: int64 }
+        repeatMs: { type: integer, format: int64 }
+    AlertBacktestIncident:
+      type: object
+      additionalProperties: false
+      required: [id, startMs, endMs, entities]
+      properties:
+        id: { type: string }
+        startMs: { type: integer, format: int64 }
+        endMs: { type: [integer, 'null'], format: int64, description: null while open }
+        entities: { type: array, items: { type: string } }
+    AlertBacktestHistory:
+      type: object
+      additionalProperties: false
+      required: [available]
+      description: 'available false: no incident source yet (#678); otherwise the incidents overlapping the window with an entity of the series'
+      properties:
+        available: { type: boolean }
+        truncated: { type: boolean }
+        incidents: { type: array, items: { $ref: '#/components/schemas/AlertBacktestIncident' } }
+    AlertBacktestContext:
+      type: object
+      additionalProperties: false
+      required: [groups, seriesGroups, policyVersion, history]
+      properties:
+        groups: { type: array, items: { $ref: '#/components/schemas/AlertBacktestGroup' } }
+        seriesGroups: { type: array, items: { type: array, items: { type: integer } }, description: 'Per request series, the indexes of its groups' }
+        policyVersion: { type: integer, format: int64 }
+        history: { $ref: '#/components/schemas/AlertBacktestHistory' }
     PromPreviewPlanned:
       type: object
       additionalProperties: false

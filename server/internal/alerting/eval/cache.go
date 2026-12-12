@@ -237,7 +237,7 @@ func (e *Evaluator) compile(v core.RuleVersion) {
 		e.skip(k, skipInvalid, errors.New("eval: interval must be positive"))
 		return
 	}
-	e.compiled[k] = &compiled{spec: spec, core: cr, interval: interval, offset: offsetOf(v.RuleID, interval),
+	e.compiled[k] = &compiled{spec: spec, core: cr, interval: interval, offset: OffsetOf(v.RuleID, interval),
 		notify: spec.Notify == nil || *spec.Notify}
 }
 

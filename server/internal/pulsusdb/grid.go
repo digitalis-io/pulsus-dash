@@ -114,3 +114,27 @@ func ExactGrid(fromMs, toMs, stepMs int64) (Grid, error) {
 	}
 	return g, nil
 }
+
+// ErrNoTick is returned for a window that holds no tick of the grid.
+var ErrNoTick = errors.New("the window holds no tick of the grid")
+
+// OffsetGrid is the grid of a rule's ticks in [fromMs, toMs] (#578 §3.3): the first tick at or
+// after fromMs and the last at or before toMs with t ≡ offsetMs (mod stepMs), the evaluator's
+// grid of a rule with that offset (ADR-0073 §6). No such tick is ErrNoTick; a step below 1 is
+// ErrRangeTooLong. The caller bounds the number of points.
+func OffsetGrid(fromMs, toMs, stepMs, offsetMs int64) (Grid, error) {
+	if stepMs < 1 {
+		return Grid{}, ErrRangeTooLong
+	}
+	start := fromMs + mod(offsetMs-fromMs, stepMs)
+	end := toMs - mod(toMs-offsetMs, stepMs)
+	if start > end {
+		return Grid{}, ErrNoTick
+	}
+	return Grid{Start: start, End: end, Step: stepMs}, nil
+}
+
+// mod is a mod b in [0, b) for b > 0.
+func mod(a, b int64) int64 {
+	return a - floorDiv(a, b)*b
+}

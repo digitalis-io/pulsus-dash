@@ -1,0 +1,470 @@
+/**
+ * The backtest's fetch, join and context (#578 §4.1, §4.2; T16 §4.5, ALR-011) and the
+ * simulation's inputs over joined data.
+ */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderHook, waitFor } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import type { Api } from '../api/Api';
+import { StubApi } from '../api/StubApi';
+import { offsetGrid, stubBacktestChunk, stubBacktestContext } from '../api/stub/backtest';
+import {
+  ApiError,
+  type BacktestChunk,
+  type BacktestChunkRequest,
+  type BacktestContext,
+  type BacktestContextRequest,
+  type PreviewDraft,
+} from '../api/types';
+import { ApiContext } from '../app/providers';
+import type { RangeResult } from '../data/decode';
+import { C0 } from '../test/rangeFixtures';
+import { coreRule, mulberry32, oneSeries, randomData, statesOf, T0 } from '../test/backtestSynth';
+import {
+  chunksOf,
+  fetchBacktest,
+  joinChunks,
+  useBacktest,
+  useBacktestContext,
+  type ContextInputs,
+} from './backtest';
+import { prepare, simulate, simulateNaive, tickInputs, type BacktestData } from './core/simulate';
+import { emptyDraft, type RuleDraft } from './draft';
+
+const MIN = 60_000;
+const DAY = 1_440 * MIN;
+const DRAFT: PreviewDraft = {
+  kind: 'threshold',
+  queries: [{ ref: 'A', lang: 'promql', text: 'up' }],
+  condition: { ref: 'A' },
+  interval: '1m',
+};
+
+/** A range answer from startMs at 1 m of the series key → values. */
+function chunk(startMs: number, n: number, series: Record<string, readonly number[]>): RangeResult {
+  return {
+    planned: {
+      query: 'up',
+      expanded: 'up',
+      bytes: 2,
+      valueType: 'unknown',
+      rateCandidate: false,
+      rateApplied: false,
+      histogram: false,
+    },
+    startMs,
+    endMs: startMs + (n - 1) * MIN,
+    stepMs: MIN,
+    series: Object.entries(series).map(([key, vs]) => ({
+      key,
+      labels: { k: key },
+      timestamps: Float64Array.from(vs, (_, i) => startMs + i * MIN),
+      values: Float64Array.from(vs),
+    })),
+    completeness: C0,
+  };
+}
+
+/** An Api whose backtestChunk is `f`; anything else is the stub's. */
+function apiWith(
+  f: (req: BacktestChunkRequest, signal?: AbortSignal) => Promise<BacktestChunk>,
+): Api {
+  const api = new StubApi();
+  vi.spyOn(api, 'backtestChunk').mockImplementation(f);
+  return api;
+}
+
+describe('backtest fetch (#578 §4.1)', () => {
+  it('chunksOf', () => {
+    const w = { fromMs: T0, toMs: T0 + 30 * DAY };
+    const cs = chunksOf(w, MIN);
+    expect(cs).toHaveLength(5);
+    expect(cs[0]?.fromMs).toBe(w.fromMs);
+    expect(cs.at(-1)?.toMs).toBe(w.toMs);
+    cs.forEach((c, k) => {
+      // At most 10 000 ticks whatever the grid's offset.
+      expect(c.toMs - c.fromMs + 1).toBeLessThanOrEqual(10_000 * MIN);
+      const next = cs[k + 1];
+      if (next !== undefined) expect(next.fromMs).toBe(c.toMs + 1);
+    });
+  });
+
+  it('join', () => {
+    const a = chunk(T0, 3, { a: [1, 2, 3], b: [4, 5, 6] });
+    const b = chunk(T0 + 3 * MIN, 2, { b: [7, 8], c: [9, 9] });
+    const d = joinChunks([a, b], MIN, 2);
+    if (d === 'noData') throw new Error('noData');
+    expect(d.series.map((s) => s.key)).toEqual(['a', 'b']);
+    expect(d.truncated).toBe(true);
+    expect([d.startMs, d.n, d.stepMs]).toEqual([T0, 5, MIN]);
+    expect([...(d.series[0]?.values ?? [])]).toEqual([1, 2, 3, NaN, NaN]);
+    expect([...(d.series[1]?.values ?? [])]).toEqual([4, 5, 6, 7, 8]);
+    // A zero-tick chunk is a no-op in the join.
+    expect(joinChunks([{ ticks: 0 }, a, { ticks: 0 }], MIN)).toEqual(joinChunks([a], MIN));
+  });
+
+  it('abort', async () => {
+    let calls = 0;
+    let aborts = 0;
+    const api = apiWith(
+      (_req, signal) =>
+        new Promise<BacktestChunk>((_, reject) => {
+          calls++;
+          signal?.addEventListener('abort', () => {
+            aborts++;
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        }),
+    );
+    const ac = new AbortController();
+    const run = fetchBacktest(
+      api,
+      {
+        draft: DRAFT,
+        ownerTeam: 'payments',
+        ruleUid: null,
+        window: { fromMs: T0, toMs: T0 + 30 * DAY },
+        intervalMs: MIN,
+      },
+      ac.signal,
+    );
+    await waitFor(() => {
+      expect(calls).toBe(3);
+    });
+    ac.abort();
+    await expect(run).rejects.toThrow();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(aborts).toBe(3);
+    expect(calls).toBe(3);
+  });
+
+  it('final 1 ms slice', async () => {
+    const one = (offsetMs: number): Api =>
+      apiWith((req) =>
+        Promise.resolve(
+          stubBacktestChunk(req, req.ruleUid === undefined ? 0 : offsetMs, [{ job: 'x' }], () => 1),
+        ),
+      );
+    for (const [ruleUid, offset] of [
+      [null, 0],
+      ['saved', 17_000],
+    ] as const) {
+      for (const [span, n] of [
+        [40_000 * MIN, 40_000],
+        [30 * DAY, 43_200],
+      ] as const) {
+        const fromMs = T0 + 1;
+        const toMs = fromMs + span;
+        const requests: BacktestChunkRequest[] = [];
+        const api = one(offset);
+        const spy = vi.spyOn(api, 'backtestChunk');
+        const d = await fetchBacktest(api, {
+          draft: DRAFT,
+          ownerTeam: 'p',
+          ruleUid,
+          window: { fromMs, toMs },
+          intervalMs: MIN,
+        });
+        requests.push(...spy.mock.calls.map((c) => c[0]));
+        if (d === 'noData') throw new Error('noData');
+        const g = offsetGrid(fromMs, toMs, MIN, offset);
+        expect(d.n, `${String(ruleUid)} ${String(span)}`).toBe(n);
+        expect(g === null ? 0 : (g.endMs - g.startMs) / MIN + 1).toBe(n);
+        expect(d.startMs).toBe(g?.startMs);
+        const last = requests.at(-1);
+        if (span === 40_000 * MIN) expect(last === undefined ? 0 : last.to - last.from + 1).toBe(1);
+      }
+    }
+    const empty = apiWith(() => Promise.resolve({ ticks: 0 }));
+    expect(
+      await fetchBacktest(empty, {
+        draft: DRAFT,
+        ownerTeam: 'p',
+        ruleUid: null,
+        window: { fromMs: T0, toMs: T0 + DAY },
+        intervalMs: MIN,
+      }),
+    ).toBe('noData');
+  });
+});
+
+describe('backtest context (#578 §4.1)', () => {
+  it('context key', async () => {
+    const api = new StubApi();
+    const seen: BacktestContextRequest[] = [];
+    vi.spyOn(api, 'backtestContext').mockImplementation((body: BacktestContextRequest) => {
+      seen.push(body);
+      return Promise.resolve(stubBacktestContext(body));
+    });
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        ApiContext.Provider,
+        { value: api },
+        createElement(QueryClientProvider, { client: qc }, children),
+      );
+    const base: ContextInputs = {
+      binding: 'A',
+      ownerTeam: 'payments',
+      ruleUid: null,
+      window: { fromMs: T0, toMs: T0 + DAY },
+      title: 'Checkout',
+      severity: 'SEV2',
+      labels: { team: 'a' },
+      series: [{ job: 'x' }, {}],
+    };
+    const { result, rerender } = renderHook((i: ContextInputs) => useBacktestContext(i), {
+      wrapper,
+      initialProps: base,
+    });
+    await waitFor(() => {
+      expect(result.current.data).not.toBeNull();
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.series).toEqual([{ labels: { job: 'x' } }, { labels: {} }]);
+    const steps: ContextInputs[] = [
+      { ...base, window: { fromMs: T0, toMs: T0 + 2 * DAY } },
+      { ...base, series: [{ job: 'y' }, {}] },
+      { ...base, labels: { team: 'b' } },
+      { ...base, binding: 'B' },
+    ];
+    for (const [k, p] of steps.entries()) {
+      rerender(p);
+      await waitFor(() => {
+        expect(seen).toHaveLength(k + 2);
+      });
+    }
+    // Back to A's inputs: A's entry, no call.
+    rerender(base);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seen).toHaveLength(5);
+  });
+});
+
+describe('backtest simulation over joined data (#578 §4.2)', () => {
+  it('drag sequence', () => {
+    const d = randomData(mulberry32(42));
+    const p = prepare(d);
+    for (let k = 0; k < 30; k++) {
+      const r = coreRule({
+        cond: {
+          type: 'threshold',
+          op: 'above',
+          value: k / 3,
+          low: 0,
+          high: 0,
+          by: 0,
+          percent: false,
+          overMs: 0,
+        },
+      });
+      const naive = simulateNaive(d, r);
+      expect(naive.runs.length).toBeGreaterThan(0);
+      expect(simulate(p, r), `threshold ${String(k / 3)}`).toEqual(naive);
+    }
+  });
+
+  it('tick inputs', () => {
+    const A = [NaN, 1, 1, 1, 1, 1, 1, NaN, 1];
+    const B = [NaN, 1, 1, NaN, NaN, NaN, 1, NaN, NaN];
+    const d: BacktestData = {
+      startMs: T0,
+      stepMs: MIN,
+      n: A.length,
+      series: [
+        { key: 'a', labels: {}, values: Float64Array.from(A), past: null },
+        { key: 'b', labels: {}, values: Float64Array.from(B), past: null },
+      ],
+      truncated: false,
+    };
+    const ins = tickInputs(d);
+    const of = (series: number, i: number) =>
+      ins.filter((x) => x.series === series && x.t === T0 + i * MIN).map((x) => x.result);
+    expect(of(-1, 0)).toEqual([{ kind: 'noSeries', value: 0 }]);
+    expect(of(0, 0)).toEqual([]);
+    for (let i = 1; i <= 6; i++)
+      expect(of(-1, i), `placeholder ${String(i)}`).toEqual([{ kind: 'value', value: NaN }]);
+    for (const i of [3, 4, 5])
+      expect(of(1, i), `B ${String(i)}`).toEqual([{ kind: 'noSeries', value: 0 }]);
+    expect(of(1, 6)).toEqual([{ kind: 'value', value: 1 }]);
+    for (const s of [-1, 0, 1])
+      expect(of(s, 7), `tick 7 ${String(s)}`).toEqual([{ kind: 'noSeries', value: 0 }]);
+  });
+
+  it('change 90 s lookback', () => {
+    const start = T0 + 12 * 60 * MIN;
+    const f = (t: number): number => (t >= start + 3 * MIN ? 10 : 0);
+    const ticks = Array.from({ length: 7 }, (_, i) => start + i * MIN);
+    const d: BacktestData = {
+      ...oneSeries(
+        ticks.map(f),
+        ticks.map((t) => f(t - 90_000)),
+      ),
+      startMs: start,
+    };
+    const r = coreRule({
+      cond: {
+        type: 'change',
+        op: 'increase',
+        by: 5,
+        percent: false,
+        overMs: 90_000,
+        value: 0,
+        low: 0,
+        high: 0,
+      },
+    });
+    const sim = simulate(prepare(d), r);
+    expect(sim).toEqual(simulateNaive(d, r));
+    expect(statesOf(sim, 0, d)).toEqual([
+      'normal',
+      'normal',
+      'normal',
+      'firing',
+      'firing',
+      'resolved',
+      'resolved',
+    ]);
+  });
+});
+
+describe('backtest hook context states (review r1 #1)', () => {
+  const ONE_DAY = { fromMs: T0, toMs: T0 + 2 * 60 * MIN };
+  function draftOf(title: string): RuleDraft {
+    const base = emptyDraft('demo', 'demo', 'payments');
+    return {
+      ...base,
+      title,
+      queries: [{ ref: 'A', kind: 'query', text: 'up' }],
+      condition: { ...base.condition, type: 'threshold', op: 'above', value: '0' },
+      for: '0',
+    };
+  }
+  function setup(context: (body: BacktestContextRequest) => Promise<BacktestContext>) {
+    const api = new StubApi();
+    const ctx = vi.spyOn(api, 'backtestContext').mockImplementation(context);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        ApiContext.Provider,
+        { value: api },
+        createElement(QueryClientProvider, { client: qc }, children),
+      );
+    return { wrapper, ctx, qc };
+  }
+
+  it('context loading', async () => {
+    const { wrapper, ctx } = setup(() => new Promise<BacktestContext>(() => undefined));
+    const { result } = renderHook(
+      () => useBacktest(draftOf('Checkout'), 'payments', null, ONE_DAY),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.figures).not.toBeNull();
+    });
+    expect(ctx).toHaveBeenCalled();
+    expect(result.current.status).toBe('contextLoading');
+    expect(result.current.figures?.fired).toBeGreaterThan(0);
+    expect(result.current.figures?.pagesPerMonth).toBeNull();
+    expect(result.current.figures?.matched).toBeNull();
+    expect(result.current.figures?.medianLeadMs).toBeNull();
+  });
+
+  it('context failed', async () => {
+    const boom = new ApiError('unavailable', 'policy store down');
+    const { wrapper } = setup(() => Promise.reject(boom));
+    const { result } = renderHook(
+      () => useBacktest(draftOf('Checkout'), 'payments', null, ONE_DAY),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.status).toBe('contextError');
+    });
+    expect(result.current.error).toBe(boom);
+    expect(result.current.figures?.fired).toBeGreaterThan(0);
+    expect(result.current.figures?.pagesPerMonth).toBeNull();
+  });
+
+  it('context not asked without a title', async () => {
+    const { wrapper, ctx } = setup((b) => Promise.resolve(stubBacktestContext(b)));
+    const { result } = renderHook(() => useBacktest(draftOf(''), 'payments', null, ONE_DAY), {
+      wrapper,
+    });
+    await waitFor(() => {
+      expect(result.current.figures).not.toBeNull();
+    });
+    expect(ctx).not.toHaveBeenCalled();
+    expect(result.current.figures?.pagesPerMonth).toBeNull();
+  });
+
+  it('context ready', async () => {
+    const { wrapper } = setup((b) => Promise.resolve(stubBacktestContext(b)));
+    const { result } = renderHook(
+      () => useBacktest(draftOf('Checkout'), 'payments', null, ONE_DAY),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+    });
+    expect(typeof result.current.figures?.pagesPerMonth).toBe('number');
+  });
+
+  it('context refetch failed (review r2)', async () => {
+    const boom = new ApiError('unavailable', 'policy store down');
+    let fail = false;
+    const { wrapper, qc } = setup((b) =>
+      fail ? Promise.reject(boom) : Promise.resolve(stubBacktestContext(b)),
+    );
+    const { result } = renderHook(
+      () => useBacktest(draftOf('Checkout'), 'payments', null, ONE_DAY),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+    });
+    expect(typeof result.current.figures?.pagesPerMonth).toBe('number');
+    // A background refetch fails; the query keeps the earlier answer as its data.
+    fail = true;
+    await qc.refetchQueries({ queryKey: ['backtestContext'] });
+    await waitFor(() => {
+      expect(result.current.status).toBe('contextError');
+    });
+    expect(result.current.error).toBe(boom);
+    expect(result.current.context).toBeNull();
+    expect(result.current.figures?.fired).toBeGreaterThan(0);
+    expect(result.current.figures?.pagesPerMonth).toBeNull();
+    expect(result.current.figures?.matched).toBeNull();
+    expect(result.current.figures?.medianLeadMs).toBeNull();
+  });
+
+  it('useBacktestContext: no data after a failed refetch (review r3)', async () => {
+    const boom = new ApiError('unavailable', 'policy store down');
+    let fail = false;
+    const { wrapper, qc } = setup((b) =>
+      fail ? Promise.reject(boom) : Promise.resolve(stubBacktestContext(b)),
+    );
+    const inputs: ContextInputs = {
+      binding: 'A',
+      ownerTeam: 'payments',
+      ruleUid: null,
+      window: ONE_DAY,
+      title: 'Checkout',
+      severity: 'SEV2',
+      labels: {},
+      series: [{}],
+    };
+    const { result } = renderHook(() => useBacktestContext(inputs), { wrapper });
+    await waitFor(() => {
+      expect(result.current.data).not.toBeNull();
+    });
+    fail = true;
+    await qc.refetchQueries({ queryKey: ['backtestContext'] });
+    await waitFor(() => {
+      expect(result.current.error).toBe(boom);
+    });
+    expect(result.current.data).toBeNull();
+  });
+});

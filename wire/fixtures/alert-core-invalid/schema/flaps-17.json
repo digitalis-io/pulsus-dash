@@ -1,0 +1,71 @@
+{
+ "version": 1,
+ "name": "flaps-17",
+ "about": "schema: at most 16 flaps",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 1
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1"
+ },
+ "initial": {
+  "state": "normal",
+  "since": 0,
+  "lastEval": 0,
+  "activeAt": 0,
+  "firedAt": 0,
+  "resolvedAt": 0,
+  "keepFiringSince": 0,
+  "absentSince": 0,
+  "errors": 0,
+  "flags": [],
+  "data": "ok",
+  "flaps": [
+   0,
+   1000,
+   2000,
+   3000,
+   4000,
+   5000,
+   6000,
+   7000,
+   8000,
+   9000,
+   10000,
+   11000,
+   12000,
+   13000,
+   14000,
+   15000,
+   16000
+  ],
+  "notified": "normal",
+  "notifiedFlags": [],
+  "notifiedData": "ok"
+ },
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 2
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

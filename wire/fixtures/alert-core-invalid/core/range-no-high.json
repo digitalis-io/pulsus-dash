@@ -1,0 +1,27 @@
+{
+ "version": 1,
+ "name": "range-no-high",
+ "about": "core: a range condition needs low and high",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "range",
+   "op": "inside",
+   "low": 1
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 2
+   }
+  }
+ ],
+ "expect": []
+}

@@ -496,3 +496,76 @@ func receiverOf(ref string, live map[string]store.LiveContactPoint) SimReceiver 
 	}
 	return r
 }
+
+// GroupTiming is one notification group a backtest's series route to: its group key and the
+// timings of its route (#578 §3.4).
+type GroupTiming struct {
+	Key    string
+	Timing Timing
+}
+
+// RouteSetsResult is the routing of a backtest's label sets: the version routed, the distinct
+// groups in first-seen order, and Of[i], the indexes in Groups of set i's groups.
+type RouteSetsResult struct {
+	Version int64
+	Groups  []GroupTiming
+	Of      [][]int
+}
+
+// RuleGroupKey is the one group of every set at version 0: the interim route groups each rule's
+// alerts by the rule (N9), and a backtest is one rule.
+const RuleGroupKey = "rule"
+
+// RouteSets routes each label set as the dispatcher would (#578 §3.4): through the routed version
+// (Simulate's non-draft path), in one read-only snapshot transaction under the organisation's
+// row-level security. Each distinct group key is one group, in first-seen order, with its route's
+// timings. At version 0 every set is in the one group RuleGroupKey with the built-in root's
+// timings.
+func (s *Service) RouteSets(ctx context.Context, rc *core.RequestCtx, sets []map[string]string) (RouteSetsResult, error) {
+	var res RouteSetsResult
+	err := s.o.DB.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		v, err := tx.RoutedPolicyVersion(ctx)
+		if err != nil {
+			return err
+		}
+		c, err := Load(ctx, tx, s.o.Cache, rc.Org, v)
+		if err != nil {
+			return err
+		}
+		res = routeSets(c, v, sets)
+		return nil
+	})
+	if err != nil {
+		return RouteSetsResult{}, fmt.Errorf("policy: route sets: %w", err)
+	}
+	return res, nil
+}
+
+// routeSets is RouteSets over a compiled version v.
+func routeSets(c *Compiled, v int64, sets []map[string]string) RouteSetsResult {
+	res := RouteSetsResult{Version: v, Groups: []GroupTiming{}, Of: make([][]int, 0, len(sets))}
+	if v == 0 {
+		res.Groups = append(res.Groups, GroupTiming{Key: RuleGroupKey, Timing: c.root.node.Timing})
+		for range sets {
+			res.Of = append(res.Of, []int{0})
+		}
+		return res
+	}
+	index := map[string]int{}
+	for _, labels := range sets {
+		of := []int{}
+		for _, m := range c.Route(labels).Matches {
+			i, ok := index[m.GroupKey]
+			if !ok {
+				i = len(res.Groups)
+				index[m.GroupKey] = i
+				res.Groups = append(res.Groups, GroupTiming{Key: m.GroupKey, Timing: m.Node.Timing})
+			}
+			if !slices.Contains(of, i) {
+				of = append(of, i)
+			}
+		}
+		res.Of = append(res.Of, of)
+	}
+	return res
+}

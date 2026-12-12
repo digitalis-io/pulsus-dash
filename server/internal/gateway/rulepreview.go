@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -59,68 +60,92 @@ type rulePreviewRequest struct {
 	from, to int64
 }
 
-// readPreviewBody is step 1: at most 256 KiB, one object with exactly the keys draft, from and to,
-// from and to JSON integers.
-func readPreviewBody(w http.ResponseWriter, r *http.Request) (rulePreviewRequest, *reqError) {
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRulePreviewBody))
+// bodyKey is one member of a strict request body: its name, whether it is required, and its
+// check (nil: any JSON value), run as the member is read.
+type bodyKey struct {
+	name     string
+	required bool
+	check    func(pointer string, v json.RawMessage) *reqError
+}
+
+// integerMember checks a JSON integer member (integerOf).
+func integerMember(pointer string, v json.RawMessage) *reqError {
+	_, e := integerOf(pointer, v)
+	return e
+}
+
+// readMembers reads a strict request body (#528 §3.6 step 1, #578 §3.3 step 1): at most max
+// bytes (413), one JSON object whose members are keys, each at most once (field.duplicate),
+// each checked as it is read (an unknown member is field.unknown), the required ones present
+// (field.required). It answers the members' raw values by name.
+func readMembers(w http.ResponseWriter, r *http.Request, max int64, keys []bodyKey) (map[string]json.RawMessage, *reqError) {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, max))
 	if err != nil {
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
-			return rulePreviewRequest{}, &reqError{status: http.StatusRequestEntityTooLarge,
+			return nil, &reqError{status: http.StatusRequestEntityTooLarge,
 				body: api.ErrorBody{Code: api.Invalid, Message: "request body too large"}}
 		}
-		return rulePreviewRequest{}, fieldError("", "body.invalid", "the body is not a JSON object")
+		return nil, fieldError("", "body.invalid", "the body is not a JSON object")
 	}
 	bodyInvalid := fieldError("", "body.invalid", "the body is not a JSON object")
 	dec := json.NewDecoder(bytes.NewReader(b))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return rulePreviewRequest{}, bodyInvalid
+		return nil, bodyInvalid
 	}
-	var out rulePreviewRequest
-	seen := map[string]bool{}
+	out := map[string]json.RawMessage{}
 	for dec.More() {
 		tok, err := dec.Token()
 		if err != nil {
-			return rulePreviewRequest{}, bodyInvalid
+			return nil, bodyInvalid
 		}
 		key, _ := tok.(string)
 		var v json.RawMessage
 		if err := dec.Decode(&v); err != nil {
-			return rulePreviewRequest{}, bodyInvalid
+			return nil, bodyInvalid
 		}
 		p := "/" + key
-		switch {
-		case seen[key]:
-			return rulePreviewRequest{}, fieldError(p, "field.duplicate", "repeated field")
-		case key == "draft":
-			out.draft = v
-		case key == "from" || key == "to":
-			n, e := integerOf(p, v)
-			if e != nil {
-				return rulePreviewRequest{}, e
-			}
-			if key == "from" {
-				out.from = n
-			} else {
-				out.to = n
-			}
-		default:
-			return rulePreviewRequest{}, fieldError(p, "field.unknown", "unknown field")
+		if _, seen := out[key]; seen {
+			return nil, fieldError(p, "field.duplicate", "repeated field")
 		}
-		seen[key] = true
+		i := slices.IndexFunc(keys, func(k bodyKey) bool { return k.name == key })
+		if i < 0 {
+			return nil, fieldError(p, "field.unknown", "unknown field")
+		}
+		if c := keys[i].check; c != nil {
+			if e := c(p, v); e != nil {
+				return nil, e
+			}
+		}
+		out[key] = v
 	}
 	if _, err := dec.Token(); err != nil { // '}'
-		return rulePreviewRequest{}, bodyInvalid
+		return nil, bodyInvalid
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return rulePreviewRequest{}, bodyInvalid
+		return nil, bodyInvalid
 	}
-	for _, k := range []string{"draft", "from", "to"} {
-		if !seen[k] {
-			return rulePreviewRequest{}, fieldError("/"+k, "field.required", k+" is required")
+	for _, k := range keys {
+		if _, ok := out[k.name]; k.required && !ok {
+			return nil, fieldError("/"+k.name, "field.required", k.name+" is required")
 		}
 	}
 	return out, nil
+}
+
+// previewKeys are the preview body's members: exactly draft, from and to, from and to JSON
+// integers.
+var previewKeys = []bodyKey{{"draft", true, nil}, {"from", true, integerMember}, {"to", true, integerMember}}
+
+// readPreviewBody is step 1: at most 256 KiB, exactly the keys draft, from and to.
+func readPreviewBody(w http.ResponseWriter, r *http.Request) (rulePreviewRequest, *reqError) {
+	m, e := readMembers(w, r, maxRulePreviewBody, previewKeys)
+	if e != nil {
+		return rulePreviewRequest{}, e
+	}
+	from, _ := integerOf("/from", m["from"])
+	to, _ := integerOf("/to", m["to"])
+	return rulePreviewRequest{draft: m["draft"], from: from, to: to}, nil
 }
 
 // integerOf is a JSON integer member: field.type when it is not one, field.range past int64.

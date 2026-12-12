@@ -20,7 +20,6 @@ type (
 
 var (
 	DueTick         = dueTick
-	OffsetOf        = offsetOf
 	IdemKey         = idemKey
 	TransitionID    = transitionID
 	PlaceholderHash = placeholderHash

@@ -14,6 +14,10 @@ import type {
   LinkDrift,
   ResyncExpect,
   AnnotationList,
+  BacktestChunk,
+  BacktestChunkRequest,
+  BacktestContext,
+  BacktestContextRequest,
   BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
@@ -215,6 +219,14 @@ export interface Api {
     body: { readonly draft: PreviewDraft; readonly from: number; readonly to: number },
     signal?: AbortSignal,
   ): Promise<RulePreview>;
+  /**
+   * One backtest chunk (#578 §3.3): `{ticks: 0}` when the chunk holds no tick of the rule's grid
+   * (the `X-Pulsus-Ticks: 0` answer), else the range frames, DSF or JSON as `queryRange`. Errors as
+   * the rule routes' (429 `busy` with `detail.hint.retryAfter`).
+   */
+  backtestChunk(body: BacktestChunkRequest, signal?: AbortSignal): Promise<BacktestChunk>;
+  /** The backtest's routing groups and incident history (#578 §3.3); errors as the rule routes'. */
+  backtestContext(body: BacktestContextRequest, signal?: AbortSignal): Promise<BacktestContext>;
   /**
    * The board's alert overlays in the window (#526 §3.1, T16-035): `prior`, the last answer of
    * the same window, sends its ETag as `If-None-Match`, and a 304 resolves to `prior` itself.

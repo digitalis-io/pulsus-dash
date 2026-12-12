@@ -4,9 +4,9 @@ The client's alerting screens of #528 Part A: Alerts › Rules, the standalone r
 Explore's **Create alert**. How to use them is in [Alerting](../user/alerting.md#writing-a-rule-in-the-app);
 the routes they call are the [alert rules API](../server/alert-rules-api.md), its
 [rule preview](../server/alert-rules-api.md#rule-preview) and the
-[contact points API](../server/contact-points.md). Part B
-([#627](https://github.com/digitalis-io/pulsus-dash/issues/627)) adds the backtest, the alert line
-and lane, and pin as a new panel.
+[contact points API](../server/contact-points.md). The [backtest](#backtest)'s fetch, simulation and
+figures are built (#578); Part B ([#627](https://github.com/digitalis-io/pulsus-dash/issues/627)) and
+#673 draw them in the editor, with the alert line and lane, and pin as a new panel.
 
 Designs: ALR-088, ALR-099, ALR-100 and ALR-101 (subsets) and ALR-102 (all but the Unlinked and
 Drifted facets, #579) in
@@ -25,10 +25,12 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/alerts/draft.ts` | `RuleDraft`, `emptyDraft`, `draftFromSpec`, `draftFromExplore`, `checkDraft`, `specFromDraft`, `isDirty` |
 | `src/alerts/condition.ts` | `severityState`, `previewThresholds`, `conditionChip` |
 | `src/alerts/preview.ts` | `previewDraft`, `useRulePreviewRun`, `candidateStepMs`, `fitsPreview` |
+| `src/alerts/core/` | the TS twin of the alert core (`step`, `fromSpec`, `instanceHealth`, [Alert evaluator core](../server/alert-core.md#the-ts-twin)), the backtest's `prepare`, `simulate`, `simulateNaive`, `tickInputs` and `figures` (#578) |
+| `src/alerts/backtest.ts` | `chunksOf`, `joinChunks`, `withPast`, `fetchBacktest`, `contextSeries`, `contextKey`, `useBacktestContext`, `useBacktest` (#578) |
 | `src/alerts/fieldErrors.ts` | `errorTarget` (pointer → target), `errorMessage` (`alerts.err.<key>`) |
 | `src/alerts/links/hash.ts`, `pin.ts` | the query hash (T16-032); `pinCandidate`, `applyIntent` |
 | `src/alerts/links/state.ts`, `text.ts`, `diff.ts`, `resync.ts` | `evaluateLink` (the server's link evaluation, for the stub); `linkStateTexts`; `textDiff`; `resyncedSpec`, `specPreviewDraft`, `readLinkPair`, `resyncLink` ([below](#drift-compare-and-re-sync-674)) |
-| `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | the rule, contact-point and preview methods; the stub's rule store and preview, loaded on first use (the stub is in the initial bundle, the rule validator is not) |
+| `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts`, `stub/backtest.ts` | the rule, contact-point, preview and backtest methods; the stub's rule store and preview, loaded on first use (the stub is in the initial bundle, the rule validator is not); the stub backtest (three synthetic series on the epoch grid, one routing group, no incident history) |
 | `src/data/decode.ts` | `decodeRulePreview` |
 | `src/state/useRuleListParams.ts` | the Rules room's URL keys (`q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`); `RULE_STATES`, `RULE_KINDS`, `RULE_SEVERITIES`, `RULE_LIST_KEYS`, `NO_RULE_FILTER` |
 | `src/state/useLeaving.ts` | `isLeaving(router, path)`, `useIsLeaving()`, `stillOn(router, key)`: the data router (provided by `App`), read live, has left `path` or is on its way elsewhere |
@@ -125,6 +127,101 @@ planned text and step (`decodeRulePreview`). The card draws it with `framePlan('
 needs more than 11 000 steps at the rule's step (`fitsPreview`; those window presets are
 disabled). Field errors of the answer are shown at their targets (the pointer without `/draft`) and
 in the card.
+
+## Backtest
+
+The backtest (#578; ALR-005, ALR-006, ALR-011; [T16](../../designs/technical/T16-alert-evaluator.md)
+§4.5) shows what the rule being written would have done over a past window: the server reads the
+condition query's series once, and the browser simulates the rule over them for every change of
+threshold, `for` or policy, with no round trip. The routes are the
+[backtest routes](../server/alert-rules-api.md#backtest). The editor's drawing of it (markers,
+spans, the figures card and the drag) is #673 and #627; the hook below is what they call.
+
+### Fetch and join
+
+`useBacktest(draft, ownerTeam, ruleUid, window)`:
+
+| Step | What happens |
+|---|---|
+| Ticks | the interval's tick count bound `ceil((to − from + 1) / interval)`; over 50 000 is `tooManyTicks`, with no request |
+| Chunks | `chunksOf` cuts the window by time into `[from + k·10 000·iv, min(from + (k+1)·10 000·iv − 1 ms, to)]`, each at most 10 000 ticks whatever the grid's offset; the client never needs the offset. At most 3 chunks are in flight |
+| Grid | a draft (`ruleUid` null) reads on the epoch grid; a saved rule on its evaluator's offset grid, which the server computes from the rule's id. A draft's grid can therefore shift once the rule is saved |
+| Retries | a 429 is retried once after min(Retry-After, 5 s); any other error fails the backtest and aborts the chunks in flight. The query's signal aborts every chunk when the key changes or the component unmounts |
+| Zero-tick chunk | `{ticks: 0}` (the server's `X-Pulsus-Ticks: 0`) is a no-op in the join; when every chunk is one, the backtest is `noData` |
+| Join | after every chunk: `startMs` is the first non-empty chunk's start and a point's index `(t − startMs) / interval`; series by key in first-seen order, at most 500 (more, or a server cut, is `truncated`); each a NaN-filled `Float64Array` of every tick |
+| Past | a change condition fetches the same chunks again with `pastMs = over`; `past[i]` is the past series of the same key at index `i` (none: NaN) |
+| Context | `useBacktestContext` posts every joined series' labels in order, then `{}` last (the placeholder, routed on the rule's labels alone), with the owner team, title, severity, rule labels and window; it needs a title |
+| States | `status` is `idle`, `loading`, `tooManyTicks`, `noData`, `error` (the data's), then `contextLoading` or `contextError` while the context is not answered or has failed (a failed background refetch included, whose earlier answer is then not used; the failure in `error`), else `ready`. Until the context answers, and when it is not asked (no title), the figures that need it are null: `pagesPerMonth`, `matched`, `incidents`, `medianLeadMs`; `fired`, the markers and spans are shown from the simulation alone |
+
+Keys: the data `['backtest', binding, canonicalJson(previewDraft(draft)), ownerTeam, ruleUid,
+window]`, the past the same plus `over`, the context `['backtestContext', binding, ownerTeam,
+ruleUid, window, title, severity, sha256(canonicalJson(rule labels)), sha256(canonicalJson(every
+series' labels, in order))]` (`contextKey`). `binding` is the draft's tenant (empty for the
+default), so two bindings never share an entry. The data is prepared once (`prepare`); the
+simulation and the figures run again per rule change.
+
+### Simulation
+
+The inputs mirror the evaluator's tick (`eval.evalTick`): on a tick with no series present and no
+instance yet, the placeholder instance is created with noSeries; with none present every instance
+gets noSeries; otherwise each present series its value (its instance created at its first
+presence), each known absent series noSeries, and the placeholder a NaN value. A change
+condition's `past` is the past value, unknown when NaN (no series of the same labels at t − over).
+Silences and maintenance are never active.
+
+`simulateNaive` steps every instance on every tick. `simulate` steps an instance only on the ticks
+where a step can do more than move `lastEval`: a presence change, every absent tick, a condition
+edge between two present ticks, the first tick at or after each timer in the state it can change
+(`activeAt + for` while Pending, `keepFiringSince + keepFiringFor` while Firing,
+`resolvedAt + 15 min` while Resolved, `absentSince + over`, and while 6 or more flaps are in the
+window the expiry, + 60 min, of the flap that brings the count below 6), and the next tick while
+outbox damping holds. The next data event is kept until it is reached, so a timer event in between
+does not search again. Before such a step `lastEval` is set to
+the previous tick, as stepping every tick would leave it, so a skipped tick shifts the timers by one
+interval. Edges are found over 64-tick blocks: a block with every point present whose minimum and
+maximum lie on one side of the condition is passed with one comparison, and the ticks of other
+blocks are compared inline; a change condition uses
+its difference (Go's `holds` arithmetic) and a mask of where it is defined (a past that is unknown,
+or 0 in percent mode, is false for any `by`), built once per operator and mode. The work is
+O(blocks + events); `prop:backtest-sim-equivalence` holds `simulate` equal to `simulateNaive`.
+
+### Figures
+
+| Figure | Definition |
+|---|---|
+| `fired`, `markers` | the history records entering Firing |
+| `spans` | per instance, [enter Firing, leave Firing); one still open ends at the window's end (the window is `[startMs, startMs + n × step)`) |
+| `matched` / `incidents` | null when the history is unavailable (or the context not answered). Otherwise an incident (open: ending at the window's end) is matched when a span overlaps [start − 30 min, end] and the span's instance has no `entity_id` or one in the incident's; 0 / 0 when there are none. The instance's labels are the rule's over its series' (the placeholder's the rule's), as the context route reads the entities: a rule-level `entity_id` adds one or overrides the series' |
+| `unmatchedFirings` | the spans that match no incident (all of them when unavailable) |
+| `medianLeadMs` | the median over matched incidents of start − the first matching span's start (the mean of the middle two for an even count); null when unavailable or none matched |
+| `pagesPerMonth` | pages × 30 d / window, to 0.1; 0 when the rule does not notify; null while the routing is unknown |
+
+Pages are counted per routing group from the outbox records of its members (series `s`'s groups
+are `seriesGroups[s]`, the placeholder's the last entry). A member is active while its last outbox
+state is firing, nodata or error. A group opens when its active set becomes non-empty and flushes
+after its wait, then every interval: a flush pages when the active set changed since the last
+flush, or when the repeat interval has passed since the last page; a flush with nobody active
+closes the group. Flushes after the window's end are not counted.
+
+### Approximations and limits
+
+- A NaN sample is a gap (noSeries), not a NaN value.
+- Instances are never deleted (the evaluator deletes idle ones after 15 minutes).
+- No silences, maintenance windows or incident grouping act on the pages.
+- Until incident grouping exists (#678) the history is unavailable, so `matched`, `incidents` and
+  `medianLeadMs` are null.
+- At most 50 000 ticks and 500 series: about 173 MB at 500 × 43 201 ticks, twice that with a
+  change condition's past.
+- Only the threshold and absence kinds run; anomaly, SLO-burn and composite rules are
+  `unsupported` (`fromSpec`), and the hook returns no simulation.
+
+`bench:backtest-drag` (`e2e/bench-backtest-drag.spec.ts`, Chromium) runs two workloads of
+`synthBacktest(578, 500, 43 201, noise)`, each prepared once, and reports `simulate + figures` for
+60 thresholds to `test-results/bench/bench-backtest-drag.json`: `clean` (noise 0.01, thresholds
+crossed cleanly), whose p95 target is under 16 ms on the reference lab's machine (b), and `noisy`
+(±0.5, every crossing chatters), report-only, which records how the cost grows with frequent
+crossings. Both are report-only on shared hosts (T05-006); the gate has not yet been measured on
+machine (b).
 
 ## Saving, links and conflicts
 
@@ -529,7 +626,9 @@ summary floats on `--surface-float` with `--elevation-state`; the footer is stic
 
 ## Tests
 
-Unit (`npm test`): `src/alerts/{draft,condition,fieldErrors}.test.ts`, `preview.test.tsx`,
+Unit (`npm test`): `src/alerts/{draft,condition,fieldErrors}.test.ts`, `preview.test.tsx`; the
+backtest (#578): `src/alerts/core/{corpus,parity,rule,simulate,figures}.test.ts` and
+`src/alerts/backtest.test.ts`, and the zero-tick answer in `src/api/HttpApi.test.ts`;
 `links/{pin,state,text,diff,resync}.test.ts`; `src/api/HttpApiRules.test.ts`, `StubApiRules.test.ts`,
 `StubApiLinks.test.ts` (#674);
 `src/pages/alerts/{RuleEditorPage,ConditionBuilder,PinDialog,RuleSideCards,RulesPage}.test.tsx`
@@ -551,4 +650,4 @@ Explore prefill in `RuleEditorPage.test.tsx` and the Create alert action in
 `e2e:promote-thresholds`, `e2e:create-alert-from-inspector` and `e2e:alert-drawer-backtest` (part
 A) (`e2e/{panel-add-alert,promote-thresholds,create-alert-from-inspector,alert-drawer-backtest}.spec.ts`),
 `e2e:rule-drift-resync` (`e2e/rule-drift-resync.spec.ts`, #674); the Rules room's INP document of
-`bench:inp-rooms` (#529).
+`bench:inp-rooms` (#529); `bench:backtest-drag` (#578).

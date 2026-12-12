@@ -1,0 +1,360 @@
+/**
+ * The alert core's state machine (T16 §4.4, T16-001 to T16-005; #578 §3.1): the TS twin of
+ * `server/internal/alertcore/step.go`, branch for branch with the same helper names, and Go's
+ * float operation order. `step` never mutates its input: `flaps` is copied when it changes.
+ */
+import {
+  FLAPPING,
+  MAINTENANCE,
+  SILENCED,
+  STALE,
+  type Condition,
+  type CoreRule,
+  type DataStatus,
+  type Flags,
+  type InstanceState,
+  type Policy,
+  type Result,
+  type ResultKind,
+  type State,
+  type TickInput,
+  type Transition,
+} from './types';
+
+/** T16-002: Resolved is held this long before Normal. */
+export const RESOLVED_HOLD_MS = 15 * 60 * 1000;
+/** T16-004: the flapping window (t − FLAP_WINDOW_MS, t]. */
+export const FLAP_WINDOW_MS = 60 * 60 * 1000;
+/** T16-004: state changes in the window that set flapping. */
+export const FLAP_THRESHOLD = 6;
+/** T16 §4.3 RingBuf<Ts, 16>. */
+const FLAP_CAP = 16;
+/** T16-003: consecutive failures before Error under alert. */
+const ERRORS_TO_ENTER = 2;
+
+/** What one tick's result means for the lifecycle (plan #567 §4.2). */
+type Outcome = 'true' | 'false' | 'skip' | 'keepLast' | 'noData' | 'error' | 'pause';
+
+/** A new instance: Normal, nothing notified. */
+export function newInstance(): InstanceState {
+  return {
+    state: 'normal',
+    since: 0,
+    lastEval: 0,
+    activeAt: 0,
+    firedAt: 0,
+    resolvedAt: 0,
+    keepFiringSince: 0,
+    absentSince: 0,
+    errors: 0,
+    flags: 0,
+    data: 'ok',
+    flaps: [],
+    notified: 'normal',
+    notifiedFlags: 0,
+    notifiedData: 'ok',
+  };
+}
+
+/** The mutable copy `step` works on. */
+type Mut = { -readonly [K in keyof InstanceState]: InstanceState[K] };
+
+/**
+ * One tick of one instance. A tick at or before `prev.lastEval` is a re-run of a done tick and
+ * returns `prev` with no record (T16-007). Any result kind other than value, noSeries and paused
+ * is read as an error.
+ */
+export function step(
+  prev: InstanceState,
+  input: TickInput,
+  rule: CoreRule,
+): [InstanceState, Transition[]] {
+  if (input.t <= prev.lastEval) return [prev, []];
+  const s: Mut = { ...prev };
+  const from = s.state;
+  const fromFlags = s.flags;
+  const fromData = s.data;
+  const notified = s.notified;
+  const notifiedFlags = s.notifiedFlags;
+  const notifiedData = s.notifiedData;
+
+  const out = classify(input, rule, s);
+  const data = dataOf(input.result, rule);
+  let to = from;
+  if (out === 'skip' && from === 'paused') {
+    // A resume always leaves Paused for Normal, even when its first result is skipped (#616).
+    to = 'normal';
+  } else if (out === 'skip') {
+    // Only the lifecycle timers freeze; flags and the data status still update.
+    const d = input.t - prev.lastEval;
+    s.activeAt = shift(s.activeAt, d);
+    s.keepFiringSince = shift(s.keepFiringSince, d);
+    s.resolvedAt = shift(s.resolvedAt, d);
+  } else {
+    to = apply(out, base(from, input.result.kind, rule), s, input.t, rule);
+  }
+  s.lastEval = input.t;
+  if (to !== from) {
+    s.state = to;
+    s.since = input.t;
+    s.flaps = addFlap(s.flaps, input.t);
+  }
+
+  let flags: Flags = 0;
+  if (input.silenced) flags |= SILENCED;
+  if (input.maintenance) flags |= MAINTENANCE;
+  if (out === 'keepLast') flags |= STALE;
+  if (flapCount(s.flaps, input.t) >= FLAP_THRESHOLD) flags |= FLAPPING;
+  s.flags = flags;
+  s.data = data;
+
+  // Records (§4.5).
+  const stateChanged = to !== from;
+  const marksChanged = flags !== fromFlags || data !== fromData;
+  const held = notified !== from || notifiedFlags !== fromFlags || notifiedData !== fromData;
+  const damp = rule.damping && ((flags & FLAPPING) !== 0 || held);
+  const agree = out !== 'skip' && !stateChanged;
+  const recs: Transition[] = [];
+  const t = input.t;
+  if (!damp) {
+    if (stateChanged || marksChanged) {
+      recs.push({ t, from, to, flags, data, history: true, outbox: true });
+    }
+    s.notified = to;
+    s.notifiedFlags = flags;
+    s.notifiedData = data;
+  } else if (!agree) {
+    if (stateChanged || marksChanged) {
+      recs.push({ t, from, to, flags, data, history: true, outbox: false });
+    }
+  } else {
+    if (marksChanged) recs.push({ t, from: to, to, flags, data, history: true, outbox: false });
+    if (notified !== to || notifiedFlags !== flags || notifiedData !== data) {
+      recs.push({ t, from: notified, to, flags, data, history: false, outbox: true });
+      s.notified = to;
+      s.notifiedFlags = flags;
+      s.notifiedData = data;
+    }
+  }
+  return [s, recs];
+}
+
+/** A policy as the core reads it: anything but ignore, keepLast and ok is alert. */
+export function policyOf(p: Policy): Policy {
+  return p === 'ignore' || p === 'keepLast' || p === 'ok' ? p : 'alert';
+}
+
+function shift(at: number, d: number): number {
+  return at !== 0 ? at + d : at;
+}
+
+/** `flaps` plus t in a new array, keeping the newest FLAP_CAP. */
+function addFlap(flaps: readonly number[], t: number): number[] {
+  const kept = flaps.length >= FLAP_CAP ? flaps.slice(flaps.length - FLAP_CAP + 1) : flaps.slice();
+  kept.push(t);
+  return kept;
+}
+
+/** The number of state changes in (t − FLAP_WINDOW_MS, t]. */
+export function flapCount(flaps: readonly number[], t: number): number {
+  let n = 0;
+  for (const f of flaps) if (f > t - FLAP_WINDOW_MS && f <= t) n++;
+  return n;
+}
+
+/** The data status a result sets (T16-003). */
+function dataOf(r: Result, rule: CoreRule): DataStatus {
+  switch (r.kind) {
+    case 'value':
+    case 'paused':
+      return 'ok';
+    case 'noSeries':
+      return rule.kind === 'absence' ? 'ok' : 'noData';
+    default:
+      return 'error';
+  }
+}
+
+/** §4.2: the outcome of a result, updating errors and absentSince. */
+function classify(input: TickInput, rule: CoreRule, s: Mut): Outcome {
+  switch (input.result.kind) {
+    case 'paused':
+      s.errors = 0;
+      s.absentSince = 0;
+      return 'pause';
+    case 'value':
+      s.errors = 0;
+      if (rule.kind === 'absence') {
+        s.absentSince = 0;
+        return 'false';
+      }
+      return holds(rule.cond, input.result) ? 'true' : 'false';
+    case 'noSeries':
+      s.errors = 0;
+      if (rule.kind === 'absence') {
+        if (s.absentSince === 0) s.absentSince = input.t;
+        return input.t - s.absentSince >= rule.cond.overMs ? 'true' : 'false';
+      }
+      switch (policyOf(rule.noData)) {
+        case 'ignore':
+          return 'skip';
+        case 'keepLast':
+          return 'keepLast';
+        case 'ok':
+          return 'false';
+        default:
+          return 'noData';
+      }
+    default:
+  }
+  // An error: absence must be observed continuously, so every policy restarts its interval.
+  s.errors = Math.min(s.errors + 1, ERRORS_TO_ENTER);
+  s.absentSince = 0;
+  switch (policyOf(rule.error)) {
+    case 'ignore':
+      return 'skip';
+    case 'keepLast':
+      return 'keepLast';
+    case 'ok':
+      return 'false';
+    default:
+      return s.errors >= ERRORS_TO_ENTER ? 'error' : 'skip';
+  }
+}
+
+/**
+ * The condition on a value (product 07 Table 4.3). NaN anywhere is false; an unknown past, or a
+ * past of 0 in percent mode, is false.
+ */
+export function holds(c: Condition, r: Result): boolean {
+  const v = r.value;
+  if (Number.isNaN(v)) return false;
+  switch (c.type) {
+    case 'threshold':
+      if (c.op === 'above') return v > c.value;
+      if (c.op === 'below') return v < c.value;
+      return false;
+    case 'range':
+      if (c.op === 'inside') return c.low <= v && v <= c.high;
+      if (c.op === 'outside') return v < c.low || v > c.high;
+      return false;
+    case 'change': {
+      if (r.past === undefined || Number.isNaN(r.past)) return false;
+      const past = r.past;
+      let d = v - past;
+      if (c.op === 'decrease') d = past - v;
+      else if (c.op !== 'increase') return false;
+      if (c.percent) {
+        if (past === 0) return false;
+        return (d / Math.abs(past)) * 100 > c.by;
+      }
+      return d > c.by;
+    }
+    default:
+      return false;
+  }
+}
+
+/** §4.3: the state a tick starts from. */
+function base(cur: State, kind: ResultKind, rule: CoreRule): State {
+  switch (cur) {
+    case 'paused':
+      return kind !== 'paused' ? 'normal' : cur;
+    case 'error':
+      return kind === 'value' || kind === 'noSeries' ? 'normal' : cur;
+    case 'nodata':
+      return kind === 'value' || (kind === 'noSeries' && policyOf(rule.noData) !== 'alert')
+        ? 'normal'
+        : cur;
+    default:
+      return cur;
+  }
+}
+
+/** §4.4: the next state from an outcome and a base state, updating the timers. */
+function apply(out: Outcome, b: State, s: Mut, t: number, rule: CoreRule): State {
+  let to: State;
+  switch (out) {
+    case 'noData':
+      to = 'nodata';
+      break;
+    case 'error':
+      to = 'error';
+      break;
+    case 'pause':
+      to = 'paused';
+      break;
+    case 'keepLast':
+      to = b;
+      break;
+    case 'true':
+      to = applyTrue(b, s, t, rule);
+      break;
+    default:
+      to = applyFalse(b, s, t, rule);
+  }
+  if (to === b) return to;
+  if (b === 'resolved') s.resolvedAt = 0;
+  switch (to) {
+    case 'resolved':
+      s.resolvedAt = t;
+      s.activeAt = 0;
+      s.firedAt = 0;
+      s.keepFiringSince = 0;
+      break;
+    case 'nodata':
+    case 'error':
+    case 'paused':
+      s.activeAt = 0;
+      s.firedAt = 0;
+      s.resolvedAt = 0;
+      s.keepFiringSince = 0;
+      break;
+    default:
+  }
+  return to;
+}
+
+function applyTrue(b: State, s: Mut, t: number, rule: CoreRule): State {
+  switch (b) {
+    case 'pending':
+      if (t - s.activeAt >= rule.forMs) {
+        s.firedAt = t;
+        return 'firing';
+      }
+      return 'pending';
+    case 'firing':
+      s.keepFiringSince = 0;
+      if (t - s.activeAt < rule.forMs) {
+        s.firedAt = 0;
+        return 'pending';
+      }
+      return 'firing';
+    default:
+  }
+  // Normal, Resolved (and, defensively, any other base): a new activation.
+  s.activeAt = t;
+  if (rule.forMs === 0) {
+    s.firedAt = t;
+    return 'firing';
+  }
+  return 'pending';
+}
+
+function applyFalse(b: State, s: Mut, t: number, rule: CoreRule): State {
+  switch (b) {
+    case 'pending':
+      s.activeAt = 0;
+      return 'normal';
+    case 'firing':
+      if (rule.keepFiringMs > 0) {
+        if (s.keepFiringSince === 0) s.keepFiringSince = t;
+        if (t - s.keepFiringSince < rule.keepFiringMs) return 'firing';
+      }
+      return 'resolved';
+    case 'resolved':
+      return t - s.resolvedAt >= RESOLVED_HOLD_MS ? 'normal' : 'resolved';
+    default:
+      return 'normal';
+  }
+}

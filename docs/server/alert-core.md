@@ -2,18 +2,23 @@
 
 `server/internal/alertcore` is the alert instance state machine: one pure function, `Step`, that
 takes an instance's previous state, one tick's input and the rule's evaluation settings, and
-returns the next state and the transition records to persist. The live evaluator and the backtest
-service will both call it. The TS twin (`client/src/alerts/core/`, a later issue) implements the
-same rules, and both run one committed transition corpus, so a backtest shows exactly what the
-live evaluator would have done.
+returns the next state and the transition records to persist. The live evaluator calls it; the
+backtest runs its TS twin (`client/src/alerts/core/`, #578), which implements the same rules. Both
+run the committed transition corpus, a random corpus Go writes, the reference capture and a set of
+invalid fixtures, so a backtest shows exactly what the live evaluator would have done.
 
-This page covers the core, the corpus and the reference capture. The
+This page covers the core, its TS twin, the corpora and the reference capture. The
 [evaluator loop](alert-evaluator.md) (#569) runs `Step` on the alerting leader and stores
 instances and transitions; notification is the [delivery engine](alert-delivery.md) (#572) and the
-dispatcher (#601); the TS twin and the backtest are #578. The [alerting overview](alerting.md)
-lists every alerting page.
+dispatcher (#601); the backtest that runs the TS twin is described in the
+[rules API](alert-rules-api.md#backtest) and the [client](../client/alerts.md#backtest). The
+[alerting overview](alerting.md) lists every alerting page.
 
-Design: T16-001 (Go half), T16-002, T16-003, T16-004 and T16-005 in
+**A change to the core edits Go, TS and the corpus together**: the Go and TS `Step` must stay
+branch for branch alike, a rule change needs a corpus case, and the random corpus is regenerated
+(below) so both sides are held to it.
+
+Design: T16-001 (Go and TS halves), T16-002, T16-003, T16-004 and T16-005 in
 [T16](../../designs/technical/T16-alert-evaluator.md) §4.4; ALR-006, ALR-007 (state and policy
 part), ALR-008 (flag and damping part) and ALR-009 (the severity mapping) in
 [07](../../designs/product/07-alerting.md); the idempotency key inputs of
@@ -171,9 +176,9 @@ The fired count of rule history (T16 §4.16) counts entries into Firing (`to = f
 | `expect[]` | every record over all ticks, in emission order: `t`, `from`, `to`, `flags` (in the fixed order), `data`, `history`, `outbox` |
 
 `TestCorpus` runs every case; `TestCorpusStrict` decodes every file strictly (the schema's rules,
-in Go) and requires each case of the plan. To add a case, write the file by hand from the rules
+in Go) and requires each case of the plan; the TS twin runs them too. To add a case, write the file by hand from the rules
 above (never from the code's output), check it against the schema, and add its name to
-`corpusCaseNames` in `corpus_test.go` if it must always exist.
+`corpusCaseNames` in `corpus_test.go` and `CASE_NAMES` in `corpus.test.ts` if it must always exist.
 
 ## The reference capture
 
@@ -201,17 +206,70 @@ Run it only when the upstream module version in `server/go.mod` changes: change 
 any behaviour change. It needs the network for the module download, and it is never part of
 `make ci`.
 
+## The TS twin
+
+`client/src/alerts/core/` is the port the backtest runs in the browser (#578):
+
+| File | Contents |
+|---|---|
+| `types.ts` | the types of `types.go` with their JSON names, `readonly`, times in ms (0 unset); `Flags` is a bit set with Go's bits (`FLAPPING` 1, `MAINTENANCE` 2, `SILENCED` 4, `STALE` 8) |
+| `step.ts` | `newInstance`, `step(prev, input, rule) → [state, records]`: `step.go` branch for branch, with the same helper names and Go's float operation order (`d / Math.abs(past) * 100 > by`); it never mutates `prev` |
+| `rule.ts` | `fromSpec(spec)`, the evaluation keys of AlertRuleSpec to a core rule, `FromSpec`'s defaults; a kind or condition the core does not evaluate throws `CoreError('unsupported')`, any other unusable rule `CoreError('invalid')`; `durationSeconds` is `rulespec.DurationSeconds` |
+| `health.ts` | `healthOf`, `instanceHealth` |
+| `corpusCase.ts` | `decodeCase(file, raw)`, test support only: the case schema enforced by hand (the client takes no JSON-schema dependency, ADR-0014), then the core's checks |
+| `simulate.ts`, `figures.ts` | the backtest's simulation and figures ([client](../client/alerts.md#backtest)) |
+
+Absent `past` is unknown, as Go's nil `Past`. A non-value result's `value` is 0, Go's zero value.
+
+## The random corpus
+
+`wire/fixtures/alert-core-random/cases.json` (schema `wire/schemas/alert-core-random.schema.json`)
+holds 200 generated cases of 120 ticks each, each an alert-core-case. `TestRandomCorpus` generates
+them from seed 578 (PCG): rules over every kind, condition, policy, timing and damping; results of
+every kind with runs of values, NaN, the infinities, pasts (unknown, NaN and 0 included), skipped
+ticks, silences and maintenance; the records and the health after every tick come from Go's
+`Step`. The test regenerates the file in memory and requires it byte for byte, then runs every
+case. The TS twin runs the same file (`client/src/alerts/core/corpus.test.ts`).
+
+```bash
+go -C server test ./internal/alertcore -run TestRandomCorpus -update   # rewrite cases.json
+```
+
+Regenerate it after any change to `Step`, review the diff like any behaviour change, and commit it
+with the change.
+
+## The invalid fixtures
+
+`wire/fixtures/alert-core-invalid/` holds files every `decodeCase` must refuse (#588):
+
+- `schema/`: each breaks the case schema in one way (`interval-zero`, `interval-days`,
+  `for-bad-unit`, `keep-6-digits`, `over-zero`, `ms-negative`, `ms-over-2-53`, `errors-3`,
+  `flaps-17`, `name-upper`, `value-string`, `minscore-2`, `bymode-other`, `health-other`,
+  `past-on-noseries`, `about-empty`);
+- `core/`: each is schema-valid but not a case the core can run (`kind-slo-burn`,
+  `absence-with-threshold`, `threshold-no-op`, `range-no-high`, `change-no-over`,
+  `time-not-increasing`, `flags-out-of-order`).
+
+Go's `decodeCase` enforces the schema's patterns, enums and bounds (names, durations, `over`,
+`minScore`, instance times in [0, 2^53 − 1], `errors` ≤ 2, at most 16 flaps) as well as the core's
+checks. `TestCorpusSchema` validates the corpus, the random corpus and the `core/` files with
+`jsonschema/v6`; `TestCorpusInvalid` requires the schema to refuse every `schema/` file, accept
+every `core/` file, and `decodeCase` to refuse both. To add a fixture, write it by hand, add its
+name to the lists in `corpus_test.go` and `corpus.test.ts`.
+
 ## Tests and gates
 
 | Test | Gate |
 |---|---|
 | `TestCorpus`, `TestCorpusStrict` | the corpus (T16-001) |
+| `TestRandomCorpus`, `TestCorpusSchema`, `TestCorpusInvalid` | the random corpus, the schemas, the invalid fixtures (#578, #588) |
+| TS `corpus: every case`, `random corpus`, `invalid fixtures` (`corpus.test.ts`), `parity capture` (`parity.test.ts`), `fromSpec mirrors FromSpec` (`rule.test.ts`) | the TS twin against the same files (T16-001, ALR-006) |
 | `TestReferenceParity`, `TestForKeepProperties` (2 000 seeded series × 7 timings: `for`, keep-firing and the hold, both directions) | `prop:alert-core-prometheus-parity` (Go side) |
 | `TestFlappingDampingProperty` (2 000 seeded series of 1 to 3 minute runs, with and without damping) | `prop:flapping-damping` |
 | `TestSeverityHealthMap` | `unit:severity-health-map` |
 | `TestStepPure`, `TestForLengthened`, `TestFromSpec` | purity, NaN and infinities, a lengthened `for`, the spec mapping |
 
-They run in `make go-test`.
+The Go tests run in `make go-test`, the TS ones in `npm test` (`make client-check`).
 
 ## Limits
 

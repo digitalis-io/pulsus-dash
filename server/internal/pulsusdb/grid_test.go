@@ -184,3 +184,28 @@ func TestExactGrid(t *testing.T) {
 		}
 	}
 }
+
+// TestOffsetGrid (#578 §3.3): the first tick at or after from and the last at or before to on
+// the offset grid; no tick is ErrNoTick.
+func TestOffsetGrid(t *testing.T) {
+	const m = int64(60_000)
+	cases := []struct {
+		from, to, step, offset int64
+		want                   Grid
+		err                    error
+	}{
+		{0, 10 * m, m, 0, Grid{0, 10 * m, m}, nil},
+		{1, 10 * m, m, 0, Grid{m, 10 * m, m}, nil},
+		{0, 10*m - 1, m, 17_000, Grid{17_000, 9*m + 17_000, m}, nil},
+		{18_000, m + 16_999, m, 17_000, Grid{}, ErrNoTick},
+		{17_000, 17_000, m, 17_000, Grid{17_000, 17_000, m}, nil},
+		{5, 5, m, 0, Grid{}, ErrNoTick},
+		{0, m, 0, 0, Grid{}, ErrRangeTooLong},
+	}
+	for _, c := range cases {
+		g, err := OffsetGrid(c.from, c.to, c.step, c.offset)
+		if g != c.want || !errors.Is(err, c.err) {
+			t.Errorf("OffsetGrid(%d, %d, %d, %d) = %+v, %v; want %+v, %v", c.from, c.to, c.step, c.offset, g, err, c.want, c.err)
+		}
+	}
+}

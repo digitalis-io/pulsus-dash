@@ -15,6 +15,9 @@ type Priority uint8
 const (
 	PriorityInteractive Priority = 1
 	PriorityAlerting    Priority = 2
+	// PriorityBacktest is a backtest's reads (#578): served in the interactive lane and budget,
+	// never the alerting one (T16-010).
+	PriorityBacktest Priority = 3
 )
 
 // ErrScopeDenied is returned, before any statement, for an unset or uncompilable data scope

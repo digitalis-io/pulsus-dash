@@ -60,6 +60,10 @@ import {
 } from './types';
 import type {
   AlertRule,
+  BacktestChunk,
+  BacktestChunkRequest,
+  BacktestContext,
+  BacktestContextRequest,
   CreatedAlertRule,
   DetachOutcome,
   LinkDrift,
@@ -92,14 +96,16 @@ type Bootstrap = components['schemas']['Bootstrap'];
 type ErrorEnvelope = components['schemas']['ErrorEnvelope'];
 /** The range route (`rum:wire_invalid`'s route). */
 const RANGE_ROUTE = '/api/dash/v1/query/promql/range';
+/** The backtest route (#578): range frames of one chunk, or `{ticks: 0}`. */
+const BACKTEST_ROUTE = '/api/dash/v1/alerting/backtest';
 
 /**
  * A malformed or invalid DSF body (T04-010; plan #68 D2 §4.1): `internal`, never retried, and the
  * RUM event `rum:wire_invalid` as a User Timing mark (no RUM transport exists yet).
  */
-function wireInvalid(message: string): ApiError {
+function wireInvalid(message: string, route: string = RANGE_ROUTE): ApiError {
   try {
-    performance.mark('rum:wire_invalid', { detail: { route: RANGE_ROUTE, message } });
+    performance.mark('rum:wire_invalid', { detail: { route, message } });
   } catch {
     // The User Timing API is optional.
   }
@@ -111,9 +117,9 @@ function wireInvalid(message: string): ApiError {
  * `rum:dsf_declined` `{route, reason}` (every build; the probe's `decodes().retriedBy` counts the
  * same retries in fault builds).
  */
-function dsfDeclined(reason: DeclineReason): void {
+function dsfDeclined(reason: DeclineReason, route: string = RANGE_ROUTE): void {
   try {
-    performance.mark('rum:dsf_declined', { detail: { route: RANGE_ROUTE, reason } });
+    performance.mark('rum:dsf_declined', { detail: { route, reason } });
   } catch {
     // The User Timing API is optional.
   }
@@ -301,6 +307,16 @@ function scoped(res: RangeResult, r: Response): RangeResult {
   return sc === null ? res : { ...res, scope: sc };
 }
 
+/** A range body read as JSON; a body that is not JSON is `badResponse`. */
+async function jsonOf(body: ReadableStream<Uint8Array>): Promise<unknown> {
+  try {
+    return (await new Response(body).json()) as unknown;
+  } catch (e) {
+    if (isAbort(e)) throw e;
+    throw new ApiError('badResponse', 'the range body is not JSON');
+  }
+}
+
 /** Runs a query request: an abort is re-thrown unchanged, any other rejection is `network`. */
 async function send<T>(f: () => Promise<T>): Promise<T> {
   try {
@@ -451,41 +467,48 @@ async function callRule<T>(
     if (r.data === undefined) throw new ApiError('unknown', 'the BFF sent no body');
     return r.data;
   }
+  throw ruleError(r.response, r.error);
+}
+
+/** A failed rule route's error, as `callRule` maps it. */
+function ruleError(response: Response, error: unknown): Error {
+  const status = response.status;
+  const r = { response, error };
   const message = messageOf(r.error, status);
   switch (status) {
     case 400:
-      throw new ApiError('invalid', message, { fields: fieldsOf(r.error) });
+      return new ApiError('invalid', message, { fields: fieldsOf(r.error) });
     case 403: {
       const e = (r.error as Partial<ErrorEnvelope> | undefined)?.error;
       if (e?.code === 'forbidden' && e.hint?.['reason'] === 'idempotency_replay_forbidden') {
-        throw new ReplayForbiddenError(message);
+        return new ReplayForbiddenError(message);
       }
       if (e?.code === 'forbidden') {
         const hint = e.hint ?? {};
         const access = hint['request_access'];
-        throw new ForbiddenError(
+        return new ForbiddenError(
           typeof hint['reason'] === 'string' ? hint['reason'] : '',
           typeof access === 'object' && access !== null ? access : {},
           message,
         );
       }
-      throw new ApiError('scopeDenied', message);
+      return new ApiError('scopeDenied', message);
     }
     case 404:
-      throw new ApiError('notFound', message);
+      return new ApiError('notFound', message);
     case 413:
       // The server read the request and refused its size: an answer, never a lost request.
-      throw new ApiError('invalid', message);
+      return new ApiError('invalid', message);
     case 409: {
       const c = r.error as Partial<WireRuleConflict> | undefined;
       const hint = (r.error as Partial<ErrorEnvelope> | undefined)?.error?.hint;
-      if (hint?.['reason'] === 'managed') throw new RuleManagedError(message);
+      if (hint?.['reason'] === 'managed') return new RuleManagedError(message);
       // A re-sync's refusals without a current rule (#674 §3.2): see `conflictReason`.
       if (hint?.['reason'] === 'unlinked' || hint?.['reason'] === 'panelChanged') {
-        throw new ApiError('conflict', message, { detail: { hint } });
+        return new ApiError('conflict', message, { detail: { hint } });
       }
       if (c?.current !== undefined) {
-        throw new RuleConflictError(
+        return new RuleConflictError(
           toRule(c.current),
           c.submitted === undefined ? null : c.submitted,
           message,
@@ -495,18 +518,18 @@ async function callRule<T>(
     }
     case 422: {
       const hint = (r.error as Partial<ErrorEnvelope> | undefined)?.error?.hint;
-      throw new ApiError('conflict', message, hint === undefined ? {} : { detail: { hint } });
+      return new ApiError('conflict', message, hint === undefined ? {} : { detail: { hint } });
     }
     case 429: {
       const after = r.response.headers.get('Retry-After');
-      throw new ApiError('busy', message, {
+      return new ApiError('busy', message, {
         detail: after === null ? {} : { hint: { retryAfter: after } },
       });
     }
     case 503:
-      throw new ApiError('unavailable', message);
+      return new ApiError('unavailable', message);
   }
-  throw new ApiError('unknown', message);
+  return new ApiError('unknown', message);
 }
 
 export class HttpApi implements Api {
@@ -710,18 +733,28 @@ export class HttpApi implements Api {
     );
     req.onHeaders?.();
     if (data === undefined || data === null) throw rangeError(response, error);
-    const body = data as unknown as ReadableStream<Uint8Array>;
+    return this.rangeBodyOf(data, response, decoder, signal, () =>
+      this.rangeJson(tenant, req, signal),
+    );
+  }
+
+  /**
+   * A range body (`queryRange`'s, and a backtest chunk's on `route`): JSON when the answer is
+   * JSON, else the engine's DSF decode; a declined body is `retryJson`'s answer, marked
+   * `rum:dsf_declined`; an `error/1` row is its class's `ApiError`; a malformed body `internal`.
+   */
+  private async rangeBodyOf<T>(
+    body: ReadableStream<Uint8Array>,
+    response: Response,
+    decoder: RangeDecoder,
+    signal: AbortSignal | undefined,
+    retryJson: () => Promise<T>,
+    route: string = RANGE_ROUTE,
+  ): Promise<RangeResult | T> {
     const type = response.headers.get('Content-Type') ?? '';
     if (!type.startsWith(DSF_TYPE)) {
       // A JSON answer (a BFF that does not serve DSF): the JSON decode, unchanged.
-      let json: unknown;
-      try {
-        json = await new Response(body).json();
-      } catch (e) {
-        if (isAbort(e)) throw e;
-        throw new ApiError('badResponse', 'the range body is not JSON');
-      }
-      return scoped(decoded(decodeRange, json), response);
+      return scoped(decoded(decodeRange, await jsonOf(body)), response);
     }
     let m: DecodedRange;
     try {
@@ -730,8 +763,8 @@ export class HttpApi implements Api {
       if (e instanceof EngineDeclined) {
         decodeStats.retried++;
         decodeStats.retriedBy[e.reason]++;
-        dsfDeclined(e.reason);
-        return this.rangeJson(tenant, req, signal);
+        dsfDeclined(e.reason, route);
+        return retryJson();
       }
       if (e instanceof DecodeFailed) {
         if (e.kind === 'error' && e.row !== null) {
@@ -740,7 +773,7 @@ export class HttpApi implements Api {
           if (sc !== null) err.scope = sc;
           throw err;
         }
-        throw wireInvalid(e.message);
+        throw wireInvalid(e.message, route);
       }
       if (isAbort(e)) throw e;
       throw new ApiError('network', 'the BFF could not be reached');
@@ -1274,5 +1307,69 @@ export class HttpApi implements Api {
         throw new ApiError('unavailable', message);
     }
     throw new ApiError('unknown', message);
+  }
+
+  /**
+   * `POST …/alerting/backtest` (#578 §3.3): `X-Pulsus-Ticks: 0` is checked before any decode
+   * (the chunk holds no tick: `{ticks: 0}`, whatever the Accept); otherwise the body decodes as
+   * `queryRange`'s (DSF with a range decoder, a declined body retried once as JSON). Errors as the
+   * rule routes'.
+   */
+  backtestChunk(body: BacktestChunkRequest, signal?: AbortSignal): Promise<BacktestChunk> {
+    return this.backtestChunkWith(body, signal, rangeDecoder());
+  }
+
+  private async backtestChunkWith(
+    body: BacktestChunkRequest,
+    signal: AbortSignal | undefined,
+    decoder: RangeDecoder | null,
+  ): Promise<BacktestChunk> {
+    const r = await send(() =>
+      this.client.POST(BACKTEST_ROUTE, {
+        body: body as unknown as components['schemas']['AlertBacktestRequest'],
+        parseAs: 'stream',
+        ...(decoder === null ? {} : { headers: { Accept: DSF_ACCEPT } }),
+        ...(signal === undefined ? {} : { signal }),
+      }),
+    );
+    if (r.data === undefined || r.data === null) throw ruleError(r.response, r.error);
+    const stream = r.data as unknown as ReadableStream<Uint8Array>;
+    if (r.response.headers.get('X-Pulsus-Ticks') === '0') {
+      await stream.cancel().catch(() => undefined);
+      return { ticks: 0 };
+    }
+    if (decoder === null) return scoped(decoded(decodeRange, await jsonOf(stream)), r.response);
+    return this.rangeBodyOf(
+      stream,
+      r.response,
+      decoder,
+      signal,
+      () => this.backtestChunkWith(body, signal, null),
+      BACKTEST_ROUTE,
+    );
+  }
+
+  /** `POST …/alerting/backtest/context` (#578 §3.3): errors as the rule routes'. */
+  async backtestContext(
+    body: BacktestContextRequest,
+    signal?: AbortSignal,
+  ): Promise<BacktestContext> {
+    const data = await callRule(
+      () =>
+        this.client.POST('/api/dash/v1/alerting/backtest/context', {
+          body: body as unknown as components['schemas']['AlertBacktestContextRequest'],
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      200,
+    );
+    const h = data.history;
+    return {
+      groups: data.groups,
+      seriesGroups: data.seriesGroups,
+      policyVersion: data.policyVersion,
+      history: h.available
+        ? { available: true, truncated: h.truncated === true, incidents: h.incidents ?? [] }
+        : { available: false },
+    };
   }
 }

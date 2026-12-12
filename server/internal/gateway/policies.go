@@ -29,6 +29,8 @@ type NotificationPolicies interface {
 	Get(ctx context.Context, rc *core.RequestCtx) (policy.View, error)
 	Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (policy.SaveResult, error)
 	Simulate(ctx context.Context, rc *core.RequestCtx, req policy.SimRequest) (policy.SimResult, error)
+	// RouteSets routes a backtest's label sets through the routed version (#578).
+	RouteSets(ctx context.Context, rc *core.RequestCtx, sets []map[string]string) (policy.RouteSetsResult, error)
 }
 
 const (

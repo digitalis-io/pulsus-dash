@@ -289,7 +289,7 @@ case-insensitive; absent: all), at most `limit` (1 to 50, default 50) per page:
 #528 Part A) shows what a rule's condition query returns before the rule is saved: the draft's
 condition ref is planned exactly as the [evaluator](alert-evaluator.md) plans a tick of the saved
 rule, and that text runs as a range query over the window on the rule's own step grid. It answers
-no verdict; the backtest is [#627](https://github.com/digitalis-io/pulsus-dash/issues/627). The
+no verdict; the [backtest](#backtest) does. The
 rule editor calls it ([client](../client/alerts.md#preview)).
 
 ```json
@@ -329,6 +329,98 @@ A draft needs no title, owner, severity, `for`, labels or links.
 PulsusDB failures are answered as on the query routes: 429 `budget_exhausted` with `Retry-After`
 when the tenant's interactive queries are at their limit, also when that refusal came while reading
 the metric types the plan needs; 503 when PulsusDB or the metric types are otherwise unavailable.
+
+## Backtest
+
+Two routes serve the backtest (#578; ALR-005, ALR-011; [T16](../../designs/technical/T16-alert-evaluator.md)
+§4.5): the browser fetches the condition query's series in chunks, then simulates the rule over
+them with the TS core ([client](../client/alerts.md#backtest)). Both need `alert.rule.write` on the
+owner team (`x-permission`), are hand-written and excluded from the generated server
+(`server/internal/gateway/backtest.go`).
+
+### The chunk route
+
+`POST /api/dash/v1/alerting/backtest` (`runAlertBacktest`) reads one chunk:
+
+```json
+{
+  "draft": { "kind": "threshold", "queries": [{ "ref": "A", "lang": "promql", "text": "rate(x[5m])", "planStepMs": 15000 }], "condition": { "ref": "A" }, "interval": "1m" },
+  "ownerTeam": "payments",
+  "from": 1767225600000,
+  "to": 1767261540000,
+  "ruleUid": "checkout-errors",
+  "pastMs": 3600000
+}
+```
+
+`draft` is the preview's draft; `ruleUid` (optional) is the saved rule being edited, whose grid the
+chunk reads on; `pastMs` (optional) reads the same grid shifted back by it, the change condition's
+lookback. The checks, in order; steps 1 to 5 make no PulsusDB call:
+
+| Step | What happens |
+|---|---|
+| 1 Body | at most 256 KiB (else 413); exactly `draft`, `ownerTeam` (a string of 1 to 128 bytes), `from` and `to` (JSON integers), and optionally `ruleUid` (a string) and `pastMs` (an integer of 1 to 31 536 000 000, `/pastMs field.range`); an unknown key is `field.unknown`, a missing one `field.required` |
+| 2 Draft | `rulespec.ParsePreview`, as the preview's; errors at `/draft…` |
+| 3 Permission | `alert.rule.write` on `ownerTeam` (`TeamRulesWritable`): 403 `forbidden` with hint `reason: alert.rule.write`, `request_access: {owner_team}`; 503 when the authoriser fails (never allowed). With `ruleUid` the rule is read in the organisation as `getAlertRule` reads it and must be readable: unknown or unreadable is 404 `not_found` at `/ruleUid` (`rule.notFound`) |
+| 4 Grid | `0 ≤ from ≤ to`, `to` at most the PromQL bound (LogQL: `9 223 372 036 854`) (`/from`, `/to field.range`), and `from − pastMs ≥ 0` (`/pastMs field.range`). The grid is `pulsusdb.OffsetGrid(from, to, interval, offset)`: the first tick at or after `from` and the last at or before `to` with t ≡ offset (mod interval); `offset` is the saved rule's evaluator offset (`eval.OffsetOf(id, interval)`, ADR-0073 §6), 0 for a draft. At most 10 000 points (`/to rule.backtest.chunkTooLong`). **No tick** in `[from, to]`: 200 `application/json` `{"ticks":0}` with the header `X-Pulsus-Ticks: 0`, whatever the Accept (DSF has no zero-length grid), and nothing is read |
+| 5 Tenant and scope | as the preview's: the draft's binding and the data scope (403 `scope_denied`); the request context's priority is `PriorityBacktest` and its request id `alert/backtest` |
+| 6 Plan | `PlanWith` as the preview's: the planned text is byte for byte the preview's and the evaluator's (`planStepMs` sets the rate window and macros; the grid stays the interval's) |
+| 7 Read | the planned text as a range query on the grid, shifted back by `pastMs` when given (start and end minus `pastMs`, same step), which matches the evaluator's instant query at t − over. The deadline is 30 s |
+| 8 Answer | at most 500 series: reading the 501st ends the stream, truncated with the warning `backtest.series_cap`. DSF when Accept lists `application/vnd.pulsus.dash-stream;v=1`, else the range JSON body `{planned, start, end, step, frames, completeness}`; every answer varies on Accept |
+
+`planned` is the query routes' object: `{query, expanded, bytes, value_type: "unknown",
+rate_candidate: false, rate_applied, histogram: false, step_ms}` (`step_ms` the planned step). The
+reads, the metric types read and their retries run in the interactive lane and budget, never the
+alerting one (T16-010, [PulsusDB client](pulsusdb.md#priority-classes)): 429 `budget_exhausted`
+with `Retry-After` when the tenant's interactive queries are at their limit; other PulsusDB failures
+as the preview's.
+
+### The context route
+
+`POST /api/dash/v1/alerting/backtest/context` (`getAlertBacktestContext`) answers what the
+simulation needs beyond the series: the notification groups and the incident history.
+
+```json
+{
+  "ownerTeam": "payments",
+  "title": "Checkout 5xx",
+  "severity": "SEV2",
+  "labels": { "team": "payments" },
+  "series": [{ "labels": { "job": "api", "entity_id": "svc-checkout" } }, { "labels": {} }],
+  "from": 1767225600000,
+  "to": 1769817600000
+}
+```
+
+The body is at most 1 MiB: `title` 1 to 200 bytes, `severity` SEV1 to SEV4, `labels` at most 64,
+`series` 1 to 501 objects `{labels}` (the client sends its series, then `{}` for the placeholder),
+`0 ≤ from ≤ to`. Then `alert.rule.write` on `ownerTeam`, as above.
+
+1. **Groups.** Each series' labels are merged with the rule's labels (the rule's win, as the
+   evaluator stores them), then given `severity` unless set, `alertname` = title, and `alertstate`
+   and `pulsus_state` firing (as the dispatcher routes them). `policy.Service.RouteSets` routes
+   every set through the routed policy version in one snapshot transaction under the
+   organisation's RLS, as the simulator's non-draft path does: each distinct group key is one group
+   (first-seen order) with its route's timings. At version 0 every set is in the one group `rule`
+   with the built-in root's timings.
+2. **History.** The distinct `entity_id` values of the merged sets are read from the organisation's
+   `core.IncidentSource` over `[from − 30 min, to]`, at most 1 000 incidents. No entity: no read,
+   and `{"available": true, "truncated": false, "incidents": []}`. Until incident grouping exists
+   ([#678](https://github.com/digitalis-io/pulsus-dash/issues/678)) the source is
+   `backtestinc.Unavailable`, which answers `{"available": false}`. A failing source is 503.
+
+```json
+{
+  "groups": [{ "key": "rule", "waitMs": 10000, "intervalMs": 300000, "repeatMs": 14400000 }],
+  "seriesGroups": [[0], [0]],
+  "policyVersion": 0,
+  "history": { "available": false }
+}
+```
+
+`seriesGroups[i]` are the indexes in `groups` of request series `i`'s groups. An incident is
+`{id, startMs, endMs (null while open), entities}`. An `IncidentSource` reads only `rc.Org`'s rows:
+the organisation comes from the request context, never from the body.
 
 ## Idempotent create
 
@@ -476,8 +568,10 @@ with `links` changed.
 **Shipped with #674.** Re-sync's optional `expect` body and its 409 `panelChanged`; the client's
 drift mark, Compare and Re-sync dialog ([client alerts](../client/alerts.md#drift-compare-and-re-sync)).
 
-**Still to come.** The backtest
-(#627); the anomaly and SLO conditions and the fan-out label check against the answer (#525; the
+**Shipped with #578.** The [backtest routes](#backtest) and the TS core twin; the editor's drawing of
+the backtest is #627 and #673, the incident source #678.
+
+**Still to come.** The anomaly and SLO conditions and the fan-out label check against the answer (#525; the
 bound variables, All and the `rule.fanout.partialUse` check are built); rules as code, export and
 import (#672); roles, grants and teams behind the seam, sign-in and
 service accounts (#391, #392, #393, #60). Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
@@ -516,7 +610,12 @@ ALR-060 to ALR-063):
 
 `unit:rule-spec-links`, `unit:rule-spec-raw`, `unit:rule-text-roundtrip` (Go
 `server/internal/alerting/spec/validate_test.go`, TS `client/src/alerts/spec.test.ts`);
-`unit:rule-preview-route` and the preview pre-checks (`server/internal/gateway/rulepreview_test.go`), `unit:rule-preview-plan-parity` and the preview priority (`server/internal/alerting/pdbsource/preview_test.go`), `unit:exact-grid` and `unit:prom-step-seconds` (`server/internal/pulsusdb`), `itest:rule-preview` (`server/internal/gateway/rulepreview_itest_test.go`);
+`unit:rule-preview-route` and the preview pre-checks (`server/internal/gateway/rulepreview_test.go`),
+the backtest routes (`server/internal/gateway/backtest_test.go`: `TestBacktestRoute`,
+`TestBacktestOffsetGrid`, `TestBacktestPastMatchesEval`, `TestBacktestZeroTicks`,
+`TestBacktestPreChecks`, `TestBacktestSeriesCap`, `TestBacktestPriority`, `TestBacktestContext`),
+`TestOffsetGrid` and `TestBacktestNeverAlertingLane` (`server/internal/pulsusdb`), `TestRouteSets`
+(`server/internal/alerting/policy/service_itest_test.go`, PostgreSQL 15 and 16), `unit:rule-preview-plan-parity` and the preview priority (`server/internal/alerting/pdbsource/preview_test.go`), `unit:exact-grid` and `unit:prom-step-seconds` (`server/internal/pulsusdb`), `itest:rule-preview` (`server/internal/gateway/rulepreview_itest_test.go`);
 `unit:rule-query-hash` (`server/internal/alertlinks/hash_test.go`,
 `client/src/alerts/links/{hash,sha256}.test.ts`); `unit:rule-scope-gate`; `unit:rule-routes`, `TestRulePauseRoutes`, `TestRuleIfMatchStrict` and
 `unit:rule-permission-declared` (`server/internal/gateway`); `TestAlertLinkDenied` (the read
@@ -553,10 +652,10 @@ readable set that stalls past the 5 s deadline answers 503 without items); `Test
 
 ## Designs
 
-ALR-046, ALR-088, ALR-090 (the batch), ALR-099 (the preview), ALR-102, ALR-103 in
+ALR-005, ALR-011 (the backtest routes), ALR-046, ALR-088, ALR-090 (the batch), ALR-099 (the preview), ALR-102, ALR-103 in
 [07](../../designs/product/07-alerting.md);
-T16-031, T16-032 (hash and rows), T16-036 (the data-scope part; the options' read and board
-checks) and the §5.3 routes in
+T16-010 (the backtest class), T16-031, T16-032 (hash and rows), T16-036 (the data-scope part; the options' read and board
+checks), §4.5 (the backtest) and the §5.1 and §5.3 routes in
 [T16](../../designs/technical/T16-alert-evaluator.md); T11-002, T11-003, T11-005, T11-006,
 T11-017, T11-024 in [T11](../../designs/technical/T11-postgres-schema.md); T06-023 (declaration)
 in [T06](../../designs/technical/T06-bff-architecture.md);

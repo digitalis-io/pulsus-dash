@@ -226,3 +226,110 @@ func TestClassTransports(t *testing.T) {
 	}
 	stop()
 }
+
+// backtestRC is rcFor with the backtest priority.
+func backtestRC(b core.TenantBinding) *core.RequestCtx {
+	rc := rcFor(b)
+	rc.Priority = core.PriorityBacktest
+	return rc
+}
+
+// TestBacktestNeverAlertingLane (T16-010, #578 §4.5): a backtest call is served in the interactive
+// lane and budget, never the alerting one. (a) With every alerting slot held it is sent at once;
+// (b) with every interactive slot held it is KindBusy after about 50 ms; (c) with the interactive
+// budget spent a 503 is not retried, while an alerting call still retries.
+func TestBacktestNeverAlertingLane(t *testing.T) {
+	release := make(chan struct{})
+	var fail atomic.Bool
+	var hung, n atomic.Int32
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		if strings.HasPrefix(r.Form.Get("query"), "hang") {
+			hung.Add(1)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if fail.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"status":"error","errorType":"unavailable","error":"x"}`))
+			return
+		}
+		_, _ = w.Write([]byte(vectorBody))
+	})
+	t.Cleanup(func() { close(release) })
+	at := time.UnixMilli(1767229200000)
+	run := func(c *Client, ctx context.Context, rc *core.RequestCtx, q string) error {
+		rs, err := c.Query(ctx, rc, InstantQuery{Query: q, At: at})
+		if err == nil {
+			_ = rs.Close()
+		}
+		return err
+	}
+	b := testBinding(u.URL)
+
+	// (a) Every alerting slot held.
+	c := New(Options{AlertingConcurrency: 4, TenantConcurrency: 4})
+	ctx, cancel := context.WithCancel(context.Background())
+	for range 4 {
+		go func() { _ = run(c, ctx, alertingRC(b), "hang") }()
+	}
+	waitUntil(t, func() bool { return hung.Load() == 4 })
+	start := time.Now()
+	if err := run(c, ctxWithin(t, 2*time.Second), backtestRC(b), "up"); err != nil || time.Since(start) > time.Second {
+		t.Errorf("backtest with the alerting lane full: %v after %v, want sent at once", err, time.Since(start))
+	}
+	cancel()
+
+	// (b) Every interactive slot held.
+	hung.Store(0)
+	c = New(Options{AlertingConcurrency: 4, TenantConcurrency: 4})
+	ctx, cancel = context.WithCancel(context.Background())
+	for range 4 {
+		go func() { _ = run(c, ctx, rcFor(b), "hang") }()
+	}
+	waitUntil(t, func() bool { return hung.Load() == 4 })
+	start = time.Now()
+	err := run(c, ctxWithin(t, 2*time.Second), backtestRC(b), "up")
+	if d := time.Since(start); kindOf(err) != KindBusy || d < 40*time.Millisecond || d > time.Second {
+		t.Errorf("backtest with the interactive lane full: %v after %v, want KindBusy after ~50 ms", err, d)
+	}
+	cancel()
+
+	// (c) The retry budgets.
+	s := &sleeps{}
+	clk := newFakeClock()
+	c = New(Options{Now: clk.Now, Sleep: s.sleep, Jitter: func() float64 { return 0.5 }})
+	query := func(rc *core.RequestCtx) (int, error) {
+		before := n.Load()
+		err := run(c, ctxWithin(t, 10*time.Second), rc, "up")
+		return int(n.Load() - before), err
+	}
+	for range 30 {
+		if _, err := query(alertingRC(b)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := query(rcFor(b)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail.Store(true)
+	exhausted := false
+	for range 50 {
+		if attempts, _ := query(backtestRC(b)); attempts == 1 {
+			exhausted = true
+			break
+		}
+	}
+	if !exhausted {
+		t.Fatal("backtest 503s never exhausted their budget")
+	}
+	if attempts, _ := query(rcFor(b)); attempts != 1 {
+		t.Errorf("interactive 503 after the backtests spent the budget: %d attempts, want 1 (one budget)", attempts)
+	}
+	if attempts, err := query(alertingRC(b)); kindOf(err) != KindUnavailable || attempts != 3 {
+		t.Errorf("alerting 503 after the backtest budget ran out: %v after %d attempts; want 3", err, attempts)
+	}
+}
