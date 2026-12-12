@@ -185,7 +185,8 @@ func firstDataLang(qs []alertlinks.Query) string {
 }
 
 // checkPinBody checks the pin against the rule's head (#579 §3.6, in order): its target, a ref the
-// rule lacks, 8 links already, and a link to the same panel already.
+// rule lacks, 8 links already, a link to the same panel already, and a new panel for a condition
+// whose closure is one query of a ref other than A.
 func checkPinBody(old rulespec.Rule, p core.RulePin) error {
 	if err := rulespec.CheckPinTarget(rulespec.Pin{Board: p.Board, Panel: p.Panel, Refs: p.Refs, NewPanel: p.NewPanel}, len(p.Refs) > 0); err != nil {
 		return err
@@ -200,6 +201,14 @@ func checkPinBody(old rulespec.Rule, p core.RulePin) error {
 	}
 	if !p.NewPanel && slices.ContainsFunc(old.Links, func(l rulespec.Link) bool { return l.Board == p.Board && l.Panel == p.Panel }) {
 		return pinField("/panel", "duplicate")
+	}
+	if p.NewPanel && old.Condition.Ref != nil {
+		// A new panel shows one query as its query, which reads as ref A (alertlinks.PanelQueries),
+		// and a panel holds 2 to 4 queries otherwise: a single-query closure of another ref could
+		// never be linked in sync, so the pin is refused (#579).
+		if c, err := alertlinks.Closure(ruleQueries(old), []string{*old.Condition.Ref}); err == nil && len(c) == 1 && c[0].Ref != "A" {
+			return pinField("/newPanel", "newPanel.ref")
+		}
 	}
 	return nil
 }

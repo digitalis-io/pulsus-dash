@@ -320,7 +320,8 @@ the board as its next version, so someone editing the board at the same time is 
 It needs permission to edit the board. A pin is refused when the board does not exist, the chart
 is not on it or shows no PromQL or LogQL query, the chart's language is not the rule's, the chart
 lacks a query the link covers, the rule already has 8 links or is linked to that chart, or (for a
-new chart) the board has 200 charts.
+new chart) the board has 200 charts or the rule's condition reads a single query other than A (pin it
+to an existing chart instead).
 
 ### When someone else saved first
 

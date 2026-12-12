@@ -130,6 +130,7 @@ Both forms save the rule as version n+1 authored by the caller, whose diff touch
 | `/refs/j rule.pin.ref.unknown` | The rule has no query with that ref |
 | `"" rule.pin.links.tooMany` | The rule has 8 links already |
 | `/panel rule.pin.duplicate` | The rule is linked to that panel already |
+| `/newPanel rule.pin.newPanel.ref` | A new panel for a condition whose closure is one query of a ref other than A: the panel's single query reads as ref A, so the link could never be in sync. Pin it to an existing panel instead |
 | `/board rule.pin.board.unknown` | No live board has the uid |
 | `/panel rule.pin.panel.unknown` / `.notData` | No panel with the id; a panel without a PromQL or LogQL query (a widget) |
 | `/panel rule.pin.lang.mismatch` | The panel's first data language is not the rule's |
