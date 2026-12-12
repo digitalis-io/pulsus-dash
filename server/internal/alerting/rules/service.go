@@ -258,32 +258,6 @@ func checkTenant(ctx context.Context, tx *store.OrgTx, r rulespec.Rule) error {
 	return nil
 }
 
-// linkBoards are the distinct boards of links, the link locks of a rule write (#579 §4).
-func linkBoards(links ...[]rulespec.Link) []string {
-	var out []string
-	for _, ls := range links {
-		for _, l := range ls {
-			if !slices.Contains(out, l.Board) {
-				out = append(out, l.Board)
-			}
-		}
-	}
-	return out
-}
-
-// lockLinks takes the link locks of the boards of links (once per transaction, #579 §4) and then
-// runs the tests' AfterLinkLock hook.
-func (s *Service) lockLinks(ctx context.Context, tx *store.OrgTx, links ...[]rulespec.Link) (store.LinkLocks, error) {
-	locks, err := tx.LockLinkBoards(ctx, linkBoards(links...))
-	if err != nil {
-		return store.LinkLocks{}, err
-	}
-	if s.afterLinkLock != nil {
-		s.afterLinkLock()
-	}
-	return locks, nil
-}
-
 // ListRules returns a page of the organisation's live rules matching f, the cursor of the next
 // page (nil on the last), and the link facets over the rules matching every filter of f but
 // f.Link, f.States and the cursor (#529). A board filter needs a live board the caller holds
@@ -818,46 +792,4 @@ func (s *Service) DetachLink(ctx context.Context, rc *core.RequestCtx, uid, boar
 	s.logger.InfoContext(ctx, "alert rule link detached", "op", "detach", "rule", uid, "board", board, "panel", panel,
 		"reader", res.Reader, "request_id", rc.RequestID)
 	return res, nil
-}
-
-// writeVersion writes next as version n+1 of the rule after old (n): the version by rc.Actor, the
-// head, the link rows (their states against the boards of locks, #579), one audit event of action
-// with the diff, and a notification at commit.
-func (s *Service) writeVersion(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, id uuid.UUID, uid string, n int64,
-	old, next rulespec.Rule, action string, locks store.LinkLocks) error {
-	canon, err := rulespec.Canonical(next)
-	if err != nil {
-		return err
-	}
-	oldCanon, err := rulespec.Canonical(old)
-	if err != nil {
-		return err
-	}
-	diff, err := spec.Diff(oldCanon, canon)
-	if err != nil {
-		return err
-	}
-	rows, err := linkstate.RuleRows(ctx, tx, locks, next)
-	if err != nil {
-		return err
-	}
-	hash := rulespec.ContentHash(canon)
-	if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: n + 1, SchemaVersion: rulespec.SchemaVersion,
-		Spec: canon, ContentHash: hash[:], Author: rc.Actor}); err != nil {
-		return err
-	}
-	if err := tx.MoveRuleHead(ctx, id, n+1, next.Title, next.Kind); err != nil {
-		return err
-	}
-	if err := tx.ReplaceRuleLinks(ctx, id, rows); err != nil {
-		return err
-	}
-	ev, err := s.event(rc, action, uid, diff)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.AppendAudit(ctx, ev); err != nil {
-		return err
-	}
-	return tx.NotifyRules(ctx, id)
 }
