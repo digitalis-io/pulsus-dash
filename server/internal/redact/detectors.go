@@ -81,11 +81,8 @@ func addMatches(add adder, re *regexp.Regexp, v string, class int) {
 // for the retention test hook.
 const matchBytes = 24 + 16
 
-// secretSpans adds step 3's spans.
-func secretSpans(add adder, v string) {
-	for _, re := range secretPatterns {
-		addMatches(add, re, v, classSecret)
-	}
+// secretAssignSpans adds step 3's secret assignments (the token shapes are secretPatterns).
+func secretAssignSpans(add adder, v string) {
 	for _, m := range secretAssign.FindAllStringSubmatchIndex(v, -1) {
 		if entropy(v[m[4]:m[5]]) >= minEntropy {
 			add(m[4], m[5], classSecret)
