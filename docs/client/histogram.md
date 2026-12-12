@@ -105,14 +105,13 @@ panel to a histogram in the editor drops them.
 ## Limits and errors
 
 - At most 2 000 000 samples; at most 200 bins × 8 drawn groups.
-- **Worker fallback.** The production CSP's Trusted Types admit only the engine's worker scripts
-  ([ADR-0026](../../designs/adr/0026-engine-csp-and-worker-policy.md)). A histogram worker the page
-  cannot start, either because its constructor throws or because it fires a plain `error` event
-  before it first replies, leaves every later run of the page on the main thread. This happens once,
-  so there is one CSP report, not one per run. On the main thread, a large input bins in one task,
-  over the 8 ms step, until the worker policy is decided (as for the table worker of #448). A
-  worker that fails while running (an `ErrorEvent`, or an error reply) shows "The histogram could
-  not be computed: …", and the next run starts a new worker.
+- **The worker** starts through the application worker policy (`spawnAppWorker('histogram')`,
+  T03-026, [ADR-0042](../../designs/adr/0042-app-worker-policy.md)), which the production CSP's
+  `pulsus-app-workers` Trusted Types policy admits. A worker that cannot start (its constructor
+  throws, or it fires an `error` event) or that fails while running (an `ErrorEvent`, or an error
+  reply) shows "The histogram could not be computed: …", and the next run starts a new worker.
+  There is no silent fallback to the main thread. The early results (`le` series, the sample cap,
+  no series) are still decided on the main thread without a worker.
 - The selection read and the bin member scan run in 8 ms steps; a newer one aborts the older.
 
 ## Engine port and 3D

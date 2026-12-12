@@ -946,7 +946,7 @@ charts, `formatValue` (`2.84 s`, `1.2k rps`, `1.5 GiB`; rules in [Charts](charts
   `src/state/` beside `contextSearch.ts` (validate, default, canonicalise), call it from the tenant
   loader's normalisation, and add round-trip tests.
 
-## Headers and CSP (T18-001, T18-004, ADR-0014 §9, ADR-0016)
+## Headers and CSP (T18-001, T18-004, T18-005, ADR-0014 §9, ADR-0016, ADR-0042)
 
 `config/headers.ts` holds the production headers that `vite preview` sends; the BFF sends the same
 values (and `Reporting-Endpoints`, HSTS and `Permissions-Policy`), and `e2e:bff-headers` checks the
@@ -959,6 +959,83 @@ one rule React Aria would inject as an inline `<style>` (`touch-action` for pres
 COEP only. `e2e:csp-violations` checks every page and overlay for CSP and Trusted Types violations
 and that the page is cross-origin isolated; `e2e:asset-origin` and `e2e:font-origin` check that
 every request, fonts included, stays on the app origin.
+
+### Trusted Types policies and workers (T18-005, T03-026, ADR-0026, ADR-0042)
+
+The CSP requires Trusted Types for scripts and names exactly three policies, with no default
+policy and no `'allow-duplicates'`:
+
+```
+trusted-types pulsus-sanitised pulsus-engine pulsus-app-workers
+```
+
+| Policy | Module | Admits |
+|---|---|---|
+| `pulsus-sanitised` | `src/security/trusted-types.ts` | sanitised HTML only (`createHTML`) |
+| `pulsus-engine` | `src/engine/wasm/workers.ts` | the chart engine's three worker scripts of the build (render, pool, ST render; `src/engine/wasm/workerUrls.ts`) |
+| `pulsus-app-workers` | `src/workers/policy.ts` | the application worker scripts of the build (`src/workers/urls.ts`): the table view worker and the histogram worker |
+
+`new Worker` is a Trusted Types sink, so under the production CSP a worker starts only from a URL
+one of the two worker policies admits. Each worker policy has only `createScriptURL`. It resolves
+its argument against the page and returns it only when it is exactly one URL of its own list.
+Anything else throws a `TypeError`: another path, origin or port, a listed URL with a query or
+fragment, `blob:`, `data:`, `javascript:`, or the other policy's URLs.
+
+`src/workers/policy.ts` creates `pulsus-app-workers` when the module is evaluated. `main.tsx`
+imports it first, so the name is taken before any lazy chunk or other script runs, and a second
+`trustedTypes.createPolicy('pulsus-app-workers', …)` throws. Without Trusted Types (a browser
+without them, or the dev server, which sends no CSP) the same check runs on the plain URL.
+
+**Starting an application worker.** Call `spawnAppWorker(name)` from `src/workers/policy.ts`. It
+starts a module worker named `dash-<name>` (for example `dash-table`), so it shows by name in the
+browser's developer tools. Callers never pass a URL. The table view (`vis/table/viewClient.ts`) and
+the histogram (`vis/transforms/histogramClient.ts`) use it in their default environments; their
+tests replace the worker through `setTableViewEnv` and `setHistogramEnv`. A worker that cannot
+start (its constructor throws) or that fails (an `error` event, or an error reply) fails the run
+with the client's worker error, and the next run tries a new worker. There is no silent fallback
+to the main thread above a client's main-thread limit (2 000 rows for the table), so a refused
+worker cannot hide a broken CSP.
+
+**Adding an application worker** takes one line and no CSP change. Write the worker as
+`src/<area>/<name>.worker.ts`, add its URL import to `src/workers/urls.ts` and its name to
+`APP_WORKERS`, then call `spawnAppWorker('<name>')`:
+
+```ts
+// src/workers/urls.ts
+import table from '../vis/table/table.worker.ts?worker&url';
+import histogram from '../vis/transforms/histogram.worker.ts?worker&url';
+
+export const APP_WORKERS = { table, histogram } as const satisfies Readonly<Record<string, string>>;
+```
+
+Vite resolves each `?worker&url` import at build time to the hashed, same-origin worker entry of
+that build, so a missing worker fails the build. A worker whose module lives under
+`src/engine/wasm/` is an engine worker and goes in `src/engine/wasm/workerUrls.ts` instead. Every
+other worker is an application worker.
+
+**Bundles.** Application worker bundles are `assets/app-<name>-<hash>.js` (for example
+`assets/app-table.worker-<hash>.js`), and their shared chunks are `assets/app-<hash>.js`. They count
+in the `ci:bundle-size` budget for all client assets except the engine, never in the engine rows.
+Engine workers keep `assets/dash-engine-<mode>-*` (`vite.config.ts` `worker.rolldownOptions`).
+Like every asset, they are verified by the BFF against the signed manifest before it serves them
+(ADR-0016).
+
+**Gates.**
+
+| Gate | What it checks | Where |
+|---|---|---|
+| `unit:app-worker-policy` | `pulsus-app-workers` admits both listed URLs and refuses the cases above with a `TypeError`; a second creation throws; `spawnAppWorker` passes `{type: 'module', name: 'dash-<name>'}` | `src/workers/policy.test.ts` |
+| `unit:worker-policy` | `pulsus-engine` admits its three URLs and refuses the application worker URLs | `src/engine/wasm/workers.test.ts` |
+| `unit:worker-sink-lint` | the `security/worker-sink` ESLint rule (`ci:lint-ts`, every `src/` file): `new Worker` only in the two policy modules and never with `new URL(…, import.meta.url)`; `?worker` and `?worker&url` imports only in the two URL modules; no `new SharedWorker`, `navigator.serviceWorker.register` or `importScripts`; `createPolicy` only in the three policy modules; no import between `src/workers/` and `src/engine/`, either way | `scripts/worker-sink-lint.test.ts`, `eslint/security-plugin.ts` |
+| `ci:worker-allowlist` | on each build's module graph (`dash-module-ids`): the two lists are disjoint, every `src/**/*.worker.ts` is on one, the built worker entries are exactly the listed ones, application workers are `assets/app-*` and engine workers `assets/dash-engine-*`; each finding names the source file | `npm run worker-allowlist` (`make client-check`, on `dist` and `dist-http`) |
+| `e2e:csp-violations` (application workers) | W1: a 10 000-row board table sorted by a header click under the production headers starts exactly one `app-table.worker-*` worker, which receives the `view` request, with no violation and no main-thread task over 50 ms. W2: a page script cannot create `pulsus-app-workers`, and `new Worker` with the table worker's URL as a string, with `?x`, or with a `blob:` URL throws a `TypeError` and starts no worker. W3: a histogram of about 10⁶ samples starts one `app-histogram.worker-*` worker with no violation | `e2e/csp-violations.spec.ts` |
+| `bench:table-dom` | the 10 000-row sort's time under the production headers, through the table worker; a run whose sort did not reach the worker fails | `e2e/bench-table-dom.spec.ts` |
+
+The BFF's `documentCSP` (`server/internal/gateway/assets.go`) is byte-identical to `CSP` in
+`config/headers.ts`. `unit:CSP` (`config/headers.test.ts`), the gateway header tests and the BFF's
+public-URL self-check compare it with ADR-0042 decision 5. A proxy that serves the older CSP
+without `pulsus-app-workers` is reported by the self-check as `headers_stripped` for
+`Content-Security-Policy`.
 
 ## Limits
 
@@ -976,7 +1053,9 @@ every request, fonts included, stays on the app origin.
 D9 ([designs README](../../designs/README.md)), [ADR-0014](../../designs/adr/0014-typescript-react-web-client.md),
 [ADR-0016](../../designs/adr/0016-asset-integrity-verified-by-bff.md),
 [ADR-0017](../../designs/adr/0017-react-router.md),
-[ADR-0019](../../designs/adr/0019-chart-frame-drawn-event-and-frame-id.md);
+[ADR-0019](../../designs/adr/0019-chart-frame-drawn-event-and-frame-id.md),
+[ADR-0026](../../designs/adr/0026-engine-csp-and-worker-policy.md),
+[ADR-0042](../../designs/adr/0042-app-worker-policy.md);
 [ADR-0015](../../designs/adr/0015-go-bff.md);
 [02 Information architecture](../../designs/product/02-information-architecture.md) (IA-002, IA-003,
 IA-006, IA-015, IA-016, IA-020, IA-021, IA-022, IA-023),
@@ -988,10 +1067,12 @@ client half, PRF-033);
 [T01](../../designs/technical/T01-frontend-architecture.md) (T01-007, T01-008, T01-010),
 [T07](../../designs/technical/T07-scene-query-planner.md) (T07-012, collapsed sections do not query),
 [T02](../../designs/technical/T02-vis-engine.md) (T02-004),
-[T03](../../designs/technical/T03-browser-runtime.md) (T03-013, T03-014, T03-017),
+[T03](../../designs/technical/T03-browser-runtime.md) (T03-001, T03-013, T03-014, T03-017, T03-026),
 [T08](../../designs/technical/T08-dom-component-kit.md) (T08-005, T08-007, T08-008, T08-010, T08-022,
 T08-015, T08-017, T08-018, T08-021, T08-023, T08-024, T08-027), [T18](../../designs/technical/T18-security.md)
-(T18-001, T18-004),
+(T18-001, T18-002, T18-004, T18-005),
 [T04](../../designs/technical/T04-wire-format-and-data-plane.md) (T04-005, T04-010; §4.3 `log_lines/1` for `LogFrame`),
 [T06](../../designs/technical/T06-bff-architecture.md) (T06-025),
+[T05](../../designs/technical/T05-testing-and-performance.md) §7.1 (`ci:worker-allowlist`,
+`unit:worker-sink-lint`, `unit:app-worker-policy`, `e2e:csp-violations`, `bench:table-dom`),
 [T09](../../designs/technical/T09-query-editors.md) (T09-009).

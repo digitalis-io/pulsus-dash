@@ -94,12 +94,14 @@ tableView(m, {sort, filters, issuesOnly, groupBy}): {order, total, shown, groups
 - A newer run of the panel, an abort or `disposeTableView` rejects the pending run with an
   `AbortError`. Replies of an older run are dropped.
 - The worker keeps the newest two models.
-- **Under the production CSP the worker does not start yet.** `new Worker` is a Trusted Types
-  sink, and the `pulsus-engine` policy admits only the engine's worker scripts (ADR-0026,
-  ADR-0033). The engine adapter cannot import the table worker's URL (T03-001), so admitting it is
-  a design decision still to make. Until then the first refusal marks the worker unavailable, and
-  every later view of the page runs on the main thread, with no further attempt and no further CSP
-  report. Development and test builds have no such CSP and use the worker.
+- **The worker starts through the application worker policy** (T03-026,
+  [ADR-0042](../../designs/adr/0042-app-worker-policy.md)). The default environment calls
+  `spawnAppWorker('table')` (`src/workers/policy.ts`), which the production CSP's
+  `pulsus-app-workers` Trusted Types policy admits ([Trusted Types policies and
+  workers](README.md#trusted-types-policies-and-workers-t18-005-t03-026-adr-0026-adr-0042)).
+- **No silent fallback.** Above 2 000 rows a worker that cannot start, or that fails, rejects the
+  run with "The table worker failed", and the panel shows the error. The next run tries a new
+  worker. The view never moves to the main thread above its main-thread limit.
 
 ## Auto-vis row 13 (VIZ-065, T22 §4.7.2)
 
