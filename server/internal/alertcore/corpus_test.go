@@ -8,7 +8,9 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -201,6 +203,99 @@ func fxFlags(names []string) (Flags, error) {
 	return f, nil
 }
 
+// The patterns and enums of the case schema that the strict decode and FromSpec do not check
+// (#588): decodeCase enforces them, so Go and TS refuse the same files.
+var (
+	namePattern     = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
+	intervalPattern = regexp.MustCompile(`^[1-9][0-9]{0,4}[smh]$`)
+	durationPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,4}[smh])$`)
+	overPattern     = regexp.MustCompile(`^[1-9][0-9]{0,4}[smhd]$`)
+	specKinds       = []string{"threshold", "sloBurn", "entityTemplate", "anomaly", "absence", "journey", "composite"}
+	condTypes       = []string{"threshold", "range", "change", "noData", "anomaly", "sloBurn"}
+	condOpNames     = []string{OpAbove, OpBelow, OpInside, OpOutside, OpIncrease, OpDecrease}
+	byModes         = []string{"absolute", "percent"}
+	instanceTimes   = []string{"since", "lastEval", "activeAt", "firedAt", "resolvedAt", "keepFiringSince", "absentSince"}
+)
+
+// maxMs is the largest instance time, 2^53 − 1 (a JSON number the TS twin reads exactly).
+const maxMs = 1<<53 - 1
+
+// checkBounds is the case schema's patterns, enums and bounds on a strictly decoded case.
+func checkBounds(fx fxCase) error {
+	if !namePattern.MatchString(fx.Name) {
+		return fmt.Errorf("name %q does not match %s", fx.Name, namePattern)
+	}
+	var r struct {
+		Kind          string  `json:"kind"`
+		Interval      string  `json:"interval"`
+		For           string  `json:"for"`
+		KeepFiringFor *string `json:"keepFiringFor"`
+		Condition     struct {
+			Type     string   `json:"type"`
+			Op       *string  `json:"op"`
+			ByMode   *string  `json:"byMode"`
+			Over     *string  `json:"over"`
+			MinScore *float64 `json:"minScore"`
+		} `json:"condition"`
+	}
+	if err := json.Unmarshal(fx.Rule, &r); err != nil {
+		return fmt.Errorf("rule: %w", err)
+	}
+	cond := r.Condition
+	switch {
+	case !slices.Contains(specKinds, r.Kind):
+		return fmt.Errorf("rule kind %q", r.Kind)
+	case !slices.Contains(condTypes, cond.Type):
+		return fmt.Errorf("condition type %q", cond.Type)
+	case cond.Op != nil && !slices.Contains(condOpNames, *cond.Op):
+		return fmt.Errorf("condition op %q", *cond.Op)
+	case cond.ByMode != nil && !slices.Contains(byModes, *cond.ByMode):
+		return fmt.Errorf("condition byMode %q", *cond.ByMode)
+	case cond.Over != nil && !overPattern.MatchString(*cond.Over):
+		return fmt.Errorf("condition over %q", *cond.Over)
+	case cond.MinScore != nil && (*cond.MinScore < 0 || *cond.MinScore > 1):
+		return fmt.Errorf("condition minScore %v", *cond.MinScore)
+	case !intervalPattern.MatchString(r.Interval):
+		return fmt.Errorf("interval %q", r.Interval)
+	case !durationPattern.MatchString(r.For):
+		return fmt.Errorf("for %q", r.For)
+	case r.KeepFiringFor != nil && !durationPattern.MatchString(*r.KeepFiringFor):
+		return fmt.Errorf("keepFiringFor %q", *r.KeepFiringFor)
+	}
+	if bytes.Equal(bytes.TrimSpace(fx.Initial), []byte("null")) {
+		return nil
+	}
+	var in map[string]json.RawMessage
+	if err := json.Unmarshal(fx.Initial, &in); err != nil {
+		return fmt.Errorf("initial: %w", err)
+	}
+	msOf := func(name string, raw json.RawMessage) error {
+		n, err := strconv.ParseInt(string(raw), 10, 64)
+		if err != nil || n < 0 || n > maxMs {
+			return fmt.Errorf("initial %s %s is not a time in [0, 2^53 - 1]", name, raw)
+		}
+		return nil
+	}
+	for _, k := range instanceTimes {
+		if err := msOf(k, in[k]); err != nil {
+			return err
+		}
+	}
+	if n, err := strconv.Atoi(string(in["errors"])); err != nil || n < 0 || n > errorsToEnter {
+		return fmt.Errorf("initial errors %s is not in [0, 2]", in["errors"])
+	}
+	var flaps []json.RawMessage
+	if err := json.Unmarshal(in["flaps"], &flaps); err != nil || len(flaps) > flapCap {
+		return fmt.Errorf("initial flaps: more than %d or not an array", flapCap)
+	}
+	for _, f := range flaps {
+		if err := msOf("flap", f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func decodeCase(file string, raw []byte) (corpusCase, error) {
 	c := corpusCase{file: file}
 	if err := strictDecode(raw, &c.fx); err != nil {
@@ -213,6 +308,9 @@ func decodeCase(file string, raw []byte) (corpusCase, error) {
 	}
 	if fx.Version != 1 {
 		return c, fmt.Errorf("version %d", fx.Version)
+	}
+	if err := checkBounds(fx); err != nil {
+		return c, err
 	}
 	if fx.Name+".json" != filepath.Base(file) {
 		return c, fmt.Errorf("name %q does not match the file", fx.Name)

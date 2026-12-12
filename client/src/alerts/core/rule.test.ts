@@ -140,6 +140,7 @@ describe('fromSpec (T16-001)', () => {
     // Links are not evaluation input (ADR-0069 §6, T16-030).
     const linked = JSON.parse(linkedRaw) as AlertRuleSpec;
     expect(linked.links?.length).toBeGreaterThan(0);
-    expect(fromSpec(linked)).toEqual(fromSpec({ ...linked, links: [] }));
+    const unlinked: AlertRuleSpec = { ...linked, links: [] };
+    expect(fromSpec(linked)).toEqual(fromSpec(unlinked));
   });
 });
