@@ -13,6 +13,8 @@ Code: `internal/alerting/feed` (the hub, its sessions and reads), `internal/gate
 Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.3, §4.15, T16-026, T16-019,
 T16-023; [T11](../../designs/technical/T11-postgres-schema.md) §4.6 (migration 23), T11-003,
 T11-015; [T06](../../designs/technical/T06-bff-architecture.md) T06-021 (limits);
+[T18](../../designs/technical/T18-security.md) T18-030 (the instance key stays in its
+transaction); [T05](../../designs/technical/T05-testing-and-performance.md) §7.1 (`bench:alert-feed-100k`);
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) (unfenced acks),
 [ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md). Requirements ALR-020 and SCN-011
 (the API part), ALR-032 (the server part of the 100k snapshot)
@@ -109,6 +111,44 @@ unsubscribe racing a failed read) finds it ended and does nothing. A subscriptio
 under the same lock, so one that reuses the id is never ended by the previous one's error: that
 error is either queued before it registers or never sent.
 
+## Snapshot reads
+
+A snapshot's live rows (#670) are read as key ranges, spans of 5 000 instance keys in
+`(rule_id, labels_hash)` order, several at a time, and sent by one consumer in key order:
+
+- **Bounds.** A bounds goroutine finds each span's upper bound: the key 4 999 keys after the
+  previous bound, keys only, from the partial index `alert_instances_active`, each bound in its
+  own short transaction with a 5 s statement timeout. The spans are `(start, b1]`, `(b1, b2]`, …,
+  `(bn, open)`; fewer than 5 000 rows means no bound and one open span, the read before #670. A
+  deleted rule's keys count for the bounds but are never read, so a span may hold no row.
+- **Span readers.** Each span has a reader that reads it a page of up to 5 000 rows at a time,
+  each page in its own organisation-bound transaction with the policy and the instance key
+  (`history.View`). Inside the transaction it drops the records of rules the subscription may not
+  read (`RuleRead`, or the explicit filter), reads the remaining rules' severities and makes the
+  instance ids under the key (`View.Prepare`); after the transaction it redacts and encodes the
+  page (`Prepared.Encode`) on `GOMAXPROCS / 4` goroutines (at least 1). Only the ids and the
+  immutable policy leave the transaction: the key and the rule keys' ciphers stay in it (T18-030).
+- **Consumer.** The snapshot's goroutine takes the spans in key order, each page in turn, frames
+  the rows by 500 and sends them; it alone sends, through the subscription's send lock, so the
+  frames are in key order and a resync, an unsubscribe or a rule removal drops whatever the
+  readers prefetched. A span's token is returned when the consumer has drained it.
+- **Bounds on work.** At most 4 spans are in flight per snapshot (the tokens), and at most 8 page
+  reads run per replica (the read slots, shared by its snapshots), so a replica holds at most 8
+  page and 4 bound transactions for snapshots at once (4 before #670) and a snapshot holds about
+  4 spans × 2 encoded pages (about 11 MB at 100 000 rows of the bench's size).
+- **Coverage.** The spans partition the key space, so a row live throughout the snapshot is sent
+  once; a row changed after the subscription registered is buffered and re-read by its CATCHUP
+  batch, as before.
+- **Errors and cancellation.** The first error in span order ends the snapshot after the frames
+  before it, with its reason (a policy failure is `redaction_policy_failed`, fail closed,
+  T16-019). Every wait selects on the snapshot's context, which is cancelled before the snapshot
+  waits for its goroutines on any return, so an ended or resynced subscription frees its snapshot
+  slot within one transaction's rollback.
+
+The rows encode as before, byte for byte: the label decode, the row encoder and the redaction
+prefilter ([redaction](redaction.md#performance)) have fallbacks to the general path and
+differential tests against it.
+
 ## Ack frames, resume and resync
 
 Each ack and unack takes the organisation's next seq in `alert_ack_seq` (the row stays locked to
@@ -142,14 +182,20 @@ resyncs every subscription when the LISTEN connection reopens or drops a notice 
 | Rule uids per filter | 50 |
 | Client message | 4 KiB (1009) |
 | Silence | 60 s (1008) |
-| Snapshot | Any size, streamed: pages of 5 000 rows, frames of 500, waiting while the socket holds over 8 MiB (over 30 s: 4001) |
+| Snapshot | Any size, streamed: spans and pages of 5 000 rows, frames of 500, waiting while the socket holds over 8 MiB (over 30 s: 4001) |
+| Spans in flight | 4 per snapshot |
+| Snapshot page reads | 8 per replica |
 | Queued per socket | 32 MiB of deltas and frames (4001) |
 | Writes | 10 s per frame |
 | Snapshots at once | 4 per replica |
 
-A 100 000-instance snapshot streams as 200 frames with at most about 1.3 MB queued; its server
-time (reads, redaction and encoding) measured about 1.7 s on a development host against the
-500 ms target (`bench:alert-feed-100k`, `TestFeedSnapshot100k`, report only).
+A 100 000-instance snapshot streams as 200 frames. Its server time, the wall time from the first
+read to the last frame queued, has a 500 ms budget (T16 §7), enforced by the local gate
+`bench:alert-feed-100k` (`make bench-alert-feed`, see
+[build and CI](../development/build-and-ci.md#bench-alert-feed)): three timed snapshots by clients
+that never hold the server back (no backpressure wait, asserted), median at most 500 ms. On the
+reference host the median was about 200–250 ms (about 1.9 s before #670). The session keeps the
+backpressure waits apart (`snapWaited`); they are within the server time, never subtracted.
 
 ## Metrics
 
@@ -163,7 +209,12 @@ notice to its delta queued), `dash_alert_feed_resyncs_total{reason}` (`listen`, 
 `internal/alerting/feed`, the subscription and queue limits), `TestFeedSnapshotDelta`,
 `TestFeedAckFrames`, `TestFeedResume`, `TestFeedResumeOrder`, `TestAckPruneRace`,
 `TestCatchupWake`, `TestFeedOrdering`, `TestAckLogPaging`, `TestFeedRuleEvents`,
-`TestFeedRedacted`, `bench:alert-feed-100k` (`TestFeedSnapshot100k`) (`internal/alerting/feed`);
-`TestAckLogPrune`, `TestFeedTriggerCost` (`internal/store`); `e2e:ack-propagation`
+`TestFeedRedacted`, `bench:alert-feed-100k` (`TestFeedSnapshot100k`), the span tests
+`TestSnapshotSpansInOrder`, `TestSnapshotSpansChurn`, `TestSnapshotSpanEdges`,
+`TestSnapshotSpanAuthz`, `TestSnapshotReadSlots`, `TestSnapshotRedactionFailClosed`,
+`TestSnapshotTimeNoWait`, `TestSnapshotCancelJoins` and `TestSnapshotRestartJoins`
+(`internal/alerting/feed`); `TestPreparedEncodeSame`, `TestDecodeLabelsSame`, `FuzzDecodeLabels`,
+`TestAppendFeedRowSame`, `FuzzAppendFeedRow` (`internal/alerting/history`); `TestAckLogPrune`,
+`TestFeedTriggerCost`, `TestFeedRangeReads`, `TestFeedRangePlans` (`internal/store`); `e2e:ack-propagation`
 (`TestAckPropagation`, two replicas, 100 acks, p95 ≤ 1 s) and `itest:feed-old-binary`
 (`TestFeedOldBinary`, `make itest-old-binary`) (`cmd/pulsus-dash`).

@@ -121,6 +121,33 @@ them: `version`, `status`, each alert's `status`, `truncatedAlerts`, `startsAt`,
 the organisation's own key, so a protected group label value never shows through it).
 `TestRenderFieldsClosed` fails when a body field is on neither list.
 
+## Performance
+
+`Apply` scans a value once for its byte classes (digits, upper-case letters, `@`, `+`, any byte
+at or above 0x80) and runs a detector only when the value meets a necessary condition of its
+pattern (#670). A detector skipped could not have matched, so the output and the errors are
+those of running every detector:
+
+| Detector | Runs only when |
+|---|---|
+| Secret shapes (AWS, GitHub, Slack, JWT, PEM; literal-prefixed) | always |
+| Secret assignment (`key`, `token`, `secret`, `password`, `passwd`, `pwd`, `bearer`, `authorization`, any case) | the value is not ASCII, or its lower-case form holds one of those words. A non-ASCII value always runs it: the case-insensitive match also folds U+212A (Kelvin sign) to `k` and U+017F (long s) to `s` |
+| Card | at least 13 digits |
+| IBAN | at least 2 upper-case letters, 2 digits and 15 of both |
+| E-mail | an `@` |
+| Phone (when on) | a `+` and at least 8 digits |
+| IP (when on), `value` rules | always |
+
+So a typical label such as `host-12.example.net:9100` runs only the always-on detectors: on the
+reference host its cost fell from about 6 µs to under 1 µs, with no allocation. `TestPrefilterSame` (about 60 values under the floor, the floor with ip on and three value
+rules, with and without a key) and `FuzzPrefilterSame` compare every output and error with every
+detector run (the `noPrefilter` seam); `BenchmarkApplyLabels` reports the cost per label
+(report-only).
+
+`redact.MapMemo` is `Map` with a memo of the key masks (`Apply("", key)`), shared across the maps
+redacted with one policy: the feed snapshot keeps one per encoding goroutine. Its output and errors
+are `Map`'s (`TestMapMemoSame`); a memo is not safe for concurrent use.
+
 ## Freshness
 
 `redact.NewLoader` is one cache per process (at most 4 096 organisations by default, least
@@ -194,7 +221,8 @@ nothing.
 `TestApplyOverlappingRules`, `TestApplyOutputBudget`, `TestApplyRecoversPanic`, the loader's
 `TestLoaderVersionCache`, `TestLoaderFailures`, `TestLoaderEvicts` and
 `TestLoaderStaleCompileLoses`, and the fuzz target `FuzzApplyNoEmail` (no e-mail address survives
-`Apply`). `BenchmarkApply` (`bench:redaction-apply`, report-only) applies 64 rules to 1 000
+`Apply`), with `TestPrefilterSame`, `FuzzPrefilterSame` and `TestMapMemoSame` (#670, see
+[Performance](#performance)). `BenchmarkApply` (`bench:redaction-apply`, report-only) applies 64 rules to 1 000
 values of 64 bytes. The itests (`make itest`, PostgreSQL 15 and 16):
 `itest:redaction-policy-store` is `TestRedactionPolicyRLS`, `TestRedactionSaveAudit` and
 `TestRedactionSaveConcurrent`; `itest:redaction-all-payloads` is `TestDeliveryTenantRedaction`,

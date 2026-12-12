@@ -1250,6 +1250,7 @@ cgo.
 | `make cpu-instr-update` | rewrites the baseline; run it in CI and commit the result with the change that moves it | — |
 | `make alert-core-ref` | runs `tools/alert-core-ref` (its own Go module) and rewrites `wire/fixtures/alert-core/parity.json`, the reference capture of `for` and keep-firing; only when the upstream PromQL module version in `server/go.mod` changes, then review the diff; needs the network; never part of `make ci` ([alert evaluator core](../server/alert-core.md#the-reference-capture)) | — |
 | `make bench-bff` | the two time budgets `TestBudgetPromqlDecode` and `TestBudgetBffOverhead`: with `REFERENCE_LAB=1` they fail over 30 ms per 10⁶ points, or over 5 ms (p50) and 20 ms (p99) of BFF overhead; without it they skip ([budgets](../server/pulsusdb.md#budgets-t06-7-t05-006)) | `bench:promql-decode`, `bench:bff-overhead` (reference lab) |
+| `make bench-alert-feed` | `TestFeedSnapshot100k` with `ALERT_FEED_BENCH=enforce`, no `-race`: the median server time of three timed 100 000-row feed snapshots must be at most 500 ms, and a race build or `GOMAXPROCS` below 8 fails; needs `DASH_ITEST_PG_URLS` ([bench-alert-feed](#bench-alert-feed)) | `bench:alert-feed-100k` (local, blocking) |
 | `make go-licenses` | `server/scripts/go-licenses.sh` (licence check and `build/THIRD_PARTY_NOTICES.txt`), then its self-test `server/scripts/check-go-licenses-fixture.sh` | `ci:go-licenses` |
 | `make geo-test` | `python3 -I -m unittest discover -s tools/geo -p 'test_*.py'` ([geo data](#geo-data)) | `unit:geo-build`, `unit:geo-gazetteer-build` |
 | `make geo-data` | `npm --prefix client run geo-data` | `ci:geo-data` |
@@ -1377,6 +1378,36 @@ valgrind version fails with `rebaseline`. To rebaseline, run `make cpu-instr-upd
 branch whose workflow runs it, as the `bench:cpu-instr` baseline runs of #62 and #65 did) and
 commit the file it writes with the change that moves it; a count more than 10 % below its
 baseline prints a hint to do so.
+
+### bench-alert-feed
+
+`bench:alert-feed-100k` (#670, T05 §7.1, the T16 §7 alert feed budget) is a blocking local gate
+for changes to the live alert feed's snapshot path (`internal/alerting/feed`, the history View
+and encoders, `internal/redact`). `TestFeedSnapshot100k` writes 100 000 live instances of one rule
+on each PostgreSQL in `DASH_ITEST_PG_URLS` (16 and 15). Run 1 is correctness only: a client that
+decodes every frame while 50 rows change after page 2 gets every row once in frames of 500, one
+last frame, the 50 changes after it, and never more than 32 MiB queued. Then three timed runs, each
+a new session whose client only collects the raw frames (never holding the server back), must
+each have 100 000 rows and no backpressure wait (`snapWaited` 0, asserted); the median of their
+server times (first read to last frame queued) is the gate.
+
+| How it runs | Result |
+|---|---|
+| `make bench-alert-feed` (sets `ALERT_FEED_BENCH=enforce`, no `-race`) | fails over 500 ms (`t.Errorf`); fails at once with `bench:alert-feed-100k: reference prerequisites not met: …` under `-race` or with `GOMAXPROCS` below 8 |
+| `make itest` (`-race`, no `ALERT_FEED_BENCH`) | the correctness checks and the zero-wait assertion only; the times are logged |
+
+`DASH_ITEST_PG_URLS` must be set (else `DASH_ITEST_PG_URLS is not set`); or run it against the dev
+compose stack, which starts and removes its own PostgreSQL 16 and 15:
+
+```sh
+ITEST_GOAL=bench-alert-feed make itest-local
+```
+
+Reference setup: 16 logical CPUs (x86-64), 64 GB, the default `GOMAXPROCS`, PostgreSQL the
+pinned `pg16` and `pg15` images of `dev/compose.yaml` with their default configuration on the same
+host. The target there is a median of at most 300 ms (200 ms of headroom); the PR records the
+times, the median, `GOMAXPROCS` and the load average. A host loaded by other work may miss the
+budget: rerun it when the load is lower rather than looping.
 
 ### `ci:asset-integrity`
 
