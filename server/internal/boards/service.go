@@ -1,7 +1,8 @@
 // Package boards is the boards service (plan #61 §3.6, §4.1): boards as versioned documents in
 // Postgres, saved with optimistic concurrency (T11-005), an immutable version per change and one
 // hash-chained audit event per write in the same transaction (T11-006, T11-017), plus the starred
-// and recent boards of the principal.
+// and recent boards of the principal. A create, a save that moves the head and a delete
+// recompute the alert rule link rows of the board in the same transaction (T16-032, #579).
 package boards
 
 import (
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/linkstate"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
@@ -40,6 +42,9 @@ type Service struct {
 	logger    *slog.Logger
 	// afterRepair runs between the repair and the list transactions of ListBoards (tests only).
 	afterRepair func()
+	// afterInsert runs in CreateBoard's transaction after the board's insert, before its link
+	// rows are recomputed (tests only, #579).
+	afterInsert func()
 }
 
 var _ core.Boards = (*Service)(nil)
@@ -171,6 +176,14 @@ func (s *Service) CreateBoard(ctx context.Context, rc *core.RequestCtx, raw []by
 			Spec: canon, ContentHash: hash[:], Author: rc.Actor}); err != nil {
 			return err
 		}
+		if s.afterInsert != nil {
+			s.afterInsert()
+		}
+		// A rule may have linked this uid before the board existed (boardMissing): its rows are
+		// recomputed under the uid's link lock, which serialises the two (#579 §4).
+		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
+			return err
+		}
 		ev, err := s.event(rc, "board.create", uid, diff)
 		if err != nil {
 			return err
@@ -191,8 +204,8 @@ func (s *Service) CreateBoard(ctx context.Context, rc *core.RequestCtx, raw []by
 	return out, nil
 }
 
-// SaveBoard saves spec as the next version when ifMatch equals the board's ETag (plan #61 §4.1).
-// An unchanged spec is a no-op (Changed false); a stale ifMatch is a *core.ConflictError with the
+// SaveBoard saves spec as the next version when ifMatch equals the board's ETag (plan #61 §4.1),
+// and recomputes the board's link rows (#579). An unchanged spec is a no-op (Changed false); a stale ifMatch is a *core.ConflictError with the
 // current head; a spec stored by a newer server is spec.ErrSchemaTooNew and nothing is written. A
 // clock zone the head does not hold must exist in this build (spec.Board.CheckZones, T24-003); one
 // the head holds is kept even if this build no longer knows it.
@@ -250,6 +263,9 @@ func (s *Service) SaveBoard(ctx context.Context, rc *core.RequestCtx, uid string
 		if err := tx.MoveBoardHead(ctx, id, next, b.Title, b.Tags); err != nil {
 			return err
 		}
+		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
+			return err
+		}
 		ev, err := s.event(rc, "board.update", uid, diff)
 		if err != nil {
 			return err
@@ -271,7 +287,8 @@ func (s *Service) SaveBoard(ctx context.Context, rc *core.RequestCtx, uid string
 	return res, nil
 }
 
-// DeleteBoard soft-deletes a board when ifMatch equals its ETag, with a board.delete audit event.
+// DeleteBoard soft-deletes a board when ifMatch equals its ETag, with a board.delete audit event;
+// its link rows become unlinked · boardDeleted (#579), and no rule changes (T16-033).
 func (s *Service) DeleteBoard(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64) error {
 	return s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		id, etag, _, err := tx.LockBoard(ctx, uid)
@@ -290,6 +307,9 @@ func (s *Service) DeleteBoard(ctx context.Context, rc *core.RequestCtx, uid stri
 			return &core.ConflictError{Current: cur}
 		}
 		if err := tx.SoftDeleteBoard(ctx, id); err != nil {
+			return err
+		}
+		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
 			return err
 		}
 		ev, err := s.event(rc, "board.delete", uid, nil)

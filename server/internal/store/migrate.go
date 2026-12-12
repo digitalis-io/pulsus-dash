@@ -312,7 +312,7 @@ const (
 
 // followUps are the steps, in order.
 var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteIDs, ensureNotifyAlertsKey, ensureInstancesActive, ensureTransitionsRule, ensureContactFallback,
-	ensureContactHeartbeat, validateRuleAuthorName}
+	ensureContactHeartbeat, validateRuleAuthorName, validateRuleLinkCheckedHead}
 
 // ensureFollowUpIndexes runs every follow-up step on one connection of db.
 func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
@@ -572,6 +572,17 @@ func ensureContactHeartbeat(ctx context.Context, conn *sql.Conn) error {
 // validateRuleAuthorName (#530 §3.7) validates the author name CHECK migration 24 adds NOT VALID.
 func validateRuleAuthorName(ctx context.Context, conn *sql.Conn) error {
 	return validateConstraint(ctx, conn, "alert_rule_versions", "alert_rule_versions_author_name_len")
+}
+
+// validateRuleLinkCheckedHead (#579) validates the two checked-head CHECKs migration 27 adds NOT
+// VALID.
+func validateRuleLinkCheckedHead(ctx context.Context, conn *sql.Conn) error {
+	for _, name := range []string{"alert_rule_links_checked_version", "alert_rule_links_checked_head"} {
+		if err := validateConstraint(ctx, conn, "alert_rule_links", name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validateConstraint validates a NOT VALID CHECK of a follow-up (a scan under SHARE UPDATE

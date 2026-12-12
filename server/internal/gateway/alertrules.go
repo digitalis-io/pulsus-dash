@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+	boardspec "github.com/digitalis-io/pulsus-dash/server/internal/spec"
 )
 
 // The alert rule routes (plan #524 Part A §3.6): hand-written so that the raw body reaches the
@@ -38,6 +40,8 @@ const (
 	msgKeyInvalid      = "invalid Idempotency-Key"
 	msgKeyReused       = "Idempotency-Key was used with another request"
 	msgReplayForbidden = "the request was saved, but its rules cannot be read"
+	msgInvalidPin      = "invalid pin"
+	msgLinkUnlinked    = "the linked panel is not on the board"
 	ruleCursorVersion  = 1
 	ruleCursorFixedLen = 9 // version byte + int64 µs
 )
@@ -47,8 +51,9 @@ var (
 	versionPattern    = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 )
 
-// ruleRoutes serves the alert rule routes, the detach route (#530) and the push link's redirect
-// (#630) over Deps.AlertRules, with the permissions of Deps.Authz (#530 §3.5).
+// ruleRoutes serves the alert rule routes, the detach route (#530), the pin, drift and re-sync
+// routes (#579) and the push link's redirect (#630) over Deps.AlertRules, with the permissions of
+// Deps.Authz (#530 §3.5).
 type ruleRoutes struct{ d Deps }
 
 func (a *ruleRoutes) mount(r chi.Router) {
@@ -64,6 +69,9 @@ func (a *ruleRoutes) mount(r chi.Router) {
 	r.Post(rulesRoute+"/{uid}/pause", a.pause(core.PauseOn))
 	r.Post(rulesRoute+"/{uid}/resume", a.pause(core.PauseOff))
 	r.Delete(rulesRoute+"/{uid}/links/{board}/{panel}", a.detach)
+	r.Post(rulesRoute+"/{uid}/links", a.pin)
+	r.Get(rulesRoute+"/{uid}/links/{board}/{panel}/drift", a.linkDrift)
+	r.Post(rulesRoute+"/{uid}/links/{board}/{panel}/resync", a.resync)
 	r.Get(alertLinkRoute, a.openLink)
 	r.Handle("/a/*", http.HandlerFunc(linkNotFound))
 }
@@ -179,6 +187,8 @@ type (
 	ruleFacetsJSON struct {
 		Linked     int64 `json:"linked"`
 		Standalone int64 `json:"standalone"`
+		Unlinked   int64 `json:"unlinked"`
+		Drifted    int64 `json:"drifted"`
 	}
 	ruleAppliedJSON struct {
 		Q      *string `json:"q,omitempty"`
@@ -188,10 +198,13 @@ type (
 		Folder *string `json:"folder,omitempty"`
 	}
 	// ruleListLinksJSON is AlertRuleListLinks (#529): the stored link rows and their distinct
-	// boards.
+	// boards, the rows drifted and unlinked, and the reason of the first unlinked row (#579).
 	ruleListLinksJSON struct {
-		Count  int64 `json:"count"`
-		Boards int64 `json:"boards"`
+		Count    int64  `json:"count"`
+		Boards   int64  `json:"boards"`
+		Drifted  int64  `json:"drifted"`
+		Unlinked int64  `json:"unlinked"`
+		Reason   string `json:"reason,omitempty"`
 	}
 	// ruleCountsJSON is InstanceCounts: the rule's instances per non-normal state.
 	ruleCountsJSON struct {
@@ -243,6 +256,30 @@ type (
 	ruleVersionListJSON struct {
 		Items []ruleVersionInfoJSON `json:"items"`
 	}
+	// linkQueryJSON is one side of a ref in AlertRuleLinkDrift (#579).
+	linkQueryJSON struct {
+		Lang string `json:"lang"`
+		Text string `json:"text"`
+	}
+	linkDriftRefJSON struct {
+		Ref   string         `json:"ref"`
+		Rule  *linkQueryJSON `json:"rule,omitempty"`
+		Panel *linkQueryJSON `json:"panel,omitempty"`
+		Same  bool           `json:"same"`
+	}
+	linkSourceJSON struct {
+		BoardVersion int64  `json:"boardVersion"`
+		QueryHash    string `json:"queryHash"`
+	}
+	// linkDriftJSON is AlertRuleLinkDrift (#579, T16 §5.3).
+	linkDriftJSON struct {
+		Link         ruleLinkStatusJSON `json:"link"`
+		BoardVersion *int64             `json:"boardVersion,omitempty"`
+		Source       linkSourceJSON     `json:"source"`
+		RuleHash     string             `json:"ruleHash"`
+		PanelHash    *string            `json:"panelHash,omitempty"`
+		Refs         []linkDriftRefJSON `json:"refs"`
+	}
 )
 
 func toRuleSummaryJSON(s core.RuleSummary) ruleSummaryJSON {
@@ -253,17 +290,21 @@ func toRuleSummaryJSON(s core.RuleSummary) ruleSummaryJSON {
 func toRuleListItemJSON(s core.RuleListItem) ruleListItemJSON {
 	c := s.Counts
 	return ruleListItemJSON{ruleSummaryJSON: toRuleSummaryJSON(s.RuleSummary), State: s.State, OwnerTeam: s.OwnerTeam,
-		Links: ruleListLinksJSON{Count: s.LinkSummary.Count, Boards: s.LinkSummary.Boards},
+		Links: ruleListLinksJSON{Count: s.LinkSummary.Count, Boards: s.LinkSummary.Boards, Drifted: s.LinkSummary.Drifted,
+			Unlinked: s.LinkSummary.Unlinked, Reason: s.LinkSummary.Reason},
 		Counts: ruleCountsJSON{Pending: c[core.StatePending], Firing: c[core.StateFiring], Resolved: c[core.StateResolved],
 			NoData: c[core.StateNoData], Error: c[core.StateError], Paused: c[core.StatePaused]},
 		LastEvalAt: msPtr(s.LastEvalAt), LastEvalStatus: strPtr(s.LastEvalStatus)}
 }
 
+func toLinkStatusJSON(l core.RuleLinkStatus) ruleLinkStatusJSON {
+	return ruleLinkStatusJSON{Board: l.Board, Panel: l.Panel, State: string(l.State), Drift: l.Drift, Reason: l.Reason, BoardTitle: l.BoardTitle}
+}
+
 func toRuleJSON(r core.AlertRule) ruleJSON {
 	links := make([]ruleLinkStatusJSON, 0, len(r.LinkStatus))
 	for _, l := range r.LinkStatus {
-		links = append(links, ruleLinkStatusJSON{Board: l.Board, Panel: l.Panel, State: string(l.State), Drift: l.Drift,
-			Reason: l.Reason, BoardTitle: l.BoardTitle})
+		links = append(links, toLinkStatusJSON(l))
 	}
 	return ruleJSON{ruleSummaryJSON: toRuleSummaryJSON(r.RuleSummary), ETag: strconv.FormatInt(r.ETag, 10),
 		SchemaVersion: r.SchemaVersion, Spec: json.RawMessage(r.Spec), LinkStatus: links}
@@ -293,6 +334,8 @@ func (a *ruleRoutes) fail(ctx context.Context, w http.ResponseWriter, op string,
 		writeForbidden(w, fe)
 	case errors.Is(err, core.ErrRuleManaged):
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgRuleManaged, Hint: hint("reason", "managed")})
+	case errors.Is(err, core.ErrLinkUnlinked):
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgLinkUnlinked, Hint: hint("reason", "unlinked")})
 	case errors.Is(err, core.ErrPreconditionRequired):
 		WriteError(w, http.StatusPreconditionRequired, api.Invalid, msgIfMatchNeeded)
 	case errors.Is(err, core.ErrScopeDenied):
@@ -308,6 +351,9 @@ func (a *ruleRoutes) fail(ctx context.Context, w http.ResponseWriter, op string,
 	case errors.Is(err, rulespec.ErrSchemaTooNew):
 		a.d.Logger.WarnContext(ctx, "alert rules", "op", op, "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
 		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgRuleTooNew)
+	case errors.Is(err, boardspec.ErrSchemaTooNew):
+		a.d.Logger.WarnContext(ctx, "alert rules", "op", op, "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
+		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgTooNew)
 	default:
 		if !errors.Is(err, context.Canceled) {
 			a.d.Logger.ErrorContext(ctx, "alert rules", "op", op, "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
@@ -443,7 +489,7 @@ func listRuleParams(r *http.Request) (core.RuleFilter, ruleAppliedJSON, *reqErro
 		f.Q, applied.Q = s, &s
 	}
 	if s, has, ok := single(q, "link"); has {
-		if !ok || (s != string(core.LinkLinked) && s != string(core.LinkStandalone)) {
+		if !ok || !slices.Contains([]core.LinkFilter{core.LinkLinked, core.LinkStandalone, core.LinkUnlinkedF, core.LinkDriftedF}, core.LinkFilter(s)) {
 			return fail("link")
 		}
 		f.Link, applied.Link = core.LinkFilter(s), &s
@@ -523,7 +569,7 @@ func (a *ruleRoutes) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := ruleListJSON{Items: make([]ruleListItemJSON, 0, len(items)), Applied: applied,
-		Facets: ruleFacetsJSON{Linked: facets.Linked, Standalone: facets.Standalone}}
+		Facets: ruleFacetsJSON{Linked: facets.Linked, Standalone: facets.Standalone, Unlinked: facets.Unlinked, Drifted: facets.Drifted}}
 	for _, s := range items {
 		out.Items = append(out.Items, toRuleListItemJSON(s))
 	}

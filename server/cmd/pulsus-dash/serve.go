@@ -37,6 +37,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static"
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
+	"github.com/digitalis-io/pulsus-dash/server/internal/linkstate"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
@@ -232,6 +233,18 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	defer func() {
 		stopWatchdog()
 		<-wdDone
+	}()
+	// The link sweeper (#579 §3.4): every replica, lease-free (its passes are idempotent); it
+	// recomputes the link rows a previous release left stale, and retries unverified links.
+	sweepCtx, stopSweep := context.WithCancel(context.WithoutCancel(ctx))
+	sweepDone := make(chan struct{})
+	go func() {
+		defer close(sweepDone)
+		linkstate.NewSweeper(db, logger, linkstate.SweepOptions{}).Run(sweepCtx)
+	}()
+	defer func() {
+		stopSweep()
+		<-sweepDone
 	}()
 	if delivery {
 		if worker, err = newDeliveryWorker(cfg, db, sec, loader, tpl, reg, logger, e.NotifyHooks); err != nil {

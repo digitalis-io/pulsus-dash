@@ -242,7 +242,7 @@ export interface paths {
         /** @description The organisation's live alert rules matching q, link, board, team, folder, kind, severity and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching every filter but link, state and the cursor (ALR-102, plan */
         get: operations["listAlertRules"];
         put?: never;
-        /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation. */
+        /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its link rows are stored with their states against the board heads (#579); boards are not changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation. */
         post: operations["createAlertRule"];
         delete?: never;
         options?: never;
@@ -400,6 +400,57 @@ export interface paths {
         post?: never;
         /** @description Detaches the rule from one board panel (ALR-101, ALR-104, #530): the head without the (board, panel) link as a new version authored by the caller, its link rows, an alert_rule.detach audit event and a dash_alerting_rules notification at commit, in one transaction under the rule's row lock. The board is not read or changed and evaluation keeps its state (T16-030). A caller who can read the rule needs If-Match and alert.rule.write on its team or board.write on {board}, and gets the save (200). A caller who cannot read it needs board.write on {board}; If-Match is ignored (the current head) and the answer is 204 with no body, so it learns only that the link existed on its board. Every refusal of such a caller, an unknown rule and a link not on the head are the same 404. A rule managed from its source is 409 conflict (hint reason managed). Hand-written handler; excluded from server generation. */
         delete: operations["detachAlertRuleLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/{uid}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Pins the rule to a board (ALR-101, #579): to an existing panel with the rule's refs, or to a new panel the server adds to the board (a line panel showing the closure of the condition ref, 12 × 8 below the last panel of the first section, else of the top-level panels; the board's version n+1 with message 'pinned alert rule <uid>' and a board.update audit event; the board's ETag is not asked). The rule is saved as version n+1 authored by the caller, its queries, ownerTeam and folder unchanged (the version's diff is /links only, T16-030), with an alert_rule.pin audit event and a dash_alerting_rules notification at commit. Needs alert.rule.write on the rule's team, board.read on the board and, for a new panel, board.write; a rule the caller cannot read is 404 (#530). Field errors are 400 invalid pin, the first in order: the body's shape (rule.json.*), then rule.pin.target.invalid, .refs.required, .refs.unexpected, .ref.unknown, .links.tooMany, .duplicate, .newPanel.ref (a new panel for a condition whose closure is one query of a ref other than A), then the board's: .board.unknown, .panel.unknown, .panel.notData, .lang.mismatch, .panel.refMissing, .board.full. Hand-written handler; excluded from server generation. */
+        post: operations["pinAlertRuleLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}/drift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The rule's link to the board panel evaluated against the board's head (ALR-096, #579), read in one READ ONLY snapshot: the link state, the live head version, the link's source, the rule's and the panel's query hashes, and each ref of the union of the rule's and the panel's closures of the link's refs with both sides (the panel's when it has one) and whether they are equal. The ETag is the rule's. Needs alert.rule.read on the rule and board.read on the board. An unknown rule, a rule the caller cannot read and a link not on the rule's head are one 404 (alert rule link not found), as a board or panel off the uid pattern. Hand-written handler; excluded from server generation. */
+        get: operations["getAlertRuleLinkDrift"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}/resync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate and planStepMs kept; a ref the rule lacks is appended), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation. */
+        post: operations["resyncAlertRuleLink"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2005,7 +2056,7 @@ export interface components {
             board: string;
             panel: string;
             /**
-             * @description unverified: saved, not yet checked against its board (every link until #579)
+             * @description unverified: not yet checked against its board (a board of a newer spec, or a row of the previous release); the link sweeper retries it (#579)
              * @enum {string}
              */
             state: "unverified" | "inSync" | "drifted" | "unlinked";
@@ -2015,6 +2066,38 @@ export interface components {
             reason?: "boardDeleted" | "panelRemoved" | "refRemoved" | "boardMissing";
             /** @description The title of a live board of the organisation with this uid; absent otherwise */
             boardTitle?: string;
+        };
+        /** @description A pin (#579): board, and either panel with refs (an existing panel) or newPanel true */
+        AlertRulePin: {
+            board: string;
+            panel?: string;
+            refs?: ("A" | "B" | "C" | "D")[];
+            /** @enum {boolean} */
+            newPanel?: true;
+        };
+        AlertRuleLinkQuery: {
+            lang: string;
+            text: string;
+        };
+        /** @description A link evaluated against its board head (#579, ALR-096): boardVersion is the live head (absent when the board is deleted or missing), panelHash is present when the link is inSync or drifted, refs is the union by ref of the rule's and the panel's closures of the link's refs */
+        AlertRuleLinkDrift: {
+            link: components["schemas"]["RuleLinkStatus"];
+            /** Format: int64 */
+            boardVersion?: number;
+            source: {
+                /** Format: int64 */
+                boardVersion: number;
+                queryHash: string;
+            };
+            ruleHash: string;
+            panelHash?: string;
+            refs: {
+                /** @enum {string} */
+                ref: "A" | "B" | "C" | "D";
+                rule?: components["schemas"]["AlertRuleLinkQuery"];
+                panel?: components["schemas"]["AlertRuleLinkQuery"];
+                same: boolean;
+            }[];
         };
         AlertRuleWrite: {
             spec: components["schemas"]["AlertRuleSpec"];
@@ -2070,16 +2153,21 @@ export interface components {
             items: components["schemas"]["AlertRuleListItem"][];
             /** @description The cursor of the next page; absent on the last */
             nextCursor?: string;
+            /** @description unlinked and drifted count the rules with at least one link in that state (#579); a previous release sends neither */
             facets: {
                 /** Format: int64 */
                 linked: number;
                 /** Format: int64 */
                 standalone: number;
+                /** Format: int64 */
+                unlinked?: number;
+                /** Format: int64 */
+                drifted?: number;
             };
             applied: {
                 q?: string;
                 /** @enum {string} */
-                link?: "linked" | "standalone";
+                link?: "linked" | "standalone" | "unlinked" | "drifted";
                 board?: string;
                 team?: string;
                 folder?: string;
@@ -2106,12 +2194,18 @@ export interface components {
             /** @enum {string} */
             lastEvalStatus?: "ok" | "error" | "noData";
         };
-        /** @description A list row's links (#529): its stored link rows and their distinct boards. The link states (unlinked, drifted) come with #579. */
+        /** @description A list row's links (#529): its stored link rows and their distinct boards; its rows drifted and unlinked, and the reason of its first unlinked row by (board, panel) (#579; a previous release sends none of the three). */
         AlertRuleListLinks: {
             /** Format: int64 */
             count: number;
             /** Format: int64 */
             boards: number;
+            /** Format: int64 */
+            drifted?: number;
+            /** Format: int64 */
+            unlinked?: number;
+            /** @enum {string} */
+            reason?: "boardDeleted" | "panelRemoved" | "refRemoved" | "boardMissing";
         };
         /** @description A page of rule list filter options (#529) */
         RuleFilterOptions: {
@@ -4415,7 +4509,7 @@ export interface operations {
             query?: {
                 /** @description A substring of the title, a query text, a label key or a label value, ASCII case-insensitive; 1–100 characters, no Cc */
                 q?: string;
-                link?: "linked" | "standalone";
+                link?: "linked" | "standalone" | "unlinked" | "drifted";
                 /** @description A linked board uid */
                 board?: string;
                 /** @description The head spec's ownerTeam, exact (#529) */
@@ -5287,6 +5381,225 @@ export interface operations {
                 };
             };
             /** @description Configuration store or the authoriser unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    pinAlertRuleLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertRulePin"];
+            };
+        };
+        responses: {
+            /** @description Pinned */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the rule head */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleSaveResult"];
+                };
+            };
+            /** @description invalid pin (fields) or an invalid If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description forbidden: no alert.rule.write on the rule's team, or no board.read (board.write for a new panel) on the board (hint reason, request_access; the board at /board, rule.links.board.forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule changed since it was read (with current), or managed from its source (hint reason managed) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleConflict"] | components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store or the authoriser unavailable, or a rule or board saved by a newer server version */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAlertRuleLinkDrift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                board: string;
+                panel: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link's drift */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the rule head */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleLinkDrift"];
+                };
+            };
+            /** @description forbidden: no board.read on the board (hint reason board.read, request_access board) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description alert rule link not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store or the authoriser unavailable, or a rule saved by a newer server version */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    resyncAlertRuleLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+                board: string;
+                panel: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Re-synced, or unchanged when the link is in sync */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the rule head */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleSaveResult"];
+                };
+            };
+            /** @description invalid alert rule (fields) or an invalid If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description forbidden: no alert.rule.write on the rule's team or no board.read on the board (hint reason, request_access), or scope_denied: the data scope does not cover the new queries */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description alert rule link not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rule changed since it was read (with current), managed from its source (hint reason managed), or the link is unlinked (hint reason unlinked: the linked panel is not on the board) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleConflict"] | components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store or the authoriser unavailable, or a rule or board saved by a newer server version */
             503: {
                 headers: {
                     [name: string]: unknown;

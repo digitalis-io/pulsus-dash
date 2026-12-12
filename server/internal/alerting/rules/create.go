@@ -11,6 +11,7 @@ import (
 
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/linkstate"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
@@ -66,7 +67,13 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 				return err
 			}
 		}
-		if out, err = s.insertNew(ctx, rc, tx, id, p, ""); err != nil {
+		// No rule row lock on a create (the rule is new): the link locks of its boards, once, before
+		// any board read (#579 §4).
+		locks, err := s.lockLinks(ctx, tx, p.rule.Links)
+		if err != nil {
+			return err
+		}
+		if out, err = s.insertNew(ctx, rc, tx, id, p, "", locks); err != nil {
 			return err
 		}
 		res = core.RuleCreateResult{Rule: out, UID: out.UID, ETag: out.ETag}
@@ -95,10 +102,11 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 
 // insertNew writes a prepared spec as a new rule id at version 1 in the organisation's root
 // folder (#527 §3.2, shared by a create and each spec of a batch): the rule row under a fresh uid,
-// the tenant's check (its pointer under prefix), the version, the link rows, an alert_rule.create
-// audit event whose diff adds the whole spec and a notification at commit; it returns the rule as
-// read back.
-func (s *Service) insertNew(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, id uuid.UUID, p prepared, prefix string) (core.AlertRule, error) {
+// the tenant's check (its pointer under prefix), the version, the link rows with their states
+// against the boards of locks (which the caller took, #579), an alert_rule.create audit event whose
+// diff adds the whole spec and a notification at commit; it returns the rule as read back.
+func (s *Service) insertNew(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, id uuid.UUID, p prepared, prefix string,
+	locks store.LinkLocks) (core.AlertRule, error) {
 	diff, err := spec.Diff(nil, p.canon)
 	if err != nil {
 		return core.AlertRule{}, err
@@ -129,7 +137,7 @@ func (s *Service) insertNew(ctx context.Context, rc *core.RequestCtx, tx *store.
 	if err := checkTenant(ctx, tx, p.rule); err != nil {
 		return core.AlertRule{}, withPrefix(err, prefix)
 	}
-	rows, err := linkRows(p.rule)
+	rows, err := linkstate.RuleRows(ctx, tx, locks, p.rule)
 	if err != nil {
 		return core.AlertRule{}, err
 	}

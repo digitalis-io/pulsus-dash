@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.30-rc · 2026-12-09 |
+| **Version** | 1.31-rc · 2026-12-12 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -578,7 +578,11 @@ CREATE TABLE alert_rule_versions (org_id uuid, rule_id uuid, version int, spec j
 -- T16 §4.2): a rule created from a panel stores the panel's planning step in planStepMs; a rule
 -- written by hand omits it and plans with its evaluation interval.
 -- Derived from the head spec's links (T16 §4.17): rewritten by every rule save, and link_state
--- recomputed by every board save, delete and restore in the same transaction (T16-032).
+-- recomputed by every board create, save, delete and restore in the same transaction (T16-032),
+-- each writer under its boards' link locks (#579). checked_board_version and checked_board_deleted
+-- (migration 27) are the board head the row was computed from ((0, false) for a missing board, null
+-- while unverified); the link sweeper recomputes every row whose checked head is not its board's
+-- committed head (a row the previous release wrote, a board it saved or deleted).
 CREATE TABLE alert_rule_links (org_id uuid, rule_id uuid, board_uid text, panel_id text,
   refs text[] NOT NULL, origin bool NOT NULL,
   source_board_version bigint NOT NULL, source_query_hash bytea NOT NULL,
@@ -587,7 +591,10 @@ CREATE TABLE alert_rule_links (org_id uuid, rule_id uuid, board_uid text, panel_
     CHECK (link_state IN ('unverified','inSync','drifted','unlinked')),
   drift text CHECK (drift IN ('panel','rule','both')),
   unlinked_reason text CHECK (unlinked_reason IN ('boardDeleted','panelRemoved','refRemoved','boardMissing')),
-  checked_at timestamptz,                                           -- null while unverified
+  checked_at timestamptz,                                           -- null while unverified; display only
+  checked_board_version bigint CHECK (checked_board_version >= 0),  -- migration 27 (#579)
+  checked_board_deleted bool,
+  CHECK ((checked_board_version IS NULL) = (checked_board_deleted IS NULL)),
   CHECK ((link_state = 'drifted') = (drift IS NOT NULL)),
   CHECK ((link_state = 'unlinked') = (unlinked_reason IS NOT NULL)),
   CHECK ((link_state IN ('inSync','drifted')) = (panel_query_hash IS NOT NULL)),
@@ -910,9 +917,17 @@ table or the WAL. A delete is soft (`deleted_at`, `is_default` cleared; `pulsus_
 **#524 Part A subset** (migration 8): `alert_rules`, `alert_rule_versions` and `alert_rule_links`
 as above, with `bigint` versions and ETags, `alert_rules.deleted_at` (§4.0 soft delete; versions
 are kept), `owner_team_id` null until teams (T10), and the T11-003 RLS template. The stored `spec`
-is the §5.3 JSON at `schema_version` 1. Every link row is written `unverified` with null state
-columns until #579 computes the states. The `(shard, org_id)` index and `rules_for_eval()` come
+is the §5.3 JSON at `schema_version` 1. Part A wrote every link row `unverified` with null state
+columns; #579 computes the states. The `(shard, org_id)` index and `rules_for_eval()` come
 with the evaluator loop.
+
+**#579** (migration 27): `alert_rule_links.checked_board_version` and `checked_board_deleted`,
+nullable, with their two CHECKs added `NOT VALID` and validated by a `migrate` follow-up; metadata
+only (T11-012). A schema-26 binary inserts rows without them (null: stale) and recomputes nothing
+on a board save; the sweeper of the schema-27 replicas fixes both in any commit order. The rule
+and board writers take a transaction-scoped advisory lock per board (`'pulsus.boardlinks:' || org
+|| ':' || uid`), sorted, once per transaction, after their row locks
+([T16](T16-alert-evaluator.md) T16-032).
 
 **#530 author names** (migration 24): `alert_rule_versions.author_name`, the display name of the
 version's author as it was when the version was written (the version list names a board editor who
@@ -1940,3 +1955,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.28-rc | 2026-12-09 | #530 (migration 24): §4.6 `alert_rule_versions.author_name` (the author's display name then; `NULL` for the local principal and older rows) and its `CHECK`, validated by a follow-up; the audit action `alert_rule.detach` |
 | 1.29-rc | 2026-12-09 | #641 (migration 25): T11-009 `retention_policies` and `retention_progress` as built (`rclass bigint`, two domains now), classes read in `pulsus_bind_org` and stamped by `pulsus_rclass`; Table 4.11a `eval_health` 90 days staged until #667; T11-010 the committed policy floor in the RLS qual (any binary), `floor_min`, shorter changes also move, the `pulsus_owner` converge definer instead of `pulsus_maint`, live rows skipped, per-job moves of the job log and its members, versioned progress and fair rotation; T11-008 the locked hold probe before a drop, held and busy leaves; T11-021 the past window per class in use |
 | 1.30-rc | 2026-12-09 | #527 (migration 26): §4.6 `alert_rule_batch_idempotency`, the keys of `POST …/rules/batch` (the batch hash, the rules' uids and the 201 answer, replayed verbatim for 24 h), a key live in at most one of the two key tables under `pg_advisory_xact_lock(org, key)`, both pruned by every keyed create and batch |
+| 1.31-rc | 2026-12-12 | #579 (migration 27): §4.6 `alert_rule_links.checked_board_version` and `checked_board_deleted` (the board head a row was computed from) and their CHECKs, validated by a follow-up; board create also recomputes; the link locks |

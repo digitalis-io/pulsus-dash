@@ -12,7 +12,12 @@ import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { Input, SearchField } from 'react-aria-components';
 import { Link, useLocation } from 'react-router';
-import type { AlertRuleListItem, RuleListRequest, RuleState } from '../../api/types';
+import type {
+  AlertRuleListItem,
+  RuleLinkReason,
+  RuleListRequest,
+  RuleState,
+} from '../../api/types';
 import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
 import { severityState } from '../../alerts/condition';
@@ -33,6 +38,7 @@ import { stillOn, useRouterInstance } from '../../state/useLeaving';
 import {
   NO_RULE_FILTER,
   RULE_KINDS,
+  RULE_LINKS,
   RULE_LIST_KEYS,
   RULE_SEVERITIES,
   RULE_STATES,
@@ -45,7 +51,7 @@ import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
 import { FilterCombo } from './FilterCombo';
 
-type LinkFacet = 'all' | 'linked' | 'standalone';
+type LinkFacet = 'all' | (typeof RULE_LINKS)[number];
 
 /** "2 min ago" for a recent time, else the date and time. */
 export function relativeTime(ms: number, nowMs: number, timeZone: string): string {
@@ -80,16 +86,51 @@ export function LinkChip({ count }: { readonly count: number }): JSX.Element {
   );
 }
 
+/** The text of an unlinked reason (T16 Table 4.17a). */
+const REASON_KEY = {
+  boardDeleted: 'alerts.link.reason.boardDeleted',
+  panelRemoved: 'alerts.link.reason.panelRemoved',
+  refRemoved: 'alerts.link.reason.refRemoved',
+  boardMissing: 'alerts.link.reason.boardMissing',
+} as const satisfies Readonly<Record<RuleLinkReason, string>>;
+
 /**
- * A list row's links (#529 §3.6): Standalone, or Linked with the number of boards; a previous
- * release sends no board count, so the row reads Linked. No link state: links are unverified until
- * #579.
+ * A list row's links (#529 §3.6, #579): ≠ Drifted when a link drifted, else Unlinked · ‹reason›
+ * when one is unlinked, else Standalone, or Linked with the number of boards; a previous release
+ * sends no board count (the row reads Linked) and no link state.
  */
 export function LinkCell({
   links,
 }: {
-  readonly links: { readonly count: number; readonly boards?: number };
+  readonly links: {
+    readonly count: number;
+    readonly boards?: number;
+    readonly drifted?: number;
+    readonly unlinked?: number;
+    readonly reason?: RuleLinkReason;
+  };
 }): JSX.Element {
+  if ((links.drifted ?? 0) > 0) {
+    return (
+      <span
+        className={cx(styles['chip'], styles['chipState'], StateEncoding.watch.className)}
+        data-link="drifted"
+      >
+        {ta('alerts.link.drifted')}
+      </span>
+    );
+  }
+  if ((links.unlinked ?? 0) > 0) {
+    const reason = links.reason === undefined ? '' : ta(REASON_KEY[links.reason]);
+    return (
+      <span
+        className={cx(styles['chip'], styles['chipState'], StateEncoding.unknown.className)}
+        data-link="unlinked"
+      >
+        {ta('alerts.link.unlinked', { reason }).replace(/ · $/, '')}
+      </span>
+    );
+  }
   if (links.count === 0) {
     return (
       <span className={cx(styles['chip'], styles['chipStandalone'])} data-link="standalone">
@@ -395,6 +436,11 @@ export function RulesPage(): JSX.Element {
               id: 'standalone',
               label: ta('alerts.rules.standalone', { n: n(facets?.standalone) }).trim(),
             },
+            {
+              id: 'unlinked',
+              label: ta('alerts.rules.unlinked', { n: n(facets?.unlinked) }).trim(),
+            },
+            { id: 'drifted', label: ta('alerts.rules.drifted', { n: n(facets?.drifted) }).trim() },
           ]}
           onChange={(v) => {
             ownSet({ link: v }, { replace: false });

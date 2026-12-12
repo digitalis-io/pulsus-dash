@@ -428,11 +428,20 @@ export type AlertRuleListItem = Omit<AlertRuleSummary, 'links'> &
     Pick<S['AlertRuleListItem'], 'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus' | 'ownerTeam'>
   > & {
     /**
-     * The rule's stored links and their distinct boards (#529); a previous release sends no
-     * `boards` (and no `ownerTeam`).
+     * The rule's stored links and their distinct boards (#529), its links drifted and unlinked and
+     * the reason of its first unlinked link (#579); a previous release sends no `boards` (and no
+     * `ownerTeam`), and none of the link states.
      */
-    readonly links: { readonly count: number; readonly boards?: number };
+    readonly links: {
+      readonly count: number;
+      readonly boards?: number;
+      readonly drifted?: number;
+      readonly unlinked?: number;
+      readonly reason?: RuleLinkReason;
+    };
   };
+/** Why a link is unlinked (T16 Table 4.17a). */
+export type RuleLinkReason = 'boardDeleted' | 'panelRemoved' | 'refRemoved' | 'boardMissing';
 export type RuleState = S['RuleState'];
 export type ContactPointSummary = S['ContactPointSummary'];
 
@@ -440,13 +449,19 @@ export type ContactPointSummary = S['ContactPointSummary'];
 export interface RulePage {
   readonly items: readonly AlertRuleListItem[];
   readonly nextCursor: string | null;
-  readonly facets: { readonly linked: number; readonly standalone: number };
+  /** `unlinked` and `drifted` (#579): absent from a previous release's answer. */
+  readonly facets: {
+    readonly linked: number;
+    readonly standalone: number;
+    readonly unlinked?: number;
+    readonly drifted?: number;
+  };
 }
 
 /** The filters of `listAlertRules`; each is sent only when given. */
 export interface RuleListRequest {
   readonly q?: string;
-  readonly link?: 'linked' | 'standalone';
+  readonly link?: 'linked' | 'standalone' | 'unlinked' | 'drifted';
   /** A linked board's uid, an owner team and a folder uid (#529); each exact. */
   readonly board?: string;
   readonly team?: string;

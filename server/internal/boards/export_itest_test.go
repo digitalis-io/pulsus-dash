@@ -16,3 +16,9 @@ func newServiceWithSchemaMax(db *store.Db, schemaMax int64) *Service {
 // setAfterRepair sets the hook ListBoards runs between its repair and list transactions (plan
 // #215 §4); nil removes it.
 func (s *Service) setAfterRepair(fn func()) { s.afterRepair = fn }
+
+// SetNewUID replaces the service's uid generator (the external tests' seam, #579).
+func (s *Service) SetNewUID(fn func() (string, error)) { s.newUID = fn }
+
+// SetAfterInsert sets the hook CreateBoard runs after its insert, before the link recompute (#579).
+func (s *Service) SetAfterInsert(fn func()) { s.afterInsert = fn }

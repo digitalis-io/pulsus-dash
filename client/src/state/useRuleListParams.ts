@@ -1,6 +1,6 @@
 /**
  * The Rules room's keys as React state (#528 §3.5): `q` (a search of 1 to 100 code points),
- * `link` (`linked` or `standalone`; absent = all), `board`, `team` and `folder` (#529; a uid, off
+ * `link` (`linked`, `standalone`, or `unlinked` and `drifted`, #579; absent = all), `board`, `team` and `folder` (#529; a uid, off
  * `^[a-z0-9-]{1,40}$` read as none), `kind` (`threshold` or `absence`), `severity` (`SEV1`–`SEV4`)
  * and `state` (one of the seven rule states, #576 §4.6; absent = all), read from the URL's
  * non-context keys; `set` navigates to the canonical search (keys sorted) with the time Context
@@ -26,6 +26,8 @@ export type RuleStateFilter = (typeof RULE_STATES)[number];
 /** The kinds the list filters by (the v1 kinds) and the severities. */
 export const RULE_KINDS = ['threshold', 'absence'] as const;
 export const RULE_SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'] as const;
+/** The link filters (ALR-102): stored links or none, and a link in a state (#579). */
+export const RULE_LINKS = ['linked', 'standalone', 'unlinked', 'drifted'] as const;
 
 /** The keys of the Rules room, every one written only when not its default. */
 export const RULE_LIST_KEYS = [
@@ -42,7 +44,7 @@ export const RULE_LIST_KEYS = [
 export interface RuleListParams {
   /** '' = none. */
   readonly q: string;
-  readonly link: 'all' | 'linked' | 'standalone';
+  readonly link: 'all' | (typeof RULE_LINKS)[number];
   /** A linked board's uid, an owner team and a folder uid; '' = none. */
   readonly board: string;
   readonly team: string;
@@ -72,12 +74,11 @@ export function readRuleListParams(rest: readonly SearchParamPair[]): RuleListPa
     const v = get(k) ?? '';
     return UID.test(v) ? v : '';
   };
-  const link = get('link');
   return {
     q: Array.from(get('q') ?? '')
       .slice(0, 100)
       .join(''),
-    link: link === 'linked' || link === 'standalone' ? link : 'all',
+    link: RULE_LINKS.find((x) => x === get('link')) ?? 'all',
     board: uid('board'),
     team: uid('team'),
     folder: uid('folder'),

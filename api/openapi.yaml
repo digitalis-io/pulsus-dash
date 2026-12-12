@@ -207,11 +207,11 @@ paths:
     get:
       operationId: listAlertRules
       tags: [alerting]
-      description: The organisation's live alert rules matching q, link, board, team, folder, kind, severity and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching every filter but link, state and the cursor (ALR-102, plan #524 Part A, #529). Only the rules the caller can read are listed, counted in the facets and paged (T11-024, #530); the others are absent. A board filter lists nothing unless a live board has the uid and the caller holds board.read on it; an unknown folder lists nothing. The drifted and unlinked filters come with link states (#579). Hand-written handler; excluded from server generation.
+      description: The organisation's live alert rules matching q, link, board, team, folder, kind, severity and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching every filter but link, state and the cursor (ALR-102, plan #524 Part A, #529). Only the rules the caller can read are listed, counted in the facets and paged (T11-024, #530); the others are absent. A board filter lists nothing unless a live board has the uid and the caller holds board.read on it; an unknown folder lists nothing. link=unlinked and link=drifted keep the rules with at least one link in that state, and the facets count them among the linked rules (#579). Hand-written handler; excluded from server generation.
       x-permission: alert.rule.read
       parameters:
         - { name: q, in: query, required: false, description: 'A substring of the title, a query text, a label key or a label value, ASCII case-insensitive; 1–100 characters, no Cc', schema: { type: string, minLength: 1, maxLength: 100 } }
-        - { name: link, in: query, required: false, schema: { type: string, enum: [linked, standalone] } }
+        - { name: link, in: query, required: false, schema: { type: string, enum: [linked, standalone, unlinked, drifted] } }
         - { name: board, in: query, required: false, description: A linked board uid, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
         - { name: team, in: query, required: false, description: 'The head spec''s ownerTeam, exact (#529)', schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
         - { name: folder, in: query, required: false, description: 'The uid of the rule''s folder, exact (#529)', schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
@@ -227,7 +227,7 @@ paths:
     post:
       operationId: createAlertRule
       tags: [alerting]
-      description: "Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its links are stored unverified (states are #579); boards are not read or changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation."
+      description: "Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its link rows are stored with their states against the board heads (#579); boards are not changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation."
       x-permission: alert.rule.write
       parameters:
         - { name: Idempotency-Key, in: header, required: false, description: 'One key per draft, the same on every retry: 1 to 255 characters from U+0021 to U+007E, sent once', schema: { type: string, minLength: 1, maxLength: 255, pattern: '^[!-~]+$' } }
@@ -424,6 +424,58 @@ paths:
         '409': { description: 'Rule changed since it was read (with current; readers only), or managed from its source (hint reason managed)', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/AlertRuleConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
         '428': { description: If-Match is required of a caller who can read the rule, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store or the authoriser unavailable, or a rule saved by a newer server version, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}/links:
+    post:
+      operationId: pinAlertRuleLink
+      tags: [alerting]
+      description: "Pins the rule to a board (ALR-101, #579): to an existing panel with the rule's refs, or to a new panel the server adds to the board (a line panel showing the closure of the condition ref, 12 × 8 below the last panel of the first section, else of the top-level panels; the board's version n+1 with message 'pinned alert rule <uid>' and a board.update audit event; the board's ETag is not asked). The rule is saved as version n+1 authored by the caller, its queries, ownerTeam and folder unchanged (the version's diff is /links only, T16-030), with an alert_rule.pin audit event and a dash_alerting_rules notification at commit. Needs alert.rule.write on the rule's team, board.read on the board and, for a new panel, board.write; a rule the caller cannot read is 404 (#530). Field errors are 400 invalid pin, the first in order: the body's shape (rule.json.*), then rule.pin.target.invalid, .refs.required, .refs.unexpected, .ref.unknown, .links.tooMany, .duplicate, .newPanel.ref (a new panel for a condition whose closure is one query of a ref other than A), then the board's: .board.unknown, .panel.unknown, .panel.notData, .lang.mismatch, .panel.refMissing, .board.full. Hand-written handler; excluded from server generation."
+      x-permission: alert.rule.write
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRulePin' } } } }
+      responses:
+        '200': { description: Pinned, headers: { ETag: { description: Strong entity tag of the rule head, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleSaveResult' } } } }
+        '400': { description: 'invalid pin (fields) or an invalid If-Match', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'forbidden: no alert.rule.write on the rule''s team, or no board.read (board.write for a new panel) on the board (hint reason, request_access; the board at /board, rule.links.board.forbidden)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Rule not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'Rule changed since it was read (with current), or managed from its source (hint reason managed)', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/AlertRuleConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store or the authoriser unavailable, or a rule or board saved by a newer server version', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}/drift:
+    get:
+      operationId: getAlertRuleLinkDrift
+      tags: [alerting]
+      description: "The rule's link to the board panel evaluated against the board's head (ALR-096, #579), read in one READ ONLY snapshot: the link state, the live head version, the link's source, the rule's and the panel's query hashes, and each ref of the union of the rule's and the panel's closures of the link's refs with both sides (the panel's when it has one) and whether they are equal. The ETag is the rule's. Needs alert.rule.read on the rule and board.read on the board. An unknown rule, a rule the caller cannot read and a link not on the rule's head are one 404 (alert rule link not found), as a board or panel off the uid pattern. Hand-written handler; excluded from server generation."
+      x-permission: alert.rule.read
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: board, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: panel, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+      responses:
+        '200': { description: The link's drift, headers: { ETag: { description: Strong entity tag of the rule head, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleLinkDrift' } } } }
+        '403': { description: 'forbidden: no board.read on the board (hint reason board.read, request_access board)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: alert rule link not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store or the authoriser unavailable, or a rule saved by a newer server version', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}/resync:
+    post:
+      operationId: resyncAlertRuleLink
+      tags: [alerting]
+      description: "Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate and planStepMs kept; a ref the rule lacks is appended), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation."
+      x-permission: alert.rule.write
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: board, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: panel, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: 'Re-synced, or unchanged when the link is in sync', headers: { ETag: { description: Strong entity tag of the rule head, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleSaveResult' } } } }
+        '400': { description: 'invalid alert rule (fields) or an invalid If-Match', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'forbidden: no alert.rule.write on the rule''s team or no board.read on the board (hint reason, request_access), or scope_denied: the data scope does not cover the new queries', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: alert rule link not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'Rule changed since it was read (with current), managed from its source (hint reason managed), or the link is unlinked (hint reason unlinked: the linked panel is not on the board)', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/AlertRuleConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store or the authoriser unavailable, or a rule or board saved by a newer server version', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/redaction-policy:
     get:
       operationId: getRedactionPolicy
@@ -2106,10 +2158,43 @@ components:
       properties:
         board: { type: string }
         panel: { type: string }
-        state: { type: string, enum: [unverified, inSync, drifted, unlinked], description: 'unverified: saved, not yet checked against its board (every link until #579)' }
+        state: { type: string, enum: [unverified, inSync, drifted, unlinked], description: 'unverified: not yet checked against its board (a board of a newer spec, or a row of the previous release); the link sweeper retries it (#579)' }
         drift: { type: string, enum: [panel, rule, both] }
         reason: { type: string, enum: [boardDeleted, panelRemoved, refRemoved, boardMissing] }
         boardTitle: { type: string, description: The title of a live board of the organisation with this uid; absent otherwise }
+    AlertRulePin:
+      type: object
+      additionalProperties: false
+      description: 'A pin (#579): board, and either panel with refs (an existing panel) or newPanel true'
+      required: [board]
+      properties:
+        board: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+        panel: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+        refs: { type: array, minItems: 1, maxItems: 4, uniqueItems: true, items: { type: string, enum: [A, B, C, D] } }
+        newPanel: { type: boolean, enum: [true] }
+    AlertRuleLinkQuery: { type: object, additionalProperties: false, required: [lang, text], properties: { lang: { type: string }, text: { type: string } } }
+    AlertRuleLinkDrift:
+      type: object
+      additionalProperties: false
+      description: 'A link evaluated against its board head (#579, ALR-096): boardVersion is the live head (absent when the board is deleted or missing), panelHash is present when the link is inSync or drifted, refs is the union by ref of the rule''s and the panel''s closures of the link''s refs'
+      required: [link, source, ruleHash, refs]
+      properties:
+        link: { $ref: '#/components/schemas/RuleLinkStatus' }
+        boardVersion: { type: integer, format: int64 }
+        source: { type: object, additionalProperties: false, required: [boardVersion, queryHash], properties: { boardVersion: { type: integer, format: int64 }, queryHash: { type: string } } }
+        ruleHash: { type: string }
+        panelHash: { type: string }
+        refs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [ref, same]
+            properties:
+              ref: { type: string, enum: [A, B, C, D] }
+              rule: { $ref: '#/components/schemas/AlertRuleLinkQuery' }
+              panel: { $ref: '#/components/schemas/AlertRuleLinkQuery' }
+              same: { type: boolean }
     AlertRuleWrite: { type: object, additionalProperties: false, required: [spec], properties: { spec: { $ref: '#/components/schemas/AlertRuleSpec' } } }
     AlertRuleBatch:
       description: '1 to 8 rule specs created all or none (#527, ALR-090): each item is an AlertRuleWrite.'
@@ -2164,8 +2249,8 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/AlertRuleListItem' } }
         nextCursor: { type: string, description: 'The cursor of the next page; absent on the last' }
-        facets: { type: object, additionalProperties: false, required: [linked, standalone], properties: { linked: { type: integer, format: int64 }, standalone: { type: integer, format: int64 } } }
-        applied: { type: object, additionalProperties: false, properties: { q: { type: string }, link: { type: string, enum: [linked, standalone] }, board: { type: string }, team: { type: string }, folder: { type: string } } }
+        facets: { type: object, additionalProperties: false, required: [linked, standalone], description: 'unlinked and drifted count the rules with at least one link in that state (#579); a previous release sends neither', properties: { linked: { type: integer, format: int64 }, standalone: { type: integer, format: int64 }, unlinked: { type: integer, format: int64 }, drifted: { type: integer, format: int64 } } }
+        applied: { type: object, additionalProperties: false, properties: { q: { type: string }, link: { type: string, enum: [linked, standalone, unlinked, drifted] }, board: { type: string }, team: { type: string }, folder: { type: string } } }
     AlertRuleListItem:
       type: object
       additionalProperties: false
@@ -2189,11 +2274,14 @@ components:
     AlertRuleListLinks:
       type: object
       additionalProperties: false
-      description: 'A list row''s links (#529): its stored link rows and their distinct boards. The link states (unlinked, drifted) come with #579.'
+      description: 'A list row''s links (#529): its stored link rows and their distinct boards; its rows drifted and unlinked, and the reason of its first unlinked row by (board, panel) (#579; a previous release sends none of the three).'
       required: [count, boards]
       properties:
         count: { type: integer, format: int64 }
         boards: { type: integer, format: int64 }
+        drifted: { type: integer, format: int64 }
+        unlinked: { type: integer, format: int64 }
+        reason: { type: string, enum: [boardDeleted, panelRemoved, refRemoved, boardMissing] }
     RuleFilterOptions:
       type: object
       additionalProperties: false

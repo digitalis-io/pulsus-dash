@@ -5,12 +5,14 @@ labels, and an optional list of links to the board panels it was made on or pinn
 made on a panel and a rule written from a query are the same entity; a rule with no link is a
 standalone rule (ALR-088). This page covers the store and its REST routes under
 `/api/dash/v1/alerting/rules` (#524 Part A). The [alert evaluator](alert-evaluator.md) on the
-alerting leader evaluates the saved head versions; link states are computed by #579. The
+alerting leader evaluates the saved head versions; the [rule link lifecycle](rule-link-lifecycle.md)
+covers the link states, the pin, drift and re-sync routes and the link sweeper (#579). The
 [alerting overview](alerting.md) places this page among the other alerting pages, and the
 [user guide](../user/alerting.md) explains the rule's fields for rule authors.
 
-The contract is in `api/openapi.yaml` (tag `alerting`). The nine routes have hand-written handlers
-(`server/internal/gateway/alertrules.go`; the [rule preview](#rule-preview) in `rulepreview.go`) so that the raw request body reaches the strict
+The contract is in `api/openapi.yaml` (tag `alerting`). The routes have hand-written handlers
+(`server/internal/gateway/alertrules.go`; the [rule preview](#rule-preview) in `rulepreview.go`;
+pin, drift and re-sync in `alertrulelinks.go`) so that the raw request body reaches the strict
 validator, and are excluded from the generated server; the client's TypeScript types are generated
 from the same document. The designs are [T16](../../designs/technical/T16-alert-evaluator.md)
 §4.17 and §5.3, [T11](../../designs/technical/T11-postgres-schema.md) §4.6,
@@ -114,20 +116,23 @@ dropped, so `links: []` and `labels: {}` are not stored) at `schema_version` 1, 
 
 A link records where a rule came from or is pinned: the board uid, the panel id, the refs it
 covers, whether the rule was made on this panel (`origin`), and the board version and query hash
-of the panel when the link was made. Saving a rule never reads or changes a board (ALR-088); a link
-to a board that does not exist is accepted.
+of the panel when the link was made. Saving a rule never changes a board (ALR-088); a link to a
+board that does not exist is accepted (`unlinked · boardMissing`).
 
 Each save rewrites the rule's rows in `alert_rule_links` from `spec.links`, with the rule-side hash
-of each link's refs. The query hash (T16-032) is `"sha256:"` + the hex SHA-256 of the RFC 8785 JSON
+of each link's refs and its state against the board head (#579). The query hash (T16-032) is `"sha256:"` + the hex SHA-256 of the RFC 8785 JSON
 of the refs and, transitively, the refs their expressions name, sorted by ref, each
 `{"lang","ref","text"}` with the text byte-exact; legend names, the visualisation, variables and
 filters are not part of it. Go computes it in `internal/alertlinks`, the client in
 `client/src/alerts/links/`; both read `wire/fixtures/alert-links/hash.json`.
 
-**Link state.** Until #579 every link reads `{board, panel, state: "unverified"}`, plus
-`boardTitle` when a live board of the organisation has the uid: saved, not yet checked against its
-board. `inSync`, `drifted` and `unlinked`, the board-save recompute, drift and re-sync are #579,
-which lands before any screen shows a link state.
+**Link state.** Each link of `linkStatus` reads `{board, panel, state}`, with `drift` (`panel`,
+`rule` or `both`) when `drifted`, `reason` (`boardDeleted`, `panelRemoved`, `refRemoved`,
+`boardMissing`) when `unlinked`, and `boardTitle` when a live board of the organisation has the
+uid. `unverified` is a link not yet checked (a board of a newer spec, or a row the previous release
+wrote), which the link sweeper retries. Rule writes and board creates, saves and deletes keep the
+states current; the table, the lock order and the sweeper are in
+[Rule link lifecycle](rule-link-lifecycle.md).
 
 ## Routes
 
@@ -146,6 +151,9 @@ which lands before any screen shows a link state.
 | `POST …/rules/{uid}/resume` with `If-Match` | 200 `{rule, changed}` with `ETag` |
 | `POST …/rules/preview` | 200 `RulePreview`: a draft's condition query planned as a tick and run over a window ([below](#rule-preview)) |
 | `DELETE …/rules/{uid}/links/{board}/{panel}`, `If-Match` from a reader | 200 `{rule, changed}` with `ETag` for a caller who can read the rule; 204 for a board editor who cannot ([below](#detaching-a-link)) |
+| `POST …/rules/{uid}/links` with `If-Match` and `AlertRulePin` | 200 `{rule, changed}` with `ETag`: pinned to an existing panel or to a new one ([pin](rule-link-lifecycle.md#pin), #579) |
+| `GET …/rules/{uid}/links/{board}/{panel}/drift` | 200 `AlertRuleLinkDrift` with the rule's `ETag` ([drift](rule-link-lifecycle.md#drift), #579) |
+| `POST …/rules/{uid}/links/{board}/{panel}/resync` with `If-Match` | 200 `{rule, changed}` with `ETag` ([re-sync](rule-link-lifecycle.md#re-sync), #579) |
 
 A rule reads:
 
@@ -155,7 +163,7 @@ A rule reads:
   "version": 2, "updatedAt": "2026-12-02T10:00:00.123456Z",
   "updatedBy": { "kind": "local", "name": "Local user" },
   "links": { "count": 1 }, "paused": false, "etag": "2", "schemaVersion": 1, "spec": { "…": "…" },
-  "linkStatus": [ { "board": "checkout", "panel": "p-1", "state": "unverified", "boardTitle": "Checkout" } ]
+  "linkStatus": [ { "board": "checkout", "panel": "p-1", "state": "drifted", "drift": "panel", "boardTitle": "Checkout" } ]
 }
 ```
 
@@ -198,8 +206,8 @@ sent; after a resume the next tick evaluates from Normal
 
 **Listing.** `q` (1 to 100 characters, no control character) matches a substring of the title, a
 query text, a label key or a label value, ASCII case-insensitive (`%` and `_` are literal). `link`
-is `linked` (at least one link row) or `standalone` (none); `drifted` and `unlinked` come with
-#579 and are refused for now. `board` keeps rules with a link to that board uid; it lists nothing
+is `linked` (at least one link row), `standalone` (none), `unlinked` or `drifted` (at least one link
+in that state, #579). `board` keeps rules with a link to that board uid; it lists nothing
 unless a live board of the organisation has the uid and the caller holds `board.read` on it (an
 unknown, deleted or denied board answers like a board without rules; an authoriser error is 503).
 `team` keeps the rules whose head spec's `ownerTeam` is that team, and `folder` the rules in the
@@ -210,12 +218,14 @@ checked in the order `q`, `link`, `board`, `team`, `folder`, `kind`, `severity`,
 `cursor`, and the first bad one answers 400 `rules.<name>.invalid` with nothing read. `limit` is
 1 to 200 (default 50). The order is the head version's time, newest first, then uid ascending;
 `nextCursor` (absent on the last page) is the unpadded base64url of `0x01`, the head time in
-microseconds (big-endian int64) and the uid. `facets` counts `linked` and `standalone` over the
-rules matching every filter but `link`, `state` and the cursor. `applied` echoes `q`, `link`,
-`board`, `team` and `folder` as given. Each item carries `ownerTeam` (its head spec's) and `links`
-`{count, boards}`: its stored link rows and their distinct boards (the link states, and so the
-Unlinked and Drifted filters, are #579's). Only the rules the caller can read are listed, counted
-and paged: the predicate is in the SQL (T11-024, #530).
+microseconds (big-endian int64) and the uid. `facets` counts `linked` and `standalone`, and
+`unlinked` and `drifted` (the rules with at least one link in that state; subsets of `linked`,
+#579), over the rules matching every filter but `link`, `state` and the cursor. `applied` echoes
+`q`, `link`, `board`, `team` and `folder` as given. Each item carries `ownerTeam` (its head spec's)
+and `links` `{count, boards, drifted, unlinked, reason?}`: its stored link rows, their distinct
+boards, its rows drifted and unlinked, and the reason of its first unlinked row by (board, panel)
+(#579). A replica of the previous release sends no `unlinked`, `drifted` or `reason`. Only the rules
+the caller can read are listed, counted and paged: the predicate is in the SQL (T11-024, #530).
 
 **State (#576 part A).** Each list item is an `AlertRuleListItem`: the summary plus `state`,
 `counts`, `lastEvalAt` and `lastEvalStatus`. `state` is `paused` when the rule is paused, else the
@@ -457,9 +467,13 @@ the owner team and link summary of each list item, and the [filter options](#fil
 panel list's Detach) and the permission checks of every rule, history and overlay route behind the
 `core.Authorizer` seam, answered by `authz.Local` until roles land ([Authorization](authorization.md)).
 
-**Still to come.** Link states, board-save recompute, drift and re-sync, the pin route
-(`POST …/rules/{uid}/links`) and the `drifted` and `unlinked` filters (#579; until then the rule
-editor pins, and detaches from its own page, by saving the spec with `links` changed); the backtest
+**Shipped with #579.** Link states and their checked head (migration 27), the recompute on board
+create, save and delete, the link sweeper, the pin, drift and re-sync routes, and the `unlinked` and
+`drifted` filters and facets ([Rule link lifecycle](rule-link-lifecycle.md)). The client's Drift,
+Compare and Re-sync screens are #674 and its pin screen #627; until then the rule editor pins, and
+detaches from its own page, by saving the spec with `links` changed.
+
+**Still to come.** The backtest
 (#627); the anomaly and SLO conditions and the fan-out label check against the answer (#525; the
 bound variables, All and the `rule.fanout.partialUse` check are built); rules as code, export and
 import (#672); roles, grants and teams behind the seam, sign-in and
@@ -529,14 +543,15 @@ fails) in `list_itest_test.go`; `TestRuleFilterOptions` (`options_itest_test.go`
 pages, 111 folders in three, boards with their details and `next`, no unreadable, moved, deleted
 or denied value on any page, pages kept full past denied boards, a revocation after the readable
 set, contributors past the first three) and `TestRuleFilterOptionsDeadline` (a read check or a
-readable set that stalls past the 5 s deadline answers 503 without items); `TestListRulesNilFilters` and `TestListRulesLinkSummary`
+readable set that stalls past the 5 s deadline answers 503 without items); `TestListLinkFacets` (the
+`unlinked` and `drifted` facets and filters, #579); `TestListRulesNilFilters` and `TestListRulesLinkSummary`
 (`server/internal/store/alertrules_itest_test.go`); the parameters and JSON of both routes in
 `unit:rule-routes`.
 
 ## Designs
 
-ALR-046, ALR-088, ALR-090 (the batch), ALR-099 (the preview), ALR-102 (all but the Unlinked and Drifted facets,
-#579), ALR-103 in [07](../../designs/product/07-alerting.md);
+ALR-046, ALR-088, ALR-090 (the batch), ALR-099 (the preview), ALR-102, ALR-103 in
+[07](../../designs/product/07-alerting.md);
 T16-031, T16-032 (hash and rows), T16-036 (the data-scope part; the options' read and board
 checks) and the §5.3 routes in
 [T16](../../designs/technical/T16-alert-evaluator.md); T11-002, T11-003, T11-005, T11-006,

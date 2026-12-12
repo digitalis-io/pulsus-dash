@@ -102,6 +102,7 @@ func TestRulePermissionDeclared(t *testing.T) {
 		"previewAlertRule": "alert.rule.write", "detachAlertRuleLink": "alert.rule.write",
 		"getAlertInstance": "alert.rule.read", "getAlertRuleHistory": "alert.rule.read", "listAlertNotifications": "alert.rule.read",
 		"listAlertInstances": "alert.rule.read", "getBoardAlertOverlays": "board.read", "openAlertLink": "alert.rule.read",
+		"pinAlertRuleLink": "alert.rule.write", "getAlertRuleLinkDrift": "alert.rule.read", "resyncAlertRuleLink": "alert.rule.write",
 	}
 	underRules := map[string]bool{"listAlertInstances": false, "getBoardAlertOverlays": false, "openAlertLink": false}
 	found := map[string]bool{}
@@ -139,8 +140,10 @@ func TestRulePermissionDeclared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`exclude-operation-ids: \[[^\]]*\bdetachAlertRuleLink\b`).Match(cfg) {
-		t.Error("detachAlertRuleLink is not excluded from the generated server")
+	for _, id := range []string{"detachAlertRuleLink", "pinAlertRuleLink", "getAlertRuleLinkDrift", "resyncAlertRuleLink"} {
+		if !regexp.MustCompile(`exclude-operation-ids: \[[^\]]*\b` + id + `\b`).Match(cfg) {
+			t.Errorf("%s is not excluded from the generated server", id)
+		}
 	}
 }
 

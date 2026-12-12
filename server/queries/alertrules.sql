@@ -86,9 +86,13 @@ UPDATE alert_rules SET deleted_at = now(), etag = etag + 1 WHERE org_id = $1 AND
 DELETE FROM alert_rule_links WHERE org_id = $1 AND rule_id = $2;
 
 -- name: InsertRuleLink :exec
--- link_state takes its default, 'unverified'; the state columns are #579's.
-INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash)
-VALUES ($1, $2, $3, $4, sqlc.arg(refs)::text[], $5, $6, $7, $8);
+-- A link row with the state the save computed (#579): checked_at now() unless unverified, and the
+-- checked head (NULL while unverified).
+INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash,
+  link_state, drift, unlinked_reason, panel_query_hash, checked_at, checked_board_version, checked_board_deleted)
+VALUES ($1, $2, $3, $4, sqlc.arg(refs)::text[], $5, $6, $7, $8, sqlc.arg(state)::text, nullif(sqlc.arg(drift)::text, ''),
+  nullif(sqlc.arg(reason)::text, ''), sqlc.narg(panel_hash)::bytea,
+  CASE WHEN sqlc.arg(state)::text = 'unverified' THEN NULL ELSE now() END, sqlc.narg(cv)::bigint, sqlc.narg(cd)::boolean);
 
 -- name: ListRuleLinks :many
 -- The rule's stored link rows, with the title of a live board of the organisation that has the uid.
@@ -101,20 +105,23 @@ WHERE l.org_id = $1 AND l.rule_id = $2 ORDER BY l.board_uid, l.panel_id;
 -- or a label value; strpos: % and _ are literal), board (a link row with the uid, of a live board
 -- of the organisation), team (the head spec's ownerTeam), folder (the uid of the rule's folder),
 -- kinds and severities (empty keeps every rule, #529), link (linked: at least one stored row;
--- standalone: none) and states (the rule state, #576 §4.6; empty keeps every rule); "" is absent.
+-- standalone: none; unlinked or drifted: at least one row in that state, #579) and states (the rule state, #576 §4.6; empty keeps every rule); "" is absent.
 -- Each row carries its non-normal instance counts, its state (paused, else the worst instance
--- state firing > error > nodata > pending > resolved, else normal) and its link rows and distinct
--- boards (lk). Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
+-- state firing > error > nodata > pending > resolved, else normal) and its link rows, distinct
+-- boards, drifted and unlinked rows and the reason of its first unlinked row by (board, panel) (lk). Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
 -- rules the caller may read are listed (T11-024, #530): read_all, or a (read_ids[i],
 -- read_teams[i]) pair matching the rule's id and its head's owner team in this snapshot.
 SELECT r.id, r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
        v.author_kind, v.author_id, v.author_name, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
-       lk.links, lk.boards,
+       lk.links, lk.boards, lk.drifted, lk.unlinked, lk.reason,
        st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
        r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 CROSS JOIN LATERAL (
-  SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards
+  SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards,
+         count(*) FILTER (WHERE l.link_state = 'drifted')::bigint AS drifted,
+         count(*) FILTER (WHERE l.link_state = 'unlinked')::bigint AS unlinked,
+         coalesce((array_agg(l.unlinked_reason ORDER BY l.board_uid, l.panel_id) FILTER (WHERE l.link_state = 'unlinked'))[1], '')::text AS reason
   FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) lk
 CROSS JOIN LATERAL (
   SELECT count(*) FILTER (WHERE i.state = 'pending')::bigint AS pending, count(*) FILTER (WHERE i.state = 'firing')::bigint AS firing,
@@ -147,7 +154,8 @@ WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
   AND (coalesce(cardinality(sqlc.arg(kinds)::text[]), 0) = 0 OR r.kind = ANY(sqlc.arg(kinds)::text[]))
   AND (coalesce(cardinality(sqlc.arg(severities)::text[]), 0) = 0
        OR coalesce(v.spec->>'severity', '') = ANY(sqlc.arg(severities)::text[]))
-  AND (sqlc.arg(link)::text = '' OR (sqlc.arg(link)::text = 'linked') = (lk.links > 0))
+  AND CASE sqlc.arg(link)::text WHEN '' THEN true WHEN 'linked' THEN lk.links > 0 WHEN 'standalone' THEN lk.links = 0
+        WHEN 'unlinked' THEN lk.unlinked > 0 WHEN 'drifted' THEN lk.drifted > 0 ELSE false END
   AND (sqlc.narg(after_at)::timestamptz IS NULL OR v.created_at < sqlc.narg(after_at)::timestamptz
        OR (v.created_at = sqlc.narg(after_at)::timestamptz AND r.uid > sqlc.arg(after_uid)::text))
 ORDER BY v.created_at DESC, r.uid
@@ -155,11 +163,15 @@ LIMIT sqlc.arg(lim);
 
 -- name: RuleFacets :one
 -- The link facets over the readable rules matching every filter of ListRules but link, states and
--- the cursor (#529).
-SELECT count(*) FILTER (WHERE lk.links > 0)::bigint AS linked, count(*) FILTER (WHERE lk.links = 0)::bigint AS standalone
+-- the cursor (#529); unlinked and drifted count the rules with a row in that state (#579).
+SELECT count(*) FILTER (WHERE lk.links > 0)::bigint AS linked, count(*) FILTER (WHERE lk.links = 0)::bigint AS standalone,
+       count(*) FILTER (WHERE lk.unlinked > 0)::bigint AS unlinked, count(*) FILTER (WHERE lk.drifted > 0)::bigint AS drifted
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 CROSS JOIN LATERAL (
-  SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards
+  SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards,
+         count(*) FILTER (WHERE l.link_state = 'drifted')::bigint AS drifted,
+         count(*) FILTER (WHERE l.link_state = 'unlinked')::bigint AS unlinked,
+         coalesce((array_agg(l.unlinked_reason ORDER BY l.board_uid, l.panel_id) FILTER (WHERE l.link_state = 'unlinked'))[1], '')::text AS reason
   FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) lk
 WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
   AND (sqlc.arg(read_all)::boolean OR EXISTS (

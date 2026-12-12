@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.126-rc · 2026-12-09 |
+| **Version** | 1.127-rc · 2026-12-12 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1558,12 +1558,18 @@ GenAI scenarios of the incident replay corpus (§4.5).
 
 **Alert authoring: chart-bound and standalone rules ([T16](T16-alert-evaluator.md) §4.17; design only, 2026-11-30)**
 
-Each gate's setup and assertions are in the T16 §10 authoring table. Fixtures: `wire/fixtures/alert-rule-spec/`,
+Each gate's setup and assertions are in the T16 §10 authoring table. `itest:rule-link-lifecycle`
+covers, besides the states, pin, drift and re-sync, a board's creation racing a link to its uid
+(both orders and 50 concurrent pairs, never `boardMissing` on a live board), the lock order (two
+writers blocked on one board's link lock never hold the other's; mixed writes never deadlock) and
+the link sweeper (budget, cursor and backoff never starve a board; the previous release's rows and
+board writes fixed in any commit order); `TestRuleLinksOldBinary` joins the old-binary gate while
+the previous release predates migration 27 (#579). Fixtures: `wire/fixtures/alert-rule-spec/`,
 `wire/fixtures/alert-links/hash.json` and the replay corpus (§4.5).
 
 | Gates | Design | Stage |
 |---|---|---|
-| `unit:rule-spec-links`, `unit:rule-query-hash` | T16 §10 | PR |
+| `unit:rule-spec-links`, `unit:rule-query-hash`, `unit:link-state` | T16 §10 | PR |
 | `itest:rule-links-not-evaluated`, `itest:rule-link-lifecycle`, `itest:rule-variables-bind-fanout`, `itest:rule-conditions`, `itest:board-overlays-read`, `itest:rule-list-filters`, `itest:rule-yaml-roundtrip`, `itest:rule-link-rbac` | T16 §10 | PR |
 | `e2e:panel-add-alert`, `e2e:promote-thresholds`, `e2e:panel-alert-overlays`, `e2e:alert-drawer-backtest`, `e2e:rule-drift-resync`, `e2e:standalone-rule-editor` | T16 §10 | PR |
 | `golden:panel-alert-overlays` (dark, light, greyscale, forced colours) | T16 §10, [T27](T27-time-series-style-axes-and-overlays.md) T27-013 | PR |
@@ -1797,3 +1803,4 @@ Meta-testing:
 | 1.124-rc | 2026-12-08 | #633: §7.1 adds `itest:rate-limit-digest`, `itest:email-digest` and `itest:rate-limit-activation` |
 | 1.125-rc | 2026-12-09 | #641: §7.1 adds `itest:retention-drop` (per class, tenancy), `itest:retention-converge` and `itest:retention-old-binary` |
 | 1.126-rc | 2026-12-09 | #529: §4.3 the Rules room joins `bench:inp-rooms` (a sixth document: search, link facets, each filter, Clear filters) |
+| 1.127-rc | 2026-12-12 | #579: §7.1 adds `unit:link-state`; `itest:rule-link-lifecycle` covers the create race, the lock order and the link sweeper; `TestRuleLinksOldBinary` joins the old-binary gate |

@@ -40,14 +40,18 @@ type NewRuleVersion struct {
 	Author                 core.Actor
 }
 
-// RuleLinkRow is one link row as a save writes it: the state is 'unverified' (#579 computes the
-// others).
+// RuleLinkRow is one link row as a save writes it, with the state the save computed against the
+// board head (#579): Drift, Reason, PanelHash and Checked as LinkStateRow's.
 type RuleLinkRow struct {
 	BoardUID, PanelID    string
 	Refs                 []string
 	Origin               bool
 	SourceBoardVersion   int64
 	SourceHash, RuleHash []byte
+	State                core.LinkState
+	Drift, Reason        string
+	PanelHash            []byte
+	Checked              *CheckedHead
 }
 
 // InsertRule inserts a rule head at version 1 and ETag 1. It returns false, writing nothing,
@@ -231,15 +235,21 @@ func (t *OrgTx) SoftDeleteRule(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// ReplaceRuleLinks deletes the rule's link rows and inserts rows, each 'unverified'.
+// ReplaceRuleLinks deletes the rule's link rows and inserts rows, each with its computed state.
 func (t *OrgTx) ReplaceRuleLinks(ctx context.Context, rule uuid.UUID, rows []RuleLinkRow) error {
 	if err := t.q.DeleteRuleLinks(ctx, dbgen.DeleteRuleLinksParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)}); err != nil {
 		return fmt.Errorf("store: delete rule links: %w", err)
 	}
 	for _, r := range rows {
+		cv, cd := linkCheck(r.Checked)
+		state := r.State
+		if state == "" {
+			state = core.LinkUnverified
+		}
 		err := t.q.InsertRuleLink(ctx, dbgen.InsertRuleLinkParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), BoardUid: r.BoardUID,
 			PanelID: r.PanelID, Origin: r.Origin, SourceBoardVersion: r.SourceBoardVersion, SourceQueryHash: r.SourceHash,
-			RuleQueryHash: r.RuleHash, Refs: tagsParam(r.Refs)})
+			RuleQueryHash: r.RuleHash, Refs: tagsParam(r.Refs), State: string(state), Drift: r.Drift, Reason: r.Reason,
+			PanelHash: r.PanelHash, Cv: cv, Cd: cd})
 		if err != nil {
 			return fmt.Errorf("store: insert rule link: %w", err)
 		}
@@ -305,7 +315,8 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleLi
 		out = append(out, core.RuleListItem{Authz: core.RuleAuthzRef{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, OwnerTeam: r.OwnerTeam},
 			RuleSummary: core.RuleSummary{UID: r.Uid, Title: r.Title, Kind: r.Kind, Severity: r.Severity,
 				Version: r.HeadVersion, UpdatedAt: r.CreatedAt.Time, UpdatedBy: namedActor(r.AuthorKind, r.AuthorID, r.AuthorName), Links: r.Links, Paused: r.Paused},
-			OwnerTeam: r.OwnerTeam, LinkSummary: core.RuleLinkSummary{Count: r.Links, Boards: r.Boards},
+			OwnerTeam: r.OwnerTeam, LinkSummary: core.RuleLinkSummary{Count: r.Links, Boards: r.Boards, Drifted: r.Drifted,
+				Unlinked: r.Unlinked, Reason: r.Reason},
 			State: r.State, Counts: map[string]int64{core.StatePending: r.Pending, core.StateFiring: r.Firing, core.StateResolved: r.Resolved,
 				core.StateNoData: r.Nodata, core.StateError: r.Error, core.StatePaused: r.PausedInstances},
 			LastEvalAt: tsPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus})
@@ -315,7 +326,7 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleLi
 	if err != nil {
 		return nil, false, core.RuleFacets{}, fmt.Errorf("store: rule facets: %w", err)
 	}
-	return out, more, core.RuleFacets{Linked: fc.Linked, Standalone: fc.Standalone}, nil
+	return out, more, core.RuleFacets{Linked: fc.Linked, Standalone: fc.Standalone, Unlinked: fc.Unlinked, Drifted: fc.Drifted}, nil
 }
 
 // BoardLive reports whether a live board of the organisation has the uid (#529).

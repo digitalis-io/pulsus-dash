@@ -276,6 +276,21 @@ Upgrade one release at a time. A binary refuses a schema more than one version a
 one (`refusing to migrate outside the N+1 window`). Concurrent `migrate` runs are safe: they wait
 for the lock (at most 5 minutes) and apply each migration once.
 
+### Migrations and releases
+
+**Never skip a release that adds a migration.** Migration N may be applied in an environment only
+after the release at schema N−1 is deployed there: that release is the one the old-binary gate
+(`make itest-old-binary`) proves beside the new one on schema N, and only it is known to serve
+schema N while the replicas roll. A release older than N−1 has never been run against schema N,
+even when the N+1 window would let it start. Deploy each release that adds a migration in turn,
+waiting for every replica to run it before the next `migrate`. The development environment is
+redeployed after every merge, so its N−1 is always the previous main build.
+
+For example, schema 27 (#579) adds the link rows' checked head: a schema-26 replica writes link rows
+without it and recomputes nothing on a board save, and the link sweeper of the schema-27 replicas
+fixes those rows ([rule link lifecycle](../server/rule-link-lifecycle.md#rolling-upgrade)). A
+replica older than schema 26 is not covered by that test.
+
 ## Backups
 
 Back up the `pulsus_dash` database with `pg_dump` (or your cluster's physical backups). The tables

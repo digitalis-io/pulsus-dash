@@ -332,8 +332,11 @@ func (q *Queries) InsertRule(ctx context.Context, arg InsertRuleParams) (pgtype.
 }
 
 const insertRuleLink = `-- name: InsertRuleLink :exec
-INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash)
-VALUES ($1, $2, $3, $4, $9::text[], $5, $6, $7, $8)
+INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash,
+  link_state, drift, unlinked_reason, panel_query_hash, checked_at, checked_board_version, checked_board_deleted)
+VALUES ($1, $2, $3, $4, $9::text[], $5, $6, $7, $8, $10::text, nullif($11::text, ''),
+  nullif($12::text, ''), $13::bytea,
+  CASE WHEN $10::text = 'unverified' THEN NULL ELSE now() END, $14::bigint, $15::boolean)
 `
 
 type InsertRuleLinkParams struct {
@@ -346,9 +349,16 @@ type InsertRuleLinkParams struct {
 	SourceQueryHash    []byte
 	RuleQueryHash      []byte
 	Refs               []string
+	State              string
+	Drift              string
+	Reason             string
+	PanelHash          []byte
+	Cv                 pgtype.Int8
+	Cd                 pgtype.Bool
 }
 
-// link_state takes its default, 'unverified'; the state columns are #579's.
+// A link row with the state the save computed (#579): checked_at now() unless unverified, and the
+// checked head (NULL while unverified).
 func (q *Queries) InsertRuleLink(ctx context.Context, arg InsertRuleLinkParams) error {
 	_, err := q.db.Exec(ctx, insertRuleLink,
 		arg.OrgID,
@@ -360,6 +370,12 @@ func (q *Queries) InsertRuleLink(ctx context.Context, arg InsertRuleLinkParams) 
 		arg.SourceQueryHash,
 		arg.RuleQueryHash,
 		arg.Refs,
+		arg.State,
+		arg.Drift,
+		arg.Reason,
+		arg.PanelHash,
+		arg.Cv,
+		arg.Cd,
 	)
 	return err
 }
@@ -504,12 +520,15 @@ func (q *Queries) ListRuleVersions(ctx context.Context, arg ListRuleVersionsPara
 const listRules = `-- name: ListRules :many
 SELECT r.id, r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS severity, r.head_version, r.paused, v.created_at,
        v.author_kind, v.author_id, v.author_name, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
-       lk.links, lk.boards,
+       lk.links, lk.boards, lk.drifted, lk.unlinked, lk.reason,
        st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
        r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 CROSS JOIN LATERAL (
-  SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards
+  SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards,
+         count(*) FILTER (WHERE l.link_state = 'drifted')::bigint AS drifted,
+         count(*) FILTER (WHERE l.link_state = 'unlinked')::bigint AS unlinked,
+         coalesce((array_agg(l.unlinked_reason ORDER BY l.board_uid, l.panel_id) FILTER (WHERE l.link_state = 'unlinked'))[1], '')::text AS reason
   FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) lk
 CROSS JOIN LATERAL (
   SELECT count(*) FILTER (WHERE i.state = 'pending')::bigint AS pending, count(*) FILTER (WHERE i.state = 'firing')::bigint AS firing,
@@ -542,7 +561,8 @@ WHERE r.org_id = $1 AND r.deleted_at IS NULL
   AND (coalesce(cardinality($10::text[]), 0) = 0 OR r.kind = ANY($10::text[]))
   AND (coalesce(cardinality($11::text[]), 0) = 0
        OR coalesce(v.spec->>'severity', '') = ANY($11::text[]))
-  AND ($12::text = '' OR ($12::text = 'linked') = (lk.links > 0))
+  AND CASE $12::text WHEN '' THEN true WHEN 'linked' THEN lk.links > 0 WHEN 'standalone' THEN lk.links = 0
+        WHEN 'unlinked' THEN lk.unlinked > 0 WHEN 'drifted' THEN lk.drifted > 0 ELSE false END
   AND ($13::timestamptz IS NULL OR v.created_at < $13::timestamptz
        OR (v.created_at = $13::timestamptz AND r.uid > $14::text))
 ORDER BY v.created_at DESC, r.uid
@@ -582,6 +602,9 @@ type ListRulesRow struct {
 	OwnerTeam       string
 	Links           int64
 	Boards          int64
+	Drifted         int64
+	Unlinked        int64
+	Reason          string
 	State           string
 	Pending         int64
 	Firing          int64
@@ -597,10 +620,10 @@ type ListRulesRow struct {
 // or a label value; strpos: % and _ are literal), board (a link row with the uid, of a live board
 // of the organisation), team (the head spec's ownerTeam), folder (the uid of the rule's folder),
 // kinds and severities (empty keeps every rule, #529), link (linked: at least one stored row;
-// standalone: none) and states (the rule state, #576 §4.6; empty keeps every rule); "" is absent.
+// standalone: none; unlinked or drifted: at least one row in that state, #579) and states (the rule state, #576 §4.6; empty keeps every rule); "" is absent.
 // Each row carries its non-normal instance counts, its state (paused, else the worst instance
-// state firing > error > nodata > pending > resolved, else normal) and its link rows and distinct
-// boards (lk). Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
+// state firing > error > nodata > pending > resolved, else normal) and its link rows, distinct
+// boards, drifted and unlinked rows and the reason of its first unlinked row by (board, panel) (lk). Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
 // rules the caller may read are listed (T11-024, #530): read_all, or a (read_ids[i],
 // read_teams[i]) pair matching the rule's id and its head's owner team in this snapshot.
 func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRulesRow, error) {
@@ -643,6 +666,9 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 			&i.OwnerTeam,
 			&i.Links,
 			&i.Boards,
+			&i.Drifted,
+			&i.Unlinked,
+			&i.Reason,
 			&i.State,
 			&i.Pending,
 			&i.Firing,
@@ -968,10 +994,14 @@ func (q *Queries) RuleBoardOptions(ctx context.Context, arg RuleBoardOptionsPara
 }
 
 const ruleFacets = `-- name: RuleFacets :one
-SELECT count(*) FILTER (WHERE lk.links > 0)::bigint AS linked, count(*) FILTER (WHERE lk.links = 0)::bigint AS standalone
+SELECT count(*) FILTER (WHERE lk.links > 0)::bigint AS linked, count(*) FILTER (WHERE lk.links = 0)::bigint AS standalone,
+       count(*) FILTER (WHERE lk.unlinked > 0)::bigint AS unlinked, count(*) FILTER (WHERE lk.drifted > 0)::bigint AS drifted
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 CROSS JOIN LATERAL (
-  SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards
+  SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards,
+         count(*) FILTER (WHERE l.link_state = 'drifted')::bigint AS drifted,
+         count(*) FILTER (WHERE l.link_state = 'unlinked')::bigint AS unlinked,
+         coalesce((array_agg(l.unlinked_reason ORDER BY l.board_uid, l.panel_id) FILTER (WHERE l.link_state = 'unlinked'))[1], '')::text AS reason
   FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) lk
 WHERE r.org_id = $1 AND r.deleted_at IS NULL
   AND ($2::boolean OR EXISTS (
@@ -1013,10 +1043,12 @@ type RuleFacetsParams struct {
 type RuleFacetsRow struct {
 	Linked     int64
 	Standalone int64
+	Unlinked   int64
+	Drifted    int64
 }
 
 // The link facets over the readable rules matching every filter of ListRules but link, states and
-// the cursor (#529).
+// the cursor (#529); unlinked and drifted count the rules with a row in that state (#579).
 func (q *Queries) RuleFacets(ctx context.Context, arg RuleFacetsParams) (RuleFacetsRow, error) {
 	row := q.db.QueryRow(ctx, ruleFacets,
 		arg.OrgID,
@@ -1031,7 +1063,12 @@ func (q *Queries) RuleFacets(ctx context.Context, arg RuleFacetsParams) (RuleFac
 		arg.Severities,
 	)
 	var i RuleFacetsRow
-	err := row.Scan(&i.Linked, &i.Standalone)
+	err := row.Scan(
+		&i.Linked,
+		&i.Standalone,
+		&i.Unlinked,
+		&i.Drifted,
+	)
 	return i, err
 }
 

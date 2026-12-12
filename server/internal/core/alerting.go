@@ -10,14 +10,14 @@ import (
 )
 
 // The alert rule store (#524 Part A, T16 §4.17, §5.3): rules are versioned documents like boards,
-// each with optional links to board panels. Part A stores links as rows whose state is
-// LinkUnverified; computing the other states is #579.
+// each with optional links to board panels. Each link row carries its state (Table 4.17a),
+// computed by the rule and board writers and the link sweeper (#579).
 
 // LinkState is the state of one link of a rule to a board panel (T16 Table 4.17a).
 type LinkState string
 
-// The link states. Part A writes only LinkUnverified: a link saved, not yet checked against its
-// board.
+// The link states (Table 4.17a): LinkUnverified is a link not yet checked against its board (a
+// board of a newer spec, or a row of the previous release), which the link sweeper retries.
 const (
 	LinkUnverified LinkState = "unverified"
 	LinkInSync     LinkState = "inSync"
@@ -26,14 +26,17 @@ const (
 )
 
 // LinkFilter is the link filter of the rule list (ALR-102): any rule, rules with at least one
-// stored link, or rules with none. The drifted and unlinked filters are #579.
+// stored link, rules with none, or rules with at least one link in the unlinked or drifted state
+// (#579).
 type LinkFilter string
 
-// The link filters of Part A.
+// The link filters.
 const (
 	LinkAny        LinkFilter = ""
 	LinkLinked     LinkFilter = "linked"
 	LinkStandalone LinkFilter = "standalone"
+	LinkUnlinkedF  LinkFilter = "unlinked"
+	LinkDriftedF   LinkFilter = "drifted"
 )
 
 // RuleSummary is a rule's head as the list shows it: Severity is the head spec's, Links the number
@@ -47,8 +50,9 @@ type RuleSummary struct {
 	Paused                     bool
 }
 
-// RuleLinkStatus is one stored link of a rule (RuleLinkStatus, T16 §5.3): Drift and Reason are
-// set by #579 only; BoardTitle is set when a live board of the organisation has the uid.
+// RuleLinkStatus is one stored link of a rule (RuleLinkStatus, T16 §5.3): Drift is set when the
+// state is drifted, Reason when it is unlinked; BoardTitle is set when a live board of the
+// organisation has the uid.
 type RuleLinkStatus struct {
 	Board, Panel  string
 	State         LinkState
@@ -71,11 +75,18 @@ type AlertRule struct {
 }
 
 // RuleFacets are the counts of the list's link values over the rules matching every filter but
-// link, states and the cursor (ALR-102).
-type RuleFacets struct{ Linked, Standalone int64 }
+// link, states and the cursor (ALR-102): Unlinked and Drifted count the rules with at least one
+// link in that state (subsets of Linked, #579).
+type RuleFacets struct{ Linked, Standalone, Unlinked, Drifted int64 }
 
-// RuleLinkSummary is a list row's links (#529): its stored link rows and their distinct boards.
-type RuleLinkSummary struct{ Count, Boards int64 }
+// RuleLinkSummary is a list row's links (#529): its stored link rows and their distinct boards,
+// the rows drifted and unlinked, and Reason, the reason of its first unlinked row by (board,
+// panel) ("" when none, #579).
+type RuleLinkSummary struct {
+	Count, Boards     int64
+	Drifted, Unlinked int64
+	Reason            string
+}
 
 // RuleCursor continues a rule list after the rule with this head time and uid (order: head time
 // descending, uid ascending).
@@ -282,7 +293,53 @@ type AlertRules interface {
 	// rc.Actor (#530 §4). ifMatch 0 is none. Reader is false when the caller detached by board
 	// write alone.
 	DetachLink(ctx context.Context, rc *RequestCtx, uid, board, panel string, ifMatch int64) (DetachResult, error)
+	// PinLink links the rule to a board panel, or to a new panel it adds to the board, as version
+	// n+1 when ifMatch equals its ETag (ALR-101, #579).
+	PinLink(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, p RulePin) (RuleSaveResult, error)
+	// LinkDrift is the rule's link to (board, panel) against the board head (ALR-096, #579).
+	LinkDrift(ctx context.Context, rc *RequestCtx, uid, board, panel string) (LinkDrift, error)
+	// ResyncLink copies the linked refs' queries from the board head into the rule as version n+1
+	// when ifMatch equals its ETag (ALR-096, #579); a link in sync is unchanged (Changed false).
+	ResyncLink(ctx context.Context, rc *RequestCtx, uid, board, panel string, ifMatch int64) (RuleSaveResult, error)
 }
+
+// RulePin is a pin's request (ALR-101, #579): link the rule to Board's existing Panel with Refs, or
+// (NewPanel) to a new panel added to Board showing the closure of the condition ref.
+type RulePin struct {
+	Board, Panel string
+	Refs         []string
+	NewPanel     bool
+}
+
+// LinkQuery is one side of a ref in a drift answer: its language and text.
+type LinkQuery struct{ Lang, Text string }
+
+// LinkDriftRef is one ref of the union of the rule's and the panel's closures of a link's refs
+// (#579): each side when it has the ref, and Same when both have it with equal language and text.
+type LinkDriftRef struct {
+	Ref         string
+	Rule, Panel *LinkQuery
+	Same        bool
+}
+
+// LinkDrift is a link's drift answer (ALR-096, #579): the link evaluated against the board head
+// (Status), the live head version (nil when the board is not live), the link's source, the rule's
+// and the panel's query hashes ("sha256:…"; PanelHash only when inSync or drifted), the refs and
+// the rule's ETag.
+type LinkDrift struct {
+	Status        RuleLinkStatus
+	BoardVersion  *int64
+	SourceVersion int64
+	SourceHash    string
+	RuleHash      string
+	PanelHash     *string
+	Refs          []LinkDriftRef
+	ETag          int64
+}
+
+// ErrLinkUnlinked is a re-sync of a link whose state is unlinked (409, #579): the board, the
+// panel or a linked ref is gone.
+var ErrLinkUnlinked = errors.New("alert rule link is unlinked")
 
 // DetachResult is a detach's outcome: the save for a caller who may read the rule (Reader), else
 // zero.
