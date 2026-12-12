@@ -25,6 +25,8 @@ type OrgTx struct {
 	org core.OrgID
 	// auditLocked is set by AppendAudit: the transaction holds the organisation's audit lock.
 	auditLocked bool
+	// linkLocked is set by LockLinkBoards: the transaction holds its boards' link locks (#579).
+	linkLocked bool
 }
 
 func pgUUID(u [16]byte) pgtype.UUID { return pgtype.UUID{Bytes: u, Valid: true} }
