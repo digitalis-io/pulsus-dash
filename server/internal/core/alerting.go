@@ -124,6 +124,11 @@ const (
 // RuleOptionsMax is the largest page of filter options.
 const RuleOptionsMax = 50
 
+// RuleOptionsDeadline bounds a whole filter options request (#529 review r1 #2, r2): the readable
+// set, the transaction, every page and every authoriser call. The route starts it before anything
+// is asked; past it the request answers 503 with no items.
+const RuleOptionsDeadline = 5 * time.Second
+
 // RuleOption is one filter option (#529): a team is {team, team, ""}; a folder {uid, title, uid};
 // a board {uid, title, "‹folder title› · ‹uid›"} (live boards only). Sort is the keyset key with
 // Value: the team, or the folder's or board's title. Refs are the first three readable rules
@@ -226,7 +231,8 @@ type AlertRules interface {
 	ListRules(ctx context.Context, rc *RequestCtx, f RuleFilter) ([]RuleListItem, *RuleCursor, RuleFacets, error)
 	// RuleFilterOptions is a page of the boards, teams or folders of the readable rules (#529):
 	// each kept only while a rule carrying it passes the read check, a board also only while the
-	// caller holds board.read on it. next is nil on the last page.
+	// caller holds board.read on it. next is nil on the last page. It runs under ctx's deadline
+	// (the route's RuleOptionsDeadline); a ctx without one gets RuleOptionsDeadline.
 	RuleFilterOptions(ctx context.Context, rc *RequestCtx, q RuleOptionsQuery) ([]RuleOption, *RuleOptionCursor, error)
 	GetRule(ctx context.Context, rc *RequestCtx, uid string) (AlertRule, error)
 	// CreateRuleKeyed creates a rule at version 1 and answers the 201 body render makes of it.

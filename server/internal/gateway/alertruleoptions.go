@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -101,7 +102,8 @@ func ruleOptionsParams(r *http.Request) (core.RuleOptionsQuery, *reqError) {
 }
 
 // options answers GET /alerting/rule-filter-options (alert.rule.read): 400 before anything is read,
-// then the page over the caller's readable rules; errors as the list's.
+// then the page over the caller's readable rules, all under one core.RuleOptionsDeadline; errors
+// as the list's (a passed deadline is 503 with no items).
 func (a *ruleRoutes) options(w http.ResponseWriter, r *http.Request) {
 	q, e := ruleOptionsParams(r)
 	if e != nil {
@@ -111,17 +113,25 @@ func (a *ruleRoutes) options(w http.ResponseWriter, r *http.Request) {
 	if !a.available(w) {
 		return
 	}
-	set, err := readable(r.Context(), a.d)
-	if err != nil {
-		a.fail(r.Context(), w, "options", err, nil)
-		return
+	// One deadline over the whole request (review r2): the readable set, then the service's
+	// transaction, pages and checks, which run under this ctx.
+	ctx, cancel := context.WithTimeout(r.Context(), core.RuleOptionsDeadline)
+	defer cancel()
+	set, err := readable(ctx, a.d)
+	if err == nil {
+		q.Readable = set
+		var items []core.RuleOption
+		var next *core.RuleOptionCursor
+		if items, next, err = a.d.AlertRules.RuleFilterOptions(ctx, ruleRC(ctx), q); err == nil {
+			writeOptions(w, items, next)
+			return
+		}
 	}
-	q.Readable = set
-	items, next, err := a.d.AlertRules.RuleFilterOptions(r.Context(), ruleRC(r.Context()), q)
-	if err != nil {
-		a.fail(r.Context(), w, "options", err, nil)
-		return
-	}
+	a.fail(ctx, w, "options", err, nil)
+}
+
+// writeOptions writes a 200 page of options: value, label and detail; next when set.
+func writeOptions(w http.ResponseWriter, items []core.RuleOption, next *core.RuleOptionCursor) {
 	out := ruleOptionsJSON{Items: make([]ruleOptionJSON, 0, len(items))}
 	for _, o := range items {
 		out.Items = append(out.Items, ruleOptionJSON{Value: o.Value, Label: o.Label, Detail: o.Detail})
