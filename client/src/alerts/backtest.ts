@@ -334,7 +334,15 @@ export function useBacktestContext(i: ContextInputs | null): BacktestContextRun 
 }
 
 /** A backtest's state. */
-export type BacktestStatus = 'idle' | 'loading' | 'tooManyTicks' | 'noData' | 'error' | 'ready';
+export type BacktestStatus =
+  | 'idle'
+  | 'loading'
+  | 'tooManyTicks'
+  | 'noData'
+  | 'error'
+  | 'contextLoading'
+  | 'contextError'
+  | 'ready';
 
 export interface BacktestRun {
   readonly status: BacktestStatus;
@@ -439,8 +447,8 @@ export function useBacktest(
     if (simulation === null || data === null) return null;
     return figuresOf(simulation, data, {
       history: ctx?.history ?? { available: false },
-      groups: ctx?.groups ?? [],
-      seriesGroups: ctx?.seriesGroups ?? [],
+      routing: ctx === null ? null : { groups: ctx.groups, seriesGroups: ctx.seriesGroups },
+      ruleLabels: {},
       notify,
     });
   }, [simulation, data, ctx, notify]);

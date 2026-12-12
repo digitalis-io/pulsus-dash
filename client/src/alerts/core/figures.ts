@@ -61,14 +61,23 @@ export interface Figures {
   readonly incidents: number | null;
   readonly unmatchedFirings: number;
   readonly medianLeadMs: number | null;
-  readonly pagesPerMonth: number;
+  /** null while the routing is unknown (a notifying rule); 0 when the rule does not notify. */
+  readonly pagesPerMonth: number | null;
+}
+
+/** The routing groups of the instances. */
+export interface Routing {
+  readonly groups: readonly Group[];
+  /** Per series, then the placeholder's last: the group indexes. */
+  readonly seriesGroups: readonly (readonly number[])[];
 }
 
 export interface FiguresContext {
   readonly history: IncidentHistory;
-  readonly groups: readonly Group[];
-  /** Per series, then the placeholder's last: the group indexes. */
-  readonly seriesGroups: readonly (readonly number[])[];
+  /** null while the routing is unknown (the context loading, failed or not asked). */
+  readonly routing: Routing | null;
+  /** The rule's labels, merged over each instance's series labels (the placeholder has only them). */
+  readonly ruleLabels: Readonly<Record<string, string>>;
   readonly notify: boolean;
 }
 
@@ -184,15 +193,16 @@ function pages(s: Simulation, d: BacktestData, ctx: FiguresContext, windowEnd: n
       recs[at] = r;
     }
   });
-  const lists: number[][] = ctx.groups.map(() => []);
+  const routing = ctx.routing ?? { groups: [], seriesGroups: [] };
+  const lists: number[][] = routing.groups.map(() => []);
   const groupsOf = s.runs.map(
-    (run) => ctx.seriesGroups[run.series < 0 ? d.series.length : run.series] ?? [],
+    (run) => routing.seriesGroups[run.series < 0 ? d.series.length : run.series] ?? [],
   );
   for (let e = 0; e < total; e++) {
     for (const g of groupsOf[member[e] ?? 0] ?? []) lists[g]?.push(e);
   }
   let n = 0;
-  ctx.groups.forEach((g, gi) => {
+  routing.groups.forEach((g, gi) => {
     n += groupPages(g, lists[gi] ?? [], member, recs, windowEnd);
   });
   return n;

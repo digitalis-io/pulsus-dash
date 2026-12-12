@@ -42,7 +42,13 @@ function day(labels: readonly Record<string, string>[]): BacktestData {
 const G: Group = { key: 'g', waitMs: 30_000, intervalMs: 5 * MIN, repeatMs: 4 * 60 * MIN };
 
 function ctx(over: Partial<FiguresContext>): FiguresContext {
-  return { history: { available: false }, groups: [], seriesGroups: [], notify: true, ...over };
+  return {
+    history: { available: false },
+    routing: { groups: [], seriesGroups: [] },
+    ruleLabels: {},
+    notify: true,
+    ...over,
+  };
 }
 
 describe('backtest figures (ALR-011)', () => {
@@ -110,7 +116,7 @@ describe('backtest figures (ALR-011)', () => {
         { series: 1, records: firing(at(10, 2), at(10, 10)) },
       ],
     };
-    const c = ctx({ groups: [G], seriesGroups: [[0], [0], [0]] });
+    const c = ctx({ routing: { groups: [G], seriesGroups: [[0], [0], [0]] } });
     // Pages at 10:00:30, 10:05:30 (B joined) and 10:10:30 (B left): 3 a day.
     expect(figures(sim, d, c).pagesPerMonth).toBe(90);
     expect(figures(sim, d, { ...c, notify: false }).pagesPerMonth).toBe(0);
@@ -121,7 +127,9 @@ describe('backtest figures (ALR-011)', () => {
     expect(contextSeries(d)).toEqual([{}]);
     const sim = simulate(prepare(d), coreRule({ noData: 'alert' }));
     // NoData from 00:00: a page at 00:00:30, then every 4 h to 20:00:30: 6 a day.
-    expect(figures(sim, d, ctx({ groups: [G], seriesGroups: [[0]] })).pagesPerMonth).toBe(180);
+    expect(
+      figures(sim, d, ctx({ routing: { groups: [G], seriesGroups: [[0]] } })).pagesPerMonth,
+    ).toBe(180);
   });
 
   it('pages: placeholder then series', () => {
@@ -138,7 +146,66 @@ describe('backtest figures (ALR-011)', () => {
     expect(contextSeries(d)).toEqual([{ team: 'a' }, {}]);
     const sim = simulate(prepare(d), coreRule({}));
     // Group 1 (the placeholder): NoData 00:00 to 00:10, one page; group 0: A 00:30 to 00:40, one.
-    const f = figures(sim, d, ctx({ groups: [G, { ...G, key: 'h' }], seriesGroups: [[0], [1]] }));
+    const f = figures(
+      sim,
+      d,
+      ctx({ routing: { groups: [G, { ...G, key: 'h' }], seriesGroups: [[0], [1]] } }),
+    );
     expect(f.pagesPerMonth).toBe(60);
+  });
+
+  it('figures: rule entity_id adds and overrides (review r1 #2)', () => {
+    // The instances' entities are the context route's: the rule's labels over the series'.
+    const d = day([{ entity_id: 'a' }, {}]);
+    const sim: Simulation = {
+      runs: [
+        { series: -1, records: firing(at(2, 0), at(2, 10)) },
+        { series: 0, records: firing(at(10, 0), at(10, 20)) },
+        { series: 1, records: firing(at(14, 0), at(14, 5)) },
+      ],
+    };
+    const inc = (id: string, h: number, entities: string[]) => ({
+      id,
+      startMs: at(h, 25),
+      endMs: at(h, 50),
+      entities,
+    });
+    const history = (incidents: ReturnType<typeof inc>[]) =>
+      ({ available: true, truncated: false, incidents }) as const;
+    // No rule entity: series 1 and the placeholder have none, so they match any incident.
+    const plain = figures(sim, d, ctx({ history: history([inc('i', 14, ['y'])]) }));
+    expect([plain.matched, plain.unmatchedFirings]).toEqual([1, 2]);
+    // Added: the rule's entity_id x is series 1's and the placeholder's; y no longer matches.
+    const added = figures(
+      sim,
+      d,
+      ctx({
+        ruleLabels: { entity_id: 'x' },
+        history: history([inc('i', 14, ['y']), inc('j', 2, ['x'])]),
+      }),
+    );
+    expect([added.matched, added.incidents, added.unmatchedFirings]).toEqual([1, 2, 2]);
+    // Overridden: series 0's entity a becomes x.
+    const over = figures(
+      sim,
+      d,
+      ctx({ ruleLabels: { entity_id: 'x' }, history: history([inc('i', 10, ['a'])]) }),
+    );
+    expect([over.matched, over.unmatchedFirings]).toEqual([0, 3]);
+    const overX = figures(
+      sim,
+      d,
+      ctx({ ruleLabels: { entity_id: 'x' }, history: history([inc('i', 10, ['x'])]) }),
+    );
+    expect([overX.matched, overX.medianLeadMs]).toEqual([1, 25 * MIN]);
+  });
+
+  it('figures: no routing (review r1 #1)', () => {
+    const d = day([{ s: 'A' }]);
+    const sim: Simulation = { runs: [{ series: 0, records: firing(at(10, 0), at(10, 40)) }] };
+    const f = figures(sim, d, ctx({ routing: null }));
+    expect(f.fired).toBe(1);
+    expect(f.pagesPerMonth).toBeNull();
+    expect(figures(sim, d, ctx({ routing: null, notify: false })).pagesPerMonth).toBe(0);
   });
 });

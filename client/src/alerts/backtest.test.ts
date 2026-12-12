@@ -9,11 +9,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Api } from '../api/Api';
 import { StubApi } from '../api/StubApi';
 import { offsetGrid, stubBacktestChunk, stubBacktestContext } from '../api/stub/backtest';
-import type {
-  BacktestChunk,
-  BacktestChunkRequest,
-  BacktestContextRequest,
-  PreviewDraft,
+import {
+  ApiError,
+  type BacktestChunk,
+  type BacktestChunkRequest,
+  type BacktestContext,
+  type BacktestContextRequest,
+  type PreviewDraft,
 } from '../api/types';
 import { ApiContext } from '../app/providers';
 import type { RangeResult } from '../data/decode';
@@ -23,10 +25,12 @@ import {
   chunksOf,
   fetchBacktest,
   joinChunks,
+  useBacktest,
   useBacktestContext,
   type ContextInputs,
 } from './backtest';
 import { prepare, simulate, simulateNaive, tickInputs, type BacktestData } from './core/simulate';
+import { emptyDraft, type RuleDraft } from './draft';
 
 const MIN = 60_000;
 const DAY = 1_440 * MIN;
@@ -324,5 +328,87 @@ describe('backtest simulation over joined data (#578 §4.2)', () => {
       'resolved',
       'resolved',
     ]);
+  });
+});
+
+describe('backtest hook context states (review r1 #1)', () => {
+  const ONE_DAY = { fromMs: T0, toMs: T0 + 2 * 60 * MIN };
+  function draftOf(title: string): RuleDraft {
+    const base = emptyDraft('demo', 'demo', 'payments');
+    return {
+      ...base,
+      title,
+      queries: [{ ref: 'A', kind: 'query', text: 'up' }],
+      condition: { ...base.condition, type: 'threshold', op: 'above', value: '0' },
+      for: '0',
+    };
+  }
+  function setup(context: (body: BacktestContextRequest) => Promise<BacktestContext>) {
+    const api = new StubApi();
+    const ctx = vi.spyOn(api, 'backtestContext').mockImplementation(context);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        ApiContext.Provider,
+        { value: api },
+        createElement(QueryClientProvider, { client: qc }, children),
+      );
+    return { wrapper, ctx };
+  }
+
+  it('context loading', async () => {
+    const { wrapper, ctx } = setup(() => new Promise<BacktestContext>(() => undefined));
+    const { result } = renderHook(
+      () => useBacktest(draftOf('Checkout'), 'payments', null, ONE_DAY),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.figures).not.toBeNull();
+    });
+    expect(ctx).toHaveBeenCalled();
+    expect(result.current.status).toBe('contextLoading');
+    expect(result.current.figures?.fired).toBeGreaterThan(0);
+    expect(result.current.figures?.pagesPerMonth).toBeNull();
+    expect(result.current.figures?.matched).toBeNull();
+    expect(result.current.figures?.medianLeadMs).toBeNull();
+  });
+
+  it('context failed', async () => {
+    const boom = new ApiError('unavailable', 'policy store down');
+    const { wrapper } = setup(() => Promise.reject(boom));
+    const { result } = renderHook(
+      () => useBacktest(draftOf('Checkout'), 'payments', null, ONE_DAY),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.status).toBe('contextError');
+    });
+    expect(result.current.error).toBe(boom);
+    expect(result.current.figures?.fired).toBeGreaterThan(0);
+    expect(result.current.figures?.pagesPerMonth).toBeNull();
+  });
+
+  it('context not asked without a title', async () => {
+    const { wrapper, ctx } = setup((b) => Promise.resolve(stubBacktestContext(b)));
+    const { result } = renderHook(() => useBacktest(draftOf(''), 'payments', null, ONE_DAY), {
+      wrapper,
+    });
+    await waitFor(() => {
+      expect(result.current.figures).not.toBeNull();
+    });
+    expect(ctx).not.toHaveBeenCalled();
+    expect(result.current.figures?.pagesPerMonth).toBeNull();
+  });
+
+  it('context ready', async () => {
+    const { wrapper } = setup((b) => Promise.resolve(stubBacktestContext(b)));
+    const { result } = renderHook(
+      () => useBacktest(draftOf('Checkout'), 'payments', null, ONE_DAY),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+    });
+    expect(typeof result.current.figures?.pagesPerMonth).toBe('number');
   });
 });
