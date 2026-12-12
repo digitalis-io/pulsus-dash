@@ -188,9 +188,42 @@ A fanned-out variable must be the whole value of a positive matcher, `{service="
 `{service=~"$service"}`. Any other use is refused when the rule is saved
 (`rule.fanout.partialUse`).
 
-Link states (in sync, drifted, unlinked) and re-sync are
-[#579](https://github.com/digitalis-io/pulsus-dash/issues/579); until then every link reads
-`unverified`. The panel badges, alert lines and alert lanes are
+### Link states
+
+Each link says whether it still matches its chart. The server checks it when the rule is saved and
+whenever the board is saved or deleted:
+
+| State | Means | What to do |
+|---|---|---|
+| **In sync** | The chart shows the rule's query | Nothing |
+| **≠ Drifted** · panel | The chart's query was edited after the rule was made | Re-sync the rule from the chart, or keep the rule's own query |
+| **≠ Drifted** · rule | The rule's query was edited, or it was pinned to a chart with another query | Re-sync from the chart, or detach |
+| **≠ Drifted** · both | Both changed | As above |
+| **Unlinked** · board deleted, panel removed, query removed or board missing | The board, the chart or one of the queries the link covers is gone | Restore the chart, or detach the link |
+| **Unverified** | Not checked yet (during an upgrade, or the board was saved by a newer version) | Nothing: it is checked again within minutes |
+
+Only the query text and its language count: a legend, the visualisation or thresholds never make a
+link drift. A drifted or unlinked rule keeps evaluating its own queries, keeps its alerts and its
+state, and is never paused, deleted or changed by a board edit; an unlinked rule is simply not shown
+on any board. Restoring the chart, or an earlier version of the board, puts the link back in sync.
+Duplicating a board or a chart does not copy its links.
+
+**Re-sync** copies the chart's current queries into the rule as its next version: each query the
+link covers takes the chart's text and language, keeping its rate and step; the rule's variables,
+filters and fan-out are kept, and evaluation starts using the new query at its next tick. It is
+refused when:
+
+- the link is unlinked (the chart is not on the board);
+- the chart uses a board variable the rule does not bind (save the rule with that variable bound
+  first) (`rule.resync.var.unbound`);
+- the chart's queries would make the rule invalid, for example PromQL and LogQL in one rule
+  (`rule.queries.lang.mixed`);
+- your data scope does not cover the new query;
+- someone saved the rule since you read it (reload and try again).
+
+A rule already in sync is left unchanged. The **Drift**, **Compare** and **Re-sync** screens are
+[#674](https://github.com/digitalis-io/pulsus-dash/issues/674); the server routes are in the
+[rule link lifecycle](../server/rule-link-lifecycle.md). The panel badges, alert lines and alert lanes are
 [#526](https://github.com/digitalis-io/pulsus-dash/issues/526); making and editing a rule on the
 chart is described in [alerts on panels](#alerts-on-panels). A rule written in the
 [rule editor](#writing-a-rule-in-the-app) is pinned to a chart, or detached from one, by saving it
@@ -229,7 +262,9 @@ Back undoes the last change.
 - **Search** matches a title, a query text (`http_requests_total`), a label name or a label value,
   without regard to case.
 - **All**, **Linked** and **Standalone** keep the rules with at least one link to a chart, or
-  none. Each shows how many rules it would list with the other filters as they are.
+  none; **Unlinked** and **Drifted** keep the rules with a link in that
+  [state](#link-states). Each shows how many rules it would list with the other filters as they
+  are.
 - **Board** keeps the rules linked to one board. Type part of its title or uid; boards with the same
   title show their folder and uid beneath (`Checkout`, `Root · co-60`). **Team** keeps the rules of
   one owner team, and **Folder** those in one folder. The lists show only boards, teams and
@@ -239,11 +274,12 @@ Back undoes the last change.
   **State** keeps the rules in one state ([states](#states)).
 - **Clear filters** removes the board, team, folder, kind and severity filters at once.
 
-The **Links** column reads **Standalone**, **1 board** or **‹n› boards**: how many different boards
-the rule's links point at. Whether each link still matches its chart, and the **Unlinked** and
-**Drifted** filters, come with
-[#579](https://github.com/digitalis-io/pulsus-dash/issues/579). A filter that matches nothing, or
-names a board, team or folder you cannot see, shows **No rule matches**.
+The **Links** column reads **≠ Drifted** when one of the rule's links drifted, else
+**Unlinked · ‹reason›** when one is unlinked (the first by board and chart), else **Standalone**,
+**1 board** or **‹n› boards**: how many different boards the rule's links point at
+([link states](#link-states)). **Unlinked** and **Drifted** beside the link facets keep the rules
+with at least one link in that state, with their counts. A filter that matches nothing, or names a
+board, team or folder you cannot see, shows **No rule matches**.
 
 ### The editor
 
@@ -276,6 +312,15 @@ or without the condition's query is shown but cannot be chosen. Pinning saves th
 version with only its links changed; **Detach** removes one link the same way, **Detach all** every link in one save, and a rule
 with no link is standalone again. While a pin, detach or create is saving, the rule cannot be edited. A rule can be pinned to at most 8 charts. With unsaved changes, Pin and
 Detach say **Save your changes first**.
+
+A pin can also add a new chart to the board for the rule (the API's `newPanel`; its screen is
+[#627](https://github.com/digitalis-io/pulsus-dash/issues/627)): a line chart titled as the rule,
+showing the query its condition reads, below the last chart of the board's first section. That saves
+the board as its next version, so someone editing the board at the same time is asked to reload.
+It needs permission to edit the board. A pin is refused when the board does not exist, the chart
+is not on it or shows no PromQL or LogQL query, the chart's language is not the rule's, the chart
+lacks a query the link covers, the rule already has 8 links or is linked to that chart, or (for a
+new chart) the board has 200 charts.
 
 ### When someone else saved first
 
@@ -981,7 +1026,8 @@ here.
 | Heartbeat (dead-man's switch), per organisation and for the deployment | available ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) |
 | The alert pack (self-alerts on leader and clock problems) | coming, [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
 | Backtest | coming, [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
-| Link states, drift and re-sync | coming, [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
+| Link states, the Unlinked and Drifted filters, and the pin, drift and re-sync API | available ([link states](#link-states)) |
+| Drift, Compare and Re-sync screens | coming, [#674](https://github.com/digitalis-io/pulsus-dash/issues/674) |
 | Anomaly and SLO conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
 | Linked rules on board panels: badge, list, menu, Inspector, detach | available ([alerts on panels](#alerts-on-panels)) |
 | The alert line, lanes, ⚠/✓ marks and problem series on panel charts | coming, [#526](https://github.com/digitalis-io/pulsus-dash/issues/526) |

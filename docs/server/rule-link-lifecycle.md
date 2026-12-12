@@ -1,0 +1,189 @@
+# Rule link lifecycle
+
+A rule's links to board panels carry a state: in sync with the panel, drifted from it, or unlinked
+from it (T16 Table 4.17a). This page covers how the server computes and keeps that state, the
+lock order of the writers, the link sweeper, and the three link routes: pin, drift and re-sync
+(#579). The rule store itself is in [Alert rules API](alert-rules-api.md); the link hash is in
+[Alert rules API § Links](alert-rules-api.md#links).
+
+The code is `server/internal/linkstate` (the evaluation, the writers and the sweeper),
+`server/internal/store/linkstate.go` with `server/queries/linkstate.sql` (the statements),
+`server/internal/alerting/rules/links.go` (the routes' service) and
+`server/internal/gateway/alertrulelinks.go` (the handlers).
+
+## States
+
+Each row of `alert_rule_links` holds `link_state`, `drift` or `unlinked_reason`, the panel-side
+hash, `checked_at` (display only) and the **checked head**: the board state the row was computed
+from, `(checked_board_version, checked_board_deleted)` (migration 26). `linkstate.Evaluate` is a
+pure function of the board head and the link; the first match wins:
+
+| Board head | State | Checked head |
+|---|---|---|
+| No board of the organisation has the uid | `unlinked` · `boardMissing` | `(0, false)` |
+| The board is soft-deleted | `unlinked` · `boardDeleted` | `(head version, true)` |
+| The head spec is of a newer schema than this build reads | `unverified` | NULL |
+| No panel with the id, top-level or in any section (collapsed too) | `unlinked` · `panelRemoved` | `(head version, false)` |
+| The panel's closure of the link's refs lacks a ref (a widget too) | `unlinked` · `refRemoved` | `(head version, false)` |
+| panel hash p, source hash s, rule hash r: p = s = r | `inSync` | `(head version, false)` |
+| p ≠ s, r = s | `drifted` · `panel` | `(head version, false)` |
+| p = s, r ≠ s | `drifted` · `rule` | `(head version, false)` |
+| p ≠ s, r ≠ s (p = r included) | `drifted` · `both` | `(head version, false)` |
+
+The panel hash is the query hash of the panel's queries (its one `query` as ref A, else its
+`queries`) over the link's refs; a legend, the visualisation or thresholds never change it.
+`unverified` is a link not yet checked: the board is of a newer spec (the next release's), or the
+row was written by the previous release. It is the only state with no checked head, and the
+sweeper retries it.
+
+## When rows are recomputed
+
+| Writer | What it does |
+|---|---|
+| Rule create, save, detach, pin, re-sync, delete | Rewrites the rule's rows (`linkstate.RuleRows`), each evaluated against its board's head; a delete deletes them |
+| Board create, save that moves the head, delete | Recomputes every row of the board (`linkstate.RecomputeBoard`) after the head moved: no audit event, no notification (no rule changes, T16-030) |
+| Pin to a new panel | Saves the board as version n+1, then recomputes the board's other rows |
+| The sweeper | Recomputes a board whose rows' checked head is not its committed head |
+
+A save of an unchanged board, a 409 and a version restore that saves nothing recompute nothing; a
+version restore is a save. A duplicated board or panel gets new uids and panel ids, so it has no
+rows (T16-033). Board and panel operations never delete, pause, re-own or change a rule.
+
+## Lock order
+
+Every writer of a board's link rows takes that board's **link lock**: a transaction-scoped
+advisory lock on (organisation, board uid), `pg_advisory_xact_lock(hashtextextended(
+'pulsus.boardlinks:' || org || ':' || uid, 0))`. It serialises a board's creation against a link to
+its uid, which no row lock can (there is no board row yet).
+
+| Writer | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| Rule writes (delete included) | the rule's row (`LockRule`; none on create) | a pin to a new panel: the board's row (`LockBoard`) | `LockLinkBoards(S)` | rewrite the rule's rows |
+| Board save, delete, create; the sweeper | the board's row (create: its insert; sweeper: none) | — | `LockLinkBoards([uid])` | `SetLinkStates` |
+
+S is the rule's boards: create, the new links' boards; save, the head's and the new links'; detach,
+re-sync and delete, the head's (a link not on the head is 404 first); pin, the head's and the
+target. Three invariants make the order deadlock-free: `LockLinkBoards` is called once per
+transaction (a second call is an error) and takes the distinct uids in byte order; a board's row
+lock is only ever taken before it; and no board is read for a state before it. A board writer
+never waits for a rule's row lock.
+
+The race of a board's creation and a rule linking its uid ends right either way: when the rule
+takes the lock first it reads the board as missing (`boardMissing`) and commits, and the create,
+waiting on the lock, then recomputes the row in sync; when the create takes it first the rule
+waits and reads the created board.
+
+## The sweeper
+
+`linkstate.Sweeper` runs on every replica, without a lease (`serve` starts it): a pass at start,
+then one every 10 minutes. Its passes are idempotent, so several replicas sweeping at once only
+repeat work.
+
+- **Stale rows.** A board is stale when a row's checked head is not the board's committed head
+  (`StaleLinkBoards`): NULL (unverified, or written by the previous release), an older version, or
+  another deleted flag. No timestamp is compared, so rows a previous release wrote or a board it
+  saved or deleted (it recomputes nothing) are fixed whatever the commit order.
+- **Pages.** Per organisation (those with a live rule), stale boards are read 100 at a time in uid
+  order from a cursor that moves past every board returned, whatever its outcome; a short page
+  resets the cursor and ends the organisation's pass.
+- **Budget.** A pass evaluates at most 500 boards per organisation, one transaction each
+  (`RecomputeBoard`, 30 s).
+- **Backoff.** A board whose evaluation fails or leaves a row unverified is not evaluated again
+  before `now + min(10 min · 2^fails, 6 h)`; a success clears it. A board it cannot evaluate never
+  starves the boards after it.
+- **State.** The cursors and backoffs are in memory; a restart resets them. Failures are logged
+  with their SQLSTATE only (`link sweep: board failed`, `op=link_sweep`).
+
+## Pin
+
+`POST /api/dash/v1/alerting/rules/{uid}/links` with `If-Match` and an `AlertRulePin`
+`{board, panel?, refs?, newPanel?}` (ALR-101). One transaction, in order:
+
+1. The rule's row lock and head; a rule the caller cannot read is 404.
+2. `alert.rule.write` on its team (else 403).
+3. `board.read` on the board, and `board.write` for a new panel (else 403 with the board at
+   `/board`).
+4. The ETag (409 with `current`) and `managed_by` (409 `managed`).
+5. The pin's own rules, then (a new panel: the board's row lock) the link locks and the board's
+   rules.
+
+**An existing panel** is linked `{board, panel, refs, origin: false, source: {head version, panel
+hash}}`; the rule's queries, owner team and folder are unchanged.
+
+**A new panel** (`newPanel: true`; the board's ETag is not asked) is added to the board: id `al-` and
+8 characters of `[a-z0-9]` new to the board and its link rows (5 tries), titled as the rule, a
+`line` panel showing the closure of the condition ref (one query as `query`, 2 to 4 as `queries`),
+`{x: 0, y: below the last panel, w: 12, h: 8}` in the first section, else among the top-level
+panels. The board passes `spec.ParseBoard` again (a failure is 503) and is saved as version n+1
+with the message "pinned alert rule ‹uid›" and a `board.update` audit event; the link is
+`{panel id, [condition ref], origin: false, source: {n+1, panel hash}}`. A board editor with the
+board open gets 409 on their next save and reloads it.
+
+Both forms save the rule as version n+1 authored by the caller, whose diff touches `/links` only
+(T16-030), with an `alert_rule.pin` audit event and a `dash_alerting_rules` notification.
+
+| Field error (400 `invalid pin`, the first) | When |
+|---|---|
+| `rule.json.*` at its pointer | The body is not a closed `AlertRulePin`; a board or panel off `^[a-z0-9-]{1,40}$`, refs not 1 to 4 unique of A–D, or `newPanel` other than `true` is `rule.json.type` |
+| `"" rule.pin.target.invalid` | Both or neither of `panel` and `newPanel` |
+| `/refs rule.pin.refs.required` / `.unexpected` | `panel` without `refs`; `newPanel` with `refs` |
+| `/refs/j rule.pin.ref.unknown` | The rule has no query with that ref |
+| `"" rule.pin.links.tooMany` | The rule has 8 links already |
+| `/panel rule.pin.duplicate` | The rule is linked to that panel already |
+| `/board rule.pin.board.unknown` | No live board has the uid |
+| `/panel rule.pin.panel.unknown` / `.notData` | No panel with the id; a panel without a PromQL or LogQL query (a widget) |
+| `/panel rule.pin.lang.mismatch` | The panel's first data language is not the rule's |
+| `/refs/j rule.pin.panel.refMissing` | The panel's closure lacks the ref |
+| `/board rule.pin.board.full` | A new panel on a board of 200 panels |
+
+## Drift
+
+`GET …/rules/{uid}/links/{board}/{panel}/drift` (ALR-096) answers `AlertRuleLinkDrift`, read in one
+`READ ONLY` snapshot: the link evaluated against the board head now (`link`), `boardVersion` (the
+live head; absent for a deleted or missing board), the link's `source`, `ruleHash`, `panelHash`
+(when in sync or drifted) and `refs`: the union by ref of the rule's and the panel's closures of the
+link's refs, each with `rule` and `panel` `{lang, text}` (the panel's side when it has one) and
+`same`. The `ETag` is the rule's, for the re-sync that follows. Order: the rule (404 when unknown or
+unreadable), the link on its head (404), `board.read` (403).
+
+## Re-sync
+
+`POST …/rules/{uid}/links/{board}/{panel}/resync` with `If-Match` (ALR-096). The checks are the
+pin's steps 1 to 4 with `board.read` only, then:
+
+| Step | What happens |
+|---|---|
+| 1 | A link not on the head is 404. The link locks, then the evaluation: `unlinked` is 409 `conflict` (`hint.reason` `unlinked`, "the linked panel is not on the board"); `unverified` is 503 (a board of a newer spec); `inSync` answers `changed: false` and writes nothing |
+| 2 | Each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (`rate` and `planStepMs` kept; a ref the rule lacks is appended); the link's source becomes the head version and panel hash; `vars`, `varAll`, `fanOut` and `filters` are kept |
+| 3 | A board variable that is not a key of `vars` and is used in a changed query: 400 `rule.resync.var.unbound` at `/queries/<i>/text` |
+| 4 | The rule's spec validation (400, pointers relative to the spec, e.g. `rule.queries.lang.mixed`), then the data scope (403 `scope_denied`, T16-036) |
+| 5 | Saved as version n+1 (`alert_rule.resync`), the link in sync, and a notification: the evaluator re-plans the queries (T16-031) |
+
+Any refusal writes nothing.
+
+## Rolling upgrade
+
+Migration 26 adds the two checked-head columns, nullable, with two CHECKs added `NOT VALID` and
+validated by `migrate` afterwards. The previous release (schema 25) serves this schema: its link
+rows carry no checked head and its board saves recompute nothing, and the sweeper fixes both. It
+must be the release deployed before schema 26 is applied ([deploy](../operations/deploy.md#migrations-and-releases)).
+`TestRuleLinksOldBinary` (`make itest-old-binary`) runs the previous release's rule list, create,
+PUT with a link and board save beside this one, and sees its rows swept.
+
+## Tests
+
+`unit:link-state` (`TestEvaluate`); `itest:rule-link-lifecycle`: the rule-side tests in
+`server/internal/alerting/rules/links_itest_test.go`, the board race and lock order in
+`server/internal/boards/links_itest_test.go`, the sweeper in
+`server/internal/linkstate/sweep_itest_test.go`; `itest:rule-list-filters`
+(`TestListLinkFacets`); `unit:rule-link-routes` (`TestRuleLinkRoutes`); `unit:rule-permission-declared`;
+`TestRuleLinksOldBinary`.
+
+## Designs
+
+[T16](../../designs/technical/T16-alert-evaluator.md) §4.17, Table 4.17a, T16-030 to T16-033,
+T16-036 and §5.3; [T11](../../designs/technical/T11-postgres-schema.md) §4.6;
+[ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md);
+[ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) (the notification on pin and
+re-sync only); ALR-088, ALR-096, ALR-097, ALR-101 to ALR-104 in
+[07](../../designs/product/07-alerting.md).

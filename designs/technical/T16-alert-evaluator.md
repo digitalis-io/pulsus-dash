@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.29-rc · 2026-12-12 |
+| **Version** | 1.30-rc · 2026-12-12 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1385,7 +1385,7 @@ and a typed `condition`. Nothing is added to the board spec.
 
 | State | Condition | Badge / list |
 |---|---|---|
-| `unverified` | The link is saved and not yet checked against its board (every link until #579 computes the others) | — |
+| `unverified` | Not yet checked against its board: the board's spec is of a newer schema than the server reads, or the row was written by the previous release; the link sweeper retries it (#579) | — |
 | `inSync` | Board head has the panel and refs; panel hash = `source.queryHash` = rule hash | — |
 | `drifted` · `panel` | Panel hash ≠ `source.queryHash`; rule hash = source | ≠ "Panel query changed since this alert was created" |
 | `drifted` · `rule` | Rule hash ≠ source (rule edited, or pinned to a panel with another query); panel hash = source | ≠ "This chart shows a different query" |
@@ -1407,11 +1407,19 @@ and a typed `condition`. Nothing is added to the board spec.
 
 Detach uses its route, `DELETE …/rules/{uid}/links/{board}/{panel}` (#530, §5.3): a caller who can
 read the rule sends `If-Match` and gets the save (200); a board editor who cannot read it detaches
-by `board.write` alone, `If-Match` ignored (the current head), and gets 204 with no content. Until
-#579's pin route (`POST …/rules/{uid}/links`), the client pins by saving the spec with only `links`
-changed (`PUT …/rules/{uid}` with `If-Match`; #528): the same versioning, and the same T16-030
-effect (no evaluation change, state kept). A stale ETag re-applies the pin or detach to the current
-version, never the old spec.
+by `board.write` alone, `If-Match` ignored (the current head), and gets 204 with no content. Pin
+uses `POST …/rules/{uid}/links` (#579): an existing panel is linked with the given refs, source the
+board head and the panel's hash; `newPanel` adds a `line` panel titled as the rule, showing the
+closure of the condition ref (one query as `query`, more as `queries`), 12 × 8 at x 0 below the
+last panel of the first section (else of the top-level panels), id `al-` and 8 characters of
+`[a-z0-9]`, as the board's version n+1 (`board.update`; the board's ETag is not asked), and links
+it with the condition ref. A client may still pin by saving the spec with only `links` changed
+(`PUT …/rules/{uid}` with `If-Match`; #528): the same versioning, and the same T16-030 effect (no
+evaluation change, state kept). A stale ETag re-applies the pin or detach to the current version,
+never the old spec. Re-sync (`…/resync`) replaces the language and text of each rule query whose
+ref is in the panel's closure of the link's refs (a missing ref is appended), keeps `rate`,
+`planStepMs`, `vars`, `varAll`, `fanOut` and `filters`, and sets the link's source to the head; a
+board variable the rule does not bind in a changed query is refused (`rule.resync.var.unbound`).
 
 #### T16-030 — Links are not evaluation input
 **MUST** — The evaluator, backtest, router and notifier MUST load the rule spec without `links`.
@@ -1430,8 +1438,12 @@ effect (`filters`) and the panel's `plan_step_ms`. Evaluation MUST NOT read `boa
 **MUST** — `queryHash` is SHA-256 over the canonical JSON (RFC 8785) of the linked refs and the refs
 they name, sorted by ref, each `{ref, lang, text}` with `text` byte-exact; `legendFormat`, `vis`,
 variables and filters are excluded. The rule save MUST rewrite the rule's `alert_rule_links` rows
-and the board save, delete and restore MUST recompute the rows `WHERE org_id = $org AND board_uid
-= $uid`, each in the same transaction as the head move, per Table 4.17a. An Explore viewport is
+and the board create, save, delete and restore MUST recompute the rows `WHERE org_id = $org AND
+board_uid = $uid`, each in the same transaction as the head move, per Table 4.17a. Every writer of
+a board's rows MUST first take that board's link lock (a transaction-scoped advisory lock on the
+organisation and the uid), the distinct uids sorted, once per transaction, after its row locks and
+before any board read for a state; each row records the board head it was computed from, and a
+sweeper MUST recompute the rows whose recorded head is not the committed one (#579). An Explore viewport is
 covered by a rule (ALR-040) when its query's hash equals the rule's hash for one ref. Go
 (`internal/alertlinks`) and TS (`client/src/alerts/links/`) share `wire/fixtures/alert-links/hash.json`.
 
@@ -1673,6 +1685,25 @@ components:
         drift: { type: string, enum: [panel, rule, both] }
         reason: { type: string, enum: [boardDeleted, panelRemoved, refRemoved, boardMissing] }
         boardTitle: { type: string }                     # absent when the caller cannot read the board
+    AlertRulePin:     # #579; closed
+      type: object
+      additionalProperties: false
+      required: [board]
+      properties:
+        board: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+        panel: { type: string, pattern: '^[a-z0-9-]{1,40}$' }          # with refs; or newPanel
+        refs: { type: array, minItems: 1, maxItems: 4, uniqueItems: true, items: { type: string, enum: [A, B, C, D] } }
+        newPanel: { type: boolean, enum: [true] }
+    AlertRuleLinkDrift:   # #579
+      type: object
+      required: [link, source, ruleHash, refs]
+      properties:
+        link: { $ref: '#/components/schemas/RuleLinkStatus' }
+        boardVersion: { type: integer, format: int64 }                  # the live head; absent when deleted or missing
+        source: { type: object, required: [boardVersion, queryHash] }
+        ruleHash: { type: string }
+        panelHash: { type: string }                                     # inSync or drifted
+        refs: { type: array, items: { type: object, required: [ref, same], properties: { ref: { type: string }, rule: { $ref: '#/components/schemas/AlertRuleLinkQuery' }, panel: { $ref: '#/components/schemas/AlertRuleLinkQuery' }, same: { type: boolean } } } }   # the union of both closures, by ref
 ```
 
 **`tenant`** (#524 Part A): the PulsusDB tenant binding the rule queries, by slug. It is checked
@@ -1697,15 +1728,15 @@ stores ship.
 
 | Route | `x-permission` | Purpose |
 |---|---|---|
-| `GET /api/dash/v1/alerting/rules?q=&link=linked\|standalone\|unlinked\|drifted&board=&team=&folder=&kind=&severity=&state=&limit=&cursor=` | `alert.rule.read` | List and search (ALR-102); permission-filtered in SQL (T11-024). `facets` count per link value over the rules matching every filter but `link`, `state` and the cursor. `team` is the head spec's `ownerTeam` and `folder` a folder uid, each exact; `kind` and `severity` are comma-separated lists. `board` lists nothing unless a live board has the uid and the caller holds `board.read` on it (#529). Each item carries `ownerTeam` and `links: {count, boards}` (stored link rows, distinct boards); #579 adds the link-state fields and the `unlinked` and `drifted` values |
+| `GET /api/dash/v1/alerting/rules?q=&link=linked\|standalone\|unlinked\|drifted&board=&team=&folder=&kind=&severity=&state=&limit=&cursor=` | `alert.rule.read` | List and search (ALR-102); permission-filtered in SQL (T11-024). `facets` count per link value over the rules matching every filter but `link`, `state` and the cursor. `team` is the head spec's `ownerTeam` and `folder` a folder uid, each exact; `kind` and `severity` are comma-separated lists. `board` lists nothing unless a live board has the uid and the caller holds `board.read` on it (#529). Each item carries `ownerTeam` and `links: {count, boards, drifted, unlinked, reason?}` (stored link rows, distinct boards, rows drifted and unlinked, the reason of the first unlinked row by (board, panel), #579); `unlinked` and `drifted` keep the rules with a row in that state and are counted in `facets` |
 | `GET /api/dash/v1/alerting/rule-filter-options?field=board\|team\|folder&q=&limit=&cursor=` | `alert.rule.read` (+ `board.read` per board offered) | The values of the list's Board, Team and Folder filters (#529): the live linked boards, owner teams or folders of the readable live rules whose label or value contains `q`, in keyset pages of at most 50 by (label, value) in byte order. A value stays only while a rule carrying it passes the read check as the read's snapshot saw it (#530; its first three contributors by id, then further ones 50 at a time), a board only with `board.read`; `next` is the key of the last option returned. One `READ ONLY` snapshot under one 5 s deadline over the whole request, started before the readable set is asked (that call, the transaction, every page, every authoriser call); past it, or on an authoriser error, 503 with no items |
 | `POST /api/dash/v1/alerting/rules`, `POST …/rules/batch` | `alert.rule.write` (+ `board.read` per link board) | Create one, or 1 to 8 all-or-none for promotion (#527: `AlertRuleBatch` `{rules: [{spec}]}` → `AlertRuleBatchCreated` `{rules}`; keyed with its own table; an unreadable replay is 403 `idempotency_replay_forbidden` on both) |
 | `GET` / `PUT` (If-Match) / `DELETE …/rules/{uid}` | `alert.rule.read` / `alert.rule.write` | Head with `linkStatus[]`; `409` on a stale ETag; `409 managed` per T11-019 |
 | `GET …/rules/{uid}/versions`, `…/versions/{n}` | `alert.rule.read` | Versions (ALR-046), link changes included |
-| `POST …/rules/{uid}/links` `{board, panel, refs}` or `{board, newPanel: true}` | `alert.rule.write` + `board.read` (`board.write` for `newPanel`) | Pin (ALR-101); a new version |
+| `POST …/rules/{uid}/links` (If-Match) `AlertRulePin` `{board, panel, refs}` or `{board, newPanel: true}` | `alert.rule.write` + `board.read` (`board.write` for `newPanel`) | Pin (ALR-101, #579); a new version, audit `alert_rule.pin`. 400 `invalid pin`, the first of: `rule.json.*`; `rule.pin.target.invalid`, `.refs.required`, `.refs.unexpected`, `.ref.unknown`, `.links.tooMany`, `.duplicate`; `.board.unknown`, `.panel.unknown`, `.panel.notData`, `.lang.mismatch`, `.panel.refMissing`, `.board.full` (200 panels); `409 managed` per T11-019 |
 | `DELETE …/rules/{uid}/links/{board}/{panel}` (If-Match) | `alert.rule.write`; `x-permission-any: [alert.rule.write, board.write]` (`board.write` on `{board}`) | Detach (ALR-101, #530); a new version authored by the caller, audit `alert_rule.detach`. A caller who can read the rule needs `If-Match` and gets 200 with the save; a board-write-only caller gets 204 with no content, `If-Match` ignored. A rule the caller cannot read answers 404 (unknown rule, link not on the head and every refusal of such a caller: one body); `409 managed` per T11-019 |
-| `GET …/rules/{uid}/links/{board}/{panel}/drift` | `alert.rule.read` + `board.read` | Both query sets and their diff (ALR-096) |
-| `POST …/rules/{uid}/links/{board}/{panel}/resync` (If-Match) | `alert.rule.write` + `board.read` | Re-sync from the board head (ALR-096); a new version |
+| `GET …/rules/{uid}/links/{board}/{panel}/drift` | `alert.rule.read` + `board.read` | `AlertRuleLinkDrift`: both query sets by ref, the hashes and the link state against the board head (ALR-096), the rule's ETag |
+| `POST …/rules/{uid}/links/{board}/{panel}/resync` (If-Match) | `alert.rule.write` + `board.read` | Re-sync from the board head (ALR-096); a new version, audit `alert_rule.resync`; in sync: unchanged. `409 conflict` with `hint.reason` `unlinked` for an unlinked link; 400 `rule.resync.var.unbound` and the spec's keys; 403 `scope_denied` |
 | `GET …/alerting/boards/{uid}/overlays?from=&to=` | `board.read` (rules filtered by `alert.rule.read`) | Panel overlays (T16-035) |
 | `GET …/alerting/rules/export?…` (list filters) | `alert.rule.read` | Multi-document YAML, canonical (ALR-103) |
 | `POST …/alerting/rules/import?dryRun=true\|false` | `alert.rule.write` | Dry run first (T11-020); report per document; unknown boards → `boardMissing` |
@@ -1856,7 +1887,8 @@ credentials.
   | `unit:rule-spec-links` | Go `validate_test.go` and TS `alerts/spec.test.ts` on `wire/fixtures/alert-rule-spec/` | 9 links, a duplicate (board, panel), a link ref not in `queries`, mixed languages, a condition ref not in `queries`, two fan-outs → each named error; a standalone and a linked spec valid |
   | `unit:rule-query-hash` | `wire/fixtures/alert-links/hash.json`, Go and TS | Equal hashes for reordered refs and changed `legendFormat`; different for one changed byte in `text`; expression closure included |
   | `itest:rule-links-not-evaluated` | Rule firing, then a links-only version, then a title-only version | No transition row, `active_at` unchanged, planned text byte-identical with and without links |
-  | `itest:rule-link-lifecycle` | Board with panel P, rule linked to P (board v42) | Query edit → `drifted · panel`; re-sync → v n+1, `inSync`, source v43; panel removed → `unlinked · panelRemoved`, still firing; board restored → `inSync`; board duplicated → rule count and link rows unchanged; pin to a different-query panel → `drifted · rule` |
+  | `unit:link-state` | Table 4.17a cases, a legend-only edit, a widget, a collapsed section, an expression whose ref is gone, a board of a newer spec | Each state, drift and reason; legend-only `inSync`; widget `refRemoved`; newer spec `unverified` |
+  | `itest:rule-link-lifecycle` | Board with panel P, rule linked to P (board v42) | Query edit → `drifted · panel`; re-sync → v n+1, `inSync`, source v43; panel removed → `unlinked · panelRemoved`, still firing; board restored → `inSync`; board duplicated → rule count and link rows unchanged; pin to a different-query panel → `drifted · rule`; pin errors and permissions; a board's creation racing a link to its uid → `inSync`; two writers blocked on one board's link lock never hold the other's; mixed concurrent writes never deadlock; the sweeper's budget and backoff never starve a board, and it fixes rows of the previous release in any commit order (#579) |
   | `itest:rule-variables-bind-fanout` | Panel `{service="$service"}`, `pulsus-fake` series for 3 services | Bind: board variable change leaves the planned text unchanged; fan-out 3 values → 3 instances; `$__all` + a 4th service → 4 instances next tick; `sum(...)` → `rule.fanout.labelDropped` |
   | `itest:rule-conditions` | One rule per 07 Table 4.3 condition on the replay corpus | Each fires at its expected timestamp; anomaly on an unmapped metric refused with its reason |
   | `itest:board-overlays-read` | 20 linked rules × 300 spans, 1 rule unreadable by the caller | One request; ≤ 200 spans per rule with `truncated`; the hidden rule absent from rows and counts; ≤ 50 ms server time |
@@ -1950,6 +1982,7 @@ credentials.
 | 1.27-rc | 2026-12-09 | #530: T16-036 checks `board.read` at save on each link the save adds or changes; §4.17 and §5.3 the detach route ships (`x-permission-any`, 200 for readers, 204 with `If-Match` ignored for board-write-only callers, `alert_rule.detach`; unreadable rules answer 404), the "until #579" note keeps pin only; §5.1 a keyed replay needs `alert.rule.read` on the stored rule, otherwise 422 with no body |
 | 1.28-rc | 2026-12-09 | #529: §5.3 the rule list's facets count over every filter but `link`, `state` and the cursor; the `team`, `folder`, `kind` and `severity` filters as built; a board filter needs a live board with `board.read`; list items carry `ownerTeam` and `links: {count, boards}`; new route `GET …/alerting/rule-filter-options` (the readable rules' live readable boards, teams or folders; keyset pages ≤ 50; the read check on contributors) |
 | 1.29-rc | 2026-12-12 | #527 part A: §4.17 promotion builds its drafts in the client from a seed and the panel, `rules/prefill` kept for entity, SLO and owner prefill; the inline editor as built (the workspace window, the frozen submission and its two-clock retry window; the backtest and handle are #673); §5.1 and §5.3 `POST …/rules/batch` (1 to 8, all or none, keyed as a create in its own table, cross-checked under the key's advisory lock), and a keyed replay the caller cannot read answers 403 `idempotency_replay_forbidden` (was 422) |
+| 1.30-rc | 2026-12-12 | #579: Table 4.17a `unverified` is a link not yet checked (a newer board spec, a row of the previous release), retried by the sweeper; T16-032 board create recomputes too, the link locks and the checked head; §4.17 the pin route ships (`newPanel` layout) and re-sync's copy, keep and `rule.resync.var.unbound` rules; §5.3 `AlertRulePin`, `AlertRuleLinkDrift`, the pin keys, 409 `unlinked`, the list's `unlinked` and `drifted` filters, facets and link summary; §10 `unit:link-state` and the lifecycle gate's race, lock order and sweeper |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to
