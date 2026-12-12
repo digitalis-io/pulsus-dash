@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { StubApi } from '../../api/StubApi';
-import { ForbiddenError, RuleManagedError, type DataPanelSpec } from '../../api/types';
+import { ApiError, ForbiddenError, RuleManagedError, type DataPanelSpec } from '../../api/types';
 import type { AuthoringRequest } from '../../alerts/authoring';
 import type { PanelSource } from '../../alerts/fromPanel';
 import { seedFromInspect, type AlertSeed } from '../../alerts/seed';
@@ -192,6 +192,22 @@ describe('a lost create (review r1 #3)', () => {
     expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
     expect(create.mock.calls[0]?.[1]).toMatch(/^[0-9a-f]{32}$/);
     expect(await ruleCount(api)).toBe(1);
+  });
+});
+
+describe('a 413 (#527 review r1 #1)', () => {
+  it('a create answered 413 is editable again and says why', async () => {
+    const api = new StubApi();
+    const create = vi
+      .spyOn(api, 'createAlertRule')
+      .mockRejectedValueOnce(new ApiError('invalid', 'request body too large'));
+    const { dialog, user } = await renderEditor(CREATE, { api });
+    await user.click(within(dialog).getByRole('button', { name: /^Save rule/ }));
+    expect(await within(dialog).findByText(/request body too large/)).toBeTruthy();
+    expect(valueInput(dialog).closest('[inert]')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: /^Save rule/ })).not.toBeDisabled();
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });
 
