@@ -17,6 +17,30 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AlertBacktestContextRequestSeverity.
+const (
+	AlertBacktestContextRequestSeveritySEV1 AlertBacktestContextRequestSeverity = "SEV1"
+	AlertBacktestContextRequestSeveritySEV2 AlertBacktestContextRequestSeverity = "SEV2"
+	AlertBacktestContextRequestSeveritySEV3 AlertBacktestContextRequestSeverity = "SEV3"
+	AlertBacktestContextRequestSeveritySEV4 AlertBacktestContextRequestSeverity = "SEV4"
+)
+
+// Valid indicates whether the value is a known member of the AlertBacktestContextRequestSeverity enum.
+func (e AlertBacktestContextRequestSeverity) Valid() bool {
+	switch e {
+	case AlertBacktestContextRequestSeveritySEV1:
+		return true
+	case AlertBacktestContextRequestSeveritySEV2:
+		return true
+	case AlertBacktestContextRequestSeveritySEV3:
+		return true
+	case AlertBacktestContextRequestSeveritySEV4:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertFeedClient0Type.
 const (
 	AlertsSubscribe AlertFeedClient0Type = "alerts.subscribe"
@@ -3783,6 +3807,80 @@ func (e WebhookIntegrationWriteKind) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// AlertBacktestContext defines model for AlertBacktestContext.
+type AlertBacktestContext struct {
+	Groups []AlertBacktestGroup `json:"groups"`
+
+	// History available false: no incident source yet (#678); otherwise the incidents overlapping the window with an entity of the series
+	History       AlertBacktestHistory `json:"history"`
+	PolicyVersion int64                `json:"policyVersion"`
+
+	// SeriesGroups Per request series, the indexes of its groups
+	SeriesGroups [][]int `json:"seriesGroups"`
+}
+
+// AlertBacktestContextRequest defines model for AlertBacktestContextRequest.
+type AlertBacktestContextRequest struct {
+	From      int64              `json:"from"`
+	Labels    *map[string]string `json:"labels,omitempty"`
+	OwnerTeam string             `json:"ownerTeam"`
+
+	// Series Every joined series' labels in order, then {} (the placeholder, routed on the rule's labels alone)
+	Series []struct {
+		Labels map[string]string `json:"labels"`
+	} `json:"series"`
+	Severity AlertBacktestContextRequestSeverity `json:"severity"`
+	Title    string                              `json:"title"`
+	To       int64                               `json:"to"`
+}
+
+// AlertBacktestContextRequestSeverity defines model for AlertBacktestContextRequest.Severity.
+type AlertBacktestContextRequestSeverity string
+
+// AlertBacktestGroup defines model for AlertBacktestGroup.
+type AlertBacktestGroup struct {
+	IntervalMs int64  `json:"intervalMs"`
+	Key        string `json:"key"`
+	RepeatMs   int64  `json:"repeatMs"`
+	WaitMs     int64  `json:"waitMs"`
+}
+
+// AlertBacktestHistory available false: no incident source yet (#678); otherwise the incidents overlapping the window with an entity of the series
+type AlertBacktestHistory struct {
+	Available bool                     `json:"available"`
+	Incidents *[]AlertBacktestIncident `json:"incidents,omitempty"`
+	Truncated *bool                    `json:"truncated,omitempty"`
+}
+
+// AlertBacktestIncident defines model for AlertBacktestIncident.
+type AlertBacktestIncident struct {
+	// EndMs null while open
+	EndMs    *int64   `json:"endMs"`
+	Entities []string `json:"entities"`
+	Id       string   `json:"id"`
+	StartMs  int64    `json:"startMs"`
+}
+
+// AlertBacktestNoTicks defines model for AlertBacktestNoTicks.
+type AlertBacktestNoTicks struct {
+	Ticks int `json:"ticks"`
+}
+
+// AlertBacktestRequest defines model for AlertBacktestRequest.
+type AlertBacktestRequest struct {
+	// Draft The members of a rule a preview plans with (#528 §3.6); no title, owner, severity, for, labels or links. The condition is its ref alone: the preview plans the ref as a tick of the saved rule would.
+	Draft     AlertRulePreviewDraft `json:"draft"`
+	From      int64                 `json:"from"`
+	OwnerTeam string                `json:"ownerTeam"`
+
+	// PastMs Read the grid shifted back by this (the change condition's over)
+	PastMs *int64 `json:"pastMs,omitempty"`
+
+	// RuleUid A saved rule; the chunk reads on its evaluator's grid
+	RuleUid *string `json:"ruleUid,omitempty"`
+	To      int64   `json:"to"`
 }
 
 // AlertFeedClient A client message of the alert feed (#640): subscribe (id unique on the socket, at most 16; ruleUids at most 50, absent or empty for every readable live rule; resumeSeq the last alerts.ack seq applied, on a reconnect), unsubscribe, or ping.

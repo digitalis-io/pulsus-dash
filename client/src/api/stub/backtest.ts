@@ -6,7 +6,7 @@
 import type { Completeness, PlannedQuery, RangeResult } from '../../data/decode';
 import type { SeriesFrame } from '../../data/frames';
 import { keyHash } from '../../dev/keyHash';
-import { durationMs } from '../../alerts/preview';
+import { durationSeconds } from '../../alerts/core/rule';
 import type {
   BacktestChunk,
   BacktestChunkRequest,
@@ -47,7 +47,7 @@ export function stubBacktestChunk(
   series: readonly Readonly<Record<string, string>>[],
   value: (series: number, t: number) => number,
 ): BacktestChunk {
-  const step = durationMs(req.draft.interval) ?? 60_000;
+  const step = durationSeconds(req.draft.interval) * 1_000 || 60_000;
   const past = req.pastMs ?? 0;
   const g = offsetGrid(req.from, req.to, step, offsetMs);
   if (g === null) return { ticks: 0 };

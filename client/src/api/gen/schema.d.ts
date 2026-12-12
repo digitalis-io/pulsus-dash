@@ -301,6 +301,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/backtest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description One chunk of a backtest (#578, T16 §4.5): the draft's condition ref planned as the evaluator's tick plans it (PlanWith, the backtest class: interactive lane and budget, never alerting, T16-010) and read as a range query on the rule's grid over [from, to]: the first tick at or after from and the last at or before to with t ≡ offset (mod interval), offset 0 for a draft and the evaluator's offset of the saved rule ruleUid (read as getAlertRule does: 404 at /ruleUid when unknown or unreadable). At most 10 000 points (rule.backtest.chunkTooLong at /to). pastMs reads the same grid shifted back by pastMs (the change condition's v(t − over)); from − pastMs must be at least 0. A chunk with no tick of the grid answers 200 {"ticks":0} with X-Pulsus-Ticks: 0 whatever the Accept, and reads nothing. At most 500 series: the 501st ends the stream, truncated with the warning backtest.series_cap. DSF when Accept lists application/vnd.pulsus.dash-stream;v=1, else the range JSON body. Needs alert.rule.write on ownerTeam (403 forbidden with request_access owner_team; 503 when the authoriser fails). Every refusal before the read makes no PulsusDB call. Hand-written handler; excluded from server generation. */
+        post: operations["runAlertBacktest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/backtest/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The context of a backtest (#578, T16 §4.5): each series' label set (merged with the rule's labels, the rule's win, then severity unless set, alertname = title, alertstate and pulsus_state firing) routed through the routed notification policy (version 0: one group rule with the built-in root's timings); and the incident history of the series' entity_id values over [from − 30 min, to] (at most 1 000): {available:false} until incident grouping exists (#678), {available:true, incidents:[]} with no read when no series has an entity_id. Needs alert.rule.write on ownerTeam. Hand-written handler; excluded from server generation. */
+        post: operations["getAlertBacktestContext"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/rules/{uid}": {
         parameters: {
             query?: never;
@@ -2621,6 +2655,77 @@ export interface components {
             /** Format: int64 */
             to: number;
         };
+        AlertBacktestRequest: {
+            draft: components["schemas"]["AlertRulePreviewDraft"];
+            ownerTeam: string;
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description A saved rule; the chunk reads on its evaluator's grid */
+            ruleUid?: string;
+            /**
+             * Format: int64
+             * @description Read the grid shifted back by this (the change condition's over)
+             */
+            pastMs?: number;
+        };
+        AlertBacktestNoTicks: {
+            ticks: number;
+        };
+        AlertBacktestContextRequest: {
+            ownerTeam: string;
+            title: string;
+            /** @enum {string} */
+            severity: "SEV1" | "SEV2" | "SEV3" | "SEV4";
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Every joined series' labels in order, then {} (the placeholder, routed on the rule's labels alone) */
+            series: {
+                labels: {
+                    [key: string]: string;
+                };
+            }[];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+        };
+        AlertBacktestGroup: {
+            key: string;
+            /** Format: int64 */
+            waitMs: number;
+            /** Format: int64 */
+            intervalMs: number;
+            /** Format: int64 */
+            repeatMs: number;
+        };
+        AlertBacktestIncident: {
+            id: string;
+            /** Format: int64 */
+            startMs: number;
+            /**
+             * Format: int64
+             * @description null while open
+             */
+            endMs: number | null;
+            entities: string[];
+        };
+        /** @description available false: no incident source yet (#678); otherwise the incidents overlapping the window with an entity of the series */
+        AlertBacktestHistory: {
+            available: boolean;
+            truncated?: boolean;
+            incidents?: components["schemas"]["AlertBacktestIncident"][];
+        };
+        AlertBacktestContext: {
+            groups: components["schemas"]["AlertBacktestGroup"][];
+            /** @description Per request series, the indexes of its groups */
+            seriesGroups: number[][];
+            /** Format: int64 */
+            policyVersion: number;
+            history: components["schemas"]["AlertBacktestHistory"];
+        };
         PromPreviewPlanned: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -4826,6 +4931,147 @@ export interface operations {
             };
             /** @description The tenant's interactive queries are at their limit (Retry-After) */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The configuration store */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    runAlertBacktest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertBacktestRequest"];
+            };
+        };
+        responses: {
+            /** @description The frames on the rule's grid (JSON or DSF), or {"ticks":0} with X-Pulsus-Ticks 0 when the chunk holds no tick */
+            200: {
+                headers: {
+                    /** @description 0 when the chunk holds no tick of the grid (the body is then {"ticks":0}) */
+                    "X-Pulsus-Ticks"?: "0";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromRangeResponse"] | components["schemas"]["AlertBacktestNoTicks"];
+                    "application/vnd.pulsus.dash-stream;v=1": string;
+                };
+            };
+            /** @description An invalid body, draft, window or pastMs (fields: body pointers, or /draft pointers relative to the draft) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description forbidden: no alert.rule.write on ownerTeam; or scope_denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The ruleUid is unknown or not readable (field /ruleUid) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body over 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The tenant's interactive queries are at their limit (Retry-After) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The configuration store */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAlertBacktestContext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertBacktestContextRequest"];
+            };
+        };
+        responses: {
+            /** @description The groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertBacktestContext"];
+                };
+            };
+            /** @description An invalid body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description forbidden: no alert.rule.write on ownerTeam */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body over 1 MiB */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };

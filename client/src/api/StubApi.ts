@@ -42,6 +42,7 @@
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubRuleState, StubRules } from './stub/rules';
 import type { BoardHead } from '../alerts/links/state';
+import { stubBacktestChunk, stubBacktestContext } from './stub/backtest';
 import type { Api } from './Api';
 import { RECENT_LIMIT } from '../boards/queries';
 import {
@@ -1227,11 +1228,23 @@ export class StubApi implements Api {
     );
   }
 
-  backtestChunk(_body: BacktestChunkRequest, _signal?: AbortSignal): Promise<BacktestChunk> {
-    return Promise.reject(new Error('not implemented'));
+  /** The stub backtest (#578): three synthetic series on the epoch grid (the stub knows no offsets). */
+  backtestChunk(body: BacktestChunkRequest, signal?: AbortSignal): Promise<BacktestChunk> {
+    const k = valueScale();
+    return settle(
+      () =>
+        stubBacktestChunk(
+          body,
+          0,
+          [0, 1, 2].map((j) => ({ __name__: 'stub_metric', series: String(j) })),
+          (j, t) => k * synthLineValue(62, j, t, 100, 40),
+        ),
+      signal,
+    );
   }
 
-  backtestContext(_body: BacktestContextRequest, _signal?: AbortSignal): Promise<BacktestContext> {
-    return Promise.reject(new Error('not implemented'));
+  /** The stub context: one group, no incident source. */
+  backtestContext(body: BacktestContextRequest, signal?: AbortSignal): Promise<BacktestContext> {
+    return settle(() => stubBacktestContext(body), signal);
   }
 }
