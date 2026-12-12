@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -40,6 +41,10 @@ func live(t *testing.T, v int64, panels []any, sections []any) Board {
 		t.Fatal(err)
 	}
 	b, err := View(store.LinkBoard{Status: store.BoardLive, Version: v, SchemaVersion: spec.BoardSchemaVersion, Spec: raw})
+	var ve *spec.ValidationError
+	if errors.As(err, &ve) {
+		t.Fatalf("%s: %v", raw, ve.Fields)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +71,9 @@ func TestEvaluate(t *testing.T) {
 	b42 := live(t, 42, []any{onePanel("p-1", "rate(x[5m])", nil)}, nil)
 	b43 := live(t, 43, []any{onePanel("p-1", "rate(x[1m])", nil)}, nil)
 	legend := live(t, 43, []any{onePanel("p-1", "rate(x[5m])", map[string]any{
-		"vis": map[string]any{"kind": "line", "legendFormat": "{{job}}", "thresholds": map[string]any{"mode": "absolute", "steps": []any{}}}})}, nil)
-	widget := live(t, 43, []any{map[string]any{"id": "p-1", "title": "t", "grid": grid(), "vis": map[string]any{"kind": "text"}}}, nil)
+		"vis": map[string]any{"kind": "line", "legendFormat": "{{job}}", "thresholds": map[string]any{"direction": "above", "steps": []any{map[string]any{"value": 1, "state": "watch", "label": "warn"}}}}})}, nil)
+	widget := live(t, 43, []any{map[string]any{"id": "p-1", "title": "t", "grid": grid(), "vis": map[string]any{"kind": "text",
+		"options": map[string]any{"content": "notes"}}}}, nil)
 	collapsed := live(t, 43, []any{}, []any{map[string]any{"id": "s-1", "title": "s", "collapsed": true,
 		"panels": []any{onePanel("p-1", "rate(x[5m])", nil)}}})
 	multiQ := func(qs ...map[string]any) Board {

@@ -205,7 +205,7 @@ func TestPanelEditDrift(t *testing.T) {
 			uid2 := e.linkedRule(t, c2, nil)
 			p := panelJSON("p-1", "rate(x[5m])")
 			p["vis"] = map[string]any{"kind": "line", "legendFormat": "{{job}}",
-				"thresholds": map[string]any{"direction": "up", "steps": []any{map[string]any{"value": 1, "state": "watch"}}}}
+				"thresholds": map[string]any{"direction": "above", "steps": []any{map[string]any{"value": 1, "state": "watch", "label": "warn"}}}}
 			e.saveBoard(t, c2, boardJSON(t, "Checkout 43", []any{p}, nil))
 			want(t, "legend only", e.linkRow(t, uid2, c2), []string{"inSync", "", "", "43", "false"})
 		})
