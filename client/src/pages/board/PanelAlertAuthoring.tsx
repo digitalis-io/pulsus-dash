@@ -9,6 +9,7 @@
 import { useContext, useState, type JSX, type ReactNode } from 'react';
 import type { DataPanelSpec } from '../../api/types';
 import { useAlertAuthoring, type AuthoringRequest } from '../../alerts/authoring';
+import { BoardAlertsContext } from '../../alerts/boardAlerts';
 import {
   addAlertBlock,
   defaultConditionRef,
@@ -27,6 +28,7 @@ import { cx } from '../../kit/cx';
 import { MenuItem } from '../../kit/Menu';
 import { useTimeContext } from '../../state/useTimeContext';
 import styles from './Board.module.css';
+import { LinkDriftDialog } from './LinkDriftDialog';
 import { PanelAlertEditor } from './PanelAlertEditor';
 import { PromoteThresholdsDialog } from './PromoteThresholdsDialog';
 
@@ -79,11 +81,35 @@ export interface PanelAlertMountProps {
   readonly body: () => ReactNode;
 }
 
-/** The panel's alert window or promote dialog, while the board's request names this panel. */
+/**
+ * The panel's alert window, promote dialog or link dialog (#674: Compare and Re-sync of a row),
+ * while the board's request names this panel.
+ */
 export function PanelAlertMount(p: PanelAlertMountProps): JSX.Element | null {
   const authoring = useAlertAuthoring();
+  const { announce } = useContext(BoardAlertsContext);
   const request = authoring?.request ?? null;
   if (authoring === null || request === null || request.panelId !== p.panel.id) return null;
+  if (request.kind === 'link') {
+    const title = p.panel.title === '' ? p.panel.id : p.panel.title;
+    return (
+      <LinkDriftDialog
+        key={`link:${request.uid}:${request.view}`}
+        uid={request.uid}
+        board={authoring.board.uid}
+        panel={p.panel.id}
+        where={ta('alerts.boards.where', { board: authoring.board.title, panel: title })}
+        view={request.view}
+        resyncBlocked={null}
+        onResynced={(_rule, message) => {
+          announce(message);
+        }}
+        onClose={() => {
+          authoring.close();
+        }}
+      />
+    );
+  }
   return (
     <Mounted
       key={`${request.kind}:${request.kind === 'edit' ? request.uid : ''}`}
@@ -100,7 +126,7 @@ export function PanelAlertMount(p: PanelAlertMountProps): JSX.Element | null {
 
 function Mounted(
   p: PanelAlertMountProps & {
-    readonly request: AuthoringRequest;
+    readonly request: Exclude<AuthoringRequest, { kind: 'link' }>;
     readonly board: PanelSource['board'];
     readonly saved: DataPanelSpec | null;
     readonly onClose: () => void;

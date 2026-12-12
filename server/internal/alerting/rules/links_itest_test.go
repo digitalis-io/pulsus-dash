@@ -326,6 +326,108 @@ func TestResync(t *testing.T) {
 	}
 }
 
+// resyncBody is a re-sync body expecting board version v and panel hash h (#674 §3.1).
+func resyncBody(v int64, h string) []byte {
+	return []byte(`{"expect":{"boardVersion":` + strconv.FormatInt(v, 10) + `,"panelHash":"` + h + `"}}`)
+}
+
+// ruleState is what a refused re-sync must leave unchanged: the rule's head, its queries, its link
+// rows and its audit events.
+func (e *env) ruleState(t *testing.T, uid string) string {
+	t.Helper()
+	return storetest.QueryString(t, e.db.SuperURL, `SELECT r.head_version || ':' || r.etag || ':' || (v.spec->'queries')::text || ':' ||
+		(SELECT coalesce(string_agg(l.link_state || '/' || coalesce(l.drift, '') || '/' || coalesce(l.checked_board_version::text, ''), ','), '')
+			FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id) || ':' ||
+		(SELECT count(*) FROM audit_events a WHERE a.resource_id = r.uid)
+		FROM alert_rules r JOIN alert_rule_versions v ON v.rule_id = r.id AND v.version = r.head_version WHERE r.uid = $1`, uid)
+}
+
+// TestResyncExpect is the conditional re-sync (#674 §3.1, r1 #1): a drifted link whose head
+// version or panel hash moved since the drift read is 409 panelChanged with nothing written; a
+// matching expect, and no body, re-sync; expect on a link in sync is unchanged.
+func TestResyncExpect(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			h := handler(e.svc, e.org)
+			reason := func(r resp) string {
+				er, _ := r.body["error"].(map[string]any)
+				hint, _ := er["hint"].(map[string]any)
+				s, _ := hint["reason"].(string)
+				return s
+			}
+			resync := func(uid, b string, body []byte) resp {
+				return do(t, h, http.MethodPost, linkPath(uid, b, "p-1", "/resync"), body, e.etagOf(t, uid))
+			}
+			readDrift := func(uid, b string) (int64, string) {
+				r := do(t, h, http.MethodGet, linkPath(uid, b, "p-1", "/drift"), nil, "")
+				v, _ := r.body["boardVersion"].(float64)
+				ph, _ := r.body["panelHash"].(string)
+				if r.status != http.StatusOK || ph == "" {
+					t.Fatalf("drift: %d %s", r.status, r.raw)
+				}
+				return int64(v), ph
+			}
+
+			// (a) The board saved again with another query after the drift read.
+			b, uid := drifted(t, e)
+			v, ph := readDrift(uid, b)
+			if v != 43 || ph != rateHash(t, "rate(x[1m])") {
+				t.Fatalf("drift read v%d %s, want v43 and the hash of rate(x[1m])", v, ph)
+			}
+			e.saveBoard(t, b, boardJSON(t, "Checkout 44", []any{panelJSON("p-1", "rate(x[2m])")}, nil))
+			before := e.ruleState(t, uid)
+			if r := resync(uid, b, resyncBody(v, ph)); r.status != http.StatusConflict || reason(r) != "panelChanged" ||
+				r.body["error"].(map[string]any)["code"] != "conflict" {
+				t.Errorf("(a) query moved: %d %s, want 409 conflict panelChanged", r.status, r.raw)
+			}
+			if got := e.ruleState(t, uid); got != before {
+				t.Errorf("(a) wrote: %s, want %s", got, before)
+			}
+
+			// (b) The board saved again with the legend only: same panel hash, another version.
+			b2, uid2 := drifted(t, e)
+			v2, ph2 := readDrift(uid2, b2)
+			p := panelJSON("p-1", "rate(x[1m])")
+			p["vis"] = map[string]any{"kind": "line", "legendFormat": "{{job}}"}
+			e.saveBoard(t, b2, boardJSON(t, "Checkout 44", []any{p}, nil))
+			before = e.ruleState(t, uid2)
+			if r := resync(uid2, b2, resyncBody(v2, ph2)); r.status != http.StatusConflict || reason(r) != "panelChanged" {
+				t.Errorf("(b) board moved: %d %s, want 409 panelChanged", r.status, r.raw)
+			}
+			if got := e.ruleState(t, uid2); got != before {
+				t.Errorf("(b) wrote: %s, want %s", got, before)
+			}
+
+			// (c) A matching expect re-syncs.
+			b3, uid3 := drifted(t, e)
+			v3, ph3 := readDrift(uid3, b3)
+			r := resync(uid3, b3, resyncBody(v3, ph3))
+			rule, _ := r.body["rule"].(map[string]any)
+			spec, _ := rule["spec"].(map[string]any)
+			if r.status != http.StatusOK || r.body["changed"] != true || rule["version"] != float64(2) {
+				t.Fatalf("(c) matching expect: %d %s, want 200 v2", r.status, r.raw)
+			}
+			q0 := spec["queries"].([]any)[0].(map[string]any)
+			src := spec["links"].([]any)[0].(map[string]any)["source"].(map[string]any)
+			if q0["text"] != "rate(x[1m])" || src["boardVersion"] != float64(43) {
+				t.Errorf("(c) rule %s, want A rate(x[1m]) from board v43", r.raw)
+			}
+
+			// (d) No body: unconditional, as before.
+			b4, uid4 := drifted(t, e)
+			if r := resync(uid4, b4, nil); r.status != http.StatusOK || r.body["changed"] != true {
+				t.Errorf("(d) no body: %d %s, want 200 changed", r.status, r.raw)
+			}
+
+			// (e) expect on a link in sync: unchanged, whatever it says.
+			if r := resync(uid3, b3, resyncBody(99, ph)); r.status != http.StatusOK || r.body["changed"] != false {
+				t.Errorf("(e) in sync: %d %s, want 200 changed false", r.status, r.raw)
+			}
+		})
+	}
+}
+
 func TestResyncRefusals(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {

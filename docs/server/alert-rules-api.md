@@ -153,7 +153,7 @@ states current; the table, the lock order and the sweeper are in
 | `DELETE …/rules/{uid}/links/{board}/{panel}`, `If-Match` from a reader | 200 `{rule, changed}` with `ETag` for a caller who can read the rule; 204 for a board editor who cannot ([below](#detaching-a-link)) |
 | `POST …/rules/{uid}/links` with `If-Match` and `AlertRulePin` | 200 `{rule, changed}` with `ETag`: pinned to an existing panel or to a new one ([pin](rule-link-lifecycle.md#pin), #579) |
 | `GET …/rules/{uid}/links/{board}/{panel}/drift` | 200 `AlertRuleLinkDrift` with the rule's `ETag` ([drift](rule-link-lifecycle.md#drift), #579) |
-| `POST …/rules/{uid}/links/{board}/{panel}/resync` with `If-Match` | 200 `{rule, changed}` with `ETag` ([re-sync](rule-link-lifecycle.md#re-sync), #579) |
+| `POST …/rules/{uid}/links/{board}/{panel}/resync` with `If-Match` and an optional `AlertRuleResync` (`expect`) | 200 `{rule, changed}` with `ETag` ([re-sync](rule-link-lifecycle.md#re-sync), #579); a drifted link whose board moved from `expect` is 409 `panelChanged` (#674) |
 
 A rule reads:
 
@@ -415,7 +415,7 @@ The body is `AlertRuleBatch`, `{"rules": [{"spec": …}, …]}`, each item an `A
 | 403 `scope_denied` | the data scope does not cover the queries |
 | 403 `forbidden` | a missing permission (#530): `hint.reason` the permission, `hint.request_access` `{owner_team}` or `{board}`, and a link's board at `/spec/links/<i>/board` `rule.links.board.forbidden` (on the batch route `/rules/<i>/spec/links/<j>/board`) ([Authorization](authorization.md#404-or-403)); a create or batch replayed for its key whose rule the caller cannot read (`hint.reason` `idempotency_replay_forbidden`, no rule data, #527) |
 | 404 `not_found` | no live rule with the uid in the organisation, a rule the caller cannot read, or no such version; on the detach route, also a link not on the head and every refusal of a caller who cannot read the rule ("alert rule link not found") |
-| 409 `conflict` | a stale `If-Match`, with the current rule; a detach of a rule managed from its source (`hint.reason` `managed`) |
+| 409 `conflict` | a stale `If-Match`, with the current rule; a detach of a rule managed from its source (`hint.reason` `managed`); a re-sync of an unlinked link (`hint.reason` `unlinked`) or of a drifted one whose board moved from `expect` (`hint.reason` `panelChanged`, nothing written) |
 | 422 `conflict` | a create's or batch's `Idempotency-Key` was used in the last 24 hours with another request, or the other route holds it live (`hint.reason` `idempotency_key_reused`) |
 | 413 | a body over 2 MiB |
 | 428 | `If-Match` missing on `PUT`, `DELETE`, pause or resume, or on a detach by a caller who can read the rule |
@@ -469,9 +469,12 @@ panel list's Detach) and the permission checks of every rule, history and overla
 
 **Shipped with #579.** Link states and their checked head (migration 27), the recompute on board
 create, save and delete, the link sweeper, the pin, drift and re-sync routes, and the `unlinked` and
-`drifted` filters and facets ([Rule link lifecycle](rule-link-lifecycle.md)). The client's Drift,
-Compare and Re-sync screens are #674 and its pin screen #627; until then the rule editor pins, and
-detaches from its own page, by saving the spec with `links` changed.
+`drifted` filters and facets ([Rule link lifecycle](rule-link-lifecycle.md)). The client's pin
+screen is #627; until then the rule editor pins, and detaches from its own page, by saving the spec
+with `links` changed.
+
+**Shipped with #674.** Re-sync's optional `expect` body and its 409 `panelChanged`; the client's
+drift mark, Compare and Re-sync dialog ([client alerts](../client/alerts.md#drift-compare-and-re-sync)).
 
 **Still to come.** The backtest
 (#627); the anomaly and SLO conditions and the fan-out label check against the answer (#525; the

@@ -26,6 +26,22 @@ func ruleLinkPath(w http.ResponseWriter, r *http.Request) (string, string, strin
 	return uid, board, panel, true
 }
 
+// linkBody reads a link route's request body under the server's body limit: false after 413
+// (over the limit) or 400 (a read that failed).
+func linkBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(r.Body)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		WriteError(w, http.StatusRequestEntityTooLarge, api.Invalid, "request body too large")
+		return nil, false
+	case err != nil:
+		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
+		return nil, false
+	}
+	return body, true
+}
+
 // writeSave answers a link write's save: 200 with the rule's ETag.
 func writeSave(w http.ResponseWriter, res core.RuleSaveResult) {
 	w.Header().Set("ETag", etag(res.Rule.ETag))
@@ -47,14 +63,8 @@ func (a *ruleRoutes) pin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, err := io.ReadAll(r.Body)
-	var tooLarge *http.MaxBytesError
-	switch {
-	case errors.As(err, &tooLarge):
-		WriteError(w, http.StatusRequestEntityTooLarge, api.Invalid, "request body too large")
-		return
-	case err != nil:
-		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
+	body, ok := linkBody(w, r)
+	if !ok {
 		return
 	}
 	p, err := rulespec.ParsePin(body)
@@ -117,8 +127,10 @@ func (a *ruleRoutes) linkDrift(w http.ResponseWriter, r *http.Request) {
 }
 
 // resync serves POST …/rules/{uid}/links/{board}/{panel}/resync (resyncAlertRuleLink): If-Match is
-// required; no body is read. An unknown or unreadable rule and a link not on its head are one 404;
-// an unlinked link is 409 conflict (hint reason unlinked).
+// required; the optional AlertRuleResync body is checked by rulespec.ParseResync before any call
+// (400 "invalid re-sync"; none or no expect is the unconditional re-sync, #674 §3.1). An unknown or
+// unreadable rule and a link not on its head are one 404; an unlinked link is 409 conflict (hint
+// reason unlinked), and a drifted one whose board moved from expect 409 (hint reason panelChanged).
 func (a *ruleRoutes) resync(w http.ResponseWriter, r *http.Request) {
 	if !a.available(w) {
 		return
@@ -131,7 +143,25 @@ func (a *ruleRoutes) resync(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := a.d.AlertRules.ResyncLink(r.Context(), ruleRC(r.Context()), uid, board, panel, ifMatch)
+	body, ok := linkBody(w, r)
+	if !ok {
+		return
+	}
+	exp, err := rulespec.ParseResync(body)
+	var ve *rulespec.ValidationError
+	if errors.As(err, &ve) {
+		writeRuleFields(w, msgInvalidResync, ve.Fields)
+		return
+	}
+	if err != nil {
+		a.fail(r.Context(), w, "resync", err, nil)
+		return
+	}
+	var expect *core.ResyncExpect
+	if exp != nil {
+		expect = &core.ResyncExpect{BoardVersion: exp.BoardVersion, PanelHash: exp.PanelHash}
+	}
+	res, err := a.d.AlertRules.ResyncLink(r.Context(), ruleRC(r.Context()), uid, board, panel, ifMatch, expect)
 	if errors.Is(err, core.ErrNotFound) {
 		WriteError(w, http.StatusNotFound, api.NotFound, msgNoRuleLink)
 		return

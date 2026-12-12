@@ -60,6 +60,7 @@ import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
 import { ConditionBuilder } from './ConditionBuilder';
 import { ErrorSummary, errorsByTarget, focusTarget } from './ErrorSummary';
+import { LinkDriftDialog } from '../board/LinkDriftDialog';
 import { PinDialog } from './PinDialog';
 import { ConflictDialog, DeleteDialog, LeaveGuard, UncertainCreate } from './RuleConflict';
 import { RulePreview } from './RulePreview';
@@ -188,6 +189,13 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     titleLockedRef.current = uncertain !== null;
   }, [uncertain]);
   const [pinOpen, setPinOpen] = useState(false);
+  // A link's Compare or Re-sync dialog (#674 §4.4).
+  const [linkDialog, setLinkDialog] = useState<{
+    readonly board: string;
+    readonly panel: string;
+    readonly where: string;
+    readonly view: 'compare' | 'resync';
+  } | null>(null);
   const [linkNotice, setLinkNotice] = useState<Notice>(null);
   const [deleting, setDeleting] = useState<{ error: string | null } | null>(null);
   const allowNav = useRef(false);
@@ -699,6 +707,12 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
             onDetachAll={() => {
               void runIntent({ kind: 'detachAll' }, '');
             }}
+            onCompare={(board, panel, where) => {
+              setLinkDialog({ board, panel, where, view: 'compare' });
+            }}
+            onResync={(board, panel, where) => {
+              setLinkDialog({ board, panel, where, view: 'resync' });
+            }}
             notice={
               linkNotice === null ? null : (
                 <p className={cx(styles['linkNotice'])} role="status">
@@ -780,6 +794,20 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
             const c = conflict;
             setConflict(null);
             void saveEdit(c, c.etag, draft);
+          }}
+        />
+      )}
+      {linkDialog !== null && head !== null && (
+        <LinkDriftDialog
+          uid={head.uid}
+          {...linkDialog}
+          resyncBlocked={blocked}
+          onResynced={(r, message) => {
+            accept(r, true);
+            announcer.announce(message);
+          }}
+          onClose={() => {
+            setLinkDialog(null);
           }}
         />
       )}

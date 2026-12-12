@@ -6,6 +6,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useId, type JSX, type ReactNode } from 'react';
 import { queryHash } from '../../alerts/links/hash';
+import { linkStateTexts } from '../../alerts/links/text';
 import { SEVERITIES, type Row, type RuleDraft } from '../../alerts/draft';
 import { severityState } from '../../alerts/condition';
 import type { AlertRuleSpec } from '../../alerts/spec';
@@ -317,12 +318,17 @@ export function NotificationsCard(p: {
   );
 }
 
-/** One link of the Boards card as shown: titles and the query comparison. */
+/**
+ * One link of the Boards card as shown: titles, the server's state (#674 §4.1: in sync, drifted or
+ * unlinked) and, while the server has not checked it, the client's query comparison.
+ */
 interface LinkView {
   readonly board: string;
   readonly panel: string;
   readonly where: string;
   readonly compare: 'same' | 'different' | 'unverified';
+  /** The server's state, null while unverified (or from a previous release). */
+  readonly status: AlertRule['linkStatus'][number] | null;
 }
 
 function linkViews(
@@ -356,6 +362,7 @@ function linkViews(
       panel: l.panel,
       where: ta('alerts.boards.where', { board: boardTitle, panel: panelTitle }),
       compare,
+      status: status === undefined || status.state === 'unverified' ? null : status,
     };
   });
 }
@@ -370,6 +377,9 @@ export function BoardsCard(p: {
   readonly busy: boolean;
   readonly onPin: () => void;
   readonly onDetach: (board: string, panel: string, where: string) => void;
+  /** Opens the link's Compare or Re-sync dialog (#674 §4.4). */
+  readonly onCompare: (board: string, panel: string, where: string) => void;
+  readonly onResync: (board: string, panel: string, where: string) => void;
   /** One save that removes every link (ALR-101, §4.3). */
   readonly onDetachAll: () => void;
   readonly notice: ReactNode;
@@ -413,14 +423,52 @@ export function BoardsCard(p: {
               <span className={cx(styles['linkWhere'])} title={v.where}>
                 {v.where}
               </span>
-              <span className={cx(styles['linkCompare'])} data-compare={v.compare}>
-                {v.compare === 'same'
-                  ? ta('alerts.boards.same')
-                  : v.compare === 'different'
-                    ? ta('alerts.boards.different')
-                    : ta('alerts.boards.unverified')}
-              </span>
-              <span>
+              {v.status === null ? (
+                <span className={cx(styles['linkCompare'])} data-compare={v.compare}>
+                  {v.compare === 'same'
+                    ? ta('alerts.boards.same')
+                    : v.compare === 'different'
+                      ? ta('alerts.boards.different')
+                      : ta('alerts.boards.unverified')}
+                </span>
+              ) : (
+                <span
+                  className={cx(
+                    styles['linkState'],
+                    v.status.state === 'inSync' ? undefined : StateEncoding.degraded.className,
+                  )}
+                  data-link={v.status.state}
+                >
+                  {linkStateTexts(v.status).map((t) => (
+                    <span key={t}>{t}</span>
+                  ))}
+                </span>
+              )}
+              <span className={cx(styles['linkButtons'])}>
+                {v.status?.state === 'drifted' && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      isDisabled={p.busy}
+                      aria-label={`${ta('alerts.drift.compare')} · ${v.where}`}
+                      onPress={() => {
+                        p.onCompare(v.board, v.panel, v.where);
+                      }}
+                    >
+                      {ta('alerts.drift.compare')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      isDisabled={p.busy}
+                      aria-label={`${ta('alerts.drift.resync')} · ${v.where}`}
+                      onPress={() => {
+                        p.onResync(v.board, v.panel, v.where);
+                      }}
+                    >
+                      {ta('alerts.drift.resync')}
+                    </Button>
+                  </>
+                )}
                 <Button
                   variant="ghost"
                   isDisabled={disabled}

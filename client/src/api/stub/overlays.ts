@@ -1,9 +1,11 @@
 /**
- * The stub's board overlay read (#526 §3.1): every stub rule linked to the board, once, in uid
- * order, with its panels (links `unverified`, as the stub's rules), its evaluated state and counts
- * (`StubRules.setState`; never evaluated: `normal`) and no history in the window (no spans, steps,
- * marks or problem keys).
+ * The stub's board overlay read (#526 §3.1, #674 §3.5): every stub rule linked to the board, once,
+ * in uid order, with its panels whose link is not unlinked (each with its evaluated state and
+ * drift), its evaluated state and counts (`StubRules.setState`; never evaluated: `normal`) and no
+ * history in the window (no spans, steps, marks or problem keys). A rule with no such panel is
+ * left out, as the server leaves out unlinked links.
  */
+import type { LinkEval } from '../../alerts/links/state';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import type { AlertRuleOverlay, OverlayRuleState, RuleState } from '../types';
 import type { StubRuleState } from './rules';
@@ -13,14 +15,22 @@ export interface StubLinkedRule {
   readonly uid: string;
   readonly spec: AlertRuleSpec;
   readonly state: StubRuleState | undefined;
+  /** Its links to the board read, each evaluated against the board's head. */
+  readonly links: readonly {
+    readonly panel: string;
+    readonly refs: readonly string[];
+    readonly ev: LinkEval;
+  }[];
 }
 
 /** The rule list's state as the board's: Resolved shows as Normal. */
 const boardState = (s: RuleState): OverlayRuleState => (s === 'resolved' ? 'normal' : s);
 
-export function stubOverlays(rules: readonly StubLinkedRule[], board: string): AlertRuleOverlay[] {
+/** The rules of `rules` (each with its links to the board read) as the board's overlays. */
+export function stubOverlays(rules: readonly StubLinkedRule[]): AlertRuleOverlay[] {
   return rules
-    .filter((r) => (r.spec.links ?? []).some((l) => l.board === board))
+    .map((r) => ({ ...r, links: r.links.filter((l) => l.ev.state !== 'unlinked') }))
+    .filter((r) => r.links.length > 0)
     .sort((a, b) => (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0))
     .map((r): AlertRuleOverlay => {
       const c = r.state?.counts ?? {};
@@ -42,9 +52,14 @@ export function stubOverlays(rules: readonly StubLinkedRule[], board: string): A
         paused: false,
         condition: { ...r.spec.condition },
         queryRefs: r.spec.queries.map((q) => q.ref),
-        panels: (r.spec.links ?? [])
-          .filter((l) => l.board === board)
-          .map((l) => ({ panel: l.panel, refs: [...l.refs], link: { state: 'unverified' } })),
+        panels: r.links.map((l) => ({
+          panel: l.panel,
+          refs: [...l.refs],
+          link: {
+            state: l.ev.state === 'drifted' ? 'drifted' : 'inSync',
+            ...(l.ev.drift === undefined ? {} : { drift: l.ev.drift }),
+          },
+        })),
         state: boardState(r.state?.state ?? 'normal'),
         counts: { total, ...counts },
         problem: 'exact',

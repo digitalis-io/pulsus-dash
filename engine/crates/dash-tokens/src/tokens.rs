@@ -303,6 +303,7 @@ pub mod size {
     pub const BOARD_ROW: f32 = 40.0;
     pub const CHART: f32 = 240.0;
     pub const CHART_BRUSH_MIN: f32 = 4.0;
+    pub const CHART_COMPACT: f32 = 160.0;
     pub const CHART_DASH: f32 = 4.0;
     pub const CHART_DASH_GAP: f32 = 5.0;
     pub const CHART_GLOW: f32 = 6.0;

@@ -51,6 +51,8 @@ type fakeRules struct {
 	// pin is the last pin's request; drift the drift answer (#579).
 	pin   core.RulePin
 	drift core.LinkDrift
+	// expect is the last re-sync's expectation (#674).
+	expect *core.ResyncExpect
 }
 
 func (f *fakeRules) PinLink(_ context.Context, rc *core.RequestCtx, uid string, ifMatch int64, p core.RulePin) (core.RuleSaveResult, error) {
@@ -64,9 +66,9 @@ func (f *fakeRules) LinkDrift(_ context.Context, rc *core.RequestCtx, uid, board
 	return f.drift, f.err
 }
 
-func (f *fakeRules) ResyncLink(_ context.Context, rc *core.RequestCtx, uid, board, panel string, ifMatch int64) (core.RuleSaveResult, error) {
+func (f *fakeRules) ResyncLink(_ context.Context, rc *core.RequestCtx, uid, board, panel string, ifMatch int64, expect *core.ResyncExpect) (core.RuleSaveResult, error) {
 	f.record("resync "+uid+" "+board+" "+panel, rc)
-	f.ifMatch = ifMatch
+	f.ifMatch, f.expect = ifMatch, expect
 	return core.RuleSaveResult{Rule: f.rule, Changed: true}, f.err
 }
 
@@ -696,6 +698,32 @@ func TestRuleLinkRoutes(t *testing.T) {
 		if code, msg, _ := errorOf(r); r.status != http.StatusConflict || code != "conflict" || reasonOf(r) != "unlinked" ||
 			msg != "the linked panel is not on the board" {
 			t.Fatalf("resync of an unlinked link: %d %s", r.status, r.raw)
+		}
+	})
+	t.Run("panel changed 409", func(t *testing.T) {
+		f := &fakeRules{rule: testRule(), err: core.ErrLinkPanelChanged}
+		r := doRule(t, ruleServer(f), http.MethodPost, rulesPath+"/r1/links/b/p-1/resync", "", ifMatch)
+		if code, _, _ := errorOf(r); r.status != http.StatusConflict || code != "conflict" || reasonOf(r) != "panelChanged" {
+			t.Fatalf("resync of a moved panel: %d %s, want 409 conflict panelChanged", r.status, r.raw)
+		}
+	})
+	t.Run("resync expect body", func(t *testing.T) {
+		hash := "sha256:" + strings.Repeat("ab", 32)
+		f := &fakeRules{rule: testRule()}
+		r := doRule(t, ruleServer(f), http.MethodPost, rulesPath+"/r1/links/b/p-1/resync",
+			`{"expect":{"boardVersion":43,"panelHash":"`+hash+`"}}`, ifMatch)
+		if r.status != http.StatusOK || f.ifMatch != 3 || f.expect == nil || f.expect.BoardVersion != 43 || f.expect.PanelHash != hash {
+			t.Fatalf("resync with expect: %d %s expect %+v, want 200 and {43 %s} passed", r.status, r.raw, f.expect, hash)
+		}
+		f = &fakeRules{rule: testRule()}
+		if r := doRule(t, ruleServer(f), http.MethodPost, rulesPath+"/r1/links/b/p-1/resync", "", ifMatch); r.status != http.StatusOK || f.expect != nil {
+			t.Fatalf("resync without a body: %d %s expect %+v, want 200 and none", r.status, r.raw, f.expect)
+		}
+		f = &fakeRules{rule: testRule()}
+		r = doRule(t, ruleServer(f), http.MethodPost, rulesPath+"/r1/links/b/p-1/resync", `{"expect":{"boardVersion":0,"panelHash":"x"}}`, ifMatch)
+		if code, _, fields := errorOf(r); r.status != http.StatusBadRequest || code != "invalid" ||
+			!slices.Equal(fields, []string{"/expect/boardVersion rule.json.type"}) || len(f.calls) != 0 {
+			t.Fatalf("resync with a bad expect: %d %s calls %v, want 400 and no call", r.status, r.raw, f.calls)
 		}
 	})
 	t.Run("no If-Match 428", func(t *testing.T) {

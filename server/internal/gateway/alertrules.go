@@ -42,6 +42,8 @@ const (
 	msgReplayForbidden = "the request was saved, but its rules cannot be read"
 	msgInvalidPin      = "invalid pin"
 	msgLinkUnlinked    = "the linked panel is not on the board"
+	msgInvalidResync   = "invalid re-sync"
+	msgPanelChanged    = "the panel changed since it was compared"
 	ruleCursorVersion  = 1
 	ruleCursorFixedLen = 9 // version byte + int64 µs
 )
@@ -336,6 +338,8 @@ func (a *ruleRoutes) fail(ctx context.Context, w http.ResponseWriter, op string,
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgRuleManaged, Hint: hint("reason", "managed")})
 	case errors.Is(err, core.ErrLinkUnlinked):
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgLinkUnlinked, Hint: hint("reason", "unlinked")})
+	case errors.Is(err, core.ErrLinkPanelChanged):
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgPanelChanged, Hint: hint("reason", "panelChanged")})
 	case errors.Is(err, core.ErrPreconditionRequired):
 		WriteError(w, http.StatusPreconditionRequired, api.Invalid, msgIfMatchNeeded)
 	case errors.Is(err, core.ErrScopeDenied):

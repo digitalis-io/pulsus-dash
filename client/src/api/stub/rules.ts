@@ -6,12 +6,24 @@
  * soft delete, the list's `q`, `link`, `board`, `team`, `folder`, `kind`, `severity` and `state`
  * filters (#529; every rule is in the root folder, and a board filter needs a board of the seed),
  * its facets over every filter but `link` and `state`, a cursor every 50 rules, and the filter
- * options (`options`, keyset pages by label then value); links are `unverified`. A rule's state is `normal` (never evaluated) until a test or the demo sets
- * it (#576 §4.6). One default contact point, "Ops webhook".
+ * options (`options`, keyset pages by label then value). Each link's state is evaluated against
+ * its board's head on every answer (`evaluateLink`, the server's twin, #674 §3.5): the rule's
+ * `linkStatus`, the list's `unlinked` and `drifted` facets, filters and counts, the overlay's
+ * link. Drift and the conditional re-sync answer as their routes do (no variable or scope checks).
+ * A rule's state is `normal` (never evaluated) until a test or the demo sets it (#576 §4.6). One
+ * default contact point, "Ops webhook".
  */
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { checkRuleSpec } from '../../alerts/spec';
 import { detachFromPanel } from '../../alerts/linkIntent';
+import { closure, queryHash, type HashQuery } from '../../alerts/links/hash';
+import { resyncedSpec } from '../../alerts/links/resync';
+import {
+  evaluateLink,
+  panelQueriesOf,
+  type BoardHead,
+  type LinkEval,
+} from '../../alerts/links/state';
 import { canonicalJson } from '../../boards/spec';
 import type { StubLinkedRule } from './overlays';
 import type { Completeness } from '../../data/decode';
@@ -22,6 +34,8 @@ import {
   type AlertRule,
   type CreatedAlertRule,
   type DetachOutcome,
+  type LinkDrift,
+  type ResyncExpect,
   type AlertRuleListItem,
   type AlertRuleSummary,
   type ContactPointPage,
@@ -148,6 +162,11 @@ function stubPreview(
   };
 }
 
+type RuleLinkOf = NonNullable<AlertRuleSpec['links']>[number];
+
+const conflict = (reason: 'unlinked' | 'panelChanged', message: string): ApiError =>
+  new ApiError('conflict', message, { detail: { hint: { reason } } });
+
 interface Stored {
   readonly uid: string;
   readonly version: number;
@@ -191,8 +210,23 @@ export class StubRules {
     private readonly now: () => number,
     private readonly author: () => string,
     private readonly tenants: () => readonly string[],
-    private readonly boardTitle: (uid: string) => string | undefined,
+    /** A board's head: live (with its spec), deleted (its last version) or missing. */
+    private readonly boardHead: (uid: string) => BoardHead,
   ) {}
+
+  /** A live board's title. */
+  private boardTitle(uid: string): string | undefined {
+    const h = this.boardHead(uid);
+    return h.status === 'live' ? h.spec.title : undefined;
+  }
+
+  /** Each link of `spec` evaluated against its board's head (#674 §3.5). */
+  private evals(spec: AlertRuleSpec): { readonly link: RuleLinkOf; readonly ev: LinkEval }[] {
+    return (spec.links ?? []).map((link) => ({
+      link,
+      ev: evaluateLink(this.boardHead(link.board), link, spec.queries),
+    }));
+  }
 
   /** A strictly increasing time, so the newest-first order is the write order. */
   private tick(): number {
@@ -228,10 +262,18 @@ export class StubRules {
   private listItem(r: Stored): AlertRuleListItem {
     const st = this.states.get(r.uid);
     const links = r.spec.links ?? [];
+    const evs = this.evals(r.spec);
+    const reason = evs.find((x) => x.ev.state === 'unlinked')?.ev.reason;
     return {
       ...this.summary(r),
       ownerTeam: r.spec.ownerTeam,
-      links: { count: links.length, boards: new Set(links.map((l) => l.board)).size },
+      links: {
+        count: links.length,
+        boards: new Set(links.map((l) => l.board)).size,
+        drifted: evs.filter((x) => x.ev.state === 'drifted').length,
+        unlinked: evs.filter((x) => x.ev.state === 'unlinked').length,
+        ...(reason === undefined ? {} : { reason }),
+      },
       state: st?.state ?? 'normal',
       counts: { ...NO_COUNTS, ...st?.counts },
       ...(st?.lastEvalAt === undefined ? {} : { lastEvalAt: st.lastEvalAt }),
@@ -251,12 +293,14 @@ export class StubRules {
       etag: String(r.version),
       schemaVersion: 1,
       spec: structuredClone(r.spec),
-      linkStatus: (r.spec.links ?? []).map((l) => {
+      linkStatus: this.evals(r.spec).map(({ link: l, ev }) => {
         const title = this.boardTitle(l.board);
         return {
           board: l.board,
           panel: l.panel,
-          state: 'unverified' as const,
+          state: ev.state,
+          ...(ev.drift === undefined ? {} : { drift: ev.drift }),
+          ...(ev.reason === undefined ? {} : { reason: ev.reason }),
           ...(title === undefined ? {} : { boardTitle: title }),
         };
       }),
@@ -269,13 +313,112 @@ export class StubRules {
     return r;
   }
 
-  /** Every live rule with its evaluated state (the board overlay read, `stub/overlays.ts`). */
-  linked(): StubLinkedRule[] {
+  /**
+   * Every live rule with its evaluated state and its links' states on `board` (the board overlay
+   * read, `stub/overlays.ts`).
+   */
+  linked(board: string): StubLinkedRule[] {
     return [...this.rules.values()].map((r) => ({
       uid: r.uid,
       spec: r.spec,
       state: this.states.get(r.uid),
+      links: this.evals(r.spec)
+        .filter((x) => x.link.board === board)
+        .map((x) => ({ panel: x.link.panel, refs: x.link.refs, ev: x.ev })),
     }));
+  }
+
+  /** The rule's link to (board, panel) on its head, else the route's 404. */
+  private linkOf(r: Stored, board: string, panel: string): RuleLinkOf {
+    const l = (r.spec.links ?? []).find((x) => x.board === board && x.panel === panel);
+    if (l === undefined) throw new ApiError('notFound', 'alert rule link not found');
+    return l;
+  }
+
+  /**
+   * As the drift route (#579, #674 §3.5): the link against its board's head, the union by ref of
+   * the rule's and the panel's closures of its refs (the panel's skipped without a panel or a
+   * closure), and the rule's ETag.
+   */
+  drift(uid: string, board: string, panel: string): LinkDrift {
+    const r = this.head(uid);
+    const l = this.linkOf(r, board, panel);
+    const head = this.boardHead(board);
+    const ev = evaluateLink(head, l, r.spec.queries);
+    const title = this.boardTitle(board);
+    const safe = (f: () => HashQuery[]): HashQuery[] => {
+      try {
+        return f();
+      } catch {
+        return [];
+      }
+    };
+    const ruleSide = safe(() => closure(r.spec.queries, l.refs));
+    const pq = head.status === 'live' ? panelQueriesOf(head.spec, panel) : null;
+    const panelSide = pq === null ? [] : safe(() => closure(pq, l.refs));
+    const refs = [...new Set([...ruleSide, ...panelSide].map((q) => q.ref))].sort();
+    let ruleHash = '';
+    try {
+      ruleHash = queryHash(r.spec.queries, l.refs);
+    } catch {
+      ruleHash = '';
+    }
+    return {
+      etag: String(r.version),
+      link: {
+        board,
+        panel,
+        state: ev.state,
+        ...(ev.drift === undefined ? {} : { drift: ev.drift }),
+        ...(ev.reason === undefined ? {} : { reason: ev.reason }),
+        ...(title === undefined ? {} : { boardTitle: title }),
+      },
+      ...(head.status === 'live' ? { boardVersion: head.version } : {}),
+      source: { ...l.source },
+      ruleHash,
+      ...(ev.panelHash === undefined ? {} : { panelHash: ev.panelHash }),
+      refs: refs.map((ref) => {
+        const a = ruleSide.find((q) => q.ref === ref);
+        const b = panelSide.find((q) => q.ref === ref);
+        return {
+          ref: ref as LinkDrift['refs'][number]['ref'],
+          ...(a === undefined ? {} : { rule: { lang: a.lang, text: a.text } }),
+          ...(b === undefined ? {} : { panel: { lang: b.lang, text: b.text } }),
+          same: a !== undefined && b !== undefined && a.lang === b.lang && a.text === b.text,
+        };
+      }),
+    };
+  }
+
+  /**
+   * As the re-sync route with `expect` (#674 §3.5): 404; a stale ETag `RuleConflictError`; unlinked
+   * `conflict` (hint `unlinked`); in sync unchanged; a drifted link whose board version or panel
+   * hash is not `expect`'s `conflict` (hint `panelChanged`); else `resyncedSpec`, checked as a save,
+   * as version n+1. No variable or scope checks.
+   */
+  resync(
+    uid: string,
+    etag: string,
+    board: string,
+    panel: string,
+    expect: ResyncExpect,
+  ): { rule: AlertRule; changed: boolean } {
+    const r = this.head(uid);
+    this.linkOf(r, board, panel);
+    if (etag !== String(r.version)) throw new RuleConflictError(this.rule(r), null);
+    const d = this.drift(uid, board, panel);
+    if (d.link.state === 'unlinked') {
+      throw conflict('unlinked', 'the linked panel is not on the board');
+    }
+    if (d.link.state === 'inSync') return { rule: this.rule(r), changed: false };
+    if (d.boardVersion !== expect.boardVersion || d.panelHash !== expect.panelHash) {
+      throw conflict('panelChanged', 'the panel changed since it was compared');
+    }
+    const spec = resyncedSpec(r.spec, d);
+    this.check(spec);
+    const next: Stored = { uid, version: r.version + 1, updatedAt: this.tick(), spec };
+    this.rules.set(uid, next);
+    return { rule: this.rule(next), changed: true };
   }
 
   get(uid: string): AlertRule {
@@ -435,19 +578,22 @@ export class StubRules {
       .filter((r) => this.filtered(r, req))
       .sort((a, b) => b.updatedAt - a.updatedAt || (a.uid < b.uid ? -1 : 1));
     const linked = (r: Stored) => (r.spec.links ?? []).length > 0;
+    const has = (r: Stored, state: 'unlinked' | 'drifted') =>
+      this.evals(r.spec).some((x) => x.ev.state === state);
     const facets = {
       linked: all.filter(linked).length,
       standalone: all.filter((r) => !linked(r)).length,
+      unlinked: all.filter((r) => has(r, 'unlinked')).length,
+      drifted: all.filter((r) => has(r, 'drifted')).length,
     };
     const wanted = req.state ?? [];
     const shown = all
-      // The stub's links are all unverified (#579): no rule has an unlinked or drifted link.
-      .filter(
-        (r) =>
-          req.link === undefined ||
-          (req.link !== 'unlinked' &&
-            req.link !== 'drifted' &&
-            linked(r) === (req.link === 'linked')),
+      .filter((r) =>
+        req.link === undefined
+          ? true
+          : req.link === 'unlinked' || req.link === 'drifted'
+            ? has(r, req.link)
+            : linked(r) === (req.link === 'linked'),
       )
       .filter(
         (r) => wanted.length === 0 || wanted.includes(this.states.get(r.uid)?.state ?? 'normal'),

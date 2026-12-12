@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.30-rc · 2026-12-12 |
+| **Version** | 1.31-rc · 2026-12-12 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1420,6 +1420,13 @@ never the old spec. Re-sync (`…/resync`) replaces the language and text of eac
 ref is in the panel's closure of the link's refs (a missing ref is appended), keeps `rate`,
 `planStepMs`, `vars`, `varAll`, `fanOut` and `filters`, and sets the link's source to the head; a
 board variable the rule does not bind in a changed query is refused (`rule.resync.var.unbound`).
+The request MAY carry `expect {boardVersion, panelHash}`, the board head version and panel hash of
+the drift the caller compared (#674): under the link lock, a drifted link whose head version or
+panel hash is not `expect`'s is refused with `409 conflict`, `hint.reason` `panelChanged`, and
+nothing is written; a link in sync is unchanged whatever `expect` says. Without a body the re-sync
+copies whatever the head is. The client's Compare and Re-sync dialog always sends `expect`, with
+the ETag of a rule head read together with the drift (equal ETags), and previews before and after
+the exact spec it would save.
 
 #### T16-030 — Links are not evaluation input
 **MUST** — The evaluator, backtest, router and notifier MUST load the rule spec without `links`.
@@ -1736,7 +1743,7 @@ stores ship.
 | `POST …/rules/{uid}/links` (If-Match) `AlertRulePin` `{board, panel, refs}` or `{board, newPanel: true}` | `alert.rule.write` + `board.read` (`board.write` for `newPanel`) | Pin (ALR-101, #579); a new version, audit `alert_rule.pin`. 400 `invalid pin`, the first of: `rule.json.*`; `rule.pin.target.invalid`, `.refs.required`, `.refs.unexpected`, `.ref.unknown`, `.links.tooMany`, `.duplicate`, `.newPanel.ref` (a new panel for a condition whose closure is one query of a ref other than A: its single query would read as A); `.board.unknown`, `.panel.unknown`, `.panel.notData`, `.lang.mismatch`, `.panel.refMissing`, `.board.full` (200 panels); `409 managed` per T11-019 |
 | `DELETE …/rules/{uid}/links/{board}/{panel}` (If-Match) | `alert.rule.write`; `x-permission-any: [alert.rule.write, board.write]` (`board.write` on `{board}`) | Detach (ALR-101, #530); a new version authored by the caller, audit `alert_rule.detach`. A caller who can read the rule needs `If-Match` and gets 200 with the save; a board-write-only caller gets 204 with no content, `If-Match` ignored. A rule the caller cannot read answers 404 (unknown rule, link not on the head and every refusal of such a caller: one body); `409 managed` per T11-019 |
 | `GET …/rules/{uid}/links/{board}/{panel}/drift` | `alert.rule.read` + `board.read` | `AlertRuleLinkDrift`: both query sets by ref, the hashes and the link state against the board head (ALR-096), the rule's ETag |
-| `POST …/rules/{uid}/links/{board}/{panel}/resync` (If-Match) | `alert.rule.write` + `board.read` | Re-sync from the board head (ALR-096); a new version, audit `alert_rule.resync`; in sync: unchanged. `409 conflict` with `hint.reason` `unlinked` for an unlinked link; 400 `rule.resync.var.unbound` and the spec's keys; 403 `scope_denied` |
+| `POST …/rules/{uid}/links/{board}/{panel}/resync` (If-Match) | `alert.rule.write` + `board.read` | Re-sync from the board head (ALR-096); a new version, audit `alert_rule.resync`; in sync: unchanged. Optional body `AlertRuleResync {expect?: {boardVersion ≥ 1, panelHash ^sha256:[0-9a-f]{64}$}}` (closed; 400 `rule.json.*`); a drifted link whose head moved from `expect`: `409 conflict`, `hint.reason` `panelChanged`, nothing written (#674). `409 conflict` with `hint.reason` `unlinked` for an unlinked link; 400 `rule.resync.var.unbound` and the spec's keys; 403 `scope_denied` |
 | `GET …/alerting/boards/{uid}/overlays?from=&to=` | `board.read` (rules filtered by `alert.rule.read`) | Panel overlays (T16-035) |
 | `GET …/alerting/rules/export?…` (list filters) | `alert.rule.read` | Multi-document YAML, canonical (ALR-103) |
 | `POST …/alerting/rules/import?dryRun=true\|false` | `alert.rule.write` | Dry run first (T11-020); report per document; unknown boards → `boardMissing` |
@@ -1901,7 +1908,7 @@ credentials.
   | `e2e:panel-alert-overlays` | Seeded transitions | Badge texts for each state; alert line chip; lanes with ⚠ and ✓; hover text; "+2" lane at five rules; Inspector and menu lists agree |
   | `golden:panel-alert-overlays` | Line panel with two display thresholds, one threshold rule and one range rule | Dark, light, greyscale and forced colours; the alert line is the only solid horizontal line |
   | `e2e:alert-drawer-backtest` | Linked rule opened from the badge | Drag and ↑ update figures and hatched spans; Save → v n+1 ✎; Esc discards |
-  | `e2e:rule-drift-resync` | Panel query edited and saved | ≠ badge, list message, Compare diff, Re-sync with before/after backtest |
+  | `e2e:rule-drift-resync` | Panel query edited and saved | ≠ badge, list message, Compare diff, Re-sync with before/after preview (backtest figures with #673) |
   | `e2e:standalone-rule-editor` | Tenant without boards | A, B, C = A / B; each condition; save → "Standalone"; pin → overlays on the panel; detach → gone |
 - End-to-end storyboard test (`e2e:storyboard-f0`): the F0 timeline on the replay corpus, page
   content and time asserted.
@@ -1983,6 +1990,7 @@ credentials.
 | 1.28-rc | 2026-12-09 | #529: §5.3 the rule list's facets count over every filter but `link`, `state` and the cursor; the `team`, `folder`, `kind` and `severity` filters as built; a board filter needs a live board with `board.read`; list items carry `ownerTeam` and `links: {count, boards}`; new route `GET …/alerting/rule-filter-options` (the readable rules' live readable boards, teams or folders; keyset pages ≤ 50; the read check on contributors) |
 | 1.29-rc | 2026-12-12 | #527 part A: §4.17 promotion builds its drafts in the client from a seed and the panel, `rules/prefill` kept for entity, SLO and owner prefill; the inline editor as built (the workspace window, the frozen submission and its two-clock retry window; the backtest and handle are #673); §5.1 and §5.3 `POST …/rules/batch` (1 to 8, all or none, keyed as a create in its own table, cross-checked under the key's advisory lock), and a keyed replay the caller cannot read answers 403 `idempotency_replay_forbidden` (was 422) |
 | 1.30-rc | 2026-12-12 | #579: Table 4.17a `unverified` is a link not yet checked (a newer board spec, a row of the previous release), retried by the sweeper; T16-032 board create recomputes too, the link locks and the checked head; §4.17 the pin route ships (`newPanel` layout) and re-sync's copy, keep and `rule.resync.var.unbound` rules; §5.3 `AlertRulePin`, `AlertRuleLinkDrift`, the pin keys (`rule.pin.newPanel.ref` included), 409 `unlinked`, the list's `unlinked` and `drifted` filters, facets and link summary; §10 `unit:link-state` and the lifecycle gate's race, lock order and sweeper |
+| 1.31-rc | 2026-12-12 | #674: §4.17 and §5.3 re-sync's optional `expect {boardVersion, panelHash}`: a drifted link whose head moved from it is `409 conflict` `panelChanged`, nothing written; no body copies the head as before; §10 `e2e:rule-drift-resync` shows before/after previews (backtest figures with #673) |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

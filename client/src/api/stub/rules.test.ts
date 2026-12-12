@@ -27,7 +27,10 @@ function store(): { rules: StubRules; uids: Record<string, string> } {
     () => (now += 1),
     () => 'Local user',
     () => ['demo'],
-    (uid) => (uid === 'b-1' ? 'Checkout' : undefined),
+    (uid) =>
+      uid === 'b-1'
+        ? { status: 'live', version: 1, spec: { title: 'Checkout', panels: [], sections: [] } }
+        : { status: 'missing' },
   );
   const uids: Record<string, string> = {};
   uids['s1'] = rules.create({ ...BASE, title: 's1', severity: 'SEV1', links: [LINK] }).uid;
@@ -50,7 +53,8 @@ describe('stub rule list (#529)', () => {
     const { rules } = store();
     const all = rules.list({});
     expect(titles(all)).toEqual(['s1', 's2', 's3']);
-    expect(all.facets).toEqual({ linked: 1, standalone: 2 });
+    // b-1 has no panel p-1: s1's link is unlinked (#674 §3.5).
+    expect(all.facets).toEqual({ linked: 1, standalone: 2, unlinked: 1, drifted: 0 });
     expect(titles(rules.list({ team: 'a' }))).toEqual(['s1', 's3']);
     expect(titles(rules.list({ kind: ['absence'] }))).toEqual(['s2']);
     expect(titles(rules.list({ severity: ['SEV1'] }))).toEqual(['s1']);
@@ -58,11 +62,17 @@ describe('stub rule list (#529)', () => {
     expect(titles(rules.list({ folder: 'root' }))).toEqual(['s1', 's2', 's3']);
     const none = rules.list({ folder: 'x' });
     expect(none.items).toEqual([]);
-    expect(none.facets).toEqual({ linked: 0, standalone: 0 });
+    expect(none.facets).toEqual({ linked: 0, standalone: 0, unlinked: 0, drifted: 0 });
     const s1 = rules.list({ board: 'b-1' });
     expect(titles(s1)).toEqual(['s1']);
     expect(s1.items[0]?.ownerTeam).toBe('a');
-    expect(s1.items[0]?.links).toEqual({ count: 1, boards: 1 });
+    expect(s1.items[0]?.links).toEqual({
+      count: 1,
+      boards: 1,
+      drifted: 0,
+      unlinked: 1,
+      reason: 'panelRemoved',
+    });
   });
 
   it('pages the team, folder and board options', () => {

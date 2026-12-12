@@ -448,7 +448,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate and planStepMs kept; a ref the rule lacks is appended), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation. */
+        /** @description Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate and planStepMs kept; a ref the rule lacks is appended), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation. */
         post: operations["resyncAlertRuleLink"];
         delete?: never;
         options?: never;
@@ -2074,6 +2074,14 @@ export interface components {
             refs?: ("A" | "B" | "C" | "D")[];
             /** @enum {boolean} */
             newPanel?: true;
+        };
+        /** @description A re-sync request (#674): expect, the board head version and panel hash of the drift the caller compared; absent re-syncs unconditionally */
+        AlertRuleResync: {
+            expect?: {
+                /** Format: int64 */
+                boardVersion: number;
+                panelHash: string;
+            };
         };
         AlertRuleLinkQuery: {
             lang: string;
@@ -5541,7 +5549,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AlertRuleResync"];
+            };
+        };
         responses: {
             /** @description Re-synced, or unchanged when the link is in sync */
             200: {
@@ -5554,7 +5566,7 @@ export interface operations {
                     "application/json": components["schemas"]["AlertRuleSaveResult"];
                 };
             };
-            /** @description invalid alert rule (fields) or an invalid If-Match */
+            /** @description invalid alert rule (fields), an invalid re-sync body (fields with rule.json.* keys), or an invalid If-Match */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5581,7 +5593,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Rule changed since it was read (with current), managed from its source (hint reason managed), or the link is unlinked (hint reason unlinked: the linked panel is not on the board) */
+            /** @description Rule changed since it was read (with current), managed from its source (hint reason managed), the link is unlinked (hint reason unlinked: the linked panel is not on the board), or the board moved from expect (hint reason panelChanged) */
             409: {
                 headers: {
                     [name: string]: unknown;

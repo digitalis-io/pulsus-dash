@@ -167,10 +167,9 @@ test.describe('e2e:panel-alert-overlays (fake)', () => {
         expect(fromMenu[0]).toContain('⚠ SEV2 > 1.5');
         expect(fromMenu[0]).toContain('· 5m');
         expect(fromMenu[1]).toContain('≠ Panel query changed since this alert was created');
-        await expect(list.getByRole('link', { name: 'Re-sync…' })).toHaveAttribute(
-          'href',
-          /\/alerts\/rules\/r-2#links$/,
-        );
+        // A drifted row's Compare and Re-sync… open the link's dialog over the board (#674).
+        await expect(list.getByRole('button', { name: 'Compare' })).toBeVisible();
+        await expect(list.getByRole('button', { name: 'Re-sync…' })).toBeVisible();
         await expect(list.getByRole('link', { name: 'Open rule' }).first()).toHaveAttribute(
           'href',
           '/t/demo/alerts/rules/r-1',

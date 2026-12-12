@@ -27,6 +27,7 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/alerts/preview.ts` | `previewDraft`, `useRulePreviewRun`, `candidateStepMs`, `fitsPreview` |
 | `src/alerts/fieldErrors.ts` | `errorTarget` (pointer → target), `errorMessage` (`alerts.err.<key>`) |
 | `src/alerts/links/hash.ts`, `pin.ts` | the query hash (T16-032); `pinCandidate`, `applyIntent` |
+| `src/alerts/links/state.ts`, `text.ts`, `diff.ts`, `resync.ts` | `evaluateLink` (the server's link evaluation, for the stub); `linkStateTexts`; `textDiff`; `resyncedSpec`, `specPreviewDraft`, `readLinkPair`, `resyncLink` ([below](#drift-compare-and-re-sync-674)) |
 | `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | the rule, contact-point and preview methods; the stub's rule store and preview, loaded on first use (the stub is in the initial bundle, the rule validator is not) |
 | `src/data/decode.ts` | `decodeRulePreview` |
 | `src/state/useRuleListParams.ts` | the Rules room's URL keys (`q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`); `RULE_STATES`, `RULE_KINDS`, `RULE_SEVERITIES`, `RULE_LIST_KEYS`, `NO_RULE_FILTER` |
@@ -233,7 +234,8 @@ first (#579): **≠ Drifted** (`drifted`) when `links.drifted` > 0, else **Unlin
 and `facets.drifted` (blank from a previous release).
 
 **The stub** (`src/api/stub/rules.ts`) filters as the server does (every stub rule is in the root
-folder; a board filter needs a board of the seed) and answers `options(field, q, cursor, limit)`
+folder; a board filter needs a live board of the stub), evaluates each link against its board's head
+on every answer ([below](#drift-compare-and-re-sync-674)) and answers `options(field, q, cursor, limit)`
 in keyset pages by label then value. `localStorage['pulsus-dash.stub.rules']`, a JSON array of rule
 specs, creates those rules when the stub's rule store first loads (the INP scenario below); a spec
 a save would refuse is skipped, and HTTP builds compile the hook out.
@@ -280,7 +282,7 @@ ALR-092 and ALR-094 in [07 Alerting](../../designs/product/07-alerting.md); T16-
 | `src/boards/mergeRuns.ts` | `displayedSource`: a displayed series' source ref and raw key |
 | `src/pages/board/PanelAlertBadge.tsx`, `PanelAlerts.tsx` | the badge; `PanelAlertsTool` (badge and list), `PanelAlertsList`, `AlertRuleRows` |
 | `src/inspector/AlertsSection.tsx` | the Inspector's Alerts section |
-| `src/api/HttpApi.ts`, `StubApi.ts`, `stub/overlays.ts` | `getBoardAlertOverlays(uid, window, prior?, signal?)`; the stub answers its rules linked to the board (links `unverified`, the state of `setStubRuleState`, no history) |
+| `src/api/HttpApi.ts`, `StubApi.ts`, `stub/overlays.ts` | `getBoardAlertOverlays(uid, window, prior?, signal?)`; the stub answers its rules linked to the board (each link evaluated, unlinked ones left out; the state of `setStubRuleState`, no history) |
 
 **The read.** `BoardPage` calls `useBoardAlerts(tenant, uid, enabled)` once for the board and
 provides the result through `BoardAlertsContext`; it is enabled once the board's time is ready and
@@ -307,10 +309,14 @@ rules[, query changed]".
 
 **Rows.** Each row (`[data-alert-rule]`) shows the state, title, severity, the condition chip in
 the panel's unit (`⚠ SEV2 > 1.5 s · 5m`; `inside 0.4k–1.6k`; `increase 10% over 15m`; `no data for
-10m`; other types `⚠ ‹SEV› ‹type›`; ` · ‹for›` left out when it is 0) and the link state (**In
-sync**, **Not checked**, or the drift messages with `≠`). **Edit** opens the rule in the panel's
-alert window on a board ([below](#authoring-on-the-chart-527-part-a)); **Open rule** goes to
-`/t/{tenant}/alerts/rules/{uid}`, **Re-sync…** (drifted links) to its `#links`. **Detach** asks
+10m`; other types `⚠ ‹SEV› ‹type›`; ` · ‹for›` left out when it is 0) and the link state
+(`linkStateTexts`: **In sync**, **Not checked**, or the drift messages with `≠`, in the degraded
+tint). **Edit** opens the rule in the panel's alert window on a board
+([below](#authoring-on-the-chart-527-part-a)); **Open rule** goes to
+`/t/{tenant}/alerts/rules/{uid}`. A drifted row adds **Compare** and **Re-sync…**: on a board they
+ask `authoring.open({kind: 'link', panelId, uid, view})`, which mounts the link's dialog over the
+board ([below](#drift-compare-and-re-sync-674)); with no authoring (a bare Inspector) they go to the
+rule's `#links`. **Detach** asks
 first, then reads the rule and saves it with `detachFromPanel` (the link of this board panel
 removed, every other kept), reading it again and retrying up to four times on a `409`; the board's
 live region announces the outcome and the read is refreshed. **History** and **Silence** are
@@ -328,7 +334,7 @@ to use them is in [Alerting](../user/alerting.md#alerts-on-panels); the routes a
 save and the [batch create](../server/alert-rules-api.md#batch-create). The backtest drawn on the
 chart, the threshold handle, the lanes and the rule switcher are
 [#673](https://github.com/digitalis-io/pulsus-dash/issues/673); drift, Compare and Re-sync are
-[#674](https://github.com/digitalis-io/pulsus-dash/issues/674). Designs: ALR-010, ALR-089, ALR-090,
+[below](#drift-compare-and-re-sync-674). Designs: ALR-010, ALR-089, ALR-090,
 ALR-095 (the drawer, Save and Esc) in [07 Alerting](../../designs/product/07-alerting.md); T16-031
 and §4.17 (promotion, the inline editor) in [T16](../../designs/technical/T16-alert-evaluator.md);
 T25-015 in [T25](../../designs/technical/T25-inspector-and-pivots.md).
@@ -372,7 +378,8 @@ panel's hash over the ref}}`.
 **The window.** `ModalDialog size="workspace" icon="bell"`: the panel's own `PanelBody` on the left
 (the run kept going while it is open), a 400 px drawer on the right on `surface-2` (8 px radius,
 elevation 2, a hairline separator, a 3 px top edge in the severity's colour): the link chip
-(`board › panel · refs · vversion · link not yet checked`), the Entity chip, the condition, the
+(`board › panel · refs · vversion`, and for an edit ` · ‹link state›` with Compare and Re-sync…
+when it drifted, [below](#drift-compare-and-re-sync-674)), the Entity chip, the condition, the
 Variables (read only), **Only this series** (the series' labels but `__name__` added after the
 board's filters, each once, 20 at most), Details, Notifications, Labels & annotations, then Cancel
 and **Save rule** (Mod+S). A new rule is one `createAlertRule(linkedSpec, key)`; an edit is
@@ -407,6 +414,101 @@ and the owner team. **Create alerts (n)** (**Choose at least one threshold** wit
 announces "‹n› alerts created"; a 400's `/rules/<i>/spec…` message shows under the i-th checked
 row.
 
+## Drift, Compare and Re-sync (#674)
+
+A linked rule keeps its own queries (ADR-0069): when the panel's query changes, the link drifts and
+the rule is not touched. How to use it is in [Alerting](../user/alerting.md#drift-compare-and-re-sync);
+the routes are the drift and the conditional re-sync
+([rule link lifecycle](../server/rule-link-lifecycle.md#re-sync)). Designs: ALR-094, ALR-096 and
+ALR-097 in [07 Alerting](../../designs/product/07-alerting.md); T16-031, T16-032, Table 4.17a,
+§4.17 and §5.3 in [T16](../../designs/technical/T16-alert-evaluator.md); T16-036 (the refusals).
+
+| Where | What shows | Actions when drifted | Read from |
+|---|---|---|---|
+| Panel badge | `≠` when any link on the panel drifted | opens the list | the overlays |
+| Rows (list, menu "Alerts (n)", Inspector) | `linkStateTexts(panel.link)` | Compare, Re-sync… (the dialog over the board; the rule's `#links` without authoring) | the overlays |
+| Drawer link chip (edit) | ` · ‹state›` after the chip; nothing for a new rule | Compare, Re-sync… (the dialog over the drawer) | the drawer's head |
+| Rule page, Boards card | the server's state; while `unverified`, the client's hash comparison | Compare, Re-sync… | the page's head |
+
+Unlinked links show only in the drawer chip, the rule page and the rule list (the overlays leave
+them out).
+
+**The pair.** `readLinkPair(api, uid, board, panel)` reads the drift
+(`getAlertRuleLinkDrift`, the rule's ETag from the `ETag` header) and the rule head
+(`getAlertRule`) in parallel and reads both again while their ETags differ, three times at most,
+then `ApiError('unavailable')`. The dialog keeps the pair under `['alertRuleLinkPair', uid, board,
+panel]` (no retry, `gcTime` and `staleTime` 0): the head it previews is never `['alertRule', uid]`,
+which may be older.
+
+**`LinkDriftDialog`** (`src/pages/board/LinkDriftDialog.tsx`; `ModalDialog size="editor"
+icon="link"`). Props: `uid`, `board`, `panel`, `where`, `view` (`compare` or `resync`),
+`resyncBlocked` (why Confirm is unavailable, or null), `onResynced(rule, message)` (the caller
+updates its own state and announces `message`) and `onClose`.
+
+| Pair | Shown | Footer |
+|---|---|---|
+| Reading | "Reading…" (`aria-busy`) | Close |
+| drifted | the drift line; the diff; in Re-sync, what it does and the two previews | Compare: Re-sync… (switches the view); Re-sync: **Re-sync to v‹n+1›** |
+| inSync | the diff, "Already in sync" (the overlays refreshed) | Close |
+| unlinked, unverified | "Unlinked · ‹reason›", "Saved by a newer version. Try later." | Close |
+| 404, 403, other | "No longer available", "You need read access to this board", "Couldn’t re-sync." with Try again | Close |
+
+The diff is a table `ref | Rule · v‹n› (from board v‹source›) | Panel · board v‹m›`: per ref,
+`textDiff` (a token LCS; tokens split on whitespace and PromQL/LogQL punctuation; past 4 M token
+pairs the whole text is one deletion and one addition) as `<del>` and `<ins>`; a ref on one side
+only says "Not in rule" or "Not on panel"; an equal ref is shown once, "Unchanged"; the languages
+show when they differ.
+
+The previews are of the exact spec the server would save: `resyncedSpec(head.spec, drift)` (each
+panel side's language and text over the rule's query of its ref, `rate` and `planStepMs` kept,
+missing refs appended in ref order, the link's source moved to the drift's board version and panel
+hash). It is checked by `checkRuleSpec` first: a field error (for example
+`rule.queries.lang.mixed` when the panel's query turned LogQL and another rule query is PromQL)
+shows above the cards, Confirm is disabled and the after preview is not asked. Otherwise each card
+is a `RulePreview` (`presets={false}`, 160 px) of `specPreviewDraft(spec)` (each query in its own
+language) over the page's window, with the head's condition lines; a preview's error stays in its
+card. The would-have-fired figures come with [#673](https://github.com/digitalis-io/pulsus-dash/issues/673).
+
+**Confirm** runs `resyncLink(api, uid, board, panel, pair)`; every control is inert meanwhile. It
+sends the pair's ETag and `expect = {drift.boardVersion, drift.panelHash}`, up to five requests:
+
+| Answer | Next |
+|---|---|
+| 200 | `saved` |
+| a stale ETag or `panelChanged` | read the pair again: in sync → `saved(head, changed false)`; unlinked → `unlinked`; the same panel hash and the same canonical spec → sent again with the new ETag and `expect` (a board save that left the panel's queries alone, a rule write that changed nothing); else `reconfirm` |
+| `unlinked` | read the pair again: `unlinked`, or `saved(head, false)` in sync |
+| anything else, a fifth conflict | thrown |
+
+`saved` is the one acceptance path: `['alertRule', uid]` set to the rule, `['data', 'alerts']` and
+`['alertRules']` invalidated, `onResynced(rule, "Re-synced: version ‹n›" or "Already re-synced:
+version ‹n›")`, closed. `reconfirm` shows the new pair under "The panel or the rule changed. Check
+again."; `unlinked` shows its state. Refusals: managed "Managed from its source"; a 403 on
+`board.read` "You need read access to this board", on the rule "You need edit access to this
+rule"; `scope_denied` the editor's scope text; a 400 its first field's message
+(`rule.resync.var.unbound`: "The panel’s query uses a variable this rule doesn’t bind"); 503
+"Saved by a newer version. Try later."; anything else "Couldn’t re-sync." with **Try again**, which
+reads the pair again (the user confirms again). Esc or Cancel closes and sends nothing.
+
+**The drawer** keeps its head in state: after a re-sync (also `changed: false`), the head, the
+draft and the opening draft are the saved rule, so the chip reads In sync and a later Save sends its
+ETag. Confirm is refused ("Save or discard your changes first") while the draft differs from the
+opening draft or a save is under way. **The rule page** mounts the dialog with its Pin and Detach
+reason (`blocked`) and accepts the rule with its draft reset.
+
+**The stub** answers as the server: `StubRules` takes `boardHead(uid)` (live with its spec,
+deleted with its last version, `StubApi.deleteBoard` records it, or missing); every rule answer's
+`linkStatus`, the list's `unlinked` and `drifted` facets, filters and item counts (with the first
+unlinked reason) and the overlays' links come from `evaluateLink`, the twin of
+`linkstate.Evaluate`; `drift` and `resync(uid, etag, board, panel, expect)` answer as the routes
+(404; a stale ETag `RuleConflictError`; unlinked and `panelChanged` conflicts; in sync unchanged;
+else `resyncedSpec`, checked as a save, as version n+1), without the variable and scope checks.
+
+**Look.** The drift line is the degraded tint with a 3 px left edge; the diff is a mono 12 px table
+of 6 px cells on `surface-2` with an 8 px radius and elevation 1; deletions are in the failing tint
+and struck, additions in the ok tint and underlined (`Mark` and `Highlight` in forced colours); the
+re-confirm notice is the watch tint and a refusal the failing tint; the two preview cards sit side
+by side at `--size-chart-compact` (160 px). Tokens only, both themes.
+
 ## Keyboard and accessibility
 
 Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
@@ -428,7 +530,8 @@ summary floats on `--surface-float` with `--elevation-state`; the footer is stic
 ## Tests
 
 Unit (`npm test`): `src/alerts/{draft,condition,fieldErrors}.test.ts`, `preview.test.tsx`,
-`links/pin.test.ts`; `src/api/HttpApiRules.test.ts`, `StubApiRules.test.ts`;
+`links/{pin,state,text,diff,resync}.test.ts`; `src/api/HttpApiRules.test.ts`, `StubApiRules.test.ts`,
+`StubApiLinks.test.ts` (#674);
 `src/pages/alerts/{RuleEditorPage,ConditionBuilder,PinDialog,RuleSideCards,RulesPage}.test.tsx`
 (#529: filters beyond the first page, URL values resolving, the link and owner team cells);
 `src/state/useRuleListParams.test.ts` and `src/api/stub/rules.test.ts` (#529);
@@ -437,11 +540,15 @@ linked rules: `src/alerts/{boardAlerts,states,ruleChip,problemKeys,linkIntent}.t
 `src/api/HttpApiOverlays.test.ts`, `src/pages/board/PanelAlerts.test.tsx`,
 `src/inspector/AlertsSection.test.tsx`; authoring on the chart:
 `src/alerts/{fromPanel,seed,submission}.test.ts`,
-`src/pages/board/{PanelAlertEditor,PromoteThresholdsDialog,BoardPanelsAlertMenu}.test.tsx`, the
+`src/pages/board/{PanelAlertEditor,PromoteThresholdsDialog,BoardPanelsAlertMenu}.test.tsx`; drift,
+Compare and Re-sync: `src/pages/board/LinkDriftDialog.test.tsx`, the drifted rows in
+`PanelAlerts.test.tsx`, the drawer chip in `PanelAlertEditor.test.tsx` and the Boards card in
+`RuleSideCards.test.tsx`; the
 Explore prefill in `RuleEditorPage.test.tsx` and the Create alert action in
 `src/inspector/Inspector.test.tsx`. End to end, Chromium only: `e2e:standalone-rule-editor`
 (`e2e/standalone-rule-editor.spec.ts`), `golden:rule-editor` (`e2e/golden-rule-editor.spec.ts`),
 `e2e:panel-alert-overlays` (`e2e/panel-alert-overlays.spec.ts`, part A), and `e2e:panel-add-alert`,
 `e2e:promote-thresholds`, `e2e:create-alert-from-inspector` and `e2e:alert-drawer-backtest` (part
-A) (`e2e/{panel-add-alert,promote-thresholds,create-alert-from-inspector,alert-drawer-backtest}.spec.ts`); the Rules room's INP document of
+A) (`e2e/{panel-add-alert,promote-thresholds,create-alert-from-inspector,alert-drawer-backtest}.spec.ts`),
+`e2e:rule-drift-resync` (`e2e/rule-drift-resync.spec.ts`, #674); the Rules room's INP document of
 `bench:inp-rooms` (#529).

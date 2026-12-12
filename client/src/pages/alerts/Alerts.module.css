@@ -678,6 +678,29 @@
   color: var(--accent);
 }
 
+/* The server's link state (#674): its own line under the row, muted in sync, the degraded text
+   when drifted or unlinked. */
+.linkState {
+  display: flex;
+  flex-direction: column;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  padding-bottom: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.linkState[data-link='drifted'],
+.linkState[data-link='unlinked'] {
+  color: var(--state-text);
+}
+
+.linkButtons {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
 .linkNotice {
   display: flex;
   align-items: center;

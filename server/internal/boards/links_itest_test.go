@@ -266,7 +266,7 @@ func TestLinkLockOrder(t *testing.T) {
 					return err
 				}, []string{x}},
 				{"re-sync y", func(r1 core.AlertRule) error {
-					_, err := svc.ResyncLink(ctx, e.rc(), r1.UID, y, "p-1", r1.ETag)
+					_, err := svc.ResyncLink(ctx, e.rc(), r1.UID, y, "p-1", r1.ETag, nil)
 					return err
 				}, []string{x, y}},
 			} {

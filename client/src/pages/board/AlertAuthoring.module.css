@@ -80,6 +80,17 @@
   color: var(--text-muted);
 }
 
+/* The link's state when it needs attention (drifted, unlinked): the degraded text colour (#674). */
+.linkState {
+  color: var(--state-text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.linkActions {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
 .fields {
   display: flex;
   flex-direction: column;

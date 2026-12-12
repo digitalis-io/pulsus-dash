@@ -221,7 +221,8 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     expect(v2.version).toBe(2);
     expect(v2.spec.links?.[0]).toMatchObject({ origin: false, refs: ['C'] });
     expect(v2.spec['ownerTeam']).toBe('payments');
-    await expect(page.locator('[data-link-row="0"]')).toContainText('= Same query');
+    // The server's link state (#674); the client compare shows only while it is unverified.
+    await expect(page.locator('[data-link-row="0"]')).toContainText('In sync');
 
     await page
       .locator('[data-link-row="0"]')
