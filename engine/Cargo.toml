@@ -18,8 +18,8 @@ rayon = "=1.12.0"
 pollster = "=1.0.1"
 png = "=0.18.1"
 nv-flip = "=0.1.2"
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 thiserror = "=2.0.21"
 proptest = "=1.12.0"
 # #421: the field resolver's mirror (dash-fieldcfg) matches the portable regex subset; linear
