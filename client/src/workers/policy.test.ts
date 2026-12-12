@@ -48,7 +48,9 @@ function installTrustedTypes(): Made[] {
 function installWorker(): { url: unknown; opts: unknown }[] {
   const started: { url: unknown; opts: unknown }[] = [];
   class FakeWorker {
+    readonly url: unknown;
     constructor(url: unknown, opts: unknown) {
+      this.url = url;
       started.push({ url, opts });
     }
   }

@@ -3,10 +3,13 @@
  * in the panel's table worker (`table.worker.ts`), whose reply transfers `order`. A model is
  * copied to the worker once; later queries on it send only the query. A newer run of the panel,
  * an abort or `disposeTableView` rejects the pending run with an `AbortError`; the replies of an
- * older run are dropped. A worker that cannot start (no worker support, or the production CSP's
- * Trusted Types, which admit only the engine's worker scripts, ADR-0026, ADR-0033) leaves every
- * view of the page on the main thread. The GPU grid (#419) reads the same views.
+ * older run are dropped. The worker starts through the application worker policy
+ * (`spawnAppWorker('table')`, T03-026, ADR-0042). A worker that cannot start, or that fails,
+ * rejects the run with "The table worker failed"; the next run tries a new worker. There is no
+ * silent fallback to the main thread above `MAIN_THREAD_ROWS`. The GPU grid (#419) reads the same
+ * views.
  */
+import { spawnAppWorker } from '../../workers/policy';
 import { abortError } from '../transforms/slice';
 import type { TableModel } from './model';
 import type { TableReply, TableRequest } from './table.worker';
@@ -27,26 +30,17 @@ export interface TableViewEnv {
 }
 
 const DEFAULT_ENV: TableViewEnv = {
-  createWorker: () =>
-    new Worker(new URL('./table.worker.ts', import.meta.url), {
-      type: 'module',
-      name: 'dash-table',
-    }) as unknown as TableWorkerLike,
+  createWorker: () => spawnAppWorker('table') as unknown as TableWorkerLike,
 };
 
-/**
- * The worker could not start (no worker support, or the document's Trusted Types refuse its
- * script URL, ADR-0026): every later view of the page runs on the main thread, without another
- * attempt or another CSP report.
- */
-let unavailable = false;
+/** The client's worker error: a worker that cannot start, fails or replies with an error. */
+const WORKER_FAILED = 'The table worker failed';
 
 let env: TableViewEnv = DEFAULT_ENV;
 
 /** Tests only: replaces parts of the environment; null restores the defaults. */
 export function setTableViewEnv(e: Partial<TableViewEnv> | null): void {
   env = e === null ? DEFAULT_ENV : { ...DEFAULT_ENV, ...e };
-  unavailable = false;
 }
 
 interface Pending {
@@ -126,7 +120,7 @@ function workerOf(slot: Slot): TableWorkerLike {
     });
   };
   w.onerror = () => {
-    failed('The table worker failed');
+    failed(WORKER_FAILED);
   };
   slot.worker = w;
   return w;
@@ -164,15 +158,14 @@ export function runTableView(
   slot.runId += 1;
   const runId = slot.runId;
   if (signal.aborted) return Promise.reject(abortError());
-  if (m.n <= MAIN_THREAD_ROWS || unavailable) return Promise.resolve(tableView(m, q));
+  if (m.n <= MAIN_THREAD_ROWS) return Promise.resolve(tableView(m, q));
   const own = slot;
   let worker: TableWorkerLike;
   try {
     worker = workerOf(own);
-  } catch {
-    // No worker: the view runs here, over its main-thread budget (see `unavailable`).
-    unavailable = true;
-    return Promise.resolve(tableView(m, q));
+  } catch (cause: unknown) {
+    // The worker cannot start (T03-026): the run fails; it never moves to the main thread.
+    return Promise.reject(new Error(WORKER_FAILED, { cause }));
   }
   const modelId = idOf(m);
   if (own.sent !== modelId) {
