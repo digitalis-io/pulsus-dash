@@ -333,7 +333,11 @@ export function useBacktestContext(i: ContextInputs | null): BacktestContextRun 
     retry: false,
     staleTime: STALE_MS,
   });
-  return { data: q.data ?? null, error: q.error, pending: i !== null && q.isPending };
+  return {
+    data: q.error === null ? (q.data ?? null) : null,
+    error: q.error,
+    pending: i !== null && q.isPending,
+  };
 }
 
 /** A backtest's state. */
