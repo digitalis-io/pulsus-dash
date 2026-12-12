@@ -57,7 +57,7 @@ client-check: engine-wasm
 	  npm run build && npm run size && \
 	  VITE_API_MODE=http npx --no-install vite build --outDir dist-http --emptyOutDir && \
 	  ! grep -q '"src/dev/' dist-http/.vite/manifest.json && \
-	  npm run size -- dist-http && npm run origins && npm run audit
+	  npm run size -- dist-http && npm run origins && npm run worker-allowlist && npm run audit
 
 # Packs client/dist into the embedded tree with a signed manifest, under a key generated afresh
 # for this build (plan #59 Q3); the private key never leaves build/keys/.

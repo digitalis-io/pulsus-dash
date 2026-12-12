@@ -28,6 +28,7 @@
     "geo-data": "node scripts/check-geo-data.ts",
     "check:lockfile": "node scripts/check-lockfile.ts",
     "origins": "node scripts/check-build-origins.ts && node scripts/check-bundle-modules.ts dist dist-http",
+    "worker-allowlist": "node scripts/check-worker-allowlist.ts dist dist-http",
     "audit": "node scripts/check-deps.ts && npm audit --omit=dev --audit-level=high && npm audit --audit-level=critical && npm audit signatures"
   },
   "dependencies": {
