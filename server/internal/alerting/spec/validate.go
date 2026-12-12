@@ -371,8 +371,9 @@ func (v *validator) varAll(r *Rule) {
 	}
 }
 
-// varUses is the uses of variable name in a data query, by its language's scanner.
-func varUses(q Query, name string) []vars.Use {
+// VarUses is the uses of variable name in a data query, by its language's scanner (none in an
+// expression); the re-sync's unbound-variable check uses it too (#579).
+func VarUses(q Query, name string) []vars.Use {
 	switch q.Lang {
 	case "promql":
 		return prom.VarUses(q.Text, name)
@@ -409,7 +410,7 @@ func (v *validator) fanOut(r *Rule) {
 	// data query, so one query covers every value.
 	if varNamePattern.MatchString(f.Variable) {
 		for i, q := range r.Queries {
-			if slices.ContainsFunc(varUses(q, f.Variable), func(u vars.Use) bool { return !u.Whole }) {
+			if slices.ContainsFunc(VarUses(q, f.Variable), func(u vars.Use) bool { return !u.Whole }) {
 				v.add("/queries/"+strconv.Itoa(i)+"/text", "fanout.partialUse")
 			}
 		}

@@ -1,10 +1,11 @@
 // Package rules is the alert rule store (#524 Part A, T16 §4.17, ADR-0069): rules as versioned
 // documents in Postgres, saved with optimistic concurrency (T11-005), an immutable version per
 // change, one hash-chained audit event per write (T11-006, T11-017), the rule's link rows
-// rewritten from spec.links as 'unverified' (T16-032; states are #579), and a
-// dash_alerting_rules notification at commit (ADR-0073). Boards are never read for a save nor
-// changed (ALR-088); a save whose queries the caller's data scope does not cover is refused
-// before any write (T16-036). Every route's permissions (T16-036, #530 §3.5) are asked of a
+// rewritten from spec.links with their states against the board heads (T16-032, #579), and a
+// dash_alerting_rules notification at commit (ADR-0073). Every write takes its boards' link
+// locks once, after the rule's row lock, before any board read (#579 §4). A save never changes a
+// board (ALR-088); only a pin to a new panel does (ALR-101). A save whose queries the caller's data
+// scope does not cover is refused before any write (T16-036). Every route's permissions (T16-036, #530 §3.5) are asked of a
 // core.Authorizer: a rule the caller cannot read is ErrNotFound, a refused write a
 // *core.ForbiddenError, and an authoriser error fails the request (503), never an allow.
 package rules
@@ -12,22 +13,20 @@ package rules
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
-	"github.com/digitalis-io/pulsus-dash/server/internal/alertlinks"
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/linkstate"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -259,31 +258,30 @@ func checkTenant(ctx context.Context, tx *store.OrgTx, r rulespec.Rule) error {
 	return nil
 }
 
-// linkRows are the rule's link rows (step 2): each with the rule-side hash of its refs and the
-// source hash it was made with.
-func linkRows(r rulespec.Rule) ([]store.RuleLinkRow, error) {
-	qs := make([]alertlinks.Query, 0, len(r.Queries))
-	for _, q := range r.Queries {
-		qs = append(qs, alertlinks.Query{Ref: q.Ref, Lang: q.Lang, Text: q.Text})
+// linkBoards are the distinct boards of links, the link locks of a rule write (#579 §4).
+func linkBoards(links ...[]rulespec.Link) []string {
+	var out []string
+	for _, ls := range links {
+		for _, l := range ls {
+			if !slices.Contains(out, l.Board) {
+				out = append(out, l.Board)
+			}
+		}
 	}
-	rows := make([]store.RuleLinkRow, 0, len(r.Links))
-	for _, l := range r.Links {
-		ruleHash, err := alertlinks.QueryHash(qs, l.Refs)
-		if err != nil {
-			return nil, fmt.Errorf("rules: link %s/%s: %w", l.Board, l.Panel, err)
-		}
-		rh, err := hex.DecodeString(strings.TrimPrefix(ruleHash, "sha256:"))
-		if err != nil {
-			return nil, fmt.Errorf("rules: rule hash: %w", err)
-		}
-		sh, err := hex.DecodeString(strings.TrimPrefix(l.Source.QueryHash, "sha256:"))
-		if err != nil {
-			return nil, fmt.Errorf("rules: source hash: %w", err)
-		}
-		rows = append(rows, store.RuleLinkRow{BoardUID: l.Board, PanelID: l.Panel, Refs: l.Refs, Origin: l.Origin,
-			SourceBoardVersion: l.Source.BoardVersion, SourceHash: sh, RuleHash: rh})
+	return out
+}
+
+// lockLinks takes the link locks of the boards of links (once per transaction, #579 §4) and then
+// runs the tests' AfterLinkLock hook.
+func (s *Service) lockLinks(ctx context.Context, tx *store.OrgTx, links ...[]rulespec.Link) (store.LinkLocks, error) {
+	locks, err := tx.LockLinkBoards(ctx, linkBoards(links...))
+	if err != nil {
+		return store.LinkLocks{}, err
 	}
-	return rows, nil
+	if s.afterLinkLock != nil {
+		s.afterLinkLock()
+	}
+	return locks, nil
 }
 
 // ListRules returns a page of the organisation's live rules matching f, the cursor of the next
@@ -460,7 +458,13 @@ func (s *Service) SaveRule(ctx context.Context, rc *core.RequestCtx, uid string,
 		if err := checkTenant(ctx, tx, p.rule); err != nil {
 			return err
 		}
-		rows, err := linkRows(p.rule)
+		// Under the rule's row lock: the link locks of the head's and the new links' boards, then
+		// the new rows against their heads (#579 §4).
+		locks, err := s.lockLinks(ctx, tx, old.Links, p.rule.Links)
+		if err != nil {
+			return err
+		}
+		rows, err := linkstate.RuleRows(ctx, tx, locks, p.rule)
 		if err != nil {
 			return err
 		}
@@ -507,13 +511,24 @@ func (s *Service) SaveRule(ctx context.Context, rc *core.RequestCtx, uid string,
 	return res, nil
 }
 
-// DeleteRule soft-deletes a rule when ifMatch equals its ETag: its link rows are deleted, its
-// versions kept, with an alert_rule.delete audit event and a notification at commit. Boards are
-// not touched (ALR-088).
+// DeleteRule soft-deletes a rule when ifMatch equals its ETag: its link rows are deleted (under
+// their boards' link locks, #579), its versions kept, with an alert_rule.delete audit event and a
+// notification at commit. Boards are not touched (ALR-088).
 func (s *Service) DeleteRule(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64) error {
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		id, err := s.lockForWrite(ctx, rc, tx, uid, ifMatch)
 		if err != nil {
+			return err
+		}
+		head, err := tx.RuleHead(ctx, uid)
+		if err != nil {
+			return err
+		}
+		old, err := rulespec.Decode(head.Spec, head.SchemaVersion)
+		if err != nil {
+			return err
+		}
+		if _, err := s.lockLinks(ctx, tx, old.Links); err != nil {
 			return err
 		}
 		if err := tx.SoftDeleteRule(ctx, id); err != nil {
@@ -777,12 +792,16 @@ func (s *Service) DetachLink(ctx context.Context, rc *core.RequestCtx, uid, boar
 		if locked.ManagedBy != "" {
 			return core.ErrRuleManaged
 		}
+		locks, err := s.lockLinks(ctx, tx, old.Links)
+		if err != nil {
+			return err
+		}
 		next := old
 		next.Links = slices.Delete(slices.Clone(old.Links), at, at+1)
 		if len(next.Links) == 0 {
 			next.Links = nil
 		}
-		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.detach"); err != nil {
+		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.detach", locks); err != nil {
 			return err
 		}
 		res.Reader = reader
@@ -802,9 +821,10 @@ func (s *Service) DetachLink(ctx context.Context, rc *core.RequestCtx, uid, boar
 }
 
 // writeVersion writes next as version n+1 of the rule after old (n): the version by rc.Actor, the
-// head, the link rows, one audit event of action with the diff, and a notification at commit.
+// head, the link rows (their states against the boards of locks, #579), one audit event of action
+// with the diff, and a notification at commit.
 func (s *Service) writeVersion(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, id uuid.UUID, uid string, n int64,
-	old, next rulespec.Rule, action string) error {
+	old, next rulespec.Rule, action string, locks store.LinkLocks) error {
 	canon, err := rulespec.Canonical(next)
 	if err != nil {
 		return err
@@ -817,7 +837,7 @@ func (s *Service) writeVersion(ctx context.Context, rc *core.RequestCtx, tx *sto
 	if err != nil {
 		return err
 	}
-	rows, err := linkRows(next)
+	rows, err := linkstate.RuleRows(ctx, tx, locks, next)
 	if err != nil {
 		return err
 	}

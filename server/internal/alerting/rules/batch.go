@@ -75,13 +75,22 @@ func (s *Service) CreateRules(ctx context.Context, rc *core.RequestCtx, specs []
 				return nil
 			}
 		}
+		// The link locks of every spec's boards, once for the batch, before any board read (#579 §4).
+		var links [][]rulespec.Link
+		for _, p := range ps {
+			links = append(links, p.rule.Links)
+		}
+		locks, err := s.lockLinks(ctx, tx, links...)
+		if err != nil {
+			return err
+		}
 		rules := make([]core.AlertRule, 0, len(ps))
 		for i, p := range ps {
 			id, err := core.NewID()
 			if err != nil {
 				return fmt.Errorf("rules: new rule id: %w", err)
 			}
-			r, err := s.insertNew(ctx, rc, tx, id, p, batchPointer(i)+"/spec")
+			r, err := s.insertNew(ctx, rc, tx, id, p, batchPointer(i)+"/spec", locks)
 			if err != nil {
 				return err
 			}

@@ -342,7 +342,7 @@ func TestResyncRefusals(t *testing.T) {
 
 			b, uid := drifted(t, e)
 			before := e.writes(t)
-			if r := resync(h, uid, b, `"1"`); r.status != http.StatusConflict {
+			if r := resync(h, uid, b, `"99"`); r.status != http.StatusConflict {
 				t.Errorf("stale If-Match: %d %s, want 409", r.status, r.raw)
 			}
 			if r := resync(h, uid, b, ""); r.status != http.StatusPreconditionRequired {
@@ -363,6 +363,9 @@ func TestResyncRefusals(t *testing.T) {
 			before = e.writes(t)
 			if r := resync(h, uid2, b2, e.etagOf(t, uid2)); r.status != http.StatusConflict || reason(r) != "unlinked" {
 				t.Errorf("panel removed: %d %s, want 409 unlinked", r.status, r.raw)
+			}
+			if got := e.writes(t); got != before {
+				t.Errorf("an unlinked re-sync wrote")
 			}
 
 			// A board variable the rule does not bind.
@@ -620,7 +623,7 @@ func TestPinErrors(t *testing.T) {
 				"vis": map[string]any{"kind": "text", "options": map[string]any{"content": "hi"}}}
 			lq := panelJSON("lq", "")
 			lq["query"] = map[string]string{"lang": "logql", "text": `count_over_time({job="x"}[1m])`}
-			lq["grid"] = map[string]int{"x": 12, "y": 0, "w": 6, "h": 8}
+			lq["grid"] = map[string]int{"x": 0, "y": 8, "w": 6, "h": 8}
 			other := e.newBoard(t, boardJSON(t, "Other", []any{panelJSON("p-1", "rate(x[5m])"), text, lq}, nil))
 			full := make([]any, 0, 200)
 			for i := range 200 {
