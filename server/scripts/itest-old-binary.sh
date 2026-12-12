@@ -19,7 +19,7 @@
 # TestHeartbeatOldBinaryRoll, TestHeartbeatOldWorker and TestContactOldBinaryPut whenever it predates migration 21 (the heartbeat, #645) and this one has it, and
 # TestFeedOldBinary whenever it predates migration 23 (the alert feed, #640) and this one has it, and
 # TestRetentionOldBinary whenever it predates migration 25 (the retention classes, #641) and this one has it, and
-# TestRuleLinksOldBinary whenever it predates migration 26 (the link rows' checked head, #579) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
+# TestRuleLinksOldBinary whenever it predates migration 27 (the link rows' checked head, #579) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -162,7 +162,7 @@ fi
 if [ "$OLD_SCHEMA" -lt 25 ] && [ "$CUR_SCHEMA" -ge 25 ] && ! grep -qE -- '^--- PASS: TestRetentionOldBinary \(' "$LOG"; then
   fail "TestRetentionOldBinary did not pass for schema $OLD_SCHEMA < 25 <= $CUR_SCHEMA"
 fi
-if [ "$OLD_SCHEMA" -lt 26 ] && [ "$CUR_SCHEMA" -ge 26 ] && ! grep -qE -- '^--- PASS: TestRuleLinksOldBinary \(' "$LOG"; then
-  fail "TestRuleLinksOldBinary did not pass for schema $OLD_SCHEMA < 26 <= $CUR_SCHEMA"
+if [ "$OLD_SCHEMA" -lt 27 ] && [ "$CUR_SCHEMA" -ge 27 ] && ! grep -qE -- '^--- PASS: TestRuleLinksOldBinary \(' "$LOG"; then
+  fail "TestRuleLinksOldBinary did not pass for schema $OLD_SCHEMA < 27 <= $CUR_SCHEMA"
 fi
 echo "itest-old-binary: PASS"

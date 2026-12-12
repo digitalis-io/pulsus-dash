@@ -467,7 +467,7 @@ the owner team and link summary of each list item, and the [filter options](#fil
 panel list's Detach) and the permission checks of every rule, history and overlay route behind the
 `core.Authorizer` seam, answered by `authz.Local` until roles land ([Authorization](authorization.md)).
 
-**Shipped with #579.** Link states and their checked head (migration 26), the recompute on board
+**Shipped with #579.** Link states and their checked head (migration 27), the recompute on board
 create, save and delete, the link sweeper, the pin, drift and re-sync routes, and the `unlinked` and
 `drifted` filters and facets ([Rule link lifecycle](rule-link-lifecycle.md)). The client's Drift,
 Compare and Re-sync screens are #674 and its pin screen #627; until then the rule editor pins, and

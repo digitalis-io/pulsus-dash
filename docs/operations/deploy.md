@@ -286,10 +286,10 @@ even when the N+1 window would let it start. Deploy each release that adds a mig
 waiting for every replica to run it before the next `migrate`. The development environment is
 redeployed after every merge, so its N−1 is always the previous main build.
 
-For example, schema 26 (#579) adds the link rows' checked head: a schema-25 replica writes link rows
-without it and recomputes nothing on a board save, and the link sweeper of the schema-26 replicas
+For example, schema 27 (#579) adds the link rows' checked head: a schema-26 replica writes link rows
+without it and recomputes nothing on a board save, and the link sweeper of the schema-27 replicas
 fixes those rows ([rule link lifecycle](../server/rule-link-lifecycle.md#rolling-upgrade)). A
-replica older than schema 25 is not covered by that test.
+replica older than schema 26 is not covered by that test.
 
 ## Backups
 

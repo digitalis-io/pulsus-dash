@@ -580,7 +580,7 @@ CREATE TABLE alert_rule_versions (org_id uuid, rule_id uuid, version int, spec j
 -- Derived from the head spec's links (T16 §4.17): rewritten by every rule save, and link_state
 -- recomputed by every board create, save, delete and restore in the same transaction (T16-032),
 -- each writer under its boards' link locks (#579). checked_board_version and checked_board_deleted
--- (migration 26) are the board head the row was computed from ((0, false) for a missing board, null
+-- (migration 27) are the board head the row was computed from ((0, false) for a missing board, null
 -- while unverified); the link sweeper recomputes every row whose checked head is not its board's
 -- committed head (a row the previous release wrote, a board it saved or deleted).
 CREATE TABLE alert_rule_links (org_id uuid, rule_id uuid, board_uid text, panel_id text,
@@ -592,7 +592,7 @@ CREATE TABLE alert_rule_links (org_id uuid, rule_id uuid, board_uid text, panel_
   drift text CHECK (drift IN ('panel','rule','both')),
   unlinked_reason text CHECK (unlinked_reason IN ('boardDeleted','panelRemoved','refRemoved','boardMissing')),
   checked_at timestamptz,                                           -- null while unverified; display only
-  checked_board_version bigint CHECK (checked_board_version >= 0),  -- migration 26 (#579)
+  checked_board_version bigint CHECK (checked_board_version >= 0),  -- migration 27 (#579)
   checked_board_deleted bool,
   CHECK ((checked_board_version IS NULL) = (checked_board_deleted IS NULL)),
   CHECK ((link_state = 'drifted') = (drift IS NOT NULL)),
@@ -921,10 +921,10 @@ is the §5.3 JSON at `schema_version` 1. Part A wrote every link row `unverified
 columns; #579 computes the states. The `(shard, org_id)` index and `rules_for_eval()` come
 with the evaluator loop.
 
-**#579** (migration 26): `alert_rule_links.checked_board_version` and `checked_board_deleted`,
+**#579** (migration 27): `alert_rule_links.checked_board_version` and `checked_board_deleted`,
 nullable, with their two CHECKs added `NOT VALID` and validated by a `migrate` follow-up; metadata
-only (T11-012). A schema-25 binary inserts rows without them (null: stale) and recomputes nothing
-on a board save; the sweeper of the schema-26 replicas fixes both in any commit order. The rule
+only (T11-012). A schema-26 binary inserts rows without them (null: stale) and recomputes nothing
+on a board save; the sweeper of the schema-27 replicas fixes both in any commit order. The rule
 and board writers take a transaction-scoped advisory lock per board (`'pulsus.boardlinks:' || org
 || ':' || uid`), sorted, once per transaction, after their row locks
 ([T16](T16-alert-evaluator.md) T16-032).

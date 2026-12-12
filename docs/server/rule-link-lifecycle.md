@@ -15,7 +15,7 @@ The code is `server/internal/linkstate` (the evaluation, the writers and the swe
 
 Each row of `alert_rule_links` holds `link_state`, `drift` or `unlinked_reason`, the panel-side
 hash, `checked_at` (display only) and the **checked head**: the board state the row was computed
-from, `(checked_board_version, checked_board_deleted)` (migration 26). `linkstate.Evaluate` is a
+from, `(checked_board_version, checked_board_deleted)` (migration 27). `linkstate.Evaluate` is a
 pure function of the board head and the link; the first match wins:
 
 | Board head | State | Checked head |
@@ -164,10 +164,10 @@ Any refusal writes nothing.
 
 ## Rolling upgrade
 
-Migration 26 adds the two checked-head columns, nullable, with two CHECKs added `NOT VALID` and
-validated by `migrate` afterwards. The previous release (schema 25) serves this schema: its link
+Migration 27 adds the two checked-head columns, nullable, with two CHECKs added `NOT VALID` and
+validated by `migrate` afterwards. The previous release (schema 26) serves this schema: its link
 rows carry no checked head and its board saves recompute nothing, and the sweeper fixes both. It
-must be the release deployed before schema 26 is applied ([deploy](../operations/deploy.md#migrations-and-releases)).
+must be the release deployed before schema 27 is applied ([deploy](../operations/deploy.md#migrations-and-releases)).
 `TestRuleLinksOldBinary` (`make itest-old-binary`) runs the previous release's rule list, create,
 PUT with a link and board save beside this one, and sees its rows swept.
 

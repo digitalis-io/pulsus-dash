@@ -1,7 +1,7 @@
 /**
- * Pin and detach as link intents (#528 §3.4; ALR-101, T16-031, T16-032 client hash use). Until
- * #579's link routes, pinning and detaching save the rule with only `spec.links` changed (T16
- * Table 4.17b). A pin is checked against the board as it is when it is applied, so a 409 re-applies
+ * Pin and detach as link intents (#528 §3.4; ALR-101, T16-031, T16-032 client hash use). Pinning
+ * and detaching save the rule with only `spec.links` changed (T16 Table 4.17b); the server's pin
+ * route (#579) is used by the pin screens of #627. A pin is checked against the board as it is when it is applied, so a 409 re-applies
  * the intent to the rule as it is now and never resends an old spec.
  */
 import type { Board, DataPanelSpec } from '../../api/types';

@@ -1564,7 +1564,7 @@ covers, besides the states, pin, drift and re-sync, a board's creation racing a 
 writers blocked on one board's link lock never hold the other's; mixed writes never deadlock) and
 the link sweeper (budget, cursor and backoff never starve a board; the previous release's rows and
 board writes fixed in any commit order); `TestRuleLinksOldBinary` joins the old-binary gate while
-the previous release predates migration 26 (#579). Fixtures: `wire/fixtures/alert-rule-spec/`,
+the previous release predates migration 27 (#579). Fixtures: `wire/fixtures/alert-rule-spec/`,
 `wire/fixtures/alert-links/hash.json` and the replay corpus (§4.5).
 
 | Gates | Design | Stage |

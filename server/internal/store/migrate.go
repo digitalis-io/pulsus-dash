@@ -574,7 +574,7 @@ func validateRuleAuthorName(ctx context.Context, conn *sql.Conn) error {
 	return validateConstraint(ctx, conn, "alert_rule_versions", "alert_rule_versions_author_name_len")
 }
 
-// validateRuleLinkCheckedHead (#579) validates the two checked-head CHECKs migration 26 adds NOT
+// validateRuleLinkCheckedHead (#579) validates the two checked-head CHECKs migration 27 adds NOT
 // VALID.
 func validateRuleLinkCheckedHead(ctx context.Context, conn *sql.Conn) error {
 	for _, name := range []string{"alert_rule_links_checked_version", "alert_rule_links_checked_head"} {

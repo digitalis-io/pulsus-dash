@@ -16,16 +16,16 @@ import (
 )
 
 // linkCheckedMigration is the schema version that added the link rows' checked head (#579).
-const linkCheckedMigration = 26
+const linkCheckedMigration = 27
 
 // itest:rule-links-old-binary (TestRuleLinksOldBinary, plan #579 §5): the previous release (N−1,
-// before migration 26) serves beside this one on a database at schema 26. It starts; its rule
+// before migration 27) serves beside this one on a database at schema 27. It starts; its rule
 // list, its create and PUT of a rule with a link and its board save succeed; the link rows it
 // writes carry no checked head (NULL), and this release's sweeper computes them in one pass.
 func TestRuleLinksOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= linkCheckedMigration {
-		t.Skip("the link rows' checked head needs a previous release before migration 26")
+		t.Skip("the link rows' checked head needs a previous release before migration 27")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {

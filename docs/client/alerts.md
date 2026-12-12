@@ -176,8 +176,8 @@ the pin), a detach removes its link, detach all removes the key, and `done` mean
 to change. Pin to a board lists the organisation's boards; when that list is cut at 1 000, a
 **Find a board** search asks the server (`listBoards` with `q`). Pin and Detach need a saved, clean rule ("Save
 your changes first"). The Boards card compares each linked panel's query hash with the rule's:
-"= Same query", "≠ Different query", or "Not yet checked" while the board cannot be read; link
-states are #579.
+"= Same query", "≠ Different query", or "Not yet checked" while the board cannot be read; the
+server's link states are in the [rule link lifecycle](../server/rule-link-lifecycle.md) (#579).
 
 **Sessions.** A create, save, pin, detach or delete answer updates the query cache even after the
 author has left the editor. Sign-in, sessions and sign-out are deferred to #60 (one fixed local
@@ -226,9 +226,11 @@ read shows **No matches**.
 **Columns.** Each row gains **Owner team** (`data-owner-team`, the item's `ownerTeam`; `—` from a
 previous release) after Severity, and the **Links** cell is `LinkCell` (`data-link`):
 **Standalone** (`standalone`) when the rule has no link, **1 board** or **‹n› boards** (`linked`)
-from `links.boards`, and **Linked** when a previous release sends no `boards`. No link state is
-shown: links are unverified until #579, which adds the Unlinked and Drifted facets and text on
-this scaffolding.
+from `links.boards`, and **Linked** when a previous release sends no `boards`. A link state comes
+first (#579): **≠ Drifted** (`drifted`) when `links.drifted` > 0, else **Unlinked · ‹reason›**
+(`unlinked`) when `links.unlinked` > 0, each in its state's colour through `StateEncoding`. The
+**Unlinked** and **Drifted** facets beside the link facets set `link=` and show `facets.unlinked`
+and `facets.drifted` (blank from a previous release).
 
 **The stub** (`src/api/stub/rules.ts`) filters as the server does (every stub rule is in the root
 folder; a board filter needs a board of the seed) and answers `options(field, q, cursor, limit)`
