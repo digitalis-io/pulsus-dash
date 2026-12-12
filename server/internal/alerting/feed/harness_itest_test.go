@@ -3,6 +3,7 @@
 package feed
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -453,3 +454,30 @@ func job(m map[string]any) string {
 }
 
 func ptr(n int64) *int64 { return &n }
+
+// rawSnapshot reads snapshot id's frames as raw bytes, without decoding while it streams (a
+// client that never holds the server back), up to its last frame; false when it did not complete
+// within d.
+func (c *client) rawSnapshot(id string, d time.Duration) ([][]byte, bool) {
+	prefix := []byte(`{"type":"alerts.snapshot","id":` + strconv.Quote(id))
+	suffix := []byte(`"last":true}`)
+	var frames [][]byte
+	end := time.After(d)
+	for {
+		select {
+		case b, ok := <-c.s.Out():
+			if !ok {
+				return frames, false
+			}
+			if !bytes.HasPrefix(b, prefix) {
+				continue
+			}
+			frames = append(frames, b)
+			if bytes.HasSuffix(b, suffix) {
+				return frames, true
+			}
+		case <-end:
+			return frames, false
+		}
+	}
+}

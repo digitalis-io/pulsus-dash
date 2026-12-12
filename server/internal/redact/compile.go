@@ -233,3 +233,16 @@ func (p *compiled) mask(v string, u *union) string {
 	}
 	return b.String()
 }
+
+// facts are the byte classes of a value, counted once (ASCII only).
+type facts struct {
+	digits, upper int  // '0'–'9', 'A'–'Z'
+	at, plus      bool // '@', '+'
+	ascii         bool // no byte ≥ 0x80
+}
+
+// noPrefilter is a test seam: true runs every detector (the reference).
+var noPrefilter bool
+
+// scan counts v's byte classes. Stub (#670 tests first).
+func scan(string) facts { return facts{} }

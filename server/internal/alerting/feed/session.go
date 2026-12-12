@@ -185,6 +185,10 @@ func (s *Session) snapshotTime() time.Duration {
 	return s.snapTime
 }
 
+// snapshotWaited is the time the session's snapshots waited for room (the sendFrame waits).
+// Stub (#670 tests first).
+func (s *Session) snapshotWaited() time.Duration { return -1 }
+
 func (s *Session) addSnapTime(d time.Duration) {
 	s.mu.Lock()
 	s.snapTime += d

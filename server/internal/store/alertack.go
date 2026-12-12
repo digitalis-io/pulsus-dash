@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -321,4 +322,20 @@ func (t *OrgTx) FeedRuleIDs(ctx context.Context, uids []string) (map[string]uuid
 		out[r.Uid] = uuid.UUID(r.ID.Bytes)
 	}
 	return out, nil
+}
+
+// FeedKey is an instance's key in a snapshot's order: (rule id, labels_hash).
+type FeedKey struct {
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+}
+
+// FeedRangeBound is the key skip rows after (afterRule, afterHash). Stub (#670 tests first).
+func (t *OrgTx) FeedRangeBound(context.Context, []uuid.UUID, uuid.UUID, []byte, int) (FeedKey, bool, error) {
+	return FeedKey{}, false, errors.New("store: FeedRangeBound is not implemented")
+}
+
+// FeedLiveRange reads one page of the span (after, to]. Stub (#670 tests first).
+func (t *OrgTx) FeedLiveRange(context.Context, []uuid.UUID, uuid.UUID, []byte, *FeedKey, int) ([]InstanceRecord, error) {
+	return nil, errors.New("store: FeedLiveRange is not implemented")
 }

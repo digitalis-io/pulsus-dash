@@ -38,3 +38,8 @@ func Map(p Policy, m map[string]string) (map[string]string, error) {
 	}
 	return out, nil
 }
+
+// MapMemo is Map with keys, a memo of Apply("", k). Stub (#670 tests first).
+func MapMemo(Policy, map[string]string, map[string]string) (map[string]string, error) {
+	return nil, ErrPolicy
+}

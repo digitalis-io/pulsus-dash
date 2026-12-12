@@ -3,6 +3,7 @@ package history
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/google/uuid"
 
@@ -80,4 +81,15 @@ func EncodeFeedRow(i core.AlertInstance) (json.RawMessage, error) {
 		ActiveAt: msPtr(i.ActiveAt), FiredAt: msPtr(i.FiredAt), ResolvedAt: msPtr(i.ResolvedAt), LastEvalAt: msPtr(i.LastEvalAt),
 		Value: numText(i.Value), Flags: i.Flags, DataStatus: i.DataStatus, Severity: i.Severity, EntityID: i.EntityID, AckedBy: i.AckedBy,
 		AckedAt: msPtr(i.AckedAt), Labels: i.Labels})
+}
+
+// Prepared is a page of records with their ids made under K. Stub (#670 tests first).
+type Prepared struct{}
+
+// Prepare makes recs' instance ids under K. Stub (#670 tests first).
+func (v *View) Prepare([]store.InstanceRecord, map[uuid.UUID]string) *Prepared { return &Prepared{} }
+
+// Encode redacts and encodes the rows. Stub (#670 tests first).
+func (p *Prepared) Encode(context.Context, int) ([]json.RawMessage, error) {
+	return nil, errors.New("history: Encode is not implemented")
 }

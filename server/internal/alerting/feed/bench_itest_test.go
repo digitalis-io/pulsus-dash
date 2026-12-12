@@ -3,19 +3,39 @@
 package feed
 
 import (
+	"encoding/json"
+	"os"
+	"runtime"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
-// bench:alert-feed-100k (TestFeedSnapshot100k, T16 §7, ALR-032, #640 r2 #3, the server part): an
-// all-rules subscription over 100 000 live instances, read by a draining client while 50 rows
-// change: every row arrives once in frames of 500 with one last frame, the 50 changes after it;
-// the server time (read and encode) is logged against 500 ms; the session never holds more than
-// 32 MiB.
+// benchEnforce is ALERT_FEED_BENCH's value that makes the budget a failure (make
+// bench-alert-feed); without it the times are only logged.
+const benchEnforce = "enforce"
+
+// feedBudget is the T16 §7 budget of a 100k snapshot's server time.
+const feedBudget = 500 * time.Millisecond
+
+// bench:alert-feed-100k (TestFeedSnapshot100k, T16 §7, ALR-032, #640 r2 #3, #670): an
+// all-rules subscription over 100 000 live instances. Run 1, read by a draining client while 50
+// rows change, checks correctness: every row arrives once in frames of 500 with one last frame,
+// the 50 changes after it, and the session never holds more than 32 MiB. Then three timed runs
+// (new sessions, no hook, a client draining without decoding) must see no backpressure wait; the
+// median of their server times (first read to last frame queued) is the gate: at most 500 ms
+// under ALERT_FEED_BENCH=enforce, which also needs a build without -race and GOMAXPROCS ≥ 8.
+// Without it the times are logged only.
 func TestFeedSnapshot100k(t *testing.T) {
+	enforce := os.Getenv("ALERT_FEED_BENCH") == benchEnforce
+	procs := runtime.GOMAXPROCS(0)
+	if enforce && (raceBuild || procs < 8) {
+		t.Fatalf("bench:alert-feed-100k: reference prerequisites not met: race build %v, GOMAXPROCS %d (want no -race and ≥ 8)", raceBuild, procs)
+	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newFEnv(t, c)
@@ -27,10 +47,11 @@ func TestFeedSnapshot100k(t *testing.T) {
 				FROM alert_rules r, generate_series(1, 100000) AS k WHERE r.id = $1`, id)
 			storetest.Exec(t, e.tdb.SuperURL, "ANALYZE alert_instances")
 			var once sync.Once
-			var serverTime time.Duration
+			var hookOn atomic.Bool
+			hookOn.Store(true)
 			rep := e.replica(t, func(h *Hub) {
 				h.hooks.snapshotPage = func(_ string, page int) {
-					if page == 2 {
+					if page == 2 && hookOn.Load() {
 						once.Do(func() {
 							storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_instances SET last_value = -1
 								WHERE rule_id = $1 AND labels_hash IN (SELECT int8send(k) FROM generate_series(1, 100000, 2000) AS k)`, id)
@@ -75,11 +96,46 @@ func TestFeedSnapshot100k(t *testing.T) {
 			if len(changed) != 50 {
 				t.Errorf("%d changed rows after the snapshot, want 50", len(changed))
 			}
-			serverTime = cl.s.snapshotTime()
-			t.Logf("100 000 rows in %d frames: %v end to end, server time (read + encode) %v (target ≤ 500 ms); peak queue %d bytes",
-				len(frames), took, serverTime, cl.s.peakQueued())
+			t.Logf("run 1 (correctness): 100 000 rows in %d frames, %v end to end, server time %v; peak queue %d bytes",
+				len(frames), took, cl.s.snapshotTime(), cl.s.peakQueued())
 			if p := cl.s.peakQueued(); p > 32<<20 {
 				t.Errorf("peak queue %d bytes, over 32 MiB", p)
+			}
+			cl.s.Close()
+
+			hookOn.Store(false)
+			var times []time.Duration
+			for run := range 3 {
+				tc := e.client(t, rep)
+				tc.subscribe("all", nil, nil)
+				raw, ok := tc.rawSnapshot("all", 120*time.Second)
+				if !ok {
+					t.Fatalf("timed run %d: no complete snapshot", run+1)
+				}
+				server, waited := tc.s.snapshotTime(), tc.s.snapshotWaited()
+				tc.s.Close()
+				n := 0
+				for _, b := range raw {
+					var f struct {
+						Rows []json.RawMessage `json:"rows"`
+					}
+					if err := json.Unmarshal(b, &f); err != nil {
+						t.Fatalf("timed run %d: frame: %v", run+1, err)
+					}
+					n += len(f.Rows)
+				}
+				if n != 100000 || waited != 0 {
+					t.Errorf("timed run %d: %d rows, backpressure wait %v; want 100 000 and 0", run+1, n, waited)
+				}
+				times = append(times, server)
+			}
+			sorted := slices.Clone(times)
+			slices.Sort(sorted)
+			median := sorted[1]
+			t.Logf("bench:alert-feed-100k: timed runs %v, median %v (budget %v), GOMAXPROCS %d, race %v, enforce %v",
+				times, median, feedBudget, procs, raceBuild, enforce)
+			if enforce && median > feedBudget {
+				t.Errorf("bench:alert-feed-100k: median server time %v over the %v budget", median, feedBudget)
 			}
 		})
 	}
