@@ -223,6 +223,12 @@ func (h *Hub) snapshot(ctx context.Context, sb *sub, resume *int64, reset bool, 
 // adds to the session's snapWaited and returns; a subscription ended or resynced meanwhile gets
 // nothing (errRestart).
 func (h *Hub) sendFrame(ctx context.Context, sb *sub, gen uint64, f []byte) (time.Duration, error) {
+	return h.sendFrameThen(ctx, sb, gen, f, nil)
+}
+
+// sendFrameThen is sendFrame that runs queued (when set) once the frame is sure to be sent, under
+// the send lock and before the frame is queued.
+func (h *Hub) sendFrameThen(ctx context.Context, sb *sub, gen uint64, f []byte, queued func()) (time.Duration, error) {
 	waited, err := h.waitRoom(ctx, sb.sess)
 	if waited > 0 {
 		sb.sess.addSnapWaited(waited)
@@ -230,7 +236,7 @@ func (h *Hub) sendFrame(ctx context.Context, sb *sub, gen uint64, f []byte) (tim
 	if err != nil {
 		return waited, err
 	}
-	if !h.send(sb, &gen, f) {
+	if !h.sendThen(sb, &gen, f, queued) {
 		return waited, errRestart
 	}
 	return waited, nil
@@ -239,13 +245,20 @@ func (h *Hub) sendFrame(ctx context.Context, sb *sub, gen uint64, f []byte) (tim
 // send queues one message of sb, under its send lock, unless sb has ended or (gen set) was
 // resynced or invalidated since gen. It reports whether the message was queued. Whoever ends or
 // invalidates a subscription takes the same lock, so no message of the old state follows it.
-func (h *Hub) send(sb *sub, gen *uint64, f []byte) bool {
+func (h *Hub) send(sb *sub, gen *uint64, f []byte) bool { return h.sendThen(sb, gen, f, nil) }
+
+// sendThen is send that runs before (when set) under the send lock, just before the message is
+// queued, and only when it is.
+func (h *Hub) sendThen(sb *sub, gen *uint64, f []byte, before func()) bool {
 	sb.sendMu.Lock()
 	defer sb.sendMu.Unlock()
 	h.mu.Lock()
 	ok := !sb.ended && (gen == nil || sb.gen == *gen)
 	h.mu.Unlock()
 	if ok {
+		if before != nil {
+			before()
+		}
 		sb.sess.deliver(f)
 	}
 	return ok
@@ -677,13 +690,15 @@ spans:
 		}
 		<-r.tokens // the span is drained: its token goes back
 	}
-	if _, err := h.sendFrame(pctx, sb, lr.gen, snapshotFrame(sb.id, lr.reset, lr.high, lr.resumed, held, true)); err != nil {
+	// The time is recorded as the last frame is queued, under the send lock and before the frame
+	// is handed over, so whoever holds the last frame sees it (#670 code review r1 #1).
+	last := snapshotFrame(sb.id, lr.reset, lr.high, lr.resumed, held, true)
+	if _, err := h.sendFrameThen(pctx, sb, lr.gen, last, func() { sb.sess.addSnapTime(time.Since(t0)) }); err != nil {
 		return err
 	}
 	if h.hooks.finalQueued != nil {
 		h.hooks.finalQueued(sb.id)
 	}
-	sb.sess.addSnapTime(time.Since(t0))
 	return nil
 }
 

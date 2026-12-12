@@ -183,7 +183,8 @@ func (s *Session) peakQueued() int {
 }
 
 // snapshotTime is the wall time of the session's completed snapshots' live rows, from the first
-// read to the last frame queued (reads, encoding and any backpressure wait).
+// read to the last frame queued (reads, encoding and any backpressure wait). It is recorded before
+// the last frame is queued, so a client holding that frame reads it complete.
 func (s *Session) snapshotTime() time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()

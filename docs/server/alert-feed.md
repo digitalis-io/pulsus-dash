@@ -212,7 +212,7 @@ notice to its delta queued), `dash_alert_feed_resyncs_total{reason}` (`listen`, 
 `TestFeedRedacted`, `bench:alert-feed-100k` (`TestFeedSnapshot100k`), the span tests
 `TestSnapshotSpansInOrder`, `TestSnapshotSpansChurn`, `TestSnapshotSpanEdges`,
 `TestSnapshotSpanAuthz`, `TestSnapshotReadSlots`, `TestSnapshotRedactionFailClosed`,
-`TestSnapshotTimeNoWait`, `TestSnapshotCancelJoins` and `TestSnapshotRestartJoins`
+`TestSnapshotTimeNoWait`, `TestSnapshotTimePublished`, `TestSnapshotCancelJoins` and `TestSnapshotRestartJoins`
 (`internal/alerting/feed`); `TestPreparedEncodeSame`, `TestDecodeLabelsSame`, `FuzzDecodeLabels`,
 `TestAppendFeedRowSame`, `FuzzAppendFeedRow` (`internal/alerting/history`); `TestAckLogPrune`,
 `TestFeedTriggerCost`, `TestFeedRangeReads`, `TestFeedRangePlans` (`internal/store`); `e2e:ack-propagation`

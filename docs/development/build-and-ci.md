@@ -1389,7 +1389,10 @@ decodes every frame while 50 rows change after page 2 gets every row once in fra
 last frame, the 50 changes after it, and never more than 32 MiB queued. Then three timed runs, each
 a new session whose client only collects the raw frames (never holding the server back), must
 each have 100 000 rows and no backpressure wait (`snapWaited` 0, asserted); the median of their
-server times (first read to last frame queued) is the gate.
+server times (first read to last frame queued) is the gate. The server records a snapshot's time
+under its send lock before the last frame is queued, so the client reads it once it holds that
+frame; a run with a missing or zero time fails the test whatever `ALERT_FEED_BENCH` says
+(`TestSnapshotTimePublished`).
 
 | How it runs | Result |
 |---|---|
