@@ -17,7 +17,14 @@
  * a block with every point present whose condition is the same on all of it is skipped with one
  * comparison. `prop:backtest-sim-equivalence` holds the two equal.
  */
-import { FLAP_WINDOW_MS, RESOLVED_HOLD_MS, newInstance, step } from './step';
+import {
+  FLAP_THRESHOLD,
+  FLAP_WINDOW_MS,
+  RESOLVED_HOLD_MS,
+  flapCount,
+  newInstance,
+  step,
+} from './step';
 import type { CoreRule, InstanceState, Result, Transition } from './types';
 
 /** One joined series: NaN = no point. `past` is v(t − over) at the same index (change rules). */
@@ -160,99 +167,151 @@ function changeArrays(p: Prepared, op: string, percent: boolean): readonly Chang
   return out;
 }
 
-/** An instance's view of the data: presence, the condition, and a block's uniform condition. */
+/** How a track decides its condition on a present tick. */
+const MODE = {
+  never: 0,
+  above: 1,
+  below: 2,
+  inside: 3,
+  outside: 4,
+  change: 5,
+} as const;
+type Mode = (typeof MODE)[keyof typeof MODE];
+
+/**
+ * An instance's view of the data: where it is present (`values` not NaN, or for the placeholder
+ * `any`), its condition (`mode` with `x`, `lo`, `hi`, or the change arrays) and the block
+ * summaries the edge search skips with.
+ */
 interface Track {
-  present(i: number): boolean;
-  cond(i: number): boolean;
-  /** The condition on every tick of block b when all are present and it is the same; else null. */
-  uniform(b: number): boolean | null;
+  /** The series' values; null for the placeholder (present while any series is). */
+  readonly values: Float64Array | null;
+  readonly any: Uint8Array;
+  /** Per block: every tick present. */
+  readonly full: Uint8Array;
+  readonly bmin: Float64Array;
+  readonly bmax: Float64Array;
+  readonly mode: Mode;
+  /** The threshold value or the change's `by`; the range's low and high. */
+  readonly x: number;
+  readonly lo: number;
+  readonly hi: number;
+  readonly change: ChangeArrays | null;
 }
+
+const NO_BLOCKS = new Float64Array(0);
 
 /** The placeholder's track: present while any series is; its value is NaN, so never true. */
 function placeholderTrack(p: Prepared): Track {
-  const any = p.anyPresent;
   return {
-    present: (i) => any[i] === 1,
-    cond: () => false,
-    uniform: (b) => (p.anyFull[b] === 1 ? false : null),
+    values: null,
+    any: p.anyPresent,
+    full: p.anyFull,
+    bmin: NO_BLOCKS,
+    bmax: NO_BLOCKS,
+    mode: MODE.never,
+    x: 0,
+    lo: 0,
+    hi: 0,
+    change: null,
   };
 }
 
 /** Series k's track under rule. */
 function seriesTrack(p: Prepared, rule: CoreRule, k: number): Track {
-  const v = p.data.series[k]?.values ?? new Float64Array(0);
-  const full = p.full[k] ?? new Uint8Array(0);
-  const lo = p.bmin[k] ?? new Float64Array(0);
-  const hi = p.bmax[k] ?? new Float64Array(0);
-  const present = (i: number): boolean => !Number.isNaN(v[i] ?? NaN);
   const c = rule.cond;
-  const never: Track = {
-    present,
-    cond: () => false,
-    uniform: (b) => (full[b] === 1 ? false : null),
+  let mode: Mode = MODE.never;
+  let change: ChangeArrays | null = null;
+  if (rule.kind === 'threshold') {
+    switch (c.type) {
+      case 'threshold':
+        if (c.op === 'above') mode = MODE.above;
+        else if (c.op === 'below') mode = MODE.below;
+        break;
+      case 'range':
+        if (c.op === 'inside') mode = MODE.inside;
+        else if (c.op === 'outside') mode = MODE.outside;
+        break;
+      case 'change':
+        change = changeArrays(p, c.op, c.percent)[k] ?? null;
+        if (change !== null) mode = MODE.change;
+        break;
+      default:
+    }
+  }
+  return {
+    values: p.data.series[k]?.values ?? new Float64Array(0),
+    any: p.anyPresent,
+    full: p.full[k] ?? new Uint8Array(0),
+    bmin: p.bmin[k] ?? NO_BLOCKS,
+    bmax: p.bmax[k] ?? NO_BLOCKS,
+    mode,
+    x: mode === MODE.change ? c.by : c.value,
+    lo: c.low,
+    hi: c.high,
+    change,
   };
-  if (rule.kind === 'absence') return never;
-  const range = (
-    f: (x: number) => boolean,
-    u: (min: number, max: number) => boolean | null,
-  ): Track => ({
-    present,
-    cond: (i) => f(v[i] ?? NaN),
-    uniform: (b) => (full[b] === 1 ? u(lo[b] ?? NaN, hi[b] ?? NaN) : null),
-  });
-  switch (c.type) {
-    case 'threshold': {
-      const x = c.value;
-      if (c.op === 'above') {
-        return range(
-          (y) => y > x,
-          (mn, mx) => (mn > x ? true : mx <= x ? false : null),
-        );
-      }
-      if (c.op === 'below') {
-        return range(
-          (y) => y < x,
-          (mn, mx) => (mx < x ? true : mn >= x ? false : null),
-        );
-      }
-      return never;
-    }
-    case 'range': {
-      const { low, high } = c;
-      // With low > high no value is inside; otherwise a block wholly below, above or inside.
-      const outside = (mn: number, mx: number): boolean => low > high || mx < low || mn > high;
-      const inside = (mn: number, mx: number): boolean => low <= mn && mx <= high;
-      if (c.op === 'inside') {
-        return range(
-          (y) => low <= y && y <= high,
-          (mn, mx) => (outside(mn, mx) ? false : inside(mn, mx) ? true : null),
-        );
-      }
-      if (c.op === 'outside') {
-        return range(
-          (y) => y < low || y > high,
-          (mn, mx) => (outside(mn, mx) ? true : inside(mn, mx) ? false : null),
-        );
-      }
-      return never;
-    }
-    case 'change': {
-      const a = changeArrays(p, c.op, c.percent)[k];
-      if (a === undefined) return never;
-      const by = c.by;
-      return {
-        present,
-        cond: (i) => a.ok[i] === 1 && (a.q[i] ?? NaN) > by,
-        uniform: (b) => {
-          if (a.allOk[b] !== 1) return null;
-          if ((a.qmin[b] ?? NaN) > by) return true;
-          if ((a.qmax[b] ?? NaN) <= by) return false;
-          return null;
-        },
-      };
+}
+
+/** The condition of a value under a value mode (never and change: false). */
+function holdsValue(tr: Track, y: number): boolean {
+  switch (tr.mode) {
+    case MODE.above:
+      return y > tr.x;
+    case MODE.below:
+      return y < tr.x;
+    case MODE.inside:
+      return tr.lo <= y && y <= tr.hi;
+    case MODE.outside:
+      return y < tr.lo || y > tr.hi;
+    default:
+      return false;
+  }
+}
+
+/** Whether the track is present at tick i. */
+function presentAt(tr: Track, i: number): boolean {
+  const v = tr.values;
+  if (v === null) return tr.any[i] === 1;
+  const y = v[i] ?? NaN;
+  return y === y;
+}
+
+/** The condition at a present tick i. */
+function condAt(tr: Track, i: number): boolean {
+  const ch = tr.change;
+  if (ch !== null) return ch.ok[i] === 1 && (ch.q[i] ?? NaN) > tr.x;
+  const v = tr.values;
+  return v !== null && holdsValue(tr, v[i] ?? NaN);
+}
+
+/**
+ * The condition on every tick of block b when all are present and it is the same; else null. A
+ * range with low > high has no value inside.
+ */
+function uniformAt(tr: Track, b: number): boolean | null {
+  if (tr.full[b] !== 1) return null;
+  const mn = tr.bmin[b] ?? NaN;
+  const mx = tr.bmax[b] ?? NaN;
+  const { x, lo, hi } = tr;
+  switch (tr.mode) {
+    case MODE.above:
+      return mn > x ? true : mx <= x ? false : null;
+    case MODE.below:
+      return mx < x ? true : mn >= x ? false : null;
+    case MODE.inside:
+      return lo > hi || mx < lo || mn > hi ? false : lo <= mn && mx <= hi ? true : null;
+    case MODE.outside:
+      return lo > hi || mx < lo || mn > hi ? true : lo <= mn && mx <= hi ? false : null;
+    case MODE.change: {
+      const ch = tr.change;
+      if (ch === null || ch.allOk[b] !== 1) return null;
+      if ((ch.qmin[b] ?? NaN) > x) return true;
+      if ((ch.qmax[b] ?? NaN) <= x) return false;
+      return null;
     }
     default:
-      return never;
+      return false;
   }
 }
 
@@ -275,28 +334,90 @@ function tickAtOrAfter(d: BacktestData, at: number, i: number): number {
 
 /** The next tick after i where the instance's data can change its step (§4.3 data events). */
 function nextData(tr: Track, i: number, n: number): number {
-  if (!tr.present(i)) return i + 1;
-  const c = tr.cond(i);
+  if (!presentAt(tr, i)) return i + 1;
+  const c = condAt(tr, i);
+  const v = tr.values;
   let j = i + 1;
+  if (v !== null && tr.change === null && tr.mode !== MODE.never) {
+    // A value mode: the comparisons inline. A whole block is skipped when every tick is present
+    // and its minimum and maximum lie on the side of the condition c already has (as uniformAt).
+    const { mode, x, lo, hi, full, bmin, bmax } = tr;
+    while (j < n) {
+      if ((j & (BLOCK - 1)) === 0) {
+        const b = j / BLOCK;
+        if (full[b] === 1) {
+          const mn = bmin[b] ?? NaN;
+          const mx = bmax[b] ?? NaN;
+          let u: boolean | null;
+          if (mode === MODE.above) u = mn > x ? true : mx <= x ? false : null;
+          else if (mode === MODE.below) u = mx < x ? true : mn >= x ? false : null;
+          else {
+            const out = lo > hi || mx < lo || mn > hi;
+            const ins = !out && lo <= mn && mx <= hi;
+            u =
+              mode === MODE.inside
+                ? out
+                  ? false
+                  : ins
+                    ? true
+                    : null
+                : out
+                  ? true
+                  : ins
+                    ? false
+                    : null;
+          }
+          if (u !== null) {
+            if (u !== c) return j;
+            j += BLOCK;
+            continue;
+          }
+        }
+      }
+      const y = v[j] ?? NaN;
+      if (y !== y) return j;
+      const h =
+        mode === MODE.above
+          ? y > x
+          : mode === MODE.below
+            ? y < x
+            : mode === MODE.inside
+              ? lo <= y && y <= hi
+              : y < lo || y > hi;
+      if (h !== c) return j;
+      j++;
+    }
+    return n;
+  }
   while (j < n) {
-    if (j % BLOCK === 0) {
-      const u = tr.uniform(j / BLOCK);
+    if ((j & (BLOCK - 1)) === 0) {
+      const u = uniformAt(tr, j / BLOCK);
       if (u !== null) {
         if (u !== c) return j;
         j += BLOCK;
         continue;
       }
     }
-    if (!tr.present(j) || tr.cond(j) !== c) return j;
+    if (!presentAt(tr, j) || condAt(tr, j) !== c) return j;
     j++;
   }
   return n;
 }
 
-/** The next event after tick i given the state after it (§4.3). */
+/** The first tick after i at or after time `at`; `j` when that is later. */
+function timerAt(d: BacktestData, at: number, t: number, i: number, j: number): number {
+  return at > t ? Math.min(j, tickAtOrAfter(d, at, i)) : j;
+}
+
+/**
+ * The next event after tick i given the state after it (§4.3). A timer counts only in the state
+ * it can change: for while pending, keep firing while firing, the hold while resolved. Flaps age
+ * out of the window only by time; the flag changes only when the count falls below the
+ * threshold, so only that flap's expiry is an event.
+ */
 function nextEvent(
   d: BacktestData,
-  tr: Track,
+  data: number,
   st: InstanceState,
   i: number,
   rule: CoreRule,
@@ -304,16 +425,31 @@ function nextEvent(
   if (st.notified !== st.state || st.notifiedFlags !== st.flags || st.notifiedData !== st.data) {
     return i + 1;
   }
-  let j = nextData(tr, i, d.n);
+  let j = data;
   const t = d.startMs + i * d.stepMs;
-  const timer = (at: number): void => {
-    if (at > t) j = Math.min(j, tickAtOrAfter(d, at, i));
-  };
-  if (st.activeAt !== 0) timer(st.activeAt + rule.forMs);
-  if (st.keepFiringSince !== 0) timer(st.keepFiringSince + rule.keepFiringMs);
-  if (st.resolvedAt !== 0) timer(st.resolvedAt + RESOLVED_HOLD_MS);
-  if (st.absentSince !== 0) timer(st.absentSince + rule.cond.overMs);
-  for (const f of st.flaps) timer(f + FLAP_WINDOW_MS);
+  switch (st.state) {
+    case 'pending':
+      if (st.activeAt !== 0) j = timerAt(d, st.activeAt + rule.forMs, t, i, j);
+      break;
+    case 'firing':
+      if (st.keepFiringSince !== 0) j = timerAt(d, st.keepFiringSince + rule.keepFiringMs, t, i, j);
+      break;
+    case 'resolved':
+      if (st.resolvedAt !== 0) j = timerAt(d, st.resolvedAt + RESOLVED_HOLD_MS, t, i, j);
+      break;
+    default:
+  }
+  if (st.absentSince !== 0) j = timerAt(d, st.absentSince + rule.cond.overMs, t, i, j);
+  const flaps = st.flaps;
+  const sixth = flaps[flaps.length - FLAP_THRESHOLD];
+  // Fewer than FLAP_THRESHOLD flaps in the window when the sixth newest has left it.
+  const live = sixth !== undefined && sixth > t - FLAP_WINDOW_MS ? flapCount(flaps, t) : 0;
+  if (live >= FLAP_THRESHOLD) {
+    // The in-window flaps are the newest `live`; the count falls below the threshold when the
+    // (live − threshold + 1)th oldest of them leaves the window.
+    const f = st.flaps[st.flaps.length - live + (live - FLAP_THRESHOLD)];
+    if (f !== undefined) j = timerAt(d, f + FLAP_WINDOW_MS, t, i, j);
+  }
   return j;
 }
 
@@ -328,15 +464,20 @@ function runEvents(
   const recs: Transition[] = [];
   let st = newInstance();
   let i = start;
+  // The next data event, kept until it is reached: no presence change or edge lies before it, so
+  // a timer event in between finds the same one.
+  let data = -1;
   for (;;) {
     const t = d.startMs + i * d.stepMs;
     const [next, r] = step(st, { t, result: input(i), silenced: false, maintenance: false }, rule);
     st = next;
     for (const x of r) recs.push(x);
-    const j = nextEvent(d, tr, st, i, rule);
+    if (i >= data) data = nextData(tr, i, d.n);
+    const j = nextEvent(d, data, st, i, rule);
     if (j >= d.n) return recs;
-    // Every skipped tick would only have moved lastEval to its own time.
-    if (j > i + 1) st = { ...st, lastEval: d.startMs + (j - 1) * d.stepMs };
+    // Every skipped tick would only have moved lastEval to its own time. The state is step's new
+    // object (a tick after lastEval always makes one), so it is ours to set.
+    if (j > i + 1) (st as { lastEval: number }).lastEval = d.startMs + (j - 1) * d.stepMs;
     i = j;
   }
 }

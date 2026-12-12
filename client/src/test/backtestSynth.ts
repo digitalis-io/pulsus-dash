@@ -141,7 +141,8 @@ export function randomData(rng: Rng): BacktestData {
 
 /**
  * The bench's data (`bench:backtest-drag`): `series` series of `n` ticks at 1 m, a daily cycle
- * around a per-series level with small noise and a few short gaps; no past.
+ * around a per-series level, noise well below a minute's change at a crossing (so a threshold is
+ * crossed cleanly, about twice a day), and a few short gaps; no past.
  */
 export function synthBacktest(seed: number, series: number, n: number): BacktestData {
   const rng = mulberry32(seed);
@@ -152,7 +153,7 @@ export function synthBacktest(seed: number, series: number, n: number): Backtest
     const amp = 5 + rng() * 25;
     const phase = rng() * 2 * Math.PI;
     for (let i = 0; i < n; i++) {
-      values[i] = level + amp * Math.sin((2 * Math.PI * i) / 1_440 + phase) + (rng() - 0.5);
+      values[i] = level + amp * Math.sin((2 * Math.PI * i) / 1_440 + phase) + (rng() - 0.5) * 0.01;
     }
     for (let g = 0; g < 3; g++) {
       const at = int(rng, 0, n - 1);

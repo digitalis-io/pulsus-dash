@@ -613,9 +613,11 @@ Silences and maintenance are false.
 
 **Event-driven simulation.** An instance is stepped on tick i only when i is an event: its first
 presence and every presence change, every absent tick, every present tick whose condition differs
-from the previous present tick's, the first tick at or after `activeAt + for`,
-`keepFiringSince + keepFiringFor`, `resolvedAt + 15 min`, `absentSince + over` and each flap
-`+ 60 min`, and the next tick while outbox damping holds (notified ≠ current). Before the step,
+from the previous present tick's, the first tick at or after `activeAt + for` (while Pending),
+`keepFiringSince + keepFiringFor` (while Firing), `resolvedAt + 15 min` (while Resolved),
+`absentSince + over`, and, while 6 or more flaps are in the window, the expiry (+ 60 min) of the
+flap that brings the count below 6 (the flag cannot change otherwise), and the next tick while
+outbox damping holds (notified ≠ current). Before the step,
 `lastEval` is set to t(i − 1): outside the events a step would only move `lastEval`. Edges come from
 64-tick blocks: a block with every point present whose minimum and maximum lie on one side of the
 condition costs one comparison; others are scanned. A change condition uses its difference (the

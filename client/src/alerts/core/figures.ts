@@ -153,20 +153,49 @@ function median(xs: readonly number[]): number | null {
   return s.length % 2 === 1 ? hi : ((s[m - 1] ?? 0) + hi) / 2;
 }
 
-/** The pages every group would have sent in the window. */
+/**
+ * The pages every group would have sent in the window. The outbox records of every instance are
+ * put in tick order once (a counting sort by tick: every record is at a tick), then handed to the
+ * groups of their instance.
+ */
 function pages(s: Simulation, d: BacktestData, ctx: FiguresContext, windowEnd: number): number {
+  const tickOf = (t: number): number =>
+    Math.min(d.n, Math.max(0, Math.round((t - d.startMs) / d.stepMs)));
+  const starts = new Int32Array(d.n + 2);
   let total = 0;
-  ctx.groups.forEach((g, gi) => {
-    const events: { m: number; r: Transition }[] = [];
-    s.runs.forEach((run, m) => {
-      const of = ctx.seriesGroups[run.series < 0 ? d.series.length : run.series] ?? [];
-      if (!of.includes(gi)) return;
-      for (const r of run.records) if (r.outbox) events.push({ m, r });
-    });
-    events.sort((a, b) => a.r.t - b.r.t);
-    total += groupPages(g, events, windowEnd);
+  for (const run of s.runs) {
+    for (const r of run.records) {
+      if (!r.outbox) continue;
+      total++;
+      const k = tickOf(r.t) + 1;
+      starts[k] = (starts[k] ?? 0) + 1;
+    }
+  }
+  for (let k = 1; k < starts.length; k++) starts[k] = (starts[k] ?? 0) + (starts[k - 1] ?? 0);
+  const member = new Int32Array(total);
+  const recs: Transition[] = new Array<Transition>(total);
+  s.runs.forEach((run, m) => {
+    for (const r of run.records) {
+      if (!r.outbox) continue;
+      const k = tickOf(r.t);
+      const at = starts[k] ?? 0;
+      starts[k] = at + 1;
+      member[at] = m;
+      recs[at] = r;
+    }
   });
-  return total;
+  const lists: number[][] = ctx.groups.map(() => []);
+  const groupsOf = s.runs.map(
+    (run) => ctx.seriesGroups[run.series < 0 ? d.series.length : run.series] ?? [],
+  );
+  for (let e = 0; e < total; e++) {
+    for (const g of groupsOf[member[e] ?? 0] ?? []) lists[g]?.push(e);
+  }
+  let n = 0;
+  ctx.groups.forEach((g, gi) => {
+    n += groupPages(g, lists[gi] ?? [], member, recs, windowEnd);
+  });
+  return n;
 }
 
 /** A group's flush state. */
@@ -193,26 +222,34 @@ function applyRecord(st: GroupState, g: Group, m: number, r: Transition): void {
   }
 }
 
-/** One group's pages from its members' outbox records in time order (§4.4). */
+/** One group's pages from its members' outbox records (indexes in tick order, §4.4). */
 function groupPages(
   g: Group,
-  events: readonly { m: number; r: Transition }[],
+  events: readonly number[],
+  member: Int32Array,
+  recs: readonly Transition[],
   windowEnd: number,
 ): number {
   const st: GroupState = { active: new Set(), open: false, dirty: false, flushAt: 0 };
   let lastPage = -Infinity;
   let n = 0;
   let e = 0;
+  const at = (k: number): Transition | undefined => {
+    const x = events[k];
+    return x === undefined ? undefined : recs[x];
+  };
+  const apply = (k: number): void => {
+    const x = events[k];
+    const r = at(k);
+    if (x !== undefined && r !== undefined) applyRecord(st, g, member[x] ?? 0, r);
+  };
   for (;;) {
     if (!st.open) {
-      const x = events[e++];
-      if (x === undefined) return n;
-      applyRecord(st, g, x.m, x.r);
+      if (e >= events.length) return n;
+      apply(e++);
       continue;
     }
-    for (let x = events[e]; x !== undefined && x.r.t <= st.flushAt; x = events[++e]) {
-      applyRecord(st, g, x.m, x.r);
-    }
+    for (let r = at(e); r !== undefined && r.t <= st.flushAt; r = at(++e)) apply(e);
     if (st.flushAt >= windowEnd) return n;
     if (st.active.size > 0 && (st.dirty || st.flushAt - lastPage >= g.repeatMs)) {
       n++;
@@ -227,7 +264,7 @@ function groupPages(
     // interval has passed; the flushes between them change nothing.
     const iv = g.intervalMs;
     st.flushAt += iv;
-    const next = events[e]?.r.t ?? Infinity;
+    const next = at(e)?.t ?? Infinity;
     const k = Math.min(
       Math.ceil((next - st.flushAt) / iv),
       Math.ceil((lastPage + g.repeatMs - st.flushAt) / iv),

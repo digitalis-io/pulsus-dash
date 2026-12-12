@@ -170,12 +170,16 @@ Silences and maintenance are never active.
 
 `simulateNaive` steps every instance on every tick. `simulate` steps an instance only on the ticks
 where a step can do more than move `lastEval`: a presence change, every absent tick, a condition
-edge between two present ticks, the first tick at or after each timer (`activeAt + for`,
-`keepFiringSince + keepFiringFor`, `resolvedAt + 15 min`, `absentSince + over`, each flap
-`+ 60 min`), and the next tick while outbox damping holds. Before such a step `lastEval` is set to
+edge between two present ticks, the first tick at or after each timer in the state it can change
+(`activeAt + for` while Pending, `keepFiringSince + keepFiringFor` while Firing,
+`resolvedAt + 15 min` while Resolved, `absentSince + over`, and while 6 or more flaps are in the
+window the expiry, + 60 min, of the flap that brings the count below 6), and the next tick while
+outbox damping holds. The next data event is kept until it is reached, so a timer event in between
+does not search again. Before such a step `lastEval` is set to
 the previous tick, as stepping every tick would leave it, so a skipped tick shifts the timers by one
 interval. Edges are found over 64-tick blocks: a block with every point present whose minimum and
-maximum lie on one side of the condition is passed with one comparison; a change condition uses
+maximum lie on one side of the condition is passed with one comparison, and the ticks of other
+blocks are compared inline; a change condition uses
 its difference (Go's `holds` arithmetic) and a mask of where it is defined (a past that is unknown,
 or 0 in percent mode, is false for any `by`), built once per operator and mode. The work is
 O(blocks + events); `prop:backtest-sim-equivalence` holds `simulate` equal to `simulateNaive`.
