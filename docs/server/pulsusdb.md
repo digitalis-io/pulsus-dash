@@ -909,13 +909,18 @@ T06 §4.10). Each class has its own lane of slots per binding and its own retry 
 
 | Class | Calls | Slots per binding | Waiting for a slot | Retry budget |
 |---|---|---|---|---|
-| interactive | the routes (boards, Explore, completion, metadata, the check) and any priority but alerting | `pulsusdb.tenant_concurrency` (16) | 50 ms, then `KindBusy` (429 `budget_exhausted`) | `scheme://host:port` + interactive |
+| interactive | the routes (boards, Explore, completion, metadata, the check), the rule preview, backtests (`core.PriorityBacktest`, #578) and any priority but alerting | `pulsusdb.tenant_concurrency` (16) | 50 ms, then `KindBusy` (429 `budget_exhausted`) | `scheme://host:port` + interactive |
 | alerting | alert rule ticks and the [alert query source](alert-query-source.md)'s metric types (`core.PriorityAlerting`) | `pulsusdb.alerting_concurrency` (32, 1 to 1024) | until the context ends, never shed; at the deadline `KindTimeout` | `scheme://host:port` + alerting |
 
 The classes also have separate HTTP transports, each with its own connection pool: board queries
 hung across every binding of a host cannot hold the connections a tick needs, nor ticks the
 boards'. Board queries that hold every interactive slot never delay a tick, and board retries never use up
 the alerting budget. Every log record carries `class`.
+
+A backtest's reads ([backtest route](alert-rules-api.md#backtest)) carry `core.PriorityBacktest`:
+its range reads, the metric types read of its plan, and their retries all run in the interactive
+lane and budget, never the alerting one (T16-010), so a long backtest can be refused with 429 but
+can never delay a tick. `TestBacktestNeverAlertingLane` holds this.
 
 ## Range responses
 

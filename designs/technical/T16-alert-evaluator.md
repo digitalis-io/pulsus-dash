@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.31-rc · 2026-12-12 |
+| **Version** | 1.32-rc · 2026-12-12 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -571,6 +571,75 @@ even when its panel draws a set ranked over the window.
 SLO burn and anomaly kinds backtest the same way over their generated expressions; composite
 backtest simulates children first. **Before/after** (ALR-046): two rule versions are simulated over
 the same fetched series and shown side by side; the hygiene fixes (§4.16) use the same path.
+
+#### 4.5.1 As built (#578)
+
+**Per-chunk route.** The server does not join chunks: `POST …/alerting/backtest` answers one chunk,
+`[from, to]`, with the draft's condition ref planned as a tick (`PlanWith`, as the preview) and
+read as a range query on the rule's grid, DSF or the range JSON body, at most 500 series (the
+501st ends the stream, truncated, warning `backtest.series_cap`). A server-side join was rejected:
+about 173 MB at 500 × 43 201 ticks, and DSF carries one grid per message. The grid is the
+evaluator's: the first tick at or after `from` and the last at or before `to` with
+t ≡ offset (mod interval), at most 10 000 points (`rule.backtest.chunkTooLong`), where offset is the
+saved rule's `OffsetOf(id, interval)` (ADR-0073 §6) when the body names `ruleUid` and 0 for a draft,
+so a draft's grid can shift once saved. A chunk with no tick answers 200 `{"ticks":0}` with
+`X-Pulsus-Ticks: 0` whatever the Accept, reading nothing. `pastMs` reads the same grid shifted back
+by `pastMs`, which matches the evaluator's instant query at t − over for a change condition. The
+reads, the metric types read and their retries run as `PriorityBacktest`: the interactive lane and
+budget, never alerting (T16-010). Every refusal before the read makes no PulsusDB call; the route
+needs `alert.rule.write` on the owner team.
+
+**Client join.** The browser cuts the window by time into `[from + k·10 000·iv, min(from +
+(k+1)·10 000·iv − 1 ms, to)]`, at most 10 000 ticks for any offset, so it never needs the offset; at
+most 3 in flight; a 429 retried once after min(Retry-After, 5 s); at most 50 000 ticks per window.
+After every chunk it joins by series key in first-seen order (at most 500) on one index
+`(t − startMs) / interval`, `startMs` the first non-empty chunk's start; a zero-tick chunk is a no-op,
+and all zero-tick is no data. A change condition fetches the same chunks with `pastMs = over`.
+
+**Context.** `POST …/alerting/backtest/context` routes each series' labels, merged with the rule's
+labels (the rule's win) and given `severity` unless set, `alertname` = title and
+`alertstate`/`pulsus_state` = firing, through the routed policy version (`RouteSets`, one snapshot
+transaction under RLS; version 0: one group `rule` with the built-in root's timings); the client
+sends its series in order, then `{}` for the placeholder. The history comes from a tenant-scoped
+`core.IncidentSource` (implementations read only `rc.Org`'s rows) queried with the distinct
+`entity_id` values over `[from − 30 min, to]`, at most 1 000: `{available: false}` until incident
+grouping exists (§4.6, #678); no entity, `{available: true, incidents: []}` with no read.
+
+**Tick inputs** mirror the evaluator's tick: with no series present and no instance yet, the
+placeholder is created with noSeries; with none present every instance gets noSeries; otherwise
+each present series its value (its instance created at its first presence), each known absent
+series noSeries and the placeholder a NaN value. `past` is the past read's value, unknown when NaN.
+Silences and maintenance are false.
+
+**Event-driven simulation.** An instance is stepped on tick i only when i is an event: its first
+presence and every presence change, every absent tick, every present tick whose condition differs
+from the previous present tick's, the first tick at or after `activeAt + for`,
+`keepFiringSince + keepFiringFor`, `resolvedAt + 15 min`, `absentSince + over` and each flap
+`+ 60 min`, and the next tick while outbox damping holds (notified ≠ current). Before the step,
+`lastEval` is set to t(i − 1): outside the events a step would only move `lastEval`. Edges come from
+64-tick blocks: a block with every point present whose minimum and maximum lie on one side of the
+condition costs one comparison; others are scanned. A change condition uses its difference (the
+core's arithmetic) and a mask that is false where the past is unknown or 0 in percent mode, built
+per operator and mode. The work is O(blocks + events); `prop:backtest-sim-equivalence` holds it
+equal to stepping every tick.
+
+**Figures.** `fired` and markers are the history records entering Firing; spans are each instance's
+[enter Firing, leave Firing), clipped to the window. An incident (open: ending at the window's
+end) is matched when a span overlaps [start − 30 min, end] and the span's instance has no
+`entity_id` or one of the incident's entities; matched and incidents are null when the history is
+unavailable, 0 / 0 with no incidents. Unmatched firings are the spans matching no incident (all when
+unavailable). The median lead time is over matched incidents of start − the first matching span's
+start (the mean of the middle two for an even count). Pages per month = pages × 30 d / window,
+rounded to 0.1, 0 when the rule does not notify. Pages are counted per group from the outbox records
+of its members (series s's groups, the placeholder's last); a member is active while its last
+outbox state is firing, nodata or error. A group opens when its active set becomes non-empty and
+flushes after its wait, then every interval; a flush pages when the active set changed or the
+repeat interval has passed since the last page, and closes the group when nobody is active; flushes
+after the window's end are not counted.
+
+**Approximations.** A NaN sample is a gap; idle instances are never deleted; no silences,
+maintenance or incident grouping act on the pages; a draft's epoch grid can shift on save. SLO-burn,
+anomaly and composite backtests are not built (the TS core answers `unsupported`).
 
 ### 4.6 Incident grouping
 
@@ -1555,7 +1624,8 @@ stays the route for entity, SLO and owner prefill (ALR-001, ALR-015, T12).
 | `POST /api/dash/v1/alerting/rules/prefill` | `{viewport query, entity, context, source?: {board, panel, refs, vars, filters}, promote?: {ref, steps}}` → draft rule (one per step when promoting) with kind (SLO burn if the entity has an SLO), suggested threshold from the visible data, route from owner, runbook and, with `source`, the link of §4.17. *#527:* the panel entries and promotion build their drafts in the client (§4.17); this route stays for entity, SLO and owner prefill (ALR-001, ALR-015, T12) |
 | `POST /api/dash/v1/alerting/rules/preview` | `{draft, from, to}` → the draft's condition ref planned as a tick of the saved rule (the evaluator's planner, `PlanWith`, in the interactive class) and run as a range query on the exact grid of the planned step (`planned`, `window`, range frames). No verdict; the backtest is `…/alerting/backtest`. `alert.rule.write`; at most 256 KiB, 7 d steps and 11 000 steps; every refusal before the run makes no PulsusDB call (#528) |
 | `POST /api/dash/v1/alerting/rules/blast-radius` | Template → instantiation count + currently-breaching list |
-| `POST /api/dash/v1/alerting/backtest` | `{rule, window, versions?}` → Arrow series stream + incidents JSON |
+| `POST /api/dash/v1/alerting/backtest` | One chunk (§4.5.1, #578): `{draft, ownerTeam, from, to, ruleUid?, pastMs?}` → the draft's condition ref planned as the preview's and read on the rule's grid (the saved rule's offset grid, else the epoch grid), shifted back by `pastMs`; DSF or the range JSON body, at most 10 000 points and 500 series (`backtest.series_cap`); a chunk with no tick 200 `{"ticks":0}` with `X-Pulsus-Ticks: 0`. `alert.rule.write` on the owner team; `PriorityBacktest` (T16-010); every refusal before the read makes no PulsusDB call |
+| `POST /api/dash/v1/alerting/backtest/context` | `{ownerTeam, title, severity, labels?, series: [{labels}] (1 to 501), from, to}` → `{groups: [{key, waitMs, intervalMs, repeatMs}], seriesGroups, policyVersion, history}`: each series routed through the routed policy version, the incident history of their entities (`{available:false}` until #678). `alert.rule.write` on the owner team |
 | `POST /api/dash/v1/alerting/preview` | `{rule, firing_ref, contact_point}` → rendered payload per integration (#573 part B) |
 | `POST /api/dash/v1/alerting/templates/preview` | `{kind, templates}` → the sample notification rendered for the kind under the organisation's policy: title, text, HTML, a 160-character SMS cut, the push (#630), and each override's error with its position (#573) |
 | `GET /a/{uid}/{fp}/{win}` | A push's compact link (#630; `alert.rule.read`): reads only the rule, in the caller's organisation and through the rule read filter (a rule unknown, in another organisation or filtered is the same 404); a relative 302 to the Alert Lens with the link's fixed window (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); only the 302 has a `Location` |
@@ -1991,6 +2061,7 @@ credentials.
 | 1.29-rc | 2026-12-12 | #527 part A: §4.17 promotion builds its drafts in the client from a seed and the panel, `rules/prefill` kept for entity, SLO and owner prefill; the inline editor as built (the workspace window, the frozen submission and its two-clock retry window; the backtest and handle are #673); §5.1 and §5.3 `POST …/rules/batch` (1 to 8, all or none, keyed as a create in its own table, cross-checked under the key's advisory lock), and a keyed replay the caller cannot read answers 403 `idempotency_replay_forbidden` (was 422) |
 | 1.30-rc | 2026-12-12 | #579: Table 4.17a `unverified` is a link not yet checked (a newer board spec, a row of the previous release), retried by the sweeper; T16-032 board create recomputes too, the link locks and the checked head; §4.17 the pin route ships (`newPanel` layout) and re-sync's copy, keep and `rule.resync.var.unbound` rules; §5.3 `AlertRulePin`, `AlertRuleLinkDrift`, the pin keys (`rule.pin.newPanel.ref` included), 409 `unlinked`, the list's `unlinked` and `drifted` filters, facets and link summary; §10 `unit:link-state` and the lifecycle gate's race, lock order and sweeper |
 | 1.31-rc | 2026-12-12 | #674: §4.17 and §5.3 re-sync's optional `expect {boardVersion, panelHash}`: a drifted link whose head moved from it is `409 conflict` `panelChanged`, nothing written; no body copies the head as before; §10 `e2e:rule-drift-resync` shows before/after previews (backtest figures with #673) |
+| 1.32-rc | 2026-12-12 | #578: new §4.5.1 as built: the per-chunk backtest route on the evaluator's offset grid (`ruleUid`), `pastMs`, the zero-tick answer, the 500-series cap, `PriorityBacktest`; the client's chunking and join; the context route (`RouteSets`, the tenant-scoped `core.IncidentSource`, unavailable until #678); tick inputs, the event-driven simulation, the figures and pages, the approximations; §5.1 the backtest and context rows replace the draft's backtest row |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

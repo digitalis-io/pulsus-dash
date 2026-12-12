@@ -6,7 +6,8 @@ the data model. It covers alerting as built through the dispatcher and the defau
 the delivery engine (#572), the contact points API (#600), notification templates (#573 part A), the
 push body and its compact link (#630 part A), the
 alert state and history API (#576 part A), the pipeline watchdog with its meta-alerts (#577
-part A) and notification rate limits and digests (#633). The user's view is
+part A), notification rate limits and digests (#633), and the backtest routes with the TS core
+twin (#578). The user's view is
 [Alerting](../user/alerting.md); the operator's is [Operating alerting](../operations/alerting.md).
 
 Design: [07](../../designs/product/07-alerting.md),
@@ -23,8 +24,8 @@ Design: [07](../../designs/product/07-alerting.md),
 
 | # | Page | What it covers | Package |
 |---|---|---|---|
-| 1 | [Alert rules API](alert-rules-api.md) | the rule spec and its validation, versions, links, the routes (detach included, #530), `NOTIFY dash_alerting_rules`; who may do what is [Authorization](authorization.md) | `internal/alerting/spec`, `internal/alerting/rules`, `internal/alertlinks`, `internal/gateway` |
-| 2 | [Alert evaluator core](alert-core.md) | the pure state machine `Step`: states, policies, `for`, keep-firing, flapping, damping, the transition corpus | `internal/alertcore` |
+| 1 | [Alert rules API](alert-rules-api.md) | the rule spec and its validation, versions, links, the routes (detach included, #530), the preview and the [backtest](alert-rules-api.md#backtest) routes (#578), `NOTIFY dash_alerting_rules`; who may do what is [Authorization](authorization.md) | `internal/alerting/spec`, `internal/alerting/rules`, `internal/alertlinks`, `internal/gateway` |
+| 2 | [Alert evaluator core](alert-core.md) | the pure state machine `Step`: states, policies, `for`, keep-firing, flapping, damping; its TS twin and the transition, random and invalid corpora | `internal/alertcore`, `client/src/alerts/core` |
 | 3 | [Alerting leader lease](alerting-leader.md) | the Postgres lease, fenced writes, takeover, shutdown handover, the clock offset, `members` | `internal/lease`, `internal/alerting/leader`, `internal/store` |
 | 4 | [Alert evaluator loop](alert-evaluator.md) | the leader's pass, the tick grid, late and missed ticks, the query deadline, the rule cache, what a tick writes, the outbox event | `internal/alerting/eval` |
 | 5 | [Alert query source](alert-query-source.md) | what a tick sends to PulsusDB, variables and fan-out, result mapping, the alerting lane | `internal/alerting/pdbsource` |
@@ -170,7 +171,7 @@ and with their exact rules in the [server configuration table](README.md#configu
 | Acks, the live feed, MTTA and replay (`state-at`) | [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) (#576 part B) |
 | The 90-day evaluation health class (staged in #641) | [#667](https://github.com/digitalis-io/pulsus-dash/issues/667) |
 | The alert pack (self-alerts on leader and clock problems) | [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
-| Backtest and the TS core twin | [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
+| Incident grouping and the backtest's incident source (the backtest answers no incident history until then) | [#678](https://github.com/digitalis-io/pulsus-dash/issues/678) |
 | Link states, drift and re-sync | [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
 | Leader-kill chaos gate and capacity bench | [#591](https://github.com/digitalis-io/pulsus-dash/issues/591) |
 | Leader yield on a PulsusDB partition | [#593](https://github.com/digitalis-io/pulsus-dash/issues/593) |
