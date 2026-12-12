@@ -327,6 +327,11 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       setConflict(e.current);
       return;
     }
+    if (isApiError(e, 'invalid') && e.fields.length === 0) {
+      // A refusal without fields (a 413: the body is too large, #527).
+      setMessage(ta('alerts.editor.failed', { message: e.message }));
+      return;
+    }
     if (isApiError(e, 'invalid')) {
       setSubmitted(true);
       setServerErrors(e.fields);

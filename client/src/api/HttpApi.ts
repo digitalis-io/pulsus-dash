@@ -422,7 +422,8 @@ function wireSpec(spec: AlertRuleSpec): components['schemas']['AlertRuleSpec'] {
  * Runs one alert rule request (#528 §3.1): a thrown fetch error is `network` (an abort is
  * re-thrown), 400 `invalid` with the spec-relative `fields`, 403 `forbidden` a `ForbiddenError`
  * (#530), with reason `idempotency_replay_forbidden` a `ReplayForbiddenError` (#527), and any
- * other 403 `scopeDenied`, 404 `notFound`, 409 with `current` a
+ * other 403 `scopeDenied`, 404 `notFound`, 413 `invalid` without fields (the body is too large; an
+ * answer, #527), 409 with `current` a
  * `RuleConflictError` and with hint `reason` `managed` a `RuleManagedError` (T11-019), 422
  * `conflict` with the envelope's hint (a create's
  * Idempotency-Key sent with another spec, #629), 429 `busy` (Retry-After in
@@ -469,6 +470,9 @@ async function callRule<T>(
     }
     case 404:
       throw new ApiError('notFound', message);
+    case 413:
+      // The server read the request and refused its size: an answer, never a lost request.
+      throw new ApiError('invalid', message);
     case 409: {
       const c = r.error as Partial<WireRuleConflict> | undefined;
       if ((r.error as Partial<ErrorEnvelope> | undefined)?.error?.hint?.['reason'] === 'managed') {

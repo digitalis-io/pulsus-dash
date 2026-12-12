@@ -383,7 +383,7 @@ board's live region and closes. Esc or Cancel while idle closes with no prompt (
 **Lost answers (`useSubmission`).** `submit(body)` (from idle only) freezes the body with a new
 128-bit key and both clocks' times (`performance.now()` and `Date.now()`). A first attempt's 201 is
 `done`; a 403 `idempotency_replay_forbidden` is `savedHidden` (no result, nothing cached: "Saved,
-but you no longer have access to view it"); any other 4xx is `idle` with `error` (answered, so not
+but you no longer have access to view it"); any other 4xx is `idle` with `error` (a 413 too: `HttpApi` maps it to `invalid` without fields, and the window shows its message; answered, so not
 created; the next submit takes a new key); a network error, a 5xx or an abort is `pending`.
 `pending` shows "No answer yet. Your changes are held until it is known." in the watch tint with
 **Retry** (the same body and key) and **Stop retrying**. A retry is sent only while `0 ≤ wall`, both

@@ -130,7 +130,7 @@ export function PromoteThresholdsDialog(p: PromoteThresholdsDialogProps): JSX.El
   const refused = sub.error;
   const fieldErrors = isApiError(refused, 'invalid') ? refused.fields : clientErrors;
   const message =
-    refused === null || isApiError(refused, 'invalid')
+    refused === null || (isApiError(refused, 'invalid') && refused.fields.length > 0)
       ? null
       : isApiError(refused, 'scopeDenied')
         ? ta('alerts.editor.scopeDenied')

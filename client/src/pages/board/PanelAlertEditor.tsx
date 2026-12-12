@@ -160,7 +160,11 @@ const NO_FIELDS: readonly FieldError[] = Object.freeze([]);
 
 /** What the window says of a refusal its fields or the conflict dialog do not show; null for none. */
 function refusalText(e: unknown): string | null {
-  if (e === null || isApiError(e, 'invalid') || e instanceof RuleConflictError) return null;
+  if (e === null || e instanceof RuleConflictError) return null;
+  // A refusal with fields shows them; one without (a 413) says what the server said.
+  if (isApiError(e, 'invalid')) {
+    return e.fields.length > 0 ? null : ta('alerts.editor.failed', { message: e.message });
+  }
   if (e instanceof RuleManagedError) return ta('alerts.drawer.managed');
   if (isApiError(e, 'scopeDenied')) return ta('alerts.editor.scopeDenied');
   if (isApiError(e, 'busy')) return ta('alerts.editor.busyNow');
