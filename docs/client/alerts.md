@@ -151,6 +151,7 @@ spans, the figures card and the drag) is #673 and #627; the hook below is what t
 | Join | after every chunk: `startMs` is the first non-empty chunk's start and a point's index `(t − startMs) / interval`; series by key in first-seen order, at most 500 (more, or a server cut, is `truncated`); each a NaN-filled `Float64Array` of every tick |
 | Past | a change condition fetches the same chunks again with `pastMs = over`; `past[i]` is the past series of the same key at index `i` (none: NaN) |
 | Context | `useBacktestContext` posts every joined series' labels in order, then `{}` last (the placeholder, routed on the rule's labels alone), with the owner team, title, severity, rule labels and window; it needs a title |
+| States | `status` is `idle`, `loading`, `tooManyTicks`, `noData`, `error` (the data's), then `contextLoading` or `contextError` while the context is not answered (the context's failure in `error`), else `ready`. Until the context answers, and when it is not asked (no title), the figures that need it are null: `pagesPerMonth`, `matched`, `incidents`, `medianLeadMs`; `fired`, the markers and spans are shown from the simulation alone |
 
 Keys: the data `['backtest', binding, canonicalJson(previewDraft(draft)), ownerTeam, ruleUid,
 window]`, the past the same plus `over`, the context `['backtestContext', binding, ownerTeam,
@@ -190,10 +191,10 @@ O(blocks + events); `prop:backtest-sim-equivalence` holds `simulate` equal to `s
 |---|---|
 | `fired`, `markers` | the history records entering Firing |
 | `spans` | per instance, [enter Firing, leave Firing); one still open ends at the window's end (the window is `[startMs, startMs + n × step)`) |
-| `matched` / `incidents` | null when the history is unavailable. Otherwise an incident (open: ending at the window's end) is matched when a span overlaps [start − 30 min, end] and the span's series has no `entity_id` or one in the incident's; 0 / 0 when there are none |
+| `matched` / `incidents` | null when the history is unavailable (or the context not answered). Otherwise an incident (open: ending at the window's end) is matched when a span overlaps [start − 30 min, end] and the span's instance has no `entity_id` or one in the incident's; 0 / 0 when there are none. The instance's labels are the rule's over its series' (the placeholder's the rule's), as the context route reads the entities: a rule-level `entity_id` adds one or overrides the series' |
 | `unmatchedFirings` | the spans that match no incident (all of them when unavailable) |
 | `medianLeadMs` | the median over matched incidents of start − the first matching span's start (the mean of the middle two for an even count); null when unavailable or none matched |
-| `pagesPerMonth` | pages × 30 d / window, to 0.1; 0 when the rule does not notify |
+| `pagesPerMonth` | pages × 30 d / window, to 0.1; 0 when the rule does not notify; null while the routing is unknown |
 
 Pages are counted per routing group from the outbox records of its members (series `s`'s groups
 are `seriesGroups[s]`, the placeholder's the last entry). A member is active while its last outbox
@@ -214,10 +215,13 @@ closes the group. Flushes after the window's end are not counted.
 - Only the threshold and absence kinds run; anomaly, SLO-burn and composite rules are
   `unsupported` (`fromSpec`), and the hook returns no simulation.
 
-`bench:backtest-drag` (`e2e/bench-backtest-drag.spec.ts`, Chromium) prepares
-`synthBacktest(578, 500, 43 201)` once and reports `simulate + figures` for 60 thresholds to
-`test-results/bench/bench-backtest-drag.json`; the target is p95 under 16 ms on the reference lab's
-machine (b), report-only on shared hosts (T05-006).
+`bench:backtest-drag` (`e2e/bench-backtest-drag.spec.ts`, Chromium) runs two workloads of
+`synthBacktest(578, 500, 43 201, noise)`, each prepared once, and reports `simulate + figures` for
+60 thresholds to `test-results/bench/bench-backtest-drag.json`: `clean` (noise 0.01, thresholds
+crossed cleanly), whose p95 target is under 16 ms on the reference lab's machine (b), and `noisy`
+(±0.5, every crossing chatters), report-only, which records how the cost grows with frequent
+crossings. Both are report-only on shared hosts (T05-006); the gate has not yet been measured on
+machine (b).
 
 ## Saving, links and conflicts
 

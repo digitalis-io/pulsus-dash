@@ -628,11 +628,13 @@ equal to stepping every tick.
 **Figures.** `fired` and markers are the history records entering Firing; spans are each instance's
 [enter Firing, leave Firing), clipped to the window. An incident (open: ending at the window's
 end) is matched when a span overlaps [start − 30 min, end] and the span's instance has no
-`entity_id` or one of the incident's entities; matched and incidents are null when the history is
+`entity_id` or one of the incident's entities (its labels the rule's over its series', the
+placeholder's the rule's, as the context route reads them); matched and incidents are null when the history is
 unavailable, 0 / 0 with no incidents. Unmatched firings are the spans matching no incident (all when
 unavailable). The median lead time is over matched incidents of start − the first matching span's
 start (the mean of the middle two for an even count). Pages per month = pages × 30 d / window,
-rounded to 0.1, 0 when the rule does not notify. Pages are counted per group from the outbox records
+rounded to 0.1, 0 when the rule does not notify. Until the context answers, the figures that need
+it (pages, matched, incidents, lead time) are unknown, never 0, and the backtest's state says so. Pages are counted per group from the outbox records
 of its members (series s's groups, the placeholder's last); a member is active while its last
 outbox state is firing, nodata or error. A group opens when its active set becomes non-empty and
 flushes after its wait, then every interval; a flush pages when the active set changed or the
