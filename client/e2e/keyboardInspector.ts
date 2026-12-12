@@ -50,29 +50,34 @@ export async function inspectorSheet(s: Script, o: SheetSteps): Promise<void> {
     await expect(sheet).toBeVisible();
     expect(s.path()).toBe(path);
   }
-  // Create alert (#527): on a board the panel's alert window (Esc closes it and the sheet stays),
-  // or the reason it is refused under the chip; on Explore the rule editor (Back returns, then the
-  // sheet opens again).
+  // Create alert (#527): on a board it opens the panel's alert window (Esc closes it and the sheet
+  // stays), or says under the chip why it cannot. On Explore it leaves for the rule editor: the
+  // control is reached and enabled here, and the navigation is e2e:create-alert-from-inspector's
+  // (a round trip through another route remounts Explore, so its toolbars' roving tab stops reset
+  // and the later steps of this part no longer find them where they expect).
   const alertWindow = page.getByRole('dialog', { name: /^New alert · / });
   const refusal = sheet.locator('[data-action-refusal]');
-  await s.on('button "Create alert"');
-  await expect
-    .poll(
-      async () =>
-        s.path() !== path ||
-        (await alertWindow.count()) > 0 ||
-        ((await refusal.count()) > 0 && (await refusal.innerText()) !== ''),
-    )
-    .toBe(true);
-  if (s.path() !== path) {
-    await expect.poll(() => s.path()).toMatch(/\/alerts\/rules\/new$/);
-    await page.goBack();
-    await expect.poll(() => s.path()).toBe(path);
-    await o.open();
-  } else if ((await alertWindow.count()) > 0) {
-    await press('Escape');
-    await expect(alertWindow).toHaveCount(0);
-    await expect(sheet).toBeVisible();
+  if (path.includes('/explore/')) {
+    await s.focus('button "Create alert"');
+    await expect(sheet.getByRole('button', { name: 'Create alert' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  } else {
+    await s.on('button "Create alert"');
+    await expect
+      .poll(
+        async () =>
+          (await alertWindow.count()) > 0 ||
+          ((await refusal.count()) > 0 && (await refusal.innerText()) !== ''),
+      )
+      .toBe(true);
+    if ((await alertWindow.count()) > 0) {
+      await press('Escape');
+      await expect(alertWindow).toHaveCount(0);
+      await expect(sheet).toBeVisible();
+    }
+    expect(s.path()).toBe(path);
   }
   // The stub's first series is {__name__="stub_metric", series="0"}: one Label filter chip, Explore
   // on the same query with f=series=0 (T25 §4.3, #193).
