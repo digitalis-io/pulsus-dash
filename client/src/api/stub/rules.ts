@@ -441,7 +441,14 @@ export class StubRules {
     };
     const wanted = req.state ?? [];
     const shown = all
-      .filter((r) => req.link === undefined || linked(r) === (req.link === 'linked'))
+      // The stub's links are all unverified (#579): no rule has an unlinked or drifted link.
+      .filter(
+        (r) =>
+          req.link === undefined ||
+          (req.link !== 'unlinked' &&
+            req.link !== 'drifted' &&
+            linked(r) === (req.link === 'linked')),
+      )
       .filter(
         (r) => wanted.length === 0 || wanted.includes(this.states.get(r.uid)?.state ?? 'normal'),
       );

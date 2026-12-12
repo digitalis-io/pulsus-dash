@@ -303,6 +303,19 @@
   color: var(--accent);
 }
 
+/* A link state (#579): the text names it; the border and text take its state's colour. */
+.chipDrifted {
+  border-color: var(--watch);
+  background: var(--surface-2);
+  color: var(--watch-text);
+}
+
+.chipUnlinked {
+  border-color: var(--unknown);
+  background: var(--surface-2);
+  color: var(--unknown-text);
+}
+
 .more {
   display: flex;
   justify-content: center;
