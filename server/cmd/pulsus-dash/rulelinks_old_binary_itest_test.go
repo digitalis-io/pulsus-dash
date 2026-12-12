@@ -30,7 +30,7 @@ func TestRuleLinksOldBinary(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db, _, _ := migratedDB(t, c, "")
-			old := startOld(t, bin, db)
+			old := startOldWith(t, bin, db, "alerting:\n  delivery:\n    enabled: false\n")
 			board := []byte(`{"spec":{"title":"Old","sections":[],"panels":[{"id":"p-1","title":"Rate","grid":{"x":0,"y":0,"w":6,"h":8},
 				"query":{"lang":"promql","text":"rate(x[5m])"},"vis":{"kind":"line"}}]}}`)
 			code, _, b := doAt(t, old, "POST", boardsURL, board)
