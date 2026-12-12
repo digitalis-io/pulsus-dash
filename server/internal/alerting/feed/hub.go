@@ -151,6 +151,7 @@ type Hub struct {
 	listening chan struct{} // closed at the first LISTEN
 	wake      chan struct{}
 	snaps     chan struct{}
+	reads     chan struct{} // snapshot page reads in flight (lim.readSlots); nil: no cap (unit tests)
 }
 
 // New returns a hub; Run starts it.
@@ -184,6 +185,7 @@ func (h *Hub) Run(ctx context.Context) error {
 	h.mu.Lock()
 	h.base = ctx
 	h.snaps = make(chan struct{}, h.lim.snapshots)
+	h.reads = make(chan struct{}, max(1, h.lim.readSlots))
 	h.mu.Unlock()
 	defer h.closeAll()
 	if h.listen == nil {
