@@ -4,10 +4,13 @@
  * after it (target ≤ 150 ms), the longest task while scrolling end to end (target ≤ 50 ms), and a
  * sort's time to the new order through the table worker (target ≤ 50 ms), to
  * `test-results/bench/bench-table-dom.json`. Only the sanity checks fail the run: the grid shows
- * 10 000 rows, the end is reached and the sort changes the first row.
+ * 10 000 rows, the end is reached and the sort changes the first row. The page is served with
+ * `productionHeaders` (ADR-0042): the table worker must start (`app-table.worker-*`) and receive the
+ * sort's `view` request, so a run that sorted on the main thread fails.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Worker } from '@playwright/test';
+import { productionHeaders } from '../config/headers.ts';
 
 const URL = '/t/demo/dev/tables?page=table-10k';
 
@@ -22,7 +25,12 @@ test.describe('bench:table-dom', () => {
         for (const e of list.getEntries()) w.longTasks.push(e.duration);
       }).observe({ type: 'longtask', buffered: true });
     });
-    await page.goto(URL);
+    const workers: Worker[] = [];
+    page.on('worker', (w) => workers.push(w));
+    const response = await page.goto(URL);
+    expect(response?.headers()['content-security-policy']).toBe(
+      productionHeaders['Content-Security-Policy'],
+    );
     const bench = page.locator('[data-table-bench]');
     await expect(bench).toHaveAttribute('data-first-paint-ms', /\d+/);
     const grid = bench.getByRole('grid');
@@ -53,7 +61,21 @@ test.describe('bench:table-dom', () => {
       () => (window as unknown as { longTasks: number[] }).longTasks,
     );
 
-    // A sort through the worker: the time from the press to the new first row.
+    // A sort through the worker: the time from the press to the new first row. The table worker
+    // started under the production CSP and counts the `view` requests it receives.
+    const tableWorkers = workers.filter((w) =>
+      /\/assets\/app-table\.worker-[^/]+\.js$/.test(w.url()),
+    );
+    expect(tableWorkers, 'the table worker started').toHaveLength(1);
+    const worker = tableWorkers[0];
+    if (worker === undefined) throw new Error('no table worker');
+    await worker.evaluate(() => {
+      const g = self as unknown as { __views: number };
+      g.__views = 0;
+      self.addEventListener('message', (e: MessageEvent<{ type?: string }>) => {
+        if (e.data.type === 'view') g.__views += 1;
+      });
+    });
     await grid.evaluate((el) => {
       el.scrollTop = 0;
     });
@@ -74,6 +96,8 @@ test.describe('bench:table-dom', () => {
       }
       return performance.now() - t0;
     });
+    const views = await worker.evaluate(() => (self as unknown as { __views: number }).__views);
+    expect(views, 'the sort ran in the table worker').toBeGreaterThanOrEqual(1);
     const result = {
       gate: 'bench:table-dom',
       rows: 10_000,
@@ -87,6 +111,7 @@ test.describe('bench:table-dom', () => {
       longTaskTargetMs: 50,
       sortToOrderMs: Math.round(sortMs),
       sortTargetMs: 50,
+      sortInWorker: views >= 1,
     };
     await mkdir('test-results/bench', { recursive: true });
     await writeFile(

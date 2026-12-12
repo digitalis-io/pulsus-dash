@@ -56,7 +56,8 @@ type Response struct {
 	HangAfterBody bool              `json:"hang_after_body,omitempty"`
 	BodyText      *string           `json:"body_text,omitempty"`
 	// Generate (exclusive with Body and BodyText) answers a query_range on the request's own
-	// grid from a function of time only, so buckets fetched apart equal one request (#304 §A.4).
+	// grid from a function of time only, so buckets fetched apart equal one request (#304 §A.4);
+	// an instant query (/api/v1/query) gets the vector at its time (#450).
 	Generate *Generate `json:"generate,omitempty"`
 }
 

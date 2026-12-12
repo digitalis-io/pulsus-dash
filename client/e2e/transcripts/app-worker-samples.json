@@ -1,0 +1,11 @@
+{
+  "name": "app-worker-samples",
+  "provenance": {"synthetic": "many series on the request's grid, about 10^6 samples: the application-worker leg's histogram (#450 W3, ADR-0042)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "app_worker_samples"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-app-worker-samples"},
+    "delay_ms": 0,
+    "generate": {"series": 1000, "fn": "wave"}
+  }
+}

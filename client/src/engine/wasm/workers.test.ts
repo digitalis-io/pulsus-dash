@@ -64,6 +64,26 @@ describe('the pulsus-engine Trusted Types policy (ADR-0026, ADR-0033)', () => {
     expect(created).toHaveLength(1);
   });
 
+  // ADR-0042 decision 4: the policies stay independent; the application workers are not engine
+  // scripts.
+  it('refuses each application worker URL', async () => {
+    const created: Rules[] = [];
+    Object.defineProperty(globalThis, 'trustedTypes', {
+      configurable: true,
+      value: {
+        createPolicy: (_name: string, rules: Rules) => {
+          created.push(rules);
+          return { createScriptURL: (u: string) => rules.createScriptURL(u) };
+        },
+      },
+    });
+    const w = await load();
+    for (const app of ['/assets/app-table.worker-f6.js', '/assets/app-histogram.worker-a7.js']) {
+      expect(() => w.scriptUrl(app), app).toThrow(TypeError);
+    }
+    expect(created).toHaveLength(1);
+  });
+
   it('without Trusted Types the URL is a plain string', async () => {
     const w = await load();
     expect(w.scriptUrl(RENDER)).toBe(RENDER);

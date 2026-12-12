@@ -278,12 +278,21 @@ const markdownBoundary: Rule.RuleModule = {
   },
 };
 
+/** Stub (#450 tests first): reports nothing yet. */
+const workerSink: Rule.RuleModule = {
+  meta: { type: 'problem', docs: { description: 'worker sinks (ADR-0042)' }, schema: [] },
+  create() {
+    return {};
+  },
+};
+
 const plugin = {
   meta: { name: 'security' },
   rules: {
     'no-iframe': noIframe,
     'no-html-sink': noHtmlSink,
     'markdown-boundary': markdownBoundary,
+    'worker-sink': workerSink,
   },
 } satisfies ESLint.Plugin;
 

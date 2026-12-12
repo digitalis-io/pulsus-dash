@@ -108,14 +108,47 @@ describe('unit:table-view-perf', () => {
     expect((await second).shown).toBe(5000);
   });
 
-  it('a worker that cannot start leaves the view on the main thread', async () => {
+  // T03-026, ADR-0042 decision 7: no silent fallback above the main-thread limit.
+  it('a worker that cannot start fails the run, and the next run tries again', async () => {
+    let created = 0;
     setTableViewEnv({
       createWorker: () => {
-        throw new TypeError('pulsus-engine: not an engine worker script');
+        created += 1;
+        throw new TypeError('This document requires a TrustedScriptURL');
       },
     });
     const m = tableModel(manyHosts(5000), null, DEFAULT_TABLE_OPTIONS, CTX);
-    const v = await runTableView('p4', m, SORT, new AbortController().signal);
-    expect(Array.from(v.order)).toEqual(Array.from(tableView(m, SORT).order));
+    await expect(runTableView('p4', m, SORT, new AbortController().signal)).rejects.toThrow(
+      'The table worker failed',
+    );
+    await expect(runTableView('p4', m, SORT, new AbortController().signal)).rejects.toThrow(
+      'The table worker failed',
+    );
+    expect(created).toBe(2);
+    // Within the main-thread limit the view still runs here.
+    const small = tableModel(manyHosts(100), null, DEFAULT_TABLE_OPTIONS, CTX);
+    expect((await runTableView('p4', small, SORT, new AbortController().signal)).shown).toBe(100);
+  });
+
+  it('a worker refused after it was made (a plain error event) fails the run', async () => {
+    setTableViewEnv({
+      createWorker: () => {
+        const w: TableWorkerLike = {
+          onmessage: null,
+          onerror: null,
+          postMessage() {
+            queueMicrotask(() => {
+              w.onerror?.(new Event('error'));
+            });
+          },
+          terminate() {},
+        };
+        return w;
+      },
+    });
+    const m = tableModel(manyHosts(5000), null, DEFAULT_TABLE_OPTIONS, CTX);
+    await expect(runTableView('p5', m, SORT, new AbortController().signal)).rejects.toThrow(
+      'The table worker failed',
+    );
   });
 });
