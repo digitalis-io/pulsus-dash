@@ -221,9 +221,49 @@ refused when:
 - your data scope does not cover the new query;
 - someone saved the rule since you read it (reload and try again).
 
-A rule already in sync is left unchanged. The **Drift**, **Compare** and **Re-sync** screens are
-[#674](https://github.com/digitalis-io/pulsus-dash/issues/674); the server routes are in the
-[rule link lifecycle](../server/rule-link-lifecycle.md). The panel badges, alert lines and alert lanes are
+A rule already in sync is left unchanged. How to compare and re-sync is
+[below](#drift-compare-and-re-sync); the server routes are in the
+[rule link lifecycle](../server/rule-link-lifecycle.md).
+
+### Drift, Compare and Re-sync
+
+**Where you see it.** A drifted link shows **≠** on the panel's badge and its message in the
+panel's alert list, its **Alerts (n)** menu and the Inspector ("≠ Panel query changed since this
+alert was created", "≠ This chart shows a different query", or both), in the rule window's chip
+when you edit the rule on the panel, and in the rule page's **Boards** card. An unlinked link is not
+on any board: it shows in the rule window's chip, the rule page and the rules list
+("Unlinked · panel removed").
+
+**Compare.** Press **Compare** beside a drifted link. The window shows each query of the link side
+by side: the rule's (with its version and the board version it came from) and the panel's (with
+the board's current version). What changed is marked: struck through on the rule's side,
+underlined on the panel's. A query on one side only says "Not in rule" or "Not on panel"; an
+unchanged query is shown once.
+
+**Re-sync…** (from the list, the chip, the rule page, or Compare) adds what will happen: "Copies
+the panel's queries into rule version n; the link moves to board v m", and, when the rule's own
+query was edited, "Replaces the rule's own query edits." Below, **Before** and **After** preview
+the rule's condition query as it runs now and as it will run, over the page's time range, with the
+threshold lines. **Re-sync to vn** saves the new version; the board's ≠ goes and the link reads
+**In sync**.
+
+- If the board or the rule was saved by someone else while you looked, the window says "The panel
+  or the rule changed. Check again." and shows the new comparison and previews; confirm again to
+  re-sync what you now see. A board save that left the panel's queries alone is followed
+  automatically.
+- If someone re-synced it first, the window says "Already re-synced: version n" and shows that
+  version.
+- Confirm is unavailable while you have unsaved changes to the rule ("Save or discard your
+  changes first"), and when the new queries would make the rule invalid (the reason is shown, for
+  example "Use one query language for every query").
+- It is refused, and says why, when you cannot read the board ("You need read access to this
+  board"), cannot edit the rule ("You need edit access to this rule"), your data scope does not
+  cover the query, the rule is managed from its source, or the chart uses a variable the rule does
+  not bind. A failure with no answer says "Couldn't re-sync." with **Try again**.
+
+**Esc** or **Cancel** closes the window without changing anything. Whether the rule would have
+fired before and after is added to the previews by
+[#673](https://github.com/digitalis-io/pulsus-dash/issues/673). The panel badges, alert lines and alert lanes are
 [#526](https://github.com/digitalis-io/pulsus-dash/issues/526); making and editing a rule on the
 chart is described in [alerts on panels](#alerts-on-panels). A rule written in the
 [rule editor](#writing-a-rule-in-the-app) is pinned to a chart, or detached from one, by saving it
@@ -853,8 +893,8 @@ A board shows the alert rules linked to each of its panels (#526; the alert line
   linked to the panel: its state, title, severity, condition (`⚠ SEV2 > 1.5 s · 5m`: above 1.5
   seconds for 5 minutes, in the panel's unit) and its link (**In sync**, **Not checked**, or what
   changed). **Edit** opens the rule on the panel ([below](#making-an-alert-on-a-panel));
-  **Open rule** opens the rule page; **Re-sync…** opens its links when the query
-  changed; **Detach** removes the link to this panel after asking (the rule keeps running, and its
+  **Open rule** opens the rule page; **Compare** and **Re-sync…** open the link's window when the
+  query changed ([drift, Compare and Re-sync](#drift-compare-and-re-sync)); **Detach** removes the link to this panel after asking (the rule keeps running, and its
   other links stay; see [who may detach](#who-may-add-edit-and-detach-rules)). A rule managed from
   its source says "This rule is managed from its source and can't be detached here."; without the
   right to edit the rule or the board the row says so. History and Silence are not available yet.
@@ -872,8 +912,8 @@ A board shows the alert rules linked to each of its panels (#526; the alert line
   board's filters, with a threshold just above the largest value the panel shows (rounded to two
   significant digits) on its expression, else its first query. The title is the panel's; the owner
   team is the one you last used in this browser. The chip at the top names the board, the panel,
-  the queries and the board version the alert links to; the link is "not yet checked" until link
-  states arrive.
+  the queries and the board version the alert links to; when you edit a rule it also says the
+  link's state, with **Compare** and **Re-sync…** when it drifted.
 - **Create alert** in the Inspector of a board point opens the same window on the series you
   inspected: its query (B, say, when B drew it), a threshold over that series' values, its
   `entity_id` as an **Entity** chip and **Only this series**, which adds its labels to the filters
@@ -903,8 +943,7 @@ longer have access to view it". A reload forgets a save whose answer was lost: c
 list.
 
 The backtest drawn on the chart, dragging the threshold, the alert lanes and switching between a
-panel's rules come next ([#673](https://github.com/digitalis-io/pulsus-dash/issues/673)); drift,
-**Compare** and **Re-sync** after that ([#674](https://github.com/digitalis-io/pulsus-dash/issues/674)).
+panel's rules come next ([#673](https://github.com/digitalis-io/pulsus-dash/issues/673)).
 
 ## Test sends
 
@@ -1028,13 +1067,13 @@ here.
 | The alert pack (self-alerts on leader and clock problems) | coming, [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
 | Backtest | coming, [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
 | Link states, the Unlinked and Drifted filters, and the pin, drift and re-sync API | available ([link states](#link-states)) |
-| Drift, Compare and Re-sync screens | coming, [#674](https://github.com/digitalis-io/pulsus-dash/issues/674) |
+| Drift, Compare and Re-sync screens | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |
 | Anomaly and SLO conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
 | Linked rules on board panels: badge, list, menu, Inspector, detach | available ([alerts on panels](#alerts-on-panels)) |
 | The alert line, lanes, ⚠/✓ marks and problem series on panel charts | coming, [#526](https://github.com/digitalis-io/pulsus-dash/issues/526) |
 | Authoring on the chart: Add alert, Create alert from the Inspector (boards and Explore), Promote thresholds, Edit in the panel's window | available ([making an alert on a panel](#making-an-alert-on-a-panel)) |
 | The backtest on the chart, the threshold handle, lanes and the rule switcher | coming, [#673](https://github.com/digitalis-io/pulsus-dash/issues/673) |
-| Drift, Compare and Re-sync on the chart | coming, [#674](https://github.com/digitalis-io/pulsus-dash/issues/674) |
+| Drift, Compare and Re-sync on the chart | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |
 | Rules list and the standalone rule editor: conditions, preview at the rule's step, labels, annotations, notifications, pin and detach | available ([writing a rule in the app](#writing-a-rule-in-the-app)) |
 | Backtest figures in the editor, alert line and lane, pin as a new panel | coming, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |
 | Rule list filters: board, team, folder, kind, severity, with the owner team and board count | available ([finding rules](#finding-rules)) |

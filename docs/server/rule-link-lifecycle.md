@@ -149,18 +149,32 @@ unreadable), the link on its head (404), `board.read` (403).
 
 ## Re-sync
 
-`POST …/rules/{uid}/links/{board}/{panel}/resync` with `If-Match` (ALR-096). The checks are the
-pin's steps 1 to 4 with `board.read` only, then:
+`POST …/rules/{uid}/links/{board}/{panel}/resync` with `If-Match` (ALR-096) and an optional
+`AlertRuleResync` body (#674):
+
+```json
+{"expect": {"boardVersion": 43, "panelHash": "sha256:…"}}
+```
+
+`expect` is what the caller compared: the `boardVersion` and `panelHash` of its drift read. The body
+is read under the server's body limit (413) and checked before any call by `rulespec.ParseResync`:
+closed objects, both members required, `boardVersion` an integer ≥ 1 and `panelHash`
+`^sha256:[0-9a-f]{64}$`, else 400 "invalid re-sync" with `rule.json.*` keys at body pointers (the
+first pass with a problem only). An empty body, or `{}`, is the unconditional re-sync of #579. The
+checks are the pin's steps 1 to 4 with `board.read` only, then:
 
 | Step | What happens |
 |---|---|
-| 1 | A link not on the head is 404. The link locks, then the evaluation: `unlinked` is 409 `conflict` (`hint.reason` `unlinked`, "the linked panel is not on the board"); `unverified` is 503 (a board of a newer spec); `inSync` answers `changed: false` and writes nothing |
+| 1 | A link not on the head is 404. The link locks, then the evaluation: `unlinked` is 409 `conflict` (`hint.reason` `unlinked`, "the linked panel is not on the board"); `unverified` is 503 (a board of a newer spec); `inSync` answers `changed: false` and writes nothing, whatever `expect` says |
+| 1b | With `expect`, a drifted link whose board head version or panel hash is not `expect`'s is 409 `conflict` (`hint.reason` `panelChanged`, "the panel changed since it was compared"): the board moved after the caller compared it, so the preview it confirmed no longer holds. The check runs under the link lock, so no board save can land between it and the write |
 | 2 | Each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (`rate` and `planStepMs` kept; a ref the rule lacks is appended); the link's source becomes the head version and panel hash; `vars`, `varAll`, `fanOut` and `filters` are kept |
 | 3 | A board variable that is not a key of `vars` and is used in a changed query: 400 `rule.resync.var.unbound` at `/queries/<i>/text` |
 | 4 | The rule's spec validation (400, pointers relative to the spec, e.g. `rule.queries.lang.mixed`), then the data scope (403 `scope_denied`, T16-036) |
 | 5 | Saved as version n+1 (`alert_rule.resync`), the link in sync, and a notification: the evaluator re-plans the queries (T16-031) |
 
-Any refusal writes nothing.
+Any refusal writes nothing. A replica of the previous release ignores the body (it re-syncs
+unconditionally) until it is replaced; the client's dialog only loses the board-moved check on
+such a replica.
 
 ## Rolling upgrade
 
@@ -177,7 +191,8 @@ PUT with a link and board save beside this one, and sees its rows swept.
 `server/internal/alerting/rules/links_itest_test.go`, the board race and lock order in
 `server/internal/boards/links_itest_test.go`, the sweeper in
 `server/internal/linkstate/sweep_itest_test.go`; `itest:rule-list-filters`
-(`TestListLinkFacets`); `unit:rule-link-routes` (`TestRuleLinkRoutes`); `unit:rule-permission-declared`;
+(`TestListLinkFacets`); `unit:rule-link-routes` (`TestRuleLinkRoutes`, the `expect` body and
+`panelChanged` included); `TestParseResync`; `TestResyncExpect` (#674); `unit:rule-permission-declared`;
 `TestRuleLinksOldBinary`.
 
 ## Designs

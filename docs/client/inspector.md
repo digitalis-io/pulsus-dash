@@ -264,7 +264,10 @@ alert window, or the reason it is refused, e.g. "Save the board first: an alert 
 panel", shown under the chips for 4 s) and Explore (the rule editor with the query, the inspected
 series, its entity, a threshold over its values and the same window; a log line carries the query
 only). The request is the shown view's target. Without `onCreateAlert` it keeps its M-UI4 reason
-([alerts](alerts.md#authoring-on-the-chart-527-part-a)). An
+([alerts](alerts.md#authoring-on-the-chart-527-part-a)). The Alerts section shows the panel's
+linked rules in the list's rows (`AlertRuleRows`): a drifted link's **Compare** and **Re-sync…**
+open the link's dialog over the board (#674), or the rule page's links where the Inspector has no
+board authoring ([alerts](alerts.md#drift-compare-and-re-sync-674)). An
 unavailable pivot or action is a quiet ghost button with a lock; its reason is a tooltip shown on
 hover and on focus, and the same element is its `aria-describedby` target, so screen readers read
 the reason with the control.
