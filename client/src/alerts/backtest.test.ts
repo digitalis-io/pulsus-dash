@@ -439,4 +439,32 @@ describe('backtest hook context states (review r1 #1)', () => {
     expect(result.current.figures?.matched).toBeNull();
     expect(result.current.figures?.medianLeadMs).toBeNull();
   });
+
+  it('useBacktestContext: no data after a failed refetch (review r3)', async () => {
+    const boom = new ApiError('unavailable', 'policy store down');
+    let fail = false;
+    const { wrapper, qc } = setup((b) =>
+      fail ? Promise.reject(boom) : Promise.resolve(stubBacktestContext(b)),
+    );
+    const inputs: ContextInputs = {
+      binding: 'A',
+      ownerTeam: 'payments',
+      ruleUid: null,
+      window: ONE_DAY,
+      title: 'Checkout',
+      severity: 'SEV2',
+      labels: {},
+      series: [{}],
+    };
+    const { result } = renderHook(() => useBacktestContext(inputs), { wrapper });
+    await waitFor(() => {
+      expect(result.current.data).not.toBeNull();
+    });
+    fail = true;
+    await qc.refetchQueries({ queryKey: ['backtestContext'] });
+    await waitFor(() => {
+      expect(result.current.error).toBe(boom);
+    });
+    expect(result.current.data).toBeNull();
+  });
 });
