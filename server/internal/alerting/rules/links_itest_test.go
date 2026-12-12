@@ -640,6 +640,11 @@ func TestPinErrors(t *testing.T) {
 				}
 				m["links"] = ls
 			}))
+			// A condition on B alone: a new panel would show it as ref A, so the pin is refused.
+			onB := e.linkedRule(t, b, func(m map[string]any) {
+				m["queries"] = append(m["queries"].([]any), map[string]any{"ref": "B", "lang": "promql", "text": "up"})
+				m["condition"] = map[string]any{"type": "threshold", "ref": "B", "op": "above", "value": 1}
+			})
 			for _, tc := range []struct {
 				name, uid string
 				body      string
@@ -660,6 +665,7 @@ func TestPinErrors(t *testing.T) {
 				{"lang mismatch", uid, `{"board":"` + other + `","panel":"lq","refs":["A"]}`, "/panel rule.pin.lang.mismatch"},
 				{"ref missing on the panel", uid, `{"board":"` + other + `","panel":"p-1","refs":["B"]}`, "/refs/0 rule.pin.panel.refMissing"},
 				{"board full", uid, `{"board":"` + fullBoard + `","newPanel":true}`, "/board rule.pin.board.full"},
+				{"new panel of a non-A condition", onB, `{"board":"` + other + `","newPanel":true}`, "/newPanel rule.pin.newPanel.ref"},
 			} {
 				before := e.writes(t)
 				r := do(t, h, http.MethodPost, rulesPath+"/"+tc.uid+"/links", []byte(tc.body), e.etagOf(t, tc.uid))
