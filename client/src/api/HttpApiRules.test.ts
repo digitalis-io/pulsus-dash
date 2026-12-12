@@ -328,7 +328,14 @@ describe('rule routes (#528 §3.1, ALR-099)', () => {
       source: { boardVersion: 42, queryHash: hash },
       ruleHash: hash,
       panelHash: hash,
-      refs: [{ ref: 'A', rule: { lang: 'promql', text: 'a' }, panel: { lang: 'promql', text: 'b' }, same: false }],
+      refs: [
+        {
+          ref: 'A',
+          rule: { lang: 'promql', text: 'a' },
+          panel: { lang: 'promql', text: 'b' },
+          same: false,
+        },
+      ],
     };
     const read = api(() => Promise.resolve(json(200, wireDrift, { ETag: '"7"' })));
     const d = await read.api.getAlertRuleLinkDrift('k3v9q2x7m1p0ab', 'b', 'p');

@@ -11,8 +11,11 @@ import { evaluateLink, type BoardHead } from './state';
 const grid = { x: 0, y: 0, w: 6, h: 8 };
 const line = (id: string, queries: HashQuery[], vis: Record<string, unknown> = {}): PanelSpec =>
   ({ id, title: 'Rate', grid, queries, vis: { kind: 'line', ...vis } }) as unknown as PanelSpec;
-const board = (panels: PanelSpec[], sections: BoardSpec['sections'] = []): BoardSpec =>
-  ({ title: 'Checkout', panels, sections }) as unknown as BoardSpec;
+const board = (panels: PanelSpec[], sections: BoardSpec['sections'] = []): BoardSpec => ({
+  title: 'Checkout',
+  panels,
+  sections,
+});
 const live = (spec: BoardSpec, version = 43): BoardHead => ({ status: 'live', version, spec });
 
 const A5: HashQuery = { ref: 'A', lang: 'promql', text: 'rate(x[5m])' };
@@ -40,12 +43,25 @@ describe('evaluateLink (#674 §3.3)', () => {
     });
     // C = A / B with B gone from the panel: the closure fails.
     const linkC: RuleLink = { ...LINK, refs: ['C'] };
-    const ruleC = [A5, { ref: 'B', lang: 'promql', text: 'up' }, { ref: 'C', lang: 'expression', text: 'A / B' }];
+    const ruleC = [
+      A5,
+      { ref: 'B', lang: 'promql', text: 'up' },
+      { ref: 'C', lang: 'expression', text: 'A / B' },
+    ];
     expect(
-      evaluateLink(live(board([line('p-1', [A5, { ref: 'C', lang: 'expression', text: 'A / B' }])])), linkC, ruleC),
+      evaluateLink(
+        live(board([line('p-1', [A5, { ref: 'C', lang: 'expression', text: 'A / B' }])])),
+        linkC,
+        ruleC,
+      ),
     ).toEqual({ state: 'unlinked', reason: 'refRemoved' });
     // A widget has no queries.
-    const widget = { id: 'p-1', title: 'Note', grid, vis: { kind: 'text' } } as unknown as PanelSpec;
+    const widget = {
+      id: 'p-1',
+      title: 'Note',
+      grid,
+      vis: { kind: 'text' },
+    } as unknown as PanelSpec;
     expect(evaluateLink(live(board([widget])), LINK, [A5])).toEqual({
       state: 'unlinked',
       reason: 'refRemoved',
@@ -58,9 +74,10 @@ describe('evaluateLink (#674 §3.3)', () => {
       state: 'inSync',
       panelHash: h,
     });
-    const collapsed = board([], [
-      { id: 's-1', title: 'More', collapsed: true, panels: [line('p-1', [A5])] },
-    ] as unknown as BoardSpec['sections']);
+    const collapsed = board(
+      [],
+      [{ id: 's-1', title: 'More', collapsed: true, panels: [line('p-1', [A5])] }],
+    );
     expect(evaluateLink(live(collapsed), LINK, [A5]).state).toBe('inSync');
     const legend = line('p-1', [A5], {
       legendFormat: '{{job}}',

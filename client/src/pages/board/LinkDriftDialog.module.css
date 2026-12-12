@@ -1,0 +1,231 @@
+/* The link's Compare and Re-sync dialog (#674 §4.2): a scrolling body over a fixed footer. The
+   drift line in the degraded tint with a 3 px edge; the diff a mono 12 px table of 6 px cells on
+   `surface-2` with an 8 px radius, deletions in the failing tint (struck), additions in the ok
+   tint (underlined), `Mark`/`Highlight` in forced colours; two 160 px preview cards side by side.
+   Controls of 4 to 6 px. Tokens only, both themes. */
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-y: auto;
+  font-size: var(--font-size-md);
+}
+
+.message {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.notice {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-hairline) solid var(--state-colour);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+}
+
+/* The state's tint behind the notice and the drift line. */
+.notice::before,
+.driftLine::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--state-colour);
+  content: '';
+  opacity: var(--opacity-tint-card);
+}
+
+.driftLine {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: calc(var(--border-hairline) * 3) solid var(--state-colour);
+  border-radius: var(--radius-xs);
+  color: var(--state-text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.diff {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-1);
+  font-size: var(--font-size-sm);
+  table-layout: fixed;
+}
+
+.diff th,
+.diff td {
+  padding: calc(var(--space-1) + var(--space-0-5));
+  border-bottom: var(--border-hairline) solid var(--hairline);
+  text-align: left;
+  vertical-align: top;
+}
+
+.diff tbody tr:last-child th,
+.diff tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.diff thead th {
+  color: var(--text-muted);
+  font-weight: var(--font-weight-semibold);
+}
+
+.diff tbody th {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.refCol {
+  width: var(--space-12);
+}
+
+.code {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.del,
+.ins {
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--radius-tag);
+  color: var(--text);
+  text-decoration-color: var(--state-text);
+}
+
+.del {
+  text-decoration-line: line-through;
+}
+
+.ins {
+  text-decoration-line: underline;
+}
+
+/* The failing (deleted) or ok (added) tint behind the token. */
+.del::before,
+.ins::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--state-colour);
+  content: '';
+  opacity: var(--opacity-tint-header);
+}
+
+@media (forced-colors: active) {
+  .del::before,
+  .ins::before {
+    content: none;
+  }
+
+  .del {
+    background: Mark;
+    color: MarkText;
+  }
+
+  .ins {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .driftLine,
+  .notice {
+    border-color: CanvasText;
+  }
+}
+
+.same,
+.missing {
+  margin-left: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.lang {
+  display: inline-block;
+  margin-right: var(--space-1);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-tag);
+  background: var(--surface-hover);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.explain {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.explain strong {
+  color: var(--state-text);
+}
+
+.error {
+  margin: 0;
+  color: var(--state-text);
+  font-size: var(--font-size-sm);
+}
+
+.previews {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  --size-chart: var(--size-chart-compact);
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.previewLabel {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+.hint {
+  margin-right: auto;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}

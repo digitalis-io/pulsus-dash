@@ -111,7 +111,7 @@ async function renderEditor(
   const open = vi.spyOn(window, 'open').mockImplementation(() => null);
   const element = (
     <PanelAlertEditor
-      request={request as Exclude<AuthoringRequest, { kind: 'promote' }>}
+      request={request as Extract<AuthoringRequest, { kind: 'create' | 'edit' }>}
       src={o.src ?? SRC}
       seed={o.seed ?? { window: WINDOW, threshold: 2 }}
       tenant="demo"
@@ -440,7 +440,9 @@ describe('drawer link chip (#674 §4.3; ALR-096 AC 3, r1 #3)', () => {
     const { uid, src } = await drifted(api);
     const e = await renderEditor({ kind: 'edit', panelId: 'p-1', uid }, { api, src });
     await waitFor(() => {
-      expect(chipOf(e.dialog)).toHaveTextContent('≠ Panel query changed since this alert was created');
+      expect(chipOf(e.dialog)).toHaveTextContent(
+        '≠ Panel query changed since this alert was created',
+      );
     });
     expect(within(e.dialog).getByRole('button', { name: 'Compare' })).toBeInTheDocument();
     await e.user.click(within(e.dialog).getByRole('button', { name: 'Re-sync…' }));

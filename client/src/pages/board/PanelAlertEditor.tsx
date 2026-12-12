@@ -3,7 +3,10 @@
  * panel's chart on the left and a 400 px drawer on the right that edits one rule. A new rule starts
  * from the panel (`draftFromPanel` with the entry's seed) and saves as one linked create; an
  * existing rule (a row's Edit) loads its head and saves the next version with `If-Match`. The link
- * chip names the board, the panel, the refs and the board version; the entity chip the inspected
+ * chip names the board, the panel, the refs and the board version, and for an existing rule the
+ * link's state; a drifted link offers Compare and Re-sync… over the drawer (#674 §4.3, refused
+ * while the draft has unsaved edits), whose saved rule becomes the drawer's head and draft. The
+ * entity chip the inspected
  * series' entity; Variables shows the bound values; "Only this series" adds the series' labels to
  * the filters, after the board's.
  *
@@ -37,6 +40,7 @@ import {
 } from '../../alerts/draft';
 import { draftFromPanel, linkedSpec, type PanelSource } from '../../alerts/fromPanel';
 import { closure } from '../../alerts/links/hash';
+import { linkStateTexts } from '../../alerts/links/text';
 import type { AlertSeed } from '../../alerts/seed';
 import { checkRuleSpec, type AlertRuleSpec } from '../../alerts/spec';
 import { severityHealth } from '../../alerts/states';
@@ -62,10 +66,11 @@ import { ConflictDialog } from '../alerts/RuleConflict';
 import { DetailsCard, NotificationsCard, RowsCard } from '../alerts/RuleSideCards';
 import { SeriesMatcher } from '../alerts/SeriesMatcher';
 import styles from './AlertAuthoring.module.css';
+import { LinkDriftDialog } from './LinkDriftDialog';
 import { openRulesList, SubmissionNotice } from './SubmissionNotice';
 
 export interface PanelAlertEditorProps {
-  readonly request: Exclude<AuthoringRequest, { kind: 'promote' }>;
+  readonly request: Extract<AuthoringRequest, { kind: 'create' | 'edit' }>;
   readonly src: PanelSource;
   /** A new rule's seed; an edit ignores it. */
   readonly seed: AlertSeed;
@@ -187,13 +192,18 @@ function AlertWindow(
   const board = useContext(BoardAlertsContext);
   const root = useRef<HTMLDivElement>(null);
   const isNew = initial === null;
-  const [opening] = useState<RuleDraft>(() =>
+  // The rule's head as this window knows it: the one it opened, then each re-sync's (#674 §4.3).
+  const [head, setHead] = useState<AlertRule | null>(initial);
+  const [opening, setOpening] = useState<RuleDraft>(() =>
     initial !== null
       ? draftFromSpec(initial.spec)
       : draftFromPanel(emptyDraft(p.tenant, session.defaultTenant, ownerTeamStored()), src, seed),
   );
   const [draft, setDraft] = useState<RuleDraft>(opening);
   const headRef = useRef<AlertRule | null>(initial);
+  // The link's Compare or Re-sync dialog over the drawer, and what the last re-sync said.
+  const [linkView, setLinkView] = useState<'compare' | 'resync' | null>(null);
+  const [resyncNote, setResyncNote] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   // The conflict whose dialog was answered: a refusal stays until the next save.
   const [answeredConflict, setAnsweredConflict] = useState<unknown>(null);
@@ -325,13 +335,18 @@ function AlertWindow(
     };
   }, []);
 
-  // The link: the new rule's to this panel, or the edited rule's own.
+  // The link: the new rule's to this panel, or the edited rule's own with its state.
   const link = useMemo(() => {
-    if (initial !== null) {
-      const l = (initial.spec.links ?? []).find(
+    if (head !== null) {
+      const l = (head.spec.links ?? []).find(
         (x) => x.board === src.board.uid && x.panel === src.panel.id,
       );
-      return l === undefined ? null : { refs: l.refs, version: l.source.boardVersion };
+      const status = head.linkStatus.find(
+        (x) => x.board === src.board.uid && x.panel === src.panel.id,
+      );
+      return l === undefined
+        ? null
+        : { refs: l.refs, version: l.source.boardVersion, status: status ?? null };
     }
     let refs: string[];
     try {
@@ -339,8 +354,22 @@ function AlertWindow(
     } catch {
       refs = [draft.condition.ref];
     }
-    return { refs, version: src.board.version };
-  }, [initial, src, draft]);
+    return { refs, version: src.board.version, status: null };
+  }, [head, src, draft]);
+
+  // Re-sync saves the head as it is: unsaved edits, or a save under way, must go first (§4.3).
+  const dirty = canonicalJson(specOf(draft)) !== canonicalJson(specOf(opening));
+  const resyncBlocked = dirty || phase !== 'idle' ? ta('alerts.drift.saveFirst') : null;
+  const onResynced = (r: AlertRule, message: string): void => {
+    headRef.current = r;
+    setHead(r);
+    const d = draftFromSpec(r.spec);
+    setOpening(d);
+    setDraft(d);
+    setRound((n) => n + 1);
+    setResyncNote(message);
+    board.announce(message);
+  };
 
   const vars = Object.entries(draft.keep.vars ?? {});
   const health = severityHealth(draft.severity);
@@ -360,10 +389,49 @@ function AlertWindow(
                 refs: link.refs.join(', '),
                 version: link.version,
               })}
-              <span className={cx(styles['muted'])}>· {ta('alerts.drawer.unverified')}</span>
+              {link.status !== null && (
+                <span
+                  className={cx(
+                    link.status.state === 'drifted' || link.status.state === 'unlinked'
+                      ? styles['linkState']
+                      : styles['muted'],
+                    link.status.state === 'drifted' || link.status.state === 'unlinked'
+                      ? StateEncoding.degraded.className
+                      : undefined,
+                  )}
+                  data-link={link.status.state}
+                >
+                  · {linkStateTexts(link.status).join(' · ')}
+                </span>
+              )}
+            </span>
+          )}
+          {link?.status?.state === 'drifted' && (
+            <span className={cx(styles['linkActions'])}>
+              <Button
+                variant="ghost"
+                onPress={() => {
+                  setLinkView('compare');
+                }}
+              >
+                {ta('alerts.drift.compare')}
+              </Button>
+              <Button
+                variant="ghost"
+                onPress={() => {
+                  setLinkView('resync');
+                }}
+              >
+                {ta('alerts.drift.resync')}
+              </Button>
             </span>
           )}
         </div>
+        {resyncNote !== null && (
+          <p className={cx(styles['message'], styles['muted'])} role="status">
+            {resyncNote}
+          </p>
+        )}
         <SubmissionNotice
           phase={phase}
           onRetry={() => {
@@ -455,6 +523,20 @@ function AlertWindow(
           </Button>
         </footer>
       </div>
+      {linkView !== null && head !== null && (
+        <LinkDriftDialog
+          uid={head.uid}
+          board={src.board.uid}
+          panel={src.panel.id}
+          where={ta('alerts.boards.where', { board: src.board.title, panel: panelName(src) })}
+          view={linkView}
+          resyncBlocked={resyncBlocked}
+          onResynced={onResynced}
+          onClose={() => {
+            setLinkView(null);
+          }}
+        />
+      )}
       {conflict !== null && (
         <ConflictDialog
           current={conflict}

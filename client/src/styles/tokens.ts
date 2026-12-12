@@ -286,6 +286,7 @@ export const size = {
   "board-row": 40,
   "chart": 240,
   "chart-brush-min": 4,
+  "chart-compact": 160,
   "chart-dash": 4,
   "chart-dash-gap": 5,
   "chart-glow": 6,

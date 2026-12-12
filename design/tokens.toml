@@ -379,6 +379,8 @@ chart = 240
 colour-bar = 8
 colour-bar-room = 56
 chart-stat = 120
+# The before and after previews of a link re-sync (#674 §4.2).
+chart-compact = 160
 chart-tick = 4
 chart-line = 1.5
 # The 3D lines' halo reach past the stroke (owner decision 2026-11-30).

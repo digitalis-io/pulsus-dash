@@ -23,7 +23,8 @@ function tokens(s: string): string[] {
 /** Appends `text` of `kind` to `parts`, merged with a last part of the same kind. */
 function push(parts: DiffPart[], kind: DiffPart['kind'], text: string): void {
   const last = parts.at(-1);
-  if (last !== undefined && last.kind === kind) parts[parts.length - 1] = { kind, text: last.text + text };
+  if (last !== undefined && last.kind === kind)
+    parts[parts.length - 1] = { kind, text: last.text + text };
   else parts.push({ kind, text });
 }
 

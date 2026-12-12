@@ -58,6 +58,8 @@ export interface RulePreviewProps {
   readonly runnable: boolean;
   /** The step before any class floor (planStepMs ?? interval), null when it does not read. */
   readonly candidateStepMs: number | null;
+  /** The window presets (default true); false where the window is not the card's to set (#674). */
+  readonly presets?: boolean;
 }
 
 export function RulePreview(p: RulePreviewProps): JSX.Element {
@@ -129,18 +131,21 @@ export function RulePreview(p: RulePreviewProps): JSX.Element {
           {conditionChip(c, p.draft.severity, p.draft.for)}
         </span>
         <span className={cx(styles['spacer'])} />
-        <SegmentedControl<WindowId>
-          label={ta('alerts.preview.window')}
-          value={current ?? null}
-          options={WINDOWS.map((w) => ({
-            id: w.id,
-            label: w.id,
-            isDisabled: step !== null && !fitsPreview({ fromMs: nowMs - w.ms, toMs: nowMs }, step),
-          }))}
-          onChange={(id) => {
-            dispatch({ type: 'setRange', from: `now-${id}`, to: 'now' });
-          }}
-        />
+        {p.presets !== false && (
+          <SegmentedControl<WindowId>
+            label={ta('alerts.preview.window')}
+            value={current ?? null}
+            options={WINDOWS.map((w) => ({
+              id: w.id,
+              label: w.id,
+              isDisabled:
+                step !== null && !fitsPreview({ fromMs: nowMs - w.ms, toMs: nowMs }, step),
+            }))}
+            onChange={(id) => {
+              dispatch({ type: 'setRange', from: `now-${id}`, to: 'now' });
+            }}
+          />
+        )}
       </div>
       <div className={cx(styles['previewHost'])} aria-busy={p.fetching}>
         {plan !== null && plan.spec !== null && plan.data !== null && (

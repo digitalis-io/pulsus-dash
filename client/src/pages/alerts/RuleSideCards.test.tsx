@@ -194,14 +194,21 @@ describe('Boards card states (#674 §4.1, §4.4; ALR-097)', () => {
     const head = await linked(api, 'rate(x[1m])');
     const link = head.linkStatus[0];
     if (link === undefined) throw new Error('no link');
-    await showCard(api, { ...head, linkStatus: [{ board: link.board, panel: link.panel, state: 'unverified' }] });
+    await showCard(api, {
+      ...head,
+      linkStatus: [{ board: link.board, panel: link.panel, state: 'unverified' }],
+    });
     expect(await screen.findByText('≠ Different query')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Compare/ })).toBeNull();
   });
 
   it('blocked: Compare and Re-sync… open, Confirm is disabled with the reason', async () => {
     const api = new StubApi();
-    const user = await showCard(api, await linked(api, 'rate(x[1m])'), 'Save or discard your changes first');
+    const user = await showCard(
+      api,
+      await linked(api, 'rate(x[1m])'),
+      'Save or discard your changes first',
+    );
     await user.click(await screen.findByRole('button', { name: /Re-sync…/ }));
     const dialog = await screen.findByRole('dialog', { name: /^Re-sync · / });
     const confirm = await within(dialog).findByRole('button', { name: /^Re-sync to v/ });

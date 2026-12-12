@@ -3,7 +3,8 @@
  * panel, opened from the header badge or the menu's "Alerts (n)", and the same rows in the
  * Inspector. A row shows the rule's state, title, severity, condition chip and link state, and its
  * actions: Edit (the panel's alert window on a board, #527; else the rule page), Open rule (the rule
- * page), Re-sync… when the link drifted (the page's links),
+ * page), Compare and Re-sync… when the link drifted (the link's dialog over the board, #674; else
+ * the rule page's links),
  * Detach (confirmed; the link route, #530: a new rule version without this panel's link, also for
  * a board editor who cannot read the rule) and History and Silence, not available yet. A failed
  * read leaves no row; an open list then says the alerts are unavailable.
@@ -19,7 +20,6 @@ import {
   isApiError,
   RuleConflictError,
   RuleManagedError,
-  type AlertOverlayPanel,
   type DetachOutcome,
 } from '../../api/types';
 import { AlertWindowPanelContext, useAlertAuthoring } from '../../alerts/authoring';
@@ -29,6 +29,7 @@ import {
   type BoardAlerts,
   type PanelRule,
 } from '../../alerts/boardAlerts';
+import { linkStateTexts } from '../../alerts/links/text';
 import { ruleChip } from '../../alerts/ruleChip';
 import type { RuleCondition } from '../../alerts/spec';
 import { ruleStateText, severityHealth } from '../../alerts/states';
@@ -51,23 +52,6 @@ const plain = (v: number): string => formatValue(v, { kind: 'none' });
 /** The head spec's condition as the wire carries it (verbatim): a type that is not a string is ''. */
 function conditionOf(c: Readonly<Record<string, unknown>>): RuleCondition {
   return { ...c, type: typeof c['type'] === 'string' ? c['type'] : '' };
-}
-
-/** The link state's texts: in sync, not checked, or the drift messages (T16 Table 4.17a). */
-function linkTexts(link: AlertOverlayPanel['link']): string[] {
-  switch (link.state) {
-    case 'inSync':
-      return [ta('alerts.overlay.link.inSync')];
-    case 'unverified':
-      return [ta('alerts.overlay.link.unverified')];
-    case 'drifted': {
-      const d = link.drift ?? 'both';
-      return [
-        ...(d === 'rule' ? [] : [`≠ ${ta('alerts.overlay.link.panel')}`]),
-        ...(d === 'panel' ? [] : [`≠ ${ta('alerts.overlay.link.rule')}`]),
-      ];
-    }
-  }
 }
 
 /** A row's state colour: Firing in its severity's health, Error and NoData Unknown, else none. */
@@ -172,7 +156,7 @@ function RuleRow({
         )}
         data-link={panel.link.state}
       >
-        {linkTexts(panel.link).map((x) => (
+        {linkStateTexts(panel.link).map((x) => (
           <span key={x}>{x}</span>
         ))}
       </div>
@@ -223,11 +207,26 @@ function RuleRow({
           <Link className={cx(styles['action'])} to={href}>
             {ta('alerts.overlay.open')}
           </Link>
-          {panel.link.state === 'drifted' && (
-            <Link className={cx(styles['action'])} to={`${href}#links`}>
-              {ta('alerts.overlay.resync')}
-            </Link>
-          )}
+          {panel.link.state === 'drifted' &&
+            (['compare', 'resync'] as const).map((view) => {
+              const label = ta(view === 'compare' ? 'alerts.drift.compare' : 'alerts.drift.resync');
+              // On a board, the link's dialog over the board (#674 §4.1); else the rule's links.
+              return authoring === null ? (
+                <Link key={view} className={cx(styles['action'])} to={`${href}#links`}>
+                  {label}
+                </Link>
+              ) : (
+                <Button
+                  key={view}
+                  variant="ghost"
+                  onPress={() => {
+                    authoring.open({ kind: 'link', panelId, uid: rule.uid, view });
+                  }}
+                >
+                  {label}
+                </Button>
+              );
+            })}
           <Button
             variant="ghost"
             onPress={() => {

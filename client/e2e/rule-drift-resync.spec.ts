@@ -13,7 +13,13 @@ import { expect, test, type APIRequestContext, type Page, type Request } from '@
 import { queryHash } from '../src/alerts/links/hash.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { BOARDS_API, createBoard, deleteBoard, panelSpec, type PanelInput } from './boardApi.ts';
-import { axeBothThemes, boardVersion, deleteRules, RULES_API, type WireRule } from './alertAuthoring.ts';
+import {
+  axeBothThemes,
+  boardVersion,
+  deleteRules,
+  RULES_API,
+  type WireRule,
+} from './alertAuthoring.ts';
 
 const FROM = Date.UTC(2026, 0, 1, 0, 0);
 const TO = Date.UTC(2026, 0, 1, 1, 0);
@@ -29,7 +35,14 @@ const p1 = (
   text: string,
   lang: 'promql' | 'logql' = 'promql',
   vis: Record<string, unknown> = {},
-): PanelInput => ({ id: 'p-1', title, text, lang, grid: [0, 0, 8, 12], vis: { kind: 'line', ...vis } });
+): PanelInput => ({
+  id: 'p-1',
+  title,
+  text,
+  lang,
+  grid: [0, 0, 8, 12],
+  vis: { kind: 'line', ...vis },
+});
 
 /** Saves the board's panels as its next version through the boards API. */
 async function saveBoard(
@@ -47,7 +60,10 @@ async function saveBoard(
   expect(r.status()).toBe(200);
 }
 
-async function getRule(request: APIRequestContext, uid: string): Promise<WireRule & { paused: boolean }> {
+async function getRule(
+  request: APIRequestContext,
+  uid: string,
+): Promise<WireRule & { paused: boolean }> {
   const r = await request.get(`${RULES_API}/${uid}`);
   expect(r.status()).toBe(200);
   return (await r.json()) as WireRule & { paused: boolean };
@@ -162,7 +178,9 @@ test.describe('e2e:rule-drift-resync', () => {
       rows = await openRows(page, title);
       await rows.getByRole('button', { name: 'Re-sync…' }).click();
       const toLogs = page.getByRole('dialog', { name: /^Re-sync · / });
-      const confirm = toLogs.getByRole('button', { name: `Re-sync to v${String(rule.version + 2)}` });
+      const confirm = toLogs.getByRole('button', {
+        name: `Re-sync to v${String(rule.version + 2)}`,
+      });
       await expect(confirm).toBeEnabled();
       await expect
         .poll(() => previews.filter((r) => r.postData()?.includes('logql') === true).length)
@@ -171,10 +189,18 @@ test.describe('e2e:rule-drift-resync', () => {
       await expect(toLogs).toBeHidden();
       const logs = await getRule(request, rule.uid);
       const sent = previews
-        .map((r) => JSON.parse(r.postData() ?? '{}') as { draft: { queries: { ref: string; lang: string; text: string }[] } })
+        .map(
+          (r) =>
+            JSON.parse(r.postData() ?? '{}') as {
+              draft: { queries: { ref: string; lang: string; text: string }[] };
+            },
+        )
         .find((b) => b.draft.queries[0]?.lang === 'logql');
       expect(logs.spec.queries[0]).toMatchObject({ ref: 'A', lang: 'logql', text: LOGQL });
-      expect(sent?.draft.queries[0]).toMatchObject({ lang: logs.spec.queries[0]?.lang, text: logs.spec.queries[0]?.text });
+      expect(sent?.draft.queries[0]).toMatchObject({
+        lang: logs.spec.queries[0]?.lang,
+        text: logs.spec.queries[0]?.text,
+      });
 
       // (4) A legend and thresholds change never drifts.
       await saveBoard(request, board, boardTitle, [
@@ -195,7 +221,9 @@ test.describe('e2e:rule-drift-resync', () => {
       const after = await getRule(request, rule.uid);
       expect([after.version, after.paused]).toEqual([before.version, false]);
       await page.goto(`/t/demo/alerts/rules?q=${encodeURIComponent(title)}`);
-      await expect(page.locator('[data-link="unlinked"]')).toContainText('Unlinked · panel removed');
+      await expect(page.locator('[data-link="unlinked"]')).toContainText(
+        'Unlinked · panel removed',
+      );
       await saveBoard(request, board, boardTitle, [p1(title, LOGQL, 'logql')]);
       await openBoard(page, board);
       await expect(badge).toBeVisible();
@@ -205,7 +233,9 @@ test.describe('e2e:rule-drift-resync', () => {
       copy = await createBoard(request, `${boardTitle} copy`, [p1(title, LOGQL, 'logql')]);
       await openBoard(page, copy);
       await expect(page.locator('[data-panel-id="p-1"] [data-chart-frame]')).toBeVisible();
-      await expect(page.locator('[data-panel-id="p-1"]').getByRole('button', { name: /^Alerts: / })).toHaveCount(0);
+      await expect(
+        page.locator('[data-panel-id="p-1"]').getByRole('button', { name: /^Alerts: / }),
+      ).toHaveCount(0);
       const facets1 = (await (await request.get(RULES_API)).json()) as {
         facets: { linked: number; standalone: number };
       };

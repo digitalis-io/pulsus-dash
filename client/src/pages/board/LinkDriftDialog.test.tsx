@@ -37,12 +37,19 @@ const A5: RuleQuery = { ref: 'A', lang: 'promql', text: 'rate(x[5m])' };
 const A1: RuleQuery = { ref: 'A', lang: 'promql', text: 'rate(x[1m])' };
 const B: RuleQuery = { ref: 'B', lang: 'promql', text: 'up' };
 
-const boardSpec = (queries: readonly RuleQuery[], title = 'Checkout'): BoardSpec =>
-  ({
+/** A one-query panel holds it as `query` (A); more as `queries`. */
+const boardSpec = (queries: readonly RuleQuery[], title = 'Checkout'): BoardSpec => {
+  const [only] = queries;
+  const q =
+    queries.length === 1 && only !== undefined
+      ? { query: { lang: only.lang, text: only.text } }
+      : { queries };
+  return {
     title,
-    panels: [{ id: 'p-1', title: 'Rate', grid, queries, vis: { kind: 'line' } }],
+    panels: [{ id: 'p-1', title: 'Rate', grid, ...q, vis: { kind: 'line' } }],
     sections: [],
-  }) as unknown as BoardSpec;
+  } as unknown as BoardSpec;
+};
 
 interface Fixture {
   readonly api: StubApi;
@@ -56,12 +63,14 @@ interface Fixture {
  * Board `b` at v42 whose p-1 shows `panel` (refs `refs`), a rule at v7 over `rule` linked from
  * v42, then the board saved as v43 showing `next`.
  */
-async function fixture(o: {
-  rule?: readonly RuleQuery[];
-  panel?: readonly RuleQuery[];
-  next?: readonly RuleQuery[];
-  refs?: readonly string[];
-} = {}): Promise<Fixture> {
+async function fixture(
+  o: {
+    rule?: readonly RuleQuery[];
+    panel?: readonly RuleQuery[];
+    next?: readonly RuleQuery[];
+    refs?: readonly string[];
+  } = {},
+): Promise<Fixture> {
   const api = new StubApi();
   const panelQs = o.panel ?? [A5, B];
   const refs = o.refs ?? ['A', 'B'];
@@ -341,7 +350,10 @@ describe('refusals (T16-036 AC 7)', () => {
   });
 
   it.each([
-    [new ForbiddenError('alert.rule.write', { owner_team: 'payments' }), 'You need edit access to this rule'],
+    [
+      new ForbiddenError('alert.rule.write', { owner_team: 'payments' }),
+      'You need edit access to this rule',
+    ],
     [new ApiError('scopeDenied', 'scope'), 'Your data scope does not cover these queries'],
     [new RuleManagedError(), 'Managed from its source'],
     [

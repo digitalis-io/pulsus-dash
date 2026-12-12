@@ -346,6 +346,7 @@
   --size-board-row: 40px;
   --size-chart: 240px;
   --size-chart-brush-min: 4px;
+  --size-chart-compact: 160px;
   --size-chart-dash: 4px;
   --size-chart-dash-gap: 5px;
   --size-chart-glow: 6px;
