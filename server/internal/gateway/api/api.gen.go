@@ -4368,6 +4368,14 @@ type AlertRuleRef struct {
 	Uid   string `json:"uid"`
 }
 
+// AlertRuleResync A re-sync request (#674): expect, the board head version and panel hash of the drift the caller compared; absent re-syncs unconditionally
+type AlertRuleResync struct {
+	Expect *struct {
+		BoardVersion int64  `json:"boardVersion"`
+		PanelHash    string `json:"panelHash"`
+	} `json:"expect,omitempty"`
+}
+
 // AlertRuleSaveResult defines model for AlertRuleSaveResult.
 type AlertRuleSaveResult struct {
 	Changed bool      `json:"changed"`

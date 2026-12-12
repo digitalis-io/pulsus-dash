@@ -623,7 +623,9 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 // version and panel hash; vars, varAll, fanOut and filters are kept. A board variable the rule
 // does not bind used in a changed query is refused (rule.resync.var.unbound); then the rule
 // passes the spec's validation and the data scope (T16-036). Audit alert_rule.resync and a
-// notification at commit, so the evaluator re-plans (T16-031).
+// notification at commit, so the evaluator re-plans (T16-031). With expect (#674 §3.1), a drifted
+// link whose board head version or panel hash is not expect's is core.ErrLinkPanelChanged under
+// the link locks, nothing written: the caller compared another board.
 func (s *Service) ResyncLink(ctx context.Context, rc *core.RequestCtx, uid, board, panel string, ifMatch int64, expect *core.ResyncExpect) (core.RuleSaveResult, error) {
 	var res core.RuleSaveResult
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
@@ -654,6 +656,9 @@ func (s *Service) ResyncLink(ctx context.Context, rc *core.RequestCtx, uid, boar
 			res.Rule, err = readBack(ctx, tx, uid)
 			return err
 		}
+		if expect != nil && (ev.lb.Version != expect.BoardVersion || "sha256:"+hex.EncodeToString(ev.res.PanelHash) != expect.PanelHash) {
+			return core.ErrLinkPanelChanged
+		}
 		next, err := s.resynced(ctx, rc, old, at, ev)
 		if err != nil {
 			return err
@@ -670,7 +675,7 @@ func (s *Service) ResyncLink(ctx context.Context, rc *core.RequestCtx, uid, boar
 	}
 	if res.Changed {
 		s.logger.InfoContext(ctx, "alert rule re-synced", "op", "resync", "rule", uid, "board", board, "panel", panel,
-			"version", res.Rule.Version, "request_id", rc.RequestID)
+			"version", res.Rule.Version, "conditional", expect != nil, "request_id", rc.RequestID)
 	}
 	return res, nil
 }
