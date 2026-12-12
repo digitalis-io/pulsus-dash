@@ -437,9 +437,9 @@ func TestSnapshotSpanAuthz(t *testing.T) {
 			waitReached(t, p)
 			hidden.Store(b, true)
 			storetest.Exec(t, e.tdb.SuperURL, "SELECT pg_notify('dash_alerting_rules', $1)", e.org.String()+":"+b.String())
-			got := c2.until(10*time.Second, "alerts.ruleRemoved", func(m msg) bool { return m.Type == "alerts.ruleRemoved" && m.Rule == ub })
+			c2.until(10*time.Second, "alerts.ruleRemoved", func(m msg) bool { return m.Type == "alerts.ruleRemoved" && m.Rule == ub })
 			close(p.release)
-			got = c2.until(15*time.Second, "the restarted snapshot", func(m msg) bool { return m.Type == "alerts.snapshot" && m.Last })
+			got := c2.until(15*time.Second, "the restarted snapshot", func(m msg) bool { return m.Type == "alerts.snapshot" && m.Last })
 			var after []map[string]any
 			for _, m := range got {
 				if m.Type == "alerts.snapshot" && m.Reset {

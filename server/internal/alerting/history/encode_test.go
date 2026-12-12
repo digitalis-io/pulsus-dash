@@ -21,7 +21,7 @@ func randString(r *rand.Rand) string {
 	if r.IntN(4) == 0 {
 		b := make([]byte, r.IntN(12))
 		for i := range b {
-			b[i] = byte(r.IntN(256))
+			b[i] = byte(r.UintN(256)) //nolint:gosec // < 256
 		}
 		return string(b)
 	}
@@ -46,7 +46,7 @@ func randUUIDPtr(r *rand.Rand) *uuid.UUID {
 	}
 	var u uuid.UUID
 	for i := range u {
-		u[i] = byte(r.IntN(256))
+		u[i] = byte(r.UintN(256)) //nolint:gosec // < 256
 	}
 	return &u
 }
@@ -107,7 +107,7 @@ func sameRow(t *testing.T, i core.AlertInstance) {
 // TestAppendFeedRowSame (#670, wire unchanged): appendFeedRow is byte-identical to json.Marshal of
 // the AlertFeedRow image for 20 000 random instances.
 func TestAppendFeedRowSame(t *testing.T) {
-	r := rand.New(rand.NewPCG(670, 1))
+	r := rand.New(rand.NewPCG(670, 1)) //nolint:gosec // seeded test data, not a secret
 	for range 20000 {
 		sameRow(t, randInstance(r))
 	}
