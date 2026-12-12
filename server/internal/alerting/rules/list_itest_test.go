@@ -40,8 +40,9 @@ type testAuthz struct {
 	hidden, revoked, denied map[string]bool
 	boardErr, readErr       bool
 	afterSet                func()
-	// stall holds each read check this long, or until its context ends (review r1 #2).
-	stall time.Duration
+	// stall holds each read check this long, or until its context ends (review r1 #2);
+	// stallSet holds ReadableRules the same way (review r2).
+	stall, stallSet time.Duration
 }
 
 var _ core.Authorizer = (*testAuthz)(nil)
@@ -52,7 +53,17 @@ func (a *testAuthz) reads(uid, team string) bool {
 	return (a.readTeams == nil || a.readTeams[team]) && !a.hidden[uid]
 }
 
-func (a *testAuthz) ReadableRules(_ context.Context, rc *core.RequestCtx) (core.RuleSet, error) {
+func (a *testAuthz) ReadableRules(ctx context.Context, rc *core.RequestCtx) (core.RuleSet, error) {
+	a.mu.Lock()
+	stall := a.stallSet
+	a.mu.Unlock()
+	if stall > 0 {
+		select {
+		case <-ctx.Done():
+			return core.RuleSet{}, ctx.Err()
+		case <-time.After(stall):
+		}
+	}
 	rows := storetest.QueryRows(a.t, a.superURL, `SELECT r.id::text, r.uid, coalesce(v.spec->>'ownerTeam', '')
 		FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 		WHERE r.org_id = $1 AND r.deleted_at IS NULL ORDER BY r.id`, uuid.UUID(rc.Org))

@@ -328,20 +328,29 @@ func TestRuleFilterOptions(t *testing.T) {
 	}
 }
 
-// TestRuleFilterOptionsDeadline (review r1 #2): the options read has one 5 s deadline over the
-// whole operation; a read check that stalls past it answers 503 without items.
+// TestRuleFilterOptionsDeadline (review r1 #2, r2): the options request has one 5 s deadline over
+// the whole operation, the readable set included; a read check or a readable set that stalls past
+// it answers 503 without items.
 func TestRuleFilterOptionsDeadline(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c)
 			e.createRule(t, e.org, ruleSpec(t, "d1", "t-a", "up", "threshold", "SEV2", nil))
-			az := &testAuthz{t: t, superURL: e.db.SuperURL, stall: 9 * time.Second}
-			h := gateway.New(gateway.Deps{AlertRules: NewWith(e.app, nil, Options{Authz: az}), Org: e.org, Authz: az})
-			start := time.Now()
-			p := optionsOf(t, h, "team", "", "")
-			took := time.Since(start)
-			if p.status != http.StatusServiceUnavailable || len(p.items) != 0 || took > 8*time.Second {
-				t.Errorf("stalled read check: %d %v after %v, want 503 with no items within the 5 s deadline", p.status, p.items, took)
+			// The read check stalls (review r1 #2), then the readable set itself (review r2): the
+			// one deadline starts before either.
+			for name, stall := range map[string]func(a *testAuthz){
+				"read check":   func(a *testAuthz) { a.stall = 9 * time.Second },
+				"readable set": func(a *testAuthz) { a.stallSet = 9 * time.Second },
+			} {
+				az := &testAuthz{t: t, superURL: e.db.SuperURL}
+				stall(az)
+				h := gateway.New(gateway.Deps{AlertRules: NewWith(e.app, nil, Options{Authz: az}), Org: e.org, Authz: az})
+				start := time.Now()
+				p := optionsOf(t, h, "team", "", "")
+				took := time.Since(start)
+				if p.status != http.StatusServiceUnavailable || len(p.items) != 0 || took > 7*time.Second {
+					t.Errorf("stalled %s: %d %v after %v, want 503 with no items within the 5 s deadline", name, p.status, p.items, took)
+				}
 			}
 		})
 	}
