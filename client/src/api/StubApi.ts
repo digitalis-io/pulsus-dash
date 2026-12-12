@@ -99,6 +99,10 @@ import {
 } from './types';
 import type {
   AlertRule,
+  BacktestChunk,
+  BacktestChunkRequest,
+  BacktestContext,
+  BacktestContextRequest,
   CreatedAlertRule,
   DetachOutcome,
   LinkDrift,
@@ -1221,5 +1225,13 @@ export class StubApi implements Api {
       }),
       signal,
     );
+  }
+
+  backtestChunk(_body: BacktestChunkRequest, _signal?: AbortSignal): Promise<BacktestChunk> {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  backtestContext(_body: BacktestContextRequest, _signal?: AbortSignal): Promise<BacktestContext> {
+    return Promise.reject(new Error('not implemented'));
   }
 }

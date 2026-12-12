@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
 )
 
@@ -440,6 +442,112 @@ func TestCorpusStrict(t *testing.T) {
 	for name, raw := range bad {
 		if _, err := decodeCase("x.json", []byte(raw)); err == nil {
 			t.Errorf("%s: decoded, want an error", name)
+		}
+	}
+}
+
+// The invalid fixtures (#578 §5, #588): schema/ breaks the case schema, core/ is schema-valid but
+// not a case the core can run. Go's and TS's decodeCase reject every file.
+const invalidDir = "../../../wire/fixtures/alert-core-invalid"
+
+var (
+	invalidSchemaNames = []string{"interval-zero", "interval-days", "for-bad-unit", "keep-6-digits", "over-zero", "ms-negative",
+		"ms-over-2-53", "errors-3", "flaps-17", "name-upper", "value-string", "minscore-2", "bymode-other", "health-other",
+		"past-on-noseries", "about-empty"}
+	invalidCoreNames = []string{"kind-slo-burn", "absence-with-threshold", "threshold-no-op", "range-no-high", "change-no-over",
+		"time-not-increasing", "flags-out-of-order"}
+)
+
+// compileSchema compiles a schema of wire/schemas (its $refs resolved beside it).
+func compileSchema(t *testing.T, name string) *jsonschema.Schema {
+	t.Helper()
+	p, err := filepath.Abs(filepath.Join("..", "..", "..", "wire", "schemas", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sch, err := jsonschema.NewCompiler().Compile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sch
+}
+
+// validateFile validates a file against sch.
+func validateFile(t *testing.T, sch *jsonschema.Schema, file string) error {
+	t.Helper()
+	raw, err := os.ReadFile(file) //nolint:gosec // files of the committed fixture directories
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	return sch.Validate(v)
+}
+
+func globJSON(t *testing.T, dir string) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// TestCorpusSchema checks the committed corpus, the random corpus and the core/ invalid fixtures
+// against their JSON schemas (#588; jsonschema/v6).
+func TestCorpusSchema(t *testing.T) {
+	cs := compileSchema(t, "alert-core-case.schema.json")
+	files := append(globJSON(t, corpusDir), globJSON(t, filepath.Join(invalidDir, "core"))...)
+	n := 0
+	for _, f := range files {
+		if filepath.Base(f) == "parity.json" {
+			continue
+		}
+		n++
+		if err := validateFile(t, cs, f); err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+	if n < len(corpusCaseNames)+len(invalidCoreNames) {
+		t.Errorf("%d case files, want at least %d", n, len(corpusCaseNames)+len(invalidCoreNames))
+	}
+	if err := validateFile(t, compileSchema(t, "alert-core-random.schema.json"), randomFile); err != nil {
+		t.Errorf("random corpus: %v", err)
+	}
+}
+
+// TestCorpusInvalid: decodeCase rejects every invalid fixture; the schema rejects every schema/
+// file and accepts every core/ file.
+func TestCorpusInvalid(t *testing.T) {
+	cs := compileSchema(t, "alert-core-case.schema.json")
+	for sub, names := range map[string][]string{"schema": invalidSchemaNames, "core": invalidCoreNames} {
+		files := globJSON(t, filepath.Join(invalidDir, sub))
+		var have []string
+		for _, f := range files {
+			have = append(have, strings.TrimSuffix(filepath.Base(f), ".json"))
+		}
+		slices.Sort(have)
+		want := slices.Sorted(slices.Values(names))
+		if !slices.Equal(have, want) {
+			t.Errorf("%s/: files %v, want %v", sub, have, want)
+		}
+		for _, f := range files {
+			raw, err := os.ReadFile(f) //nolint:gosec // files of the committed fixture directory
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := decodeCase(f, raw); err == nil {
+				t.Errorf("%s/%s: decodeCase accepted it", sub, filepath.Base(f))
+			}
+			err = validateFile(t, cs, f)
+			if sub == "schema" && err == nil {
+				t.Errorf("schema/%s: the schema accepted it", filepath.Base(f))
+			}
+			if sub == "core" && err != nil {
+				t.Errorf("core/%s: the schema refused it: %v", filepath.Base(f), err)
+			}
 		}
 	}
 }

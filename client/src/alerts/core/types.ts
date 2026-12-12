@@ -1,0 +1,136 @@
+/**
+ * The alert core's types (T16 §4.4; #578 §3.1): the TS twin of `server/internal/alertcore/types.go`.
+ * Names follow the Go JSON names; times are unix ms and 0 is unset. The flags are Go's bits
+ * (`FLAPPING` 1, `MAINTENANCE` 2, `SILENCED` 4, `STALE` 8). Both cores run the corpus
+ * `wire/fixtures/alert-core/` and must write identical records (T16-001).
+ */
+
+/** An instance's lifecycle state, by its Table 3.2 API name. */
+export type State = 'normal' | 'pending' | 'firing' | 'resolved' | 'nodata' | 'error' | 'paused';
+
+export const STATES: readonly State[] = [
+  'normal',
+  'pending',
+  'firing',
+  'resolved',
+  'nodata',
+  'error',
+  'paused',
+];
+
+/** The core's instance flags, a bit set (not acked: the API owns the ack). */
+export type Flags = number;
+
+export const FLAPPING = 1;
+export const MAINTENANCE = 2;
+export const SILENCED = 4;
+export const STALE = 8;
+
+/** The JSON names of the flags, in bit order. */
+export const FLAG_NAMES = ['flapping', 'maintenance', 'silenced', 'stale'] as const;
+
+/** A rule's NoData or Error policy (T16-003). */
+export type Policy = 'alert' | 'ignore' | 'keepLast' | 'ok';
+
+export const POLICIES: readonly Policy[] = ['alert', 'ignore', 'keepLast', 'ok'];
+
+export type Severity = 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
+
+export const SEVERITIES: readonly Severity[] = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
+
+/** The client's HealthState of an instance or a severity (T16-005). */
+export type Health = 'ok' | 'watch' | 'degraded' | 'failing' | 'unknown';
+
+export const HEALTHS: readonly Health[] = ['ok', 'watch', 'degraded', 'failing', 'unknown'];
+
+/** The last tick's data (T16-003), independent of the lifecycle state. */
+export type DataStatus = 'ok' | 'noData' | 'error';
+
+export const DATA_STATUSES: readonly DataStatus[] = ['ok', 'noData', 'error'];
+
+/** What one tick's evaluation returned for an instance. */
+export type ResultKind = 'value' | 'noSeries' | 'error' | 'paused';
+
+export const RESULT_KINDS: readonly ResultKind[] = ['value', 'noSeries', 'error', 'paused'];
+
+/** One tick's evaluation of an instance; `past` absent is unknown (change conditions). */
+export interface Result {
+  readonly kind: ResultKind;
+  /** NaN and ±Infinity allowed. */
+  readonly value: number;
+  readonly past?: number;
+}
+
+/** One scheduled tick of an instance. */
+export interface TickInput {
+  readonly t: number;
+  readonly result: Result;
+  readonly silenced: boolean;
+  readonly maintenance: boolean;
+}
+
+/** An instance's state. All times are unix ms; 0 is unset. */
+export interface InstanceState {
+  readonly state: State;
+  readonly since: number;
+  readonly lastEval: number;
+  readonly activeAt: number;
+  readonly firedAt: number;
+  readonly resolvedAt: number;
+  readonly keepFiringSince: number;
+  readonly absentSince: number;
+  /** Consecutive failed evaluations, saturating at 2. */
+  readonly errors: number;
+  readonly flags: Flags;
+  readonly data: DataStatus;
+  /** The newest ≤ 16 counted state-change times, ascending. */
+  readonly flaps: readonly number[];
+  readonly notified: State;
+  readonly notifiedFlags: Flags;
+  readonly notifiedData: DataStatus;
+}
+
+/** One record: `history` an alert_transitions row, `outbox` an alert_events row. */
+export interface Transition {
+  readonly t: number;
+  readonly from: State;
+  readonly to: State;
+  readonly flags: Flags;
+  readonly data: DataStatus;
+  readonly history: boolean;
+  readonly outbox: boolean;
+}
+
+/** The rule kinds the core evaluates. */
+export type Kind = 'threshold' | 'absence';
+
+/** The supported condition types. */
+export type CondType = 'threshold' | 'range' | 'change' | 'noData';
+
+/** A rule's condition, reduced to what decides it. */
+export interface Condition {
+  readonly type: CondType;
+  /** above|below, inside|outside, increase|decrease; '' for noData. */
+  readonly op: string;
+  readonly value: number;
+  readonly low: number;
+  readonly high: number;
+  readonly by: number;
+  /** byMode percent. */
+  readonly percent: boolean;
+  /** The change window or the noData duration. */
+  readonly overMs: number;
+}
+
+/** What of a rule changes a transition; `intervalMs` is not read by `step`. */
+export interface CoreRule {
+  readonly kind: Kind;
+  readonly cond: Condition;
+  readonly intervalMs: number;
+  readonly forMs: number;
+  readonly keepFiringMs: number;
+  readonly severity: Severity;
+  readonly noData: Policy;
+  readonly error: Policy;
+  readonly damping: boolean;
+}

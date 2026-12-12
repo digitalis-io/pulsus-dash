@@ -8,12 +8,14 @@ import type { TimeWindow } from '../engine/api';
 import type {
   LogqlPlannedQuery,
   PlannedQuery,
+  RangeResult,
   RankStat,
   RulePreviewPlanned,
   RulePreviewResult,
   ScopeStamp,
 } from '../data/decode';
 import type { AlertRuleSpec } from '../alerts/spec';
+import type { Group, IncidentHistory } from '../alerts/core/figures';
 
 export type { LogqlPlannedQuery, PlannedQuery };
 
@@ -501,6 +503,43 @@ export type PreviewDraft = Pick<
   AlertRuleSpec,
   'kind' | 'queries' | 'interval' | 'tenant' | 'vars' | 'varAll' | 'filters' | 'fanOut'
 > & { readonly condition: { readonly ref: string } };
+
+/**
+ * One chunk of a backtest (#578 §3.3, `POST …/alerting/backtest`): the draft's condition ref read
+ * over [from, to] on the rule's grid (a saved rule's `ruleUid` sets its evaluator's offset);
+ * `pastMs` reads the grid shifted back by it (the change condition's lookback).
+ */
+export interface BacktestChunkRequest {
+  readonly draft: PreviewDraft;
+  readonly ownerTeam: string;
+  readonly from: number;
+  readonly to: number;
+  readonly ruleUid?: string;
+  readonly pastMs?: number;
+}
+
+/** A chunk's answer: no tick of the grid in the chunk, or the range frames on it. */
+export type BacktestChunk = { readonly ticks: 0 } | RangeResult;
+
+/** The backtest context request (#578 §3.3, `POST …/alerting/backtest/context`). */
+export interface BacktestContextRequest {
+  readonly ownerTeam: string;
+  readonly title: string;
+  readonly severity: string;
+  readonly labels?: Readonly<Record<string, string>>;
+  /** Every joined series' labels in order, then `{}` (the placeholder). */
+  readonly series: readonly { readonly labels: Readonly<Record<string, string>> }[];
+  readonly from: number;
+  readonly to: number;
+}
+
+/** The routing groups of each series (the placeholder's last) and the incident history. */
+export interface BacktestContext {
+  readonly groups: readonly Group[];
+  readonly seriesGroups: readonly (readonly number[])[];
+  readonly policyVersion: number;
+  readonly history: IncidentHistory;
+}
 
 /** What the preview route planned: the condition ref's text as a tick sends it, and its step. */
 export type PreviewPlanned = RulePreviewPlanned;

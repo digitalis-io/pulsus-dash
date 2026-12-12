@@ -10,10 +10,10 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
 )
 
-// offsetOf is the rule's offset within its interval (ADR-0073 §6): xxh3(id) mod interval, in
+// OffsetOf is the rule's offset within its interval (ADR-0073 §6): xxh3(id) mod interval, in
 // whole milliseconds. It depends only on the id and the interval, so every replica computes the
 // same grid.
-func offsetOf(id uuid.UUID, interval time.Duration) time.Duration {
+func OffsetOf(id uuid.UUID, interval time.Duration) time.Duration {
 	iv := interval.Milliseconds()
 	if iv <= 0 {
 		return 0

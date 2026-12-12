@@ -1,0 +1,29 @@
+{
+ "version": 1,
+ "name": "over-zero",
+ "about": "schema: a change over 0 is outside ^[1-9][0-9]{0,4}[smhd]$",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "change",
+   "op": "increase",
+   "by": 1,
+   "byMode": "absolute",
+   "over": "0"
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 2
+   }
+  }
+ ],
+ "expect": []
+}

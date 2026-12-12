@@ -1,0 +1,37 @@
+{
+ "version": 1,
+ "name": "interval-days",
+ "about": "schema: an interval in days is outside ^[1-9][0-9]{0,4}[smh]$",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 1
+  },
+  "interval": "1d",
+  "for": "0",
+  "severity": "SEV1"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 2
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

@@ -17,6 +17,10 @@ type fakePolicies struct {
 	saves   int
 }
 
+func (f *fakePolicies) RouteSets(context.Context, *core.RequestCtx, []map[string]string) (policy.RouteSetsResult, error) {
+	return policy.RouteSetsResult{}, nil
+}
+
 func (f *fakePolicies) Get(context.Context, *core.RequestCtx) (policy.View, error) {
 	return policy.View{Version: f.version, BuiltIn: f.version == 0}, nil
 }

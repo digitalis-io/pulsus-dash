@@ -1125,6 +1125,43 @@ function dsfApi(
 
 const accept = (r: Request | undefined) => r?.headers.get('Accept') ?? '';
 
+describe('backtest chunk (#578 §3.3)', () => {
+  afterEach(() => {
+    setRangeDecoder(null);
+    vi.restoreAllMocks();
+  });
+
+  it('zero-tick DSF answer', async () => {
+    const t = dsfApi(
+      [{ kind: 'decoded', m: TWO }],
+      [
+        () =>
+          new Response('{"ticks":0}', {
+            status: 200,
+            headers: { 'Content-Type': 'application/json', 'X-Pulsus-Ticks': '0' },
+          }),
+      ],
+    );
+    const r = await t.api.backtestChunk({
+      draft: {
+        kind: 'threshold',
+        queries: [{ ref: 'A', lang: 'promql', text: 'up' }],
+        condition: { ref: 'A' },
+        interval: '1m',
+      },
+      ownerTeam: 'payments',
+      from: 1_767_268_818_000,
+      to: 1_767_268_876_999,
+    });
+    expect(r).toEqual({ ticks: 0 });
+    expect(accept(t.requests[0])).toBe(DSF_ACCEPT);
+    expect(new URL(t.requests[0]?.url ?? '').pathname).toBe('/api/dash/v1/alerting/backtest');
+    // No decoder session: the header is read before any decode.
+    expect(t.sessions).toHaveLength(0);
+    expect(t.registered).toEqual([]);
+  });
+});
+
 describe('query range dsf (plan #68 D2 §4.1, §4.4)', () => {
   afterEach(() => {
     setRangeDecoder(null);

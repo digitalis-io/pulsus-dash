@@ -1,0 +1,40 @@
+{
+ "version": 1,
+ "name": "flags-out-of-order",
+ "about": "core: expected flags are in the order flapping, maintenance, silenced, stale",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 1
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 2
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [
+    "stale",
+    "flapping"
+   ],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "alert-core-random.schema.json",
+  "title": "Alert core random corpus",
+  "description": "wire/fixtures/alert-core-random/cases.json (#578 §5): 200 generated cases of 120 ticks each, written by server/internal/alertcore TestRandomCorpus (-update) from seed 578 with the records and health Go's Step gives. Each case is an alert-core-case. The TS twin runs every case and must write the same records.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "about", "seed", "cases"],
+  "properties": {
+    "version": { "const": 1 },
+    "about": { "type": "string", "minLength": 1 },
+    "seed": { "type": "integer" },
+    "cases": {
+      "type": "array",
+      "minItems": 200,
+      "maxItems": 200,
+      "items": { "$ref": "alert-core-case.schema.json" }
+    }
+  }
+}

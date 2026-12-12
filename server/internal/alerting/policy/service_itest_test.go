@@ -290,3 +290,40 @@ func TestSimulateImpossibleRuleUID(t *testing.T) {
 		})
 	}
 }
+
+// TestRouteSets (#578 §3.4): a backtest's label sets routed through the routed version: each
+// distinct group once with its route's timings, and each set's groups; at version 0 every set is
+// in the one group "rule" with the built-in root's timings.
+func TestRouteSets(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			sets := []map[string]string{{"team": "a", "alertname": "A"}, {"team": "a", "alertname": "B"}, {"team": "b", "alertname": "A"}}
+			res, err := e.svc.RouteSets(ctx, rc(e.org), sets)
+			b, _ := policy.Compile(policy.Builtin(), 0)
+			root := b.Route(map[string]string{}).Matches[0].Node.Timing
+			if err != nil || res.Version != 0 || len(res.Groups) != 1 || res.Groups[0].Key != "rule" || res.Groups[0].Timing != root ||
+				fmt.Sprint(res.Of) != "[[0] [0] [0]]" {
+				t.Fatalf("v0: %+v, %v", res, err)
+			}
+			tree := `{"groupBy":["team"],"groupWait":"30s","routes":[{"name":"a","matchers":[{"name":"team","op":"=","value":"a"}],"groupWait":"1m","routes":[]}]}`
+			if _, err := e.svc.Save(ctx, rc(e.org), 0, []byte(tree)); err != nil {
+				t.Fatal(err)
+			}
+			dsp := storetest.OpenSession(t, e.tdb.SuperURL)
+			dsp.String("SELECT set_config('pulsus.dispatcher', '2', false)")
+			dsp.String("INSERT INTO dispatch_state (org_id, enabled_at, policy_version) VALUES ($1, now(), 1) RETURNING 'ok'", uuid.UUID(e.org))
+			res, err = e.svc.RouteSets(ctx, rc(e.org), sets)
+			if err != nil || res.Version != 1 || len(res.Groups) != 2 || fmt.Sprint(res.Of) != "[[0] [0] [1]]" ||
+				res.Groups[0].Timing.GroupWait != time.Minute || res.Groups[1].Timing.GroupWait != 30*time.Second ||
+				res.Groups[0].Key == res.Groups[1].Key {
+				t.Fatalf("v1: %+v, %v", res, err)
+			}
+			// Another organisation's sets route through its own (built-in) version.
+			if res, err := e.svc.RouteSets(ctx, rc(e.orgB), sets); err != nil || res.Version != 0 {
+				t.Errorf("org B: %+v, %v", res, err)
+			}
+		})
+	}
+}

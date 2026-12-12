@@ -60,6 +60,10 @@ import {
 } from './types';
 import type {
   AlertRule,
+  BacktestChunk,
+  BacktestChunkRequest,
+  BacktestContext,
+  BacktestContextRequest,
   CreatedAlertRule,
   DetachOutcome,
   LinkDrift,
@@ -1274,5 +1278,13 @@ export class HttpApi implements Api {
         throw new ApiError('unavailable', message);
     }
     throw new ApiError('unknown', message);
+  }
+
+  backtestChunk(_body: BacktestChunkRequest, _signal?: AbortSignal): Promise<BacktestChunk> {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  backtestContext(_body: BacktestContextRequest, _signal?: AbortSignal): Promise<BacktestContext> {
+    return Promise.reject(new Error('not implemented'));
   }
 }

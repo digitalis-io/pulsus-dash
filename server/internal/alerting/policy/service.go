@@ -496,3 +496,23 @@ func receiverOf(ref string, live map[string]store.LiveContactPoint) SimReceiver 
 	}
 	return r
 }
+
+// GroupTiming is one notification group a backtest's series route to: its group key and the
+// timings of its route (#578 §3.4).
+type GroupTiming struct {
+	Key    string
+	Timing Timing
+}
+
+// RouteSetsResult is the routing of a backtest's label sets: the version routed, the distinct
+// groups in first-seen order, and Of[i], the indexes in Groups of set i's groups.
+type RouteSetsResult struct {
+	Version int64
+	Groups  []GroupTiming
+	Of      [][]int
+}
+
+// RouteSets routes each label set through the routed version (#578 §3.4).
+func (s *Service) RouteSets(ctx context.Context, rc *core.RequestCtx, sets []map[string]string) (RouteSetsResult, error) {
+	return RouteSetsResult{}, nil
+}

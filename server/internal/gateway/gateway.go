@@ -84,6 +84,9 @@ type Deps struct {
 	// Policies is the notification policy service (#575); nil (or a zero Org) answers its routes
 	// with 503.
 	Policies NotificationPolicies
+	// Incidents is the incident history of the backtest context (#578); nil is
+	// backtestinc.Unavailable until #678.
+	Incidents core.IncidentSource
 	// Authz answers the permission checks of the alert rule, history and overlay routes
 	// (T16-036, #530 §3.5); nil is authz.Local (D12). The push link route (#630) keeps the rule
 	// through authz.ReadFilter of it.
