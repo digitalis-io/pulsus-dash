@@ -41,6 +41,7 @@
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubRuleState, StubRules } from './stub/rules';
+import type { BoardHead } from '../alerts/links/state';
 import type { Api } from './Api';
 import { RECENT_LIMIT } from '../boards/queries';
 import {
@@ -450,6 +451,8 @@ export class StubApi implements Api {
   private readonly boards: Board[];
   private readonly now: () => number;
   private rulesStore: Promise<StubRules> | null = null;
+  /** Deleted boards and their last version: a link to one is unlinked `boardDeleted` (#674). */
+  private readonly deletedBoards = new Map<string, number>();
 
   constructor(seed: StubSeed = defaultSeed, now: () => number = Date.now) {
     void loadPlanners();
@@ -574,6 +577,7 @@ export class StubApi implements Api {
       const b = this.find(tenant, uid);
       if (etag !== b.etag) throw new BoardConflictError(structuredClone(b));
       this.boards.splice(this.boards.indexOf(b), 1);
+      this.deletedBoards.set(uid, b.version);
     });
   }
 
@@ -1067,7 +1071,12 @@ export class StubApi implements Api {
         this.now,
         () => this.seed.session.user.name,
         () => this.seed.session.tenants.map((t) => t.slug),
-        (uid) => this.boards.find((b) => b.uid === uid)?.title,
+        (uid): BoardHead => {
+          const b = this.boards.find((x) => x.uid === uid);
+          if (b !== undefined) return { status: 'live', version: b.version, spec: b.spec };
+          const v = this.deletedBoards.get(uid);
+          return v === undefined ? { status: 'missing' } : { status: 'deleted', version: v };
+        },
       );
       // The rules hook (#529), compiled out of HTTP builds like the boards hook.
       if (import.meta.env.VITE_API_MODE !== 'http') {
@@ -1148,18 +1157,25 @@ export class StubApi implements Api {
     return settle(() => r.detach(uid, etag, board, panel));
   }
 
-  getAlertRuleLinkDrift(_uid: string, _board: string, _panel: string): Promise<LinkDrift> {
-    return Promise.reject(new ApiError('notImplemented', 'stub'));
+  async getAlertRuleLinkDrift(
+    uid: string,
+    board: string,
+    panel: string,
+    signal?: AbortSignal,
+  ): Promise<LinkDrift> {
+    const r = await this.rules();
+    return settle(() => r.drift(uid, board, panel), signal);
   }
 
-  resyncAlertRuleLink(
-    _uid: string,
-    _etag: string,
-    _board: string,
-    _panel: string,
-    _expect: ResyncExpect,
+  async resyncAlertRuleLink(
+    uid: string,
+    etag: string,
+    board: string,
+    panel: string,
+    expect: ResyncExpect,
   ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
-    return Promise.reject(new ApiError('notImplemented', 'stub'));
+    const r = await this.rules();
+    return settle(() => r.resync(uid, etag, board, panel, expect));
   }
 
   async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {
@@ -1200,7 +1216,7 @@ export class StubApi implements Api {
         board: uid,
         from: w.fromMs,
         to: w.toMs,
-        rules: stubOverlays(store.linked(), uid),
+        rules: stubOverlays(store.linked(uid)),
         etag: null,
       }),
       signal,

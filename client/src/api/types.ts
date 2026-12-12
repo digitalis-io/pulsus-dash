@@ -598,8 +598,10 @@ export interface ResyncExpect {
  * board, panel or ref is gone) or `panelChanged` (the board moved since the drift read); null for
  * any other error.
  */
-export function conflictReason(_e: unknown): 'unlinked' | 'panelChanged' | null {
-  return null;
+export function conflictReason(e: unknown): 'unlinked' | 'panelChanged' | null {
+  if (!isApiError(e, 'conflict') || e instanceof RuleConflictError) return null;
+  const r = e.detail.hint?.['reason'];
+  return r === 'unlinked' || r === 'panelChanged' ? r : null;
 }
 
 /** A linked rule on a board (`AlertRuleOverlay`, T16-035, #526 §3.1). */

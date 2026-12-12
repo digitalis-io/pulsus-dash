@@ -426,7 +426,8 @@ function wireSpec(spec: AlertRuleSpec): components['schemas']['AlertRuleSpec'] {
  * (#530), with reason `idempotency_replay_forbidden` a `ReplayForbiddenError` (#527), and any
  * other 403 `scopeDenied`, 404 `notFound`, 413 `invalid` without fields (the body is too large; an
  * answer, #527), 409 with `current` a
- * `RuleConflictError` and with hint `reason` `managed` a `RuleManagedError` (T11-019), 422
+ * `RuleConflictError`, with hint `reason` `managed` a `RuleManagedError` (T11-019) and with
+ * `unlinked` or `panelChanged` `conflict` with the hint (a re-sync's refusals, #674), 422
  * `conflict` with the envelope's hint (a create's
  * Idempotency-Key sent with another spec, #629), 429 `busy` (Retry-After in
  * `detail.hint.retryAfter`), 503 `unavailable`; any other status, or none of the success body,
@@ -477,8 +478,11 @@ async function callRule<T>(
       throw new ApiError('invalid', message);
     case 409: {
       const c = r.error as Partial<WireRuleConflict> | undefined;
-      if ((r.error as Partial<ErrorEnvelope> | undefined)?.error?.hint?.['reason'] === 'managed') {
-        throw new RuleManagedError(message);
+      const hint = (r.error as Partial<ErrorEnvelope> | undefined)?.error?.hint;
+      if (hint?.['reason'] === 'managed') throw new RuleManagedError(message);
+      // A re-sync's refusals without a current rule (#674 §3.2): see `conflictReason`.
+      if (hint?.['reason'] === 'unlinked' || hint?.['reason'] === 'panelChanged') {
+        throw new ApiError('conflict', message, { detail: { hint } });
       }
       if (c?.current !== undefined) {
         throw new RuleConflictError(
@@ -1160,18 +1164,48 @@ export class HttpApi implements Api {
     return { kind: 'saved', rule, changed: r.changed, etag: tag === '' ? rule.etag : tag };
   }
 
-  getAlertRuleLinkDrift(_uid: string, _board: string, _panel: string): Promise<LinkDrift> {
-    return Promise.reject(new ApiError('notImplemented', 'stub'));
+  /**
+   * `GET …/rules/{uid}/links/{board}/{panel}/drift` (#579, #674 §3.2): the drift with the rule's
+   * ETag from the response header (quotes stripped); errors as the rule routes'.
+   */
+  async getAlertRuleLinkDrift(
+    uid: string,
+    board: string,
+    panel: string,
+    signal?: AbortSignal,
+  ): Promise<LinkDrift> {
+    const seen = { etag: '' };
+    const d = await callRule(async () => {
+      const res = await this.client.GET(
+        '/api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}/drift',
+        { params: { path: { uid, board, panel } }, ...(signal === undefined ? {} : { signal }) },
+      );
+      seen.etag = (res.response.headers.get('ETag') ?? '').replace(/^"|"$/g, '');
+      return res;
+    }, 200);
+    return { ...d, etag: seen.etag };
   }
 
-  resyncAlertRuleLink(
-    _uid: string,
-    _etag: string,
-    _board: string,
-    _panel: string,
-    _expect: ResyncExpect,
+  /**
+   * `POST …/rules/{uid}/links/{board}/{panel}/resync` (#674 §3.1) with `If-Match` and the
+   * `expect` body; errors as the rule routes'.
+   */
+  async resyncAlertRuleLink(
+    uid: string,
+    etag: string,
+    board: string,
+    panel: string,
+    expect: ResyncExpect,
   ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
-    return Promise.reject(new ApiError('notImplemented', 'stub'));
+    const r = await callRule(
+      () =>
+        this.client.POST('/api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}/resync', {
+          params: { path: { uid, board, panel }, header: ifMatch(etag) },
+          body: { expect: { boardVersion: expect.boardVersion, panelHash: expect.panelHash } },
+        }),
+      200,
+    );
+    return { rule: toRule(r.rule), changed: r.changed };
   }
 
   async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {

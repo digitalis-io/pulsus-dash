@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AlertRuleSpec } from '../alerts/spec';
+import { queryHash } from '../alerts/links/hash';
 import { StubApi } from './StubApi';
 import { ApiError, RuleConflictError } from './types';
 
@@ -83,7 +84,8 @@ describe('stub rule store (#528 §3.1)', () => {
     await api.createAlertRule(LINKED);
     await api.createAlertRule({ ...SPEC, title: 'Another' });
     const page = await api.listAlertRules({});
-    expect(page.facets).toEqual({ linked: 1, standalone: 2 });
+    // The fixture's board is not the stub's: its link is unlinked (#674 §3.5).
+    expect(page.facets).toEqual({ linked: 1, standalone: 2, unlinked: 1, drifted: 0 });
     expect(page.items.map((r) => r.uid)).toEqual(['r-3', 'r-2', 'r-1']);
     expect((await api.listAlertRules({ link: 'standalone' })).items.map((r) => r.uid)).toEqual([
       'r-3',
@@ -91,7 +93,9 @@ describe('stub rule store (#528 §3.1)', () => {
     ]);
     expect((await api.listAlertRules({ q: 'another' })).items.map((r) => r.uid)).toEqual(['r-3']);
     const got = await api.getAlertRule('r-2');
-    expect(got.linkStatus).toEqual([{ board: 'checkout', panel: 'p-1', state: 'unverified' }]);
+    expect(got.linkStatus).toEqual([
+      { board: 'checkout', panel: 'p-1', state: 'unlinked', reason: 'boardMissing' },
+    ]);
     await api.deleteAlertRule('r-3', '1');
     expect(((await rejection(api.getAlertRule('r-3'))) as ApiError).kind).toBe('notFound');
   });
@@ -146,15 +150,44 @@ describe('stub board overlays (#526 §3.1)', () => {
     const api = new StubApi();
     const w = { fromMs: 0, toMs: 3_600_000 };
     expect((await api.getBoardAlertOverlays('checkout', w)).rules).toEqual([]);
+    // A board whose p-1 shows the fixture's queries, the link made from it (#674 §3.5).
+    const link = LINKED.links?.[0];
+    if (link === undefined) throw new Error('the fixture has no link');
+    const board = await api.createBoard('demo', {
+      title: 'Checkout',
+      panels: [
+        {
+          id: 'p-1',
+          title: 'Ratio',
+          grid: { x: 0, y: 0, w: 6, h: 8 },
+          queries: LINKED.queries.map((q) => ({
+            ref: q.ref as 'A',
+            lang: q.lang as 'promql',
+            text: q.text,
+          })),
+          vis: { kind: 'line' },
+        },
+      ],
+      sections: [],
+    });
     await api.createAlertRule(SPEC);
-    const linked = await api.createAlertRule(LINKED);
+    const linked = await api.createAlertRule({
+      ...LINKED,
+      links: [
+        {
+          ...link,
+          board: board.uid,
+          source: { boardVersion: 1, queryHash: queryHash(LINKED.queries, link.refs) },
+        },
+      ],
+    });
     api.setStubRuleState(linked.uid, { state: 'firing', counts: { firing: 2 } });
-    const got = await api.getBoardAlertOverlays('checkout', w);
+    const got = await api.getBoardAlertOverlays(board.uid, w);
     expect(got.rules.map((r) => [r.uid, r.state, r.counts.firing, r.counts.total])).toEqual([
       [linked.uid, 'firing', 2, 2],
     ]);
     expect(got.rules[0]?.panels).toEqual([
-      { panel: 'p-1', refs: LINKED.links?.[0]?.refs, link: { state: 'unverified' } },
+      { panel: 'p-1', refs: link.refs, link: { state: 'inSync' } },
     ]);
     expect((await api.getBoardAlertOverlays('other', w)).rules).toEqual([]);
   });
