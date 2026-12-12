@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -735,6 +736,77 @@ func TestLinkRoutesAuthz(t *testing.T) {
 			}
 			if got := e.writes(t); got != before {
 				t.Errorf("refused requests wrote: %s, want %s", got, before)
+			}
+		})
+	}
+}
+
+// batchLinked is a spec over A rate(x[5m]) titled title, linked to p-1 of each board (source
+// version 1, the panel's hash).
+func batchLinked(t *testing.T, title string, boards ...string) []byte {
+	t.Helper()
+	return specMap(t, func(m map[string]any) {
+		m["title"] = title
+		m["queries"] = []any{map[string]any{"ref": "A", "lang": "promql", "text": "rate(x[5m])"}}
+		m["condition"] = map[string]any{"type": "threshold", "ref": "A", "op": "above", "value": 1}
+		delete(m, "vars")
+		delete(m, "varAll")
+		var ls []any
+		for i, b := range boards {
+			ls = append(ls, map[string]any{"board": b, "panel": "p-1", "refs": []string{"A"}, "origin": i == 0,
+				"source": map[string]any{"boardVersion": 1, "queryHash": rateHash(t, "rate(x[5m])")}})
+		}
+		m["links"] = ls
+	})
+}
+
+// TestBatchLinkStates (review r1, #527 × #579): a batch whose specs link to several boards writes
+// every link row with its computed state; two concurrent batches over overlapping boards, locked
+// in opposite spec order, both commit without a deadlock.
+func TestBatchLinkStates(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			h := handler(e.svc, e.org)
+			b1 := e.newBoard(t, boardJSON(t, "One", []any{panelJSON("p-1", "rate(x[5m])")}, nil))
+			b2 := e.newBoard(t, boardJSON(t, "Two", []any{panelJSON("p-1", "rate(x[1m])")}, nil))
+			r := postBatch(t, h, "", batchLinked(t, "first", b1), batchLinked(t, "second", b2, b1, "no-such"))
+			if r.status != http.StatusCreated {
+				t.Fatalf("batch: %d %s", r.status, r.raw)
+			}
+			uids := batchUIDs(r)
+			want(t, "first on b1", e.linkRow(t, uids[0], b1), []string{"inSync", "", "", "1", "false"})
+			want(t, "second on b2", e.linkRow(t, uids[1], b2), []string{"drifted", "panel", "", "1", "false"})
+			want(t, "second on b1", e.linkRow(t, uids[1], b1), []string{"inSync", "", "", "1", "false"})
+			want(t, "second on a missing board", e.linkRow(t, uids[1], "no-such"), []string{"unlinked", "", "boardMissing", "0", "false"})
+			if n := storetest.QueryInt(t, e.db.SuperURL, "SELECT count(*) FROM alert_rule_links WHERE link_state = 'unverified'"); n != 0 {
+				t.Errorf("%d unverified link rows after the batch, want 0", n)
+			}
+
+			// Concurrent batches over {b1, b2} and {b2, b1}, ten rounds.
+			for round := range 10 {
+				var wg sync.WaitGroup
+				results := make([]resp, 2)
+				for i, bs := range [][]string{{b1, b2}, {b2, b1}} {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						results[i] = postBatch(t, h, "", batchLinked(t, "x"+strconv.Itoa(round)+strconv.Itoa(i), bs...),
+							batchLinked(t, "y"+strconv.Itoa(round)+strconv.Itoa(i), bs[1], bs[0]))
+					}()
+				}
+				wg.Wait()
+				for i, res := range results {
+					if res.status != http.StatusCreated {
+						t.Fatalf("round %d batch %d: %d %s", round, i, res.status, res.raw)
+					}
+				}
+			}
+			if n := storetest.QueryInt(t, e.db.SuperURL, "SELECT count(*) FROM alert_rule_links WHERE link_state = 'unverified'"); n != 0 {
+				t.Errorf("%d unverified link rows after the concurrent batches, want 0", n)
+			}
+			if n := storetest.QueryInt(t, e.db.SuperURL, "SELECT count(*) FROM alert_rule_links WHERE board_uid = $1 AND link_state <> 'inSync'", b1); n != 0 {
+				t.Errorf("%d rows on b1 not in sync", n)
 			}
 		})
 	}
