@@ -64,6 +64,7 @@ type Session struct {
 	// queued; snapWaited is the backpressure waits within it (#670 §3.5).
 	snapTime   time.Duration
 	snapWaited time.Duration
+	snapCount  int // completed snapshots timed
 
 	out  chan []byte
 	done chan struct{}
@@ -203,8 +204,16 @@ func (s *Session) addSnapWaited(d time.Duration) {
 	s.mu.Unlock()
 }
 
+// snapshotCount is the number of completed snapshots whose time is in snapshotTime.
+func (s *Session) snapshotCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snapCount
+}
+
 func (s *Session) addSnapTime(d time.Duration) {
 	s.mu.Lock()
+	s.snapCount++
 	s.snapTime += d
 	s.mu.Unlock()
 }

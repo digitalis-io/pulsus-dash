@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -483,6 +484,45 @@ func TestSnapshotTimeNoWait(t *testing.T) {
 			}
 			if w := c2.s.snapshotWaited(); w != 0 {
 				t.Errorf("a draining client: waited %v, want 0", w)
+			}
+		})
+	}
+}
+
+// TestSnapshotTimePublished (#670 code review r1 #1): the snapshot's server time is recorded
+// before its last frame can reach the client, so a client that has the last frame, here held
+// 300 ms past the frame's queueing, reads the recorded time at once; the bench gate takes that
+// time and rejects a zero or missing one.
+func TestSnapshotTimePublished(t *testing.T) {
+	if _, err := benchGate([]time.Duration{0, time.Millisecond, time.Millisecond}, time.Second); !errors.Is(err, errNoTiming) {
+		t.Errorf("a zero run: gate error %v, want errNoTiming", err)
+	}
+	if _, err := benchGate(nil, time.Second); !errors.Is(err, errNoTiming) {
+		t.Errorf("no runs: gate error %v, want errNoTiming", err)
+	}
+	if m, err := benchGate([]time.Duration{3 * time.Millisecond, time.Millisecond, 2 * time.Millisecond}, time.Second); err != nil || m != 2*time.Millisecond {
+		t.Errorf("gate = %v, %v; want the median 2 ms", m, err)
+	}
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newFEnv(t, c)
+			id, _ := e.createRule(t, spec("published", "SEV2"))
+			e.insertRange(t, id, 1, 30, "firing")
+			rep := e.replica(t, func(h *Hub) {
+				h.lim.snapshotPage, h.lim.frame = 7, 5
+				h.hooks.finalQueued = func(string) { time.Sleep(300 * time.Millisecond) }
+			})
+			cl := e.client(t, rep)
+			cl.subscribe("p", nil, nil)
+			if _, ok := cl.rawSnapshot("p", 10*time.Second); !ok {
+				t.Fatal("no complete snapshot")
+			}
+			d, err := benchTiming(cl.s)
+			if err != nil {
+				t.Fatalf("the client has the last frame: %v", err)
+			}
+			if m, err := benchGate([]time.Duration{d, d, d}, time.Minute); err != nil || m != d {
+				t.Errorf("gate = %v, %v; want the recorded %v", m, err, d)
 			}
 		})
 	}

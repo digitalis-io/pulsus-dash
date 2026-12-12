@@ -680,6 +680,9 @@ spans:
 	if _, err := h.sendFrame(pctx, sb, lr.gen, snapshotFrame(sb.id, lr.reset, lr.high, lr.resumed, held, true)); err != nil {
 		return err
 	}
+	if h.hooks.finalQueued != nil {
+		h.hooks.finalQueued(sb.id)
+	}
 	sb.sess.addSnapTime(time.Since(t0))
 	return nil
 }

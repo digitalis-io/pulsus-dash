@@ -100,6 +100,8 @@ type hooks struct {
 	spanStart, spanEnd func()
 	// boundsEnd runs when a snapshot's bounds goroutine exits.
 	boundsEnd func()
+	// finalQueued runs once a snapshot's last frame is queued (the client may already have it).
+	finalQueued func(id string)
 	// blocked runs before a snapshot goroutine waits: "token" and "queue" (the bounds goroutine),
 	// "page" (a span reader handing its page over).
 	blocked func(on string)

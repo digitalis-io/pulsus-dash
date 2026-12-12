@@ -4,6 +4,8 @@ package feed
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"slices"
@@ -112,8 +114,12 @@ func TestFeedSnapshot100k(t *testing.T) {
 				if !ok {
 					t.Fatalf("timed run %d: no complete snapshot", run+1)
 				}
-				server, waited := tc.s.snapshotTime(), tc.s.snapshotWaited()
+				server, err := benchTiming(tc.s)
+				waited := tc.s.snapshotWaited()
 				tc.s.Close()
+				if err != nil {
+					t.Fatalf("timed run %d: %v", run+1, err)
+				}
 				n := 0
 				for _, b := range raw {
 					var f struct {
@@ -129,14 +135,45 @@ func TestFeedSnapshot100k(t *testing.T) {
 				}
 				times = append(times, server)
 			}
-			sorted := slices.Clone(times)
-			slices.Sort(sorted)
-			median := sorted[1]
+			median, err := benchGate(times, feedBudget)
 			t.Logf("bench:alert-feed-100k: timed runs %v, median %v (budget %v), GOMAXPROCS %d, race %v, enforce %v",
 				times, median, feedBudget, procs, raceBuild, enforce)
-			if enforce && median > feedBudget {
-				t.Errorf("bench:alert-feed-100k: median server time %v over the %v budget", median, feedBudget)
+			if err != nil && (enforce || errors.Is(err, errNoTiming)) {
+				t.Errorf("bench:alert-feed-100k: %v", err)
 			}
 		})
 	}
+}
+
+// errNoTiming is a timed run without its recorded server time: never a pass.
+var errNoTiming = errors.New("no recorded snapshot time")
+
+// benchTiming is the server time a session recorded for its one completed snapshot, read once
+// the client holds the last frame; a missing or zero time is errNoTiming.
+func benchTiming(s *Session) (time.Duration, error) {
+	n, d := s.snapshotCount(), s.snapshotTime()
+	if n != 1 || d <= 0 {
+		return 0, fmt.Errorf("%w: %d snapshots timed, %v", errNoTiming, n, d)
+	}
+	return d, nil
+}
+
+// benchGate is the gate over the timed runs: their median, an error when it is over budget, and
+// errNoTiming when a run has no positive time (a missing measurement never passes).
+func benchGate(times []time.Duration, budget time.Duration) (time.Duration, error) {
+	if len(times) == 0 {
+		return 0, errNoTiming
+	}
+	for i, d := range times {
+		if d <= 0 {
+			return 0, fmt.Errorf("%w: run %d has %v", errNoTiming, i+1, d)
+		}
+	}
+	sorted := slices.Clone(times)
+	slices.Sort(sorted)
+	median := sorted[len(sorted)/2]
+	if median > budget {
+		return median, fmt.Errorf("median server time %v over the %v budget", median, budget)
+	}
+	return median, nil
 }
