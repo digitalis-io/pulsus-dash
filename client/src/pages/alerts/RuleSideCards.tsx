@@ -374,6 +374,8 @@ export function BoardsCard(p: {
   readonly head: AlertRule | null;
   /** Why Pin and Detach are unavailable (unsaved or dirty), or null. */
   readonly blocked: string | null;
+  /** The rule is managed from its source (#672): Re-sync is disabled too. */
+  readonly managed?: boolean;
   readonly busy: boolean;
   readonly onPin: () => void;
   readonly onDetach: (board: string, panel: string, where: string) => void;
@@ -511,4 +513,9 @@ export function BoardsCard(p: {
       {p.notice}
     </RuleCard>
   );
+}
+
+/** Rule as YAML (#672): stub, tests first. */
+export function RuleYamlCard(_p: { readonly head: AlertRule | null }): JSX.Element | null {
+  return null;
 }

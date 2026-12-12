@@ -2190,6 +2190,10 @@ export interface components {
             schemaVersion: number;
             spec: components["schemas"]["AlertRuleSpec"];
             linkStatus: components["schemas"]["RuleLinkStatus"][];
+            /** @description The uid of the rule's folder (#672): its YAML document's metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release */
+            folder?: string;
+            /** @description The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019) */
+            managedBy?: string;
         };
         AlertRuleList: {
             items: components["schemas"]["AlertRuleListItem"][];
@@ -2235,6 +2239,8 @@ export interface components {
             lastEvalAt?: components["schemas"]["EpochMs"];
             /** @enum {string} */
             lastEvalStatus?: "ok" | "error" | "noData";
+            /** @description The source that manages the rule (#672): git:<repo> or terraform; absent when none */
+            managedBy?: string;
         };
         /** @description A list row's links (#529): its stored link rows and their distinct boards; its rows drifted and unlinked, and the reason of its first unlinked row by (board, panel) (#579; a previous release sends none of the three). */
         AlertRuleListLinks: {

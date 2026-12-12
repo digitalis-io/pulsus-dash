@@ -608,6 +608,22 @@ export class RuleManagedError extends ApiError {
 }
 
 /**
+ * An export over its limits (422 `too_broad`, #672 §3.3): `export.tooMany` (more than `max` rules,
+ * `count` of them) or `export.tooLarge` (the YAML would exceed `max` bytes; `count` rules).
+ */
+export class ExportTooBroadError extends ApiError {
+  constructor(
+    readonly reason: 'export.tooMany' | 'export.tooLarge',
+    readonly count: number,
+    readonly max: number,
+    message = 'the export is too broad',
+  ) {
+    super('tooBroad', message);
+    this.name = 'ExportTooBroadError';
+  }
+}
+
+/**
  * A detach's outcome (#530 §3.6): `saved` for a caller who may read the rule (200, the new head
  * and its ETag), `detached` for one who detached by board write alone (204, no rule).
  */

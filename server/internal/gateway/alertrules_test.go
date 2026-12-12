@@ -53,6 +53,8 @@ type fakeRules struct {
 	drift core.LinkDrift
 	// expect is the last re-sync's expectation (#674).
 	expect *core.ResyncExpect
+	// export is the export's answer (#672).
+	export core.RuleExport
 }
 
 func (f *fakeRules) PinLink(_ context.Context, rc *core.RequestCtx, uid string, ifMatch int64, p core.RulePin) (core.RuleSaveResult, error) {
@@ -750,4 +752,41 @@ func TestRuleLinkRoutes(t *testing.T) {
 			t.Fatalf("drift: %d %s, want %s with ETag \"7\"", r.status, r.raw, want)
 		}
 	})
+}
+
+// TestRuleJSONManagedFolder (#672 §3.3): managedBy only when set; folder when known.
+func TestRuleJSONManagedFolder(t *testing.T) {
+	keys := func(v any) map[string]any {
+		t.Helper()
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	r := testRule()
+	r.Folder = "root"
+	m := keys(toRuleJSON(r))
+	if _, ok := m["managedBy"]; ok {
+		t.Errorf("unmanaged rule has managedBy: %v", m)
+	}
+	if m["folder"] != "root" {
+		t.Errorf("folder %v, want root", m["folder"])
+	}
+	r.ManagedBy = "git:ops"
+	if m = keys(toRuleJSON(r)); m["managedBy"] != "git:ops" || m["folder"] != "root" {
+		t.Errorf("managed rule: managedBy %v, folder %v", m["managedBy"], m["folder"])
+	}
+	item := core.RuleListItem{RuleSummary: r.RuleSummary, ManagedBy: "terraform"}
+	if m = keys(toRuleListItemJSON(item)); m["managedBy"] != "terraform" {
+		t.Errorf("list item managedBy %v", m["managedBy"])
+	}
+	item.ManagedBy = ""
+	if m = keys(toRuleListItemJSON(item)); m["managedBy"] != nil {
+		t.Errorf("unmanaged list item has managedBy: %v", m["managedBy"])
+	}
 }

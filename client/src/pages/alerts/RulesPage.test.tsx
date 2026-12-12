@@ -5,7 +5,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeModules } from '../../app/routeModules';
 import { StubApi } from '../../api/StubApi';
-import type { RuleFilterOptionPage, RulePage } from '../../api/types';
+import { ExportTooBroadError, type RuleFilterOptionPage, type RulePage } from '../../api/types';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { locationOf, renderApp } from '../../test/renderApp';
 
@@ -646,4 +646,69 @@ describe('Rules room link states (#579, ALR-102)', () => {
     },
     FILTER_TEST_MS,
   );
+});
+
+describe('Rules room export and managed rows (#672 §4.3, ALR-103)', () => {
+  it('Export downloads the filtered rules', async () => {
+    const api = new StubApi();
+    await api.createAlertRule({ ...SPEC, ownerTeam: 'a' });
+    const exported = vi
+      .spyOn(api, 'exportAlertRules')
+      .mockResolvedValue('---\nkind: "AlertRule"\n');
+    const created = vi.fn<(b: Blob) => string>(() => 'blob:alert-rules');
+    const revoked = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { value: created, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revoked, configurable: true });
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(`${this.download} ${this.href}`);
+    });
+    const { user } = renderApp('/t/demo/alerts/rules?team=a', { api });
+    const button = await screen.findByRole('button', { name: 'Export' });
+    await user.click(button);
+    await waitFor(() => {
+      expect(downloads).toEqual(['alert-rules.yaml blob:alert-rules']);
+    });
+    expect(exported.mock.calls[0]?.[0]).toEqual({ team: 'a' });
+    expect(created).toHaveBeenCalledTimes(1);
+    expect(revoked).toHaveBeenCalledWith('blob:alert-rules');
+
+    exported.mockRejectedValue(new ExportTooBroadError('export.tooMany', 812, 500));
+    await user.click(button);
+    expect(
+      await screen.findByText('812 rules match; export takes up to 500. Narrow the filters.'),
+    ).toHaveAttribute('role', 'alert');
+    expect(downloads).toHaveLength(1);
+  });
+
+  it('Git-managed row offers Propose change', async () => {
+    const api = new StubApi();
+    const r = await api.createAlertRule(SPEC);
+    const list = api.listAlertRules.bind(api);
+    vi.spyOn(api, 'listAlertRules').mockImplementation(async (req, signal) => {
+      const page = await list(req, signal);
+      return {
+        ...page,
+        items: page.items.map((i) => (i.uid === r.uid ? { ...i, managedBy: 'git:ops' } : i)),
+      };
+    });
+    const get = vi.spyOn(api, 'getAlertRule');
+    const { user, router } = renderApp('/t/demo/alerts/rules', { api });
+    await screen.findByRole('link', { name: SPEC.title });
+    const row = document.querySelector<HTMLElement>(`[data-rule-row="${r.uid}"]`);
+    if (row === null) throw new Error('no row');
+    expect(row).toHaveTextContent('Managed by Git · Propose change');
+    const propose = within(row).getByRole('button', { name: 'Propose change' });
+    expect(propose).toHaveAttribute('aria-disabled', 'true');
+    expect(propose).toHaveAccessibleDescription('Propose change arrives with Git sync');
+    const at = locationOf(router);
+    await user.click(propose);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(locationOf(router)).toBe(at);
+    expect(get).not.toHaveBeenCalled();
+  });
 });

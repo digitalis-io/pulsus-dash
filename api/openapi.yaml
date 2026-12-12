@@ -2289,6 +2289,8 @@ components:
         schemaVersion: { type: integer, format: int64 }
         spec: { $ref: '#/components/schemas/AlertRuleSpec' }
         linkStatus: { type: array, items: { $ref: '#/components/schemas/RuleLinkStatus' } }
+        folder: { type: string, description: 'The uid of the rule''s folder (#672): its YAML document''s metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release' }
+        managedBy: { type: string, description: 'The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019)' }
     AlertRuleList:
       type: object
       additionalProperties: false
@@ -2318,6 +2320,7 @@ components:
         counts: { $ref: '#/components/schemas/InstanceCounts' }
         lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
         lastEvalStatus: { type: string, enum: [ok, error, noData] }
+        managedBy: { type: string, description: 'The source that manages the rule (#672): git:<repo> or terraform; absent when none' }
     AlertRuleListLinks:
       type: object
       additionalProperties: false

@@ -4230,12 +4230,18 @@ type AlertOverlayStep struct {
 
 // AlertRule defines model for AlertRule.
 type AlertRule struct {
-	Etag       string           `json:"etag"`
+	Etag string `json:"etag"`
+
+	// Folder The uid of the rule's folder (#672): its YAML document's metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release
+	Folder     *string          `json:"folder,omitempty"`
 	Kind       string           `json:"kind"`
 	LinkStatus []RuleLinkStatus `json:"linkStatus"`
 	Links      struct {
 		Count int64 `json:"count"`
 	} `json:"links"`
+
+	// ManagedBy The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019)
+	ManagedBy *string `json:"managedBy,omitempty"`
 
 	// Paused The rule is paused (#616): no query runs and no notification is sent; set by POST …/pause and …/resume
 	Paused        bool          `json:"paused"`
@@ -4333,6 +4339,9 @@ type AlertRuleListItem struct {
 
 	// Links A list row's links (#529): its stored link rows and their distinct boards; its rows drifted and unlinked, and the reason of its first unlinked row by (board, panel) (#579; a previous release sends none of the three).
 	Links AlertRuleListLinks `json:"links"`
+
+	// ManagedBy The source that manages the rule (#672): git:<repo> or terraform; absent when none
+	ManagedBy *string `json:"managedBy,omitempty"`
 
 	// OwnerTeam The head spec's ownerTeam (#529)
 	OwnerTeam string `json:"ownerTeam"`

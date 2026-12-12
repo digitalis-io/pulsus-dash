@@ -25,6 +25,8 @@ export interface PinDialogProps {
   readonly tenant: string;
   /** The saved rule's spec. */
   readonly spec: AlertRuleSpec;
+  /** The rule's managing source (#672): when managed, the badge and Pin disabled. */
+  readonly managedBy?: string;
   readonly onCancel: () => void;
   readonly onPin: (board: string, panel: string, boardTitle: string) => void;
 }

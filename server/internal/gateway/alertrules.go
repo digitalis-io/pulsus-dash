@@ -48,6 +48,9 @@ const (
 	ruleCursorFixedLen = 9 // version byte + int64 µs
 )
 
+// exportMaxBytes is the largest export body (#672 §3.3); a variable so the tests can lower it.
+var exportMaxBytes = 16 << 20
+
 var (
 	rulesLimitPattern = regexp.MustCompile(`^[0-9]{1,3}$`)
 	versionPattern    = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)

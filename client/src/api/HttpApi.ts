@@ -1068,6 +1068,13 @@ export class HttpApi implements Api {
     return { items: list.items, nextCursor: list.nextCursor ?? null, facets: list.facets };
   }
 
+  exportAlertRules(
+    _req: Omit<RuleListRequest, 'limit' | 'cursor'>,
+    _signal?: AbortSignal,
+  ): Promise<string> {
+    return Promise.resolve('');
+  }
+
   async ruleFilterOptions(
     field: RuleOptionField,
     q: string,

@@ -66,6 +66,8 @@ type Service struct {
 	beforeCommit func(ctx context.Context)
 	// afterLinkLock is Options.AfterLinkLock (tests only).
 	afterLinkLock func()
+	// exportMax is the export's cap (Options.ExportMax, else core.MaxExportDocs).
+	exportMax int
 }
 
 var _ core.AlertRules = (*Service)(nil)
@@ -81,6 +83,8 @@ type Options struct {
 	Scope         RuleScope
 	Authz         core.Authorizer
 	AfterLinkLock func()
+	// ExportMax is the export's cap (0: core.MaxExportDocs; tests only, #672).
+	ExportMax int
 }
 
 // NewWith is New with opts.
@@ -94,8 +98,12 @@ func NewWith(db *store.Db, logger *slog.Logger, opts Options) *Service {
 	}
 	// A loader of its own until serve shares the process's (SetRedaction); it registers no metric.
 	pol, _ := redact.NewLoader(redact.LoaderOptions{Logger: logger})
+	exportMax := opts.ExportMax
+	if exportMax <= 0 {
+		exportMax = core.MaxExportDocs
+	}
 	return &Service{db: db, scope: sc, authz: authz.Or(opts.Authz), now: time.Now, newUID: boards.NewUID, logger: logger, pol: pol,
-		afterLinkLock: opts.AfterLinkLock}
+		afterLinkLock: opts.AfterLinkLock, exportMax: exportMax}
 }
 
 // NewWithScope is New with another RuleScope (the tests' seam).
