@@ -125,7 +125,9 @@ test.describe('e2e:rule-drift-resync', () => {
       expect(created.status()).toBe(201);
       const rule = (await created.json()) as WireRule;
       made.push(rule.uid);
-      const facets0 = (await (await request.get(RULES_API)).json()) as {
+      const facets0 = (await (
+        await request.get(`${RULES_API}?q=${encodeURIComponent(title)}`)
+      ).json()) as {
         facets: { linked: number; standalone: number };
       };
 
@@ -231,12 +233,19 @@ test.describe('e2e:rule-drift-resync', () => {
 
       // (6) A copy of the board carries no rule.
       copy = await createBoard(request, `${boardTitle} copy`, [p1(title, LOGQL, 'logql')]);
+      const overlays = page.waitForResponse(
+        (r) => r.url().includes(`/alerting/boards/${copy ?? ''}/overlays`) && r.status() === 200,
+      );
       await openBoard(page, copy);
-      await expect(page.locator('[data-panel-id="p-1"] [data-chart-frame]')).toBeVisible();
+      const read = (await (await overlays).json()) as { rules: unknown[] };
+      expect(read.rules).toEqual([]);
+      await expect(page.getByRole('heading', { level: 3, name: title })).toBeVisible();
       await expect(
         page.locator('[data-panel-id="p-1"]').getByRole('button', { name: /^Alerts: / }),
       ).toHaveCount(0);
-      const facets1 = (await (await request.get(RULES_API)).json()) as {
+      const facets1 = (await (
+        await request.get(`${RULES_API}?q=${encodeURIComponent(title)}`)
+      ).json()) as {
         facets: { linked: number; standalone: number };
       };
       expect(facets1.facets.linked + facets1.facets.standalone).toBe(
