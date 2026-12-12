@@ -295,4 +295,3 @@ func (p *compiled) mask(v string, u *union) string {
 	}
 	return b.String()
 }
-
