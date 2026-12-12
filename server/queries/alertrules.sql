@@ -27,9 +27,12 @@ WHERE r.org_id = $1 AND r.uid = $2;
 SELECT id FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL;
 
 -- name: GetRuleHead :one
+-- #672: with its managing source ('' when none) and its folder's uid.
 SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, r.paused, v.spec, v.schema_version, v.content_hash, v.created_at,
        v.author_kind, v.author_id, v.author_name,
-       (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
+       (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
+       coalesce(r.managed_by, '')::text AS managed_by,
+       (SELECT f.uid FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id)::text AS folder_uid
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = $1 AND r.uid = $2 AND r.deleted_at IS NULL;
 
@@ -115,7 +118,7 @@ SELECT r.id, r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS 
        v.author_kind, v.author_id, v.author_name, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
        lk.links, lk.boards, lk.drifted, lk.unlinked, lk.reason,
        st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
-       r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status
+       r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status, coalesce(r.managed_by, '')::text AS managed_by
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 CROSS JOIN LATERAL (
   SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards,
@@ -160,6 +163,15 @@ WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
        OR (v.created_at = sqlc.narg(after_at)::timestamptz AND r.uid > sqlc.arg(after_uid)::text))
 ORDER BY v.created_at DESC, r.uid
 LIMIT sqlc.arg(lim);
+
+-- name: ExportRuleHeads :many
+-- #672: live rules of ids with their folder uid and head spec, by uid in byte order.
+SELECT r.id, r.uid, f.uid AS folder_uid, v.spec, v.schema_version
+FROM alert_rules r
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+WHERE r.org_id = sqlc.arg(org_id) AND r.id = ANY(sqlc.arg(ids)::uuid[]) AND r.deleted_at IS NULL
+ORDER BY r.uid COLLATE "C";
 
 -- name: RuleFacets :one
 -- The link facets over the readable rules matching every filter of ListRules but link, states and

@@ -149,6 +149,55 @@ func (q *Queries) EndPauseSpans(ctx context.Context, arg EndPauseSpansParams) er
 	return err
 }
 
+const exportRuleHeads = `-- name: ExportRuleHeads :many
+SELECT r.id, r.uid, f.uid AS folder_uid, v.spec, v.schema_version
+FROM alert_rules r
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+WHERE r.org_id = $1 AND r.id = ANY($2::uuid[]) AND r.deleted_at IS NULL
+ORDER BY r.uid COLLATE "C"
+`
+
+type ExportRuleHeadsParams struct {
+	OrgID pgtype.UUID
+	Ids   []pgtype.UUID
+}
+
+type ExportRuleHeadsRow struct {
+	ID            pgtype.UUID
+	Uid           string
+	FolderUid     string
+	Spec          []byte
+	SchemaVersion int64
+}
+
+// #672: live rules of ids with their folder uid and head spec, by uid in byte order.
+func (q *Queries) ExportRuleHeads(ctx context.Context, arg ExportRuleHeadsParams) ([]ExportRuleHeadsRow, error) {
+	rows, err := q.db.Query(ctx, exportRuleHeads, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExportRuleHeadsRow
+	for rows.Next() {
+		var i ExportRuleHeadsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uid,
+			&i.FolderUid,
+			&i.Spec,
+			&i.SchemaVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getBatchIdempotencyKey = `-- name: GetBatchIdempotencyKey :one
 SELECT request_hash, rule_uids, response FROM alert_rule_batch_idempotency
 WHERE org_id = $1 AND idem_key = $2 AND created_at > now() - interval '24 hours'
@@ -176,7 +225,9 @@ func (q *Queries) GetBatchIdempotencyKey(ctx context.Context, arg GetBatchIdempo
 const getRuleHead = `-- name: GetRuleHead :one
 SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, r.paused, v.spec, v.schema_version, v.content_hash, v.created_at,
        v.author_kind, v.author_id, v.author_name,
-       (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links
+       (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
+       coalesce(r.managed_by, '')::text AS managed_by,
+       (SELECT f.uid FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id)::text AS folder_uid
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = $1 AND r.uid = $2 AND r.deleted_at IS NULL
 `
@@ -202,8 +253,11 @@ type GetRuleHeadRow struct {
 	AuthorID      pgtype.UUID
 	AuthorName    pgtype.Text
 	Links         int64
+	ManagedBy     string
+	FolderUid     string
 }
 
+// #672: with its managing source (” when none) and its folder's uid.
 func (q *Queries) GetRuleHead(ctx context.Context, arg GetRuleHeadParams) (GetRuleHeadRow, error) {
 	row := q.db.QueryRow(ctx, getRuleHead, arg.OrgID, arg.Uid)
 	var i GetRuleHeadRow
@@ -223,6 +277,8 @@ func (q *Queries) GetRuleHead(ctx context.Context, arg GetRuleHeadParams) (GetRu
 		&i.AuthorID,
 		&i.AuthorName,
 		&i.Links,
+		&i.ManagedBy,
+		&i.FolderUid,
 	)
 	return i, err
 }
@@ -522,7 +578,7 @@ SELECT r.id, r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS 
        v.author_kind, v.author_id, v.author_name, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
        lk.links, lk.boards, lk.drifted, lk.unlinked, lk.reason,
        st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
-       r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status
+       r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status, coalesce(r.managed_by, '')::text AS managed_by
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 CROSS JOIN LATERAL (
   SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards,
@@ -614,6 +670,7 @@ type ListRulesRow struct {
 	PausedInstances int64
 	LastEvalAt      pgtype.Timestamptz
 	LastEvalStatus  string
+	ManagedBy       string
 }
 
 // Live rules matching q (a substring, folded ASCII-only, of the title, a query text, a label key
@@ -678,6 +735,7 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 			&i.PausedInstances,
 			&i.LastEvalAt,
 			&i.LastEvalStatus,
+			&i.ManagedBy,
 		); err != nil {
 			return nil, err
 		}

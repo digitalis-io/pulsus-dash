@@ -30,6 +30,9 @@ type RuleHead struct {
 	Author                       core.Actor
 	Links                        int64
 	Paused                       bool
+	// ManagedBy is the rule's managing source ("" when none, T11-019) and Folder its folder's uid
+	// (#672).
+	ManagedBy, Folder string
 }
 
 // NewRuleVersion is one immutable rule version, written with source 'ui'.
@@ -139,7 +142,8 @@ func (t *OrgTx) RuleHead(ctx context.Context, uid string) (RuleHead, error) {
 	}
 	return RuleHead{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Title: r.Title, Kind: r.Kind, Version: r.HeadVersion, ETag: r.Etag,
 		SchemaVersion: r.SchemaVersion, Spec: r.Spec, ContentHash: r.ContentHash, UpdatedAt: r.CreatedAt.Time,
-		Author: namedActor(r.AuthorKind, r.AuthorID, r.AuthorName), Links: r.Links, Paused: r.Paused}, nil
+		Author: namedActor(r.AuthorKind, r.AuthorID, r.AuthorName), Links: r.Links, Paused: r.Paused, ManagedBy: r.ManagedBy,
+		Folder: r.FolderUid}, nil
 }
 
 // namedActor is a version's author with its stored name (#530 §3.7; NULL is "").
@@ -319,7 +323,7 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleLi
 				Unlinked: r.Unlinked, Reason: r.Reason},
 			State: r.State, Counts: map[string]int64{core.StatePending: r.Pending, core.StateFiring: r.Firing, core.StateResolved: r.Resolved,
 				core.StateNoData: r.Nodata, core.StateError: r.Error, core.StatePaused: r.PausedInstances},
-			LastEvalAt: tsPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus})
+			LastEvalAt: tsPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus, ManagedBy: r.ManagedBy})
 	}
 	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, Team: f.Team, Folder: f.Folder,
 		Kinds: kinds, Severities: sevs, ReadAll: readAll, ReadIds: readIDs, ReadTeams: readTeams})
@@ -327,6 +331,32 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleLi
 		return nil, false, core.RuleFacets{}, fmt.Errorf("store: rule facets: %w", err)
 	}
 	return out, more, core.RuleFacets{Linked: fc.Linked, Standalone: fc.Standalone, Unlinked: fc.Unlinked, Drifted: fc.Drifted}, nil
+}
+
+// ExportHead is a live rule's head as the export reads it (#672): its id, uid, folder uid and
+// head spec at its schema version.
+type ExportHead struct {
+	ID            uuid.UUID
+	UID, Folder   string
+	Spec          []byte
+	SchemaVersion int64
+}
+
+// ExportRuleHeads reads the live rules of ids with their folder uids and head specs, by uid in
+// byte order (#672 §3.2); an id of a deleted or unknown rule is skipped.
+func (t *OrgTx) ExportRuleHeads(ctx context.Context, ids []uuid.UUID) ([]ExportHead, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := t.q.ExportRuleHeads(ctx, dbgen.ExportRuleHeadsParams{OrgID: pgUUID(t.org), Ids: pgUUIDs(ids)})
+	if err != nil {
+		return nil, fmt.Errorf("store: export rule heads: %w", err)
+	}
+	out := make([]ExportHead, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, ExportHead{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Folder: r.FolderUid, Spec: r.Spec, SchemaVersion: r.SchemaVersion})
+	}
+	return out, nil
 }
 
 // BoardLive reports whether a live board of the organisation has the uid (#529).
