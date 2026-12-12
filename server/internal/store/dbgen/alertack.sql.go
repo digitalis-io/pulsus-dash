@@ -337,6 +337,153 @@ func (q *Queries) FeedLiveInstances(ctx context.Context, arg FeedLiveInstancesPa
 	return items, nil
 }
 
+const feedLiveRange = `-- name: FeedLiveRange :many
+SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
+       i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
+       i.acked_by, i.acked_at, i.episode, i.acked_episode
+FROM alert_instances i
+JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
+WHERE i.org_id = $1 AND i.state <> 'normal'
+  AND (cardinality($2::uuid[]) = 0 OR i.rule_id = ANY($2::uuid[]))
+  AND (i.rule_id, i.labels_hash) > ($3::uuid, $4::bytea)
+  AND (i.rule_id, i.labels_hash) <= ($5::uuid, $6::bytea)
+ORDER BY i.rule_id, i.labels_hash
+LIMIT $7
+`
+
+type FeedLiveRangeParams struct {
+	OrgID     pgtype.UUID
+	RuleIds   []pgtype.UUID
+	AfterRule pgtype.UUID
+	AfterHash []byte
+	ToRule    pgtype.UUID
+	ToHash    []byte
+	Lim       int32
+}
+
+type FeedLiveRangeRow struct {
+	Uid           string
+	RuleID        pgtype.UUID
+	LabelsHash    []byte
+	Labels        string
+	IsPlaceholder bool
+	State         string
+	StateSince    pgtype.Timestamptz
+	ActiveAt      pgtype.Timestamptz
+	FiredAt       pgtype.Timestamptz
+	ResolvedAt    pgtype.Timestamptz
+	LastEvalAt    pgtype.Timestamptz
+	LastValue     pgtype.Float8
+	Flags         int16
+	Data          string
+	EntityID      pgtype.UUID
+	AckedBy       pgtype.UUID
+	AckedAt       pgtype.Timestamptz
+	Episode       int64
+	AckedEpisode  pgtype.Int8
+}
+
+// FeedLiveRange is one page of a closed span (after, to] of a snapshot (#670): FeedLiveInstances
+// with an inclusive upper bound. The open final span runs FeedLiveInstances itself; neither has a
+// "to IS NULL OR" form, so both keep (rule_id, labels_hash) as index conditions.
+func (q *Queries) FeedLiveRange(ctx context.Context, arg FeedLiveRangeParams) ([]FeedLiveRangeRow, error) {
+	rows, err := q.db.Query(ctx, feedLiveRange,
+		arg.OrgID,
+		arg.RuleIds,
+		arg.AfterRule,
+		arg.AfterHash,
+		arg.ToRule,
+		arg.ToHash,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FeedLiveRangeRow
+	for rows.Next() {
+		var i FeedLiveRangeRow
+		if err := rows.Scan(
+			&i.Uid,
+			&i.RuleID,
+			&i.LabelsHash,
+			&i.Labels,
+			&i.IsPlaceholder,
+			&i.State,
+			&i.StateSince,
+			&i.ActiveAt,
+			&i.FiredAt,
+			&i.ResolvedAt,
+			&i.LastEvalAt,
+			&i.LastValue,
+			&i.Flags,
+			&i.Data,
+			&i.EntityID,
+			&i.AckedBy,
+			&i.AckedAt,
+			&i.Episode,
+			&i.AckedEpisode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const feedRangeBound = `-- name: FeedRangeBound :many
+SELECT i.rule_id, i.labels_hash FROM alert_instances i
+WHERE i.org_id = $1 AND i.state <> 'normal'
+  AND (cardinality($2::uuid[]) = 0 OR i.rule_id = ANY($2::uuid[]))
+  AND (i.rule_id, i.labels_hash) > ($3::uuid, $4::bytea)
+ORDER BY i.rule_id, i.labels_hash OFFSET $5 LIMIT 1
+`
+
+type FeedRangeBoundParams struct {
+	OrgID     pgtype.UUID
+	RuleIds   []pgtype.UUID
+	AfterRule pgtype.UUID
+	AfterHash []byte
+	Skip      int32
+}
+
+type FeedRangeBoundRow struct {
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+}
+
+// FeedRangeBound is a snapshot's span bound (#670): the key skip rows after (after_rule,
+// after_hash) among the live instances' keys (alert_instances_active), keys only. A deleted rule's
+// keys are not excluded: a bound only splits the key space, and its span reads none of them.
+func (q *Queries) FeedRangeBound(ctx context.Context, arg FeedRangeBoundParams) ([]FeedRangeBoundRow, error) {
+	rows, err := q.db.Query(ctx, feedRangeBound,
+		arg.OrgID,
+		arg.RuleIds,
+		arg.AfterRule,
+		arg.AfterHash,
+		arg.Skip,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FeedRangeBoundRow
+	for rows.Next() {
+		var i FeedRangeBoundRow
+		if err := rows.Scan(&i.RuleID, &i.LabelsHash); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const feedRuleIDs = `-- name: FeedRuleIDs :many
 SELECT uid, id FROM alert_rules WHERE org_id = $1 AND uid = ANY($2::text[]) AND deleted_at IS NULL
 `
