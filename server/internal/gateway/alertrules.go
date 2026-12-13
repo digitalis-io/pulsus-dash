@@ -70,8 +70,10 @@ func (a *ruleRoutes) mount(r chi.Router) {
 	r.Post(rulesRoute, a.create)
 	r.Get(ruleOptionsRoute, a.options)
 	r.Post(rulesRoute+"/batch", a.createBatch)
-	// The static /export is matched before /{uid} (#672; no rule is given the uid export).
+	// The static /export is matched before /{uid} (#672; no rule is given the uid export), as is
+	// the import (#682).
 	r.Get(rulesRoute+"/export", a.export)
+	r.Post(importRoute, a.importRules)
 	r.Get(rulesRoute+"/{uid}", a.get)
 	r.Put(rulesRoute+"/{uid}", a.update)
 	r.Delete(rulesRoute+"/{uid}", a.remove)

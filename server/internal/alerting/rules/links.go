@@ -66,11 +66,14 @@ func (s *Service) lockLinks(ctx context.Context, tx *store.OrgTx, links ...[]rul
 	return locks, nil
 }
 
-// writeVersion writes next as version n+1 of the rule after old (n): the version by rc.Actor, the
-// head, the link rows (their states against the boards of locks, #579), one audit event of action
-// with the diff, and a notification at commit.
+// writeVersion writes next as version n+1 of the rule after old (n): the version by rc.Actor with
+// source ("" is 'ui'), the head, the link rows (their states against the boards of locks, #579),
+// one audit event of action with the diff, and a notification at commit. A restore (#682) brings
+// the deleted rule back with the version instead of moving its head (RestoreRule: paused, its
+// evaluation epoch moved; a rule no longer deleted is core.ErrImportChanged) and opens its pause
+// span.
 func (s *Service) writeVersion(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, id uuid.UUID, uid string, n int64,
-	old, next rulespec.Rule, action string, locks store.LinkLocks) error {
+	old, next rulespec.Rule, action string, locks store.LinkLocks, source string, restore bool) error {
 	canon, err := rulespec.Canonical(next)
 	if err != nil {
 		return err
@@ -89,10 +92,21 @@ func (s *Service) writeVersion(ctx context.Context, rc *core.RequestCtx, tx *sto
 	}
 	hash := rulespec.ContentHash(canon)
 	if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: n + 1, SchemaVersion: rulespec.SchemaVersion,
-		Spec: canon, ContentHash: hash[:], Author: rc.Actor}); err != nil {
+		Spec: canon, ContentHash: hash[:], Author: rc.Actor, Source: source}); err != nil {
 		return err
 	}
-	if err := tx.MoveRuleHead(ctx, id, n+1, next.Title, next.Kind); err != nil {
+	if restore {
+		ok, err := tx.RestoreRule(ctx, id, n+1, next.Title, next.Kind)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return core.ErrImportChanged
+		}
+		if err := tx.OpenPauseSpan(ctx, id); err != nil {
+			return err
+		}
+	} else if err := tx.MoveRuleHead(ctx, id, n+1, next.Title, next.Kind); err != nil {
 		return err
 	}
 	if err := tx.ReplaceRuleLinks(ctx, id, rows); err != nil {
@@ -280,7 +294,7 @@ func (s *Service) PinLink(ctx context.Context, rc *core.RequestCtx, uid string, 
 		}
 		next := old
 		next.Links = append(slices.Clone(old.Links), link)
-		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.pin", locks); err != nil {
+		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.pin", locks, "", false); err != nil {
 			return err
 		}
 		if p.NewPanel {
@@ -663,7 +677,7 @@ func (s *Service) ResyncLink(ctx context.Context, rc *core.RequestCtx, uid, boar
 		if err != nil {
 			return err
 		}
-		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.resync", locks); err != nil {
+		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.resync", locks, "", false); err != nil {
 			return err
 		}
 		res.Rule, err = readBack(ctx, tx, uid)

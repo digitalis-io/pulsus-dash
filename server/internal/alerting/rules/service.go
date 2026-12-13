@@ -806,7 +806,7 @@ func (s *Service) DetachLink(ctx context.Context, rc *core.RequestCtx, uid, boar
 		if len(next.Links) == 0 {
 			next.Links = nil
 		}
-		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.detach", locks); err != nil {
+		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.detach", locks, "", false); err != nil {
 			return err
 		}
 		res.Reader = reader

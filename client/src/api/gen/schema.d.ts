@@ -301,6 +301,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/rules/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Imports a stream of kind AlertRule YAML documents as the export writes them (#682, ALR-103, T11-020, T11 §4.9). The YAML is read strictly: no aliases, anchors, merge keys, explicit tags, duplicate or non-scalar keys, nesting past 64 levels or numbers outside JSON's grammar; each document is checked as a save would check it and classified against the rule with its uid: create, update, unchanged, restore (a deleted rule back under its id) or refused, the first refusal in the order invalid, reservedUid, duplicateUid, unknownFolder, forbidden, managed, invalid (tenant), folderMove. A rule the caller cannot read is reported as an unused uid (T16-036). A dry run (dryRun=true) writes nothing and answers the report with its digest; a commit (dryRun=false) sends that digest back, recomputes the report under its locks and writes every item in one transaction, all or none. New and restored rules start paused (T11-020); versions are written with source import and audited alert_rule.import.create, .update and .restore. At most 500 documents and 16 MiB (its own body limit, T06-021). The static path is matched before {uid}. Hand-written handler; excluded from server generation. */
+        post: operations["importAlertRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/rules/preview": {
         parameters: {
             query?: never;
@@ -2258,6 +2275,55 @@ export interface components {
             lastEvalStatus?: "ok" | "error" | "noData";
             /** @description The source that manages the rule (#672): git:<repo> or terraform; absent when none */
             managedBy?: string;
+        };
+        /** @description An import's report (#682): the items in document order, their counts, and the digest a commit sends back; committable when no item is refused */
+        AlertRuleImportReport: {
+            dryRun: boolean;
+            committable: boolean;
+            digest: string;
+            counts: {
+                create: number;
+                update: number;
+                unchanged: number;
+                restore: number;
+                refused: number;
+            };
+            items: components["schemas"]["AlertRuleImportItem"][];
+        };
+        /** @description One document of an import (#682): its 0-based index among the non-empty documents and first line, the uid and title it carries, and what the import does with it; empty members are omitted */
+        AlertRuleImportItem: {
+            index: number;
+            line: number;
+            uid?: string;
+            title?: string;
+            /** @enum {string} */
+            action: "create" | "update" | "unchanged" | "restore" | "refused";
+            /** @description Set when refused: invalid, reservedUid, duplicateUid, unknownFolder, forbidden, managed or folderMove */
+            reason?: string;
+            /** @description An invalid document's refusals, pointers from the document root (import.document.*, import.metadata.*, import.yaml.*, rule.*) */
+            errors?: components["schemas"]["FieldError"][];
+            /** @description A forbidden document: the permission refused and whom to ask */
+            forbidden?: {
+                permission: string;
+                ownerTeam?: string;
+                board?: string;
+                pointer?: string;
+            };
+            /** @description The document's links to no live board, in spec order: saved unlinked (boardMissing) */
+            boardMissing?: {
+                board: string;
+                panel: string;
+            }[];
+            /**
+             * Format: int64
+             * @description The version a commit wrote
+             */
+            version?: number;
+        };
+        /** @description A commit refused (422, hint reason import.refused): the error and the report */
+        AlertRuleImportRefused: {
+            error: components["schemas"]["ErrorBody"];
+            report: components["schemas"]["AlertRuleImportReport"];
         };
         /** @description A list row's links (#529): its stored link rows and their distinct boards; its rows drifted and unlinked, and the reason of its first unlinked row by (board, panel) (#579; a previous release sends none of the three). */
         AlertRuleListLinks: {
@@ -4967,6 +5033,98 @@ export interface operations {
                 };
             };
             /** @description Configuration store or authoriser unavailable, the 20 s deadline passed, or a rule saved by a newer server version */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    importAlertRules: {
+        parameters: {
+            query: {
+                /** @description true: report only; false: commit */
+                dryRun: "true" | "false";
+                /** @description The dry run's digest; required for a commit */
+                digest?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/yaml": string;
+            };
+        };
+        responses: {
+            /** @description The report (a dry run's, or what the commit wrote) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleImportReport"];
+                };
+            };
+            /** @description rules.dryRun.invalid, rules.digest.required or rules.digest.invalid (fields), or the body is not YAML (hint reason import.yaml.syntax, document: the 0-based non-empty document, line) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description scope_denied: the data scope is restricted */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description conflict, hint reason importChanged: the items changed since the dry run (or a row was held, or a uid taken); nothing written, preview again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The body is over 16 MiB (hint reason import.tooLarge, maxBytes 16777216) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The body is not application/yaml */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description too_broad: more than 500 documents (hint reason import.tooMany, count, max 500); or invalid, hint reason import.refused: a commit of a report with a refused item, with the report; nothing written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleImportRefused"] | components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store or authoriser unavailable, the 60 s deadline passed, or a rule saved by a newer server version */
             503: {
                 headers: {
                     [name: string]: unknown;
