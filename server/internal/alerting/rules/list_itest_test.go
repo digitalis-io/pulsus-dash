@@ -38,8 +38,10 @@ type testAuthz struct {
 	mu                      sync.Mutex
 	readTeams               map[string]bool
 	hidden, revoked, denied map[string]bool
-	boardErr, readErr       bool
-	afterSet                func()
+	// noWrite are the teams whose rules the caller may read but not write (#682).
+	noWrite           map[string]bool
+	boardErr, readErr bool
+	afterSet          func()
 	// stall holds each read check this long, or until its context ends (review r1 #2);
 	// stallSet holds ReadableRules the same way (review r2).
 	stall, stallSet time.Duration
@@ -101,13 +103,15 @@ func (a *testAuthz) RuleAllowed(ctx context.Context, _ *core.RequestCtx, p core.
 		return false, errTestAuthz
 	}
 	if p != core.PermRuleRead {
-		return true, nil
+		return !a.noWrite[r.OwnerTeam], nil
 	}
 	return a.reads(r.UID, r.OwnerTeam) && !a.revoked[r.UID], nil
 }
 
-func (a *testAuthz) TeamRulesWritable(context.Context, *core.RequestCtx, string) (bool, error) {
-	return true, nil
+func (a *testAuthz) TeamRulesWritable(_ context.Context, _ *core.RequestCtx, team string) (bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return !a.noWrite[team], nil
 }
 
 func (a *testAuthz) BoardAllowed(_ context.Context, _ *core.RequestCtx, _ core.Permission, board string) (bool, error) {

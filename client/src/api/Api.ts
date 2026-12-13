@@ -21,6 +21,7 @@ import type {
   BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
+  RuleImportReport,
   RuleListRequest,
   RuleFilterOptionPage,
   RuleOptionField,
@@ -149,6 +150,17 @@ export interface Api {
     req: Omit<RuleListRequest, 'limit' | 'cursor'>,
     signal?: AbortSignal,
   ): Promise<string>;
+  /**
+   * Imports a YAML stream of rules (#682 §3.6, ALR-103): `POST …/alerting/rules/import`. A dry run
+   * reports what a commit would do and its digest; a commit sends the digest back and writes all
+   * or none. 409 → `ImportChangedError`, 422 refused → `ImportRefusedError`, 422 too many or 413
+   * → `ImportTooBroadError`, 400 syntax → `ImportSyntaxError`; others as `listAlertRules`.
+   */
+  importAlertRules(
+    yaml: string,
+    opts: { readonly dryRun: true } | { readonly dryRun: false; readonly digest: string },
+    signal?: AbortSignal,
+  ): Promise<RuleImportReport>;
   /**
    * A page of the boards, teams or folders of the rules the caller can read whose label or value
    * contains `q` (ASCII case-insensitive; '' all), after `cursor` (null: the first page) (#529).

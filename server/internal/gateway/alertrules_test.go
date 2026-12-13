@@ -55,6 +55,10 @@ type fakeRules struct {
 	expect *core.ResyncExpect
 	// export is the export's answer (#672).
 	export core.RuleExport
+	// report is the import's answer; importBody and importReq its last request (#682).
+	report     core.RuleImportReport
+	importBody string
+	importReq  core.RuleImportRequest
 }
 
 func (f *fakeRules) PinLink(_ context.Context, rc *core.RequestCtx, uid string, ifMatch int64, p core.RulePin) (core.RuleSaveResult, error) {

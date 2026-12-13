@@ -11,6 +11,10 @@ import {
   ApiError,
   ExportTooBroadError,
   ForbiddenError,
+  ImportChangedError,
+  ImportRefusedError,
+  ImportSyntaxError,
+  ImportTooBroadError,
   RuleConflictError,
   RuleManagedError,
   conflictReason,
@@ -459,6 +463,84 @@ describe('rule routes (#528 §3.1, ALR-099)', () => {
     const down = await rejection(a.exportAlertRules({ team: 'down' }));
     expect(down).toBeInstanceOf(ApiError);
     expect(down).toMatchObject({ kind: 'unavailable' });
+  });
+
+  it('importAlertRules request and errors', async () => {
+    const yaml = '---\napiVersion: "dash.pulsus.io/v1"\n';
+    const digest = `sha256:${'ab'.repeat(32)}`;
+    const report = {
+      dryRun: true,
+      committable: true,
+      digest,
+      counts: { create: 1, update: 0, unchanged: 0, restore: 0, refused: 0 },
+      items: [{ index: 0, line: 1, uid: 'cpu-hot', title: 'CPU hot', action: 'create' }],
+    };
+    let answer: () => Response = () => json(200, report);
+    const { api: a, requests } = api(() => Promise.resolve(answer()));
+    expect(await a.importAlertRules(yaml, { dryRun: true })).toEqual(report);
+    const dry = requests[0];
+    expect(dry?.method).toBe('POST');
+    expect(dry?.url).toBe('http://localhost/api/dash/v1/alerting/rules/import?dryRun=true');
+    expect(dry?.headers.get('Content-Type')).toBe('application/yaml');
+    expect(await dry?.text()).toBe(yaml);
+    await a.importAlertRules(yaml, { dryRun: false, digest });
+    expect(requests[1]?.url).toBe(
+      `http://localhost/api/dash/v1/alerting/rules/import?digest=${encodeURIComponent(digest)}&dryRun=false`,
+    );
+    expect(await requests[1]?.text()).toBe(yaml);
+
+    answer = () =>
+      json(409, { error: { code: 'conflict', message: 'm', hint: { reason: 'importChanged' } } });
+    expect(await rejection(a.importAlertRules(yaml, { dryRun: false, digest }))).toBeInstanceOf(
+      ImportChangedError,
+    );
+    answer = () =>
+      json(422, {
+        error: { code: 'invalid', message: 'm', hint: { reason: 'import.refused' } },
+        report: { ...report, committable: false },
+      });
+    const refused = await rejection(a.importAlertRules(yaml, { dryRun: false, digest }));
+    expect(refused).toBeInstanceOf(ImportRefusedError);
+    expect((refused as ImportRefusedError).report.committable).toBe(false);
+    answer = () =>
+      json(422, {
+        error: {
+          code: 'too_broad',
+          message: 'm',
+          hint: { reason: 'import.tooMany', count: 812, max: 500 },
+        },
+      });
+    const many = await rejection(a.importAlertRules(yaml, { dryRun: true }));
+    expect(many).toBeInstanceOf(ImportTooBroadError);
+    expect(many).toMatchObject({ reason: 'import.tooMany', count: 812, max: 500 });
+    answer = () =>
+      json(413, {
+        error: {
+          code: 'invalid',
+          message: 'm',
+          hint: { reason: 'import.tooLarge', maxBytes: 16_777_216 },
+        },
+      });
+    expect(await rejection(a.importAlertRules(yaml, { dryRun: true }))).toMatchObject({
+      reason: 'import.tooLarge',
+      count: 0,
+      max: 16_777_216,
+    });
+    answer = () =>
+      json(400, {
+        error: {
+          code: 'invalid',
+          message: 'm',
+          hint: { reason: 'import.yaml.syntax', document: 2, line: 17 },
+        },
+      });
+    const syntax = await rejection(a.importAlertRules(yaml, { dryRun: true }));
+    expect(syntax).toBeInstanceOf(ImportSyntaxError);
+    expect(syntax).toMatchObject({ document: 2, line: 17 });
+    answer = () => json(503, err('unavailable'));
+    expect(await rejection(a.importAlertRules(yaml, { dryRun: true }))).toMatchObject({
+      kind: 'unavailable',
+    });
   });
 
   it('reads the contact points and their truncation', async () => {

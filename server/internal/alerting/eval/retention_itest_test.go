@@ -3,6 +3,7 @@
 package eval_test
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -14,7 +15,10 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/ruleyaml"
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -467,5 +471,121 @@ func TestLabelsFollowVersionAcrossTakeover(t *testing.T) {
 				t.Errorf("event labels %s, want %s", got, want)
 			}
 		})
+	}
+}
+
+// quietReader is a reader whose LISTEN never wakes the cache: with a 1 h refresh the snapshot
+// keeps a deleted rule, so its ticks run on (#682 §4.4).
+type quietReader struct{ eval.Reader }
+
+func (quietReader) ListenRules(ctx context.Context, _, _ chan<- struct{}) error {
+	<-ctx.Done()
+	return nil
+}
+
+// TestRestoreFencesInFlightTick (#682 §4.4, T16 §4.17 Restore): a tick that read the rule's epoch
+// before a restore committed writes nothing (mark, instances, transitions, events), whether its
+// query was in flight across the delete and the restore (a) or it started while the restore's
+// commit was held (b); the rule is reloaded and its next tick is Paused at the new epoch.
+func TestRestoreFencesInFlightTick(t *testing.T) {
+	for _, mode := range []string{"a", "b"} {
+		for _, c := range storetest.Clusters(t) {
+			t.Run(mode+"/"+c.Name, func(t *testing.T) {
+				e := newIEnv(t, c)
+				id := e.createRule(t, minuteSpec())
+				uid := e.q("SELECT uid FROM alert_rules WHERE id = $1", id)
+				var block atomic.Bool
+				src := &evaltest.FakeSource{
+					// Firing until tick 1, whose answer would resolve it.
+					Fn: func(rr *eval.Rule, tick time.Time) (eval.Answer, error) {
+						if !tick.Before(stepTick(id, 1)) {
+							return eval.Answer{Series: []eval.Series{series(jobA, -1)}}, nil
+						}
+						return valueA(rr, tick)
+					},
+					Hang: func(*eval.Rule) (bool, bool) { return block.Load(), true },
+				}
+				a := e.start(t, nodeOpts{src: src, refresh: time.Hour, reader: func(r eval.Reader) eval.Reader { return quietReader{r} }})
+				e.stepTo(a, 0, id)
+				if st, _ := e.instanceState(t, id, lhOf(jobA)); st != "firing" {
+					t.Fatalf("tick 0: %s, want firing", st)
+				}
+				spec := e.q(`SELECT v.spec::text FROM alert_rules r JOIN alert_rule_versions v ON v.rule_id = r.id AND v.version = r.head_version WHERE r.id = $1`, id)
+				body, err := ruleyaml.Document(ruleyaml.Doc{UID: uid, Folder: "root", Spec: []byte(spec)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				startTick := func() {
+					block.Store(true)
+					e.clock.Set(at(1))
+					waitFor(t, 5*time.Second, "the tick 1 query", func() bool { return src.Live() == 1 })
+				}
+				restore := func(svc *rules.Service, dry core.RuleImportReport) {
+					if _, err := svc.ImportRules(itestCtx(t), e.rc(), body, core.RuleImportRequest{Digest: dry.Digest}); err != nil {
+						t.Errorf("restore: %v", err)
+					}
+				}
+				del := func() {
+					if err := e.svc.DeleteRule(itestCtx(t), e.rc(), uid, 1); err != nil {
+						t.Fatal(err)
+					}
+				}
+				dryRun := func() core.RuleImportReport {
+					dry, err := e.svc.ImportRules(itestCtx(t), e.rc(), body, core.RuleImportRequest{DryRun: true})
+					if err != nil || len(dry.Items) != 1 || dry.Items[0].Action != core.ImportRestore {
+						t.Fatalf("dry run: %+v %v", dry, err)
+					}
+					return dry
+				}
+				switch mode {
+				case "a": // the tick's query is in flight across the delete and the restore
+					startTick()
+					del()
+					restore(e.svc, dryRun())
+				case "b": // the tick starts while the restore's commit is held after its link locks
+					del()
+					dry := dryRun()
+					held, release := make(chan struct{}), make(chan struct{})
+					var once sync.Once
+					svc := rules.NewWith(e.app, nil, rules.Options{AfterLinkLock: func() { once.Do(func() { close(held); <-release }) }})
+					done := make(chan struct{})
+					go func() { defer close(done); restore(svc, dry) }()
+					<-held
+					startTick()
+					close(release)
+					<-done
+				}
+				if got := e.q("SELECT paused || '/' || eval_epoch || '/' || (deleted_at IS NULL) FROM alert_rules WHERE id = $1", id); got != "true/1/true" {
+					t.Fatalf("after the restore: %s, want true/1/true", got)
+				}
+				mark := e.q("SELECT last_eval_at::text FROM alert_rules WHERE id = $1", id)
+				inst := e.q("SELECT eval_state::text || last_eval_at::text FROM alert_instances WHERE rule_id = $1", id)
+				block.Store(false)
+				src.Release()
+				waitFor(t, 5*time.Second, "the tick 1 query returns", func() bool { return src.Live() == 0 })
+				time.Sleep(1500 * time.Millisecond) // passes commit (or fence) its result
+				if got := e.q("SELECT last_eval_at::text FROM alert_rules WHERE id = $1", id); got != mark {
+					t.Errorf("tick 1 moved the mark: %s, want %s", got, mark)
+				}
+				if got := e.q("SELECT eval_state::text || last_eval_at::text FROM alert_instances WHERE rule_id = $1", id); got != inst {
+					t.Errorf("tick 1 wrote the instance: %s, want %s", got, inst)
+				}
+				e.clock.Set(at(2))
+				a.waitCommit(id, stepTick(id, 2))
+				if n := e.n(t, "SELECT count(*)::text FROM alert_transitions WHERE rule_id = $1 AND to_state = 'resolved'", id); n != 0 {
+					t.Errorf("%d resolved transitions, want 0 (tick 1's stale answer)", n)
+				}
+				if n := e.n(t, "SELECT count(*)::text FROM alert_events WHERE rule_id = $1 AND body->>'to' = 'resolved'", id); n != 0 {
+					t.Errorf("%d resolved events, want 0", n)
+				}
+				if st, _ := e.instanceState(t, id, lhOf(jobA)); st != "paused" {
+					t.Errorf("after the restore: %s, want paused", st)
+				}
+				if n := src.CallsOf(id); n != 2 {
+					t.Errorf("%d queries, want 2 (ticks 0 and 1; paused ticks run none)", n)
+				}
+				e.noKeyTwice(t)
+			})
+		}
 	}
 }

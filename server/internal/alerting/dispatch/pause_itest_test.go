@@ -6,6 +6,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/ruleyaml"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -667,5 +669,85 @@ func TestPauseBetweenHoldAndSnapshot(t *testing.T) {
 				t.Fatalf("%d jobs for cp-b, want 0", n)
 			}
 		})
+	}
+}
+
+// deleteForRestore deletes the rule through the rule service and returns restore, which brings it
+// back through an import of its head (#682): a dry run, then the commit; the restored rule is
+// paused with an open span.
+func (e *henv) deleteForRestore(t *testing.T, r uuid.UUID) (restore func()) {
+	t.Helper()
+	uid := e.q("SELECT uid FROM alert_rules WHERE id = $1", r)
+	spec := e.q(`SELECT v.spec::text FROM alert_rules a JOIN alert_rule_versions v ON v.rule_id = a.id AND v.version = a.head_version WHERE a.id = $1`, r)
+	body, err := ruleyaml.Document(ruleyaml.Doc{UID: uid, Folder: "root", Spec: []byte(spec)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), RequestID: "itest-restore", Principal: core.LocalPrincipal, Scope: core.FullTenantScope()}
+	svc := rules.New(e.db, nil)
+	etag, err := strconv.ParseInt(e.q("SELECT etag::text FROM alert_rules WHERE id = $1", r), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteRule(itestCtx(t), rc, uid, etag); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	return func() {
+		t.Helper()
+		dry, err := svc.ImportRules(itestCtx(t), rc, body, core.RuleImportRequest{DryRun: true})
+		if err != nil || len(dry.Items) != 1 || dry.Items[0].Action != core.ImportRestore {
+			t.Fatalf("dry run: %+v %v", dry, err)
+		}
+		if _, err := svc.ImportRules(itestCtx(t), rc, body, core.RuleImportRequest{Digest: dry.Digest}); err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+	}
+}
+
+// TestRestoredRuleHeldAsPaused (#682 §4.4): a rule restored before the dispatcher saw its
+// deletion is held as paused (no resolution, no repeat); one restored after closeDeleted resolved
+// its alert at deleted_at sends nothing more.
+func TestRestoredRuleHeldAsPaused(t *testing.T) {
+	for _, when := range []string{"before", "after"} {
+		for _, c := range storetest.Clusters(t) {
+			t.Run(when+"/"+c.Name, func(t *testing.T) {
+				e := newEnv(t, c)
+				e.cp(t, e.org, "cp-a", true)
+				r := e.evalRule(t, "restored")
+				d, _ := e.dispatcher(t, Timing{GroupWait: ms2(200), GroupInterval: time.Second, RepeatInterval: time.Second})
+				w := e.leader(t)
+				t0 := e.clock.Now()
+				e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+				e.passAt(t, d, w, t0.Add(ms2(200)))
+				e.rc.Wait(t, 1, 15*time.Second)
+				restore := e.deleteForRestore(t, r)
+				if when == "before" {
+					restore()
+					for s := 1; s <= 4; s++ {
+						e.passAt(t, d, w, t0.Add(time.Duration(s)*time.Second+ms2(200)))
+					}
+					if got := reasons(e.nflog(t, e.org), false); got != "first" {
+						t.Fatalf("nflog %s, want first only (held as paused)", got)
+					}
+					e.quiet(t, 1, 500*time.Millisecond)
+					return
+				}
+				for s := 1; s <= 2; s++ {
+					e.passAt(t, d, w, t0.Add(time.Duration(s)*time.Second+ms2(200)))
+				}
+				if got := reasons(e.nflog(t, e.org), false); got != "first,all_resolved" {
+					t.Fatalf("nflog after the delete %s, want first,all_resolved", got)
+				}
+				e.rc.Wait(t, 2, 15*time.Second)
+				restore()
+				for s := 3; s <= 6; s++ {
+					e.passAt(t, d, w, t0.Add(time.Duration(s)*time.Second+ms2(200)))
+				}
+				if got := reasons(e.nflog(t, e.org), false); got != "first,all_resolved" {
+					t.Fatalf("nflog after the restore %s, want first,all_resolved", got)
+				}
+				e.quiet(t, 2, 500*time.Millisecond)
+			})
+		}
 	}
 }
