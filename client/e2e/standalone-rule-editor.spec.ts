@@ -154,14 +154,16 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     await page.goto(`/t/demo/alerts/rules/new?${WINDOW}`);
     await typeRule(page, `Kinds ${crypto.randomUUID()}`);
     const chart = page.locator('[data-backtest-chart]');
-    await expect(chart.getByRole('slider')).toHaveCount(1, { timeout: 60_000 });
+    // The chart's crosshair is a slider too: count the alert handles only.
+    const handles = chart.getByRole('slider', { name: /^Alert threshold/ });
+    await expect(handles).toHaveCount(1, { timeout: 60_000 });
     await page.getByRole('radio', { name: 'Range' }).click();
     await page.getByRole('textbox', { name: 'Low value' }).fill('1');
     await page.getByRole('textbox', { name: 'High value' }).fill('3');
-    await expect(chart.getByRole('slider')).toHaveCount(2);
+    await expect(handles).toHaveCount(2);
     for (const kind of ['Change', 'No data']) {
       await page.getByRole('radio', { name: kind }).click();
-      await expect(chart.getByRole('slider')).toHaveCount(0);
+      await expect(handles).toHaveCount(0);
     }
     await expect(page.getByText(/\b(true|false)\b/)).toHaveCount(0);
 
@@ -227,7 +229,7 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
         id: 'p-2',
         title: 'Doubled ratio',
         text: '',
-        grid: [8, 0, 8, 12],
+        grid: [0, 12, 8, 12],
         queries: [
           { ref: 'A', lang: 'promql', text: 'queries_select_rate * 2' },
           { ref: 'B', lang: 'promql', text: 'queries_insert_rate' },
