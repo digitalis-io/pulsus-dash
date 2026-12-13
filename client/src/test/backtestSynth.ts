@@ -221,3 +221,57 @@ export function statesOf(sim: Simulation, series: number, d: BacktestData): Stat
   }
   return out;
 }
+
+/** A random SLO burn rule: 1–4 pairs on a 0.1 % or 1 % budget, every minute. */
+export function burnRule(rng: Rng): CoreRule {
+  const windows = [];
+  for (let k = int(rng, 1, 4); k > 0; k--) {
+    const longTicks = int(rng, 2, 120);
+    windows.push({
+      longTicks,
+      shortTicks: int(rng, 1, longTicks - 1),
+      factorQ: pick(rng, [14_400, 6_000, 3_000, 1_000, 500]),
+    });
+  }
+  const none = { value: 0, low: 0, high: 0, by: 0, percent: false, overMs: 0 };
+  return coreRule({
+    kind: 'sloBurn',
+    cond: { ...none, type: 'sloBurn', op: '', budgetQ: pick(rng, [100_000, 1_000_000]), windows },
+    forMs: pick(rng, [0, 0, 2 * MIN, 5 * MIN]),
+    keepFiringMs: pick(rng, [0, 0, 3 * MIN]),
+    noData: pick(rng, ['alert', 'ignore', 'keepLast', 'ok'] as const),
+    damping: rng() < 0.3,
+  });
+}
+
+/** What `burnCase` varies beyond its defaults. */
+export interface BurnCaseOptions {
+  /** The most lead ticks (default 150). */
+  readonly maxLead?: number;
+  /** The most series (default 3). */
+  readonly maxSeries?: number;
+  /** Also ±Infinity samples, at about 1 % (default none). */
+  readonly infinite?: boolean;
+}
+
+/**
+ * Random ratios around the rule's first factor, with gaps, a lead of 0–`maxLead` ticks and
+ * 1–`maxSeries` series.
+ */
+export function burnCase(rng: Rng, r: CoreRule, o: BurnCaseOptions = {}): BacktestData {
+  const lead = int(rng, 0, o.maxLead ?? 150);
+  const n = lead + int(rng, 50, 400);
+  const w = r.cond.windows?.[0];
+  const scale = ((w?.factorQ ?? 1000) / 1000) * (r.cond.budgetQ ?? 100_000) * 1e-8;
+  const series = [];
+  for (let k = int(rng, 1, o.maxSeries ?? 3); k > 0; k--) {
+    const values = new Float64Array(n);
+    let v = 0;
+    for (let i = 0; i < n; i++) {
+      if (rng() < 0.15) v = rng() < 0.08 ? NaN : Math.round(rng() * 2.5 * scale * 1e9) / 1e9;
+      values[i] = o.infinite === true && rng() < 0.01 ? (rng() < 0.5 ? Infinity : -Infinity) : v;
+    }
+    series.push({ key: `k${String(k)}`, labels: { s: String(k) }, values, past: null });
+  }
+  return { startMs: T0, stepMs: MIN, n, lead, series, truncated: false };
+}

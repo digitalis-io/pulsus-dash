@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  burnCase,
+  burnRule,
   coreRule,
   int,
   mulberry32,
@@ -13,10 +15,12 @@ import {
   synthBacktest,
   type Rng,
 } from '../../test/backtestSynth';
+import { burnData, windowOf } from '../core/burn';
 import { figures, type FiguresContext } from '../core/figures';
 import { prepare, simulate, withPresence, type BacktestData } from '../core/simulate';
 import type { CoreRule } from '../core/types';
 import { mergeFigures, ShardCache, simulateShard } from './shard';
+import { ShardSource } from './source';
 import type { ShardPart, ShardRange } from './types';
 
 /** The pool's shards of d's series: k contiguous ranges, the placeholder in the first. */
@@ -141,5 +145,75 @@ describe('sharded backtest (#673 §3.1)', () => {
     expect(simulateShard(p, { id: 'draft', rule: at(6, 60_000) }, range, cache).simulated).toBe(
       flat.series.length,
     );
+  });
+
+  it('shard burn parity (#684 §4.4)', () => {
+    const rng = mulberry32(684);
+    let compared = 0;
+    let fired = 0;
+    for (let c = 0; c < 100; c++) {
+      const r = burnRule(rng);
+      const d = burnCase(rng, r, { maxLead: 500, maxSeries: 6, infinite: true });
+      const w = windowOf(d);
+      const ctx = randomCtx(rng, w);
+      // A second policy: every factor halved (more firing), the same windows.
+      const r2: CoreRule = {
+        ...r,
+        cond: {
+          ...r.cond,
+          windows: (r.cond.windows ?? []).map((x) => ({
+            ...x,
+            factorQ: Math.max(1, Math.round(x.factorQ / 2)),
+          })),
+        },
+      };
+      const want = figures(simulate(prepare(burnData(d, r.cond)), r), w, ctx);
+      const want2 = figures(simulate(prepare(burnData(d, r2.cond)), r2), w, ctx);
+      if (want.fired > 0) fired++;
+      for (let k = 1; k <= Math.min(4, d.series.length); k++) {
+        const rs = ranges(d, k);
+        const srcs = rs.map((range) => new ShardSource(d, range));
+        const any = new Uint8Array(w.n);
+        const finite = new Uint8Array(w.n);
+        for (const s of srcs) {
+          for (let i = 0; i < w.n; i++) {
+            any[i] = (any[i] ?? 0) | (s.present[i] ?? 0);
+            finite[i] = (finite[i] ?? 0) | (s.finite[i] ?? 0);
+          }
+        }
+        srcs[0]?.setPresence(any, finite);
+        const caches = rs.map(() => new ShardCache());
+        const partsOf = (rule: CoreRule) =>
+          rs.map((range, i) => {
+            const src = srcs[i];
+            const cache = caches[i];
+            if (src === undefined || cache === undefined) throw new Error('no shard');
+            return simulateShard(src.preparedFor(rule), { id: 'draft', rule }, range, cache);
+          });
+        const label = `case ${String(c)} shards ${String(k)}`;
+        expect(mergeFigures(partsOf(r), w, ctx), label).toEqual(want);
+        const buffers = srcs.map((s) => [...s.scoreBuffers]);
+        expect(
+          buffers.reduce((n, b) => n + b.length, 0),
+          `${label}: a score buffer per series`,
+        ).toBe(d.series.length);
+        expect(mergeFigures(partsOf(r2), w, ctx), `${label} second policy`).toEqual(want2);
+        // The second policy wrote into the first's score buffers: none allocated.
+        srcs.forEach((s, i) => {
+          s.scoreBuffers.forEach((b, j) => {
+            expect(b, `${label} buffer ${String(i)}/${String(j)}`).toBe(buffers[i]?.[j]);
+          });
+        });
+        // Back to the first policy, and a threshold rule over the window, from the same sources.
+        expect(mergeFigures(partsOf(r), w, ctx), `${label} first again`).toEqual(want);
+        const th = coreRule({});
+        expect(mergeFigures(partsOf(th), w, ctx), `${label} threshold`).toEqual(
+          figures(simulate(prepare(w), th), w, ctx),
+        );
+        compared++;
+      }
+    }
+    expect(compared).toBeGreaterThan(100);
+    expect(fired).toBeGreaterThan(20);
   });
 });

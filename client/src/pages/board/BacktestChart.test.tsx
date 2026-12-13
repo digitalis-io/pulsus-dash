@@ -9,9 +9,15 @@ import { join } from 'node:path';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlertOverlaySpan, DataPanelSpec } from '../../api/types';
-import type { Figures } from '../../alerts/core/figures';
+import { burnData, windowOf } from '../../alerts/core/burn';
+import { figures as figuresOf, type Figures, type FiguresContext } from '../../alerts/core/figures';
+import { fromSpec } from '../../alerts/core/rule';
+import { prepare, simulate } from '../../alerts/core/simulate';
 import type { CoreRule } from '../../alerts/core/types';
-import { ruleKey } from '../../alerts/sim/types';
+import { createSimEngine, type SimEngine } from '../../alerts/sim/pool';
+import { ruleKey, type SimResult, type SimRule } from '../../alerts/sim/types';
+import type { SeriesFrame } from '../../data/frames';
+import { liveData, liveSpec } from '../../test/liveBurn';
 import type { VisSpec } from '../../engine/api';
 import { lastFrame, renderChart } from '../../test/chartFrameKit';
 import { coreRule } from '../../test/backtestSynth';
@@ -336,4 +342,129 @@ describe('BacktestChart (#673 §4.2)', () => {
     await mount({ fired: 'failed' });
     expect(screen.getByText('The rule’s firing history could not be read')).toBeTruthy();
   });
+
+  it('window freshness (#684 §4.4, issue AC 2)', async () => {
+    const d = liveData();
+    const w = windowOf(d);
+    const spec = liveSpec();
+    const withFactor = (factor: number): CoreRule => {
+      const c = spec.condition;
+      const [first, ...rest] = c.windows ?? [];
+      if (first === undefined) throw new Error('no window');
+      return fromSpec({ ...spec, condition: { ...c, windows: [{ ...first, factor }, ...rest] } });
+    };
+    const want = (r: CoreRule): Figures =>
+      figuresOf(simulate(prepare(burnData(d, r.cond)), r), w, NO_CONTEXT);
+    const sim = new HeldSim(createSimEngine(d, { limit: Number.MAX_SAFE_INTEGER }));
+    const live = new LiveSim(sim);
+    const first = withFactor(14.4);
+    const e: BacktestEdit = {
+      id: 'draft',
+      rule: first,
+      label: 'Would fire',
+      handleLabel: 'Alert threshold',
+      health: 'failing',
+      bounds: [],
+      chip: () => '⚠ SEV1 burn',
+      onCommit: vi.fn(),
+    };
+    live.commit([{ id: e.id, rule: first }]);
+    const engine: FakeEngine = fakeEngine();
+    renderChart(
+      engine,
+      <>
+        <BacktestChart
+          panel={panel({ kind: 'line', unit: { id: 'percentunit' } })}
+          resolved={null}
+          live={live}
+          edits={[e]}
+          window={{ fromMs: w.startMs, toMs: w.startMs + (w.n - 1) * w.stepMs }}
+          span="1d"
+          onSpan={() => undefined}
+          tooMany={[]}
+          notice={null}
+          truncated={false}
+        />
+        <BacktestFigures live={live} id="draft" health="failing" contextLoading={false} />
+      </>,
+    );
+    await waitFor(() => {
+      expect(engine.frames.length).toBeGreaterThan(0);
+    });
+    act(() => {
+      lastFrame(engine).emit('a11y', summaryOf(0, 0.1, w.startMs, w.startMs + w.n * w.stepMs));
+    });
+    act(() => {
+      sim.release();
+    });
+    await frame();
+    expect(lane()?.dataset['fresh']).toBe('current');
+    expect(live.snapshot().result?.figures.get('draft')).toEqual(want(first));
+    // The chart's series are the window's ratios: none of the lead.
+    expect((await sim.frame())[0]?.timestamps[0]).toBe(w.startMs);
+
+    // Factor 14.4 → 10: the same data, re-run; another value's figures show as updating.
+    const second = withFactor(10);
+    act(() => {
+      live.commit([{ id: 'draft', rule: second }]);
+    });
+    expect(lane()?.dataset['fresh']).toBe('updating');
+    expect(lane()?.getAttribute('aria-busy')).toBe('true');
+    expect(document.querySelector<HTMLElement>('[data-backtest-figures]')?.dataset['fresh']).toBe(
+      'updating',
+    );
+    act(() => {
+      sim.release();
+    });
+    await frame();
+    expect(lane()?.dataset['fresh']).toBe('current');
+    expect(lane()?.getAttribute('aria-busy')).toBe('false');
+    expect(live.snapshot().result?.figures.get('draft')).toEqual(want(second));
+    // A burn condition has no line and no handle (07).
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(document.querySelector('[data-alert-line]')).toBeNull();
+  });
 });
+
+const NO_CONTEXT: FiguresContext = {
+  history: { available: false },
+  routing: null,
+  ruleLabels: {},
+  notify: false,
+};
+
+/** A real engine whose results reach the page only on `release` (a held delivery). */
+class HeldSim implements SimEngine {
+  private shown: SimResult | null = null;
+  private readonly subs = new Set<() => void>();
+  constructor(private readonly inner: SimEngine) {}
+  get status(): SimEngine['status'] {
+    return this.inner.status;
+  }
+  run(rules: readonly SimRule[]): void {
+    this.inner.run(rules);
+  }
+  setContext(ctx: FiguresContext): void {
+    this.inner.setContext(ctx);
+  }
+  frame(): Promise<readonly SeriesFrame[]> {
+    return this.inner.frame();
+  }
+  subscribe(cb: () => void): () => void {
+    this.subs.add(cb);
+    return () => {
+      this.subs.delete(cb);
+    };
+  }
+  latest(): SimResult | null {
+    return this.shown;
+  }
+  dispose(): void {
+    this.inner.dispose();
+  }
+  /** Delivers the engine's latest result. */
+  release(): void {
+    this.shown = this.inner.latest();
+    for (const cb of [...this.subs]) cb();
+  }
+}

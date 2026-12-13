@@ -2,8 +2,6 @@
  * The backtest's fetch, join and context (#578 §4.1, §4.2; T16 §4.5, ALR-011) and the
  * simulation's inputs over joined data.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
@@ -22,19 +20,20 @@ import {
 import { ApiContext } from '../app/providers';
 import type { RangeResult } from '../data/decode';
 import { C0 } from '../test/rangeFixtures';
+import { liveData, liveFirings, liveFixture, liveSpec, LIVE_STEP, LIVE_T0 } from '../test/liveBurn';
 import { coreRule, mulberry32, oneSeries, randomData, statesOf, T0 } from '../test/backtestSynth';
 import {
   chunksOf,
-  coreRuleOf,
   fetchBacktest,
   joinChunks,
+  leadNeedMs,
+  MAX_LEAD_TICKS,
   useBacktest,
   useBacktestContext,
   type ContextInputs,
 } from './backtest';
 import { prepare, simulate, simulateNaive, tickInputs, type BacktestData } from './core/simulate';
 import { draftFromSpec, emptyDraft, type RuleDraft } from './draft';
-import type { AlertRuleSpec } from './spec';
 
 const MIN = 60_000;
 const DAY = 1_440 * MIN;
@@ -583,15 +582,195 @@ describe('backtest hook context states (review r1 #1)', () => {
   });
 });
 
-describe('SLO burn until its lead is read (#684 part 2)', () => {
-  it('an SLO burn draft has no backtest yet', () => {
-    const fixture = JSON.parse(
-      readFileSync(join(process.cwd(), '../wire/fixtures/alert-rule-spec/slo-burn.json'), 'utf8'),
-    ) as { valid: { spec: AlertRuleSpec }[] };
-    const spec = fixture.valid[0]?.spec;
-    if (spec === undefined) throw new Error('no SLO burn fixture');
-    // The burn windows need history before the window (the lead), which the hook does not read
-    // yet: simulating the raw series as burn scores would be wrong.
-    expect(coreRuleOf(draftFromSpec(spec))).toBe('unsupported');
+describe('SLO burn lead (#684 §4.4)', () => {
+  const HOUR = 60 * MIN;
+  it('lead ladder cap', () => {
+    // The smallest rung of 1 h, 6 h, 1 d, 3 d, 7 d at or above the longest window, within
+    // 10 000 ticks; else the longest window exactly.
+    const ticks = (longestMs: number, iv: number) => leadNeedMs(longestMs, iv) / iv;
+    expect(MAX_LEAD_TICKS).toBe(10_000);
+    expect(ticks(5 * MIN, MIN)).toBe(60);
+    expect(ticks(HOUR, MIN)).toBe(60);
+    expect(ticks(2 * HOUR, MIN)).toBe(360);
+    expect(ticks(3 * DAY, MIN)).toBe(4_320);
+    // The 7 d rung is 10 080 ticks at 1 m: over the cap, so 4 d exactly.
+    expect(ticks(4 * DAY, MIN)).toBe(5_760);
+    expect(ticks(6 * DAY + 22 * HOUR + 40 * MIN, MIN)).toBe(10_000);
+    expect(ticks(3 * DAY, 30_000)).toBe(8_640);
+  });
+
+  function burnDraft(long: string): RuleDraft {
+    const base = emptyDraft('demo', 'demo', 'payments');
+    return {
+      ...base,
+      title: '',
+      queries: [{ ref: 'A', kind: 'query', text: 'ratio' }],
+      condition: {
+        ...base.condition,
+        type: 'sloBurn',
+        ref: 'A',
+        objective: '99.9',
+        windows: [
+          { long, short: '5m', factor: '14.4' },
+          { long: '6h', short: '30m', factor: '6' },
+        ],
+      },
+      interval: '1m',
+      for: '0',
+    };
+  }
+
+  function harness(answer: (req: BacktestChunkRequest) => BacktestChunk) {
+    const api = new StubApi();
+    const calls: BacktestChunkRequest[] = [];
+    vi.spyOn(api, 'backtestChunk').mockImplementation((req) => {
+      calls.push(req);
+      return Promise.resolve(answer(req));
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        ApiContext.Provider,
+        { value: api },
+        createElement(QueryClientProvider, { client: qc }, children),
+      );
+    return { wrapper, calls };
+  }
+
+  it('lead fetch', async () => {
+    const W = { fromMs: T0 + 7 * DAY, toMs: T0 + 14 * DAY - MIN };
+    const { wrapper, calls } = harness((req) =>
+      req.to < W.fromMs
+        ? stubBacktestChunk(req, 0, [{ k: 'a' }, { k: 'z' }], (s) => (s === 0 ? 0.002 : 0.5))
+        : stubBacktestChunk(req, 0, [{ k: 'a' }, { k: 'b' }], () => 0.0005),
+    );
+    const leads = () => calls.filter((c) => c.to < W.fromMs);
+    const mains = () => calls.filter((c) => c.from >= W.fromMs);
+    const { result, rerender } = renderHook(
+      ({ long }: { long: string }) => useBacktest(burnDraft(long), 'payments', null, W),
+      { wrapper, initialProps: { long: '1h' } },
+    );
+    await waitFor(() => {
+      expect(result.current.figures).not.toBeNull();
+    });
+    // One lead read of the 6 h rung, outside the window's ticks; two window chunks.
+    expect(leads().map((c) => [c.from, c.to])).toEqual([[W.fromMs - 6 * HOUR, W.fromMs - 1]]);
+    expect(mains()).toHaveLength(2);
+    const d = result.current.data;
+    expect(d?.lead).toBe(360);
+    expect(d?.n).toBe(360 + 10_080);
+    expect(d?.startMs).toBe(W.fromMs - 6 * HOUR);
+    // The lead-only series is dropped; a's lead is its lead read's.
+    expect(d?.series.map((s) => s.labels)).toEqual([{ k: 'a' }, { k: 'b' }]);
+    expect(d?.series[0]?.values[0]).toBe(0.002);
+    expect(d?.series[0]?.values[360]).toBe(0.0005);
+    expect(Number.isNaN(d?.series[1]?.values[0])).toBe(true);
+    expect(result.current.problem).toBeNull();
+    const engineData = d;
+
+    // 1h → 2h: the longest is still 6 h: no read, the same data, the rule re-run.
+    rerender({ long: '2h' });
+    await waitFor(() => {
+      expect(result.current.rule?.cond.windows?.[0]?.longTicks).toBe(120);
+    });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(calls).toHaveLength(3);
+    expect(result.current.data).toBe(engineData);
+    expect(result.current.figures).not.toBeNull();
+
+    // 2h → 1d: the lead is too short: no backtest until one lead read of the 1 d rung.
+    rerender({ long: '1d' });
+    expect(result.current.problem).toBe('unsupported');
+    expect(result.current.figures).toBeNull();
+    await waitFor(
+      () => {
+        expect(result.current.data?.lead).toBe(1_440);
+      },
+      { timeout: 3_000 },
+    );
+    expect(leads().map((c) => c.from)).toEqual([W.fromMs - 6 * HOUR, W.fromMs - DAY]);
+    expect(mains()).toHaveLength(2);
+    await waitFor(() => {
+      expect(result.current.figures).not.toBeNull();
+    });
+    expect(result.current.problem).toBeNull();
+    const longer = result.current.data;
+
+    // 1d → 6h: the held lead covers it: no read.
+    rerender({ long: '6h' });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(calls).toHaveLength(4);
+    expect(result.current.data).toBe(longer);
+    expect(result.current.problem).toBeNull();
+  });
+
+  it('no backtest while the lead is missing', async () => {
+    const W = { fromMs: T0 + DAY, toMs: T0 + 2 * DAY - MIN };
+    const held: (() => void)[] = [];
+    const api = new StubApi();
+    vi.spyOn(api, 'backtestChunk').mockImplementation(
+      (req) =>
+        new Promise((resolve) => {
+          const answer = stubBacktestChunk(req, 0, [{ k: 'a' }], () => 0.0005);
+          if (req.to < W.fromMs) {
+            held.push(() => {
+              resolve(answer);
+            });
+          } else resolve(answer);
+        }),
+    );
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        ApiContext.Provider,
+        { value: api },
+        createElement(QueryClientProvider, { client: qc }, children),
+      );
+    const { result } = renderHook(() => useBacktest(burnDraft('1h'), 'payments', null, W), {
+      wrapper,
+    });
+    await waitFor(() => {
+      expect(held).toHaveLength(1);
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(result.current.problem).toBe('unsupported');
+    expect(result.current.rule).toBeNull();
+    expect(result.current.figures).toBeNull();
+    act(() => {
+      held[0]?.();
+    });
+    await waitFor(() => {
+      expect(result.current.figures).not.toBeNull();
+    });
+    expect(result.current.problem).toBeNull();
+  });
+
+  it('live fixture through the lead (#684 §5, issue AC 1)', async () => {
+    const fx = liveFixture();
+    const W = {
+      fromMs: LIVE_T0 + fx.lead * LIVE_STEP,
+      toMs: LIVE_T0 + (fx.ticks - 1) * LIVE_STEP,
+    };
+    const values = liveData(fx).series.map((s) => s.values);
+    const { wrapper, calls } = harness((req) =>
+      stubBacktestChunk(
+        req,
+        0,
+        fx.series.map((s) => s.labels),
+        (s, t) => values[s]?.[(t - LIVE_T0) / LIVE_STEP] ?? NaN,
+      ),
+    );
+    const draft = { ...draftFromSpec(liveSpec(fx)), title: '' };
+    const { result } = renderHook(() => useBacktest(draft, 'payments', null, W), { wrapper });
+    await waitFor(() => {
+      expect(result.current.figures).not.toBeNull();
+    });
+    // The 6 h rung is the fixture's lead exactly.
+    expect(calls.filter((c) => c.to < W.fromMs).map((c) => c.from)).toEqual([LIVE_T0]);
+    const markers = [...(result.current.figures?.markers ?? [])].sort(
+      (a, b) => a.t - b.t || a.series - b.series,
+    );
+    expect(markers).toEqual(liveFirings(fx));
+    expect(result.current.figures?.fired).toBe(liveFirings(fx).length);
   });
 });

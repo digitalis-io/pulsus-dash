@@ -34,6 +34,15 @@ import { ruleKey, type SimResult } from './sim/types';
 import { sha256Hex } from './links/sha256';
 import { durationMs, previewDraft } from './preview';
 
+/** The most ticks of an SLO burn rule's lead (#684 §4.4): outside `MAX_TICKS`. */
+export const MAX_LEAD_TICKS = 10_000;
+
+/** The lead an SLO burn rule reads: stub. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- a stub until the lead lands
+export function leadNeedMs(_longestMs: number, _intervalMs: number): number {
+  return 0;
+}
+
 /** The most ticks a backtest window has. */
 export const MAX_TICKS = 50_000;
 /** The most ticks of one chunk. */

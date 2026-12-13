@@ -15,10 +15,18 @@ export interface WireRule {
   severity: string;
   spec: {
     title: string;
+    kind?: string;
     severity: string;
     for: string;
     queries: { ref: string; lang: string; text: string; planStepMs?: number }[];
-    condition: { type: string; ref?: string; op?: string; value?: number };
+    condition: {
+      type: string;
+      ref?: string;
+      op?: string;
+      value?: number;
+      objective?: number;
+      windows?: { long: string; short: string; factor: number }[];
+    };
     filters?: { label: string; value: string }[];
     links?: {
       board: string;
