@@ -123,3 +123,71 @@ describe('stub link lifecycle (#674 §3.5)', () => {
     });
   });
 });
+
+describe('stub paused create, pause and resume, and the pin route (#627 §3.2)', () => {
+  it('creates paused with the key bound to the flag; pause and resume move the ETag only', async () => {
+    const api = new StubApi();
+    const r = await api.createAlertRule(BASE, 'k-1', { paused: true });
+    expect(r).toMatchObject({ paused: true, version: 1, etag: '1' });
+    expect((await api.createAlertRule(BASE, 'k-1', { paused: true })).replayed).toBe(true);
+    const reused = await rejection(api.createAlertRule(BASE, 'k-1'));
+    expect(reused).toMatchObject({ kind: 'conflict' });
+    const list = await api.listAlertRules({});
+    expect(list.items[0]).toMatchObject({ paused: true, state: 'paused' });
+    const resumed = await api.resumeAlertRule(r.uid, '1');
+    expect(resumed).toMatchObject({
+      changed: true,
+      rule: { paused: false, version: 1, etag: '2' },
+    });
+    expect((await api.resumeAlertRule(r.uid, '2')).changed).toBe(false);
+    expect(await rejection(api.pauseAlertRule(r.uid, '1'))).toBeInstanceOf(RuleConflictError);
+    const saved = await api.saveAlertRule(r.uid, '2', { ...BASE, severity: 'SEV1' });
+    expect(saved.rule).toMatchObject({ version: 2, etag: '3', paused: false });
+  });
+
+  it('pins to a chart, to a new chart, and refuses in the route’s order', async () => {
+    const api = new StubApi();
+    const b = await api.createBoard('demo', boardSpec('rate(x[5m])'));
+    const r = await api.createAlertRule(BASE);
+    const existing = await api.pinAlertRuleLink(r.uid, '1', {
+      board: b.uid,
+      panel: 'p-1',
+      refs: ['A'],
+    });
+    expect(existing.rule.version).toBe(2);
+    expect(existing.rule.linkStatus[0]).toMatchObject({ panel: 'p-1', state: 'inSync' });
+    const dup = await rejection(
+      api.pinAlertRuleLink(r.uid, '2', { board: b.uid, panel: 'p-1', refs: ['A'] }),
+    );
+    expect(dup).toMatchObject({ fields: [{ messageKey: 'rule.pin.duplicate' }] });
+    const fresh = await api.pinAlertRuleLink(r.uid, '2', { board: b.uid, newPanel: true });
+    const board = await api.getBoard('demo', b.uid);
+    expect(board.version).toBe(b.version + 1);
+    const added = board.spec.panels.find((x) => /^al-[a-z0-9]{8}$/.test(x.id));
+    expect(added).toMatchObject({
+      title: BASE.title,
+      vis: { kind: 'line' },
+      query: { lang: 'promql', text: 'rate(x[5m])' },
+      grid: { x: 0, y: 8, w: 12, h: 8 },
+    });
+    expect(fresh.rule.linkStatus[1]).toMatchObject({ panel: added?.id, state: 'inSync' });
+    expect(fresh.rule.spec.links?.[1]?.source.boardVersion).toBe(board.version);
+    const gone = await rejection(
+      api.pinAlertRuleLink(r.uid, '3', { board: 'nope', panel: 'p-1', refs: ['A'] }),
+    );
+    expect(gone).toMatchObject({ fields: [{ messageKey: 'rule.pin.board.unknown' }] });
+    const logs = await api.createAlertRule({
+      ...BASE,
+      queries: [{ ref: 'B', lang: 'logql', text: '{app="x"}' }],
+      condition: { type: 'threshold', ref: 'B', op: 'above', value: 1 },
+    });
+    const lang = await rejection(
+      api.pinAlertRuleLink(logs.uid, '1', { board: b.uid, panel: 'p-1', refs: ['B'] }),
+    );
+    expect(lang).toMatchObject({ fields: [{ messageKey: 'rule.pin.lang.mismatch' }] });
+    const ref = await rejection(
+      api.pinAlertRuleLink(logs.uid, '1', { board: b.uid, newPanel: true }),
+    );
+    expect(ref).toMatchObject({ fields: [{ messageKey: 'rule.pin.newPanel.ref' }] });
+  });
+});

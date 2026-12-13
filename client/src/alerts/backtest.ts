@@ -524,9 +524,14 @@ function useLeadMs(key: string, need: number, active: boolean): number {
   return mine === 0 ? need : mine;
 }
 
-/** Options of a backtest: `preview` overrides `previewDraft(draft)` in the data key and body. */
+/**
+ * Options of a backtest: `preview` overrides `previewDraft(draft)` in the data key and body;
+ * `enabled` false reads nothing (default true; #627: a draft whose queries have not run, or a
+ * condition the editor does not simulate).
+ */
 export interface BacktestOptions {
   readonly preview?: PreviewDraft;
+  readonly enabled?: boolean;
 }
 
 /**
@@ -565,7 +570,7 @@ export function useBacktestData(
   const burnTicks = rule === null ? 0 : longestTicks(rule.cond);
   const need =
     burnTicks > 0 && intervalMs !== null ? leadNeedMs(burnTicks * intervalMs, intervalMs) : 0;
-  const enabled = intervalMs !== null && !tooMany && ownerTeam !== '';
+  const enabled = (opts.enabled ?? true) && intervalMs !== null && !tooMany && ownerTeam !== '';
   const base = { draft: pd, ownerTeam, ruleUid, window, intervalMs: intervalMs ?? 1 };
   const dataKey = [
     'backtest',
