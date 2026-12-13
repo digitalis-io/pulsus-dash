@@ -94,8 +94,9 @@ describe('conditions UI (#528 §4.1, §4.5, ALR-100)', () => {
     const view = render(<BurnHost />);
     await user.click(screen.getByRole('radio', { name: 'SLO burn' }));
     expect(screen.getByRole('textbox', { name: 'Objective' })).toHaveProperty('value', '99.9');
-    const col = (name: string) =>
-      screen.getAllByRole('textbox', { name }).map((el) => (el as HTMLInputElement).value);
+    const cells = (name: string) =>
+      screen.getAllByRole('textbox', { name: new RegExp(`^${name} \\d$`) });
+    const col = (name: string) => cells(name).map((el) => (el as HTMLInputElement).value);
     expect(col('Long window')).toEqual(['1h', '6h']);
     expect(col('Short window')).toEqual(['5m', '30m']);
     expect(col('Factor')).toEqual(['14.4', '6']);
@@ -111,9 +112,11 @@ describe('conditions UI (#528 §4.1, §4.5, ALR-100)', () => {
     await user.click(screen.getByRole('button', { name: 'Add window' }));
     expect(col('Long window')).toHaveLength(4);
     expect(screen.queryByRole('button', { name: 'Add window' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Remove window 4' }));
+    await user.click(screen.getByRole('button', { name: 'Remove window 3' }));
+    expect(col('Long window')).toEqual(['1d', '3d']);
 
-    const long0 = screen.getAllByRole('textbox', { name: 'Long window' })[0];
-    if (long0 === undefined) throw new Error('no row');
+    const long0 = screen.getByRole('textbox', { name: 'Long window 1' });
     await user.clear(long0);
     await user.type(long0, '90s');
     expect(screen.getByText('Use a whole number of intervals')).toBeTruthy();
@@ -126,6 +129,6 @@ describe('conditions UI (#528 §4.1, §4.5, ALR-100)', () => {
     const tg = errorTarget('/condition/windows/1/factor', emptyDraft('demo', 'demo', ''));
     if (tg === null) throw new Error('no target');
     focusTarget(screen.getByTestId('root'), targetKey(tg));
-    expect(document.activeElement).toBe(screen.getAllByRole('textbox', { name: 'Factor' })[1]);
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Factor 2' }));
   });
 });

@@ -121,6 +121,24 @@ export const DEFAULT_OP: Readonly<Record<ConditionType, string>> = {
   sloBurn: '',
 };
 
+/** The SLO burn presets (#684 §3.4): Page, the fast pairs; Ticket, the slow ones. */
+export const BURN_PRESETS: Readonly<Record<'page' | 'ticket', readonly DraftBurnWindow[]>> = {
+  page: [
+    { long: '1h', short: '5m', factor: '14.4' },
+    { long: '6h', short: '30m', factor: '6' },
+  ],
+  ticket: [
+    { long: '1d', short: '2h', factor: '3' },
+    { long: '3d', short: '6h', factor: '1' },
+  ],
+};
+
+/** The objective an SLO burn condition starts with, in per cent. */
+export const DEFAULT_OBJECTIVE = '99.9';
+
+/** The most window pairs of an SLO burn condition. */
+export const MAX_BURN_WINDOWS = 4;
+
 /** The annotation rows a new rule starts with. */
 export const DEFAULT_ANNOTATIONS: readonly string[] = ['summary', 'description', 'runbook_url'];
 
@@ -194,7 +212,9 @@ const rows = (
 
 function conditionOf(c: RuleCondition, fallbackRef: QueryRef): DraftCondition {
   const type: ConditionType =
-    c.type === 'range' || c.type === 'change' || c.type === 'noData' ? c.type : 'threshold';
+    c.type === 'range' || c.type === 'change' || c.type === 'noData' || c.type === 'sloBurn'
+      ? c.type
+      : 'threshold';
   return {
     type,
     ref: isRef(c.ref) ? c.ref : fallbackRef,
@@ -205,8 +225,12 @@ function conditionOf(c: RuleCondition, fallbackRef: QueryRef): DraftCondition {
     by: numText(c.by),
     byMode: c.byMode === 'percent' ? 'percent' : 'absolute',
     over: c.over ?? EMPTY_CONDITION.over,
-    objective: '',
-    windows: [],
+    objective: numText(c.objective),
+    windows: (c.windows ?? []).map((w) => ({
+      long: w.long,
+      short: w.short,
+      factor: String(w.factor),
+    })),
   };
 }
 
@@ -336,19 +360,34 @@ function rowErrors(list: 'labels' | 'annotations', rs: readonly Row[]): FieldErr
   return out;
 }
 
+/** The problem of a number as typed: blank or not a number; null when it reads. */
+function numberError(text: string, pointer: string): FieldError | null {
+  const v = parseNumber(text);
+  if (v === null) return { pointer, messageKey: 'alerts.number.required' };
+  if (v === 'invalid') return { pointer, messageKey: 'alerts.number.invalid' };
+  return null;
+}
+
 /**
  * The draft's own problems, before any spec is built (§3.2): each number its condition type
- * needs (blank → `alerts.number.required`, not a number → `alerts.number.invalid`), a row value
- * without a name and a repeated row name. Empty when the spec can be built.
+ * needs (blank → `alerts.number.required`, not a number → `alerts.number.invalid`; an SLO burn
+ * condition's objective and each pair's factor), a row value without a name and a repeated row
+ * name. Empty when the spec can be built.
  */
 export function checkDraft(d: RuleDraft): FieldError[] {
   const out: FieldError[] = [];
-  for (const f of NUMBERS[d.condition.type]) {
-    const v = parseNumber(d.condition[f]);
-    if (v === null) out.push({ pointer: `/condition/${f}`, messageKey: 'alerts.number.required' });
-    else if (v === 'invalid') {
-      out.push({ pointer: `/condition/${f}`, messageKey: 'alerts.number.invalid' });
-    }
+  const c = d.condition;
+  for (const f of NUMBERS[c.type]) {
+    const e = numberError(c[f], `/condition/${f}`);
+    if (e !== null) out.push(e);
+  }
+  if (c.type === 'sloBurn') {
+    const e = numberError(c.objective, '/condition/objective');
+    if (e !== null) out.push(e);
+    c.windows.forEach((w, i) => {
+      const fe = numberError(w.factor, `/condition/windows/${String(i)}/factor`);
+      if (fe !== null) out.push(fe);
+    });
   }
   return [...out, ...rowErrors('labels', d.labels), ...rowErrors('annotations', d.annotations)];
 }
@@ -377,7 +416,12 @@ function conditionSpec(c: DraftCondition): RuleCondition {
     case 'noData':
       return { type: 'noData', ref: c.ref, over: c.over };
     case 'sloBurn':
-      return { type: 'sloBurn', ref: c.ref };
+      return {
+        type: 'sloBurn',
+        ref: c.ref,
+        objective: num(c.objective),
+        windows: c.windows.map((w) => ({ long: w.long, short: w.short, factor: num(w.factor) })),
+      };
   }
 }
 
@@ -389,6 +433,15 @@ function rowMap(rs: readonly Row[]): Record<string, string> | undefined {
   const kept = rs.filter((r) => !emptyRow(r));
   return kept.length === 0 ? undefined : Object.fromEntries(kept.map((r) => [r.name, r.value]));
 }
+
+/** The rule kind of each condition type. */
+const KIND_OF: Readonly<Record<ConditionType, string>> = {
+  threshold: 'threshold',
+  range: 'threshold',
+  change: 'threshold',
+  noData: 'absence',
+  sloBurn: 'sloBurn',
+};
 
 /** The spec of a draft `checkDraft` accepted (§3.2): only the members the draft sets. */
 export function specFromDraft(d: RuleDraft): AlertRuleSpec {
@@ -406,7 +459,7 @@ export function specFromDraft(d: RuleDraft): AlertRuleSpec {
     title: d.title,
     ownerTeam: d.ownerTeam,
     ...(d.tenant === undefined ? {} : { tenant: d.tenant }),
-    kind: d.condition.type === 'noData' ? 'absence' : 'threshold',
+    kind: KIND_OF[d.condition.type],
     queries,
     condition: conditionSpec(d.condition),
     interval: d.interval,

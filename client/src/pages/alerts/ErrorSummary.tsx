@@ -55,7 +55,22 @@ const CONDITION_LABEL: Readonly<Record<string, AlertsMessageId>> = {
   ref: 'alerts.condition.ref',
   op: 'alerts.condition.op',
   type: 'alerts.condition.type',
+  objective: 'alerts.burn.objective',
+  windows: 'alerts.burn.windows',
 };
+
+/** An SLO burn pair's cell, `windows.<i>.<long|short|factor>`, as its field is labelled. */
+function burnCellLabel(field: string): string | null {
+  const m = /^windows\.(\d+)\.(long|short|factor)$/.exec(field);
+  if (m === null) return null;
+  const cell =
+    m[2] === 'short'
+      ? 'alerts.burn.short'
+      : m[2] === 'factor'
+        ? 'alerts.burn.factor'
+        : 'alerts.burn.long';
+  return ta(cell, { n: Number(m[1]) + 1 });
+}
 
 /** The visible name of a target, as its field is labelled. */
 export function targetLabel(tg: ErrorTarget, d: RuleDraft): string {
@@ -74,7 +89,7 @@ export function targetLabel(tg: ErrorTarget, d: RuleDraft): string {
     case 'queries':
       return ta('alerts.queries.title');
     case 'condition':
-      return ta(CONDITION_LABEL[tg.field] ?? 'alerts.condition.title');
+      return burnCellLabel(tg.field) ?? ta(CONDITION_LABEL[tg.field] ?? 'alerts.condition.title');
     case 'conditionCard':
       return ta('alerts.condition.title');
     case 'row': {
