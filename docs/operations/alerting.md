@@ -404,7 +404,7 @@ every replica reports the same values whatever its own clock; alert on `max`.
 | `dash_alerting_outbox_oldest_pending_seconds` | gauge | age of the oldest of them since it became visible |
 | `dash_alerting_delivery_jobs_pending` | gauge | unfinished delivery jobs |
 | `dash_alerting_delivery_oldest_due_seconds` | gauge | how long the oldest due unfinished job has waited (0 while none is due) |
-| `dash_alerting_incident_grouper_lag_seconds` | gauge | age of the oldest transition event the incident grouper has not read (above its cursor), over every organisation; about 2 minutes when healthy ([incident grouping](#incident-grouping)) |
+| `dash_alerting_incident_grouper_lag_seconds` | gauge | age of the oldest transition event the incident grouper has not read (above its cursor), over every organisation; 0 or a few seconds when healthy (an event read but held for the watermark is no longer counted) ([incident grouping](#incident-grouping)) |
 
 The incident grouper registers two counters on every replica (only the leader's move):
 `dash_alerting_incidents_opened_total` (incidents opened) and
@@ -939,9 +939,10 @@ WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unav
 ### Incident grouping
 
 The [grouper](../server/incidents.md) runs on the leader after the evaluator, delivery enabled or
-not. It folds each transition about 2 minutes (the lateness bound L) after its time, so
-`dash_alerting_incident_grouper_lag_seconds` sits near 120 while healthy and grows only when no
-leader runs or a visit keeps failing.
+not. It reads each transition event in the next pass and folds it about 2 minutes (the lateness
+bound L) after its time. `dash_alerting_incident_grouper_lag_seconds` (the oldest event it has not
+read yet) is 0 or a few seconds while healthy and grows only when no leader runs or a visit keeps
+failing.
 
 - **Lag growing.** Check that a leader exists ([no leader](#no-leader-or-leadership-flapping)) and
   look for `alerting_incident_grouper_failed` (`stage`, `org`, `error`): a visit that rolls back
