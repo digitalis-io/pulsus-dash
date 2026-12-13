@@ -27,15 +27,12 @@ const (
 )
 
 // RetentionDomainSpec is one domain of T11 Table 4.11a: its class grain, the classes an
-// organisation may choose now, the classes the schema supports but the API refuses until the next
-// release (staged: the previous release's status query counts only the default evaluation-health
-// class, #667), the default class and the converge units (a unit is a table, or the notification
-// job log with its members, which move together).
+// organisation may choose, the default class and the converge units (a unit is a table, or the
+// notification job log with its members, which move together).
 type RetentionDomainSpec struct {
 	Domain  RetentionDomain
 	Unit    RetentionUnit
 	Classes []int64
-	Staged  []int64
 	Default int64
 	Tables  []string
 }
@@ -46,16 +43,15 @@ type RetentionDomainSpec struct {
 var RetentionDomains = []RetentionDomainSpec{
 	{Domain: RetentionAlertHistory, Unit: RetentionMonth, Classes: []int64{3, 6, 13, 25, 37}, Default: 13,
 		Tables: []string{"alert_transitions", "notification_deliveries", "notification_jobs"}},
-	{Domain: RetentionEvalHealth, Unit: RetentionDay, Classes: []int64{30}, Staged: []int64{90}, Default: 30,
+	{Domain: RetentionEvalHealth, Unit: RetentionDay, Classes: []int64{30, 90}, Default: 30,
 		Tables: []string{"rule_eval_stats"}},
 }
 
-// The errors of a retention change: an unknown domain (404), a class the domain does not offer
-// (400) and a staged class (422, available from the next release).
+// The errors of a retention change: an unknown domain (404) and a class the domain does not offer
+// (400).
 var (
-	ErrRetentionDomain           = errors.New("unknown retention domain")
-	ErrRetentionClass            = errors.New("retention class not offered for the domain")
-	ErrRetentionClassUnavailable = errors.New("retention class available from the next release")
+	ErrRetentionDomain = errors.New("unknown retention domain")
+	ErrRetentionClass  = errors.New("retention class not offered for the domain")
 )
 
 // RetentionSpec returns the spec of a domain, or ErrRetentionDomain.
@@ -68,14 +64,10 @@ func RetentionSpec(d RetentionDomain) (RetentionDomainSpec, error) {
 	return RetentionDomainSpec{}, ErrRetentionDomain
 }
 
-// CheckClass returns nil for an offered class, ErrRetentionClassUnavailable for a staged one and
-// ErrRetentionClass otherwise.
+// CheckClass returns nil for an offered class and ErrRetentionClass otherwise.
 func (s RetentionDomainSpec) CheckClass(class int64) error {
-	switch {
-	case slices.Contains(s.Classes, class):
+	if slices.Contains(s.Classes, class) {
 		return nil
-	case slices.Contains(s.Staged, class):
-		return ErrRetentionClassUnavailable
 	}
 	return ErrRetentionClass
 }

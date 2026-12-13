@@ -30,7 +30,6 @@ const (
 	retentionRoute    = "/api/dash/v1/retention"
 	maxRetentionBody  = 1 << 10
 	msgRetentionClass = "retention class not offered for this domain"
-	msgRetentionLater = "retention class available from the next release"
 	msgRetentionNone  = "unknown retention domain"
 )
 
@@ -88,8 +87,8 @@ func toRetentionJSON(p core.RetentionPolicy) retentionPolicyJSON {
 	return out
 }
 
-// fail answers a service error: 404 for an unknown domain, 400 for a class not offered, 422 for a
-// staged class, 503 otherwise (logged unless cancelled).
+// fail answers a service error: 404 for an unknown domain, 400 for a class not offered, 503
+// otherwise (logged unless cancelled).
 func (a *retentionRoutes) fail(ctx context.Context, w http.ResponseWriter, op string, err error) {
 	switch {
 	case errors.Is(err, core.ErrRetentionDomain):
@@ -97,9 +96,6 @@ func (a *retentionRoutes) fail(ctx context.Context, w http.ResponseWriter, op st
 			Fields: &[]api.FieldError{{Pointer: "", MessageKey: "retention.domain.unknown"}}})
 	case errors.Is(err, core.ErrRetentionClass):
 		writeReqError(w, fieldError("/class", "retention.class.invalid", msgRetentionClass))
-	case errors.Is(err, core.ErrRetentionClassUnavailable):
-		WriteErrorBody(w, http.StatusUnprocessableEntity, api.ErrorBody{Code: api.Invalid, Message: msgRetentionLater,
-			Fields: &[]api.FieldError{{Pointer: "/class", MessageKey: "retention.class.unavailable"}}})
 	default:
 		if !errors.Is(err, context.Canceled) {
 			a.d.Logger.ErrorContext(ctx, "retention policy", "op", op, "error", err.Error(), "request_id", rcFrom(ctx).RequestID)

@@ -171,7 +171,7 @@ func TestRetentionDomainsMatchSQL(t *testing.T) {
 				if got := storetest.QueryInt(t, h.db.SuperURL, "SELECT pulsus_retention_default($1)", string(s.Domain)); got != s.Default {
 					t.Errorf("%s: SQL default %d, Go %d", s.Domain, got, s.Default)
 				}
-				for _, cls := range slices.Concat(s.Classes, s.Staged) {
+				for _, cls := range s.Classes {
 					if code := storetest.ExecCode(t, h.db.SuperURL, `INSERT INTO retention_policies (org_id, domain, rclass, changed_at) VALUES ($1, $2, $3, now())
 						ON CONFLICT (org_id, domain) DO UPDATE SET rclass = EXCLUDED.rclass`, uuid.UUID(a), string(s.Domain), cls); code != "" {
 						t.Errorf("%s class %d refused: %s", s.Domain, cls, code)
