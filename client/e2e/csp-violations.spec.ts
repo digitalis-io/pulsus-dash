@@ -487,16 +487,16 @@ test.describe('e2e:csp-violations (application workers)', () => {
       .filter({ has: page.getByRole('heading', { level: 3, name: 'Samples', exact: true }) });
     await expect(hist.locator('[data-hist-result="frame"]')).toHaveCount(1, { timeout: 60_000 });
     expect(workers.filter((w) => HIST_WORKER.test(w.url()))).toHaveLength(1);
-    // The samples the histogram binned: the fake's 1 000 series × the points of each grid.
+    // The samples the histogram binned: the fake's 4 200 series × the points of each grid.
     const reqs = (await fakeRequests(request, { transcript: 'app-worker-samples' })).filter((x) =>
       x.query.includes(run),
     );
     const samples = reqs.reduce(
-      (n, x) => n + 1000 * (Math.floor((Number(x.end) - Number(x.start)) / Number(x.step)) + 1),
+      (n, x) => n + 4200 * (Math.floor((Number(x.end) - Number(x.start)) / Number(x.step)) + 1),
       0,
     );
     info.annotations.push({ type: 'samples', description: String(samples) });
-    expect(samples).toBeGreaterThanOrEqual(500_000);
+    expect(samples).toBeGreaterThanOrEqual(900_000);
     expect(await page.evaluate(() => window.__cspViolations)).toEqual([]);
     expect(console).toEqual([]);
   });

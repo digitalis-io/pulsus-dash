@@ -6,6 +6,6 @@
     "status": 200,
     "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-app-worker-samples"},
     "delay_ms": 0,
-    "generate": {"series": 1000, "fn": "wave"}
+    "generate": {"series": 4200, "fn": "wave"}
   }
 }
