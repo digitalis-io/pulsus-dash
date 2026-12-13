@@ -418,16 +418,23 @@ interface LayerFrame {
   eventLabels: Box[];
 }
 
-/** The `layer.json` frame of gallery page `id` at the page's 1118×240, DPR 1. */
-function layerFrame(id: string): LayerFrame {
+/**
+ * The `layer.json` frame of gallery page `id` at the page's CSS width `w` (the canvas as the e2e
+ * viewport lays it out: 1164 since #305's shell, #687), 240 high, DPR 1.
+ */
+function layerFrame(id: string, w: number): LayerFrame {
   const rows = JSON.parse(readFileSync('../engine/fixtures/layer.json', 'utf8')) as {
     case: string;
     frames: LayerFrame[];
   }[];
   const f = rows
     .find((r) => r.case === id)
-    ?.frames.find((x) => x.w === 1118 && x.h === 240 && x.dpr === 1);
-  if (f === undefined) throw new Error(`layer.json: no 1118×240 frame of ${id}`);
+    ?.frames.find((x) => x.w === w && x.h === 240 && x.dpr === 1);
+  if (f === undefined) {
+    throw new Error(
+      `layer.json: no ${String(w)}×240 frame of ${id}: add the gallery page's size to scripts/engine-fixtures-layer.ts`,
+    );
+  }
   return f;
 }
 
@@ -614,7 +621,7 @@ test.describe('canvas2d parity (VIZ-001)', () => {
           if (a === undefined || ae === undefined || w === undefined || we === undefined) {
             throw new Error(id);
           }
-          const f = layerFrame(id);
+          const f = layerFrame(id, Math.round(a.img.w / c2.dpr));
           expect(a.plot, `${id} ${theme}: the fixture's plot`).toEqual([
             f.plot.x,
             f.plot.y,

@@ -294,6 +294,9 @@ export function layerRows(
     [300, 150, 2],
   ] as const;
   const withProbe = [...sizes, [800, 240, 1]] as const;
+  // #687: the gallery page's chart in the 1440 px wide e2e viewport (the shell of #305: a 212 px
+  // sidebar and 20 px page padding), where `canvas2d parity` reads the gallery's layer pages.
+  const onPage = [...sizes, [1164, 240, 1]] as const;
   const t = (value: number, state: Threshold['state']): Threshold => ({
     value,
     state,
@@ -314,7 +317,7 @@ export function layerRows(
       spec: e.spec as LayerCase['spec'],
       series: e.data.series ?? [],
       events: (e.events ?? []) as Marker[],
-      sizes,
+      sizes: onPage,
     };
   };
   const cases: LayerCase[] = [
