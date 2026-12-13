@@ -624,8 +624,8 @@ function AlertWindow(
 
 const DAY_MS = 86_400_000;
 /** The kinds the alert core evaluates, and the conditions it does not (T16 §4.5). */
-const SIMULATED_KINDS: ReadonlySet<string> = new Set(['threshold', 'absence']);
-const UNSIMULATED: ReadonlySet<string> = new Set(['anomaly', 'sloBurn']);
+const SIMULATED_KINDS: ReadonlySet<string> = new Set(['threshold', 'absence', 'sloBurn']);
+const UNSIMULATED: ReadonlySet<string> = new Set(['anomaly']);
 const SPAN_DAYS: Readonly<Record<BacktestSpan, number>> = { '1d': 1, '7d': 7, '30d': 30 };
 const SPANS: readonly BacktestSpan[] = ['1d', '7d', '30d'];
 
@@ -672,8 +672,8 @@ function useDrawerBacktest(
   update: (patch: Partial<RuleDraft>) => void,
 ) {
   const uid = head?.uid ?? null;
-  // A saved rule of a kind or condition the core cannot simulate (anomaly, SLO burn #684,
-  // composite…): the draft shows it as a threshold, so the head says so.
+  // A saved rule of a kind or condition the core cannot simulate (anomaly, composite…): the draft
+  // shows it as a threshold, so the head says so. SLO burn simulates over its lead (#684 §4.4).
   const unsupported =
     head !== null &&
     (!SIMULATED_KINDS.has(head.spec.kind) || UNSIMULATED.has(head.spec.condition.type));
