@@ -3,13 +3,16 @@
  * as a save of `links`, the dirty guard and the 409 rounds that re-apply the intent on the rule as
  * it is now.
  */
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryHash } from '../../alerts/links/hash';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { StubApi } from '../../api/StubApi';
 import { RuleConflictError, type DataPanelSpec } from '../../api/types';
 import { defaultSeed } from '../../api/stubData';
+import { ApiContext } from '../../app/providers';
+import { PinDialog } from './PinDialog';
 import { engineWrapper, stubBoard } from '../../test/boardTestKit';
 import { fakeEngine } from '../../test/fakeEngine';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
@@ -328,5 +331,31 @@ describe('pin and detach (#528, ALR-101)', () => {
     await user.click(within(dialog).getByRole('button', { name: /Board/ }));
     await user.click(await screen.findByRole('option', { name: 'Checkout overview' }));
     expect(await within(dialog).findByRole('radio', { name: /Error ratio/ })).toBeTruthy();
+  });
+});
+
+describe('pin dialog of a managed rule (#672 §4.3, ALR-103)', () => {
+  it('Pin dialog shows managed', async () => {
+    const api = stub();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <ApiContext.Provider value={api}>
+        <QueryClientProvider client={qc}>
+          <PinDialog
+            tenant="demo"
+            spec={SPEC}
+            managedBy="git:ops"
+            onCancel={() => undefined}
+            onPin={() => undefined}
+          />
+        </QueryClientProvider>
+      </ApiContext.Provider>,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Pin to a board' });
+    const badge = dialog.querySelector<HTMLElement>('[data-managed-badge]');
+    expect(badge).not.toBeNull();
+    expect(badge).toHaveTextContent('Managed by Git · Propose change');
+    const pin = within(dialog).getByRole('button', { name: 'Pin' });
+    expect(pin.hasAttribute('disabled') || pin.getAttribute('aria-disabled') === 'true').toBe(true);
   });
 });

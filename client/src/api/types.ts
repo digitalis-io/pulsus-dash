@@ -427,7 +427,10 @@ export type AlertRuleSummary = S['AlertRuleSummary'];
  */
 export type AlertRuleListItem = Omit<AlertRuleSummary, 'links'> &
   Partial<
-    Pick<S['AlertRuleListItem'], 'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus' | 'ownerTeam'>
+    Pick<
+      S['AlertRuleListItem'],
+      'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus' | 'ownerTeam' | 'managedBy'
+    >
   > & {
     /**
      * The rule's stored links and their distinct boards (#529), its links drifted and unlinked and
@@ -604,6 +607,22 @@ export class RuleManagedError extends ApiError {
   constructor(message = 'alert rule is managed from its source') {
     super('conflict', message);
     this.name = 'RuleManagedError';
+  }
+}
+
+/**
+ * An export over its limits (422 `too_broad`, #672 §3.3): `export.tooMany` (more than `max` rules,
+ * `count` of them) or `export.tooLarge` (the YAML would exceed `max` bytes; `count` rules).
+ */
+export class ExportTooBroadError extends ApiError {
+  constructor(
+    readonly reason: 'export.tooMany' | 'export.tooLarge',
+    readonly count: number,
+    readonly max: number,
+    message = 'the export is too broad',
+  ) {
+    super('tooBroad', message);
+    this.name = 'ExportTooBroadError';
   }
 }
 

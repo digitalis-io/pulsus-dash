@@ -284,6 +284,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/rules/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Every live rule the caller can read matching the list's filters (q, link, board, team, folder, kind, severity, state) as one canonical YAML stream (#672, ALR-103, T11 §4.9): a kind AlertRule document per rule (apiVersion dash.pulsus.io/v1, metadata uid and folder uid, the head spec), by uid in byte order; no rules is an empty body. Read in one READ ONLY snapshot (5 s statements, 20 s in all); only readable rules are exported and counted (T11-024, #530). Titles are not redacted. At most 500 rules and 16 MiB. The static path is matched before {uid}. Hand-written handler; excluded from server generation. */
+        get: operations["exportAlertRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/rules/preview": {
         parameters: {
             query?: never;
@@ -2190,6 +2207,10 @@ export interface components {
             schemaVersion: number;
             spec: components["schemas"]["AlertRuleSpec"];
             linkStatus: components["schemas"]["RuleLinkStatus"][];
+            /** @description The uid of the rule's folder (#672): its YAML document's metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release */
+            folder?: string;
+            /** @description The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019) */
+            managedBy?: string;
         };
         AlertRuleList: {
             items: components["schemas"]["AlertRuleListItem"][];
@@ -2235,6 +2256,8 @@ export interface components {
             lastEvalAt?: components["schemas"]["EpochMs"];
             /** @enum {string} */
             lastEvalStatus?: "ok" | "error" | "noData";
+            /** @description The source that manages the rule (#672): git:<repo> or terraform; absent when none */
+            managedBy?: string;
         };
         /** @description A list row's links (#529): its stored link rows and their distinct boards; its rows drifted and unlinked, and the reason of its first unlinked row by (board, panel) (#579; a previous release sends none of the three). */
         AlertRuleListLinks: {
@@ -4880,6 +4903,80 @@ export interface operations {
             };
         };
     };
+    exportAlertRules: {
+        parameters: {
+            query?: {
+                /** @description As the list's q */
+                q?: string;
+                link?: "linked" | "standalone" | "unlinked" | "drifted";
+                /** @description A linked board uid */
+                board?: string;
+                /** @description The head spec's ownerTeam, exact */
+                team?: string;
+                /** @description The uid of the rule's folder, exact */
+                folder?: string;
+                /** @description Comma-separated AlertRuleSpec.kind values */
+                kind?: string;
+                /** @description Comma-separated severities SEV1–SEV4 */
+                severity?: string;
+                /** @description Comma-separated rule states */
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rules as canonical YAML documents */
+            200: {
+                headers: {
+                    /** @description attachment; filename="alert-rules.yaml" */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/yaml": string;
+                };
+            };
+            /** @description Invalid q, link, board, team, folder, kind, severity or state, the first in that order (rules.<name>.invalid), or limit or cursor sent (rules.limit.unexpected, rules.cursor.unexpected) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description scope_denied: the data scope is restricted (as the list) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description too_broad: more than 500 rules match (hint reason export.tooMany, count, max 500), or the YAML would exceed 16 MiB (hint reason export.tooLarge, count, maxBytes 16777216); narrow the filters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store or authoriser unavailable, the 20 s deadline passed, or a rule saved by a newer server version */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     previewAlertRule: {
         parameters: {
             query?: never;
@@ -5187,13 +5284,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Rule changed since it was read */
+            /** @description Rule changed since it was read (with current), or managed from its source (hint reason managed, T11-019) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AlertRuleConflict"];
+                    "application/json": components["schemas"]["AlertRuleConflict"] | components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description Request body too large */
@@ -5272,13 +5369,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Rule changed since it was read */
+            /** @description Rule changed since it was read (with current), or managed from its source (hint reason managed, T11-019) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AlertRuleConflict"];
+                    "application/json": components["schemas"]["AlertRuleConflict"] | components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description If-Match is required */
@@ -5446,13 +5543,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Rule changed since it was read */
+            /** @description Rule changed since it was read (with current), or managed from its source (hint reason managed, T11-019) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AlertRuleConflict"];
+                    "application/json": components["schemas"]["AlertRuleConflict"] | components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description If-Match is required */
@@ -5526,13 +5623,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Rule changed since it was read */
+            /** @description Rule changed since it was read (with current), or managed from its source (hint reason managed, T11-019) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AlertRuleConflict"];
+                    "application/json": components["schemas"]["AlertRuleConflict"] | components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description If-Match is required */

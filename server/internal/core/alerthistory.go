@@ -284,4 +284,6 @@ type RuleListItem struct {
 	Counts         map[string]int64
 	LastEvalAt     *time.Time
 	LastEvalStatus string
+	// ManagedBy is the rule's managing source, "" when none (#672, T11-019).
+	ManagedBy string
 }

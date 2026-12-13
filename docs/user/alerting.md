@@ -321,6 +321,11 @@ The **Links** column reads **≠ Drifted** when one of the rule's links drifted,
 with at least one link in that state, with their counts. A filter that matches nothing, or names a
 board, team or folder you cannot see, shows **No rule matches**.
 
+**Export**, beside the link facets, downloads every rule the search, facets and filters keep as
+one file, `alert-rules.yaml` ([rules as code](#rules-as-code)). It takes up to 500 rules and
+16 MiB; past either it says so ("812 rules match; export takes up to 500. Narrow the filters.") and
+nothing is downloaded.
+
 ### The editor
 
 | Card | What it holds |
@@ -331,6 +336,7 @@ board, team or folder you cannot see, shows **No rule matches**.
 | Labels & annotations | Labels route and group notifications; the Summary, Description and Runbook URL annotations, and any of your own. Empty rows are not saved |
 | Notifications | **Send notifications**, and where they go: the default contact point by name, or that there is none ("these alerts will not notify"), that it could not be determined or that contact points could not be read |
 | Boards | The charts the rule is pinned to, each with **= Same query** when the chart shows the rule's condition query, **≠ Different query**, or **Not yet checked**; **Pin to a board…** and **Detach** |
+| Rule as YAML | The saved rule as its document in an export ([rules as code](#rules-as-code)), with **Copy**. It shows the saved version, not your unsaved changes; a new rule shows "Save the rule to see it as YAML" |
 | Preview | The condition's query, planned exactly as the evaluator plans a tick (rate, variables, filters and step), run over the window on the rule's own step: "Step 1m (the rule's)". A threshold or range draws its lines in the severity's colour. 1h, 6h, 24h and 7d set the window; a window of more than 11 000 steps at the rule's step is disabled |
 
 The preview draws no verdict: whether and when the rule would have fired is the backtest, which
@@ -385,6 +391,50 @@ someone has changed it meanwhile you see their version, and if it was deleted, t
 draft after the lost attempt, the editor says "This draft was sent before with other content and
 may have been created"; check the Rules list, because the next **Create anyway** makes a new rule.
 The server keeps a key for 24 hours.
+
+### Rules as code
+
+A rule can be written down as one YAML document: `apiVersion`, `kind: AlertRule`, `metadata`
+(its uid and its folder) and `spec`, the rule itself. The format is fixed so that the same rule
+always gives the same text, character for character: keys in a fixed order, every string in double
+quotes, no comments. **Export** in the Rules list downloads the rules you can read that your filters
+keep, one document after another, by uid; the editor's **Rule as YAML** card shows one rule's
+document. Importing a file is coming with
+[#682](https://github.com/digitalis-io/pulsus-dash/issues/682).
+
+```yaml
+---
+apiVersion: "dash.pulsus.io/v1"
+kind: "AlertRule"
+metadata:
+  uid: "cpu-hot"
+  folder: "root"
+spec:
+  condition:
+    op: "above"
+    ref: "A"
+    type: "threshold"
+    value: 0.9
+  for: "5m"
+  interval: "1m"
+  kind: "threshold"
+  ownerTeam: "platform"
+  queries:
+    - lang: "promql"
+      ref: "A"
+      text: "avg(rate(node_cpu_seconds_total[5m]))"
+  severity: "SEV3"
+  title: "CPU hot"
+```
+
+**Managed rules.** A rule kept in Git or Terraform is managed from there, and this app does not
+change it: the Rules list shows **Managed by Git** or **Managed by Terraform** after its title, and
+its editor shows the same banner, with every field read-only and **Save rule**, **Delete rule…**,
+**Pin to a board…**, **Detach** and **Re-sync…** off (Compare still opens). A rule kept in Git
+offers **Propose change**, which will open the change as a pull request when Git sync arrives; for
+now it does nothing and says "Propose change arrives with Git sync". If a rule becomes managed while
+you are editing it, your save is refused, the problems list says **Managed by Git**, and the editor
+locks.
 
 ## Who may add, edit and detach rules
 
@@ -1077,7 +1127,9 @@ here.
 | Rules list and the standalone rule editor: conditions, preview at the rule's step, labels, annotations, notifications, pin and detach | available ([writing a rule in the app](#writing-a-rule-in-the-app)) |
 | Backtest figures in the editor, alert line and lane, pin as a new panel | coming, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |
 | Rule list filters: board, team, folder, kind, severity, with the owner team and board count | available ([finding rules](#finding-rules)) |
-| Rules as code (export and import) | coming, [#672](https://github.com/digitalis-io/pulsus-dash/issues/672) |
+| Rules as code: export, the Rule as YAML card, the managed badge and lock | available ([rules as code](#rules-as-code)) |
+| Importing rules from YAML, restoring a deleted rule | coming, [#682](https://github.com/digitalis-io/pulsus-dash/issues/682) |
+| Git sync, Terraform and Propose change | designed ([T11](../../designs/technical/T11-postgres-schema.md) §4.9), not yet scheduled |
 | Authoring and link permissions | coming, [#530](https://github.com/digitalis-io/pulsus-dash/issues/530) |
 | Silences, maintenance windows and mute timings | designed ([T16](../../designs/technical/T16-alert-evaluator.md) §4.8), not yet scheduled (epic [#12](https://github.com/digitalis-io/pulsus-dash/issues/12)) |
 | Other rule kinds (SLO burn rate, entity templates, journey, composite) and TraceQL rules | designed ([07](../../designs/product/07-alerting.md) §3.1), not yet scheduled |

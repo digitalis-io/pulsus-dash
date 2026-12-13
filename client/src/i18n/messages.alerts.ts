@@ -99,6 +99,7 @@ export const alertsMessages = {
   'alerts.editor.notFoundBody':
     'It may have been deleted. The Rules list shows the rules there are.',
   'alerts.editor.loadFailed': 'The rule could not be read',
+  'alerts.editor.reloadFailed': 'The rule could not be read again; your changes are kept.',
   'alerts.editor.cancel': 'Cancel',
   'alerts.editor.save': 'Save rule',
   'alerts.editor.saving': 'Saving…',
@@ -510,4 +511,18 @@ export const alertsMessages = {
   'alerts.drift.saveFirst': 'Save or discard your changes first',
   'alerts.drift.close': 'Close',
   'alerts.drift.cancel': 'Cancel',
+  // Rules as code (#672): the managed badge, the export and the YAML card.
+  'alerts.managed.git': 'Managed by Git',
+  'alerts.managed.terraform': 'Managed by Terraform',
+  'alerts.managed.other': 'Managed by its source',
+  'alerts.managed.propose': 'Propose change',
+  'alerts.managed.proposeLater': 'Propose change arrives with Git sync',
+  'alerts.rules.export': 'Export',
+  'alerts.rules.exportTooMany':
+    '{count} rules match; export takes up to {max}. Narrow the filters.',
+  'alerts.rules.exportTooLarge': 'The export would exceed 16 MiB; narrow the filters.',
+  'alerts.yaml.title': 'Rule as YAML',
+  'alerts.yaml.unsaved': 'Save the rule to see it as YAML',
+  'alerts.yaml.copy': 'Copy',
+  'alerts.yaml.copied': 'Copied',
 } as const;

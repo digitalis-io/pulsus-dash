@@ -1014,3 +1014,144 @@
   align-items: center;
   gap: var(--space-2);
 }
+
+/* ---- Rules as code (#672) ---- */
+
+/* The managed badge: who manages the rule from its source, on an accent wash with a lifted edge,
+   and Git's Propose change, a quiet link-like button (aria-disabled: it stays in the Tab order)
+   with its tooltip below. */
+.managedBadge {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+}
+
+.managedChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-list-chip);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius-xs);
+  background: linear-gradient(180deg, var(--accent-sheen), transparent 70%), var(--accent-wash);
+  box-shadow: var(--elevation-1);
+  color: var(--accent);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.managedSep {
+  color: var(--text-muted);
+}
+
+.proposeWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.propose {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: var(--size-focus-offset);
+  white-space: nowrap;
+  cursor: not-allowed;
+}
+
+.propose:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.proposeTip {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--tooltip);
+  box-shadow: var(--elevation-3);
+  color: var(--tooltip-text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  white-space: nowrap;
+}
+
+.proposeTip[hidden] {
+  display: none;
+}
+
+/* The editor's banner: the badge on its own strip under the head, outside the locked controls. */
+.managedBanner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, var(--accent-sheen), transparent 60%), var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+.managedLock {
+  display: contents;
+}
+
+/* Rule as YAML: the saved head as its export document, in the code surface. */
+.yamlBlock {
+  max-height: calc(var(--size-control) * 12);
+  margin: 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--code-surface);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-normal);
+  white-space: pre;
+}
+
+/* A managed rule's badge after its title in the Rules room. */
+.rowManaged {
+  display: inline-flex;
+  margin-left: var(--space-2);
+  vertical-align: middle;
+}
+
+.yamlCopy {
+  margin-left: auto;
+}
+
+/* A managed rule's title line: the title ellipsizes and the badge keeps its width; the cell lets
+   Propose change's tooltip out below the row. */
+.titleManaged {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.titleManaged > a {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titleManaged .rowManaged {
+  flex-shrink: 0;
+}
+
+.ruleTable td:has(.titleManaged) {
+  overflow: visible;
+}

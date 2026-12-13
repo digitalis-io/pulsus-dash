@@ -281,6 +281,31 @@ paths:
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '422': { description: 'The Idempotency-Key was used in the last 24 h with other specs, or a single create holds it (conflict, hint reason idempotency_key_reused); nothing written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/export:
+    get:
+      operationId: exportAlertRules
+      tags: [alerting]
+      description: 'Every live rule the caller can read matching the list''s filters (q, link, board, team, folder, kind, severity, state) as one canonical YAML stream (#672, ALR-103, T11 §4.9): a kind AlertRule document per rule (apiVersion dash.pulsus.io/v1, metadata uid and folder uid, the head spec), by uid in byte order; no rules is an empty body. Read in one READ ONLY snapshot (5 s statements, 20 s in all); only readable rules are exported and counted (T11-024, #530). Titles are not redacted. At most 500 rules and 16 MiB. The static path is matched before {uid}. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: q, in: query, required: false, description: As the list's q, schema: { type: string, minLength: 1, maxLength: 100 } }
+        - { name: link, in: query, required: false, schema: { type: string, enum: [linked, standalone, unlinked, drifted] } }
+        - { name: board, in: query, required: false, description: A linked board uid, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: team, in: query, required: false, description: 'The head spec''s ownerTeam, exact', schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: folder, in: query, required: false, description: 'The uid of the rule''s folder, exact', schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: kind, in: query, required: false, description: Comma-separated AlertRuleSpec.kind values, schema: { type: string } }
+        - { name: severity, in: query, required: false, description: Comma-separated severities SEV1–SEV4, schema: { type: string } }
+        - { name: state, in: query, required: false, description: Comma-separated rule states, schema: { type: string } }
+      responses:
+        '200':
+          description: The rules as canonical YAML documents
+          headers:
+            Content-Disposition: { description: 'attachment; filename="alert-rules.yaml"', schema: { type: string } }
+          content: { application/yaml: { schema: { type: string } } }
+        '400': { description: 'Invalid q, link, board, team, folder, kind, severity or state, the first in that order (rules.<name>.invalid), or limit or cursor sent (rules.limit.unexpected, rules.cursor.unexpected)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'scope_denied: the data scope is restricted (as the list)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'too_broad: more than 500 rules match (hint reason export.tooMany, count, max 500), or the YAML would exceed 16 MiB (hint reason export.tooLarge, count, maxBytes 16777216); narrow the filters', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store or authoriser unavailable, the 20 s deadline passed, or a rule saved by a newer server version', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/preview:
     post:
       operationId: previewAlertRule
@@ -355,7 +380,7 @@ paths:
         '400': { description: Invalid request, rule or If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'forbidden: the caller lacks the permission (hint reason, request_access owner_team or board; a link''s board at its /spec/links/<i>/board pointer, rule.links.board.forbidden), or scope_denied: the data scope does not cover the rule''s queries', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Rule not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: Rule changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleConflict' } } } }
+        '409': { description: 'Rule changed since it was read (with current), or managed from its source (hint reason managed, T11-019)', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/AlertRuleConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable or a rule saved by a newer server version, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
@@ -372,7 +397,7 @@ paths:
         '400': { description: Invalid If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'forbidden: no write on the rule''s team (hint reason alert.rule.write, request_access owner_team)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Rule not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: Rule changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleConflict' } } } }
+        '409': { description: 'Rule changed since it was read (with current), or managed from its source (hint reason managed, T11-019)', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/AlertRuleConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/{uid}/versions:
@@ -417,7 +442,7 @@ paths:
         '400': { description: Invalid If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'forbidden: no write on the rule''s team (hint reason alert.rule.write, request_access owner_team)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Rule not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: Rule changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleConflict' } } } }
+        '409': { description: 'Rule changed since it was read (with current), or managed from its source (hint reason managed, T11-019)', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/AlertRuleConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable or a rule saved by a newer server version, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/{uid}/resume:
@@ -434,7 +459,7 @@ paths:
         '400': { description: Invalid If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'forbidden: no write on the rule''s team (hint reason alert.rule.write, request_access owner_team)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Rule not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: Rule changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleConflict' } } } }
+        '409': { description: 'Rule changed since it was read (with current), or managed from its source (hint reason managed, T11-019)', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/AlertRuleConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable or a rule saved by a newer server version, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}:
@@ -2289,6 +2314,8 @@ components:
         schemaVersion: { type: integer, format: int64 }
         spec: { $ref: '#/components/schemas/AlertRuleSpec' }
         linkStatus: { type: array, items: { $ref: '#/components/schemas/RuleLinkStatus' } }
+        folder: { type: string, description: 'The uid of the rule''s folder (#672): its YAML document''s metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release' }
+        managedBy: { type: string, description: 'The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019)' }
     AlertRuleList:
       type: object
       additionalProperties: false
@@ -2318,6 +2345,7 @@ components:
         counts: { $ref: '#/components/schemas/InstanceCounts' }
         lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
         lastEvalStatus: { type: string, enum: [ok, error, noData] }
+        managedBy: { type: string, description: 'The source that manages the rule (#672): git:<repo> or terraform; absent when none' }
     AlertRuleListLinks:
       type: object
       additionalProperties: false

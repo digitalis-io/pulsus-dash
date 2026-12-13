@@ -141,6 +141,15 @@ export interface Api {
    */
   listAlertRules(req: RuleListRequest, signal?: AbortSignal): Promise<RulePage>;
   /**
+   * Every readable rule matching the list's filters as one canonical YAML stream (#672 §3.4,
+   * ALR-103): `GET …/alerting/rules/export`. Over 500 rules or 16 MiB → `ExportTooBroadError`;
+   * other errors as `listAlertRules`.
+   */
+  exportAlertRules(
+    req: Omit<RuleListRequest, 'limit' | 'cursor'>,
+    signal?: AbortSignal,
+  ): Promise<string>;
+  /**
    * A page of the boards, teams or folders of the rules the caller can read whose label or value
    * contains `q` (ASCII case-insensitive; '' all), after `cursor` (null: the first page) (#529).
    */

@@ -1108,6 +1108,14 @@ export class StubApi implements Api {
     return settle(() => r.list(req), signal);
   }
 
+  async exportAlertRules(
+    req: Omit<RuleListRequest, 'limit' | 'cursor'>,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const r = await this.rules();
+    return settle(() => r.export(req), signal);
+  }
+
   async ruleFilterOptions(
     field: RuleOptionField,
     q: string,

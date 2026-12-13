@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -15,7 +18,7 @@ import { ClockContext } from '../../state/useTimeContext';
 import { panel } from '../../test/boardTestKit';
 import { T } from '../../test/renderApp';
 import { LinkDriftDialog } from '../board/LinkDriftDialog';
-import { BoardsCard, NotificationsCard } from './RuleSideCards';
+import { BoardsCard, NotificationsCard, RuleYamlCard } from './RuleSideCards';
 
 afterEach(() => {
   cleanup();
@@ -214,5 +217,52 @@ describe('Boards card states (#674 §4.1, §4.4; ALR-097)', () => {
     const confirm = await within(dialog).findByRole('button', { name: /^Re-sync to v/ });
     expect(confirm).toBeDisabled();
     expect(dialog).toHaveTextContent('Save or discard your changes first');
+  });
+});
+
+describe('Rule as YAML card (#672 §4.3, ALR-103)', () => {
+  it('Rule as YAML card', async () => {
+    const cases = JSON.parse(
+      readFileSync(
+        join(process.cwd(), '..', 'wire', 'fixtures', 'alert-rule-yaml', 'cases.json'),
+        'utf8',
+      ),
+    ) as readonly {
+      name: string;
+      uid: string;
+      folder: string;
+      spec: AlertRuleSpec;
+      yaml: string;
+    }[];
+    const c = cases.find((x) => x.name === 'linked');
+    if (c === undefined) throw new Error('no linked case');
+    const head: AlertRule = {
+      uid: c.uid,
+      title: c.spec.title,
+      kind: c.spec.kind,
+      severity: c.spec.severity,
+      version: 3,
+      updatedAt: '2026-12-02T10:00:00Z',
+      updatedBy: { kind: 'local', name: 'Local user' },
+      links: { count: 1 },
+      paused: false,
+      etag: '3',
+      schemaVersion: 1,
+      spec: c.spec,
+      linkStatus: [],
+      folder: c.folder,
+    };
+    const user = userEvent.setup();
+    const writeText = vi.fn<(s: string) => Promise<void>>(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { rerender } = render(<RuleYamlCard head={head} />);
+    const pre = document.querySelector('pre');
+    expect(pre?.textContent).toBe(c.yaml);
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(writeText).toHaveBeenCalledWith(c.yaml);
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    rerender(<RuleYamlCard head={null} />);
+    expect(screen.getByText('Save the rule to see it as YAML')).toBeInTheDocument();
+    expect(document.querySelector('pre')).toBeNull();
   });
 });

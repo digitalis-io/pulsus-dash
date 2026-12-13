@@ -6,9 +6,10 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeModules } from '../../app/routeModules';
 import { StubApi } from '../../api/StubApi';
-import { ApiError, type AlertRule } from '../../api/types';
+import { ApiError, RuleManagedError, type AlertRule } from '../../api/types';
 import type { AlertRuleSpec } from '../../alerts/spec';
-import { engineWrapper } from '../../test/boardTestKit';
+import { queryHash } from '../../alerts/links/hash';
+import { engineWrapper, panel } from '../../test/boardTestKit';
 import { fakeEngine } from '../../test/fakeEngine';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { locationOf, renderApp, T } from '../../test/renderApp';
@@ -819,5 +820,167 @@ describe('uncertain create (#528 §4.3)', () => {
       if (after === 'edited') expect(await screen.findByText(/^v2 ·/)).toBeTruthy();
       else expect(await screen.findByText('This rule does not exist')).toBeTruthy();
     }
+  });
+});
+
+describe('managed rules (#672 §4.3, ALR-103, T11-019)', () => {
+  /** A rule linked to a stub board's p-1 whose query then changed (drifted). */
+  async function driftedRule(api: StubApi): Promise<AlertRule> {
+    const boardSpec = (text: string) => ({
+      title: 'Checkout',
+      panels: [panel('p-1', 'Rate', text, 'line')],
+      sections: [],
+    });
+    const b = await api.createBoard('demo', boardSpec('rate(x[5m])'));
+    const q = { ref: 'A', lang: 'promql', text: 'rate(x[5m])' } as const;
+    const r = await api.createAlertRule({
+      ...SPEC,
+      queries: [q],
+      condition: { type: 'threshold', ref: 'A', op: 'above', value: 1 },
+      links: [
+        {
+          board: b.uid,
+          panel: 'p-1',
+          refs: ['A'],
+          origin: true,
+          source: { boardVersion: b.version, queryHash: queryHash([q], ['A']) },
+        },
+      ],
+    });
+    await api.saveBoard('demo', b.uid, b.etag, boardSpec('rate(x[1m])'));
+    return api.getAlertRule(r.uid);
+  }
+
+  /** The editor of `head` as the server reads it with `managedBy`. */
+  async function openManaged(managedBy: string) {
+    const api = new StubApi();
+    const head = await driftedRule(api);
+    const get = api.getAlertRule.bind(api);
+    vi.spyOn(api, 'getAlertRule').mockImplementation(async (uid, signal) => ({
+      ...(await get(uid, signal)),
+      managedBy,
+    }));
+    const opened = open(`/t/demo/alerts/rules/${head.uid}?from=now-1h&to=now&refresh=off`, api);
+    await screen.findByRole('textbox', { name: 'Title' });
+    return opened;
+  }
+
+  it('Managed editor is locked', async () => {
+    const { user } = await openManaged('git:ops');
+    const banner = await waitFor(() => {
+      const b = document.querySelector<HTMLElement>('[data-managed-badge]');
+      expect(b).not.toBeNull();
+      return b as HTMLElement;
+    });
+    expect(banner).toHaveTextContent('Managed by Git · Propose change');
+    const propose = within(banner).getByRole('button', { name: 'Propose change' });
+    expect(propose).toHaveAttribute('aria-disabled', 'true');
+    expect(propose).toHaveAccessibleDescription('Propose change arrives with Git sync');
+    expect(banner.closest('[inert]')).toBeNull();
+    const disabled = (el: HTMLElement): boolean =>
+      el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true';
+    expect(disabled(screen.getByRole('button', { name: /^Save rule/ }))).toBe(true);
+    expect(disabled(screen.getByRole('button', { name: 'Pin to a board…' }))).toBe(true);
+    expect(disabled(screen.getByRole('button', { name: /^Detach Checkout/ }))).toBe(true);
+    expect(disabled(screen.getByRole('button', { name: /^Re-sync…/ }))).toBe(true);
+    expect(disabled(screen.getByRole('button', { name: /^Compare/ }))).toBe(false);
+    expect(document.querySelector('[data-managed][inert]')).not.toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Title' }).closest('[inert]')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Rule actions' }));
+    const del = await screen.findByRole('menuitem', { name: 'Delete rule…' });
+    expect(del).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('Terraform has no Propose change', async () => {
+    await openManaged('terraform');
+    const banner = await waitFor(() => {
+      const b = document.querySelector<HTMLElement>('[data-managed-badge]');
+      expect(b).not.toBeNull();
+      return b as HTMLElement;
+    });
+    expect(banner).toHaveTextContent('Managed by Terraform');
+    expect(screen.queryByRole('button', { name: 'Propose change' })).toBeNull();
+  });
+
+  it('Managed 409 locks the editor', async () => {
+    const api = new StubApi();
+    const r = await api.createAlertRule(SPEC);
+    const get = api.getAlertRule.bind(api);
+    let reads = 0;
+    vi.spyOn(api, 'getAlertRule').mockImplementation(async (uid, signal) => {
+      reads += 1;
+      const rule = await get(uid, signal);
+      return reads === 1 ? rule : { ...rule, managedBy: 'git:ops' };
+    });
+    vi.spyOn(api, 'saveAlertRule').mockRejectedValue(new RuleManagedError());
+    const { user } = open(`/t/demo/alerts/rules/${r.uid}?from=now-1h&to=now&refresh=off`, api);
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    expect(document.querySelector('[data-managed-badge]')).toBeNull();
+    await user.type(title, '!');
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    const summary = await waitFor(() => {
+      const s = document.querySelector<HTMLElement>('[data-error-summary]');
+      expect(s).not.toBeNull();
+      return s as HTMLElement;
+    });
+    await waitFor(() => {
+      expect(summary).toHaveTextContent('Managed by Git');
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-managed-badge]')).toHaveTextContent(
+        'Managed by Git · Propose change',
+      );
+    });
+  });
+
+  /** The editor of a rule whose save is refused as managed; reads after the first answer `later`. */
+  async function refusedManaged(later: () => Promise<AlertRule>) {
+    const api = new StubApi();
+    const r = await api.createAlertRule(SPEC);
+    const get = api.getAlertRule.bind(api);
+    let reads = 0;
+    vi.spyOn(api, 'getAlertRule').mockImplementation((uid, signal) => {
+      reads += 1;
+      return reads === 1 ? get(uid, signal) : later();
+    });
+    vi.spyOn(api, 'saveAlertRule').mockRejectedValue(new RuleManagedError());
+    const opened = open(`/t/demo/alerts/rules/${r.uid}?from=now-1h&to=now&refresh=off`, api);
+    const title = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Title' });
+    await opened.user.type(title, '!');
+    await opened.user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    return { ...opened, reads: () => reads };
+  }
+
+  it('a managed 409 locks the editor at once (review r1 #1)', async () => {
+    // The read after the refusal never answers: the lock comes from the refusal itself.
+    const { reads } = await refusedManaged(() => new Promise<AlertRule>(() => undefined));
+    await waitFor(() => {
+      expect(document.querySelector('[data-managed-badge]')).toHaveTextContent(
+        'Managed by its source',
+      );
+    });
+    const title = screen.getByRole<HTMLInputElement>('textbox', { name: 'Title' });
+    expect(title.closest('[inert]')).not.toBeNull();
+    expect(title.value).toBe(`${SPEC.title}!`);
+    expect(screen.getByRole('button', { name: /^Save rule/ })).toBeDisabled();
+    expect(document.querySelector('[data-error-summary]')).toHaveTextContent(
+      'Managed by its source',
+    );
+    expect(reads()).toBeGreaterThan(1);
+  });
+
+  it('a failed read after a managed 409 keeps the editor, the draft and the lock (review r1 #1)', async () => {
+    await refusedManaged(() => Promise.reject(new ApiError('unavailable', 'down')));
+    expect(
+      await screen.findByText('The rule could not be read again; your changes are kept.'),
+    ).toBeInTheDocument();
+    const title = screen.getByRole<HTMLInputElement>('textbox', { name: 'Title' });
+    expect(title.value).toBe(`${SPEC.title}!`);
+    expect(title.closest('[inert]')).not.toBeNull();
+    expect(document.querySelector('[data-managed-badge]')).toHaveTextContent(
+      'Managed by its source',
+    );
+    expect(screen.queryByText('The rule could not be read')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Save rule/ })).toBeDisabled();
   });
 });

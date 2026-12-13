@@ -9,6 +9,7 @@ import type { paths } from './gen/schema';
 import { HttpApi } from './HttpApi';
 import {
   ApiError,
+  ExportTooBroadError,
   ForbiddenError,
   RuleConflictError,
   RuleManagedError,
@@ -399,6 +400,65 @@ describe('rule routes (#528 §3.1, ALR-099)', () => {
     });
     expect(denied).toBeInstanceOf(ForbiddenError);
     expect((denied as ForbiddenError).permission).toBe('board.read');
+  });
+
+  it('exportAlertRules builds the query and maps 422', async () => {
+    const text = '---\napiVersion: "dash.pulsus.io/v1"\n';
+    const { api: a, requests } = api((req) => {
+      const u = new URL(req.url);
+      if (u.searchParams.get('team') === 'a') {
+        return Promise.resolve(
+          new Response(text, {
+            status: 200,
+            headers: { 'Content-Type': 'application/yaml; charset=utf-8' },
+          }),
+        );
+      }
+      if (u.searchParams.get('team') === 'big') {
+        return Promise.resolve(
+          json(422, {
+            error: {
+              code: 'too_broad',
+              message: 'too broad',
+              hint: { reason: 'export.tooLarge', count: 400, maxBytes: 16_777_216 },
+            },
+          }),
+        );
+      }
+      if (u.searchParams.get('team') === 'down') {
+        return Promise.resolve(json(503, err('unavailable')));
+      }
+      return Promise.resolve(
+        json(422, {
+          error: {
+            code: 'too_broad',
+            message: 'too broad',
+            hint: { reason: 'export.tooMany', count: 812, max: 500 },
+          },
+        }),
+      );
+    });
+    expect(await a.exportAlertRules({ team: 'a', link: 'linked' })).toBe(text);
+    expect(requests[0]?.url).toBe(
+      'http://localhost/api/dash/v1/alerting/rules/export?link=linked&team=a',
+    );
+    const many = await rejection(a.exportAlertRules({}));
+    expect(many).toBeInstanceOf(ExportTooBroadError);
+    expect(many).toMatchObject({
+      kind: 'tooBroad',
+      reason: 'export.tooMany',
+      count: 812,
+      max: 500,
+    });
+    const large = await rejection(a.exportAlertRules({ team: 'big' }));
+    expect(large).toMatchObject({
+      reason: 'export.tooLarge',
+      count: 400,
+      max: 16_777_216,
+    });
+    const down = await rejection(a.exportAlertRules({ team: 'down' }));
+    expect(down).toBeInstanceOf(ApiError);
+    expect(down).toMatchObject({ kind: 'unavailable' });
   });
 
   it('reads the contact points and their truncation', async () => {

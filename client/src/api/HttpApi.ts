@@ -38,6 +38,7 @@ import {
   RuleConflictError,
   ReplayForbiddenError,
   RuleManagedError,
+  ExportTooBroadError,
   type Board,
   type AnnotationList,
   type BoardPage,
@@ -434,6 +435,28 @@ function toRule(r: WireRule): AlertRule {
 /** The client's spec as the generated body type (its arrays are read-only). */
 function wireSpec(spec: AlertRuleSpec): components['schemas']['AlertRuleSpec'] {
   return spec as unknown as components['schemas']['AlertRuleSpec'];
+}
+
+/**
+ * The rule list's filters as query parameters (#529, #576), each only when given; the list and
+ * the export send the same names (#672 §3.4).
+ */
+function ruleFilterQuery(req: Omit<RuleListRequest, 'cursor'>) {
+  const joined = (v: readonly string[] | undefined): string | undefined =>
+    v === undefined || v.length === 0 ? undefined : v.join(',');
+  const kind = joined(req.kind);
+  const severity = joined(req.severity);
+  const state = joined(req.state);
+  return {
+    ...(req.q !== undefined && req.q !== '' ? { q: req.q } : {}),
+    ...(req.link === undefined ? {} : { link: req.link }),
+    ...(req.board === undefined || req.board === '' ? {} : { board: req.board }),
+    ...(req.team === undefined || req.team === '' ? {} : { team: req.team }),
+    ...(req.folder === undefined || req.folder === '' ? {} : { folder: req.folder }),
+    ...(kind === undefined ? {} : { kind }),
+    ...(severity === undefined ? {} : { severity }),
+    ...(state === undefined ? {} : { state }),
+  };
 }
 
 /**
@@ -1041,20 +1064,8 @@ export class HttpApi implements Api {
   }
 
   async listAlertRules(req: RuleListRequest, signal?: AbortSignal): Promise<RulePage> {
-    const joined = (v: readonly string[] | undefined): string | undefined =>
-      v === undefined || v.length === 0 ? undefined : v.join(',');
-    const kind = joined(req.kind);
-    const severity = joined(req.severity);
-    const state = joined(req.state);
     const query = {
-      ...(req.q !== undefined && req.q !== '' ? { q: req.q } : {}),
-      ...(req.link === undefined ? {} : { link: req.link }),
-      ...(req.board === undefined || req.board === '' ? {} : { board: req.board }),
-      ...(req.team === undefined || req.team === '' ? {} : { team: req.team }),
-      ...(req.folder === undefined || req.folder === '' ? {} : { folder: req.folder }),
-      ...(kind === undefined ? {} : { kind }),
-      ...(severity === undefined ? {} : { severity }),
-      ...(state === undefined ? {} : { state }),
+      ...ruleFilterQuery(req),
       ...(req.cursor === undefined ? {} : { cursor: req.cursor }),
     };
     const list = await callRule(
@@ -1066,6 +1077,47 @@ export class HttpApi implements Api {
       200,
     );
     return { items: list.items, nextCursor: list.nextCursor ?? null, facets: list.facets };
+  }
+
+  async exportAlertRules(
+    req: Omit<RuleListRequest, 'limit' | 'cursor'>,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    let r: Awaited<ReturnType<typeof this.exportRequest>>;
+    try {
+      r = await this.exportRequest(req, signal);
+    } catch (e) {
+      if (isAbort(e)) throw e;
+      throw new ApiError('network', 'the BFF could not be reached');
+    }
+    // No rule matches: 200 with an empty body (which the client reads as no data).
+    if (r.response.status === 200) return typeof r.data === 'string' ? r.data : '';
+    if (r.response.status === 422) {
+      const e = (r.error as Partial<ErrorEnvelope> | undefined)?.error;
+      const hint = e?.hint ?? {};
+      const reason = hint['reason'];
+      const count = hint['count'];
+      const max = reason === 'export.tooLarge' ? hint['maxBytes'] : hint['max'];
+      if (
+        e?.code === 'too_broad' &&
+        (reason === 'export.tooMany' || reason === 'export.tooLarge') &&
+        typeof count === 'number' &&
+        typeof max === 'number'
+      ) {
+        throw new ExportTooBroadError(reason, count, max, e.message);
+      }
+    }
+    // Every other answer as the rule routes map it (`callRule`): the body is the YAML text.
+    return callRule(() => Promise.resolve(r), 200);
+  }
+
+  /** `GET …/alerting/rules/export` with the list's filters; the body read as text (#672). */
+  private exportRequest(req: Omit<RuleListRequest, 'limit' | 'cursor'>, signal?: AbortSignal) {
+    return this.client.GET('/api/dash/v1/alerting/rules/export', {
+      params: { query: ruleFilterQuery(req) },
+      parseAs: 'text',
+      ...(signal === undefined ? {} : { signal }),
+    });
   }
 
   async ruleFilterOptions(

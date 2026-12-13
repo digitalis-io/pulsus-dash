@@ -1,0 +1,214 @@
+[
+ {
+  "name": "standalone",
+  "uid": "cpu-hot",
+  "folder": "root",
+  "spec": {
+   "title": "CPU hot",
+   "ownerTeam": "platform",
+   "kind": "threshold",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "avg by (instance) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m]))"
+    }
+   ],
+   "condition": {
+    "type": "threshold",
+    "ref": "A",
+    "op": "above",
+    "value": 0.9
+   },
+   "interval": "1m",
+   "for": "5m",
+   "severity": "SEV3",
+   "labels": {
+    "team": "platform",
+    "env": "prod"
+   }
+  },
+  "yaml": "---\napiVersion: \"dash.pulsus.io/v1\"\nkind: \"AlertRule\"\nmetadata:\n  uid: \"cpu-hot\"\n  folder: \"root\"\nspec:\n  condition:\n    op: \"above\"\n    ref: \"A\"\n    type: \"threshold\"\n    value: 0.9\n  for: \"5m\"\n  interval: \"1m\"\n  kind: \"threshold\"\n  labels:\n    env: \"prod\"\n    team: \"platform\"\n  ownerTeam: \"platform\"\n  queries:\n    - lang: \"promql\"\n      ref: \"A\"\n      text: \"avg by (instance) (rate(node_cpu_seconds_total{mode!=\\\"idle\\\"}[5m]))\"\n  severity: \"SEV3\"\n  title: \"CPU hot\"\n"
+ },
+ {
+  "name": "linked",
+  "uid": "checkout-5xx",
+  "folder": "payments",
+  "spec": {
+   "title": "Checkout 5xx ratio by service",
+   "ownerTeam": "payments",
+   "kind": "threshold",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "sum by (service) (rate(http_requests_total{service=~\"$service\",code=~\"5..\"}[5m]))",
+     "planStepMs": 60000
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "sum by (service) (rate(http_requests_total{service=~\"$service\"}[5m]))"
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A / B"
+    }
+   ],
+   "condition": {
+    "type": "threshold",
+    "ref": "C",
+    "op": "above",
+    "value": 0.02
+   },
+   "interval": "1m",
+   "for": "5m",
+   "severity": "SEV2",
+   "labels": {
+    "env": "prod",
+    "team": "payments"
+   },
+   "vars": {
+    "service": [
+     "checkout",
+     "cart"
+    ]
+   },
+   "fanOut": {
+    "variable": "service",
+    "label": "service",
+    "values": [
+     "checkout",
+     "cart"
+    ]
+   },
+   "annotations": {
+    "summary": "5xx ratio above 2 %"
+   },
+   "links": [
+    {
+     "board": "checkout",
+     "panel": "p-1",
+     "refs": [
+      "C"
+     ],
+     "origin": true,
+     "source": {
+      "boardVersion": 42,
+      "queryHash": "sha256:7963f53dd069e91c26e85fa0a3de478e2ecf40df3ae2a58261078675437c796a"
+     }
+    }
+   ]
+  },
+  "yaml": "---\napiVersion: \"dash.pulsus.io/v1\"\nkind: \"AlertRule\"\nmetadata:\n  uid: \"checkout-5xx\"\n  folder: \"payments\"\nspec:\n  annotations:\n    summary: \"5xx ratio above 2 %\"\n  condition:\n    op: \"above\"\n    ref: \"C\"\n    type: \"threshold\"\n    value: 0.02\n  fanOut:\n    label: \"service\"\n    values:\n      - \"checkout\"\n      - \"cart\"\n    variable: \"service\"\n  for: \"5m\"\n  interval: \"1m\"\n  kind: \"threshold\"\n  labels:\n    env: \"prod\"\n    team: \"payments\"\n  links:\n    - board: \"checkout\"\n      origin: true\n      panel: \"p-1\"\n      refs:\n        - \"C\"\n      source:\n        boardVersion: 42\n        queryHash: \"sha256:7963f53dd069e91c26e85fa0a3de478e2ecf40df3ae2a58261078675437c796a\"\n  ownerTeam: \"payments\"\n  queries:\n    - lang: \"promql\"\n      planStepMs: 60000\n      ref: \"A\"\n      text: \"sum by (service) (rate(http_requests_total{service=~\\\"$service\\\",code=~\\\"5..\\\"}[5m]))\"\n    - lang: \"promql\"\n      ref: \"B\"\n      text: \"sum by (service) (rate(http_requests_total{service=~\\\"$service\\\"}[5m]))\"\n    - lang: \"expression\"\n      ref: \"C\"\n      text: \"A / B\"\n  severity: \"SEV2\"\n  title: \"Checkout 5xx ratio by service\"\n  vars:\n    service:\n      - \"checkout\"\n      - \"cart\"\n"
+ },
+ {
+  "name": "escapes",
+  "uid": "escapes",
+  "folder": "root",
+  "spec": {
+   "title": "Quote \" back \\ nl\n tab\t ls  nel esc\u001b bom﻿ fire 🔥",
+   "ownerTeam": "ops",
+   "kind": "threshold",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "up"
+    }
+   ],
+   "condition": {
+    "type": "threshold",
+    "ref": "A",
+    "op": "above",
+    "value": 1
+   },
+   "interval": "1m",
+   "for": "5m",
+   "severity": "SEV4",
+   "annotations": {
+    "on": "x",
+    "x-y": "y",
+    "10": "ten"
+   },
+   "labels": {
+    "｡": "halfwidth",
+    "😀": "grin",
+    "True": "t",
+    "_k9": "plain"
+   }
+  },
+  "yaml": "---\napiVersion: \"dash.pulsus.io/v1\"\nkind: \"AlertRule\"\nmetadata:\n  uid: \"escapes\"\n  folder: \"root\"\nspec:\n  annotations:\n    \"10\": \"ten\"\n    \"on\": \"x\"\n    \"x-y\": \"y\"\n  condition:\n    op: \"above\"\n    ref: \"A\"\n    type: \"threshold\"\n    value: 1\n  for: \"5m\"\n  interval: \"1m\"\n  kind: \"threshold\"\n  labels:\n    \"True\": \"t\"\n    _k9: \"plain\"\n    \"😀\": \"grin\"\n    \"｡\": \"halfwidth\"\n  ownerTeam: \"ops\"\n  queries:\n    - lang: \"promql\"\n      ref: \"A\"\n      text: \"up\"\n  severity: \"SEV4\"\n  title: \"Quote \\\" back \\\\ nl\\n tab\\t ls\\u2028 nel\\u0085 esc\\u001B bom\\uFEFF fire 🔥\"\n"
+ },
+ {
+  "name": "numbers",
+  "uid": "numbers",
+  "folder": "root",
+  "spec": {
+   "title": "Numbers",
+   "ownerTeam": "ops",
+   "kind": "threshold",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "up"
+    }
+   ],
+   "condition": {
+    "type": "range",
+    "ref": "A",
+    "op": "outside",
+    "low": -3,
+    "high": 1e+21,
+    "by": 0.02,
+    "minScore": 5e-7
+   },
+   "interval": "1m",
+   "for": "0",
+   "severity": "SEV1"
+  },
+  "yaml": "---\napiVersion: \"dash.pulsus.io/v1\"\nkind: \"AlertRule\"\nmetadata:\n  uid: \"numbers\"\n  folder: \"root\"\nspec:\n  condition:\n    by: 0.02\n    high: 1e+21\n    low: -3\n    minScore: 5e-7\n    op: \"outside\"\n    ref: \"A\"\n    type: \"range\"\n  for: \"0\"\n  interval: \"1m\"\n  kind: \"threshold\"\n  ownerTeam: \"ops\"\n  queries:\n    - lang: \"promql\"\n      ref: \"A\"\n      text: \"up\"\n  severity: \"SEV1\"\n  title: \"Numbers\"\n"
+ },
+ {
+  "name": "emptyList",
+  "uid": "empty-list",
+  "folder": "root",
+  "spec": {
+   "title": "All services",
+   "ownerTeam": "payments",
+   "kind": "threshold",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "sum by (service) (rate(x{service=~\"$service\"}[5m]))"
+    }
+   ],
+   "condition": {
+    "type": "threshold",
+    "ref": "A",
+    "op": "above",
+    "value": 5
+   },
+   "interval": "1m",
+   "for": "5m",
+   "severity": "SEV2",
+   "annotations": {},
+   "vars": {
+    "service": []
+   },
+   "varAll": {
+    "service": ".*"
+   },
+   "fanOut": {
+    "variable": "service",
+    "label": "service",
+    "values": [],
+    "allValue": ".*"
+   }
+  },
+  "yaml": "---\napiVersion: \"dash.pulsus.io/v1\"\nkind: \"AlertRule\"\nmetadata:\n  uid: \"empty-list\"\n  folder: \"root\"\nspec:\n  annotations: {}\n  condition:\n    op: \"above\"\n    ref: \"A\"\n    type: \"threshold\"\n    value: 5\n  fanOut:\n    allValue: \".*\"\n    label: \"service\"\n    values: []\n    variable: \"service\"\n  for: \"5m\"\n  interval: \"1m\"\n  kind: \"threshold\"\n  ownerTeam: \"payments\"\n  queries:\n    - lang: \"promql\"\n      ref: \"A\"\n      text: \"sum by (service) (rate(x{service=~\\\"$service\\\"}[5m]))\"\n  severity: \"SEV2\"\n  title: \"All services\"\n  varAll:\n    service: \".*\"\n  vars:\n    service: []\n"
+ }
+]

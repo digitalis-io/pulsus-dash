@@ -1,11 +1,13 @@
 /**
  * The rule editor's side cards (#528 §4.1, §4.2): Details (title, owner team, severity), Labels &
- * annotations, Notifications (the default contact point, or why there is none) and Boards (the
- * rule's links, each compared with its panel's query, with Pin and Detach).
+ * annotations, Notifications (the default contact point, or why there is none), Boards (the
+ * rule's links, each compared with its panel's query, with Pin and Detach) and Rule as YAML (#672:
+ * the saved head as its export document, with Copy).
  */
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { useId, type JSX, type ReactNode } from 'react';
+import { useEffect, useId, useState, type JSX, type ReactNode } from 'react';
 import { queryHash } from '../../alerts/links/hash';
+import { ruleYamlDocument } from '../../alerts/ruleYaml';
 import { linkStateTexts } from '../../alerts/links/text';
 import { SEVERITIES, type Row, type RuleDraft } from '../../alerts/draft';
 import { severityState } from '../../alerts/condition';
@@ -374,6 +376,8 @@ export function BoardsCard(p: {
   readonly head: AlertRule | null;
   /** Why Pin and Detach are unavailable (unsaved or dirty), or null. */
   readonly blocked: string | null;
+  /** The rule is managed from its source (#672): Re-sync is disabled too. */
+  readonly managed?: boolean;
   readonly busy: boolean;
   readonly onPin: () => void;
   readonly onDetach: (board: string, panel: string, where: string) => void;
@@ -459,7 +463,8 @@ export function BoardsCard(p: {
                     </Button>
                     <Button
                       variant="ghost"
-                      isDisabled={p.busy}
+                      isDisabled={p.busy || p.managed === true}
+                      {...(p.managed === true ? described : {})}
                       aria-label={`${ta('alerts.drift.resync')} · ${v.where}`}
                       onPress={() => {
                         p.onResync(v.board, v.panel, v.where);
@@ -509,6 +514,63 @@ export function BoardsCard(p: {
         )}
       </div>
       {p.notice}
+    </RuleCard>
+  );
+}
+
+/** How long Copy reads Copied. */
+const COPIED_MS = 2_000;
+
+/**
+ * Rule as YAML (#672 §4.3, ALR-103): the saved head (never the draft) as its canonical YAML
+ * document, which equals that rule's document in an export, with Copy. A new rule has none yet.
+ */
+export function RuleYamlCard({ head }: { readonly head: AlertRule | null }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const id = window.setTimeout(() => {
+      setCopied(false);
+    }, COPIED_MS);
+    return () => {
+      window.clearTimeout(id);
+    };
+  }, [copied]);
+  const text = head === null ? null : ruleYamlDocument(head.uid, head.folder ?? 'root', head.spec);
+  return (
+    <RuleCard
+      title={ta('alerts.yaml.title')}
+      aside={
+        text === null ? undefined : (
+          <Button
+            variant="ghost"
+            className={cx(styles['yamlCopy'])}
+            onPress={() => {
+              // Without a clipboard (an insecure context) or when refused, the text stays
+              // selectable in the card; nothing else is to be done.
+              Promise.resolve()
+                .then(() => navigator.clipboard.writeText(text))
+                .then(
+                  () => {
+                    setCopied(true);
+                  },
+                  () => undefined,
+                );
+            }}
+          >
+            <Icon name={copied ? 'check' : 'copy'} />
+            {ta(copied ? 'alerts.yaml.copied' : 'alerts.yaml.copy')}
+          </Button>
+        )
+      }
+    >
+      {text === null ? (
+        <p className={cx(styles['hint'])}>{ta('alerts.yaml.unsaved')}</p>
+      ) : (
+        <pre className={cx(styles['yamlBlock'])} data-rule-yaml="">
+          {text}
+        </pre>
+      )}
     </RuleCard>
   );
 }

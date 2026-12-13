@@ -141,6 +141,7 @@ states current; the table, the lock order and the sweeper are in
 | `GET /api/dash/v1/alerting/rules?q&link&board&team&folder&kind&severity&state&limit&cursor` | 200 `AlertRuleList` (items are `AlertRuleListItem`) |
 | `GET /api/dash/v1/alerting/rule-filter-options?field&q&limit&cursor` | 200 `RuleFilterOptions`: the boards, teams or folders of the readable rules ([below](#filter-options)) |
 | `POST /api/dash/v1/alerting/rules`, optionally with `Idempotency-Key` | 201 `AlertRule` with `ETag` and `Location` (and `Idempotent-Replayed: true` on a replay, [below](#idempotent-create)) |
+| `GET …/rules/export?q&link&board&team&folder&kind&severity&state` | 200 `application/yaml`: the readable rules the filters match as one canonical YAML stream ([below](#export-and-the-managed-lock)) |
 | `POST …/rules/batch`, optionally with `Idempotency-Key` | 201 `{rules}` in request order, no `ETag` or `Location` (and `Idempotent-Replayed: true` on a replay): 1 to 8 rules all or none ([below](#batch-create)) |
 | `GET …/rules/{uid}` | 200 `AlertRule` with `ETag`; 404 when the caller cannot read it ([below](#reading-a-rule)) |
 | `PUT …/rules/{uid}` with `If-Match` | 200 `{rule, changed}` with `ETag` |
@@ -163,9 +164,14 @@ A rule reads:
   "version": 2, "updatedAt": "2026-12-02T10:00:00.123456Z",
   "updatedBy": { "kind": "local", "name": "Local user" },
   "links": { "count": 1 }, "paused": false, "etag": "2", "schemaVersion": 1, "spec": { "…": "…" },
-  "linkStatus": [ { "board": "checkout", "panel": "p-1", "state": "drifted", "drift": "panel", "boardTitle": "Checkout" } ]
+  "linkStatus": [ { "board": "checkout", "panel": "p-1", "state": "drifted", "drift": "panel", "boardTitle": "Checkout" } ],
+  "folder": "root", "managedBy": "git:ops"
 }
 ```
+
+`folder` is the uid of the rule's folder (#672; optional, since an `Idempotency-Key` replay stored
+by an earlier release lacks it). `managedBy` is present only for a rule managed from its source:
+`git:<repo>` or `terraform` (T11 §4.9). List items carry `managedBy` the same way.
 
 **Reading a rule.** `GET …/rules/{uid}`, its versions and one version ask `alert.rule.read` on the
 rule as their own `READ ONLY` snapshot saw it, its head's owner team included (T16-036, #530), so a
@@ -497,6 +503,93 @@ The body is `AlertRuleBatch`, `{"rules": [{"spec": …}, …]}`, each item an `A
   random per submission (the client's 128-bit keys), so its create never meets a batch's key; the
   batch rows it leaves are harmless and expire.
 
+## Export and the managed lock
+
+Rules as code (#672, ALR-103, T11 §4.9): the export writes rules as YAML documents, and a rule
+managed from its source refuses every write of this API. Import and the restore of a deleted uid
+are #682.
+
+**Export.** `GET …/rules/export` takes the list's filters with the list's checks, in the list's
+order (`q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`; the first bad one is 400
+`rules.<name>.invalid`); `limit` and `cursor` are refused (400 `rules.limit.unexpected`,
+`rules.cursor.unexpected`). It needs `alert.rule.read` and exports only the rules the caller can
+read: the list's readable set and its per-row re-check, both counted (T11-024, #530); a board filter
+exports nothing unless a live board has the uid and the caller holds `board.read` on it. A
+restricted data scope is 403 `scope_denied`, as the list. The service (`rules.ExportRules`) reads the
+matching rules 200 at a time, then their head specs, in one `READ ONLY` snapshot with a 5 s
+statement timeout under a 20 s deadline; past it, or when the store or the authoriser fails, or a
+head was saved by a newer server, the answer is 503. The answer is 200 with
+`Content-Type: application/yaml; charset=utf-8` and
+`Content-Disposition: attachment; filename="alert-rules.yaml"`: one document per rule by uid in
+byte order, each spec canonical at the current schema version; no match is an empty body. More than
+500 matching rules is 422 `too_broad` with `hint` `{reason: "export.tooMany", count, max: 500}`; a
+body over 16 MiB is 422 `too_broad` with `{reason: "export.tooLarge", count, maxBytes: 16777216}`.
+Titles are not redacted (as on `GET …/rules/{uid}`): a redacted export would not import back. No
+audit event is written; the service logs `alert rules exported` with `count` and `request_id`. A
+disconnect cancels the statements and rolls the snapshot back. The static `/export` is routed
+before `/{uid}`; created uids are random 14-character strings, and import (#682) refuses the uid
+`export`.
+
+```yaml
+---
+apiVersion: "dash.pulsus.io/v1"
+kind: "AlertRule"
+metadata:
+  uid: "cpu-hot"
+  folder: "root"
+spec:
+  condition:
+    op: "above"
+    ref: "A"
+    type: "threshold"
+    value: 0.9
+  for: "5m"
+  interval: "1m"
+  kind: "threshold"
+  labels:
+    env: "prod"
+  ownerTeam: "platform"
+  queries:
+    - lang: "promql"
+      ref: "A"
+      text: "avg(rate(node_cpu_seconds_total{mode!=\"idle\"}[5m]))"
+  severity: "SEV3"
+  title: "CPU hot"
+```
+
+**The canonical YAML.** Go `server/internal/alerting/ruleyaml` (`Document`, `Stream`) and TS
+`client/src/alerts/ruleYaml.ts` write the same bytes; both read the shared cases in
+`wire/fixtures/alert-rule-yaml/cases.json` (`unit:rule-yaml-canonical`). The encoder is hand-written,
+not a YAML library, so its output is fixed:
+
+| Element | Output |
+|---|---|
+| Document | `---`, then `apiVersion`, `kind`, `metadata` (`uid`, `folder`: the folder's uid) and `spec`, in that order; every line ends in `\n`, with no trailing space, no comment and no end marker |
+| Keys | Sorted by UTF-16 code units at every depth (RFC 8785, the JS default sort); plain when they match `^[A-Za-z_][A-Za-z0-9_]*$` and are not `y`, `n`, `yes`, `no`, `on`, `off`, `true`, `false` or `null` in any case; else double-quoted |
+| Members | `key: scalar`; `key: {}` and `key: []` when empty; else `key:` and the block 2 deeper |
+| Sequences | Items at their key's indent + 2 as `- scalar`; a mapping item's first member on the dash line and the rest at the dash's indent + 2; a sequence item as `-` and its items on the next lines |
+| Strings | Always double-quoted: `\"`, `\\`, `\n`, `\t`, `\r`; every other U+0000–U+001F, U+007F–U+009F, U+2028, U+2029 and U+FEFF as `\uXXXX` (uppercase hex); everything else raw UTF-8 |
+| Numbers, booleans | The canonical JSON number text (`0.02`, `1e+21`, `5e-7`); `true`, `false` |
+| null | Refused (an error); a stored spec never holds one |
+
+Empty optional members are not in the spec (the canonical form omits them), so a standalone rule's
+document has no `links` key.
+
+**The managed lock (T11-019).** A rule whose `managed_by` is set (Git sync or Terraform, M-UI6) takes
+no write from this API: save, delete, pause, resume, pin, detach and re-sync answer 409 `conflict`
+with `hint.reason` `managed` and no `current`, and nothing is written (no version, ETag, audit
+event, pause span or notification). The check comes under the rule's row lock, after the read, the
+write permissions and the ETag:
+
+| Write | Order of checks (the first failure answers) |
+|---|---|
+| `PUT` | lock → read (404) → write on the head's team, then on a new team (403) → `board.read` on each added or changed link (403) → ETag (409 with `current`) → managed (409 `managed`) → an unchanged spec is a no-op → write |
+| `DELETE`, pause, resume | lock → read (404) → write (403) → ETag (409 with `current`) → managed (409 `managed`) → for pause and resume, already in that state is a no-op |
+| Pin, detach, re-sync | As before ([rule link lifecycle](rule-link-lifecycle.md), [Authorization](authorization.md#detach)) |
+
+A caller who cannot read the rule gets 404 before the managed check, so `managed` tells them
+nothing (T16-036). `managed_by` is never set through this API.
+
 ## Errors
 
 | Status | When |
@@ -507,7 +600,8 @@ The body is `AlertRuleBatch`, `{"rules": [{"spec": …}, …]}`, each item an `A
 | 403 `scope_denied` | the data scope does not cover the queries |
 | 403 `forbidden` | a missing permission (#530): `hint.reason` the permission, `hint.request_access` `{owner_team}` or `{board}`, and a link's board at `/spec/links/<i>/board` `rule.links.board.forbidden` (on the batch route `/rules/<i>/spec/links/<j>/board`) ([Authorization](authorization.md#404-or-403)); a create or batch replayed for its key whose rule the caller cannot read (`hint.reason` `idempotency_replay_forbidden`, no rule data, #527) |
 | 404 `not_found` | no live rule with the uid in the organisation, a rule the caller cannot read, or no such version; on the detach route, also a link not on the head and every refusal of a caller who cannot read the rule ("alert rule link not found") |
-| 409 `conflict` | a stale `If-Match`, with the current rule; a detach of a rule managed from its source (`hint.reason` `managed`); a re-sync of an unlinked link (`hint.reason` `unlinked`) or of a drifted one whose board moved from `expect` (`hint.reason` `panelChanged`, nothing written) |
+| 409 `conflict` | a stale `If-Match`, with the current rule; a save, delete, pause, resume, pin, detach or re-sync of a rule managed from its source (`hint.reason` `managed`, no `current`, #672); a re-sync of an unlinked link (`hint.reason` `unlinked`) or of a drifted one whose board moved from `expect` (`hint.reason` `panelChanged`, nothing written) |
+| 422 `too_broad` | an export over 500 rules (`hint.reason` `export.tooMany`) or 16 MiB (`export.tooLarge`), with `count` |
 | 422 `conflict` | a create's or batch's `Idempotency-Key` was used in the last 24 hours with another request, or the other route holds it live (`hint.reason` `idempotency_key_reused`) |
 | 413 | a body over 2 MiB |
 | 428 | `If-Match` missing on `PUT`, `DELETE`, pause or resume, or on a detach by a caller who can read the rule |
@@ -549,6 +643,7 @@ Cancelling the request rolls back.
 - At most 4 queries, 8 links, 50 field errors per answer, 200 rules or versions per page, 8 rules
   per batch.
 - Integers are exact up to 2^53 − 1 on both sides.
+- An export answers at most 500 rules and 16 MiB, in at most 20 s (#672).
 
 ## Later parts
 
@@ -571,9 +666,13 @@ drift mark, Compare and Re-sync dialog ([client alerts](../client/alerts.md#drif
 **Shipped with #578.** The [backtest routes](#backtest) and the TS core twin; the editor's drawing of
 the backtest is #627 and #673, the incident source #678.
 
+**Shipped with #672.** The canonical YAML, the export route, `folder` and `managedBy` on the rule
+and list items, and the managed lock on save, delete, pause and resume
+([above](#export-and-the-managed-lock)).
+
 **Still to come.** The anomaly and SLO conditions and the fan-out label check against the answer (#525; the
-bound variables, All and the `rule.fanout.partialUse` check are built); rules as code, export and
-import (#672); roles, grants and teams behind the seam, sign-in and
+bound variables, All and the `rule.fanout.partialUse` check are built); import and restore (#682);
+Git sync, Terraform and Propose change (M-UI6); roles, grants and teams behind the seam, sign-in and
 service accounts (#391, #392, #393, #60). Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
 [evaluator loop](alert-evaluator.md) (#569) and the [PulsusDB query source](alert-query-source.md)
 (#570).
@@ -618,7 +717,14 @@ the backtest routes (`server/internal/gateway/backtest_test.go`: `TestBacktestRo
 (`server/internal/alerting/policy/service_itest_test.go`, PostgreSQL 15 and 16), `unit:rule-preview-plan-parity` and the preview priority (`server/internal/alerting/pdbsource/preview_test.go`), `unit:exact-grid` and `unit:prom-step-seconds` (`server/internal/pulsusdb`), `itest:rule-preview` (`server/internal/gateway/rulepreview_itest_test.go`);
 `unit:rule-query-hash` (`server/internal/alertlinks/hash_test.go`,
 `client/src/alerts/links/{hash,sha256}.test.ts`); `unit:rule-scope-gate`; `unit:rule-routes`, `TestRulePauseRoutes`, `TestRuleIfMatchStrict` and
-`unit:rule-permission-declared` (`server/internal/gateway`); `TestAlertLinkDenied` (the read
+`unit:rule-permission-declared` (`server/internal/gateway`); rules as code (#672):
+`unit:rule-yaml-canonical` (`server/internal/alerting/ruleyaml/yaml_test.go`: every fixture case
+byte for byte, read back losslessly, the stream's order, a null refused; TS
+`client/src/alerts/ruleYaml.test.ts`), `TestExportRoute`, `TestExportRouteRefusals`
+(`gateway/alertrules_export_test.go`), `TestRuleJSONManagedFolder`, the export itests
+(`rules/export_itest_test.go`: filters and order, readable rules only, the cap, scope and board) and
+the managed lock (`rules/managed_itest_test.go`; `gateway/rulemanaged_itest_test.go`: every write
+route's 409 over HTTP); `TestAlertLinkDenied` (the read
 gate on the read and on the push link, `alertlink_test.go`); `TestDetachRouteUnit` and
 `itest:rule-link-rbac` (`rulelinkrbac_itest_test.go`, [Authorization](authorization.md#tests)); `itest:rule-store`
 (`server/internal/alerting/rules/rules_itest_test.go`, PostgreSQL 15 and 16) and
@@ -652,12 +758,13 @@ readable set that stalls past the 5 s deadline answers 503 without items); `Test
 
 ## Designs
 
-ALR-005, ALR-011 (the backtest routes), ALR-046, ALR-088, ALR-090 (the batch), ALR-099 (the preview), ALR-102, ALR-103 in
+ALR-005, ALR-011 (the backtest routes), ALR-046, ALR-088, ALR-090 (the batch), ALR-099 (the preview), ALR-102, ALR-103 (export and the
+managed lock) in
 [07](../../designs/product/07-alerting.md);
 T16-010 (the backtest class), T16-031, T16-032 (hash and rows), T16-036 (the data-scope part; the options' read and board
 checks), §4.5 (the backtest) and the §5.1 and §5.3 routes in
 [T16](../../designs/technical/T16-alert-evaluator.md); T11-002, T11-003, T11-005, T11-006,
-T11-017, T11-024 in [T11](../../designs/technical/T11-postgres-schema.md); T06-023 (declaration)
+T11-017, T11-019, T11-024 and §4.9 (the canonical YAML) in [T11](../../designs/technical/T11-postgres-schema.md); T06-023 (declaration)
 in [T06](../../designs/technical/T06-bff-architecture.md);
 [ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md),
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),

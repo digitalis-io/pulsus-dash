@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/ruleyaml"
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -48,6 +49,12 @@ const (
 	ruleCursorFixedLen = 9 // version byte + int64 µs
 )
 
+// exportMaxBytes is the largest export body (#672 §3.3); a variable so the tests can lower it.
+var exportMaxBytes = 16 << 20
+
+// msgExportTooBroad is the export's 422 (#672 §3.3).
+const msgExportTooBroad = "the export matches too many rules"
+
 var (
 	rulesLimitPattern = regexp.MustCompile(`^[0-9]{1,3}$`)
 	versionPattern    = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
@@ -63,6 +70,8 @@ func (a *ruleRoutes) mount(r chi.Router) {
 	r.Post(rulesRoute, a.create)
 	r.Get(ruleOptionsRoute, a.options)
 	r.Post(rulesRoute+"/batch", a.createBatch)
+	// The static /export is matched before /{uid} (#672; no rule is given the uid export).
+	r.Get(rulesRoute+"/export", a.export)
 	r.Get(rulesRoute+"/{uid}", a.get)
 	r.Put(rulesRoute+"/{uid}", a.update)
 	r.Delete(rulesRoute+"/{uid}", a.remove)
@@ -185,6 +194,9 @@ type (
 		SchemaVersion int64                `json:"schemaVersion"`
 		Spec          json.RawMessage      `json:"spec"`
 		LinkStatus    []ruleLinkStatusJSON `json:"linkStatus"`
+		// Folder is the rule's folder uid and ManagedBy its managing source, "" none (#672).
+		Folder    string `json:"folder,omitempty"`
+		ManagedBy string `json:"managedBy,omitempty"`
 	}
 	ruleFacetsJSON struct {
 		Linked     int64 `json:"linked"`
@@ -228,6 +240,7 @@ type (
 		Counts         ruleCountsJSON    `json:"counts"`
 		LastEvalAt     *int64            `json:"lastEvalAt,omitempty"`
 		LastEvalStatus *string           `json:"lastEvalStatus,omitempty"`
+		ManagedBy      string            `json:"managedBy,omitempty"`
 	}
 	ruleListJSON struct {
 		Items      []ruleListItemJSON `json:"items"`
@@ -296,7 +309,7 @@ func toRuleListItemJSON(s core.RuleListItem) ruleListItemJSON {
 			Unlinked: s.LinkSummary.Unlinked, Reason: s.LinkSummary.Reason},
 		Counts: ruleCountsJSON{Pending: c[core.StatePending], Firing: c[core.StateFiring], Resolved: c[core.StateResolved],
 			NoData: c[core.StateNoData], Error: c[core.StateError], Paused: c[core.StatePaused]},
-		LastEvalAt: msPtr(s.LastEvalAt), LastEvalStatus: strPtr(s.LastEvalStatus)}
+		LastEvalAt: msPtr(s.LastEvalAt), LastEvalStatus: strPtr(s.LastEvalStatus), ManagedBy: s.ManagedBy}
 }
 
 func toLinkStatusJSON(l core.RuleLinkStatus) ruleLinkStatusJSON {
@@ -309,7 +322,7 @@ func toRuleJSON(r core.AlertRule) ruleJSON {
 		links = append(links, toLinkStatusJSON(l))
 	}
 	return ruleJSON{ruleSummaryJSON: toRuleSummaryJSON(r.RuleSummary), ETag: strconv.FormatInt(r.ETag, 10),
-		SchemaVersion: r.SchemaVersion, Spec: json.RawMessage(r.Spec), LinkStatus: links}
+		SchemaVersion: r.SchemaVersion, Spec: json.RawMessage(r.Spec), LinkStatus: links, Folder: r.Folder, ManagedBy: r.ManagedBy}
 }
 
 func toVersionInfoJSON(v core.RuleVersionInfo) ruleVersionInfoJSON {
@@ -477,10 +490,36 @@ func ruleLimit(q map[string][]string) (int, bool) {
 	return n, true
 }
 
-// listRuleParams validates q, link, board, team, folder, kind, severity (#529), state (#576), limit
-// and cursor in that order; the first failure is returned, with one field.
+// listRuleParams validates the filters (ruleFilterParams), then limit and cursor, in that order;
+// the first failure is returned, with one field.
 func listRuleParams(r *http.Request) (core.RuleFilter, ruleAppliedJSON, *reqError) {
 	q := r.URL.Query()
+	f, applied, e := ruleFilterParams(q)
+	if e != nil {
+		return core.RuleFilter{}, ruleAppliedJSON{}, e
+	}
+	fail := func(name string) (core.RuleFilter, ruleAppliedJSON, *reqError) {
+		return core.RuleFilter{}, ruleAppliedJSON{}, fieldError("/"+name, "rules."+name+".invalid", msgInvalidRequest)
+	}
+	n, ok := ruleLimit(q)
+	if !ok {
+		return fail("limit")
+	}
+	f.Limit = n
+	if s, has, ok := single(q, "cursor"); has {
+		c, valid := decodeRuleCursor(s)
+		if !ok || !valid {
+			return fail("cursor")
+		}
+		f.After = c
+	}
+	return f, applied, nil
+}
+
+// ruleFilterParams validates q, link, board, team, folder, kind, severity (#529) and state (#576)
+// in that order, the filters of the list and the export (#672); the first failure is returned,
+// with one field.
+func ruleFilterParams(q map[string][]string) (core.RuleFilter, ruleAppliedJSON, *reqError) {
 	var f core.RuleFilter
 	var applied ruleAppliedJSON
 	fail := func(name string) (core.RuleFilter, ruleAppliedJSON, *reqError) {
@@ -537,18 +576,6 @@ func listRuleParams(r *http.Request) (core.RuleFilter, ruleAppliedJSON, *reqErro
 		}
 		f.States = st
 	}
-	n, ok := ruleLimit(q)
-	if !ok {
-		return fail("limit")
-	}
-	f.Limit = n
-	if s, has, ok := single(q, "cursor"); has {
-		c, valid := decodeRuleCursor(s)
-		if !ok || !valid {
-			return fail("cursor")
-		}
-		f.After = c
-	}
 	return f, applied, nil
 }
 
@@ -582,6 +609,67 @@ func (a *ruleRoutes) list(w http.ResponseWriter, r *http.Request) {
 		out.NextCursor = &c
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// export serves GET …/alerting/rules/export (#672 §3.3, ALR-103): the list's filters (400 as the
+// list; limit and cursor are refused), then every readable live rule matching them as one
+// canonical YAML stream (ruleyaml.Stream), by uid. More than core.MaxExportDocs rules, or a body
+// over exportMaxBytes, is 422 too_broad with the count; other errors answer as the list's.
+func (a *ruleRoutes) export(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f, _, e := ruleFilterParams(q)
+	if e == nil {
+		for _, name := range []string{"limit", "cursor"} {
+			if _, has := q[name]; has {
+				e = fieldError("/"+name, "rules."+name+".unexpected", msgInvalidRequest)
+				break
+			}
+		}
+	}
+	if e != nil {
+		writeReqError(w, e)
+		return
+	}
+	if !a.available(w) {
+		return
+	}
+	set, err := readable(r.Context(), a.d)
+	if err != nil {
+		a.fail(r.Context(), w, "export", err, nil)
+		return
+	}
+	f.Readable, f.ReadCheck = set, authz.ReadFilter(a.d.Authz)
+	x, err := a.d.AlertRules.ExportRules(r.Context(), ruleRC(r.Context()), f)
+	if err != nil {
+		a.fail(r.Context(), w, "export", err, nil)
+		return
+	}
+	if x.Count > core.MaxExportDocs {
+		writeExportTooBroad(w, hint("reason", "export.tooMany", "count", x.Count, "max", core.MaxExportDocs))
+		return
+	}
+	docs := make([]ruleyaml.Doc, 0, len(x.Docs))
+	for _, d := range x.Docs {
+		docs = append(docs, ruleyaml.Doc{UID: d.UID, Folder: d.Folder, Spec: d.Spec})
+	}
+	body, err := ruleyaml.Stream(docs)
+	if err != nil {
+		a.fail(r.Context(), w, "export", err, nil)
+		return
+	}
+	if len(body) > exportMaxBytes {
+		writeExportTooBroad(w, hint("reason", "export.tooLarge", "count", x.Count, "maxBytes", exportMaxBytes))
+		return
+	}
+	w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="alert-rules.yaml"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
+}
+
+// writeExportTooBroad answers an export over its limits (#672 §3.3): 422 too_broad with hint.
+func writeExportTooBroad(w http.ResponseWriter, h *map[string]any) {
+	WriteErrorBody(w, http.StatusUnprocessableEntity, api.ErrorBody{Code: api.TooBroad, Message: msgExportTooBroad, Hint: h})
 }
 
 func (a *ruleRoutes) create(w http.ResponseWriter, r *http.Request) {

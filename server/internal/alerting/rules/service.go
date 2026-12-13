@@ -20,8 +20,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/google/uuid"
-
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
@@ -66,6 +64,8 @@ type Service struct {
 	beforeCommit func(ctx context.Context)
 	// afterLinkLock is Options.AfterLinkLock (tests only).
 	afterLinkLock func()
+	// exportMax is the export's cap (Options.ExportMax, else core.MaxExportDocs).
+	exportMax int
 }
 
 var _ core.AlertRules = (*Service)(nil)
@@ -81,6 +81,8 @@ type Options struct {
 	Scope         RuleScope
 	Authz         core.Authorizer
 	AfterLinkLock func()
+	// ExportMax is the export's cap (0: core.MaxExportDocs; tests only, #672).
+	ExportMax int
 }
 
 // NewWith is New with opts.
@@ -94,8 +96,12 @@ func NewWith(db *store.Db, logger *slog.Logger, opts Options) *Service {
 	}
 	// A loader of its own until serve shares the process's (SetRedaction); it registers no metric.
 	pol, _ := redact.NewLoader(redact.LoaderOptions{Logger: logger})
+	exportMax := opts.ExportMax
+	if exportMax <= 0 {
+		exportMax = core.MaxExportDocs
+	}
 	return &Service{db: db, scope: sc, authz: authz.Or(opts.Authz), now: time.Now, newUID: boards.NewUID, logger: logger, pol: pol,
-		afterLinkLock: opts.AfterLinkLock}
+		afterLinkLock: opts.AfterLinkLock, exportMax: exportMax}
 }
 
 // NewWithScope is New with another RuleScope (the tests' seam).
@@ -132,6 +138,7 @@ func toRule(h store.RuleHead, links []core.RuleLinkStatus) (core.AlertRule, erro
 		RuleSummary: core.RuleSummary{UID: h.UID, Title: h.Title, Kind: h.Kind, Severity: r.Severity, Version: h.Version,
 			UpdatedAt: h.UpdatedAt, UpdatedBy: h.Author, Links: h.Links, Paused: h.Paused},
 		ID: h.ID, OwnerTeam: r.OwnerTeam, ETag: h.ETag, SchemaVersion: rulespec.SchemaVersion, Spec: canon, LinkStatus: links,
+		Folder: h.Folder, ManagedBy: h.ManagedBy,
 	}, nil
 }
 
@@ -379,8 +386,9 @@ func (s *Service) GetRule(ctx context.Context, rc *core.RequestCtx, uid string) 
 
 // SaveRule saves spec as the next version when ifMatch equals the rule's ETag (T11-005). An
 // unchanged spec is a no-op (Changed false: nothing written or notified); a stale ifMatch is a
-// *core.RuleConflictError with the current head; a head stored by a newer server is
-// rulespec.ErrSchemaTooNew and nothing is written.
+// *core.RuleConflictError with the current head; a rule managed from its source is
+// core.ErrRuleManaged (T11-019); a head stored by a newer server is rulespec.ErrSchemaTooNew and
+// nothing is written.
 func (s *Service) SaveRule(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, raw []byte) (core.RuleSaveResult, error) {
 	p, err := s.prepare(ctx, rc, raw)
 	if err != nil {
@@ -424,6 +432,12 @@ func (s *Service) SaveRule(ctx context.Context, rc *core.RequestCtx, uid string,
 				return err
 			}
 			return &core.RuleConflictError{Current: cur}
+		}
+		// A rule managed from its source takes no write but from it (T11-019, #672 §4.1): checked
+		// after the read, write and ETag checks, so a caller who cannot read the rule learns
+		// nothing, and before the unchanged no-op.
+		if locked.ManagedBy != "" {
+			return core.ErrRuleManaged
 		}
 		if bytes.Equal(p.hash[:], head.ContentHash) {
 			res.Rule, err = readBack(ctx, tx, uid)
@@ -487,13 +501,18 @@ func (s *Service) SaveRule(ctx context.Context, rc *core.RequestCtx, uid string,
 
 // DeleteRule soft-deletes a rule when ifMatch equals its ETag: its link rows are deleted (under
 // their boards' link locks, #579), its versions kept, with an alert_rule.delete audit event and a
-// notification at commit. Boards are not touched (ALR-088).
+// notification at commit. Boards are not touched (ALR-088). A rule managed from its source is
+// core.ErrRuleManaged, nothing written (T11-019).
 func (s *Service) DeleteRule(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64) error {
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, err := s.lockForWrite(ctx, rc, tx, uid, ifMatch)
+		locked, err := s.lockForWrite(ctx, rc, tx, uid, ifMatch)
 		if err != nil {
 			return err
 		}
+		if locked.ManagedBy != "" {
+			return core.ErrRuleManaged
+		}
+		id := locked.ID
 		head, err := tx.RuleHead(ctx, uid)
 		if err != nil {
 			return err
@@ -533,27 +552,28 @@ func (s *Service) DeleteRule(ctx context.Context, rc *core.RequestCtx, uid strin
 }
 
 // lockForWrite locks a live rule, asks read and write on it (#530 §3.5) and then compares ifMatch
-// with its ETag (a *core.RuleConflictError with the head); it returns the rule's id.
-func (s *Service) lockForWrite(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, uid string, ifMatch int64) (uuid.UUID, error) {
+// with its ETag (a *core.RuleConflictError with the head); it returns the locked row, whose
+// ManagedBy the caller checks next (#672 §4.1).
+func (s *Service) lockForWrite(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, uid string, ifMatch int64) (store.LockedRule, error) {
 	locked, err := tx.LockRule(ctx, uid)
 	if err != nil {
-		return uuid.UUID{}, err
+		return store.LockedRule{}, err
 	}
 	ref, err := tx.RuleAuthzRef(ctx, uid)
 	if err != nil {
-		return uuid.UUID{}, err
+		return store.LockedRule{}, err
 	}
 	if err := s.checkWrite(ctx, rc, ref); err != nil {
-		return uuid.UUID{}, err
+		return store.LockedRule{}, err
 	}
 	if locked.ETag != ifMatch {
 		cur, err := readBack(ctx, tx, uid)
 		if err != nil {
-			return uuid.UUID{}, err
+			return store.LockedRule{}, err
 		}
-		return uuid.UUID{}, &core.RuleConflictError{Current: cur}
+		return store.LockedRule{}, &core.RuleConflictError{Current: cur}
 	}
-	return locked.ID, nil
+	return locked, nil
 }
 
 // ListVersions returns at most limit versions of a live rule older than before (0: from the
@@ -623,7 +643,9 @@ func (s *Service) GetVersion(ctx context.Context, rc *core.RequestCtx, uid strin
 // alert_rule.pause or alert_rule.resume audit event records the replace of /paused, and the
 // alerting leader is notified at commit, so the evaluator's next tick is Paused (no query) or
 // evaluates again from Normal. A rule already in that state is unchanged (Changed false, nothing
-// written or notified); a stale ifMatch is a *core.RuleConflictError with the current head.
+// written or notified); a stale ifMatch is a *core.RuleConflictError with the current head; a rule
+// managed from its source is core.ErrRuleManaged, checked before the already-in-state no-op
+// (T11-019, #672 §4.1).
 func (s *Service) SetPaused(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, p core.Pause) (core.RuleSaveResult, error) {
 	paused := p == core.PauseOn
 	action := "alert_rule.resume"
@@ -632,10 +654,14 @@ func (s *Service) SetPaused(ctx context.Context, rc *core.RequestCtx, uid string
 	}
 	var res core.RuleSaveResult
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, err := s.lockForWrite(ctx, rc, tx, uid, ifMatch)
+		locked, err := s.lockForWrite(ctx, rc, tx, uid, ifMatch)
 		if err != nil {
 			return err
 		}
+		if locked.ManagedBy != "" {
+			return core.ErrRuleManaged
+		}
+		id := locked.ID
 		head, err := tx.RuleHead(ctx, uid)
 		if err != nil {
 			return err

@@ -978,6 +978,30 @@ FROM alert_rule_versions v JOIN alert_rules r ON r.id = v.rule_id
 WHERE r.uid = 'k3v9q2x7m1p0ab' ORDER BY version DESC;
 ```
 
+## Exporting rules and managed rules
+
+**Export.** `GET /api/dash/v1/alerting/rules/export` (the Rules list's **Export**) writes the rules
+a caller can read as canonical YAML ([export](../server/alert-rules-api.md#export-and-the-managed-lock),
+#672). Its limits are fixed: at most 500 rules and a 16 MiB body (else `422 too_broad` with the
+count, nothing sent; narrow the filters), read in one `READ ONLY` snapshot with a 5 s statement
+timeout and a 20 s deadline for the whole export (else `503`). It holds no lock and writes nothing,
+not even an audit event; each export logs one `alert rules exported` line with `count` and
+`request_id`. At 500 rules it reads 3 list pages and one head query; expect well under a second.
+
+**Managed rules.** `alert_rules.managed_by` marks a rule managed from its source: `git:<repo>` (Git
+sync) or `terraform` (the Terraform provider). Only those writers set it, and they arrive with
+M-UI6; this release adds no way to set it, and no rule is managed until then. A managed rule refuses
+save, delete, pause, resume, pin, detach and re-sync from the API and the app (`409 conflict`,
+`hint.reason` `managed`, T11-019). To see which rules are managed (after binding the organisation
+as in [looking at the tables](#looking-at-the-tables)):
+
+```sql
+SELECT uid, title, managed_by FROM alert_rules WHERE managed_by IS NOT NULL AND deleted_at IS NULL ORDER BY uid;
+```
+
+There is no migration: a previous release's binary reads the same schema and ignores the new
+columns of its answers; it would permit writes to a managed rule, which cannot exist before M-UI6.
+
 ## Upgrading to schema 26
 
 Migration 26 adds `alert_rule_batch_idempotency` (#527): the keys of the new `POST

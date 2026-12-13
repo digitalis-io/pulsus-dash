@@ -72,6 +72,29 @@ type AlertRule struct {
 	SchemaVersion int64
 	Spec          []byte
 	LinkStatus    []RuleLinkStatus
+	// Folder is the uid of the rule's folder (#672: the YAML document's metadata.folder).
+	Folder string
+	// ManagedBy is the source that manages the rule ("git:<repo>" or "terraform", T11 §4.9; ""
+	// when it is not managed): every change but from that source is refused (T11-019).
+	ManagedBy string
+}
+
+// MaxExportDocs is the most rules one export answers (#672 §3.2): past it the export is refused
+// with the count.
+const MaxExportDocs = 500
+
+// RuleExportDoc is one exported rule: its uid, its folder uid and its head spec, canonical at
+// rulespec.SchemaVersion.
+type RuleExportDoc struct {
+	UID, Folder string
+	Spec        []byte
+}
+
+// RuleExport is an export's answer (#672 §3.2): the readable live rules matching the filter by
+// uid, or none (nil Docs) when Count, their number, is over the cap.
+type RuleExport struct {
+	Docs  []RuleExportDoc
+	Count int
 }
 
 // RuleFacets are the counts of the list's link values over the rules matching every filter but
@@ -303,6 +326,10 @@ type AlertRules interface {
 	// With expect (#674), a drifted link whose board head version or panel hash is not expect's
 	// is ErrLinkPanelChanged, nothing written; nil re-syncs from whatever the head is.
 	ResyncLink(ctx context.Context, rc *RequestCtx, uid, board, panel string, ifMatch int64, expect *ResyncExpect) (RuleSaveResult, error)
+	// ExportRules is the readable live rules matching f (f.Limit and f.After ignored) with their
+	// head specs, read in one snapshot (#672 §4.2): by uid, or only their count past the cap. A
+	// restricted data scope is ErrScopeDenied.
+	ExportRules(ctx context.Context, rc *RequestCtx, f RuleFilter) (RuleExport, error)
 }
 
 // RulePin is a pin's request (ALR-101, #579): link the rule to Board's existing Panel with Refs, or

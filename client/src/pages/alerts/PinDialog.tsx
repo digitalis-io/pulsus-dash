@@ -2,7 +2,8 @@
  * Pin to a board (#528 §3.4, §4.1; ALR-101): choose a board, then one of its charts. Each chart
  * says whether it shows the same query as the rule's condition (= Same query), a different one,
  * or cannot carry the link (another language, a missing ref, pinned already: shown, disabled).
- * Pin saves the rule with the link added (`applyIntent`); the page runs it.
+ * Pin saves the rule with the link added (`applyIntent`); the page runs it. A rule managed from its
+ * source shows its badge and Pin is disabled (#672, T11-019).
  */
 import { useQuery } from '@tanstack/react-query';
 import { useState, type JSX } from 'react';
@@ -11,6 +12,7 @@ import { pinCandidate, type PinCandidate } from '../../alerts/links/pin';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { useApi } from '../../app/providers';
 import { allPanels } from '../../boards/editorState';
+import { managedLabel } from '../../alerts/managed';
 import { ta } from '../../alerts/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -20,11 +22,14 @@ import { TextField } from '../../kit/TextField';
 import { useBoards } from '../../shell/SidebarBoards';
 import { isDataPanel } from '../../widgets/spec';
 import styles from './Alerts.module.css';
+import { ManagedBadge } from './ManagedBadge';
 
 export interface PinDialogProps {
   readonly tenant: string;
   /** The saved rule's spec. */
   readonly spec: AlertRuleSpec;
+  /** The rule's managing source (#672): when managed, the badge and Pin disabled. */
+  readonly managedBy?: string;
   readonly onCancel: () => void;
   readonly onPin: (board: string, panel: string, boardTitle: string) => void;
 }
@@ -72,6 +77,7 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
           .filter(isDataPanel)
           .map((x) => pinCandidate(p.spec, board.data, x));
   const chosen = candidates.find((c) => c.panel === panel && c.ok);
+  const managed = managedLabel(p.managedBy);
 
   return (
     <ModalDialog
@@ -83,6 +89,11 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
       }}
     >
       <div className={cx(styles['dialogBody'])}>
+        {managed !== null && (
+          <div className={cx(styles['managedBanner'])} data-managed="">
+            <ManagedBadge label={managed} />
+          </div>
+        )}
         {truncated && (
           <>
             <p className={cx(styles['hint'])}>{ta('alerts.pin.truncated')}</p>
@@ -154,9 +165,9 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
         <Button onPress={p.onCancel}>{ta('alerts.pin.cancel')}</Button>
         <Button
           variant="primary"
-          isDisabled={chosen === undefined || board.data === undefined}
+          isDisabled={chosen === undefined || board.data === undefined || managed !== null}
           onPress={() => {
-            if (chosen !== undefined && board.data !== undefined) {
+            if (chosen !== undefined && board.data !== undefined && managed === null) {
               p.onPin(board.data.uid, chosen.panel, board.data.title);
             }
           }}

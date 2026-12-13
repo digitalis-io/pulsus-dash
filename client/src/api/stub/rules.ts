@@ -3,7 +3,8 @@
  * as the rules API does (`docs/server/alert-rules-api.md`): specs checked by `checkRuleSpec` with
  * the server's keys, the tenant checked against the session's (`/tenant rule.tenant.unknown`),
  * uids `r-1`, `r-2`, …, etags, 409 with the current rule, unchanged saves (`changed: false`),
- * soft delete, the list's `q`, `link`, `board`, `team`, `folder`, `kind`, `severity` and `state`
+ * soft delete, the export (#672: the list's rules as canonical YAML), the list's `q`, `link`,
+ * `board`, `team`, `folder`, `kind`, `severity` and `state`
  * filters (#529; every rule is in the root folder, and a board filter needs a board of the seed),
  * its facets over every filter but `link` and `state`, a cursor every 50 rules, and the filter
  * options (`options`, keyset pages by label then value). Each link's state is evaluated against
@@ -24,12 +25,14 @@ import {
   type BoardHead,
   type LinkEval,
 } from '../../alerts/links/state';
+import { ruleYamlDocument } from '../../alerts/ruleYaml';
 import { canonicalJson } from '../../boards/spec';
 import type { StubLinkedRule } from './overlays';
 import type { Completeness } from '../../data/decode';
 import type { SeriesFrame } from '../../data/frames';
 import {
   ApiError,
+  ExportTooBroadError,
   RuleConflictError,
   type AlertRule,
   type CreatedAlertRule,
@@ -60,6 +63,9 @@ export interface StubRuleState {
 const NO_COUNTS = { pending: 0, firing: 0, resolved: 0, nodata: 0, error: 0, paused: 0 };
 
 const PAGE = 50;
+
+/** The most rules one export answers (#672, the server's `MaxExportDocs`). */
+const EXPORT_MAX = 500;
 
 /** The page of `options` (the server's largest). */
 const OPTIONS_PAGE = 50;
@@ -293,6 +299,7 @@ export class StubRules {
       etag: String(r.version),
       schemaVersion: 1,
       spec: structuredClone(r.spec),
+      folder: ROOT_FOLDER.uid,
       linkStatus: this.evals(r.spec).map(({ link: l, ev }) => {
         const title = this.boardTitle(l.board);
         return {
@@ -571,6 +578,27 @@ export class StubRules {
       return false;
     }
     return this.matches(r, req.q);
+  }
+
+  /**
+   * As the server's export (#672 §3.3): every rule `list` would show for `req`, as canonical YAML
+   * documents by uid (byte order); over 500 rules `ExportTooBroadError` (`export.tooMany`).
+   */
+  export(req: Omit<RuleListRequest, 'cursor'>): string {
+    const uids: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = this.list(cursor === null ? req : { ...req, cursor });
+      uids.push(...page.items.map((i) => i.uid));
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    if (uids.length > EXPORT_MAX) {
+      throw new ExportTooBroadError('export.tooMany', uids.length, EXPORT_MAX);
+    }
+    return uids
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .map((uid) => ruleYamlDocument(uid, ROOT_FOLDER.uid, this.head(uid).spec))
+      .join('');
   }
 
   list(req: RuleListRequest): RulePage {
