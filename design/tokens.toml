@@ -455,6 +455,10 @@ area = 0.28
 chart-area = 0.18
 # Threshold areas and ranged events (T27-007): a state or `text-muted` fill behind the marks.
 threshold-area = 0.12
+# The backtest (#673 §4.1a, §4.2): a result computed for another value than the handle's, shown
+# while the current one is computed; a range alert's band between its two lines.
+updating = 0.45
+alert-band = 0.14
 # The 3D overlay planes and slabs (T27 §4.3, #69 Part 1): translucent enough to see the lanes
 # through.
 plane = 0.22

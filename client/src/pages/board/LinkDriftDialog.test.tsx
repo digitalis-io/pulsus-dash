@@ -18,7 +18,7 @@ import {
   type PreviewDraft,
 } from '../../api/types';
 import { queryHash } from '../../alerts/links/hash';
-import { resyncedSpec } from '../../alerts/links/resync';
+import { resyncedSpec, specPreviewDraft } from '../../alerts/links/resync';
 import type { AlertRuleSpec, RuleQuery } from '../../alerts/spec';
 import { ApiContext } from '../../app/providers';
 import { createClock } from '../../state/clock';
@@ -384,5 +384,32 @@ describe('refusals (T16-036 AC 7)', () => {
     await f.saveBoard([A5, B]);
     await r.user.click(within(r.dialog).getByRole('button', { name: 'Try again' }));
     expect(await within(r.dialog).findByText('Already in sync')).toBeInTheDocument();
+  });
+});
+
+describe('re-sync figures (#673 §4.6; ALR-096 AC 3)', () => {
+  it('resync figures', async () => {
+    const L: RuleQuery = { ref: 'A', lang: 'logql', text: 'sum(rate({app="x"}[1m]))' };
+    const f = await fixture({ rule: [A5], panel: [A5], refs: ['A'], next: [L] });
+    const chunks = vi.spyOn(f.api, 'backtestChunk');
+    const head = await f.api.getAlertRule(f.uid);
+    const drift = await f.api.getAlertRuleLinkDrift(f.uid, f.board, 'p-1');
+    const r = await renderDialog(f, { view: 'resync' });
+    for (const id of ['before', 'after']) {
+      const card = await waitFor(() => {
+        const c = r.dialog.querySelector<HTMLElement>(`[data-preview="${id}"]`);
+        if (c === null) throw new Error(`no ${id} card`);
+        return c;
+      });
+      await waitFor(() => {
+        expect(within(card).getByText(/^Would have fired · \d+/)).toBeInTheDocument();
+      });
+    }
+    const after = specPreviewDraft(resyncedSpec(head.spec, drift));
+    expect(after.queries[0]?.lang).toBe('logql');
+    const drafts = chunks.mock.calls.map((c) => c[0].draft);
+    expect(drafts).toContainEqual(after);
+    expect(drafts).toContainEqual(specPreviewDraft(head.spec));
+    expect(new Set(chunks.mock.calls.map((c) => c[0].ruleUid))).toEqual(new Set([f.uid]));
   });
 });

@@ -10,7 +10,13 @@ import type { DataPanelSpec } from '../api/types';
 import type { InspectRequest } from '../inspector/types';
 
 export type AuthoringRequest =
-  | { readonly kind: 'create'; readonly panelId: string; readonly inspect?: InspectRequest }
+  | {
+      readonly kind: 'create';
+      readonly panelId: string;
+      readonly inspect?: InspectRequest;
+      /** A display threshold dragged to create the alert (#673 §4.5). */
+      readonly threshold?: { readonly value: number; readonly op: 'above' | 'below' };
+    }
   | { readonly kind: 'edit'; readonly panelId: string; readonly uid: string }
   | { readonly kind: 'promote'; readonly panelId: string }
   | {

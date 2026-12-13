@@ -23,9 +23,11 @@ import { CAPABILITIES } from '../../app/capabilities';
 import { BoardFiltersContext } from '../../boards/boardFilters';
 import { BoardRunContext } from '../../boards/boardRunContext';
 import { displayedSource } from '../../boards/mergeRuns';
+import { panelView } from '../../boards/panelRun';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { cx } from '../../kit/cx';
 import { MenuItem } from '../../kit/Menu';
+import type { VisKind } from '../../engine/api';
 import { useTimeContext } from '../../state/useTimeContext';
 import styles from './Board.module.css';
 import { LinkDriftDialog } from './LinkDriftDialog';
@@ -154,13 +156,33 @@ function Mounted(
       );
     }
     const ref = defaultConditionRef(src.panel);
+    // A dragged display threshold (#673 §4.5): its value and comparison, as dragged.
+    if (r.kind === 'create' && r.threshold !== undefined) {
+      return {
+        window: { fromMs: w.fromMs, toMs: w.toMs },
+        threshold: r.threshold.value,
+        op: r.threshold.op,
+      };
+    }
     return {
       window: { fromMs: w.fromMs, toMs: w.toMs },
       threshold: suggestThreshold(visibleValues(outcome, ref), 'above'),
     };
   });
+  // An `auto` panel's resolved kind, as the board draws it: the backtest's (#673 §4.2a).
+  const [resolved] = useState<VisKind | null>(() => {
+    const v = panelView(p.run, src.panel.vis, src.panel.title);
+    return v.kind === 'frame' ? v.vis : null;
+  });
   if (p.request.kind === 'promote') {
-    return <PromoteThresholdsDialog src={src} tenant={p.tenant} onClose={p.onClose} />;
+    return (
+      <PromoteThresholdsDialog
+        src={src}
+        tenant={p.tenant}
+        resolved={resolved}
+        onClose={p.onClose}
+      />
+    );
   }
   return (
     <PanelAlertEditor
@@ -169,6 +191,7 @@ function Mounted(
       seed={seed}
       tenant={p.tenant}
       body={p.body()}
+      resolved={resolved}
       onClose={p.onClose}
     />
   );

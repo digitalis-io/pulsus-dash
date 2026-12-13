@@ -6,14 +6,35 @@
  * one keyed `rules/batch`, all or none (`createAlertRules`); a lost answer, an unknown outcome and a
  * replay the caller cannot read are handled as the alert window handles them (`useSubmission`). A
  * refused spec's message shows under its row.
+ *
+ * Above the rows, the backtest of the chosen ref (#673 §4.4; ALR-090): one chart, one read and one
+ * engine; one rule per checked row (`step:<i>`, the dialog's For), each with its alert line and
+ * handle (a drag moves that row's value only), its own labelled lane (in step order, no merging;
+ * the lanes host grows 12 px a lane and the body scrolls) and "would fire n×" on its row.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type JSX,
+} from 'react';
 import { BoardAlertsContext } from '../../alerts/boardAlerts';
-import { emptyDraft, OWNER_TEAM_KEY } from '../../alerts/draft';
+import { useBacktestData, useBacktestSim, type BacktestWindow } from '../../alerts/backtest';
+import { emptyDraft, OWNER_TEAM_KEY, specFromDraft, type RuleDraft } from '../../alerts/draft';
+import { CoreError, fromSpec } from '../../alerts/core/rule';
+import type { CoreRule } from '../../alerts/core/types';
+import { durationMs } from '../../alerts/preview';
+import { ruleChip } from '../../alerts/ruleChip';
+import type { SimResult } from '../../alerts/sim/types';
 import { errorMessage } from '../../alerts/fieldErrors';
 import {
   defaultConditionRef,
+  draftFromPanel,
   promoteRows,
   promoteSpecs,
   promoteTitle,
@@ -34,13 +55,19 @@ import { ModalDialog } from '../../kit/Dialog';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import { StateEncoding } from '../../theme/stateEncoding';
+import type { VisKind } from '../../engine/api';
+import { useClock } from '../../state/useTimeContext';
 import { unitOf } from '../../vis/units';
 import styles from './AlertAuthoring.module.css';
+import { BacktestChart, type BacktestEdit, type BacktestSpan } from './BacktestChart';
+import { useLiveSim } from './backtestLive';
 import { openRulesList, SubmissionNotice } from './SubmissionNotice';
 
 export interface PromoteThresholdsDialogProps {
   readonly src: PanelSource;
   readonly tenant: string;
+  /** An `auto` panel's resolved kind: the backtest's (#673 §4.2a). */
+  readonly resolved?: VisKind | null;
   readonly onClose: () => void;
   readonly clocks?: Clocks;
 }
@@ -52,6 +79,30 @@ const SEVERITY: Readonly<Record<PromoteRow['state'], string>> = {
 };
 
 const FROZEN: ReadonlySet<string> = new Set(['sending', 'retrying', 'pending', 'unresolved']);
+
+const DAY_MS = 86_400_000;
+const SPAN_DAYS: Readonly<Record<BacktestSpan, number>> = { '1d': 1, '7d': 7, '30d': 30 };
+
+/** A row's lane label: "‹label or state› ‹above|below› ‹value›". */
+const laneLabel = (r: PromoteRow, format: (v: number) => string): string =>
+  `${r.label === '' ? r.state : r.label} ${r.direction} ${format(r.value)}`;
+
+/** A row's core rule over `base` (its comparison and value, severity, the dialog's For). */
+function rowRule(base: RuleDraft, r: PromoteRow, forText: string): CoreRule | null {
+  try {
+    return fromSpec(
+      specFromDraft({
+        ...base,
+        for: forText,
+        severity: SEVERITY[r.state] as RuleDraft['severity'],
+        condition: { ...base.condition, op: r.direction, value: String(r.value) },
+      }),
+    );
+  } catch (e) {
+    if (e instanceof CoreError) return null;
+    throw e;
+  }
+}
 
 function ownerTeamStored(): string {
   try {
@@ -94,6 +145,7 @@ export function PromoteThresholdsDialog(p: PromoteThresholdsDialogProps): JSX.El
     [unit],
   );
   const checked = rows.filter((r) => r.checked);
+  const bt = usePromoteBacktest(p, rows, setRows, ref, forText, ownerTeam, format);
 
   const sub = useSubmission<readonly AlertRuleSpec[], readonly CreatedAlertRule[]>(
     (specs, key) => api.createAlertRules(specs, key),
@@ -195,6 +247,20 @@ export function PromoteThresholdsDialog(p: PromoteThresholdsDialogProps): JSX.El
         </p>
       )}
       <div className={cx(styles['fields'])} inert={frozen || phase === 'savedHidden'}>
+        <div className={cx(styles['promoteChart'])}>
+          <BacktestChart
+            panel={src.panel}
+            resolved={p.resolved ?? null}
+            live={bt.live}
+            edits={bt.edits}
+            window={bt.window}
+            span={bt.span}
+            onSpan={bt.setSpan}
+            tooMany={[]}
+            notice={bt.notice}
+            truncated={bt.truncated}
+          />
+        </div>
         <ul className={cx(styles['rows'])} data-promote-rows="">
           {rows.map((r, i) => {
             const e = StateEncoding[r.state];
@@ -215,6 +281,11 @@ export function PromoteThresholdsDialog(p: PromoteThresholdsDialogProps): JSX.El
                     </span>
                     <span>{promoteTitle(src.panel, r, format)}</span>
                     <span className={cx(styles['tag'])}>{SEVERITY[r.state]}</span>
+                    {r.checked && bt.fired(i) !== null && (
+                      <span className={cx(styles['muted'])} data-would-fire="">
+                        {ta('alerts.promote.wouldFire', { n: bt.fired(i) ?? 0 })}
+                      </span>
+                    )}
                   </span>
                 </Checkbox>
                 {error !== undefined && (
@@ -262,4 +333,85 @@ export function PromoteThresholdsDialog(p: PromoteThresholdsDialogProps): JSX.El
       </div>
     </ModalDialog>
   );
+}
+
+/**
+ * The promote dialog's backtest (#673 §4.4): the chosen ref's data over 7 days ending when the
+ * dialog opened, one engine, and one edited rule per checked row.
+ */
+function usePromoteBacktest(
+  p: PromoteThresholdsDialogProps,
+  rows: readonly PromoteRow[],
+  setRows: (f: (rs: PromoteRow[]) => PromoteRow[]) => void,
+  ref: QueryRef,
+  forText: string,
+  ownerTeam: string,
+  format: (v: number) => string,
+) {
+  const session = useSession();
+  const clock = useClock();
+  const [openedAt] = useState(() => clock.now());
+  const [span, setSpan] = useState<BacktestSpan>('7d');
+  const base = useMemo((): RuleDraft => {
+    const d = draftFromPanel(emptyDraft(p.tenant, session.defaultTenant, ownerTeam), p.src, {
+      window: { fromMs: 0, toMs: 0 },
+      threshold: 0,
+    });
+    return { ...d, for: forText, condition: { ...d.condition, ref } };
+  }, [p.tenant, p.src, session.defaultTenant, ownerTeam, forText, ref]);
+  const iv = durationMs(base.interval) ?? 60_000;
+  const toMs = Math.floor(openedAt / iv) * iv;
+  const window: BacktestWindow = { fromMs: toMs - SPAN_DAYS[span] * DAY_MS, toMs };
+  const run = useBacktestData(base, ownerTeam, null, window);
+  const engine = useBacktestSim(run.data, run.figuresContext);
+  const live = useLiveSim(engine);
+  const result = useSyncExternalStore(
+    useCallback((cb: () => void) => live?.subscribe(cb) ?? (() => undefined), [live]),
+    (): SimResult | null => live?.snapshot().result ?? null,
+  );
+  const edits = useMemo((): BacktestEdit[] => {
+    const out: BacktestEdit[] = [];
+    rows.forEach((r, i) => {
+      if (!r.checked) return;
+      const rule = rowRule(base, r, forText);
+      if (rule === null) return;
+      const label = laneLabel(r, format);
+      const cond = { type: 'threshold', ref, op: r.direction, value: r.value } as const;
+      out.push({
+        id: `step:${String(i)}`,
+        rule,
+        label,
+        handleLabel: ta('alerts.handle.alertStep', { label }),
+        health: r.state,
+        bounds: [{ key: 'value', value: r.value }],
+        chip: (_k, v) => ruleChip({ ...cond, value: v }, SEVERITY[r.state], forText, format),
+        onCommit: (_k, v) => {
+          setRows((rs) => rs.map((x, j) => (j === i ? { ...x, value: v } : x)));
+        },
+      });
+    });
+    return out;
+  }, [rows, base, forText, format, ref, setRows]);
+  const notice =
+    run.status === 'error'
+      ? ta('alerts.backtest.failed')
+      : run.status === 'noData'
+        ? ta('alerts.backtest.noData')
+        : run.status === 'tooManyTicks'
+          ? ta('alerts.backtest.tooMany')
+          : null;
+  return {
+    live,
+    edits,
+    window,
+    span,
+    setSpan,
+    notice,
+    truncated: run.data?.truncated ?? false,
+    /** Row i's would-fire count, once computed for its value; null before. */
+    fired: (i: number): number | null => {
+      const f = result?.figures.get(`step:${String(i)}`);
+      return f === undefined ? null : f.fired;
+    },
+  };
 }

@@ -308,6 +308,7 @@
   --motion-standard: 250ms;
   --motion-zoom-close: 200ms;
   --motion-zoom-open: 400ms;
+  --opacity-alert-band: 0.14;
   --opacity-area: 0.28;
   --opacity-chart-area: 0.18;
   --opacity-chip: 0.12;
@@ -332,6 +333,7 @@
   --opacity-tint-glow-light: 0.1;
   --opacity-tint-header: 0.12;
   --opacity-tint-header-light: 0.08;
+  --opacity-updating: 0.45;
   --opacity-waterfall-lane: 0.62;
   --radius: 6px;
   --radius-lg: 10px;

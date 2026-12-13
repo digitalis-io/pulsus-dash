@@ -2,8 +2,10 @@
  * The backtest's fetch, join and context (#578 §4.1, §4.2; T16 §4.5, ALR-011) and the
  * simulation's inputs over joined data.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Api } from '../api/Api';
@@ -23,6 +25,7 @@ import { C0 } from '../test/rangeFixtures';
 import { coreRule, mulberry32, oneSeries, randomData, statesOf, T0 } from '../test/backtestSynth';
 import {
   chunksOf,
+  coreRuleOf,
   fetchBacktest,
   joinChunks,
   useBacktest,
@@ -30,7 +33,8 @@ import {
   type ContextInputs,
 } from './backtest';
 import { prepare, simulate, simulateNaive, tickInputs, type BacktestData } from './core/simulate';
-import { emptyDraft, type RuleDraft } from './draft';
+import { draftFromSpec, emptyDraft, type RuleDraft } from './draft';
+import type { AlertRuleSpec } from './spec';
 
 const MIN = 60_000;
 const DAY = 1_440 * MIN;
@@ -102,6 +106,27 @@ describe('backtest fetch (#578 §4.1)', () => {
     expect([...(d.series[1]?.values ?? [])]).toEqual([4, 5, 6, 7, 8]);
     // A zero-tick chunk is a no-op in the join.
     expect(joinChunks([{ ticks: 0 }, a, { ticks: 0 }], MIN)).toEqual(joinChunks([a], MIN));
+  });
+
+  it('shared join', () => {
+    // #673 §4.1: a cross-origin-isolated page joins into SharedArrayBuffers the shard workers read
+    // in place; any other page into ArrayBuffers, copied to each worker.
+    const a = chunk(T0, 3, { a: [1, 2, 3], b: [4, 5, 6] });
+    const contents = (d: ReturnType<typeof joinChunks>) =>
+      d === 'noData' ? [] : d.series.map((s) => [...s.values]);
+    vi.stubGlobal('crossOriginIsolated', true);
+    try {
+      const shared = joinChunks([a], MIN);
+      if (shared === 'noData') throw new Error('noData');
+      for (const s of shared.series) expect(s.values.buffer).toBeInstanceOf(SharedArrayBuffer);
+      vi.stubGlobal('crossOriginIsolated', false);
+      const plain = joinChunks([a], MIN);
+      if (plain === 'noData') throw new Error('noData');
+      for (const s of plain.series) expect(s.values.buffer).toBeInstanceOf(ArrayBuffer);
+      expect(contents(shared)).toEqual(contents(plain));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('abort', async () => {
@@ -353,8 +378,97 @@ describe('backtest hook context states (review r1 #1)', () => {
         { value: api },
         createElement(QueryClientProvider, { client: qc }, children),
       );
-    return { wrapper, ctx, qc };
+    return { wrapper, ctx, qc, api };
   }
+
+  it('change condition: no data before the past, none after its failure (r1 #1)', async () => {
+    const { wrapper, api } = setup((b) => Promise.resolve(stubBacktestContext(b)));
+    const real = api.backtestChunk.bind(api);
+    let failPast: (e: unknown) => void = () => undefined;
+    let mainDone = false;
+    vi.spyOn(api, 'backtestChunk').mockImplementation((req, signal) => {
+      if (req.pastMs !== undefined) {
+        return new Promise<BacktestChunk>((_, reject) => {
+          failPast = reject;
+        });
+      }
+      return real(req, signal).then((c) => {
+        mainDone = true;
+        return c;
+      });
+    });
+    const base = draftOf('Checkout');
+    const draft: RuleDraft = {
+      ...base,
+      condition: {
+        ...base.condition,
+        type: 'change',
+        op: 'increase',
+        by: '1',
+        byMode: 'absolute',
+        over: '5m',
+      },
+    };
+    const { result } = renderHook(() => useBacktest(draft, 'payments', null, ONE_DAY), {
+      wrapper,
+    });
+    await waitFor(() => {
+      expect(mainDone).toBe(true);
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    // The main series alone is incomplete for a change condition: nothing to simulate yet.
+    expect(result.current.status).toBe('loading');
+    expect(result.current.data).toBeNull();
+    expect(result.current.figures).toBeNull();
+    act(() => {
+      failPast(new ApiError('internal', 'past read failed'));
+    });
+    await waitFor(() => {
+      expect(result.current.status).toBe('error');
+    });
+    expect(result.current.data).toBeNull();
+    expect(result.current.figures).toBeNull();
+  });
+
+  it('change condition: a failed past refetch drops the data and figures (r2 #1)', async () => {
+    const { wrapper, api, qc } = setup((b) => Promise.resolve(stubBacktestContext(b)));
+    const real = api.backtestChunk.bind(api);
+    let failPast = false;
+    vi.spyOn(api, 'backtestChunk').mockImplementation((req, signal) =>
+      req.pastMs !== undefined && failPast
+        ? Promise.reject(new ApiError('internal', 'past read failed'))
+        : real(req, signal),
+    );
+    const base = draftOf('Checkout');
+    const draft: RuleDraft = {
+      ...base,
+      condition: {
+        ...base.condition,
+        type: 'change',
+        op: 'increase',
+        by: '1',
+        byMode: 'absolute',
+        over: '5m',
+      },
+    };
+    const { result } = renderHook(() => useBacktest(draft, 'payments', null, ONE_DAY), {
+      wrapper,
+    });
+    await waitFor(() => {
+      expect(result.current.figures).not.toBeNull();
+    });
+    expect(result.current.data).not.toBeNull();
+    // A background refetch of the past fails; the query keeps the earlier answer as its data.
+    failPast = true;
+    await act(async () => {
+      await qc.refetchQueries({ predicate: (q) => q.queryKey.includes('past') });
+    });
+    await waitFor(() => {
+      expect(result.current.status).toBe('error');
+    });
+    expect(result.current.data).toBeNull();
+    expect(result.current.figures).toBeNull();
+  });
 
   it('context loading', async () => {
     const { wrapper, ctx } = setup(() => new Promise<BacktestContext>(() => undefined));
@@ -466,5 +580,18 @@ describe('backtest hook context states (review r1 #1)', () => {
       expect(result.current.error).toBe(boom);
     });
     expect(result.current.data).toBeNull();
+  });
+});
+
+describe('SLO burn until its lead is read (#684 part 2)', () => {
+  it('an SLO burn draft has no backtest yet', () => {
+    const fixture = JSON.parse(
+      readFileSync(join(process.cwd(), '../wire/fixtures/alert-rule-spec/slo-burn.json'), 'utf8'),
+    ) as { valid: { spec: AlertRuleSpec }[] };
+    const spec = fixture.valid[0]?.spec;
+    if (spec === undefined) throw new Error('no SLO burn fixture');
+    // The burn windows need history before the window (the lead), which the hook does not read
+    // yet: simulating the raw series as burn scores would be wrong.
+    expect(coreRuleOf(draftFromSpec(spec))).toBe('unsupported');
   });
 });

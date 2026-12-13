@@ -18,7 +18,10 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
+import { FigureCells } from './BacktestFigures';
+import { useBacktest } from '../../alerts/backtest';
 import { draftFromSpec } from '../../alerts/draft';
+import { severityHealth } from '../../alerts/states';
 import { errorMessage } from '../../alerts/fieldErrors';
 import { textDiff, type DiffPart } from '../../alerts/links/diff';
 import {
@@ -43,7 +46,7 @@ import { useApi } from '../../app/providers';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog } from '../../kit/Dialog';
-import { useTimeContext } from '../../state/useTimeContext';
+import { useClock, useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { RulePreview } from '../alerts/RulePreview';
 import styles from './LinkDriftDialog.module.css';
@@ -177,7 +180,11 @@ function stepOf(spec: AlertRuleSpec): number | null {
   return q?.planStepMs ?? durationMs(spec.interval);
 }
 
-/** The before and after previews of a re-sync (no verdict: the backtest figures are #673). */
+/**
+ * The before and after previews of a re-sync, each with its backtest figures over 7 days (#673
+ * §4.6; ALR-096 AC 3): the head's spec and the re-synced one, each query in its own language, on
+ * the saved rule's grid.
+ */
 function Previews(p: {
   readonly head: AlertRule;
   readonly after: AlertRuleSpec;
@@ -189,18 +196,26 @@ function Previews(p: {
   const after = useRulePreviewRun(binding, p.afterOk ? specPreviewDraft(p.after) : null, w);
   // The lines are the head's condition, which a re-sync keeps.
   const draft = useMemo(() => draftFromSpec(p.head.spec), [p.head.spec]);
+  const clock = useClock();
+  const [openedAt] = useState(() => clock.now());
+  const figures = {
+    before: useCardBacktest(p.head.spec, p.head.uid, openedAt, true),
+    after: useCardBacktest(p.after, p.head.uid, openedAt, p.afterOk),
+  };
   const cards = [
     {
       id: 'before',
       label: ta('alerts.drift.before', { n: p.head.version }),
       run: before,
       step: stepOf(p.head.spec),
+      bt: figures.before,
     },
     {
       id: 'after',
       label: ta('alerts.drift.after', { n: p.head.version + 1 }),
       run: after,
       step: stepOf(p.after),
+      bt: figures.after,
     },
   ];
   return (
@@ -222,10 +237,35 @@ function Previews(p: {
             candidateStepMs={c.step}
             presets={false}
           />
+          {c.bt !== null && (
+            <FigureCells
+              figures={c.bt.figures}
+              current={c.bt.figures !== null}
+              health={severityHealth(p.head.spec.severity)}
+              contextLoading={c.bt.status === 'contextLoading'}
+            />
+          )}
         </section>
       ))}
     </div>
   );
+}
+
+/** A card's backtest: `spec` over the 7 days before the dialog opened, on the rule's grid. */
+function useCardBacktest(spec: AlertRuleSpec, uid: string, openedAt: number, on: boolean) {
+  const draft = useMemo(() => draftFromSpec(spec), [spec]);
+  const preview = useMemo(() => specPreviewDraft(spec), [spec]);
+  const iv = durationMs(spec.interval) ?? 60_000;
+  const toMs = Math.floor(openedAt / iv) * iv;
+  // A card that cannot preview (a refused spec) asks nothing: no owner team, no read.
+  const run = useBacktest(
+    draft,
+    on ? draft.ownerTeam : '',
+    uid,
+    { fromMs: toMs - 7 * 86_400_000, toMs },
+    { preview },
+  );
+  return on ? run : null;
 }
 
 /** The drifted link's body: its state, the diff, and in the Re-sync view what it does and both previews. */

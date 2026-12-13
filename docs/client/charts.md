@@ -868,6 +868,43 @@ On line and bars, after the series and before the value-label chips (`engine/can
 
 The layer redraws on every camera preview, so the lines and labels move with the value axis.
 
+### The value handle and the overlay layer (#673)
+
+`ChartFrame`'s `overlay?: (summary) => ReactNode` renders a DOM layer over a line's or bars' plot in
+2D only (no 3D, no other kind), from the latest `FrameSummary`, as the stale hatch is placed: the
+renderer never draws it, so neither engine changes. The alert window's backtest chart puts the
+alert line and its handles there, and a board panel its display thresholds' drag-to-create handles
+([alerts](alerts.md#the-backtest-on-the-chart-673);
+[T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) T27-013 (d), VIZ-059).
+
+`ChartFrame`'s `window?: TimeWindow` gives a chart a time window of its own instead of the page's:
+the backtest chart shows the backtest's 1, 7 or 30 days whatever the board's range. Its time axis
+shows that window, its gestures commit nothing to the page's window, and the page's refreshes do not
+hold it.
+
+`src/charts/valueY.ts` maps the left axis as drawn (`summary.valueAxis`, data units, through
+`toScale` and its inverse):
+
+| Function | Rule |
+|---|---|
+| `valueToY(v, summary, scale)` | `plot.y + plot.height × (1 − (toScale(v) − toScale(min)) / (toScale(max) − toScale(min)))`; null without a value axis, off the axis or where the scale has no position (≤ 0 on log); the caller pins it at the plot's edge |
+| `yToValue(y, summary, scale)` | the inverse, clamped to [min, max] |
+| `snap(v, span)` | the pointer only: to q = 10^⌊log₁₀(span / 100)⌋ (0–3 → 0.01), float noise removed |
+| `stepValue(v, span, dir, big, min?, max?)` | a key: v ± 1 % of the span (Shift 10 %), clamped, then `Number(x.toPrecision(15))`; never snapped (0–3 from 1.5: ↑ 1.53, Shift ↑ 1.8) |
+
+`ValueHandle` (`src/charts/ValueHandle.tsx`, `ValueHandle.module.css`) is the one value gesture:
+
+| | |
+|---|---|
+| Parts | a line across the plot at the value (`alert`: 1.5 px solid `[data-alert-line]`; `display`: a dashed ghost shown only when moved), an 8 px hit strip, a notch at the plot's right edge (a 24 px target around a 12 px mark, WCAG 2.5.8) (`role="slider"`, `aria-valuemin`/`max` the axis, `aria-orientation="vertical"`; filled for an alert, hollow for a display threshold) and a chip (`surface-2`, radius `xs`, a 3 px health-coloured edge, `elevation-1`, tabular numerals) |
+| Keys | ↑/↓ `stepValue` (Shift ×10), each live and, unless `commitOnKey` is false, committed; Enter commits; Esc during a drag cancels it back to `value` (`onCancel`) |
+| Pointer | a press captures the pointer; each move is `snap(yToValue(clientY − host top))`, reported to `onLive`; the release commits once |
+| Frame | one `requestAnimationFrame` per frame writes the position (`transform`), the chip and `aria-valuenow`/`aria-valuetext` of the live value through CSSOM (T01-010): a move renders no React state |
+| Reset | a new `value`, axis or `reset` number puts the live value back |
+| Forced colours | the alert line is the only solid horizontal (`CanvasText`), the alert notch filled and the display notch hollow (`Canvas`), focus `Highlight` |
+
+The handle never changes the axis: a value off it sits at the edge.
+
 ### Event markers
 
 On line, bars and heatmap (`engine/canvas2d/eventMark.ts`, [ADR-0023](../../designs/adr/0023-chart-event-markers.md),

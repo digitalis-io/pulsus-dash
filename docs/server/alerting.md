@@ -7,7 +7,7 @@ the delivery engine (#572), the contact points API (#600), notification template
 push body and its compact link (#630 part A), the
 alert state and history API (#576 part A), the pipeline watchdog with its meta-alerts (#577
 part A), notification rate limits and digests (#633), and the backtest routes with the TS core
-twin (#578). The user's view is
+twin (#578), which the alert window draws on the panel's chart (#673, client only). The user's view is
 [Alerting](../user/alerting.md); the operator's is [Operating alerting](../operations/alerting.md).
 
 Design: [07](../../designs/product/07-alerting.md),

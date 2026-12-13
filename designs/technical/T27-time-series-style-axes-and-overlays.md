@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.33-rc · 2026-12-04 |
+| **Version** | 1.34-rc · 2026-12-13 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -196,7 +196,11 @@ which moves down by the lanes' height plus 1 px): Pending hatched in `text-muted
 Firing·Silenced at 40 % with 🔇, NoData and Error the Unknown hatch, ⚠ at onsets and ✓ at Resolved;
 at most three lanes, then one "+n" lane of the worst state; (c) each Firing interval tinted across
 the plot behind the series at `opacity.alert-span`; (d) in edit mode (ALR-095) the backtest's
-would-have-fired intervals hatched in the lane and the line's notch the drag handle (VIZ-059). Display
+would-have-fired intervals hatched in the lane and the line's notch the drag handle (VIZ-059); as
+built (#673) this is a DOM layer over the plot (`ChartFrame`'s `overlay`, line and bars, 2D only,
+placed from the frame summary as the stale hatch is), never drawn by the renderer, and the same
+`ValueHandle` gives a board panel's display threshold steps their drag-to-create handles (a hollow
+notch and a dashed ghost; the alert line keeps a filled notch and a solid line). Display
 threshold lines stay dashed (T27-007), so in greyscale and forced colours the alert line is the only
 solid horizontal line. In 3D the alert line is a plane edge at full alpha and the lanes lie on the
 floor's front edge with the breach ribbon. Until the overlay layer ships (#526), the standalone rule
@@ -557,3 +561,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.31-rc | 2026-12-03 | #410 (part 2, code review r4): §4.3 the pick sees the presented emphasis and each fragment's coverage, a stroke covers by its presented width, a later mark over an earlier one at one depth; a split chart's fills on their own stack bases |
 | 1.32-rc | 2026-12-03 | #410 (part 2, code review r5, orchestrator decision at the round limit): §4.3 the stack keyed on its whole axis partition; a stroke covers out to its presented radius, a lone sample as its dot; the CPU pick's known limitations (Perspective coverage near a faint wide bar's far corner, dash gaps picked as solid) |
 | 1.33-rc | 2026-12-04 | #528 (Part A): T27-013 the standalone rule editor's preview draws the draft condition as `ThresholdLine`s on its own line `VisSpec` until #526; panel overlays still never use `vis.thresholds` |
+| 1.34-rc | 2026-12-13 | #673: T27-013 (d) the edit-mode layer as built: a DOM `overlay` over a line's or bars' 2D plot, shared by the display thresholds' drag-to-create handles (hollow notch, dashed ghost) |

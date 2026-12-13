@@ -1,10 +1,11 @@
 /**
  * The backtest's fetch (#578 §4.1; T16 §4.5, ALR-011): the window is cut into chunks of at most
  * 10 000 ticks of the rule's grid (`POST …/alerting/backtest`), at most 3 in flight, joined by
- * series key on one index; a change condition fetches the same chunks again with
- * `pastMs = over`. The context (`POST …/alerting/backtest/context`) routes the joined series and
- * reads the incident history. The simulation and the figures run per rule change over the data
- * prepared once.
+ * series key on one index (in SharedArrayBuffers on a cross-origin-isolated page, #673 §4.1); a
+ * change condition fetches the same chunks again with `pastMs = over`. The context
+ * (`POST …/alerting/backtest/context`) routes the joined series and reads the incident history.
+ * The simulation and the figures run per rule change in the simulation engine (`sim/pool.ts`: the
+ * main thread for small data, else shard workers) over the data prepared once.
  *
  * A draft reads on the epoch grid; a saved rule (`ruleUid`) on its evaluator's offset grid. The
  * client never needs the offset: chunks are cut by time, and the server answers each on the grid.
@@ -12,7 +13,7 @@
  * does, the backtest is `noData`.
  */
 import { useQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Api } from '../api/Api';
 import {
   isApiError,
@@ -24,16 +25,12 @@ import {
 import { useApi } from '../app/providers';
 import { canonicalJson } from '../boards/spec';
 import { checkDraft, specFromDraft, type RuleDraft } from './draft';
-import { figures as figuresOf, type Figures } from './core/figures';
+import type { Figures, FiguresContext } from './core/figures';
 import { CoreError, fromSpec } from './core/rule';
-import {
-  prepare,
-  simulate,
-  type BacktestData,
-  type BacktestSeries,
-  type Simulation,
-} from './core/simulate';
+import type { BacktestData, BacktestSeries } from './core/simulate';
 import type { CoreRule } from './core/types';
+import { createSimEngine, type SimEngine, type SimEnv } from './sim/pool';
+import { ruleKey, type SimResult } from './sim/types';
 import { sha256Hex } from './links/sha256';
 import { durationMs, previewDraft } from './preview';
 
@@ -82,15 +79,31 @@ export function chunksOf(w: BacktestWindow, intervalMs: number): Chunk[] {
 const hasTicks = (a: BacktestChunk | undefined): a is Exclude<BacktestChunk, { ticks: 0 }> =>
   a !== undefined && !('ticks' in a);
 
+/** Whether the page is cross-origin isolated: SharedArrayBuffer is available to share. */
+function isolated(): boolean {
+  return (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true;
+}
+
+/**
+ * n NaNs: in a SharedArrayBuffer when `shared` (the shard workers read it in place, #673 §4.1),
+ * else in an ArrayBuffer (copied to each worker).
+ */
+function nanArray(n: number, shared: boolean): Float64Array {
+  const bytes = n * Float64Array.BYTES_PER_ELEMENT;
+  return new Float64Array(shared ? new SharedArrayBuffer(bytes) : new ArrayBuffer(bytes)).fill(NaN);
+}
+
 /**
  * The chunks' answers joined (in chunk order, undefined = not yet answered): `startMs` is the
  * first non-empty chunk's start, a point's index (t − startMs) / interval; series by key in
- * first-seen order, at most `cap` (more → truncated), each a NaN-filled array of every tick.
+ * first-seen order, at most `cap` (more → truncated), each a NaN-filled array of every tick, in
+ * SharedArrayBuffers when `shared` (a cross-origin-isolated page).
  */
 export function joinChunks(
   answers: readonly (BacktestChunk | undefined)[],
   intervalMs: number,
   cap: number = MAX_SERIES,
+  shared: boolean = isolated(),
 ): BacktestData | 'noData' {
   const ranges = answers.filter(hasTicks);
   const first = ranges[0];
@@ -112,7 +125,7 @@ export function joinChunks(
           truncated = true;
           continue;
         }
-        e = { labels: s.labels, values: new Float64Array(n).fill(NaN) };
+        e = { labels: s.labels, values: nanArray(n, shared) };
         byKey.set(s.key, e);
       }
       for (let j = 0; j < s.timestamps.length; j++) {
@@ -144,7 +157,7 @@ export function withPast(
   return {
     ...d,
     series: d.series.map((s) => {
-      const p = new Float64Array(d.n).fill(NaN);
+      const p = nanArray(d.n, isolated());
       const v = byKey.get(s.key);
       if (v !== undefined) {
         for (let i = 0; i < d.n; i++) {
@@ -340,6 +353,18 @@ export function useBacktestContext(i: ContextInputs | null): BacktestContextRun 
   };
 }
 
+/** A lead time: "45s", "4m", "2h 5m", "3d". */
+export function leadText(ms: number): string {
+  const s = Math.round(Math.abs(ms) / 1_000);
+  const sign = ms < 0 ? '−' : '';
+  if (s < 60) return `${sign}${String(s)}s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${sign}${String(m)}m`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${sign}${String(h)}h${m % 60 === 0 ? '' : ` ${String(m % 60)}m`}`;
+  return `${sign}${String(Math.round(h / 24))}d`;
+}
+
 /** A backtest's state. */
 export type BacktestStatus =
   | 'idle'
@@ -351,53 +376,78 @@ export type BacktestStatus =
   | 'contextError'
   | 'ready';
 
+/** Why a draft has no core rule: its condition is incomplete, or the core cannot simulate it. */
+export type RuleProblem = 'invalid' | 'unsupported';
+
 /**
- * A backtest's state. `contextLoading` and `contextError`: the data and the simulation are ready
- * but the context (routing and incidents) is not; `error` then holds the context's failure. Until
- * the context answers, or when it is not asked (no title), the figures that need it are null:
- * pages per month, matched, incidents and the lead time.
+ * A backtest's data (#673 §4.1, `useBacktestData`). `contextLoading` and `contextError`: the data
+ * is ready but the context (routing and incidents) is not; `error` then holds the context's
+ * failure. Until the context answers, or when it is not asked (no title), the figures that need it
+ * are null: pages per month, matched, incidents and the lead time (`figuresContext`).
  */
-export interface BacktestRun {
+export interface BacktestDataRun {
   readonly status: BacktestStatus;
   /** The joined data, with each series' past for a change condition. */
   readonly data: BacktestData | null;
   readonly error: unknown;
   readonly context: BacktestContext | null;
-  /** null while the condition does not build a core rule. */
-  readonly simulation: Simulation | null;
+  /** What the figures read besides the simulation. */
+  readonly figuresContext: FiguresContext;
+  /** The draft's core rule; null while its condition does not build one (`problem`). */
+  readonly rule: CoreRule | null;
+  readonly problem: RuleProblem | null;
+}
+
+/** A backtest's state, simulated (`useBacktest`). */
+export interface BacktestRun extends BacktestDataRun {
+  /** The figures of `rule` (never another rule's); null until computed. */
   readonly figures: Figures | null;
 }
 
-/** The core rule of a draft; null while its condition does not build one. */
-function coreRuleOf(d: RuleDraft): CoreRule | null {
-  if (checkDraft(d).some((f) => f.pointer.startsWith('/condition'))) return null;
+/** The core rule of a draft, or why there is none. */
+export function coreRuleOf(d: RuleDraft): CoreRule | RuleProblem {
+  if (checkDraft(d).some((f) => f.pointer.startsWith('/condition'))) return 'invalid';
   try {
-    return fromSpec(specFromDraft(d));
+    const rule = fromSpec(specFromDraft(d));
+    // SLO burn needs the history before the window (its lead), which this hook does not read yet
+    // (#684 part 2): simulating the raw series as burn scores would be wrong.
+    return rule.kind === 'sloBurn' ? 'unsupported' : rule;
   } catch (e) {
-    if (e instanceof CoreError) return null;
+    if (e instanceof CoreError) return e.code === 'unsupported' ? 'unsupported' : 'invalid';
     throw e;
   }
 }
 
+/** Options of a backtest: `preview` overrides `previewDraft(draft)` in the data key and body. */
+export interface BacktestOptions {
+  readonly preview?: PreviewDraft;
+}
+
 /**
- * The backtest of `draft` for `ownerTeam` over `window` (`ruleUid`: the saved rule, its grid).
- * Keys: the data `['backtest', binding, canonicalJson(previewDraft), ownerTeam, ruleUid,
- * window]`, the past the same plus over, the context `contextKey`. The context needs the rule's
- * title (its alertname).
+ * The data of a backtest of `draft` for `ownerTeam` over `window` (`ruleUid`: the saved rule, its
+ * grid), and the context. Keys: the data `['backtest', binding, canonicalJson(preview), ownerTeam,
+ * ruleUid, window]`, the past the same plus over, the context `contextKey`. The context needs the
+ * rule's title (its alertname). A change of the rule's threshold, `for`, routing or notify reads
+ * nothing again: only the query, its interval and filters, the binding and the window are keys.
  */
-export function useBacktest(
+export function useBacktestData(
   draft: RuleDraft,
   ownerTeam: string,
   ruleUid: string | null,
   window: BacktestWindow,
-): BacktestRun {
+  opts: BacktestOptions = {},
+): BacktestDataRun {
   const api = useApi();
-  const pd = previewDraft(draft);
+  const pd = opts.preview ?? previewDraft(draft);
   const binding = draft.tenant ?? '';
   const intervalMs = durationMs(draft.interval);
   const tooMany = intervalMs !== null && tickCount(window, intervalMs) > MAX_TICKS;
-  const rule = coreRuleOf(draft);
-  const ruleKey = rule === null ? '' : JSON.stringify(rule);
+  const built = coreRuleOf(draft);
+  const ruleJson = typeof built === 'string' ? '' : JSON.stringify(built);
+  const rule = useMemo(
+    () => (ruleJson === '' ? null : (JSON.parse(ruleJson) as CoreRule)),
+    [ruleJson],
+  );
   const overMs = rule?.cond.type === 'change' ? rule.cond.overMs : 0;
   const enabled = intervalMs !== null && !tooMany && ownerTeam !== '';
   const base = { draft: pd, ownerTeam, ruleUid, window, intervalMs: intervalMs ?? 1 };
@@ -426,11 +476,17 @@ export function useBacktest(
   });
   const joined = main.data;
   const pastData = overMs > 0 ? past.data : undefined;
+  // A change condition needs both reads: no data (so no engine, no figures) until the past has
+  // arrived too, and none while either read is in error, a failed background refetch that kept an
+  // earlier answer included (r1 #1, r2 #1).
+  const mainFailed = main.error !== null;
+  const pastFailed = overMs > 0 && past.error !== null;
   const data = useMemo((): BacktestData | null => {
+    if (mainFailed || pastFailed) return null;
     if (joined === undefined || joined === 'noData') return null;
-    return pastData === undefined ? joined : withPast(joined, pastData, overMs);
-  }, [joined, pastData, overMs]);
-  const prepared = useMemo(() => (data === null ? null : prepare(data)), [data]);
+    if (overMs === 0) return joined;
+    return pastData === undefined ? null : withPast(joined, pastData, overMs);
+  }, [joined, pastData, overMs, mainFailed, pastFailed]);
   const labelsKey = canonicalJson(specFromDraft(draft).labels ?? {});
   const { fromMs, toMs } = window;
   const ctxInputs = useMemo((): ContextInputs | null => {
@@ -447,26 +503,19 @@ export function useBacktest(
     };
   }, [data, binding, ownerTeam, ruleUid, fromMs, toMs, draft.title, draft.severity, labelsKey]);
   const context = useBacktestContext(ctxInputs);
-  const simulation = useMemo(
-    () =>
-      prepared === null || ruleKey === ''
-        ? null
-        : simulate(prepared, JSON.parse(ruleKey) as CoreRule),
-    [prepared, ruleKey],
-  );
   // A failed context, a failed background refetch that kept an earlier answer included, routes
   // nothing: its figures are unknown, never the stale ones.
   const ctx = context.error === null ? context.data : null;
   const notify = draft.notify;
-  const figures = useMemo(() => {
-    if (simulation === null || data === null) return null;
-    return figuresOf(simulation, data, {
+  const figuresContext = useMemo(
+    (): FiguresContext => ({
       history: ctx?.history ?? { available: false },
       routing: ctx === null ? null : { groups: ctx.groups, seriesGroups: ctx.seriesGroups },
       ruleLabels: JSON.parse(labelsKey) as Record<string, string>,
       notify,
-    });
-  }, [simulation, data, ctx, notify, labelsKey]);
+    }),
+    [ctx, notify, labelsKey],
+  );
   const dataError: unknown = main.error ?? (overMs > 0 ? past.error : null);
   const error: unknown = dataError ?? (ctxInputs !== null ? context.error : null);
   let status: BacktestStatus = 'ready';
@@ -477,5 +526,81 @@ export function useBacktest(
   else if (data === null || (overMs > 0 && pastData === undefined)) status = 'loading';
   else if (ctxInputs !== null && context.error !== null) status = 'contextError';
   else if (ctxInputs !== null && context.pending) status = 'contextLoading';
-  return { status, data, error, context: ctx, simulation, figures };
+  return {
+    status,
+    data,
+    error,
+    context: ctx,
+    figuresContext,
+    rule,
+    problem: typeof built === 'string' ? built : null,
+  };
+}
+
+/**
+ * The simulation engine of `data` (`createSimEngine`, #673 §3.3), made when the data arrives and
+ * disposed when it changes or the caller unmounts; its figures' context follows `ctx` (a re-merge,
+ * no re-simulation). Null while there is no data.
+ */
+export function useBacktestSim(
+  data: BacktestData | null,
+  ctx: FiguresContext,
+  env?: SimEnv,
+): SimEngine | null {
+  const [engine, setEngine] = useState<SimEngine | null>(null);
+  const envRef = useRef(env);
+  useEffect(() => {
+    if (data === null) return undefined;
+    // The engine owns workers: the effect makes and disposes it (StrictMode-safe), and the state
+    // hands it to the render.
+    const e = createSimEngine(data, envRef.current);
+
+    setEngine(e);
+    return () => {
+      e.dispose();
+    };
+  }, [data]);
+  useEffect(() => {
+    engine?.setContext(ctx);
+  }, [engine, ctx]);
+  return data === null ? null : engine;
+}
+
+const NO_SUBSCRIBE = (): (() => void) => () => undefined;
+const NO_RESULT = (): SimResult | null => null;
+
+/** The engine's latest result, re-read on every publication. */
+export function useSimResult(engine: SimEngine | null): SimResult | null {
+  const subscribe = useCallback(
+    (cb: () => void) => (engine === null ? NO_SUBSCRIBE() : engine.subscribe(cb)),
+    [engine],
+  );
+  const get = useCallback(() => (engine === null ? NO_RESULT() : engine.latest()), [engine]);
+  return useSyncExternalStore(subscribe, get, get);
+}
+
+/**
+ * The backtest of `draft` (`useBacktestData` simulated by `useBacktestSim` as rule `draft`): its
+ * figures only once computed for the draft's own rule.
+ */
+export function useBacktest(
+  draft: RuleDraft,
+  ownerTeam: string,
+  ruleUid: string | null,
+  window: BacktestWindow,
+  opts: BacktestOptions = {},
+): BacktestRun {
+  const d = useBacktestData(draft, ownerTeam, ruleUid, window, opts);
+  const engine = useBacktestSim(d.data, d.figuresContext);
+  const { rule } = d;
+  useEffect(() => {
+    if (engine !== null && rule !== null) engine.run([{ id: 'draft', rule }]);
+  }, [engine, rule]);
+  const result = useSimResult(engine);
+  const key = rule === null ? null : ruleKey(rule);
+  const figures =
+    result !== null && key !== null && result.keys.get('draft') === key
+      ? (result.figures.get('draft') ?? null)
+      : null;
+  return { ...d, figures };
 }

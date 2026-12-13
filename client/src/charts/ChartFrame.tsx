@@ -225,6 +225,18 @@ export interface ChartFrameProps {
   readonly surface?: 'chart' | 'geo';
   /** Spans of held data not fresh for the view (#304 §4.3): hatched over the plot. */
   readonly stale?: readonly TimeWindow[];
+  /**
+   * A DOM layer over a line's or a bars' plot, placed from the latest summary as the stale hatch
+   * is (#673 §3.4, T27-013 (d)): an alert line and its handle, a display threshold's handle. In 2D
+   * only; never drawn by the renderer.
+   */
+  readonly overlay?: (s: FrameSummary) => ReactNode;
+  /**
+   * A time window of the chart's own instead of the page's (the backtest's window, #673 §4.1a):
+   * the time axis shows it, a gesture never moves the page's window, and the page's refreshes do
+   * not hold the frame. Absent: the page's (`useTimeContext`).
+   */
+  readonly window?: TimeWindow;
   /** Each crosshair hover and its end (null): the legend shows the hovered values. */
   readonly onHover?: (h: HoverEvent | null) => void;
   /**
@@ -339,6 +351,9 @@ function staleBoxes(s: FrameSummary | null, spans: readonly TimeWindow[]): PlotR
 }
 
 const NO_STALE: readonly TimeWindow[] = Object.freeze([]);
+
+/** A chart with its own window commits no time move to the page. */
+const NO_DISPATCH = (): void => undefined;
 
 /**
  * The focusable target over a clipped threshold label: its tooltip and accessible name are the
@@ -575,6 +590,8 @@ function ChartFrameBody({
   onFrame,
   onSummary,
   stale = NO_STALE,
+  overlay,
+  window: ownWindow,
   onHover,
   emphasis = null,
   onEmphasis,
@@ -591,8 +608,13 @@ function ChartFrameBody({
   const engine = useContext(ChartEngineContext);
   const gate = useContext(FollowGateContext);
   const [gateKey] = useState<FollowGateKey>(() => ({}));
-  const { window: win, search, refreshEpoch, dispatch } = useTimeContext();
-  const { from, to } = search;
+  const page = useTimeContext();
+  // An own window (#673): fixed, untouched by the page's gestures and refreshes.
+  const win = ownWindow ?? page.window;
+  const refreshEpoch = ownWindow === undefined ? page.refreshEpoch : 0;
+  const dispatch = ownWindow === undefined ? page.dispatch : NO_DISPATCH;
+  const from = ownWindow === undefined ? page.search.from : String(ownWindow.fromMs);
+  const to = ownWindow === undefined ? page.search.to : String(ownWindow.toMs);
   const following = useFollowing();
   const tz = useTimeZone();
   const theme = useResolvedTheme();
@@ -1756,6 +1778,11 @@ function ChartFrameBody({
           ))}
         </div>
       )}
+      {overlay !== undefined &&
+        summary !== null &&
+        at2d &&
+        (spec.kind === 'line' || spec.kind === 'bars') &&
+        overlay(summary)}
       {spec.kind === 'line' &&
         staleBoxes(summary, shownStale).map((b) => (
           <StaleSpan key={`${String(b.x)}:${String(b.width)}`} box={b} />

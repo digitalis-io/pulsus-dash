@@ -342,6 +342,7 @@ export const radius = {
 } as const;
 
 export const opacity = {
+  "alert-band": 0.14,
   "area": 0.28,
   "chart-area": 0.18,
   "chip": 0.12,
@@ -366,6 +367,7 @@ export const opacity = {
   "tint-glow-light": 0.1,
   "tint-header": 0.12,
   "tint-header-light": 0.08,
+  "updating": 0.45,
   "waterfall-lane": 0.62,
 } as const;
 

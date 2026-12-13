@@ -7,11 +7,14 @@
  * its name in `APP_WORKERS`; it needs no CSP change. Engine workers are listed in
  * `engine/wasm/workerUrls.ts` instead, and `ci:worker-allowlist` keeps the two lists disjoint.
  */
+import backtest from '../alerts/sim/backtest.worker.ts?worker&url';
 import table from '../vis/table/table.worker.ts?worker&url';
 import histogram from '../vis/transforms/histogram.worker.ts?worker&url';
 
 /** Each application worker's script URL of this build, by name. */
-export const APP_WORKERS = { table, histogram } as const satisfies Readonly<Record<string, string>>;
+export const APP_WORKERS = { table, histogram, backtest } as const satisfies Readonly<
+  Record<string, string>
+>;
 
 /** The name of an application worker: its key in `APP_WORKERS`. */
 export type AppWorkerName = keyof typeof APP_WORKERS;

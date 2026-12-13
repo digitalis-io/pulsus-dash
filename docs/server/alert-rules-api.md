@@ -788,8 +788,10 @@ with `links` changed.
 **Shipped with #674.** Re-sync's optional `expect` body and its 409 `panelChanged`; the client's
 drift mark, Compare and Re-sync dialog ([client alerts](../client/alerts.md#drift-compare-and-re-sync)).
 
-**Shipped with #578.** The [backtest routes](#backtest) and the TS core twin; the editor's drawing of
-the backtest is #627 and #673, the incident source #678.
+**Shipped with #578.** The [backtest routes](#backtest) and the TS core twin; the incident source is
+#678. The alert window draws the backtest on the panel's chart with #673, with no route change
+([client alerts](../client/alerts.md#the-backtest-on-the-chart-673)); the standalone editor's
+drawing is #627.
 
 **Shipped with #672.** The canonical YAML, the export route, `folder` and `managedBy` on the rule
 and list items, and the managed lock on save, delete, pause and resume

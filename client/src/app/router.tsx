@@ -190,6 +190,20 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
             },
             // The chart and widget galleries and the LogQL editor and log stream harnesses: dev and stub builds only. The condition is inline, so Vite's
             // static replacement lets Rollup drop the branch and its chunk from `http` builds.
+            // The backtest drag harness of bench:backtest-drag and e2e:backtest-pool-isolation
+            // (#673): the Vite dev server only, never a build (stub builds included).
+            ...(import.meta.env.DEV
+              ? [
+                  {
+                    id: 'backtestDrag',
+                    path: 'dev/backtest-drag',
+                    lazy: () =>
+                      import('../dev/BacktestDragHarness').then((m) => ({
+                        Component: m.BacktestDragHarness,
+                      })),
+                  },
+                ]
+              : []),
             ...(import.meta.env.DEV || import.meta.env.VITE_API_MODE !== 'http'
               ? [
                   {

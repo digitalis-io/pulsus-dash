@@ -973,7 +973,7 @@ trusted-types pulsus-sanitised pulsus-engine pulsus-app-workers
 |---|---|---|
 | `pulsus-sanitised` | `src/security/trusted-types.ts` | sanitised HTML only (`createHTML`) |
 | `pulsus-engine` | `src/engine/wasm/workers.ts` | the chart engine's three worker scripts of the build (render, pool, ST render; `src/engine/wasm/workerUrls.ts`) |
-| `pulsus-app-workers` | `src/workers/policy.ts` | the application worker scripts of the build (`src/workers/urls.ts`): the table view worker and the histogram worker |
+| `pulsus-app-workers` | `src/workers/policy.ts` | the application worker scripts of the build (`src/workers/urls.ts`): the table view worker, the histogram worker and the backtest's shard worker |
 
 `new Worker` is a Trusted Types sink, so under the production CSP a worker starts only from a URL
 one of the two worker policies admits. Each worker policy has only `createScriptURL`. It resolves
@@ -1002,11 +1002,20 @@ worker cannot hide a broken CSP.
 
 ```ts
 // src/workers/urls.ts
+import backtest from '../alerts/sim/backtest.worker.ts?worker&url';
 import table from '../vis/table/table.worker.ts?worker&url';
 import histogram from '../vis/transforms/histogram.worker.ts?worker&url';
 
-export const APP_WORKERS = { table, histogram } as const satisfies Readonly<Record<string, string>>;
+export const APP_WORKERS = { table, histogram, backtest } as const satisfies Readonly<
+  Record<string, string>
+>;
 ```
+
+The backtest's shard worker (`backtest`, #673) is started up to four times per backtest by its
+pool (`src/alerts/sim/pool.ts`, [alerts: the shard pool](alerts.md#the-shard-pool-673)); it reads
+the joined series from SharedArrayBuffers on this cross-origin-isolated page, and a pool whose
+worker fails or cannot start puts the backtest in error, with no main-thread fallback above its
+limit (500 000 samples).
 
 A worker returns data, never user-facing text: it must not import `i18n/t` or the message
 catalogue, which would add the whole catalogue to its bundle. The main thread resolves the text.

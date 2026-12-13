@@ -74,9 +74,11 @@ import type { SeriesTableProps } from '../../charts/SeriesTable';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHeightLock, useHoveredValues } from '../../charts/readout';
 import { statValue } from '../../data/frames';
+import { LINEAR } from '../../vis/axes';
 import type {
   CategoryRow,
   FrameData,
+  FrameSummary,
   PickEvent,
   ThresholdState,
   Unit,
@@ -121,6 +123,7 @@ import {
 import { coverageText } from '../../vis/reduce';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
+import { ThresholdDragLayer } from './ThresholdDragLayer';
 import { LegendCompact } from './LegendCompact';
 import { LegendList } from './LegendList';
 import { panelCard } from './panelCard';
@@ -425,6 +428,7 @@ const PanelChart = memo(function PanelChart({
   inspect,
   selectPanelId,
   query,
+  thresholdPanel,
 }: {
   title: string;
   view: FrameView;
@@ -432,6 +436,7 @@ const PanelChart = memo(function PanelChart({
   inspect: PanelInspect | undefined;
   selectPanelId: string | undefined;
   query: string;
+  thresholdPanel: DataPanelSpec | undefined;
 }) {
   const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
   const [sort, setSort] = useState<SortState | null>(null);
@@ -513,11 +518,30 @@ const PanelChart = memo(function PanelChart({
           },
     [select, view.vis],
   );
+  // Drag-to-create over a line's or bars' display thresholds (#673 §4.5).
+  const mode = useContext(BoardModeContext);
+  const scale =
+    spec.kind === 'line' ? (spec.axes?.find((a) => a.side === 'left')?.scale ?? LINEAR) : LINEAR;
+  const overlay = useMemo(
+    () =>
+      thresholdPanel === undefined || (thresholdPanel.vis.thresholds?.steps.length ?? 0) === 0
+        ? undefined
+        : (s: FrameSummary) => (
+            <ThresholdDragLayer
+              panel={thresholdPanel}
+              summary={s}
+              scale={scale}
+              editing={mode === 'edit'}
+            />
+          ),
+    [thresholdPanel, scale, mode],
+  );
   const chart = (
     <ChartFrame
       fill
       spec={spec}
       data={data}
+      {...(overlay === undefined ? {} : { overlay })}
       onView3d={setV3}
       onColourScale={setColourScale}
       pending={<p className={cx(styles['message'])}>{t('panel.loading')}</p>}
@@ -766,7 +790,13 @@ export function PanelBody({
   geo,
   table,
   query,
+  thresholdPanel,
 }: {
+  /**
+   * The board panel whose display thresholds take drag-to-create handles (#673 §4.5); absent at
+   * full screen, in the preview and in the alert window.
+   */
+  thresholdPanel?: DataPanelSpec;
   /** A category view's state and actions; absent: all off, no pick. */
   category?: PanelCategory;
   /** A table panel's refs, options and actions (#414); absent: a table view shows nothing. */
@@ -824,6 +854,7 @@ export function PanelBody({
           inspect={inspect}
           selectPanelId={selectPanelId}
           query={query ?? ''}
+          thresholdPanel={thresholdPanel}
         />
       );
     case 'category':
@@ -1546,6 +1577,7 @@ const DataPanelFrame = forwardRef<
             geo={geo}
             table={tableBody}
             {...(expanded === null ? {} : { query: expanded })}
+            thresholdPanel={panel}
           />
         </View3dSlotContext.Provider>
       </div>

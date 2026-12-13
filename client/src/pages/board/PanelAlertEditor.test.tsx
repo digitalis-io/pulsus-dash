@@ -4,11 +4,12 @@
  * its 409s.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { StubApi } from '../../api/StubApi';
+import { stubBacktestChunk } from '../../api/stub/backtest';
 import {
   ApiError,
   ForbiddenError,
@@ -24,9 +25,13 @@ import type { AlertRuleSpec } from '../../alerts/spec';
 import { RETRY_WINDOW_MS } from '../../alerts/submission';
 import { ApiContext } from '../../app/providers';
 import type { InspectRequest } from '../../inspector/types';
+import { ChartEngineContext } from '../../engine/index';
 import { createClock } from '../../state/clock';
 import { TimeZoneContext } from '../../state/timeZone';
 import { ClockContext } from '../../state/useTimeContext';
+import { summaryOf } from '../../test/backtestKit';
+import { fakeEngine, type FakeEngine } from '../../test/fakeEngine';
+import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { T } from '../../test/renderApp';
 import { PanelAlertEditor } from './PanelAlertEditor';
 
@@ -101,6 +106,7 @@ async function renderEditor(
     seed?: AlertSeed;
     clock?: { mono: number; wall: number };
     src?: PanelSource;
+    engine?: FakeEngine;
   } = {},
 ) {
   const api = o.api ?? new StubApi();
@@ -129,7 +135,13 @@ async function renderEditor(
       <ApiContext.Provider value={api}>
         <ClockContext.Provider value={createClock(() => T)}>
           <TimeZoneContext.Provider value="UTC">
-            <RouterProvider router={router} />
+            {o.engine === undefined ? (
+              <RouterProvider router={router} />
+            ) : (
+              <ChartEngineContext.Provider value={o.engine}>
+                <RouterProvider router={router} />
+              </ChartEngineContext.Provider>
+            )}
           </TimeZoneContext.Provider>
         </ClockContext.Provider>
       </ApiContext.Provider>
@@ -524,5 +536,182 @@ describe('drawer link chip (#674 §4.3; ALR-096 AC 3, r1 #3)', () => {
     const [, etag, spec] = save.mock.calls[0] ?? [];
     expect(etag).toBe('8');
     expect(spec?.queries[0]?.text).toBe(A1.text);
+  });
+});
+
+describe('the backtest in the drawer (#673 §4.1–§4.3; ALR-095, ALR-011, T16 §4.5)', () => {
+  beforeEach(() => {
+    installResizeObserver();
+  });
+  const MIN = 60_000;
+  const NOW = Math.floor(T / MIN) * MIN;
+  const UNIT_PANEL: DataPanelSpec = { ...PANEL, vis: { kind: 'line', unit: { id: 'seconds' } } };
+  const SRC_S: PanelSource = { ...SRC, panel: UNIT_PANEL };
+  const SPEC: AlertRuleSpec = {
+    title: 'p99 above 1.5',
+    ownerTeam: 'payments',
+    kind: 'threshold',
+    queries: [{ ref: 'A', lang: 'promql', text: PANEL.queries?.[0]?.text ?? '' }],
+    condition: { type: 'threshold', ref: 'A', op: 'above', value: 1.5 },
+    interval: '1m',
+    for: '5m',
+    severity: 'SEV2',
+    links: [
+      {
+        board: 'b-1',
+        panel: 'p-1',
+        refs: ['A'],
+        origin: true,
+        source: { boardVersion: 7, queryHash: `sha256:${'ab'.repeat(32)}` },
+      },
+    ],
+  };
+  // One series at 1 m: 1.0 but for bumps of 8 m at 1.6, 12 m at 1.6 and 20 m at 2.0, so
+  // "> 1.5 for 5m" fires 3 times, "> 1.8 for 5m" once and "> 1.5 for 10m" twice.
+  const BUMPS: [number, number, number][] = [
+    [NOW - 3 * 60 * MIN, 8, 1.6],
+    [NOW - 2 * 60 * MIN, 12, 1.6],
+    [NOW - 60 * MIN, 20, 2.0],
+  ];
+  const valueAt = (t: number): number => {
+    for (const [from, len, v] of BUMPS) if (t >= from && t < from + len * MIN) return v;
+    return 1;
+  };
+
+  async function editing(o: { api?: StubApi; spec?: AlertRuleSpec } = {}) {
+    const api = o.api ?? new StubApi();
+    const r = await api.createAlertRule(o.spec ?? SPEC);
+    const chunks = vi
+      .spyOn(api, 'backtestChunk')
+      .mockImplementation((req) =>
+        Promise.resolve(stubBacktestChunk(req, 0, [{ pod: 'a' }], (_s, t) => valueAt(t))),
+      );
+    const engine = fakeEngine();
+    const view = await renderEditor(
+      { kind: 'edit', panelId: 'p-1', uid: r.uid },
+      {
+        api,
+        engine,
+        src: SRC_S,
+      },
+    );
+    await waitFor(() => {
+      expect(engine.frames.length).toBeGreaterThan(0);
+    });
+    act(() => {
+      engine.frames.at(-1)?.emit('a11y', summaryOf(0, 3, NOW - 7 * 1_440 * MIN, NOW));
+    });
+    const figure = (name: RegExp) => {
+      const box = view.dialog.querySelector<HTMLElement>('[data-backtest-figures]');
+      if (box === null) throw new Error('no figures');
+      return within(box).getByText(name);
+    };
+    return { ...view, uid: r.uid, version: r.version, chunks, engine, figure };
+  }
+
+  it('drawer drag', async () => {
+    const v = await editing();
+    await waitFor(() => {
+      expect(v.figure(/^Would have fired/)).toHaveTextContent('Would have fired · 3');
+    });
+    const calls = v.chunks.mock.calls.length;
+    const slider = within(v.dialog).getByRole('slider', { name: 'Alert threshold' });
+    fireEvent.pointerDown(slider, { pointerId: 1, clientY: 110, button: 0 });
+    fireEvent.pointerMove(slider, { pointerId: 1, clientY: 90 });
+    fireEvent.pointerUp(slider, { pointerId: 1, clientY: 90 });
+    await waitFor(() => {
+      expect(v.figure(/^Would have fired/)).toHaveTextContent('Would have fired · 1');
+    });
+    expect(within(v.dialog).getByText('⚠ SEV2 > 1.8 s · 5m')).toBeTruthy();
+    expect(valueInput(v.dialog).value).toBe('1.8');
+    expect(v.chunks.mock.calls.length).toBe(calls);
+    const save = vi.spyOn(v.api, 'saveAlertRule');
+    await v.user.click(within(v.dialog).getByRole('button', { name: /^Save rule/ }));
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+    expect(save.mock.calls[0]?.[1]).toBe(String(v.version));
+    expect((save.mock.calls[0]?.[2] as AlertRuleSpec).condition.value).toBe(1.8);
+    cleanup();
+
+    const again = await editing();
+    const s2 = within(again.dialog).getByRole('slider', { name: 'Alert threshold' });
+    fireEvent.pointerDown(s2, { pointerId: 1, clientY: 110, button: 0 });
+    fireEvent.pointerMove(s2, { pointerId: 1, clientY: 90 });
+    fireEvent.pointerUp(s2, { pointerId: 1, clientY: 90 });
+    const save2 = vi.spyOn(again.api, 'saveAlertRule');
+    await again.user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(again.onClose).toHaveBeenCalled();
+    });
+    expect(save2).not.toHaveBeenCalled();
+  });
+
+  it('for change no refetch', async () => {
+    const v = await editing();
+    await waitFor(() => {
+      expect(v.figure(/^Would have fired/)).toHaveTextContent('Would have fired · 3');
+    });
+    const calls = v.chunks.mock.calls.length;
+    const forField = within(v.dialog).getAllByRole('textbox', { name: 'For' })[0];
+    if (forField === undefined) throw new Error('no For');
+    await v.user.clear(forField);
+    await v.user.type(forField, '10m');
+    await waitFor(() => {
+      expect(v.figure(/^Would have fired/)).toHaveTextContent('Would have fired · 2');
+    });
+    expect(v.chunks.mock.calls.length).toBe(calls);
+  });
+
+  it('window and states', async () => {
+    const v = await editing();
+    await v.user.click(within(v.dialog).getByRole('radio', { name: '1 d' }));
+    await waitFor(() => {
+      const last = v.chunks.mock.calls.at(-1)?.[0];
+      expect(last === undefined ? 0 : last.to - last.from).toBeLessThanOrEqual(1_440 * MIN);
+    });
+    expect(within(v.dialog).getByRole('radio', { name: '30 d' })).not.toBeDisabled();
+    // No incident history: matched and lead say so.
+    expect(v.figure(/^Matched incidents/)).toHaveTextContent('Matched incidents · —');
+    cleanup();
+
+    const fast = await editing({ spec: { ...SPEC, interval: '30s' } });
+    expect(within(fast.dialog).getByRole('radio', { name: '30 d' })).toBeDisabled();
+    cleanup();
+
+    const api = new StubApi();
+    const failing = vi.spyOn(api, 'backtestChunk');
+    const r = await api.createAlertRule(SPEC);
+    failing.mockRejectedValue(new ApiError('internal', 'boom'));
+    const f = await renderEditor({ kind: 'edit', panelId: 'p-1', uid: r.uid }, { api, src: SRC_S });
+    expect(await within(f.dialog).findByText('The backtest could not run')).toBeTruthy();
+    cleanup();
+
+    const api2 = new StubApi();
+    const r2 = await api2.createAlertRule(SPEC);
+    const head = await api2.getAlertRule(r2.uid);
+    vi.spyOn(api2, 'getAlertRule').mockResolvedValue({
+      ...head,
+      spec: { ...head.spec, condition: { type: 'anomaly', ref: 'A' } },
+    });
+    const u = await renderEditor(
+      { kind: 'edit', panelId: 'p-1', uid: r2.uid },
+      {
+        api: api2,
+        src: SRC_S,
+      },
+    );
+    expect(await within(u.dialog).findByText('No backtest for this condition yet')).toBeTruthy();
+    cleanup();
+
+    const api3 = new StubApi();
+    vi.spyOn(api3, 'backtestContext').mockReturnValue(new Promise(() => undefined));
+    const pending = await editing({ api: api3 });
+    await waitFor(() => {
+      expect(pending.figure(/^Pages \/ month/).closest('[aria-busy]')).toHaveAttribute(
+        'aria-busy',
+        'true',
+      );
+    });
   });
 });

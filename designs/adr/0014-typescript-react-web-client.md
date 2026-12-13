@@ -160,6 +160,10 @@ build (`vite preview` with the production headers until the BFF serves it, then 
 | All client assets except the engine | ≤ 1.2 MB (1 MB until 2026-11-30, raised by the owner) | required |
 | Engine (`dash-engine.wasm` + adapter), lazy on the first chart frame | ≤ 1.9 MB ([T03](../technical/T03-browser-runtime.md) §7.3 core row) | required once it exists |
 
+The owner decided on 2026-12-13 (#673) that the 1.2 MB all-assets budget applies to the production
+artefact (the `http` build); a build carrying the dev-only galleries and harnesses (the stub build)
+has its own cap of 1.3 MB, so runaway growth is still caught.
+
 The client core (initial JS + CSS + engine) stays under the 3 MB of
 [PRF-009](../product/09-performance-contract.md#prf-009--core-bundle-size-and-lazy-loading).
 

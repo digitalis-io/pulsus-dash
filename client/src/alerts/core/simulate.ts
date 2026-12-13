@@ -25,6 +25,7 @@ import {
   newInstance,
   step,
 } from './step';
+import type { ShardRange } from '../sim/types';
 import type { CoreRule, InstanceState, Result, Transition } from './types';
 
 /** One joined series: NaN = no point. `past` is v(t − over) at the same index (change rules). */
@@ -64,6 +65,8 @@ export interface SimInput {
   readonly result: Result;
 }
 
+const NO_BLOCKS = new Float64Array(0);
+
 /** The block size of the edge search. */
 const BLOCK = 64;
 
@@ -83,6 +86,9 @@ interface ChangeArrays {
 export interface Prepared {
   readonly data: BacktestData;
   readonly blocks: number;
+  /** The series summarised: [from, to) (all of them unless a shard's). */
+  readonly from: number;
+  readonly to: number;
   /** Per tick: 1 when at least one series has a point. */
   readonly anyPresent: Uint8Array;
   /** Per block: 1 when every tick has a point of some series. */
@@ -97,16 +103,31 @@ export interface Prepared {
   readonly change: Map<string, readonly ChangeArrays[]>;
 }
 
-/** The data's block summaries (O(series × ticks)). */
-export function prepare(d: BacktestData): Prepared {
+/** A series outside a shard has no blocks. */
+const NO_FULL = new Uint8Array(0);
+
+/**
+ * The data's block summaries (O(series × ticks)); with `range`, of its series only (a shard,
+ * #673 §3.1): the others have none and no first tick, and the presence is the range's (shard 0
+ * takes every shard's through `withPresence`).
+ */
+export function prepare(d: BacktestData, range?: ShardRange): Prepared {
   const n = d.n;
   const blocks = Math.ceil(n / BLOCK);
+  const from = range?.from ?? 0;
+  const to = range?.to ?? d.series.length;
   const anyPresent = new Uint8Array(n);
   const first = new Int32Array(d.series.length).fill(-1);
   const bmin: Float64Array[] = [];
   const bmax: Float64Array[] = [];
   const full: Uint8Array[] = [];
   d.series.forEach((s, k) => {
+    if (k < from || k >= to) {
+      bmin.push(NO_BLOCKS);
+      bmax.push(NO_BLOCKS);
+      full.push(NO_FULL);
+      return;
+    }
     const lo = new Float64Array(blocks).fill(Infinity);
     const hi = new Float64Array(blocks).fill(-Infinity);
     const f = new Uint8Array(blocks).fill(1);
@@ -127,9 +148,34 @@ export function prepare(d: BacktestData): Prepared {
     bmax.push(hi);
     full.push(f);
   });
+  return {
+    data: d,
+    blocks,
+    from,
+    to,
+    anyPresent,
+    anyFull: fullBlocks(anyPresent, blocks),
+    first,
+    bmin,
+    bmax,
+    full,
+    change: new Map(),
+  };
+}
+
+/** Per block: 1 when every tick has a point of some series. */
+function fullBlocks(anyPresent: Uint8Array, blocks: number): Uint8Array {
   const anyFull = new Uint8Array(blocks).fill(1);
-  for (let i = 0; i < n; i++) if (anyPresent[i] === 0) anyFull[(i / BLOCK) | 0] = 0;
-  return { data: d, blocks, anyPresent, anyFull, first, bmin, bmax, full, change: new Map() };
+  for (let i = 0; i < anyPresent.length; i++) if (anyPresent[i] === 0) anyFull[(i / BLOCK) | 0] = 0;
+  return anyFull;
+}
+
+/**
+ * `p` with the presence of every series, `any` (the OR of every shard's): what the placeholder
+ * steps on, so shard 0 runs it as the whole data would (#673 §4.1).
+ */
+export function withPresence(p: Prepared, any: Uint8Array): Prepared {
+  return { ...p, anyPresent: any, anyFull: fullBlocks(any, p.blocks) };
 }
 
 /** The change arrays of every series for op and mode (cached on the prepared data). */
@@ -138,7 +184,8 @@ function changeArrays(p: Prepared, op: string, percent: boolean): readonly Chang
   const hit = p.change.get(key);
   if (hit !== undefined) return hit;
   const n = p.data.n;
-  const out = p.data.series.map((s): ChangeArrays => {
+  const out = p.data.series.map((s, k): ChangeArrays => {
+    if (k < p.from || k >= p.to) return NO_CHANGE;
     const q = new Float64Array(n).fill(NaN);
     const ok = new Uint8Array(n);
     const qmin = new Float64Array(p.blocks).fill(Infinity);
@@ -168,6 +215,15 @@ function changeArrays(p: Prepared, op: string, percent: boolean): readonly Chang
   p.change.set(key, out);
   return out;
 }
+
+/** A series outside a shard has no change arrays. */
+const NO_CHANGE: ChangeArrays = {
+  q: NO_BLOCKS,
+  ok: new Uint8Array(0),
+  qmin: NO_BLOCKS,
+  qmax: NO_BLOCKS,
+  allOk: new Uint8Array(0),
+};
 
 /** How a track decides its condition on a present tick. */
 const MODE = {
@@ -200,8 +256,6 @@ interface Track {
   readonly hi: number;
   readonly change: ChangeArrays | null;
 }
-
-const NO_BLOCKS = new Float64Array(0);
 
 /** The placeholder's track: present while any series is; its value is NaN, so never true. */
 function placeholderTrack(p: Prepared): Track {
@@ -487,19 +541,31 @@ function runEvents(
   }
 }
 
+/** The placeholder's records, or null when the data has no placeholder (a series at tick 0). */
+export function simulatePlaceholder(p: Prepared, rule: CoreRule): Transition[] | null {
+  const d = p.data;
+  if (d.n === 0 || p.anyPresent[0] !== 0) return null;
+  const input = (i: number): Result => (p.anyPresent[i] === 1 ? PLACEHOLDER_VALUE : NO_SERIES);
+  return runEvents(d, placeholderTrack(p), 0, input, rule);
+}
+
+/** Series k's records, or null when it never has a point (no instance). */
+export function simulateSeries(p: Prepared, rule: CoreRule, k: number): Transition[] | null {
+  const start = p.first[k] ?? -1;
+  if (start < 0) return null;
+  const d = p.data;
+  const input = (i: number): Result => seriesInput(d, k, i);
+  return runEvents(d, seriesTrack(p, rule, k), start, input, rule);
+}
+
 /** The event-driven simulation of `rule` over prepared data (§4.3). */
 export function simulate(p: Prepared, rule: CoreRule): Simulation {
-  const d = p.data;
   const runs: SimRun[] = [];
-  if (d.n > 0 && p.anyPresent[0] === 0) {
-    const input = (i: number): Result => (p.anyPresent[i] === 1 ? PLACEHOLDER_VALUE : NO_SERIES);
-    runs.push({ series: -1, records: runEvents(d, placeholderTrack(p), 0, input, rule) });
-  }
-  for (let k = 0; k < d.series.length; k++) {
-    const start = p.first[k] ?? -1;
-    if (start < 0) continue;
-    const input = (i: number): Result => seriesInput(d, k, i);
-    runs.push({ series: k, records: runEvents(d, seriesTrack(p, rule, k), start, input, rule) });
+  const ph = simulatePlaceholder(p, rule);
+  if (ph !== null) runs.push({ series: -1, records: ph });
+  for (let k = 0; k < p.data.series.length; k++) {
+    const records = simulateSeries(p, rule, k);
+    if (records !== null) runs.push({ series: k, records });
   }
   return { runs };
 }

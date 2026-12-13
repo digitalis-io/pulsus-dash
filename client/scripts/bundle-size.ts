@@ -17,6 +17,12 @@
  * <hash>.json` and `-<page>-<hash>.png`) are one row, `engine-atlases` (≤ 250 KB), and each lazy
  * fallback face (`assets/noto-sans*-<hash>.woff2`) its own row, `fallback-face`.
  *
+ * The total of a production build (no `src/dev/` module in its manifest: the `http` build) is
+ * `totalExceptEngine` (row `total`). A build that carries the dev-only galleries and harnesses
+ * (the stub build) is `totalExceptEngineStub` (row `total (stub)`), a looser cap that still catches
+ * runaway growth: the owner decided on 2026-12-13 that the 1.2 MB budget applies to the production
+ * artefact (ADR-0014 §8).
+ *
  * Build-output boundaries (plan #263): no `required.lazyModules` entry is in the initial JS
  * (`lazy-in-initial`), and the `geo-assets` entry stays its own lazy entry (`geo-entry-merged`).
  * Initial JS less than `NEAR_BUDGET_BYTES` below its budget is a `near-budget:initialJs` warning.
@@ -59,6 +65,7 @@ export type BudgetClass =
   | 'editorChunk'
   | 'fonts'
   | 'totalExceptEngine'
+  | 'totalExceptEngineStub'
   | 'engineMt'
   | 'engineSt'
   | 'core'
@@ -143,6 +150,7 @@ export function parseBudgets(v: unknown): Budgets {
       editorChunk: num('editorChunk'),
       fonts: num('fonts'),
       totalExceptEngine: num('totalExceptEngine'),
+      totalExceptEngineStub: num('totalExceptEngineStub'),
       engineMt: num('engineMt'),
       engineSt: num('engineSt'),
       core: num('core'),
@@ -495,9 +503,11 @@ export function checkBundle(dist: string, budgetsJson: unknown): BundleResult {
     'fonts',
     fonts.reduce((a, f) => a + size(f), 0),
   );
+  // A build with dev-only modules (the stub build) has its own, looser total (2026-12-13).
+  const devBuild = [...manifest.keys()].some((k) => k.startsWith('src/dev/'));
   over(
-    'totalExceptEngine',
-    'total',
+    devBuild ? 'totalExceptEngineStub' : 'totalExceptEngine',
+    devBuild ? 'total (stub)' : 'total',
     allFiles
       .filter((f) => !engineSet.has(f) && !engineText.has(f))
       .reduce((a, f) => a + size(f), 0),
