@@ -678,6 +678,14 @@ describe('SLO burn lead (#684 §4.4)', () => {
     expect(result.current.data).toBe(engineData);
     expect(result.current.figures).not.toBeNull();
 
+    // A window being typed builds no rule: the held lead and the data stay.
+    rerender({ long: '1' });
+    await waitFor(() => {
+      expect(result.current.problem).toBe('invalid');
+    });
+    expect(result.current.data).toBe(engineData);
+    expect(calls).toHaveLength(3);
+
     // 2h → 1d: the lead is too short: no backtest until one lead read of the 1 d rung.
     rerender({ long: '1d' });
     expect(result.current.problem).toBe('unsupported');

@@ -500,9 +500,11 @@ export function leadCovers(rule: CoreRule, d: BacktestData | null): boolean {
 /**
  * The lead to read for the data key `key` (#684 §4.4): per key the greatest `need` asked for, so a
  * shorter window reads nothing again; the first need of a key at once, a greater one after it has
- * settled for `LEAD_DEBOUNCE_MS`. 0 while nothing needs a lead.
+ * settled for `LEAD_DEBOUNCE_MS`. 0 while the draft is not an SLO burn (`active`); while its
+ * windows do not build a rule (`need` 0, a window being typed) the held lead stays, so the data
+ * does not change under each keystroke.
  */
-function useLeadMs(key: string, need: number): number {
+function useLeadMs(key: string, need: number, active: boolean): number {
   const [held, setHeld] = useState<{ readonly key: string; readonly ms: number } | null>(null);
   const mine = held?.key === key ? held.ms : 0;
   if (need > 0 && mine === 0) {
@@ -518,7 +520,7 @@ function useLeadMs(key: string, need: number): number {
       clearTimeout(id);
     };
   }, [key, need, mine]);
-  if (need === 0) return 0;
+  if (!active) return 0;
   return mine === 0 ? need : mine;
 }
 
@@ -588,7 +590,7 @@ export function useBacktestData(
     retry: false,
     staleTime: STALE_MS,
   });
-  const leadMs = useLeadMs(canonicalJson(dataKey), need);
+  const leadMs = useLeadMs(canonicalJson(dataKey), need, draft.condition.type === 'sloBurn');
   const { fromMs, toMs } = window;
   const lead = useQuery({
     queryKey: [...dataKey, 'lead', leadMs],
