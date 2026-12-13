@@ -4,8 +4,8 @@
  * interval), its data and simulation engine, the live handle state, the edited rule and the rule's
  * own firing spans, and what the chart says instead of its figures.
  *
- * The notice, first match wins: a saved rule of a kind or condition the core cannot simulate, or a
- * draft whose condition it does not simulate yet (SLO burn, #684 part 2) (`unsupported`), then a draft whose queries have not run (`preview` null: `needsRun`), then no
+ * The notice, first match wins: a saved rule of a kind or condition the core cannot simulate
+ * (`unsupported`), then a draft whose queries have not run (`preview` null: `needsRun`), then no
  * owner team (`needsTeam`), then the run's state. Nothing is read while `preview` is null, nor for
  * an unsupported rule unless `fetchUnsupported` (the drawer reads it as #673 did; the editor shows
  * the preview instead).
@@ -20,7 +20,6 @@ import { useLiveSim, type LiveSim } from '../pages/board/backtestLive';
 import { useClock } from '../state/useTimeContext';
 import { unitOf, type PanelUnit } from '../vis/units';
 import {
-  coreRuleOf,
   MAX_TICKS,
   tickCount,
   useBacktestData,
@@ -112,13 +111,11 @@ export function boundsOf(d: RuleDraft): BacktestEdit['bounds'] {
 export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
   const { draft, head, update, unit, preview, defaultSpan, fetchUnsupported } = i;
   const uid = head?.uid ?? null;
-  // A saved rule of a kind or condition the core cannot simulate (anomaly, SLO burn #684,
-  // composite…): the draft shows it as a threshold, so the head says so. A draft whose condition the
-  // core does not simulate yet (SLO burn until #684 part 2, `coreRuleOf`) is one too.
+  // A saved rule of a kind or condition the core cannot simulate (anomaly, composite…): the draft
+  // shows it as a threshold, so the head says so. SLO burn simulates over its lead (#684 §4.4).
   const unsupported =
-    (head !== null &&
-      (!SIMULATED_KINDS.has(head.spec.kind) || UNSIMULATED.has(head.spec.condition.type))) ||
-    coreRuleOf(draft) === 'unsupported';
+    head !== null &&
+    (!SIMULATED_KINDS.has(head.spec.kind) || UNSIMULATED.has(head.spec.condition.type));
   const api = useApi();
   const clock = useClock();
   const [openedAt] = useState(() => clock.now());

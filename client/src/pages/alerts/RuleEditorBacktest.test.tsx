@@ -252,23 +252,6 @@ describe('the editor backtest (#627 §4.1; ALR-099, ALR-011, VIZ-059)', () => {
       await new Promise((res) => setTimeout(res, 50));
     });
     expect(chunks).not.toHaveBeenCalled();
-    cleanup();
-
-    // A new SLO burn draft: the core does not simulate burn yet (#684 part 2), so the preview.
-    const fresh = kit();
-    const { router, user } = open('/t/demo/boards', fresh.api);
-    await act(async () => {
-      await router.navigate(NEW, {
-        state: { prefill: { lang: 'promql', query: A, rate: 'off' } },
-      });
-    });
-    await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'Burn');
-    await user.type(screen.getByRole('textbox', { name: 'Owner team' }), 'payments');
-    await user.click(screen.getByRole('radio', { name: 'SLO burn' }));
-    expect(await screen.findByText('No backtest for this condition yet')).toBeTruthy();
-    await waitFor(() => {
-      expect(document.querySelector('[data-rule-preview]')).not.toBeNull();
-    });
   });
 
   it('editor fired row', async () => {
