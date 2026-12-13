@@ -35,7 +35,16 @@ class HeldWorker implements SimWorker {
 const above = (value: number) =>
   coreRule({
     forMs: 120_000,
-    cond: { type: 'threshold', op: 'above', value, low: 0, high: 0, by: 0, percent: false, overMs: 0 },
+    cond: {
+      type: 'threshold',
+      op: 'above',
+      value,
+      low: 0,
+      high: 0,
+      by: 0,
+      percent: false,
+      overMs: 0,
+    },
   });
 
 const NO_CTX = {

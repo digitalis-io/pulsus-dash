@@ -152,8 +152,9 @@ describe('promote backtest (#673 §4.4; ALR-090 AC, r1 #4)', () => {
       engine.frames.at(-1)?.emit('a11y', summaryOf(0, 100, T - 7 * 86_400_000, T));
     });
     const lanes = () =>
-      Array.from(dialog.querySelectorAll('[data-backtest-lanes] [data-lane-label]'), (e) =>
-        e.textContent,
+      Array.from(
+        dialog.querySelectorAll('[data-backtest-lanes] [data-lane-label]'),
+        (e) => e.textContent,
       );
     return { dialog, lanes, user: userEvent.setup() };
   }
@@ -173,7 +174,9 @@ describe('promote backtest (#673 §4.4; ALR-090 AC, r1 #4)', () => {
     });
     expect(chunks.mock.calls.length).toBe(calls);
     // 95 is at y 20 on 0–100 over y 10–210; 90 at y 30.
-    const h95 = within(a.dialog).getByRole('slider', { name: 'Alert threshold: failing above 95 %' });
+    const h95 = within(a.dialog).getByRole('slider', {
+      name: 'Alert threshold: failing above 95 %',
+    });
     fireEvent.pointerDown(h95, { pointerId: 1, clientY: 20, button: 0 });
     fireEvent.pointerMove(h95, { pointerId: 1, clientY: 30 });
     fireEvent.pointerUp(h95, { pointerId: 1, clientY: 30 });

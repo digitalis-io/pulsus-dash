@@ -11,14 +11,7 @@
  *   another, each compared with the main thread's `figures(simulate())`; `data-parity` says
  *   whether every one was equal, `data-isolated` and `data-workers` how the pool ran.
  */
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-  type JSX,
-} from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type JSX } from 'react';
 import { useLocation } from 'react-router';
 import type { DataPanelSpec } from '../api/types';
 import { figures, type FiguresContext } from '../alerts/core/figures';
