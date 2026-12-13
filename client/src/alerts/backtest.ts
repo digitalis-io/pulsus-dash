@@ -26,6 +26,7 @@ import { useApi } from '../app/providers';
 import { canonicalJson } from '../boards/spec';
 import { checkDraft, specFromDraft, type RuleDraft } from './draft';
 import type { Figures, FiguresContext } from './core/figures';
+import { longestTicks } from './core/burn';
 import { CoreError, fromSpec } from './core/rule';
 import type { BacktestData, BacktestSeries } from './core/simulate';
 import type { CoreRule } from './core/types';
@@ -33,6 +34,34 @@ import { createSimEngine, type SimEngine, type SimEnv } from './sim/pool';
 import { ruleKey, type SimResult } from './sim/types';
 import { sha256Hex } from './links/sha256';
 import { durationMs, previewDraft } from './preview';
+
+/** The most ticks of an SLO burn rule's lead (#684 §4.4): outside `MAX_TICKS`. */
+export const MAX_LEAD_TICKS = 10_000;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+/** The leads an SLO burn rule reads, so that most window edits need no new read. */
+export const LEAD_RUNGS_MS: readonly number[] = [
+  HOUR_MS,
+  6 * HOUR_MS,
+  DAY_MS,
+  3 * DAY_MS,
+  7 * DAY_MS,
+];
+/** How long the lead waits for a window edit to settle before a longer read. */
+export const LEAD_DEBOUNCE_MS = 400;
+
+/**
+ * The lead an SLO burn rule whose longest window is `longestMs` reads (#684 §4.4): the smallest
+ * rung of `LEAD_RUNGS_MS` at or above it of at most `MAX_LEAD_TICKS` ticks, else the longest
+ * window exactly (validation keeps it within `MAX_LEAD_TICKS` ticks); 0 for none.
+ */
+export function leadNeedMs(longestMs: number, intervalMs: number): number {
+  if (longestMs <= 0) return 0;
+  for (const r of LEAD_RUNGS_MS) {
+    if (r >= longestMs && Math.ceil(r / intervalMs) <= MAX_LEAD_TICKS) return r;
+  }
+  return longestMs;
+}
 
 /** The most ticks a backtest window has. */
 export const MAX_TICKS = 50_000;
@@ -167,6 +196,47 @@ export function withPast(
       }
       return { ...s, past: p };
     }),
+  };
+}
+
+/**
+ * `d` (the window's join) with the lead read before it (`lead`, over [fromMs − leadMs, fromMs − 1])
+ * joined in front (#684 §4.4): every tick of the grid from the first at or after fromMs − leadMs,
+ * `lead` of them before d's first; each of d's series' lead is the lead read's series of the same
+ * key (NaN where it has none), and a series only the lead read has is dropped. In
+ * SharedArrayBuffers when `shared`, as `joinChunks`.
+ */
+export function joinLead(
+  d: BacktestData,
+  lead: BacktestData | 'noData',
+  fromMs: number,
+  leadMs: number,
+  shared: boolean = isolated(),
+): BacktestData {
+  const step = d.stepMs;
+  const k = Math.floor((d.startMs - (fromMs - leadMs)) / step);
+  const n = k + d.n;
+  const startMs = d.startMs - k * step;
+  const byKey = new Map(lead === 'noData' ? [] : lead.series.map((s) => [s.key, s.values]));
+  const off = lead === 'noData' ? 0 : Math.round((lead.startMs - startMs) / step);
+  return {
+    startMs,
+    stepMs: step,
+    n,
+    lead: k,
+    series: d.series.map((s) => {
+      const v = nanArray(n, shared);
+      const l = byKey.get(s.key);
+      if (l !== undefined) {
+        for (let j = 0; j < l.length; j++) {
+          const i = j + off;
+          if (i >= 0 && i < k) v[i] = l[j] ?? NaN;
+        }
+      }
+      v.set(s.values, k);
+      return { ...s, values: v };
+    }),
+    truncated: d.truncated || (lead !== 'noData' && lead.truncated),
   };
 }
 
@@ -393,7 +463,10 @@ export interface BacktestDataRun {
   readonly context: BacktestContext | null;
   /** What the figures read besides the simulation. */
   readonly figuresContext: FiguresContext;
-  /** The draft's core rule; null while its condition does not build one (`problem`). */
+  /**
+   * The draft's core rule; null while its condition does not build one, or while an SLO burn
+   * rule's lead does not cover its longest window (`problem`).
+   */
   readonly rule: CoreRule | null;
   readonly problem: RuleProblem | null;
 }
@@ -404,18 +477,51 @@ export interface BacktestRun extends BacktestDataRun {
   readonly figures: Figures | null;
 }
 
-/** The core rule of a draft, or why there is none. */
+/**
+ * The core rule of a draft, or why there is none. An SLO burn rule simulates only over data whose
+ * lead covers its longest window (`leadCovers`): `useBacktestData` reads that lead.
+ */
 export function coreRuleOf(d: RuleDraft): CoreRule | RuleProblem {
   if (checkDraft(d).some((f) => f.pointer.startsWith('/condition'))) return 'invalid';
   try {
-    const rule = fromSpec(specFromDraft(d));
-    // SLO burn needs the history before the window (its lead), which this hook does not read yet
-    // (#684 part 2): simulating the raw series as burn scores would be wrong.
-    return rule.kind === 'sloBurn' ? 'unsupported' : rule;
+    return fromSpec(specFromDraft(d));
   } catch (e) {
     if (e instanceof CoreError) return e.code === 'unsupported' ? 'unsupported' : 'invalid';
     throw e;
   }
+}
+
+/** Whether `d`'s lead covers `rule`'s longest burn window (any other rule: always). */
+export function leadCovers(rule: CoreRule, d: BacktestData | null): boolean {
+  const need = longestTicks(rule.cond);
+  return need === 0 || (d !== null && (d.lead ?? 0) >= need);
+}
+
+/**
+ * The lead to read for the data key `key` (#684 §4.4): per key the greatest `need` asked for, so a
+ * shorter window reads nothing again; the first need of a key at once, a greater one after it has
+ * settled for `LEAD_DEBOUNCE_MS`. 0 while the draft is not an SLO burn (`active`); while its
+ * windows do not build a rule (`need` 0, a window being typed) the held lead stays, so the data
+ * does not change under each keystroke.
+ */
+function useLeadMs(key: string, need: number, active: boolean): number {
+  const [held, setHeld] = useState<{ readonly key: string; readonly ms: number } | null>(null);
+  const mine = held?.key === key ? held.ms : 0;
+  if (need > 0 && mine === 0) {
+    // The key's first need: held at once (a state update during render, before any effect).
+    setHeld({ key, ms: need });
+  }
+  useEffect(() => {
+    if (mine === 0 || need <= mine) return undefined;
+    const id = setTimeout(() => {
+      setHeld({ key, ms: need });
+    }, LEAD_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [key, need, mine]);
+  if (!active) return 0;
+  return mine === 0 ? need : mine;
 }
 
 /** Options of a backtest: `preview` overrides `previewDraft(draft)` in the data key and body. */
@@ -429,6 +535,13 @@ export interface BacktestOptions {
  * ruleUid, window]`, the past the same plus over, the context `contextKey`. The context needs the
  * rule's title (its alertname). A change of the rule's threshold, `for`, routing or notify reads
  * nothing again: only the query, its interval and filters, the binding and the window are keys.
+ *
+ * An SLO burn rule also reads its lead (#684 §4.4): the data key plus `['lead', leadMs]`, over
+ * [from − leadMs, from − 1] (`leadNeedMs`, held per data key by `useLeadMs`), joined in front of
+ * the window (`joinLead`). A window edit the held lead covers reads nothing; a longer one reads
+ * the lead alone again. While the lead does not cover the longest window (not read yet, failed,
+ * or too short) the rule is null: no burn figures over a short lead. The problem is then
+ * `unsupported`, unless a read failed (`error`).
  */
 export function useBacktestData(
   draft: RuleDraft,
@@ -449,6 +562,9 @@ export function useBacktestData(
     [ruleJson],
   );
   const overMs = rule?.cond.type === 'change' ? rule.cond.overMs : 0;
+  const burnTicks = rule === null ? 0 : longestTicks(rule.cond);
+  const need =
+    burnTicks > 0 && intervalMs !== null ? leadNeedMs(burnTicks * intervalMs, intervalMs) : 0;
   const enabled = intervalMs !== null && !tooMany && ownerTeam !== '';
   const base = { draft: pd, ownerTeam, ruleUid, window, intervalMs: intervalMs ?? 1 };
   const dataKey = [
@@ -474,21 +590,45 @@ export function useBacktestData(
     retry: false,
     staleTime: STALE_MS,
   });
+  const leadMs = useLeadMs(canonicalJson(dataKey), need, draft.condition.type === 'sloBurn');
+  const { fromMs, toMs } = window;
+  const lead = useQuery({
+    queryKey: [...dataKey, 'lead', leadMs],
+    queryFn: ({ signal }) =>
+      fetchBacktest(
+        api,
+        { ...base, window: { fromMs: fromMs - leadMs, toMs: fromMs - 1 } },
+        signal,
+      ),
+    enabled: enabled && leadMs > 0,
+    retry: false,
+    staleTime: STALE_MS,
+  });
   const joined = main.data;
   const pastData = overMs > 0 ? past.data : undefined;
+  const leadData = leadMs > 0 ? lead.data : undefined;
   // A change condition needs both reads: no data (so no engine, no figures) until the past has
   // arrived too, and none while either read is in error, a failed background refetch that kept an
   // earlier answer included (r1 #1, r2 #1).
   const mainFailed = main.error !== null;
   const pastFailed = overMs > 0 && past.error !== null;
+  const leadFailed = leadMs > 0 && lead.error !== null;
   const data = useMemo((): BacktestData | null => {
-    if (mainFailed || pastFailed) return null;
+    if (mainFailed || pastFailed || leadFailed) return null;
     if (joined === undefined || joined === 'noData') return null;
-    if (overMs === 0) return joined;
-    return pastData === undefined ? null : withPast(joined, pastData, overMs);
-  }, [joined, pastData, overMs, mainFailed, pastFailed]);
+    let d = joined;
+    if (overMs > 0) {
+      if (pastData === undefined) return null;
+      d = withPast(d, pastData, overMs);
+    }
+    if (leadMs > 0) {
+      if (leadData === undefined) return null;
+      d = joinLead(d, leadData, fromMs, leadMs);
+    }
+    return d;
+  }, [joined, pastData, overMs, leadData, leadMs, fromMs, mainFailed, pastFailed, leadFailed]);
+  const covered = rule === null || leadCovers(rule, data);
   const labelsKey = canonicalJson(specFromDraft(draft).labels ?? {});
-  const { fromMs, toMs } = window;
   const ctxInputs = useMemo((): ContextInputs | null => {
     if (data === null || draft.title.trim() === '') return null;
     return {
@@ -516,14 +656,20 @@ export function useBacktestData(
     }),
     [ctx, notify, labelsKey],
   );
-  const dataError: unknown = main.error ?? (overMs > 0 ? past.error : null);
+  const dataError: unknown =
+    main.error ?? (overMs > 0 ? past.error : null) ?? (leadMs > 0 ? lead.error : null);
   const error: unknown = dataError ?? (ctxInputs !== null ? context.error : null);
   let status: BacktestStatus = 'ready';
   if (tooMany) status = 'tooManyTicks';
   else if (!enabled) status = 'idle';
   else if (dataError !== null) status = 'error';
   else if (joined === 'noData') status = 'noData';
-  else if (data === null || (overMs > 0 && pastData === undefined)) status = 'loading';
+  else if (
+    data === null ||
+    (overMs > 0 && pastData === undefined) ||
+    (leadMs > 0 && leadData === undefined)
+  )
+    status = 'loading';
   else if (ctxInputs !== null && context.error !== null) status = 'contextError';
   else if (ctxInputs !== null && context.pending) status = 'contextLoading';
   return {
@@ -532,8 +678,10 @@ export function useBacktestData(
     error,
     context: ctx,
     figuresContext,
-    rule,
-    problem: typeof built === 'string' ? built : null,
+    rule: covered ? rule : null,
+    // A failed read is the backtest's error, not a missing lead.
+    problem:
+      typeof built === 'string' ? built : covered || dataError !== null ? null : 'unsupported',
   };
 }
 

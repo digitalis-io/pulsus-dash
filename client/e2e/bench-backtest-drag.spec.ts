@@ -58,7 +58,9 @@ test.describe('bench:backtest-drag', () => {
       const h = page.locator('[data-backtest-harness]');
       await expect(h).toHaveAttribute('data-ready', 'true', { timeout: 120_000 });
       const handle = h.getByRole('slider', { name: 'Alert threshold' });
-      await expect(handle).toBeVisible();
+      // The handle shows after the shards' first decimation and run, queued behind their load:
+      // 1–5 s after ready on a loaded host, so the default 5 s is too tight.
+      await expect(handle).toBeVisible({ timeout: 30_000 });
       const box = await handle.boundingBox();
       const layer = await h.locator('[data-backtest-layer]').boundingBox();
       if (box === null || layer === null) throw new Error('no handle');

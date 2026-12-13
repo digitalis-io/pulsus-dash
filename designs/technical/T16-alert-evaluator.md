@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.37-rc · 2026-12-13 |
+| **Version** | 1.38-rc · 2026-12-13 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -671,8 +671,8 @@ repeat interval has passed since the last page, and closes the group when nobody
 after the window's end are not counted.
 
 **Approximations.** A NaN sample is a gap; idle instances are never deleted; no silences,
-maintenance or incident grouping act on the pages; a draft's epoch grid can shift on save. SLO-burn,
-anomaly and composite backtests are not built (the TS core answers `unsupported`).
+maintenance or incident grouping act on the pages; a draft's epoch grid can shift on save. Anomaly
+and composite backtests are not built (the TS core answers `unsupported`).
 
 **Sharded simulation (#673).** At or below 500 000 samples (series × ticks) the main thread runs
 the simulation. Above it a pool of min(4, series, max(1, ⌊cores / 2⌋)) application workers
@@ -689,6 +689,19 @@ series straddles the moved interval; any other change re-steps everything. A wor
 cannot start puts the backtest in error (no silent main-thread fallback, T03-026). The chart's
 points are decimated per shard (each finite run's minimum and maximum per bucket of
 ⌈n / 2 000⌉ ticks, a NaN point at each NaN run, so no line joins across missing data).
+
+**SLO burn lead (#684 part 2).** A burn draft reads its lead as one more query beside the window's
+chunks, over [from − lead, from − 1] (one chunk: at most 10 000 ticks, outside the window's 50 000),
+keyed by the window's data key and the lead. The lead per data key only grows: the key's first lead
+is read at once, a longer one after the windows have been unchanged for 400 ms, and a shorter need
+keeps the lead held. The lead is joined in front of the window (a series only the lead answers is
+dropped; one the lead lacks has NaN there). Until the lead covers the longest window (not read
+yet, failed or too short) the backtest answers *unsupported* ("No backtest for this condition
+yet"): it never simulates a burn rule over less history than the evaluator's buffer holds. Each
+shard scores a burn rule's series once per policy (objective and windows) into one reused score
+buffer per series and prepares the window's scores; every other rule reads the window prepared
+once. The figures and the chart read the window only; shard 0's placeholder steps on the OR of
+every shard's finite values for burn scores (an infinite ratio scores no data).
 
 ### 4.6 Incident grouping
 
@@ -2166,6 +2179,7 @@ credentials.
 | 1.35-rc | 2026-12-13 | #682: §5.3 the import row as built (the strict reader, the order of checks, unreadable rules as unused uids, the digest, the commit's locks and its 409, 413, 415, 422 and 503 answers); §4.17 Restore under the same id with the `eval_epoch` fence (`RuleTickState`, the epoch-checked mark, `stale` results dropped and reloaded); §10 `itest:rule-yaml-roundtrip` with a second organisation and the managed refusal |
 | 1.36-rc | 2026-12-13 | #684: §4.1 SLO burn as an inline policy (objective, 1–4 window pairs) on an error-ratio ref, the core windowing the per-tick series and the evaluator's scope-keyed buffer instead of per-window instant queries; the ruler acceleration kept for SLO objects; new T16-041 (burn windows are computed in the core); §4.5 the burn backtest's lead (≤ 10 000 ticks, no fetch while it covers the windows); §5.3 `ref` on every condition type, `objective`, `windows`; §10 `prop:alert-burn-twin`, `itest:alerting-slo-burn`, `e2e:alert-drawer-burn`; Satisfies ALR-001, ALR-004, ALR-011, ALR-100 |
 | 1.37-rc | 2026-12-13 | #673: §4.5 step 2 "within one frame" (clean workloads on (b) current within one frame of the handle's frame, none skipped; skipping only on noisy workloads, report-only; another value's result only as updating); §4.5.1 the sharded simulation (main thread up to 500 000 samples, else a pool of shard workers over shared or copied data, latest-wins runs keyed by rule, reuse on a threshold move, merged figures equal to one simulation, no silent fallback, the gap-keeping decimation); §4.17 the inline editor and promotion as built with the backtest chart (kinds, caption), handles, lanes, switcher and drag-to-create |
+| 1.38-rc | 2026-12-13 | #684 part 2: §4.5.1 the SLO burn lead as built: one lead query per data key on the ladder, grown only, debounced 400 ms; the backtest unsupported until the lead covers the longest window; per-shard score buffers reused across policies; the burn placeholder's presence of finite values |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

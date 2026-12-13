@@ -5,18 +5,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   coreRule as rule,
-  int,
   mulberry32,
-  pick,
   oneSeries as data,
   randomData,
   randomRule,
   statesOf,
   T0,
+  burnCase,
+  burnRule,
 } from '../../test/backtestSynth';
 import { burnData } from './burn';
-import { prepare, simulate, simulateNaive, type BacktestData } from './simulate';
-import type { CoreRule } from './types';
+import { prepare, simulate, simulateNaive } from './simulate';
 
 const MIN = 60_000;
 const NONE = { value: 0, low: 0, high: 0, by: 0, percent: false, overMs: 0 };
@@ -87,43 +86,3 @@ describe('backtest simulation (ALR-011, #578 §4.3)', () => {
     expect(fired).toBeGreaterThan(100);
   });
 });
-
-/** A random SLO burn rule: 1–4 pairs on a 0.1 % or 1 % budget, every minute. */
-function burnRule(rng: () => number): CoreRule {
-  const windows = [];
-  for (let k = int(rng, 1, 4); k > 0; k--) {
-    const longTicks = int(rng, 2, 120);
-    windows.push({
-      longTicks,
-      shortTicks: int(rng, 1, longTicks - 1),
-      factorQ: pick(rng, [14_400, 6_000, 3_000, 1_000, 500]),
-    });
-  }
-  return rule({
-    kind: 'sloBurn',
-    cond: { ...NONE, type: 'sloBurn', op: '', budgetQ: pick(rng, [100_000, 1_000_000]), windows },
-    forMs: pick(rng, [0, 0, 2 * MIN, 5 * MIN]),
-    keepFiringMs: pick(rng, [0, 0, 3 * MIN]),
-    noData: pick(rng, ['alert', 'ignore', 'keepLast', 'ok'] as const),
-    damping: rng() < 0.3,
-  });
-}
-
-/** Random ratios around the rule's first factor, with gaps, a lead of 0–150 ticks and 1–3 series. */
-function burnCase(rng: () => number, r: CoreRule): BacktestData {
-  const lead = int(rng, 0, 150);
-  const n = lead + int(rng, 50, 400);
-  const w = r.cond.windows?.[0];
-  const scale = ((w?.factorQ ?? 1000) / 1000) * (r.cond.budgetQ ?? 100_000) * 1e-8;
-  const series = [];
-  for (let k = int(rng, 1, 3); k > 0; k--) {
-    const values = new Float64Array(n);
-    let v = 0;
-    for (let i = 0; i < n; i++) {
-      if (rng() < 0.15) v = rng() < 0.08 ? NaN : Math.round(rng() * 2.5 * scale * 1e9) / 1e9;
-      values[i] = v;
-    }
-    series.push({ key: `k${String(k)}`, labels: { s: String(k) }, values, past: null });
-  }
-  return { startMs: T0, stepMs: MIN, n, lead, series, truncated: false };
-}

@@ -4,7 +4,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { coreRule, synthBacktest } from '../../test/backtestSynth';
+import { liveData, liveFirings, liveSpec } from '../../test/liveBurn';
+import { burnData, windowOf } from '../core/burn';
 import { figures } from '../core/figures';
+import { fromSpec } from '../core/rule';
 import { prepare, simulate } from '../core/simulate';
 import { handleMessage, newWorkerState, type FromWorker, type ToWorker } from './backtest.worker';
 import { createSimEngine, MAIN_THREAD_SAMPLES, type SimWorker } from './pool';
@@ -146,5 +149,43 @@ describe('backtest pool (#673 §3.3)', () => {
     failed.run([{ id: 'draft', rule: above(50) }]);
     expect(failed.latest()).toBeNull();
     failed.dispose();
+  });
+
+  it('live fixture: burn over the lead, main thread and shards (#684 §5)', async () => {
+    const d = liveData();
+    const w = windowOf(d);
+    const rule = fromSpec(liveSpec());
+    const want = figures(simulate(prepare(burnData(d, rule.cond)), rule), w, NO_CTX);
+    // The evaluator's firings (itest:alerting-slo-burn) are the backtest's.
+    expect([...want.markers].sort((a, b) => a.t - b.t || a.series - b.series)).toEqual(
+      liveFirings(),
+    );
+    const main = createSimEngine(d, { limit: Number.MAX_SAFE_INTEGER });
+    main.run([{ id: 'draft', rule }]);
+    expect(main.latest()?.figures.get('draft')).toEqual(want);
+    const frames = await main.frame();
+    // The chart reads the window's ratios, never the lead.
+    expect(frames[0]?.timestamps[0]).toBe(w.startMs);
+    main.dispose();
+    const workers: HeldWorker[] = [];
+    const pool = createSimEngine(d, {
+      spawn: () => {
+        const x = new HeldWorker();
+        workers.push(x);
+        return x;
+      },
+      isolated: false,
+      hardwareConcurrency: 4,
+      limit: 0,
+    });
+    expect(workers).toHaveLength(2);
+    for (const x of workers) x.deliver();
+    pool.run([{ id: 'draft', rule }]);
+    for (const x of workers) x.deliver();
+    expect(pool.latest()?.figures.get('draft')).toEqual(want);
+    const shardFrames = pool.frame();
+    for (const x of workers) x.deliver();
+    expect((await shardFrames)[0]?.timestamps[0]).toBe(w.startMs);
+    pool.dispose();
   });
 });

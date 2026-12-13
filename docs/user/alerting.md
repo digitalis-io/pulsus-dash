@@ -397,8 +397,8 @@ window pairs under a **Preset**: Page, Ticket, or Custom when you edit a row. Ea
 row while there are fewer than four. Switching to SLO burn starts at 99.9 % with the Page pairs;
 switching to another type keeps the pairs in the editor until you save. The rule's chip reads
 `⚠ SEV1 burn 14.4× 1h/5m, 6× 6h/30m · 2m`. The preview shows the ratio series; the backtest of a
-burn rule reads enough history before the window to fill its longest window
-([#684](https://github.com/digitalis-io/pulsus-dash/issues/684), part 2).
+burn rule also reads the history before its window that its longest window needs
+([SLO burn in the backtest](#slo-burn-in-the-backtest)).
 
 The preview draws no verdict: whether and when the rule would have fired is the backtest, which
 arrives with the next alerting release ([#627](https://github.com/digitalis-io/pulsus-dash/issues/627)).
@@ -1132,8 +1132,29 @@ condition has a value.
   alert). With unsaved changes it asks "Discard changes to ‹title›?" (**Keep editing**,
   **Discard and switch**).
 - **When it cannot run.** "The backtest could not run" (the read or the simulation failed: Save
-  still works), "The query answered no series in this window", and for anomaly, SLO and composite
-  rules "No backtest for this condition yet".
+  still works), "The query answered no series in this window", and for anomaly and composite
+  rules "No backtest for this condition yet". An SLO burn rule says so too until the history
+  before its window has been read ([SLO burn in the backtest](#slo-burn-in-the-backtest)).
+
+#### SLO burn in the backtest
+
+An SLO burn rule's first ticks in the window need the ratios before it: a `6h` long window at the
+window's first tick averages the 6 hours before. So the backtest reads a **lead** before the
+window as well, from the same query and on the same schedule, and the rule's burn windows run over
+the lead and the window together, exactly as the evaluator's do over its buffer. The figures,
+lanes and chart cover the window only; the chart shows the ratio series, with no alert line and
+no handle (a burn rule has no threshold).
+
+- **How much.** The lead is the smallest of 1h, 6h, 1d, 3d and 7d that covers the longest window
+  and is at most 10 000 intervals; when none is, it is the longest window itself. The Page preset
+  reads 6h, the Ticket preset 3d. It does not count towards the 50 000 steps of the window.
+- **Editing the windows.** A change of a factor, the objective, a short window or a long window
+  that the lead read already covers re-runs the backtest in the browser with no new read. A
+  longer long window reads the lead again, once, after you stop typing for 0.4 s; the window
+  itself is not read again. Until that read is in, the backtest says "No backtest for this
+  condition yet" rather than showing figures over too little history.
+- **Series.** A series the lead read answers but the window does not is left out; a series with no
+  lead starts its windows at the window's first tick, as a new series does on the evaluator.
 
 **Promote** shows the same chart for the chosen query, with one line and one lane per checked step
 ("failing above 95 %"), each draggable on its own, and "would fire n×" beside each step.
@@ -1273,7 +1294,7 @@ here.
 | Link states, the Unlinked and Drifted filters, and the pin, drift and re-sync API | available ([link states](#link-states)) |
 | Drift, Compare and Re-sync screens | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |
 | SLO burn conditions: author, evaluate, notify | available ([SLO burn conditions](#slo-burn-conditions)) |
-| The backtest of SLO burn rules on the chart | coming, [#684](https://github.com/digitalis-io/pulsus-dash/issues/684) part 2 |
+| The backtest of SLO burn rules on the chart | available ([SLO burn in the backtest](#slo-burn-in-the-backtest)) |
 | Anomaly conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
 | Linked rules on board panels: badge, list, menu, Inspector, detach | available ([alerts on panels](#alerts-on-panels)) |
 | The alert line, lanes, ⚠/✓ marks and problem series on panel charts | coming, [#526](https://github.com/digitalis-io/pulsus-dash/issues/526) |
