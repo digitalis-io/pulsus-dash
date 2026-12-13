@@ -35,7 +35,7 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/data/decode.ts` | `decodeRulePreview` |
 | `src/state/useRuleListParams.ts` | the Rules room's URL keys (`q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`); `RULE_STATES`, `RULE_KINDS`, `RULE_SEVERITIES`, `RULE_LIST_KEYS`, `NO_RULE_FILTER` |
 | `src/state/useLeaving.ts` | `isLeaving(router, path)`, `useIsLeaving()`, `stillOn(router, key)`: the data router (provided by `App`), read live, has left `path` or is on its way elsewhere |
-| `src/pages/alerts/` | `RulesPage` (with `LinkCell`), `FilterCombo` (#529), `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `RulePreview`, `RuleSideCards` (with `RuleYamlCard`, #672), `PinDialog`, `ManagedBadge` (#672), `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
+| `src/pages/alerts/` | `RulesPage` (with `LinkCell`), `FilterCombo` (#529), `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `RulePreview`, `RuleSideCards` (with `RuleYamlCard`, #672), `PinDialog`, `ManagedBadge` (#672), `ImportDialog` and `ImportDialog.module.css` (#682), `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
 | `src/i18n/messages.alerts.ts`, `src/alerts/t.ts` | the `alerts.*` strings and `ta()`, their own catalogue so they load with the alerts route chunks (the sidebar's and Explore's few are in `messages.en-GB.ts`) |
 
 ## Routes
@@ -669,6 +669,45 @@ tooltip surface with elevation 3. The banner is a strip on `--surface-1` with th
 the card elevation; the YAML block is mono 11 px on `--code-surface` with a hairline, scrolling past
 twelve control heights. Tokens only, both themes.
 
+## Import (#682)
+
+**The call.** `importAlertRules(yaml, opts, signal?)` sends `POST …/alerting/rules/import` with the
+file's text as the raw body (`Content-Type: application/yaml`, `bodySerializer` passing the string
+through) and the mode in the query: `{dryRun: true}` is `?dryRun=true`, `{dryRun: false, digest}`
+is `?digest=…&dryRun=false`. A 200 is the `RuleImportReport` (`types.ts`, mirroring the OpenAPI
+`AlertRuleImportReport`: `dryRun`, `committable`, `digest`, `counts`, and `items` of
+`RuleImportItem` with `index`, `line`, `action` and, when set, `uid`, `title`, `reason`, `errors`,
+`forbidden`, `boardMissing`, `version`). The refusals map to their own classes: 409 `importChanged`
+→ `ImportChangedError`; 422 `import.refused` → `ImportRefusedError` with `report`; 422
+`import.tooMany` → `ImportTooBroadError('import.tooMany', count, max)`; 413 →
+`ImportTooBroadError('import.tooLarge', 0, maxBytes)`; 400 `import.yaml.syntax` →
+`ImportSyntaxError` with the 0-based `document` and `line`; every other answer as `callRule`. The
+stub keeps no YAML reader: each `  uid: "…"` line of a known rule is `unchanged`, any other
+`create`; the digest is zeros and a commit writes nothing.
+
+**The dialog.** The Rules room's **Import** (after **Export**) mounts a fresh `ImportDialog` (its
+`key` moves on every opening, so no state carries over) in a wide `ModalDialog` titled "Import
+rules". **Choose YAML file** is a `FileTrigger` (`.yaml`, `.yml`, `application/yaml`); a file over
+16 MiB (`IMPORT_MAX_BYTES`) says "Over 16 MiB." and sends nothing, else its text is previewed by a
+dry run (one request at a time; a new file or the dialog going away aborts the one in flight).
+The preview is the summary ("‹create› new · ‹update› updated · ‹restore› restored · ‹unchanged›
+unchanged · ‹refused› refused"), "New and restored rules start paused.", and one row per document:
+the action chip (New green, Update blue, Restore violet, Unchanged muted, Refused in the failing
+state colour; the chip always names it), the title (or "(no title)") and uid, the refusal's reason
+text, its errors (pointer and key) and "Unlinked · board missing" with each `board/panel`.
+**Import** is enabled when the report is committable and would write something; it sends the
+digest. Success invalidates `['alertRules']`, closes the dialog and shows "Imported ‹n› rules."
+(`role="status"`) in the room. `ImportChangedError` previews again and keeps "The import could not
+be applied as previewed; review again." above the new preview; `ImportRefusedError` shows its
+report; too many documents, too large and a syntax error show "‹count› documents; the limit is
+‹max›.", "Over 16 MiB." or "YAML error: document ‹n›, line ‹l›." (`role="alert"`, the document
+counted from 1). The dialog cannot be dismissed while a commit runs.
+
+**Look.** The rows sit in one hairline list on `--surface-1` with ambient elevation, 8 px corners
+and scrolling past 55 % of the viewport; chips are 4 px, uppercase, in tinted washes (`--ok`,
+`--accent`, `--series-4`, the failing state); messages carry the failing state's 3 px edge. Tokens
+only, both themes.
+
 ## Keyboard and accessibility
 
 Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
@@ -696,6 +735,8 @@ backtest (#578): `src/alerts/core/{corpus,parity,rule,simulate,figures}.test.ts`
 `StubApiLinks.test.ts` (#674);
 `src/pages/alerts/{RuleEditorPage,ConditionBuilder,PinDialog,RuleSideCards,RulesPage,ManagedBadge}.test.tsx`
 (#672: the export, the managed row, badge, editor lock and pin dialog, the YAML card),
+`src/pages/alerts/ImportDialog.test.tsx` (#682: preview and commit, refused items, a changed
+import, a file over 16 MiB) and the import call in `src/api/HttpApiRules.test.ts`,
 `src/alerts/{ruleYaml,managed}.test.ts` (#672, `unit:rule-yaml-canonical`)
 (#529: filters beyond the first page, URL values resolving, the link and owner team cells);
 `src/state/useRuleListParams.test.ts` and `src/api/stub/rules.test.ts` (#529);

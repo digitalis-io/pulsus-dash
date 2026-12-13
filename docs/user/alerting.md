@@ -324,7 +324,7 @@ board, team or folder you cannot see, shows **No rule matches**.
 **Export**, beside the link facets, downloads every rule the search, facets and filters keep as
 one file, `alert-rules.yaml` ([rules as code](#rules-as-code)). It takes up to 500 rules and
 16 MiB; past either it says so ("812 rules match; export takes up to 500. Narrow the filters.") and
-nothing is downloaded.
+nothing is downloaded. **Import**, after it, reads such a file back ([importing rules](#importing-rules)).
 
 ### The editor
 
@@ -399,8 +399,7 @@ A rule can be written down as one YAML document: `apiVersion`, `kind: AlertRule`
 always gives the same text, character for character: keys in a fixed order, every string in double
 quotes, no comments. **Export** in the Rules list downloads the rules you can read that your filters
 keep, one document after another, by uid; the editor's **Rule as YAML** card shows one rule's
-document. Importing a file is coming with
-[#682](https://github.com/digitalis-io/pulsus-dash/issues/682).
+document. **Import** reads such a file back ([below](#importing-rules)).
 
 ```yaml
 ---
@@ -435,6 +434,49 @@ offers **Propose change**, which will open the change as a pull request when Git
 now it does nothing and says "Propose change arrives with Git sync". If a rule becomes managed while
 you are editing it, your save is refused, the problems list says **Managed by Git**, and the editor
 locks.
+
+### Importing rules
+
+**Import** in the Rules list opens **Import rules**. **Choose YAML file** picks a `.yaml` or `.yml`
+file of up to 16 MiB (a bigger one is refused at once: "Over 16 MiB.") and up to 500 documents.
+Nothing is saved yet: the dialog first checks every document as a save would, and shows what an
+import would do, for example "2 new · 1 updated · 1 restored · 3 unchanged · 0 refused", then one
+row per document with its title, uid and what happens to it:
+
+| Chip | Meaning |
+|---|---|
+| **New** | No rule has this uid: a rule is created with it, in the document's folder |
+| **Update** | The rule exists and the document differs: it is saved as the rule's next version |
+| **Restore** | The rule was deleted: it comes back under the same uid, as its next version, with its alerts' history |
+| **Unchanged** | The rule already holds exactly this: nothing is written |
+| **Refused** | The document cannot be imported, with why (below) |
+
+**New and restored rules start paused.** Check them, then turn them on (**Resume**). An updated rule
+keeps its pause state. A link to a board that does not exist here (for example a file from another
+organisation) shows **Unlinked · board missing** with the board and chart: the rule is imported
+without that board and shows the same in the Rules list.
+
+A refused document blocks the whole import, and **Import** stays off until you fix the file and
+choose it again:
+
+| Reason | Why |
+|---|---|
+| Invalid | The document is not a rule as exported (its errors are listed with where they are: a bad uid or folder, an unknown key, a YAML anchor, tag or merge key, a number such as `.5`), or the rule itself would be refused by a save (an empty title, an unknown tenant) |
+| Reserved uid | The uid `export` cannot be used |
+| Repeated uid | An earlier document in the file has the same uid |
+| No such folder | The document's folder does not exist |
+| You cannot write this rule | You lack edit on the rule's team, or read on a board it links to |
+| Managed by its source | The rule is kept in Git or Terraform ([managed rules](#rules-as-code)) |
+| Cannot move folders | The rule lives in another folder; imports do not move rules |
+
+**Import** (in the dialog) writes everything previewed, all or nothing, and closes the dialog: the
+Rules list says "Imported ‹n› rules." If someone changed the same rules after your preview, nothing
+is written, the dialog shows the new preview and says "The import could not be applied as
+previewed; review again." A file that is not YAML at all says where reading stopped ("YAML error:
+document 2, line 9.").
+
+A rule you cannot read is treated as if its uid were free: the preview shows **New**, and the import
+then fails as changed; it never tells you about a rule you may not see.
 
 ## Who may add, edit and detach rules
 
@@ -1128,7 +1170,7 @@ here.
 | Backtest figures in the editor, alert line and lane, pin as a new panel | coming, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |
 | Rule list filters: board, team, folder, kind, severity, with the owner team and board count | available ([finding rules](#finding-rules)) |
 | Rules as code: export, the Rule as YAML card, the managed badge and lock | available ([rules as code](#rules-as-code)) |
-| Importing rules from YAML, restoring a deleted rule | coming, [#682](https://github.com/digitalis-io/pulsus-dash/issues/682) |
+| Importing rules from YAML, restoring a deleted rule | available ([importing rules](#importing-rules)) |
 | Git sync, Terraform and Propose change | designed ([T11](../../designs/technical/T11-postgres-schema.md) §4.9), not yet scheduled |
 | Authoring and link permissions | coming, [#530](https://github.com/digitalis-io/pulsus-dash/issues/530) |
 | Silences, maintenance windows and mute timings | designed ([T16](../../designs/technical/T16-alert-evaluator.md) §4.8), not yet scheduled (epic [#12](https://github.com/digitalis-io/pulsus-dash/issues/12)) |
