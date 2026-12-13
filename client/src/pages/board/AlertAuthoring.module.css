@@ -249,5 +249,6 @@
 
 /* The promote dialog's backtest chart (#673 §4.4): a fixed plot; the lanes grow under it. */
 .promoteChart {
-  min-height: calc(var(--space-16) * 4);
+  display: flex;
+  flex-direction: column;
 }

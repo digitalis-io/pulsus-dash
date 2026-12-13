@@ -204,7 +204,7 @@ test.describe('e2e:alert-drawer-backtest', () => {
       const promote = page.getByRole('dialog', { name: 'Promote thresholds to alerts' });
       const lanes = promote.locator('[data-backtest-lanes] [data-lane-label]');
       await expect(lanes).toHaveText(['failing above 95']);
-      await promote.getByRole('checkbox').nth(0).check();
+      await promote.getByText('Select rate · watch above 80').click();
       await expect(lanes).toHaveText(['watch above 80', 'failing above 95']);
       await promote.getByRole('button', { name: 'Cancel' }).click();
 

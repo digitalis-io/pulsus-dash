@@ -41,6 +41,9 @@
 .plot {
   position: relative;
   flex: 1 1 auto;
+  /* A definite height for the chart's fill where the host's is not (the promote dialog grows with
+     its lanes); a flex host with a height grows it to fill. */
+  height: calc(var(--space-16) * 4);
   min-height: calc(var(--space-16) * 3);
 }
 
