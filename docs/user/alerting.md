@@ -471,7 +471,8 @@ change the board. If a pin gets no answer (the network dropped), it is not sent 
 says "The pin may not have been saved. The rule was read again", and shows the link if it was
 made. If the rule cannot be read either, the card says "Checking the pin…" and offers **Read the
 rule again** (it only reads the rule; it never pins again); until a read succeeds, Pin and Detach
-wait.
+wait. You can keep editing meanwhile: when the read succeeds, the card shows the rule's links and
+your unsaved changes stay as they are.
 
 ### When someone else saved first
 

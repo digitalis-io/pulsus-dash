@@ -358,17 +358,34 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       setRunTexts(textsOf(d));
     }
   };
+  /**
+   * The read that resolves an unresolved pin (review r1 #1) as the head. Editing is open while the
+   * pin is unresolved (review r2 #1): a clean draft takes the whole head; a dirty one keeps every
+   * edit and takes only the head's links (draft and base alike, so they add no change of their
+   * own), while the head brings the version and ETag a save is checked against (409 → the
+   * conflict dialog).
+   */
+  const reconcile = (r: AlertRule): void => {
+    if (!dirty) {
+      accept(r, true);
+      return;
+    }
+    accept(r, false);
+    const links = r.spec.links ?? [];
+    setDraft((d) => ({ ...d, links }));
+    setBase((b) => ({ ...b, links }));
+  };
   // An unresolved pin (review r1 #1): a read of the rule that answers after the pin's (a refetch of
   // its query) becomes the head and resolves it.
-  const acceptRef = useRef(accept);
+  const acceptRef = useRef(reconcile);
   useEffect(() => {
-    acceptRef.current = accept;
+    acceptRef.current = reconcile;
   });
   useEffect(() => {
     if (checking === null || live.data === undefined || live.dataUpdatedAt <= checking.since) {
       return;
     }
-    acceptRef.current(live.data, true);
+    acceptRef.current(live.data);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the read's answer resolves the pin
     setLinkNotice({ text: ta('alerts.boards.pinUnknown') });
   }, [checking, live.data, live.dataUpdatedAt]);
@@ -601,7 +618,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     if (head === null || checking === null || saving) return;
     setSaving(true);
     try {
-      accept(await api.getAlertRule(head.uid), true);
+      reconcile(await api.getAlertRule(head.uid));
       setLinkNotice({ text: ta('alerts.boards.pinUnknown') });
     } catch {
       // Still unknown: the notice stays, and so does the block on pins and detaches.

@@ -493,7 +493,10 @@ read again"); a new chart's board queries are invalidated as for a pin that answ
 fails too, the pin is unresolved (`LinkNotice.checking`): the card says "Checking the pin…" with
 **Read the rule again** (a read only, never the pin), Pin, Detach and Detach all are disabled with
 the same reason, and the first read that answers, the button's or a refetch of the rule's query
-after the pin (`dataUpdatedAt` past its time), becomes the head and resolves it.
+after the pin (`dataUpdatedAt` past its time), becomes the head and resolves it. Editing stays
+open meanwhile: a clean draft takes the whole head, a dirty one keeps its edits and takes only the
+head's links (into the draft and its base), with the head's version and ETag, so a save is checked
+against that head and a real conflict opens the conflict dialog.
 
 **Stub.** `StubApi` keeps `paused` on the rule (the ETag moves on a pause or resume, the version
 does not; a paused rule's list state is `paused`), binds the paused flag into a create key's hash,
